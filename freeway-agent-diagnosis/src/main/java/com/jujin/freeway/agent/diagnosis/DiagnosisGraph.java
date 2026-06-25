@@ -90,7 +90,7 @@ public final class DiagnosisGraph {
 
     private DiagnosisResult.AnalystReport runAnalyst(String role, String systemPrompt,
                                                       String data) throws IOException, InterruptedException {
-        JsonObject r = deepLlm.chatStructured(systemPrompt, data);
+        JsonObject r = fastLlm.chatStructured(systemPrompt, data);
         return new DiagnosisResult.AnalystReport(role,
             nv(r, "summary", "No analysis produced"),
             nv(r, "sentiment", "neutral"));
@@ -98,7 +98,7 @@ public final class DiagnosisGraph {
 
     private String runDebate(String role, String stance, String thesis) throws IOException, InterruptedException {
         String prompt = String.format(AnalystPrompt.DEBATE_PROMPT, role, stance, thesis, role);
-        JsonObject r = deepLlm.chatStructured(
+        JsonObject r = fastLlm.chatStructured(
             "You are an A-share investment researcher. Output only valid JSON.", prompt);
         return nv(r, "argument", "");
     }

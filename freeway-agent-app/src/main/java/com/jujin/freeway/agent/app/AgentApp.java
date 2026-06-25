@@ -13,9 +13,12 @@ public class AgentApp {
         //   LLM_FAST_MODEL      = deepseek-v4-flash / gpt-4o-mini / claude-haiku-4-5 / ...
         //   LLM_DEEP_MODEL      = deepseek-v4-pro   / gpt-4o     / claude-sonnet-4-6 / ...
         String apiKey = System.getProperty("LLM_API_KEY", System.getenv("LLM_API_KEY"));
-        String baseUrl = System.getProperty("LLM_BASE_URL", System.getenv("LLM_BASE_URL"));
-        String fastModel = System.getProperty("LLM_FAST_MODEL", System.getenv("LLM_FAST_MODEL"));
-        String deepModel = System.getProperty("LLM_DEEP_MODEL", System.getenv("LLM_DEEP_MODEL"));
+        String baseUrl = System.getProperty("LLM_BASE_URL",
+            System.getenv().getOrDefault("LLM_BASE_URL", "https://api.deepseek.com/v1"));
+        String fastModel = System.getProperty("LLM_FAST_MODEL",
+            System.getenv().getOrDefault("LLM_FAST_MODEL", "deepseek-v4-flash"));
+        String deepModel = System.getProperty("LLM_DEEP_MODEL",
+            System.getenv().getOrDefault("LLM_DEEP_MODEL", "deepseek-v4-pro"));
 
         boolean llmReady = apiKey != null && !apiKey.isBlank()
             && baseUrl != null && !baseUrl.isBlank()
