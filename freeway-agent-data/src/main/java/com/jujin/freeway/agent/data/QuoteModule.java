@@ -15,10 +15,8 @@ public final class QuoteModule implements Module2 {
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(QuoteService.class).to(QuoteServiceImpl.class);
 
-        // Capture the singleton services at bind-time for route handlers
         var service = new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient());
 
-        // REST endpoints
         b.contribute(Route.class)
             .add(Route.get("/api/quote/:code", ctx -> {
                 StockQuote q = service.snapshot(ctx.pathVar("code"));
@@ -46,7 +44,6 @@ public final class QuoteModule implements Module2 {
                 ctx.sendJson(200, service.kline(code, period, count));
             }));
 
-        // Warmup
         b.contribute(RuntimeHook.class).add("quote.warmup", new RuntimeHook() {
             @Override
             public void start(Container c) {
