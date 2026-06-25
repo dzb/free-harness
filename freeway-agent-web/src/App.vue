@@ -1,109 +1,316 @@
 <template>
   <NConfigProvider :theme="darkTheme">
-    <NLayout>
+    <NLayout class="app">
+      <!-- Header -->
       <NLayoutHeader bordered>
         <div class="hdr">
-          <h2>Freeway Agent</h2>
-          <NSpace>
-            <NInput v-model:value="diagCode" placeholder="代码" style="width:100px" size="small"
-              @keyup.enter="store.runDiagnosis(diagCode)" />
-            <NButton @click="store.runDiagnosis(diagCode)" :loading="store.diagLoading" size="small" type="primary">
+          <div class="hdr-l">
+            <h2>Freeway Agent</h2>
+            <NTabs type="bar" :value="store.activeMarket" @update:value="(v: any) => store.switchMarket(v)"
+              size="small" class="hdr-tabs">
+              <NTab name="CN">A股</NTab>
+              <NTab name="US">美股</NTab>
+              <NTab name="HK">港股</NTab>
+            </NTabs>
+          </div>
+          <NSpace align="center" :size="8">
+            <span v-if="selectedCode && !store.diagnosis" class="selected-badge">
+              {{ selectedCode }}
+              <NButton text size="tiny" @click="clearSelection" style="margin-left:4px">✕</NButton>
+            </span>
+            <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
+              @keyup.enter="runDiagnosis(diagCode)" />
+            <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" size="small" type="primary">
               诊股
             </NButton>
-            <NButton @click="refresh" :loading="store.loading" size="small">行情</NButton>
-            <NButton @click="collect" size="small" secondary>采集</NButton>
+            <NButton @click="refresh" :loading="store.loading" size="small">刷新</NButton>
+            <NButton @click="collect" size="small" secondary v-if="store.activeMarket==='CN'">采集</NButton>
           </NSpace>
         </div>
       </NLayoutHeader>
+
+      <!-- Body: 2-column layout -->
       <NLayoutContent>
-        <NCard v-if="store.diagnosis" size="small" class="m12">
-          <template #header>
-            {{ store.diagnosis.tickerName }}({{ store.diagnosis.ticker }}) 诊股报告
-          </template>
-          <NGrid cols="1 600:3" :x-gap="8">
-            <NGi><div class="dbox" :class="store.diagnosis.decision">
-              <div class="dl">{{ decisionLabel(store.diagnosis.decision) }}</div>
-              <div class="dc">置信度 {{ store.diagnosis.confidence }}%</div>
-            </div></NGi>
-            <NGi span="2"><p class="reason">{{ store.diagnosis.reasoning }}</p></NGi>
-          </NGrid>
-          <NCollapse style="margin-top:8px">
-            <NCollapseItem title="分析师报告" name="r">
-              <div v-for="r in store.diagnosis.analystReports" :key="r.role" style="margin-bottom:6px">
-                <NTag size="small" :type="r.sentiment==='bullish'?'success':r.sentiment==='bearish'?'error':'warning'">
-                  {{ r.role==='market'?'技术面':'基本面' }}</NTag>
-                <span style="margin-left:6px;font-size:13px">{{ r.summary }}</span>
-              </div>
-            </NCollapseItem>
-            <NCollapseItem title="牛熊辩论" name="d">
-              <pre class="debate">{{ store.diagnosis.debateSummary }}</pre>
-            </NCollapseItem>
-          </NCollapse>
-        </NCard>
-
-        <NGrid cols="1 800:2" :x-gap="12" class="p12">
-          <NGi>
-            <NCard title="自选行情" size="small">
-              <NDataTable :columns="qc" :data="store.quotes" :loading="store.loading" size="small" :row-props="rp" />
+        <div class="main-grid">
+          <!-- Left: Quote table -->
+          <div class="left-panel">
+            <NCard :title="mktLabel + '行情'" size="small" class="card-full">
+              <template #header-extra>
+                <NTag size="tiny" :bordered="false">{{ store.quotes.length }} 只</NTag>
+              </template>
+              <NDataTable :columns="quoteColumns" :data="store.quotes" :loading="store.loading"
+                size="small" :row-props="rp" :max-height="'calc(100vh - 160px)'"
+                :row-class-name="rowCls" />
             </NCard>
-          </NGi>
-          <NGi>
-            <NCard title="选股信号" size="small">
-              <template #header-extra><NButton size="tiny" @click="store.runScreener()">运行</NButton></template>
-              <NDataTable :columns="sc" :data="store.signals" size="small" />
-            </NCard>
-          </NGi>
-        </NGrid>
+          </div>
 
-        <NCard title="K线图" size="small" class="m12" v-if="store.kline.length">
-          <KLineChart :data="store.kline" />
-        </NCard>
+          <!-- Right: Detail panel -->
+          <div class="right-panel">
+            <!-- ====== Diagnosis page ====== -->
+            <template v-if="store.diagnosis">
+              <NCard size="small" class="card-diagnosis">
+                <template #header>
+                  <div class="diag-header">
+                    <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
+                    <span class="diag-title">{{ store.diagnosis.tickerName }}({{ store.diagnosis.ticker }}) 诊股报告</span>
+                    <NButton text size="tiny" type="primary" @click="store.diagnosis=null">← 返回</NButton>
+                  </div>
+                </template>
+                <div class="diag-decision">
+                  <div class="dbox" :class="store.diagnosis.decision">
+                    <div class="dl">{{ decisionLabel(store.diagnosis.decision) }}</div>
+                    <div class="dc">置信度 {{ store.diagnosis.confidence }}%</div>
+                  </div>
+                  <p class="reason">{{ store.diagnosis.reasoning }}</p>
+                </div>
+                <NCollapse>
+                  <NCollapseItem title="分析师报告" name="r">
+                    <div v-for="r in store.diagnosis.analystReports" :key="r.role" class="analyst-row">
+                      <NTag size="small" :type="r.sentiment==='bullish'?'success':r.sentiment==='bearish'?'error':'warning'">
+                        {{ r.role==='market'?'技术面':'基本面' }}</NTag>
+                      <span class="analyst-summary">{{ r.summary }}</span>
+                    </div>
+                  </NCollapseItem>
+                  <NCollapseItem title="牛熊辩论" name="d">
+                    <pre class="debate">{{ store.diagnosis.debateSummary }}</pre>
+                  </NCollapseItem>
+                </NCollapse>
+              </NCard>
+            </template>
+
+            <!-- ====== Chart + Indicators page ====== -->
+            <template v-if="!store.diagnosis">
+              <!-- K-line chart -->
+              <NCard v-if="store.kline.length" title="K线图" size="small" class="card-kline">
+                <template #header-extra>
+                  <span v-if="selectedCode" class="chart-label">{{ selectedCode }}</span>
+                </template>
+                <KLineChart :data="store.kline" />
+              </NCard>
+
+              <!-- A-share screener -->
+              <NCard v-if="store.activeMarket==='CN'" title="选股信号" size="small" class="card-indicator">
+                <template #header-extra><NButton size="tiny" @click="store.runScreener()">运行</NButton></template>
+                <NDataTable v-if="store.signals.length" :columns="sc" :data="store.signals" size="small" />
+                <NEmpty v-if="!store.signals.length" description="点击「运行」获取 MA 金叉信号" style="padding:20px" />
+              </NCard>
+
+              <!-- US/HK indicators -->
+              <NCard v-if="store.activeMarket!=='CN'" title="技术指标" size="small" class="card-indicator">
+                <template #header-extra>
+                  <NSpace :size="4">
+                    <NButton size="tiny" :type="indName==='macd'?'primary':'default'" @click="fetchIndicator('macd')">MACD</NButton>
+                    <NButton size="tiny" :type="indName==='rsi'?'primary':'default'" @click="fetchIndicator('rsi')">RSI</NButton>
+                    <NButton size="tiny" :type="indName==='kdj'?'primary':'default'" @click="fetchIndicator('kdj')">KDJ</NButton>
+                    <NButton size="tiny" :type="indName==='boll'?'primary':'default'" @click="fetchIndicator('boll')">BOLL</NButton>
+                    <NButton size="tiny" :type="indName==='ma'?'primary':'default'" @click="fetchIndicator('ma')">MA</NButton>
+                  </NSpace>
+                </template>
+                <NDataTable v-if="indicatorData.length" :data="indicatorData.slice(-20)" size="small"
+                  :columns="indColumns" :max-height="220" />
+                <NEmpty v-if="!indicatorData.length" description="点击左侧行情列表中的股票，再选择指标查看" style="padding:20px" />
+              </NCard>
+
+              <!-- Empty state -->
+              <NCard v-if="!store.kline.length && (!store.signals.length || store.activeMarket!=='CN')"
+                size="small" class="card-placeholder">
+                <NEmpty description="点击左侧股票查看 K 线，或输入代码点击「诊股」获取 AI 分析" />
+              </NCard>
+            </template>
+          </div>
+        </div>
       </NLayoutContent>
     </NLayout>
   </NConfigProvider>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { darkTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
-  NGrid, NGi, NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse, NCollapseItem } from 'naive-ui'
+  NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
+  NCollapseItem, NTabs, NTab, NEmpty } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from './components/KLineChart.vue'
 import { useMarketStore } from './stores/market'
+import type { Market } from './stores/market'
 
 const store = useMarketStore()
 const diagCode = ref('600519')
-const W = ['600519', '000858', '688017', '601318', '600036', '000333', '002475', '300750', '603259', '600809']
+const indicatorData = ref<any[]>([])
+const indColumns = ref<DataTableColumns>([])
+const indName = ref('')
+const selectedCode = ref('')
+const _lastKlineMkt = ref<Market>('CN')
 
-const qc: DataTableColumns = [
-  { title: '代码', key: 'code', width: 80 }, { title: '名称', key: 'name', width: 80 },
-  { title: '现价', key: 'curPrice', width: 70, render: (r:any) => r.curPrice?.toFixed(2) },
-  { title: 'PE', key: 'peTTM', width: 60, render: (r:any) => r.peTTM?.toFixed(1) },
-]
+const diagPlaceholder = computed(() =>
+  store.activeMarket === 'US' ? 'AAPL' : store.activeMarket === 'HK' ? '00700' : '600519')
+const mktLabel = computed(() =>
+  store.activeMarket === 'US' ? '美股' : store.activeMarket === 'HK' ? '港股' : 'A股')
+const mktTagType = computed(() =>
+  store.activeMarket === 'US' ? 'info' : store.activeMarket === 'HK' ? 'success' : 'warning')
+
+// ── Quote columns (wider columns for more data) ──────
+const quoteColumns = computed<DataTableColumns>(() => {
+  if (store.activeMarket === 'US') return [
+    { title: '代码', key: 'code', width: 75 },
+    { title: '名称', key: 'name', width: 100, ellipsis: { tooltip: true } },
+    { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
+    { title: '涨跌%', key: 'changePct', width: 85, render: (r: any) => {
+      const v = r.changePct; if (v == null) return '-'
+      return (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%'
+    }},
+    { title: 'PE', key: 'pe', width: 60, render: (r: any) => r.pe?.toFixed?.(1) ?? '-' },
+    { title: '52周高', key: 'high52w', width: 80, render: (r: any) => r.high52w?.toFixed?.(1) ?? '-' },
+    { title: '52周低', key: 'low52w', width: 80, render: (r: any) => r.low52w?.toFixed?.(1) ?? '-' },
+    { title: '市值', key: 'marketCap', width: 85, render: (r: any) => {
+      const v = r.marketCap; if (v == null) return '-'
+      const n = +v; if (n > 1e12) return (n/1e12).toFixed(2)+'T'
+      if (n > 1e9) return (n/1e9).toFixed(1)+'B'; return (n/1e8).toFixed(1)+'亿'
+    }},
+  ]
+  if (store.activeMarket === 'HK') return [
+    { title: '代码', key: 'code', width: 80 },
+    { title: '名称', key: 'name', width: 100, ellipsis: { tooltip: true } },
+    { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
+    { title: '涨跌%', key: 'changePct', width: 85, render: (r: any) => {
+      const v = r.changePct; if (v == null) return '-'
+      return (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%'
+    }},
+    { title: 'PE', key: 'pe', width: 60, render: (r: any) => r.pe?.toFixed?.(1) ?? '-' },
+    { title: '最高', key: 'high', width: 75, render: (r: any) => r.high?.toFixed?.(2) ?? '-' },
+    { title: '最低', key: 'low', width: 75, render: (r: any) => r.low?.toFixed?.(2) ?? '-' },
+    { title: '成交额', key: 'amount', width: 85, render: (r: any) => {
+      const v = r.amount; if (v == null) return '-'
+      return (+v/1e8).toFixed(1)+'亿'
+    }},
+  ]
+  return [
+    { title: '代码', key: 'code', width: 80 },
+    { title: '名称', key: 'name', width: 80 },
+    { title: '现价', key: 'curPrice', width: 75, render: (r: any) => r.curPrice?.toFixed(2) },
+    { title: '涨跌%', key: 'changePct', width: 80, render: (r: any) => {
+      const v = r.curPrice != null && r.lastClose != null
+        ? ((r.curPrice - r.lastClose) / r.lastClose * 100) : null
+      return v != null ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '-'
+    }},
+    { title: 'PE(TTM)', key: 'peTTM', width: 70, render: (r: any) => r.peTTM?.toFixed(1) ?? '-' },
+    { title: 'PB', key: 'pb', width: 60, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
+    { title: '市值(亿)', key: 'totalValue', width: 90, render: (r: any) => r.totalValue?.toFixed?.(0) ?? '-' },
+  ]
+})
+
 const sc: DataTableColumns = [
-  { title: '代码', key: 'code', width: 70 }, { title: '得分', key: 'score', width: 50, render: (r:any) => r.score?.toFixed(0) },
+  { title: '代码', key: 'code', width: 80 },
+  { title: '信号', key: 'screenerName', width: 90 },
+  { title: '得分', key: 'score', width: 55, render: (r: any) => r.score?.toFixed?.(0) },
   { title: '理由', key: 'reason', ellipsis: { tooltip: true } },
 ]
-const rp = (row: any) => ({ style: 'cursor:pointer', onClick: () => store.fetchKLine(row.code) })
-function decisionLabel(d: string) { return ({BUY:'买入',HOLD:'持有',SELL:'卖出'} as any)[d] || d }
 
-onMounted(() => store.fetchBatch(W))
-function refresh() { store.fetchBatch(W) }
-function collect() { store.collectData().then((r:any) => alert('采集: '+r.collected+' 条')) }
+// ── Row click → select stock, fetch K-line ──────────
+const rp = (row: any) => ({
+  style: 'cursor:pointer',
+  onClick: () => selectStock(row.code || row.ticker),
+})
+
+function rowCls(row: any) {
+  const code = row.code || row.ticker
+  return code === selectedCode.value ? 'row-selected' : ''
+}
+
+function selectStock(code: string) {
+  selectedCode.value = code
+  diagCode.value = code
+  _lastKlineMkt.value = store.activeMarket
+  store.fetchKLine(code)
+  store.diagnosis = null
+  indicatorData.value = []
+  indName.value = ''
+}
+
+function clearSelection() {
+  selectedCode.value = ''
+  store.kline = []
+  indicatorData.value = []
+  indName.value = ''
+}
+
+// ── Diagnosis ───────────────────────────────────────
+async function runDiagnosis(code: string) {
+  if (!code) return
+  // Auto-select stock for K-line context
+  selectStock(code)
+  await store.runDiagnosis(code)
+}
+
+function decisionLabel(d: string) { return ({ BUY: '买入', HOLD: '持有', SELL: '卖出' } as any)[d] || d }
+
+// ── Indicators ──────────────────────────────────────
+async function fetchIndicator(name: string) {
+  if (!selectedCode.value) return
+  indName.value = name
+  const m = _lastKlineMkt.value
+  const prefix = m === 'US' ? 'us' : 'hk'
+  try {
+    const r = await fetch(`http://localhost:8080/api/${prefix}/indicator/${selectedCode.value}/${name}`)
+    const json = await r.json()
+    indicatorData.value = json.data || []
+    if (json.data?.length) {
+      const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
+      indColumns.value = [
+        { title: '日期', key: 'date', width: 100 },
+        ...keys.map(k => ({ title: k, key: k, width: 80, render: (r: any) => {
+          const v = r[k]; return v != null ? (+v).toFixed?.(4) ?? v : '-'
+        }})),
+      ]
+    }
+  } catch (e) { console.error(e) }
+}
+
+onMounted(() => store.fetchQuotes('CN'))
+
+function refresh() { store.fetchQuotes() }
+function collect() { store.collectData().then((r: any) => alert('采集: ' + r.collected + ' 条')) }
 </script>
 
 <style>
-body { margin:0; background:#101014; color:#ccc; }
-.hdr { display:flex; align-items:center; justify-content:space-between; padding:0 12px; height:48px; }
-.hdr h2 { margin:0; font-size:15px; }
-.p12 { padding:12px; } .m12 { margin:12px; }
-.dbox { padding:16px; border-radius:8px; text-align:center; min-width:100px; }
-.dbox.BUY { background:#ef535022; border:1px solid #ef5350; }
-.dbox.HOLD { background:#f0a02022; border:1px solid #f0a020; }
-.dbox.SELL { background:#26a69a22; border:1px solid #26a69a; }
-.dl { font-size:24px; font-weight:bold; }
-.BUY .dl { color:#ef5350; } .HOLD .dl { color:#f0a020; } .SELL .dl { color:#26a69a; }
-.dc { font-size:13px; color:#999; margin-top:4px; }
-.reason { margin:0; line-height:1.6; font-size:14px; }
-.debate { font-size:13px; white-space:pre-wrap; margin:0; }
+body { margin: 0; background: #101014; color: #ccc; }
+.app { min-height: 100vh; }
+
+/* ── Header ─────────────────────────────── */
+.hdr { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; height: 52px; }
+.hdr-l { display: flex; align-items: center; gap: 8px; }
+.hdr h2 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; }
+.hdr-tabs { margin-left: 8px; }
+.selected-badge { font-size: 12px; color: #a0a0e0; background: #a0a0e015; padding: 2px 8px; border-radius: 10px; }
+
+/* ── Main grid: wider left panel ────────── */
+.main-grid { display: grid; grid-template-columns: minmax(460px, 1fr) minmax(420px, 1.4fr); gap: 12px; padding: 12px; height: calc(100vh - 52px); }
+.left-panel { min-width: 0; overflow: hidden; }
+.right-panel { min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.card-full { height: 100%; }
+.card-full .n-card__content { padding: 0; }
+
+/* ── Row selection highlight ────────────── */
+:deep(.row-selected td) { background: #a0a0e010 !important; }
+
+/* ── Diagnosis ──────────────────────────── */
+.diag-header { display: flex; align-items: center; gap: 8px; }
+.diag-title { font-size: 14px; font-weight: 600; flex: 1; }
+.diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
+.dbox { padding: 12px 20px; border-radius: 10px; text-align: center; min-width: 90px; flex-shrink: 0; }
+.dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
+.dbox.HOLD { background: #f0a02018; border: 1px solid #f0a02040; }
+.dbox.SELL { background: #26a69a18; border: 1px solid #26a69a40; }
+.dl { font-size: 26px; font-weight: 700; }
+.BUY .dl { color: #ef5350; } .HOLD .dl { color: #f0a020; } .SELL .dl { color: #26a69a; }
+.dc { font-size: 12px; color: #888; margin-top: 2px; }
+.reason { margin: 0; line-height: 1.7; font-size: 13px; color: #bbb; flex: 1; }
+
+.analyst-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.analyst-summary { font-size: 13px; line-height: 1.5; color: #bbb; }
+.debate { font-size: 12px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
+
+/* ── Chart & indicators ─────────────────── */
+.chart-label { font-size: 12px; color: #a0a0e0; }
+.card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
 </style>

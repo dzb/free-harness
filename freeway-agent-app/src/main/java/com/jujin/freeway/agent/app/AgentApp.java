@@ -1,5 +1,6 @@
 package com.jujin.freeway.agent.app;
 
+import com.jujin.freeway.agent.data.GlobalQuoteModule;
 import com.jujin.freeway.agent.data.QuoteModule;
 import com.jujin.freeway.agent.diagnosis.DiagnosisModule;
 import com.jujin.freeway.boot.FreewayApp;
@@ -20,30 +21,33 @@ public class AgentApp {
         String deepModel = System.getProperty("LLM_DEEP_MODEL",
             System.getenv().getOrDefault("LLM_DEEP_MODEL", "deepseek-v4-pro"));
 
-        boolean llmReady = apiKey != null && !apiKey.isBlank()
-            && baseUrl != null && !baseUrl.isBlank()
-            && fastModel != null && !fastModel.isBlank()
-            && deepModel != null && !deepModel.isBlank();
-
-        var modules = llmReady
-            ? new com.jujin.freeway.ioc.Module2[]{
-                new HttpModule(), new QuoteModule(),
-                new DiagnosisModule(apiKey, baseUrl, fastModel, deepModel)
-              }
-            : new com.jujin.freeway.ioc.Module2[]{
-                new HttpModule(), new QuoteModule()
-              };
+        var modules = new com.jujin.freeway.ioc.Module2[]{
+            new HttpModule(), new QuoteModule(), new GlobalQuoteModule(),
+            new DiagnosisModule(apiKey, baseUrl, fastModel, deepModel)
+        };
 
         try (var runtime = FreewayApp.run(args, modules)) {
             System.out.println("Freeway Agent started on http://localhost:8080");
-            System.out.println("  GET /api/quote/:code           — 实时行情");
-            System.out.println("  GET /api/quote/:code/kline    — K线");
-            System.out.println("  GET /api/screen                — 选股信号");
-            System.out.println("  GET /api/diagnosis/:code      — AI诊股");
-            System.out.println("  GET /healthz                   — 健康检查");
-            if (!llmReady) {
-                System.out.println("  ⚠ LLM not configured — set LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
-            }
+            System.out.println("  A-share:");
+            System.out.println("    GET /api/quote/{code}             — 实时行情");
+            System.out.println("    GET /api/quote/{code}/kline       — K线");
+            System.out.println("    GET /api/screen                  — 选股信号");
+            System.out.println("    GET /api/diagnosis/{code}         — AI诊股");
+            System.out.println("  US:");
+            System.out.println("    GET /api/us/quote/{ticker}        — 美股行情");
+            System.out.println("    GET /api/us/watchlist            — 美股自选");
+            System.out.println("    GET /api/us/kline/{ticker}        — 美股K线");
+            System.out.println("    GET /api/us/diagnosis/{ticker}    — AI诊股");
+            System.out.println("    GET /api/us/indicator/{ticker}/{name} — 技术指标");
+            System.out.println("  HK:");
+            System.out.println("    GET /api/hk/quote/{code}          — 港股行情");
+            System.out.println("    GET /api/hk/watchlist            — 港股自选");
+            System.out.println("    GET /api/hk/kline/{code}          — 港股K线");
+            System.out.println("    GET /api/hk/diagnosis/{code}     — AI诊股");
+            System.out.println("    GET /api/hk/indicator/{code}/{name}  — 技术指标");
+            System.out.println("  GET /healthz                       — 健康检查");
+            System.out.println("  LLM diagnosis: " + (apiKey != null && !apiKey.isBlank()
+                ? "enabled (CN/US/HK)" : "disabled — set LLM_API_KEY to enable"));
             Thread.currentThread().join();
         }
     }

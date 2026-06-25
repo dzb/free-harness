@@ -1,18 +1,31 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+<?xml version="1.0" encoding="UTF-8" ?>
+<project
+    xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+>
     <modelVersion>4.0.0</modelVersion>
-    <parent><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-parent</artifactId><version>1.2.2-SNAPSHOT</version></parent>
+    <parent><groupId>com.jujin8.freeway</groupId><artifactId
+        >freeway-agent-parent</artifactId><version
+        >1.2.2-SNAPSHOT</version></parent>
     <artifactId>freeway-agent-diagnosis</artifactId>
     <name>Freeway :: Agent :: Diagnosis</name>
-    <description>Multi-analyst stock diagnosis engine — LLM-powered analysis with Freeway data</description>
+    <description
+    >Multi-analyst stock diagnosis engine — LLM-powered analysis with Freeway data</description>
     <dependencies>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
-        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId
+            >freeway-ioc</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId
+            >freeway-http</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId
+            >freeway-commons</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId
+            >freeway-agent-data</artifactId><version
+            >${project.version}</version></dependency>
+        <dependency><groupId>org.slf4j</groupId><artifactId
+            >slf4j-api</artifactId></dependency>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId
+            >junit-jupiter</artifactId><version>${junit.version}</version><scope
+            >test</scope></dependency>
     </dependencies>
 </project>

@@ -52,7 +52,7 @@ public final class QuoteModule implements Module2 {
 
         // ── REST: Quoting ───────────────────────────────────────
         b.contribute(Route.class)
-            .add(Route.get("/api/quote/:code", ctx ->
+            .add(Route.get("/api/quote/{code}", ctx ->
                 ctx.sendJson(200, svc.snapshot(ctx.pathVar("code")))));
 
         b.contribute(Route.class)
