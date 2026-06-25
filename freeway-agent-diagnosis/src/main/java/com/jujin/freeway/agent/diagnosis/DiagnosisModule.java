@@ -20,29 +20,21 @@ public final class DiagnosisModule implements Module2 {
 
     @Override
     public void bind(Binder b) {
-        b.bind(LlmClient.class).to(c -> new LlmClient(apiKey, baseUrl, fastModel));
-        b.bind(DiagnosisGraph.class).to(c -> new DiagnosisGraph(
-            c.get(LlmClient.class),
-            c.get(LlmClient.class),  // same client, different model handled by DiagnGraph
+        var fastLlm = new LlmClient(apiKey, baseUrl, fastModel);
+        var deepLlm = new LlmClient(apiKey, baseUrl, deepModel);
+        var graph = new DiagnosisGraph(fastLlm, deepLlm,
             new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient()),
-            new BaiduKLineClient()
-        ));
+            new BaiduKLineClient());
 
-        var graph = new DiagnosisGraph(
-            new LlmClient(apiKey, baseUrl, fastModel),
-            new LlmClient(apiKey, baseUrl, deepModel),
-            new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient()),
-            new BaiduKLineClient()
-        );
+        b.bind(LlmClient.class).to(c -> fastLlm);
+        b.bind(DiagnosisGraph.class).to(c -> graph);
 
-        // REST: Run diagnosis
         b.contribute(Route.class)
             .add(Route.get("/api/diagnosis/:code", ctx -> {
                 var result = graph.diagnose(ctx.pathVar("code"));
                 ctx.sendJson(200, result);
             }));
 
-        // REST: Quick health check for LLM connectivity
         b.contribute(Route.class)
             .add(Route.get("/api/diagnosis/health", ctx -> {
                 ctx.sendJson(200, Map.of("diagnosis", "ready", "llm", "configured"));
