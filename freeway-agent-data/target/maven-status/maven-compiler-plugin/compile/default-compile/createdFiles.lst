@@ -1,0 +1,11 @@
+com/jujin/freeway/agent/data/QuoteService.class
+com/jujin/freeway/agent/data/TickerNormalizer.class
+com/jujin/freeway/agent/data/QuoteModule$1.class
+com/jujin/freeway/agent/data/MootdxClient.class
+com/jujin/freeway/agent/data/MootdxClient$Period.class
+com/jujin/freeway/agent/data/TencentQuoteClient.class
+com/jujin/freeway/agent/data/QuoteModule.class
+com/jujin/freeway/agent/data/QuoteController.class
+com/jujin/freeway/agent/data/MootdxClient$KLineEntry.class
+com/jujin/freeway/agent/data/QuoteServiceImpl.class
+com/jujin/freeway/agent/data/StockQuote.class

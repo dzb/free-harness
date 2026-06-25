@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.jujin8.freeway</groupId>
+        <artifactId>freeway-agent-parent</artifactId>
+        <version>1.2.2-SNAPSHOT</version>
+    </parent>
+    <artifactId>freeway-agent-app</artifactId>
+    <name>Freeway :: Agent :: App</name>
+    <description>Freeway Agent bootstrap application</description>
+    <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-boot</artifactId></dependency>
+    </dependencies>
+</project>
