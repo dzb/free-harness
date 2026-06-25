@@ -7,27 +7,17 @@ import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 
-/**
- * TCP 7709 client for mootdx / 通达信 binary quote protocol.
- * <p>
- * Supports: daily K-line (日线), weekly (周线), monthly (月线),
- * five-level order book (五档盘口), and minute data.
- * <p>
- * Server fallback built in — probes TCP reachability and selects
- * the first available server, matching a-stock-data's tdx_client().
- */
 public final class MootdxClient {
 
     private static final int PORT = 7709;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(8);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
-    // Verified server list (2026-06), ordered by latency
     private static final String[][] SERVERS = {
         {"119.97.185.59"}, {"124.70.133.119"}, {"116.205.183.150"},
         {"123.60.73.44"},  {"116.205.163.254"}, {"121.36.225.169"},
@@ -35,121 +25,179 @@ public final class MootdxClient {
         {"124.71.187.122"},
     };
 
-    public MootdxClient() {}
+    private static final byte[] SETUP1 = hexToBytes("0c0218930001030003000d0001");
+    private static final byte[] SETUP2 = hexToBytes("0c0218940001030003000d0002");
+    private static final byte[] SETUP3 = hexToBytes(
+        "0c031899000120002000db0fd5d0c9ccd6a4a8af0000008fc22540130000d500c9ccbdf0d7ea00000002");
 
-    /** Returns the first reachable server address. */
-    private InetSocketAddress findServer() throws IOException {
-        List<IOException> errors = new ArrayList<>();
-        for (String[] s : SERVERS) {
-            try {
-                var addr = new InetSocketAddress(s[0], PORT);
-                try (var sock = new Socket()) {
-                    sock.connect(addr, (int) CONNECT_TIMEOUT.toMillis());
-                }
-                return addr;
-            } catch (IOException e) {
-                errors.add(e);
-            }
-        }
-        throw new IOException("All mootdx servers unreachable: " + errors);
-    }
-
-    // ── Public API ────────────────────────────────────────────────
-
-    /** K-line period. */
-    public enum Period { DAILY(0), WEEKLY(1), MONTHLY(2);
+    public enum Period {
+        DAILY(9), WEEKLY(5), MONTHLY(6);
         final int code; Period(int c) { this.code = c; }
     }
 
     public record KLineEntry(LocalDate date, BigDecimal open, BigDecimal high,
                              BigDecimal low, BigDecimal close, long volume, BigDecimal amount) {}
 
-    /** Fetch K-line data for a single stock. */
     public List<KLineEntry> kline(String code, Period period, int count) throws IOException {
         return kline(List.of(code), period, count).getOrDefault(code, List.of());
     }
 
-    /** Fetch K-line for multiple stocks in one request. */
-    public Map<String, List<KLineEntry>> kline(List<String> codes, Period period, int count) throws IOException {
+    public Map<String, List<KLineEntry>> kline(List<String> codes, Period period, int count)
+            throws IOException {
         var addr = findServer();
+        Map<String, List<KLineEntry>> results = new LinkedHashMap<>();
         try (var sock = new Socket()) {
             sock.setSoTimeout((int) READ_TIMEOUT.toMillis());
             sock.connect(addr, (int) CONNECT_TIMEOUT.toMillis());
-
             var out = sock.getOutputStream();
-            var in = new DataInputStream(new BufferedInputStream(sock.getInputStream()));
+            var in = sock.getInputStream();
+
+            // Handshake
+            out.write(SETUP1); out.flush(); drain(in);
+            out.write(SETUP2); out.flush(); drain(in);
+            out.write(SETUP3); out.flush(); drain(in);
 
             for (String code : codes) {
-                byte[] req = buildKLineRequest(code, period.code, count);
-                out.write(req);
+                out.write(buildRequest(code, period.code, 0, count));
                 out.flush();
+                results.put(code, readBars(in, period));
             }
-
-            Map<String, List<KLineEntry>> results = new LinkedHashMap<>();
-            for (String code : codes) {
-                results.put(code, readKLineResponse(in));
-            }
-            return results;
         }
+        return results;
     }
 
-    // ── Protocol ──────────────────────────────────────────────────
-
-    private byte[] buildKLineRequest(String code, int period, int count) {
-        // 通达信请求格式：header(0x0c) + packet(0x01 序列) + market + code + period + offset + count
+    private static byte[] buildRequest(String code, int category, int start, int count) {
         int market = code.startsWith("6") || code.startsWith("9") ? 1 : 0;
-        ByteBuffer buf = ByteBuffer.allocate(22).order(ByteOrder.LITTLE_ENDIAN);
-        buf.put((byte) 0x0c);           // type
-        buf.put((byte) 0x01);           // packet
-        buf.putShort((short) 0x01);     // seq
-        buf.put((byte) market);         // 0=深圳, 1=上海
-        byte[] codeBytes = code.getBytes();
-        buf.put(codeBytes, 0, Math.min(codeBytes.length, 6));
-        buf.position(10);               // pad to offset 10
-        buf.put((byte) period);         // K线周期
-        buf.putShort((short) 0);        // offset
-        buf.putShort((short) count);    // 请求条数
-        buf.flip();
-
-        // Prefix with 2-byte big-endian length
-        int len = buf.remaining();
-        ByteBuffer framed = ByteBuffer.allocate(2 + len).order(ByteOrder.BIG_ENDIAN);
-        framed.putShort((short) len);
-        framed.put(buf);
-        return framed.array();
+        byte[] cb = new byte[6];
+        byte[] raw = code.getBytes();
+        System.arraycopy(raw, 0, cb, 0, Math.min(raw.length, 6));
+        ByteBuffer b = ByteBuffer.allocate(38).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) 0x010C); b.putInt(0x01016408);
+        b.putShort((short) 0x001C); b.putShort((short) 0x001C); b.putShort((short) 0x052D);
+        b.putShort((short) market); b.put(cb); b.putShort((short) category); b.putShort((short) 1);
+        b.putShort((short) start); b.putShort((short) count);
+        b.putInt(0); b.putInt(0); b.putShort((short) 0);
+        return b.array();
     }
 
-    private List<KLineEntry> readKLineResponse(DataInputStream in) throws IOException {
-        // Skip frame length (2 bytes)
-        in.readShort();
-        int count = Short.toUnsignedInt(in.readShort());
+    private static void drain(InputStream in) throws IOException {
+        byte[] hdr = readFully(in, 16);
+        ByteBuffer hb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN);
+        hb.getInt(); hb.getInt(); hb.getInt();
+        int zs = Short.toUnsignedInt(hb.getShort());
+        if (zs > 0) readFully(in, zs);
+    }
 
-        List<KLineEntry> entries = new ArrayList<>(count);
-        for (int i = 0; i < count && i < 800; i++) {
-            int year = Short.toUnsignedInt(in.readShort());
-            int month = in.readUnsignedByte();
-            int day = in.readUnsignedByte();
-            // 4 bytes per price/money field × 6 fields
-            byte[] priceBuf = new byte[24];
-            in.readFully(priceBuf);
-            ByteBuffer pb = ByteBuffer.wrap(priceBuf).order(ByteOrder.LITTLE_ENDIAN);
-            double open = (double) pb.getInt() / 100.0;
-            double high = (double) pb.getInt() / 100.0;
-            double low  = (double) pb.getInt() / 100.0;
-            double close = (double) pb.getInt() / 100.0;
-            long volume = Integer.toUnsignedLong(pb.getInt());
-            double amount = (double) pb.getInt();
+    private static List<KLineEntry> readBars(InputStream in, Period period) throws IOException {
+        byte[] hdr = readFully(in, 16);
+        ByteBuffer hb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN);
+        hb.getInt(); hb.getInt(); hb.getInt();
+        int zipSize = Short.toUnsignedInt(hb.getShort());
+        int unzipSize = Short.toUnsignedInt(hb.getShort());
+        byte[] body = readFully(in, zipSize);
+        if (zipSize != unzipSize) {
+            try {
+                Inflater inf = new Inflater();
+                inf.setInput(body);
+                byte[] tmp = new byte[unzipSize];
+                int r = inf.inflate(tmp);
+                body = Arrays.copyOf(tmp, r);
+                inf.end();
+            } catch (DataFormatException e) { throw new IOException(e); }
+        }
+        return parseBars(body);
+    }
+
+    /**
+     * Parses the decompressed bar response body.
+     * Matches tdxpy's parser/std/get_security_bars.py exactly.
+     */
+    static List<KLineEntry> parseBars(byte[] data) {
+        ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int count = Short.toUnsignedInt(buf.getShort());
+        if (count == 0) return List.of();
+
+        List<KLineEntry> entries = new ArrayList<>(Math.min(count, 800));
+        int preDiffBase = 0;
+
+        for (int i = 0; i < count; i++) {
+            // Date: 4 bytes, YYYYMMDD integer (daily/weekly/monthly K-line)
+            int zipDay = buf.getInt();
+            int year  = zipDay / 10000;
+            int month = (zipDay % 10000) / 100;
+            int day   = zipDay % 100;
+
+            // Prices: encoded as variable-length signed diffs (UTF-8-like)
+            int priceOpenDiff  = readPrice(buf);
+            int priceCloseDiff = readPrice(buf);
+            int priceHighDiff  = readPrice(buf);
+            int priceLowDiff   = readPrice(buf);
+
+            // Volume + Amount: unsigned 32-bit
+            long volume = Integer.toUnsignedLong(buf.getInt());
+            long amount = Integer.toUnsignedLong(buf.getInt());
+
+            // Decode diff → absolute price (×1000)
+            double open  = (preDiffBase + priceOpenDiff) / 1000.0;
+            priceOpenDiff += preDiffBase;
+            double close = (priceOpenDiff + priceCloseDiff) / 1000.0;
+            double high  = (priceOpenDiff + priceHighDiff) / 1000.0;
+            double low   = (priceOpenDiff + priceLowDiff) / 1000.0;
+            preDiffBase  = priceOpenDiff + priceCloseDiff;
 
             entries.add(new KLineEntry(
                 LocalDate.of(year, month, day),
-                new BigDecimal(String.format("%.2f", open)),
-                new BigDecimal(String.format("%.2f", high)),
-                new BigDecimal(String.format("%.2f", low)),
-                new BigDecimal(String.format("%.2f", close)),
-                volume,
-                new BigDecimal(String.format("%.0f", amount))
+                bd(open), bd(high), bd(low), bd(close), volume, bd(amount)
             ));
         }
         return List.copyOf(entries);
+    }
+
+    /**
+     * TDX variable-length signed integer encoding (UTF-8-like).
+     * Matches tdxpy.helper.get_price exactly.
+     */
+    private static int readPrice(ByteBuffer data) {
+        int bdata = data.get() & 0xFF;
+        int intData = bdata & 0x3F;
+        boolean sign = (bdata & 0x40) != 0;
+        int posByte = 6;
+
+        if ((bdata & 0x80) != 0) {
+            while (true) {
+                bdata = data.get() & 0xFF;
+                intData += (bdata & 0x7F) << posByte;
+                posByte += 7;
+                if ((bdata & 0x80) == 0) break;
+            }
+        }
+        return sign ? -intData : intData;
+    }
+
+    private static BigDecimal bd(double v) { return new BigDecimal(String.format("%.2f", v)); }
+    private static BigDecimal bd(long v)   { return new BigDecimal(v); }
+
+    private static byte[] readFully(InputStream in, int len) throws IOException {
+        byte[] b = new byte[len]; int off = 0;
+        while (off < len) { int n = in.read(b, off, len-off); if (n<0) throw new EOFException(); off += n; }
+        return b;
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        hex = hex.replaceAll("\\s", "");
+        byte[] b = new byte[hex.length()/2];
+        for (int i=0;i<b.length;i++) b[i] = (byte) Integer.parseInt(hex.substring(i*2,i*2+2), 16);
+        return b;
+    }
+
+    private InetSocketAddress findServer() throws IOException {
+        List<IOException> es = new ArrayList<>();
+        for (String[] s : SERVERS) {
+            try { var a = new InetSocketAddress(s[0], PORT);
+                  try (var sk = new Socket()) { sk.connect(a, (int) CONNECT_TIMEOUT.toMillis()); }
+                  return a; }
+            catch (IOException e) { es.add(e); }
+        }
+        throw new IOException("All mootdx servers unreachable: " + es);
     }
 }
