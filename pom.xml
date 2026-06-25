@@ -59,6 +59,7 @@
 
     <modules>
         <module>freeway-agent-data</module>
+        <module>freeway-agent-diagnosis</module>
         <module>freeway-agent-app</module>
     </modules>
 </project>

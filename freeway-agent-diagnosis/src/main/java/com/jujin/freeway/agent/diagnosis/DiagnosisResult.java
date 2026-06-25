@@ -1,0 +1,15 @@
+package com.jujin.freeway.agent.diagnosis;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/** Structured output from the diagnosis pipeline. */
+public record DiagnosisResult(
+    String ticker, String tickerName, String date,
+    Decision decision, BigDecimal confidence, String reasoning,
+    List<AnalystReport> analystReports, String debateSummary
+) {
+    public enum Decision { BUY, HOLD, SELL }
+
+    public record AnalystReport(String role, String summary, String sentiment) {}
+}

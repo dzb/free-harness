@@ -13,6 +13,7 @@
     <description>Freeway Agent bootstrap application</description>
     <dependencies>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-diagnosis</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-boot</artifactId></dependency>
     </dependencies>
 </project>
