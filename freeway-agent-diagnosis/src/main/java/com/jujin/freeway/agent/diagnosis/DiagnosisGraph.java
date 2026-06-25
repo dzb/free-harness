@@ -1,7 +1,9 @@
 package com.jujin.freeway.agent.diagnosis;
 
-import com.jujin.freeway.agent.data.*;
-import com.jujin.freeway.agent.data.db.KLineRepository;
+import com.jujin.freeway.agent.data.BaiduKLineClient;
+import com.jujin.freeway.agent.data.QuoteService;
+import com.jujin.freeway.agent.data.StockQuote;
+import com.jujin.freeway.agent.data.TickerNormalizer;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.agent.diagnosis.DiagnosisResult.Decision;
 
@@ -11,7 +13,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.*;
+import java.util.List;
 
 /**
  * Multi-step stock diagnosis state machine.

@@ -1,6 +1,9 @@
 package com.jujin.freeway.agent.diagnosis;
 
-import com.jujin.freeway.agent.data.*;
+import com.jujin.freeway.agent.data.BaiduKLineClient;
+import com.jujin.freeway.agent.data.MootdxClient;
+import com.jujin.freeway.agent.data.QuoteServiceImpl;
+import com.jujin.freeway.agent.data.TencentQuoteClient;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Module2;

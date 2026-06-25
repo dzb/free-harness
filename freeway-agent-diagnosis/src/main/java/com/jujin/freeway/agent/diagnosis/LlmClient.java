@@ -10,7 +10,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Minimal LLM client for DeepSeek/OpenAI-compatible API.
@@ -28,12 +31,7 @@ public final class LlmClient {
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     }
 
-    /** Send a prompt and get the text response. */
-    public String chat(String systemPrompt, String userMessage) throws IOException, InterruptedException {
-        return chatRaw(systemPrompt, userMessage, null).getString("content");
-    }
-
-    /** Send a prompt and extract a JSON field from the structured response. */
+    /** Send a prompt and extract JSON from the structured response. */
     public JsonObject chatStructured(String systemPrompt, String userMessage) throws IOException, InterruptedException {
         String raw = chatRaw(systemPrompt, userMessage, "json_object").getString("content");
         if (raw == null) return JsonUtils.parseObject("{}");
