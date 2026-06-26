@@ -21,7 +21,9 @@ public record DiagnosisEvent(
                                        String sentiment, String summary) {
         return new DiagnosisEvent(node, "done", label, "",
             progress, Map.of("sentiment", sentiment,
-                "summary", summary != null ? summary : ""));
+                "summary", summary != null && summary.length() > 80
+                    ? summary.substring(0, 80) + "..."
+                    : (summary != null ? summary : "")));
     }
 
     public static DiagnosisEvent error(String node, String label, int progress, String err) {

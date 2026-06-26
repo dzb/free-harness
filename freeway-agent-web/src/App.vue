@@ -83,8 +83,8 @@
                           <span v-if="s.status==='done' && s.summary" class="node-summary"
                             :class="{expanded: expandedNodes.has(s.label)}"
                             @click="() => expandedNodes.has(s.label) ? expandedNodes.delete(s.label) : expandedNodes.add(s.label)">
-                            {{ expandedNodes.has(s.label) ? s.summary : (s.summary.length > 200 ? s.summary.slice(0,200)+'…' : s.summary) }}
-                            <span class="expand-toggle">{{ expandedNodes.has(s.label) ? ' [收起]' : (s.summary.length > 200 ? ' [展开]' : '') }}</span>
+                            {{ expandedNodes.has(s.label) ? s.summary : (s.summary.length > 80 ? s.summary.slice(0,80)+'…' : s.summary) }}
+                            <span class="expand-toggle">{{ expandedNodes.has(s.label) ? ' [收起]' : (s.summary.length > 80 ? ' [展开]' : '') }}</span>
                           </span>
                         </div>
                       </div>
