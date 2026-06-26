@@ -73,16 +73,12 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   // ── Diagnosis ─────────────────────────────────────────
-  const ALL_STAGES = [
-    '数据采集','技术分析','基本面分析','情绪分析','新闻分析',
-    '政策分析','解禁监控','游资追踪','研报综合','多方辩论','空方辩论','投资决策'
-  ]
 
   async function runDiagnosis(code: string) {
     diagLoading.value = true
     diagProgress.value = 0
     diagLabel.value = '启动中...'
-    diagStages.value = ALL_STAGES.map(s => ({label:s, status:'pending', progress:0}))
+    diagStages.value = [] // SSE events populate dynamically
     try {
       const m = activeMarket.value
       let streamUrl: string
