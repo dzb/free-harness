@@ -80,7 +80,12 @@
                           <span class="node-label">{{ s.label }}</span>
                           <span v-if="s.sentiment==='bullish'" class="node-tag up">看多</span>
                           <span v-else-if="s.sentiment==='bearish'" class="node-tag down">看空</span>
-                          <span v-if="s.status==='done' && s.summary" class="node-summary">{{ s.summary }}</span>
+                          <span v-if="s.status==='done' && s.summary" class="node-summary"
+                            :class="{expanded: expandedNodes.has(s.label)}"
+                            @click="() => expandedNodes.has(s.label) ? expandedNodes.delete(s.label) : expandedNodes.add(s.label)">
+                            {{ expandedNodes.has(s.label) ? s.summary : (s.summary.length > 200 ? s.summary.slice(0,200)+'…' : s.summary) }}
+                            <span class="expand-toggle">{{ expandedNodes.has(s.label) ? ' [收起]' : (s.summary.length > 200 ? ' [展开]' : '') }}</span>
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -192,7 +197,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { darkTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
   NCollapseItem, NTabs, NTab, NEmpty } from 'naive-ui'
@@ -208,6 +213,7 @@ const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
 const selectedCode = ref('')
 const _lastKlineMkt = ref<Market>('CN')
+const expandedNodes = reactive(new Set<string>())
 
 // Canonical order for sorting stages within each phase
 const STAGE_ORDER: Record<string, number> = {
@@ -456,8 +462,8 @@ body { margin: 0; background: #101014; color: #ccc; }
 .phase-node .node-tag.up { color: #ef5350; background: #ef535015; }
 .phase-node .node-tag.down { color: #26a69a; background: #26a69a15; }
 .phase-node .node-summary { font-size: 12px; color: #999; width: 100%; margin-left: 18px; line-height: 1.5;
-  max-height: 4.5em; overflow: hidden; cursor: pointer; }
-.phase-node .node-summary:hover { max-height: none; }
+  white-space: pre-wrap; cursor: pointer; }
+.phase-node .node-summary .expand-toggle { font-size: 11px; color: #2080f0; white-space: nowrap; }
 
 .phase-analysts { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .analyst-badge { display: flex; align-items: center; gap: 4px; font-size: 12px;
