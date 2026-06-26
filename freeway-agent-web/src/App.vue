@@ -96,8 +96,8 @@
                   <div style="font-size:12px;color:#888;margin-bottom:6px;font-weight:600">日K线图 · {{ store.kline.length }} 条</div>
                   <KLineChart :data="store.kline" />
                 </div>
-                <div v-else-if="store.diagLoading" style="margin-top:8px;font-size:11px;color:#555">
-                  ⏳ 加载K线数据...
+                <div v-else style="margin-top:8px;font-size:11px;color:#555">
+                  K线数据未加载
                 </div>
               </NCard>
 
@@ -371,12 +371,17 @@ function clearSelection() {
 }
 
 // ── Diagnosis ───────────────────────────────────────
+function marketFromCode(code: string): Market {
+  if (/^\d{5}$/.test(code) && code.startsWith('0')) return 'HK'
+  if (/^[A-Z]{1,5}$/.test(code.toUpperCase())) return 'US'
+  return 'CN'
+}
+
 async function runDiagnosis(code: string) {
   if (!code) return
+  const mkt = marketFromCode(code)
   selectStock(code)
-  try {
-    await store.fetchKLine(code, store.activeMarket)
-  } catch (e) { console.error('K-line fetch failed', e) }
+  try { await store.fetchKLine(code, mkt) } catch (_: any) {}
   await store.runDiagnosis(code)
 }
 
