@@ -1,12 +1,15 @@
 package com.jujin.freeway.agent.diagnosis;
 
 import com.jujin.freeway.agent.data.*;
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.route.Route;
+import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Module2;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class DiagnosisModule implements Module2 {
@@ -56,9 +59,11 @@ public final class DiagnosisModule implements Module2 {
 
         var fastLlm = new LlmClient(apiKey, baseUrl, fastModel);
         var deepLlm = new LlmClient(apiKey, baseUrl, deepModel);
+        var newsClient = new NewsClient();
+        var fundFlowClient = new FundFlowClient();
         var graph = new DiagnosisGraph(fastLlm, deepLlm,
             new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient()),
-            new BaiduKLineClient());
+            new BaiduKLineClient(), newsClient, fundFlowClient);
 
         b.bind(LlmClient.class).to(c -> fastLlm);
         b.bind(DiagnosisGraph.class).to(c -> graph);
@@ -83,6 +88,47 @@ public final class DiagnosisModule implements Module2 {
                 var result = graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
                 ctx.sendJson(200, result);
             }));
+
+        // ── SSE streaming diagnosis ─────────────────────────────
+        var sseRoutes = b.contribute(Route.class);
+        sseRoutes.add(Route.get("/api/diagnosis/{code}/stream", ctx -> {
+            try (var emitter = ctx.sse()) {
+                graph.diagnose(decode(ctx.pathVar("code")), Market.CN, event -> {
+                    synchronized (emitter) {
+                        try { emitter.send(JsonUtils.stringify(toMap(event))); } catch (Exception ignored) {}
+                    }
+                });
+            }
+        }));
+        sseRoutes.add(Route.get("/api/us/diagnosis/{ticker}/stream", ctx -> {
+            try (var emitter = ctx.sse()) {
+                graph.diagnose(decode(ctx.pathVar("ticker")), Market.US, event -> {
+                    synchronized (emitter) {
+                        try { emitter.send(JsonUtils.stringify(toMap(event))); } catch (Exception ignored) {}
+                    }
+                });
+            }
+        }));
+        sseRoutes.add(Route.get("/api/hk/diagnosis/{code}/stream", ctx -> {
+            try (var emitter = ctx.sse()) {
+                graph.diagnose(decode(ctx.pathVar("code")), Market.HK, event -> {
+                    synchronized (emitter) {
+                        try { emitter.send(JsonUtils.stringify(toMap(event))); } catch (Exception ignored) {}
+                    }
+                });
+            }
+        }));
+    }
+
+    private static Map<String, Object> toMap(DiagnosisEvent e) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("node", e.node());
+        m.put("status", e.status());
+        m.put("label", e.label());
+        m.put("message", e.message());
+        m.put("progress", e.progress());
+        if (e.extra() != null && !e.extra().isEmpty()) m.put("extra", e.extra());
+        return m;
     }
 
     private static String decode(String s) {

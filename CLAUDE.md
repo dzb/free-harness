@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Build & Run
+### Build & Run
 
 ```bash
 # Java backend (Maven multi-module)
@@ -12,17 +12,22 @@ mvn -pl freeway-agent-app exec:java -Dexec.mainClass=com.jujin.freeway.agent.app
 mvn -pl freeway-agent-app package -DskipTests
 java -jar freeway-agent-app/target/freeway-agent-app-*.jar
 
-# Frontend dev server (from freeway-agent-web/)
-cd freeway-agent-web && npm run dev
+# Frontend — install, dev, build
+cd freeway-agent-web && npm install
+cd freeway-agent-web && npm run dev          # Vite dev server on :3000
+cd freeway-agent-web && npm run build        # vue-tsc type-check + Vite build
+cd freeway-agent-web && npm run preview      # Preview production build
 
 # Run all tests
 mvn test
 
-# Run a single test class
+# Run a single test class (tests are in freeway-agent-data; diagnosis has none)
 mvn -pl freeway-agent-data test -Dtest=TencentQuoteClientTest
 ```
 
 The backend starts on `http://localhost:8080`. The frontend dev server runs on `http://localhost:3000` and proxies `/api` to the backend.
+
+**Test conventions:** All tests are real integration tests that hit live third-party APIs — no Mockito, no stubs. Tests instantiate concrete classes directly (no DI container). There are no tests in `freeway-agent-diagnosis`.
 
 ## Required Config
 
@@ -38,13 +43,13 @@ The API is OpenAI-compatible, so any provider with that interface works (OpenAI,
 
 This is an **AI-powered multi-market stock analysis agent** (A-share, US, HK) built on the [Freeway](https://github.com/dzb/freeway) framework — a custom Java IoC/HTTP framework.
 
-### Maven Modules (dependency order)
+### Maven Modules (dependency order — compile in this sequence)
 
-| Module | Role |
-|---|---|
-| `freeway-agent-data` | Market data layer: quote clients (CN/US/HK), K-line DB, screeners, indicators |
-| `freeway-agent-diagnosis` | LLM-powered multi-step stock diagnosis pipeline |
-| `freeway-agent-app` | Entry point; assembles modules and starts the Freeway HTTP server |
+| Module | Role | Depends on |
+|---|---|---|
+| `freeway-agent-data` | Market data layer: quote clients (CN/US/HK), K-line DB, screeners, indicators | freeway-ioc, freeway-http, freeway-commons, H2 |
+| `freeway-agent-diagnosis` | LLM-powered multi-step stock diagnosis pipeline | freeway-agent-data, freeway-flow |
+| `freeway-agent-app` | Entry point; assembles modules and starts the Freeway HTTP server | freeway-agent-data, freeway-agent-diagnosis, freeway-boot |
 
 ### Freeway Framework Patterns
 
@@ -66,7 +71,9 @@ The project uses Freeway's **Module2** pattern for IoC wiring. Each module imple
 
 Also provides `toYahoo()`, `toSinaPrefix()`, `toTencent()` for external API symbol conversion.
 
-`GlobalQuote` is the unified multi-market quote record. Nullable fields for market-specific data (PE, PB, 52w range, market cap, etc.). Builder pattern for incremental construction from different sources.
+`GlobalQuote` is the unified multi-market quote record. Nullable fields for market-specific data (PE, PB, 52w range, market cap, etc.). Uses the **Builder pattern** for incremental construction — each data source (Sina, Tencent, Yahoo) populates the fields it has, and `build()` produces the final record.
+
+`TickerResolver` resolves Chinese stock names to codes (e.g., "贵州茅台" → "600519"). Has a seeded `ConcurrentHashMap` of 10 common names and fuzzy substring matching. Names resolved at runtime are cached. Used by `DiagnosisGraph` so the diagnosis endpoint accepts both codes and Chinese names.
 
 ### Data Layer (`freeway-agent-data`)
 
@@ -85,6 +92,10 @@ Also provides `toYahoo()`, `toSinaPrefix()`, `toTencent()` for external API symb
 
 **Technical indicators** (`indicator.IndicatorCalc`): Pure Java — MA, EMA, MACD, RSI, KDJ, Bollinger Bands. Works with any K-line source.
 
+**Static helper convention:** Every data client has private `bd(String)` (BigDecimal parser), `lng(String)` (long parser), and `nvl(T, T)` (null→default) helpers. These are copied per-class, not shared — follow this pattern when adding new clients. `NewsClient` uses Freeway's `CoercerDefault` for type-safe conversion (e.g. `LocalDate` → `String`).
+
+`NewsClient` fetches financial news for sentiment analysis. Multi-market: East Money JSONP search API (CN), Yahoo Finance RSS (US/HK). Zero auth required. Returns up to 10 `NewsArticle` records. Used by `DiagnosisGraph`'s sentiment analyst node.
+
 `QuoteService` is the unified facade for A-shares; `QuoteServiceImpl` delegates to the appropriate client.
 
 `KLineRepository` persists daily K-line to an **H2 file database** at `~/.freeway-agent/stockdb.mv.db` (auto-created). Multi-market schema: `(market, code, trade_date)` PK. Auto-migrates existing single-market DBs.
@@ -100,12 +111,29 @@ Also provides `toYahoo()`, `toSinaPrefix()`, `toTencent()` for external API symb
 
 ### Diagnosis Engine (`freeway-agent-diagnosis`)
 
-`DiagnosisGraph.diagnose(code)` runs a 5-step state machine:
-1. **Collect** — snapshot quote + 60-day K-line from Baidu
-2. **Analyst reports** — two parallel LLM calls (market/technical + fundamentals), using `fastLlm`
-3. **Research manager** — synthesizes analyst reports into a thesis, using `deepLlm`
-4. **Bull/Bear debate** — two fast LLM calls argue opposite sides of the thesis
-5. **Portfolio manager** — final BUY/HOLD/SELL decision with confidence, using `deepLlm`
+`DiagnosisGraph.diagnose(code, market)` runs a **freeway-flow DAG** with 7 analyst roles:
+
+```
+Start → Collect → Market → Fundamentals
+  → Sentiment → News → Policy → Lockup → HotMoney
+  → Manager → Bull → Bear → PM → End
+```
+
+The DAG is defined via `Graph.create("stock-diagnosis", spec -> ...)` with `FlowDriver`/`FlowEngine` evaluating it. Each node is a lambda resolved by `resolveTask(String name)`. `FlowContext` carries state between nodes.
+
+1. **Collect** — snapshot quote + 60-day K-line (Baidu for CN, Sina for US, Yahoo for HK)
+2. **Market analyst** (技术) — technical analysis from K-line data, using `fastLlm`
+3. **Fundamentals analyst** (基本面) — PE/PB/market cap analysis, using `fastLlm`
+4. **Sentiment analyst** (情绪) — retail sentiment from news, using `fastLlm` + `NewsClient`
+5. **News analyst** (新闻) — financial news classification with source credibility hierarchy, using `fastLlm` + `NewsClient`
+6. **Policy analyst** (政策) — five-layer A-share policy framework, using `fastLlm` + `NewsClient`
+7. **Lockup watcher** (解禁) — lockup expiry & insider reduction monitoring, using `fastLlm` + `NewsClient`
+8. **Hot money tracker** (游资) — capital flow & volume anomaly analysis, using `fastLlm` + `NewsClient`
+9. **Research manager** — synthesizes all 7 analyst reports into a thesis, using `deepLlm`
+10. **Bull/Bear debate** — two fast LLM calls argue opposite sides of the thesis
+11. **Portfolio manager** — final BUY/HOLD/SELL decision, using `deepLlm`
+
+**Known issue:** `AnalystPrompt` has market-aware methods (`marketAnalyst(Market)`, `fundamentalsAnalyst(Market)`) that produce market-specific prompts (US compares to S&P 500, HK considers AH premium, etc.), but `DiagnosisGraph.runAnalyst()` currently uses the CN-only constants `MARKET_ANALYST`/`FUNDAMENTALS_ANALYST`. The `market` variable is available in the flow context — it just needs to be wired through.
 
 `LlmClient` is a minimal OpenAI-compatible client (no SDK dependency). It sends `chat/completions` requests with `response_format: json_object` and extracts JSON from markdown code blocks if the model wraps them. All prompts (in Chinese) are defined in `AnalystPrompt`.
 
@@ -115,10 +143,12 @@ Also provides `toYahoo()`, `toSinaPrefix()`, `toTencent()` for external API symb
 
 Vue 3 + TypeScript + Vite. Key dependencies: **Naive UI** (component library), **lightweight-charts** (K-line chart), **Pinia** (state management).
 
-- `market.ts` Pinia store: market-aware API calls, activeMarket switching, separate watchlists per market
-- `KLineChart.vue`: renders candlestick + volume chart from the K-line data (reused across all markets)
-- `App.vue`: market tabs (A股/美股/港股), dynamic quote columns per market, technical indicator panel for US/HK, diagnosis with market fallback
-- Vite proxies `/api` to `localhost:8080`
+The entire UI lives in a **single `App.vue` component** (~317 lines) — there is no Vue Router. UI sections are shown/hidden via `v-if` bound to `store.activeMarket` and `store.diagnosis`. The two-column grid layout: data table (left) / K-line chart + indicators + diagnosis (right).
+
+- `market.ts` Pinia store: the **only store**. Manages `activeMarket`, per-market watchlists (10 stocks each, duplicated in both the store and Java code), and all API calls. API calls hardcode `http://localhost:8080/api` — Vite's proxy only applies in dev.
+- `KLineChart.vue`: renders candlestick + volume chart via lightweight-charts. Dark theme (`#1a1a2e` background). Accepts any `{date, open, high, low, close, volume}` array — market-agnostic.
+- `App.vue`: market tabs (A股/美股/港股), dynamic `NDataTable` columns per market, technical indicator panel for US/HK, diagnosis section. Column definitions differ per market (e.g., PE/PB for CN, market cap/52w for US/HK).
+- Vite proxies `/api` to `localhost:8080` (dev only; production needs its own reverse proxy)
 
 ### API Endpoints
 
@@ -141,6 +171,7 @@ Vue 3 + TypeScript + Vite. Key dependencies: **Naive UI** (component library), *
 | GET | `/api/us/watchlist` | Pre-configured US top 10 quotes |
 | GET | `/api/us/kline/:ticker?num=120` | Daily K-line from Sina |
 | GET | `/api/us/indicator/:ticker/:name` | Tech indicator (macd/rsi/kdj/boll/ma) |
+| GET | `/api/us/diagnosis/:ticker` | Full LLM diagnosis (tech + fundamentals + sentiment) |
 
 #### HK Stocks
 | Method | Path | Description |
@@ -150,6 +181,7 @@ Vue 3 + TypeScript + Vite. Key dependencies: **Naive UI** (component library), *
 | GET | `/api/hk/watchlist` | Pre-configured HK top 10 quotes |
 | GET | `/api/hk/kline/:code?range=6mo` | Daily K-line from Yahoo |
 | GET | `/api/hk/indicator/:code/:name` | Tech indicator (macd/rsi/kdj/boll/ma) |
+| GET | `/api/hk/diagnosis/:code` | Full LLM diagnosis (tech + fundamentals + sentiment) |
 
 #### Health
 | Method | Path | Description |

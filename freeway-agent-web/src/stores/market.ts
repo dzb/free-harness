@@ -9,6 +9,9 @@ export const useMarketStore = defineStore('market', () => {
   const signals = ref<any[]>([])
   const diagnosis = ref<any>(null)
   const diagLoading = ref(false)
+  const diagProgress = ref(0)
+  const diagLabel = ref('')
+  const diagStages = ref<{label:string, status:string, progress:number}[]>([])
   const loading = ref(false)
   const activeMarket = ref<Market>('CN')
   const apiBase = 'http://localhost:8080/api'
@@ -70,18 +73,64 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   // ── Diagnosis ─────────────────────────────────────────
+  const ALL_STAGES = [
+    '数据采集','技术分析','基本面分析','情绪分析','新闻分析',
+    '政策分析','解禁监控','游资追踪','研报综合','多方辩论','空方辩论','投资决策'
+  ]
+
   async function runDiagnosis(code: string) {
     diagLoading.value = true
-    diagnosis.value = null
+    diagProgress.value = 0
+    diagLabel.value = '启动中...'
+    diagStages.value = ALL_STAGES.map(s => ({label:s, status:'pending', progress:0}))
     try {
       const m = activeMarket.value
-      let endpoint: string
-      if (m === 'US') endpoint = `${apiBase}/us/diagnosis/${code}`
-      else if (m === 'HK') endpoint = `${apiBase}/hk/diagnosis/${code}`
-      else endpoint = `${apiBase}/diagnosis/${code}`
-      const r = await fetch(endpoint)
-      diagnosis.value = await r.json()
-    } finally { diagLoading.value = false }
+      let streamUrl: string
+      if (m === 'US') streamUrl = `${apiBase}/us/diagnosis/${code}/stream`
+      else if (m === 'HK') streamUrl = `${apiBase}/hk/diagnosis/${code}/stream`
+      else streamUrl = `${apiBase}/diagnosis/${code}/stream`
+      await new Promise<void>((resolve) => {
+        const es = new EventSource(streamUrl)
+        let received = false
+        es.onmessage = (e) => {
+          try {
+            const evt = JSON.parse(e.data)
+            diagProgress.value = evt.progress || 0
+            diagLabel.value = evt.label || ''
+            if (evt.node && evt.status) {
+              const idx = diagStages.value.findIndex(s => s.label === evt.label)
+              if (idx >= 0) {
+                diagStages.value[idx] = { label: evt.label, status: evt.status, progress: evt.progress }
+              }
+            }
+            if (evt.status === 'result' && evt.extra) {
+              received = true
+              diagnosis.value = {
+                ticker: evt.extra.ticker,
+                tickerName: evt.extra.tickerName,
+                date: evt.extra.date,
+                decision: evt.extra.decision,
+                confidence: parseFloat(evt.extra.confidence) || 0,
+                reasoning: evt.extra.reasoning,
+                analystReports: JSON.parse(evt.extra.analystReportsJson || '[]'),
+                debateSummary: evt.extra.debateSummary
+              }
+              es.close()
+              resolve()
+            }
+          } catch (_) {}
+        }
+        es.onerror = () => {
+          if (!received) resolve()
+          es.close()
+        }
+      })
+    } catch (_) {
+    } finally {
+      diagLoading.value = false
+      diagProgress.value = 0
+      diagLabel.value = ''
+    }
   }
 
   // ── Data collection ───────────────────────────────────
@@ -101,7 +150,8 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   return {
-    quotes, kline, signals, diagnosis, diagLoading, loading, activeMarket,
+    quotes, kline, signals, diagnosis, diagLoading, diagProgress, diagLabel, diagStages,
+    loading, activeMarket,
     fetchQuotes, fetchKLine, runScreener, runDiagnosis, collectData, switchMarket,
     CN_WATCHLIST, US_WATCHLIST, HK_WATCHLIST, watchlistFor,
   }

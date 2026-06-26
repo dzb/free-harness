@@ -20,7 +20,7 @@
             </span>
             <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
               @keyup.enter="runDiagnosis(diagCode)" />
-            <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" size="small" type="primary">
+            <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" :disabled="store.diagLoading" size="small" type="primary">
               诊股
             </NButton>
             <NButton @click="refresh" :loading="store.loading" size="small">刷新</NButton>
@@ -46,14 +46,56 @@
 
           <!-- Right: Detail panel -->
           <div class="right-panel">
-            <!-- ====== Diagnosis page ====== -->
-            <template v-if="store.diagnosis">
-              <NCard size="small" class="card-diagnosis">
+            <!-- ====== Diagnosis page (loading + result) ====== -->
+            <template v-if="store.diagnosis || store.diagLoading">
+              <!-- Progress card (shown during loading, collapsed after done) -->
+              <NCard v-if="store.diagLoading" size="small" class="card-diagnosis">
+                <template #header>
+                  <span style="font-weight:600">AI 诊股进度</span>
+                </template>
+                <div style="display:flex;align-items:flex-start;gap:24px">
+                  <div class="diag-circle" :style="{'--pct':store.diagProgress}">
+                    <span class="diag-circle-num">{{ store.diagProgress }}%</span>
+                  </div>
+                  <div style="flex:1">
+                    <!-- Sequential: Collect -->
+                    <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">
+                      <span v-if="(store.diagStages[0]||{}).status==='done'" class="diag-check">✓</span>
+                      <span v-else-if="(store.diagStages[0]||{}).status==='start'" class="diag-spin"></span>
+                      <span v-else style="width:12px;height:12px;border:2px solid #444;border-radius:50%;display:inline-block"></span>
+                      <span :style="{color:(store.diagStages[0]||{}).status==='done'?'#aaa':'#f0a020',fontSize:'13px'}">{{ (store.diagStages[0]||{}).label }}</span>
+                    </div>
+                    <div style="width:1px;height:8px;background:#444;margin-left:6px"></div>
+                    <!-- Parallel: 7 analysts grid -->
+                    <div style="display:flex;flex-wrap:wrap;gap:2px 14px;padding:4px 8px;border:1px dashed #333;border-radius:6px;margin:1px 0 1px 10px">
+                      <template v-for="s in store.diagStages.slice(1,8)" :key="s?.label">
+                        <span v-if="s.status==='done'" class="diag-check">✓</span>
+                        <span v-else-if="s.status==='start'" class="diag-spin"></span>
+                        <span v-else style="width:10px;height:10px;border:2px solid #444;border-radius:50%;display:inline-block;flex-shrink:0"></span>
+                        <span :style="{color:s.status==='done'?'#aaa':'#f0a020',fontSize:'12px',marginRight:'8px'}">{{ s.label }}</span>
+                      </template>
+                    </div>
+                    <div style="width:1px;height:8px;background:#444;margin-left:6px"></div>
+                    <!-- Sequential: Manager → Bull → Bear → PM -->
+                    <div style="display:flex;flex-direction:column;gap:2px">
+                      <div v-for="s in store.diagStages.slice(8)" :key="s?.label" style="display:flex;align-items:center;gap:6px">
+                        <span v-if="s.status==='done'" class="diag-check">✓</span>
+                        <span v-else-if="s.status==='start'" class="diag-spin"></span>
+                        <span v-else style="width:12px;height:12px;border:2px solid #444;border-radius:50%;display:inline-block"></span>
+                        <span :style="{color:s.status==='done'?'#aaa':s.status==='start'?'#f0a020':'#555',fontSize:'13px'}">{{ s.label }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </NCard>
+
+              <!-- Full report (shown after diagLoading is done) -->
+              <NCard v-if="store.diagnosis && !store.diagLoading" size="small" class="card-diagnosis">
                 <template #header>
                   <div class="diag-header">
                     <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
                     <span class="diag-title">{{ store.diagnosis.tickerName }}({{ store.diagnosis.ticker }}) 诊股报告</span>
-                    <NButton text size="tiny" type="primary" @click="store.diagnosis=null">← 返回</NButton>
+                    <NButton text size="tiny" type="primary" @click="store.diagnosis=null; store.diagStages=[]">← 返回</NButton>
                   </div>
                 </template>
                 <div class="diag-decision">
@@ -67,7 +109,7 @@
                   <NCollapseItem title="分析师报告" name="r">
                     <div v-for="r in store.diagnosis.analystReports" :key="r.role" class="analyst-row">
                       <NTag size="small" :type="r.sentiment==='bullish'?'success':r.sentiment==='bearish'?'error':'warning'">
-                        {{ r.role==='market'?'技术面':'基本面' }}</NTag>
+                        {{ roleLabel(r.role) }}</NTag>
                       <span class="analyst-summary">{{ r.summary }}</span>
                     </div>
                   </NCollapseItem>
@@ -79,7 +121,7 @@
             </template>
 
             <!-- ====== Chart + Indicators page ====== -->
-            <template v-if="!store.diagnosis">
+            <template v-if="!store.diagnosis && !store.diagLoading">
               <!-- K-line chart -->
               <NCard v-if="store.kline.length" title="K线图" size="small" class="card-kline">
                 <template #header-extra>
@@ -243,6 +285,7 @@ async function runDiagnosis(code: string) {
 }
 
 function decisionLabel(d: string) { return ({ BUY: '买入', HOLD: '持有', SELL: '卖出' } as any)[d] || d }
+function roleLabel(role: string) { return ({ market: '技术', fundamentals: '基本面', sentiment: '情绪', news: '新闻', policy: '政策', lockup: '解禁', hotMoney: '游资' } as any)[role] || role }
 
 // ── Indicators ──────────────────────────────────────
 async function fetchIndicator(name: string) {
@@ -313,4 +356,19 @@ body { margin: 0; background: #101014; color: #ccc; }
 /* ── Chart & indicators ─────────────────── */
 .chart-label { font-size: 12px; color: #a0a0e0; }
 .card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
+
+/* ── Diagnosis progress ──────────────────── */
+.diag-circle {
+  width: 80px; height: 80px; border-radius: 50%;
+  background: conic-gradient(#2080f0 calc(var(--pct,0)*1%), #333 0);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.diag-circle-num { font-size: 18px; font-weight: 700; color: #fff; }
+.diag-check { color: #18a058; font-weight: bold; width: 14px; text-align: center; }
+.diag-err { color: #d03050; font-weight: bold; width: 14px; text-align: center; }
+.diag-spin {
+  width: 12px; height: 12px; border: 2px solid #333; border-top-color: #f0a020;
+  border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 </style>

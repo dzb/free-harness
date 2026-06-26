@@ -1,0 +1,59 @@
+package com.jujin.freeway.agent.diagnosis;
+
+import com.jujin.freeway.commons.json.JsonUtils;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** Progress event emitted during the diagnosis DAG execution. */
+public record DiagnosisEvent(
+    String node,          // node name: "collect", "market", "sentiment", ...
+    String status,        // "start", "done", "error", "result"
+    String label,         // human-readable label in Chinese: "技术分析", "基本面", ...
+    String message,       // brief status message or error text
+    int progress,         // 0-100 estimated progress
+    Map<String, String> extra  // optional extra fields (sentiment, summary preview, etc.)
+) {
+    public static DiagnosisEvent start(String node, String label, int progress) {
+        return new DiagnosisEvent(node, "start", label, "", progress, Map.of());
+    }
+
+    public static DiagnosisEvent done(String node, String label, int progress,
+                                       String sentiment, String summary) {
+        return new DiagnosisEvent(node, "done", label, "",
+            progress, Map.of("sentiment", sentiment,
+                "summary", summary.length() > 60 ? summary.substring(0, 60) + "..." : summary));
+    }
+
+    public static DiagnosisEvent error(String node, String label, int progress, String err) {
+        return new DiagnosisEvent(node, "error", label, err, progress, Map.of());
+    }
+
+    public static DiagnosisEvent result(DiagnosisResult r) {
+        var m = new LinkedHashMap<String, String>();
+        m.put("ticker", r.ticker());
+        m.put("tickerName", r.tickerName() != null ? r.tickerName() : "");
+        m.put("date", r.date());
+        m.put("decision", r.decision().name());
+        m.put("confidence", r.confidence().toString());
+        m.put("reasoning", r.reasoning());
+        m.put("debateSummary", r.debateSummary() != null ? r.debateSummary() : "");
+        m.put("analystReportsJson", analystReportsToJson(r));
+        return new DiagnosisEvent("", "result", "诊股完成",
+            r.decision().name() + " (" + r.confidence().intValue() + "%)",
+            100, java.util.Collections.unmodifiableMap(m));
+    }
+
+    private static String analystReportsToJson(DiagnosisResult r) {
+        var list = new java.util.ArrayList<Map<String, String>>();
+        for (var ar : r.analystReports()) {
+            list.add(Map.of("role", ar.role(), "summary", ar.summary(), "sentiment", ar.sentiment()));
+        }
+        return JsonUtils.stringify(list);
+    }
+
+    /** Listener invoked as the diagnosis pipeline progresses. */
+    @FunctionalInterface
+    public interface Listener {
+        void onEvent(DiagnosisEvent event);
+    }
+}

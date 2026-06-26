@@ -1,0 +1,317 @@
+package com.jujin.freeway.agent.data;
+
+import com.jujin.freeway.commons.coercion.CoercerDefault;
+import com.jujin.freeway.commons.json.JsonArray;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Fetches financial news articles for stock sentiment analysis.
+ * Multi-market: East Money search API (CN), Yahoo Finance news (US/HK).
+ * Zero auth required. Graceful degradation on failure.
+ */
+public final class NewsClient {
+
+    private static final String EASTMONEY_SEARCH =
+        "https://search-api-web.eastmoney.com/search/jsonp";
+    private static final String YAHOO_RSS =
+        "https://feeds.finance.yahoo.com/rss/2.0/headline";
+    private static final String UA =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36";
+    /** JSONP callback wrapper: jQuery123456...({...}) */
+    private static final Pattern JSONP = Pattern.compile("\\w+\\((.+)\\)", Pattern.DOTALL);
+
+    private final HttpClient http;
+
+    public NewsClient() {
+        this.http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    }
+
+    /** A single news article. */
+    public record NewsArticle(
+        String title,
+        String summary,
+        String source,
+        LocalDate date,
+        String url
+    ) {}
+
+    // ═══════════════════════════════════════════════════════════════
+    // Public API
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * Fetch recent news articles for a stock.
+     * @param code   Normalized stock code (e.g. "600519", "AAPL", "00700")
+     * @param name   Stock name for search keywords (e.g. "贵州茅台")
+     * @param market Target market
+     * @return List of news articles (up to 10), may be empty on failure
+     */
+    public List<NewsArticle> fetch(String code, String name, Market market) {
+        return search(defaultQuery(code, name), market);
+    }
+
+    /**
+     * Targeted search with a free-text query. Each analyst role can use
+     * different keywords to get role-specific news (e.g. "白酒 政策 监管").
+     */
+    public List<NewsArticle> search(String query, Market market) {
+        if (query == null || query.isBlank()) return List.of();
+        try {
+            return switch (market) {
+                case CN -> searchEastMoney(query);
+                case US -> searchYahoo(query);
+                case HK -> searchYahoo(query);
+            };
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    /** Build a default search query from code + name, filtering XD/ST prefixes. */
+    private static String defaultQuery(String code, String name) {
+        if (name != null && !name.isBlank() && !name.startsWith("XD")
+            && !name.startsWith("N") && !name.startsWith("ST")
+            && !name.startsWith("DR")) {
+            return name + " " + code;
+        }
+        return code;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // East Money (CN / A-shares)
+    // ═══════════════════════════════════════════════════════════════
+
+    private List<NewsArticle> searchEastMoney(String query)
+        throws IOException, InterruptedException {
+        String param = String.format(
+            "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"cmsArticleWebOld\"]," +
+            "\"client\":\"web\",\"clientType\":\"web\",\"page\":1,\"pageSize\":10}",
+            query);
+        String url = EASTMONEY_SEARCH + "?cb=jQuery&param=" +
+            URLEncoder.encode(param, StandardCharsets.UTF_8);
+
+        var req = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(10))
+            .header("User-Agent", UA)
+            .header("Referer", "https://so.eastmoney.com/")
+            .GET().build();
+
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (resp.statusCode() != 200) return List.of();
+
+        // Strip JSONP wrapper: jQuery({...})
+        String body = resp.body();
+        Matcher m = JSONP.matcher(body);
+        if (!m.find()) return List.of();
+        String inner = m.group(1);
+
+        JsonObject root = JsonUtils.parseObject(inner);
+        if (root == null) return List.of();
+        // East Money JSONP: {"code":0, "result":{"cmsArticleWebOld":[...]}}
+        Integer status = root.getInt("code");
+        if (status == null || status != 0) return List.of();
+        JsonObject result = root.getObject("result");
+        if (result == null) return List.of();
+        JsonArray articles = result.getArray("cmsArticleWebOld");
+        if (articles == null || articles.size() == 0) return List.of();
+
+        List<NewsArticle> results = new ArrayList<>();
+        int n = Math.min(articles.size(), 10);
+        for (int i = 0; i < n; i++) {
+            JsonObject a = articles.getObject(i);
+            if (a == null) continue;
+            String title = stripHtml(nvs(a, "title"));
+            String summary = stripHtml(nvs(a, "content"));
+            if (summary.length() > 300) summary = summary.substring(0, 300) + "...";
+            String source = nvs(a, "mediaName");
+            String dateStr = nvs(a, "date");
+            String url2 = nvs(a, "url");
+            LocalDate date = parseDate(dateStr);
+            if (!title.isBlank()) {
+                results.add(new NewsArticle(title, summary, source, date, url2));
+            }
+        }
+        return results;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Yahoo Finance RSS (US + HK)
+    // ═══════════════════════════════════════════════════════════════
+
+    private List<NewsArticle> searchYahoo(String query)
+        throws IOException, InterruptedException {
+        String url = YAHOO_RSS + "?s=" +
+            URLEncoder.encode(query, StandardCharsets.UTF_8) +
+            "&region=US&lang=en-US";
+
+        var req = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(10))
+            .header("User-Agent", UA)
+            .GET().build();
+
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (resp.statusCode() != 200) return List.of();
+
+        return parseYahooRss(resp.body());
+    }
+
+    /** Parse Yahoo Finance RSS XML into NewsArticles. */
+    private static List<NewsArticle> parseYahooRss(String xml) {
+        List<NewsArticle> results = new ArrayList<>();
+        // Parse <item> elements from RSS
+        int pos = 0;
+        while ((pos = xml.indexOf("<item>", pos)) >= 0 && results.size() < 10) {
+            int end = xml.indexOf("</item>", pos);
+            if (end < 0) break;
+            String item = xml.substring(pos + 6, end);
+
+            String title = rssTag(item, "title");
+            String desc = rssTag(item, "description");
+            if (desc.length() > 300) desc = desc.substring(0, 300) + "...";
+            String link = rssTag(item, "link");
+            String pubDate = rssTag(item, "pubDate");
+            LocalDate date = parseDate(pubDate);
+
+            // Derive source from link domain
+            String source = "Yahoo Finance";
+            if (link.contains("://")) {
+                String domain = link.substring(link.indexOf("://") + 3);
+                int slash = domain.indexOf('/');
+                if (slash > 0) domain = domain.substring(0, slash);
+                if (!domain.isBlank()) source = domain.replace("www.", "");
+            }
+
+            if (!title.isBlank()) {
+                results.add(new NewsArticle(
+                    stripHtml(title), stripHtml(desc), source, date, link));
+            }
+            pos = end + 7;
+        }
+        return results;
+    }
+
+    /** Extract text content from an RSS XML tag like <tag>content</tag>. */
+    private static String rssTag(String xml, String tag) {
+        String open = "<" + tag + ">";
+        String close = "</" + tag + ">";
+        int start = xml.indexOf(open);
+        if (start < 0) {
+            // Try CDATA variant
+            open = "<" + tag + ">";
+            start = xml.indexOf(open);
+            if (start < 0) return "";
+        }
+        start += open.length();
+        int end = xml.indexOf(close, start);
+        if (end < 0) return "";
+        return xml.substring(start, end).strip();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Formatting
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Format articles into a concise text block for LLM input. */
+    public static String formatArticles(List<NewsArticle> articles) {
+        if (articles == null || articles.isEmpty()) return "暂无相关新闻。";
+        StringBuilder sb = new StringBuilder();
+        sb.append("近期相关新闻（来源: 东方财富/雅虎财经）:\n");
+        int n = Math.min(articles.size(), 10);
+        for (int i = 0; i < n; i++) {
+            var a = articles.get(i);
+            sb.append(i + 1).append(". [").append(nvl(a.source(), "未知来源"))
+              .append("] ").append(str(a.date() != null ? a.date() : LocalDate.now()))
+              .append(" ").append(nvl(a.title(), "")).append("\n");
+            if (a.summary() != null && !a.summary().isBlank()) {
+                sb.append("   ").append(a.summary()).append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    // ── helpers ──────────────────────────────────────────────
+
+    /** Freeway Coercer for type-safe conversion (e.g. LocalDate → String). */
+    private static final CoercerDefault COERCER = new CoercerDefault();
+
+    /** Convert any value to String via Freeway Coercer. Null → "". */
+    private static String str(Object v) {
+        if (v == null) return "";
+        return COERCER.coerce(v, String.class);
+    }
+
+    /** Return s if non-blank, otherwise coerce fallback to String. */
+    private static String nvl(String s, Object fallback) {
+        if (s != null && !s.isBlank()) return s;
+        return str(fallback);
+    }
+
+    private static String nvs(JsonObject obj, String key) {
+        if (obj == null) return "";
+        String v = obj.getString(key);
+        return v != null ? v.strip() : "";
+    }
+
+    /** Strip HTML tags and entities like &lt;em&gt; from text. */
+    private static String stripHtml(String s) {
+        if (s == null || s.isBlank()) return "";
+        return s.replaceAll("<[^>]+>", "")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#039;", "'")
+                .strip();
+    }
+
+    /** Try multiple date formats; return null on failure. */
+    private static LocalDate parseDate(String s) {
+        if (s == null || s.isBlank()) return null;
+
+        // Date-time with space: "2026-06-26 10:41:00"
+        if (s.contains(" ") && !s.contains(",")) {
+            s = s.substring(0, s.indexOf(' '));
+        }
+        // ISO instant: "2026-06-25T10:30:00Z"
+        if (s.contains("T")) {
+            s = s.substring(0, s.indexOf('T'));
+        }
+
+        for (DateTimeFormatter fmt : List.of(
+            DateTimeFormatter.ISO_LOCAL_DATE,          // 2026-06-25
+            DateTimeFormatter.ofPattern("yyyy/MM/dd"), // 2026/06/25
+            DateTimeFormatter.ofPattern("yyyyMMdd"),     // 20260625
+            DateTimeFormatter.ofPattern("MM/dd/yyyy")    // 06/25/2026
+        )) {
+            try {
+                return LocalDate.parse(s, fmt);
+            } catch (DateTimeParseException ignored) {}
+        }
+        // RFC 2822: "Fri, 26 Jun 2026 05:05:49 +0000"
+        try {
+            return LocalDate.parse(s.substring(5, 16),
+                DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH));
+        } catch (Exception ignored) {}
+        return null;
+    }
+}
