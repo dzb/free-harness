@@ -1,6 +1,5 @@
 package com.jujin.freeway.agent.data;
 
-import com.jujin.freeway.commons.coercion.CoercerDefault;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -251,16 +250,12 @@ public final class NewsClient {
 
     // ── helpers ──────────────────────────────────────────────
 
-    /** Freeway Coercer for type-safe conversion (e.g. LocalDate → String). */
-    private static final CoercerDefault COERCER = new CoercerDefault();
-
-    /** Convert any value to String via Freeway Coercer. Null → "". */
+    /** Convert any value to String. Null → "". */
     private static String str(Object v) {
-        if (v == null) return "";
-        return COERCER.coerce(v, String.class);
+        return v != null ? v.toString() : "";
     }
 
-    /** Return s if non-blank, otherwise coerce fallback to String. */
+    /** Return s if non-blank, otherwise stringify fallback. */
     private static String nvl(String s, Object fallback) {
         if (s != null && !s.isBlank()) return s;
         return str(fallback);
