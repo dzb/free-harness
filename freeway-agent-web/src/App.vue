@@ -221,67 +221,46 @@ const STAGE_ORDER: Record<string, number> = {
   '最终决策': 25,
 }
 
-// Dynamic SSE stage grouping — sorted by canonical order
+// Group SSE stages by label pattern — order-independent
 const stageGroups = computed(() => {
-  const stages = store.diagStages
-  if (!stages.length) return []
-  const groups: any[] = []
-  let i = 0
+  const all = store.diagStages
+  if (!all.length) return []
 
   function orderOf(s: any) { return STAGE_ORDER[s.label] || 99 }
-  function add(label: string, type: string, items: any[]) {
-    if (items.length) {
-      items.sort((a, b) => orderOf(a) - orderOf(b))
-      const doneCount = items.filter((s: any) => s.status === 'done').length
-      groups.push({ label, type, stages: items, doneCount })
-    }
+  function makeGroup(label: string, type: string, items: any[]) {
+    items.sort((a, b) => orderOf(a) - orderOf(b))
+    const doneCount = items.filter((s: any) => s.status === 'done').length
+    return { label, type, stages: items, doneCount }
   }
 
-  // Collect
-  if (i < stages.length && stages[i].label.includes('采集')) {
-    add('数据采集', 'single', [stages[i++]]);
-  }
-  // 7 Analysts (parallel)
-  const analysts: any[] = []
-  while (i < stages.length && stages[i].label.match(/技术|基本面|情绪|新闻|政策|解禁|游资/)) {
-    analysts.push(stages[i++])
-  }
-  add('分析师并行', 'parallel', analysts)
-  // Quality Gate
-  if (i < stages.length && stages[i].label.includes('质量')) {
-    add('数据质量', 'single', [stages[i++]]);
-  }
-  // Manager
-  if (i < stages.length && stages[i].label.includes('研报')) {
-    add('研报综合', 'single', [stages[i++]]);
-  }
-  // Debate rounds
-  const debate: any[] = []
-  while (i < stages.length && stages[i].label.match(/多方|空方/)) {
-    debate.push(stages[i++])
-  }
-  add('多轮辩论', 'sequence', debate)
-  // Plan + Trader
-  const planTrader: any[] = []
-  while (i < stages.length && stages[i].label.match(/投资计划|交易方案/)) {
-    planTrader.push(stages[i++])
-  }
-  if (planTrader.length) add('策略执行', 'single', planTrader)
-  // Risk debate rounds
-  const risk: any[] = []
-  while (i < stages.length && stages[i].label.match(/激进|保守|中性/)) {
-    risk.push(stages[i++])
-  }
-  add('风险辩论', 'sequence', risk)
-  // PM
-  if (i < stages.length && stages[i].label.includes('决策')) {
-    add('最终决策', 'single', [stages[i++]]);
-  }
-  // Anything remaining
-  const rest: any[] = []
-  while (i < stages.length) rest.push(stages[i++])
-  if (rest.length) add('其他', 'sequence', rest)
+  // Classify each stage by its label — pick the FIRST matching group
+  const collect: any[] = []; const analysts: any[] = []; const quality: any[] = []
+  const manager: any[] = []; const debate: any[] = []; const planTrader: any[] = []
+  const risk: any[] = []; const pm: any[] = []; const rest: any[] = []
 
+  for (const s of all) {
+    const L = s.label || ''
+    if (L.includes('采集'))             collect.push(s)
+    else if (L.match(/技术|基本面|情绪|新闻|政策|解禁|游资/)) analysts.push(s)
+    else if (L.includes('质量'))        quality.push(s)
+    else if (L.includes('研报'))        manager.push(s)
+    else if (L.match(/多方|空方/))      debate.push(s)
+    else if (L.match(/投资计划|交易方案/)) planTrader.push(s)
+    else if (L.match(/激进|保守|中性/))  risk.push(s)
+    else if (L.includes('决策'))        pm.push(s)
+    else                                rest.push(s)
+  }
+
+  const groups: any[] = []
+  if (collect.length)   groups.push(makeGroup('数据采集', 'single', collect))
+  if (analysts.length)  groups.push(makeGroup('分析师并行', 'parallel', analysts))
+  if (quality.length)   groups.push(makeGroup('数据质量', 'single', quality))
+  if (manager.length)   groups.push(makeGroup('研报综合', 'single', manager))
+  if (debate.length)    groups.push(makeGroup('多轮辩论', 'sequence', debate))
+  if (planTrader.length) groups.push(makeGroup('策略执行', 'single', planTrader))
+  if (risk.length)      groups.push(makeGroup('风险辩论', 'sequence', risk))
+  if (pm.length)        groups.push(makeGroup('最终决策', 'single', pm))
+  if (rest.length)      groups.push(makeGroup('其他', 'sequence', rest))
   return groups
 })
 
