@@ -46,32 +46,33 @@
 
           <!-- Right: Detail panel -->
           <div class="right-panel">
-            <!-- ====== Diagnosis page (loading + result) ====== -->
+            <!-- ====== Diagnosis ====== -->
             <template v-if="store.diagnosis || store.diagLoading">
-              <!-- Progress card -->
-              <NCard v-if="store.diagLoading" size="small" class="card-diagnosis">
+              <!-- Progress (shown during loading, collapsed after done) -->
+              <NCard v-if="store.diagLoading || store.diagnosis" size="small" class="card-diagnosis">
                 <template #header>
                   <div style="display:flex;align-items:center;gap:12px">
                     <span style="font-weight:600">AI 诊股进度</span>
-                    <span style="font-size:13px;color:#a0a0e0;font-weight:700">{{ store.diagProgress }}%</span>
+                    <span v-if="store.diagLoading" style="font-size:13px;color:#f0a020;font-weight:700">{{ store.diagProgress }}%</span>
+                    <span v-else style="font-size:13px;color:#18a058;font-weight:700">完成 ✓</span>
+                    <span v-if="store.diagLoading" style="margin-left:auto;font-size:11px;color:#555">{{ store.diagLabel }}</span>
+                    <NButton v-if="!store.diagLoading" text size="tiny" type="primary" style="margin-left:auto"
+                      @click="store.diagnosis=null; store.diagStages=[]">← 返回行情</NButton>
                   </div>
                 </template>
-                <div class="progress-timeline">
+                <div class="progress-timeline" :class="{ collapsed: !store.diagLoading }">
                   <template v-for="(group, gi) in stageGroups" :key="'g'+gi">
                     <div class="phase-group">
-                      <div class="phase-label">{{ group.label }}</div>
-                      <!-- Analysts: compact grid with sentiment indicators -->
+                      <div class="phase-label">{{ group.label }} <span style="color:#666">{{ group.doneCount }}/{{ group.stages.length }}</span></div>
                       <div v-if="group.type==='parallel'" class="phase-analysts">
                         <span v-for="s in group.stages" :key="s?.label" class="analyst-badge"
                           :class="{ done: s.status==='done', active: s.status==='start' }"
                           :title="s.summary || s.label">
-                          <span class="analyst-dot"></span>
-                          {{ s.label }}
+                          <span class="analyst-dot"></span>{{ s.label }}
                           <span v-if="s.sentiment==='bullish'" style="color:#ef5350">↑</span>
                           <span v-else-if="s.sentiment==='bearish'" style="color:#26a69a">↓</span>
                         </span>
                       </div>
-                      <!-- Other nodes: compact list -->
                       <div v-else class="phase-nodes">
                         <div v-for="s in group.stages" :key="s?.label" class="phase-node"
                           :class="{ done: s.status==='done', active: s.status==='start' }">
@@ -88,7 +89,7 @@
               </NCard>
 
               <!-- Error state -->
-              <NCard v-if="store.diagnosis?.error && !store.diagLoading" size="small" class="card-diagnosis">
+              <NCard v-if="store.diagnosis?.error" size="small" class="card-diagnosis">
                 <template #header>
                   <div class="diag-header">
                     <NTag :bordered="false" size="small" type="error">错误</NTag>
@@ -100,13 +101,12 @@
                 <p style="color:#888;font-size:13px">{{ store.diagnosis.help }}</p>
               </NCard>
 
-              <!-- Full report (shown after diagLoading is done) -->
+              <!-- Full report (shown below progress after loading) -->
               <NCard v-if="store.diagnosis && !store.diagnosis.error && !store.diagLoading" size="small" class="card-diagnosis">
                 <template #header>
                   <div class="diag-header">
                     <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
                     <span class="diag-title">{{ store.diagnosis.tickerName }}({{ store.diagnosis.ticker }}) 诊股报告</span>
-                    <NButton text size="tiny" type="primary" @click="store.diagnosis=null; store.diagStages=[]">← 返回</NButton>
                   </div>
                 </template>
                 <div class="diag-decision">
@@ -118,24 +118,28 @@
                   <p class="reason">{{ store.diagnosis.reasoning }}</p>
                 </div>
                 <NCollapse>
-                  <NCollapseItem title="分析师报告 (7份)" name="r">
-                    <div v-for="r in store.diagnosis.analystReports" :key="r.role" class="analyst-row">
-                      <NTag size="small" :type="r.sentiment==='bullish'?'success':r.sentiment==='bearish'?'error':'warning'">
-                        {{ roleLabel(r.role) }}</NTag>
-                      <span class="analyst-summary">{{ r.summary }}</span>
+                  <NCollapseItem title="投资计划与交易策略" name="strategy" v-if="store.diagnosis.investmentPlan || store.diagnosis.tradingPlan">
+                    <div v-if="store.diagnosis.investmentPlan" style="margin-bottom:12px">
+                      <div style="font-size:12px;color:#888;margin-bottom:4px">━━ 投资计划 ━━</div>
+                      <pre class="debate">{{ store.diagnosis.investmentPlan }}</pre>
                     </div>
-                  </NCollapseItem>
-                  <NCollapseItem title="投资计划" name="plan" v-if="store.diagnosis.investmentPlan">
-                    <pre class="debate">{{ store.diagnosis.investmentPlan }}</pre>
-                  </NCollapseItem>
-                  <NCollapseItem title="交易方案" name="trader" v-if="store.diagnosis.tradingPlan">
-                    <pre class="debate">{{ store.diagnosis.tradingPlan }}</pre>
+                    <div v-if="store.diagnosis.tradingPlan">
+                      <div style="font-size:12px;color:#888;margin-bottom:4px">━━ 交易方案 ━━</div>
+                      <pre class="debate">{{ store.diagnosis.tradingPlan }}</pre>
+                    </div>
                   </NCollapseItem>
                   <NCollapseItem title="风险辩论" name="risk" v-if="store.diagnosis.riskDebateSummary">
                     <pre class="debate">{{ store.diagnosis.riskDebateSummary }}</pre>
                   </NCollapseItem>
                   <NCollapseItem title="多轮辩论" name="d">
                     <pre class="debate">{{ store.diagnosis.debateSummary }}</pre>
+                  </NCollapseItem>
+                  <NCollapseItem title="分析师报告 (7份)" name="r">
+                    <div v-for="r in store.diagnosis.analystReports" :key="r.role" class="analyst-row">
+                      <NTag size="small" :type="r.sentiment==='bullish'?'success':r.sentiment==='bearish'?'error':'warning'">
+                        {{ roleLabel(r.role) }}</NTag>
+                      <span class="analyst-summary">{{ r.summary }}</span>
+                    </div>
                   </NCollapseItem>
                 </NCollapse>
               </NCard>
@@ -205,16 +209,32 @@ const indName = ref('')
 const selectedCode = ref('')
 const _lastKlineMkt = ref<Market>('CN')
 
-// Dynamic SSE stage grouping — adapts to any number of nodes
+// Canonical order for sorting stages within each phase
+const STAGE_ORDER: Record<string, number> = {
+  '数据采集': 1,
+  '技术分析': 2, '基本面分析': 3, '情绪分析': 4, '新闻分析': 5, '政策分析': 6, '解禁监控': 7, '游资追踪': 8,
+  '数据质量门控': 9, '研报综合': 10,
+  '多方辩论 R1': 11, '空方辩论 R1': 12, '多方辩论 R2': 13, '空方辩论 R2': 14, '多方辩论 R3': 15, '空方辩论 R3': 16,
+  '投资计划': 17, '交易方案': 18,
+  '激进风险 R1': 19, '保守风险 R1': 20, '中性风险 R1': 21,
+  '激进风险 R2': 22, '保守风险 R2': 23, '中性风险 R2': 24,
+  '最终决策': 25,
+}
+
+// Dynamic SSE stage grouping — sorted by canonical order
 const stageGroups = computed(() => {
   const stages = store.diagStages
   if (!stages.length) return []
   const groups: any[] = []
   let i = 0
 
-  function node(s: any) { return s }
-  function add(label: string, type: string, stages: any[]) {
-    if (stages.length) groups.push({ label, type, stages })
+  function orderOf(s: any) { return STAGE_ORDER[s.label] || 99 }
+  function add(label: string, type: string, items: any[]) {
+    if (items.length) {
+      items.sort((a, b) => orderOf(a) - orderOf(b))
+      const doneCount = items.filter((s: any) => s.status === 'done').length
+      groups.push({ label, type, stages: items, doneCount })
+    }
   }
 
   // Collect
@@ -240,7 +260,7 @@ const stageGroups = computed(() => {
   while (i < stages.length && stages[i].label.match(/多方|空方/)) {
     debate.push(stages[i++])
   }
-  add('多轮辩论 (3轮)', 'sequence', debate)
+  add('多轮辩论', 'sequence', debate)
   // Plan + Trader
   const planTrader: any[] = []
   while (i < stages.length && stages[i].label.match(/投资计划|交易方案/)) {
@@ -252,7 +272,7 @@ const stageGroups = computed(() => {
   while (i < stages.length && stages[i].label.match(/激进|保守|中性/)) {
     risk.push(stages[i++])
   }
-  add('风险辩论 (2轮)', 'sequence', risk)
+  add('风险辩论', 'sequence', risk)
   // PM
   if (i < stages.length && stages[i].label.includes('决策')) {
     add('最终决策', 'single', [stages[i++]]);
@@ -260,7 +280,7 @@ const stageGroups = computed(() => {
   // Anything remaining
   const rest: any[] = []
   while (i < stages.length) rest.push(stages[i++])
-  add('其他', 'sequence', rest)
+  if (rest.length) add('其他', 'sequence', rest)
 
   return groups
 })
