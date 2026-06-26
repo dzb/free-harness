@@ -57,7 +57,8 @@ public final class DiagnosisGraph {
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN); }
 
     public DiagnosisResult diagnose(String ticker, Market market) {
-        String code = TickerNormalizer.normalize(ticker, market);
+        String code = TickerResolver.resolve(ticker);
+        if (code == null) code = TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting flow diagnosis for {} ({}) market={}", ticker, code, market);
 
         Graph graph = Graph.create("stock-diagnosis", spec -> {

@@ -5,6 +5,8 @@ import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Module2;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 public final class DiagnosisModule implements Module2 {
@@ -64,22 +66,26 @@ public final class DiagnosisModule implements Module2 {
         // ── A-share diagnosis ─────────────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/diagnosis/{code}", ctx -> {
-                var result = graph.diagnose(ctx.pathVar("code"), Market.CN);
+                var result = graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
                 ctx.sendJson(200, result);
             }));
 
         // ── US stock diagnosis ────────────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/us/diagnosis/{ticker}", ctx -> {
-                var result = graph.diagnose(ctx.pathVar("ticker"), Market.US);
+                var result = graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
                 ctx.sendJson(200, result);
             }));
 
         // ── HK stock diagnosis ────────────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/hk/diagnosis/{code}", ctx -> {
-                var result = graph.diagnose(ctx.pathVar("code"), Market.HK);
+                var result = graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
                 ctx.sendJson(200, result);
             }));
+    }
+
+    private static String decode(String s) {
+        return URLDecoder.decode(s, StandardCharsets.UTF_8);
     }
 }
