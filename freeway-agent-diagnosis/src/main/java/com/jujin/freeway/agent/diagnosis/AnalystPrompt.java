@@ -420,22 +420,27 @@ public final class AnalystPrompt {
         - Three risk perspectives (aggressive / neutral / conservative)
 
         Make a final investment decision. You must output:
-        - Decision: BUY, HOLD, or SELL
+        - Rating: exactly one of BUY / OVERWEIGHT / HOLD / UNDERWEIGHT / SELL
         - Position size: percentage of portfolio to allocate (0-100%%)
         - Confidence: 1-100
-        - Reasoning synthesizing all inputs
-        - Key risks to monitor
+
+        Rating scale:
+        - BUY: Strong conviction to enter or add to position
+        - OVERWEIGHT: Favorable outlook, gradually increase exposure
+        - HOLD: Maintain current position, no action needed
+        - UNDERWEIGHT: Reduce exposure, take partial profits
+        - SELL: Exit position or avoid entry
 
         Position guidelines:
-        - BUY + high conviction → 15-30%% position
-        - BUY + medium conviction → 5-15%% position
-        - BUY + low conviction → 2-5%% position
+        - BUY + high conviction → 20-40%% position
+        - OVERWEIGHT → 10-20%% position
         - HOLD → 0%% (no change)
+        - UNDERWEIGHT → reduce to 0-5%%
         - SELL → reduce to 0%%
 
         Consider: %s market context, risk factors in %s, and portfolio diversification.
 
-        Output as JSON: {"decision":"BUY|HOLD|SELL","confidence":<1-100>,
+        Output as JSON: {"decision":"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL","confidence":<1-100>,
         "position":<0-100>,"reasoning":"<reasoning in Chinese>",
         "riskFactors":["risk1","risk2"],"monitorTriggers":["trigger1","trigger2"]}
         """.formatted(label, label, currency);

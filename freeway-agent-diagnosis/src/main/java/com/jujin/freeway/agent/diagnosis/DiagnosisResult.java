@@ -25,9 +25,12 @@ public record DiagnosisResult(
         if (position == null) position = BigDecimal.ZERO;
     }
 
+    /** 5-tier rating matching TradingAgents-astock's PortfolioRating. */
     public enum Decision {
         BUY,
+        OVERWEIGHT,
         HOLD,
+        UNDERWEIGHT,
         SELL,
     }
 

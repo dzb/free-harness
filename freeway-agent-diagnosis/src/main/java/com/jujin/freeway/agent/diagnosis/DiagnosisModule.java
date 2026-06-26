@@ -62,9 +62,11 @@ public final class DiagnosisModule implements Module2 {
         var deepLlm = new LlmClient(apiKey, baseUrl, deepModel);
         var newsClient = new NewsClient();
         var fundFlowClient = new FundFlowClient();
+        var memory = new DiagnosisMemory(
+            java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent"));
         var graph = new DiagnosisGraph(fastLlm, deepLlm,
             new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient()),
-            new BaiduKLineClient(), newsClient, fundFlowClient);
+            new BaiduKLineClient(), newsClient, fundFlowClient, memory);
 
         b.bind(LlmClient.class).to(c -> fastLlm);
         b.bind(DiagnosisGraph.class).to(c -> graph);

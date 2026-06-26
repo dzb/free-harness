@@ -307,7 +307,7 @@ async function runDiagnosis(code: string) {
   await store.runDiagnosis(code)
 }
 
-function decisionLabel(d: string) { return ({ BUY: '买入', HOLD: '持有', SELL: '卖出' } as any)[d] || d }
+function decisionLabel(d: string) { return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d }
 function roleLabel(role: string) { return ({ market: '技术', fundamentals: '基本面', sentiment: '情绪', news: '新闻', policy: '政策', lockup: '解禁', hotMoney: '游资' } as any)[role] || role }
 
 // ── Indicators ──────────────────────────────────────
@@ -365,10 +365,16 @@ body { margin: 0; background: #101014; color: #ccc; }
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
 .dbox { padding: 12px 20px; border-radius: 10px; text-align: center; min-width: 90px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
-.dbox.HOLD { background: #f0a02018; border: 1px solid #f0a02040; }
+.dbox.OVERWEIGHT { background: #f0a02018; border: 1px solid #f0a02040; }
+.dbox.HOLD { background: #88888818; border: 1px solid #88888840; }
+.dbox.UNDERWEIGHT { background: #ff980018; border: 1px solid #ff980040; }
 .dbox.SELL { background: #26a69a18; border: 1px solid #26a69a40; }
 .dl { font-size: 26px; font-weight: 700; }
-.BUY .dl { color: #ef5350; } .HOLD .dl { color: #f0a020; } .SELL .dl { color: #26a69a; }
+.BUY .dl { color: #ef5350; }
+.OVERWEIGHT .dl { color: #f0a020; }
+.HOLD .dl { color: #888; }
+.UNDERWEIGHT .dl { color: #ff9800; }
+.SELL .dl { color: #26a69a; }
 .dc { font-size: 12px; color: #888; margin-top: 2px; }
 .reason { margin: 0; line-height: 1.7; font-size: 13px; color: #bbb; flex: 1; }
 

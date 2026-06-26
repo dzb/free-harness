@@ -35,6 +35,7 @@ public final class DiagnosisGraph {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisGraph.class);
     private static final int DEBATE_ROUNDS = 3;
+    private static final int RISK_DEBATE_ROUNDS = 2;
 
     private final LlmClient fastLlm, deepLlm;
     private final QuoteService quoteService;
@@ -45,20 +46,23 @@ public final class DiagnosisGraph {
     private final UsKLineClient usKLine;
     private final HkQuoteClient hkQuote;
     private final HkKLineClient hkKLine;
+    private final DiagnosisMemory memory;
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
                           QuoteService quoteService, BaiduKLineClient baiduKLine,
-                          NewsClient newsClient, FundFlowClient fundFlowClient) {
+                          NewsClient newsClient, FundFlowClient fundFlowClient,
+                          DiagnosisMemory memory) {
         this(fastLlm, deepLlm, quoteService, baiduKLine, newsClient, fundFlowClient,
             new UsQuoteClient(), new UsKLineClient(),
-            new HkQuoteClient(), new HkKLineClient());
+            new HkQuoteClient(), new HkKLineClient(), memory);
     }
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
                           QuoteService quoteService, BaiduKLineClient baiduKLine,
                           NewsClient newsClient, FundFlowClient fundFlowClient,
                           UsQuoteClient usQuote, UsKLineClient usKLine,
-                          HkQuoteClient hkQuote, HkKLineClient hkKLine) {
+                          HkQuoteClient hkQuote, HkKLineClient hkKLine,
+                          DiagnosisMemory memory) {
         this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
         this.quoteService = quoteService;
@@ -69,6 +73,7 @@ public final class DiagnosisGraph {
         this.usKLine = usKLine;
         this.hkQuote = hkQuote;
         this.hkKLine = hkKLine;
+        this.memory = memory;
     }
 
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
@@ -97,6 +102,10 @@ public final class DiagnosisGraph {
 
         engine.eval(graph, ctx);
         var result = buildResult(code, ctx);
+        // Store decision in memory for future reference (P2)
+        if (memory != null && result != null) {
+            memory.store(code, result);
+        }
         if (listener != null) {
             listener.onEvent(DiagnosisEvent.result(result));
         }
@@ -121,7 +130,10 @@ public final class DiagnosisGraph {
             spec.addActivity("policy").task("@policy").linkAdd("join");
             spec.addActivity("lockup").task("@lockup").linkAdd("join");
             spec.addActivity("hotMoney").task("@hotMoney").linkAdd("join");
-            spec.addParallel("join").linkAdd("manager");
+            spec.addParallel("join").linkAdd("qualityGate");
+
+            // ── Quality Gate ────────────────────────────────
+            spec.addActivity("qualityGate").task("@qualityGate").linkAdd("manager");
 
             // ── Manager ─────────────────────────────────────
             spec.addActivity("manager").task("@manager").linkAdd("bull0");
@@ -136,15 +148,20 @@ public final class DiagnosisGraph {
 
             // ── Investment plan + Trader ────────────────────
             spec.addActivity("plan").task("@plan").linkAdd("trader");
-            spec.addActivity("trader").task("@trader").linkAdd("riskFork");
+            spec.addActivity("trader").task("@trader").linkAdd("riskAgg0");
 
-            // ── Three-way risk debate ───────────────────────
-            spec.addParallel("riskFork")
-                .linkAdd("riskAggressive").linkAdd("riskNeutral").linkAdd("riskConservative");
-            spec.addActivity("riskAggressive").task("@riskAggressive").linkAdd("riskJoin");
-            spec.addActivity("riskNeutral").task("@riskNeutral").linkAdd("riskJoin");
-            spec.addActivity("riskConservative").task("@riskConservative").linkAdd("riskJoin");
-            spec.addParallel("riskJoin").linkAdd("pm");
+            // ── Three-way risk debate (cycling N rounds) ───
+            // wired: trader → riskAgg0 → riskCon0 → riskNeu0 → riskAgg1 → riskCon1 → riskNeu1 → pm
+            for (int r = 0; r < RISK_DEBATE_ROUNDS; r++) {
+                String agg = "riskAgg" + r, con = "riskCon" + r, neu = "riskNeu" + r;
+                spec.addActivity(agg).task("@riskAgg" + r).linkAdd(con);
+                spec.addActivity(con).task("@riskCon" + r).linkAdd(neu);
+                if (r < RISK_DEBATE_ROUNDS - 1) {
+                    spec.addActivity(neu).task("@riskNeu" + r).linkAdd("riskAgg" + (r + 1));
+                } else {
+                    spec.addActivity(neu).task("@riskNeu" + r).linkAdd("pm");
+                }
+            }
 
             // ── Final PM ────────────────────────────────────
             spec.addActivity("pm").task("@pm").linkAdd("e");
@@ -164,14 +181,12 @@ public final class DiagnosisGraph {
             case "policy"           -> (c, n) -> runNewsAnalyst("policy", AnalystPrompt.POLICY_ANALYST, c);
             case "lockup"           -> (c, n) -> runNewsAnalyst("lockup", AnalystPrompt.LOCKUP_WATCHER, c);
             case "hotMoney"         -> (c, n) -> runNewsAnalyst("hotMoney", AnalystPrompt.HOT_MONEY_TRACKER, c);
+            case "qualityGate"      -> this::qualityGate;
             case "manager"          -> this::synthesize;
             case "plan"             -> this::makePlan;
             case "trader"           -> this::trade;
-            case "riskAggressive"   -> (c, n) -> runRiskDebate("aggressive", c);
-            case "riskNeutral"      -> (c, n) -> runRiskDebate("neutral", c);
-            case "riskConservative" -> (c, n) -> runRiskDebate("conservative", c);
             case "pm"               -> this::finalDecide;
-            // Dynamic debate nodes: bull0, bear0, bull1, bear1, ...
+            // Dynamic debate nodes: bull0, bear0, riskAgg0, riskCon0, riskNeu0, ...
             default -> {
                 if (name.startsWith("bull")) {
                     int round = Integer.parseInt(name.substring(4));
@@ -179,6 +194,15 @@ public final class DiagnosisGraph {
                 } else if (name.startsWith("bear")) {
                     int round = Integer.parseInt(name.substring(4));
                     yield (c, n) -> runDebateRound("bear", "bearish", round, c);
+                } else if (name.startsWith("riskAgg")) {
+                    int round = Integer.parseInt(name.substring(7));
+                    yield (c, n) -> runRiskDebateRound("aggressive", round, c);
+                } else if (name.startsWith("riskCon")) {
+                    int round = Integer.parseInt(name.substring(7));
+                    yield (c, n) -> runRiskDebateRound("conservative", round, c);
+                } else if (name.startsWith("riskNeu")) {
+                    int round = Integer.parseInt(name.substring(7));
+                    yield (c, n) -> runRiskDebateRound("neutral", round, c);
                 }
                 yield null;
             }
@@ -192,18 +216,14 @@ public final class DiagnosisGraph {
         Map.entry("fundamentals", "基本面分析"), Map.entry("sentiment", "情绪分析"),
         Map.entry("news", "新闻分析"), Map.entry("policy", "政策分析"),
         Map.entry("lockup", "解禁监控"), Map.entry("hotMoney", "游资追踪"),
-        Map.entry("manager", "研报综合"), Map.entry("plan", "投资计划"),
-        Map.entry("trader", "交易方案"), Map.entry("riskAggressive", "激进风险"),
-        Map.entry("riskNeutral", "中性风险"), Map.entry("riskConservative", "保守风险"),
-        Map.entry("pm", "最终决策")
+        Map.entry("qualityGate", "数据质量门控"), Map.entry("manager", "研报综合"), Map.entry("plan", "投资计划"),
+        Map.entry("trader", "交易方案"), Map.entry("pm", "最终决策")
     );
     private static final Map<String, Integer> NODE_PROGRESS = Map.ofEntries(
         Map.entry("collect", 5), Map.entry("market", 10), Map.entry("fundamentals", 16),
         Map.entry("sentiment", 22), Map.entry("news", 28), Map.entry("policy", 34),
-        Map.entry("lockup", 40), Map.entry("hotMoney", 46), Map.entry("manager", 54),
-        Map.entry("plan", 62), Map.entry("trader", 70),
-        Map.entry("riskAggressive", 78), Map.entry("riskNeutral", 82), Map.entry("riskConservative", 86),
-        Map.entry("pm", 95)
+        Map.entry("lockup", 40), Map.entry("hotMoney", 46), Map.entry("qualityGate", 50),
+        Map.entry("manager", 56), Map.entry("plan", 64), Map.entry("trader", 72), Map.entry("pm", 95)
     );
 
     private String nodeLabel(String node) {
@@ -217,6 +237,18 @@ public final class DiagnosisGraph {
         if (node.startsWith("bear")) {
             int r = Integer.parseInt(node.substring(4)) + 1;
             return "空方辩论 R" + r;
+        }
+        if (node.startsWith("riskAgg")) {
+            int r = Integer.parseInt(node.substring(7)) + 1;
+            return "激进风险 R" + r;
+        }
+        if (node.startsWith("riskCon")) {
+            int r = Integer.parseInt(node.substring(7)) + 1;
+            return "保守风险 R" + r;
+        }
+        if (node.startsWith("riskNeu")) {
+            int r = Integer.parseInt(node.substring(7)) + 1;
+            return "中性风险 R" + r;
         }
         return node;
     }
@@ -369,6 +401,91 @@ public final class DiagnosisGraph {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // Quality Gate (P0)
+    // ═══════════════════════════════════════════════════════════════
+
+    private static final int MIN_REPORT_LENGTH = 200;
+    private static final List<String> FAILURE_MARKERS = List.of(
+        "无法获取", "I cannot retrieve", "I don't have access",
+        "unable to fetch", "工具调用失败", "无分析", "分析失败", "暂不可用"
+    );
+
+    private void qualityGate(FlowContext ctx, Node node) {
+        emit(ctx, "qualityGate", "start", "");
+        String code = ctx.getAs("code");
+        Market market = ctx.getAs("market");
+
+        String[] roles = {"market","fundamentals","sentiment","news","policy","lockup","hotMoney"};
+        String[] names = {"技术分析","基本面分析","情绪分析","新闻分析","政策分析","解禁监控","游资追踪"};
+
+        StringBuilder hardSummary = new StringBuilder();
+        int failCount = 0;
+        int totalChars = 0;
+
+        for (int i = 0; i < roles.length; i++) {
+            String report = ctx.<String>getAs(roles[i] + "Summary");
+            String reportText = report != null ? report : "";
+            int len = reportText.length();
+            totalChars += len;
+
+            // Hard check 1: length
+            boolean tooShort = len < MIN_REPORT_LENGTH;
+            // Hard check 2: failure markers
+            int markers = 0;
+            for (String m : FAILURE_MARKERS) {
+                if (reportText.contains(m)) markers++;
+            }
+            boolean hasFailures = markers > 0 && (len - markers * 20) < MIN_REPORT_LENGTH;
+
+            String grade;
+            if (len == 0) { grade = "F"; failCount++; }
+            else if (hasFailures) { grade = "D"; failCount++; }
+            else if (tooShort) { grade = "C"; }
+            else if (markers > 0) { grade = "B"; }
+            else { grade = "A"; }
+
+            hardSummary.append("- ").append(names[i]).append(": [").append(grade).append("] ")
+                .append(len).append(" chars");
+            if (markers > 0) hardSummary.append(" (").append(markers).append(" failure markers)");
+            hardSummary.append("\n");
+        }
+
+        // LLM review (skip if >3 reports failed)
+        String llmReview = "";
+        if (failCount < 4 && totalChars > 500) {
+            try {
+                StringBuilder reviewCtx = new StringBuilder();
+                reviewCtx.append("审查以下7份分析师报告的数据质量，按A/B/C/D/F评级：\n\n");
+                for (int i = 0; i < roles.length; i++) {
+                    String r = ctx.<String>getAs(roles[i] + "Summary");
+                    reviewCtx.append("### ").append(names[i]).append("\n");
+                    reviewCtx.append(r != null && r.length() > 2000
+                        ? r.substring(0, 2000) + "..." : r).append("\n\n");
+                }
+                JsonObject review = fastLlm.chatStructured(
+                    "You are a data quality reviewer. Output valid JSON only.",
+                    reviewCtx.toString());
+                llmReview = nv(review, "summary", "");
+                if (llmReview.isBlank()) llmReview = nv(review, "review", "");
+            } catch (Exception e) {
+                LOG.warn("Quality gate LLM review failed: {}", e.getMessage());
+                llmReview = "(LLM 复审跳过)";
+            }
+        } else if (failCount >= 4) {
+            llmReview = "(跳过 — " + failCount + "/7 报告未通过硬检查)";
+        }
+
+        String summary = "## 数据质量门控\n\n"
+            + "**标的**: " + code + "\n\n"
+            + "### 硬检查\n" + hardSummary + "\n"
+            + "### LLM 复审\n" + (llmReview.isBlank() ? "(跳过)" : llmReview) + "\n";
+
+        ctx.put("dataQualitySummary", summary);
+        LOG.info("Quality gate: {}/7 reports passing, {} total chars", 7 - failCount, totalChars);
+        emit(ctx, "qualityGate", "done", "");
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // Manager
     // ═══════════════════════════════════════════════════════════════
 
@@ -422,12 +539,32 @@ public final class DiagnosisGraph {
     // Multi-round Debate
     // ═══════════════════════════════════════════════════════════════
 
+    private static final String[] REPORT_ROLES = {"market","fundamentals","sentiment","news","policy","lockup","hotMoney"};
+    private static final String[] REPORT_NAMES = {"技术面","基本面","情绪","新闻","政策","解禁","游资"};
+
+    /** Build raw analyst reports context (matching TradingAgents-astock: debaters read all 7 raw reports). */
+    private String buildRawReportsContext(FlowContext ctx) {
+        StringBuilder sb = new StringBuilder();
+        String qGate = ctx.<String>getOrDefault("dataQualitySummary", "");
+        if (!qGate.isBlank()) {
+            sb.append("=== 数据质量评估 (低质量报告需降权使用) ===\n").append(qGate).append("\n\n");
+        }
+        sb.append("=== 7份原始分析师报告 ===\n");
+        for (int i = 0; i < REPORT_ROLES.length; i++) {
+            sb.append("### ").append(REPORT_NAMES[i]).append("分析师 ###\n");
+            sb.append(ctx.<String>getOrDefault(REPORT_ROLES[i] + "Summary", "无")).append("\n\n");
+        }
+        return sb.toString();
+    }
+
     private void runDebateRound(String role, String stance, int round, FlowContext ctx) {
         String nodeKey = role + round;
         emit(ctx, nodeKey, "start", "");
-        // Build context: thesis + all previous debate arguments
         String thesis = ctx.getAs("thesis");
-        StringBuilder debateCtx = new StringBuilder(thesis);
+        StringBuilder debateCtx = new StringBuilder();
+        // Pass raw reports (P1: TradingAgents-astock alignment)
+        debateCtx.append(buildRawReportsContext(ctx));
+        debateCtx.append("\n=== 投资论点 ===\n").append(thesis);
         debateCtx.append("\n\n--- 辩论历史 ---\n");
         for (int r = 0; r <= round; r++) {
             String prevBull = ctx.<String>getAs("bull" + r + "Argument");
@@ -438,8 +575,8 @@ public final class DiagnosisGraph {
             }
         }
         if (round > 0) {
-            debateCtx.append("\n这是第").append(round + 1).append("轮辩论。请基于前几轮的论点，深入挖掘并提出新的视角。")
-                     .append("不要重复之前的观点，关注被忽视的维度。");
+            debateCtx.append("\n⚠️ 这是第").append(round + 1)
+                     .append("轮辩论。请基于前几轮的论点深入挖掘，提出新的视角。不要重复之前的观点。");
         }
         String prompt = String.format(AnalystPrompt.DEBATE_PROMPT, role, stance, debateCtx.toString(), role);
         try {
@@ -514,19 +651,38 @@ public final class DiagnosisGraph {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // Phase 3: Three-way Risk Debate
+    // Phase 3: Three-way Risk Debate (cycling)
     // ═══════════════════════════════════════════════════════════════
 
-    private void runRiskDebate(String stance, FlowContext ctx) {
-        String nodeKey = "risk" + stance.substring(0, 1).toUpperCase() + stance.substring(1);
+    private void runRiskDebateRound(String stance, int round, FlowContext ctx) {
+        String nodeKey = "risk" + stance.substring(0, 1).toUpperCase()
+            + stance.substring(1) + round;
         emit(ctx, nodeKey, "start", "");
         Market market = ctx.getAs("market");
-        String plan = ctx.getAs("investmentPlan");
-        String trading = ctx.getAs("tradingPlan");
-        String input = (plan != null ? plan : "") + "\n\n交易方案:\n" + (trading != null ? trading : "");
+        // Build context: plan + trading + previous risk arguments
+        StringBuilder input = new StringBuilder();
+        input.append("投资计划:\n").append(ctx.<String>getOrDefault("investmentPlan", "")).append("\n\n");
+        input.append("交易方案:\n").append(ctx.<String>getOrDefault("tradingPlan", "")).append("\n\n");
+        // Add raw analyst reports for evidence-based debate
+        input.append(buildRawReportsContext(ctx));
+        // Add previous round arguments
+        input.append("\n--- 风险辩论历史 ---\n");
+        for (int r = 0; r < RISK_DEBATE_ROUNDS; r++) {
+            String prevAgg = ctx.<String>getAs("riskAggressive" + r + "Argument");
+            String prevCon = ctx.<String>getAs("riskConservative" + r + "Argument");
+            String prevNeu = ctx.<String>getAs("riskNeutral" + r + "Argument");
+            if (r < round || (r == round && !stance.equals("aggressive"))) {
+                if (prevAgg != null) input.append("激进 R").append(r+1).append(": ").append(prevAgg).append("\n");
+                if (prevCon != null) input.append("保守 R").append(r+1).append(": ").append(prevCon).append("\n");
+                if (prevNeu != null) input.append("中性 R").append(r+1).append(": ").append(prevNeu).append("\n");
+            }
+        }
+        if (round > 0) {
+            input.append("\n⚠️ 第").append(round + 1).append("轮风险辩论，请基于前几轮深化分析。");
+        }
         try {
             JsonObject r = fastLlm.chatStructured(
-                AnalystPrompt.riskDebater(stance, market), input);
+                AnalystPrompt.riskDebater(stance, market), input.toString());
             ctx.put(nodeKey + "Argument", nv(r, "argument", ""));
             ctx.put(nodeKey + "Position", nv(r, "suggestedPosition", ""));
             ctx.put(nodeKey + "Sentiment", stance.equals("aggressive") ? "bullish"
@@ -535,8 +691,8 @@ public final class DiagnosisGraph {
                 ? nv(r, "argument", "").substring(0, 60) + "..." : nv(r, "argument", ""));
             emit(ctx, nodeKey, "done", "");
         } catch (Exception e) {
-            LOG.error("Risk debate {} failed", stance, e);
-            ctx.put(nodeKey + "Argument", stance + "风险分析失败");
+            LOG.error("Risk debate {} R{} failed", stance, round, e);
+            ctx.put(nodeKey + "Argument", stance + "风险分析R" + round + "失败");
             emit(ctx, nodeKey, "error", e.getMessage());
         }
     }
@@ -551,12 +707,22 @@ public final class DiagnosisGraph {
         // Collect ALL inputs
         StringBuilder full = new StringBuilder();
         full.append("=== 投资论点 ===\n").append(ctx.<String>getAs("thesis")).append("\n\n");
+        // Inject past context from memory (P2: TradingAgents-astock alignment)
+        String code = ctx.getAs("code");
+        if (memory != null) {
+            String pastCtx = memory.getPastContextForPrompt(code);
+            if (!pastCtx.isBlank()) full.append(pastCtx).append("\n\n");
+        }
         full.append("=== 投资计划 ===\n").append(ctx.<String>getOrDefault("investmentPlan", "")).append("\n\n");
         full.append("=== 交易方案 ===\n").append(ctx.<String>getOrDefault("tradingPlan", "")).append("\n\n");
-        full.append("=== 风险辩论 ===\n");
-        full.append("激进: ").append(ctx.<String>getOrDefault("riskAggressiveArgument", "")).append("\n");
-        full.append("中性: ").append(ctx.<String>getOrDefault("riskNeutralArgument", "")).append("\n");
-        full.append("保守: ").append(ctx.<String>getOrDefault("riskConservativeArgument", "")).append("\n\n");
+        full.append("=== 风险辩论 (多轮) ===\n");
+        for (int r = 0; r < RISK_DEBATE_ROUNDS; r++) {
+            full.append("第").append(r + 1).append("轮:\n");
+            full.append("  激进: ").append(ctx.<String>getOrDefault("riskAggressive" + r + "Argument", "")).append("\n");
+            full.append("  保守: ").append(ctx.<String>getOrDefault("riskConservative" + r + "Argument", "")).append("\n");
+            full.append("  中性: ").append(ctx.<String>getOrDefault("riskNeutral" + r + "Argument", "")).append("\n");
+        }
+        full.append("\n");
         full.append("=== 多轮辩论摘要 ===\n");
         for (int r = 0; r < DEBATE_ROUNDS; r++) {
             full.append("R").append(r + 1).append(" 多方: ")
@@ -567,7 +733,7 @@ public final class DiagnosisGraph {
         try {
             JsonObject d = deepLlm.chatStructured(
                 AnalystPrompt.finalPortfolioManager(market), full.toString());
-            ctx.put("decision", nv(d, "decision", "HOLD"));
+            ctx.put("decision", nv(d, "decision", "HOLD").toUpperCase());
             ctx.put("confidence", nv(d, "confidence", "50"));
             ctx.put("reasoning", nv(d, "reasoning", ""));
             ctx.put("position", nv(d, "position", "0"));
@@ -587,8 +753,12 @@ public final class DiagnosisGraph {
     // ═══════════════════════════════════════════════════════════════
 
     private DiagnosisResult buildResult(String code, FlowContext ctx) {
-        Decision dec = switch (ctx.<String>getOrDefault("decision", "HOLD")) {
-            case "BUY" -> Decision.BUY; case "SELL" -> Decision.SELL; default -> Decision.HOLD;
+        Decision dec = switch (ctx.<String>getOrDefault("decision", "HOLD").toUpperCase()) {
+            case "BUY" -> Decision.BUY;
+            case "OVERWEIGHT" -> Decision.OVERWEIGHT;
+            case "UNDERWEIGHT" -> Decision.UNDERWEIGHT;
+            case "SELL" -> Decision.SELL;
+            default -> Decision.HOLD;
         };
         List<AnalystReport> reports = new ArrayList<>();
         reports.add(new AnalystReport("market", ctx.getAs("marketSummary"), ctx.getAs("marketSentiment")));
@@ -607,10 +777,14 @@ public final class DiagnosisGraph {
             debateAll.append("空方: ").append(ctx.<String>getOrDefault("bear" + r + "Argument", "")).append("\n\n");
         }
 
-        // Risk debate summary
-        String riskSummary = "激进: " + ctx.<String>getOrDefault("riskAggressiveArgument", "")
-            + "\n\n中性: " + ctx.<String>getOrDefault("riskNeutralArgument", "")
-            + "\n\n保守: " + ctx.<String>getOrDefault("riskConservativeArgument", "");
+        // Risk debate summary — aggregate all rounds
+        StringBuilder riskSummary = new StringBuilder();
+        for (int r = 0; r < RISK_DEBATE_ROUNDS; r++) {
+            riskSummary.append("第").append(r + 1).append("轮:\n");
+            riskSummary.append("激进: ").append(ctx.<String>getOrDefault("riskAggressive" + r + "Argument", "")).append("\n");
+            riskSummary.append("保守: ").append(ctx.<String>getOrDefault("riskConservative" + r + "Argument", "")).append("\n");
+            riskSummary.append("中性: ").append(ctx.<String>getOrDefault("riskNeutral" + r + "Argument", "")).append("\n\n");
+        }
 
         return new DiagnosisResult(code, ctx.getAs("name"), LocalDate.now().toString(),
             dec, new BigDecimal(ctx.<String>getOrDefault("confidence", "50")),
@@ -619,7 +793,7 @@ public final class DiagnosisGraph {
             debateAll.toString(),
             ctx.<String>getOrDefault("investmentPlan", ""),
             ctx.<String>getOrDefault("tradingPlan", ""),
-            riskSummary,
+            riskSummary.toString(),
             new BigDecimal(ctx.<String>getOrDefault("position", "0")));
     }
 
