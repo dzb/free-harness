@@ -92,9 +92,12 @@
                   </template>
                 </div>
                 <!-- K-line chart inline after data collection -->
-                <div v-if="store.kline.length" style="margin-top:10px">
-                  <div style="font-size:11px;color:#666;margin-bottom:4px">日K线图 ({{ store.kline.length }} 条)</div>
+                <div v-if="store.kline.length" style="margin-top:10px;border-top:1px solid #2a2a3e;padding-top:8px">
+                  <div style="font-size:12px;color:#888;margin-bottom:6px;font-weight:600">日K线图 · {{ store.kline.length }} 条</div>
                   <KLineChart :data="store.kline" />
+                </div>
+                <div v-else-if="store.diagLoading" style="margin-top:8px;font-size:11px;color:#555">
+                  ⏳ 加载K线数据...
                 </div>
               </NCard>
 
@@ -371,7 +374,9 @@ function clearSelection() {
 async function runDiagnosis(code: string) {
   if (!code) return
   selectStock(code)
-  await store.fetchKLine(code) // ensure K-line loaded before SSE starts
+  try {
+    await store.fetchKLine(code, store.activeMarket)
+  } catch (e) { console.error('K-line fetch failed', e) }
   await store.runDiagnosis(code)
 }
 
