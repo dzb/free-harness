@@ -14,7 +14,11 @@ public class AgentApp {
         //   LLM_BASE_URL        = https://api.deepseek.com/v1 / https://api.openai.com/v1 / ...
         //   LLM_FAST_MODEL      = deepseek-v4-flash / gpt-4o-mini / claude-haiku-4-5 / ...
         //   LLM_DEEP_MODEL      = deepseek-v4-pro   / gpt-4o     / claude-sonnet-4-6 / ...
-        String apiKey = System.getProperty("LLM_API_KEY", System.getenv("LLM_API_KEY"));
+        String apiKey = pickFirst(
+            System.getProperty("LLM_API_KEY"),
+            System.getenv("LLM_API_KEY"),
+            System.getProperty("DEEPSEEK_API_KEY"),
+            System.getenv("DEEPSEEK_API_KEY"));
         String baseUrl = System.getProperty("LLM_BASE_URL",
             System.getenv().getOrDefault("LLM_BASE_URL", "https://api.deepseek.com/v1"));
         String fastModel = System.getProperty("LLM_FAST_MODEL",
@@ -54,5 +58,13 @@ public class AgentApp {
                 ? "enabled (CN/US/HK)" : "disabled — set LLM_API_KEY to enable"));
             Thread.currentThread().join();
         }
+    }
+
+    @SuppressWarnings("SameParameterValue")
+    private static String pickFirst(String... values) {
+        for (var v : values) {
+            if (v != null && !v.isBlank()) return v;
+        }
+        return null;
     }
 }

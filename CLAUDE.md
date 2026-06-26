@@ -27,7 +27,9 @@ mvn -pl freeway-agent-data test -Dtest=TencentQuoteClientTest
 
 The backend starts on `http://localhost:8080`. The frontend dev server runs on `http://localhost:3000` and proxies `/api` to the backend.
 
-**Test conventions:** All tests are real integration tests that hit live third-party APIs — no Mockito, no stubs. Tests instantiate concrete classes directly (no DI container). There are no tests in `freeway-agent-diagnosis`.
+**Test conventions:** All tests are real integration tests that hit live third-party APIs — no Mockito, no stubs. Tests instantiate concrete classes directly (no DI container). All tests are in `freeway-agent-data`; there are no tests in `freeway-agent-diagnosis` or `freeway-agent-app`.
+
+**Logging:** SLF4J over Logback (via Freeway's `freeway-boot` dependency). Logback is configured via `logback.xml` on the classpath. Default level is INFO; set `-Dlog.level=DEBUG` for debug logging.
 
 ## Required Config
 
@@ -38,6 +40,8 @@ LLM diagnosis is optional. Set these env vars (or `-D` flags) to enable it:
 - `LLM_DEEP_MODEL` (defaults to `deepseek-v4-pro`)
 
 The API is OpenAI-compatible, so any provider with that interface works (OpenAI, DeepSeek, local LLM proxy, etc.).
+
+**JDK:** This project requires **JDK 25+** (set in the parent POM's `maven.compiler.source/target`).
 
 ## Architecture
 
@@ -94,7 +98,9 @@ Also provides `toYahoo()`, `toSinaPrefix()`, `toTencent()` for external API symb
 
 **Static helper convention:** Every data client has private `bd(String)` (BigDecimal parser), `lng(String)` (long parser), and `nvl(T, T)` (null→default) helpers. These are copied per-class, not shared — follow this pattern when adding new clients. `NewsClient` uses Freeway's `CoercerDefault` for type-safe conversion (e.g. `LocalDate` → `String`).
 
-`NewsClient` fetches financial news for sentiment analysis. Multi-market: East Money JSONP search API (CN), Yahoo Finance RSS (US/HK). Zero auth required. Returns up to 10 `NewsArticle` records. Used by `DiagnosisGraph`'s sentiment analyst node.
+`NewsClient` fetches financial news for sentiment analysis. Multi-market: East Money JSONP search API (CN), Yahoo Finance RSS (US/HK). Zero auth required. Returns up to 10 `NewsArticle` records. Used by `DiagnosisGraph`'s sentiment, news, policy, and lockup analyst nodes.
+
+`FundFlowClient` fetches A-share capital flow data from East Money's push2 API: daily main force net inflow/outflow (超大单/大单/中单/小单) and northbound capital flow (沪股通/深股通). Zero auth required. Used by `DiagnosisGraph`'s hot money analyst node.
 
 `QuoteService` is the unified facade for A-shares; `QuoteServiceImpl` delegates to the appropriate client.
 
@@ -135,9 +141,13 @@ The DAG is defined via `Graph.create("stock-diagnosis", spec -> ...)` with `Flow
 
 **Known issue:** `AnalystPrompt` has market-aware methods (`marketAnalyst(Market)`, `fundamentalsAnalyst(Market)`) that produce market-specific prompts (US compares to S&P 500, HK considers AH premium, etc.), but `DiagnosisGraph.runAnalyst()` currently uses the CN-only constants `MARKET_ANALYST`/`FUNDAMENTALS_ANALYST`. The `market` variable is available in the flow context — it just needs to be wired through.
 
-`LlmClient` is a minimal OpenAI-compatible client (no SDK dependency). It sends `chat/completions` requests with `response_format: json_object` and extracts JSON from markdown code blocks if the model wraps them. All prompts (in Chinese) are defined in `AnalystPrompt`.
+`LlmClient` is a minimal OpenAI-compatible client (no SDK dependency). It sends `chat/completions` requests with `response_format: json_object` and extracts JSON from markdown code blocks if the model wraps them. Also supports **function calling** via `Tool`/`ToolCall`/`ToolExecutor` records — `chatWithTools()` sends tool definitions, the LLM may respond with tool calls, and the client executes them via the provided executor and returns the final response. All prompts (in Chinese) are defined in `AnalystPrompt`.
 
 `DiagnosisResult` is a record with nested `Decision` enum and `AnalystReport` record — the API returns it directly as JSON.
+
+**SSE streaming:** `DiagnosisEvent` is a record emitted as the DAG progresses (`node`, `status`, `label`, `message`, `progress`, `extra`). The `/api/diagnosis/{code}/stream` endpoints send these as Server-Sent Events. `DiagnosisGraph.diagnose(code, market, listener)` accepts a `DiagnosisEvent.Listener` callback; the non-stream endpoints call the same method without a listener and return only the final result.
+
+The DAG runs on the **freeway-flow** framework (`Graph`, `FlowDriver`, `FlowEngine`, `FlowContext`). Each node is a lambda resolved by `resolveTask(String name)` from a registry of 11 tasks. The flow spec is defined inline in `DiagnosisGraph`'s constructor via `Graph.create("stock-diagnosis", spec -> ...)`. `FlowContext` carries `ticker`, `market`, `quote`, `klines`, `analystReports`, `thesis`, and the final `DiagnosisResult` between nodes.
 
 ### Frontend (`freeway-agent-web`)
 
@@ -159,7 +169,9 @@ The entire UI lives in a **single `App.vue` component** (~317 lines) — there i
 | GET | `/api/quotes/batch?codes=a,b,c` | Batch quotes |
 | GET | `/api/quote/:code/kline?days=60` | K-line from local DB |
 | GET | `/api/screen` | Screener signals (MA golden cross) |
-| GET | `/api/diagnosis/:code` | Full LLM diagnosis pipeline |
+| GET | `/api/diagnosis/:code` | Full LLM diagnosis pipeline (JSON) |
+| GET | `/api/diagnosis/:code/stream` | SSE streaming diagnosis with progress events |
+| GET | `/api/diagnosis/health` | Diagnosis engine health status |
 | POST | `/api/data/collect` | Trigger K-line data collection |
 | GET | `/api/data/stats` | DB row count + path |
 
@@ -171,7 +183,8 @@ The entire UI lives in a **single `App.vue` component** (~317 lines) — there i
 | GET | `/api/us/watchlist` | Pre-configured US top 10 quotes |
 | GET | `/api/us/kline/:ticker?num=120` | Daily K-line from Sina |
 | GET | `/api/us/indicator/:ticker/:name` | Tech indicator (macd/rsi/kdj/boll/ma) |
-| GET | `/api/us/diagnosis/:ticker` | Full LLM diagnosis (tech + fundamentals + sentiment) |
+| GET | `/api/us/diagnosis/:ticker` | Full LLM diagnosis (JSON) |
+| GET | `/api/us/diagnosis/:ticker/stream` | SSE streaming diagnosis with progress events |
 
 #### HK Stocks
 | Method | Path | Description |
@@ -181,7 +194,8 @@ The entire UI lives in a **single `App.vue` component** (~317 lines) — there i
 | GET | `/api/hk/watchlist` | Pre-configured HK top 10 quotes |
 | GET | `/api/hk/kline/:code?range=6mo` | Daily K-line from Yahoo |
 | GET | `/api/hk/indicator/:code/:name` | Tech indicator (macd/rsi/kdj/boll/ma) |
-| GET | `/api/hk/diagnosis/:code` | Full LLM diagnosis (tech + fundamentals + sentiment) |
+| GET | `/api/hk/diagnosis/:code` | Full LLM diagnosis (JSON) |
+| GET | `/api/hk/diagnosis/:code/stream` | SSE streaming diagnosis with progress events |
 
 #### Health
 | Method | Path | Description |
