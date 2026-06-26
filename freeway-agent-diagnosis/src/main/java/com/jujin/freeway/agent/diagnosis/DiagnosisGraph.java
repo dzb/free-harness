@@ -353,6 +353,8 @@ public final class DiagnosisGraph {
             }
             ctx.put("name", name);
             ctx.put("dataContext", dataCtx);
+            ctx.put("collectSentiment", "neutral");
+            ctx.put("collectSummary", "已获取: " + name + " 行情+K线+新闻");
             try {
                 var articles = newsClient.fetch(code, name, market);
                 ctx.put("newsText", NewsClient.formatArticles(articles));
@@ -530,6 +532,8 @@ public final class DiagnosisGraph {
             + "### LLM 复审\n" + (llmReview.isBlank() ? "(跳过)" : llmReview) + "\n";
 
         ctx.put("dataQualitySummary", summary);
+        ctx.put("qualityGateSentiment", failCount == 0 ? "bullish" : failCount <= 2 ? "neutral" : "bearish");
+        ctx.put("qualityGateSummary", (7 - failCount) + "/7 通过, " + totalChars + " chars");
         LOG.info("Quality gate: {}/7 reports passing, {} total chars", 7 - failCount, totalChars);
         emit(ctx, "qualityGate", "done", "");
     }
@@ -575,7 +579,10 @@ public final class DiagnosisGraph {
             };
             JsonObject t = deepLlm.chatWithTools(
                 AnalystPrompt.RESEARCH_MANAGER, ctx2, MANAGER_TOOLS, executor, 3);
-            ctx.put("thesis", nv(t, "thesis", ctx2));
+            String thesisText = nv(t, "thesis", ctx2);
+            ctx.put("thesis", thesisText);
+            ctx.put("managerSentiment", nv(t, "overallSentiment", "neutral"));
+            ctx.put("managerSummary", thesisText.length() > 80 ? thesisText.substring(0, 80) + "..." : thesisText);
             emit(ctx, "manager", "done", "");
         } catch (Exception e) {
             LOG.error("Manager failed", e);
@@ -667,6 +674,7 @@ public final class DiagnosisGraph {
             String ip = nv(plan, "plan", "投资计划生成失败");
             ctx.put("investmentPlan", ip);
             ctx.put("planSummary", ip.length() > 80 ? ip.substring(0, 80) + "..." : ip);
+            ctx.put("planSentiment", nv(plan, "overallBias", "neutral"));
             ctx.put("entryRange", nv(plan, "entryRange", ""));
             ctx.put("stopLoss", nv(plan, "stopLoss", ""));
             ctx.put("target", nv(plan, "target", ""));
@@ -692,6 +700,7 @@ public final class DiagnosisGraph {
             JsonObject tr = fastLlm.chatStructured(AnalystPrompt.trader(market), planCtx);
             String tp = nv(tr, "strategy", "交易方案生成失败");
             ctx.put("tradingPlan", tp);
+            ctx.put("traderSentiment", "neutral");
             ctx.put("traderSummary", tp.length() > 80 ? tp.substring(0, 80) + "..." : tp);
             ctx.put("entryMethod", nv(tr, "entryMethod", "分批"));
             ctx.put("maxPosition", nv(tr, "maxPosition", ""));
