@@ -370,8 +370,8 @@ function clearSelection() {
 // ── Diagnosis ───────────────────────────────────────
 async function runDiagnosis(code: string) {
   if (!code) return
-  // Auto-select stock for K-line context
   selectStock(code)
+  await store.fetchKLine(code) // ensure K-line loaded before SSE starts
   await store.runDiagnosis(code)
 }
 
