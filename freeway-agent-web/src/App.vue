@@ -48,53 +48,42 @@
           <div class="right-panel">
             <!-- ====== Diagnosis page (loading + result) ====== -->
             <template v-if="store.diagnosis || store.diagLoading">
-              <!-- Progress card (shown during loading, collapsed after done) -->
+              <!-- Progress card -->
               <NCard v-if="store.diagLoading" size="small" class="card-diagnosis">
                 <template #header>
-                  <span style="font-weight:600">AI 诊股进度</span>
+                  <div style="display:flex;align-items:center;gap:12px">
+                    <span style="font-weight:600">AI 诊股进度</span>
+                    <span style="font-size:13px;color:#a0a0e0;font-weight:700">{{ store.diagProgress }}%</span>
+                  </div>
                 </template>
-                <div style="display:flex;align-items:flex-start;gap:24px">
-                  <div class="diag-circle" :style="{'--pct':store.diagProgress}">
-                    <span class="diag-circle-num">{{ store.diagProgress }}%</span>
-                  </div>
-                  <div style="flex:1">
-                    <!-- Phase groups built dynamically from stage names -->
-                    <template v-for="(group, gi) in stageGroups" :key="'g'+gi">
-                      <!-- Connector between groups -->
-                      <div v-if="gi>0" style="width:1px;height:6px;background:#444;margin-left:6px"></div>
-                      <!-- Group label -->
-                      <div style="font-size:10px;color:#666;margin:2px 0 1px 0;text-transform:uppercase;letter-spacing:1px">
-                        {{ group.label }}
+                <div class="progress-timeline">
+                  <template v-for="(group, gi) in stageGroups" :key="'g'+gi">
+                    <div class="phase-group">
+                      <div class="phase-label">{{ group.label }}</div>
+                      <!-- Analysts: compact grid with sentiment indicators -->
+                      <div v-if="group.type==='parallel'" class="phase-analysts">
+                        <span v-for="s in group.stages" :key="s?.label" class="analyst-badge"
+                          :class="{ done: s.status==='done', active: s.status==='start' }"
+                          :title="s.summary || s.label">
+                          <span class="analyst-dot"></span>
+                          {{ s.label }}
+                          <span v-if="s.sentiment==='bullish'" style="color:#ef5350">↑</span>
+                          <span v-else-if="s.sentiment==='bearish'" style="color:#26a69a">↓</span>
+                        </span>
                       </div>
-                      <!-- Single-line nodes (Collect, Quality Gate, Manager, Plan, Trader, PM) -->
-                      <div v-if="group.type==='single'">
-                        <div v-for="s in group.stages" :key="s?.label" style="display:flex;align-items:center;gap:6px;margin-bottom:1px">
-                          <span v-if="s.status==='done'" class="diag-check">✓</span>
-                          <span v-else-if="s.status==='start'" class="diag-spin"></span>
-                          <span v-else style="width:12px;height:12px;border:2px solid #444;border-radius:50%;display:inline-block"></span>
-                          <span :style="{color:s.status==='done'?'#aaa':s.status==='start'?'#f0a020':'#555',fontSize:'13px'}">{{ s.label }}</span>
+                      <!-- Other nodes: compact list -->
+                      <div v-else class="phase-nodes">
+                        <div v-for="s in group.stages" :key="s?.label" class="phase-node"
+                          :class="{ done: s.status==='done', active: s.status==='start' }">
+                          <span class="node-dot"></span>
+                          <span class="node-label">{{ s.label }}</span>
+                          <span v-if="s.sentiment==='bullish'" class="node-tag up">看多</span>
+                          <span v-else-if="s.sentiment==='bearish'" class="node-tag down">看空</span>
+                          <span v-if="s.status==='done' && s.summary" class="node-summary">{{ s.summary }}</span>
                         </div>
                       </div>
-                      <!-- Parallel nodes (7 analysts grid) -->
-                      <div v-if="group.type==='parallel'" style="display:flex;flex-wrap:wrap;gap:2px 14px;padding:3px 8px;border:1px dashed #333;border-radius:6px;margin-left:10px">
-                        <template v-for="s in group.stages" :key="s?.label">
-                          <span v-if="s.status==='done'" class="diag-check">✓</span>
-                          <span v-else-if="s.status==='start'" class="diag-spin"></span>
-                          <span v-else style="width:10px;height:10px;border:2px solid #444;border-radius:50%;display:inline-block;flex-shrink:0"></span>
-                          <span :style="{color:s.status==='done'?'#aaa':'#f0a020',fontSize:'12px',marginRight:'8px'}">{{ s.label }}</span>
-                        </template>
-                      </div>
-                      <!-- Sequential nodes (debate rounds, risk rounds) -->
-                      <div v-if="group.type==='sequence'" style="display:flex;flex-direction:column;gap:1px;margin-left:6px">
-                        <div v-for="s in group.stages" :key="s?.label" style="display:flex;align-items:center;gap:6px">
-                          <span v-if="s.status==='done'" class="diag-check">✓</span>
-                          <span v-else-if="s.status==='start'" class="diag-spin"></span>
-                          <span v-else style="width:10px;height:10px;border:2px solid #444;border-radius:50%;display:inline-block;flex-shrink:0"></span>
-                          <span :style="{color:s.status==='done'?'#aaa':s.status==='start'?'#f0a020':'#555',fontSize:'12px'}">{{ s.label }}</span>
-                        </div>
-                      </div>
-                    </template>
-                  </div>
+                    </div>
+                  </template>
                 </div>
               </NCard>
 
@@ -451,22 +440,38 @@ body { margin: 0; background: #101014; color: #ccc; }
 .analyst-summary { font-size: 13px; line-height: 1.5; color: #bbb; }
 .debate { font-size: 12px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
 
+/* ── Progress timeline ─────────────────── */
+.progress-timeline { display: flex; flex-direction: column; gap: 0; }
+.phase-group { border-left: 2px solid #2a2a3e; padding-left: 14px; margin-bottom: 10px; }
+.phase-label { font-size: 10px; color: #555; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 4px; }
+.phase-nodes { display: flex; flex-direction: column; gap: 3px; }
+.phase-node { display: flex; align-items: center; gap: 6px; font-size: 12px; flex-wrap: wrap; }
+.phase-node .node-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  border: 2px solid #444; background: transparent; }
+.phase-node.done .node-dot { background: #26a69a; border-color: #26a69a; }
+.phase-node.active .node-dot { background: #f0a020; border-color: #f0a020; animation: pulse 1s infinite; }
+.phase-node .node-label { color: #555; }
+.phase-node.done .node-label { color: #888; }
+.phase-node.active .node-label { color: #f0a020; }
+.phase-node .node-tag { font-size: 10px; padding: 0 4px; border-radius: 3px; }
+.phase-node .node-tag.up { color: #ef5350; background: #ef535015; }
+.phase-node .node-tag.down { color: #26a69a; background: #26a69a15; }
+.phase-node .node-summary { font-size: 10px; color: #555; width: 100%; margin-left: 14px; line-height: 1.3; }
+
+.phase-analysts { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.analyst-badge { display: flex; align-items: center; gap: 3px; font-size: 11px;
+  color: #555; padding: 2px 6px; border-radius: 4px; background: #1a1a2e; }
+.analyst-badge .analyst-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+  border: 2px solid #444; background: transparent; }
+.analyst-badge.done { color: #888; }
+.analyst-badge.done .analyst-dot { background: #26a69a; border-color: #26a69a; }
+.analyst-badge.active { color: #f0a020; }
+.analyst-badge.active .analyst-dot { background: #f0a020; border-color: #f0a020; animation: pulse 1s infinite; }
+
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
 /* ── Chart & indicators ─────────────────── */
 .chart-label { font-size: 12px; color: #a0a0e0; }
 .card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
 
-/* ── Diagnosis progress ──────────────────── */
-.diag-circle {
-  width: 80px; height: 80px; border-radius: 50%;
-  background: conic-gradient(#2080f0 calc(var(--pct,0)*1%), #333 0);
-  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-}
-.diag-circle-num { font-size: 18px; font-weight: 700; color: #fff; }
-.diag-check { color: #18a058; font-weight: bold; width: 14px; text-align: center; }
-.diag-err { color: #d03050; font-weight: bold; width: 14px; text-align: center; }
-.diag-spin {
-  width: 12px; height: 12px; border: 2px solid #333; border-top-color: #f0a020;
-  border-radius: 50%; animation: spin 0.8s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
 </style>

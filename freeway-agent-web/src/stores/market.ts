@@ -97,10 +97,18 @@ export const useMarketStore = defineStore('market', () => {
             const evt = JSON.parse(e.data)
             diagProgress.value = evt.progress || 0
             diagLabel.value = evt.label || ''
-            if (evt.node && evt.status) {
+            if (evt.node && evt.status && evt.label) {
               const idx = diagStages.value.findIndex(s => s.label === evt.label)
+              const extra = evt.extra || {}
+              const stage = {
+                label: evt.label, status: evt.status, progress: evt.progress,
+                sentiment: extra.sentiment || '',
+                summary: extra.summary || '',
+              }
               if (idx >= 0) {
-                diagStages.value[idx] = { label: evt.label, status: evt.status, progress: evt.progress }
+                diagStages.value[idx] = stage
+              } else if (evt.status === 'start') {
+                diagStages.value.push(stage)
               }
             }
             if (evt.status === 'result' && evt.extra) {
