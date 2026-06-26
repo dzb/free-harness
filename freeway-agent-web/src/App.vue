@@ -91,6 +91,11 @@
                     </div>
                   </template>
                 </div>
+                <!-- K-line chart inline after data collection -->
+                <div v-if="store.kline.length" style="margin-top:10px">
+                  <div style="font-size:11px;color:#666;margin-bottom:4px">日K线图 ({{ store.kline.length }} 条)</div>
+                  <KLineChart :data="store.kline" />
+                </div>
               </NCard>
 
               <!-- Error state -->
