@@ -95,21 +95,4 @@ public final class TickerNormalizer {
         };
     }
 
-    /** Sina Finance symbol prefix. */
-    public static String toSinaPrefix(String code, Market market) {
-        return switch (market) {
-            case US -> "gb_" + code.toLowerCase(Locale.ROOT);
-            case HK -> "rt_hk" + code;
-            case CN -> qualified(code);
-        };
-    }
-
-    /** Tencent Finance symbol prefix. */
-    public static String toTencent(String code, Market market) {
-        return switch (market) {
-            case US -> "us" + code;
-            case HK -> "r_hk" + code;
-            case CN -> qualified(code);
-        };
-    }
 }

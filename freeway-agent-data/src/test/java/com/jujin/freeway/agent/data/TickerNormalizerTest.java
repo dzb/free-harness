@@ -38,10 +38,6 @@ class TickerNormalizerTest {
     // ── Cross-market helpers ───────────────────────────────
     @Test void toYahooUS()    { assertEquals("AAPL", TickerNormalizer.toYahoo("AAPL", Market.US)); }
     @Test void toYahooHK()    { assertEquals("700.HK", TickerNormalizer.toYahoo("00700", Market.HK)); }
-    @Test void toSinaUS()     { assertEquals("gb_aapl", TickerNormalizer.toSinaPrefix("AAPL", Market.US)); }
-    @Test void toSinaHK()     { assertEquals("rt_hk00700", TickerNormalizer.toSinaPrefix("00700", Market.HK)); }
-    @Test void toTencentUS()  { assertEquals("usAAPL", TickerNormalizer.toTencent("AAPL", Market.US)); }
-    @Test void toTencentHK()  { assertEquals("r_hk00700", TickerNormalizer.toTencent("00700", Market.HK)); }
 
     // ── Edge cases ─────────────────────────────────────────
     @Test void blank()        { assertEquals("", TickerNormalizer.normalize("")); }

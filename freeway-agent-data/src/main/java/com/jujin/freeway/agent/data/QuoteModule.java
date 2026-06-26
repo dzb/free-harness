@@ -51,7 +51,7 @@ public final class QuoteModule implements Module2 {
             .add(Route.get("/api/quotes/batch", ctx -> {
                 String raw = ctx.queryParam("codes");
                 if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, json("error", "codes required")); return;
+                    ctx.sendJson(400, Map.of("error", "codes required")); return;
                 }
                 ctx.sendJson(200, svc.snapshotBatch(Arrays.asList(raw.split(","))));
             }));
@@ -91,7 +91,7 @@ public final class QuoteModule implements Module2 {
                     c.get(MootdxClient.class).kline("600519", MootdxClient.Period.DAILY, 1);
                 } catch (IOException ignored) {}
                 try { c.get(DataCollector.class).collectAll(); } catch (Exception e) {
-                    e.printStackTrace();
+                    // Logged by DataCollector internally
                 }
             }
         });
