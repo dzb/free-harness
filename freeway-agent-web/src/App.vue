@@ -386,7 +386,7 @@ async function runDiagnosis(code: string) {
   store.diagnosis = null
   indicatorData.value = []
   indName.value = ''
-  try { await store.fetchKLine(code, mkt) } catch (_: any) {}
+  await store.fetchKLine(code, mkt)
   await store.runDiagnosis(code)
 }
 
