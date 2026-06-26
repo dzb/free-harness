@@ -1,13 +1,12 @@
 package com.jujin.freeway.agent.data.indicator;
 
-import com.jujin.freeway.agent.data.DataUtils;
 import com.jujin.freeway.agent.data.KLineBar;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Bridges K-line data to technical indicator computation and JSON-serializable output.
@@ -18,9 +17,9 @@ public final class IndicatorService {
     private IndicatorService() {}
 
     /** Compute a named indicator from K-line bars. */
-    public static JsonObject compute(String name, List<? extends KLineBar> bars) {
+    public static Map<String, Object> compute(String name, List<? extends KLineBar> bars) {
         var d = toOhlcv(bars);
-        if (d.closes.isEmpty()) return DataUtils.json("error", "no data");
+        if (d.closes.isEmpty()) return Map.of("error", "no data");
         return switch (name.toLowerCase()) {
             case "macd" -> {
                 var pts = IndicatorCalc.macd(d.closes);
@@ -38,7 +37,7 @@ public final class IndicatorService {
             }
             case "boll" -> {
                 var pts = IndicatorCalc.bollinger(d.closes);
-                var list = new ArrayList<JsonObject>();
+                var list = new ArrayList<Map<String, Object>>();
                 for (int i = 0; i < pts.size(); i++) {
                     var p = pts.get(i);
                     list.add(row("date", d.dates.get(i), "upper", p.upper(),
@@ -51,14 +50,14 @@ public final class IndicatorService {
                 var ma10 = IndicatorCalc.ma(d.closes, 10);
                 var ma20 = IndicatorCalc.ma(d.closes, 20);
                 var ma60 = IndicatorCalc.ma(d.closes, 60);
-                var list = new ArrayList<JsonObject>();
+                var list = new ArrayList<Map<String, Object>>();
                 for (int i = 0; i < d.dates.size(); i++) {
                     list.add(row("date", d.dates.get(i), "ma5", ma5.get(i),
                         "ma10", ma10.get(i), "ma20", ma20.get(i), "ma60", ma60.get(i)));
                 }
                 yield result("MA(5,10,20,60)", list);
             }
-            default -> DataUtils.json("error", "unknown indicator: " + name
+            default -> Map.of("error", "unknown indicator: " + name
                 + " (use: macd, rsi, kdj, boll, ma)");
         };
     }
@@ -81,19 +80,21 @@ public final class IndicatorService {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static JsonObject result(String name, List data) {
-        return JsonUtils.object().put("indicator", name).put("data", data);
+    private static Map<String, Object> result(String name, List data) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("indicator", name); m.put("data", data);
+        return m;
     }
 
-    private static JsonObject row(Object... kv) {
-        var obj = JsonUtils.object();
-        for (int i = 0; i < kv.length - 1; i += 2) obj.put(kv[i].toString(), kv[i + 1]);
-        return obj;
+    private static Map<String, Object> row(Object... kv) {
+        var m = new LinkedHashMap<String, Object>();
+        for (int i = 0; i < kv.length - 1; i += 2) m.put(kv[i].toString(), kv[i + 1]);
+        return m;
     }
 
-    private static List<JsonObject> zipDates(List<String> dates,
+    private static List<Map<String, Object>> zipDates(List<String> dates,
             List<BigDecimal> vals, String label) {
-        var result = new ArrayList<JsonObject>();
+        var result = new ArrayList<Map<String, Object>>();
         for (int i = 0; i < dates.size(); i++) result.add(row("date", dates.get(i), label, vals.get(i)));
         return result;
     }

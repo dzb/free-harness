@@ -1,7 +1,5 @@
 package com.jujin.freeway.agent.data;
 
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 
 import java.math.BigDecimal;
@@ -56,37 +54,4 @@ public final class DataUtils {
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return def; }
     }
 
-    // ── JsonObject factories (like Map.of, but returns JsonObject) ─
-
-    /** Factory: JsonObject with 1 key-value pair. */
-    public static JsonObject json(String k1, Object v1) {
-        return JsonUtils.object().put(k1, v1);
-    }
-    /** Factory: JsonObject with 2 key-value pairs. */
-    public static JsonObject json(String k1, Object v1, String k2, Object v2) {
-        return JsonUtils.object().put(k1, v1).put(k2, v2);
-    }
-    /** Factory: JsonObject with 3 key-value pairs. */
-    public static JsonObject json(String k1, Object v1, String k2, Object v2,
-                                   String k3, Object v3) {
-        return JsonUtils.object().put(k1, v1).put(k2, v2).put(k3, v3);
-    }
-    /** Factory: JsonObject with 4 key-value pairs. */
-    public static JsonObject json(String k1, Object v1, String k2, Object v2,
-                                   String k3, Object v3, String k4, Object v4) {
-        return JsonUtils.object().put(k1, v1).put(k2, v2).put(k3, v3).put(k4, v4);
-    }
-    /** Factory: JsonObject with 5 key-value pairs. */
-    public static JsonObject json(String k1, Object v1, String k2, Object v2,
-                                   String k3, Object v3, String k4, Object v4,
-                                   String k5, Object v5) {
-        return JsonUtils.object().put(k1, v1).put(k2, v2).put(k3, v3).put(k4, v4).put(k5, v5);
-    }
-    /** Factory: JsonObject with 6 key-value pairs. */
-    public static JsonObject json(String k1, Object v1, String k2, Object v2,
-                                   String k3, Object v3, String k4, Object v4,
-                                   String k5, Object v5, String k6, Object v6) {
-        return JsonUtils.object().put(k1, v1).put(k2, v2).put(k3, v3)
-            .put(k4, v4).put(k5, v5).put(k6, v6);
-    }
 }

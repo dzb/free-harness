@@ -1,7 +1,6 @@
 package com.jujin.freeway.agent.data;
 
 import static com.jujin.freeway.agent.data.DataUtils.intParam;
-import static com.jujin.freeway.agent.data.DataUtils.json;
 
 import com.jujin.freeway.agent.data.db.DataCollector;
 import com.jujin.freeway.agent.data.db.KLineRepository;
@@ -74,13 +73,13 @@ public final class QuoteModule implements Module2 {
         b.contribute(Route.class)
             .add(Route.post("/api/data/collect", ctx -> {
                 int count = collector.collectAll();
-                ctx.sendJson(200, json("collected", count,
+                ctx.sendJson(200, Map.of("collected", count,
                     "watchlist", collector.watchlist().size()));
             }));
 
         b.contribute(Route.class)
             .add(Route.get("/api/data/stats", ctx -> {
-                ctx.sendJson(200, json("moutaiBars", dao.count("600519"),
+                ctx.sendJson(200, Map.of("moutaiBars", dao.count("600519"),
                     "dbPath", System.getProperty("user.home") + "/.freeway-agent/stockdb.mv.db"));
             }));
 
