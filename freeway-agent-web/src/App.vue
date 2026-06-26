@@ -120,7 +120,7 @@
                   <div class="diag-header">
                     <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
                     <span class="diag-title">{{ store.diagnosis.tickerName }}({{ store.diagnosis.ticker }}) 诊股报告</span>
-                    <NButton text size="tiny" type="primary" @click="window.print()" class="no-print">下载 PDF</NButton>
+                    <NButton text size="tiny" type="primary" @click="downloadPdf" class="no-print">下载 PDF</NButton>
                   </div>
                 </template>
                 <div class="diag-decision">
@@ -392,6 +392,7 @@ async function runDiagnosis(code: string) {
 }
 
 function decisionLabel(d: string) { return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d }
+function downloadPdf() { window.print() }
 function roleLabel(role: string) { return ({ market: '技术', fundamentals: '基本面', sentiment: '情绪', news: '新闻', policy: '政策', lockup: '解禁', hotMoney: '游资' } as any)[role] || role }
 
 // ── Indicators ──────────────────────────────────────
