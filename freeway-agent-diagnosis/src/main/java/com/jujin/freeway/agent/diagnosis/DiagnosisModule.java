@@ -69,28 +69,7 @@ public final class DiagnosisModule implements Module2 {
         b.bind(LlmClient.class).to(c -> fastLlm);
         b.bind(DiagnosisGraph.class).to(c -> graph);
 
-        // ── A-share diagnosis ─────────────────────────────────
-        b.contribute(Route.class)
-            .add(Route.get("/api/diagnosis/{code}", ctx -> {
-                var result = graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
-                ctx.sendJson(200, result);
-            }));
-
-        // ── US stock diagnosis ────────────────────────────────
-        b.contribute(Route.class)
-            .add(Route.get("/api/us/diagnosis/{ticker}", ctx -> {
-                var result = graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
-                ctx.sendJson(200, result);
-            }));
-
-        // ── HK stock diagnosis ────────────────────────────────
-        b.contribute(Route.class)
-            .add(Route.get("/api/hk/diagnosis/{code}", ctx -> {
-                var result = graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
-                ctx.sendJson(200, result);
-            }));
-
-        // ── SSE streaming diagnosis ─────────────────────────────
+        // ── SSE streaming diagnosis (must register before non-stream) ──
         var sseRoutes = b.contribute(Route.class);
         sseRoutes.add(Route.get("/api/diagnosis/{code}/stream", ctx -> {
             try (var emitter = ctx.sse()) {
@@ -119,6 +98,27 @@ public final class DiagnosisModule implements Module2 {
                 });
             }
         }));
+
+        // ── A-share diagnosis (non-stream, registered after stream) ──
+        b.contribute(Route.class)
+            .add(Route.get("/api/diagnosis/{code}", ctx -> {
+                var result = graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
+                ctx.sendJson(200, result);
+            }));
+
+        // ── US stock diagnosis ────────────────────────────────
+        b.contribute(Route.class)
+            .add(Route.get("/api/us/diagnosis/{ticker}", ctx -> {
+                var result = graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
+                ctx.sendJson(200, result);
+            }));
+
+        // ── HK stock diagnosis ────────────────────────────────
+        b.contribute(Route.class)
+            .add(Route.get("/api/hk/diagnosis/{code}", ctx -> {
+                var result = graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
+                ctx.sendJson(200, result);
+            }));
     }
 
     private static Map<String, Object> toMap(DiagnosisEvent e) {
