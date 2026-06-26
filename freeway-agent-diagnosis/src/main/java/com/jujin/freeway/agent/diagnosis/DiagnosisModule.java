@@ -33,7 +33,7 @@ public final class DiagnosisModule implements Module2 {
         // Always bind health endpoint
         b.contribute(Route.class)
             .add(Route.get("/api/diagnosis/health", ctx -> {
-                ctx.sendJson(200, Map.of(
+                ctx.sendJson(200, DataUtils.json(
                     "diagnosis", ready ? "ready" : "disabled",
                     "llm", ready ? "configured" : "missing — set LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL",
                     "markets", ready ? "CN,US,HK" : "none"
@@ -41,7 +41,7 @@ public final class DiagnosisModule implements Module2 {
             }));
 
         if (!ready) {
-            var help = Map.of("error", "LLM not configured",
+            var help = DataUtils.json("error", "LLM not configured",
                 "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
             b.contribute(Route.class)
                 .add(Route.get("/api/diagnosis/{code}", ctx -> ctx.sendJson(503, help)));

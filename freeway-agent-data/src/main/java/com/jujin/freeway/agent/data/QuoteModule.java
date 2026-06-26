@@ -1,6 +1,7 @@
 package com.jujin.freeway.agent.data;
 
 import static com.jujin.freeway.agent.data.DataUtils.intParam;
+import static com.jujin.freeway.agent.data.DataUtils.json;
 
 import com.jujin.freeway.agent.data.db.DataCollector;
 import com.jujin.freeway.agent.data.db.KLineRepository;
@@ -51,7 +52,7 @@ public final class QuoteModule implements Module2 {
             .add(Route.get("/api/quotes/batch", ctx -> {
                 String raw = ctx.queryParam("codes");
                 if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "codes required")); return;
+                    ctx.sendJson(400, json("error", "codes required")); return;
                 }
                 ctx.sendJson(200, svc.snapshotBatch(Arrays.asList(raw.split(","))));
             }));
@@ -73,13 +74,13 @@ public final class QuoteModule implements Module2 {
         b.contribute(Route.class)
             .add(Route.post("/api/data/collect", ctx -> {
                 int count = collector.collectAll();
-                ctx.sendJson(200, Map.of("collected", count,
+                ctx.sendJson(200, json("collected", count,
                     "watchlist", collector.watchlist().size()));
             }));
 
         b.contribute(Route.class)
             .add(Route.get("/api/data/stats", ctx -> {
-                ctx.sendJson(200, Map.of("moutaiBars", dao.count("600519"),
+                ctx.sendJson(200, json("moutaiBars", dao.count("600519"),
                     "dbPath", System.getProperty("user.home") + "/.freeway-agent/stockdb.mv.db"));
             }));
 

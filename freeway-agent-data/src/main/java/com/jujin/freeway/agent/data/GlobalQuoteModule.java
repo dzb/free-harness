@@ -35,7 +35,7 @@ public final class GlobalQuoteModule implements Module2 {
         b.contribute(Route.class)
             .add(Route.get("/api/us/quote/{ticker}", ctx -> {
                 var q = usQuote.fetch(ctx.pathVar("ticker"));
-                if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
+                if (q == null) { ctx.sendJson(404, DataUtils.json("error", "not found")); return; }
                 ctx.sendJson(200, toMap(q));
             }));
 
@@ -43,7 +43,7 @@ public final class GlobalQuoteModule implements Module2 {
             .add(Route.get("/api/us/quotes/batch", ctx -> {
                 String raw = ctx.queryParam("codes");
                 if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "codes required")); return;
+                    ctx.sendJson(400, DataUtils.json("error", "codes required")); return;
                 }
                 var quotes = usQuote.fetchBatch(Arrays.asList(raw.split(",")));
                 ctx.sendJson(200, quotes.values().stream().map(GlobalQuoteModule::toMap).toList());
@@ -76,7 +76,7 @@ public final class GlobalQuoteModule implements Module2 {
         b.contribute(Route.class)
             .add(Route.get("/api/hk/quote/{code}", ctx -> {
                 var q = hkQuote.fetch(ctx.pathVar("code"));
-                if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
+                if (q == null) { ctx.sendJson(404, DataUtils.json("error", "not found")); return; }
                 ctx.sendJson(200, toMap(q));
             }));
 
@@ -84,7 +84,7 @@ public final class GlobalQuoteModule implements Module2 {
             .add(Route.get("/api/hk/quotes/batch", ctx -> {
                 String raw = ctx.queryParam("codes");
                 if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "codes required")); return;
+                    ctx.sendJson(400, DataUtils.json("error", "codes required")); return;
                 }
                 var quotes = hkQuote.fetchBatch(Arrays.asList(raw.split(",")));
                 ctx.sendJson(200, quotes.values().stream().map(GlobalQuoteModule::toMap).toList());
