@@ -120,9 +120,19 @@ export const useMarketStore = defineStore('market', () => {
             }
           } catch (_) {}
         }
-        es.onerror = () => {
-          if (!received) resolve()
+        es.onerror = async () => {
+          if (!received) {
+            // Try to fetch the error as JSON (non-stream 503 response)
+            try {
+              const r = await fetch(streamUrl.replace('/stream', ''))
+              const err = await r.json()
+              diagnosis.value = { error: err.error, help: err.help }
+            } catch (_) {
+              diagnosis.value = { error: '诊股服务不可用', help: '请检查 LLM 配置或稍后重试' }
+            }
+          }
           es.close()
+          resolve()
         }
       })
     } catch (_) {

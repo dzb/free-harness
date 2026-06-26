@@ -89,8 +89,21 @@
                 </div>
               </NCard>
 
+              <!-- Error state -->
+              <NCard v-if="store.diagnosis?.error && !store.diagLoading" size="small" class="card-diagnosis">
+                <template #header>
+                  <div class="diag-header">
+                    <NTag :bordered="false" size="small" type="error">错误</NTag>
+                    <span class="diag-title">诊股失败</span>
+                    <NButton text size="tiny" type="primary" @click="store.diagnosis=null; store.diagStages=[]">← 返回</NButton>
+                  </div>
+                </template>
+                <p style="margin:8px 0">{{ store.diagnosis.error }}</p>
+                <p style="color:#888;font-size:13px">{{ store.diagnosis.help }}</p>
+              </NCard>
+
               <!-- Full report (shown after diagLoading is done) -->
-              <NCard v-if="store.diagnosis && !store.diagLoading" size="small" class="card-diagnosis">
+              <NCard v-if="store.diagnosis && !store.diagnosis.error && !store.diagLoading" size="small" class="card-diagnosis">
                 <template #header>
                   <div class="diag-header">
                     <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>

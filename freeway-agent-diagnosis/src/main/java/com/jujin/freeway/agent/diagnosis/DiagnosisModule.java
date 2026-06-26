@@ -41,19 +41,20 @@ public final class DiagnosisModule implements Module2 {
             }));
 
         if (!ready) {
-            // Register routes with helpful error when LLM is not configured
+            var help = Map.of("error", "LLM not configured",
+                "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
             b.contribute(Route.class)
-                .add(Route.get("/api/diagnosis/{code}", ctx ->
-                    ctx.sendJson(503, Map.of("error", "LLM not configured",
-                        "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL"))));
+                .add(Route.get("/api/diagnosis/{code}", ctx -> ctx.sendJson(503, help)));
             b.contribute(Route.class)
-                .add(Route.get("/api/us/diagnosis/{ticker}", ctx ->
-                    ctx.sendJson(503, Map.of("error", "LLM not configured",
-                        "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL"))));
+                .add(Route.get("/api/us/diagnosis/{ticker}", ctx -> ctx.sendJson(503, help)));
             b.contribute(Route.class)
-                .add(Route.get("/api/hk/diagnosis/{code}", ctx ->
-                    ctx.sendJson(503, Map.of("error", "LLM not configured",
-                        "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL"))));
+                .add(Route.get("/api/hk/diagnosis/{code}", ctx -> ctx.sendJson(503, help)));
+            b.contribute(Route.class)
+                .add(Route.get("/api/diagnosis/{code}/stream", ctx -> ctx.sendJson(503, help)));
+            b.contribute(Route.class)
+                .add(Route.get("/api/us/diagnosis/{ticker}/stream", ctx -> ctx.sendJson(503, help)));
+            b.contribute(Route.class)
+                .add(Route.get("/api/hk/diagnosis/{code}/stream", ctx -> ctx.sendJson(503, help)));
             return;
         }
 
