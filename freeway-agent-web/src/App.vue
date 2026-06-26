@@ -120,7 +120,7 @@
                   <div class="diag-header">
                     <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
                     <span class="diag-title">{{ store.diagnosis.tickerName }}({{ store.diagnosis.ticker }}) 诊股报告</span>
-                    <NButton text size="tiny" type="primary" @click="downloadPdf" class="no-print">下载 PDF</NButton>
+                    <NButton text size="tiny" type="primary" @click="downloadMd" class="no-print">下载报告</NButton>
                   </div>
                 </template>
                 <div class="diag-decision">
@@ -392,7 +392,34 @@ async function runDiagnosis(code: string) {
 }
 
 function decisionLabel(d: string) { return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d }
-function downloadPdf() { window.print() }
+function downloadMd() {
+  const d = store.diagnosis
+  if (!d) return
+  const lines: string[] = []
+  lines.push(`# ${d.tickerName} (${d.ticker}) 诊股报告`)
+  lines.push(`> 日期: ${d.date} | 决策: **${d.decision}** | 置信度: ${d.confidence}% | 仓位: ${d.position}%`)
+  lines.push('')
+  lines.push('## 投资决策')
+  lines.push(d.reasoning)
+  lines.push('')
+  if (d.investmentPlan) { lines.push('## 投资计划'); lines.push(d.investmentPlan); lines.push('') }
+  if (d.tradingPlan) { lines.push('## 交易方案'); lines.push(d.tradingPlan); lines.push('') }
+  if (d.riskDebateSummary) { lines.push('## 风险辩论'); lines.push(d.riskDebateSummary); lines.push('') }
+  lines.push('## 多轮辩论')
+  lines.push(d.debateSummary)
+  lines.push('')
+  lines.push('## 分析师报告')
+  for (const r of d.analystReports || []) {
+    const s = r.sentiment === 'bullish' ? '🟢' : r.sentiment === 'bearish' ? '🔴' : '🟡'
+    lines.push(`- ${s} **${roleLabel(r.role)}**: ${r.summary}`)
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/markdown' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `${d.tickerName || d.ticker}_诊股报告_${d.date}.md`
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
 function roleLabel(role: string) { return ({ market: '技术', fundamentals: '基本面', sentiment: '情绪', news: '新闻', policy: '政策', lockup: '解禁', hotMoney: '游资' } as any)[role] || role }
 
 // ── Indicators ──────────────────────────────────────
@@ -503,15 +530,4 @@ body { margin: 0; background: #101014; color: #ccc; }
 .chart-label { font-size: 12px; color: #a0a0e0; }
 .card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
 
-@media print {
-  body { background: #fff; color: #000; }
-  .no-print, .n-layout-header, .left-panel, .card-placeholder,
-  .progress-timeline, .n-collapse-item__header { display: none !important; }
-  .right-panel { overflow: visible !important; max-height: none !important; }
-  .main-grid { display: block !important; padding: 0 !important; height: auto !important; }
-  .card-diagnosis { box-shadow: none !important; border: 1px solid #ccc !important; }
-  .dbox { border: 2px solid #000 !important; }
-  .debate, .reason, .analyst-summary { color: #333 !important; font-size: 12px !important; }
-  .diag-title { font-size: 16px !important; }
-}
 </style>
