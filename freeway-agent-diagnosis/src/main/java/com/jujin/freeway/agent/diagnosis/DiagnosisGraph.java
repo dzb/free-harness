@@ -507,11 +507,15 @@ public final class DiagnosisGraph {
                     reviewCtx.append(r != null && r.length() > 2000
                         ? r.substring(0, 2000) + "..." : r).append("\n\n");
                 }
-                JsonObject review = fastLlm.chatStructured(
-                    "You are a data quality reviewer. Output valid JSON only.",
+                JsonObject review = fastLlm.chatStructured("""
+                    You are a data quality reviewer. Assess the 7 analyst reports below.
+                    For each report, evaluate: data timeliness, missing items, overall credibility.
+                    Output as JSON: {"summary":"<2-3 sentence overall assessment in Chinese>",
+                    "overallGrade":"A|B|C|D|F","recommendation":"<advice for downstream consumers>"}
+                    """,
                     reviewCtx.toString());
                 llmReview = nv(review, "summary", "");
-                if (llmReview.isBlank()) llmReview = nv(review, "review", "");
+                if (llmReview.isBlank()) llmReview = nv(review, "recommendation", "");
             } catch (Exception e) {
                 LOG.warn("Quality gate LLM review failed: {}", e.getMessage());
                 llmReview = "(LLM 复审跳过)";
