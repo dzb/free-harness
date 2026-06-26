@@ -120,6 +120,7 @@
                   <div class="diag-header">
                     <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
                     <span class="diag-title">{{ store.diagnosis.tickerName }}({{ store.diagnosis.ticker }}) 诊股报告</span>
+                    <NButton text size="tiny" type="primary" @click="window.print()" class="no-print">下载 PDF</NButton>
                   </div>
                 </template>
                 <div class="diag-decision">
@@ -501,4 +502,15 @@ body { margin: 0; background: #101014; color: #ccc; }
 .chart-label { font-size: 12px; color: #a0a0e0; }
 .card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
 
+@media print {
+  body { background: #fff; color: #000; }
+  .no-print, .n-layout-header, .left-panel, .card-placeholder,
+  .progress-timeline, .n-collapse-item__header { display: none !important; }
+  .right-panel { overflow: visible !important; max-height: none !important; }
+  .main-grid { display: block !important; padding: 0 !important; height: auto !important; }
+  .card-diagnosis { box-shadow: none !important; border: 1px solid #ccc !important; }
+  .dbox { border: 2px solid #000 !important; }
+  .debate, .reason, .analyst-summary { color: #333 !important; font-size: 12px !important; }
+  .diag-title { font-size: 16px !important; }
+}
 </style>
