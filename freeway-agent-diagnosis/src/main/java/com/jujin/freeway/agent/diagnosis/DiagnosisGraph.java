@@ -741,12 +741,12 @@ public final class DiagnosisGraph {
         try {
             JsonObject r = fastLlm.chatStructured(
                 AnalystPrompt.riskDebater(stance, market), input.toString());
-            ctx.put(ctxKey + "Argument", nv(r, "argument", ""));
+            String arg = nv(r, "argument", "");
+            ctx.put(ctxKey + "Argument", arg);
             ctx.put(ctxKey + "Position", nv(r, "suggestedPosition", ""));
-            ctx.put(ctxKey + "Sentiment", stance.equals("aggressive") ? "bullish"
+            ctx.put(dagNode + "Sentiment", stance.equals("aggressive") ? "bullish"
                 : stance.equals("conservative") ? "bearish" : "neutral");
-            ctx.put(ctxKey + "Summary", nv(r, "argument", "").length() > 60
-                ? nv(r, "argument", "").substring(0, 60) + "..." : nv(r, "argument", ""));
+            ctx.put(dagNode + "Summary", arg.length() > 80 ? arg.substring(0, 80) + "..." : arg);
             emit(ctx, dagNode, "done", "");
         } catch (Exception e) {
             LOG.error("Risk debate {} R{} failed", stance, round, e);
