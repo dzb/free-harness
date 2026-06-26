@@ -115,18 +115,28 @@
                   <div class="dbox" :class="store.diagnosis.decision">
                     <div class="dl">{{ decisionLabel(store.diagnosis.decision) }}</div>
                     <div class="dc">置信度 {{ store.diagnosis.confidence }}%</div>
+                    <div v-if="store.diagnosis.position>0" class="dc" style="color:#a0e0a0">仓位 {{ store.diagnosis.position }}%</div>
                   </div>
                   <p class="reason">{{ store.diagnosis.reasoning }}</p>
                 </div>
                 <NCollapse>
-                  <NCollapseItem title="分析师报告" name="r">
+                  <NCollapseItem title="分析师报告 (7份)" name="r">
                     <div v-for="r in store.diagnosis.analystReports" :key="r.role" class="analyst-row">
                       <NTag size="small" :type="r.sentiment==='bullish'?'success':r.sentiment==='bearish'?'error':'warning'">
                         {{ roleLabel(r.role) }}</NTag>
                       <span class="analyst-summary">{{ r.summary }}</span>
                     </div>
                   </NCollapseItem>
-                  <NCollapseItem title="牛熊辩论" name="d">
+                  <NCollapseItem title="投资计划" name="plan" v-if="store.diagnosis.investmentPlan">
+                    <pre class="debate">{{ store.diagnosis.investmentPlan }}</pre>
+                  </NCollapseItem>
+                  <NCollapseItem title="交易方案" name="trader" v-if="store.diagnosis.tradingPlan">
+                    <pre class="debate">{{ store.diagnosis.tradingPlan }}</pre>
+                  </NCollapseItem>
+                  <NCollapseItem title="风险辩论" name="risk" v-if="store.diagnosis.riskDebateSummary">
+                    <pre class="debate">{{ store.diagnosis.riskDebateSummary }}</pre>
+                  </NCollapseItem>
+                  <NCollapseItem title="多轮辩论" name="d">
                     <pre class="debate">{{ store.diagnosis.debateSummary }}</pre>
                   </NCollapseItem>
                 </NCollapse>
