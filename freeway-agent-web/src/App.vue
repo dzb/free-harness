@@ -96,8 +96,8 @@
                   <div style="font-size:12px;color:#888;margin-bottom:6px;font-weight:600">日K线图 · {{ store.kline.length }} 条</div>
                   <KLineChart :data="store.kline" />
                 </div>
-                <div v-else style="margin-top:8px;font-size:11px;color:#555">
-                  K线数据未加载
+                <div v-else style="margin-top:10px;padding:12px;background:#1a1a2e;border-radius:6px;font-size:13px;color:#888">
+                  K线数据加载中...
                 </div>
               </NCard>
 
@@ -380,7 +380,12 @@ function marketFromCode(code: string): Market {
 async function runDiagnosis(code: string) {
   if (!code) return
   const mkt = marketFromCode(code)
-  selectStock(code)
+  selectedCode.value = code
+  diagCode.value = code
+  _lastKlineMkt.value = mkt
+  store.diagnosis = null
+  indicatorData.value = []
+  indName.value = ''
   try { await store.fetchKLine(code, mkt) } catch (_: any) {}
   await store.runDiagnosis(code)
 }
