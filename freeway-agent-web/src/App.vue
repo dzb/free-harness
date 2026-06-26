@@ -264,7 +264,7 @@ const stageGroups = computed(() => {
 
   const groups: any[] = []
   if (collect.length)   groups.push(makeGroup('数据采集', 'single', collect))
-  if (analysts.length)  groups.push(makeGroup('分析师并行', 'parallel', analysts))
+  if (analysts.length)  groups.push(makeGroup('分析师并行 (' + analysts.length + ')', 'single', analysts))
   if (quality.length)   groups.push(makeGroup('数据质量', 'single', quality))
   if (manager.length)   groups.push(makeGroup('研报综合', 'single', manager))
   if (debate.length)    groups.push(makeGroup('多轮辩论', 'sequence', debate))
