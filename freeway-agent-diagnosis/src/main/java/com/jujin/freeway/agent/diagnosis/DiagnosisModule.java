@@ -67,6 +67,12 @@ public final class DiagnosisModule implements Module2 {
         var graph = new DiagnosisGraph(fastLlm, deepLlm,
             new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient()),
             new BaiduKLineClient(), newsClient, fundFlowClient, memory);
+        // Wire EventBus after container is built
+        b.contribute(com.jujin.freeway.ioc.RuntimeHook.class).add("diag.eventbus", new com.jujin.freeway.ioc.RuntimeHook() {
+            @Override public void start(com.jujin.freeway.ioc.Container c) {
+                graph.setEventBus(c.get(com.jujin.freeway.ioc.EventBus.class));
+            }
+        });
 
         b.bind(LlmClient.class).to(c -> fastLlm);
         b.bind(DiagnosisGraph.class).to(c -> graph);

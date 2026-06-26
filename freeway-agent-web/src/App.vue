@@ -401,7 +401,7 @@ async function fetchIndicator(name: string) {
   } catch (e) { console.error(e) }
 }
 
-onMounted(() => store.fetchQuotes('CN'))
+onMounted(() => { store.fetchQuotes('CN'); store.connectEvents() })
 
 function refresh() { store.fetchQuotes() }
 function collect() { store.collectData().then((r: any) => alert('采集: ' + r.collected + ' 条')) }

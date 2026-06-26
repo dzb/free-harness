@@ -149,6 +149,37 @@ export const useMarketStore = defineStore('market', () => {
     return await r.json()
   }
 
+  // ── Event notifications (SSE from EventBus) ────────────
+  const notifications = ref<{type:string, message:string, time:number}[]>([])
+  let eventSource: EventSource | null = null
+
+  function connectEvents() {
+    if (eventSource) eventSource.close()
+    eventSource = new EventSource(`${apiBase}/events/stream`)
+    eventSource.onmessage = (e) => {
+      try {
+        const evt = JSON.parse(e.data)
+        let message = ''
+        if (evt.type === 'collect:progress')
+          message = `采集进度: ${evt.code} (${evt.current}/${evt.total})`
+        else if (evt.type === 'collect:done')
+          message = `采集完成: ${evt.collected} 条`
+        else if (evt.type === 'diagnosis:done')
+          message = `${evt.code} 诊断完成: ${evt.decision} (${evt.confidence}%)`
+        else if (evt.type === 'diagnosis:failed')
+          message = `${evt.code} 诊断失败: ${evt.error}`
+        else return // skip heartbeats and other events
+        notifications.value.unshift({ type: evt.type, message, time: Date.now() })
+        if (notifications.value.length > 10) notifications.value.pop()
+      } catch (_) {}
+    }
+    eventSource.onerror = () => {
+      eventSource?.close()
+      eventSource = null
+      setTimeout(connectEvents, 10000) // reconnect after 10s
+    }
+  }
+
   // ── Market switching ──────────────────────────────────
   function switchMarket(market: Market) {
     activeMarket.value = market
@@ -162,6 +193,7 @@ export const useMarketStore = defineStore('market', () => {
   return {
     quotes, kline, signals, diagnosis, diagLoading, diagProgress, diagLabel, diagStages,
     loading, activeMarket,
+    notifications, connectEvents,
     fetchQuotes, fetchKLine, runScreener, runDiagnosis, collectData, switchMarket,
     CN_WATCHLIST, US_WATCHLIST, HK_WATCHLIST, watchlistFor,
   }

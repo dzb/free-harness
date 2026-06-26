@@ -1,12 +1,14 @@
 package com.jujin.freeway.agent.diagnosis;
 
 import com.jujin.freeway.agent.data.*;
+import com.jujin.freeway.agent.data.AgentEvent;
 import com.jujin.freeway.agent.diagnosis.DiagnosisResult.AnalystReport;
 import com.jujin.freeway.agent.diagnosis.DiagnosisResult.Decision;
 import com.jujin.freeway.agent.diagnosis.LlmClient.Tool;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.*;
+import com.jujin.freeway.ioc.EventBus;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +49,7 @@ public final class DiagnosisGraph {
     private final HkQuoteClient hkQuote;
     private final HkKLineClient hkKLine;
     private final DiagnosisMemory memory;
+    private volatile EventBus eventBus;
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
                           QuoteService quoteService, BaiduKLineClient baiduKLine,
@@ -76,6 +79,9 @@ public final class DiagnosisGraph {
         this.memory = memory;
     }
 
+    /** Set EventBus after container initialization (for EventBus events). */
+    public void setEventBus(EventBus bus) { this.eventBus = bus; }
+
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
@@ -100,6 +106,9 @@ public final class DiagnosisGraph {
         ctx.put("market", market);
         if (listener != null) ctx.put("_listener", listener);
 
+        if (eventBus != null) eventBus.publish(
+            new AgentEvent.DiagnosisStarted(code, market.name()));
+
         engine.eval(graph, ctx);
         var result = buildResult(code, ctx);
         // Store decision in memory for future reference (P2)
@@ -108,6 +117,13 @@ public final class DiagnosisGraph {
         }
         if (listener != null) {
             listener.onEvent(DiagnosisEvent.result(result));
+        }
+        // Publish completion event
+        if (eventBus != null && result != null) {
+            eventBus.publish(new AgentEvent.DiagnosisDone(
+                code, market.name(), result.decision().name(),
+                result.confidence() != null ? result.confidence().intValue() : 0,
+                result.position() != null ? result.position().intValue() : 0));
         }
         return result;
     }

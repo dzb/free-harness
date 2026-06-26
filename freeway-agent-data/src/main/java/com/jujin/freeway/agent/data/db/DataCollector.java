@@ -1,7 +1,9 @@
 package com.jujin.freeway.agent.data.db;
 
+import com.jujin.freeway.agent.data.AgentEvent;
 import com.jujin.freeway.agent.data.MootdxClient;
 import com.jujin.freeway.agent.data.MootdxClient.KLineEntry;
+import com.jujin.freeway.ioc.EventBus;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -12,6 +14,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Periodically collects K-line data and stores it in the local database.
  * Incremental: only fetches bars newer than the latest stored date.
+ * Publishes progress events to EventBus when available.
  */
 public final class DataCollector {
 
@@ -20,24 +23,36 @@ public final class DataCollector {
     private final MootdxClient mootdx;
     private final KLineRepository repo;
     private final Set<String> watchlist;
+    private final EventBus eventBus;
 
     public DataCollector(MootdxClient mootdx, KLineRepository repo, Set<String> watchlist) {
+        this(mootdx, repo, watchlist, null);
+    }
+
+    public DataCollector(MootdxClient mootdx, KLineRepository repo, Set<String> watchlist, EventBus eventBus) {
         this.mootdx = Objects.requireNonNull(mootdx, "mootdx");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.watchlist = new HashSet<>(watchlist);
+        this.eventBus = eventBus;
     }
 
     /** Collect K-line for all watched stocks. Returns total bars upserted. */
     public int collectAll() {
-        int total = 0;
+        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(watchlist.size()));
+        int total = 0, i = 0;
         for (String code : watchlist) {
             try {
-                total += collectIncremental(code, 300);
+                int n = collectIncremental(code, 300);
+                total += n;
+                i++;
+                if (eventBus != null) eventBus.publish(
+                    new AgentEvent.DataCollectProgress(code, i, watchlist.size(), null));
             } catch (Exception e) {
                 LOG.warn("Failed to collect K-line for {}", code, e);
             }
         }
         LOG.info("Collected {} K-line bars across {} stocks", total, watchlist.size());
+        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectDone(total, watchlist.size()));
         return total;
     }
 

@@ -31,7 +31,8 @@ public final class QuoteModule implements Module2 {
             new KLineRepository(c.get(DataSource.class)));
         b.bind(DataCollector.class).to(c ->
             new DataCollector(c.get(MootdxClient.class),
-                c.get(KLineRepository.class), WATCHLIST));
+                c.get(KLineRepository.class), WATCHLIST,
+                c.get(com.jujin.freeway.ioc.EventBus.class)));
         b.bind(MaGoldenCrossScreener.class).to(c ->
             new MaGoldenCrossScreener(new BaiduKLineClient()));
 

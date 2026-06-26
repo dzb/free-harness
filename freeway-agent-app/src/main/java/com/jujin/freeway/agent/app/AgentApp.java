@@ -1,5 +1,6 @@
 package com.jujin.freeway.agent.app;
 
+import com.jujin.freeway.agent.data.EventsModule;
 import com.jujin.freeway.agent.data.GlobalQuoteModule;
 import com.jujin.freeway.agent.data.QuoteModule;
 import com.jujin.freeway.agent.diagnosis.DiagnosisModule;
@@ -28,6 +29,7 @@ public class AgentApp {
 
         var modules = new com.jujin.freeway.ioc.Module2[]{
             new HttpModule(), new QuoteModule(), new GlobalQuoteModule(),
+            new EventsModule(),
             new DiagnosisModule(apiKey, baseUrl, fastModel, deepModel),
             // Serve frontend SPA from classpath (fallthrough for SPA routing)
             b -> b.contribute(StaticResourceMount.class)
@@ -53,6 +55,7 @@ public class AgentApp {
             System.out.println("    GET /api/hk/kline/{code}          — 港股K线");
             System.out.println("    GET /api/hk/diagnosis/{code}     — AI诊股 (技术/基本面/舆情)");
             System.out.println("    GET /api/hk/indicator/{code}/{name}  — 技术指标");
+            System.out.println("  GET /api/events/stream            — 事件推送 (SSE)");
             System.out.println("  GET /healthz                       — 健康检查");
             System.out.println("  LLM diagnosis: " + (apiKey != null && !apiKey.isBlank()
                 ? "enabled (CN/US/HK)" : "disabled — set LLM_API_KEY to enable"));
