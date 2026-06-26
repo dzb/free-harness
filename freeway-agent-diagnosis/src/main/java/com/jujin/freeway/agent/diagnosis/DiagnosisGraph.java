@@ -664,7 +664,9 @@ public final class DiagnosisGraph {
         try {
             JsonObject plan = deepLlm.chatStructured(
                 AnalystPrompt.investmentPlan(market), debate.toString());
-            ctx.put("investmentPlan", nv(plan, "plan", "投资计划生成失败"));
+            String ip = nv(plan, "plan", "投资计划生成失败");
+            ctx.put("investmentPlan", ip);
+            ctx.put("planSummary", ip.length() > 80 ? ip.substring(0, 80) + "..." : ip);
             ctx.put("entryRange", nv(plan, "entryRange", ""));
             ctx.put("stopLoss", nv(plan, "stopLoss", ""));
             ctx.put("target", nv(plan, "target", ""));
@@ -688,7 +690,9 @@ public final class DiagnosisGraph {
         if (planCtx == null) planCtx = ctx.getAs("thesis");
         try {
             JsonObject tr = fastLlm.chatStructured(AnalystPrompt.trader(market), planCtx);
-            ctx.put("tradingPlan", nv(tr, "strategy", "交易方案生成失败"));
+            String tp = nv(tr, "strategy", "交易方案生成失败");
+            ctx.put("tradingPlan", tp);
+            ctx.put("traderSummary", tp.length() > 80 ? tp.substring(0, 80) + "..." : tp);
             ctx.put("entryMethod", nv(tr, "entryMethod", "分批"));
             ctx.put("maxPosition", nv(tr, "maxPosition", ""));
             emit(ctx, "trader", "done", "");
@@ -787,9 +791,13 @@ public final class DiagnosisGraph {
         try {
             JsonObject d = deepLlm.chatStructured(
                 AnalystPrompt.finalPortfolioManager(market), full.toString());
-            ctx.put("decision", nv(d, "decision", "HOLD").toUpperCase());
+            String dec = nv(d, "decision", "HOLD").toUpperCase();
+            String reason = nv(d, "reasoning", "");
+            ctx.put("decision", dec);
             ctx.put("confidence", nv(d, "confidence", "50"));
-            ctx.put("reasoning", nv(d, "reasoning", ""));
+            ctx.put("reasoning", reason);
+            ctx.put("pmSentiment", "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
+            ctx.put("pmSummary", reason.length() > 80 ? reason.substring(0, 80) + "..." : reason);
             ctx.put("position", nv(d, "position", "0"));
             emit(ctx, "pm", "done", "");
         } catch (Exception e) {
