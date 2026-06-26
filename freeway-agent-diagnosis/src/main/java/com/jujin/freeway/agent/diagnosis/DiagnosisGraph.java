@@ -22,20 +22,19 @@ import java.util.concurrent.Executors;
  * Multi-market stock diagnosis as a freeway-flow DAG.
  *
  * <pre>
- * Collect → fork(PARALLEL)
- *   ├ market ────────┐
- *   ├ fundamentals ──┤
- *   ├ sentiment ─────┤
- *   ├ news ──────────┤
- *   ├ policy ────────┤
- *   ├ lockup ────────┤
- *   └ hotMoney ──────┘
- *                    join(PARALLEL) → Manager → Bull → Bear → PM
+ * Collect → fork(PARALLEL) 7 analysts → join(PARALLEL) → Manager
+ *   → Bull0 → Bear0 → Bull1 → Bear1 → Bull2 → Bear2  (3 rounds)
+ *   → Plan → Trader
+ *   → riskFork ── aggressive ──┐
+ *               ├─ neutral ────┤
+ *               └─ conservative┘
+ *   → riskJoin → PM(position + decision)
  * </pre>
  */
 public final class DiagnosisGraph {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisGraph.class);
+    private static final int DEBATE_ROUNDS = 3;
 
     private final LlmClient fastLlm, deepLlm;
     private final QuoteService quoteService;
@@ -73,46 +72,17 @@ public final class DiagnosisGraph {
     }
 
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
-
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
     }
 
-    /** Diagnose with optional progress listener for SSE streaming. */
     public DiagnosisResult diagnose(String ticker, Market market,
                                      DiagnosisEvent.Listener listener) {
         String code = TickerResolver.resolve(ticker);
         if (code == null) code = TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting flow diagnosis for {} ({}) market={}", ticker, code, market);
 
-        Graph graph = Graph.create("stock-diagnosis", spec -> {
-            spec.addStart("s").linkAdd("collect");
-            spec.addActivity("collect").task("@collect").linkAdd("fork");
-            // Parallel fork: dispatches all 7 analysts concurrently
-            spec.addParallel("fork")
-                .linkAdd("market")
-                .linkAdd("fundamentals")
-                .linkAdd("sentiment")
-                .linkAdd("news")
-                .linkAdd("policy")
-                .linkAdd("lockup")
-                .linkAdd("hotMoney");
-            // Each analyst → join stub
-            spec.addActivity("market").task("@market").linkAdd("join");
-            spec.addActivity("fundamentals").task("@fundamentals").linkAdd("join");
-            spec.addActivity("sentiment").task("@sentiment").linkAdd("join");
-            spec.addActivity("news").task("@news").linkAdd("join");
-            spec.addActivity("policy").task("@policy").linkAdd("join");
-            spec.addActivity("lockup").task("@lockup").linkAdd("join");
-            spec.addActivity("hotMoney").task("@hotMoney").linkAdd("join");
-            // Parallel join: waits for all 7 before proceeding
-            spec.addParallel("join").linkAdd("manager");
-            spec.addActivity("manager").task("@manager").linkAdd("bull");
-            spec.addActivity("bull").task("@bull").linkAdd("bear");
-            spec.addActivity("bear").task("@bear").linkAdd("pm");
-            spec.addActivity("pm").task("@pm").linkAdd("e");
-            spec.addEnd("e");
-        });
+        Graph graph = buildGraph();
 
         FlowDriver driver = FlowDriverDefault.builder()
             .container(this::resolveTask)
@@ -123,8 +93,8 @@ public final class DiagnosisGraph {
         FlowContext ctx = FlowContext.of();
         ctx.put("code", code);
         ctx.put("market", market);
-
         if (listener != null) ctx.put("_listener", listener);
+
         engine.eval(graph, ctx);
         var result = buildResult(code, ctx);
         if (listener != null) {
@@ -133,60 +103,129 @@ public final class DiagnosisGraph {
         return result;
     }
 
+    /** Build the full DAG graph. */
+    private static Graph buildGraph() {
+        return Graph.create("stock-diagnosis", spec -> {
+            // ── Collect ──────────────────────────────────────
+            spec.addStart("s").linkAdd("collect");
+            spec.addActivity("collect").task("@collect").linkAdd("fork");
+
+            // ── 7 parallel analysts ──────────────────────────
+            spec.addParallel("fork")
+                .linkAdd("market").linkAdd("fundamentals").linkAdd("sentiment")
+                .linkAdd("news").linkAdd("policy").linkAdd("lockup").linkAdd("hotMoney");
+            spec.addActivity("market").task("@market").linkAdd("join");
+            spec.addActivity("fundamentals").task("@fundamentals").linkAdd("join");
+            spec.addActivity("sentiment").task("@sentiment").linkAdd("join");
+            spec.addActivity("news").task("@news").linkAdd("join");
+            spec.addActivity("policy").task("@policy").linkAdd("join");
+            spec.addActivity("lockup").task("@lockup").linkAdd("join");
+            spec.addActivity("hotMoney").task("@hotMoney").linkAdd("join");
+            spec.addParallel("join").linkAdd("manager");
+
+            // ── Manager ─────────────────────────────────────
+            spec.addActivity("manager").task("@manager").linkAdd("bull0");
+
+            // ── Multi-round debate (3 rounds, hardwired) ────
+            spec.addActivity("bull0").task("@bull0").linkAdd("bear0");
+            spec.addActivity("bear0").task("@bear0").linkAdd("bull1");
+            spec.addActivity("bull1").task("@bull1").linkAdd("bear1");
+            spec.addActivity("bear1").task("@bear1").linkAdd("bull2");
+            spec.addActivity("bull2").task("@bull2").linkAdd("bear2");
+            spec.addActivity("bear2").task("@bear2").linkAdd("plan");
+
+            // ── Investment plan + Trader ────────────────────
+            spec.addActivity("plan").task("@plan").linkAdd("trader");
+            spec.addActivity("trader").task("@trader").linkAdd("riskFork");
+
+            // ── Three-way risk debate ───────────────────────
+            spec.addParallel("riskFork")
+                .linkAdd("riskAggressive").linkAdd("riskNeutral").linkAdd("riskConservative");
+            spec.addActivity("riskAggressive").task("@riskAggressive").linkAdd("riskJoin");
+            spec.addActivity("riskNeutral").task("@riskNeutral").linkAdd("riskJoin");
+            spec.addActivity("riskConservative").task("@riskConservative").linkAdd("riskJoin");
+            spec.addParallel("riskJoin").linkAdd("pm");
+
+            // ── Final PM ────────────────────────────────────
+            spec.addActivity("pm").task("@pm").linkAdd("e");
+            spec.addEnd("e");
+        });
+    }
+
+    // ── Task resolution ─────────────────────────────────────────
+
     private TaskComponent resolveTask(String name) {
         return switch (name) {
-            case "collect"      -> this::collectData;
-            case "market"       -> (c, n) -> runAnalyst("market", AnalystPrompt.MARKET_ANALYST, c);
-            case "fundamentals" -> (c, n) -> runAnalyst("fundamentals", AnalystPrompt.FUNDAMENTALS_ANALYST, c);
-            case "sentiment"    -> (c, n) -> runNewsAnalyst("sentiment", AnalystPrompt.SENTIMENT_ANALYST, c);
-            case "news"         -> (c, n) -> runNewsAnalyst("news", AnalystPrompt.NEWS_ANALYST, c);
-            case "policy"       -> (c, n) -> runNewsAnalyst("policy", AnalystPrompt.POLICY_ANALYST, c);
-            case "lockup"       -> (c, n) -> runNewsAnalyst("lockup", AnalystPrompt.LOCKUP_WATCHER, c);
-            case "hotMoney"     -> (c, n) -> runNewsAnalyst("hotMoney", AnalystPrompt.HOT_MONEY_TRACKER, c);
-            case "manager"      -> this::synthesize;
-            case "bull"         -> (c, n) -> runDebate("bull", "bullish", c);
-            case "bear"         -> (c, n) -> runDebate("bear", "bearish", c);
-            case "pm"           -> this::decide;
-            default -> null;
+            case "collect"          -> this::collectData;
+            case "market"           -> (c, n) -> runAnalyst("market", AnalystPrompt.MARKET_ANALYST, c);
+            case "fundamentals"     -> (c, n) -> runAnalyst("fundamentals", AnalystPrompt.FUNDAMENTALS_ANALYST, c);
+            case "sentiment"        -> (c, n) -> runNewsAnalyst("sentiment", AnalystPrompt.SENTIMENT_ANALYST, c);
+            case "news"             -> (c, n) -> runNewsAnalyst("news", AnalystPrompt.NEWS_ANALYST, c);
+            case "policy"           -> (c, n) -> runNewsAnalyst("policy", AnalystPrompt.POLICY_ANALYST, c);
+            case "lockup"           -> (c, n) -> runNewsAnalyst("lockup", AnalystPrompt.LOCKUP_WATCHER, c);
+            case "hotMoney"         -> (c, n) -> runNewsAnalyst("hotMoney", AnalystPrompt.HOT_MONEY_TRACKER, c);
+            case "manager"          -> this::synthesize;
+            case "plan"             -> this::makePlan;
+            case "trader"           -> this::trade;
+            case "riskAggressive"   -> (c, n) -> runRiskDebate("aggressive", c);
+            case "riskNeutral"      -> (c, n) -> runRiskDebate("neutral", c);
+            case "riskConservative" -> (c, n) -> runRiskDebate("conservative", c);
+            case "pm"               -> this::finalDecide;
+            // Dynamic debate nodes: bull0, bear0, bull1, bear1, ...
+            default -> {
+                if (name.startsWith("bull")) {
+                    int round = Integer.parseInt(name.substring(4));
+                    yield (c, n) -> runDebateRound("bull", "bullish", round, c);
+                } else if (name.startsWith("bear")) {
+                    int round = Integer.parseInt(name.substring(4));
+                    yield (c, n) -> runDebateRound("bear", "bearish", round, c);
+                }
+                yield null;
+            }
         };
     }
 
-    // ── Task implementations ─────────────────────────────────────
+    // ── SSE labels ──────────────────────────────────────────────
 
     private static final Map<String, String> NODE_LABELS = Map.ofEntries(
-        Map.entry("collect", "数据采集"),
-        Map.entry("market", "技术分析"),
-        Map.entry("fundamentals", "基本面分析"),
-        Map.entry("sentiment", "情绪分析"),
-        Map.entry("news", "新闻分析"),
-        Map.entry("policy", "政策分析"),
-        Map.entry("lockup", "解禁监控"),
-        Map.entry("hotMoney", "游资追踪"),
-        Map.entry("manager", "研报综合"),
-        Map.entry("bull", "多方辩论"),
-        Map.entry("bear", "空方辩论"),
-        Map.entry("pm", "投资决策")
+        Map.entry("collect", "数据采集"), Map.entry("market", "技术分析"),
+        Map.entry("fundamentals", "基本面分析"), Map.entry("sentiment", "情绪分析"),
+        Map.entry("news", "新闻分析"), Map.entry("policy", "政策分析"),
+        Map.entry("lockup", "解禁监控"), Map.entry("hotMoney", "游资追踪"),
+        Map.entry("manager", "研报综合"), Map.entry("plan", "投资计划"),
+        Map.entry("trader", "交易方案"), Map.entry("riskAggressive", "激进风险"),
+        Map.entry("riskNeutral", "中性风险"), Map.entry("riskConservative", "保守风险"),
+        Map.entry("pm", "最终决策")
     );
     private static final Map<String, Integer> NODE_PROGRESS = Map.ofEntries(
-        Map.entry("collect", 5),
-        Map.entry("market", 12),
-        Map.entry("fundamentals", 20),
-        Map.entry("sentiment", 28),
-        Map.entry("news", 36),
-        Map.entry("policy", 44),
-        Map.entry("lockup", 52),
-        Map.entry("hotMoney", 60),
-        Map.entry("manager", 72),
-        Map.entry("bull", 80),
-        Map.entry("bear", 88),
+        Map.entry("collect", 5), Map.entry("market", 10), Map.entry("fundamentals", 16),
+        Map.entry("sentiment", 22), Map.entry("news", 28), Map.entry("policy", 34),
+        Map.entry("lockup", 40), Map.entry("hotMoney", 46), Map.entry("manager", 54),
+        Map.entry("plan", 62), Map.entry("trader", 70),
+        Map.entry("riskAggressive", 78), Map.entry("riskNeutral", 82), Map.entry("riskConservative", 86),
         Map.entry("pm", 95)
     );
+
+    private String nodeLabel(String node) {
+        String l = NODE_LABELS.get(node);
+        if (l != null) return l;
+        // Dynamic debate nodes
+        if (node.startsWith("bull")) {
+            int r = Integer.parseInt(node.substring(4)) + 1;
+            return "多方辩论 R" + r;
+        }
+        if (node.startsWith("bear")) {
+            int r = Integer.parseInt(node.substring(4)) + 1;
+            return "空方辩论 R" + r;
+        }
+        return node;
+    }
 
     private void emit(FlowContext ctx, String node, String status, String message) {
         DiagnosisEvent.Listener l = ctx.getAs("_listener");
         if (l == null) return;
-        String label = NODE_LABELS.getOrDefault(node, node);
-        int progress = NODE_PROGRESS.getOrDefault(node, 50);
+        String label = nodeLabel(node);
+        int progress = NODE_PROGRESS.getOrDefault(node, 60);
         if ("done".equals(status)) {
             String sentiment = ctx.getAs(node + "Sentiment");
             String summary = ctx.getAs(node + "Summary");
@@ -198,9 +237,12 @@ public final class DiagnosisGraph {
         }
     }
 
+    // ═══════════════════════════════════════════════════════════════
+    // Collect
+    // ═══════════════════════════════════════════════════════════════
+
     private void collectData(FlowContext ctx, Node node) {
         emit(ctx, "collect", "start", "");
-        var listener = (DiagnosisEvent.Listener) ctx.getAs("_listener");
         String code = ctx.getAs("code");
         Market market = ctx.getAs("market");
         try {
@@ -234,28 +276,22 @@ public final class DiagnosisGraph {
             }
             ctx.put("name", name);
             ctx.put("dataContext", dataCtx);
-            // Pre-fetch news once for all news-based analysts
             try {
                 var articles = newsClient.fetch(code, name, market);
                 ctx.put("newsText", NewsClient.formatArticles(articles));
                 LOG.info("Fetched {} news articles for {}", articles.size(), code);
             } catch (Exception e) {
                 ctx.put("newsText", "暂无相关新闻。");
-                LOG.warn("News fetch failed for {}: {}", code, e.getMessage());
             }
-            // Pre-fetch fund flow data for CN stocks
             if (market == Market.CN) {
                 try {
                     var ff = fundFlowClient.fetch(code);
                     var nb = fundFlowClient.fetchNorthboundNet();
                     ctx.put("fundFlowData", FundFlowClient.format(ff, nb));
-                    LOG.info("Fetched fund flow data for {}", code);
                 } catch (Exception e) {
                     ctx.put("fundFlowData", "资金流向数据暂不可用。");
-                    LOG.warn("Fund flow fetch failed for {}: {}", code, e.getMessage());
                 }
             }
-            LOG.info("Collected data for {}: name={}", code, name);
             emit(ctx, "collect", "done", "");
         } catch (Exception e) {
             LOG.error("Data collection failed for {}", code, e);
@@ -264,9 +300,9 @@ public final class DiagnosisGraph {
         }
     }
 
-    private String buildContext(String name, String code, java.math.BigDecimal price, int barCount) {
-        return String.format("股票: %s (%s)\n日期: %s\n现价: %s\nK线: %d bars", name, code, LocalDate.now(), price, barCount);
-    }
+    // ═══════════════════════════════════════════════════════════════
+    // 7 Analysts
+    // ═══════════════════════════════════════════════════════════════
 
     private void runAnalyst(String role, String prompt, FlowContext ctx) {
         emit(ctx, role, "start", "");
@@ -274,7 +310,6 @@ public final class DiagnosisGraph {
             JsonObject r = fastLlm.chatStructured(prompt, ctx.<String>getAs("dataContext"));
             ctx.put(role + "Summary", nv(r, "summary", "无分析"));
             ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
-            LOG.info("{} analyst: sentiment={}", role, ctx.getAs(role + "Sentiment"));
             emit(ctx, role, "done", "");
         } catch (Exception e) {
             LOG.error("{} analyst failed", role, e);
@@ -284,32 +319,20 @@ public final class DiagnosisGraph {
         }
     }
 
-    /** Single tool for supplementary search — analysts use this to fill gaps. */
     private static final List<Tool> ANALYST_TOOLS = List.of(
-        new Tool("searchNews", """
-            Search for supplementary financial news when the shared news batch
-            lacks your area-specific details. Only call this if you truly need
-            more data — analyze the provided content first.
-            """,
+        new Tool("searchNews", "Search supplementary financial news.",
             Map.of("type", "object",
-                "properties", Map.of(
-                    "query", Map.of("type", "string",
-                        "description", "Search query in Chinese, e.g. '白酒 消费税 政策'")
-                ),
+                "properties", Map.of("query", Map.of("type", "string", "description", "Search query in Chinese")),
                 "required", List.of("query")))
     );
 
-    /** Run a news-based analyst: all start from shared news → FC for calibration. */
     private void runNewsAnalyst(String role, String prompt, FlowContext ctx) {
-        String code = ctx.getAs("code");
-        String name = ctx.getAs("name");
-        Market market = ctx.getAs("market");
         emit(ctx, role, "start", "");
+        String code = ctx.getAs("code");
+        Market market = ctx.getAs("market");
         try {
-            // All analysts start from the same shared news batch
             String newsText = ctx.getAs("newsText");
             if (newsText == null || newsText.isBlank()) newsText = "暂无相关新闻。";
-            // Append role-specific hint to guide the analyst's focus
             String hint = switch (role) {
                 case "sentiment" -> "\n\n[你的任务是分析市场情绪和散户舆论走向]";
                 case "news"      -> "\n\n[你的任务是分类新闻事件为利好/利空/中性，评估影响]";
@@ -319,7 +342,6 @@ public final class DiagnosisGraph {
                 default          -> "";
             };
             newsText += hint;
-            // Append fund flow data for hotMoney analyst
             if ("hotMoney".equals(role) && market == Market.CN) {
                 String ff = ctx.getAs("fundFlowData");
                 if (ff != null && !ff.isBlank()) newsText += "\n\n" + ff;
@@ -330,18 +352,13 @@ public final class DiagnosisGraph {
                     String q = args.getString("query");
                     if (q == null) return "Error: query required";
                     var results = newsClient.search(q, market);
-                    LOG.info("  {} calibration search: '{}' → {} articles",
-                        role, q, results.size());
                     return NewsClient.formatArticles(results);
                 }
                 return "Unknown tool";
             };
-            JsonObject r = fastLlm.chatWithTools(prompt, newsText,
-                ANALYST_TOOLS, executor, 1 /* max 1 round */);
+            JsonObject r = fastLlm.chatWithTools(prompt, newsText, ANALYST_TOOLS, executor, 1);
             ctx.put(role + "Summary", nv(r, "summary", "无" + role + "分析"));
             ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
-            LOG.info("{} analyst for {}: sentiment={}",
-                role, code, ctx.getAs(role + "Sentiment"));
             emit(ctx, role, "done", "");
         } catch (Exception e) {
             LOG.warn("{} analysis failed for {}: {}", role, code, e.getMessage());
@@ -351,39 +368,25 @@ public final class DiagnosisGraph {
         }
     }
 
-    /** Tools available to the Manager for filling information gaps. */
+    // ═══════════════════════════════════════════════════════════════
+    // Manager
+    // ═══════════════════════════════════════════════════════════════
 
     private static final List<Tool> MANAGER_TOOLS = List.of(
-        new Tool("searchNews", """
-            Search financial news for specific topics related to the stock.
-            Use this when analyst reports mention a topic that needs deeper investigation,
-            or when reports disagree and you need additional context.
-            """,
+        new Tool("searchNews", "Search financial news for specific topics.",
             Map.of("type", "object",
-                "properties", Map.of(
-                    "query", Map.of("type", "string",
-                        "description", "Search query, e.g. '白酒 消费税 2026'")
-                ),
+                "properties", Map.of("query", Map.of("type", "string", "description", "Search query")),
                 "required", List.of("query"))),
-        new Tool("getFundFlow", """
-            Get structured capital flow data for the stock (A-shares only).
-            Returns main force net flow, order-size breakdown, and northbound data.
-            Use this when the hot money report lacks quantitative data.
-            """,
+        new Tool("getFundFlow", "Get structured capital flow data (A-shares only).",
             Map.of("type", "object",
-                "properties", Map.of(
-                    "code", Map.of("type", "string",
-                        "description", "Stock code, e.g. '600519'")
-                ),
+                "properties", Map.of("code", Map.of("type", "string", "description", "Stock code")),
                 "required", List.of("code")))
     );
 
     private void synthesize(FlowContext ctx, Node node) {
         emit(ctx, "manager", "start", "");
         String code = ctx.getAs("code");
-        String name = ctx.getAs("name");
         Market market = ctx.getAs("market");
-
         String ctx2 = "技术面:\n" + ctx.<String>getAs("marketSummary")
             + "\n\n基本面:\n" + ctx.<String>getAs("fundamentalsSummary")
             + "\n\n市场情绪:\n" + ctx.<String>getAs("sentimentSummary")
@@ -391,15 +394,10 @@ public final class DiagnosisGraph {
             + "\n\n政策分析:\n" + ctx.<String>getAs("policySummary")
             + "\n\n解禁监控:\n" + ctx.<String>getAs("lockupSummary")
             + "\n\n资金流向:\n" + ctx.<String>getAs("hotMoneySummary");
-
         try {
             LlmClient.ToolExecutor executor = (toolName, args) -> {
-                LOG.info("Manager called tool: {} args={}", toolName,
-                    args != null ? args.toString() : "{}");
                 if ("searchNews".equals(toolName)) {
-                    String query = args.getString("query");
-                    if (query == null) return "Error: query is required";
-                    var articles = newsClient.search(query, market);
+                    var articles = newsClient.search(args.getString("query"), market);
                     return NewsClient.formatArticles(articles);
                 } else if ("getFundFlow".equals(toolName)) {
                     if (market != Market.CN) return "Fund flow data only available for A-shares";
@@ -409,10 +407,8 @@ public final class DiagnosisGraph {
                 }
                 return "Unknown tool: " + toolName;
             };
-
             JsonObject t = deepLlm.chatWithTools(
-                AnalystPrompt.RESEARCH_MANAGER, ctx2,
-                MANAGER_TOOLS, executor, 3 /* max 3 rounds */);
+                AnalystPrompt.RESEARCH_MANAGER, ctx2, MANAGER_TOOLS, executor, 3);
             ctx.put("thesis", nv(t, "thesis", ctx2));
             emit(ctx, "manager", "done", "");
         } catch (Exception e) {
@@ -422,37 +418,209 @@ public final class DiagnosisGraph {
         }
     }
 
-    private void runDebate(String role, String stance, FlowContext ctx) {
-        emit(ctx, role, "start", "");
-        String p = String.format(AnalystPrompt.DEBATE_PROMPT, role, stance, ctx.<String>getAs("thesis"), role);
+    // ═══════════════════════════════════════════════════════════════
+    // Multi-round Debate
+    // ═══════════════════════════════════════════════════════════════
+
+    private void runDebateRound(String role, String stance, int round, FlowContext ctx) {
+        String nodeKey = role + round;
+        emit(ctx, nodeKey, "start", "");
+        // Build context: thesis + all previous debate arguments
+        String thesis = ctx.getAs("thesis");
+        StringBuilder debateCtx = new StringBuilder(thesis);
+        debateCtx.append("\n\n--- 辩论历史 ---\n");
+        for (int r = 0; r <= round; r++) {
+            String prevBull = ctx.<String>getAs("bull" + r + "Argument");
+            String prevBear = ctx.<String>getAs("bear" + r + "Argument");
+            if (r < round && prevBull != null) {
+                debateCtx.append("\n第").append(r + 1).append("轮多方: ").append(prevBull).append("\n");
+                debateCtx.append("第").append(r + 1).append("轮空方: ").append(prevBear).append("\n");
+            }
+        }
+        if (round > 0) {
+            debateCtx.append("\n这是第").append(round + 1).append("轮辩论。请基于前几轮的论点，深入挖掘并提出新的视角。")
+                     .append("不要重复之前的观点，关注被忽视的维度。");
+        }
+        String prompt = String.format(AnalystPrompt.DEBATE_PROMPT, role, stance, debateCtx.toString(), role);
         try {
-            JsonObject r = fastLlm.chatStructured("Output valid JSON.", p);
-            ctx.put(role + "Argument", nv(r, "argument", ""));
-            emit(ctx, role, "done", "");
+            JsonObject r = fastLlm.chatStructured("Output valid JSON.", prompt);
+            ctx.put(nodeKey + "Argument", nv(r, "argument", ""));
+            ctx.put(nodeKey + "Sentiment", stance.equals("bullish") ? "bullish" : "bearish");
+            ctx.put(nodeKey + "Summary", nv(r, "argument", "").length() > 80
+                ? nv(r, "argument", "").substring(0, 80) + "..." : nv(r, "argument", ""));
+            emit(ctx, nodeKey, "done", "");
         } catch (Exception e) {
-            LOG.error("{} debate failed", role, e);
-            ctx.put(role + "Argument", role + "辩论失败");
-            emit(ctx, role, "error", e.getMessage());
+            LOG.error("{} debate failed", nodeKey, e);
+            ctx.put(nodeKey + "Argument", role + "辩论失败");
+            ctx.put(nodeKey + "Sentiment", "neutral");
+            emit(ctx, nodeKey, "error", e.getMessage());
         }
     }
 
-    private void decide(FlowContext ctx, Node node) {
-        emit(ctx, "pm", "start", "");
-        String debate = "多方:\n" + ctx.<String>getAs("bullArgument") + "\n\n空方:\n" + ctx.<String>getAs("bearArgument");
+    // ═══════════════════════════════════════════════════════════════
+    // Phase 2: Investment Plan
+    // ═══════════════════════════════════════════════════════════════
+
+    private void makePlan(FlowContext ctx, Node node) {
+        emit(ctx, "plan", "start", "");
+        Market market = ctx.getAs("market");
+        // Collect all debate arguments
+        StringBuilder debate = new StringBuilder();
+        debate.append("投资论点:\n").append(ctx.<String>getAs("thesis")).append("\n\n");
+        debate.append("=== 多轮辩论 ===\n");
+        for (int r = 0; r < DEBATE_ROUNDS; r++) {
+            String ba = ctx.getAs("bull" + r + "Argument");
+            String bea = ctx.getAs("bear" + r + "Argument");
+            debate.append("\n第").append(r + 1).append("轮:\n");
+            debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
+            debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
+        }
         try {
-            JsonObject d = deepLlm.chatStructured(AnalystPrompt.PORTFOLIO_MANAGER,
-                ctx.<String>getAs("thesis") + "\n\n辩论:\n" + debate);
+            JsonObject plan = deepLlm.chatStructured(
+                AnalystPrompt.investmentPlan(market), debate.toString());
+            ctx.put("investmentPlan", nv(plan, "plan", "投资计划生成失败"));
+            ctx.put("entryRange", nv(plan, "entryRange", ""));
+            ctx.put("stopLoss", nv(plan, "stopLoss", ""));
+            ctx.put("target", nv(plan, "target", ""));
+            ctx.put("horizon", nv(plan, "horizon", "中期"));
+            emit(ctx, "plan", "done", "");
+        } catch (Exception e) {
+            LOG.error("Plan generation failed", e);
+            ctx.put("investmentPlan", "投资计划生成失败: " + e.getMessage());
+            emit(ctx, "plan", "error", e.getMessage());
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Phase 2: Trader
+    // ═══════════════════════════════════════════════════════════════
+
+    private void trade(FlowContext ctx, Node node) {
+        emit(ctx, "trader", "start", "");
+        Market market = ctx.getAs("market");
+        String planCtx = ctx.getAs("investmentPlan");
+        if (planCtx == null) planCtx = ctx.getAs("thesis");
+        try {
+            JsonObject tr = fastLlm.chatStructured(AnalystPrompt.trader(market), planCtx);
+            ctx.put("tradingPlan", nv(tr, "strategy", "交易方案生成失败"));
+            ctx.put("entryMethod", nv(tr, "entryMethod", "分批"));
+            ctx.put("maxPosition", nv(tr, "maxPosition", ""));
+            emit(ctx, "trader", "done", "");
+        } catch (Exception e) {
+            LOG.error("Trader failed", e);
+            ctx.put("tradingPlan", "交易方案生成失败: " + e.getMessage());
+            emit(ctx, "trader", "error", e.getMessage());
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Phase 3: Three-way Risk Debate
+    // ═══════════════════════════════════════════════════════════════
+
+    private void runRiskDebate(String stance, FlowContext ctx) {
+        String nodeKey = "risk" + stance.substring(0, 1).toUpperCase() + stance.substring(1);
+        emit(ctx, nodeKey, "start", "");
+        Market market = ctx.getAs("market");
+        String plan = ctx.getAs("investmentPlan");
+        String trading = ctx.getAs("tradingPlan");
+        String input = (plan != null ? plan : "") + "\n\n交易方案:\n" + (trading != null ? trading : "");
+        try {
+            JsonObject r = fastLlm.chatStructured(
+                AnalystPrompt.riskDebater(stance, market), input);
+            ctx.put(nodeKey + "Argument", nv(r, "argument", ""));
+            ctx.put(nodeKey + "Position", nv(r, "suggestedPosition", ""));
+            ctx.put(nodeKey + "Sentiment", stance.equals("aggressive") ? "bullish"
+                : stance.equals("conservative") ? "bearish" : "neutral");
+            ctx.put(nodeKey + "Summary", nv(r, "argument", "").length() > 60
+                ? nv(r, "argument", "").substring(0, 60) + "..." : nv(r, "argument", ""));
+            emit(ctx, nodeKey, "done", "");
+        } catch (Exception e) {
+            LOG.error("Risk debate {} failed", stance, e);
+            ctx.put(nodeKey + "Argument", stance + "风险分析失败");
+            emit(ctx, nodeKey, "error", e.getMessage());
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Phase 4: Final PM with Position
+    // ═══════════════════════════════════════════════════════════════
+
+    private void finalDecide(FlowContext ctx, Node node) {
+        emit(ctx, "pm", "start", "");
+        Market market = ctx.getAs("market");
+        // Collect ALL inputs
+        StringBuilder full = new StringBuilder();
+        full.append("=== 投资论点 ===\n").append(ctx.<String>getAs("thesis")).append("\n\n");
+        full.append("=== 投资计划 ===\n").append(ctx.<String>getOrDefault("investmentPlan", "")).append("\n\n");
+        full.append("=== 交易方案 ===\n").append(ctx.<String>getOrDefault("tradingPlan", "")).append("\n\n");
+        full.append("=== 风险辩论 ===\n");
+        full.append("激进: ").append(ctx.<String>getOrDefault("riskAggressiveArgument", "")).append("\n");
+        full.append("中性: ").append(ctx.<String>getOrDefault("riskNeutralArgument", "")).append("\n");
+        full.append("保守: ").append(ctx.<String>getOrDefault("riskConservativeArgument", "")).append("\n\n");
+        full.append("=== 多轮辩论摘要 ===\n");
+        for (int r = 0; r < DEBATE_ROUNDS; r++) {
+            full.append("R").append(r + 1).append(" 多方: ")
+                .append(ctx.<String>getOrDefault("bull" + r + "Argument", "").length() > 120
+                    ? ctx.<String>getOrDefault("bull" + r + "Argument", "").substring(0, 120) + "..."
+                    : ctx.<String>getOrDefault("bull" + r + "Argument", "")).append("\n");
+        }
+        try {
+            JsonObject d = deepLlm.chatStructured(
+                AnalystPrompt.finalPortfolioManager(market), full.toString());
             ctx.put("decision", nv(d, "decision", "HOLD"));
             ctx.put("confidence", nv(d, "confidence", "50"));
             ctx.put("reasoning", nv(d, "reasoning", ""));
+            ctx.put("position", nv(d, "position", "0"));
             emit(ctx, "pm", "done", "");
         } catch (Exception e) {
             LOG.error("PM failed", e);
             ctx.put("decision", "HOLD");
             ctx.put("confidence", "50");
             ctx.put("reasoning", "异常: " + e.getMessage());
+            ctx.put("position", "0");
             emit(ctx, "pm", "error", e.getMessage());
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Result assembly
+    // ═══════════════════════════════════════════════════════════════
+
+    private DiagnosisResult buildResult(String code, FlowContext ctx) {
+        Decision dec = switch (ctx.<String>getOrDefault("decision", "HOLD")) {
+            case "BUY" -> Decision.BUY; case "SELL" -> Decision.SELL; default -> Decision.HOLD;
+        };
+        List<AnalystReport> reports = new ArrayList<>();
+        reports.add(new AnalystReport("market", ctx.getAs("marketSummary"), ctx.getAs("marketSentiment")));
+        reports.add(new AnalystReport("fundamentals", ctx.getAs("fundamentalsSummary"), ctx.getAs("fundamentalsSentiment")));
+        reports.add(new AnalystReport("sentiment", ctx.getAs("sentimentSummary"), ctx.getAs("sentimentSentiment")));
+        reports.add(new AnalystReport("news", ctx.getAs("newsSummary"), ctx.getAs("newsSentiment")));
+        reports.add(new AnalystReport("policy", ctx.getAs("policySummary"), ctx.getAs("policySentiment")));
+        reports.add(new AnalystReport("lockup", ctx.getAs("lockupSummary"), ctx.getAs("lockupSentiment")));
+        reports.add(new AnalystReport("hotMoney", ctx.getAs("hotMoneySummary"), ctx.getAs("hotMoneySentiment")));
+
+        // Debate summary: aggregate all rounds
+        StringBuilder debateAll = new StringBuilder();
+        for (int r = 0; r < DEBATE_ROUNDS; r++) {
+            debateAll.append("第").append(r + 1).append("轮:\n");
+            debateAll.append("多方: ").append(ctx.<String>getOrDefault("bull" + r + "Argument", "")).append("\n");
+            debateAll.append("空方: ").append(ctx.<String>getOrDefault("bear" + r + "Argument", "")).append("\n\n");
+        }
+
+        // Risk debate summary
+        String riskSummary = "激进: " + ctx.<String>getOrDefault("riskAggressiveArgument", "")
+            + "\n\n中性: " + ctx.<String>getOrDefault("riskNeutralArgument", "")
+            + "\n\n保守: " + ctx.<String>getOrDefault("riskConservativeArgument", "");
+
+        return new DiagnosisResult(code, ctx.getAs("name"), LocalDate.now().toString(),
+            dec, new BigDecimal(ctx.<String>getOrDefault("confidence", "50")),
+            ctx.<String>getOrDefault("reasoning", ""),
+            reports,
+            debateAll.toString(),
+            ctx.<String>getOrDefault("investmentPlan", ""),
+            ctx.<String>getOrDefault("tradingPlan", ""),
+            riskSummary,
+            new BigDecimal(ctx.<String>getOrDefault("position", "0")));
     }
 
     // ── Helpers ───────────────────────────────────────────────────
@@ -469,25 +637,6 @@ public final class DiagnosisGraph {
             sb.append("\n");
         }
         return sb.toString();
-    }
-
-    private DiagnosisResult buildResult(String code, FlowContext ctx) {
-        Decision dec = switch (ctx.<String>getOrDefault("decision", "HOLD")) {
-            case "BUY" -> Decision.BUY; case "SELL" -> Decision.SELL; default -> Decision.HOLD;
-        };
-        List<AnalystReport> reports = new ArrayList<>();
-        reports.add(new AnalystReport("market", ctx.getAs("marketSummary"), ctx.getAs("marketSentiment")));
-        reports.add(new AnalystReport("fundamentals", ctx.getAs("fundamentalsSummary"), ctx.getAs("fundamentalsSentiment")));
-        reports.add(new AnalystReport("sentiment", ctx.getAs("sentimentSummary"), ctx.getAs("sentimentSentiment")));
-        reports.add(new AnalystReport("news", ctx.getAs("newsSummary"), ctx.getAs("newsSentiment")));
-        reports.add(new AnalystReport("policy", ctx.getAs("policySummary"), ctx.getAs("policySentiment")));
-        reports.add(new AnalystReport("lockup", ctx.getAs("lockupSummary"), ctx.getAs("lockupSentiment")));
-        reports.add(new AnalystReport("hotMoney", ctx.getAs("hotMoneySummary"), ctx.getAs("hotMoneySentiment")));
-        return new DiagnosisResult(code, ctx.getAs("name"), LocalDate.now().toString(),
-            dec, new BigDecimal(ctx.<String>getOrDefault("confidence", "50")),
-            ctx.<String>getOrDefault("reasoning", ""),
-            reports,
-            "多方:\n" + ctx.<String>getAs("bullArgument") + "\n\n空方:\n" + ctx.<String>getAs("bearArgument"));
     }
 
     private static String nv(JsonObject obj, String key, String def) {

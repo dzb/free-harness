@@ -12,8 +12,19 @@ public record DiagnosisResult(
     BigDecimal confidence,
     String reasoning,
     List<AnalystReport> analystReports,
-    String debateSummary
+    String debateSummary,
+    // ── Phase 2: Investment plan + Trader ──────────────
+    String investmentPlan,
+    String tradingPlan,
+    // ── Phase 3: Risk debate ──────────────────────────
+    String riskDebateSummary,
+    // ── Phase 4: Position sizing ──────────────────────
+    BigDecimal position         // 0-100, percentage of portfolio
 ) {
+    public DiagnosisResult {
+        if (position == null) position = BigDecimal.ZERO;
+    }
+
     public enum Decision {
         BUY,
         HOLD,

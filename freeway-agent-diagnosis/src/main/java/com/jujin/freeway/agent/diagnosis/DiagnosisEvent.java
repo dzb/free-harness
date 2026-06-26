@@ -38,8 +38,12 @@ public record DiagnosisEvent(
         m.put("reasoning", r.reasoning());
         m.put("debateSummary", r.debateSummary() != null ? r.debateSummary() : "");
         m.put("analystReportsJson", analystReportsToJson(r));
+        m.put("investmentPlan", r.investmentPlan() != null ? r.investmentPlan() : "");
+        m.put("tradingPlan", r.tradingPlan() != null ? r.tradingPlan() : "");
+        m.put("riskDebateSummary", r.riskDebateSummary() != null ? r.riskDebateSummary() : "");
+        m.put("position", r.position() != null ? r.position().toString() : "0");
         return new DiagnosisEvent("", "result", "诊股完成",
-            r.decision().name() + " (" + r.confidence().intValue() + "%)",
+            r.decision().name() + " " + r.position().intValue() + "% (" + r.confidence().intValue() + "%)",
             100, java.util.Collections.unmodifiableMap(m));
     }
 
