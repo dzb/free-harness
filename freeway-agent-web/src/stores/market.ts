@@ -119,9 +119,13 @@ export const useMarketStore = defineStore('market', () => {
                 date: evt.extra.date,
                 decision: evt.extra.decision,
                 confidence: parseFloat(evt.extra.confidence) || 0,
+                position: parseFloat(evt.extra.position) || 0,
                 reasoning: evt.extra.reasoning,
                 analystReports: JSON.parse(evt.extra.analystReportsJson || '[]'),
-                debateSummary: evt.extra.debateSummary
+                debateSummary: evt.extra.debateSummary,
+                investmentPlan: evt.extra.investmentPlan || '',
+                tradingPlan: evt.extra.tradingPlan || '',
+                riskDebateSummary: evt.extra.riskDebateSummary || '',
               }
               es.close()
               resolve()
