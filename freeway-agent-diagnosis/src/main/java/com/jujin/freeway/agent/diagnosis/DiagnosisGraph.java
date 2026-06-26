@@ -283,13 +283,41 @@ public final class DiagnosisGraph {
                 var q = usQuote.fetch(code);
                 name = q.name();
                 var bars = usKLine.fetch(code);
-                dataCtx = String.format("美股 %s (%s) 现价 %s K线 %d bars", name, code, q.curPrice(), bars.size());
+                var usCtx = new StringBuilder()
+                    .append("美股: ").append(name).append(" (").append(code).append(")\n")
+                    .append("日期: ").append(LocalDate.now()).append("\n\n")
+                    .append("现价(USD): ").append(q.curPrice()).append("\n")
+                    .append("昨收: ").append(q.lastClose()).append("\n");
+                if (q.pe() != null) usCtx.append("PE: ").append(q.pe()).append("\n");
+                if (q.pb() != null) usCtx.append("PB: ").append(q.pb()).append("\n");
+                if (q.eps() != null) usCtx.append("EPS: ").append(q.eps()).append("\n");
+                if (q.marketCap() != null) usCtx.append("市值(亿USD): ").append(q.marketCap()).append("\n");
+                if (q.high52w() != null) usCtx.append("52周高: ").append(q.high52w()).append("\n");
+                if (q.low52w() != null) usCtx.append("52周低: ").append(q.low52w()).append("\n");
+                if (q.changePct() != null) usCtx.append("涨跌幅: ").append(q.changePct()).append("%\n");
+                usCtx.append("\n最近60日K线(日期,开,高,低,收,量):\n")
+                    .append(formatUsBars(bars));
+                dataCtx = usCtx.toString();
                 ctx.put("bars", bars);
             } else if (market == Market.HK) {
                 var q = hkQuote.fetch(code);
                 name = q.name();
                 var bars = hkKLine.fetchHk(code, "1y");
-                dataCtx = String.format("港股 %s (%s) 现价 %s K线 %d bars", name, code, q.curPrice(), bars.size());
+                var hkCtx = new StringBuilder()
+                    .append("港股: ").append(name).append(" (").append(code).append(")\n")
+                    .append("日期: ").append(LocalDate.now()).append("\n\n")
+                    .append("现价(HKD): ").append(q.curPrice()).append("\n")
+                    .append("昨收: ").append(q.lastClose()).append("\n");
+                if (q.pe() != null) hkCtx.append("PE: ").append(q.pe()).append("\n");
+                if (q.pb() != null) hkCtx.append("PB: ").append(q.pb()).append("\n");
+                if (q.marketCap() != null) hkCtx.append("市值(亿HKD): ").append(q.marketCap()).append("\n");
+                if (q.high52w() != null) hkCtx.append("52周高: ").append(q.high52w()).append("\n");
+                if (q.low52w() != null) hkCtx.append("52周低: ").append(q.low52w()).append("\n");
+                if (q.changePct() != null) hkCtx.append("涨跌幅: ").append(q.changePct()).append("%\n");
+                if (q.amount() != null) hkCtx.append("成交额(HKD): ").append(q.amount()).append("\n");
+                hkCtx.append("\nK线数据(日期,开,高,低,收,量):\n")
+                    .append(formatHkBars(bars));
+                dataCtx = hkCtx.toString();
                 ctx.put("bars", bars);
             } else {
                 StockQuote q = quoteService.snapshot(code);
@@ -798,6 +826,29 @@ public final class DiagnosisGraph {
     }
 
     // ── Helpers ───────────────────────────────────────────────────
+
+    private static String formatUsBars(List<UsKLineClient.KLineBar> bars) {
+        StringBuilder sb = new StringBuilder();
+        int n = Math.min(bars.size(), 60);
+        for (int i = Math.max(0, bars.size() - n); i < bars.size(); i++) {
+            var b = bars.get(i);
+            sb.append(b.date()).append(",").append(b.open()).append(",").append(b.high())
+              .append(",").append(b.low()).append(",").append(b.close()).append(",").append(b.volume()).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static String formatHkBars(List<HkKLineClient.KLineBar> bars) {
+        StringBuilder sb = new StringBuilder();
+        int n = Math.min(bars.size(), 60);
+        for (int i = Math.max(0, bars.size() - n); i < bars.size(); i++) {
+            var b = bars.get(i);
+            sb.append(b.date()).append(",").append(b.open()).append(",").append(b.high())
+              .append(",").append(b.low()).append(",").append(b.close()).append(",").append(b.volume()).append("\n");
+        }
+        if (bars.isEmpty()) sb.append("(Yahoo K-line unavailable — using fundamental data only)\n");
+        return sb.toString();
+    }
 
     private static String formatBars(List<BaiduKLineClient.BaiduKLine> bars) {
         StringBuilder sb = new StringBuilder();

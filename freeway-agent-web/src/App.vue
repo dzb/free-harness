@@ -58,33 +58,42 @@
                     <span class="diag-circle-num">{{ store.diagProgress }}%</span>
                   </div>
                   <div style="flex:1">
-                    <!-- Sequential: Collect -->
-                    <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">
-                      <span v-if="(store.diagStages[0]||{}).status==='done'" class="diag-check">✓</span>
-                      <span v-else-if="(store.diagStages[0]||{}).status==='start'" class="diag-spin"></span>
-                      <span v-else style="width:12px;height:12px;border:2px solid #444;border-radius:50%;display:inline-block"></span>
-                      <span :style="{color:(store.diagStages[0]||{}).status==='done'?'#aaa':'#f0a020',fontSize:'13px'}">{{ (store.diagStages[0]||{}).label }}</span>
-                    </div>
-                    <div style="width:1px;height:8px;background:#444;margin-left:6px"></div>
-                    <!-- Parallel: 7 analysts grid -->
-                    <div style="display:flex;flex-wrap:wrap;gap:2px 14px;padding:4px 8px;border:1px dashed #333;border-radius:6px;margin:1px 0 1px 10px">
-                      <template v-for="s in store.diagStages.slice(1,8)" :key="s?.label">
-                        <span v-if="s.status==='done'" class="diag-check">✓</span>
-                        <span v-else-if="s.status==='start'" class="diag-spin"></span>
-                        <span v-else style="width:10px;height:10px;border:2px solid #444;border-radius:50%;display:inline-block;flex-shrink:0"></span>
-                        <span :style="{color:s.status==='done'?'#aaa':'#f0a020',fontSize:'12px',marginRight:'8px'}">{{ s.label }}</span>
-                      </template>
-                    </div>
-                    <div style="width:1px;height:8px;background:#444;margin-left:6px"></div>
-                    <!-- Sequential: Manager → Bull → Bear → PM -->
-                    <div style="display:flex;flex-direction:column;gap:2px">
-                      <div v-for="s in store.diagStages.slice(8)" :key="s?.label" style="display:flex;align-items:center;gap:6px">
-                        <span v-if="s.status==='done'" class="diag-check">✓</span>
-                        <span v-else-if="s.status==='start'" class="diag-spin"></span>
-                        <span v-else style="width:12px;height:12px;border:2px solid #444;border-radius:50%;display:inline-block"></span>
-                        <span :style="{color:s.status==='done'?'#aaa':s.status==='start'?'#f0a020':'#555',fontSize:'13px'}">{{ s.label }}</span>
+                    <!-- Phase groups built dynamically from stage names -->
+                    <template v-for="(group, gi) in stageGroups" :key="'g'+gi">
+                      <!-- Connector between groups -->
+                      <div v-if="gi>0" style="width:1px;height:6px;background:#444;margin-left:6px"></div>
+                      <!-- Group label -->
+                      <div style="font-size:10px;color:#666;margin:2px 0 1px 0;text-transform:uppercase;letter-spacing:1px">
+                        {{ group.label }}
                       </div>
-                    </div>
+                      <!-- Single-line nodes (Collect, Quality Gate, Manager, Plan, Trader, PM) -->
+                      <div v-if="group.type==='single'">
+                        <div v-for="s in group.stages" :key="s?.label" style="display:flex;align-items:center;gap:6px;margin-bottom:1px">
+                          <span v-if="s.status==='done'" class="diag-check">✓</span>
+                          <span v-else-if="s.status==='start'" class="diag-spin"></span>
+                          <span v-else style="width:12px;height:12px;border:2px solid #444;border-radius:50%;display:inline-block"></span>
+                          <span :style="{color:s.status==='done'?'#aaa':s.status==='start'?'#f0a020':'#555',fontSize:'13px'}">{{ s.label }}</span>
+                        </div>
+                      </div>
+                      <!-- Parallel nodes (7 analysts grid) -->
+                      <div v-if="group.type==='parallel'" style="display:flex;flex-wrap:wrap;gap:2px 14px;padding:3px 8px;border:1px dashed #333;border-radius:6px;margin-left:10px">
+                        <template v-for="s in group.stages" :key="s?.label">
+                          <span v-if="s.status==='done'" class="diag-check">✓</span>
+                          <span v-else-if="s.status==='start'" class="diag-spin"></span>
+                          <span v-else style="width:10px;height:10px;border:2px solid #444;border-radius:50%;display:inline-block;flex-shrink:0"></span>
+                          <span :style="{color:s.status==='done'?'#aaa':'#f0a020',fontSize:'12px',marginRight:'8px'}">{{ s.label }}</span>
+                        </template>
+                      </div>
+                      <!-- Sequential nodes (debate rounds, risk rounds) -->
+                      <div v-if="group.type==='sequence'" style="display:flex;flex-direction:column;gap:1px;margin-left:6px">
+                        <div v-for="s in group.stages" :key="s?.label" style="display:flex;align-items:center;gap:6px">
+                          <span v-if="s.status==='done'" class="diag-check">✓</span>
+                          <span v-else-if="s.status==='start'" class="diag-spin"></span>
+                          <span v-else style="width:10px;height:10px;border:2px solid #444;border-radius:50%;display:inline-block;flex-shrink:0"></span>
+                          <span :style="{color:s.status==='done'?'#aaa':s.status==='start'?'#f0a020':'#555',fontSize:'12px'}">{{ s.label }}</span>
+                        </div>
+                      </div>
+                    </template>
                   </div>
                 </div>
               </NCard>
@@ -206,6 +215,66 @@ const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
 const selectedCode = ref('')
 const _lastKlineMkt = ref<Market>('CN')
+
+// Dynamic SSE stage grouping — adapts to any number of nodes
+const stageGroups = computed(() => {
+  const stages = store.diagStages
+  if (!stages.length) return []
+  const groups: any[] = []
+  let i = 0
+
+  function node(s: any) { return s }
+  function add(label: string, type: string, stages: any[]) {
+    if (stages.length) groups.push({ label, type, stages })
+  }
+
+  // Collect
+  if (i < stages.length && stages[i].label.includes('采集')) {
+    add('数据采集', 'single', [stages[i++]]);
+  }
+  // 7 Analysts (parallel)
+  const analysts: any[] = []
+  while (i < stages.length && stages[i].label.match(/技术|基本面|情绪|新闻|政策|解禁|游资/)) {
+    analysts.push(stages[i++])
+  }
+  add('分析师并行', 'parallel', analysts)
+  // Quality Gate
+  if (i < stages.length && stages[i].label.includes('质量')) {
+    add('数据质量', 'single', [stages[i++]]);
+  }
+  // Manager
+  if (i < stages.length && stages[i].label.includes('研报')) {
+    add('研报综合', 'single', [stages[i++]]);
+  }
+  // Debate rounds
+  const debate: any[] = []
+  while (i < stages.length && stages[i].label.match(/多方|空方/)) {
+    debate.push(stages[i++])
+  }
+  add('多轮辩论 (3轮)', 'sequence', debate)
+  // Plan + Trader
+  const planTrader: any[] = []
+  while (i < stages.length && stages[i].label.match(/投资计划|交易方案/)) {
+    planTrader.push(stages[i++])
+  }
+  if (planTrader.length) add('策略执行', 'single', planTrader)
+  // Risk debate rounds
+  const risk: any[] = []
+  while (i < stages.length && stages[i].label.match(/激进|保守|中性/)) {
+    risk.push(stages[i++])
+  }
+  add('风险辩论 (2轮)', 'sequence', risk)
+  // PM
+  if (i < stages.length && stages[i].label.includes('决策')) {
+    add('最终决策', 'single', [stages[i++]]);
+  }
+  // Anything remaining
+  const rest: any[] = []
+  while (i < stages.length) rest.push(stages[i++])
+  add('其他', 'sequence', rest)
+
+  return groups
+})
 
 const diagPlaceholder = computed(() =>
   store.activeMarket === 'US' ? 'AAPL' : store.activeMarket === 'HK' ? '00700' : '600519')
