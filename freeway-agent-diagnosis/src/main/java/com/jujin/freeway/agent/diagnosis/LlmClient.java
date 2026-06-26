@@ -212,18 +212,47 @@ public final class LlmClient {
     }
 
     /** Parse JSON from LLM output, with sanitization fallback. */
+    /** Parse JSON from LLM output, with aggressive sanitization for malformed responses. */
     private static JsonObject parseJson(String raw) {
-        if (raw == null) return JsonUtils.parseObject("{}");
+        if (raw == null || raw.isBlank()) return JsonUtils.parseObject("{}");
+        // Strip markdown code fences
         if (raw.contains("```json")) {
             raw = raw.substring(raw.indexOf("```json") + 7);
             if (raw.contains("```")) raw = raw.substring(0, raw.indexOf("```"));
+        } else if (raw.contains("```")) {
+            raw = raw.substring(raw.indexOf("```") + 3);
+            if (raw.contains("```")) raw = raw.substring(0, raw.indexOf("```"));
         }
         raw = raw.trim();
+        // Extract just the JSON object: find first '{' and matching '}'
+        int start = raw.indexOf('{');
+        if (start < 0) return JsonUtils.parseObject("{}");
+        int depth = 0, end = -1;
+        boolean inStr = false;
+        for (int i = start; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '"' && (i == 0 || raw.charAt(i - 1) != '\\')) inStr = !inStr;
+            if (!inStr) {
+                if (c == '{') depth++;
+                else if (c == '}') { depth--; if (depth == 0) { end = i + 1; break; } }
+            }
+        }
+        if (end > start) raw = raw.substring(start, end);
+        else raw = raw.substring(start); // fallback: take everything after first {
+
+        // Try to parse, with escalating sanitization
         try {
             return JsonUtils.parseObject(raw);
-        } catch (Exception e) {
-            raw = sanitizeJsonStrings(raw);
-            return JsonUtils.parseObject(raw);
+        } catch (Exception e1) {
+            try {
+                String cleaned = sanitizeJsonStrings(raw);
+                return JsonUtils.parseObject(cleaned);
+            } catch (Exception e2) {
+                // Last resort: treat as free text, wrap in JSON
+                String escaped = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+                    .replace("\n", "\\n").replace("\r", "");
+                return JsonUtils.parseObject("{\"content\":\"" + escaped + "\"}");
+            }
         }
     }
 
