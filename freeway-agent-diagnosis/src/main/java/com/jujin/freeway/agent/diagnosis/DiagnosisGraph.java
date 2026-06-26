@@ -1,27 +1,24 @@
 package com.jujin.freeway.agent.diagnosis;
 
 import com.jujin.freeway.agent.data.*;
-import com.jujin.freeway.agent.data.UsKLineClient.KLineBar;
-import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.agent.diagnosis.DiagnosisResult.AnalystReport;
 import com.jujin.freeway.agent.diagnosis.DiagnosisResult.Decision;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.flow.*;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Multi-step stock diagnosis state machine — supports A-share, US, and HK.
+ * Multi-market stock diagnosis as a freeway-flow DAG.
  *
  * <pre>
- *   Step 1: Collect K-line + fundamentals data
- *   Step 2: Parallel analyst reports (market + fundamentals)
- *   Step 3: Research manager synthesizes
- *   Step 4: Bull/Bear debate (1 round)
- *   Step 5: Portfolio manager → final decision
+ * Start → Collect → MarketAnalyst → FundamentalsAnalyst
+ *   → Manager → BullDebate → BearDebate → PortfolioManager → End
  * </pre>
  */
 public final class DiagnosisGraph {
@@ -57,204 +54,176 @@ public final class DiagnosisGraph {
         this.hkKLine = hkKLine;
     }
 
-    /** Run full diagnosis for A-share (backward compatible). */
-    public DiagnosisResult diagnose(String ticker) throws IOException, InterruptedException {
-        return diagnose(ticker, Market.CN);
-    }
+    public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN); }
 
-    /** Run full diagnosis pipeline for any market. */
-    public DiagnosisResult diagnose(String ticker, Market market) throws IOException, InterruptedException {
+    public DiagnosisResult diagnose(String ticker, Market market) {
         String code = TickerNormalizer.normalize(ticker, market);
-        LOG.info("Starting diagnosis for {} ({}) market={}", ticker, code, market);
+        LOG.info("Starting flow diagnosis for {} ({}) market={}", ticker, code, market);
 
-        // ── Step 1: Collect data ──────────────────────────────
-        String name;
-        String dataContext;
-        switch (market) {
-            case US -> {
-                GlobalQuote q = usQuote.fetch(code);
-                name = q != null ? q.name() : code;
-                List<KLineBar> bars = usKLine.fetch(code, 60);
-                dataContext = buildUsContext(code, name, q, bars);
-            }
-            case HK -> {
-                GlobalQuote q = hkQuote.fetch(code);
-                name = q != null ? q.name() : code;
-                List<HkKLineClient.KLineBar> bars;
-                try { bars = hkKLine.fetchHk(code, "6mo"); }
-                catch (Exception e) {
-                    LOG.warn("Yahoo K-line unavailable for HK {}: {}", code, e.getMessage());
-                    bars = List.of();
-                }
-                dataContext = buildHkContext(code, name, q, bars);
-            }
-            default -> {
-                StockQuote quote = quoteService.snapshot(code);
-                name = quote.name();
-                List<BaiduKLineClient.BaiduKLine> bars = baiduKLine.fetchRecent(code, 60);
-                dataContext = buildCnContext(code, name, quote, bars);
-            }
-        }
+        Graph graph = Graph.create("stock-diagnosis", spec -> {
+            spec.addStart("s").linkAdd("collect");
+            spec.addActivity("collect").task("@collect").linkAdd("market");
+            spec.addActivity("market").task("@market").linkAdd("fundamentals");
+            spec.addActivity("fundamentals").task("@fundamentals").linkAdd("manager");
+            spec.addActivity("manager").task("@manager").linkAdd("bull");
+            spec.addActivity("bull").task("@bull").linkAdd("bear");
+            spec.addActivity("bear").task("@bear").linkAdd("pm");
+            spec.addActivity("pm").task("@pm").linkAdd("e");
+            spec.addEnd("e");
+        });
 
-        // ── Step 2: Analyst reports ───────────────────────────
-        LOG.info("Step 2: Analyst reports");
-        DiagnosisResult.AnalystReport marketRpt = runAnalyst("market",
-            AnalystPrompt.marketAnalyst(market), dataContext);
-        DiagnosisResult.AnalystReport fundRpt = runAnalyst("fundamentals",
-            AnalystPrompt.fundamentalsAnalyst(market), dataContext);
-        List<DiagnosisResult.AnalystReport> reports = List.of(marketRpt, fundRpt);
+        FlowDriver driver = FlowDriverDefault.builder()
+            .container(this::resolveTask)
+            .build();
 
-        // ── Step 3: Research manager ──────────────────────────
-        LOG.info("Step 3: Research manager");
-        String reportsCtx = "技术面分析:\n" + marketRpt.summary() +
-            "\n\n基本面分析:\n" + fundRpt.summary();
-        JsonObject thesis = deepLlm.chatStructured(AnalystPrompt.researchManager(market), reportsCtx);
-        String thesisText = nv(thesis, "thesis", reportsCtx);
+        FlowEngine engine = FlowEngine.newInstance(driver);
+        FlowContext ctx = FlowContext.of();
+        ctx.put("code", code);
+        ctx.put("market", market);
 
-        // ── Step 4: Bull/Bear debate ──────────────────────────
-        LOG.info("Step 4: Debate");
-        String debateFmt = AnalystPrompt.debatePrompt(market);
-        String bullArg = runDebate("bull", "bullish", thesisText, debateFmt);
-        String bearArg = runDebate("bear", "bearish", thesisText, debateFmt);
-        String debateSummary = "多方观点:\n" + bullArg + "\n\n空方观点:\n" + bearArg;
+        engine.eval(graph, ctx);
+        return buildResult(code, ctx);
+    }
 
-        // ── Step 5: Portfolio manager ─────────────────────────
-        LOG.info("Step 5: Portfolio manager decision");
-        JsonObject decision = deepLlm.chatStructured(AnalystPrompt.portfolioManager(market),
-            thesisText + "\n\n辩论:\n" + debateSummary);
-
-        Decision dec = switch (nv(decision, "decision", "HOLD")) {
-            case "BUY" -> Decision.BUY;
-            case "SELL" -> Decision.SELL;
-            default -> Decision.HOLD;
+    private TaskComponent resolveTask(String name) {
+        return switch (name) {
+            case "collect"      -> this::collectData;
+            case "market"       -> (c, n) -> runAnalyst("market", AnalystPrompt.MARKET_ANALYST, c);
+            case "fundamentals" -> (c, n) -> runAnalyst("fundamentals", AnalystPrompt.FUNDAMENTALS_ANALYST, c);
+            case "manager"      -> this::synthesize;
+            case "bull"         -> (c, n) -> runDebate("bull", "bullish", c);
+            case "bear"         -> (c, n) -> runDebate("bear", "bearish", c);
+            case "pm"           -> this::decide;
+            default -> null;
         };
-        BigDecimal conf = new BigDecimal(nv(decision, "confidence", "50"));
-
-        return new DiagnosisResult(code, name, LocalDate.now().toString(),
-            dec, conf, nv(decision, "reasoning", ""), reports, debateSummary);
     }
 
-    // ── Analysts & debate ────────────────────────────────────
+    // ── Task implementations ─────────────────────────────────────
 
-    private DiagnosisResult.AnalystReport runAnalyst(String role, String systemPrompt,
-                                                      String data) throws IOException, InterruptedException {
-        JsonObject r = fastLlm.chatStructured(systemPrompt, data);
-        return new DiagnosisResult.AnalystReport(role,
-            nv(r, "summary", "No analysis produced"),
-            nv(r, "sentiment", "neutral"));
-    }
-
-    private String runDebate(String role, String stance, String thesis,
-                              String debateFmt) throws IOException, InterruptedException {
-        String prompt = String.format(debateFmt, role, stance, thesis, role);
-        JsonObject r = fastLlm.chatStructured(
-            "You are an investment researcher. Output only valid JSON.", prompt);
-        return nv(r, "argument", "");
-    }
-
-    // ── Data contexts per market ─────────────────────────────
-
-    private static String buildCnContext(String code, String name, StockQuote q,
-                                          List<BaiduKLineClient.BaiduKLine> bars) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("股票: ").append(name).append(" (").append(code).append(")\n");
-        sb.append("市场: A股\n");
-        sb.append("分析日期: ").append(LocalDate.now()).append("\n\n");
-
-        sb.append("基本面数据:\n");
-        sb.append("  现价(元): ").append(q.curPrice()).append("\n");
-        sb.append("  PE(TTM): ").append(q.peTTM()).append("\n");
-        sb.append("  PB: ").append(q.pb()).append("\n");
-        sb.append("  总市值(亿): ").append(q.totalValue()).append("\n\n");
-
-        appendBaiduBars(sb, bars);
-        return sb.toString();
-    }
-
-    private static String buildUsContext(String code, String name, GlobalQuote q,
-                                          List<KLineBar> bars) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("股票: ").append(name).append(" (").append(code).append(")\n");
-        sb.append("市场: 美股\n");
-        sb.append("分析日期: ").append(LocalDate.now()).append("\n\n");
-
-        sb.append("基本面数据:\n");
-        if (q != null) {
-            sb.append("  现价(USD): ").append(q.curPrice()).append("\n");
-            if (q.pe() != null) sb.append("  PE: ").append(q.pe()).append("\n");
-            if (q.pb() != null) sb.append("  PB: ").append(q.pb()).append("\n");
-            if (q.marketCap() != null) sb.append("  市值(亿USD): ").append(q.marketCap()).append("\n");
-            if (q.eps() != null) sb.append("  EPS: ").append(q.eps()).append("\n");
-            if (q.high52w() != null) sb.append("  52周高: ").append(q.high52w()).append("\n");
-            if (q.low52w() != null) sb.append("  52周低: ").append(q.low52w()).append("\n");
-            if (q.changePct() != null) sb.append("  涨跌幅: ").append(q.changePct()).append("%\n");
+    private void collectData(FlowContext ctx, Node node) {
+        String code = ctx.getAs("code");
+        Market market = ctx.getAs("market");
+        try {
+            String name, dataCtx;
+            if (market == Market.US) {
+                var q = usQuote.fetch(code);
+                name = q.name();
+                var bars = usKLine.fetch(code);
+                dataCtx = String.format("美股 %s (%s) 现价 %s K线 %d bars", name, code, q.curPrice(), bars.size());
+                ctx.put("bars", bars);
+            } else if (market == Market.HK) {
+                var q = hkQuote.fetch(code);
+                name = q.name();
+                var bars = hkKLine.fetchHk(code, "1y");
+                dataCtx = String.format("港股 %s (%s) 现价 %s K线 %d bars", name, code, q.curPrice(), bars.size());
+                ctx.put("bars", bars);
+            } else {
+                StockQuote q = quoteService.snapshot(code);
+                name = q.name();
+                List<BaiduKLineClient.BaiduKLine> bars = baiduKLine.fetchRecent(code, 60);
+                dataCtx = new StringBuilder()
+                    .append("股票: ").append(name).append(" (").append(code).append(")\n")
+                    .append("日期: ").append(LocalDate.now()).append("\n\n")
+                    .append("现价: ").append(q.curPrice()).append("\n")
+                    .append("PE(TTM): ").append(q.peTTM()).append("\n")
+                    .append("PB: ").append(q.pb()).append("\n")
+                    .append("总市值(亿): ").append(q.totalValue()).append("\n\n")
+                    .append("最近60日K线(日期,开,高,低,收,量):\n")
+                    .append(formatBars(bars)).toString();
+                ctx.put("bars", bars);
+            }
+            ctx.put("name", name);
+            ctx.put("dataContext", dataCtx);
+            LOG.info("Collected data for {}: name={}", code, name);
+        } catch (Exception e) {
+            LOG.error("Data collection failed for {}", code, e);
+            ctx.stop();
         }
-        sb.append("\n");
-        appendUsBars(sb, bars);
-        return sb.toString();
     }
 
-    private static String buildHkContext(String code, String name, GlobalQuote q,
-                                          List<HkKLineClient.KLineBar> bars) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("股票: ").append(name).append(" (").append(code).append(")\n");
-        sb.append("市场: 港股\n");
-        sb.append("分析日期: ").append(LocalDate.now()).append("\n\n");
+    private String buildContext(String name, String code, java.math.BigDecimal price, int barCount) {
+        return String.format("股票: %s (%s)\n日期: %s\n现价: %s\nK线: %d bars", name, code, LocalDate.now(), price, barCount);
+    }
 
-        sb.append("基本面数据:\n");
-        if (q != null) {
-            sb.append("  现价(HKD): ").append(q.curPrice()).append("\n");
-            if (q.pe() != null) sb.append("  PE: ").append(q.pe()).append("\n");
-            if (q.pb() != null) sb.append("  PB: ").append(q.pb()).append("\n");
-            if (q.marketCap() != null) sb.append("  市值(亿HKD): ").append(q.marketCap()).append("\n");
-            if (q.high52w() != null) sb.append("  52周高: ").append(q.high52w()).append("\n");
-            if (q.low52w() != null) sb.append("  52周低: ").append(q.low52w()).append("\n");
-            if (q.changePct() != null) sb.append("  涨跌幅: ").append(q.changePct()).append("%\n");
+    private void runAnalyst(String role, String prompt, FlowContext ctx) {
+        try {
+            JsonObject r = fastLlm.chatStructured(prompt, ctx.<String>getAs("dataContext"));
+            ctx.put(role + "Summary", nv(r, "summary", "无分析"));
+            ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
+            LOG.info("{} analyst: sentiment={}", role, ctx.getAs(role + "Sentiment"));
+        } catch (Exception e) {
+            LOG.error("{} analyst failed", role, e);
+            ctx.put(role + "Summary", "分析失败: " + e.getMessage());
+            ctx.put(role + "Sentiment", "neutral");
         }
-        sb.append("\n");
-        appendHkBars(sb, bars);
-        return sb.toString();
     }
 
-    private static void appendBaiduBars(StringBuilder sb, List<BaiduKLineClient.BaiduKLine> bars) {
-        sb.append("最近60个交易日K线数据 (日期, 开, 高, 低, 收, 量):\n");
-        int show = Math.min(bars.size(), 60);
-        for (int i = Math.max(0, bars.size() - show); i < bars.size(); i++) {
+    private void synthesize(FlowContext ctx, Node node) {
+        String ctx2 = "技术面:\n" + ctx.<String>getAs("marketSummary")
+            + "\n\n基本面:\n" + ctx.<String>getAs("fundamentalsSummary");
+        try {
+            JsonObject t = deepLlm.chatStructured(AnalystPrompt.RESEARCH_MANAGER, ctx2);
+            ctx.put("thesis", nv(t, "thesis", ctx2));
+        } catch (Exception e) {
+            LOG.error("Manager failed", e);
+            ctx.put("thesis", ctx2);
+        }
+    }
+
+    private void runDebate(String role, String stance, FlowContext ctx) {
+        String p = String.format(AnalystPrompt.DEBATE_PROMPT, role, stance, ctx.<String>getAs("thesis"), role);
+        try {
+            JsonObject r = fastLlm.chatStructured("Output valid JSON.", p);
+            ctx.put(role + "Argument", nv(r, "argument", ""));
+        } catch (Exception e) {
+            LOG.error("{} debate failed", role, e);
+            ctx.put(role + "Argument", role + "辩论失败");
+        }
+    }
+
+    private void decide(FlowContext ctx, Node node) {
+        String debate = "多方:\n" + ctx.<String>getAs("bullArgument") + "\n\n空方:\n" + ctx.<String>getAs("bearArgument");
+        try {
+            JsonObject d = deepLlm.chatStructured(AnalystPrompt.PORTFOLIO_MANAGER,
+                ctx.<String>getAs("thesis") + "\n\n辩论:\n" + debate);
+            ctx.put("decision", nv(d, "decision", "HOLD"));
+            ctx.put("confidence", nv(d, "confidence", "50"));
+            ctx.put("reasoning", nv(d, "reasoning", ""));
+        } catch (Exception e) {
+            LOG.error("PM failed", e);
+            ctx.put("decision", "HOLD");
+            ctx.put("confidence", "50");
+            ctx.put("reasoning", "异常: " + e.getMessage());
+        }
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────
+
+    private static String formatBars(List<BaiduKLineClient.BaiduKLine> bars) {
+        StringBuilder sb = new StringBuilder();
+        int n = Math.min(bars.size(), 60);
+        for (int i = Math.max(0, bars.size() - n); i < bars.size(); i++) {
             var b = bars.get(i);
-            sb.append(b.date()).append(",")
-              .append(b.open()).append(",").append(b.high()).append(",")
-              .append(b.low()).append(",").append(b.close()).append(",")
-              .append(b.volume());
+            sb.append(b.date()).append(",").append(b.open()).append(",").append(b.high())
+              .append(",").append(b.low()).append(",").append(b.close()).append(",").append(b.volume());
             if (b.ma5() != null) sb.append(",MA5=").append(b.ma5());
-            if (b.ma10() != null) sb.append(",MA10=").append(b.ma10());
             if (b.ma20() != null) sb.append(",MA20=").append(b.ma20());
             sb.append("\n");
         }
+        return sb.toString();
     }
 
-    private static void appendUsBars(StringBuilder sb, List<KLineBar> bars) {
-        sb.append("最近60个交易日K线数据 (日期, 开, 高, 低, 收, 量):\n");
-        int show = Math.min(bars.size(), 60);
-        for (int i = Math.max(0, bars.size() - show); i < bars.size(); i++) {
-            var b = bars.get(i);
-            sb.append(b.date()).append(",")
-              .append(b.open()).append(",").append(b.high()).append(",")
-              .append(b.low()).append(",").append(b.close()).append(",")
-              .append(b.volume()).append("\n");
-        }
-    }
-
-    private static void appendHkBars(StringBuilder sb, List<HkKLineClient.KLineBar> bars) {
-        sb.append("K线数据 (日期, 开, 高, 低, 收, 量):\n");
-        int show = Math.min(bars.size(), 60);
-        for (int i = Math.max(0, bars.size() - show); i < bars.size(); i++) {
-            var b = bars.get(i);
-            sb.append(b.date()).append(",")
-              .append(b.open()).append(",").append(b.high()).append(",")
-              .append(b.low()).append(",").append(b.close()).append(",")
-              .append(b.volume()).append("\n");
-        }
-        if (bars.isEmpty()) sb.append("(Yahoo K-line unavailable — using fundamental data only)\n");
+    private DiagnosisResult buildResult(String code, FlowContext ctx) {
+        Decision dec = switch (ctx.<String>getOrDefault("decision", "HOLD")) {
+            case "BUY" -> Decision.BUY; case "SELL" -> Decision.SELL; default -> Decision.HOLD;
+        };
+        return new DiagnosisResult(code, ctx.getAs("name"), LocalDate.now().toString(),
+            dec, new BigDecimal(ctx.<String>getOrDefault("confidence", "50")),
+            ctx.<String>getOrDefault("reasoning", ""),
+            List.of(
+                new AnalystReport("market", ctx.getAs("marketSummary"), ctx.getAs("marketSentiment")),
+                new AnalystReport("fundamentals", ctx.getAs("fundamentalsSummary"), ctx.getAs("fundamentalsSentiment"))),
+            "多方:\n" + ctx.<String>getAs("bullArgument") + "\n\n空方:\n" + ctx.<String>getAs("bearArgument"));
     }
 
     private static String nv(JsonObject obj, String key, String def) {
