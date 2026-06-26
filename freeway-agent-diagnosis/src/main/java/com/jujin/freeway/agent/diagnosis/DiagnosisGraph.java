@@ -354,7 +354,6 @@ public final class DiagnosisGraph {
             ctx.put("name", name);
             ctx.put("dataContext", dataCtx);
             ctx.put("collectSentiment", "neutral");
-            ctx.put("collectSummary", "已获取: " + name + " 行情+K线+新闻");
             try {
                 var articles = newsClient.fetch(code, name, market);
                 ctx.put("newsText", NewsClient.formatArticles(articles));
@@ -371,6 +370,16 @@ public final class DiagnosisGraph {
                     ctx.put("fundFlowData", "资金流向数据暂不可用。");
                 }
             }
+            // Build rich collect summary with K-line count + news preview
+            int barCount = 0;
+            Object b = ctx.getAs("bars");
+            if (b instanceof List<?> bl) barCount = bl.size();
+            String newsText = ctx.getAs("newsText");
+            String newsPreview = "";
+            if (newsText != null && !newsText.isBlank()) {
+                newsPreview = newsText.length() > 400 ? newsText.substring(0, 400) + "..." : newsText;
+            }
+            ctx.put("collectSummary", name + " | K线: " + barCount + " 条\n" + newsPreview);
             emit(ctx, "collect", "done", "");
         } catch (Exception e) {
             LOG.error("Data collection failed for {}", code, e);
