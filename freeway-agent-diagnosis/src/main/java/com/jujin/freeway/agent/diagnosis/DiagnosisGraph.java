@@ -582,7 +582,7 @@ public final class DiagnosisGraph {
             String thesisText = nv(t, "thesis", ctx2);
             ctx.put("thesis", thesisText);
             ctx.put("managerSentiment", nv(t, "overallSentiment", "neutral"));
-            ctx.put("managerSummary", thesisText.length() > 80 ? thesisText.substring(0, 80) + "..." : thesisText);
+            ctx.put("managerSummary", thesisText);
             emit(ctx, "manager", "done", "");
         } catch (Exception e) {
             LOG.error("Manager failed", e);
@@ -639,8 +639,7 @@ public final class DiagnosisGraph {
             JsonObject r = fastLlm.chatStructured("Output valid JSON.", prompt);
             ctx.put(nodeKey + "Argument", nv(r, "argument", ""));
             ctx.put(nodeKey + "Sentiment", stance.equals("bullish") ? "bullish" : "bearish");
-            ctx.put(nodeKey + "Summary", nv(r, "argument", "").length() > 80
-                ? nv(r, "argument", "").substring(0, 80) + "..." : nv(r, "argument", ""));
+            ctx.put(nodeKey + "Summary", nv(r, "argument", ""));
             emit(ctx, nodeKey, "done", "");
         } catch (Exception e) {
             LOG.error("{} debate failed", nodeKey, e);
@@ -673,7 +672,7 @@ public final class DiagnosisGraph {
                 AnalystPrompt.investmentPlan(market), debate.toString());
             String ip = nv(plan, "plan", "投资计划生成失败");
             ctx.put("investmentPlan", ip);
-            ctx.put("planSummary", ip.length() > 80 ? ip.substring(0, 80) + "..." : ip);
+            ctx.put("planSummary", ip);
             ctx.put("planSentiment", nv(plan, "overallBias", "neutral"));
             ctx.put("entryRange", nv(plan, "entryRange", ""));
             ctx.put("stopLoss", nv(plan, "stopLoss", ""));
@@ -701,7 +700,7 @@ public final class DiagnosisGraph {
             String tp = nv(tr, "strategy", "交易方案生成失败");
             ctx.put("tradingPlan", tp);
             ctx.put("traderSentiment", "neutral");
-            ctx.put("traderSummary", tp.length() > 80 ? tp.substring(0, 80) + "..." : tp);
+            ctx.put("traderSummary", tp);
             ctx.put("entryMethod", nv(tr, "entryMethod", "分批"));
             ctx.put("maxPosition", nv(tr, "maxPosition", ""));
             emit(ctx, "trader", "done", "");
@@ -755,7 +754,7 @@ public final class DiagnosisGraph {
             ctx.put(ctxKey + "Position", nv(r, "suggestedPosition", ""));
             ctx.put(dagNode + "Sentiment", stance.equals("aggressive") ? "bullish"
                 : stance.equals("conservative") ? "bearish" : "neutral");
-            ctx.put(dagNode + "Summary", arg.length() > 80 ? arg.substring(0, 80) + "..." : arg);
+            ctx.put(dagNode + "Summary", arg);
             emit(ctx, dagNode, "done", "");
         } catch (Exception e) {
             LOG.error("Risk debate {} R{} failed", stance, round, e);
@@ -793,9 +792,7 @@ public final class DiagnosisGraph {
         full.append("=== 多轮辩论摘要 ===\n");
         for (int r = 0; r < DEBATE_ROUNDS; r++) {
             full.append("R").append(r + 1).append(" 多方: ")
-                .append(ctx.<String>getOrDefault("bull" + r + "Argument", "").length() > 80
-                    ? ctx.<String>getOrDefault("bull" + r + "Argument", "").substring(0, 80) + "..."
-                    : ctx.<String>getOrDefault("bull" + r + "Argument", "")).append("\n");
+                .append(ctx.<String>getOrDefault("bull" + r + "Argument", "")).append("\n");
         }
         try {
             JsonObject d = deepLlm.chatStructured(
@@ -806,7 +803,7 @@ public final class DiagnosisGraph {
             ctx.put("confidence", nv(d, "confidence", "50"));
             ctx.put("reasoning", reason);
             ctx.put("pmSentiment", "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
-            ctx.put("pmSummary", reason.length() > 80 ? reason.substring(0, 80) + "..." : reason);
+            ctx.put("pmSummary", reason);
             ctx.put("position", nv(d, "position", "0"));
             emit(ctx, "pm", "done", "");
         } catch (Exception e) {

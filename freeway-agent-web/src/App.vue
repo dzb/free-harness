@@ -455,7 +455,9 @@ body { margin: 0; background: #101014; color: #ccc; }
 .phase-node .node-tag { font-size: 10px; padding: 0 4px; border-radius: 3px; }
 .phase-node .node-tag.up { color: #ef5350; background: #ef535015; }
 .phase-node .node-tag.down { color: #26a69a; background: #26a69a15; }
-.phase-node .node-summary { font-size: 10px; color: #555; width: 100%; margin-left: 14px; line-height: 1.3; }
+.phase-node .node-summary { font-size: 10px; color: #555; width: 100%; margin-left: 14px; line-height: 1.3;
+  max-height: 4.2em; overflow: hidden; cursor: pointer; }
+.phase-node .node-summary:hover { max-height: none; }
 
 .phase-analysts { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .analyst-badge { display: flex; align-items: center; gap: 3px; font-size: 11px;
