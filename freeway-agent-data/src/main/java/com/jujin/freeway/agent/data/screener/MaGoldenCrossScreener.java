@@ -2,7 +2,7 @@ package com.jujin.freeway.agent.data.screener;
 
 import com.jujin.freeway.agent.data.BaiduKLineClient;
 import com.jujin.freeway.agent.data.BaiduKLineClient.BaiduKLine;
-import com.jujin.freeway.agent.data.StockQuote;
+import com.jujin.freeway.agent.data.GlobalQuote;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -26,7 +26,7 @@ public final class MaGoldenCrossScreener implements StockScreener {
     public String name() { return "MA Golden Cross"; }
 
     @Override
-    public List<ScoringSignal> screen(List<StockQuote> quotes) {
+    public List<ScoringSignal> screen(List<GlobalQuote> quotes) {
         List<ScoringSignal> results = new ArrayList<>();
         for (var q : quotes) {
             try {

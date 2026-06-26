@@ -320,18 +320,19 @@ public final class DiagnosisGraph {
                 dataCtx = hkCtx.toString();
                 ctx.put("bars", bars);
             } else {
-                StockQuote q = quoteService.snapshot(code);
+                GlobalQuote q = quoteService.snapshot(code);
                 name = q.name();
                 List<BaiduKLineClient.BaiduKLine> bars = baiduKLine.fetchRecent(code, 60);
-                dataCtx = new StringBuilder()
+                var cnCtx = new StringBuilder()
                     .append("股票: ").append(name).append(" (").append(code).append(")\n")
                     .append("日期: ").append(LocalDate.now()).append("\n\n")
-                    .append("现价: ").append(q.curPrice()).append("\n")
-                    .append("PE(TTM): ").append(q.peTTM()).append("\n")
-                    .append("PB: ").append(q.pb()).append("\n")
-                    .append("总市值(亿): ").append(q.totalValue()).append("\n\n")
-                    .append("最近60日K线(日期,开,高,低,收,量):\n")
-                    .append(formatBars(bars)).toString();
+                    .append("现价: ").append(q.curPrice()).append("\n");
+                if (q.pe() != null) cnCtx.append("PE(TTM): ").append(q.pe()).append("\n");
+                if (q.pb() != null) cnCtx.append("PB: ").append(q.pb()).append("\n");
+                if (q.totalValue() != null) cnCtx.append("总市值(亿): ").append(q.totalValue()).append("\n");
+                cnCtx.append("\n最近60日K线(日期,开,高,低,收,量):\n")
+                    .append(formatBars(bars));
+                dataCtx = cnCtx.toString();
                 ctx.put("bars", bars);
             }
             ctx.put("name", name);

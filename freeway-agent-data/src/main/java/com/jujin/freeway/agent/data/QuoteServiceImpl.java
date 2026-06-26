@@ -15,13 +15,13 @@ public final class QuoteServiceImpl implements QuoteService {
     }
 
     @Override
-    public StockQuote snapshot(String code) throws IOException, InterruptedException {
-        return tencent.fetchOne(code);
+    public GlobalQuote snapshot(String code) throws IOException, InterruptedException {
+        return tencent.fetchOne(code, Market.CN);
     }
 
     @Override
-    public Map<String, StockQuote> snapshotBatch(List<String> codes) throws IOException, InterruptedException {
-        return tencent.fetch(codes);
+    public Map<String, GlobalQuote> snapshotBatch(List<String> codes) throws IOException, InterruptedException {
+        return tencent.fetch(codes, Market.CN);
     }
 
     @Override
@@ -32,7 +32,6 @@ public final class QuoteServiceImpl implements QuoteService {
     @Override
     public List<BigDecimal> closes(String code, MootdxClient.Period period, int count) throws IOException {
         return mootdx.kline(code, period, count).stream()
-            .map(MootdxClient.KLineEntry::close)
-            .toList();
+            .map(MootdxClient.KLineEntry::close).toList();
     }
 }
