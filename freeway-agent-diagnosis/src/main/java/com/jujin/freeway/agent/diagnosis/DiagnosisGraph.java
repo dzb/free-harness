@@ -700,9 +700,14 @@ public final class DiagnosisGraph {
     // ═══════════════════════════════════════════════════════════════
 
     private void runRiskDebateRound(String stance, int round, FlowContext ctx) {
-        String nodeKey = "risk" + stance.substring(0, 1).toUpperCase()
-            + stance.substring(1) + round;
-        emit(ctx, nodeKey, "start", "");
+        // DAG node name: riskAgg0, riskCon1, riskNeu0, etc.
+        String dagNode = switch (stance) {
+            case "aggressive" -> "riskAgg";
+            case "conservative" -> "riskCon";
+            default -> "riskNeu";
+        } + round;
+        String ctxKey = "risk" + stance.substring(0, 1).toUpperCase() + stance.substring(1) + round;
+        emit(ctx, dagNode, "start", "");
         Market market = ctx.getAs("market");
         // Build context: plan + trading + previous risk arguments
         StringBuilder input = new StringBuilder();
@@ -728,17 +733,17 @@ public final class DiagnosisGraph {
         try {
             JsonObject r = fastLlm.chatStructured(
                 AnalystPrompt.riskDebater(stance, market), input.toString());
-            ctx.put(nodeKey + "Argument", nv(r, "argument", ""));
-            ctx.put(nodeKey + "Position", nv(r, "suggestedPosition", ""));
-            ctx.put(nodeKey + "Sentiment", stance.equals("aggressive") ? "bullish"
+            ctx.put(ctxKey + "Argument", nv(r, "argument", ""));
+            ctx.put(ctxKey + "Position", nv(r, "suggestedPosition", ""));
+            ctx.put(ctxKey + "Sentiment", stance.equals("aggressive") ? "bullish"
                 : stance.equals("conservative") ? "bearish" : "neutral");
-            ctx.put(nodeKey + "Summary", nv(r, "argument", "").length() > 60
+            ctx.put(ctxKey + "Summary", nv(r, "argument", "").length() > 60
                 ? nv(r, "argument", "").substring(0, 60) + "..." : nv(r, "argument", ""));
-            emit(ctx, nodeKey, "done", "");
+            emit(ctx, dagNode, "done", "");
         } catch (Exception e) {
             LOG.error("Risk debate {} R{} failed", stance, round, e);
-            ctx.put(nodeKey + "Argument", stance + "风险分析R" + round + "失败");
-            emit(ctx, nodeKey, "error", e.getMessage());
+            ctx.put(ctxKey + "Argument", stance + "风险分析R" + round + "失败");
+            emit(ctx, dagNode, "error", e.getMessage());
         }
     }
 
