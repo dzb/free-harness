@@ -442,26 +442,26 @@ body { margin: 0; background: #101014; color: #ccc; }
 /* ── Progress timeline ─────────────────── */
 .progress-timeline { display: flex; flex-direction: column; gap: 0; }
 .phase-group { border-left: 2px solid #2a2a3e; padding-left: 14px; margin-bottom: 10px; }
-.phase-label { font-size: 10px; color: #555; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 4px; }
-.phase-nodes { display: flex; flex-direction: column; gap: 3px; }
-.phase-node { display: flex; align-items: center; gap: 6px; font-size: 12px; flex-wrap: wrap; }
-.phase-node .node-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+.phase-label { font-size: 12px; color: #888; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
+.phase-nodes { display: flex; flex-direction: column; gap: 4px; }
+.phase-node { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+.phase-node .node-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
   border: 2px solid #444; background: transparent; }
 .phase-node.done .node-dot { background: #26a69a; border-color: #26a69a; }
 .phase-node.active .node-dot { background: #f0a020; border-color: #f0a020; animation: pulse 1s infinite; }
-.phase-node .node-label { color: #555; }
-.phase-node.done .node-label { color: #888; }
+.phase-node .node-label { color: #aaa; }
+.phase-node.done .node-label { color: #ccc; }
 .phase-node.active .node-label { color: #f0a020; }
-.phase-node .node-tag { font-size: 10px; padding: 0 4px; border-radius: 3px; }
+.phase-node .node-tag { font-size: 11px; padding: 1px 5px; border-radius: 3px; }
 .phase-node .node-tag.up { color: #ef5350; background: #ef535015; }
 .phase-node .node-tag.down { color: #26a69a; background: #26a69a15; }
-.phase-node .node-summary { font-size: 10px; color: #555; width: 100%; margin-left: 14px; line-height: 1.3;
-  max-height: 4.2em; overflow: hidden; cursor: pointer; }
+.phase-node .node-summary { font-size: 12px; color: #999; width: 100%; margin-left: 18px; line-height: 1.5;
+  max-height: 4.5em; overflow: hidden; cursor: pointer; }
 .phase-node .node-summary:hover { max-height: none; }
 
-.phase-analysts { display: flex; flex-wrap: wrap; gap: 4px 8px; }
-.analyst-badge { display: flex; align-items: center; gap: 3px; font-size: 11px;
-  color: #555; padding: 2px 6px; border-radius: 4px; background: #1a1a2e; }
+.phase-analysts { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.analyst-badge { display: flex; align-items: center; gap: 4px; font-size: 12px;
+  color: #aaa; padding: 3px 8px; border-radius: 4px; background: #1a1a2e; }
 .analyst-badge .analyst-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
   border: 2px solid #444; background: transparent; }
 .analyst-badge.done { color: #888; }
