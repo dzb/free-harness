@@ -131,20 +131,15 @@ public final class GlobalQuoteModule implements Module2 {
         if (v != null) m.put(k, v);
     }
 
-    private static List<Map<String, Object>> toBarList(List<?> bars) {
+    private static List<Map<String, Object>> toBarList(List<? extends KLineBar> bars) {
         return bars.stream().map(bar -> {
-            try {
-                var cls = bar.getClass();
-                var m = new LinkedHashMap<String, Object>();
-                m.put("date", cls.getMethod("date").invoke(bar).toString());
-                m.put("open", cls.getMethod("open").invoke(bar));
-                m.put("high", cls.getMethod("high").invoke(bar));
-                m.put("low", cls.getMethod("low").invoke(bar));
-                m.put("close", cls.getMethod("close").invoke(bar));
-                m.put("volume", cls.getMethod("volume").invoke(bar));
-                return m;
-            } catch (Exception e) { return null; }
-        }).filter(Objects::nonNull).map(m -> (Map<String, Object>) m).toList();
+            var m = new LinkedHashMap<String, Object>();
+            m.put("date", bar.date().toString());
+            m.put("open", bar.open()); m.put("high", bar.high());
+            m.put("low", bar.low()); m.put("close", bar.close());
+            m.put("volume", bar.volume());
+            return m;
+        }).map(m -> (Map<String, Object>) m).toList();
     }
 
     // ── Indicators ─────────────────────────────────────────
@@ -152,20 +147,15 @@ public final class GlobalQuoteModule implements Module2 {
     private record Ohlcv(List<BigDecimal> closes, List<BigDecimal> highs,
                          List<BigDecimal> lows, List<String> dates) {}
 
-    private static Ohlcv toOhlcv(List<?> bars) {
+    private static Ohlcv toOhlcv(List<? extends KLineBar> bars) {
         var closes = new ArrayList<BigDecimal>();
         var highs = new ArrayList<BigDecimal>();
         var lows = new ArrayList<BigDecimal>();
         var dates = new ArrayList<String>();
-        try {
-            for (var bar : bars) {
-                var cls = bar.getClass();
-                dates.add(cls.getMethod("date").invoke(bar).toString());
-                closes.add((BigDecimal) cls.getMethod("close").invoke(bar));
-                highs.add((BigDecimal) cls.getMethod("high").invoke(bar));
-                lows.add((BigDecimal) cls.getMethod("low").invoke(bar));
-            }
-        } catch (Exception ignored) {}
+        for (var bar : bars) {
+            dates.add(bar.date().toString());
+            closes.add(bar.close()); highs.add(bar.high()); lows.add(bar.low());
+        }
         return new Ohlcv(closes, highs, lows, dates);
     }
 

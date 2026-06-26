@@ -35,15 +35,15 @@ public final class HkKLineClient {
     }
 
     /** A single K-line bar. */
-    public record KLineBar(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
-                           BigDecimal close, long volume) {}
+    public record HkKLine(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
+                          BigDecimal close, long volume) implements KLineBar {}
 
     /**
      * Fetch daily K-line from Yahoo.
      * @param yahooSymbol Yahoo symbol: "0700.HK" for HK, "AAPL" for US
      * @param range "1mo", "3mo", "6mo", "1y", "5y", "max"
      */
-    public List<KLineBar> fetch(String yahooSymbol, String range) throws IOException, InterruptedException {
+    public List<HkKLine> fetch(String yahooSymbol, String range) throws IOException, InterruptedException {
         var req = HttpRequest.newBuilder()
             .uri(URI.create(URL + yahooSymbol + "?interval=1d&range=" + range))
             .timeout(Duration.ofSeconds(15))
@@ -57,18 +57,18 @@ public final class HkKLineClient {
     }
 
     /** Fetch daily K-line for a HK code (auto-converts to Yahoo symbol). */
-    public List<KLineBar> fetchHk(String code, String range) throws IOException, InterruptedException {
+    public List<HkKLine> fetchHk(String code, String range) throws IOException, InterruptedException {
         String norm = TickerNormalizer.normalize(code, Market.HK);
         if (norm.isEmpty()) throw new IllegalArgumentException("Invalid HK code: " + code);
         return fetch(TickerNormalizer.toYahoo(norm, Market.HK), range);
     }
 
     /** Fetch daily K-line for a US ticker via Yahoo. */
-    public List<KLineBar> fetchUs(String ticker, String range) throws IOException, InterruptedException {
+    public List<HkKLine> fetchUs(String ticker, String range) throws IOException, InterruptedException {
         return fetch(ticker, range);
     }
 
-    private List<KLineBar> parse(String body) {
+    private List<HkKLine> parse(String body) {
         JsonObject root = JsonUtils.parseObject(body);
         JsonObject chart = root.getObject("chart");
         if (chart == null) return List.of();
@@ -91,7 +91,7 @@ public final class HkKLineClient {
         JsonArray closes = quote.getArray("close");
         JsonArray volumes = quote.getArray("volume");
 
-        List<KLineBar> bars = new ArrayList<>();
+        List<HkKLine> bars = new ArrayList<>();
         for (int i = 0; i < timestamps.size(); i++) {
             Long ts = timestamps.getLong(i);
             if (ts == null || ts == 0L) continue;
@@ -101,7 +101,7 @@ public final class HkKLineClient {
             BigDecimal close = jbd(closes, i);
             if (close == null) continue;
             long vol = jlng(volumes, i);
-            bars.add(new KLineBar(
+            bars.add(new HkKLine(
                 Instant.ofEpochSecond(ts).atZone(HK_ZONE).toLocalDate(),
                 open != null ? open : close,
                 high != null ? high : close,

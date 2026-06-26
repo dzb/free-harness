@@ -14,7 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static com.jujin.freeway.agent.data.DataUtils.*;
+import com.jujin.freeway.agent.data.DataUtils;
 
 /**
  * Fetches real-time quotes from Tencent Finance HTTP API — multi-market (CN/US/HK).
@@ -107,15 +107,15 @@ public final class TencentQuoteClient {
     /** Parse A-share format (50+ fields, different field layout). */
     private GlobalQuote parseCn(String code, String[] f) {
         return GlobalQuote.builder(code, Market.CN)
-            .name(nvl(f, 1))
-            .curPrice(bd(f, 3)).lastClose(bd(f, 4))
-            .open(bd(f, 5)).high(bd(f, 33)).low(bd(f, 34))
-            .volume(lng(f, 6)).amount(bd(f, 37))
-            .pe(bd(f, 39)).pb(bd(f, 46))
-            .totalValue(bd(f, 45)).circulateValue(bd(f, 44))
-            .turnover(f.length > 38 ? Double.parseDouble(nvl(f, 38)) : 0)
-            .highLimit(bd(f, 47)).lowLimit(bd(f, 48))
-            .changePct(bd(f, 32))
+            .name(DataUtils.field(f, 1))
+            .curPrice(DataUtils.bd(f, 3)).lastClose(DataUtils.bd(f, 4))
+            .open(DataUtils.bd(f, 5)).high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))
+            .volume(DataUtils.lng(f, 6)).amount(DataUtils.bd(f, 37))
+            .pe(DataUtils.bd(f, 39)).pb(DataUtils.bd(f, 46))
+            .totalValue(DataUtils.bd(f, 45)).circulateValue(DataUtils.bd(f, 44))
+            .turnover(f.length > 38 ? Double.parseDouble(DataUtils.field(f, 38)) : 0)
+            .highLimit(DataUtils.bd(f, 47)).lowLimit(DataUtils.bd(f, 48))
+            .changePct(DataUtils.bd(f, 32))
             .timestamp(Instant.now()).source("tencent")
             .build();
     }
@@ -123,13 +123,13 @@ public final class TencentQuoteClient {
     /** Parse US/HK format (71-78 fields, same layout). */
     private GlobalQuote parseGlobal(String code, Market market, String[] f) {
         return GlobalQuote.builder(code, market)
-            .name(nvl(f, 1))
-            .curPrice(bd(f, 3)).lastClose(bd(f, 4))
-            .open(bd(f, 5)).volume(lng(f, 6))
-            .high(bd(f, 33)).low(bd(f, 34))
-            .high52w(bd(f, 35)).low52w(bd(f, 36))
-            .changePct(bd(f, 32))
-            .marketCap(bd(f, 44)).pe(bd(f, 53)).pb(bd(f, 56))
+            .name(DataUtils.field(f, 1))
+            .curPrice(DataUtils.bd(f, 3)).lastClose(DataUtils.bd(f, 4))
+            .open(DataUtils.bd(f, 5)).volume(DataUtils.lng(f, 6))
+            .high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))
+            .high52w(DataUtils.bd(f, 35)).low52w(DataUtils.bd(f, 36))
+            .changePct(DataUtils.bd(f, 32))
+            .marketCap(DataUtils.bd(f, 44)).pe(DataUtils.bd(f, 53)).pb(DataUtils.bd(f, 56))
             .timestamp(Instant.now()).source("tencent")
             .build();
     }

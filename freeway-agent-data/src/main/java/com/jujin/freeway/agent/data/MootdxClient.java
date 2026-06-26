@@ -36,7 +36,8 @@ public final class MootdxClient {
     }
 
     public record KLineEntry(LocalDate date, BigDecimal open, BigDecimal high,
-                             BigDecimal low, BigDecimal close, long volume, BigDecimal amount) {}
+                             BigDecimal low, BigDecimal close, long volume, BigDecimal amount)
+                             implements KLineBar {}
 
     public List<KLineEntry> kline(String code, Period period, int count) throws IOException {
         return kline(List.of(code), period, count).getOrDefault(code, List.of());

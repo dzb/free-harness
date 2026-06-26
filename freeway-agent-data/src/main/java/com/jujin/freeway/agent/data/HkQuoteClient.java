@@ -76,7 +76,7 @@ public final class HkQuoteClient {
         if (f.length < 15) return null;
         try {
             return GlobalQuote.builder(code, Market.HK)
-                .name(nvl(f, 1)).open(bd(f, 2)).lastClose(bd(f, 3))
+                .name(field(f,1)).open(bd(f, 2)).lastClose(bd(f, 3))
                 .high(bd(f, 4)).low(bd(f, 5)).curPrice(bd(f, 6))
                 .changePct(bd(f, 8)).amount(bd(f, 11)).volume(lng(f, 12))
                 .source("sina").build();

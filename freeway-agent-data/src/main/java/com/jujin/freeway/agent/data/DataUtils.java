@@ -3,20 +3,35 @@ package com.jujin.freeway.agent.data;
 import com.jujin.freeway.http.HttpContext;
 
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
+import java.util.regex.Pattern;
 
-/** Shared helpers used across data-layer clients and modules. */
+/** Shared constants and helpers used across data-layer clients and modules. */
 public final class DataUtils {
 
     private DataUtils() {}
 
-    /** Field accessor: returns field[i] or empty string. */
-    public static String nvl(String[] f, int i) {
+    // ── Shared constants ────────────────────────────
+
+    /** GBK charset for Chinese financial APIs (Tencent, Sina). */
+    public static final Charset GBK = Charset.forName("GBK");
+
+    /** User-Agent header for HTTP requests. */
+    public static final String UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36";
+
+    /** Regex to extract the first quoted string from API responses. */
+    public static final Pattern QUOTED = Pattern.compile("\"(.+)\"");
+
+    // ── Field accessors ─────────────────────────────
+
+    /** Returns field[i] trimmed, or empty string. */
+    public static String field(String[] f, int i) {
         return i < f.length ? f[i].strip() : "";
     }
 
-    /** Parse BigDecimal from field, null on empty. */
+    /** Parse BigDecimal from field[i], null on empty. */
     public static BigDecimal bd(String[] f, int i) {
-        String v = nvl(f, i);
+        String v = field(f, i);
         return v.isEmpty() ? null : new BigDecimal(v);
     }
 
@@ -26,9 +41,9 @@ public final class DataUtils {
         try { return new BigDecimal(s); } catch (NumberFormatException e) { return null; }
     }
 
-    /** Parse long from field, 0 on empty. */
+    /** Parse long from field[i], 0 on empty. */
     public static long lng(String[] f, int i) {
-        String v = nvl(f, i);
+        String v = field(f, i);
         return v.isEmpty() ? 0L : Long.parseLong(v);
     }
 

@@ -828,7 +828,7 @@ public final class DiagnosisGraph {
 
     // ── Helpers ───────────────────────────────────────────────────
 
-    private static String formatUsBars(List<UsKLineClient.KLineBar> bars) {
+    private static String formatUsBars(List<UsKLineClient.UsKLine> bars) {
         StringBuilder sb = new StringBuilder();
         int n = Math.min(bars.size(), 60);
         for (int i = Math.max(0, bars.size() - n); i < bars.size(); i++) {
@@ -839,7 +839,7 @@ public final class DiagnosisGraph {
         return sb.toString();
     }
 
-    private static String formatHkBars(List<HkKLineClient.KLineBar> bars) {
+    private static String formatHkBars(List<HkKLineClient.HkKLine> bars) {
         StringBuilder sb = new StringBuilder();
         int n = Math.min(bars.size(), 60);
         for (int i = Math.max(0, bars.size() - n); i < bars.size(); i++) {

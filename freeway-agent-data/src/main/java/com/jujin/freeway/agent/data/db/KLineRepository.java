@@ -89,8 +89,8 @@ public final class KLineRepository {
         return upsert(bars, code, Market.CN);
     }
 
-    /** Upsert generic K-line bars (from US/HK clients). */
-    public int upsertBars(List<?> bars, String code, Market market) {
+    /** Upsert generic K-line bars via the common KLineBar interface. */
+    public int upsertBars(List<? extends com.jujin.freeway.agent.data.KLineBar> bars, String code, Market market) {
         String sql = "MERGE INTO kline_daily (market, code, trade_date, open, high, low, close, volume, amount) " +
                      "KEY (market, code, trade_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (var conn = ds.getConnection(); var ps = conn.prepareStatement(sql)) {
@@ -98,26 +98,11 @@ public final class KLineRepository {
             for (var bar : bars) {
                 ps.setString(1, market.name());
                 ps.setString(2, code);
-                if (bar instanceof MootdxClient.KLineEntry b) {
-                    ps.setDate(3, java.sql.Date.valueOf(b.date()));
-                    ps.setBigDecimal(4, b.open()); ps.setBigDecimal(5, b.high());
-                    ps.setBigDecimal(6, b.low()); ps.setBigDecimal(7, b.close());
-                    ps.setLong(8, b.volume()); ps.setBigDecimal(9, b.amount());
-                } else if (bar instanceof com.jujin.freeway.agent.data.UsKLineClient.KLineBar b) {
-                    ps.setDate(3, java.sql.Date.valueOf(b.date()));
-                    ps.setBigDecimal(4, b.open()); ps.setBigDecimal(5, b.high());
-                    ps.setBigDecimal(6, b.low()); ps.setBigDecimal(7, b.close());
-                    ps.setLong(8, b.volume());
-                    ps.setBigDecimal(9, BigDecimal.ZERO);
-                } else if (bar instanceof com.jujin.freeway.agent.data.HkKLineClient.KLineBar b) {
-                    ps.setDate(3, java.sql.Date.valueOf(b.date()));
-                    ps.setBigDecimal(4, b.open()); ps.setBigDecimal(5, b.high());
-                    ps.setBigDecimal(6, b.low()); ps.setBigDecimal(7, b.close());
-                    ps.setLong(8, b.volume());
-                    ps.setBigDecimal(9, BigDecimal.ZERO);
-                } else {
-                    continue;
-                }
+                ps.setDate(3, java.sql.Date.valueOf(bar.date()));
+                ps.setBigDecimal(4, bar.open()); ps.setBigDecimal(5, bar.high());
+                ps.setBigDecimal(6, bar.low()); ps.setBigDecimal(7, bar.close());
+                ps.setLong(8, bar.volume());
+                ps.setBigDecimal(9, bar.amount());
                 count += ps.executeUpdate();
             }
             return count;

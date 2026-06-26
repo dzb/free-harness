@@ -34,16 +34,16 @@ public final class UsKLineClient {
     }
 
     /** A single K-line bar. */
-    public record KLineBar(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
-                           BigDecimal close, long volume) {}
+    public record UsKLine(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
+                          BigDecimal close, long volume) implements KLineBar {}
 
     /** Fetch daily K-line. Default 120 bars. */
-    public List<KLineBar> fetch(String ticker) throws IOException, InterruptedException {
+    public List<UsKLine> fetch(String ticker) throws IOException, InterruptedException {
         return fetch(ticker, 120);
     }
 
     /** Fetch N most recent daily K-line bars. */
-    public List<KLineBar> fetch(String ticker, int num) throws IOException, InterruptedException {
+    public List<UsKLine> fetch(String ticker, int num) throws IOException, InterruptedException {
         String norm = TickerNormalizer.normalize(ticker, Market.US);
         if (norm.isEmpty()) throw new IllegalArgumentException("Invalid US ticker: " + ticker);
         var req = HttpRequest.newBuilder()
@@ -55,12 +55,12 @@ public final class UsKLineClient {
         return parseJsonp(resp.body());
     }
 
-    private List<KLineBar> parseJsonp(String body) {
+    private List<UsKLine> parseJsonp(String body) {
         Matcher m = JSONP_PAT.matcher(body);
         if (!m.find()) return List.of();
         String json = m.group(1);
         // Sina returns array of arrays sometimes, or array of objects
-        List<KLineBar> bars = new ArrayList<>();
+        List<UsKLine> bars = new ArrayList<>();
         try {
             JsonArray arr = JsonUtils.parseArray(json);
             if (arr == null) return List.of();
@@ -69,7 +69,7 @@ public final class UsKLineClient {
                 if (item == null) continue;
                 String d = item.getString("d");
                 if (d == null || d.isBlank()) continue;
-                bars.add(new KLineBar(
+                bars.add(new UsKLine(
                     LocalDate.parse(d, DATE_FMT),
                     bd(item.getString("o")),
                     bd(item.getString("h")),
@@ -79,7 +79,7 @@ public final class UsKLineClient {
                 ));
             }
         } catch (Exception e) { return List.of(); }
-        bars.sort(Comparator.comparing(KLineBar::date));
+        bars.sort(Comparator.comparing(UsKLine::date));
         return List.copyOf(bars);
     }
 

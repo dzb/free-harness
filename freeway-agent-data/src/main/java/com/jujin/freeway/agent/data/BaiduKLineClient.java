@@ -35,7 +35,7 @@ public final class BaiduKLineClient {
 
     public record BaiduKLine(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
                              BigDecimal close, long volume, BigDecimal amount,
-                             BigDecimal ma5, BigDecimal ma10, BigDecimal ma20) {}
+                             BigDecimal ma5, BigDecimal ma10, BigDecimal ma20) implements KLineBar {}
 
     public List<BaiduKLine> fetch(String code) throws IOException, InterruptedException {
         String qs = "all=1&isStock=true&newFormat=1"

@@ -84,7 +84,7 @@ public final class UsQuoteClient {
         if (f.length < 30) return null;
         try {
             return GlobalQuote.builder(ticker, Market.US)
-                .name(nvl(f, 0)).curPrice(bd(f, 1)).changePct(bd(f, 2))
+                .name(field(f,0)).curPrice(bd(f, 1)).changePct(bd(f, 2))
                 .open(bd(f, 5)).high(bd(f, 6)).low(bd(f, 7))
                 .high52w(bd(f, 8)).low52w(bd(f, 9))
                 .volume(lng(f, 10)).marketCap(bd(f, 12))
