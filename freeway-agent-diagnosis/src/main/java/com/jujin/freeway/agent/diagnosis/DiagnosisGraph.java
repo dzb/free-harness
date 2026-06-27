@@ -55,7 +55,13 @@ public final class DiagnosisGraph {
     private final DiagnosisMemory memory;
     private final com.jujin.freeway.agent.data.db.KLineRepository klineRepo;
     private final com.jujin.freeway.agent.data.spi.DataSource dataSource;
+    private volatile java.util.List<com.jujin.freeway.agent.data.model.DataItem> lastDataItems;
     private volatile EventBus eventBus;
+
+    /** Expose last fetched data items for debug endpoint. */
+    public java.util.List<com.jujin.freeway.agent.data.model.DataItem> getLastDataItems() {
+        return lastDataItems != null ? lastDataItems : java.util.List.of();
+    }
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
                           com.jujin.freeway.agent.data.spi.DataSource dataSource,
@@ -634,6 +640,7 @@ public final class DiagnosisGraph {
             try { allItems.addAll(dataSource.fetch(
                 com.jujin.freeway.agent.data.model.DataTopic.MONTHLY_KLINE, code, market)); } catch (Exception ignored) {}
             ctx.put("dataItems", allItems);
+            this.lastDataItems = allItems; // for debug
             LOG.info("DataSource fetched {} items across {} topics", allItems.size(),
                 java.util.Arrays.stream(com.jujin.freeway.agent.data.model.DataTopic.values())
                     .filter(t -> !dataSource.fetch(t, code, market).isEmpty()).count());

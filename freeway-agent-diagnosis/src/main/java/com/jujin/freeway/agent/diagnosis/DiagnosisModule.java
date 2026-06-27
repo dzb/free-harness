@@ -440,6 +440,17 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("query", q, "results", results));
         }));
 
+        // ── Debug: last data items ───────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/debug/data", ctx -> {
+            var items = graph.getLastDataItems();
+            var summary = items.stream().map(i -> Map.of(
+                "category", i.category().name(), "source", i.source(),
+                "cred", i.credibility(), "preview",
+                i.content().length() > 150 ? i.content().substring(0, 150) + "..." : i.content()
+            )).toList();
+            ctx.sendJson(200, Map.of("count", items.size(), "items", summary));
+        }));
+
         // ── DataSource health ───────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/datasource/health", ctx -> {
             var health = dataSource.healthCheck();
