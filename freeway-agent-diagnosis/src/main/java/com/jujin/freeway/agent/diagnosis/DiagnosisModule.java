@@ -97,7 +97,8 @@ public final class DiagnosisModule implements Module2 {
             QuoteModule.h2DataSource());
         var klineRepo = new com.jujin.freeway.agent.data.db.KLineRepository(
             QuoteModule.h2DataSource());
-        var graph = new DiagnosisGraph(fastLlm, deepLlm,
+        var dataSource = com.jujin.freeway.agent.data.provider.DataProviderFactory.createDefault();
+        var graph = new DiagnosisGraph(fastLlm, deepLlm, dataSource,
             new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient()),
             new BaiduKLineClient(), newsClient, fundFlowClient, memory, klineRepo);
         // Wire EventBus after container is built

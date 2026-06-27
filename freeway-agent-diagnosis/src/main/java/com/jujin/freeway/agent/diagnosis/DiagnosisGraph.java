@@ -56,15 +56,17 @@ public final class DiagnosisGraph {
     private final SignalDataClient signalDataClient;
     private final com.jujin.freeway.agent.data.db.KLineRepository klineRepo;
     private final FundamentalsClient fundamentalsClient;
+    private final com.jujin.freeway.agent.data.spi.DataSource dataSource;
     private volatile EventBus eventBus;
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
+                          com.jujin.freeway.agent.data.spi.DataSource dataSource,
                           QuoteService quoteService, BaiduKLineClient baiduKLine,
                           NewsClient newsClient, FundFlowClient fundFlowClient,
                           DiagnosisMemory memory, com.jujin.freeway.agent.data.db.KLineRepository klineRepo) {
         this(fastLlm, deepLlm, quoteService, baiduKLine, newsClient, fundFlowClient,
             new UsQuoteClient(), new UsKLineClient(),
-            new HkQuoteClient(), new HkKLineClient(), memory, new SignalDataClient(), klineRepo);
+            new HkQuoteClient(), new HkKLineClient(), memory, new SignalDataClient(), klineRepo, dataSource);
     }
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
@@ -73,7 +75,8 @@ public final class DiagnosisGraph {
                           UsQuoteClient usQuote, UsKLineClient usKLine,
                           HkQuoteClient hkQuote, HkKLineClient hkKLine,
                           DiagnosisMemory memory, SignalDataClient signalDataClient,
-                          com.jujin.freeway.agent.data.db.KLineRepository klineRepo) {
+                          com.jujin.freeway.agent.data.db.KLineRepository klineRepo,
+                          com.jujin.freeway.agent.data.spi.DataSource dataSource) {
         this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
         this.quoteService = quoteService;
@@ -88,6 +91,7 @@ public final class DiagnosisGraph {
         this.signalDataClient = signalDataClient;
         this.klineRepo = klineRepo;
         this.fundamentalsClient = new FundamentalsClient();
+        this.dataSource = dataSource;
     }
 
     /** Set EventBus after container initialization (for EventBus events). */
@@ -672,6 +676,17 @@ public final class DiagnosisGraph {
                 newsPreview = newsText.length() > 400 ? newsText.substring(0, 400) + "..." : newsText;
             }
             ctx.put("collectSummary", name + " | K线: " + barCount + " 条\n" + newsPreview);
+
+            // P3 dual-write: also fetch via new DataSource (for analyst migration)
+            var allItems = new ArrayList<com.jujin.freeway.agent.data.model.DataItem>();
+            for (var topic : com.jujin.freeway.agent.data.model.DataTopic.values()) {
+                try { allItems.addAll(dataSource.fetch(topic, code, market)); } catch (Exception ignored) {}
+            }
+            ctx.put("dataItems", allItems);
+            LOG.info("DataSource fetched {} items across {} topics", allItems.size(),
+                java.util.Arrays.stream(com.jujin.freeway.agent.data.model.DataTopic.values())
+                    .filter(t -> !dataSource.fetch(t, code, market).isEmpty()).count());
+
             emit(ctx, "collect", "done", "");
         } catch (Exception e) {
             LOG.error("Data collection failed for {}", code, e);
