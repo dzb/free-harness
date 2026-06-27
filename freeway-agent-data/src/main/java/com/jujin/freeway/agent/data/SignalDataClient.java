@@ -202,5 +202,51 @@ public final class SignalDataClient {
         }
         return sb.toString();
     }
+    // ═══════════════════════════════════════════════════════════════
+    // Industry ranking (申万行业)
+    // ═══════════════════════════════════════════════════════════════
 
+    public record IndustryRank(String name, BigDecimal changePct, int stockCount, String leadingStock) {}
+
+    public List<IndustryRank> fetchIndustryRanking() throws IOException, InterruptedException {
+        String url = "https://push2.eastmoney.com/api/qt/clist/get"
+            + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:2"
+            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) return List.of();
+        return parseIndustryRanking(JsonUtils.parseObject(resp.body()));
+    }
+
+    private List<IndustryRank> parseIndustryRanking(JsonObject root) {
+        if (root == null) return List.of();
+        JsonObject data = root.getObject("data");
+        if (data == null) return List.of();
+        var diff = data.get("diff");
+        if (diff == null) return List.of();
+        JsonArray arr = diff instanceof JsonArray a ? a : null;
+        if (arr == null) return List.of();
+        List<IndustryRank> ranks = new ArrayList<>();
+        for (int i = 0; i < Math.min(arr.size(), 10); i++) {
+            JsonObject item = arr.getObject(i);
+            if (item == null) continue;
+            Double f3 = item.getDouble("f3");
+            ranks.add(new IndustryRank(item.getString("f14"),
+                f3 != null ? BigDecimal.valueOf(f3 / 100) : BigDecimal.ZERO,
+                item.getInt("f124") != null ? item.getInt("f124") : 0,
+                item.getString("f128")));
+        }
+        return ranks;
+    }
+
+    public static String formatIndustryRanking(List<IndustryRank> ranks) {
+        if (ranks.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("行业板块涨幅排名 (申万):\n");
+        for (var r : ranks)
+            sb.append("  ").append(r.name()).append(" ").append(String.format("%+.2f%%", r.changePct()))
+              .append(" (").append(r.stockCount()).append("家, 龙头:").append(r.leadingStock()).append(")\n");
+        return sb.toString();
+    }
 }

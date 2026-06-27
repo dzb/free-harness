@@ -487,6 +487,10 @@ public final class DiagnosisGraph {
 
             if (market == Market.CN) {
                 try {
+                    var indRank = signalDataClient.fetchIndustryRanking();
+                    ctx.put("industryRanking", SignalDataClient.formatIndustryRanking(indRank));
+                } catch (Exception e) { ctx.put("industryRanking", ""); }
+                try {
                     var guba = newsClient.fetchGuba(code, name);
                     ctx.put("gubaData", NewsClient.formatGuba(guba));
                 } catch (Exception e) { ctx.put("gubaData", ""); }
@@ -517,6 +521,10 @@ public final class DiagnosisGraph {
                 sig = ctx.getAs("dragonTigerData");
                 if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
                 sig = ctx.getAs("conceptData");
+                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
+                sig = ctx.getAs("industryRanking");
+                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
+                sig = ctx.getAs("finData");
                 if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
                 dataCtx = enriched.toString();
             }
@@ -617,6 +625,10 @@ public final class DiagnosisGraph {
             if ("sentiment".equals(role)) {
                 String guba = ctx.getAs("gubaData");
                 if (guba != null && !guba.isBlank()) newsText += "\n\n" + guba;
+            }
+            if (market == Market.CN && ("policy".equals(role) || "hotMoney".equals(role))) {
+                String ir = ctx.getAs("industryRanking");
+                if (ir != null && !ir.isBlank()) newsText += "\n\n" + ir;
             }
             if ("hotMoney".equals(role) && market == Market.CN) {
                 String ff = ctx.getAs("fundFlowData");
