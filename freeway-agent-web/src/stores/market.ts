@@ -16,20 +16,25 @@ export const useMarketStore = defineStore('market', () => {
   const activeMarket = ref<Market>('CN')
   const apiBase = 'http://localhost:8080/api'
 
-  // ── CN (A-share) ──────────────────────────────────────
-  const CN_WATCHLIST = ['600519', '000858', '688017', '601318', '600036',
-    '000333', '002475', '300750', '603259', '600809']
+  // ── Watchlist (fetched from backend, with fallback) ────
+  const watchlistCache = ref<Record<string, string[]>>({})
 
-  // ── US ────────────────────────────────────────────────
-  const US_WATCHLIST = ['AAPL', 'TSLA', 'MSFT', 'GOOGL', 'NVDA',
-    'META', 'AMZN', 'BABA', 'NIO', 'JD']
-
-  // ── HK ────────────────────────────────────────────────
-  const HK_WATCHLIST = ['00700', '09988', '00388', '00941', '01810',
-    '02318', '09618', '02015', '09888', '09626']
-
-  function watchlistFor(m: Market): string[] {
-    return m === 'US' ? US_WATCHLIST : m === 'HK' ? HK_WATCHLIST : CN_WATCHLIST
+  async function loadWatchlist(market: Market): Promise<string[]> {
+    try {
+      const r = await fetch(`${apiBase}/watchlist/${market}`)
+      const data = await r.json()
+      const stocks = (data.stocks || data) as string[]
+      watchlistCache.value[market] = stocks
+      return stocks
+    } catch {
+      // Fallback hardcoded defaults
+      const defaults: Record<string, string[]> = {
+        CN: ['600519','000858','688017','601318','600036','000333','002475','300750','603259','600809'],
+        US: ['AAPL','TSLA','MSFT','GOOGL','NVDA','META','AMZN','BABA','NIO','JD'],
+        HK: ['00700','09988','00388','00941','01810','02318','09618','02015','09888','09626'],
+      }
+      return defaults[market] || []
+    }
   }
 
   // ── Quote fetching ────────────────────────────────────
@@ -37,15 +42,15 @@ export const useMarketStore = defineStore('market', () => {
     const m = market || activeMarket.value
     loading.value = true
     try {
+      const codes = await loadWatchlist(m)
       if (m === 'US') {
-        const r = await fetch(`${apiBase}/us/watchlist`)
+        const r = await fetch(`${apiBase}/us/quotes/batch?codes=${codes.join(',')}`)
         quotes.value = await r.json()
       } else if (m === 'HK') {
-        const r = await fetch(`${apiBase}/hk/watchlist`)
+        const r = await fetch(`${apiBase}/hk/quotes/batch?codes=${codes.join(',')}`)
         quotes.value = await r.json()
       } else {
-        const codes = CN_WATCHLIST.join(',')
-        const r = await fetch(`${apiBase}/quotes/batch?codes=${codes}`)
+        const r = await fetch(`${apiBase}/quotes/batch?codes=${codes.join(',')}`)
         quotes.value = Object.values(await r.json())
       }
     } finally { loading.value = false }
@@ -199,8 +204,7 @@ export const useMarketStore = defineStore('market', () => {
   return {
     quotes, kline, signals, diagnosis, diagLoading, diagProgress, diagLabel, diagStages,
     loading, activeMarket,
-    notifications, connectEvents,
+    notifications, connectEvents, loadWatchlist,
     fetchQuotes, fetchKLine, runScreener, runDiagnosis, collectData, switchMarket,
-    CN_WATCHLIST, US_WATCHLIST, HK_WATCHLIST, watchlistFor,
   }
 })
