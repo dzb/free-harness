@@ -168,6 +168,28 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("html", ReportGenerator.toHtml(result)));
         }));
 
+        // ── Trend vs previous diagnosis ────────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/trend", ctx -> {
+            String code = decode(ctx.pathVar("code"));
+            Market market = Market.detect(code);
+            var result = graph.diagnose(code, market);
+            String prevCtx = memory.getPastContextForPrompt(code);
+            boolean hasPrev = !prevCtx.isBlank();
+            String trend = "首次诊股";
+            if (hasPrev) {
+                var prevDec = prevCtx.contains("BUY") || prevCtx.contains("OVERWEIGHT") ? "bullish"
+                    : prevCtx.contains("SELL") || prevCtx.contains("UNDERWEIGHT") ? "bearish" : "neutral";
+                var curDec = result.decision() == DiagnosisResult.Decision.BUY
+                    || result.decision() == DiagnosisResult.Decision.OVERWEIGHT ? "bullish"
+                    : result.decision() == DiagnosisResult.Decision.SELL
+                    || result.decision() == DiagnosisResult.Decision.UNDERWEIGHT ? "bearish" : "neutral";
+                trend = prevDec.equals(curDec) ? "维持" + prevDec : prevDec + "→" + curDec;
+            }
+            ctx.sendJson(200, Map.of("code", code, "decision", result.decision().name(),
+                "confidence", result.confidence(), "position", result.position(),
+                "trend", trend, "hasPrevious", hasPrev));
+        }));
+
         // ── Batch watchlist diagnosis ──────────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/batch/{market}", ctx -> {
             Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
