@@ -312,6 +312,33 @@ public final class DiagnosisModule implements Module2 {
                 ctx.sendJson(200, result);
             }));
 
+        // ── Market pulse (quick preview, no LLM) ────────────
+        b.contribute(Route.class).add(Route.get("/api/pulse/{code}", ctx -> {
+            String code = decode(ctx.pathVar("code"));
+            Market market = Market.detect(code);
+            var pulse = new LinkedHashMap<String, Object>();
+            pulse.put("code", code); pulse.put("market", market.name());
+            // Quote
+            try {
+                var items = dataSource.fetch(com.jujin.freeway.agent.data.model.DataTopic.QUOTE, code, market);
+                if (!items.isEmpty()) pulse.put("quote", items.get(0).content());
+            } catch (Exception ignored) {}
+            // Latest news headlines (just top 3 titles)
+            try {
+                var items = dataSource.fetch(com.jujin.freeway.agent.data.model.DataTopic.NEWS, code, market);
+                if (!items.isEmpty()) {
+                    String news = items.get(0).content();
+                    String[] lines = news.split("\n");
+                    var headlines = java.util.Arrays.stream(lines).limit(5).toList();
+                    pulse.put("newsHeadlines", headlines);
+                }
+            } catch (Exception ignored) {}
+            // Latest diagnosis from DB
+            var history = diagRepo.query(code, 1);
+            if (!history.isEmpty()) pulse.put("lastDiagnosis", history.get(0));
+            ctx.sendJson(200, pulse);
+        }));
+
         // ── Watchlist overview ───────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/watchlist/overview/{market}", ctx -> {
             Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
