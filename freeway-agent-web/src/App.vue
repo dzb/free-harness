@@ -381,6 +381,7 @@ function marketFromCode(code: string): Market {
 async function runDiagnosis(code: string) {
   if (!code) return
   const mkt = marketFromCode(code)
+  console.log('runDiagnosis:', code, mkt)
   selectedCode.value = code
   diagCode.value = code
   _lastKlineMkt.value = mkt
@@ -388,7 +389,7 @@ async function runDiagnosis(code: string) {
   indicatorData.value = []
   indName.value = ''
   await store.fetchKLine(code, mkt)
-  await store.runDiagnosis(code, mkt)
+  await store.runDiagnosis(code)
 }
 
 function decisionLabel(d: string) { return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d }

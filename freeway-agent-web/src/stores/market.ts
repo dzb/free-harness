@@ -54,16 +54,14 @@ export const useMarketStore = defineStore('market', () => {
   // ── K-line ────────────────────────────────────────────
   async function fetchKLine(code: string, market?: Market) {
     const m = market || activeMarket.value
-    if (m === 'US') {
-      const r = await fetch(`${apiBase}/us/kline/${code}?num=120`)
+    try {
+      let r: Response
+      if (m === 'US') r = await fetch(`${apiBase}/us/kline/${code}?num=120`)
+      else if (m === 'HK') r = await fetch(`${apiBase}/hk/kline/${code}?range=6mo`)
+      else r = await fetch(`${apiBase}/quote/${code}/kline?days=120`)
+      if (!r.ok) { kline.value = []; return }
       kline.value = await r.json()
-    } else if (m === 'HK') {
-      const r = await fetch(`${apiBase}/hk/kline/${code}?range=6mo`)
-      kline.value = await r.json()
-    } else {
-      const r = await fetch(`${apiBase}/quote/${code}/kline?days=120`)
-      kline.value = await r.json()
-    }
+    } catch { kline.value = [] }
   }
 
   // ── Screener ──────────────────────────────────────────

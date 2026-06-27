@@ -119,8 +119,12 @@ public final class GlobalQuoteModule implements Module2 {
         b.contribute(Route.class)
             .add(Route.get("/api/hk/kline/{code}", ctx -> {
                 String range = ctx.queryParam("range") != null ? ctx.queryParam("range") : "6mo";
-                var bars = hkKLine.fetchHk(ctx.pathVar("code"), range);
-                ctx.sendJson(200, toBarList(bars));
+                try {
+                    var bars = hkKLine.fetchHk(ctx.pathVar("code"), range);
+                    ctx.sendJson(200, toBarList(bars));
+                } catch (Exception e) {
+                    ctx.sendJson(200, List.of()); // empty array on failure
+                }
             }));
 
         b.contribute(Route.class)
