@@ -408,11 +408,11 @@ public final class DiagnosisGraph {
                 com.jujin.freeway.agent.data.model.DataCategory.MARKET, c);
             case "fundamentals"     -> (c, n) -> runDataAnalyst("fundamentals", AnalystPrompt.FUNDAMENTALS_ANALYST,
                 com.jujin.freeway.agent.data.model.DataCategory.MARKET, c);
-            case "sentiment"        -> (c, n) -> runNewsAnalyst("sentiment", AnalystPrompt.SENTIMENT_ANALYST, c);
-            case "news"             -> (c, n) -> runNewsAnalyst("news", AnalystPrompt.NEWS_ANALYST, c);
-            case "policy"           -> (c, n) -> runNewsAnalyst("policy", AnalystPrompt.POLICY_ANALYST, c);
-            case "lockup"           -> (c, n) -> runNewsAnalyst("lockup", AnalystPrompt.LOCKUP_WATCHER, c);
-            case "hotMoney"         -> (c, n) -> runNewsAnalyst("hotMoney", AnalystPrompt.HOT_MONEY_TRACKER, c);
+            case "sentiment"        -> (c, n) -> runNewsDataAnalyst("sentiment", AnalystPrompt.SENTIMENT_ANALYST, c);
+            case "news"             -> (c, n) -> runNewsDataAnalyst("news", AnalystPrompt.NEWS_ANALYST, c);
+            case "policy"           -> (c, n) -> runNewsDataAnalyst("policy", AnalystPrompt.POLICY_ANALYST, c);
+            case "lockup"           -> (c, n) -> runNewsDataAnalyst("lockup", AnalystPrompt.LOCKUP_WATCHER, c);
+            case "hotMoney"         -> (c, n) -> runNewsDataAnalyst("hotMoney", AnalystPrompt.HOT_MONEY_TRACKER, c);
             case "qualityGate"      -> this::qualityGate;
             case "manager"          -> this::synthesize;
             case "plan"             -> this::makePlan;
@@ -768,6 +768,86 @@ public final class DiagnosisGraph {
                 "properties", Map.of("query", Map.of("type", "string", "description", "Search query in Chinese")),
                 "required", List.of("query")))
     );
+
+    /** News analyst reading from DataItems with credibility metadata. */
+    @SuppressWarnings("unchecked")
+    private void runNewsDataAnalyst(String role, String prompt, FlowContext ctx) {
+        emit(ctx, role, "start", "");
+        Market market = ctx.getAs("market");
+        var all = (List<com.jujin.freeway.agent.data.model.DataItem>) ctx.getAs("dataItems");
+        String context;
+        if (all != null && !all.isEmpty()) {
+            // Select categories per role
+            var cats = switch (role) {
+                case "sentiment" -> java.util.Set.of(
+                    com.jujin.freeway.agent.data.model.DataCategory.NEWS,
+                    com.jujin.freeway.agent.data.model.DataCategory.SENTIMENT);
+                case "news" -> java.util.Set.of(
+                    com.jujin.freeway.agent.data.model.DataCategory.NEWS);
+                case "policy" -> java.util.Set.of(
+                    com.jujin.freeway.agent.data.model.DataCategory.NEWS,
+                    com.jujin.freeway.agent.data.model.DataCategory.CONTEXT);
+                case "lockup" -> java.util.Set.of(
+                    com.jujin.freeway.agent.data.model.DataCategory.NEWS);
+                case "hotMoney" -> java.util.Set.of(
+                    com.jujin.freeway.agent.data.model.DataCategory.FLOW,
+                    com.jujin.freeway.agent.data.model.DataCategory.NEWS,
+                    com.jujin.freeway.agent.data.model.DataCategory.CONTEXT);
+                default -> java.util.Set.of(com.jujin.freeway.agent.data.model.DataCategory.values());
+            };
+            // Sort by credibility (highest first) so analysts see most reliable data first
+            var items = all.stream()
+                .filter(i -> cats.contains(i.category()))
+                .sorted(java.util.Comparator.comparingInt(
+                    com.jujin.freeway.agent.data.model.DataItem::credibility).reversed())
+                .toList();
+            context = items.stream()
+                .map(com.jujin.freeway.agent.data.model.DataItem::toFormattedText)
+                .collect(java.util.stream.Collectors.joining("\n\n"));
+            // Role-specific hint (same as old runNewsAnalyst)
+            String hint = switch (role) {
+                case "sentiment" -> "\n\n[你的任务是分析市场情绪和散户舆论走向。注意社区帖子的可信度较低，仅供参考情绪倾向]";
+                case "news"      -> "\n\n[你的任务是分类新闻事件为利好/利空/中性，评估影响]";
+                case "policy"    -> "\n\n[你的任务是从政策角度分析，评估宏观/监管/产业政策影响]";
+                case "lockup"    -> "\n\n[你的任务是关注解禁、减持、大股东动向相关风险]";
+                case "hotMoney"  -> "\n\n[你的任务是分析资金流向、游资动向和成交量异常]";
+                default          -> "";
+            };
+            context += hint;
+        } else {
+            // Fallback to legacy
+            String newsText = ctx.getAs("newsText");
+            context = (newsText != null && !newsText.isBlank()) ? newsText : "暂无相关新闻。";
+        }
+        JsonObject r = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                r = fastLlm.chatWithTools(prompt, context, ANALYST_TOOLS,
+                    (toolName, args) -> {
+                        if ("searchNews".equals(toolName)) {
+                            var q = args.getString("query");
+                            if (q == null) return "Error: query required";
+                            var results = newsClient.search(q, market);
+                            return NewsClient.formatArticles(results);
+                        }
+                        return "Unknown tool";
+                    }, 1);
+                break;
+            } catch (Exception e) {
+                if (attempt == 0) LOG.warn("{} analyst attempt 1 failed, retrying", role);
+                else LOG.warn("{} analyst failed after retry", role, e);
+            }
+        }
+        if (r != null) {
+            ctx.put(role + "Summary", nv(r, "summary", "无" + role + "分析"));
+            ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
+            emit(ctx, role, "done", "");
+        } else {
+            ctx.put(role + "Summary", role + "分析暂不可用(重试后仍失败)");
+            ctx.put(role + "Sentiment", "neutral");
+            emit(ctx, role, "error", "retry exhausted");
+        }
+    }
 
     private void runNewsAnalyst(String role, String prompt, FlowContext ctx) {
         emit(ctx, role, "start", "");
