@@ -402,7 +402,12 @@ public final class DiagnosisGraph {
             if (market == Market.US) {
                 var q = usQuote.fetch(code);
                 name = q.name();
-                var bars = usKLine.fetch(code);
+                List<UsKLineClient.UsKLine> bars;
+                try { bars = usKLine.fetch(code); }
+                catch (Exception e) {
+                    LOG.warn("US K-line unavailable for {}: {}", code, e.getMessage());
+                    bars = List.of();
+                }
                 var usCtx = new StringBuilder()
                     .append("美股: ").append(name).append(" (").append(code).append(")\n")
                     .append("日期: ").append(LocalDate.now()).append("\n\n")
@@ -422,7 +427,12 @@ public final class DiagnosisGraph {
             } else if (market == Market.HK) {
                 var q = hkQuote.fetch(code);
                 name = q.name();
-                var bars = hkKLine.fetchHk(code, "1y");
+                List<HkKLineClient.HkKLine> bars;
+                try { bars = hkKLine.fetchHk(code, "1y"); }
+                catch (Exception e) {
+                    LOG.warn("HK K-line unavailable for {} (Yahoo blocked): {}", code, e.getMessage());
+                    bars = List.of();
+                }
                 var hkCtx = new StringBuilder()
                     .append("港股: ").append(name).append(" (").append(code).append(")\n")
                     .append("日期: ").append(LocalDate.now()).append("\n\n")
