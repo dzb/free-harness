@@ -174,6 +174,7 @@ public final class DiagnosisGraph {
                                      DiagnosisEvent.Listener listener) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
+        long t0 = System.currentTimeMillis();
         LOG.info("Starting flow diagnosis for {} ({}) market={}", ticker, code, market);
 
         Graph graph = buildGraph();
@@ -209,6 +210,10 @@ public final class DiagnosisGraph {
         if (listener != null) {
             listener.onEvent(DiagnosisEvent.result(result));
         }
+        long elapsed = System.currentTimeMillis() - t0;
+        LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms",
+            code, result.decision(), result.confidence(), result.position(), elapsed);
+
         // Publish completion event
         if (eventBus != null && result != null) {
             eventBus.publish(new AgentEvent.DiagnosisDone(

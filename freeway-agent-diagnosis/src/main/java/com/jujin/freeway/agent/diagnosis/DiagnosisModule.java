@@ -18,6 +18,7 @@ public final class DiagnosisModule implements Module2 {
 
     private final String apiKey, baseUrl, fastModel, deepModel;
     private final boolean ready;
+    private long diagCount, totalElapsed;
 
     public DiagnosisModule(String apiKey, String baseUrl, String fastModel, String deepModel) {
         this.apiKey = apiKey;
@@ -33,6 +34,19 @@ public final class DiagnosisModule implements Module2 {
     @Override
     public void bind(Binder b) {
         // Always bind health endpoint
+        // ── Metrics ────────────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/metrics", ctx -> {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("diagnosis_count", diagCount);
+            m.put("total_elapsed_ms", totalElapsed);
+            m.put("avg_elapsed_ms", diagCount > 0 ? totalElapsed / diagCount : 0);
+            m.put("markets", "CN,US,HK");
+            m.put("debate_rounds", DEBATE_ROUNDS);
+            m.put("risk_rounds", RISK_DEBATE_ROUNDS);
+            m.put("llm", ready ? "configured" : "disabled");
+            ctx.sendJson(200, m);
+        }));
+
         b.contribute(Route.class)
             .add(Route.get("/api/diagnosis/health", ctx -> {
                 ctx.sendJson(200, Map.of(
