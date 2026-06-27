@@ -3,6 +3,7 @@ package com.jujin.freeway.agent.app;
 import com.jujin.freeway.agent.data.EventsModule;
 import com.jujin.freeway.agent.data.GlobalQuoteModule;
 import com.jujin.freeway.agent.data.QuoteModule;
+import com.jujin.freeway.agent.data.SchedulerModule;
 import com.jujin.freeway.agent.diagnosis.DiagnosisModule;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.http.HttpModule;
@@ -29,7 +30,7 @@ public class AgentApp {
 
         var modules = new com.jujin.freeway.ioc.Module2[]{
             new HttpModule(), new QuoteModule(), new GlobalQuoteModule(),
-            new EventsModule(),
+            new EventsModule(), new SchedulerModule(),
             new DiagnosisModule(apiKey, baseUrl, fastModel, deepModel),
             // Serve frontend SPA from classpath (fallthrough for SPA routing)
             b -> b.contribute(StaticResourceMount.class)

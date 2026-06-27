@@ -276,6 +276,14 @@ public final class DiagnosisGraph {
         });
     }
 
+    // ── Token budgets per analyst role ───────────────────
+    private static final Map<String, Integer> TOKEN_BUDGETS = Map.of(
+        "market", 2048, "fundamentals", 2048,
+        "sentiment", 1024, "news", 1024, "policy", 1024,
+        "lockup", 1024, "hotMoney", 1024,
+        "manager", 4096, "pm", 4096
+    );
+
     // ── Task resolution ─────────────────────────────────────────
 
     private TaskComponent resolveTask(String name) {
@@ -495,9 +503,17 @@ public final class DiagnosisGraph {
                     newsText != null ? newsText.length() : 0, truncated.length(), ctxTokens);
                 newsText = truncated;
             }
+            // Data freshness check (KLineBar interface)
             int barCount = 0;
             Object b = ctx.getAs("bars");
-            if (b instanceof List<?> bl) barCount = bl.size();
+            LocalDate lastBarDate = null;
+            if (b instanceof List<?> bl && !bl.isEmpty()) {
+                barCount = bl.size();
+                var last = bl.get(barCount - 1);
+                if (last instanceof KLineBar lb) lastBarDate = lb.date();
+            }
+            boolean stale = lastBarDate != null && lastBarDate.isBefore(LocalDate.now().minusDays(1));
+            if (stale) LOG.warn("K-line data is stale: latest={}, today={}", lastBarDate, LocalDate.now());
             String newsPreview = "";
             if (newsText != null && !newsText.isBlank()) {
                 newsPreview = newsText.length() > 400 ? newsText.substring(0, 400) + "..." : newsText;
