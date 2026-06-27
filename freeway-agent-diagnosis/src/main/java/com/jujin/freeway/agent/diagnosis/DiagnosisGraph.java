@@ -659,15 +659,10 @@ public final class DiagnosisGraph {
         List<com.jujin.freeway.agent.data.model.DataItem> all =
             (List<com.jujin.freeway.agent.data.model.DataItem>) ctx.getAs("dataItems");
         String context;
-        if (all != null && !all.isEmpty()) {
-            context = all.stream()
-                .filter(i -> i.category() == category)
-                .map(com.jujin.freeway.agent.data.model.DataItem::toFormattedText)
-                .collect(java.util.stream.Collectors.joining("\n\n"));
-        } else {
-            // Fallback to legacy dataContext
-            context = ctx.<String>getAs("dataContext");
-        }
+        context = all.stream()
+            .filter(i -> i.category() == category)
+            .map(com.jujin.freeway.agent.data.model.DataItem::toFormattedText)
+            .collect(java.util.stream.Collectors.joining("\n\n"));
         JsonObject r = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             try { r = fastLlm.chatStructured(prompt, context); break; }
@@ -701,8 +696,7 @@ public final class DiagnosisGraph {
         Market market = ctx.getAs("market");
         var all = (List<com.jujin.freeway.agent.data.model.DataItem>) ctx.getAs("dataItems");
         String context;
-        if (all != null && !all.isEmpty()) {
-            // Select categories per role
+        // Select categories per role
             var cats = switch (role) {
                 case "sentiment" -> java.util.Set.of(
                     com.jujin.freeway.agent.data.model.DataCategory.NEWS,
@@ -739,11 +733,6 @@ public final class DiagnosisGraph {
                 default          -> "";
             };
             context += hint;
-        } else {
-            // Fallback to legacy
-            String newsText = ctx.getAs("newsText");
-            context = (newsText != null && !newsText.isBlank()) ? newsText : "暂无相关新闻。";
-        }
         JsonObject r = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
