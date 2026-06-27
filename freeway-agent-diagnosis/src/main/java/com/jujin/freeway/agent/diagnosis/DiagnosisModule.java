@@ -98,6 +98,7 @@ public final class DiagnosisModule implements Module2 {
         var klineRepo = new com.jujin.freeway.agent.data.db.KLineRepository(
             QuoteModule.h2DataSource());
         var dataSource = com.jujin.freeway.agent.data.provider.DataProviderFactory.createDefault();
+        var industryComparison = new IndustryComparison(dataSource);
         System.out.println("[DataSource] Adapters:");
         for (var topic : com.jujin.freeway.agent.data.model.DataTopic.values()) {
             try {
@@ -507,6 +508,25 @@ public final class DiagnosisModule implements Module2 {
             diagRepo.save(result, market);
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));
+        }));
+
+        // B8: Industry comparison
+        b.contribute(Route.class).add(Route.get("/api/industry/{code}", ctx -> {
+            ctx.sendJson(200, industryComparison.compare(decode(ctx.pathVar("code")),
+                Market.detect(decode(ctx.pathVar("code")))));
+        }));
+
+        // B10: Diagnosis presets (conservative/aggressive via position adjustment)
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/preset/{preset}", ctx -> {
+            String preset = ctx.pathVar("preset");
+            Market m = Market.detect(decode(ctx.pathVar("code")));
+            var result = graph.diagnose(decode(ctx.pathVar("code")), m);
+            // Adjust position based on preset
+            int pos = result.position() != null ? result.position().intValue() : 0;
+            if ("conservative".equals(preset)) pos = Math.max(0, pos * 2 / 3);
+            else if ("aggressive".equals(preset)) pos = Math.min(100, pos * 3 / 2);
+            ctx.sendJson(200, Map.of("preset", preset, "originalPosition", result.position(),
+                "adjustedPosition", pos, "decision", result.decision().name()));
         }));
 
         // B5: Full health check
