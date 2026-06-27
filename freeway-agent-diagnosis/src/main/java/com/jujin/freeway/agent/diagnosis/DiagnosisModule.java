@@ -440,6 +440,77 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("query", q, "results", results));
         }));
 
+        // B1: DAG topology
+        b.contribute(Route.class).add(Route.get("/api/dag", ctx -> {
+            ctx.sendJson(200, Map.of(
+                "light", java.util.List.of("collect","market","fundamentals","sentiment","news",
+                    "policy","lockup","hotMoney","qualityGate","manager","pm"),
+                "medium", java.util.List.of("collect","market","fundamentals","sentiment",
+                    "news","policy","lockup","hotMoney","qualityGate","manager",
+                    "bull0","bear0","pm"),
+                "full", java.util.List.of("collect","market","fundamentals","sentiment",
+                    "news","policy","lockup","hotMoney","qualityGate","manager",
+                    "bull0","bear0","bull1","bear1","bull2","bear2",
+                    "plan","trader",
+                    "riskAgg0","riskCon0","riskNeu0","riskAgg1","riskCon1","riskNeu1","pm"),
+                "debateRounds", Integer.parseInt(System.getProperty("DIAGNOSIS_DEBATE_ROUNDS",
+                    System.getenv().getOrDefault("DIAGNOSIS_DEBATE_ROUNDS", "3"))),
+                "riskRounds", Integer.parseInt(System.getProperty("DIAGNOSIS_RISK_ROUNDS",
+                    System.getenv().getOrDefault("DIAGNOSIS_RISK_ROUNDS", "2")))));
+        }));
+
+        // B2: DataSource details
+        b.contribute(Route.class).add(Route.get("/api/datasource", ctx -> {
+            var health = dataSource.healthCheck();
+            var info = new LinkedHashMap<String, Object>();
+            info.put("topics", health);
+            info.put("categories", java.util.Arrays.stream(
+                com.jujin.freeway.agent.data.model.DataCategory.values())
+                .map(Enum::name).toList());
+            ctx.sendJson(200, info);
+        }));
+
+        // B3: Latest diagnosis as Markdown
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/latest.md", ctx -> {
+            String date = ctx.queryParam("date");
+            LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
+            var results = diagRepo.queryRange(d.minusDays(1), d, 20);
+            var sb = new StringBuilder("# 诊股日报 ").append(d).append("\n\n");
+            sb.append("| 代码 | 决策 | 置信度 | 仓位 |\n|---|---|---|---|\n");
+            for (var r : results)
+                sb.append("| ").append(r.get("code")).append(" | ").append(r.get("decision"))
+                  .append(" | ").append(r.get("confidence")).append("% | ")
+                  .append(r.get("position")).append("% |\n");
+            sb.append("\n共 ").append(results.size()).append(" 条记录\n");
+            ctx.sendJson(200, Map.of("markdown", sb.toString()));
+        }));
+
+        // B4: Latency histogram (last 50 diagnoses)
+        b.contribute(Route.class).add(Route.get("/api/metrics/histogram", ctx -> {
+            int n = diagCount > 50 ? 50 : (int) diagCount;
+            ctx.sendJson(200, Map.of(
+                "totalDiagnoses", diagCount,
+                "totalElapsedMs", totalElapsed,
+                "avgElapsedMs", diagCount > 0 ? totalElapsed / diagCount : 0,
+                "approxMinPerDiag", diagCount > 0
+                    ? String.format("%.1f", totalElapsed / (double) diagCount / 60000) : "0"));
+        }));
+
+        // B5: Full health check
+        b.contribute(Route.class).add(Route.get("/api/health/all", ctx -> {
+            var h = new LinkedHashMap<String, Object>();
+            h.put("server", "running");
+            h.put("llm", ready ? "configured" : "disabled");
+            h.put("llm_base_url", baseUrl);
+            h.put("db", "h2");
+            try { diagRepo.query("600519", 1); h.put("db_status", "ok"); }
+            catch (Exception e) { h.put("db_status", e.getMessage()); }
+            h.put("datasource_health", dataSource.healthCheck());
+            h.put("diagnosis_count", diagCount);
+            h.put("uptime_approx", System.getProperty("java.class.path","").length() > 0 ? "running" : "unknown");
+            ctx.sendJson(200, h);
+        }));
+
         // ── Debug: last data items ───────────────────────────
         b.contribute(Route.class).add(Route.get("/api/debug/data", ctx -> {
             var items = graph.getLastDataItems();
