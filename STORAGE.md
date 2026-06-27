@@ -29,7 +29,7 @@
 │       ├── cn.json
 │       ├── us.json
 │       └── hk.json
-├── diagnosis/
+├── analysis/
 │   └── history.jsonl       # 诊断历史 — 单文件JSONL追加
 ├── portfolio.json           # 虚拟持仓
 ├── alerts.json              # 价格预警
@@ -45,7 +45,8 @@
 | **行情/K线** | `market/kline/{MARKET}/{TICKER}.bin` | `market/kline/CN/600519.bin` |
 | **反思记忆** | `market/memory/{TICKER}.json` | `market/memory/600519.json` |
 | **自选列表** | `market/watchlist/{market_lower}.json` | `market/watchlist/cn.json` |
-| **诊断历史** | `diagnosis/history.jsonl` | 单文件追加 |
+| **股票名索引** | `market/stocks.jsonl` | 基础数据 — 全量A股(5534只)，JSONL缓存，首次自动拉取 |
+| **诊断历史** | `analysis/history.jsonl` | 单文件追加 |
 | **持仓** | `portfolio.json` | 根目录单例 |
 | **预警** | `alerts.json` | 根目录单例 |
 | **配置** | `config.json` | 根目录单例 |
@@ -66,7 +67,7 @@
 | K-line `.bin` | 首次查询时 `FileChannel.map()` | 用后即弃（OS page cache 自动缓存） | 二分搜索 O(log n) |
 | 记忆 `.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
 | 自选 `.json` | `WatchlistStore` 构造时加载 | 内存常驻 | O(1) |
-| 诊断 `.jsonl` | 每次查询时 `Files.readAllLines()` | 用后即弃（<1000行，全量读也无感） | O(n) 线性扫描 |
+| 诊断 `analysis/history.jsonl` | 每次查询时 `Files.readAllLines()` | 用后即弃（<1000行，全量读也无感） | O(n) 线性扫描 |
 | 持仓/预警/配置 `.json` | 构造时加载到内存 | 内存常驻 + 写时同步落盘 | O(1) |
 
 ---

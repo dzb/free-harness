@@ -14,26 +14,20 @@ export const useMarketStore = defineStore('market', () => {
   const diagStages = ref<{label:string, status:string, progress:number}[]>([])
   const loading = ref(false)
   const activeMarket = ref<Market>('CN')
-  const apiBase = 'http://localhost:8080/api'
+  const apiBase = '/api'
 
   // ── Watchlist (fetched from backend, with fallback) ────
   const watchlistCache = ref<Record<string, string[]>>({})
 
   async function loadWatchlist(market: Market): Promise<string[]> {
     try {
-      const r = await fetch(`${apiBase}/watchlist/${market}`)
+      const r = await fetch(`/api/watchlist/${market}`)
       const data = await r.json()
-      const stocks = (data.stocks || data) as string[]
+      const stocks = (data.stocks || []) as string[]
       watchlistCache.value[market] = stocks
       return stocks
     } catch {
-      // Fallback hardcoded defaults
-      const defaults: Record<string, string[]> = {
-        CN: ['600519','000858','688017','601318','600036','000333','002475','300750','603259','600809'],
-        US: ['AAPL','TSLA','MSFT','GOOGL','NVDA','META','AMZN','BABA','NIO','JD'],
-        HK: ['00700','09988','00388','00941','01810','02318','09618','02015','09888','09626'],
-      }
-      return defaults[market] || []
+      return watchlistCache.value[market] || []
     }
   }
 
@@ -61,9 +55,9 @@ export const useMarketStore = defineStore('market', () => {
     const m = market || activeMarket.value
     try {
       let r: Response
-      if (m === 'US') r = await fetch(`${apiBase}/us/kline/${code}?num=120`)
+      if (m === 'US') r = await fetch(`${apiBase}/us/kline/${code}?bars=120`)
       else if (m === 'HK') r = await fetch(`${apiBase}/hk/kline/${code}?range=6mo`)
-      else r = await fetch(`${apiBase}/quote/${code}/kline?days=120`)
+      else r = await fetch(`${apiBase}/quote/${code}/kline?bars=120`)
       if (!r.ok) { kline.value = []; return }
       kline.value = await r.json()
     } catch { kline.value = [] }
@@ -75,9 +69,26 @@ export const useMarketStore = defineStore('market', () => {
     signals.value = await r.json()
   }
 
+  function mapResult(evt: any) {
+    return {
+      ticker: evt.ticker,
+      tickerName: evt.tickerName,
+      date: evt.date,
+      decision: evt.decision,
+      confidence: parseFloat(evt.confidence) || 0,
+      position: parseFloat(evt.position) || 0,
+      reasoning: evt.reasoning,
+      analystReports: JSON.parse(evt.analystReportsJson || '[]'),
+      debateSummary: evt.debateSummary,
+      investmentPlan: evt.investmentPlan || '',
+      tradingPlan: evt.tradingPlan || '',
+      riskDebateSummary: evt.riskDebateSummary || '',
+    }
+  }
+
   // ── Diagnosis ─────────────────────────────────────────
 
-  async function runDiagnosis(code: string, market?: Market) {
+  async function runDiagnosis(code: string, market?: Market, mode?: string) {
     diagLoading.value = true
     diagProgress.value = 0
     diagLabel.value = '启动中...'
@@ -88,6 +99,7 @@ export const useMarketStore = defineStore('market', () => {
       if (m === 'US') streamUrl = `${apiBase}/us/analysis/${code}/stream`
       else if (m === 'HK') streamUrl = `${apiBase}/hk/analysis/${code}/stream`
       else streamUrl = `${apiBase}/analysis/${code}/stream`
+      if (mode && mode !== 'full') streamUrl += `?mode=${mode}`
       await new Promise<void>((resolve) => {
         const es = new EventSource(streamUrl)
         let received = false
@@ -112,20 +124,7 @@ export const useMarketStore = defineStore('market', () => {
             }
             if (evt.status === 'result' && evt.extra) {
               received = true
-              diagnosis.value = {
-                ticker: evt.extra.ticker,
-                tickerName: evt.extra.tickerName,
-                date: evt.extra.date,
-                decision: evt.extra.decision,
-                confidence: parseFloat(evt.extra.confidence) || 0,
-                position: parseFloat(evt.extra.position) || 0,
-                reasoning: evt.extra.reasoning,
-                analystReports: JSON.parse(evt.extra.analystReportsJson || '[]'),
-                debateSummary: evt.extra.debateSummary,
-                investmentPlan: evt.extra.investmentPlan || '',
-                tradingPlan: evt.extra.tradingPlan || '',
-                riskDebateSummary: evt.extra.riskDebateSummary || '',
-              }
+              diagnosis.value = mapResult(evt.extra)
               es.close()
               resolve()
             }
@@ -133,11 +132,17 @@ export const useMarketStore = defineStore('market', () => {
         }
         es.onerror = async () => {
           if (!received) {
-            // Try to fetch the error as JSON (non-stream 503 response)
             try {
               const r = await fetch(streamUrl.replace('/stream', ''))
-              const err = await r.json()
-              diagnosis.value = { error: err.error, help: err.help }
+              const data = await r.json()
+              if (data.error) {
+                diagnosis.value = { error: data.error, help: data.help }
+              } else if (data.decision) {
+                diagnosis.value = mapResult(data)
+                received = true
+              } else {
+                diagnosis.value = { error: '诊股服务不可用', help: '请检查 LLM 配置或稍后重试' }
+              }
             } catch (_) {
               diagnosis.value = { error: '诊股服务不可用', help: '请检查 LLM 配置或稍后重试' }
             }
@@ -175,9 +180,9 @@ export const useMarketStore = defineStore('market', () => {
           message = `采集进度: ${evt.code} (${evt.current}/${evt.total})`
         else if (evt.type === 'collect:done')
           message = `采集完成: ${evt.collected} 条`
-        else if (evt.type === 'diagnosis:done')
+        else if (evt.type === 'analysis:done')
           message = `${evt.code} 诊断完成: ${evt.decision} (${evt.confidence}%)`
-        else if (evt.type === 'diagnosis:failed')
+        else if (evt.type === 'analysis:failed')
           message = `${evt.code} 诊断失败: ${evt.error}`
         else return // skip heartbeats and other events
         notifications.value.unshift({ type: evt.type, message, time: Date.now() })
@@ -189,6 +194,35 @@ export const useMarketStore = defineStore('market', () => {
       eventSource = null
       setTimeout(connectEvents, 10000) // reconnect after 10s
     }
+  }
+
+  // ── Watchlist management ─────────────────────────────
+  async function addToWatchlist(market: Market, code: string) {
+    const current = await loadWatchlist(market)
+    if (current.includes(code)) return
+    current.push(code)
+    await fetch(`/api/watchlist/${market}?stocks=${current.join(',')}`, { method: 'POST' })
+    watchlistCache.value[market] = current
+    fetchQuotes(market)
+  }
+
+  async function removeFromWatchlist(market: Market, code: string) {
+    const current = (await loadWatchlist(market)).filter(c => c !== code)
+    await fetch(`/api/watchlist/${market}?stocks=${current.join(',')}`, { method: 'POST' })
+    watchlistCache.value[market] = current
+    fetchQuotes(market)
+  }
+
+  // ── Stock search ──────────────────────────────────────
+  const searchResults = ref<{code:string, name:string, market:string}[]>([])
+
+  async function searchStocks(query: string) {
+    if (!query || query.length < 1) { searchResults.value = []; return }
+    try {
+      const r = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=8`)
+      const data = await r.json()
+      searchResults.value = (data.results || []) as any[]
+    } catch { searchResults.value = [] }
   }
 
   // ── Market switching ──────────────────────────────────
@@ -203,8 +237,9 @@ export const useMarketStore = defineStore('market', () => {
 
   return {
     quotes, kline, signals, diagnosis, diagLoading, diagProgress, diagLabel, diagStages,
-    loading, activeMarket,
+    loading, activeMarket, searchResults,
     notifications, connectEvents, loadWatchlist,
     fetchQuotes, fetchKLine, runScreener, runDiagnosis, collectData, switchMarket,
+    addToWatchlist, removeFromWatchlist, searchStocks,
   }
 })

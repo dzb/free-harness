@@ -1,0 +1,335 @@
+package com.jujin.agent.data.handler;
+
+import com.jujin.agent.data.*;
+import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.indicator.IndicatorService;
+import com.jujin.agent.data.screener.MaGoldenCrossScreener;
+import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.*;
+
+import static com.jujin.agent.data.DataUtils.intParam;
+
+/**
+ * Route handlers for DataModule. Each handler is a RouteHandler inner class
+ * with {@code @Inject} constructor — the IoC container provides dependencies.
+ */
+public final class DataHandlers {
+
+    private DataHandlers() {}
+
+    // ── CN quote ────────────────────────────────────────────
+
+    public static final class CnQuote implements RouteHandler {
+        private final QuoteService svc;
+        public CnQuote(@Inject QuoteService svc) { this.svc = svc; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            ctx.sendJson(200, svc.snapshot(ctx.pathVar("code")));
+        }
+    }
+
+    public static final class CnBatchQuote implements RouteHandler {
+        private final QuoteService svc;
+        public CnBatchQuote(@Inject QuoteService svc) { this.svc = svc; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String raw = ctx.queryParam("codes");
+            if (raw == null || raw.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "codes required")); return;
+            }
+            ctx.sendJson(200, svc.snapshotBatch(Arrays.asList(raw.split(","))));
+        }
+    }
+
+    public static final class CnKLine implements RouteHandler {
+        private final KlineStore repo;
+        public CnKLine(@Inject KlineStore repo) { this.repo = repo; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.pathVar("code");
+            int bars = intParam(ctx, "bars", 60);
+            ctx.sendJson(200, repo.query(code,
+                LocalDate.now().minusDays(bars), LocalDate.now()));
+        }
+    }
+
+    // ── Screen + Data admin ─────────────────────────────────
+
+    public static final class Screen implements RouteHandler {
+        private final QuoteService svc;
+        private final WatchlistStore wl;
+        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl) {
+            this.svc = svc; this.wl = wl;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var quotes = svc.snapshotBatch(new ArrayList<>(wl.load(Market.CN)));
+            var screener = new MaGoldenCrossScreener(new BaiduKLineClient());
+            ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
+        }
+    }
+
+    public static final class DataCollect implements RouteHandler {
+        private final DataCollector col;
+        public DataCollect(@Inject DataCollector col) { this.col = col; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.queryParam("code");
+            if (code != null && !code.isBlank()) {
+                int n = col.collectOne(code);
+                ctx.sendJson(200, Map.of("collected", n, "code", code));
+            } else {
+                int count = col.collectAll();
+                ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist().size()));
+            }
+        }
+    }
+
+    public static final class DataStats implements RouteHandler {
+        private final KlineStore repo;
+        public DataStats(@Inject KlineStore repo) { this.repo = repo; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.queryParam("code") != null ? ctx.queryParam("code") : "600519";
+            ctx.sendJson(200, Map.of("code", code, "bars", repo.count(code),
+                "storePath", System.getProperty("user.home") + "/.freeway-agent/kline/"));
+        }
+    }
+
+    public static final class DataFreshness implements RouteHandler {
+        private final KlineStore repo;
+        public DataFreshness(@Inject KlineStore repo) { this.repo = repo; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.queryParam("code") != null ? ctx.queryParam("code") : "600519";
+            var lastDate = repo.latestDate(code);
+            boolean fresh = lastDate.map(d ->
+                !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
+            ctx.sendJson(200, Map.of("code", code, "fresh", fresh,
+                "latestKLine", lastDate.map(LocalDate::toString).orElse("none"),
+                "today", LocalDate.now().toString()));
+        }
+    }
+
+    // ── Alerts ──────────────────────────────────────────────
+
+    public static final class AlertsList implements RouteHandler {
+        private final AlertService alerts;
+        public AlertsList(@Inject AlertService alerts) { this.alerts = alerts; }
+        @Override public void handle(HttpContext ctx) throws Exception { ctx.sendJson(200, alerts.list()); }
+    }
+
+    public static final class AlertsAdd implements RouteHandler {
+        private final AlertService alerts;
+        public AlertsAdd(@Inject AlertService alerts) { this.alerts = alerts; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.queryParam("code");
+            String target = ctx.queryParam("target");
+            String dir = ctx.queryParam("direction");
+            if (code == null || target == null) {
+                ctx.sendJson(400, Map.of("error", "code and target required")); return;
+            }
+            alerts.add(code, "", new BigDecimal(target), dir != null ? dir : "above");
+            ctx.sendJson(200, Map.of("added", code, "target", target));
+        }
+    }
+
+    public static final class AlertsRemove implements RouteHandler {
+        private final AlertService alerts;
+        public AlertsRemove(@Inject AlertService alerts) { this.alerts = alerts; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.queryParam("code");
+            if (code != null) alerts.remove(code);
+            ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));
+        }
+    }
+
+    // ── Watchlist ───────────────────────────────────────────
+
+    public static final class WatchlistGet implements RouteHandler {
+        private final WatchlistStore wl;
+        public WatchlistGet(@Inject WatchlistStore wl) { this.wl = wl; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+            ctx.sendJson(200, Map.of("market", m.name(), "stocks", wl.load(m)));
+        }
+    }
+
+    public static final class WatchlistSave implements RouteHandler {
+        private final WatchlistStore wl;
+        public WatchlistSave(@Inject WatchlistStore wl) { this.wl = wl; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+            String raw = ctx.queryParam("stocks");
+            if (raw == null || raw.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "stocks required")); return;
+            }
+            wl.save(m, new LinkedHashSet<>(Arrays.asList(raw.split(","))));
+            ctx.sendJson(200, Map.of("saved", raw.split(",").length));
+        }
+    }
+
+    // ── US Routes ───────────────────────────────────────────
+
+    public static final class UsQuote implements RouteHandler {
+        private final UsQuoteClient client;
+        public UsQuote(@Inject UsQuoteClient client) { this.client = client; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var q = client.fetch(ctx.pathVar("ticker"));
+                if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
+                ctx.sendJson(200, toMap(q));
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    public static final class UsBatchQuote implements RouteHandler {
+        private final UsQuoteClient client;
+        public UsBatchQuote(@Inject UsQuoteClient client) { this.client = client; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String raw = ctx.queryParam("codes");
+                if (raw == null || raw.isBlank()) {
+                    ctx.sendJson(400, Map.of("error", "codes required")); return;
+                }
+                var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
+                ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    public static final class UsWatchlist implements RouteHandler {
+        private final UsQuoteClient client;
+        private final WatchlistStore wl;
+        public UsWatchlist(@Inject UsQuoteClient client, @Inject WatchlistStore wl) {
+            this.client = client; this.wl = wl;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.US)));
+                ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    public static final class UsKLine implements RouteHandler {
+        private final UsKLineClient client;
+        public UsKLine(@Inject UsKLineClient client) { this.client = client; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                int bars = intParam(ctx, "bars", 120);
+                ctx.sendJson(200, toBarList(client.fetch(ctx.pathVar("ticker"), bars)));
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    public static final class UsIndicator implements RouteHandler {
+        private final UsKLineClient client;
+        public UsIndicator(@Inject UsKLineClient client) { this.client = client; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                int count = intParam(ctx, "bars", 120);
+                var bars = client.fetch(ctx.pathVar("ticker"), count);
+                ctx.sendJson(200, IndicatorService.compute(ctx.pathVar("name"), (List) bars));
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    // ── HK Routes ───────────────────────────────────────────
+
+    public static final class HkQuote implements RouteHandler {
+        private final HkQuoteClient client;
+        public HkQuote(@Inject HkQuoteClient client) { this.client = client; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var q = client.fetch(ctx.pathVar("code"));
+                if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
+                ctx.sendJson(200, toMap(q));
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    public static final class HkBatchQuote implements RouteHandler {
+        private final HkQuoteClient client;
+        public HkBatchQuote(@Inject HkQuoteClient client) { this.client = client; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String raw = ctx.queryParam("codes");
+                if (raw == null || raw.isBlank()) {
+                    ctx.sendJson(400, Map.of("error", "codes required")); return;
+                }
+                var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
+                ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    public static final class HkWatchlist implements RouteHandler {
+        private final HkQuoteClient client;
+        private final WatchlistStore wl;
+        public HkWatchlist(@Inject HkQuoteClient client, @Inject WatchlistStore wl) {
+            this.client = client; this.wl = wl;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.HK)));
+                ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    public static final class HkKLine implements RouteHandler {
+        private final HkKLineClient client;
+        public HkKLine(@Inject HkKLineClient client) { this.client = client; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String range = ctx.queryParam("range") != null ? ctx.queryParam("range") : "6mo";
+                ctx.sendJson(200, toBarList(client.fetchHk(ctx.pathVar("code"), range)));
+            } catch (Exception e) {
+                ctx.sendJson(200, List.of());
+            }
+        }
+    }
+
+    public static final class HkIndicator implements RouteHandler {
+        private final HkKLineClient client;
+        public HkIndicator(@Inject HkKLineClient client) { this.client = client; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String range = ctx.queryParam("range") != null ? ctx.queryParam("range") : "6mo";
+                var bars = client.fetchHk(ctx.pathVar("code"), range);
+                ctx.sendJson(200, IndicatorService.compute(ctx.pathVar("name"), (List) bars));
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+        }
+    }
+
+    // ── Shared serialization ────────────────────────────────
+
+    static Map<String, Object> toMap(GlobalQuote q) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("code", q.code()); m.put("name", q.name()); m.put("market", q.market().name());
+        putIf(m, "curPrice", q.curPrice()); putIf(m, "lastClose", q.lastClose());
+        putIf(m, "open", q.open()); putIf(m, "high", q.high()); putIf(m, "low", q.low());
+        if (q.volume() > 0) m.put("volume", q.volume());
+        putIf(m, "amount", q.amount()); putIf(m, "pe", q.pe()); putIf(m, "pb", q.pb());
+        putIf(m, "marketCap", q.marketCap()); putIf(m, "eps", q.eps());
+        putIf(m, "high52w", q.high52w()); putIf(m, "low52w", q.low52w());
+        putIf(m, "changePct", q.changePctComputed());
+        if (q.source() != null) m.put("source", q.source());
+        return m;
+    }
+
+    private static void putIf(Map<String, Object> m, String k, Object v) {
+        if (v != null) m.put(k, v);
+    }
+
+    static List<Map<String, Object>> toBarList(List<? extends KLineBar> bars) {
+        return bars.stream().map(bar -> {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("date", bar.date().toString());
+            m.put("open", bar.open()); m.put("high", bar.high());
+            m.put("low", bar.low()); m.put("close", bar.close());
+            m.put("volume", bar.volume());
+            return m;
+        }).map(m -> (Map<String, Object>) m).toList();
+    }
+}

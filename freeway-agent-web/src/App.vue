@@ -28,6 +28,38 @@
             <NButton @click="collect" size="small" secondary v-if="store.activeMarket==='CN'">采集</NButton>
           </NSpace>
         </div>
+        <!-- Watchlist tags + search -->
+        <div class="hdr-wl" v-if="!store.diagLoading && !store.diagnosis">
+          <NAutoComplete
+            v-model:value="searchQuery"
+            :options="searchOptions"
+            :loading="searchLoading"
+            placeholder="搜索添加自选..."
+            @update:value="onSearchInput"
+            @select="onSearchSelect"
+            size="small"
+            style="width:180px"
+          />
+          <span class="wl-tags">
+            <NTag v-for="c in store.quotes.slice(0,10)" :key="c.code||c.ticker"
+              size="tiny" closable :bordered="false"
+              @close="store.removeFromWatchlist(store.activeMarket, c.code||c.ticker)"
+              style="cursor:pointer;margin:1px"
+              @click="() => { diagCode = c.code || c.ticker; runDiagnosis(diagCode) }">
+              {{ c.code || c.ticker }}</NTag>
+            <span v-if="store.quotes.length > 10" style="font-size:11px;color:#888">
+              +{{ store.quotes.length - 10 }} 更多
+            </span>
+          </span>
+        </div>
+        <!-- Health bar -->
+        <div class="hdr-health" v-if="healthTopics.length && !store.diagLoading && !store.diagnosis">
+          <span v-for="t in healthTopics" :key="t.topic" class="health-dot"
+            :class="{ ok: t.ok, fail: !t.ok }"
+            :title="t.topic + (t.ok ? ' ✓' : ' ✗')"></span>
+          <span style="font-size:10px;color:#888;margin-left:4px">{{ healthTopics.filter(t=>t.ok).length }}/{{ healthTopics.length}} 适配器</span>
+          <span v-if="healthError" style="font-size:10px;color:#d03050;margin-left:8px">⚠ {{ healthError }}</span>
+        </div>
       </NLayoutHeader>
 
       <!-- Body: 2-column layout -->
@@ -207,7 +239,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { darkTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
-  NCollapseItem, NTabs, NTab, NEmpty, NSelect } from 'naive-ui'
+  NCollapseItem, NTabs, NTab, NEmpty, NSelect, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from './components/KLineChart.vue'
 import { useMarketStore } from './stores/market'
@@ -223,6 +255,30 @@ const indName = ref('')
 const selectedCode = ref('')
 const _lastKlineMkt = ref<Market>('CN')
 const expandedNodes = ref(new Set<string>())
+
+// ── Watchlist search ──────────────────────────────────────
+const searchQuery = ref('')
+const searchLoading = ref(false)
+let searchTimer: any = null
+
+const searchOptions = computed(() =>
+  store.searchResults.map(r => ({
+    label: `${r.code}  ${r.name}`,
+    value: r.code,
+  }))
+)
+
+function onSearchInput(v: string) {
+  searchQuery.value = v
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => store.searchStocks(v), 200)
+}
+
+function onSearchSelect(code: string) {
+  store.addToWatchlist(store.activeMarket, code)
+  searchQuery.value = ''
+  store.searchResults = []
+}
 
 // Canonical order for sorting stages within each phase
 const STAGE_ORDER: Record<string, number> = {
@@ -389,7 +445,7 @@ async function runDiagnosis(code: string) {
   indicatorData.value = []
   indName.value = ''
   await store.fetchKLine(code, mkt)
-  await store.runDiagnosis(code)
+  await store.runDiagnosis(code, undefined, diagMode.value)
 }
 
 function decisionLabel(d: string) { return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d }
@@ -430,7 +486,7 @@ async function fetchIndicator(name: string) {
   const m = _lastKlineMkt.value
   const prefix = m === 'US' ? 'us' : 'hk'
   try {
-    const r = await fetch(`http://localhost:8080/api/${prefix}/indicator/${selectedCode.value}/${name}`)
+    const r = await fetch(`/api/${prefix}/indicator/${selectedCode.value}/${name}`)
     const json = await r.json()
     indicatorData.value = json.data || []
     if (json.data?.length) {
@@ -445,7 +501,20 @@ async function fetchIndicator(name: string) {
   } catch (e) { console.error(e) }
 }
 
-onMounted(() => { store.fetchQuotes('CN'); store.connectEvents() })
+// ── Health ───────────────────────────────────────────────
+const healthTopics = ref<{topic:string, ok:boolean}[]>([])
+const healthError = ref('')
+
+async function fetchHealth() {
+  try {
+    const r = await fetch('/api/datafeed')
+    const data = await r.json()
+    healthTopics.value = Object.entries(data.topics || {}).map(([k,v]) => ({ topic: k, ok: !!v }))
+    healthError.value = ''
+  } catch (e: any) { healthError.value = e.message || 'unreachable' }
+}
+
+onMounted(() => { store.fetchQuotes('CN'); store.connectEvents(); fetchHealth() })
 
 function refresh() { store.fetchQuotes() }
 function collect() { store.collectData().then((r: any) => alert('采集: ' + r.collected + ' 条')) }
@@ -460,6 +529,12 @@ body { margin: 0; background: #101014; color: #ccc; }
 .hdr-l { display: flex; align-items: center; gap: 8px; }
 .hdr h2 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; }
 .hdr-tabs { margin-left: 8px; }
+.hdr-wl { display: flex; align-items: center; gap: 8px; padding: 4px 16px; border-top: 1px solid #1a1a2e; }
+.wl-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
+.hdr-health { display: flex; align-items: center; padding: 2px 16px; border-top: 1px solid #151525; }
+.health-dot { width: 6px; height: 6px; border-radius: 50%; margin: 0 1px; }
+.health-dot.ok { background: #18a058; }
+.health-dot.fail { background: #d03050; }
 .selected-badge { font-size: 12px; color: #a0a0e0; background: #a0a0e015; padding: 2px 8px; border-radius: 10px; }
 
 /* ── Main grid: wider left panel ────────── */

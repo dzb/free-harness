@@ -1,0 +1,75 @@
+package com.jujin.agent.data.adapter;
+
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.SignalDataClient;
+import com.jujin.agent.data.model.DataCategory;
+import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.SourceAdapter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** Covers dragon tiger, consensus, concept blocks, industry ranking, hot stocks. */
+public final class SignalDataAdapter implements SourceAdapter {
+
+    private static final Logger log = LoggerFactory.getLogger(SignalDataAdapter.class);
+    private final SignalDataClient client = new SignalDataClient();
+
+    @Override public String name() { return "eastmoney-signals"; }
+    @Override public Set<DataTopic> topics() { return Set.of(DataTopic.SIGNALS, DataTopic.INDUSTRY); }
+    @Override public Set<Market> markets() { return Set.of(Market.CN); }
+    @Override public int priority() { return 0; }
+
+    @Override
+    public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
+        var items = new ArrayList<DataItem>();
+        var now = Instant.now();
+        switch (topic) {
+            case SIGNALS -> {
+                try {
+                    var lhb = client.fetchDragonTigerBoard(code, 30);
+                    if (!lhb.isEmpty()) items.add(new DataItem(DataCategory.FLOW, "dragon-tiger",
+                        "eastmoney", 6, now, SignalDataClient.formatDragonTiger(lhb)));
+                } catch (Exception e) {
+                    log.debug("Sub-source failed: {}", e.getMessage());
+                }
+                try {
+                    var eps = client.fetchConsensus(code);
+                    if (!eps.isEmpty()) items.add(new DataItem(DataCategory.FUNDAMENTALS, "consensus",
+                        "eastmoney", 7, now, SignalDataClient.formatConsensus(eps)));
+                } catch (Exception e) {
+                    log.debug("Sub-source failed: {}", e.getMessage());
+                }
+                try {
+                    var cb = client.fetchConceptBlocks(code);
+                    if (!cb.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "concept",
+                        "eastmoney", 5, now, SignalDataClient.formatBlocks(cb)));
+                } catch (Exception e) {
+                    log.debug("Sub-source failed: {}", e.getMessage());
+                }
+            }
+            case INDUSTRY -> {
+                try {
+                    var ir = client.fetchIndustryRanking();
+                    if (!ir.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "industry",
+                        "eastmoney", 6, now, SignalDataClient.formatIndustryRanking(ir)));
+                } catch (Exception e) {
+                    log.debug("Sub-source failed: {}", e.getMessage());
+                }
+                try {
+                    var hs = client.fetchHotStocks();
+                    if (!hs.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "hot-stocks",
+                        "eastmoney", 5, now, SignalDataClient.formatHotStocks(hs)));
+                } catch (Exception e) {
+                    log.debug("Sub-source failed: {}", e.getMessage());
+                }
+            }
+        }
+        return items;
+    }
+}

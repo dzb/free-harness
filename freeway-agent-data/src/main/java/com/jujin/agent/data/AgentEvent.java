@@ -1,0 +1,66 @@
+package com.jujin.agent.data;
+
+import com.jujin.freeway.commons.json.JsonUtils;
+
+import java.util.LinkedHashMap;
+
+/** Events published to Freeway EventBus for frontend SSE notification. */
+public sealed interface AgentEvent {
+
+    record DataCollectStarted(int watchlistSize) implements AgentEvent {}
+    record DataCollectProgress(String code, int current, int total, String name) implements AgentEvent {}
+    record DataCollectDone(int collected, int stocks) implements AgentEvent {}
+    record DataCollectFailed(String error) implements AgentEvent {}
+
+    record DiagnosisStarted(String code, String market) implements AgentEvent {}
+    record DiagnosisDone(String code, String market, String decision, int confidence, int position) implements AgentEvent {}
+    record DiagnosisFailed(String code, String error) implements AgentEvent {}
+
+    /**
+     * Serialize to a JSON string for SSE output.
+     */
+    default String toSse() {
+        var m = new LinkedHashMap<String, Object>();
+        switch (this) {
+            case DataCollectStarted s -> {
+                m.put("type", "collect:start");
+                m.put("watchlist", s.watchlistSize());
+            }
+            case DataCollectProgress p -> {
+                m.put("type", "collect:progress");
+                m.put("code", p.code());
+                m.put("current", p.current());
+                m.put("total", p.total());
+                m.put("name", p.name() != null ? p.name() : "");
+            }
+            case DataCollectDone d -> {
+                m.put("type", "collect:done");
+                m.put("collected", d.collected());
+                m.put("stocks", d.stocks());
+            }
+            case DataCollectFailed f -> {
+                m.put("type", "collect:failed");
+                m.put("error", f.error());
+            }
+            case DiagnosisStarted s -> {
+                m.put("type", "analysis:start");
+                m.put("code", s.code());
+                m.put("market", s.market());
+            }
+            case DiagnosisDone d -> {
+                m.put("type", "analysis:done");
+                m.put("code", d.code());
+                m.put("market", d.market());
+                m.put("decision", d.decision());
+                m.put("confidence", d.confidence());
+                m.put("position", d.position());
+            }
+            case DiagnosisFailed f -> {
+                m.put("type", "analysis:failed");
+                m.put("code", f.code());
+                m.put("error", f.error());
+            }
+        }
+        return JsonUtils.stringify(m);
+    }
+}
