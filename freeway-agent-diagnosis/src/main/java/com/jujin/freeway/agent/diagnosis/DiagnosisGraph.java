@@ -168,6 +168,75 @@ public final class DiagnosisGraph {
     }
 
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
+
+    /** Lightweight diagnosis: analysts + Manager only, skip debate/plan/trader/risk. */
+    public DiagnosisResult diagnoseLight(String ticker, Market market) {
+        String resolved = TickerResolver.resolve(ticker);
+        final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
+        LOG.info("Starting LIGHT diagnosis for {} ({}) market={}", ticker, code, market);
+
+        Graph graph = buildLightGraph();
+        FlowDriver driver = FlowDriverDefault.builder()
+            .container(this::resolveTask)
+            .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
+        FlowEngine engine = FlowEngine.newInstance(driver);
+        FlowContext ctx = FlowContext.of();
+        ctx.put("code", code); ctx.put("market", market);
+
+        if (memory != null) memory.getPending(code).ifPresent(pending -> {
+            try { resolvePending(code, market, pending); } catch (Exception ex) {}
+        });
+
+        engine.eval(graph, ctx);
+        var result = buildLightResult(code, ctx);
+        if (memory != null && result != null) memory.markPending(code, result);
+        return result;
+    }
+
+    /** Build a lightweight graph: collect → analysts → manager → pm. */
+    private static Graph buildLightGraph() {
+        return Graph.create("stock-diagnosis-light", spec -> {
+            spec.addStart("s").linkAdd("collect");
+            spec.addActivity("collect").task("@collect").linkAdd("fork");
+            spec.addParallel("fork")
+                .linkAdd("market").linkAdd("fundamentals").linkAdd("sentiment")
+                .linkAdd("news").linkAdd("policy").linkAdd("lockup").linkAdd("hotMoney");
+            spec.addActivity("market").task("@market").linkAdd("join");
+            spec.addActivity("fundamentals").task("@fundamentals").linkAdd("join");
+            spec.addActivity("sentiment").task("@sentiment").linkAdd("join");
+            spec.addActivity("news").task("@news").linkAdd("join");
+            spec.addActivity("policy").task("@policy").linkAdd("join");
+            spec.addActivity("lockup").task("@lockup").linkAdd("join");
+            spec.addActivity("hotMoney").task("@hotMoney").linkAdd("join");
+            spec.addParallel("join").linkAdd("qualityGate");
+            spec.addActivity("qualityGate").task("@qualityGate").linkAdd("manager");
+            spec.addActivity("manager").task("@manager").linkAdd("pm");
+            spec.addActivity("pm").task("@pm").linkAdd("e");
+            spec.addEnd("e");
+        });
+    }
+
+    private DiagnosisResult buildLightResult(String code, FlowContext ctx) {
+        Decision dec = switch (ctx.<String>getOrDefault("decision", "HOLD").toUpperCase()) {
+            case "BUY" -> Decision.BUY; case "OVERWEIGHT" -> Decision.OVERWEIGHT;
+            case "UNDERWEIGHT" -> Decision.UNDERWEIGHT; case "SELL" -> Decision.SELL;
+            default -> Decision.HOLD;
+        };
+        List<AnalystReport> reports = new ArrayList<>();
+        reports.add(new AnalystReport("market", ctx.getAs("marketSummary"), ctx.getAs("marketSentiment")));
+        reports.add(new AnalystReport("fundamentals", ctx.getAs("fundamentalsSummary"), ctx.getAs("fundamentalsSentiment")));
+        reports.add(new AnalystReport("sentiment", ctx.getAs("sentimentSummary"), ctx.getAs("sentimentSentiment")));
+        reports.add(new AnalystReport("news", ctx.getAs("newsSummary"), ctx.getAs("newsSentiment")));
+        reports.add(new AnalystReport("policy", ctx.getAs("policySummary"), ctx.getAs("policySentiment")));
+        reports.add(new AnalystReport("lockup", ctx.getAs("lockupSummary"), ctx.getAs("lockupSentiment")));
+        reports.add(new AnalystReport("hotMoney", ctx.getAs("hotMoneySummary"), ctx.getAs("hotMoneySentiment")));
+        return new DiagnosisResult(code, ctx.getAs("name"), LocalDate.now().toString(),
+            dec, new BigDecimal(ctx.<String>getOrDefault("confidence", "50")),
+            ctx.<String>getOrDefault("reasoning", ""), reports,
+            "(浅度诊断 — 跳过辩论/投资计划/风险分析)",
+            ctx.<String>getOrDefault("investmentPlan", ""),
+            ctx.<String>getOrDefault("tradingPlan", ""), "", BigDecimal.ZERO);
+    }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
     }

@@ -219,11 +219,14 @@ public final class DiagnosisModule implements Module2 {
             }
         }));
 
-        // ── A-share diagnosis (non-stream, registered after stream) ──
+        // ── A-share diagnosis ────────────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/diagnosis/{code}", ctx -> {
                 long t0 = System.currentTimeMillis();
-                var result = graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
+                String mode = ctx.queryParam("mode");
+                var result = "light".equals(mode)
+                    ? graph.diagnoseLight(decode(ctx.pathVar("code")), Market.CN)
+                    : graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);
             }));
@@ -232,7 +235,10 @@ public final class DiagnosisModule implements Module2 {
         b.contribute(Route.class)
             .add(Route.get("/api/us/diagnosis/{ticker}", ctx -> {
                 long t0 = System.currentTimeMillis();
-                var result = graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
+                String mode = ctx.queryParam("mode");
+                var result = "light".equals(mode)
+                    ? graph.diagnoseLight(decode(ctx.pathVar("ticker")), Market.US)
+                    : graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);
             }));
@@ -241,7 +247,10 @@ public final class DiagnosisModule implements Module2 {
         b.contribute(Route.class)
             .add(Route.get("/api/hk/diagnosis/{code}", ctx -> {
                 long t0 = System.currentTimeMillis();
-                var result = graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
+                String mode = ctx.queryParam("mode");
+                var result = "light".equals(mode)
+                    ? graph.diagnoseLight(decode(ctx.pathVar("code")), Market.HK)
+                    : graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);
             }));
