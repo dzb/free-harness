@@ -480,10 +480,19 @@ public final class DiagnosisGraph {
                 if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
                 dataCtx = enriched.toString();
             }
+            // Token budget: truncate news if context exceeds model limits
+            String newsText = ctx.getAs("newsText");
+            int ctxTokens = TokenCounter.estimate(dataCtx + (newsText != null ? newsText : ""));
+            if (ctxTokens > TokenCounter.DEFAULT_MAX_TOKENS / 3) {
+                String truncated = TokenCounter.truncateNews(newsText, TokenCounter.MAX_NEWS_CHARS);
+                ctx.put("newsText", truncated);
+                LOG.info("Token budget: truncated news {}→{} chars (~{} tokens)",
+                    newsText != null ? newsText.length() : 0, truncated.length(), ctxTokens);
+                newsText = truncated;
+            }
             int barCount = 0;
             Object b = ctx.getAs("bars");
             if (b instanceof List<?> bl) barCount = bl.size();
-            String newsText = ctx.getAs("newsText");
             String newsPreview = "";
             if (newsText != null && !newsText.isBlank()) {
                 newsPreview = newsText.length() > 400 ? newsText.substring(0, 400) + "..." : newsText;
@@ -921,8 +930,11 @@ public final class DiagnosisGraph {
                 .append(ctx.<String>getOrDefault("bull" + r + "Argument", "")).append("\n");
         }
         try {
+            String pmInput = full.toString();
+            LOG.info("PM input context: {} chars, ~{} tokens",
+                pmInput.length(), TokenCounter.estimate(pmInput));
             JsonObject d = deepLlm.chatStructured(
-                AnalystPrompt.finalPortfolioManager(market), full.toString());
+                AnalystPrompt.finalPortfolioManager(market), pmInput);
             String dec = nv(d, "decision", "HOLD").toUpperCase();
             String reason = nv(d, "reasoning", "");
             ctx.put("decision", dec);
