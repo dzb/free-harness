@@ -98,7 +98,7 @@ public final class QuoteModule implements Module2 {
                 ctx.sendJson(200, Map.of("added", code, "target", target));
             }));
         b.contribute(Route.class)
-            .add(Route.delete("/api/alerts", ctx -> {
+            .add(Route.get("/api/alerts/remove", ctx -> {
                 String code = ctx.queryParam("code");
                 if (code != null) alertSvc.remove(code);
                 ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));
