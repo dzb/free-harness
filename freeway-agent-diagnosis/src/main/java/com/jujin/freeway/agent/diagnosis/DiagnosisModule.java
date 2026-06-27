@@ -64,8 +64,9 @@ public final class DiagnosisModule implements Module2 {
         var deepLlm = new LlmClient(apiKey, baseUrl, deepModel);
         var newsClient = new NewsClient();
         var fundFlowClient = new FundFlowClient();
-        var memory = new DiagnosisMemory(
-            java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent"));
+        var appDir = java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent");
+        var memory = new DiagnosisMemory(appDir);
+        var portfolio = new PortfolioService(appDir);
         var klineRepo = new com.jujin.freeway.agent.data.db.KLineRepository(
             QuoteModule.h2DataSource());
         var graph = new DiagnosisGraph(fastLlm, deepLlm,
@@ -135,6 +136,27 @@ public final class DiagnosisModule implements Module2 {
                 return;
             } catch (Exception ignored) {}
             ctx.sendJson(200, Map.of("stocks", results));
+        }));
+
+        // ── Portfolio ──────────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/portfolio", ctx -> {
+            var state = portfolio.state();
+            ctx.sendJson(200, Map.of("cash", state.cash().toString(),
+                "tradeCount", state.trades().size(), "trades", state.trades()));
+        }));
+        b.contribute(Route.class).add(Route.post("/api/portfolio/execute", ctx -> {
+            String code = ctx.queryParam("code");
+            if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
+            try {
+                Market market = Market.detect(code);
+                var result = graph.diagnose(code, market);
+                var price = new com.jujin.freeway.agent.data.TencentQuoteClient().fetchOne(code, market);
+                var trade = portfolio.execute(result, price != null ? price.curPrice() : null);
+                ctx.sendJson(200, Map.of("trade", trade != null ? trade.toString() : "HOLD",
+                    "portfolio", portfolio.state().cash().toString()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
         }));
 
         // ── SSE streaming diagnosis (must register before non-stream) ──
