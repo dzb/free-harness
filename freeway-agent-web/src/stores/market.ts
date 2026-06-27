@@ -74,13 +74,13 @@ export const useMarketStore = defineStore('market', () => {
 
   // ── Diagnosis ─────────────────────────────────────────
 
-  async function runDiagnosis(code: string) {
+  async function runDiagnosis(code: string, market?: Market) {
     diagLoading.value = true
     diagProgress.value = 0
     diagLabel.value = '启动中...'
     diagStages.value = [] // SSE events populate dynamically
     try {
-      const m = activeMarket.value
+      const m = market || activeMarket.value
       let streamUrl: string
       if (m === 'US') streamUrl = `${apiBase}/us/diagnosis/${code}/stream`
       else if (m === 'HK') streamUrl = `${apiBase}/hk/diagnosis/${code}/stream`

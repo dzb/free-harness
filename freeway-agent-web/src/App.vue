@@ -81,10 +81,10 @@
                           <span v-if="s.sentiment==='bullish'" class="node-tag up">看多</span>
                           <span v-else-if="s.sentiment==='bearish'" class="node-tag down">看空</span>
                           <span v-if="s.status==='done' && s.summary" class="node-summary"
-                            :class="{expanded: expandedNodes.has(s.label)}"
-                            @click="() => expandedNodes.has(s.label) ? expandedNodes.delete(s.label) : expandedNodes.add(s.label)">
-                            {{ expandedNodes.has(s.label) ? s.summary : (s.summary.length > 80 ? s.summary.slice(0,80)+'…' : s.summary) }}
-                            <span class="expand-toggle">{{ expandedNodes.has(s.label) ? ' [收起]' : (s.summary.length > 80 ? ' [展开]' : '') }}</span>
+                            :class="{expanded: expandedNodes.value.has(s.label)}"
+                            @click="() => expandedNodes.value.has(s.label) ? expandedNodes.value.delete(s.label) : expandedNodes.value.add(s.label)">
+                            {{ expandedNodes.value.has(s.label) ? s.summary : (s.summary.length > 80 ? s.summary.slice(0,80)+'…' : s.summary) }}
+                            <span class="expand-toggle">{{ expandedNodes.value.has(s.label) ? ' [收起]' : (s.summary.length > 80 ? ' [展开]' : '') }}</span>
                           </span>
                         </div>
                       </div>
@@ -206,7 +206,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { darkTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
   NCollapseItem, NTabs, NTab, NEmpty } from 'naive-ui'
@@ -222,7 +222,7 @@ const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
 const selectedCode = ref('')
 const _lastKlineMkt = ref<Market>('CN')
-const expandedNodes = reactive(new Set<string>())
+const expandedNodes = ref(new Set<string>())
 
 // Canonical order for sorting stages within each phase
 const STAGE_ORDER: Record<string, number> = {
@@ -388,7 +388,7 @@ async function runDiagnosis(code: string) {
   indicatorData.value = []
   indName.value = ''
   await store.fetchKLine(code, mkt)
-  await store.runDiagnosis(code)
+  await store.runDiagnosis(code, mkt)
 }
 
 function decisionLabel(d: string) { return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d }
