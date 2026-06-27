@@ -341,6 +341,20 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));
         }));
 
+        // ── CSV export ───────────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/history/csv", ctx -> {
+            String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
+            LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(30);
+            LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
+            var rows = diagRepo.queryRange(f, t, 200);
+            StringBuilder csv = new StringBuilder("code,date,decision,confidence,position\n");
+            for (var r : rows)
+                csv.append(r.get("code")).append(",").append(r.get("date")).append(",")
+                   .append(r.get("decision")).append(",").append(r.get("confidence")).append(",")
+                   .append(r.get("position")).append("\n");
+            ctx.sendJson(200, Map.of("csv", csv.toString(), "count", rows.size()));
+        }));
+
         // ── History endpoints ────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/history", ctx -> {
             String code = decode(ctx.pathVar("code"));
