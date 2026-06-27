@@ -16,9 +16,29 @@ public final class AgentConfig {
     private final JsonObject cfg;
 
     public AgentConfig() {
+        Path dir = Path.of(System.getProperty("user.home"), ".freeway-agent");
+        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+        Path file = dir.resolve("config.json");
         JsonObject loaded = null;
-        Path file = Path.of(System.getProperty("user.home"), ".freeway-agent", "config.json");
         if (Files.exists(file)) {
+            try { loaded = JsonUtils.parseObject(Files.readString(file)); }
+            catch (IOException ignored) {}
+        } else {
+            // Generate default config on first run
+            String defaults = """
+            {
+              "DIAGNOSIS_DEBATE_ROUNDS": 3,
+              "DIAGNOSIS_RISK_ROUNDS": 2,
+              "MEMORY_MAX_ENTRIES": 50,
+              "LLM_BASE_URL": "https://api.deepseek.com/v1",
+              "LLM_FAST_MODEL": "deepseek-v4-flash",
+              "LLM_DEEP_MODEL": "deepseek-v4-pro",
+              "DEEPSEEK_API_KEY": ""
+            }""";
+            try { Files.writeString(file, defaults); }
+            catch (IOException ignored) {}
+        }
+        if (loaded == null && Files.exists(file)) {
             try { loaded = JsonUtils.parseObject(Files.readString(file)); }
             catch (IOException ignored) {}
         }

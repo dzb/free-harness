@@ -88,6 +88,17 @@ public final class DiagnosisModule implements Module2 {
 
         var fastLlm = new LlmClient(apiKey, baseUrl, backupUrl, fastModel);
         var deepLlm = new LlmClient(apiKey, baseUrl, backupUrl, deepModel);
+
+        // Log registered adapters
+        System.out.println("[DataSource] Adapters registered:");
+        for (var topic : com.jujin.freeway.agent.data.model.DataTopic.values()) {
+            try {
+                var items = dataSource.fetch(topic, "600519", Market.CN);
+                System.out.println("  " + topic + ": " + (items.isEmpty() ? "⚠ no data" : "✓ " + items.size() + " items"));
+            } catch (Exception e) {
+                System.out.println("  " + topic + ": ✗ " + e.getMessage());
+            }
+        }
         var newsClient = new NewsClient();
         var fundFlowClient = new FundFlowClient();
         var appDir = java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent");
