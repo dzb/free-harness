@@ -162,6 +162,12 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("stocks", results));
         }));
 
+        // ── HTML Report ────────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/report", ctx -> {
+            var result = graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
+            ctx.sendJson(200, Map.of("html", ReportGenerator.toHtml(result)));
+        }));
+
         // ── Portfolio ──────────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/portfolio", ctx -> {
             var state = portfolio.state();
