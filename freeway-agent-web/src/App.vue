@@ -81,10 +81,10 @@
                           <span v-if="s.sentiment==='bullish'" class="node-tag up">看多</span>
                           <span v-else-if="s.sentiment==='bearish'" class="node-tag down">看空</span>
                           <span v-if="s.status==='done' && s.summary" class="node-summary"
-                            :class="{expanded: expandedNodes.value.has(s.label)}"
-                            @click="() => expandedNodes.value.has(s.label) ? expandedNodes.value.delete(s.label) : expandedNodes.value.add(s.label)">
-                            {{ expandedNodes.value.has(s.label) ? s.summary : (s.summary.length > 80 ? s.summary.slice(0,80)+'…' : s.summary) }}
-                            <span class="expand-toggle">{{ expandedNodes.value.has(s.label) ? ' [收起]' : (s.summary.length > 80 ? ' [展开]' : '') }}</span>
+                            :class="{expanded: expandedNodes.has(s.label)}"
+                            @click="() => expandedNodes.has(s.label) ? expandedNodes.delete(s.label) : expandedNodes.add(s.label)">
+                            {{ expandedNodes.has(s.label) ? s.summary : (s.summary.length > 80 ? s.summary.slice(0,80)+'…' : s.summary) }}
+                            <span class="expand-toggle">{{ expandedNodes.has(s.label) ? ' [收起]' : (s.summary.length > 80 ? ' [展开]' : '') }}</span>
                           </span>
                         </div>
                       </div>
