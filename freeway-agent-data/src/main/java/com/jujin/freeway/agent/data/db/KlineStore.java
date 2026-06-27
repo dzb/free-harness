@@ -33,7 +33,7 @@ public final class KlineStore {
     private final Path baseDir;
 
     public KlineStore(Path baseDir) {
-        this.baseDir = baseDir.resolve("kline");
+        this.baseDir = baseDir.resolve("market/kline");
     }
 
     /** Simple K-line bar record used for I/O. */

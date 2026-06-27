@@ -19,7 +19,7 @@ public final class WatchlistStore {
     private final Path dir;
 
     public WatchlistStore(Path baseDir) {
-        this.dir = baseDir.resolve("watchlists");
+        this.dir = baseDir.resolve("market/watchlist");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

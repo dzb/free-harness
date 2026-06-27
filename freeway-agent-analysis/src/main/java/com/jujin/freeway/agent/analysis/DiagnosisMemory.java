@@ -44,7 +44,7 @@ public final class DiagnosisMemory {
     public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
     public DiagnosisMemory(Path baseDir) {
-        this.baseDir = baseDir.resolve("memory");
+        this.baseDir = baseDir.resolve("market/memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
         loadAll();
     }

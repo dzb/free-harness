@@ -20,6 +20,7 @@
             </span>
             <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
               @keyup.enter="runDiagnosis(diagCode)" />
+            <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:70px" />
             <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" :disabled="store.diagLoading" size="small" type="primary">
               诊股
             </NButton>
@@ -206,7 +207,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { darkTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
-  NCollapseItem, NTabs, NTab, NEmpty } from 'naive-ui'
+  NCollapseItem, NTabs, NTab, NEmpty, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from './components/KLineChart.vue'
 import { useMarketStore } from './stores/market'
@@ -214,6 +215,8 @@ import type { Market } from './stores/market'
 
 const store = useMarketStore()
 const diagCode = ref('600519')
+const diagMode = ref("full")
+const diagModeOptions = [{label:"深",value:"full"},{label:"中",value:"medium"},{label:"浅",value:"light"}]
 const indicatorData = ref<any[]>([])
 const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
