@@ -512,16 +512,24 @@ public final class DiagnosisGraph {
 
     private void runAnalyst(String role, String prompt, FlowContext ctx) {
         emit(ctx, role, "start", "");
-        try {
-            JsonObject r = fastLlm.chatStructured(prompt, ctx.<String>getAs("dataContext"));
+        JsonObject r = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                r = fastLlm.chatStructured(prompt, ctx.<String>getAs("dataContext"));
+                break;
+            } catch (Exception e) {
+                if (attempt == 0) LOG.warn("{} analyst attempt 1 failed, retrying: {}", role, e.getMessage());
+                else LOG.error("{} analyst failed after retry", role, e);
+            }
+        }
+        if (r != null) {
             ctx.put(role + "Summary", nv(r, "summary", "无分析"));
             ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
             emit(ctx, role, "done", "");
-        } catch (Exception e) {
-            LOG.error("{} analyst failed", role, e);
-            ctx.put(role + "Summary", "分析失败: " + e.getMessage());
+        } else {
+            ctx.put(role + "Summary", "分析失败(重试后仍失败)");
             ctx.put(role + "Sentiment", "neutral");
-            emit(ctx, role, "error", e.getMessage());
+            emit(ctx, role, "error", "retry exhausted");
         }
     }
 
@@ -570,12 +578,27 @@ public final class DiagnosisGraph {
                 }
                 return "Unknown tool";
             };
-            JsonObject r = fastLlm.chatWithTools(prompt, newsText, ANALYST_TOOLS, executor, 1);
-            ctx.put(role + "Summary", nv(r, "summary", "无" + role + "分析"));
-            ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
-            emit(ctx, role, "done", "");
+            JsonObject r = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    r = fastLlm.chatWithTools(prompt, newsText, ANALYST_TOOLS, executor, 1);
+                    break;
+                } catch (Exception e) {
+                    if (attempt == 0) LOG.warn("{} analyst attempt 1 failed, retrying: {}", role, e.getMessage());
+                    else LOG.warn("{} analyst failed after retry for {}: {}", role, code, e.getMessage());
+                }
+            }
+            if (r != null) {
+                ctx.put(role + "Summary", nv(r, "summary", "无" + role + "分析"));
+                ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
+                emit(ctx, role, "done", "");
+            } else {
+                ctx.put(role + "Summary", role + "分析暂不可用(重试后仍失败)");
+                ctx.put(role + "Sentiment", "neutral");
+                emit(ctx, role, "error", "retry exhausted");
+            }
         } catch (Exception e) {
-            LOG.warn("{} analysis failed for {}: {}", role, code, e.getMessage());
+            LOG.warn("{} analysis setup failed for {}: {}", role, code, e.getMessage());
             ctx.put(role + "Summary", role + "分析暂不可用");
             ctx.put(role + "Sentiment", "neutral");
             emit(ctx, role, "error", e.getMessage());
