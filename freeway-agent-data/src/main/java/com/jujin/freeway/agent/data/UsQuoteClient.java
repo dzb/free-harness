@@ -24,11 +24,10 @@ public final class UsQuoteClient {
     private static final String UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36";
     private static final Pattern QUOTED = Pattern.compile("\"(.+)\"");
 
-    private final HttpClient http;
+    private final HttpClient http = DataUtils.HTTP;
     private final TencentQuoteClient tencent;
 
     public UsQuoteClient() {
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         this.tencent = new TencentQuoteClient();
     }
 

@@ -35,13 +35,9 @@ public final class NewsClient {
     /** JSONP callback wrapper: jQuery123456...({...}) */
     private static final Pattern JSONP = Pattern.compile("\\w+\\((.+)\\)", Pattern.DOTALL);
 
-    private final HttpClient http;
+    private final HttpClient http = DataUtils.HTTP;
 
-    public NewsClient() {
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
-    }
+    public NewsClient() {}
 
     /** A single news article. */
     public record NewsArticle(

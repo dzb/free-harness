@@ -3,7 +3,9 @@ package com.jujin.freeway.agent.data;
 import com.jujin.freeway.http.HttpContext;
 
 import java.math.BigDecimal;
+import java.net.http.HttpClient;
 import java.nio.charset.Charset;
+import java.time.Duration;
 import java.util.regex.Pattern;
 
 /** Shared constants and helpers used across data-layer clients and modules. */
@@ -21,6 +23,10 @@ public final class DataUtils {
 
     /** Regex to extract the first quoted string from API responses. */
     public static final Pattern QUOTED = Pattern.compile("\"(.+)\"");
+
+    /** Shared HttpClient — reuse across all clients for connection pooling. */
+    public static final HttpClient HTTP = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(5)).build();
 
     // ── Field accessors ─────────────────────────────
 

@@ -29,11 +29,9 @@ public final class TencentQuoteClient {
     private static final Charset GBK = Charset.forName("GBK");
     private static final Pattern QUOTED = Pattern.compile("\"(.+)\"");
 
-    private final HttpClient http;
+    private final HttpClient http = DataUtils.HTTP;
 
-    public TencentQuoteClient() {
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    }
+    public TencentQuoteClient() {}
 
     // ═══════════════════════════════════════════════════════════════
     // Public API
