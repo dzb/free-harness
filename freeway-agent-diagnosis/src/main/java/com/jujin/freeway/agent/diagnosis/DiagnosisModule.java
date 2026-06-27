@@ -426,6 +426,23 @@ public final class DiagnosisModule implements Module2 {
                 "results", all));
         }));
 
+        // ── Full JSON export ────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/history/export", ctx -> {
+            String from = ctx.queryParam("from");
+            String to = ctx.queryParam("to");
+            LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusMonths(1);
+            LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
+            var export = new ArrayList<Map<String, Object>>();
+            for (var code : new com.jujin.freeway.agent.data.WatchlistStore(appDir).load(Market.CN)) {
+                var rows = diagRepo.query(code, 5);
+                for (var r : rows) {
+                    r.put("code", code);
+                    export.add(new LinkedHashMap<>(r));
+                }
+            }
+            ctx.sendJson(200, Map.of("from", f.toString(), "to", t.toString(), "count", export.size(), "data", export));
+        }));
+
         // ── CSV export ───────────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/history/csv", ctx -> {
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");

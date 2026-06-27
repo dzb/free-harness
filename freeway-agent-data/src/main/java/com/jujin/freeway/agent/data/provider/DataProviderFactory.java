@@ -5,6 +5,7 @@ import com.jujin.freeway.agent.data.adapter.SinaQuoteAdapter;
 import com.jujin.freeway.agent.data.adapter.DbKLineAdapter;
 import com.jujin.freeway.agent.data.adapter.SinaKLineAdapter;
 import com.jujin.freeway.agent.data.adapter.YahooKLineAdapter;
+import com.jujin.freeway.agent.data.adapter.MootdxKLineAdapter;
 import com.jujin.freeway.agent.data.adapter.EastMoneyNewsAdapter;
 import com.jujin.freeway.agent.data.adapter.GubaSentimentAdapter;
 import com.jujin.freeway.agent.data.adapter.EastMoneyFundamentalsAdapter;
@@ -28,6 +29,7 @@ public final class DataProviderFactory {
 
         // K-line
         provider.register(new DbKLineAdapter());
+        provider.register(new MootdxKLineAdapter());
         provider.register(new SinaKLineAdapter());
         provider.register(new YahooKLineAdapter());
 
