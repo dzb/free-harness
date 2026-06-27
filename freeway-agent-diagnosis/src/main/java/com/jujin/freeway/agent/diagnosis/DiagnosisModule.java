@@ -41,8 +41,12 @@ public final class DiagnosisModule implements Module2 {
             m.put("total_elapsed_ms", totalElapsed);
             m.put("avg_elapsed_ms", diagCount > 0 ? totalElapsed / diagCount : 0);
             m.put("markets", "CN,US,HK");
-            m.put("debate_rounds", DEBATE_ROUNDS);
-            m.put("risk_rounds", RISK_DEBATE_ROUNDS);
+            m.put("debate_rounds", Integer.parseInt(
+                System.getProperty("DIAGNOSIS_DEBATE_ROUNDS",
+                    System.getenv().getOrDefault("DIAGNOSIS_DEBATE_ROUNDS", "3"))));
+            m.put("risk_rounds", Integer.parseInt(
+                System.getProperty("DIAGNOSIS_RISK_ROUNDS",
+                    System.getenv().getOrDefault("DIAGNOSIS_RISK_ROUNDS", "2"))));
             m.put("llm", ready ? "configured" : "disabled");
             ctx.sendJson(200, m);
         }));
@@ -206,21 +210,27 @@ public final class DiagnosisModule implements Module2 {
         // ── A-share diagnosis (non-stream, registered after stream) ──
         b.contribute(Route.class)
             .add(Route.get("/api/diagnosis/{code}", ctx -> {
+                long t0 = System.currentTimeMillis();
                 var result = graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
+                diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);
             }));
 
         // ── US stock diagnosis ────────────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/us/diagnosis/{ticker}", ctx -> {
+                long t0 = System.currentTimeMillis();
                 var result = graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
+                diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);
             }));
 
         // ── HK stock diagnosis ────────────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/hk/diagnosis/{code}", ctx -> {
+                long t0 = System.currentTimeMillis();
                 var result = graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
+                diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);
             }));
     }
