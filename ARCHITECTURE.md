@@ -11,7 +11,7 @@
 | ~~D1~~ | ✅ HttpClient 分散创建 | 每个 Client 各自 `new HttpClient`，10+ 个独立实例 | `DataUtils.HTTP` 共享实例 | 连接复用、统一超时 |
 | ~~D2~~ | ✅ LLM 无 token 感知 | 60 天 K 线 + 10 条新闻 + 7 份报告全量喂入 | `TokenCounter`，超限截断新闻 | 防止 context overflow |
 | ~~D3~~ | ✅ 无重试机制 | 分析师失败 → 报告写"分析失败" | 单节点重试 1 次 | 提高可用性 |
-| D4 | 无缓存 | 同股票短时间内重复诊断，全部重跑 | Cache 分析师报告（当日 K 线不重复），TTL 1h | 省 token、提速 |
+| ~~D4~~ | ✅ 无缓存 | 同股票短时间内重复诊断，全部重跑 | `DataUtils.cacheGet/Put` TTL 1h，TencentQuote+News | 省 token、提速 |
 | D5 | Watchlist 硬编码 | 前后端各写死 10 只 | 持久化到 JSON 文件，前端可增删 | 用户可定制 |
 | D6 | LLM prompt 未做 token 预算 | 所有分析师同等对待 | market/fundamentals 给更多 token，sentiment 给更少 | 优化 token 分配 |
 | D7 | SSE 事件未压缩 | 每个 node start/done 独立发送 | 相邻的并行节点批量发送 | 减少网络开销 |
@@ -24,7 +24,7 @@
 | M2 | 多股票对比 | 同行业 2-3 只股票并列诊断，输出相对优劣 | 🔴 P0 |
 | M3 | 定时任务 | 每日收盘后自动采集+诊断自选股，结果持久化 | 🟡 P1 |
 | M4 | 数据新鲜度检查 | 诊股前验证 K 线是否包含当日数据，新闻是否过时 | 🟡 P1 |
-| M5 | 更多选股策略 | PE 分位筛选、放量突破、北向资金持续流入 | 🟡 P1 |
+| M5 | ✅ 更多选股策略 | PE 分位筛选 | `PeScreener` (PE<30 评分) | 🟡 P1 |
 | M6 | 持仓模拟 | 虚拟账户，记录诊断→决策→持仓→盈亏全链路 | 🟡 P1 |
 | M7 | 可观测性 | LLM 延迟/token 用量/诊断耗时/Success Rate 的 metrics | 🟢 P2 |
 | M8 | 多模型 fallback | 主模型不可用时自动切备用 | 🟢 P2 |
