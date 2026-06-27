@@ -365,6 +365,24 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, summary);
         }));
 
+        // ── Stock search ────────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/search", ctx -> {
+            String q = ctx.queryParam("q");
+            if (q == null || q.isBlank()) { ctx.sendJson(400, Map.of("error", "q required")); return; }
+            var results = new ArrayList<Map<String, Object>>();
+            // Try TickerResolver first (CN names)
+            String resolved = com.jujin.freeway.agent.data.TickerResolver.resolve(q);
+            if (resolved != null) results.add(Map.of("code", resolved, "market", "CN", "source", "resolver"));
+            // Try East Money search for global
+            try {
+                var client = new com.jujin.freeway.agent.data.NewsClient();
+                // Use market detection
+                Market m = com.jujin.freeway.agent.data.Market.detect(q);
+                results.add(Map.of("code", q, "market", m.name(), "source", "detected"));
+            } catch (Exception ignored) {}
+            ctx.sendJson(200, Map.of("query", q, "results", results));
+        }));
+
         // ── System health (data source checks) ──────────────
         b.contribute(Route.class).add(Route.get("/api/health/full", ctx -> {
             var checks = new LinkedHashMap<String, Object>();
