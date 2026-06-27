@@ -11,7 +11,7 @@
 | ~~D1~~ | ✅ HttpClient 分散创建 | 每个 Client 各自 `new HttpClient`，10+ 个独立实例 | `DataUtils.HTTP` 共享实例 | 连接复用、统一超时 |
 | ~~D2~~ | ✅ LLM 无 token 感知 | 60 天 K 线 + 10 条新闻 + 7 份报告全量喂入 | `TokenCounter`，超限截断新闻 | 防止 context overflow |
 | ~~D3~~ | ✅ 无重试机制 | 分析师失败 → 报告写"分析失败" | 单节点重试 1 次 | 提高可用性 |
-| ~~D4~~ | ✅ 无缓存 | 同股票短时间内重复诊断，全部重跑 | `DataUtils.cacheGet/Put` TTL 1h，TencentQuote+News | 省 token、提速 |
+| D4 | K线数据来源 | A股 K 线来自百度 API（实时），美股 Sina，港股 Yahoo | 统一走 H2 数据库 `KLineRepository`，诊断时从 DB 读而非实时拉 | 数据一致性、减少外部调用 |
 | D5 | Watchlist 硬编码 | 前后端各写死 10 只 | 持久化到 JSON 文件，前端可增删 | 用户可定制 |
 | D6 | LLM prompt 未做 token 预算 | 所有分析师同等对待 | market/fundamentals 给更多 token，sentiment 给更少 | 优化 token 分配 |
 | D7 | SSE 事件未压缩 | 每个 node start/done 独立发送 | 相邻的并行节点批量发送 | 减少网络开销 |
