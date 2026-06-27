@@ -42,6 +42,11 @@ public final class QuoteModule implements Module2 {
         var screener = new MaGoldenCrossScreener(new BaiduKLineClient());
         var collector = new DataCollector(new MootdxClient(), dao, WATCHLIST);
 
+        // ── Alert service ───────────────────────────────────
+        var alertSvc = new AlertService(
+            Path.of(System.getProperty("user.home"), ".freeway-agent"));
+        b.bind(AlertService.class).to(c -> alertSvc);
+
         // ── REST Routes ──────────────────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/quote/{code}", ctx ->
@@ -75,6 +80,28 @@ public final class QuoteModule implements Module2 {
                 int count = collector.collectAll();
                 ctx.sendJson(200, Map.of("collected", count,
                     "watchlist", collector.watchlist().size()));
+            }));
+
+        // ── Price alerts ────────────────────────────────────
+        b.contribute(Route.class)
+            .add(Route.get("/api/alerts", ctx ->
+                ctx.sendJson(200, alertSvc.list())));
+        b.contribute(Route.class)
+            .add(Route.post("/api/alerts", ctx -> {
+                String code = ctx.queryParam("code");
+                String target = ctx.queryParam("target");
+                String dir = ctx.queryParam("direction"); // "above" or "below"
+                if (code == null || target == null) {
+                    ctx.sendJson(400, Map.of("error", "code and target required")); return;
+                }
+                alertSvc.add(code, "", new BigDecimal(target), dir != null ? dir : "above");
+                ctx.sendJson(200, Map.of("added", code, "target", target));
+            }));
+        b.contribute(Route.class)
+            .add(Route.delete("/api/alerts", ctx -> {
+                String code = ctx.queryParam("code");
+                if (code != null) alertSvc.remove(code);
+                ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));
             }));
 
         b.contribute(Route.class)

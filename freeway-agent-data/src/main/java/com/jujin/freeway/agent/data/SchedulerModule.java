@@ -46,11 +46,20 @@ public final class SchedulerModule implements Module2 {
                     try {
                         var collector = c.get(DataCollector.class);
                         int n = collector.collectAll();
-                        System.out.println("[scheduler] Auto-collected " + n + " K-line bars at " + LocalTime.now());
+                        System.out.println("[scheduler] Auto-collected " + n + " K-line bars");
+                        // Check price alerts
+                        var alerts = c.get(AlertService.class);
+                        var quoteClient = new TencentQuoteClient();
+                        var triggered = alerts.check(quoteClient);
+                        for (var a : triggered) {
+                            c.get(EventBus.class).publish("alert:" + a.code(),
+                                "价格预警: " + a.name() + "(" + a.code() + ") "
+                                + a.direction() + " " + a.targetPrice());
+                        }
                     } catch (Exception e) {
-                        System.err.println("[scheduler] Auto-collect failed: " + e.getMessage());
+                        System.err.println("[scheduler] Failed: " + e.getMessage());
                     }
-                }, delay, 24 * 60, TimeUnit.MINUTES);
+                }, delay, 60, TimeUnit.MINUTES);
             }
 
             @Override
