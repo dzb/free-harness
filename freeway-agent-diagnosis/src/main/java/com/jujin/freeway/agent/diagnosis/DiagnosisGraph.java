@@ -519,6 +519,16 @@ public final class DiagnosisGraph {
             }
             boolean stale = lastBarDate != null && lastBarDate.isBefore(LocalDate.now().minusDays(1));
             if (stale) LOG.warn("K-line data is stale: latest={}, today={}", lastBarDate, LocalDate.now());
+
+            // Compute risk metrics from K-line data
+            if (b instanceof List<?> bl2 && !bl2.isEmpty() && bl2.get(0) instanceof KLineBar) {
+                @SuppressWarnings("unchecked")
+                var kbars = (List<KLineBar>) bl2;
+                var closes = new ArrayList<java.math.BigDecimal>();
+                for (var kb : kbars) closes.add(kb.close());
+                var risk = com.jujin.freeway.agent.data.indicator.RiskMetrics.compute(closes);
+                ctx.put("riskMetrics", com.jujin.freeway.agent.data.indicator.RiskMetrics.format(risk));
+            }
             String newsPreview = "";
             if (newsText != null && !newsText.isBlank()) {
                 newsPreview = newsText.length() > 400 ? newsText.substring(0, 400) + "..." : newsText;
@@ -956,6 +966,8 @@ public final class DiagnosisGraph {
         Market market = ctx.getAs("market");
         // Collect ALL inputs
         StringBuilder full = new StringBuilder();
+        full.append("=== 风险量化指标 ===\n")
+            .append(ctx.<String>getOrDefault("riskMetrics", "")).append("\n");
         full.append("=== 投资论点 ===\n").append(ctx.<String>getAs("thesis")).append("\n\n");
         // Inject past context from memory (P2: TradingAgents-astock alignment)
         String code = ctx.getAs("code");
