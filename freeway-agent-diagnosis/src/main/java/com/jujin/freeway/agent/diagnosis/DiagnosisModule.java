@@ -341,6 +341,17 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));
         }));
 
+        // ── Performance stats ────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/stats", ctx -> {
+            String past = memory.getPastContextFull("__ALL__");
+            var m = new LinkedHashMap<String, Object>();
+            m.put("memoryEntries", past.length());
+            m.put("diagnosisCount", diagCount);
+            m.put("avgElapsedMs", diagCount > 0 ? totalElapsed / diagCount : 0);
+            m.put("markets", "CN,US,HK");
+            ctx.sendJson(200, m);
+        }));
+
         // ── Latest auto-diagnosis summary ───────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/latest", ctx -> {
             var results = diagRepo.queryRange(LocalDate.now().minusDays(1), LocalDate.now(), 20);
