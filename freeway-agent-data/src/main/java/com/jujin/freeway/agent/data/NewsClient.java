@@ -72,8 +72,11 @@ public final class NewsClient {
         try {
             return switch (market) {
                 case CN -> searchEastMoney(query);
-                case US -> searchYahoo(query);
-                case HK -> searchYahoo(query);
+                case US, HK -> {
+                    // Try East Money first (works globally), fall back to Yahoo
+                    var results = searchEastMoney(query);
+                    yield results.isEmpty() ? searchYahoo(query) : results;
+                }
             };
         } catch (Exception e) {
             return List.of();
