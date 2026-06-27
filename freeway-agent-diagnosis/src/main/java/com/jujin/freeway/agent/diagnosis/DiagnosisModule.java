@@ -10,9 +10,11 @@ import com.jujin.freeway.ioc.Module2;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 public final class DiagnosisModule implements Module2 {
 
@@ -105,6 +107,35 @@ public final class DiagnosisModule implements Module2 {
 
         b.bind(LlmClient.class).to(c -> fastLlm);
         b.bind(DiagnosisGraph.class).to(c -> graph);
+
+        // ── Scheduled auto-diagnosis (daily 16:00) ──────────
+        if (ready) {
+            var watchlistStore = new com.jujin.freeway.agent.data.WatchlistStore(appDir);
+            b.contribute(com.jujin.freeway.ioc.RuntimeHook.class).add("auto.diag", new com.jujin.freeway.ioc.RuntimeHook() {
+                private java.util.concurrent.ScheduledExecutorService exec;
+                @Override public void start(com.jujin.freeway.ioc.Container c) {
+                    exec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+                    long delay = minutesUntil(16, 0);
+                    exec.scheduleAtFixedRate(() -> {
+                        try {
+                            var stocks = watchlistStore.load(Market.CN);
+                            System.out.println("[auto-diag] Running light diagnosis for " + stocks.size() + " stocks");
+                            for (String code : stocks) {
+                                try { graph.diagnoseLight(code, Market.CN); } catch (Exception ignored) {}
+                            }
+                        } catch (Exception e) { System.err.println("[auto-diag] Failed: " + e.getMessage()); }
+                    }, delay, 24 * 60, TimeUnit.MINUTES);
+                }
+                @Override public void stop(com.jujin.freeway.ioc.Container c) {
+                    if (exec != null) exec.shutdownNow();
+                }
+                private long minutesUntil(int h, int m) {
+                    LocalTime now = LocalTime.now();
+                    long mins = (h * 60 + m) - (now.getHour() * 60 + now.getMinute());
+                    return mins <= 0 ? mins + 24 * 60 : mins;
+                }
+            });
+        }
 
         // ── Backtest endpoint ────────────────────────────────
         var dao = new com.jujin.freeway.agent.data.db.KLineRepository(
