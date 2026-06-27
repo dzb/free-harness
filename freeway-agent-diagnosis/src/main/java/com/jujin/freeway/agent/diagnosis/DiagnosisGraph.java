@@ -739,29 +739,6 @@ public final class DiagnosisGraph {
         }
     }
 
-    private void runAnalyst(String role, String prompt, FlowContext ctx) {
-        emit(ctx, role, "start", "");
-        JsonObject r = null;
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                r = fastLlm.chatStructured(prompt, ctx.<String>getAs("dataContext"));
-                break;
-            } catch (Exception e) {
-                if (attempt == 0) LOG.warn("{} analyst attempt 1 failed, retrying: {}", role, e.getMessage());
-                else LOG.error("{} analyst failed after retry", role, e);
-            }
-        }
-        if (r != null) {
-            ctx.put(role + "Summary", nv(r, "summary", "无分析"));
-            ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
-            emit(ctx, role, "done", "");
-        } else {
-            ctx.put(role + "Summary", "分析失败(重试后仍失败)");
-            ctx.put(role + "Sentiment", "neutral");
-            emit(ctx, role, "error", "retry exhausted");
-        }
-    }
-
     private static final List<Tool> ANALYST_TOOLS = List.of(
         new Tool("searchNews", "Search supplementary financial news.",
             Map.of("type", "object",
