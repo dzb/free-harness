@@ -487,6 +487,10 @@ public final class DiagnosisGraph {
 
             if (market == Market.CN) {
                 try {
+                    var hotStocks = signalDataClient.fetchHotStocks();
+                    ctx.put("hotStocksData", SignalDataClient.formatHotStocks(hotStocks));
+                } catch (Exception e) { ctx.put("hotStocksData", ""); }
+                try {
                     var indRank = signalDataClient.fetchIndustryRanking();
                     ctx.put("industryRanking", SignalDataClient.formatIndustryRanking(indRank));
                 } catch (Exception e) { ctx.put("industryRanking", ""); }
@@ -631,6 +635,8 @@ public final class DiagnosisGraph {
                 if (ir != null && !ir.isBlank()) newsText += "\n\n" + ir;
             }
             if ("hotMoney".equals(role) && market == Market.CN) {
+                String hs = ctx.getAs("hotStocksData");
+                if (hs != null && !hs.isBlank()) newsText += "\n\n" + hs;
                 String ff = ctx.getAs("fundFlowData");
                 if (ff != null && !ff.isBlank()) newsText += "\n\n" + ff;
                 String lhb = ctx.getAs("dragonTigerData");

@@ -249,4 +249,50 @@ public final class SignalDataClient {
               .append(" (").append(r.stockCount()).append("家, 龙头:").append(r.leadingStock()).append(")\n");
         return sb.toString();
     }
+    // ═══════════════════════════════════════════════════════════════
+    // Hot stocks (强势股)
+    // ═══════════════════════════════════════════════════════════════
+
+    public record HotStock(String code, String name, BigDecimal changePct, String reason) {}
+
+    /** Fetch today's top gainers with reason tags. A-stock only. */
+    public List<HotStock> fetchHotStocks() throws IOException, InterruptedException {
+        String url = "https://push2.eastmoney.com/api/qt/clist/get"
+            + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
+            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f18";
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) return List.of();
+        return parseHotStocks(JsonUtils.parseObject(resp.body()));
+    }
+
+    private List<HotStock> parseHotStocks(JsonObject root) {
+        if (root == null) return List.of();
+        JsonObject data = root.getObject("data");
+        if (data == null) return List.of();
+        var diff = data.get("diff");
+        if (diff == null) return List.of();
+        JsonArray arr = diff instanceof JsonArray a ? a : null;
+        if (arr == null) return List.of();
+        List<HotStock> stocks = new ArrayList<>();
+        for (int i = 0; i < Math.min(arr.size(), 10); i++) {
+            JsonObject item = arr.getObject(i);
+            if (item == null) continue;
+            Double f3 = item.getDouble("f3");
+            stocks.add(new HotStock(item.getString("f12"), item.getString("f14"),
+                f3 != null ? BigDecimal.valueOf(f3 / 100) : BigDecimal.ZERO, ""));
+        }
+        return stocks;
+    }
+
+    public static String formatHotStocks(List<HotStock> stocks) {
+        if (stocks.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("今日强势股 (涨幅榜):\n");
+        for (var s : stocks)
+            sb.append("  ").append(s.code()).append(" ").append(s.name()).append(" ")
+              .append(String.format("%+.2f%%", s.changePct())).append("\n");
+        return sb.toString();
+    }
 }
