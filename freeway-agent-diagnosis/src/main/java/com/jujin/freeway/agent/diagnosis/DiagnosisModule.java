@@ -341,6 +341,19 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));
         }));
 
+        // ── Latest auto-diagnosis summary ───────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/latest", ctx -> {
+            var results = diagRepo.queryRange(LocalDate.now().minusDays(1), LocalDate.now(), 20);
+            var summary = new LinkedHashMap<String, Object>();
+            long buys = results.stream().filter(r -> "BUY".equals(r.get("decision")) || "OVERWEIGHT".equals(r.get("decision"))).count();
+            long sells = results.stream().filter(r -> "SELL".equals(r.get("decision")) || "UNDERWEIGHT".equals(r.get("decision"))).count();
+            long holds = results.size() - buys - sells;
+            summary.put("total", results.size()); summary.put("buys", buys);
+            summary.put("holds", holds); summary.put("sells", sells);
+            summary.put("results", results);
+            ctx.sendJson(200, summary);
+        }));
+
         // ── CSV export ───────────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/history/csv", ctx -> {
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
