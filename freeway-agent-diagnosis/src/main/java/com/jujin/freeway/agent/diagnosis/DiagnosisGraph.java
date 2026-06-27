@@ -469,6 +469,10 @@ public final class DiagnosisGraph {
             }
             if (market == Market.CN) {
                 try {
+                    var guba = newsClient.fetchGuba(code, name);
+                    ctx.put("gubaData", NewsClient.formatGuba(guba));
+                } catch (Exception e) { ctx.put("gubaData", ""); }
+                try {
                     var ff = fundFlowClient.fetch(code);
                     var nb = fundFlowClient.fetchNorthboundNet();
                     ctx.put("fundFlowData", FundFlowClient.format(ff, nb));
@@ -592,6 +596,10 @@ public final class DiagnosisGraph {
                 default          -> "";
             };
             newsText += hint;
+            if ("sentiment".equals(role)) {
+                String guba = ctx.getAs("gubaData");
+                if (guba != null && !guba.isBlank()) newsText += "\n\n" + guba;
+            }
             if ("hotMoney".equals(role) && market == Market.CN) {
                 String ff = ctx.getAs("fundFlowData");
                 if (ff != null && !ff.isBlank()) newsText += "\n\n" + ff;

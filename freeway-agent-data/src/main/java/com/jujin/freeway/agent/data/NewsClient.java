@@ -223,6 +223,67 @@ public final class NewsClient {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // East Money Guba (股吧) — retail sentiment
+    // ═══════════════════════════════════════════════════════════════
+
+    private static final String GUBA_URL =
+        "https://searchapi.eastmoney.com/bussiness/Web/GetCMSSearchResult";
+
+    /** Fetch Guba posts for retail sentiment analysis (CN only). */
+    public List<NewsArticle> fetchGuba(String code, String name) throws IOException, InterruptedException {
+        String query = (name != null && !name.isBlank()) ? name : code;
+        String param = String.format(
+            "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"guba\"],\"client\":\"web\"," +
+            "\"clientType\":\"web\",\"page\":1,\"pageSize\":10}", query);
+        String url = GUBA_URL + "?cb=jQuery&param=" +
+            java.net.URLEncoder.encode(param, java.nio.charset.StandardCharsets.UTF_8);
+
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", UA)
+            .header("Referer", "https://guba.eastmoney.com/").GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+        if (resp.statusCode() != 200) return List.of();
+
+        String body = resp.body();
+        java.util.regex.Matcher m = JSONP.matcher(body);
+        if (!m.find()) return List.of();
+        JsonObject root = JsonUtils.parseObject(m.group(1));
+        if (root == null) return List.of();
+        JsonObject result = root.getObject("result");
+        if (result == null) return List.of();
+        JsonArray articles = result.getArray("guba");
+        if (articles == null || articles.size() == 0) return List.of();
+
+        List<NewsArticle> results = new ArrayList<>();
+        int n = Math.min(articles.size(), 10);
+        for (int i = 0; i < n; i++) {
+            JsonObject a = articles.getObject(i);
+            if (a == null) continue;
+            String title = stripHtml(nvs(a, "title"));
+            String summary = stripHtml(nvs(a, "content"));
+            if (summary.length() > 200) summary = summary.substring(0, 200) + "...";
+            String source = "股吧";
+            LocalDate date = parseDate(nvs(a, "date"));
+            if (!title.isBlank()) results.add(new NewsArticle(title, summary, source, date, ""));
+        }
+        return results;
+    }
+
+    /** Format Guba posts as sentiment context. */
+    public static String formatGuba(List<NewsArticle> posts) {
+        if (posts.isEmpty()) return "暂无股吧热帖。";
+        StringBuilder sb = new StringBuilder("散户情绪 (东方财富股吧):\n");
+        for (int i = 0; i < Math.min(posts.size(), 8); i++) {
+            var p = posts.get(i);
+            sb.append("  ").append(i + 1).append(". ").append(p.title()).append("\n");
+            if (p.summary() != null && !p.summary().isBlank())
+                sb.append("     ").append(p.summary()).append("\n");
+        }
+        return sb.toString();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // Formatting
     // ═══════════════════════════════════════════════════════════════
 
