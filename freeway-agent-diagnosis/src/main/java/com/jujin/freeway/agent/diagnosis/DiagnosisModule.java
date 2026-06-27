@@ -168,6 +168,28 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("html", ReportGenerator.toHtml(result)));
         }));
 
+        // ── Batch watchlist diagnosis ──────────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/batch/{market}", ctx -> {
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+            var store = new com.jujin.freeway.agent.data.WatchlistStore(appDir);
+            var stocks = store.load(m);
+            String mode = ctx.queryParam("mode");
+            var results = new ArrayList<Map<String, Object>>();
+            for (String code : stocks) {
+                try {
+                    var r = "light".equals(mode) ? graph.diagnoseLight(code, m)
+                        : "medium".equals(mode) ? graph.diagnoseMedium(code, m)
+                        : graph.diagnose(code, m);
+                    results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
+                        "decision", r.decision().name(), "confidence", r.confidence(),
+                        "position", r.position()));
+                } catch (Exception e) {
+                    results.add(Map.of("code", code, "error", e.getMessage()));
+                }
+            }
+            ctx.sendJson(200, Map.of("market", m.name(), "count", results.size(), "results", results));
+        }));
+
         // ── Portfolio ──────────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/portfolio", ctx -> {
             var state = portfolio.state();
