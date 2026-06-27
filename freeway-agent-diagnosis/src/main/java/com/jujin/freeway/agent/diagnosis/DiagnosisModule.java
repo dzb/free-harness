@@ -33,53 +33,6 @@ public final class DiagnosisModule implements Module2 {
     @Override
     public void bind(Binder b) {
         // Always bind health endpoint
-        // ── Multi-stock comparison ─────────────────────────
-        b.contribute(Route.class)
-            .add(Route.get("/api/compare", ctx -> {
-                String raw = ctx.queryParam("codes");
-                if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "codes required")); return;
-                }
-                Market market = Market.detect(raw.split(",")[0]);
-                String[] codes = raw.split(",");
-                var results = new ArrayList<Map<String, Object>>();
-                for (String code : codes) {
-                    try {
-                        var r = graph.diagnose(code.trim(), market);
-                        var m = new LinkedHashMap<String, Object>();
-                        m.put("code", r.ticker()); m.put("name", r.tickerName());
-                        m.put("decision", r.decision().name()); m.put("confidence", r.confidence());
-                        m.put("position", r.position());
-                        m.put("reasoning", r.reasoning() != null && r.reasoning().length() > 120
-                            ? r.reasoning().substring(0, 120) + "..." : r.reasoning());
-                        results.add(m);
-                    } catch (Exception e) {
-                        results.add(Map.of("code", code.trim(), "error", e.getMessage()));
-                    }
-                }
-                // Run comparative synthesis
-                if (results.size() >= 2 && ready) {
-                    try {
-                        StringBuilder ctx2 = new StringBuilder("对比以下股票的分析结果:\n");
-                        for (var r : results) {
-                            ctx2.append(r.get("code")).append(" ").append(r.get("name"))
-                                .append(": ").append(r.get("decision"))
-                                .append(" (").append(r.get("confidence")).append("%)\n");
-                        }
-                        var comparison = deepLlm.chatStructured(
-                            "Compare these stocks and recommend the best. Output JSON: {\"recommendation\":\"<which stock and why in Chinese>\",\"ranking\":[\"code1\",\"code2\"],\"rationale\":\"<brief reasoning>\"}",
-                            ctx2.toString());
-                        String rec = comparison.getString("recommendation");
-                        ctx.sendJson(200, Map.of("stocks", results,
-                            "recommendation", rec != null ? rec : "",
-                            "ranking", comparison.getArray("ranking") != null
-                                ? comparison.getArray("ranking").toString() : "[]"));
-                        return;
-                    } catch (Exception ignored) {}
-                }
-                ctx.sendJson(200, Map.of("stocks", results));
-            }));
-
         b.contribute(Route.class)
             .add(Route.get("/api/diagnosis/health", ctx -> {
                 ctx.sendJson(200, Map.of(
@@ -158,6 +111,31 @@ public final class DiagnosisModule implements Module2 {
                 resp.put("decisionCounts", stats.decisionCounts());
                 ctx.sendJson(200, resp);
             }));
+
+        // ── Multi-stock comparison ─────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/compare", ctx -> {
+            String raw = ctx.queryParam("codes");
+            if (raw == null || raw.isBlank()) { ctx.sendJson(400, Map.of("error", "codes required")); return; }
+            String[] codes = raw.split(","); Market mkt = Market.detect(codes[0].trim());
+            var results = new ArrayList<Map<String, Object>>();
+            for (String code : codes) { try {
+                var r = graph.diagnose(code.trim(), mkt);
+                results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
+                    "decision", r.decision().name(), "confidence", r.confidence(), "position", r.position(),
+                    "reasoning", (Object)(r.reasoning() != null && r.reasoning().length() > 120
+                        ? r.reasoning().substring(0, 120) + "..." : r.reasoning())));
+            } catch (Exception e) { results.add(Map.of("code", code, "error", (Object)e.getMessage())); } }
+            if (results.size() >= 2) try {
+                var sb = new StringBuilder("对比以下股票:\n");
+                for (var r : results) sb.append(r.get("code")).append(" ").append(r.get("decision")).append("\n");
+                var cmp = deepLlm.chatStructured("Compare and recommend. Output JSON: {\"recommendation\":\"...\"}",
+                    sb.toString());
+                String rec = cmp.getString("recommendation");
+                ctx.sendJson(200, Map.of("stocks", results, "recommendation", rec != null ? rec : ""));
+                return;
+            } catch (Exception ignored) {}
+            ctx.sendJson(200, Map.of("stocks", results));
+        }));
 
         // ── SSE streaming diagnosis (must register before non-stream) ──
         var sseRoutes = b.contribute(Route.class);
