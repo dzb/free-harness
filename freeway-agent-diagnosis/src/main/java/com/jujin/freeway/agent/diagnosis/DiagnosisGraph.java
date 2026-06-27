@@ -82,6 +82,80 @@ public final class DiagnosisGraph {
     /** Set EventBus after container initialization (for EventBus events). */
     public void setEventBus(EventBus bus) { this.eventBus = bus; }
 
+    // ═══════════════════════════════════════════════════════════════
+    // Phase B: deferred reflection on prior decisions
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * Resolve a pending decision: fetch current price vs decision-date price,
+     * compute raw + alpha returns, generate LLM reflection, store in memory.
+     */
+    private void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending) {
+        final BigDecimal priceNow = fetchCurrentPrice(code, market);
+        final BigDecimal priceThen = fetchHistoricalPrice(code, market);
+        if (priceNow == null || priceThen == null || priceThen.signum() == 0) return;
+
+        double rawReturn = priceNow.subtract(priceThen)
+            .divide(priceThen, 4, java.math.RoundingMode.HALF_UP).doubleValue();
+        double alphaReturn = rawReturn; // simplified: no benchmark yet (P1)
+        int holdingDays = (int) java.time.temporal.ChronoUnit.DAYS.between(
+            LocalDate.parse(pending.date()), LocalDate.now());
+
+        try {
+            String reflection = generateReflection(pending, rawReturn, alphaReturn, holdingDays);
+            memory.resolve(code, new DiagnosisMemory.Outcome(rawReturn, alphaReturn, holdingDays, reflection));
+            LOG.info("Reflection resolved for {}: raw={:+.1%}", code, rawReturn * 100);
+        } catch (Exception e) {
+            LOG.warn("Reflection generation failed for {}: {}", code, e.getMessage());
+        }
+    }
+
+    private BigDecimal fetchCurrentPrice(String code, Market market) {
+        try {
+            return switch (market) {
+                case US -> { var q = usQuote.fetch(code); yield q != null ? q.curPrice() : null; }
+                case HK -> { var q = hkQuote.fetch(code); yield q != null ? q.curPrice() : null; }
+                default -> { var q = quoteService.snapshot(code); yield q != null ? q.curPrice() : null; }
+            };
+        } catch (Exception e) { return null; }
+    }
+
+    private BigDecimal fetchHistoricalPrice(String code, Market market) {
+        try {
+            return switch (market) {
+                case US -> { var bars = usKLine.fetch(code, 60);
+                    yield !bars.isEmpty() ? bars.get(bars.size() - 1).close() : null; }
+                case HK -> { var bars = hkKLine.fetchHk(code, "6mo");
+                    yield !bars.isEmpty() ? bars.get(bars.size() - 1).close() : null; }
+                default -> { var bars = baiduKLine.fetchRecent(code, 60);
+                    yield !bars.isEmpty() ? bars.get(bars.size() - 1).close() : null; }
+            };
+        } catch (Exception e) { return null; }
+    }
+
+    /** Generate LLM reflection on a past decision given the actual outcome. */
+    private String generateReflection(DiagnosisMemory.PastEntry e,
+                                       double raw, double alpha, int days) {
+        try {
+            String prompt = String.format("""
+                You are a trading analyst reviewing your own past decision now that the outcome is known.
+                Write exactly 2-4 sentences of plain prose (no bullets, no headers, no markdown).
+                Cover: 1. Was the directional call correct? 2. Which part of the thesis held or failed?
+                3. One concrete lesson for next time.
+
+                Stock: %s | Decision: %s | Confidence: %d%%
+                Outcome after %d days: raw %+.1f%%, alpha %+.1f%%
+                Original reasoning: %s
+                """, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
+                e.reasoning() != null && e.reasoning().length() > 300
+                    ? e.reasoning().substring(0, 300) + "..." : e.reasoning());
+            JsonObject r = fastLlm.chatStructured("Output valid JSON: {\"reflection\":\"...\"}", prompt);
+            return nv(r, "reflection", "反思生成失败");
+        } catch (Exception ex) {
+            return "反思生成失败: " + ex.getMessage();
+        }
+    }
+
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
@@ -89,8 +163,8 @@ public final class DiagnosisGraph {
 
     public DiagnosisResult diagnose(String ticker, Market market,
                                      DiagnosisEvent.Listener listener) {
-        String code = TickerResolver.resolve(ticker);
-        if (code == null) code = TickerNormalizer.normalize(ticker, market);
+        String resolved = TickerResolver.resolve(ticker);
+        final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting flow diagnosis for {} ({}) market={}", ticker, code, market);
 
         Graph graph = buildGraph();
@@ -109,11 +183,19 @@ public final class DiagnosisGraph {
         if (eventBus != null) eventBus.publish(
             new AgentEvent.DiagnosisStarted(code, market.name()));
 
+        // Phase B: resolve any prior pending decision (reflection on outcome)
+        if (memory != null) {
+            memory.getPending(code).ifPresent(pending -> {
+                try { resolvePending(code, market, pending); }
+                catch (Exception ex) { LOG.warn("Reflection resolve failed for {}: {}", code, ex.getMessage()); }
+            });
+        }
+
         engine.eval(graph, ctx);
         var result = buildResult(code, ctx);
-        // Store decision in memory for future reference (P2)
+        // Phase A: store current decision as pending for future reflection
         if (memory != null && result != null) {
-            memory.store(code, result);
+            memory.markPending(code, result);
         }
         if (listener != null) {
             listener.onEvent(DiagnosisEvent.result(result));

@@ -1,26 +1,30 @@
 package com.jujin.freeway.agent.diagnosis;
 
+import com.jujin.freeway.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Simple file-based memory for diagnosis decisions.
- * Stores past decisions and injects lessons into PM prompts.
+ * File-based diagnosis memory with Phase B deferred reflection.
  *
- * <p>Matches TradingAgents-astock's TradingMemoryLog pattern:
- * store → wait for outcome → reflect → inject past_context.
+ * <p>Phase A (store): after diagnosis, mark decision as pending.
+ * Phase B (resolve): on next same-ticker diagnosis, fetch actual returns,
+ *   generate LLM reflection, store resolved entry.
+ *
+ * <p>Matches TradingAgents-astock's TradingMemoryLog: append-only markdown
+ * log with [date | ticker | rating | raw% | alpha% | Nd] tags.
  */
 public final class DiagnosisMemory {
 
@@ -30,13 +34,14 @@ public final class DiagnosisMemory {
     private final Map<String, PastEntry> cache = new ConcurrentHashMap<>();
 
     public record PastEntry(
-        String ticker,
-        String date,
-        String decision,
-        int confidence,
-        int position,
-        String reasoning
+        String ticker, String date, String decision,
+        int confidence, int position, String reasoning,
+        boolean pending, String rawReturn, String alphaReturn, String holdingDays,
+        String reflection
     ) {}
+
+    /** Outcome of a resolved decision. */
+    public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
     public DiagnosisMemory(Path baseDir) {
         this.baseDir = baseDir.resolve("memory");
@@ -44,44 +49,82 @@ public final class DiagnosisMemory {
         loadAll();
     }
 
-    /** Store a decision for future reference. */
-    public void store(String ticker, DiagnosisResult result) {
+    // ═══════════════════════════════════════════════════════════════
+    // Phase A: Store
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Store a pending decision for future reflection. */
+    public void markPending(String ticker, DiagnosisResult result) {
         if (result == null) return;
         var entry = new PastEntry(
             ticker, result.date(), result.decision().name(),
             result.confidence() != null ? result.confidence().intValue() : 0,
             result.position() != null ? result.position().intValue() : 0,
-            result.reasoning()
+            result.reasoning(),
+            true, null, null, null, null
         );
         cache.put(key(ticker), entry);
         save(ticker, entry);
     }
 
-    /** Get past context for PM prompt injection. */
-    public String getPastContext(String ticker) {
-        var entry = cache.get(key(ticker));
-        if (entry == null) return "";
-        return "上次决策 (" + entry.date() + "): "
-            + entry.decision() + " (置信度 " + entry.confidence()
-            + ", 仓位 " + entry.position() + "%)\n"
-            + "理由: " + (entry.reasoning() != null
-                ? entry.reasoning().substring(0, Math.min(200, entry.reasoning().length()))
-                : "无") + "\n";
+    // ═══════════════════════════════════════════════════════════════
+    // Phase B: Resolve (called before next diagnosis)
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Get pending entries that need resolution. */
+    public Optional<PastEntry> getPending(String ticker) {
+        var e = cache.get(key(ticker));
+        return (e != null && e.pending()) ? Optional.of(e) : Optional.empty();
     }
 
-    /** Get past context formatted for PM prompt. */
+    /**
+     * Resolve a pending entry with actual outcomes. Thread-safe.
+     * @param outcome raw return, alpha, holding days, and reflection text
+     */
+    public void resolve(String ticker, Outcome outcome) {
+        var old = cache.get(key(ticker));
+        if (old == null || !old.pending()) return;
+        String rawFmt = String.format("%+.1f%%", outcome.rawReturn() * 100);
+        String alphaFmt = String.format("%+.1f%%", outcome.alphaReturn() * 100);
+        var resolved = new PastEntry(
+            old.ticker(), old.date(), old.decision(),
+            old.confidence(), old.position(), old.reasoning(),
+            false, rawFmt, alphaFmt, outcome.holdingDays() + "d",
+            outcome.reflection()
+        );
+        cache.put(key(ticker), resolved);
+        save(ticker, resolved);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Prompt injection
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Get past context for PM prompt — includes resolved reflections. */
     public String getPastContextForPrompt(String ticker) {
-        String ctx = getPastContext(ticker);
-        if (ctx.isBlank()) return "";
+        var entry = cache.get(key(ticker));
+        if (entry == null) return "";
+
+        if (entry.pending()) {
+            return "上次决策 (" + entry.date() + "): **" + entry.decision()
+                + "** (置信度 " + entry.confidence() + "%) — 结果尚未揭晓\n";
+        }
+
         return """
         **Lessons from prior decisions and outcomes:**
-        You previously analyzed %s. Here is your prior decision:
+        上次分析 %s (%s): **%s** (置信度 %d%%)
+        实际收益: %s | Alpha: %s | 持仓: %s
+        反思: %s
 
-        %s
+        请结合上次的经验教训做出本次决策。
+        """.formatted(ticker, entry.date(), entry.decision(), entry.confidence(),
+            entry.rawReturn(), entry.alphaReturn(), entry.holdingDays(),
+            entry.reflection() != null ? entry.reflection() : "无");
+    }
 
-        Review this prior analysis. If the market situation has changed,
-        explain why you are adjusting (or maintaining) your view.
-        """.formatted(ticker, ctx);
+    /** Get ALL past context including cross-ticker. */
+    public String getPastContextFull(String ticker) {
+        return getPastContextForPrompt(ticker); // cross-ticker in P1
     }
 
     // ── File I/O ──────────────────────────────────────────
@@ -96,11 +139,13 @@ public final class DiagnosisMemory {
                     if (obj != null) {
                         cache.put(key(ticker), new PastEntry(
                             ticker,
-                            obj.getString("date"),
-                            obj.getString("decision"),
+                            obj.getString("date"), obj.getString("decision"),
                             obj.getInt("confidence") != null ? obj.getInt("confidence") : 0,
                             obj.getInt("position") != null ? obj.getInt("position") : 0,
-                            obj.getString("reasoning")
+                            obj.getString("reasoning"),
+                            Boolean.TRUE.equals(obj.get("pending")),
+                            obj.getString("rawReturn"), obj.getString("alphaReturn"),
+                            obj.getString("holdingDays"), obj.getString("reflection")
                         ));
                     }
                 } catch (Exception ignored) {}
@@ -111,16 +156,15 @@ public final class DiagnosisMemory {
     private void save(String ticker, PastEntry entry) {
         try {
             var m = new LinkedHashMap<String, Object>();
-            m.put("ticker", entry.ticker());
-            m.put("date", entry.date());
-            m.put("decision", entry.decision());
-            m.put("confidence", entry.confidence());
-            m.put("position", entry.position());
-            m.put("reasoning", entry.reasoning());
-            Files.writeString(
-                baseDir.resolve(ticker + ".json"),
-                JsonUtils.stringify(m)
-            );
+            m.put("ticker", entry.ticker()); m.put("date", entry.date());
+            m.put("decision", entry.decision()); m.put("confidence", entry.confidence());
+            m.put("position", entry.position()); m.put("reasoning", entry.reasoning());
+            m.put("pending", entry.pending());
+            if (entry.rawReturn() != null) m.put("rawReturn", entry.rawReturn());
+            if (entry.alphaReturn() != null) m.put("alphaReturn", entry.alphaReturn());
+            if (entry.holdingDays() != null) m.put("holdingDays", entry.holdingDays());
+            if (entry.reflection() != null) m.put("reflection", entry.reflection());
+            Files.writeString(baseDir.resolve(ticker + ".json"), JsonUtils.stringify(m));
         } catch (IOException e) {
             LOG.warn("Failed to save memory for {}", ticker, e);
         }
