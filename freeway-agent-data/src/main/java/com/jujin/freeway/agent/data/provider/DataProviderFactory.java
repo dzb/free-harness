@@ -1,6 +1,15 @@
 package com.jujin.freeway.agent.data.provider;
 
-import com.jujin.freeway.agent.data.adapter.*;
+import com.jujin.freeway.agent.data.adapter.TencentQuoteAdapter;
+import com.jujin.freeway.agent.data.adapter.SinaQuoteAdapter;
+import com.jujin.freeway.agent.data.adapter.DbKLineAdapter;
+import com.jujin.freeway.agent.data.adapter.SinaKLineAdapter;
+import com.jujin.freeway.agent.data.adapter.YahooKLineAdapter;
+import com.jujin.freeway.agent.data.adapter.EastMoneyNewsAdapter;
+import com.jujin.freeway.agent.data.adapter.GubaSentimentAdapter;
+import com.jujin.freeway.agent.data.adapter.EastMoneyFundamentalsAdapter;
+import com.jujin.freeway.agent.data.adapter.FundFlowAdapter;
+import com.jujin.freeway.agent.data.adapter.SignalDataAdapter;
 import com.jujin.freeway.agent.data.model.DataTopic;
 
 import java.util.List;
@@ -16,6 +25,11 @@ public final class DataProviderFactory {
         // Market data
         provider.register(new TencentQuoteAdapter());
         provider.register(new SinaQuoteAdapter());
+
+        // K-line
+        provider.register(new DbKLineAdapter());
+        provider.register(new SinaKLineAdapter());
+        provider.register(new YahooKLineAdapter());
 
         // News + Sentiment
         provider.register(new EastMoneyNewsAdapter());
@@ -33,6 +47,8 @@ public final class DataProviderFactory {
         // Fallback chains
         provider.setFallbackChain(DataTopic.QUOTE, List.of(
             "tencent-quote", "sina-quote"));
+        provider.setFallbackChain(DataTopic.KLINE, List.of(
+            "db-kline", "sina-kline", "yahoo-kline"));
         provider.setFallbackChain(DataTopic.NEWS, List.of("eastmoney-news"));
 
         return provider;
