@@ -55,6 +55,7 @@ public final class DiagnosisGraph {
     private final DiagnosisMemory memory;
     private final SignalDataClient signalDataClient;
     private final com.jujin.freeway.agent.data.db.KLineRepository klineRepo;
+    private final FundamentalsClient fundamentalsClient;
     private volatile EventBus eventBus;
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
@@ -86,6 +87,7 @@ public final class DiagnosisGraph {
         this.memory = memory;
         this.signalDataClient = signalDataClient;
         this.klineRepo = klineRepo;
+        this.fundamentalsClient = new FundamentalsClient();
     }
 
     /** Set EventBus after container initialization (for EventBus events). */
@@ -477,6 +479,12 @@ public final class DiagnosisGraph {
             } catch (Exception e) {
                 ctx.put("newsText", "暂无相关新闻。");
             }
+            // Fetch financial statements for all markets
+            try {
+                var fins = fundamentalsClient.fetch(code, market);
+                ctx.put("finData", FundamentalsClient.format(fins));
+            } catch (Exception e) { ctx.put("finData", ""); }
+
             if (market == Market.CN) {
                 try {
                     var guba = newsClient.fetchGuba(code, name);
@@ -618,9 +626,13 @@ public final class DiagnosisGraph {
                 String cb = ctx.getAs("conceptData");
                 if (cb != null && !cb.isBlank()) newsText += "\n\n" + cb;
             }
-            if ("fundamentals".equals(role) && market == Market.CN) {
-                String eps = ctx.getAs("consensusData");
-                if (eps != null && !eps.isBlank()) newsText += "\n\n" + eps;
+            if ("fundamentals".equals(role)) {
+                String fin = ctx.getAs("finData");
+                if (fin != null && !fin.isBlank()) newsText += "\n\n" + fin;
+                if (market == Market.CN) {
+                    String eps = ctx.getAs("consensusData");
+                    if (eps != null && !eps.isBlank()) newsText += "\n\n" + eps;
+                }
             }
 
             LlmClient.ToolExecutor executor = (toolName, args) -> {
