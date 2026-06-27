@@ -9,6 +9,7 @@ import com.jujin.freeway.ioc.Module2;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -76,6 +77,37 @@ public final class DiagnosisModule implements Module2 {
 
         b.bind(LlmClient.class).to(c -> fastLlm);
         b.bind(DiagnosisGraph.class).to(c -> graph);
+
+        // ── Backtest endpoint ────────────────────────────────
+        var dao = new com.jujin.freeway.agent.data.db.KLineRepository(
+            QuoteModule.h2DataSource());
+        var backtest = new BacktestService(graph, dao);
+        b.contribute(Route.class)
+            .add(Route.get("/api/backtest/{code}", ctx -> {
+                String code = decode(ctx.pathVar("code"));
+                String fromStr = ctx.queryParam("from");
+                String toStr = ctx.queryParam("to");
+                LocalDate from = fromStr != null ? LocalDate.parse(fromStr)
+                    : LocalDate.now().minusMonths(1);
+                LocalDate to = toStr != null ? LocalDate.parse(toStr)
+                    : LocalDate.now();
+                Market market = Market.detect(code);
+                if (market != Market.CN) {
+                    ctx.sendJson(400, Map.of("error", "Backtest only supports A-shares currently"));
+                    return;
+                }
+                var stats = backtest.run(code, Market.CN, from, to);
+                var resp = new LinkedHashMap<String, Object>();
+                resp.put("code", code); resp.put("from", from.toString());
+                resp.put("to", to.toString());
+                resp.put("totalRuns", stats.totalRuns());
+                resp.put("wins", stats.wins()); resp.put("losses", stats.losses());
+                resp.put("winRate", String.format("%.1f%%", stats.winRate() * 100));
+                resp.put("avgReturn", String.format("%+.2f%%", stats.avgReturn() * 100));
+                resp.put("decisionWinRates", stats.decisionWinRates());
+                resp.put("decisionCounts", stats.decisionCounts());
+                ctx.sendJson(200, resp);
+            }));
 
         // ── SSE streaming diagnosis (must register before non-stream) ──
         var sseRoutes = b.contribute(Route.class);

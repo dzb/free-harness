@@ -97,7 +97,7 @@ public final class QuoteModule implements Module2 {
         });
     }
 
-    static DataSource h2DataSource() {
+    public static DataSource h2DataSource() {
         Path dbDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
         try { java.nio.file.Files.createDirectories(dbDir); } catch (IOException ignored) {}
         var ds = new JdbcDataSource();
