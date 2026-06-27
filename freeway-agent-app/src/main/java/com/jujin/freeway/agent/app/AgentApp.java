@@ -11,23 +11,17 @@ import com.jujin.freeway.http.staticfile.StaticResourceMount;
 
 public class AgentApp {
     public static void main(String[] args) throws Exception {
-        // LLM config — all via env / -D flags, no vendor defaults
-        //   LLM_API_KEY         = required
-        //   LLM_BASE_URL        = https://api.deepseek.com/v1 / https://api.openai.com/v1 / ...
-        //   LLM_FAST_MODEL      = deepseek-v4-flash / gpt-4o-mini / claude-haiku-4-5 / ...
-        //   LLM_DEEP_MODEL      = deepseek-v4-pro   / gpt-4o     / claude-sonnet-4-6 / ...
+        // Unified config: system property → env var → config.json → default
+        var cfg = new AgentConfig();
         String apiKey = pickFirst(
-            System.getProperty("LLM_API_KEY"),
-            System.getenv("LLM_API_KEY"),
-            System.getProperty("DEEPSEEK_API_KEY"),
-            System.getenv("DEEPSEEK_API_KEY"));
-        String baseUrl = System.getProperty("LLM_BASE_URL",
-            System.getenv().getOrDefault("LLM_BASE_URL", "https://api.deepseek.com/v1"));
-        String fastModel = System.getProperty("LLM_FAST_MODEL",
-            System.getenv().getOrDefault("LLM_FAST_MODEL", "deepseek-v4-flash"));
-        String deepModel = System.getProperty("LLM_DEEP_MODEL",
-            System.getenv().getOrDefault("LLM_DEEP_MODEL", "deepseek-v4-pro"));
-        String backupUrl = System.getProperty("LLM_BACKUP_URL",
+            System.getProperty("LLM_API_KEY"), System.getenv("LLM_API_KEY"),
+            System.getProperty("DEEPSEEK_API_KEY"), System.getenv("DEEPSEEK_API_KEY"),
+            cfg.getString("DEEPSEEK_API_KEY", null));
+        String baseUrl = cfg.getString("LLM_BASE_URL", "https://api.deepseek.com/v1");
+        String fastModel = cfg.getString("LLM_FAST_MODEL", "deepseek-v4-flash");
+        String deepModel = cfg.getString("LLM_DEEP_MODEL", "deepseek-v4-pro");
+        String backupUrl = cfg.getString("LLM_BACKUP_URL", null);
+        if (backupUrl == null || backupUrl.isBlank()) backupUrl = System.getProperty("LLM_BACKUP_URL",
             System.getenv("LLM_BACKUP_URL"));
 
         var modules = new com.jujin.freeway.ioc.Module2[]{
