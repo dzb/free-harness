@@ -27,6 +27,26 @@ public final class GlobalQuoteModule implements Module2 {
         var hkQuote = new HkQuoteClient();
         var usKLine = new UsKLineClient();
         var hkKLine = new HkKLineClient();
+        var watchlistStore = new WatchlistStore(
+            java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent"));
+
+        // ── Watchlist management ──────────────────────────
+        b.contribute(Route.class)
+            .add(Route.get("/api/watchlist/{market}", ctx -> {
+                Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+                ctx.sendJson(200, Map.of("market", m.name(), "stocks", watchlistStore.load(m)));
+            }));
+        b.contribute(Route.class)
+            .add(Route.post("/api/watchlist/{market}", ctx -> {
+                Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+                String raw = ctx.queryParam("stocks");
+                if (raw == null || raw.isBlank()) {
+                    ctx.sendJson(400, Map.of("error", "stocks required")); return;
+                }
+                Set<String> stocks = new LinkedHashSet<>(Arrays.asList(raw.split(",")));
+                watchlistStore.save(m, stocks);
+                ctx.sendJson(200, Map.of("saved", stocks.size()));
+            }));
 
         // ═══════════════════════════════════════════════════════
         // US Routes
