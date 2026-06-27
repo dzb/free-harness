@@ -28,6 +28,29 @@ public final class DataUtils {
     public static final HttpClient HTTP = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5)).build();
 
+    // ── Intraday cache (TTL: same calendar day) ─────
+
+    private static final java.util.Map<String, Object> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, Long> CACHE_TIME = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Get cached value if still fresh today. */
+    @SuppressWarnings("unchecked")
+    public static <T> T cacheGet(String key) {
+        Long ts = CACHE_TIME.get(key);
+        if (ts == null) return null;
+        if (System.currentTimeMillis() - ts > java.time.Duration.ofHours(1).toMillis()) {
+            CACHE.remove(key); CACHE_TIME.remove(key);
+            return null;
+        }
+        return (T) CACHE.get(key);
+    }
+
+    /** Store value in cache with current timestamp. */
+    public static void cachePut(String key, Object value) {
+        CACHE.put(key, value);
+        CACHE_TIME.put(key, System.currentTimeMillis());
+    }
+
     // ── Field accessors ─────────────────────────────
 
     /** Returns field[i] trimmed, or empty string. */

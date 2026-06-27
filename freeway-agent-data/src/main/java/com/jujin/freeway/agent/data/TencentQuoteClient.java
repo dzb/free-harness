@@ -56,13 +56,19 @@ public final class TencentQuoteClient {
     /** Batch fetch for a known market (pass null to auto-detect per code). */
     public Map<String, GlobalQuote> fetch(List<String> codes, Market market) throws IOException, InterruptedException {
         if (codes.isEmpty()) return Map.of();
+        // Check cache first
+        String cacheKey = "quote:" + String.join(",", codes) + ":" + (market != null ? market : "auto");
+        var cached = DataUtils.<Map<String, GlobalQuote>>cacheGet(cacheKey);
+        if (cached != null) return cached;
         String q = codes.stream()
             .map(c -> tencentSymbol(c, market != null ? market : Market.detect(c)))
             .collect(Collectors.joining(","));
         var req = HttpRequest.newBuilder().uri(URI.create(URL_PREFIX + q))
             .timeout(Duration.ofSeconds(8)).GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(GBK));
-        return parse(resp.body(), codes, market);
+        var result = parse(resp.body(), codes, market);
+        DataUtils.cachePut(cacheKey, result);
+        return result;
     }
 
     // ═══════════════════════════════════════════════════════════════

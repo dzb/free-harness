@@ -60,7 +60,12 @@ public final class NewsClient {
      * @return List of news articles (up to 10), may be empty on failure
      */
     public List<NewsArticle> fetch(String code, String name, Market market) {
-        return search(defaultQuery(code, name), market);
+        String cacheKey = "news:" + code + ":" + market;
+        var cached = DataUtils.<List<NewsArticle>>cacheGet(cacheKey);
+        if (cached != null) return cached;
+        var result = search(defaultQuery(code, name), market);
+        DataUtils.cachePut(cacheKey, result);
+        return result;
     }
 
     /**
