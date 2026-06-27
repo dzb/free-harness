@@ -1,7 +1,7 @@
-package com.jujin.freeway.agent.diagnosis;
+package com.jujin.freeway.agent.analysis;
 
 import com.jujin.freeway.agent.data.Market;
-import com.jujin.freeway.agent.diagnosis.DiagnosisResult.Decision;
+import com.jujin.freeway.agent.analysis.DiagnosisResult.Decision;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;

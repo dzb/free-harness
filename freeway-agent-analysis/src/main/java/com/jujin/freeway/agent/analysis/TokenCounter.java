@@ -1,4 +1,4 @@
-package com.jujin.freeway.agent.diagnosis;
+package com.jujin.freeway.agent.analysis;
 
 /**
  * Rough token estimator for LLM context management.

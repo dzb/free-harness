@@ -80,9 +80,9 @@ export const useMarketStore = defineStore('market', () => {
     try {
       const m = market || activeMarket.value
       let streamUrl: string
-      if (m === 'US') streamUrl = `${apiBase}/us/diagnosis/${code}/stream`
-      else if (m === 'HK') streamUrl = `${apiBase}/hk/diagnosis/${code}/stream`
-      else streamUrl = `${apiBase}/diagnosis/${code}/stream`
+      if (m === 'US') streamUrl = `${apiBase}/us/analysis/${code}/stream`
+      else if (m === 'HK') streamUrl = `${apiBase}/hk/analysis/${code}/stream`
+      else streamUrl = `${apiBase}/analysis/${code}/stream`
       await new Promise<void>((resolve) => {
         const es = new EventSource(streamUrl)
         let received = false

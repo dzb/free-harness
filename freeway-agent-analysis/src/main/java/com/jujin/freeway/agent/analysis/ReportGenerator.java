@@ -1,7 +1,7 @@
-package com.jujin.freeway.agent.diagnosis;
+package com.jujin.freeway.agent.analysis;
 
-import com.jujin.freeway.agent.diagnosis.DiagnosisResult.AnalystReport;
-import com.jujin.freeway.agent.diagnosis.DiagnosisResult.Decision;
+import com.jujin.freeway.agent.analysis.DiagnosisResult.AnalystReport;
+import com.jujin.freeway.agent.analysis.DiagnosisResult.Decision;
 
 /**
  * Generates a self-contained HTML report from a DiagnosisResult.

@@ -1,4 +1,4 @@
-package com.jujin.freeway.agent.diagnosis;
+package com.jujin.freeway.agent.analysis;
 
 import java.math.BigDecimal;
 import java.util.List;

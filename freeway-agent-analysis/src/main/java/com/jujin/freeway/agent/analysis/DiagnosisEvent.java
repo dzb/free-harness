@@ -1,4 +1,4 @@
-package com.jujin.freeway.agent.diagnosis;
+package com.jujin.freeway.agent.analysis;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import java.util.LinkedHashMap;

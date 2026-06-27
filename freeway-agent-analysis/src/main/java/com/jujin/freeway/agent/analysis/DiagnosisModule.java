@@ -1,4 +1,4 @@
-package com.jujin.freeway.agent.diagnosis;
+package com.jujin.freeway.agent.analysis;
 
 import com.jujin.freeway.agent.data.*;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -60,7 +60,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         b.contribute(Route.class)
-            .add(Route.get("/api/diagnosis/health", ctx -> {
+            .add(Route.get("/api/analysis/health", ctx -> {
                 ctx.sendJson(200, Map.of(
                     "diagnosis", ready ? "ready" : "disabled",
                     "llm", ready ? "configured" : "missing — set LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL",
@@ -72,17 +72,17 @@ public final class DiagnosisModule implements Module2 {
             var help = Map.of("error", "LLM not configured",
                 "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
             b.contribute(Route.class)
-                .add(Route.get("/api/diagnosis/{code}", ctx -> ctx.sendJson(503, help)));
+                .add(Route.get("/api/analysis/{code}", ctx -> ctx.sendJson(503, help)));
             b.contribute(Route.class)
-                .add(Route.get("/api/us/diagnosis/{ticker}", ctx -> ctx.sendJson(503, help)));
+                .add(Route.get("/api/us/analysis/{ticker}", ctx -> ctx.sendJson(503, help)));
             b.contribute(Route.class)
-                .add(Route.get("/api/hk/diagnosis/{code}", ctx -> ctx.sendJson(503, help)));
+                .add(Route.get("/api/hk/analysis/{code}", ctx -> ctx.sendJson(503, help)));
             b.contribute(Route.class)
-                .add(Route.get("/api/diagnosis/{code}/stream", ctx -> ctx.sendJson(503, help)));
+                .add(Route.get("/api/analysis/{code}/stream", ctx -> ctx.sendJson(503, help)));
             b.contribute(Route.class)
-                .add(Route.get("/api/us/diagnosis/{ticker}/stream", ctx -> ctx.sendJson(503, help)));
+                .add(Route.get("/api/us/analysis/{ticker}/stream", ctx -> ctx.sendJson(503, help)));
             b.contribute(Route.class)
-                .add(Route.get("/api/hk/diagnosis/{code}/stream", ctx -> ctx.sendJson(503, help)));
+                .add(Route.get("/api/hk/analysis/{code}/stream", ctx -> ctx.sendJson(503, help)));
             return;
         }
 
@@ -206,13 +206,13 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // ── HTML Report ────────────────────────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/report", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/{code}/report", ctx -> {
             var result = graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
             ctx.sendJson(200, Map.of("html", ReportGenerator.toHtml(result)));
         }));
 
         // ── Trend vs previous diagnosis ────────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/trend", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/{code}/trend", ctx -> {
             String code = decode(ctx.pathVar("code"));
             Market market = Market.detect(code);
             var result = graph.diagnose(code, market);
@@ -234,7 +234,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // ── Batch watchlist diagnosis ──────────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/batch/{market}", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/batch/{market}", ctx -> {
             Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
             var store = new com.jujin.freeway.agent.data.WatchlistStore(appDir);
             var stocks = store.load(m);
@@ -278,7 +278,7 @@ public final class DiagnosisModule implements Module2 {
 
         // ── SSE streaming diagnosis (must register before non-stream) ──
         var sseRoutes = b.contribute(Route.class);
-        sseRoutes.add(Route.get("/api/diagnosis/{code}/stream", ctx -> {
+        sseRoutes.add(Route.get("/api/analysis/{code}/stream", ctx -> {
             try (var emitter = ctx.sse()) {
                 graph.diagnose(decode(ctx.pathVar("code")), Market.CN, event -> {
                     synchronized (emitter) {
@@ -287,7 +287,7 @@ public final class DiagnosisModule implements Module2 {
                 });
             }
         }));
-        sseRoutes.add(Route.get("/api/us/diagnosis/{ticker}/stream", ctx -> {
+        sseRoutes.add(Route.get("/api/us/analysis/{ticker}/stream", ctx -> {
             try (var emitter = ctx.sse()) {
                 graph.diagnose(decode(ctx.pathVar("ticker")), Market.US, event -> {
                     synchronized (emitter) {
@@ -296,7 +296,7 @@ public final class DiagnosisModule implements Module2 {
                 });
             }
         }));
-        sseRoutes.add(Route.get("/api/hk/diagnosis/{code}/stream", ctx -> {
+        sseRoutes.add(Route.get("/api/hk/analysis/{code}/stream", ctx -> {
             try (var emitter = ctx.sse()) {
                 graph.diagnose(decode(ctx.pathVar("code")), Market.HK, event -> {
                     synchronized (emitter) {
@@ -308,7 +308,7 @@ public final class DiagnosisModule implements Module2 {
 
         // ── A-share diagnosis ────────────────────────────────
         b.contribute(Route.class)
-            .add(Route.get("/api/diagnosis/{code}", ctx -> {
+            .add(Route.get("/api/analysis/{code}", ctx -> {
                 long t0 = System.currentTimeMillis();
                 String mode = ctx.queryParam("mode");
                 var result = "light".equals(mode)
@@ -399,7 +399,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // ── Performance stats ────────────────────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/stats", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/stats", ctx -> {
             String past = memory.getPastContextFull("__ALL__");
             var m = new LinkedHashMap<String, Object>();
             m.put("memoryEntries", past.length());
@@ -410,7 +410,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // ── Latest auto-diagnosis summary ───────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/latest", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/latest", ctx -> {
             String date = ctx.queryParam("date");
             LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
             var results = diagRepo.queryRange(d.minusDays(1), d, 50);
@@ -473,7 +473,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // B3: Latest diagnosis as Markdown
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/latest.md", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/latest.md", ctx -> {
             String date = ctx.queryParam("date");
             LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
             var results = diagRepo.queryRange(d.minusDays(1), d, 20);
@@ -499,7 +499,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // B7: Re-run diagnosis
-        b.contribute(Route.class).add(Route.post("/api/diagnosis/{code}/rerun", ctx -> {
+        b.contribute(Route.class).add(Route.post("/api/analysis/{code}/rerun", ctx -> {
             String code = decode(ctx.pathVar("code"));
             String mode = ctx.queryParam("mode");
             Market market = Market.detect(code);
@@ -527,7 +527,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // B10: Diagnosis presets (conservative/aggressive via position adjustment)
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/preset/{preset}", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/{code}/preset/{preset}", ctx -> {
             String preset = ctx.pathVar("preset");
             Market m = Market.detect(decode(ctx.pathVar("code")));
             var result = graph.diagnose(decode(ctx.pathVar("code")), m);
@@ -592,7 +592,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // ── Filtered history ─────────────────────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/history/filter", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/history/filter", ctx -> {
             String decision = ctx.queryParam("decision"); // BUY, SELL, HOLD etc
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
             LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(30);
@@ -608,7 +608,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // ── Full JSON export ────────────────────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/history/export", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/history/export", ctx -> {
             String from = ctx.queryParam("from");
             String to = ctx.queryParam("to");
             LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusMonths(1);
@@ -625,7 +625,7 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // ── CSV export ───────────────────────────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/history/csv", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/history/csv", ctx -> {
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
             LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(30);
             LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
@@ -639,11 +639,11 @@ public final class DiagnosisModule implements Module2 {
         }));
 
         // ── History endpoints ────────────────────────────────
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/history", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/{code}/history", ctx -> {
             String code = decode(ctx.pathVar("code"));
             ctx.sendJson(200, diagRepo.query(code, 10));
         }));
-        b.contribute(Route.class).add(Route.get("/api/diagnosis/history", ctx -> {
+        b.contribute(Route.class).add(Route.get("/api/analysis/history", ctx -> {
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
             LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(7);
             LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
@@ -652,7 +652,7 @@ public final class DiagnosisModule implements Module2 {
 
         // ── US stock diagnosis ────────────────────────────────
         b.contribute(Route.class)
-            .add(Route.get("/api/us/diagnosis/{ticker}", ctx -> {
+            .add(Route.get("/api/us/analysis/{ticker}", ctx -> {
                 long t0 = System.currentTimeMillis();
                 String mode = ctx.queryParam("mode");
                 var result = "light".equals(mode)
@@ -667,7 +667,7 @@ public final class DiagnosisModule implements Module2 {
 
         // ── HK stock diagnosis ────────────────────────────────
         b.contribute(Route.class)
-            .add(Route.get("/api/hk/diagnosis/{code}", ctx -> {
+            .add(Route.get("/api/hk/analysis/{code}", ctx -> {
                 long t0 = System.currentTimeMillis();
                 String mode = ctx.queryParam("mode");
                 var result = "light".equals(mode)

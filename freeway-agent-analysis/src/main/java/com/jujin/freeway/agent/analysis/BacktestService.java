@@ -1,8 +1,8 @@
-package com.jujin.freeway.agent.diagnosis;
+package com.jujin.freeway.agent.analysis;
 
 import com.jujin.freeway.agent.data.*;
 import com.jujin.freeway.agent.data.db.KLineRepository;
-import com.jujin.freeway.agent.diagnosis.DiagnosisResult.Decision;
+import com.jujin.freeway.agent.analysis.DiagnosisResult.Decision;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;

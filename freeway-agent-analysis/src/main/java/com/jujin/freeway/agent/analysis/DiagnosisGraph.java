@@ -1,10 +1,10 @@
-package com.jujin.freeway.agent.diagnosis;
+package com.jujin.freeway.agent.analysis;
 
 import com.jujin.freeway.agent.data.*;
 import com.jujin.freeway.agent.data.AgentEvent;
-import com.jujin.freeway.agent.diagnosis.DiagnosisResult.AnalystReport;
-import com.jujin.freeway.agent.diagnosis.DiagnosisResult.Decision;
-import com.jujin.freeway.agent.diagnosis.LlmClient.Tool;
+import com.jujin.freeway.agent.analysis.DiagnosisResult.AnalystReport;
+import com.jujin.freeway.agent.analysis.DiagnosisResult.Decision;
+import com.jujin.freeway.agent.analysis.LlmClient.Tool;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.*;
