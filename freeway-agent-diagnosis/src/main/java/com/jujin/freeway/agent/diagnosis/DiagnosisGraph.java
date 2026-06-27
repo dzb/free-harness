@@ -54,15 +54,16 @@ public final class DiagnosisGraph {
     private final HkKLineClient hkKLine;
     private final DiagnosisMemory memory;
     private final SignalDataClient signalDataClient;
+    private final com.jujin.freeway.agent.data.db.KLineRepository klineRepo;
     private volatile EventBus eventBus;
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
                           QuoteService quoteService, BaiduKLineClient baiduKLine,
                           NewsClient newsClient, FundFlowClient fundFlowClient,
-                          DiagnosisMemory memory) {
+                          DiagnosisMemory memory, com.jujin.freeway.agent.data.db.KLineRepository klineRepo) {
         this(fastLlm, deepLlm, quoteService, baiduKLine, newsClient, fundFlowClient,
             new UsQuoteClient(), new UsKLineClient(),
-            new HkQuoteClient(), new HkKLineClient(), memory, new SignalDataClient());
+            new HkQuoteClient(), new HkKLineClient(), memory, new SignalDataClient(), klineRepo);
     }
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
@@ -70,7 +71,8 @@ public final class DiagnosisGraph {
                           NewsClient newsClient, FundFlowClient fundFlowClient,
                           UsQuoteClient usQuote, UsKLineClient usKLine,
                           HkQuoteClient hkQuote, HkKLineClient hkKLine,
-                          DiagnosisMemory memory, SignalDataClient signalDataClient) {
+                          DiagnosisMemory memory, SignalDataClient signalDataClient,
+                          com.jujin.freeway.agent.data.db.KLineRepository klineRepo) {
         this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
         this.quoteService = quoteService;
@@ -83,6 +85,7 @@ public final class DiagnosisGraph {
         this.hkKLine = hkKLine;
         this.memory = memory;
         this.signalDataClient = signalDataClient;
+        this.klineRepo = klineRepo;
     }
 
     /** Set EventBus after container initialization (for EventBus events). */
@@ -426,7 +429,9 @@ public final class DiagnosisGraph {
             } else {
                 GlobalQuote q = quoteService.snapshot(code);
                 name = q.name();
-                List<BaiduKLineClient.BaiduKLine> bars = baiduKLine.fetchRecent(code, 60);
+                // Use H2 DB K-line (faster, consistent with backtest)
+                List<MootdxClient.KLineEntry> bars = klineRepo.query(code,
+                    LocalDate.now().minusDays(60), LocalDate.now());
                 var cnCtx = new StringBuilder()
                     .append("股票: ").append(name).append(" (").append(code).append(")\n")
                     .append("日期: ").append(LocalDate.now()).append("\n\n")
@@ -435,7 +440,7 @@ public final class DiagnosisGraph {
                 if (q.pb() != null) cnCtx.append("PB: ").append(q.pb()).append("\n");
                 if (q.totalValue() != null) cnCtx.append("总市值(亿): ").append(q.totalValue()).append("\n");
                 cnCtx.append("\n最近60日K线(日期,开,高,低,收,量):\n")
-                    .append(formatBars(bars));
+                    .append(formatKLineEntries(bars));
                 dataCtx = cnCtx.toString();
                 ctx.put("bars", bars);
             }
@@ -1048,6 +1053,17 @@ public final class DiagnosisGraph {
               .append(",").append(b.low()).append(",").append(b.close()).append(",").append(b.volume()).append("\n");
         }
         if (bars.isEmpty()) sb.append("(Yahoo K-line unavailable — using fundamental data only)\n");
+        return sb.toString();
+    }
+
+    private static String formatKLineEntries(List<MootdxClient.KLineEntry> bars) {
+        StringBuilder sb = new StringBuilder();
+        int n = Math.min(bars.size(), 60);
+        for (int i = Math.max(0, bars.size() - n); i < bars.size(); i++) {
+            var b = bars.get(i);
+            sb.append(b.date()).append(",").append(b.open()).append(",").append(b.high())
+              .append(",").append(b.low()).append(",").append(b.close()).append(",").append(b.volume()).append("\n");
+        }
         return sb.toString();
     }
 

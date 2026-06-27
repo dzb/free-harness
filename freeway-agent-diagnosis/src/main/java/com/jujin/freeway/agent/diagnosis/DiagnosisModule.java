@@ -65,9 +65,11 @@ public final class DiagnosisModule implements Module2 {
         var fundFlowClient = new FundFlowClient();
         var memory = new DiagnosisMemory(
             java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent"));
+        var klineRepo = new com.jujin.freeway.agent.data.db.KLineRepository(
+            QuoteModule.h2DataSource());
         var graph = new DiagnosisGraph(fastLlm, deepLlm,
             new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient()),
-            new BaiduKLineClient(), newsClient, fundFlowClient, memory);
+            new BaiduKLineClient(), newsClient, fundFlowClient, memory, klineRepo);
         // Wire EventBus after container is built
         b.contribute(com.jujin.freeway.ioc.RuntimeHook.class).add("diag.eventbus", new com.jujin.freeway.ioc.RuntimeHook() {
             @Override public void start(com.jujin.freeway.ioc.Container c) {
