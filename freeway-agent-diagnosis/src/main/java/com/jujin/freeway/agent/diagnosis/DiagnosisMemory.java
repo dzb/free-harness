@@ -122,9 +122,63 @@ public final class DiagnosisMemory {
             entry.reflection() != null ? entry.reflection() : "无");
     }
 
-    /** Get ALL past context including cross-ticker. */
+    /** Get past context with cross-ticker lessons. Same-ticker (up to 3) + cross-ticker (up to 3). */
     public String getPastContextFull(String ticker) {
-        return getPastContextForPrompt(ticker); // cross-ticker in P1
+        var allEntries = loadAllEntries();
+        if (allEntries.isEmpty()) return "";
+
+        // Split into same-ticker and cross-ticker
+        var same = new ArrayList<PastEntry>();
+        var cross = new ArrayList<PastEntry>();
+        String k = key(ticker);
+        for (var e : allEntries) {
+            if (e.pending()) continue;
+            if (key(e.ticker()).equals(k)) same.add(e);
+            else cross.add(e);
+        }
+
+        // Reverse: most recent first
+        java.util.Collections.reverse(same);
+        java.util.Collections.reverse(cross);
+
+        StringBuilder sb = new StringBuilder();
+        if (!same.isEmpty()) {
+            sb.append("**Prior analyses of ").append(ticker).append(" (most recent first):**\n");
+            int n = Math.min(same.size(), 3);
+            for (int i = 0; i < n; i++) {
+                sb.append(formatFull(same.get(i))).append("\n");
+            }
+        }
+        if (!cross.isEmpty()) {
+            sb.append("**Cross-ticker lessons from other stocks:**\n");
+            int n = Math.min(cross.size(), 3);
+            for (int i = 0; i < n; i++) {
+                sb.append(formatReflectionOnly(cross.get(i))).append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    private String formatFull(PastEntry e) {
+        return String.format("[%s | %s | %s | %s | %s | %s]\n决策: %s\n反思: %s",
+            e.date(), e.ticker(), e.decision(), e.rawReturn() != null ? e.rawReturn() : "pending",
+            e.alphaReturn() != null ? e.alphaReturn() : "-",
+            e.holdingDays() != null ? e.holdingDays() : "-",
+            e.reasoning() != null && e.reasoning().length() > 200
+                ? e.reasoning().substring(0, 200) + "..." : e.reasoning(),
+            e.reflection() != null ? e.reflection() : "无");
+    }
+
+    private String formatReflectionOnly(PastEntry e) {
+        String tag = String.format("[%s | %s | %s | %s]",
+            e.date(), e.ticker(), e.decision(), e.rawReturn() != null ? e.rawReturn() : "pending");
+        if (e.reflection() != null) return tag + "\n" + e.reflection();
+        String preview = e.reasoning() != null ? e.reasoning() : "";
+        return tag + "\n" + (preview.length() > 200 ? preview.substring(0, 200) + "..." : preview);
+    }
+
+    private List<PastEntry> loadAllEntries() {
+        return new ArrayList<>(cache.values());
     }
 
     // ── File I/O ──────────────────────────────────────────

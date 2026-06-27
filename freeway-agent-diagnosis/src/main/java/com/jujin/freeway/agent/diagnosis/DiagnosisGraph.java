@@ -867,7 +867,7 @@ public final class DiagnosisGraph {
         // Inject past context from memory (P2: TradingAgents-astock alignment)
         String code = ctx.getAs("code");
         if (memory != null) {
-            String pastCtx = memory.getPastContextForPrompt(code);
+            String pastCtx = memory.getPastContextFull(code);
             if (!pastCtx.isBlank()) full.append(pastCtx).append("\n\n");
         }
         full.append("=== 投资计划 ===\n").append(ctx.<String>getOrDefault("investmentPlan", "")).append("\n\n");
