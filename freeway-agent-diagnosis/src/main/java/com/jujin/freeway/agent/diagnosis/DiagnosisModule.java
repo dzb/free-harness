@@ -312,6 +312,26 @@ public final class DiagnosisModule implements Module2 {
                 ctx.sendJson(200, result);
             }));
 
+        // ── Sentiment thermometer ────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/sentiment/{market}", ctx -> {
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+            var stocks = new com.jujin.freeway.agent.data.WatchlistStore(appDir).load(m);
+            int bullish = 0, bearish = 0, total = 0;
+            for (String code : stocks) {
+                var h = diagRepo.query(code, 1);
+                if (h.isEmpty()) continue;
+                total++;
+                String dec = (String) h.get(0).get("decision");
+                if ("BUY".equals(dec) || "OVERWEIGHT".equals(dec)) bullish++;
+                else if ("SELL".equals(dec) || "UNDERWEIGHT".equals(dec)) bearish++;
+            }
+            double pct = total > 0 ? (double) bullish / total * 100 : 0;
+            ctx.sendJson(200, Map.of("market", m.name(), "total", total,
+                "bullish", bullish, "bearish", bearish, "neutral", total - bullish - bearish,
+                "temperature", pct > 60 ? "偏热" : pct > 40 ? "中性" : "偏冷",
+                "bullRatio", String.format("%.0f%%", pct)));
+        }));
+
         // ── Market pulse (quick preview, no LLM) ────────────
         b.contribute(Route.class).add(Route.get("/api/pulse/{code}", ctx -> {
             String code = decode(ctx.pathVar("code"));
