@@ -1,0 +1,13 @@
+package com.jujin.freeway.agent.data.model;
+
+/** Stable query topics the diagnosis engine uses to request data from the DataSource. */
+public enum DataTopic {
+    QUOTE,        // Real-time price snapshot
+    KLINE,        // OHLCV bars + technical indicators
+    NEWS,         // Financial news articles
+    FINANCIALS,   // Financial statements + key metrics
+    SENTIMENT,    // Social/community sentiment
+    FUND_FLOW,    // Capital flow, northbound money
+    SIGNALS,      // Dragon tiger, consensus, concept blocks
+    INDUSTRY      // Industry ranking, hot stocks
+}
