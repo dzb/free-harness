@@ -365,6 +365,22 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, summary);
         }));
 
+        // ── Filtered history ─────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/history/filter", ctx -> {
+            String decision = ctx.queryParam("decision"); // BUY, SELL, HOLD etc
+            String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
+            LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(30);
+            LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
+            var all = diagRepo.queryRange(f, t, 200);
+            if (decision != null) {
+                all = all.stream().filter(r -> decision.equalsIgnoreCase((String)r.get("decision"))).toList();
+            }
+            long buys = all.stream().filter(r -> "BUY".equals(r.get("decision")) || "OVERWEIGHT".equals(r.get("decision"))).count();
+            ctx.sendJson(200, Map.of("total", all.size(), "buys", buys, "sells",
+                all.size() - buys - all.stream().filter(r -> "HOLD".equals(r.get("decision"))).count(),
+                "results", all));
+        }));
+
         // ── CSV export ───────────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/history/csv", ctx -> {
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
