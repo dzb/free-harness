@@ -365,6 +365,26 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, summary);
         }));
 
+        // ── System health (data source checks) ──────────────
+        b.contribute(Route.class).add(Route.get("/api/health/full", ctx -> {
+            var checks = new LinkedHashMap<String, Object>();
+            // Tencent quote
+            try { new com.jujin.freeway.agent.data.TencentQuoteClient().fetchOne("600519", Market.CN);
+                checks.put("tencent_cn", "ok"); } catch (Exception e) { checks.put("tencent_cn", e.getMessage()); }
+            try { new com.jujin.freeway.agent.data.TencentQuoteClient().fetchOne("AAPL", Market.US);
+                checks.put("tencent_us", "ok"); } catch (Exception e) { checks.put("tencent_us", e.getMessage()); }
+            // H2 DB
+            try { diagRepo.query("600519", 1); checks.put("h2_db", "ok"); }
+            catch (Exception e) { checks.put("h2_db", e.getMessage()); }
+            // East Money news
+            try { new com.jujin.freeway.agent.data.NewsClient().fetch("600519", "贵州茅台", Market.CN);
+                checks.put("news_cn", "ok"); } catch (Exception e) { checks.put("news_cn", e.getMessage()); }
+            // LLM
+            checks.put("llm", ready ? "configured" : "disabled");
+            checks.put("llm_base_url", baseUrl);
+            ctx.sendJson(200, checks);
+        }));
+
         // ── Filtered history ─────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/history/filter", ctx -> {
             String decision = ctx.queryParam("decision"); // BUY, SELL, HOLD etc
