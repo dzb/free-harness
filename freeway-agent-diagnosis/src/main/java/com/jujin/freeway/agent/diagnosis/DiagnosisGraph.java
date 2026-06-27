@@ -114,7 +114,22 @@ public final class DiagnosisGraph {
 
         double rawReturn = priceNow.subtract(priceThen)
             .divide(priceThen, 4, java.math.RoundingMode.HALF_UP).doubleValue();
-        double alphaReturn = rawReturn; // simplified: no benchmark yet (P1)
+        // B9: US alpha via SPY benchmark
+        double alphaReturn = rawReturn;
+        if (market == Market.US) {
+            try {
+                var spyBars = usKLine.fetch("SPY", 60);
+                if (!spyBars.isEmpty()) {
+                    var spyThen = spyBars.get(spyBars.size() - 1).close();
+                    var spyNow = usQuote.fetch("SPY");
+                    if (spyNow != null && spyNow.curPrice() != null && spyThen.signum() != 0) {
+                        double spyRet = spyNow.curPrice().subtract(spyThen)
+                            .divide(spyThen, 4, java.math.RoundingMode.HALF_UP).doubleValue();
+                        alphaReturn = rawReturn - spyRet;
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
         int holdingDays = (int) java.time.temporal.ChronoUnit.DAYS.between(
             LocalDate.parse(pending.date()), LocalDate.now());
 

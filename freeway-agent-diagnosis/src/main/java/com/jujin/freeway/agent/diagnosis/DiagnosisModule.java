@@ -496,6 +496,19 @@ public final class DiagnosisModule implements Module2 {
                     ? String.format("%.1f", totalElapsed / (double) diagCount / 60000) : "0"));
         }));
 
+        // B7: Re-run diagnosis
+        b.contribute(Route.class).add(Route.post("/api/diagnosis/{code}/rerun", ctx -> {
+            String code = decode(ctx.pathVar("code"));
+            String mode = ctx.queryParam("mode");
+            Market market = Market.detect(code);
+            var result = "light".equals(mode) ? graph.diagnoseLight(code, market)
+                : "medium".equals(mode) ? graph.diagnoseMedium(code, market)
+                : graph.diagnose(code, market);
+            diagRepo.save(result, market);
+            ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
+                "confidence", result.confidence(), "position", result.position()));
+        }));
+
         // B5: Full health check
         b.contribute(Route.class).add(Route.get("/api/health/all", ctx -> {
             var h = new LinkedHashMap<String, Object>();
