@@ -53,9 +53,7 @@ public final class DiagnosisGraph {
     private final HkQuoteClient hkQuote;
     private final HkKLineClient hkKLine;
     private final DiagnosisMemory memory;
-    private final SignalDataClient signalDataClient;
     private final com.jujin.freeway.agent.data.db.KLineRepository klineRepo;
-    private final FundamentalsClient fundamentalsClient;
     private final com.jujin.freeway.agent.data.spi.DataSource dataSource;
     private volatile EventBus eventBus;
 
@@ -66,7 +64,7 @@ public final class DiagnosisGraph {
                           DiagnosisMemory memory, com.jujin.freeway.agent.data.db.KLineRepository klineRepo) {
         this(fastLlm, deepLlm, quoteService, baiduKLine, newsClient, fundFlowClient,
             new UsQuoteClient(), new UsKLineClient(),
-            new HkQuoteClient(), new HkKLineClient(), memory, new SignalDataClient(), klineRepo, dataSource);
+            new HkQuoteClient(), new HkKLineClient(), memory, klineRepo, dataSource);
     }
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
@@ -74,7 +72,7 @@ public final class DiagnosisGraph {
                           NewsClient newsClient, FundFlowClient fundFlowClient,
                           UsQuoteClient usQuote, UsKLineClient usKLine,
                           HkQuoteClient hkQuote, HkKLineClient hkKLine,
-                          DiagnosisMemory memory, SignalDataClient signalDataClient,
+                          DiagnosisMemory memory,
                           com.jujin.freeway.agent.data.db.KLineRepository klineRepo,
                           com.jujin.freeway.agent.data.spi.DataSource dataSource) {
         this.fastLlm = fastLlm;
@@ -88,9 +86,7 @@ public final class DiagnosisGraph {
         this.hkQuote = hkQuote;
         this.hkKLine = hkKLine;
         this.memory = memory;
-        this.signalDataClient = signalDataClient;
         this.klineRepo = klineRepo;
-        this.fundamentalsClient = new FundamentalsClient();
         this.dataSource = dataSource;
     }
 
