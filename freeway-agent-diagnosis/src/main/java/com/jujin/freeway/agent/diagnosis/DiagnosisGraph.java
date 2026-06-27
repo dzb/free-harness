@@ -53,6 +53,7 @@ public final class DiagnosisGraph {
     private final HkQuoteClient hkQuote;
     private final HkKLineClient hkKLine;
     private final DiagnosisMemory memory;
+    private final SignalDataClient signalDataClient;
     private volatile EventBus eventBus;
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
@@ -61,7 +62,7 @@ public final class DiagnosisGraph {
                           DiagnosisMemory memory) {
         this(fastLlm, deepLlm, quoteService, baiduKLine, newsClient, fundFlowClient,
             new UsQuoteClient(), new UsKLineClient(),
-            new HkQuoteClient(), new HkKLineClient(), memory);
+            new HkQuoteClient(), new HkKLineClient(), memory, new SignalDataClient());
     }
 
     public DiagnosisGraph(LlmClient fastLlm, LlmClient deepLlm,
@@ -69,7 +70,7 @@ public final class DiagnosisGraph {
                           NewsClient newsClient, FundFlowClient fundFlowClient,
                           UsQuoteClient usQuote, UsKLineClient usKLine,
                           HkQuoteClient hkQuote, HkKLineClient hkKLine,
-                          DiagnosisMemory memory) {
+                          DiagnosisMemory memory, SignalDataClient signalDataClient) {
         this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
         this.quoteService = quoteService;
@@ -81,6 +82,7 @@ public final class DiagnosisGraph {
         this.hkQuote = hkQuote;
         this.hkKLine = hkKLine;
         this.memory = memory;
+        this.signalDataClient = signalDataClient;
     }
 
     /** Set EventBus after container initialization (for EventBus events). */
@@ -455,8 +457,29 @@ public final class DiagnosisGraph {
                 } catch (Exception e) {
                     ctx.put("fundFlowData", "资金流向数据暂不可用。");
                 }
+                // P3: Dragon Tiger Board + Consensus + Concept blocks
+                try {
+                    var lhb = signalDataClient.fetchDragonTigerBoard(code, 30);
+                    ctx.put("dragonTigerData", SignalDataClient.formatDragonTiger(lhb));
+                } catch (Exception e) { ctx.put("dragonTigerData", ""); }
+                try {
+                    var eps = signalDataClient.fetchConsensus(code);
+                    ctx.put("consensusData", SignalDataClient.formatConsensus(eps));
+                } catch (Exception e) { ctx.put("consensusData", ""); }
+                try {
+                    var blocks = signalDataClient.fetchConceptBlocks(code);
+                    ctx.put("conceptData", SignalDataClient.formatBlocks(blocks));
+                } catch (Exception e) { ctx.put("conceptData", ""); }
+                // Enrich dataContext with signal data for analysts
+                StringBuilder enriched = new StringBuilder(dataCtx);
+                String sig = ctx.getAs("consensusData");
+                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
+                sig = ctx.getAs("dragonTigerData");
+                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
+                sig = ctx.getAs("conceptData");
+                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
+                dataCtx = enriched.toString();
             }
-            // Build rich collect summary with K-line count + news preview
             int barCount = 0;
             Object b = ctx.getAs("bars");
             if (b instanceof List<?> bl) barCount = bl.size();
@@ -519,6 +542,14 @@ public final class DiagnosisGraph {
             if ("hotMoney".equals(role) && market == Market.CN) {
                 String ff = ctx.getAs("fundFlowData");
                 if (ff != null && !ff.isBlank()) newsText += "\n\n" + ff;
+                String lhb = ctx.getAs("dragonTigerData");
+                if (lhb != null && !lhb.isBlank()) newsText += "\n\n" + lhb;
+                String cb = ctx.getAs("conceptData");
+                if (cb != null && !cb.isBlank()) newsText += "\n\n" + cb;
+            }
+            if ("fundamentals".equals(role) && market == Market.CN) {
+                String eps = ctx.getAs("consensusData");
+                if (eps != null && !eps.isBlank()) newsText += "\n\n" + eps;
             }
 
             LlmClient.ToolExecutor executor = (toolName, args) -> {
