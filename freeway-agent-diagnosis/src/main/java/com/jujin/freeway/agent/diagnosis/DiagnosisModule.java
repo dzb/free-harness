@@ -93,6 +93,8 @@ public final class DiagnosisModule implements Module2 {
         var appDir = java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent");
         var memory = new DiagnosisMemory(appDir);
         var portfolio = new PortfolioService(appDir);
+        var diagRepo = new DiagnosisRepository(
+            QuoteModule.h2DataSource());
         var klineRepo = new com.jujin.freeway.agent.data.db.KLineRepository(
             QuoteModule.h2DataSource());
         var graph = new DiagnosisGraph(fastLlm, deepLlm,
@@ -305,8 +307,21 @@ public final class DiagnosisModule implements Module2 {
                     ? graph.diagnoseMedium(decode(ctx.pathVar("code")), Market.CN)
                     : graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
+                diagRepo.save(result, Market.CN);
                 ctx.sendJson(200, result);
             }));
+
+        // ── History endpoints ────────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/history", ctx -> {
+            String code = decode(ctx.pathVar("code"));
+            ctx.sendJson(200, diagRepo.query(code, 10));
+        }));
+        b.contribute(Route.class).add(Route.get("/api/diagnosis/history", ctx -> {
+            String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
+            LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(7);
+            LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
+            ctx.sendJson(200, diagRepo.queryRange(f, t, 50));
+        }));
 
         // ── US stock diagnosis ────────────────────────────────
         b.contribute(Route.class)
@@ -319,6 +334,7 @@ public final class DiagnosisModule implements Module2 {
                     ? graph.diagnoseMedium(decode(ctx.pathVar("ticker")), Market.US)
                     : graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
+                diagRepo.save(result, Market.US);
                 ctx.sendJson(200, result);
             }));
 
@@ -333,6 +349,7 @@ public final class DiagnosisModule implements Module2 {
                     ? graph.diagnoseMedium(decode(ctx.pathVar("code")), Market.HK)
                     : graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
+                diagRepo.save(result, Market.HK);
                 ctx.sendJson(200, result);
             }));
     }
