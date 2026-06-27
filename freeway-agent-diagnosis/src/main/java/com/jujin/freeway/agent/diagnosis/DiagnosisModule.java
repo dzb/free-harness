@@ -311,6 +311,36 @@ public final class DiagnosisModule implements Module2 {
                 ctx.sendJson(200, result);
             }));
 
+        // ── Watchlist overview ───────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/watchlist/overview/{market}", ctx -> {
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+            var store = new com.jujin.freeway.agent.data.WatchlistStore(appDir);
+            var stocks = store.load(m);
+            var quote = new com.jujin.freeway.agent.data.TencentQuoteClient();
+            var overview = new ArrayList<Map<String, Object>>();
+            for (String code : stocks) {
+                try {
+                    var q = quote.fetchOne(code, m);
+                    var history = diagRepo.query(code, 1);
+                    var lastDiag = history.isEmpty() ? null : history.get(0);
+                    var item = new LinkedHashMap<String, Object>();
+                    item.put("code", code);
+                    if (q != null) {
+                        item.put("name", q.name()); item.put("price", q.curPrice());
+                        item.put("changePct", q.changePctComputed()); item.put("pe", q.pe());
+                    }
+                    if (lastDiag != null) {
+                        item.put("lastDecision", lastDiag.get("decision"));
+                        item.put("lastDate", lastDiag.get("date"));
+                    }
+                    overview.add(item);
+                } catch (Exception e) {
+                    overview.add(Map.of("code", code, "error", e.getMessage()));
+                }
+            }
+            ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));
+        }));
+
         // ── History endpoints ────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/{code}/history", ctx -> {
             String code = decode(ctx.pathVar("code"));
