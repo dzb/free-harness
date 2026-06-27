@@ -402,7 +402,9 @@ public final class DiagnosisModule implements Module2 {
 
         // ── Latest auto-diagnosis summary ───────────────────
         b.contribute(Route.class).add(Route.get("/api/diagnosis/latest", ctx -> {
-            var results = diagRepo.queryRange(LocalDate.now().minusDays(1), LocalDate.now(), 20);
+            String date = ctx.queryParam("date");
+            LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
+            var results = diagRepo.queryRange(d.minusDays(1), d, 50);
             var summary = new LinkedHashMap<String, Object>();
             long buys = results.stream().filter(r -> "BUY".equals(r.get("decision")) || "OVERWEIGHT".equals(r.get("decision"))).count();
             long sells = results.stream().filter(r -> "SELL".equals(r.get("decision")) || "UNDERWEIGHT".equals(r.get("decision"))).count();
