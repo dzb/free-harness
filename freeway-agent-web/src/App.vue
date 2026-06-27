@@ -96,9 +96,6 @@
                   <div style="font-size:12px;color:#888;margin-bottom:6px;font-weight:600">日K线图 · {{ store.kline.length }} 条</div>
                   <KLineChart :data="store.kline" />
                 </div>
-                <div v-else style="margin-top:10px;padding:12px;background:#1a1a2e;border-radius:6px;font-size:13px;color:#888">
-                  K线数据加载中...
-                </div>
               </NCard>
 
               <!-- Error state -->
