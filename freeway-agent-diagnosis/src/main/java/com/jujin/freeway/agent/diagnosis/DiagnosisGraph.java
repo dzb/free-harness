@@ -36,8 +36,12 @@ import java.util.concurrent.Executors;
 public final class DiagnosisGraph {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisGraph.class);
-    private static final int DEBATE_ROUNDS = 3;
-    private static final int RISK_DEBATE_ROUNDS = 2;
+    private static final int DEBATE_ROUNDS = Integer.parseInt(
+        System.getProperty("DIAGNOSIS_DEBATE_ROUNDS",
+            System.getenv().getOrDefault("DIAGNOSIS_DEBATE_ROUNDS", "3")));
+    private static final int RISK_DEBATE_ROUNDS = Integer.parseInt(
+        System.getProperty("DIAGNOSIS_RISK_ROUNDS",
+            System.getenv().getOrDefault("DIAGNOSIS_RISK_ROUNDS", "2")));
 
     private final LlmClient fastLlm, deepLlm;
     private final QuoteService quoteService;

@@ -5,11 +5,8 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -29,6 +26,9 @@ import org.slf4j.LoggerFactory;
 public final class DiagnosisMemory {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisMemory.class);
+    private static final int MAX_ENTRIES = Integer.parseInt(
+        System.getProperty("MEMORY_MAX_ENTRIES",
+            System.getenv().getOrDefault("MEMORY_MAX_ENTRIES", "50")));
 
     private final Path baseDir;
     private final Map<String, PastEntry> cache = new ConcurrentHashMap<>();
@@ -53,7 +53,7 @@ public final class DiagnosisMemory {
     // Phase A: Store
     // ═══════════════════════════════════════════════════════════════
 
-    /** Store a pending decision for future reflection. */
+    /** Store a pending decision for future reflection. Auto-rotates old entries. */
     public void markPending(String ticker, DiagnosisResult result) {
         if (result == null) return;
         var entry = new PastEntry(
@@ -65,6 +65,27 @@ public final class DiagnosisMemory {
         );
         cache.put(key(ticker), entry);
         save(ticker, entry);
+        rotate();
+    }
+
+    /** Prune oldest resolved entries when total exceeds MAX_ENTRIES. Pending entries never pruned. */
+    private void rotate() {
+        var entries = new ArrayList<>(cache.values());
+        long resolvedCount = entries.stream().filter(e -> !e.pending()).count();
+        if (resolvedCount <= MAX_ENTRIES) return;
+
+        // Sort resolved entries by date (oldest first), drop the excess
+        var resolved = entries.stream().filter(e -> !e.pending())
+            .sorted(Comparator.comparing(PastEntry::date))
+            .toList();
+        int toDrop = (int) (resolvedCount - MAX_ENTRIES);
+        for (int i = 0; i < toDrop && i < resolved.size(); i++) {
+            var e = resolved.get(i);
+            cache.remove(key(e.ticker()));
+            try { Files.deleteIfExists(baseDir.resolve(e.ticker() + ".json")); }
+            catch (IOException ignored) {}
+        }
+        LOG.info("Memory rotation: dropped {} oldest entries, {} remain", toDrop, cache.size());
     }
 
     // ═══════════════════════════════════════════════════════════════
