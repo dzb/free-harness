@@ -226,6 +226,8 @@ public final class DiagnosisModule implements Module2 {
                 String mode = ctx.queryParam("mode");
                 var result = "light".equals(mode)
                     ? graph.diagnoseLight(decode(ctx.pathVar("code")), Market.CN)
+                    : "medium".equals(mode)
+                    ? graph.diagnoseMedium(decode(ctx.pathVar("code")), Market.CN)
                     : graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);
@@ -238,6 +240,8 @@ public final class DiagnosisModule implements Module2 {
                 String mode = ctx.queryParam("mode");
                 var result = "light".equals(mode)
                     ? graph.diagnoseLight(decode(ctx.pathVar("ticker")), Market.US)
+                    : "medium".equals(mode)
+                    ? graph.diagnoseMedium(decode(ctx.pathVar("ticker")), Market.US)
                     : graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);
@@ -250,6 +254,8 @@ public final class DiagnosisModule implements Module2 {
                 String mode = ctx.queryParam("mode");
                 var result = "light".equals(mode)
                     ? graph.diagnoseLight(decode(ctx.pathVar("code")), Market.HK)
+                    : "medium".equals(mode)
+                    ? graph.diagnoseMedium(decode(ctx.pathVar("code")), Market.HK)
                     : graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
                 ctx.sendJson(200, result);

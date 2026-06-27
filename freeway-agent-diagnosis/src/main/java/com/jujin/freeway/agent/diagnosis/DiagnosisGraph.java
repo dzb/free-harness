@@ -169,13 +169,24 @@ public final class DiagnosisGraph {
 
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
 
-    /** Lightweight diagnosis: analysts + Manager only, skip debate/plan/trader/risk. */
+    /** Medium diagnosis: light + 1 round debate + PM. 12 nodes, ~3 min. */
+    public DiagnosisResult diagnoseMedium(String ticker, Market market) {
+        String resolved = TickerResolver.resolve(ticker);
+        final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
+        LOG.info("Starting MEDIUM diagnosis for {} ({})", ticker, code);
+        return runGraph(code, market, buildMediumGraph(), true);
+    }
+
+    /** Lightweight diagnosis: analysts + Manager only. 8 nodes, ~2 min. */
     public DiagnosisResult diagnoseLight(String ticker, Market market) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
-        LOG.info("Starting LIGHT diagnosis for {} ({}) market={}", ticker, code, market);
+        LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
+        return runGraph(code, market, buildLightGraph(), false);
+    }
 
-        Graph graph = buildLightGraph();
+    /** Common graph execution + result building. */
+    private DiagnosisResult runGraph(String code, Market market, Graph graph, boolean fullResult) {
         FlowDriver driver = FlowDriverDefault.builder()
             .container(this::resolveTask)
             .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
@@ -188,9 +199,33 @@ public final class DiagnosisGraph {
         });
 
         engine.eval(graph, ctx);
-        var result = buildLightResult(code, ctx);
+        var result = fullResult ? buildResult(code, ctx) : buildLightResult(code, ctx);
         if (memory != null && result != null) memory.markPending(code, result);
         return result;
+    }
+
+    /** Build medium graph: light + 1 debate round. 12 nodes. */
+    private static Graph buildMediumGraph() {
+        return Graph.create("stock-diagnosis-medium", spec -> {
+            spec.addStart("s").linkAdd("collect");
+            spec.addActivity("collect").task("@collect").linkAdd("fork");
+            spec.addParallel("fork").linkAdd("market").linkAdd("fundamentals").linkAdd("sentiment")
+                .linkAdd("news").linkAdd("policy").linkAdd("lockup").linkAdd("hotMoney");
+            spec.addActivity("market").task("@market").linkAdd("join");
+            spec.addActivity("fundamentals").task("@fundamentals").linkAdd("join");
+            spec.addActivity("sentiment").task("@sentiment").linkAdd("join");
+            spec.addActivity("news").task("@news").linkAdd("join");
+            spec.addActivity("policy").task("@policy").linkAdd("join");
+            spec.addActivity("lockup").task("@lockup").linkAdd("join");
+            spec.addActivity("hotMoney").task("@hotMoney").linkAdd("join");
+            spec.addParallel("join").linkAdd("qualityGate");
+            spec.addActivity("qualityGate").task("@qualityGate").linkAdd("manager");
+            spec.addActivity("manager").task("@manager").linkAdd("bull0");
+            spec.addActivity("bull0").task("@bull0").linkAdd("bear0");
+            spec.addActivity("bear0").task("@bear0").linkAdd("pm");
+            spec.addActivity("pm").task("@pm").linkAdd("e");
+            spec.addEnd("e");
+        });
     }
 
     /** Build a lightweight graph: collect → analysts → manager → pm. */
