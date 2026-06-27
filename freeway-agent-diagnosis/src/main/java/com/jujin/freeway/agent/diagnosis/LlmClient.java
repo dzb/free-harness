@@ -20,12 +20,18 @@ import java.util.Map;
  */
 public final class LlmClient {
 
-    private final String apiKey, baseUrl, model;
+    private final String apiKey, baseUrl, backupUrl, model;
     private final HttpClient http;
 
     public LlmClient(String apiKey, String baseUrl, String model) {
+        this(apiKey, baseUrl, null, model);
+    }
+
+    public LlmClient(String apiKey, String baseUrl, String backupUrl, String model) {
         this.apiKey = apiKey;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
+        this.backupUrl = backupUrl != null && !backupUrl.isBlank()
+            ? (backupUrl.endsWith("/") ? backupUrl : backupUrl + "/") : null;
         this.model = model;
         this.http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -169,22 +175,37 @@ public final class LlmClient {
 
     private Message sendRequest(Map<String, Object> body)
         throws IOException, InterruptedException {
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(baseUrl + "chat/completions"))
-            .timeout(Duration.ofSeconds(120))
-            .header("Authorization", "Bearer " + apiKey)
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.stringify(body)))
-            .build();
-
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200) {
-            throw new IOException("LLM API error " + resp.statusCode() + ": " +
-                resp.body().substring(0, Math.min(500, resp.body().length())));
+        IOException primaryError = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String url = (attempt == 0 || backupUrl == null)
+                ? baseUrl : backupUrl;
+            if (attempt > 0) {
+                body.put("model", model); // ensure model is set for backup
+            }
+            try {
+                var req = HttpRequest.newBuilder()
+                    .uri(URI.create(url + "chat/completions"))
+                    .timeout(Duration.ofSeconds(120))
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.stringify(body)))
+                    .build();
+                var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() != 200) {
+                    throw new IOException("LLM API error " + resp.statusCode() + ": " +
+                        resp.body().substring(0, Math.min(300, resp.body().length())));
+                }
+                JsonObject root = JsonUtils.parseObject(resp.body());
+                JsonArray choices = root.getArray("choices");
+                return new Message(choices.getObject(0).getObject("message"));
+            } catch (IOException e) {
+                primaryError = e;
+                if (attempt == 0 && backupUrl != null) {
+                    try { Thread.sleep(500); } catch (InterruptedException ignored) {}
+                }
+            }
         }
-        JsonObject root = JsonUtils.parseObject(resp.body());
-        JsonArray choices = root.getArray("choices");
-        return new Message(choices.getObject(0).getObject("message"));
+        throw primaryError != null ? primaryError : new IOException("LLM API error");
     }
 
     /** Extract tool calls from an assistant message. */

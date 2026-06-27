@@ -27,11 +27,13 @@ public class AgentApp {
             System.getenv().getOrDefault("LLM_FAST_MODEL", "deepseek-v4-flash"));
         String deepModel = System.getProperty("LLM_DEEP_MODEL",
             System.getenv().getOrDefault("LLM_DEEP_MODEL", "deepseek-v4-pro"));
+        String backupUrl = System.getProperty("LLM_BACKUP_URL",
+            System.getenv("LLM_BACKUP_URL"));
 
         var modules = new com.jujin.freeway.ioc.Module2[]{
             new HttpModule(), new QuoteModule(), new GlobalQuoteModule(),
             new EventsModule(), new SchedulerModule(),
-            new DiagnosisModule(apiKey, baseUrl, fastModel, deepModel),
+            new DiagnosisModule(apiKey, baseUrl, backupUrl, fastModel, deepModel),
             // Serve frontend SPA from classpath (fallthrough for SPA routing)
             b -> b.contribute(StaticResourceMount.class)
                 .add(StaticResourceMount.classpath("/", "/frontend").fallthrough(true))

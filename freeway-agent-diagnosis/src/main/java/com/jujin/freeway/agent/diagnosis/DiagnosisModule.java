@@ -16,13 +16,19 @@ import java.util.Map;
 
 public final class DiagnosisModule implements Module2 {
 
-    private final String apiKey, baseUrl, fastModel, deepModel;
+    private final String apiKey, baseUrl, backupUrl, fastModel, deepModel;
     private final boolean ready;
     private long diagCount, totalElapsed;
 
     public DiagnosisModule(String apiKey, String baseUrl, String fastModel, String deepModel) {
+        this(apiKey, baseUrl, null, fastModel, deepModel);
+    }
+
+    public DiagnosisModule(String apiKey, String baseUrl, String backupUrl,
+                           String fastModel, String deepModel) {
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
+        this.backupUrl = backupUrl;
         this.fastModel = fastModel;
         this.deepModel = deepModel;
         this.ready = apiKey != null && !apiKey.isBlank()
@@ -78,8 +84,8 @@ public final class DiagnosisModule implements Module2 {
             return;
         }
 
-        var fastLlm = new LlmClient(apiKey, baseUrl, fastModel);
-        var deepLlm = new LlmClient(apiKey, baseUrl, deepModel);
+        var fastLlm = new LlmClient(apiKey, baseUrl, backupUrl, fastModel);
+        var deepLlm = new LlmClient(apiKey, baseUrl, backupUrl, deepModel);
         var newsClient = new NewsClient();
         var fundFlowClient = new FundFlowClient();
         var appDir = java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent");
