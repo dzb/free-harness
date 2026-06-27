@@ -384,6 +384,12 @@ public final class DiagnosisModule implements Module2 {
             ctx.sendJson(200, Map.of("query", q, "results", results));
         }));
 
+        // ── DataSource health ───────────────────────────────
+        b.contribute(Route.class).add(Route.get("/api/datasource/health", ctx -> {
+            var health = dataSource.healthCheck();
+            ctx.sendJson(200, health);
+        }));
+
         // ── System health (data source checks) ──────────────
         b.contribute(Route.class).add(Route.get("/api/health/full", ctx -> {
             var checks = new LinkedHashMap<String, Object>();
