@@ -118,6 +118,7 @@ public final class DiagnosisModule implements Module2 {
 
         b.bind(LlmClient.class).to(c -> fastLlm);
         b.bind(DiagnosisGraph.class).to(c -> graph);
+        var abTest = new AbTestService(graph);
 
         // ── Scheduled auto-diagnosis (daily 16:00) ──────────
         if (ready) {
@@ -508,6 +509,15 @@ public final class DiagnosisModule implements Module2 {
             diagRepo.save(result, market);
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));
+        }));
+
+        // B12: A/B test
+        b.contribute(Route.class).add(Route.post("/api/abtest/{code}", ctx -> {
+            String code = decode(ctx.pathVar("code"));
+            String modeA = ctx.queryParam("a") != null ? ctx.queryParam("a") : "light";
+            String modeB = ctx.queryParam("b") != null ? ctx.queryParam("b") : "full";
+            Market m = Market.detect(code);
+            ctx.sendJson(200, abTest.run(code, m, modeA, modeB));
         }));
 
         // B8: Industry comparison
