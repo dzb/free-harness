@@ -404,8 +404,10 @@ public final class DiagnosisGraph {
     private TaskComponent resolveTask(String name) {
         return switch (name) {
             case "collect"          -> this::collectData;
-            case "market"           -> (c, n) -> runAnalyst("market", AnalystPrompt.MARKET_ANALYST, c);
-            case "fundamentals"     -> (c, n) -> runAnalyst("fundamentals", AnalystPrompt.FUNDAMENTALS_ANALYST, c);
+            case "market"           -> (c, n) -> runDataAnalyst("market", AnalystPrompt.MARKET_ANALYST,
+                com.jujin.freeway.agent.data.model.DataCategory.MARKET, c);
+            case "fundamentals"     -> (c, n) -> runDataAnalyst("fundamentals", AnalystPrompt.FUNDAMENTALS_ANALYST,
+                com.jujin.freeway.agent.data.model.DataCategory.MARKET, c);
             case "sentiment"        -> (c, n) -> runNewsAnalyst("sentiment", AnalystPrompt.SENTIMENT_ANALYST, c);
             case "news"             -> (c, n) -> runNewsAnalyst("news", AnalystPrompt.NEWS_ANALYST, c);
             case "policy"           -> (c, n) -> runNewsAnalyst("policy", AnalystPrompt.POLICY_ANALYST, c);
@@ -698,6 +700,44 @@ public final class DiagnosisGraph {
     // ═══════════════════════════════════════════════════════════════
     // 7 Analysts
     // ═══════════════════════════════════════════════════════════════
+
+    /** New analyst that reads from DataItems (filtered by category). */
+    @SuppressWarnings("unchecked")
+    private void runDataAnalyst(String role, String prompt,
+                                 com.jujin.freeway.agent.data.model.DataCategory category,
+                                 FlowContext ctx) {
+        emit(ctx, role, "start", "");
+        // Build context from DataItems
+        List<com.jujin.freeway.agent.data.model.DataItem> all =
+            (List<com.jujin.freeway.agent.data.model.DataItem>) ctx.getAs("dataItems");
+        String context;
+        if (all != null && !all.isEmpty()) {
+            context = all.stream()
+                .filter(i -> i.category() == category)
+                .map(com.jujin.freeway.agent.data.model.DataItem::toFormattedText)
+                .collect(java.util.stream.Collectors.joining("\n\n"));
+        } else {
+            // Fallback to legacy dataContext
+            context = ctx.<String>getAs("dataContext");
+        }
+        JsonObject r = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try { r = fastLlm.chatStructured(prompt, context); break; }
+            catch (Exception e) {
+                if (attempt == 0) LOG.warn("{} analyst attempt 1 failed, retrying", role);
+                else LOG.error("{} analyst failed after retry", role, e);
+            }
+        }
+        if (r != null) {
+            ctx.put(role + "Summary", nv(r, "summary", "无分析"));
+            ctx.put(role + "Sentiment", nv(r, "sentiment", "neutral"));
+            emit(ctx, role, "done", "");
+        } else {
+            ctx.put(role + "Summary", "分析失败(重试后仍失败)");
+            ctx.put(role + "Sentiment", "neutral");
+            emit(ctx, role, "error", "retry exhausted");
+        }
+    }
 
     private void runAnalyst(String role, String prompt, FlowContext ctx) {
         emit(ctx, role, "start", "");
