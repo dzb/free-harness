@@ -93,10 +93,8 @@ public final class DiagnosisModule implements Module2 {
         var appDir = java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent");
         var memory = new DiagnosisMemory(appDir);
         var portfolio = new PortfolioService(appDir);
-        var diagRepo = new DiagnosisRepository(
-            QuoteModule.h2DataSource());
-        var klineRepo = new com.jujin.freeway.agent.data.db.KLineRepository(
-            QuoteModule.h2DataSource());
+        var diagStore = new DiagnosisStore(appDir);
+        var klineStore = new com.jujin.freeway.agent.data.db.KlineStore(appDir);
         var dataSource = com.jujin.freeway.agent.data.provider.DataProviderFactory.createDefault();
         var industryComparison = new IndustryComparison(dataSource);
         System.out.println("[DataSource] Adapters:");
@@ -108,7 +106,7 @@ public final class DiagnosisModule implements Module2 {
         }
         var graph = new DiagnosisGraph(fastLlm, deepLlm, dataSource,
             new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient()),
-            new BaiduKLineClient(), newsClient, fundFlowClient, memory, klineRepo);
+            new BaiduKLineClient(), newsClient, fundFlowClient, memory, klineStore);
         // Wire EventBus after container is built
         b.contribute(com.jujin.freeway.ioc.RuntimeHook.class).add("diag.eventbus", new com.jujin.freeway.ioc.RuntimeHook() {
             @Override public void start(com.jujin.freeway.ioc.Container c) {
@@ -150,8 +148,8 @@ public final class DiagnosisModule implements Module2 {
         }
 
         // ── Backtest endpoint ────────────────────────────────
-        var dao = new com.jujin.freeway.agent.data.db.KLineRepository(
-            QuoteModule.h2DataSource());
+        var dao = new com.jujin.freeway.agent.data.db.KlineStore(
+            java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent"));
         var backtest = new BacktestService(graph, dao);
         b.contribute(Route.class)
             .add(Route.get("/api/backtest/{code}", ctx -> {
@@ -317,7 +315,7 @@ public final class DiagnosisModule implements Module2 {
                     ? graph.diagnoseMedium(decode(ctx.pathVar("code")), Market.CN)
                     : graph.diagnose(decode(ctx.pathVar("code")), Market.CN);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
-                diagRepo.save(result, Market.CN);
+                diagStore.save(result, Market.CN);
                 ctx.sendJson(200, result);
             }));
 
@@ -327,7 +325,7 @@ public final class DiagnosisModule implements Module2 {
             var stocks = new com.jujin.freeway.agent.data.WatchlistStore(appDir).load(m);
             int bullish = 0, bearish = 0, total = 0;
             for (String code : stocks) {
-                var h = diagRepo.query(code, 1);
+                var h = diagStore.query(code, 1);
                 if (h.isEmpty()) continue;
                 total++;
                 String dec = (String) h.get(0).get("decision");
@@ -363,7 +361,7 @@ public final class DiagnosisModule implements Module2 {
                 }
             } catch (Exception ignored) {}
             // Latest diagnosis from DB
-            var history = diagRepo.query(code, 1);
+            var history = diagStore.query(code, 1);
             if (!history.isEmpty()) pulse.put("lastDiagnosis", history.get(0));
             ctx.sendJson(200, pulse);
         }));
@@ -378,7 +376,7 @@ public final class DiagnosisModule implements Module2 {
             for (String code : stocks) {
                 try {
                     var q = quote.fetchOne(code, m);
-                    var history = diagRepo.query(code, 1);
+                    var history = diagStore.query(code, 1);
                     var lastDiag = history.isEmpty() ? null : history.get(0);
                     var item = new LinkedHashMap<String, Object>();
                     item.put("code", code);
@@ -413,7 +411,7 @@ public final class DiagnosisModule implements Module2 {
         b.contribute(Route.class).add(Route.get("/api/analysis/latest", ctx -> {
             String date = ctx.queryParam("date");
             LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
-            var results = diagRepo.queryRange(d.minusDays(1), d, 50);
+            var results = diagStore.queryRange(d.minusDays(1), d, 50);
             var summary = new LinkedHashMap<String, Object>();
             long buys = results.stream().filter(r -> "BUY".equals(r.get("decision")) || "OVERWEIGHT".equals(r.get("decision"))).count();
             long sells = results.stream().filter(r -> "SELL".equals(r.get("decision")) || "UNDERWEIGHT".equals(r.get("decision"))).count();
@@ -476,7 +474,7 @@ public final class DiagnosisModule implements Module2 {
         b.contribute(Route.class).add(Route.get("/api/analysis/latest.md", ctx -> {
             String date = ctx.queryParam("date");
             LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
-            var results = diagRepo.queryRange(d.minusDays(1), d, 20);
+            var results = diagStore.queryRange(d.minusDays(1), d, 20);
             var sb = new StringBuilder("# 诊股日报 ").append(d).append("\n\n");
             sb.append("| 代码 | 决策 | 置信度 | 仓位 |\n|---|---|---|---|\n");
             for (var r : results)
@@ -506,7 +504,7 @@ public final class DiagnosisModule implements Module2 {
             var result = "light".equals(mode) ? graph.diagnoseLight(code, market)
                 : "medium".equals(mode) ? graph.diagnoseMedium(code, market)
                 : graph.diagnose(code, market);
-            diagRepo.save(result, market);
+            diagStore.save(result, market);
             ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
                 "confidence", result.confidence(), "position", result.position()));
         }));
@@ -546,7 +544,7 @@ public final class DiagnosisModule implements Module2 {
             h.put("llm", ready ? "configured" : "disabled");
             h.put("llm_base_url", baseUrl);
             h.put("db", "h2");
-            try { diagRepo.query("600519", 1); h.put("db_status", "ok"); }
+            try { diagStore.query("600519", 1); h.put("db_status", "ok"); }
             catch (Exception e) { h.put("db_status", e.getMessage()); }
             h.put("datasource_health", dataSource.healthCheck());
             h.put("diagnosis_count", diagCount);
@@ -580,7 +578,7 @@ public final class DiagnosisModule implements Module2 {
             try { new com.jujin.freeway.agent.data.TencentQuoteClient().fetchOne("AAPL", Market.US);
                 checks.put("tencent_us", "ok"); } catch (Exception e) { checks.put("tencent_us", e.getMessage()); }
             // H2 DB
-            try { diagRepo.query("600519", 1); checks.put("h2_db", "ok"); }
+            try { diagStore.query("600519", 1); checks.put("h2_db", "ok"); }
             catch (Exception e) { checks.put("h2_db", e.getMessage()); }
             // East Money news
             try { new com.jujin.freeway.agent.data.NewsClient().fetch("600519", "贵州茅台", Market.CN);
@@ -597,7 +595,7 @@ public final class DiagnosisModule implements Module2 {
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
             LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(30);
             LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
-            var all = diagRepo.queryRange(f, t, 200);
+            var all = diagStore.queryRange(f, t, 200);
             if (decision != null) {
                 all = all.stream().filter(r -> decision.equalsIgnoreCase((String)r.get("decision"))).toList();
             }
@@ -615,7 +613,7 @@ public final class DiagnosisModule implements Module2 {
             LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
             var export = new ArrayList<Map<String, Object>>();
             for (var code : new com.jujin.freeway.agent.data.WatchlistStore(appDir).load(Market.CN)) {
-                var rows = diagRepo.query(code, 5);
+                var rows = diagStore.query(code, 5);
                 for (var r : rows) {
                     r.put("code", code);
                     export.add(new LinkedHashMap<>(r));
@@ -629,7 +627,7 @@ public final class DiagnosisModule implements Module2 {
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
             LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(30);
             LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
-            var rows = diagRepo.queryRange(f, t, 200);
+            var rows = diagStore.queryRange(f, t, 200);
             StringBuilder csv = new StringBuilder("code,date,decision,confidence,position\n");
             for (var r : rows)
                 csv.append(r.get("code")).append(",").append(r.get("date")).append(",")
@@ -641,13 +639,13 @@ public final class DiagnosisModule implements Module2 {
         // ── History endpoints ────────────────────────────────
         b.contribute(Route.class).add(Route.get("/api/analysis/{code}/history", ctx -> {
             String code = decode(ctx.pathVar("code"));
-            ctx.sendJson(200, diagRepo.query(code, 10));
+            ctx.sendJson(200, diagStore.query(code, 10));
         }));
         b.contribute(Route.class).add(Route.get("/api/analysis/history", ctx -> {
             String from = ctx.queryParam("from"); String to = ctx.queryParam("to");
             LocalDate f = from != null ? LocalDate.parse(from) : LocalDate.now().minusDays(7);
             LocalDate t = to != null ? LocalDate.parse(to) : LocalDate.now();
-            ctx.sendJson(200, diagRepo.queryRange(f, t, 50));
+            ctx.sendJson(200, diagStore.queryRange(f, t, 50));
         }));
 
         // ── US stock diagnosis ────────────────────────────────
@@ -661,7 +659,7 @@ public final class DiagnosisModule implements Module2 {
                     ? graph.diagnoseMedium(decode(ctx.pathVar("ticker")), Market.US)
                     : graph.diagnose(decode(ctx.pathVar("ticker")), Market.US);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
-                diagRepo.save(result, Market.US);
+                diagStore.save(result, Market.US);
                 ctx.sendJson(200, result);
             }));
 
@@ -676,7 +674,7 @@ public final class DiagnosisModule implements Module2 {
                     ? graph.diagnoseMedium(decode(ctx.pathVar("code")), Market.HK)
                     : graph.diagnose(decode(ctx.pathVar("code")), Market.HK);
                 diagCount++; totalElapsed += System.currentTimeMillis() - t0;
-                diagRepo.save(result, Market.HK);
+                diagStore.save(result, Market.HK);
                 ctx.sendJson(200, result);
             }));
     }

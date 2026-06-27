@@ -3,13 +3,10 @@ package com.jujin.freeway.agent.data;
 import static com.jujin.freeway.agent.data.DataUtils.intParam;
 
 import com.jujin.freeway.agent.data.db.DataCollector;
-import com.jujin.freeway.agent.data.db.KLineRepository;
 import com.jujin.freeway.agent.data.screener.MaGoldenCrossScreener;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 
-import org.h2.jdbcx.JdbcDataSource;
-import javax.sql.DataSource;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -26,20 +23,20 @@ public final class QuoteModule implements Module2 {
     @Override
     public void bind(Binder b) {
         // ── IoC bindings (used by RuntimeHook) ────────────────
+        var appDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
+        var klineStore = new com.jujin.freeway.agent.data.db.KlineStore(appDir);
         b.bind(MootdxClient.class).to(MootdxClient.class);
-        b.bind(DataSource.class).to(c -> h2DataSource());
-        b.bind(KLineRepository.class).to(c ->
-            new KLineRepository(c.get(DataSource.class)));
+        b.bind(com.jujin.freeway.agent.data.db.KlineStore.class).to(c -> klineStore);
         b.bind(DataCollector.class).to(c ->
             new DataCollector(c.get(MootdxClient.class),
-                c.get(KLineRepository.class), WATCHLIST,
+                c.get(com.jujin.freeway.agent.data.db.KlineStore.class), WATCHLIST,
                 c.get(com.jujin.freeway.ioc.EventBus.class)));
         b.bind(MaGoldenCrossScreener.class).to(c ->
             new MaGoldenCrossScreener(new BaiduKLineClient()));
 
         // ── Local services for route handlers ────────────────
         var svc = new QuoteServiceImpl(new TencentQuoteClient(), new MootdxClient());
-        var dao = new KLineRepository(h2DataSource());
+        var dao = new com.jujin.freeway.agent.data.db.KlineStore(appDir);
         var screener = new MaGoldenCrossScreener(new BaiduKLineClient());
         var collector = new DataCollector(new MootdxClient(), dao, WATCHLIST);
 
@@ -108,7 +105,7 @@ public final class QuoteModule implements Module2 {
         b.contribute(Route.class)
             .add(Route.get("/api/data/stats", ctx -> {
                 ctx.sendJson(200, Map.of("moutaiBars", dao.count("600519"),
-                    "dbPath", System.getProperty("user.home") + "/.freeway-agent/stockdb.mv.db"));
+                    "storePath", System.getProperty("user.home") + "/.freeway-agent/kline/"));
             }));
 
         // ── Runtime: warm up mootdx + collect K-line ─────────
@@ -125,13 +122,4 @@ public final class QuoteModule implements Module2 {
         });
     }
 
-    public static DataSource h2DataSource() {
-        Path dbDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
-        try { java.nio.file.Files.createDirectories(dbDir); } catch (IOException ignored) {}
-        var ds = new JdbcDataSource();
-        ds.setURL("jdbc:h2:file:" + dbDir.resolve("stockdb").toAbsolutePath()
-            + ";DB_CLOSE_DELAY=-1;MODE=PostgreSQL");
-        ds.setUser("sa"); ds.setPassword("");
-        return ds;
-    }
 }

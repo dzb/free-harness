@@ -1,7 +1,7 @@
 package com.jujin.freeway.agent.data;
 
 import com.jujin.freeway.agent.data.db.DataCollector;
-import com.jujin.freeway.agent.data.db.KLineRepository;
+import com.jujin.freeway.agent.data.db.KlineStore;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 
@@ -24,7 +24,7 @@ public final class SchedulerModule implements Module2 {
         // ── Data freshness endpoint ────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/data/freshness", ctx -> {
-                var repo = new KLineRepository(QuoteModule.h2DataSource());
+                var repo = new KlineStore(java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent"));
                 var lastDate = repo.latestDate("600519");
                 boolean fresh = lastDate.map(d ->
                     !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);

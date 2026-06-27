@@ -53,7 +53,7 @@ public final class DiagnosisGraph {
     private final HkQuoteClient hkQuote;
     private final HkKLineClient hkKLine;
     private final DiagnosisMemory memory;
-    private final com.jujin.freeway.agent.data.db.KLineRepository klineRepo;
+    private final com.jujin.freeway.agent.data.db.KlineStore klineRepo;
     private final com.jujin.freeway.agent.data.spi.DataSource dataSource;
     private volatile java.util.List<com.jujin.freeway.agent.data.model.DataItem> lastDataItems;
     private volatile EventBus eventBus;
@@ -67,7 +67,7 @@ public final class DiagnosisGraph {
                           com.jujin.freeway.agent.data.spi.DataSource dataSource,
                           QuoteService quoteService, BaiduKLineClient baiduKLine,
                           NewsClient newsClient, FundFlowClient fundFlowClient,
-                          DiagnosisMemory memory, com.jujin.freeway.agent.data.db.KLineRepository klineRepo) {
+                          DiagnosisMemory memory, com.jujin.freeway.agent.data.db.KlineStore klineRepo) {
         this(fastLlm, deepLlm, quoteService, baiduKLine, newsClient, fundFlowClient,
             new UsQuoteClient(), new UsKLineClient(),
             new HkQuoteClient(), new HkKLineClient(), memory, klineRepo, dataSource);
@@ -79,7 +79,7 @@ public final class DiagnosisGraph {
                           UsQuoteClient usQuote, UsKLineClient usKLine,
                           HkQuoteClient hkQuote, HkKLineClient hkKLine,
                           DiagnosisMemory memory,
-                          com.jujin.freeway.agent.data.db.KLineRepository klineRepo,
+                          com.jujin.freeway.agent.data.db.KlineStore klineRepo,
                           com.jujin.freeway.agent.data.spi.DataSource dataSource) {
         this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
@@ -582,7 +582,7 @@ public final class DiagnosisGraph {
                 GlobalQuote q = quoteService.snapshot(code);
                 name = q.name();
                 // Use H2 DB K-line (faster, consistent with backtest)
-                List<MootdxClient.KLineEntry> bars = klineRepo.query(code,
+                List<? extends KLineBar> bars = klineRepo.query(code,
                     LocalDate.now().minusDays(60), LocalDate.now());
                 var cnCtx = new StringBuilder()
                     .append("股票: ").append(name).append(" (").append(code).append(")\n")
@@ -592,7 +592,7 @@ public final class DiagnosisGraph {
                 if (q.pb() != null) cnCtx.append("PB: ").append(q.pb()).append("\n");
                 if (q.totalValue() != null) cnCtx.append("总市值(亿): ").append(q.totalValue()).append("\n");
                 cnCtx.append("\n最近60日K线(日期,开,高,低,收,量):\n")
-                    .append(formatKLineEntries(bars));
+                    .append(formatKLineBars(bars));
                 dataCtx = cnCtx.toString();
                 ctx.put("bars", bars);
             }
@@ -1313,7 +1313,7 @@ public final class DiagnosisGraph {
         return sb.toString();
     }
 
-    private static String formatKLineEntries(List<MootdxClient.KLineEntry> bars) {
+    private static String formatKLineBars(List<? extends KLineBar> bars) {
         StringBuilder sb = new StringBuilder();
         int n = Math.min(bars.size(), 60);
         for (int i = Math.max(0, bars.size() - n); i < bars.size(); i++) {

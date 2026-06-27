@@ -1,7 +1,7 @@
 package com.jujin.freeway.agent.data.adapter;
 
 import com.jujin.freeway.agent.data.*;
-import com.jujin.freeway.agent.data.db.KLineRepository;
+import com.jujin.freeway.agent.data.db.KlineStore;
 import com.jujin.freeway.agent.data.model.*;
 import com.jujin.freeway.agent.data.spi.SourceAdapter;
 
@@ -12,10 +12,10 @@ import java.util.*;
 /** Fetches CN K-line from local H2 database. */
 public final class DbKLineAdapter implements SourceAdapter {
 
-    private final KLineRepository repo;
+    private final KlineStore repo;
 
     public DbKLineAdapter() {
-        this.repo = new KLineRepository(QuoteModule.h2DataSource());
+        this.repo = new KlineStore(java.nio.file.Path.of(System.getProperty("user.home"), ".freeway-agent"));
     }
 
     @Override public String name() { return "db-kline"; }

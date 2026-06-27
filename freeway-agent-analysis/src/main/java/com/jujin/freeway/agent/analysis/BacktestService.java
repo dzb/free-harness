@@ -1,7 +1,7 @@
 package com.jujin.freeway.agent.analysis;
 
 import com.jujin.freeway.agent.data.*;
-import com.jujin.freeway.agent.data.db.KLineRepository;
+import com.jujin.freeway.agent.data.db.KlineStore;
 import com.jujin.freeway.agent.analysis.DiagnosisResult.Decision;
 
 import java.math.BigDecimal;
@@ -22,11 +22,11 @@ public final class BacktestService {
     private static final int FORWARD_DAYS = 5;
 
     private final DiagnosisGraph diagnosisGraph;
-    private final KLineRepository klineRepo;
+    private final KlineStore klineStore;
 
-    public BacktestService(DiagnosisGraph diagnosisGraph, KLineRepository klineRepo) {
+    public BacktestService(DiagnosisGraph diagnosisGraph, KlineStore klineStore) {
         this.diagnosisGraph = diagnosisGraph;
-        this.klineRepo = klineRepo;
+        this.klineStore = klineStore;
     }
 
     /** A single backtest result. */
@@ -56,14 +56,14 @@ public final class BacktestService {
         Map<Decision, Integer> decTotal = new EnumMap<>(Decision.class);
 
         // Get all available K-line bars for this stock
-        var allBars = klineRepo.query(code, from.minusDays(LOOKBACK_DAYS), to.plusDays(FORWARD_DAYS), market);
+        var allBars = klineStore.query(code, market, from.minusDays(LOOKBACK_DAYS), to.plusDays(FORWARD_DAYS));
         if (allBars.isEmpty()) {
             LOG.warn("No K-line data for {} in range {}-{}", code, from, to);
             return new BacktestStats(0, 0, 0, 0, 0, 0, 0, Map.of(), Map.of(), List.of());
         }
 
         // Build date→price index
-        var priceIndex = new LinkedHashMap<LocalDate, MootdxClient.KLineEntry>();
+        var priceIndex = new LinkedHashMap<LocalDate, KLineBar>();
         for (var bar : allBars) priceIndex.put(bar.date(), bar);
         var dates = new ArrayList<>(priceIndex.keySet());
 

@@ -21,15 +21,15 @@ public final class DataCollector {
     private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
 
     private final MootdxClient mootdx;
-    private final KLineRepository repo;
+    private final KlineStore repo;
     private final Set<String> watchlist;
     private final EventBus eventBus;
 
-    public DataCollector(MootdxClient mootdx, KLineRepository repo, Set<String> watchlist) {
+    public DataCollector(MootdxClient mootdx, KlineStore repo, Set<String> watchlist) {
         this(mootdx, repo, watchlist, null);
     }
 
-    public DataCollector(MootdxClient mootdx, KLineRepository repo, Set<String> watchlist, EventBus eventBus) {
+    public DataCollector(MootdxClient mootdx, KlineStore repo, Set<String> watchlist, EventBus eventBus) {
         this.mootdx = Objects.requireNonNull(mootdx, "mootdx");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.watchlist = new HashSet<>(watchlist);
