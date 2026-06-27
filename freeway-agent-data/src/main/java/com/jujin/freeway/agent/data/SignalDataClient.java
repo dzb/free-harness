@@ -109,9 +109,9 @@ public final class SignalDataClient {
         for (int i = 0; i < Math.min(data.size(), 3); i++) {
             JsonObject item = data.getObject(i);
             if (item == null) continue;
-            BigDecimal eps = item.getBigDecimal("NET_PROFIT_FPS");
-            BigDecimal pe = item.getBigDecimal("PE");
-            BigDecimal peg = item.getBigDecimal("PEG");
+            BigDecimal eps = toBd(item.get("NET_PROFIT_FPS"));
+            BigDecimal pe = toBd(item.get("PE"));
+            BigDecimal peg = toBd(item.get("PEG"));
             Integer count = item.getInt("RATING_ORG_NUM");
             items.add(new ConsensusEps(
                 count != null ? count : 0,
@@ -156,7 +156,8 @@ public final class SignalDataClient {
             if (item == null) continue;
             blocks.add(new ConceptBlock(
                 item.getString("f14"),
-                new BigDecimal(String.valueOf(item.getDouble("f3", 0) / 100)),
+                new BigDecimal(String.valueOf(
+                    (item.get("f3") instanceof Number n ? n.doubleValue() : 0) / 100)),
                 item.getInt("f104") != null ? item.getInt("f104") : 0,
                 item.getString("f128")));
         }
@@ -200,5 +201,10 @@ public final class SignalDataClient {
               .append(String.format("%+.2f%%", b.changePct())).append("\n");
         }
         return sb.toString();
+    }
+
+    private static BigDecimal toBd(Object v) {
+        if (v == null) return null;
+        try { return new BigDecimal(v.toString()); } catch (NumberFormatException e) { return null; }
     }
 }
