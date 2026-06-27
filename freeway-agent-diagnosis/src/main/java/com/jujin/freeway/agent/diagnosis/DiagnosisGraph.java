@@ -629,8 +629,10 @@ public final class DiagnosisGraph {
                 try { allItems.addAll(dataSource.fetch(topic, code, market)); } catch (Exception ignored) {}
             }
             // Multi-period K-line: weekly + monthly for deeper technical analysis
-            try { allItems.addAll(dataSource.fetch(DataTopic.WEEKLY_KLINE, code, market)); } catch (Exception ignored) {}
-            try { allItems.addAll(dataSource.fetch(DataTopic.MONTHLY_KLINE, code, market)); } catch (Exception ignored) {}
+            try { allItems.addAll(dataSource.fetch(
+                com.jujin.freeway.agent.data.model.DataTopic.WEEKLY_KLINE, code, market)); } catch (Exception ignored) {}
+            try { allItems.addAll(dataSource.fetch(
+                com.jujin.freeway.agent.data.model.DataTopic.MONTHLY_KLINE, code, market)); } catch (Exception ignored) {}
             ctx.put("dataItems", allItems);
             LOG.info("DataSource fetched {} items across {} topics", allItems.size(),
                 java.util.Arrays.stream(com.jujin.freeway.agent.data.model.DataTopic.values())
