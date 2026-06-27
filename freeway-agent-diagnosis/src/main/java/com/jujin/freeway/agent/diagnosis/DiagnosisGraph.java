@@ -589,59 +589,7 @@ public final class DiagnosisGraph {
             } catch (Exception e) {
                 ctx.put("newsText", "暂无相关新闻。");
             }
-            // Fetch financial statements for all markets
-            try {
-                var fins = fundamentalsClient.fetch(code, market);
-                ctx.put("finData", FundamentalsClient.format(fins));
-            } catch (Exception e) { ctx.put("finData", ""); }
-
-            if (market == Market.CN) {
-                try {
-                    var hotStocks = signalDataClient.fetchHotStocks();
-                    ctx.put("hotStocksData", SignalDataClient.formatHotStocks(hotStocks));
-                } catch (Exception e) { ctx.put("hotStocksData", ""); }
-                try {
-                    var indRank = signalDataClient.fetchIndustryRanking();
-                    ctx.put("industryRanking", SignalDataClient.formatIndustryRanking(indRank));
-                } catch (Exception e) { ctx.put("industryRanking", ""); }
-                try {
-                    var guba = newsClient.fetchGuba(code, name);
-                    ctx.put("gubaData", NewsClient.formatGuba(guba));
-                } catch (Exception e) { ctx.put("gubaData", ""); }
-                try {
-                    var ff = fundFlowClient.fetch(code);
-                    var nb = fundFlowClient.fetchNorthboundNet();
-                    ctx.put("fundFlowData", FundFlowClient.format(ff, nb));
-                } catch (Exception e) {
-                    ctx.put("fundFlowData", "资金流向数据暂不可用。");
-                }
-                // P3: Dragon Tiger Board + Consensus + Concept blocks
-                try {
-                    var lhb = signalDataClient.fetchDragonTigerBoard(code, 30);
-                    ctx.put("dragonTigerData", SignalDataClient.formatDragonTiger(lhb));
-                } catch (Exception e) { ctx.put("dragonTigerData", ""); }
-                try {
-                    var eps = signalDataClient.fetchConsensus(code);
-                    ctx.put("consensusData", SignalDataClient.formatConsensus(eps));
-                } catch (Exception e) { ctx.put("consensusData", ""); }
-                try {
-                    var blocks = signalDataClient.fetchConceptBlocks(code);
-                    ctx.put("conceptData", SignalDataClient.formatBlocks(blocks));
-                } catch (Exception e) { ctx.put("conceptData", ""); }
-                // Enrich dataContext with signal data for analysts
-                StringBuilder enriched = new StringBuilder(dataCtx);
-                String sig = ctx.getAs("consensusData");
-                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
-                sig = ctx.getAs("dragonTigerData");
-                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
-                sig = ctx.getAs("conceptData");
-                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
-                sig = ctx.getAs("industryRanking");
-                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
-                sig = ctx.getAs("finData");
-                if (sig != null && !sig.isBlank()) enriched.append("\n").append(sig);
-                dataCtx = enriched.toString();
-            }
+            // DataSource handles signal/financial data (P4). Keep only legacy fallbacks here.
             // Token budget: truncate news if context exceeds model limits
             String newsText = ctx.getAs("newsText");
             int ctxTokens = TokenCounter.estimate(dataCtx + (newsText != null ? newsText : ""));
