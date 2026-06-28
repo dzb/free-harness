@@ -26,6 +26,7 @@ import java.util.Map;
              Fa.Compare.class, Fa.Sentiment.class, Fa.Alerts.class,
              Fa.Collect.class, Fa.Pulse.class, Fa.Dag.class,
              Fa.DataFeed.class, Fa.Status.class, Fa.Metrics.class,
+             Fa.Memory.class, Fa.History.class, Fa.ReRun.class,
              CommandLine.HelpCommand.class
          },
          mixinStandardHelpOptions = true)
@@ -426,6 +427,125 @@ public class Fa implements Runnable {
         }
     }
 
+    // ── Memory ─────────────────────────────────────────────
+
+    @Command(name = "memory", aliases = "mem", description = "记忆与反思管理",
+             subcommands = {Memory.List.class, Memory.Show.class, Memory.Reflect.class, Memory.Delete.class})
+    static class Memory implements Runnable {
+        @Override public void run() { CommandLine.usage(this, System.out); }
+
+        @Command(name = "list", aliases = "l", description = "列出所有记忆条目")
+        static class List implements Runnable {
+            @Override public void run() {
+                String json = get("/memory");
+                if (json == null) return;
+                var entries = extractArray(json, "entries");
+                if (entries.isEmpty()) { println(YELLOW + "无记忆条目" + RESET); return; }
+                println(CYAN + BOLD + "━━━ 记忆条目 (" + extractStr(json, "count") + ") ━━━" + RESET);
+                for (String e : entries) {
+                    String c = extractStr(e, "ticker"), d = extractStr(e, "date");
+                    String dec = extractStr(e, "decision"), conf = extractStr(e, "confidence");
+                    String pending = extractStr(e, "pending");
+                    String rr = extractStr(e, "rawReturn");
+                    String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+                    String tag = "true".equals(pending) ? YELLOW + " [待反思]" + RESET : "";
+                    println("  " + c + "  " + d + "  " + color + dec + RESET + "  " + conf + "%"
+                        + (!rr.isEmpty() ? "  收益:" + rr : "") + tag);
+                }
+            }
+        }
+
+        @Command(name = "show", aliases = "s", description = "查看单条记忆")
+        static class Show implements Runnable {
+            @CommandLine.Parameters(paramLabel = "CODE") String code;
+            @Override public void run() {
+                String json = get("/memory/" + code);
+                if (json == null) return;
+                if (json.contains("\"error\"")) { err(json); return; }
+                println(GREEN + BOLD + "━━━ 记忆: " + attr(json, "ticker") + " ━━━" + RESET);
+                println("日期:     " + attr(json, "date"));
+                println("决策:     " + attr(json, "decision") + "  置信度: " + attr(json, "confidence") + "%  仓位: " + attr(json, "position") + "%");
+                String pending = attr(json, "pending");
+                if ("true".equals(pending)) println(YELLOW + "状态:     待反思中" + RESET);
+                String rr = attr(json, "rawReturn");
+                if (!rr.isEmpty()) println("收益:     " + rr + "  α收益: " + attr(json, "alphaReturn") + "  持有: " + attr(json, "holdingDays") + "天");
+                String rfl = attr(json, "reflection");
+                if (!rfl.isEmpty()) {
+                    println(BOLD + "反思:" + RESET);
+                    printWrapped(rfl, 80, "  ");
+                }
+                println(BOLD + "推理:" + RESET);
+                printWrapped(attr(json, "reasoning"), 80, "  ");
+            }
+        }
+
+        @Command(name = "reflect", aliases = "r", description = "触发反思")
+        static class Reflect implements Runnable {
+            @CommandLine.Parameters(paramLabel = "CODE") String code;
+            @CommandLine.Option(names = {"-m", "--market"}, description = "市场 CN/US/HK")
+            String market;
+            @Override public void run() {
+                String q = market != null ? "?market=" + market : "";
+                String json = get("/memory/" + code + "/reflect" + q, "POST");
+                if (json == null) return;
+                if (json.contains("\"error\"")) { err(json); return; }
+                println(GREEN + "反思完成: " + attr(json, "rawReturn") + "  α:" + attr(json, "alphaReturn") + RESET);
+                println("反思内容:");
+                printWrapped(attr(json, "reflection"), 80, "  ");
+            }
+        }
+
+        @Command(name = "delete", aliases = "d", description = "删除记忆条目")
+        static class Delete implements Runnable {
+            @CommandLine.Parameters(paramLabel = "CODE") String code;
+            @Override public void run() {
+                String json = get("/memory/" + code, "DELETE");
+                if (json == null) return;
+                if (json.contains("\"error\"")) { err(json); return; }
+                println(GREEN + "已删除: " + code + RESET);
+            }
+        }
+    }
+
+    // ── History ─────────────────────────────────────────────
+
+    @Command(name = "history", aliases = "hist", description = "诊股历史")
+    static class History implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE") String code;
+        @CommandLine.Option(names = {"-l", "--limit"}, description = "条数 (默认 10)")
+        int limit = 10;
+        @Override public void run() {
+            String json = get("/analysis/" + code + "/history?limit=" + limit);
+            if (json == null) return;
+            var entries = extractArray(json, null);
+            if (entries.isEmpty()) { println(YELLOW + "无历史记录" + RESET); return; }
+            println(CYAN + BOLD + "━━━ " + code + " 诊股历史 ━━━" + RESET);
+            for (String e : entries) {
+                String d = extractStr(e, "date"), dec = extractStr(e, "decision");
+                String conf = extractStr(e, "confidence"), pos = extractStr(e, "position");
+                String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+                println("  " + d + "  " + color + dec + RESET + "  " + conf + "%  " + pos + "%");
+            }
+        }
+    }
+
+    // ── ReRun ───────────────────────────────────────────────
+
+    @Command(name = "rerun", description = "重新诊股")
+    static class ReRun implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE") String code;
+        @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
+        String mode;
+        @Override public void run() {
+            String q = mode != null ? "?mode=" + mode : "";
+            String json = get("/analysis/" + code + "/rerun" + q, "POST");
+            if (json == null) return;
+            if (json.contains("\"error\"")) { err(json); return; }
+            println(GREEN + "重新诊股完成: " + attr(json, "rerun") + " → " + attr(json, "decision")
+                + "  " + attr(json, "confidence") + "%  仓位:" + attr(json, "position") + "%" + RESET);
+        }
+    }
+
     // ── Shared ─────────────────────────────────────────────
 
     static String get(String path) { return get(path, "GET", 180_000); }
@@ -435,6 +555,7 @@ public class Fa implements Runnable {
             var req = HttpRequest.newBuilder().uri(URI.create(apiBase + path))
                 .timeout(Duration.ofMillis(timeout));
             if ("POST".equals(method)) req = req.POST(HttpRequest.BodyPublishers.noBody());
+            else if ("DELETE".equals(method)) req = req.DELETE();
             else req = req.GET();
             var resp = HTTP.send(req.build(), HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() == 503) {
