@@ -7,6 +7,8 @@ import java.net.http.HttpClient;
 import java.nio.charset.Charset;
 import java.time.Duration;
 import java.util.regex.Pattern;
+import java.math.BigDecimal;
+import java.util.List;
 
 /** Shared constants and helpers used across data-layer clients and modules. */
 public final class DataUtils {
@@ -58,6 +60,25 @@ public final class DataUtils {
         String v = ctx.queryParam(name);
         if (v == null || v.isBlank()) return def;
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return def; }
+    }
+
+    // ── Shared formatting ─────────────────────────────
+
+    /** Format last N K-line bars as a text block for LLM prompt context. */
+    public static String formatKlineBars(List<? extends KLineBar> bars,
+                                          String label, String source, int limit) {
+        var sb = new StringBuilder(label + " (最近" + Math.min(bars.size(), limit) + "条, 来源: " + source + "):\n");
+        int show = Math.min(bars.size(), limit);
+        for (int i = Math.max(0, bars.size() - show); i < bars.size(); i++)
+            sb.append(bars.get(i).toOhlcvString()).append("\n");
+        return sb.toString();
+    }
+
+    /** Escape a JSON string value — for manual JSONL construction. */
+    public static String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
     }
 
 }

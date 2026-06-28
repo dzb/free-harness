@@ -1,23 +1,35 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.analysis.DiagnosisResult.Decision;
+import com.jujin.agent.data.FundamentalsClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.NewsCache;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.file.Path;
 import java.time.LocalDate;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
- * Runs diagnosis on historical dates using local K-line store,
- * compares against actual forward returns, and computes aggregate statistics.
- *
- * <p>Limitation: uses current data for diagnosis, not the data as-of the
- * historical date. Results should be treated as approximate.
+ * Runs diagnosis as-of each historical date, using only data available
+ * up to that point. Requires {@link AnalyseGraph#diagnoseWithDate}.
  */
 public final class BacktestService {
 
@@ -27,110 +39,114 @@ public final class BacktestService {
 
     private final AnalyseGraph diagnosisGraph;
     private final KlineStore klineStore;
+    private final FundamentalsClient fundClient;
+    private final NewsClient newsClient;
 
-    public BacktestService(AnalyseGraph diagnosisGraph, KlineStore klineStore) {
+    public BacktestService(AnalyseGraph diagnosisGraph, KlineStore klineStore,
+                           FundamentalsClient fundClient, NewsClient newsClient) {
         this.diagnosisGraph = diagnosisGraph;
         this.klineStore = klineStore;
+        this.fundClient = fundClient;
+        this.newsClient = newsClient;
     }
 
-    /** A single backtest result. */
     public record BacktestResult(
         LocalDate date, Decision decision, int confidence, int position,
         BigDecimal entryPrice, BigDecimal exitPrice, BigDecimal returnPct, boolean win
     ) {}
 
-    /** Aggregate statistics for a backtest run. */
     public record BacktestStats(
         int totalRuns, int wins, int losses, double winRate,
         double avgReturn, double avgWinReturn, double avgLossReturn,
-        Map<Decision, Long> decisionCounts, Map<Decision, Double> decisionWinRates,
         List<BacktestResult> results
     ) {}
 
-    /**
-     * Run backtest for a stock over a date range.
-     * For each trading day in the range, runs diagnosis using only data
-     * available as-of that date, then checks forward return.
-     */
     public BacktestStats run(String code, Market market, LocalDate from, LocalDate to) {
+        // Pre-fetch and cache fundamentals/news for the date range
+        var appDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
+        var fundCache = new FundamentalsCache(appDir);
+        var newsCacher = new NewsCache(appDir);
+        try {
+            var fi = fundClient.fetch(code, market);
+            if (!fi.isEmpty()) fundCache.append(code, fi);
+        } catch (Exception ignored) {}
+        // Collect latest news to seed the cache (for subsequent backtest dates)
+        try {
+            var articles = newsClient.fetch(code, "", market);
+            if (!articles.isEmpty()) {
+                newsCacher.append(code, articles, to);
+                LOG.info("Backtest: seeded {} news articles for {}", articles.size(), code);
+            }
+        } catch (Exception e) {
+            LOG.warn("Backtest news cache seed failed: {}", e.getMessage());
+        }
+
+        // Get all available K-line trading days in range + buffer
+        var allBars = klineStore.query(code, market, from, to.plusDays(FORWARD_DAYS));
+        if (allBars.isEmpty()) {
+            LOG.warn("No K-line data for {} in range {}-{}", code, from, to);
+            return new BacktestStats(0, 0, 0, 0, 0, 0, 0, List.of());
+        }
+        var priceIndex = new LinkedHashMap<LocalDate, KLineBar>();
+        for (var bar : allBars) priceIndex.put(bar.date(), bar);
+        var tradingDays = new ArrayList<>(priceIndex.keySet());
+
         List<BacktestResult> results = new ArrayList<>();
         int total = 0, wins = 0, losses = 0;
         double sumReturn = 0, sumWin = 0, sumLoss = 0;
-        Map<Decision, Integer> decWins = new EnumMap<>(Decision.class);
-        Map<Decision, Integer> decTotal = new EnumMap<>(Decision.class);
 
-        // Get all available K-line bars for this stock
-        var allBars = klineStore.query(code, market, from.minusDays(LOOKBACK_DAYS), to.plusDays(FORWARD_DAYS));
-        if (allBars.isEmpty()) {
-            LOG.warn("No K-line data for {} in range {}-{}", code, from, to);
-            return new BacktestStats(0, 0, 0, 0, 0, 0, 0, Map.of(), Map.of(), List.of());
-        }
-
-        // Build date→price index
-        var priceIndex = new LinkedHashMap<LocalDate, KLineBar>();
-        for (var bar : allBars) priceIndex.put(bar.date(), bar);
-        var dates = new ArrayList<>(priceIndex.keySet());
-
-        for (int i = 0; i < dates.size(); i++) {
-            LocalDate date = dates.get(i);
+        for (int i = 0; i < tradingDays.size(); i++) {
+            LocalDate date = tradingDays.get(i);
             if (date.isBefore(from) || date.isAfter(to)) continue;
 
-            // Find forward bar
-            int fwdIdx = Math.min(i + FORWARD_DAYS, dates.size() - 1);
+            // Need enough future trading days for forward check
+            int fwdIdx = i + FORWARD_DAYS;
+            if (fwdIdx >= tradingDays.size()) continue;
+
             var entryBar = priceIndex.get(date);
-            var exitBar = priceIndex.get(dates.get(fwdIdx));
+            var exitBar = priceIndex.get(tradingDays.get(fwdIdx));
             if (entryBar == null || exitBar == null) continue;
 
+            // Run diagnosis as-of this date
+            DiagnosisResult signal;
             try {
-                // Run diagnosis with historical context
-                var result = diagnosisGraph.diagnose(code, market);
-                Decision dec = result.decision();
-
-                // Compute forward return
-                BigDecimal entry = entryBar.close();
-                BigDecimal exit = exitBar.close();
-                BigDecimal ret = exit.subtract(entry).divide(entry, 4, RoundingMode.HALF_UP);
-                boolean win = ret.signum() > 0
-                    && (dec == Decision.BUY || dec == Decision.OVERWEIGHT)
-                    || ret.signum() < 0
-                    && (dec == Decision.SELL || dec == Decision.UNDERWEIGHT)
-                    || dec == Decision.HOLD;
-
-                total++;
-                if (win) { wins++; sumWin += ret.doubleValue(); }
-                else { losses++; sumLoss += ret.doubleValue(); }
-                sumReturn += ret.doubleValue();
-
-                decTotal.merge(dec, 1, Integer::sum);
-                if (win) decWins.merge(dec, 1, Integer::sum);
-
-                results.add(new BacktestResult(date, dec, result.confidence().intValue(),
-                    result.position() != null ? result.position().intValue() : 0,
-                    entry, exit, ret.multiply(BigDecimal.valueOf(100)), win));
-
-                LOG.info("Backtest {} {}: {} → {} over {}d → {:+.2f}% (win={})",
-                    code, date, dec, dec, FORWARD_DAYS, ret.doubleValue() * 100, win);
+                signal = diagnosisGraph.diagnoseWithDate(code, market, date);
             } catch (Exception e) {
                 LOG.warn("Backtest failed for {} on {}: {}", code, date, e.getMessage());
+                continue;
             }
-        }
+            Decision dec = signal.decision();
 
-        // Compute decision-level win rates
-        Map<Decision, Double> decWinRates = new LinkedHashMap<>();
-        for (var dec : decTotal.keySet()) {
-            int w = decWins.getOrDefault(dec, 0);
-            int t = decTotal.get(dec);
-            decWinRates.put(dec, t > 0 ? (double) w / t : 0);
+            // Forward return
+            BigDecimal entry = entryBar.close();
+            BigDecimal exit = exitBar.close();
+            BigDecimal ret = exit.subtract(entry).divide(entry, 4, RoundingMode.HALF_UP);
+
+            boolean win;
+            if (dec == Decision.BUY || dec == Decision.OVERWEIGHT) {
+                win = ret.signum() > 0;
+            } else if (dec == Decision.SELL || dec == Decision.UNDERWEIGHT) {
+                win = ret.signum() < 0;
+            } else {
+                win = ret.signum() >= 0; // HOLD — price didn't fall
+            }
+
+            total++;
+            if (win) { wins++; sumWin += ret.doubleValue(); }
+            else { losses++; sumLoss += ret.doubleValue(); }
+            sumReturn += ret.doubleValue();
+
+            results.add(new BacktestResult(date, dec,
+                signal.confidence() != null ? signal.confidence().intValue() : 0,
+                signal.position() != null ? signal.position().intValue() : 0,
+                entry, exit, ret.multiply(BigDecimal.valueOf(100)), win));
         }
-        // Count decision frequencies
-        Map<Decision, Long> decCounts = new LinkedHashMap<>();
-        decTotal.forEach((k, v) -> decCounts.put(k, (long) v));
 
         return new BacktestStats(total, wins, losses,
             total > 0 ? (double) wins / total : 0,
             total > 0 ? sumReturn / total : 0,
             wins > 0 ? sumWin / wins : 0,
             losses > 0 ? sumLoss / losses : 0,
-            decCounts, decWinRates, results);
+            results);
     }
 }

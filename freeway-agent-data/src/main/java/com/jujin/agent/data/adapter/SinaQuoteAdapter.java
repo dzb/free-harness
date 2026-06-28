@@ -11,6 +11,7 @@ import com.jujin.agent.data.spi.SourceAdapter;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.List;
 
 public final class SinaQuoteAdapter implements SourceAdapter {
 
@@ -19,7 +20,6 @@ public final class SinaQuoteAdapter implements SourceAdapter {
     @Override public String name() { return "sina-quote"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.QUOTE); }
     @Override public Set<Market> markets() { return Set.of(Market.US); }
-    @Override public int priority() { return 1; }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {

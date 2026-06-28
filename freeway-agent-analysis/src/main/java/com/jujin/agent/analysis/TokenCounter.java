@@ -12,12 +12,6 @@ package com.jujin.agent.analysis;
  */
 public final class TokenCounter {
 
-    /** Default max context tokens (conservative for 128K models). */
-    public static final int DEFAULT_MAX_TOKENS = 64000;
-
-    /** Max news article chars to include. */
-    public static final int MAX_NEWS_CHARS = 2000;
-
     private TokenCounter() {}
 
     /** Estimate token count for a text. */
@@ -34,17 +28,5 @@ public final class TokenCounter {
             else tokens += 1.0;
         }
         return (int) Math.ceil(tokens);
-    }
-
-    /** Truncate news text to fit within token budget, keeping headlines. */
-    public static String truncateNews(String newsText, int maxChars) {
-        if (newsText == null || newsText.length() <= maxChars) return newsText;
-        // Keep numbered headlines, truncate summaries
-        StringBuilder sb = new StringBuilder();
-        for (String line : newsText.split("\n")) {
-            if (sb.length() + line.length() > maxChars) break;
-            sb.append(line).append("\n");
-        }
-        return sb.toString();
     }
 }

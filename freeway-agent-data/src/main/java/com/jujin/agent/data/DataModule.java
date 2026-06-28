@@ -53,6 +53,7 @@ public final class DataModule implements Module2 {
         var klineStore = new KlineStore(appDir);
         var newsCache = new com.jujin.agent.data.db.NewsCache(appDir);
         var fundamentalsCache = new com.jujin.agent.data.db.FundamentalsCache(appDir);
+        var fundFlowCache = new com.jujin.agent.data.db.FundFlowCache(appDir);
 
         // ── Adapters — contribute order = fallback priority ──
         var adapters = b.contribute(
@@ -62,15 +63,15 @@ public final class DataModule implements Module2 {
         adapters.add("db-kline", new com.jujin.agent.data.adapter.DbKLineAdapter());
         adapters.add("sina-kline", new com.jujin.agent.data.adapter.SinaKLineAdapter(klineStore));
         adapters.add("yahoo-kline", new com.jujin.agent.data.adapter.YahooKLineAdapter(klineStore));
-        adapters.add("mootdx-kline", new com.jujin.agent.data.adapter.MootdxKLineAdapter());
-        adapters.add("cailian-news", new com.jujin.agent.data.adapter.CailianPressNewsAdapter());
+        adapters.add("mootdx-kline", new com.jujin.agent.data.adapter.MootdxKLineAdapter(klineStore));
+        adapters.add("cailian-news", new com.jujin.agent.data.adapter.CailianPressNewsAdapter(newsCache));
         adapters.add("news-cache", new com.jujin.agent.data.adapter.NewsCacheAdapter());
         adapters.add("fundamentals-cache", new com.jujin.agent.data.adapter.FundamentalsCacheAdapter());
         adapters.add("eastmoney-news", new com.jujin.agent.data.adapter.EastMoneyNewsAdapter(newsCache));
-        adapters.add("xueqiu-sentiment", new com.jujin.agent.data.adapter.XueqiuSentimentAdapter());
-        adapters.add("guba-sentiment", new com.jujin.agent.data.adapter.GubaSentimentAdapter());
+        adapters.add("xueqiu-sentiment", new com.jujin.agent.data.adapter.XueqiuSentimentAdapter(newsCache));
+        adapters.add("guba-sentiment", new com.jujin.agent.data.adapter.GubaSentimentAdapter(newsCache));
         adapters.add("eastmoney-fundamentals", new com.jujin.agent.data.adapter.EastMoneyFundamentalsAdapter(fundamentalsCache));
-        adapters.add("eastmoney-fundflow", new com.jujin.agent.data.adapter.FundFlowAdapter());
+        adapters.add("eastmoney-fundflow", new com.jujin.agent.data.adapter.FundFlowAdapter(fundFlowCache));
         adapters.add("eastmoney-signals", new com.jujin.agent.data.adapter.SignalDataAdapter());
 
         // ═══════════════════════════════════════════════════════

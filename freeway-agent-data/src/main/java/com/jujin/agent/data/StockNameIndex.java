@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.net.URLEncoder;
 
 /**
  * Stock name index for autocomplete and search.
@@ -178,8 +179,6 @@ public final class StockNameIndex {
         }
     }
 
-    private static String escapeJson(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
-    }
+    private static String escapeJson(String s) { return DataUtils.escapeJson(s); }
 
 }

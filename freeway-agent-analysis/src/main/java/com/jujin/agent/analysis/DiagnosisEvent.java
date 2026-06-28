@@ -1,6 +1,11 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.freeway.commons.json.JsonUtils;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -46,11 +51,11 @@ public record DiagnosisEvent(
         m.put("position", r.position() != null ? r.position().toString() : "0");
         return new DiagnosisEvent("", "result", "诊股完成",
             r.decision().name() + " " + r.position().intValue() + "% (" + r.confidence().intValue() + "%)",
-            100, java.util.Collections.unmodifiableMap(m));
+            100, Collections.unmodifiableMap(m));
     }
 
     private static String analystReportsToJson(DiagnosisResult r) {
-        var list = new java.util.ArrayList<Map<String, String>>();
+        var list = new ArrayList<Map<String, String>>();
         for (var ar : r.analystReports()) {
             list.add(Map.of("role", ar.role(), "summary", ar.summary(), "sentiment", ar.sentiment()));
         }

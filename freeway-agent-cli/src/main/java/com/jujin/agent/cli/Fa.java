@@ -1,0 +1,611 @@
+package com.jujin.agent.cli;
+
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.io.PrintStream;
+import java.net.ConnectException;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Command(name = "fa", version = "0.0.1",
+         description = "Freeway Agent CLI — multi-market stock analysis",
+         subcommands = {
+             Fa.Diagnose.class, Fa.Quote.class, Fa.KLine.class,
+             Fa.Indicator.class, Fa.Search.class, Fa.Watchlist.class,
+             Fa.Portfolio.class, Fa.Overview.class, Fa.Screen.class, Fa.Backtest.class,
+             Fa.Compare.class, Fa.Sentiment.class, Fa.Alerts.class,
+             Fa.Collect.class, Fa.Pulse.class, Fa.Dag.class,
+             Fa.DataFeed.class, Fa.Status.class, Fa.Metrics.class,
+             CommandLine.HelpCommand.class
+         },
+         mixinStandardHelpOptions = true)
+public class Fa implements Runnable {
+
+    @CommandLine.Option(names = {"-u", "--url"},
+        description = "API base URL (env: FA_API_URL, default http://localhost:8080/api)")
+    static String apiBase = System.getenv().getOrDefault("FA_API_URL", "http://localhost:8080/api");
+
+    static final HttpClient HTTP = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(10)).build();
+    static final String BOLD = "\033[1m", GREEN = "\033[32m", YELLOW = "\033[33m";
+    static final String RED = "\033[31m", CYAN = "\033[36m", RESET = "\033[0m";
+
+    // ── Market detection ──────────────────────────────────
+
+    static String mkt(String code) {
+        if (code.matches("^0\\d{4}$")) return "HK";
+        if (code.matches("^[A-Za-z]{1,5}$")) return "US";
+        return "CN";
+    }
+    static String qPath(String code) {
+        return switch (mkt(code)) { case "US" -> "/us/quote/" + code; case "HK" -> "/hk/quote/" + code; default -> "/quote/" + code; };
+    }
+    static String kPath(String code, int bars) {
+        return switch (mkt(code)) { case "US" -> "/us/kline/" + code + "?bars=" + bars; case "HK" -> "/hk/kline/" + code + "?range=6mo"; default -> "/quote/" + code + "/kline?bars=" + bars; };
+    }
+    static String aPath(String code, String mode) {
+        String m = switch (mkt(code)) {
+            case "US" -> "/us/analysis/"; case "HK" -> "/hk/analysis/"; default -> "/analysis/";
+        };
+        return m + code + (mode != null ? "?mode=" + mode : "");
+    }
+    static String indPath(String code, String name, int bars) {
+        String m = switch (mkt(code)) { case "US" -> "/us/indicator/"; case "HK" -> "/hk/indicator/"; default -> ""; };
+        return m + code + "/" + name + "?bars=" + bars;
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // Commands
+    // ═══════════════════════════════════════════════════════════
+
+    @Command(name = "diag", aliases = "d", description = "诊断股票")
+    static class Diagnose implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE") String code;
+        @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
+        String mode;
+        @Override public void run() {
+            String json = get(aPath(code, mode));
+            if (json == null) return;
+            if (json.contains("\"error\"")) { err(json); return; }
+            println(BOLD + "━━━ 诊股报告 ━━━" + RESET);
+            println("股票:   " + attr(json, "tickerName") + " (" + attr(json, "ticker") + ")");
+            println("日期:   " + attr(json, "date"));
+            String dec = attr(json, "decision"), conf = attr(json, "confidence"), pos = attr(json, "position");
+            String color = dec.contains("SELL") || dec.contains("UNDERWEIGHT") ? RED
+                : dec.contains("BUY") || dec.contains("OVERWEIGHT") ? GREEN : YELLOW;
+            println("决策:   " + color + BOLD + dec + RESET + "  置信度 " + conf + "%  仓位 " + pos + "%\n");
+            printWrapped(attr(json, "reasoning"), 80, "    ");
+        }
+    }
+
+    @Command(name = "quote", aliases = "q", description = "实时行情（自动识别 CN/US/HK）")
+    static class Quote implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE") String code;
+        @Override public void run() {
+            String json = get(qPath(code));
+            if (json == null) return;
+            if (json.contains("\"error\"")) { err(json); return; }
+            String name = attr(json, "name"), c = attr(json, "code"), m = attr(json, "market");
+            println(GREEN + BOLD + "━━━ " + name + " (" + c + ") [" + m + "]" + RESET);
+            println("现价:   " + attr(json, "curPrice") + "  昨收: " + attr(json, "lastClose"));
+            println("最高:   " + attr(json, "high") + "  最低: " + attr(json, "low"));
+            if (!attr(json, "pe").isEmpty()) println("PE:     " + attr(json, "pe") + "  PB: " + attr(json, "pb"));
+            if (!attr(json, "marketCap").isEmpty()) println("市值:   " + fmtCap(attr(json, "marketCap")));
+            if (!attr(json, "changePct").isEmpty()) println("涨跌:   " + attr(json, "changePct") + "%");
+        }
+    }
+
+    @Command(name = "kline", aliases = "k", description = "K 线数据")
+    static class KLine implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE") String code;
+        @CommandLine.Option(names = {"-b", "--bars"}, description = "条数 (默认 30)")
+        int bars = 30;
+        @Override public void run() {
+            String json = get(kPath(code, bars));
+            if (json == null) return;
+            var items = extractArray(json, null);
+            if (items.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
+            println(CYAN + BOLD + "━━━ " + code + " K线 (最近" + items.size() + "条) ━━━" + RESET);
+            for (String item : items) {
+                String d = attr(item, "date"), o = attr(item, "open"), h = attr(item, "high");
+                String l = attr(item, "low"), c = attr(item, "close");
+                String ch = !o.isEmpty() ? fmtChg(c, o) : "";
+                println("  " + d + "  O:" + pad(o,8) + " H:" + pad(h,8) + " L:" + pad(l,8) + " C:" + pad(c,8) + ch);
+            }
+        }
+    }
+
+    @Command(name = "indicator", aliases = "i", description = "技术指标")
+    static class Indicator implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE") String code;
+        @CommandLine.Option(names = {"-n", "--name"}, description = "macd/rsi/kdj/boll/ma", required = true)
+        String name;
+        @CommandLine.Option(names = {"-b", "--bars"}, description = "周期 (默认 120)")
+        int bars = 120;
+        @Override public void run() {
+            String json = get(indPath(code, name, bars));
+            if (json == null) return;
+            var items = extractArray(json, "data");
+            if (items.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
+            println(CYAN + BOLD + "━━━ " + code + " " + name.toUpperCase() + " ━━━" + RESET);
+            for (String item : items.subList(Math.max(0, items.size()-15), items.size())) {
+                String d = attr(item, "date");
+                String line = "  " + d;
+                // Print all numeric fields
+                for (var entry : extractFields(item).entrySet())
+                    if (!entry.getKey().equals("date"))
+                        line += "  " + entry.getKey() + "=" + entry.getValue();
+                println(line);
+            }
+        }
+    }
+
+    @Command(name = "search", aliases = "s", description = "搜索股票")
+    static class Search implements Runnable {
+        @CommandLine.Parameters(paramLabel = "QUERY") String query;
+        @CommandLine.Option(names = {"-l", "--limit"}, description = "最大结果数 (默认 10)")
+        int limit = 10;
+        @Override public void run() {
+            String json = get("/search?q=" + encode(query) + "&limit=" + limit);
+            if (json == null) return;
+            var results = extractArray(json, "results");
+            if (results.isEmpty()) { println(YELLOW + "无匹配结果" + RESET); return; }
+            println(CYAN + BOLD + "━━━ 搜索结果: " + extractStr(json, "count") + " 条 ━━━" + RESET);
+            for (String r : results)
+                println("  " + extractStr(r, "code") + "  " + extractStr(r, "name") + "  [" + extractStr(r, "market") + "]");
+        }
+    }
+
+    @Command(name = "watchlist", aliases = "w", description = "自选管理")
+    static class Watchlist implements Runnable {
+        @CommandLine.Parameters(paramLabel = "MARKET") String market;
+        @CommandLine.Option(names = {"-a", "--add"}, description = "添加代码（逗号分隔）")
+        String add;
+        @CommandLine.Option(names = {"-r", "--remove"}, description = "删除代码")
+        String remove;
+        @Override public void run() {
+            if (add != null) {
+                get("/watchlist/" + market + "?stocks=" + add, "POST");
+                println(GREEN + "已添加: " + add + " → " + market + RESET);
+            } else if (remove != null) {
+                String cur = get("/watchlist/" + market);
+                var keep = new ArrayList<String>();
+                for (String s : extractArrayStr(cur, "stocks").split(","))
+                    if (!s.trim().equals(remove) && !s.trim().isEmpty()) keep.add(s.trim());
+                get("/watchlist/" + market + "?stocks=" + encode(String.join(",", keep)), "POST");
+                println(RED + "已删除: " + remove + RESET);
+            } else {
+                String json = get("/watchlist/" + market);
+                if (json == null) return;
+                String raw = extractArrayStr(json, "stocks");
+                println(CYAN + BOLD + "━━━ " + market + " 自选 ━━━" + RESET);
+                for (String s : raw.split(",")) println("  " + s.trim());
+            }
+        }
+    }
+
+    @Command(name = "portfolio", aliases = "pf", description = "虚拟持仓")
+    static class Portfolio implements Runnable {
+        @Override public void run() {
+            String json = get("/portfolio");
+            if (json == null) return;
+            println(BOLD + "━━━ 虚拟持仓 ━━━" + RESET);
+            println("现金:   " + extractStr(json, "cash"));
+            println("收益:   " + extractStr(json, "pnl") + "  " + extractStr(json, "pnlPct"));
+            String holdingsStr = extractArrayStr(json, "holdings");
+            if (!holdingsStr.isEmpty()) {
+                println(BOLD + "持仓:" + RESET);
+                for (String h : holdingsStr.split("\\},\\{")) {
+                    String c = between(h, "\"code\":\"", "\"");
+                    String n = between(h, "\"name\":\"", "\"");
+                    String s = between(h, "\"shares\":", ",");
+                    if (!c.isEmpty()) println("  " + c + "  " + n + "  " + s + "股");
+                }
+            }
+        }
+    }
+
+    @Command(name = "overview", description = "自选概览（含实时行情）")
+    static class Overview implements Runnable {
+        @CommandLine.Parameters(paramLabel = "MARKET") String market;
+        @Override public void run() {
+            String json = get("/watchlist/overview/" + market);
+            if (json == null) return;
+            var stocks = extractArray(json, "stocks");
+            if (stocks.isEmpty()) { println(YELLOW + "无数据" + RESET); return; }
+            println(CYAN + BOLD + "━━━ " + market + " 概览 ━━━" + RESET);
+            for (String s : stocks) {
+                String c = extractStr(s, "code"), n = extractStr(s, "name");
+                String p = extractStr(s, "price"), ch = extractStr(s, "changePct");
+                String pe = extractStr(s, "pe"), dec = extractStr(s, "lastDecision");
+                String color = ch.startsWith("-") ? "" : GREEN;
+                println("  " + c + "  " + n + "  " + (!p.isEmpty() ? p : "") + color + (!ch.isEmpty() ? " " + ch : "") + RESET + (!dec.isEmpty() ? " " + dec : ""));
+            }
+        }
+    }
+
+    @Command(name = "screen", description = "A 股选股信号")
+    static class Screen implements Runnable {
+        @Override public void run() {
+            String json = get("/screen");
+            if (json == null) return;
+            var items = extractArray(json, null);
+            if (items.isEmpty()) { println(YELLOW + "无信号" + RESET); return; }
+            println(CYAN + BOLD + "━━━ 选股信号 ━━━" + RESET);
+            for (String item : items)
+                println("  " + extractStr(item, "code") + "  " + extractStr(item, "screenerName")
+                    + "  得分: " + extractStr(item, "score") + "  " + extractStr(item, "reason"));
+        }
+    }
+
+    @Command(name = "backtest", aliases = "b", description = "回测 [code] 或 batch [market]")
+    static class Backtest implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE/MARKET") String param;
+        @CommandLine.Option(names = {"-f", "--from"}, description = "开始日期 YYYY-MM-DD")
+        String from;
+        @CommandLine.Option(names = {"-t", "--to"}, description = "结束日期 YYYY-MM-DD")
+        String to;
+        @CommandLine.Option(names = {"--batch"}, description = "批量回测所有自选")
+        boolean batch;
+        @Override public void run() {
+            String q = "";
+            if (from != null) q += "&from=" + from;
+            if (to != null) q += "&to=" + to;
+            if (batch) {
+                String json = get("/backtest/batch/" + param + "?" + q);
+                if (json == null) return;
+                var results = extractArray(json, "results");
+                println(BOLD + "━━━ 批量回测 " + param + " ━━━" + RESET);
+                println("期间:      " + extractStr(json, "from") + " → " + extractStr(json, "to"));
+                println("股票数:    " + extractStr(json, "stocks"));
+                println("总次数:    " + extractStr(json, "totalRuns"));
+                println("总胜率:    " + extractStr(json, "overallWinRate"));
+                println("总收益:    " + extractStr(json, "overallReturn") + "\n");
+                for (String r : results)
+                    println("  " + extractStr(r, "code") + "  " + extractStr(r, "decision")
+                        + "  " + extractStr(r, "winRate") + "  " + extractStr(r, "avgReturn"));
+            } else {
+                String json = get("/backtest/" + param + "?" + q);
+                if (json == null) return;
+                if (json.contains("\"error\"")) { err(json); return; }
+                println(BOLD + "━━━ 回测 " + param + " ━━━" + RESET);
+                println("期间:   " + extractStr(json, "from") + " → " + extractStr(json, "to"));
+                println("诊断:   " + extractStr(json, "decision") + " (" + extractStr(json, "confidence") + "%)");
+                println("总次数: " + extractStr(json, "totalRuns"));
+                println("胜率:   " + extractStr(json, "winRate"));
+                println("收益:   " + extractStr(json, "avgReturn"));
+            }
+        }
+    }
+
+    @Command(name = "compare", description = "多股对比")
+    static class Compare implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODES", arity = "2..", description = "至少 2 只股票代码")
+        List<String> codes;
+        @Override public void run() {
+            String q = "?codes=" + String.join(",", codes);
+            String json = get("/compare" + q);
+            if (json == null) return;
+            var stocks = extractArray(json, "stocks");
+            if (stocks.isEmpty()) return;
+            println(CYAN + BOLD + "━━━ 对比 ━━━" + RESET);
+            for (String s : stocks) {
+                String c = extractStr(s, "code"), dec = extractStr(s, "decision");
+                String conf = extractStr(s, "confidence"), pos = extractStr(s, "position");
+                String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+                println("  " + c + "  " + color + dec + RESET + "  " + conf + "%  " + pos + "%");
+            }
+        }
+    }
+
+    @Command(name = "sentiment", description = "情绪温度计")
+    static class Sentiment implements Runnable {
+        @CommandLine.Parameters(paramLabel = "MARKET") String market;
+        @Override public void run() {
+            String json = get("/sentiment/" + market);
+            if (json == null) return;
+            println(BOLD + "━━━ " + market + " 情绪 ━━━" + RESET);
+            println("看多:   " + extractStr(json, "bullish") + "  看空: " + extractStr(json, "bearish"));
+            println("中性:   " + extractStr(json, "neutral") + "  温度: " + extractStr(json, "temperature"));
+        }
+    }
+
+    @Command(name = "alerts", description = "价格预警")
+    static class Alerts implements Runnable {
+        @CommandLine.Option(names = {"-a", "--add"}, description = "添加预警（股票代码）")
+        String add;
+        @CommandLine.Option(names = {"-p", "--price"}, description = "触发价格")
+        String price;
+        @CommandLine.Option(names = {"-d", "--dir"}, description = "方向: above/below")
+        String dir;
+        @CommandLine.Option(names = {"-r", "--remove"}, description = "删除预警（代码）")
+        String remove;
+        @Override public void run() {
+            if (add != null) {
+                if (price == null) { println(RED + "必须指定 --price" + RESET); return; }
+                get("/alerts?code=" + add + "&target=" + price + "&direction=" + (dir != null ? dir : "above"), "POST");
+                println(GREEN + "已添加预警: " + add + " " + (dir != null ? dir : "above") + " " + price + RESET);
+            } else if (remove != null) {
+                get("/alerts/remove?code=" + remove);
+                println(RED + "已删除预警: " + remove + RESET);
+            } else {
+                String json = get("/alerts");
+                if (json == null) return;
+                var items = extractArray(json, null);
+                if (items.isEmpty()) { println(YELLOW + "无预警" + RESET); return; }
+                println(CYAN + BOLD + "━━━ 价格预警 ━━━" + RESET);
+                for (String item : items)
+                    println("  " + extractStr(item, "code") + "  " + extractStr(item, "direction") + " " + extractStr(item, "targetPrice"));
+            }
+        }
+    }
+
+    @Command(name = "collect", description = "触发数据采集")
+    static class Collect implements Runnable {
+        @CommandLine.Option(names = {"-c", "--code"}, description = "单只股票代码")
+        String code;
+        @Override public void run() {
+            String q = code != null ? "?code=" + code : "";
+            String json = get("/data/collect" + q, "POST");
+            if (json == null) return;
+            println(GREEN + "采集完成: " + extractStr(json, "collected") + " 条" + RESET);
+        }
+    }
+
+    @Command(name = "pulse", description = "市场脉动")
+    static class Pulse implements Runnable {
+        @CommandLine.Parameters(paramLabel = "CODE") String code;
+        @Override public void run() {
+            String json = get("/pulse/" + code);
+            if (json == null) return;
+            println(BOLD + "━━━ " + code + " 脉动 ━━━" + RESET);
+            println("行情:   " + attr(json, "quote").trim().replace("\\n", "\n        "));
+            // lastDiagnosis is a nested JSON — pull fields from raw json
+            String ld = rawAttr(json, "lastDiagnosis");
+            if (!ld.isEmpty()) {
+                String dec = between(ld, "\"decision\":\"", "\"");
+                String conf = between(ld, "\"confidence\":", ",");
+                println("上次:   " + (dec.isEmpty() ? "—" : dec + "  " + conf.strip() + "%"));
+            }
+        }
+    }
+
+    @Command(name = "dag", description = "DAG 拓扑")
+    static class Dag implements Runnable {
+        @Override public void run() {
+            String json = get("/dag");
+            if (json == null) return;
+            println(CYAN + "light:  " + attr(json, "light") + RESET);
+            println(YELLOW + "medium: " + attr(json, "medium") + RESET);
+            println(RED + "full:   " + attr(json, "full") + RESET);
+        }
+    }
+
+    @Command(name = "datafeed", aliases = "df", description = "DataFeed 适配器状态")
+    static class DataFeed implements Runnable {
+        @Override public void run() {
+            String json = get("/datafeed");
+            if (json == null) return;
+            println(BOLD + "━━━ DataFeed ━━━" + RESET);
+            println("适配器数: " + extractStr(json, "adapterCount"));
+            println("数据项:   " + extractStr(json, "lastItemCount"));
+        }
+    }
+
+    @Command(name = "status", description = "服务状态")
+    static class Status implements Runnable {
+        @Override public void run() {
+            String json = get("/analysis/health", "GET", 5000);
+            if (json == null) { println(RED + "服务不可用" + RESET); return; }
+            String analysis = attr(json, "analysis"), llm = attr(json, "llm");
+            println(BOLD + "━━━ 服务状态 ━━━" + RESET);
+            println("分析引擎: " + ("ready".equals(analysis) ? GREEN : RED) + analysis + RESET);
+            println("LLM:      " + llm);
+        }
+    }
+
+    @Command(name = "metrics", description = "系统指标")
+    static class Metrics implements Runnable {
+        @Override public void run() {
+            String json = get("/metrics");
+            if (json == null) return;
+            println(BOLD + "━━━ 系统指标 ━━━" + RESET);
+            println("诊股次数: " + extractStr(json, "analysis_count"));
+            println("LLM:      " + extractStr(json, "llm"));
+            println("辩论轮次: " + extractStr(json, "debate_rounds") + "  风险轮次: " + extractStr(json, "risk_rounds"));
+        }
+    }
+
+    // ── Shared ─────────────────────────────────────────────
+
+    static String get(String path) { return get(path, "GET", 180_000); }
+    static String get(String path, String method) { return get(path, method, 180_000); }
+    static String get(String path, String method, int timeout) {
+        try {
+            var req = HttpRequest.newBuilder().uri(URI.create(apiBase + path))
+                .timeout(Duration.ofMillis(timeout));
+            if ("POST".equals(method)) req = req.POST(HttpRequest.BodyPublishers.noBody());
+            else req = req.GET();
+            var resp = HTTP.send(req.build(), HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() == 503) {
+                println(YELLOW + "服务不可用: LLM 未配置" + RESET); return null;
+            }
+            if (resp.statusCode() == 500) {
+                println(RED + "服务错误: " + resp.body() + RESET); return null;
+            }
+            return resp.body();
+        } catch (ConnectException e) {
+            println(RED + "无法连接: " + apiBase.replace("/api","") + " — 后端未启动" + RESET);
+            return null;
+        } catch (Exception e) {
+            println(RED + "错误: " + e.getMessage() + RESET);
+            return null;
+        }
+    }
+
+    @Override public void run() { CommandLine.usage(this, System.out); }
+
+    public static void main(String[] args) {
+        try { System.setOut(new PrintStream(System.out, true, "UTF-8")); } catch (Exception e) {}
+        int exitCode = new CommandLine(new Fa()).execute(args);
+        System.exit(exitCode);
+    }
+
+    // ── Helpers ────────────────────────────────────────────
+
+    static String attr(String json, String key) {
+        if (json == null) return "";
+        String q = "\"" + key + "\":\"";
+        int i = json.indexOf(q);
+        if (i >= 0) {
+            i += q.length();
+            int end = json.indexOf('"', i);
+            return end > i ? json.substring(i, end) : "";
+        }
+        q = "\"" + key + "\":";
+        i = json.indexOf(q);
+        if (i >= 0) {
+            i += q.length();
+            String v = json.substring(i, Math.min(i + 20, json.length())).strip();
+            if (v.startsWith("null")) return "";
+            int end = indexOfToken(json, i);
+            return end > i ? json.substring(i, end).strip() : "";
+        }
+        return "";
+    }
+
+    static String extractStr(String json, String key) { return attr(json, key); }
+
+    static Map<String, String> extractFields(String json) {
+        var map = new LinkedHashMap<String, String>();
+        String s = json;
+        int idx = s.indexOf("\"date\"");
+        if (idx >= 0) s = s.substring(idx + 7); // skip past "date":VALUE
+        idx = s.indexOf(",");
+        if (idx < 0) return map;
+        s = s.substring(idx + 1);
+        // find remaining key-value pairs
+        var m = java.util.regex.Pattern.compile("\"([a-zA-Z0-9_]+)\":([0-9.\\-eE]+)").matcher(s);
+        while (m.find()) map.put(m.group(1), m.group(2));
+        return map;
+    }
+
+    static List<String> extractArray(String json, String key) {
+        var list = new ArrayList<String>();
+        if (json == null) return list;
+        int i = key != null ? json.indexOf("\"" + key + "\":[") : json.indexOf('[');
+        if (key != null && i < 0) i = json.indexOf("\"" + key + "\":["); // same
+        if (i < 0) {
+            // try root array
+            i = json.indexOf('[');
+            if (i < 0 || json.charAt(0) != '[' && !json.substring(0, i).strip().isEmpty()) return list;
+        } else {
+            i = json.indexOf('[', i);
+        }
+        if (i < 0) return list;
+        i++;
+        int depth = 0, start = -1;
+        for (int j = i; j < json.length(); j++) {
+            char c = json.charAt(j);
+            if (c == '{') { if (depth == 0) start = j; depth++; }
+            else if (c == '}') { depth--; if (depth == 0 && start >= 0) { list.add(json.substring(start, j + 1)); start = -1; } }
+            else if (c == ']' && depth == 0) break;
+        }
+        return list;
+    }
+
+    static String extractArrayStr(String json, String key) {
+        if (json == null) return "";
+        String k = "\"" + key + "\":[";
+        int i = json.indexOf(k);
+        if (i < 0) return "";
+        i += k.length();
+        int end = json.indexOf(']', i);
+        return end > i ? json.substring(i, end).replace("\"", "").strip() : "";
+    }
+
+    static int indexOfToken(String json, int start) {
+        for (int j = start; j < json.length(); j++) {
+            char c = json.charAt(j);
+            if (c == ',' || c == '}' || c == ']' || Character.isWhitespace(c)) return j;
+        }
+        return json.length();
+    }
+
+    static void printWrapped(String s, int width, String indent) {
+        if (s == null || s.isBlank()) return;
+        for (String line : s.split("\n"))
+            println(indent + line.strip());
+    }
+
+    static String encode(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8);
+    }
+
+    static String fmtCap(String v) {
+        if (v.isEmpty()) return "";
+        try {
+            double n = Double.parseDouble(v);
+            if (n > 1e12) return String.format("%.2fT", n / 1e12);
+            if (n > 1e9) return String.format("%.1fB", n / 1e9);
+            if (n > 1e8) return String.format("%.1f亿", n / 1e8);
+            return v;
+        } catch (Exception e) { return v; }
+    }
+
+    /** Extract the raw JSON substring for a key (works for nested objects). */
+    static String rawAttr(String json, String key) {
+        if (json == null) return "";
+        String q = "\"" + key + "\":{";
+        int i = json.indexOf(q);
+        if (i < 0) return "";
+        i += q.length() - 1; // point to {
+        int depth = 0;
+        for (int j = i; j < json.length(); j++) {
+            char c = json.charAt(j);
+            if (c == '{') depth++;
+            else if (c == '}') { depth--; if (depth == 0) return json.substring(i, j + 1); }
+        }
+        return "";
+    }
+    /** Extract string between open and close delimiters. */
+    static String between(String s, String open, String close) {
+        int i = s.indexOf(open);
+        if (i < 0) return "";
+        i += open.length();
+        int end = close != null ? s.indexOf(close, i) : s.length();
+        return end > i ? s.substring(i, end) : "";
+    }
+
+    static String fmtChg(String c, String o) {
+        try {
+            double p = (Double.parseDouble(c) - Double.parseDouble(o)) / Double.parseDouble(o) * 100;
+            return String.format(" %+.2f%%", p);
+        } catch (Exception e) { return ""; }
+    }
+
+    static String pad(String s, int n) {
+        while (s.length() < n) s = " " + s;
+        return s;
+    }
+
+    static void err(String json) {
+        println(RED + "错误: " + attr(json, "error") + RESET);
+        String help = attr(json, "help");
+        if (!help.isBlank()) println(YELLOW + help + RESET);
+    }
+
+    static void println(String s) { System.out.println(s); }
+}

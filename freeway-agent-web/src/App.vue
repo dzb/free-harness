@@ -233,6 +233,32 @@
                 <NDataTable size="small" :data="store.diagHistory" :columns="histColumns" :max-height="300" />
               </NCard>
 
+              <NCard v-if="selectedCode && memoryEntry" title="反思历史" size="small" class="card-indicator">
+                <div class="reflection-entry">
+                  <div class="reflection-hdr">
+                    <span class="reflection-decision" :class="memoryEntry.decision">{{ decisionLabel(memoryEntry.decision) }}</span>
+                    <span class="reflection-date">{{ memoryEntry.date }}</span>
+                    <span v-if="memoryEntry.rawReturn" class="reflection-return"
+                      :class="memoryEntry.rawReturn.startsWith('+')?'up':'down'">{{ memoryEntry.rawReturn }}</span>
+                    <span v-if="memoryEntry.alphaReturn" class="reflection-alpha">α {{ memoryEntry.alphaReturn }}</span>
+                    <NButton v-if="memoryEntry.pending" size="tiny" type="primary"
+                      @click="triggerReflect(memoryEntry.ticker)" :loading="reflectLoading">反思</NButton>
+                    <NButton v-else size="tiny" text @click="memoryEntry._expand = !memoryEntry._expand">
+                      {{ memoryEntry._expand ? '收起' : '展开反思' }}
+                    </NButton>
+                  </div>
+                  <div v-if="memoryEntry.pending" class="reflection-pending">
+                    等待下次诊断或点击「反思」计算实际收益
+                  </div>
+                  <div v-if="memoryEntry.reflection && memoryEntry._expand" class="reflection-body">
+                    <pre class="reflection-text">{{ memoryEntry.reflection }}</pre>
+                  </div>
+                  <div v-if="!memoryEntry.reflection && !memoryEntry.pending && memoryEntry._expand" class="reflection-body" style="color:#666">
+                    暂无反思内容
+                  </div>
+                </div>
+              </NCard>
+
               <!-- Empty state -->
               <NCard v-if="!store.kline.length && (!store.signals.length || store.activeMarket!=='CN')"
                 size="small" class="card-placeholder">
@@ -273,6 +299,8 @@ const indName = ref('')
 const selectedCode = ref('')
 const _lastKlineMkt = ref<Market>('CN')
 const expandedNodes = ref(new Set<string>())
+const memoryEntry = ref<any>(null)
+const reflectLoading = ref(false)
 
 // ── Watchlist search ──────────────────────────────────────
 const searchQuery = ref('')
@@ -441,6 +469,7 @@ function selectStock(code: string) {
   store.diagnosis = null
   indicatorData.value = []
   indName.value = ''
+  fetchMemory(code)
 }
 
 function clearSelection() {
@@ -521,6 +550,31 @@ async function fetchIndicator(name: string) {
       ]
     }
   } catch (e) { console.error(e) }
+}
+
+// ── Memory / Reflection ───────────────────────────────────
+async function fetchMemory(code: string) {
+  try {
+    const r = await fetch(`/api/memory/${code}`)
+    if (r.ok) {
+      memoryEntry.value = await r.json()
+      memoryEntry.value._expand = false
+    } else {
+      memoryEntry.value = null
+    }
+  } catch { memoryEntry.value = null }
+}
+
+async function triggerReflect(code: string) {
+  reflectLoading.value = true
+  try {
+    const r = await fetch(`/api/memory/${code}/reflect`, { method: 'POST' })
+    if (r.ok) {
+      memoryEntry.value = await r.json()
+      memoryEntry.value._expand = true
+    }
+  } catch (e) { console.error(e) }
+  reflectLoading.value = false
 }
 
 // ── Diagnosis history columns ────────────────────────────
@@ -646,6 +700,24 @@ body { margin: 0; background: #101014; color: #ccc; }
 /* ── Chart & indicators ─────────────────── */
 .chart-label { font-size: 12px; color: #a0a0e0; }
 .card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
+
+/* ── Reflection panel ─────────────────── */
+.reflection-entry { font-size: 13px; line-height: 1.6; }
+.reflection-hdr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.reflection-decision { font-weight: 700; font-size: 14px; padding: 1px 6px; border-radius: 3px; }
+.reflection-decision.BUY { color: #ef5350; background: #ef535015; }
+.reflection-decision.OVERWEIGHT { color: #f0a020; background: #f0a02015; }
+.reflection-decision.HOLD { color: #888; background: #88888815; }
+.reflection-decision.UNDERWEIGHT { color: #ff9800; background: #ff980015; }
+.reflection-decision.SELL { color: #26a69a; background: #26a69a15; }
+.reflection-date { color: #888; font-size: 12px; }
+.reflection-return { font-weight: 600; font-size: 14px; }
+.reflection-return.up { color: #ef5350; }
+.reflection-return.down { color: #26a69a; }
+.reflection-alpha { font-size: 12px; color: #888; }
+.reflection-body { margin-top: 6px; padding: 8px; background: #151525; border-radius: 6px; max-height: 200px; overflow-y: auto; }
+.reflection-text { font-size: 13px; white-space: pre-wrap; margin: 0; color: #aaa; line-height: 1.6; }
+.reflection-pending { font-size: 12px; color: #888; margin-top: 6px; display: flex; align-items: center; gap: 8px; }
 
 @media print {
   .no-print { display: none !important; }

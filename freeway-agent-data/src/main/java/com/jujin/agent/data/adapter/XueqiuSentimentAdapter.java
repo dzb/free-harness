@@ -2,6 +2,7 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.model.*;
+import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.spi.SourceAdapter;
 
 import java.time.Instant;
@@ -13,12 +14,16 @@ import java.util.*;
  */
 public final class XueqiuSentimentAdapter implements SourceAdapter {
 
+    private final NewsCache newsCache;
     private final XueqiuClient client = new XueqiuClient();
+
+        public XueqiuSentimentAdapter(NewsCache newsCache) {
+        this.newsCache = newsCache;
+    }
 
     @Override public String name() { return "xueqiu-sentiment"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.SENTIMENT); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
-    @Override public int priority() { return 0; }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {

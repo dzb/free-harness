@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>freeway-agent-parent</artifactId>
-        <version>1.2.2-SNAPSHOT</version>
+        <version>0.0.5</version>
     </parent>
     <artifactId>freeway-agent-data</artifactId>
     <name>Freeway :: Agent :: Data</name>
@@ -16,7 +16,6 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
-        <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope></dependency>
     </dependencies>
 </project>

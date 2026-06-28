@@ -16,6 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Fetches real-time quotes from Tencent Finance HTTP API — multi-market (CN/US/HK).
@@ -142,7 +146,7 @@ public final class TencentQuoteClient {
 
     static String tencentSymbol(String code, Market market) {
         return switch (market) {
-            case US -> "us" + code.toUpperCase(java.util.Locale.ROOT);
+            case US -> "us" + code.toUpperCase(Locale.ROOT);
             case HK -> "r_hk" + code;
             case CN -> TickerNormalizer.qualified(code);
         };

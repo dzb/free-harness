@@ -4,8 +4,11 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Adapter wrapping a single external data source.
@@ -28,8 +31,13 @@ public interface SourceAdapter {
      */
     List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception;
 
-    /** Priority in fallback chain. 0 = primary, 1 = first fallback, etc. */
-    int priority();
+    /**
+     * Fetch data items as-of a specific date (for backtest replay).
+     * Default implementation ignores the date — override for date-aware adapters.
+     */
+    default List<DataItem> fetch(DataTopic topic, String code, Market market, LocalDate asOfDate) throws Exception {
+        return fetch(topic, code, market);
+    }
 
     /** Enable/disable this adapter at runtime. */
     default boolean isEnabled() { return true; }

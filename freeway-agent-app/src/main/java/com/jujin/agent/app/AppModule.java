@@ -9,6 +9,7 @@ import com.jujin.freeway.ioc.*;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.List;
 
 /**
  * Application facade module — cross-cutting concerns visible at the top level:
@@ -24,7 +25,9 @@ public final class AppModule implements Module2 {
         // ── SSE event stream ────────────────────────────────
         b.contribute(Route.class)
             .add(Route.get("/api/events/stream", ctx -> {
-                try (var emitter = ctx.sse()) {
+                SseEmitter emitter = null;
+                try {
+                    emitter = ctx.sse();
                     CONNECTED.add(emitter);
                     emitter.send("{\"type\":\"connected\"}");
                     while (!Thread.currentThread().isInterrupted()) {
@@ -32,7 +35,9 @@ public final class AppModule implements Module2 {
                         emitter.send("{\"type\":\"heartbeat\"}");
                     }
                 } catch (Exception ignored) {
-                    // Client disconnected
+                    // Client disconnected or server shutting down
+                } finally {
+                    if (emitter != null) CONNECTED.remove(emitter);
                 }
             }));
 

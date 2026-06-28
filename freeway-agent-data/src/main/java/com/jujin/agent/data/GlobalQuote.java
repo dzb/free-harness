@@ -2,6 +2,8 @@ package com.jujin.agent.data;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /**
  * Unified multi-market quote model covering A-share, US, and HK stocks.
@@ -64,7 +66,7 @@ public record GlobalQuote(
         if (changePct != null) return changePct;
         if (curPrice == null || lastClose == null || lastClose.signum() == 0) return null;
         return curPrice.subtract(lastClose)
-            .divide(lastClose, 4, java.math.RoundingMode.HALF_UP)
+            .divide(lastClose, 4, RoundingMode.HALF_UP)
             .multiply(new BigDecimal("100"));
     }
 

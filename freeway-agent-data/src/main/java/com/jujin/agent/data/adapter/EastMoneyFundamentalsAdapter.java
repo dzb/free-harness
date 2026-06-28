@@ -10,10 +10,10 @@ import com.jujin.agent.data.spi.SourceAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.List;
 
 public final class EastMoneyFundamentalsAdapter implements SourceAdapter {
 

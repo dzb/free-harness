@@ -1,5 +1,6 @@
 package com.jujin.agent.data.adapter;
 
+import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.UsKLineClient;
 import com.jujin.agent.data.db.KlineStore;
@@ -8,12 +9,16 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import org.slf4j.Logger;
+import java.math.BigDecimal;
+import java.time.temporal.ChronoField;
 import org.slf4j.LoggerFactory;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Fetches US K-line from Sina Finance. Also aggregates daily→weekly/monthly. Persists to KlineStore. */
 public final class SinaKLineAdapter implements SourceAdapter {
@@ -41,23 +46,17 @@ public final class SinaKLineAdapter implements SourceAdapter {
         }
         return switch (topic) {
             case KLINE -> {
-                var sb = new StringBuilder("日K线 (最近" + Math.min(daily.size(), 60) + "条, 来源: Sina Finance):\n");
-                int n = Math.min(daily.size(), 60);
-                for (int i = daily.size() - n; i < daily.size(); i++)
-                    sb.append(daily.get(i).toOhlcvString()).append("\n");
+                var content = DataUtils.formatKlineBars(daily, "日K线", "Sina Finance", 60);
                 yield List.of(new DataItem(DataCategory.MARKET, "kline", "sina", 6,
-                    Instant.now(), sb.toString()));
+                    Instant.now(), content));
             }
             case WEEKLY_KLINE, MONTHLY_KLINE -> {
                 var aggregated = aggregate(daily, topic == DataTopic.WEEKLY_KLINE);
                 String label = topic == DataTopic.WEEKLY_KLINE ? "周线" : "月线";
-                var sb = new StringBuilder(label + " (从日线聚合, 最近" + aggregated.size() + "条, 来源: Sina Finance):\n");
-                int n = Math.min(aggregated.size(), 60);
-                for (int i = aggregated.size() - n; i < aggregated.size(); i++)
-                    sb.append(aggregated.get(i).toOhlcvString()).append("\n");
+                var content = DataUtils.formatKlineBars(aggregated, label, "Sina Finance", 60);
                 yield List.of(new DataItem(DataCategory.MARKET,
                     topic == DataTopic.WEEKLY_KLINE ? "weekly-kline" : "monthly-kline",
-                    "sina", 6, Instant.now(), sb.toString()));
+                    "sina", 6, Instant.now(), content));
             }
             default -> List.of();
         };
@@ -68,15 +67,15 @@ public final class SinaKLineAdapter implements SourceAdapter {
         if (daily.isEmpty()) return List.of();
         var result = new ArrayList<UsKLineClient.UsKLine>();
         var current = daily.get(0);
-        java.math.BigDecimal open = current.open(), high = current.high(),
+        BigDecimal open = current.open(), high = current.high(),
             low = current.low(), close = current.close();
         long volume = current.volume();
-        int barWeek = current.date().get(java.time.temporal.ChronoField.ALIGNED_WEEK_OF_YEAR);
+        int barWeek = current.date().get(ChronoField.ALIGNED_WEEK_OF_YEAR);
         int barMonth = current.date().getMonthValue();
 
         for (int i = 1; i < daily.size(); i++) {
             var b = daily.get(i);
-            int w = b.date().get(java.time.temporal.ChronoField.ALIGNED_WEEK_OF_YEAR);
+            int w = b.date().get(ChronoField.ALIGNED_WEEK_OF_YEAR);
             int m = b.date().getMonthValue();
             boolean newBar = weekly ? (w != barWeek) : (m != barMonth);
             if (newBar) {

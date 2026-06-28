@@ -18,6 +18,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Fetches US stock daily K-line from Sina Finance.
@@ -32,7 +36,7 @@ public final class UsKLineClient {
     private final HttpClient http;
 
     public UsKLineClient() {
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        this.http = DataUtils.HTTP;
     }
 
     /** A single K-line bar. */

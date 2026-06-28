@@ -17,6 +17,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Fetches HK stock daily K-line from Yahoo Finance chart API (v8).
@@ -32,7 +37,7 @@ public final class HkKLineClient {
     private final HttpClient http;
 
     public HkKLineClient() {
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        this.http = DataUtils.HTTP;
     }
 
     /** A single K-line bar. */
@@ -62,11 +67,6 @@ public final class HkKLineClient {
         String norm = TickerNormalizer.normalize(code, Market.HK);
         if (norm.isEmpty()) throw new IllegalArgumentException("Invalid HK code: " + code);
         return fetch(TickerNormalizer.toYahoo(norm, Market.HK), range);
-    }
-
-    /** Fetch daily K-line for a US ticker via Yahoo. */
-    public List<HkKLine> fetchUs(String ticker, String range) throws IOException, InterruptedException {
-        return fetch(ticker, range);
     }
 
     private List<HkKLine> parse(String body) {

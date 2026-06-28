@@ -22,6 +22,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.net.URLEncoder;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Fetches financial news articles for stock sentiment analysis.
@@ -65,6 +70,73 @@ public final class NewsClient {
      */
     public List<NewsArticle> fetch(String code, String name, Market market) {
         return search(defaultQuery(code, name), market);
+    }
+
+    /** Fetch news within a date range (for backtest news cache backfill). */
+    public List<NewsArticle> fetchRange(String code, String name, Market market,
+                                         LocalDate fromDate, LocalDate toDate) {
+        return search(defaultQuery(code, name), market, fromDate, toDate);
+    }
+
+    /** Fetch a specific page of search results (for backfill). */
+    public List<NewsArticle> fetchPage(String code, Market market, int page, int pageSize)
+        throws IOException {
+        String query = code;
+        String param = String.format(
+            "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"cmsArticleWebOld\"]," +
+            "\"client\":\"web\",\"clientType\":\"web\",\"page\":%d,\"pageSize\":%d}",
+            query, page, pageSize);
+        if (market == Market.CN) {
+            return parseEastMoneyResult(fetchEastMoneyJson(param));
+        }
+        // US/HK: try east money first
+        var em = parseEastMoneyResult(fetchEastMoneyJson(param));
+        if (!em.isEmpty()) return em;
+        try { return searchYahoo(query); } catch (Exception e) { return List.of(); }
+    }
+
+    private String fetchEastMoneyJson(String param) throws IOException {
+        String url = EASTMONEY_SEARCH + "?cb=jQuery&param="
+            + URLEncoder.encode(param, StandardCharsets.UTF_8);
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(10))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://so.eastmoney.com/")
+            .GET().build();
+        try {
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            Matcher m = JSONP.matcher(resp.body());
+            return m.find() ? m.group(1) : "";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "";
+        }
+    }
+
+    private List<NewsArticle> parseEastMoneyResult(String json) {
+        JsonObject root = JsonUtils.parseObject(json);
+        if (root == null) return List.of();
+        Integer status = root.getInt("code");
+        if (status == null || status != 0) return List.of();
+        JsonObject result = root.getObject("result");
+        if (result == null) return List.of();
+        JsonArray articles = result.getArray("cmsArticleWebOld");
+        if (articles == null || articles.size() == 0) return List.of();
+        var results = new ArrayList<NewsArticle>();
+        int n = Math.min(articles.size(), 20);
+        for (int i = 0; i < n; i++) {
+            JsonObject a = articles.getObject(i);
+            if (a == null) continue;
+            String title = stripHtml(nvs(a, "title"));
+            String summary = stripHtml(nvs(a, "content"));
+            if (summary.length() > 300) summary = summary.substring(0, 300) + "...";
+            String source = nvs(a, "mediaName");
+            String dateStr = nvs(a, "date");
+            String url2 = nvs(a, "url");
+            LocalDate date = parseDate(dateStr);
+            if (!title.isBlank()) results.add(new NewsArticle(title, summary, source, date, url2));
+        }
+        return results;
     }
 
     /**
@@ -141,7 +213,7 @@ public final class NewsClient {
         // RFC 2822: "Fri, 26 Jun 2026 05:05:49 +0000"
         try {
             return LocalDate.parse(s.substring(5, 16),
-                DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH));
+                DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH));
         } catch (Exception e) {
             LOG.warn("Failed to parse RFC 2822 date: {}", e.getMessage());
         }
@@ -157,16 +229,21 @@ public final class NewsClient {
      * different keywords to get role-specific news (e.g. "白酒 政策 监管").
      */
     public List<NewsArticle> search(String query, Market market) {
+        return search(query, market, null, null);
+    }
+
+    /** Search with optional date range (for backtest point-in-time replay). */
+    public List<NewsArticle> search(String query, Market market, LocalDate fromDate, LocalDate toDate) {
         if (query == null || query.isBlank()) return List.of();
         try {
             var results = switch (market) {
-                case CN -> searchEastMoney(query);
+                case CN -> searchEastMoney(query, fromDate, toDate);
                 case US, HK -> {
-                    var em = searchEastMoney(query);
+                    var em = searchEastMoney(query, fromDate, toDate);
                     yield em.isEmpty() ? searchYahoo(query) : em;
                 }
             };
-            return filterFresh(results, 30);
+            return filterFresh(results, 60);
         } catch (Exception e) {
             return List.of();
         }
@@ -207,58 +284,18 @@ public final class NewsClient {
         return results;
     }
 
-    private List<NewsArticle> searchEastMoney(String query)
+    /** Search East Money with optional date range. */
+    private List<NewsArticle> searchEastMoney(String query, LocalDate fromDate, LocalDate toDate)
         throws IOException, InterruptedException {
+        String dateFilter = "";
+        if (fromDate != null && toDate != null)
+            dateFilter = ",\"startDate\":\"" + fromDate + "\",\"endDate\":\"" + toDate + "\"";
         String param = String.format(
             "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"cmsArticleWebOld\"]," +
-            "\"client\":\"web\",\"clientType\":\"web\",\"page\":1,\"pageSize\":10}",
-            query);
-        String url = EASTMONEY_SEARCH + "?cb=jQuery&param=" +
-            URLEncoder.encode(param, StandardCharsets.UTF_8);
-
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(Duration.ofSeconds(10))
-                .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://so.eastmoney.com/")
-            .GET().build();
-
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (resp.statusCode() != 200) return List.of();
-
-        // Strip JSONP wrapper: jQuery({...})
-        String body = resp.body();
-        Matcher m = JSONP.matcher(body);
-        if (!m.find()) return List.of();
-        String inner = m.group(1);
-
-        JsonObject root = JsonUtils.parseObject(inner);
-        if (root == null) return List.of();
-        // East Money JSONP: {"code":0, "result":{"cmsArticleWebOld":[...]}}
-        Integer status = root.getInt("code");
-        if (status == null || status != 0) return List.of();
-        JsonObject result = root.getObject("result");
-        if (result == null) return List.of();
-        JsonArray articles = result.getArray("cmsArticleWebOld");
-        if (articles == null || articles.size() == 0) return List.of();
-
-        List<NewsArticle> results = new ArrayList<>();
-        int n = Math.min(articles.size(), 10);
-        for (int i = 0; i < n; i++) {
-            JsonObject a = articles.getObject(i);
-            if (a == null) continue;
-            String title = stripHtml(nvs(a, "title"));
-            String summary = stripHtml(nvs(a, "content"));
-            if (summary.length() > 300) summary = summary.substring(0, 300) + "...";
-            String source = nvs(a, "mediaName");
-            String dateStr = nvs(a, "date");
-            String url2 = nvs(a, "url");
-            LocalDate date = parseDate(dateStr);
-            if (!title.isBlank()) {
-                results.add(new NewsArticle(title, summary, source, date, url2));
-            }
-        }
-        return results;
+            "\"client\":\"web\",\"clientType\":\"web\",\"page\":1,\"pageSize\":50%s}",
+            query, dateFilter);
+        var all = parseEastMoneyResult(fetchEastMoneyJson(param));
+        return all.size() > 10 ? all.subList(0, 10) : all;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -359,13 +396,13 @@ public final class NewsClient {
             "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"guba\"],\"client\":\"web\"," +
             "\"clientType\":\"web\",\"page\":1,\"pageSize\":10}", query);
         String url = GUBA_URL + "?cb=jQuery&param=" +
-            java.net.URLEncoder.encode(param, java.nio.charset.StandardCharsets.UTF_8);
+            URLEncoder.encode(param, StandardCharsets.UTF_8);
 
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://guba.eastmoney.com/").GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
 
         String body = resp.body();

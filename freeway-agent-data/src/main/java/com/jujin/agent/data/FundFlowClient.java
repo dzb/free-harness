@@ -12,6 +12,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /**
  * Fetches A-share fund flow and northbound capital data from East Money push2 API.
@@ -27,9 +29,7 @@ public final class FundFlowClient {
     private final HttpClient http;
 
     public FundFlowClient() {
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+        this.http = DataUtils.HTTP;
     }
 
     /** Structured fund flow + northbound data for a CN stock. */
@@ -89,14 +89,6 @@ public final class FundFlowClient {
 
         // f[1]: main force net flow (元 → 亿)
         BigDecimal mainFlow = bdDiv(f[1], 100000000);
-        // f[2]: super large order net (元)
-        BigDecimal superLarge = bdDiv(f[2], 100000000);
-        // f[3]: large order net (元)
-        BigDecimal large = bdDiv(f[3], 100000000);
-        // f[4]: medium order net (元)
-        BigDecimal medium = bdDiv(f[4], 100000000);
-        // f[5]: small order net (元)
-        BigDecimal small = bdDiv(f[5], 100000000);
 
         String direction;
         if (mainFlow != null && mainFlow.compareTo(BigDecimal.ZERO) > 0) direction = "主力流入";

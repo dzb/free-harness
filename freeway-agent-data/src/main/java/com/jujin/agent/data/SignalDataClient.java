@@ -13,6 +13,9 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * A-stock signal data: Dragon Tiger Board, consensus EPS, concept blocks.
@@ -23,7 +26,7 @@ public final class SignalDataClient {
     private final HttpClient http;
 
     public SignalDataClient() {
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        this.http = DataUtils.HTTP;
     }
 
     // ═══════════════════════════════════════════════════════════════

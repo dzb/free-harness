@@ -7,7 +7,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent><groupId>com.jujin8.freeway</groupId><artifactId
         >freeway-agent-parent</artifactId><version
-        >1.2.2-SNAPSHOT</version></parent>
+        >0.0.5</version></parent>
     <artifactId>freeway-agent-analysis</artifactId>
     <name>Freeway :: Agent :: Diagnosis</name>
     <description

@@ -18,6 +18,10 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Fetches K-line with MA5/MA10/MA20 from Baidu Finance (股市通).
@@ -34,7 +38,7 @@ public final class BaiduKLineClient {
     private final HttpClient http;
 
     public BaiduKLineClient() {
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        this.http = DataUtils.HTTP;
     }
 
     public record BaiduKLine(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,

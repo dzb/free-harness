@@ -2,6 +2,7 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.analysis.handler.AnalysisHandlers;
 import com.jujin.agent.analysis.handler.AnalysisHandlers2;
+import com.jujin.agent.data.ConfigStore;
 import com.jujin.agent.data.FundFlowClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
@@ -19,38 +20,34 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 public final class AnalysisModule implements Module2 {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisModule.class);
 
     private static long minutesUntil(int h, int m) {
-        var now = java.time.LocalTime.now();
+        var now = LocalTime.now();
         long mins = (h * 60L + m) - (now.getHour() * 60L + now.getMinute());
         return mins <= 0 ? mins + 24 * 60 : mins;
     }
 
     @Override
     public void bind(Binder b) {
-        // Config check — mirrors @Value("${LLM_API_KEY:${DEEPSEEK_API_KEY:}}"):
-        // sysprop → env → config.json, with DEEPSEEK_API_KEY fallback
-        String apiKey = null;
-        for (String key : new String[]{"LLM_API_KEY", "DEEPSEEK_API_KEY"}) {
-            apiKey = System.getProperty(key);
-            if (apiKey != null && !apiKey.isBlank()) break;
-            apiKey = System.getenv(key);
-            if (apiKey != null && !apiKey.isBlank()) break;
-            apiKey = readConfigFileKey(key);
-            if (apiKey != null && !apiKey.isBlank()) break;
-        }
-        boolean ready = apiKey != null && !apiKey.isBlank();
+        boolean ready = ConfigStore.resolveApiKey() != null;
 
         // ── Metrics (always available, no dependencies) ──────
         b.contribute(Route.class).add(Route.get("/api/metrics", ctx -> {
-            var m = new java.util.LinkedHashMap<String, Object>();
+            var m = new LinkedHashMap<String, Object>();
             m.put("markets", "CN,US,HK");
             m.put("llm", ready ? "configured" : "disabled");
             ctx.sendJson(200, m);
@@ -136,17 +133,23 @@ public final class AnalysisModule implements Module2 {
         r.add(Route.get("/api/datafeed", AnalysisHandlers2.DataFeedInfo.class));
         r.add(Route.get("/api/health/all", AnalysisHandlers2.FullHealth.class));
 
+        // Memory API
+        r.add(Route.get("/api/memory", AnalysisHandlers2.MemoryList.class));
+        r.add(Route.get("/api/memory/{code}", AnalysisHandlers2.MemoryGet.class));
+        r.add(Route.post("/api/memory/{code}/reflect", AnalysisHandlers2.MemoryReflect.class));
+        r.add(Route.delete("/api/memory/{code}", AnalysisHandlers2.MemoryDelete.class));
+
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
 
         // Auto-diagnosis (with persistence for regression comparison)
         b.contribute(RuntimeHook.class).add("auto.diag", new RuntimeHook() {
-            private java.util.concurrent.ScheduledExecutorService exec;
+            private ScheduledExecutorService exec;
 
             @Override
             public void start(Container c) {
-                exec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+                exec = Executors.newSingleThreadScheduledExecutor();
                 exec.scheduleAtFixedRate(() -> {
                     try {
                         var g = c.get(AnalyseGraph.class);
@@ -170,16 +173,27 @@ public final class AnalysisModule implements Module2 {
                 if (exec != null) exec.shutdownNow();
             }
         });
-    }
 
-    private static String readConfigFileKey(String key) {
-        try {
-            Path file = Path.of(System.getProperty("user.home"), ".freeway-agent", "config.json");
-            if (Files.exists(file)) {
-                JsonObject obj = JsonUtils.parseObject(Files.readString(file));
-                if (obj != null) return obj.getString(key);
+        // Auto-reflect — resolve all pending memory entries daily at 06:00
+        b.contribute(RuntimeHook.class).add("auto.reflect", new RuntimeHook() {
+            private ScheduledExecutorService exec;
+
+            @Override
+            public void start(Container c) {
+                exec = Executors.newSingleThreadScheduledExecutor();
+                exec.scheduleAtFixedRate(() -> {
+                    try {
+                        c.get(AnalyseGraph.class).resolveAllPending();
+                    } catch (Exception e) {
+                        LOG.warn("[auto-reflect] {}", e.getMessage());
+                    }
+                }, minutesUntil(6, 0), 24 * 60, TimeUnit.MINUTES);
             }
-        } catch (IOException ignored) {}
-        return null;
+
+            @Override
+            public void stop(Container c) {
+                if (exec != null) exec.shutdownNow();
+            }
+        });
     }
 }

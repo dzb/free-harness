@@ -225,6 +225,16 @@ export const useMarketStore = defineStore('market', () => {
     } catch { searchResults.value = [] }
   }
 
+  // ── Diagnosis history ──────────────────────────────
+  const diagHistory = ref<any[]>([])
+
+  async function fetchDiagHistory(code: string) {
+    try {
+      const r = await fetch(`/api/analysis/${code}/history?limit=15`)
+      diagHistory.value = await r.json()
+    } catch { diagHistory.value = [] }
+  }
+
   // ── Market switching ──────────────────────────────────
   function switchMarket(market: Market) {
     activeMarket.value = market
@@ -241,5 +251,6 @@ export const useMarketStore = defineStore('market', () => {
     notifications, connectEvents, loadWatchlist,
     fetchQuotes, fetchKLine, runScreener, runDiagnosis, collectData, switchMarket,
     addToWatchlist, removeFromWatchlist, searchStocks,
+    diagHistory, fetchDiagHistory,
   }
 })

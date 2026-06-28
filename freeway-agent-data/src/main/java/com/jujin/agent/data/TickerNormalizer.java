@@ -1,6 +1,7 @@
 package com.jujin.agent.data;
 
 import java.util.Locale;
+import java.util.Locale;
 
 /**
  * Normalizes stock codes to canonical form across A-share, US, and HK markets.

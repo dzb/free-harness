@@ -1,5 +1,7 @@
 package com.jujin.agent.data;
 
+import java.util.Locale;
+
 /** Target market for a stock code. */
 public enum Market {
     /** A-share (Shanghai/Shenzhen/Beijing) */
@@ -12,7 +14,7 @@ public enum Market {
     /** Detect market from a raw ticker string. */
     public static Market detect(String raw) {
         if (raw == null || raw.isBlank()) return CN;
-        String s = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        String s = raw.trim().toUpperCase(Locale.ROOT);
 
         // HK: ends with .HK, or starts with HK prefix, or 5-digit code starting with 0
         if (s.endsWith(".HK")) return HK;

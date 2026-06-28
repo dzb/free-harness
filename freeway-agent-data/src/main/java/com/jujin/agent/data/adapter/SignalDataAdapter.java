@@ -13,17 +13,18 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Covers dragon tiger, consensus, concept blocks, industry ranking, hot stocks. */
 public final class SignalDataAdapter implements SourceAdapter {
 
-    private static final Logger log = LoggerFactory.getLogger(SignalDataAdapter.class);
+    private static final Logger LOG = LoggerFactory.getLogger(SignalDataAdapter.class);
     private final SignalDataClient client = new SignalDataClient();
 
     @Override public String name() { return "eastmoney-signals"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.SIGNALS, DataTopic.INDUSTRY); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
-    @Override public int priority() { return 0; }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
@@ -36,21 +37,21 @@ public final class SignalDataAdapter implements SourceAdapter {
                     if (!lhb.isEmpty()) items.add(new DataItem(DataCategory.FLOW, "dragon-tiger",
                         "eastmoney", 6, now, SignalDataClient.formatDragonTiger(lhb)));
                 } catch (Exception e) {
-                    log.debug("Sub-source failed: {}", e.getMessage());
+                    LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
                 try {
                     var eps = client.fetchConsensus(code);
                     if (!eps.isEmpty()) items.add(new DataItem(DataCategory.FUNDAMENTALS, "consensus",
                         "eastmoney", 7, now, SignalDataClient.formatConsensus(eps)));
                 } catch (Exception e) {
-                    log.debug("Sub-source failed: {}", e.getMessage());
+                    LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
                 try {
                     var cb = client.fetchConceptBlocks(code);
                     if (!cb.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "concept",
                         "eastmoney", 5, now, SignalDataClient.formatBlocks(cb)));
                 } catch (Exception e) {
-                    log.debug("Sub-source failed: {}", e.getMessage());
+                    LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
             }
             case INDUSTRY -> {
@@ -59,14 +60,14 @@ public final class SignalDataAdapter implements SourceAdapter {
                     if (!ir.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "industry",
                         "eastmoney", 6, now, SignalDataClient.formatIndustryRanking(ir)));
                 } catch (Exception e) {
-                    log.debug("Sub-source failed: {}", e.getMessage());
+                    LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
                 try {
                     var hs = client.fetchHotStocks();
                     if (!hs.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "hot-stocks",
                         "eastmoney", 5, now, SignalDataClient.formatHotStocks(hs)));
                 } catch (Exception e) {
-                    log.debug("Sub-source failed: {}", e.getMessage());
+                    LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
             }
         }

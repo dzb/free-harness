@@ -14,6 +14,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Fetches key financial indicators from East Money datacenter.
@@ -26,7 +29,7 @@ public final class FundamentalsClient {
     private final HttpClient http;
 
     public FundamentalsClient() {
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        this.http = DataUtils.HTTP;
     }
 
     /** Key financial indicator for a single reporting period. */

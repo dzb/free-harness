@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>freeway-agent-parent</artifactId>
-        <version>1.2.2-SNAPSHOT</version>
+        <version>0.0.5</version>
     </parent>
     <artifactId>freeway-agent-app</artifactId>
     <name>Freeway :: Agent :: App</name>

@@ -5,6 +5,8 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.db.FundFlowCache;
+import java.time.LocalDate;
 import com.jujin.agent.data.spi.SourceAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,16 +14,22 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.time.LocalDate;
+import java.util.List;
 
 public final class FundFlowAdapter implements SourceAdapter {
 
-    private static final Logger log = LoggerFactory.getLogger(FundFlowAdapter.class);
+    private static final Logger LOG = LoggerFactory.getLogger(FundFlowAdapter.class);
+    private final FundFlowCache flowCache;
     private final FundFlowClient client = new FundFlowClient();
+
+        public FundFlowAdapter(FundFlowCache flowCache) {
+        this.flowCache = flowCache;
+    }
 
     @Override public String name() { return "eastmoney-fundflow"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.FUND_FLOW); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
-    @Override public int priority() { return 0; }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
@@ -30,10 +38,14 @@ public final class FundFlowAdapter implements SourceAdapter {
             var nb = client.fetchNorthboundNet();
             var text = FundFlowClient.format(ff, nb);
             if (text == null || text.isBlank()) return List.of();
+            if (flowCache != null) {
+                try { flowCache.append(code, text, LocalDate.now()); }
+                catch (Exception e) { /* best-effort persist */ }
+            }
             return List.of(new DataItem(DataCategory.FLOW, "fund-flow", "eastmoney", 7,
                 Instant.now(), text));
         } catch (Exception e) {
-            log.warn("Fund flow fetch failed: {}", e.getMessage());
+            LOG.warn("Fund flow fetch failed: {}", e.getMessage());
             return List.of();
         }
     }

@@ -16,6 +16,10 @@ import java.util.Map;
 import java.util.regex.Matcher;
 
 import static com.jujin.agent.data.DataUtils.*;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Fetches US stock quotes — Sina Finance primary, Tencent fallback.
@@ -77,7 +81,7 @@ public final class UsQuoteClient {
     public Map<String, GlobalQuote> fetchSinaBatch(List<String> tickers) throws IOException, InterruptedException {
         Map<String, GlobalQuote> results = new LinkedHashMap<>();
         for (String t : tickers) {
-            String url = "https://hq.sinajs.cn/list=gb_" + t.toLowerCase(java.util.Locale.ROOT);
+            String url = "https://hq.sinajs.cn/list=gb_" + t.toLowerCase(Locale.ROOT);
             var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .timeout(Duration.ofSeconds(8))
                 .header("Referer", "https://finance.sina.com.cn/")

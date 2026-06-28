@@ -8,19 +8,25 @@
 
 | # | 任务 |
 |---|---|
-| 3 | 清理 AnalyseGraph 旧 Client 字段（baiduKLine/usQuote/usKLine/hkQuote/hkKLine 全移除） |
-| 13 | 浅/中/深诊断模式选择器（前后端贯通，SSE + NSelect） |
-| 14 | 自选管理 UI（搜索 + autocomplete + 添加 + 删除 + 自动刷新） |
-| 15 | 数据源健康面板（header 状态条） |
-| — | IoC 重构：8→4 Module、Extension 注入 Adapter、AgentApp 零 new |
-| — | DataSource → DataFeed 重命名（接口+实现+路由+注释全量） |
-| — | 三次全局代码清理（死代码、重复、一致性、bug 修复） |
-| — | StockNameIndex（东方财富全量 A 股名索引，~5000 条，JSONL 缓存） |
-| — | Storage 设计（H2 移除、binary K-line、JSONL diagnosis、STORAGE.md） |
-| — | 默认自选落盘（WatchlistStore 首次访问自动 seed） |
-| — | @Value 配置注入（DEBATE_ROUNDS/RISK_ROUNDS IoC 注入，消除 System.getProperty） |
-| 6 | 数据新鲜度保证（NewsClient 30 天过滤） |
-| 2 | 工具类文档（BacktestService/AbTestService Javadoc 更新） |
+| 3 | 清理 AnalyseGraph 旧 Client 字段 |
+| 13 | 浅/中/深诊断模式选择器 |
+| 14 | 自选管理 UI |
+| 15 | 数据源健康面板 |
+| 5 | A 股 Level-2（评估后跳过） |
+| 4 | 美股/港股三表（已存在——东财全市场支持） |
+| 7 | 雪球情绪（已移植） |
+| 6 | 数据新鲜度（K-line + News 日期过滤 + FreshnessAlert 事件） |
+| 2 | 工具类文档更新 |
+| 8 | 回测改造（单次诊断走遍日期） |
+| 9 | 实时组合推演（A 股费用模型 + 持仓追踪 + P&L） |
+| 11 | 外部通知（企业微信 WebHook） |
+| 12 | 诊股历史前端（日期筛选 + 表格） |
+| 16 | 文档同步（CLAUDE.md 全量更新） |
+| — | 事件通知 UI（右下角实时通知条） |
+| — | CLI fa（18 个子命令，含 /diagnose -> /diag 改名） |
+| — | TradingAgents 能力移植评估 |
+| — | IoC 重构：8→4 Module、Extension、@Value、@Inject 全覆盖 |
+| — | Storage、StockNameIndex、自选落盘等基座 |
 
 ---
 
@@ -30,6 +36,19 @@
 |---|---|---|---|
 | 12 | 诊股历史日期选择器 | API 已有 JSON，前端日期筛选 + 表格 | M |
 | — | 事件通知 UI | `notifications` ref 数据已收集但未渲染 | S |
+
+## 已完成（记忆&反思）
+
+| # | 任务 | 说明 |
+|---|---|---|
+| — | **P0** `fetchHistoricalPrice` bug 修复 | 使用决策日而非当前日查K线，CN/HK/US 三市场统一基准 alpha |
+| — | **P1** 记忆 API 端点 | `GET/POST/DELETE /api/memory` 4 个端点 |
+| — | **P2** 反思深度增强 | 结构化反思（逐条验证+教训+置信度调整） |
+| — | **P2** 置信度校准 | 历史准确率统计注入 PM 上下文 |
+| — | **P2** 分析师级记忆 | 每个 analyst 在下次诊断看到自己上次的判断对错 |
+| — | **P2** 反思自我评估 | 后续反思时评估前次教训的实用性，记录连续性 |
+| — | **P2** 自动批量反思 | RuntimeHook 每天06:00扫描所有 pending 条目 |
+| — | **P2** 前端记忆面板 | K线下方展示反思时间线 + 手动触发反思按钮 |
 
 ## 待做 — 数据源
 

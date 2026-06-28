@@ -2,6 +2,7 @@ package com.jujin.agent.data.handler;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.BaiduKLineClient;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.indicator.IndicatorService;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
@@ -10,10 +11,13 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 
 import static com.jujin.agent.data.DataUtils.intParam;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /**
  * Route handlers for DataModule. Each handler is a RouteHandler inner class
@@ -61,12 +65,13 @@ public final class DataHandlers {
     public static final class Screen implements RouteHandler {
         private final QuoteService svc;
         private final WatchlistStore wl;
-        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl) {
-            this.svc = svc; this.wl = wl;
+        private final BaiduKLineClient bkline;
+        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl, @Inject BaiduKLineClient bkline) {
+            this.svc = svc; this.wl = wl; this.bkline = bkline;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var quotes = svc.snapshotBatch(new ArrayList<>(wl.load(Market.CN)));
-            var screener = new MaGoldenCrossScreener(new BaiduKLineClient());
+            var screener = new MaGoldenCrossScreener(bkline);
             ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
         }
     }
@@ -92,7 +97,7 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = ctx.queryParam("code") != null ? ctx.queryParam("code") : "600519";
             ctx.sendJson(200, Map.of("code", code, "bars", repo.count(code),
-                "storePath", System.getProperty("user.home") + "/.freeway-agent/kline/"));
+                "storePath", Path.of(System.getProperty("user.home"), ".freeway-agent", "kline").toString()));
         }
     }
 
@@ -128,7 +133,7 @@ public final class DataHandlers {
             if (code == null || target == null) {
                 ctx.sendJson(400, Map.of("error", "code and target required")); return;
             }
-            alerts.add(code, "", new BigDecimal(target), dir != null ? dir : "above");
+            alerts.add(code, code, new BigDecimal(target), dir != null ? dir : "above");
             ctx.sendJson(200, Map.of("added", code, "target", target));
         }
     }
@@ -285,7 +290,7 @@ public final class DataHandlers {
                 String range = ctx.queryParam("range") != null ? ctx.queryParam("range") : "6mo";
                 ctx.sendJson(200, toBarList(client.fetchHk(ctx.pathVar("code"), range)));
             } catch (Exception e) {
-                ctx.sendJson(200, List.of());
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
         }
     }
@@ -329,6 +334,7 @@ public final class DataHandlers {
             m.put("open", bar.open()); m.put("high", bar.high());
             m.put("low", bar.low()); m.put("close", bar.close());
             m.put("volume", bar.volume());
+            m.put("amount", bar.amount());
             return m;
         }).map(m -> (Map<String, Object>) m).toList();
     }

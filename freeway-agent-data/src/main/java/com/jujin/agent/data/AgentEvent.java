@@ -3,6 +3,7 @@ package com.jujin.agent.data;
 import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashMap;
 
 /** Events published to Freeway EventBus for frontend SSE notification. */
 public sealed interface AgentEvent {
@@ -15,6 +16,7 @@ public sealed interface AgentEvent {
     record DiagnosisStarted(String code, String market) implements AgentEvent {}
     record DiagnosisDone(String code, String market, String decision, int confidence, int position) implements AgentEvent {}
     record DiagnosisFailed(String code, String error) implements AgentEvent {}
+    record FreshnessAlert(String code, String latestDate) implements AgentEvent {}
 
     /**
      * Serialize to a JSON string for SSE output.
@@ -59,6 +61,11 @@ public sealed interface AgentEvent {
                 m.put("type", "analysis:failed");
                 m.put("code", f.code());
                 m.put("error", f.error());
+            }
+            case FreshnessAlert a -> {
+                m.put("type", "freshness:alert");
+                m.put("code", a.code());
+                m.put("latestDate", a.latestDate());
             }
         }
         return JsonUtils.stringify(m);
