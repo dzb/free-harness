@@ -12,8 +12,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 
 /**
  * Fetches A-share fund flow and northbound capital data from East Money push2 API.
@@ -109,7 +107,7 @@ public final class FundFlowClient {
         var req = HttpRequest.newBuilder()
             .uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
-            .header("User-Agent", "Mozilla/5.0")
+                .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/")
             .GET().build();
 

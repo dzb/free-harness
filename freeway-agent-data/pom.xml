@@ -16,6 +16,7 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
+        <dependency><groupId>com.belerweb</groupId><artifactId>pinyin4j</artifactId></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version><scope>test</scope></dependency>
     </dependencies>
 </project>

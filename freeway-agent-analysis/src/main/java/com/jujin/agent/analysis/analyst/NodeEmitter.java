@@ -1,13 +1,12 @@
 package com.jujin.agent.analysis.analyst;
 
-import com.jujin.agent.analysis.DiagnosisEvent;
 import com.jujin.agent.analysis.AnalystRegistry;
+import com.jujin.agent.analysis.DiagnosisEvent;
+import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.DiagnosisKeys;
 import com.jujin.freeway.flow.FlowContext;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -34,13 +33,31 @@ public final class NodeEmitter {
         return Collections.unmodifiableMap(m);
     }
 
-    public static final Map<String, Integer> NODE_PROGRESS = Map.ofEntries(
-        Map.entry("collect", 5), Map.entry(DiagnosisKeys.MARKET, 10), Map.entry("fundamentals", 16),
-        Map.entry("sentiment", 22), Map.entry("news", 28), Map.entry("policy", 34),
-        Map.entry("lockup", 40), Map.entry("hotMoney", 46), Map.entry("qualityGate", 50),
-        Map.entry("manager", 56), Map.entry("plan", 64), Map.entry("trader", 72),
-        Map.entry("pm", 95)
-    );
+    public static final Map<String, Integer> NODE_PROGRESS = buildProgress();
+
+    private static Map<String, Integer> buildProgress() {
+        var m = new java.util.LinkedHashMap<String, Integer>();
+        m.put("collect", 5);
+        m.put("market", 10); m.put("fundamentals", 16);
+        m.put("sentiment", 22); m.put("news", 28);
+        m.put("policy", 34); m.put("lockup", 40); m.put("hotMoney", 46);
+        m.put("qualityGate", 50); m.put("manager", 56);
+        m.put("plan", 62); m.put("trader", 66);
+        // Debate rounds: 3 rounds × 2 sides = 6 nodes from 70-80
+        int p = 70;
+        for (int r = 0; r < 3; r++) {
+            m.put("bull" + r, p++);
+            m.put("bear" + r, p++);
+        }
+        // Risk debate: 2 rounds × 3 stances = 6 nodes from 82-87
+        for (int r = 0; r < 2; r++) {
+            m.put("riskAgg" + r, p++);
+            m.put("riskCon" + r, p++);
+            m.put("riskNeu" + r, p++);
+        }
+        m.put("pm", 95);
+        return Collections.unmodifiableMap(m);
+    }
 
     private final String node;
     private final FlowContext ctx;

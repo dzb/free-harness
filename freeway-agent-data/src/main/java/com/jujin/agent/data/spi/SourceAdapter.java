@@ -7,8 +7,6 @@ import com.jujin.agent.data.model.DataTopic;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
-import java.time.LocalDate;
-import java.util.List;
 
 /**
  * Adapter wrapping a single external data source.

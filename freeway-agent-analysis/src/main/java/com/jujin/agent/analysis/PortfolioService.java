@@ -14,9 +14,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Virtual portfolio with A-share transaction cost model.
@@ -117,8 +118,11 @@ public final class PortfolioService {
         BigDecimal holdingsValue = BigDecimal.ZERO;
         for (var entry : holdings.entrySet()) {
             int totalShares = entry.getValue().stream().mapToInt(Holding::shares).sum();
-            // Use latest price for valuation (approximate)
-            holdingsValue = holdingsValue.add(BigDecimal.valueOf(totalShares));
+            // Use latest cost basis for approximate valuation
+            BigDecimal avgCost = entry.getValue().stream()
+                    .map(Holding::costBasis).reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .divide(BigDecimal.valueOf(entry.getValue().size()), 2, RoundingMode.HALF_UP);
+            holdingsValue = holdingsValue.add(avgCost.multiply(BigDecimal.valueOf(totalShares)));
         }
         BigDecimal totalValue = cash.add(holdingsValue);
         BigDecimal pnl = totalValue.subtract(INITIAL_CASH);

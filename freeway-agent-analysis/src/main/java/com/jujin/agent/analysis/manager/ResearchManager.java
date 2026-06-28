@@ -1,11 +1,12 @@
 package com.jujin.agent.analysis.manager;
 
 import com.jujin.agent.analysis.AnalystRegistry;
+import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.DiagnosisKeys;
-import com.jujin.agent.analysis.MarketLabels;
+import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.LlmClient.Tool;
-import com.jujin.agent.analysis.TokenCounter;
+import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.analysis.analyst.NodeEmitter;
 import com.jujin.agent.data.FundFlowClient;
 import com.jujin.agent.data.Market;
@@ -15,8 +16,6 @@ import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.List;
-import java.util.Map;
 import java.util.List;
 import java.util.Map;
 
@@ -37,11 +36,14 @@ public final class ResearchManager {
     private final LlmClient deepLlm;
     private final NewsClient newsClient;
     private final FundFlowClient fundFlowClient;
+    private final DiagnosisMemory memory;
 
-    public ResearchManager(LlmClient deepLlm, NewsClient newsClient, FundFlowClient fundFlowClient) {
+    public ResearchManager(LlmClient deepLlm, NewsClient newsClient, FundFlowClient fundFlowClient,
+                           DiagnosisMemory memory) {
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;
+        this.memory = memory;
     }
 
     private static String buildSynthesisInput(FlowContext ctx) {
@@ -65,19 +67,26 @@ public final class ResearchManager {
         LOG.info("Research manager synthesizing for {}@{}", code, market);
         emit.start("");
 
-        String ctx2 = buildSynthesisInput(ctx);
+        String memCtx = "";
+        if (memory != null) {
+            String hist = memory.getAnalystContextForPrompt(code, "manager");
+            if (!hist.isBlank()) memCtx = hist + "\n\n";
+        }
+        String ctx2 = memCtx + buildSynthesisInput(ctx);
 
         try {
             LlmClient.ToolExecutor executor = (toolName, args) -> {
-                if ("searchNews".equals(toolName)) {
-                    var articles = newsClient.search(args.getString("query"), market);
-                    return NewsClient.formatArticles(articles);
-                } else if ("getFundFlow".equals(toolName)) {
-                    if (market != Market.CN) return "Fund flow data only available for A-shares";
-                    var ff = fundFlowClient.fetch(code);
-                    var nb = fundFlowClient.fetchNorthboundNet();
-                    return FundFlowClient.format(ff, nb);
-                }
+                try {
+                    if ("searchNews".equals(toolName)) {
+                        var articles = newsClient.search(args.getString("query"), market);
+                        return NewsClient.formatArticles(articles);
+                    } else if ("getFundFlow".equals(toolName)) {
+                        if (market != Market.CN) return "Fund flow data only available for A-shares";
+                        var ff = fundFlowClient.fetch(code);
+                        var nb = fundFlowClient.fetchNorthboundNet();
+                        return FundFlowClient.format(ff, nb);
+                    }
+                } catch (Exception e) { /* best-effort, let LLM handle missing data */ }
                 return "Unknown tool: " + toolName;
             };
             JsonObject t = deepLlm.chatWithTools(

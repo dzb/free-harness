@@ -57,7 +57,7 @@ export const useMarketStore = defineStore('market', () => {
       let r: Response
       if (m === 'US') r = await fetch(`${apiBase}/us/kline/${code}?bars=120`)
       else if (m === 'HK') r = await fetch(`${apiBase}/hk/kline/${code}?range=6mo`)
-      else r = await fetch(`${apiBase}/quote/${code}/kline?bars=120`)
+      else r = await fetch(`${apiBase}/quote/${code}/kline?bars=250`)
       if (!r.ok) { kline.value = []; return }
       kline.value = await r.json()
     } catch { kline.value = [] }

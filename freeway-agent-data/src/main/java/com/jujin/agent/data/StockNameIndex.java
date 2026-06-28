@@ -1,10 +1,10 @@
 package com.jujin.agent.data;
 
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Named;
-
+import net.sourceforge.pinyin4j.PinyinHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,9 +18,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.net.URLEncoder;
 
 /**
  * Stock name index for autocomplete and search.
@@ -40,6 +42,8 @@ public final class StockNameIndex {
         + "&fields=f12,f14";
 
     private final List<Entry> entries = new CopyOnWriteArrayList<>();
+    /** Cache: code → "fullPinyin|initials"  e.g. "guizhoumaotai|gzmt" */
+    private final ConcurrentHashMap<String, String> pinyinCache = new ConcurrentHashMap<>();
     private final Path cacheFile;
 
     public StockNameIndex(@Named("appDir") Path baseDir) {
@@ -59,7 +63,23 @@ public final class StockNameIndex {
         }
         if (!entries.isEmpty()) {
             // Also seed TickerResolver for backward compat
-            for (var e : entries) TickerResolver.cache(e.name, e.code);
+            for (var e : entries) {
+                TickerResolver.cache(e.name, e.code);
+                // Use TickerResolver's name if it has a better (fuller) one
+                String name = e.name;
+                String resolved = TickerResolver.resolve(e.name);
+                if (resolved != null && !resolved.equals(e.name.toLowerCase(Locale.ROOT)) && !resolved.equals(e.code)) {
+                    // TickerResolver can resolve this name — keep display name but prefer cleaner name for pinyin
+                    String cleanerName = chineseChars(e.name);
+                    if (cleanerName.length() < 3) {
+                        // Name likely truncated by exchange prefix — try to find a better name
+                        for (var candidate : TickerResolver.allNames()) {
+                            // Not possible without iterating all entries
+                        }
+                    }
+                }
+                pinyinCache.put(e.code, toPinyin(name));
+            }
         }
         LOG.info("Stock name index loaded: {} entries", entries.size());
     }
@@ -69,6 +89,7 @@ public final class StockNameIndex {
      * ordered by relevance (exact code match first, then prefix, then substring).
      */
     public List<Entry> search(String query, int limit) {
+        ensureLoaded();
         if (query == null || query.isBlank()) return List.of();
         String q = query.trim().toLowerCase(Locale.ROOT);
         var results = new ArrayList<Entry>();
@@ -99,10 +120,72 @@ public final class StockNameIndex {
             }
         }
 
+        // Phase 4: pinyin (full + initials) match
+        for (var e : entries) {
+            if (results.contains(e)) continue;
+            String cached = pinyinCache.get(e.code);
+            if (cached == null) continue;
+            String[] parts = cached.split("\\|", 2);
+            String full = parts.length > 0 ? parts[0] : "";
+            String initials = parts.length > 1 ? parts[1] : "";
+            if (full.contains(q) || initials.contains(q)) {
+                results.add(e);
+                if (results.size() >= limit) return results;
+            }
+        }
+
+        // Phase 5: TickerResolver names (clean, no exchange prefix truncation)
+        for (var name : TickerResolver.allNames()) {
+            if (results.size() >= limit) return results;
+            String code = TickerResolver.resolve(name);
+            if (code == null) continue;
+            String py = toPinyin(name);
+            String[] parts = py.split("\\|", 2);
+            String full = parts.length > 0 ? parts[0] : "";
+            String initials = parts.length > 1 ? parts[1] : "";
+            if (full.contains(q) || initials.contains(q)) {
+                // Find matching Entry
+                for (var e : entries) {
+                    if (e.code.equals(code) && !results.contains(e)) {
+                        results.add(e);
+                        break;
+                    }
+                }
+            }
+        }
+
         return results;
     }
 
     public int size() { return entries.size(); }
+
+    /** Extract only Chinese characters from name (strip exchange prefixes). */
+    private static String chineseChars(String name) {
+        if (name == null) return "";
+        var sb = new StringBuilder();
+        for (char c : name.toCharArray()) {
+            if (c >= 0x4E00 && c <= 0x9FFF) sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    /** Convert Chinese text to "fullPinyin|initials"  e.g. "guizhoumaotai|gzmt" */
+    private static String toPinyin(String chinese) {
+        if (chinese == null || chinese.isBlank()) return "";
+        chinese = chineseChars(chinese);
+        var full = new StringBuilder();
+        var initials = new StringBuilder();
+        for (char c : chinese.toCharArray()) {
+            String[] pinyins = PinyinHelper.toHanyuPinyinStringArray(c);
+            if (pinyins != null && pinyins.length > 0) {
+                String raw = pinyins[0]; // e.g. "gui3"
+                String syllable = raw.length() > 1 ? raw.substring(0, raw.length() - 1) : raw;
+                full.append(syllable);
+                if (syllable.length() > 0) initials.append(syllable.charAt(0));
+            }
+        }
+        return full.toString().toLowerCase(Locale.ROOT) + "|" + initials.toString().toLowerCase(Locale.ROOT);
+    }
 
     // ── Internal ─────────────────────────────────────────────
 

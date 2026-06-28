@@ -2,8 +2,6 @@ package com.jujin.agent.data.screener;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.math.BigDecimal;
-import java.time.LocalDate;
 
 /**
  * Unified scoring output from any screener.

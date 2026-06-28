@@ -2,7 +2,6 @@ package com.jujin.agent.data.handler;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.DataCollector;
-import com.jujin.agent.data.BaiduKLineClient;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.indicator.IndicatorService;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
@@ -16,8 +15,6 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static com.jujin.agent.data.DataUtils.intParam;
-import java.math.BigDecimal;
-import java.time.LocalDate;
 
 /**
  * Route handlers for DataModule. Each handler is a RouteHandler inner class
@@ -54,9 +51,20 @@ public final class DataHandlers {
         public CnKLine(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = ctx.pathVar("code");
-            int bars = intParam(ctx, "bars", 60);
+            int bars = intParam(ctx, "bars", 250);
             ctx.sendJson(200, repo.query(code,
                 LocalDate.now().minusDays(bars), LocalDate.now()));
+        }
+    }
+
+    public static final class CnIndicator implements RouteHandler {
+        private final KlineStore repo;
+        public CnIndicator(@Inject KlineStore repo) { this.repo = repo; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.pathVar("code");
+            int days = intParam(ctx, "days", 120);
+            var bars = repo.query(code, LocalDate.now().minusDays(days), LocalDate.now());
+            ctx.sendJson(200, IndicatorService.compute(ctx.pathVar("name"), bars));
         }
     }
 

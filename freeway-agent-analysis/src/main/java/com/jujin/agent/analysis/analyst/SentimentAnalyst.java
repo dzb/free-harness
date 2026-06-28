@@ -1,9 +1,9 @@
 package com.jujin.agent.analysis.analyst;
 
-import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.analysis.DiagnosisKeys;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
+import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.model.DataCategory;
@@ -16,8 +16,6 @@ import org.slf4j.LoggerFactory;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.List;
 
 public final class SentimentAnalyst implements Analyst {
 
@@ -116,7 +114,6 @@ public final class SentimentAnalyst implements Analyst {
         return null;
     }
 
-
     private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
@@ -130,10 +127,16 @@ public final class SentimentAnalyst implements Analyst {
         - Key themes (earnings, product launches, regulatory developments, M&A, etc.)
         - Market attention indicators (media coverage volume, headline prominence)
         - Any material events that could affect the stock price
+                - Critically: is the current sentiment justified by substantive events,
+                  or does it look like an overreaction? Extreme bearish sentiment without
+                  material negative news is often a contrarian signal — especially when
+                  the company's underlying business has not changed.
 
         Output as JSON: {"role":"sentiment","sentiment":"bullish|neutral|bearish",
         "summary":"<2-4 sentence analysis in Chinese>",
-        "keyTopics":["topic1","topic2"],"newsCount":"<number of articles analyzed>"}
+                "keyTopics":["topic1","topic2"],"newsCount":"<N>",
+                "contrarianSignal":"过度悲观(机会区)|中性|过度乐观(风险区)",
+                "sentimentSubstance":"有实质事件支撑|缺乏实质依据"}
         """.formatted(label);
     }
 }

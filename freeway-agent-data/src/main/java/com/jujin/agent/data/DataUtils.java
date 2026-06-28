@@ -6,9 +6,8 @@ import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.nio.charset.Charset;
 import java.time.Duration;
-import java.util.regex.Pattern;
-import java.math.BigDecimal;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** Shared constants and helpers used across data-layer clients and modules. */
 public final class DataUtils {

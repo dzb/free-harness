@@ -1,7 +1,7 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.HkKLineClient;
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.HkKLineClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;
@@ -14,7 +14,6 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import java.util.List;
 
 /** Fetches HK K-line from Yahoo Finance v8 chart API. Persists to KlineStore. */
 public final class YahooKLineAdapter implements SourceAdapter {

@@ -1,19 +1,17 @@
 package com.jujin.agent.analysis.analyst;
 
-import com.jujin.agent.analysis.MarketLabels;
+import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.DiagnosisKeys;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
+import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.List;
-import java.util.stream.Collectors;
 import java.util.List;
 
 public final class FundamentalsAnalyst implements Analyst {
@@ -43,6 +41,13 @@ public final class FundamentalsAnalyst implements Analyst {
         emit.start("");
 
         var context = new StringBuilder();
+
+        // Current price from technical summary
+        var faTs = ctx.<com.jujin.agent.data.indicator.TechnicalSummary>getAs(DiagnosisKeys.TECHNICAL_SUMMARY);
+        if (faTs != null)
+            context.append("最新收盘: ").append(faTs.latestClose())
+                .append(" | 60日最高: ").append(faTs.high60d())
+                .append(" | 60日最低: ").append(faTs.low60d()).append("\n\n");
 
         // 1. Structured financial data (from FINANCIALS adapters)
         var finItems = (List<DataItem>) ctx.getAs(DiagnosisKeys.categorizedData("FUNDAMENTALS"));
@@ -93,22 +98,29 @@ public final class FundamentalsAnalyst implements Analyst {
         return null;
     }
 
-
     private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
         return """
         You are a professional %s fundamental analyst. Analyze the provided fundamental data
-        (PE, PB, market cap, industry position) and produce a concise report in Chinese.
+                and produce a concise report in Chinese.
+                
+                This analysis feeds a contrarian investment strategy: when market sentiment
+                is excessively bearish but the business is intact, that is a buying opportunity.
+                Always explicitly assess whether the company's operations have materially changed.
 
         Consider:
         - PE relative to historical range and industry average
-        - PB relative to net asset value
+                - PB relative to net asset value, ROE trend trajectory
         - Market cap and liquidity (in %s)
-        - Growth outlook based on available data
+                - Growth outlook — revenue/profit growth trajectory
+                - Financial health — debt level, cash position
+                - Has the business fundamentally changed since the last analysis?
 
         Output as JSON: {"role":"fundamentals","sentiment":"bullish|neutral|bearish",
-        "summary":"<3-5 sentence analysis in Chinese>"}
+                "summary":"<3-5 sentence in Chinese>",
+                "valuation":"便宜|合理|偏高|昂贵","financialHealth":"健康|一般|担忧",
+                "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足"}
         """.formatted(label, currency);
     }
 }

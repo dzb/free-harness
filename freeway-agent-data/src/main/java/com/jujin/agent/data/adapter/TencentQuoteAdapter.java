@@ -11,7 +11,6 @@ import com.jujin.agent.data.spi.SourceAdapter;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import java.util.List;
 
 public final class TencentQuoteAdapter implements SourceAdapter {
 

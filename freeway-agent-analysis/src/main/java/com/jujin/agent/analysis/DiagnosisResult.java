@@ -2,8 +2,6 @@ package com.jujin.agent.analysis;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.math.BigDecimal;
-import java.util.List;
 
 /** Structured output from the diagnosis pipeline. */
 public record DiagnosisResult(

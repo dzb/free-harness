@@ -12,8 +12,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
-import java.time.LocalDate;
-import java.util.List;
 
 /** Adapter wrapping local FundamentalsCache — provides date-filtered cached fundamentals. */
 public final class FundamentalsCacheAdapter implements SourceAdapter {

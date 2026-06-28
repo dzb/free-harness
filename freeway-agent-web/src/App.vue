@@ -35,7 +35,7 @@
           </NSpace>
         </div>
         <!-- Watchlist tags + search -->
-        <div class="hdr-wl" v-if="!store.diagLoading && !store.diagnosis">
+        <div class="hdr-wl">
           <NAutoComplete
             v-model:value="searchQuery"
             :options="searchOptions"
@@ -86,9 +86,9 @@
           <!-- Right: Detail panel -->
           <div class="right-panel">
             <!-- ====== Diagnosis ====== -->
-            <template v-if="store.diagnosis || store.diagLoading">
-              <!-- Progress (shown during loading, collapsed after done) -->
-              <NCard v-if="store.diagLoading || store.diagnosis" size="small" class="card-diagnosis">
+            <template v-if="store.diagLoading || store.diagnosis">
+              <!-- Progress (collapsible after done) -->
+              <NCard v-if="store.diagLoading || showDiag" size="small" class="card-diagnosis">
                 <template #header>
                   <div style="display:flex;align-items:center;gap:12px">
                     <span style="font-weight:600">AI 诊股进度</span>
@@ -96,16 +96,16 @@
                     <span v-else style="font-size:13px;color:#18a058;font-weight:700">完成 ✓</span>
                     <span v-if="store.diagLoading" style="margin-left:auto;font-size:11px;color:#555">{{ store.diagLabel }}</span>
                     <NButton v-if="!store.diagLoading" text size="tiny" type="primary" style="margin-left:auto"
-                      @click="store.diagnosis=null; store.diagStages=[]">← 返回行情</NButton>
+                      @click="showDiag = !showDiag">{{ showDiag ? '← 收起进度' : '← 展开进度' }}</NButton>
                   </div>
                 </template>
-                <div class="progress-timeline" :class="{ collapsed: !store.diagLoading }">
+                <div class="progress-timeline" >
                   <template v-for="(group, gi) in stageGroups" :key="'g'+gi">
                     <div class="phase-group">
                       <div class="phase-label">{{ group.label }} <span style="color:#666">{{ group.doneCount }}/{{ group.stages.length }}</span></div>
                       <div v-if="group.type==='parallel'" class="phase-analysts">
                         <span v-for="s in group.stages" :key="s?.label" class="analyst-badge"
-                          :class="{ done: s.status==='done', active: s.status==='start' }"
+                          :class="{ done: s.status==='done', active: s.status==='start', error: s.status==='error' }"
                           :title="s.summary || s.label">
                           <span class="analyst-dot"></span>{{ s.label }}
                           <span v-if="s.sentiment==='bullish'" style="color:#ef5350">↑</span>
@@ -114,7 +114,7 @@
                       </div>
                       <div v-else class="phase-nodes">
                         <div v-for="s in group.stages" :key="s?.label" class="phase-node"
-                          :class="{ done: s.status==='done', active: s.status==='start' }">
+                          :class="{ done: s.status==='done', active: s.status==='start', error: s.status==='error' }">
                           <span class="node-dot"></span>
                           <span class="node-label">{{ s.label }}</span>
                           <span v-if="s.sentiment==='bullish'" class="node-tag up">看多</span>
@@ -130,13 +130,7 @@
                     </div>
                   </template>
                 </div>
-                <!-- K-line chart inline after data collection -->
-                <div v-if="store.kline.length" style="margin-top:10px;border-top:1px solid #2a2a3e;padding-top:8px">
-                  <div style="font-size:12px;color:#888;margin-bottom:6px;font-weight:600">日K线图 · {{ store.kline.length }} 条</div>
-                  <KLineChart :data="store.kline" />
-                </div>
               </NCard>
-
               <!-- Error state -->
               <NCard v-if="store.diagnosis?.error" size="small" class="card-diagnosis">
                 <template #header>
@@ -156,6 +150,7 @@
                   <div class="diag-header">
                     <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
                     <span class="diag-title">{{ store.diagnosis.tickerName }}({{ store.diagnosis.ticker }}) 诊股报告</span>
+                    <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
                     <NButton text size="tiny" type="primary" @click="downloadMd" class="no-print">下载报告</NButton>
                   </div>
                 </template>
@@ -202,7 +197,23 @@
                 <template #header-extra>
                   <span v-if="selectedCode" class="chart-label">{{ selectedCode }}</span>
                 </template>
-                <KLineChart :data="store.kline" />
+                <KLineChart :data="store.kline" :indicators="chartIndicators" />
+              </NCard>
+
+              <!-- A-share indicators -->
+              <NCard v-if="store.activeMarket==='CN'" title="技术指标" size="small" class="card-indicator">
+                <template #header-extra>
+                  <NSpace :size="4">
+                    <NButton size="tiny" :type="indName==='macd'?'primary':'default'" @click="fetchCnIndicator('macd')">MACD</NButton>
+                    <NButton size="tiny" :type="indName==='rsi'?'primary':'default'" @click="fetchCnIndicator('rsi')">RSI</NButton>
+                    <NButton size="tiny" :type="indName==='kdj'?'primary':'default'" @click="fetchCnIndicator('kdj')">KDJ</NButton>
+                    <NButton size="tiny" :type="indName==='boll'?'primary':'default'" @click="fetchCnIndicator('boll')">BOLL</NButton>
+                    <NButton size="tiny" :type="indName==='ma'?'primary':'default'" @click="fetchCnIndicator('ma')">MA</NButton>
+                  </NSpace>
+                </template>
+                <NDataTable v-if="indicatorData.length" :data="indicatorData.slice(-20)" size="small"
+                  :columns="indColumns" :max-height="220" />
+                <NEmpty v-if="!indicatorData.length" description="选择指标查看" style="padding:20px" />
               </NCard>
 
               <!-- A-share screener -->
@@ -296,11 +307,13 @@ const diagModeOptions = [{label:"深",value:"full"},{label:"中",value:"medium"}
 const indicatorData = ref<any[]>([])
 const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
+const chartIndicators = ref<any>(null)
 const selectedCode = ref('')
 const _lastKlineMkt = ref<Market>('CN')
 const expandedNodes = ref(new Set<string>())
 const memoryEntry = ref<any>(null)
 const reflectLoading = ref(false)
+const showDiag = ref(false)
 
 // ── Watchlist search ──────────────────────────────────────
 const searchQuery = ref('')
@@ -436,7 +449,7 @@ const quoteColumns = computed<DataTableColumns>(() => {
         ? ((r.curPrice - r.lastClose) / r.lastClose * 100) : null
       return v != null ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '-'
     }},
-    { title: 'PE(TTM)', key: 'peTTM', width: 70, render: (r: any) => r.peTTM?.toFixed(1) ?? '-' },
+    { title: 'PE(TTM)', key: 'pe', width: 70, render: (r: any) => r.pe?.toFixed(1) ?? '-' },
     { title: 'PB', key: 'pb', width: 60, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
     { title: '市值(亿)', key: 'totalValue', width: 90, render: (r: any) => r.totalValue?.toFixed?.(0) ?? '-' },
   ]
@@ -469,14 +482,9 @@ function selectStock(code: string) {
   store.diagnosis = null
   indicatorData.value = []
   indName.value = ''
+  chartIndicators.value = null
   fetchMemory(code)
-}
-
-function clearSelection() {
-  selectedCode.value = ''
-  store.kline = []
-  indicatorData.value = []
-  indName.value = ''
+  fetchChartOverlays(code, _lastKlineMkt.value)
 }
 
 // ── Diagnosis ───────────────────────────────────────
@@ -488,6 +496,7 @@ function marketFromCode(code: string): Market {
 
 async function runDiagnosis(code: string) {
   if (!code) return
+  showDiag.value = true
   const mkt = marketFromCode(code)
   selectedCode.value = code
   diagCode.value = code
@@ -530,7 +539,59 @@ function downloadMd() {
 }
 function roleLabel(role: string) { return ({ market: '技术', fundamentals: '基本面', sentiment: '情绪', news: '新闻', policy: '政策', lockup: '解禁', hotMoney: '游资' } as any)[role] || role }
 
+// ── Chart overlays ────────────────────────────────
+function extractOverlay(key: string, data: any[]) {
+  return data.map((r: any) => ({ time: r.date, value: r[key] }))
+}
+
+async function fetchChartOverlays(code: string, mkt: string) {
+  const prefix = mkt === 'US' ? 'us' : mkt === 'HK' ? 'hk' : 'cn'
+  try {
+    const [maR, bollR] = await Promise.all([
+      fetch(`/api/${prefix}/indicator/${code}/ma`).then(r => r.json()),
+      fetch(`/api/${prefix}/indicator/${code}/boll`).then(r => r.json()),
+    ])
+    if (maR.data?.length || bollR.data?.length) {
+      chartIndicators.value = {
+        ma5: maR.data?.length ? extractOverlay('ma5', maR.data) : [],
+        ma10: maR.data?.length ? extractOverlay('ma10', maR.data) : [],
+        ma20: maR.data?.length ? extractOverlay('ma20', maR.data) : [],
+        boll: bollR.data?.length ? bollR.data.map((r: any) => ({
+          time: r.date, upper: r.upper, middle: r.middle, lower: r.lower
+        })) : [],
+      }
+    }
+  } catch (e) { console.error('chart overlays:', e) }
+}
+
+async function clearSelection() {
+  selectedCode.value = ''
+  store.kline = []
+  indicatorData.value = []
+  indName.value = ''
+  chartIndicators.value = null
+}
+
 // ── Indicators ──────────────────────────────────────
+async function fetchCnIndicator(name: string) {
+  if (!selectedCode.value) return
+  indName.value = name
+  try {
+    const r = await fetch(`/api/cn/indicator/${selectedCode.value}/${name}`)
+    const json = await r.json()
+    indicatorData.value = json.data || []
+    if (json.data?.length) {
+      const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
+      indColumns.value = [
+        { title: '日期', key: 'date', width: 100 },
+        ...keys.map(k => ({ title: k, key: k, width: 80, render: (r: any) => {
+          const v = r[k]; return v != null ? (+v).toFixed?.(4) ?? v : '-'
+        }})),
+      ]
+    }
+  } catch (e) { console.error(e) }
+}
+
 async function fetchIndicator(name: string) {
   if (!selectedCode.value) return
   indName.value = name
@@ -666,7 +727,6 @@ body { margin: 0; background: #101014; color: #ccc; }
 
 /* ── Progress timeline ─────────────────── */
 .progress-timeline { display: flex; flex-direction: column; gap: 0; }
-.progress-timeline.collapsed { max-height: 100px; overflow: hidden; }
 .phase-group { border-left: 2px solid #2a2a3e; padding-left: 14px; margin-bottom: 10px; }
 .phase-label { font-size: 12px; color: #888; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
 .phase-nodes { display: flex; flex-direction: column; gap: 4px; }
@@ -694,6 +754,8 @@ body { margin: 0; background: #101014; color: #ccc; }
 .analyst-badge.done .analyst-dot { background: #26a69a; border-color: #26a69a; }
 .analyst-badge.active { color: #f0a020; }
 .analyst-badge.active .analyst-dot { background: #f0a020; border-color: #f0a020; animation: pulse 1s infinite; }
+.analyst-badge.error { color: #d03050; }
+.analyst-badge.error .analyst-dot { background: #d03050; border-color: #d03050; }
 
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
 

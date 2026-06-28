@@ -2,13 +2,7 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.analysis.handler.AnalysisHandlers;
 import com.jujin.agent.analysis.handler.AnalysisHandlers2;
-import com.jujin.agent.data.ConfigStore;
-import com.jujin.agent.data.FundFlowClient;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
-import com.jujin.agent.data.WatchlistStore;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.agent.data.*;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -17,9 +11,6 @@ import com.jujin.freeway.ioc.RuntimeHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,9 +18,6 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 public final class AnalysisModule implements Module2 {
 
@@ -70,8 +58,9 @@ public final class AnalysisModule implements Module2 {
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
-        b.bind(LlmClient.class).id("fast").to(FastLlmClient.class).primary();
-        b.bind(LlmClient.class).id("deep").to(DeepLlmClient.class);
+        var apiKey = ConfigStore.resolveApiKey();
+        b.bind(LlmClient.class).id("fast").to(c -> new FastLlmClient(apiKey)).primary();
+        b.bind(LlmClient.class).id("deep").to(c -> new DeepLlmClient(apiKey));
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)

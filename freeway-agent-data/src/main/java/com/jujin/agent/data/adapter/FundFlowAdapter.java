@@ -2,20 +2,18 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.FundFlowClient;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
-import com.jujin.agent.data.db.FundFlowCache;
-import java.time.LocalDate;
 import com.jujin.agent.data.spi.SourceAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Set;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 public final class FundFlowAdapter implements SourceAdapter {
 

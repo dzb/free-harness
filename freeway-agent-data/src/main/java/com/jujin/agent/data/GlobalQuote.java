@@ -1,9 +1,8 @@
 package com.jujin.agent.data;
 
 import java.math.BigDecimal;
-import java.time.Instant;
-import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 
 /**
  * Unified multi-market quote model covering A-share, US, and HK stocks.

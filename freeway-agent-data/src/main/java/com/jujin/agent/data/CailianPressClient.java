@@ -1,7 +1,7 @@
 package com.jujin.agent.data;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonArray;
+import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.io.IOException;
@@ -15,8 +15,6 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Fetches global financial news from Cailian Press (财联社 cls.cn).
@@ -28,8 +26,7 @@ public final class CailianPressClient {
     private final HttpClient http;
 
     public CailianPressClient() {
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(8)).build();
+        this.http = DataUtils.HTTP;
     }
 
     public record CailianArticle(String title, String content, String time) {}

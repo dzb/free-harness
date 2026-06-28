@@ -1,9 +1,9 @@
 package com.jujin.agent.analysis.analyst;
 
-import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.analysis.DiagnosisKeys;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
+import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.model.DataCategory;
@@ -13,13 +13,7 @@ import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Comparator;
-import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
+import java.util.*;
 
 public final class NewsAnalyst implements Analyst {
 
@@ -116,7 +110,6 @@ public final class NewsAnalyst implements Analyst {
         }
         return null;
     }
-
 
     private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);

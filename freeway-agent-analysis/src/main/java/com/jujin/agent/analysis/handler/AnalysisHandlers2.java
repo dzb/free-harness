@@ -11,10 +11,13 @@ import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
-import static com.jujin.agent.analysis.handler.AnalysisHandlers.Serialize.*;
-import java.time.LocalDate;
+import static com.jujin.agent.analysis.handler.AnalysisHandlers.Serialize.decode;
+import static com.jujin.agent.analysis.handler.AnalysisHandlers.Serialize.eventMap;
 
 /**
  * Additional route handlers for AnalysisModule.
@@ -467,7 +470,7 @@ public final class AnalysisHandlers2 {
         public Stats(@Inject DiagnosisMemory memory) { this.memory = memory; }
         @Override public void handle(HttpContext ctx) throws Exception {
             var m = new LinkedHashMap<String, Object>();
-            m.put("memoryEntries", memory.getPastContextFull("__ALL__").length());
+            m.put("memoryEntries", memory.listEntries().size());
             m.put("markets", "CN,US,HK");
             ctx.sendJson(200, m);
         }

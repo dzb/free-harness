@@ -1,9 +1,9 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.FundamentalsClient.FinIndicator;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -12,10 +12,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -40,7 +36,7 @@ public final class FundamentalsCache {
             for (var ind : indicators) {
                 if (ind.reportDate() == null) continue;
                 sb.append("{\"reportDate\":\"").append(ind.reportDate())
-                  .append("\",\"revenue\":").append(ind.revenue() != null ? ind.revenue() : 0)
+                        .append("\",\"revenue\":").append(DataUtils.escapeJson(ind.revenue() != null ? ind.revenue().toString() : "0"))
                   .append(",\"netProfit\":").append(ind.netProfit() != null ? ind.netProfit() : 0)
                   .append(",\"roe\":").append(ind.roe() != null ? ind.roe() : 0)
                   .append(",\"eps\":").append(ind.eps() != null ? ind.eps() : 0)

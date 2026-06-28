@@ -13,8 +13,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.ArrayList;
-import java.util.List;
 
 /** Covers dragon tiger, consensus, concept blocks, industry ranking, hot stocks. */
 public final class SignalDataAdapter implements SourceAdapter {

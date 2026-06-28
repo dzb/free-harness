@@ -1,8 +1,9 @@
 package com.jujin.agent.data;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.Map;
 
 /**
  * Resolves stock names to codes. Lazy-populated from successful lookups.
@@ -51,6 +52,11 @@ public final class TickerResolver {
         }
 
         return null;
+    }
+
+    /** Get all cached names (for search). */
+    public static List<String> allNames() {
+        return new ArrayList<>(NAME_TO_CODE.keySet());
     }
 
     /** Cache a name→code mapping for future lookups. */

@@ -1,7 +1,8 @@
 package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.analysis.*;
-import com.jujin.agent.data.*;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockNameIndex;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -12,8 +13,8 @@ import com.jujin.freeway.ioc.annotation.Named;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.util.*;
-import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Route handlers for AnalysisModule. Each inner class is a RouteHandler

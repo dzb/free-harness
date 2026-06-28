@@ -1,7 +1,6 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.analysis.DiagnosisKeys;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
 
@@ -11,8 +10,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 
 /**
  * Saves/resumes FlowContext state so interrupted diagnoses can continue

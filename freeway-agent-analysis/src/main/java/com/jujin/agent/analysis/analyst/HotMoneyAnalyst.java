@@ -17,9 +17,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.ArrayList;
-import java.util.List;
 
 public final class HotMoneyAnalyst implements Analyst {
 
@@ -55,7 +52,7 @@ public final class HotMoneyAnalyst implements Analyst {
         if (market != Market.CN) {
             ctx.put(DiagnosisKeys.analystSummary(ROLE), "资金流向分析框架当前仅适用A股市场，" + market + "市场跳过");
             ctx.put(DiagnosisKeys.analystSentiment(ROLE), "neutral");
-            emit.done();
+            emit.error("跳过");
             return;
         }
 
@@ -123,7 +120,6 @@ public final class HotMoneyAnalyst implements Analyst {
         }
         return null;
     }
-
 
     private String prompt(Market m) {
         return """

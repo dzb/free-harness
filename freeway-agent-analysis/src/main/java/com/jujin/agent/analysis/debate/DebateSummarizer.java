@@ -1,5 +1,6 @@
-package com.jujin.agent.analysis;
+package com.jujin.agent.analysis.debate;
 
+import com.jujin.agent.analysis.DiagnosisKeys;
 import com.jujin.freeway.flow.FlowContext;
 
 /**
@@ -58,7 +59,7 @@ public final class DebateSummarizer {
     // ── Helpers ────────────────────────────────────────────
 
     private static boolean isEnabled() {
-        return !"false".equalsIgnoreCase(System.getProperty("DIAGNOSIS_DEBATE_COMPRESS", "true"));
+        return !"false".equalsIgnoreCase(System.getProperty("DIAGNOSIS_DEBATE_COMPRESS", "false"));
     }
 
     private static String firstSentence(String text) {

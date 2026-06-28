@@ -3,7 +3,6 @@ package com.jujin.agent.data;
 import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.util.LinkedHashMap;
-import java.util.LinkedHashMap;
 
 /** Events published to Freeway EventBus for frontend SSE notification. */
 public sealed interface AgentEvent {

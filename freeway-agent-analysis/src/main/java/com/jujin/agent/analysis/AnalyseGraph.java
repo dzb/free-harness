@@ -2,13 +2,13 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.analysis.DiagnosisResult.AnalystReport;
 import com.jujin.agent.analysis.DiagnosisResult.Decision;
-import com.jujin.agent.analysis.LlmClient.Tool;
 import com.jujin.agent.data.*;
-import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.analysis.analyst.*;
 import com.jujin.agent.analysis.debate.BullBearDebate;
+import com.jujin.agent.analysis.debate.DebateSummarizer;
 import com.jujin.agent.analysis.debate.RiskDebate;
 import com.jujin.agent.analysis.manager.ResearchManager;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.indicator.RiskMetrics;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.agent.data.model.DataCategory;
@@ -24,23 +24,12 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.stream.Collectors;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.Executors;
 
 /**
  * Multi-market stock diagnosis as a freeway-flow DAG.
@@ -104,9 +93,9 @@ public final class AnalyseGraph {
         this.policyAnalyst = new PolicyAnalyst(fastLlm, memory, newsClient);
         this.lockupAnalyst = new LockupAnalyst(fastLlm, memory, newsClient);
         this.hotMoneyAnalyst = new HotMoneyAnalyst(fastLlm, memory, newsClient);
-        this.researchManager = new ResearchManager(deepLlm, newsClient, fundFlowClient);
+        this.researchManager = new ResearchManager(deepLlm, newsClient, fundFlowClient, memory);
         this.debateManager = new BullBearDebate(fastLlm, memory, debateRounds);
-        this.riskDebate = new RiskDebate(fastLlm, riskRounds);
+        this.riskDebate = new RiskDebate(fastLlm, memory, riskRounds);
     }
 
     /**
@@ -180,68 +169,26 @@ public final class AnalyseGraph {
         }
     }
 
-    /** Generate LLM reflection on a past decision given the actual outcome. */
-    private String generateReflection(DiagnosisMemory.PastEntry e,
-                                       double raw, double alpha, int days,
-                                       String prevReflection) {
-        try {
-            String selfCritique = "";
-            if (prevReflection != null && !prevReflection.isBlank()) {
-                selfCritique = String.format("""
+    private static String planPrompt(Market m) {
+        String label = MarketLabels.marketLabel(m);
+        return """
+        You are a %s investment strategist. Review the bull-bear debate below
+        and formulate a concrete investment plan. Be specific about price levels.
 
-                    === 上次反思回顾 ===
-                    你对上一次诊断的反思如下:
-                    %s
+        The plan must include:
+        - Entry price range (based on support/resistance from debate)
+        - Stop loss level (based on key breakdown points)
+        - Target price (based on valuation and catalysts)
+        - Time horizon (short-term <2w, medium-term 1-3m, long-term 6m+)
+        - Key catalysts that would trigger entry or exit
+                - Risk/reward ratio assessment (calculate: (target-entry)/(entry-stopLoss))
 
-                    请评估: 上次反思中提到的教训在这次是否得到印证?
-                    哪些判断对了, 哪些错了? 这次的新教训和上次的有何关联?
-                    请在 lessons 中标注 "延续上次" 或 "新发现"。
-                    """, prevReflection.length() > 300 ? prevReflection.substring(0, 300) + "..." : prevReflection);
-            }
-            String prompt = String.format("""
-                You are a trading analyst reviewing your own past decision now that the outcome is known.
-                Produce a structured self-reflection as JSON:
-                {
-                  "verdict": "correct" or "wrong",
-                  "thesisBreakdown": "<bullet points: each analyst thesis vs what actually happened>",
-                  "lessons": "<1-2 concrete, specific lessons for next time>",
-                  "confidenceDelta": <integer -50 to +50>,
-                  "continuity": "<how this connects to previous reflection, or '' if first time>"
-                }
-                Stock: %s | Decision: %s | Original confidence: %d%%
-                Outcome after %d days: raw %+.1f%% | alpha %+.1f%%
-
-                Original reasoning (thesis + analyst reports):
-                %s
-                %s
-                """, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
-                e.reasoning() != null && e.reasoning().length() > 500
-                    ? e.reasoning().substring(0, 500) + "..." : e.reasoning(),
-                selfCritique);
-            JsonObject r = fastLlm.chatStructured("Output valid JSON with structured reflection.", prompt);
-            if (r == null) return "反思生成失败";
-            String verdict = NodeEmitter.nv(r, "verdict", "unknown");
-            String breakdown = NodeEmitter.nv(r, "thesisBreakdown", "");
-            String lessons = NodeEmitter.nv(r, "lessons", "");
-            String delta = r.get("confidenceDelta") != null ? r.get("confidenceDelta").toString() : "0";
-            String continuity = NodeEmitter.nv(r, "continuity", "");
-            return String.format("""
-                方向判断: %s
-                收益: raw %+.1f%% | alpha %+.1f%% | 持仓 %d天
-
-                === 逐条验证 ===
-                %s
-
-                === 教训 ===
-                %s
-
-                置信度调整: %s 点
-                %s
-                """, verdict, raw * 100, alpha * 100, days, breakdown, lessons, delta,
-                continuity.isBlank() ? "" : "\n=== 与上次反思的关联 ===\n" + continuity);
-        } catch (Exception ex) {
-            return "反思生成失败: " + ex.getMessage();
-        }
+        Output as JSON: {"plan":"<detailed plan in Chinese>",
+        "entryRange":"<e.g. 1150-1200>","stopLoss":"<price>","target":"<price>",
+                "horizon":"短期|中期|长期","catalysts":["catalyst1","catalyst2"], "max 3",
+        "riskReward":"<e.g. 有利(3:1)|中性(2:1)|不利(1:2)>",
+        "overallBias":"bullish|neutral|bearish"}
+        """.formatted(label);
     }
 
     /** Resolve all pending memory entries (for automated batch reflection). */
@@ -301,29 +248,42 @@ public final class AnalyseGraph {
         return runGraph(code, market, graph, fullResult, null);
     }
 
-    private DiagnosisResult runGraph(String code, Market market, Graph graph, boolean fullResult,
-                                     DiagnosisEvent.Listener listener) {
-        FlowDriver driver = FlowDriverDefault.builder()
-            .container(this::resolveTask)
-            .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
-        FlowEngine engine = FlowEngine.newInstance(driver);
-        FlowContext ctx = FlowContext.of();
-        ctx.put(DiagnosisKeys.CODE, code); ctx.put(DiagnosisKeys.MARKET, market);
-        if (listener != null) ctx.put(DiagnosisKeys.LISTENER, listener);
+    private static String traderPrompt(Market m) {
+        return switch (m) {
+            case CN -> """
+            You are an A-share trader. Convert the investment plan into an executable
+            trading strategy with the following constraints:
 
-        if (memory != null) memory.getPending(code).ifPresent(pending -> {
-            try {
-                resolvePending(code, market, pending);
-            } catch (Exception e) {
-                LOG.warn("Reflection resolve failed for {}: {}", code, e.getMessage());
-            }
-        });
+            A-share trading rules:
+            - T+1: Stocks bought today cannot be sold until next trading day
+            - Price limits: Main board \u00b110%%, STAR/ChiNext \u00b120%%, BJSE \u00b130%%
+            - Lot size: 100 shares per lot, increments of 100
+            - Fees: stamp duty 0.05%% (sell only), commission ~0.025%%
+            - Auction: 9:15-9:25 opening call, 9:30-11:30 / 13:00-15:00 continuous
 
-        engine.eval(graph, ctx);
-        var result = fullResult ? buildResult(code, ctx) : buildLightResult(code, ctx);
-        if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
-        if (memory != null && result != null) memory.markPending(code, market, result);
-        return result;
+            Strategy: split entry, stagger across price zones, gap-down at open = skip.
+
+            Output as JSON: {"strategy":"<detailed plan in Chinese>",
+            "entryMethod":"一次性|分批3次|分批5次","entryTiming":"开盘竞价|盘中回踩|尾盘|次日",
+            "maxPosition":"<shares in lots>","stopLossAction":"集合竞价止损|盘中破位止损|收盘确认止损",
+            "constraints":["T+1","10%%涨跌停","100股/手"],
+            "preMarketNotes":"<pre-market notes in Chinese>"}
+            """;
+            case US, HK -> """
+            You are a %s trader. Convert the investment plan into an executable
+            trading strategy.
+
+            Trading rules: T+0 available, no price limits, fractional shares,
+            extended hours trading (pre-market + after-hours).
+                    Watch overnight gap risk — check if pre-market volume confirms direction.
+
+            Output as JSON: {"strategy":"<detailed plan in Chinese>",
+            "entryMethod":"一次性|分批3次|分批5次","entryTiming":"开盘|盘中回踩|尾盘|盘前/盘后",
+            "maxPosition":"<shares or %%>","stopLossAction":"盘中破位止损|收盘确认止损|条件单止损",
+            "constraints":["T+0","无涨跌停","碎股支持"],
+            "preMarketNotes":"<pre-market notes in Chinese>"}
+            """.formatted(MarketLabels.marketLabel(m));
+        };
     }
 
     /** Shared graph prefix: start → collect → 7 analysts → join → qualityGate → manager. */
@@ -401,58 +361,33 @@ public final class AnalyseGraph {
         return buildResult(code, ctx);
     }
 
-    public DiagnosisResult diagnose(String ticker, Market market,
-                                     DiagnosisEvent.Listener listener) {
-        String resolved = TickerResolver.resolve(ticker);
-        final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
-        long t0 = System.currentTimeMillis();
-        LOG.info("Starting flow diagnosis for {} ({}) market={}", ticker, code, market);
+    private static String pmPrompt(Market m) {
+        String label = MarketLabels.marketLabel(m);
+        String currency = MarketLabels.currencyLabel(m);
+        return """
+        You are a senior portfolio manager for %s. Review the complete analysis:
+        - Analyst reports and investment thesis
+        - Multi-round bull-bear debate
+        - Trading plan with market constraints
+        - Three risk perspectives (aggressive / neutral / conservative)
 
-        Graph graph = buildGraph();
+        Make a final investment decision. You must output:
+        - Rating: exactly one of BUY / OVERWEIGHT / HOLD / UNDERWEIGHT / SELL
+        - Position size: percentage of portfolio to allocate (0-100%%)
+        - Confidence: 1-100
 
-        FlowDriver driver = FlowDriverDefault.builder()
-            .container(this::resolveTask)
-            .executor(Executors.newVirtualThreadPerTaskExecutor())
-            .build();
+        Position guidelines:
+        BUY + high conviction > 20-40%%, OVERWEIGHT > 10-20%%, HOLD > 0%%,
+        UNDERWEIGHT > 0-5%%, SELL > 0%%
 
-        FlowEngine engine = FlowEngine.newInstance(driver);
-        FlowContext ctx = FlowContext.of();
-        ctx.put(DiagnosisKeys.CODE, code);
-        ctx.put(DiagnosisKeys.MARKET, market);
-        if (listener != null) ctx.put(DiagnosisKeys.LISTENER, listener);
+        Consider: %s market context, risk in %s, and portfolio diversification.
 
-        if (eventBus != null) eventBus.publish(
-            new AgentEvent.DiagnosisStarted(code, market.name()));
-
-        // Phase B: resolve any prior pending decision (reflection on outcome)
-        if (memory != null) {
-            memory.getPending(code).ifPresent(pending -> {
-                try { resolvePending(code, market, pending); }
-                catch (Exception ex) { LOG.warn("Reflection resolve failed for {}: {}", code, ex.getMessage()); }
-            });
-        }
-
-        engine.eval(graph, ctx);
-        var result = buildResult(code, ctx);
-        // Phase A: store current decision as pending for future reflection
-        if (memory != null && result != null) {
-            memory.markPending(code, market, result);
-        }
-        if (listener != null) {
-            listener.onEvent(DiagnosisEvent.result(result));
-        }
-        long elapsed = System.currentTimeMillis() - t0;
-        LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms",
-            code, result.decision(), result.confidence(), result.position(), elapsed);
-
-        // Publish completion event
-        if (eventBus != null && result != null) {
-            eventBus.publish(new AgentEvent.DiagnosisDone(
-                code, market.name(), result.decision().name(),
-                result.confidence() != null ? result.confidence().intValue() : 0,
-                result.position() != null ? result.position().intValue() : 0));
-        }
-        return result;
+        Output as JSON: {"decision":"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL","confidence":<1-100>,
+        "position":<0-100>,"reasoning":"<reasoning in Chinese>",
+                "riskFactors":["risk1","risk2"],"max 3",
+                "monitorTriggers":["trigger1","trigger2"],"max 3",
+                "priorDeviation":"<how this differs from last decision on this stock, or \"no prior\">"}
+        """.formatted(label, label, currency);
     }
 
     /** Build the full DAG graph. */
@@ -570,22 +505,34 @@ public final class AnalyseGraph {
             List<? extends KLineBar> bars;
             try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
                 var nameF = exec.submit(() -> fetchName(code, market, btDate));
-                var barsF = exec.submit(() -> klineRepo.query(code, market, refDate.minusDays(120), refDate));
+                var barsF = exec.submit(() -> klineRepo.query(code, market, refDate.minusDays(250), refDate));
                 name = nameF.get();
                 bars = barsF.get();
             }
 
+            // Auto-collect: if no K-line data, trigger multi-source fetch + normalize
+            if (bars != null && bars.isEmpty() && btDate == null) {
+                try {
+                    dataFeed.collect(DataTopic.KLINE, code, market);
+                    bars = klineRepo.query(code, market, refDate.minusDays(120), refDate);
+                } catch (Exception e) {
+                    LOG.warn("Auto-collect K-line failed for {}: {}", code, e.getMessage());
+                }
+            }
+            if (bars == null) bars = List.of();
+
             ctx.put(DiagnosisKeys.NAME, name);
             ctx.put(DiagnosisKeys.BARS, bars);
-            int barCount = bars.size();
+            final List<? extends KLineBar> fb = bars;
+            final int barCount = fb.size();
 
             // Phase 2: parallel compute indicators + fetch all data topics
             try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
                 var metricsF = exec.submit(() -> {
-                    computeIndicators(ctx, bars, code);
+                    computeIndicators(ctx, fb, code);
                     // Freshness check (independent of DataFeed)
-                    if (!bars.isEmpty()) {
-                        var lastDate = bars.get(barCount - 1).date();
+                    if (!fb.isEmpty()) {
+                        var lastDate = fb.get(barCount - 1).date();
                         if (lastDate.isBefore(LocalDate.now().minusDays(1))) {
                             LOG.warn("K-line data is stale: latest={}, today={}", lastDate, LocalDate.now());
                             if (eventBus != null)
@@ -671,7 +618,7 @@ public final class AnalyseGraph {
         }
 
         for (var cat : DataCategory.values())
-            ctx.put("cat_" + cat.name(), List.copyOf(byCategory.get(cat)));
+            ctx.put(DiagnosisKeys.categorizedData(cat.name()), List.copyOf(byCategory.get(cat)));
         return items;
     }
     private List<DataItem> topicCache;
@@ -688,89 +635,68 @@ public final class AnalyseGraph {
         "unable to fetch", "工具调用失败", "无分析", "分析失败", "暂不可用"
     );
 
-    private void qualityGate(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
-        emit(ctx, "qualityGate", "start", "");
-        String code = ctx.getAs(DiagnosisKeys.CODE);
-        Market market = ctx.getAs(DiagnosisKeys.MARKET);
-        LOG.info("Quality gate running for {}@{}", code, market);
+    /** Generate LLM reflection on a past decision given the actual outcome. */
+    private String generateReflection(DiagnosisMemory.PastEntry e,
+                                       double raw, double alpha, int days,
+                                       String prevReflection) {
+        try {
+            String selfCritique = "";
+            if (prevReflection != null && !prevReflection.isBlank()) {
+                selfCritique = String.format("""
 
-        var analysts = AnalystRegistry.ALL;
+                    === 上次反思回顾 ===
+                    你对上一次诊断的反思如下:
+                    %s
 
-        StringBuilder hardSummary = new StringBuilder();
-        int failCount = 0;
-        int totalChars = 0;
-
-        for (var a : analysts) {
-            String report = ctx.<String>getAs(DiagnosisKeys.analystSummary(a.role()));
-            String reportText = report != null ? report : "";
-            int len = reportText.length();
-            totalChars += len;
-
-            // Hard check 1: length
-            boolean tooShort = len < MIN_REPORT_LENGTH;
-            // Hard check 2: failure markers
-            int markers = 0;
-            for (String m : FAILURE_MARKERS) {
-                if (reportText.contains(m)) markers++;
+                    请评估: 上次反思中提到的教训在这次是否得到印证?
+                    哪些判断对了, 哪些错了? 这次的新教训和上次的有何关联?
+                    请在 lessons 中标注 "延续上次" 或 "新发现"。
+                    """, prevReflection.length() > 300 ? prevReflection.substring(0, 300) + "..." : prevReflection);
             }
-            boolean hasFailures = markers > 0 && (len - markers * 20) < MIN_REPORT_LENGTH;
-
-            String grade;
-            if (len == 0) { grade = "F"; failCount++; }
-            else if (hasFailures) { grade = "D"; failCount++; }
-            else if (tooShort) { grade = "C"; }
-            else if (markers > 0) { grade = "B"; }
-            else { grade = "A"; }
-
-            hardSummary.append("- ").append(a.label()).append(": [").append(grade).append("] ")
-                .append(len).append(" chars");
-            if (markers > 0) hardSummary.append(" (").append(markers).append(" failure markers)");
-            hardSummary.append("\n");
-        }
-
-        // LLM review (skip if >3 reports failed)
-        String llmReview = "";
-        if (failCount < 4 && totalChars > 500) {
-            try {
-                StringBuilder reviewCtx = new StringBuilder();
-                reviewCtx.append("审查以下").append(analysts.size()).append("份分析师报告的数据质量，按A/B/C/D/F评级：\n\n");
-                for (var a : analysts) {
-                    String r = ctx.<String>getAs(DiagnosisKeys.analystSummary(a.role()));
-                    reviewCtx.append("### ").append(a.label()).append("\n");
-                    reviewCtx.append(r != null && r.length() > 2000
-                        ? r.substring(0, 2000) + "..." : r).append("\n\n");
+            String prompt = String.format("""
+                You are a trading analyst reviewing your own past decision now that the outcome is known.
+                Produce a structured self-reflection as JSON:
+                {
+                  "verdict": "correct" or "wrong",
+                  "thesisBreakdown": "<bullet points: each analyst thesis vs what actually happened>",
+                  "lessons": "<1-2 concrete, specific lessons for next time>",
+                              "confidenceDelta": <integer -50 to +50, based on |originalConfidence - accuracy|>,
+                  "continuity": "<how this connects to previous reflection, or '' if first time>"
                 }
-                JsonObject review = fastLlm.chatStructured("""
-                    You are a data quality reviewer. Assess the 7 analyst reports below.
-                    For each report, evaluate: data timeliness, missing items, overall credibility.
-                    Output as JSON: {"summary":"<2-3 sentence overall assessment in Chinese>",
-                    "overallGrade":"A|B|C|D|F","recommendation":"<advice for downstream consumers>"}
-                    """,
-                    reviewCtx.toString());
-                llmReview = NodeEmitter.nv(review, "summary", "");
-                if (llmReview.isBlank()) llmReview = NodeEmitter.nv(review, "recommendation", "");
-            } catch (Exception e) {
-                LOG.warn("Quality gate LLM review failed: {}", e.getMessage());
-                llmReview = "(LLM 复审跳过)";
-            }
-        } else if (failCount >= 4) {
-            llmReview = "(跳过 — " + failCount + "/7 报告未通过硬检查)";
+                Stock: %s | Decision: %s | Original confidence: %d%%
+                Outcome after %d days: raw %+.1f%% | alpha %+.1f%%
+
+                Original reasoning (thesis + analyst reports):
+                %s
+                %s
+                """, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
+                e.reasoning() != null && e.reasoning().length() > 500
+                    ? e.reasoning().substring(0, 500) + "..." : e.reasoning(),
+                selfCritique);
+            JsonObject r = fastLlm.chatStructured("Output valid JSON with structured reflection.", prompt);
+            if (r == null) return "反思生成失败";
+            String verdict = NodeEmitter.nv(r, "verdict", "unknown");
+            String breakdown = NodeEmitter.nv(r, "thesisBreakdown", "");
+            String lessons = NodeEmitter.nv(r, "lessons", "");
+            String delta = r.get("confidenceDelta") != null ? r.get("confidenceDelta").toString() : "0";
+            String continuity = NodeEmitter.nv(r, "continuity", "");
+            return String.format("""
+                方向判断: %s
+                收益: raw %+.1f%% | alpha %+.1f%% | 持仓 %d天
+
+                === 逐条验证 ===
+                %s
+
+                === 教训 ===
+                %s
+
+                置信度调整: %s 点
+                %s
+                """, verdict, raw * 100, alpha * 100, days, breakdown, lessons, delta,
+                continuity.isBlank() ? "" : "\n=== 与上次反思的关联 ===\n" + continuity);
+        } catch (Exception ex) {
+            return "反思生成失败: " + ex.getMessage();
         }
-
-        String summary = "## 数据质量门控\n\n"
-            + "**标的**: " + code + "\n\n"
-            + "### 硬检查\n" + hardSummary + "\n"
-            + "### LLM 复审\n" + (llmReview.isBlank() ? "(跳过)" : llmReview) + "\n";
-
-        ctx.put(DiagnosisKeys.DATA_QUALITY_SUMMARY, summary);
-        ctx.put(DiagnosisKeys.QUALITY_GATE_SENTIMENT, failCount == 0 ? "bullish" : failCount <= 2 ? "neutral" : "bearish");
-        ctx.put(DiagnosisKeys.QUALITY_GATE_SUMMARY, (7 - failCount) + "/7 通过, " + totalChars + " chars");
-        // Gate filtering: mark F-grade analysts so Manager can skip them
-        if (failCount > 0) ctx.put(DiagnosisKeys.QUALITY_FAILURES, failCount);
-        long elapsed = System.currentTimeMillis() - t0;
-        LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - failCount, totalChars, elapsed);
-        emit(ctx, "qualityGate", "done", "");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -783,74 +709,53 @@ public final class AnalyseGraph {
     // Phase 2: Investment Plan
     // ═══════════════════════════════════════════════════════════════
 
-    private void makePlan(FlowContext ctx, Node node) {
+    private DiagnosisResult runGraph(String code, Market market, Graph graph, boolean fullResult,
+                                     DiagnosisEvent.Listener listener) {
         long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(DiagnosisKeys.CODE);
-        LOG.info("Investment plan starting for {}", code);
-        emit(ctx, "plan", "start", "");
-        Market market = ctx.getAs(DiagnosisKeys.MARKET);
-        // Collect all debate arguments
-        StringBuilder debate = new StringBuilder();
-        debate.append("投资论点:\n").append(ctx.<String>getAs(DiagnosisKeys.THESIS)).append("\n\n");
-        debate.append("=== 多轮辩论 ===\n");
-        for (int r = 0; r < debateRounds; r++) {
-            String ba = ctx.getAs(DiagnosisKeys.debateArgument("bull", r));
-            String bea = ctx.getAs(DiagnosisKeys.debateArgument("bear", r));
-            debate.append("\n第").append(r + 1).append("轮:\n");
-            debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
-            debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
-        }
-        try {
-            JsonObject plan = deepLlm.chatStructured(
-                planPrompt(market), debate.toString());
-            String ip = NodeEmitter.nv(plan, "plan", "投资计划生成失败");
-            ctx.put(DiagnosisKeys.INVESTMENT_PLAN, ip);
-            ctx.put(DiagnosisKeys.PLAN_SUMMARY, ip);
-            ctx.put(DiagnosisKeys.PLAN_SENTIMENT, NodeEmitter.nv(plan, "overallBias", "neutral"));
-            ctx.put(DiagnosisKeys.ENTRY_RANGE, NodeEmitter.nv(plan, DiagnosisKeys.ENTRY_RANGE, ""));
-            ctx.put(DiagnosisKeys.STOP_LOSS, NodeEmitter.nv(plan, DiagnosisKeys.STOP_LOSS, ""));
-            ctx.put(DiagnosisKeys.TARGET, NodeEmitter.nv(plan, DiagnosisKeys.TARGET, ""));
-            ctx.put(DiagnosisKeys.HORIZON, NodeEmitter.nv(plan, DiagnosisKeys.HORIZON, "中期"));
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Investment plan done for {} ({} ms)", code, elapsed);
-            emit(ctx, "plan", "done", "");
-        } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.error("Investment plan failed for {} after {} ms: {}", code, elapsed, e.getMessage());
-            ctx.put(DiagnosisKeys.INVESTMENT_PLAN, "投资计划生成失败: " + e.getMessage());
-            emit(ctx, "plan", "error", e.getMessage());
-        }
+        FlowDriver driver = FlowDriverDefault.builder()
+            .container(this::resolveTask)
+            .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
+        FlowEngine engine = FlowEngine.newInstance(driver);
+        FlowContext ctx = FlowContext.of();
+        ctx.put(DiagnosisKeys.CODE, code); ctx.put(DiagnosisKeys.MARKET, market);
+        if (listener != null) ctx.put(DiagnosisKeys.LISTENER, listener);
+
+        if (eventBus != null)
+            eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
+
+        if (memory != null) memory.getPending(code).ifPresent(pending -> {
+            try {
+                resolvePending(code, market, pending);
+            } catch (Exception e) {
+                LOG.warn("Reflection resolve failed for {}: {}", code, e.getMessage());
+            }
+        });
+
+        engine.eval(graph, ctx);
+        var result = fullResult ? buildResult(code, ctx) : buildLightResult(code, ctx);
+        if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
+        if (memory != null && result != null) memory.markPending(code, market, result);
+
+        if (eventBus != null && result != null)
+            eventBus.publish(new AgentEvent.DiagnosisDone(code, market.name(),
+                    result.decision().name(),
+                    result.confidence() != null ? result.confidence().intValue() : 0,
+                    result.position() != null ? result.position().intValue() : 0));
+        LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms",
+                code, result.decision(), result.confidence(), result.position(), System.currentTimeMillis() - t0);
+        return result;
     }
 
     // ═══════════════════════════════════════════════════════════════
     // Phase 2: Trader
     // ═══════════════════════════════════════════════════════════════
 
-    private void trade(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(DiagnosisKeys.CODE);
-        LOG.info("Trader starting for {}", code);
-        emit(ctx, "trader", "start", "");
-        Market market = ctx.getAs(DiagnosisKeys.MARKET);
-        String planCtx = ctx.getAs(DiagnosisKeys.INVESTMENT_PLAN);
-        if (planCtx == null) planCtx = ctx.getAs(DiagnosisKeys.THESIS);
-        try {
-            JsonObject tr = fastLlm.chatStructured(traderPrompt(market), planCtx);
-            String tp = NodeEmitter.nv(tr, "strategy", "交易方案生成失败");
-            ctx.put(DiagnosisKeys.TRADING_PLAN, tp);
-            ctx.put(DiagnosisKeys.TRADER_SENTIMENT, "neutral");
-            ctx.put(DiagnosisKeys.TRADER_SUMMARY, tp);
-            ctx.put(DiagnosisKeys.ENTRY_METHOD, NodeEmitter.nv(tr, DiagnosisKeys.ENTRY_METHOD, "分批"));
-            ctx.put(DiagnosisKeys.MAX_POSITION, NodeEmitter.nv(tr, DiagnosisKeys.MAX_POSITION, ""));
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Trader done for {} ({} ms)", code, elapsed);
-            emit(ctx, "trader", "done", "");
-        } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.error("Trader failed for {} after {} ms: {}", code, elapsed, e.getMessage());
-            ctx.put(DiagnosisKeys.TRADING_PLAN, "交易方案生成失败: " + e.getMessage());
-            emit(ctx, "trader", "error", e.getMessage());
-        }
+    public DiagnosisResult diagnose(String ticker, Market market,
+                                     DiagnosisEvent.Listener listener) {
+        String resolved = TickerResolver.resolve(ticker);
+        final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
+        LOG.info("Starting diagnosis for {} ({}) market={}", ticker, code, market);
+        return runGraph(code, market, buildGraph(), true, listener);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -869,6 +774,14 @@ public final class AnalyseGraph {
         LOG.info("PM final decision starting for {}@{}", code, market);
         // Collect ALL inputs
         StringBuilder full = new StringBuilder();
+        // Latest price from technical summary
+        var pmTs = ctx.<TechnicalSummary>getAs(DiagnosisKeys.TECHNICAL_SUMMARY);
+        if (pmTs != null)
+            full.append("=== 当前行情 ===\n最新收盘: ").append(pmTs.latestClose())
+                .append(" | 5日涨跌: ").append(pmTs.chg5d()).append("%")
+                .append(" | 60日最高: ").append(pmTs.high60d())
+                .append(" | 60日最低: ").append(pmTs.low60d()).append("\n\n");
+
         full.append("=== 风险量化指标 ===\n")
             .append(ctx.<String>getOrDefault(DiagnosisKeys.RISK_METRICS, "")).append("\n");
         full.append("=== 投资论点 ===\n").append(ctx.<String>getAs(DiagnosisKeys.THESIS)).append("\n\n");
@@ -965,89 +878,135 @@ public final class AnalyseGraph {
 
     // ── Plan / Trader / PM prompts ─────────────────────────
 
-    private static String planPrompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        return """
-        You are a %s investment strategist. Review the bull-bear debate below
-        and formulate a concrete investment plan. Be specific about price levels.
+    private void qualityGate(FlowContext ctx, Node node) {
+        long t0 = System.currentTimeMillis();
+        emit(ctx, "qualityGate", "start", "");
+        try {
+        String code = ctx.getAs(DiagnosisKeys.CODE);
+        Market market = ctx.getAs(DiagnosisKeys.MARKET);
+        LOG.info("Quality gate running for {}@{}", code, market);
 
-        The plan must include:
-        - Entry price range (based on support/resistance from debate)
-        - Stop loss level (based on key breakdown points)
-        - Target price (based on valuation and catalysts)
-        - Time horizon (short-term <2w, medium-term 1-3m, long-term 6m+)
-        - Key catalysts that would trigger entry or exit
-        - Risk/reward ratio assessment
+        var analysts = AnalystRegistry.ALL;
 
-        Output as JSON: {"plan":"<detailed plan in Chinese>",
-        "entryRange":"<e.g. 1150-1200>","stopLoss":"<price>","target":"<price>",
-        "horizon":"短期|中期|长期","catalysts":["catalyst1","catalyst2"],
-        "riskReward":"<e.g. 有利(3:1)|中性(2:1)|不利(1:2)>",
-        "overallBias":"bullish|neutral|bearish"}
-        """.formatted(label);
+        StringBuilder hardSummary = new StringBuilder();
+        int failCount = 0;
+        int totalChars = 0;
+
+        for (var a : analysts) {
+            String report = ctx.<String>getAs(DiagnosisKeys.analystSummary(a.role()));
+            String reportText = report != null ? report : "";
+            int len = reportText.length();
+            totalChars += len;
+
+            // Hard check 1: length
+            boolean tooShort = len < MIN_REPORT_LENGTH;
+            // Hard check 2: failure markers
+            int markers = 0;
+            for (String m : FAILURE_MARKERS) {
+                if (reportText.contains(m)) markers++;
+            }
+            boolean hasFailures = markers > 0 && (len - markers * 20) < MIN_REPORT_LENGTH;
+
+            String grade;
+            if (len == 0) { grade = "F"; failCount++; }
+            else if (hasFailures) { grade = "D"; failCount++; }
+            else if (tooShort) { grade = "C"; }
+            else if (markers > 0) { grade = "B"; }
+            else { grade = "A"; }
+
+            hardSummary.append("- ").append(a.label()).append(": [").append(grade).append("] ")
+                .append(len).append(" chars");
+            if (markers > 0) hardSummary.append(" (").append(markers).append(" failure markers)");
+            hardSummary.append("\n");
+        }
+
+        String summary = "## 数据质量门控\n\n"
+            + "**标的**: " + code + "\n\n"
+            + "### 硬检查\n" + hardSummary + "\n"
+                + (failCount >= 4 ? "(跳过LLM复审 — " + failCount + "/7 报告未通过硬检查)\n" : "");
+
+        ctx.put(DiagnosisKeys.DATA_QUALITY_SUMMARY, summary);
+        ctx.put(DiagnosisKeys.QUALITY_GATE_SENTIMENT, failCount == 0 ? "bullish" : failCount <= 2 ? "neutral" : "bearish");
+        ctx.put(DiagnosisKeys.QUALITY_GATE_SUMMARY, (7 - failCount) + "/7 通过, " + totalChars + " chars");
+        if (failCount > 0) ctx.put(DiagnosisKeys.QUALITY_FAILURES, failCount);
+        long elapsed = System.currentTimeMillis() - t0;
+        LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - failCount, totalChars, elapsed);
+        emit(ctx, "qualityGate", "done", "");
+        } catch (Exception e) {
+            LOG.error("Quality gate failed: {}", e.getMessage());
+            ctx.put(DiagnosisKeys.QUALITY_GATE_SUMMARY, "质量门控异常: " + e.getMessage());
+            ctx.put(DiagnosisKeys.QUALITY_GATE_SENTIMENT, "neutral");
+            emit(ctx, "qualityGate", "error", e.getMessage());
+        }
     }
 
-    private static String traderPrompt(Market m) {
-        return switch (m) {
-            case CN -> """
-            You are an A-share trader. Convert the investment plan into an executable
-            trading strategy with the following constraints:
-
-            A-share trading rules:
-            - T+1: Stocks bought today cannot be sold until next trading day
-            - Price limits: Main board \u00b110%%, STAR/ChiNext \u00b120%%, BJSE \u00b130%%
-            - Lot size: 100 shares per lot, increments of 100
-            - Fees: stamp duty 0.05%% (sell only), commission ~0.025%%
-            - Auction: 9:15-9:25 opening call, 9:30-11:30 / 13:00-15:00 continuous
-
-            Strategy: split entry, stagger across price zones, gap-down at open = skip.
-
-            Output as JSON: {"strategy":"<detailed plan in Chinese>",
-            "entryMethod":"一次性|分批3次|分批5次","entryTiming":"开盘竞价|盘中回踩|尾盘|次日",
-            "maxPosition":"<shares in lots>","stopLossAction":"集合竞价止损|盘中破位止损|收盘确认止损",
-            "constraints":["T+1","10%%涨跌停","100股/手"],
-            "preMarketNotes":"<pre-market notes in Chinese>"}
-            """;
-            case US, HK -> """
-            You are a %s trader. Convert the investment plan into an executable
-            trading strategy.
-
-            Trading rules: T+0 available, no price limits, fractional shares,
-            extended hours trading (pre-market + after-hours).
-
-            Output as JSON: {"strategy":"<detailed plan in Chinese>",
-            "entryMethod":"一次性|分批3次|分批5次","entryTiming":"开盘|盘中回踩|尾盘|盘前/盘后",
-            "maxPosition":"<shares or %%>","stopLossAction":"盘中破位止损|收盘确认止损|条件单止损",
-            "constraints":["T+0","无涨跌停","碎股支持"],
-            "preMarketNotes":"<pre-market notes in Chinese>"}
-            """.formatted(MarketLabels.marketLabel(m));
-        };
+    private void makePlan(FlowContext ctx, Node node) {
+        long t0 = System.currentTimeMillis();
+        String code = ctx.getAs(DiagnosisKeys.CODE);
+        LOG.info("Investment plan starting for {}", code);
+        emit(ctx, "plan", "start", "");
+        Market market = ctx.getAs(DiagnosisKeys.MARKET);
+        // Collect all debate arguments
+        StringBuilder debate = new StringBuilder();
+        debate.append("投资论点:\n").append(ctx.<String>getAs(DiagnosisKeys.THESIS)).append("\n\n");
+        debate.append("=== 多轮辩论 ===\n");
+        for (int r = 0; r < debateRounds; r++) {
+            String ba = ctx.getAs(DiagnosisKeys.debateArgument("bull", r));
+            String bea = ctx.getAs(DiagnosisKeys.debateArgument("bear", r));
+            debate.append("\n第").append(r + 1).append("轮:\n");
+            debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
+            debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
+        }
+        try {
+            JsonObject plan = deepLlm.chatStructured(
+                planPrompt(market), debate.toString());
+            if (plan == null) throw new Exception("LLM returned null");
+            String ip = NodeEmitter.nv(plan, "plan", "投资计划生成失败");
+            ctx.put(DiagnosisKeys.INVESTMENT_PLAN, ip);
+            ctx.put(DiagnosisKeys.PLAN_SUMMARY, ip);
+            ctx.put(DiagnosisKeys.PLAN_SENTIMENT, NodeEmitter.nv(plan, "overallBias", "neutral"));
+            ctx.put(DiagnosisKeys.ENTRY_RANGE, NodeEmitter.nv(plan, DiagnosisKeys.ENTRY_RANGE, ""));
+            ctx.put(DiagnosisKeys.STOP_LOSS, NodeEmitter.nv(plan, DiagnosisKeys.STOP_LOSS, ""));
+            ctx.put(DiagnosisKeys.TARGET, NodeEmitter.nv(plan, DiagnosisKeys.TARGET, ""));
+            ctx.put(DiagnosisKeys.HORIZON, NodeEmitter.nv(plan, DiagnosisKeys.HORIZON, "中期"));
+            long elapsed = System.currentTimeMillis() - t0;
+            LOG.info("Investment plan done for {} ({} ms)", code, elapsed);
+            emit(ctx, "plan", "done", "");
+        } catch (Exception e) {
+            long elapsed = System.currentTimeMillis() - t0;
+            LOG.error("Investment plan failed for {} after {} ms: {}", code, elapsed, e.getMessage());
+            ctx.put(DiagnosisKeys.INVESTMENT_PLAN, "投资计划生成失败: " + e.getMessage());
+            emit(ctx, "plan", "error", e.getMessage());
+            ctx.stop();
+        }
     }
 
-    private static String pmPrompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        String currency = MarketLabels.currencyLabel(m);
-        return """
-        You are a senior portfolio manager for %s. Review the complete analysis:
-        - Analyst reports and investment thesis
-        - Multi-round bull-bear debate
-        - Trading plan with market constraints
-        - Three risk perspectives (aggressive / neutral / conservative)
-
-        Make a final investment decision. You must output:
-        - Rating: exactly one of BUY / OVERWEIGHT / HOLD / UNDERWEIGHT / SELL
-        - Position size: percentage of portfolio to allocate (0-100%%)
-        - Confidence: 1-100
-
-        Position guidelines:
-        BUY + high conviction > 20-40%%, OVERWEIGHT > 10-20%%, HOLD > 0%%,
-        UNDERWEIGHT > 0-5%%, SELL > 0%%
-
-        Consider: %s market context, risk in %s, and portfolio diversification.
-
-        Output as JSON: {"decision":"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL","confidence":<1-100>,
-        "position":<0-100>,"reasoning":"<reasoning in Chinese>",
-        "riskFactors":["risk1","risk2"],"monitorTriggers":["trigger1","trigger2"]}
-        """.formatted(label, label, currency);
+    private void trade(FlowContext ctx, Node node) {
+        long t0 = System.currentTimeMillis();
+        String code = ctx.getAs(DiagnosisKeys.CODE);
+        LOG.info("Trader starting for {}", code);
+        emit(ctx, "trader", "start", "");
+        Market market = ctx.getAs(DiagnosisKeys.MARKET);
+        String planCtx = ctx.getAs(DiagnosisKeys.INVESTMENT_PLAN);
+        if (planCtx == null) planCtx = ctx.getAs(DiagnosisKeys.THESIS);
+        try {
+            JsonObject tr = fastLlm.chatStructured(traderPrompt(market), planCtx);
+            if (tr == null) throw new Exception("LLM returned null");
+            String tp = NodeEmitter.nv(tr, "strategy", "交易方案生成失败");
+            ctx.put(DiagnosisKeys.TRADING_PLAN, tp);
+            ctx.put(DiagnosisKeys.TRADER_SENTIMENT, "neutral");
+            ctx.put(DiagnosisKeys.TRADER_SUMMARY, tp);
+            ctx.put(DiagnosisKeys.ENTRY_METHOD, NodeEmitter.nv(tr, DiagnosisKeys.ENTRY_METHOD, "分批"));
+            ctx.put(DiagnosisKeys.MAX_POSITION, NodeEmitter.nv(tr, DiagnosisKeys.MAX_POSITION, ""));
+            long elapsed = System.currentTimeMillis() - t0;
+            LOG.info("Trader done for {} ({} ms)", code, elapsed);
+            emit(ctx, "trader", "done", "");
+        } catch (Exception e) {
+            long elapsed = System.currentTimeMillis() - t0;
+            LOG.error("Trader failed for {} after {} ms: {}", code, elapsed, e.getMessage());
+            ctx.put(DiagnosisKeys.TRADING_PLAN, "交易方案生成失败: " + e.getMessage());
+            emit(ctx, "trader", "error", e.getMessage());
+            ctx.stop();
+        }
     }
 }

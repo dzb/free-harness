@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis.analyst;
 
 
+import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.DiagnosisKeys;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
@@ -14,15 +15,8 @@ import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 
 public final class PolicyAnalyst implements Analyst {
 
@@ -69,7 +63,7 @@ public final class PolicyAnalyst implements Analyst {
         if (market != Market.CN) {
             ctx.put(DiagnosisKeys.analystSummary(ROLE), "政策分析框架当前仅适用A股市场，" + market + "市场跳过");
             ctx.put(DiagnosisKeys.analystSentiment(ROLE), "neutral");
-            emit.done();
+            emit.error("跳过");
             return;
         }
 
@@ -119,7 +113,6 @@ public final class PolicyAnalyst implements Analyst {
         }
         return null;
     }
-
 
     private String prompt(Market m) {
         return """

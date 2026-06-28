@@ -1,18 +1,18 @@
 package com.jujin.agent.analysis.analyst;
 
-import com.jujin.agent.analysis.MarketLabels;
+import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.DiagnosisKeys;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.Market;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.List;
 import java.util.List;
 
 public final class MarketAnalyst implements Analyst {
@@ -86,7 +86,6 @@ public final class MarketAnalyst implements Analyst {
         }
         return null;
     }
-
 
     private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);

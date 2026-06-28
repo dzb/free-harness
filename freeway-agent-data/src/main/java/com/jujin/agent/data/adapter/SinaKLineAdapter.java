@@ -9,16 +9,14 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import org.slf4j.Logger;
-import java.math.BigDecimal;
-import java.time.temporal.ChronoField;
 import org.slf4j.LoggerFactory;
+
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
 
 /** Fetches US K-line from Sina Finance. Also aggregates daily→weekly/monthly. Persists to KlineStore. */
 public final class SinaKLineAdapter implements SourceAdapter {

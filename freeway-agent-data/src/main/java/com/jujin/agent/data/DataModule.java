@@ -103,6 +103,7 @@ public final class DataModule implements Module2 {
         r.add(Route.get("/api/us/quotes/batch", DataHandlers.UsBatchQuote.class));
         r.add(Route.get("/api/us/watchlist", DataHandlers.UsWatchlist.class));
         r.add(Route.get("/api/us/kline/{ticker}", DataHandlers.UsKLine.class));
+        r.add(Route.get("/api/cn/indicator/{code}/{name}", DataHandlers.CnIndicator.class));
         r.add(Route.get("/api/us/indicator/{ticker}/{name}", DataHandlers.UsIndicator.class));
 
         // HK

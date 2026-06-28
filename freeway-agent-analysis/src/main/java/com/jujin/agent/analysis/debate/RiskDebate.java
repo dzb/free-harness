@@ -1,8 +1,9 @@
 package com.jujin.agent.analysis.debate;
 
-import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.analysis.DiagnosisKeys;
+import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
+import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.analysis.analyst.NodeEmitter;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -21,10 +22,12 @@ public final class RiskDebate {
     private static final Logger LOG = LoggerFactory.getLogger(RiskDebate.class);
 
     private final LlmClient fastLlm;
+    private final DiagnosisMemory memory;
     private final int rounds;
 
-    public RiskDebate(LlmClient fastLlm, int rounds) {
+    public RiskDebate(LlmClient fastLlm, DiagnosisMemory memory, int rounds) {
         this.fastLlm = fastLlm;
+        this.memory = memory;
         this.rounds = rounds;
     }
 
@@ -41,6 +44,12 @@ public final class RiskDebate {
         String ctxKey = "risk" + stance.substring(0, 1).toUpperCase() + stance.substring(1) + round;
 
         NodeEmitter emit = new NodeEmitter(dagNode, ctx);
+        // Per-role memory for this risk stance
+        String memCtx = "";
+        if (memory != null) {
+            String hist = memory.getAnalystContextForPrompt(code, "risk-" + stance);
+            if (!hist.isBlank()) memCtx = hist + "\n\n";
+        }
         emit.start("");
         LOG.info("Risk debate {} R{} starting for {}", stance, round + 1, code);
 
@@ -50,7 +59,7 @@ public final class RiskDebate {
             input.append("=== 风险量化指标 ===\n").append(riskMetrics).append("\n\n");
         input.append("投资计划:\n").append(ctx.<String>getOrDefault(DiagnosisKeys.INVESTMENT_PLAN, "")).append("\n\n");
         input.append("交易方案:\n").append(ctx.<String>getOrDefault(DiagnosisKeys.TRADING_PLAN, "")).append("\n\n");
-        input.append(BullBearDebate.buildRawReportsContext(ctx));
+        input.append(BullBearDebate.buildAnalystReportContext(ctx));
         input.append("\n--- 风险辩论历史 ---\n");
         for (int r = 0; r < rounds; r++) {
             String prevAgg = ctx.<String>getAs(DiagnosisKeys.riskArgument("aggressive", r));
@@ -76,10 +85,10 @@ public final class RiskDebate {
             String arg = NodeEmitter.nv(r, "argument", "");
             ctx.put(DiagnosisKeys.riskArgument(stance, round), arg);
             ctx.put(DiagnosisKeys.riskPosition(stance, round), NodeEmitter.nv(r, "suggestedPosition", ""));
-            ctx.put(DiagnosisKeys.analystSentiment(dagNode),
+            ctx.put(DiagnosisKeys.riskNodeSentiment(stance, round),
                 stance.equals("aggressive") ? "bullish"
                     : stance.equals("conservative") ? "bearish" : "neutral");
-            ctx.put(DiagnosisKeys.analystSummary(dagNode), arg);
+            ctx.put(DiagnosisKeys.riskNodeSummary(stance, round), arg);
             LOG.info("Risk debate {} R{} done for {} ({} ms)", stance, round + 1, code,
                 System.currentTimeMillis() - t0);
             emit.done();
