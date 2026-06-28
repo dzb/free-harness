@@ -29,7 +29,7 @@ public class LlmClient {
         this(apiKey, baseUrl, null, model);
     }
 
-    public LlmClient(@Value("${llm.apiKey:}") String apiKey,
+    public LlmClient(@Value("${LLM_API_KEY:${DEEPSEEK_API_KEY:}}") String apiKey,
                      @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
                      @Value("${LLM_BACKUP_URL:}") String backupUrl,
                      String model) {
@@ -237,7 +237,6 @@ public class LlmClient {
         return Map.of("role", "assistant", "tool_calls", msg.asObject().get("tool_calls"));
     }
 
-    /** Parse JSON from LLM output, with sanitization fallback. */
     /** Parse JSON from LLM output, with aggressive sanitization for malformed responses. */
     private static JsonObject parseJson(String raw) {
         if (raw == null || raw.isBlank()) return JsonUtils.parseObject("{}");
@@ -313,7 +312,7 @@ public class LlmClient {
  * Fast model variant — auto-constructed by IoC with @Value injection.
  */
 final class FastLlmClient extends LlmClient {
-    FastLlmClient(@Value("${llm.apiKey:}") String apiKey,
+    FastLlmClient(@Value("${LLM_API_KEY:${DEEPSEEK_API_KEY:}}") String apiKey,
                   @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
                   @Value("${LLM_BACKUP_URL:}") String backupUrl,
                   @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model) {
@@ -322,7 +321,7 @@ final class FastLlmClient extends LlmClient {
 }
 
 final class DeepLlmClient extends LlmClient {
-    DeepLlmClient(@Value("${llm.apiKey:}") String apiKey,
+    DeepLlmClient(@Value("${LLM_API_KEY:${DEEPSEEK_API_KEY:}}") String apiKey,
                   @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
                   @Value("${LLM_BACKUP_URL:}") String backupUrl,
                   @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model) {

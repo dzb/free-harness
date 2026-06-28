@@ -3,7 +3,9 @@ package com.jujin.agent.analysis;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Named;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -11,7 +13,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,13 +40,14 @@ public final class DiagnosisStore {
 
     // ── Write ───────────────────────────────────────────
 
-    /** Append a diagnosis result as one JSON line. */
+    /** Append a diagnosis result as one JSON line. Includes timestamp for regression comparison. */
     public long save(DiagnosisResult r, Market market) {
         try {
             var m = new LinkedHashMap<String, Object>();
             m.put("code", r.ticker()); m.put("market", market.name());
             m.put("date", r.date()); m.put("decision", r.decision().name());
             m.put("confidence", r.confidence()); m.put("position", r.position());
+            m.put("timestamp", DateTimeFormatter.ISO_INSTANT.format(Instant.now()));
             m.put("reasoning", r.reasoning() != null && r.reasoning().length() > 2000
                 ? r.reasoning().substring(0, 2000) : r.reasoning());
             String line = JsonUtils.stringify(m) + "\n";
@@ -73,6 +79,7 @@ public final class DiagnosisStore {
                         m.put("decision", obj.getString("decision"));
                         m.put("confidence", obj.getInt("confidence"));
                         m.put("position", obj.getInt("position"));
+                        m.put("timestamp", obj.getString("timestamp"));
                         m.put("reasoning", obj.getString("reasoning"));
                         results.add(m);
                     }
@@ -105,6 +112,7 @@ public final class DiagnosisStore {
                         m.put("decision", obj.getString("decision"));
                         m.put("confidence", obj.getInt("confidence"));
                         m.put("position", obj.getInt("position"));
+                        m.put("timestamp", obj.getString("timestamp"));
                         results.add(m);
                     }
                 } catch (Exception e) {

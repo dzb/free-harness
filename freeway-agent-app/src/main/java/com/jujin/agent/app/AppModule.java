@@ -1,7 +1,7 @@
 package com.jujin.agent.app;
 
-import com.jujin.agent.data.AgentConfig;
 import com.jujin.agent.data.AgentEvent;
+import com.jujin.agent.data.WebhookClient;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
@@ -18,12 +18,8 @@ public final class AppModule implements Module2 {
 
     private static final List<SseEmitter> CONNECTED = new CopyOnWriteArrayList<>();
 
-    private final AgentConfig config;
-    public AppModule(AgentConfig config) { this.config = config; }
-
     @Override
     public void bind(Binder b) {
-        b.bind(AgentConfig.class).to(config);
 
         // ── SSE event stream ────────────────────────────────
         b.contribute(Route.class)
@@ -40,7 +36,7 @@ public final class AppModule implements Module2 {
                 }
             }));
 
-        // Subscribe EventBus → broadcast to all SSE clients
+        // Subscribe EventBus → broadcast (SSE + WebHook)
         b.contribute(RuntimeHook.class).add("app.events", new RuntimeHook() {
             @Override
             public void start(Container c) {
@@ -51,7 +47,25 @@ public final class AppModule implements Module2 {
                             CONNECTED.remove(emitter);
                         }
                     }
+                    // WebHook notification for diagnosis done / collect done / alerts
+                    String msg = toNotify(event);
+                    if (msg != null) WebhookClient.send(msg);
                 });
+            }
+            private String toNotify(AgentEvent event) {
+                return switch (event) {
+                    case AgentEvent.DiagnosisDone d ->
+                        "诊股完成: " + d.code() + " " + d.decision() + " (" + d.confidence() + "%)";
+                    case AgentEvent.DiagnosisFailed f ->
+                        "诊股失败: " + f.code() + " — " + f.error();
+                    case AgentEvent.DataCollectDone d ->
+                        "数据采集: " + d.collected() + " 条";
+                    case AgentEvent.DataCollectFailed f ->
+                        "采集失败: " + f.error();
+                    case AgentEvent.FreshnessAlert a ->
+                        "数据新鲜度: " + a.code() + " 最新K线: " + a.latestDate();
+                    default -> null;
+                };
             }
         });
 

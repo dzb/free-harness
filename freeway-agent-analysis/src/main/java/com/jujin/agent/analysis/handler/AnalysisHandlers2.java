@@ -3,9 +3,7 @@ package com.jujin.agent.analysis.handler;
 import com.jujin.agent.analysis.*;
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataTopic;
-import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -27,7 +25,7 @@ public final class AnalysisHandlers2 {
 
     // ── SSE streaming (US/HK) ───────────────────────────────
 
-    private static void streamDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market,
+    private static DiagnosisResult streamDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market,
                                         SseEmitter emitter) {
         String mode = ctx.queryParam("mode");
         DiagnosisEvent.Listener listener = event -> {
@@ -37,9 +35,9 @@ public final class AnalysisHandlers2 {
         };
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(ctx.pathVar(pathVar));
-        if ("light".equals(mode)) graph.diagnoseLight(ticker, market, listener);
-        else if ("medium".equals(mode)) graph.diagnoseMedium(ticker, market, listener);
-        else graph.diagnose(ticker, market, listener);
+        if ("light".equals(mode)) return graph.diagnoseLight(ticker, market, listener);
+        else if ("medium".equals(mode)) return graph.diagnoseMedium(ticker, market, listener);
+        else return graph.diagnose(ticker, market, listener);
     }
 
     private static DiagnosisResult runDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market) {
@@ -55,20 +53,28 @@ public final class AnalysisHandlers2 {
 
     public static final class UsDiagnoseStream implements RouteHandler {
         private final AnalyseGraph graph;
-        public UsDiagnoseStream(@Inject AnalyseGraph graph) { this.graph = graph; }
+        private final DiagnosisStore store;
+        public UsDiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+            this.graph = graph; this.store = store;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
-                streamDiagnosis(graph, ctx, Market.US, emitter);
+                var result = streamDiagnosis(graph, ctx, Market.US, emitter);
+                store.save(result, Market.US);
             }
         }
     }
 
     public static final class HkDiagnoseStream implements RouteHandler {
         private final AnalyseGraph graph;
-        public HkDiagnoseStream(@Inject AnalyseGraph graph) { this.graph = graph; }
+        private final DiagnosisStore store;
+        public HkDiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+            this.graph = graph; this.store = store;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
-                streamDiagnosis(graph, ctx, Market.HK, emitter);
+                var result = streamDiagnosis(graph, ctx, Market.HK, emitter);
+                store.save(result, Market.HK);
             }
         }
     }
@@ -123,11 +129,104 @@ public final class AnalysisHandlers2 {
             var stats = bt.run(code, Market.CN, from, to);
             var resp = new LinkedHashMap<String, Object>();
             resp.put("code", code); resp.put("from", from.toString()); resp.put("to", to.toString());
+            resp.put("decision", !stats.results().isEmpty() ? stats.results().get(0).decision().name() : "");
+            resp.put("confidence", !stats.results().isEmpty() ? String.valueOf(stats.results().get(0).confidence()) : "0");
             resp.put("totalRuns", stats.totalRuns()); resp.put("wins", stats.wins());
             resp.put("losses", stats.losses());
             resp.put("winRate", String.format("%.1f%%", stats.winRate() * 100));
             resp.put("avgReturn", String.format("%+.2f%%", stats.avgReturn() * 100));
             ctx.sendJson(200, resp);
+        }
+    }
+
+    // ── Batch backtest ──────────────────────────────────────
+
+    public static final class BatchBacktest implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final KlineStore kline;
+        private final WatchlistStore wl;
+        public BatchBacktest(@Inject AnalyseGraph graph, @Inject KlineStore kline,
+                             @Inject WatchlistStore wl) {
+            this.graph = graph; this.kline = kline; this.wl = wl;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+            String fromStr = ctx.queryParam("from");
+            String toStr = ctx.queryParam("to");
+            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
+            LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
+            var stocks = wl.load(m);
+
+            var rows = new ArrayList<Map<String, Object>>();
+            int totalWins = 0, totalRuns = 0;
+            double totalReturn = 0;
+
+            for (String code : stocks) {
+                try {
+                    var bt = new BacktestService(graph, kline);
+                    var stats = bt.run(code, m, from, to);
+                    if (stats.totalRuns() == 0) continue;
+                    totalRuns += stats.totalRuns();
+                    totalWins += stats.wins();
+                    totalReturn += stats.avgReturn() * stats.totalRuns();
+                    rows.add(Map.of(
+                        "code", code,
+                        "decision", !stats.results().isEmpty() ? stats.results().get(0).decision().name() : "",
+                        "runs", stats.totalRuns(), "wins", stats.wins(),
+                        "winRate", String.format("%.1f%%", stats.winRate() * 100),
+                        "avgReturn", String.format("%+.2f%%", stats.avgReturn() * 100)));
+                } catch (Exception e) {
+                    rows.add(Map.of("code", code, "error", e.getMessage()));
+                }
+            }
+
+            double overallWinRate = totalRuns > 0 ? (double) totalWins / totalRuns * 100 : 0;
+            double overallReturn = totalRuns > 0 ? totalReturn / totalRuns : 0;
+
+            var resp = new LinkedHashMap<String, Object>();
+            resp.put("market", m.name()); resp.put("from", from.toString()); resp.put("to", to.toString());
+            resp.put("stocks", rows.size());
+            resp.put("totalRuns", totalRuns); resp.put("totalWins", totalWins);
+            resp.put("overallWinRate", String.format("%.1f%%", overallWinRate));
+            resp.put("overallReturn", String.format("%+.2f%%", overallReturn));
+            resp.put("results", rows);
+            ctx.sendJson(200, resp);
+        }
+    }
+
+    // ── Batch backtest CSV ───────────────────────────────
+
+    public static final class BatchBacktestCsv implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final KlineStore kline;
+        private final WatchlistStore wl;
+        public BatchBacktestCsv(@Inject AnalyseGraph graph, @Inject KlineStore kline,
+                                @Inject WatchlistStore wl) {
+            this.graph = graph; this.kline = kline; this.wl = wl;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+            String fromStr = ctx.queryParam("from");
+            String toStr = ctx.queryParam("to");
+            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
+            LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
+            var sb = new StringBuilder("code,decision,runs,wins,winRate,avgReturn\n");
+            for (String code : wl.load(m)) {
+                try {
+                    var bt = new BacktestService(graph, kline);
+                    var stats = bt.run(code, m, from, to);
+                    if (stats.totalRuns() == 0) continue;
+                    String dec = !stats.results().isEmpty() ? stats.results().get(0).decision().name() : "";
+                    sb.append(code).append(",").append(dec)
+                        .append(",").append(stats.totalRuns()).append(",").append(stats.wins())
+                        .append(",").append(String.format("%.1f%%", stats.winRate() * 100))
+                        .append(",").append(String.format("%+.2f%%", stats.avgReturn() * 100))
+                        .append("\n");
+                } catch (Exception e) {
+                    sb.append(code).append(",error,,,,\n");
+                }
+            }
+            ctx.sendJson(200, Map.of("csv", sb.toString(), "count", wl.load(m).size()));
         }
     }
 
@@ -238,20 +337,20 @@ public final class AnalysisHandlers2 {
     // ── Pulse / Overview ────────────────────────────────────
 
     public static final class Pulse implements RouteHandler {
-        private final AnalyseGraph graph;
+        private final DataFeed feed;
         private final DiagnosisStore store;
-        public Pulse(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
-            this.graph = graph; this.store = store;
+        public Pulse(@Inject DataFeed feed, @Inject DiagnosisStore store) {
+            this.feed = feed; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(ctx.pathVar("code"));
             Market market = Market.detect(code);
             var pulse = new LinkedHashMap<String, Object>();
             pulse.put("code", code); pulse.put("market", market.name());
-            var items = graph.getLastDataItems();
-            var quoteItem = items.stream()
-                .filter(i -> i.category() == DataCategory.MARKET).findFirst();
-            quoteItem.ifPresent(i -> pulse.put("quote", i.content()));
+            try {
+                var items = feed.fetch(DataTopic.QUOTE, code, market);
+                if (!items.isEmpty()) pulse.put("quote", items.get(0).content());
+            } catch (Exception ignored) {}
             var history = store.query(code, 1);
             if (!history.isEmpty()) pulse.put("lastDiagnosis", history.get(0));
             ctx.sendJson(200, pulse);
@@ -290,6 +389,41 @@ public final class AnalysisHandlers2 {
                 }
             }
             ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));
+        }
+    }
+
+    // ── Portfolio ───────────────────────────────────────
+
+    public static final class PortfolioStateRoute implements RouteHandler {
+        private final PortfolioService pf;
+        public PortfolioStateRoute(@Inject PortfolioService pf) { this.pf = pf; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var s = pf.state();
+            ctx.sendJson(200, Map.of("cash", s.cash().toString(),
+                "holdings", s.holdings().stream().map(h -> Map.of(
+                    "code", h.code(), "name", h.name(), "shares", h.shares(),
+                    "costBasis", h.costBasis().toString())).toList(),
+                "trades", s.trades().size(),
+                "pnl", String.format("%.2f", s.pnl()),
+                "pnlPct", String.format("%+.2f%%", s.pnlPct())));
+        }
+    }
+
+    public static final class PortfolioExecute implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final PortfolioService pf;
+        public PortfolioExecute(@Inject AnalyseGraph graph, @Inject PortfolioService pf) {
+            this.graph = graph; this.pf = pf;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.queryParam("code");
+            if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
+            Market market = Market.detect(code);
+            var result = graph.diagnose(code, market);
+            var price = new TencentQuoteClient().fetchOne(code, market);
+            var trade = pf.execute(result, price != null ? price.curPrice() : null, market);
+            ctx.sendJson(200, Map.of("trade", trade != null ? trade.decision().name() : "HOLD",
+                "cash", pf.state().cash().toString()));
         }
     }
 

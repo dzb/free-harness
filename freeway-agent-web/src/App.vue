@@ -26,6 +26,12 @@
             </NButton>
             <NButton @click="refresh" :loading="store.loading" size="small">刷新</NButton>
             <NButton @click="collect" size="small" secondary v-if="store.activeMarket==='CN'">采集</NButton>
+            <div class="notif-stack" v-if="notifications.length">
+              <div v-for="(n,i) in notifications.slice(0,3)" :key="i" class="notif-item"
+                :class="{ 'notif-warn': n.type.includes('failed') || n.type.includes('alert'), 'notif-ok': n.type.includes('done') }">
+                {{ n.message }}
+              </div>
+            </div>
           </NSpace>
         </div>
         <!-- Watchlist tags + search -->
@@ -164,11 +170,11 @@
                 <NCollapse>
                   <NCollapseItem title="投资计划与交易策略" name="strategy" v-if="store.diagnosis.investmentPlan || store.diagnosis.tradingPlan">
                     <div v-if="store.diagnosis.investmentPlan" style="margin-bottom:12px">
-                      <div style="font-size:12px;color:#888;margin-bottom:4px">━━ 投资计划 ━━</div>
+                      <div style="font-size:14px;color:#888;margin-bottom:4px">━━ 投资计划 ━━</div>
                       <pre class="debate">{{ store.diagnosis.investmentPlan }}</pre>
                     </div>
                     <div v-if="store.diagnosis.tradingPlan">
-                      <div style="font-size:12px;color:#888;margin-bottom:4px">━━ 交易方案 ━━</div>
+                      <div style="font-size:14px;color:#888;margin-bottom:4px">━━ 交易方案 ━━</div>
                       <pre class="debate">{{ store.diagnosis.tradingPlan }}</pre>
                     </div>
                   </NCollapseItem>
@@ -222,6 +228,11 @@
                 <NEmpty v-if="!indicatorData.length" description="点击左侧行情列表中的股票，再选择指标查看" style="padding:20px" />
               </NCard>
 
+              <!-- Diagnosis history -->
+              <NCard v-if="selectedCode && store.diagHistory.length" title="诊股历史" size="small" class="card-indicator">
+                <NDataTable size="small" :data="store.diagHistory" :columns="histColumns" :max-height="300" />
+              </NCard>
+
               <!-- Empty state -->
               <NCard v-if="!store.kline.length && (!store.signals.length || store.activeMarket!=='CN')"
                 size="small" class="card-placeholder">
@@ -236,7 +247,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref } from 'vue'
 import { darkTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
   NCollapseItem, NTabs, NTab, NEmpty, NSelect, NAutoComplete } from 'naive-ui'
@@ -246,6 +257,13 @@ import { useMarketStore } from './stores/market'
 import type { Market } from './stores/market'
 
 const store = useMarketStore()
+const notifications = ref<{type:string, message:string, time:number}[]>([])
+// Listen for new notifications from SSE
+store.$subscribe((_m, s) => {
+  if (s.notifications && s.notifications.length > notifications.value.length) {
+    notifications.value = s.notifications.slice(0, 5)
+  }
+})
 const diagCode = ref('600519')
 const diagMode = ref("full")
 const diagModeOptions = [{label:"深",value:"full"},{label:"中",value:"medium"},{label:"浅",value:"light"}]
@@ -271,7 +289,11 @@ const searchOptions = computed(() =>
 function onSearchInput(v: string) {
   searchQuery.value = v
   if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => store.searchStocks(v), 200)
+  if (v && v.length >= 1) searchLoading.value = true
+  searchTimer = setTimeout(async () => {
+    await store.searchStocks(v)
+    searchLoading.value = false
+  }, 200)
 }
 
 function onSearchSelect(code: string) {
@@ -415,6 +437,7 @@ function selectStock(code: string) {
   diagCode.value = code
   _lastKlineMkt.value = store.activeMarket
   store.fetchKLine(code)
+  store.fetchDiagHistory(code)
   store.diagnosis = null
   indicatorData.value = []
   indName.value = ''
@@ -437,7 +460,6 @@ function marketFromCode(code: string): Market {
 async function runDiagnosis(code: string) {
   if (!code) return
   const mkt = marketFromCode(code)
-  console.log('runDiagnosis:', code, mkt)
   selectedCode.value = code
   diagCode.value = code
   _lastKlineMkt.value = mkt
@@ -501,6 +523,18 @@ async function fetchIndicator(name: string) {
   } catch (e) { console.error(e) }
 }
 
+// ── Diagnosis history columns ────────────────────────────
+const histColumns = [
+  { title: '日期', key: 'date', width: 100 },
+  { title: '决策', key: 'decision', width: 90, render: (r: any) => {
+    const d = r.decision
+    const color = d === 'BUY' || d === 'OVERWEIGHT' ? '#ef5350' : d === 'SELL' || d === 'UNDERWEIGHT' ? '#26a69a' : '#888'
+    return h('span', { style: `color:${color};font-weight:600` }, decisionLabel(d))
+  }},
+  { title: '置信度', key: 'confidence', width: 70, render: (r: any) => r.confidence + '%' },
+  { title: '仓位', key: 'position', width: 60, render: (r: any) => r.position + '%' },
+]
+
 // ── Health ───────────────────────────────────────────────
 const healthTopics = ref<{topic:string, ok:boolean}[]>([])
 const healthError = ref('')
@@ -544,12 +578,18 @@ body { margin: 0; background: #101014; color: #ccc; }
 .card-full { height: 100%; }
 .card-full .n-card__content { padding: 0; }
 
+/* ── Notifications ──────────────────────── */
+.notif-stack { position: fixed; bottom: 12px; right: 12px; z-index: 9999; display: flex; flex-direction: column; gap: 4px; max-width: 320px; }
+.notif-item { font-size: 12px; padding: 6px 10px; border-radius: 6px; background: #1a1a2e; border: 1px solid #2a2a3e; color: #ccc; line-height: 1.4; }
+.notif-item.notif-warn { border-color: #d0305040; background: #d0305010; color: #e08080; }
+.notif-item.notif-ok { border-color: #18a05840; background: #18a05810; color: #80d0a0; }
+
 /* ── Row selection highlight ────────────── */
 :deep(.row-selected td) { background: #a0a0e010 !important; }
 
 /* ── Diagnosis ──────────────────────────── */
 .diag-header { display: flex; align-items: center; gap: 8px; }
-.diag-title { font-size: 14px; font-weight: 600; flex: 1; }
+.diag-title { font-size: 16px; font-weight: 600; flex: 1; }
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
 .dbox { padding: 12px 20px; border-radius: 10px; text-align: center; min-width: 90px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
@@ -563,15 +603,16 @@ body { margin: 0; background: #101014; color: #ccc; }
 .HOLD .dl { color: #888; }
 .UNDERWEIGHT .dl { color: #ff9800; }
 .SELL .dl { color: #26a69a; }
-.dc { font-size: 12px; color: #888; margin-top: 2px; }
-.reason { margin: 0; line-height: 1.7; font-size: 13px; color: #bbb; flex: 1; }
+.dc { font-size: 13px; color: #888; margin-top: 2px; }
+.reason { margin: 0; line-height: 1.7; font-size: 15px; color: #bbb; flex: 1; }
 
 .analyst-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
-.analyst-summary { font-size: 13px; line-height: 1.5; color: #bbb; }
-.debate { font-size: 12px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
+.analyst-summary { font-size: 15px; line-height: 1.5; color: #bbb; }
+.debate { font-size: 14px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
 
 /* ── Progress timeline ─────────────────── */
 .progress-timeline { display: flex; flex-direction: column; gap: 0; }
+.progress-timeline.collapsed { max-height: 100px; overflow: hidden; }
 .phase-group { border-left: 2px solid #2a2a3e; padding-left: 14px; margin-bottom: 10px; }
 .phase-label { font-size: 12px; color: #888; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
 .phase-nodes { display: flex; flex-direction: column; gap: 4px; }
@@ -605,5 +646,9 @@ body { margin: 0; background: #101014; color: #ccc; }
 /* ── Chart & indicators ─────────────────── */
 .chart-label { font-size: 12px; color: #a0a0e0; }
 .card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
+
+@media print {
+  .no-print { display: none !important; }
+}
 
 </style>

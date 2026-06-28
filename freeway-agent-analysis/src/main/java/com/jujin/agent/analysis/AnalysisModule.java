@@ -6,6 +6,8 @@ import com.jujin.agent.data.FundFlowClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.WatchlistStore;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -14,6 +16,9 @@ import com.jujin.freeway.ioc.RuntimeHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -30,8 +35,18 @@ public final class AnalysisModule implements Module2 {
 
     @Override
     public void bind(Binder b) {
-        // Config check — llm.apiKey set by AgentApp before Freeway starts
-        boolean ready = !System.getProperty("llm.apiKey", "").isBlank();
+        // Config check — mirrors @Value("${LLM_API_KEY:${DEEPSEEK_API_KEY:}}"):
+        // sysprop → env → config.json, with DEEPSEEK_API_KEY fallback
+        String apiKey = null;
+        for (String key : new String[]{"LLM_API_KEY", "DEEPSEEK_API_KEY"}) {
+            apiKey = System.getProperty(key);
+            if (apiKey != null && !apiKey.isBlank()) break;
+            apiKey = System.getenv(key);
+            if (apiKey != null && !apiKey.isBlank()) break;
+            apiKey = readConfigFileKey(key);
+            if (apiKey != null && !apiKey.isBlank()) break;
+        }
+        boolean ready = apiKey != null && !apiKey.isBlank();
 
         // ── Metrics (always available, no dependencies) ──────
         b.contribute(Route.class).add(Route.get("/api/metrics", ctx -> {
@@ -98,6 +113,12 @@ public final class AnalysisModule implements Module2 {
 
         // Backtest
         r.add(Route.get("/api/backtest/{code}", AnalysisHandlers2.Backtest.class));
+        r.add(Route.get("/api/backtest/batch/{market}", AnalysisHandlers2.BatchBacktest.class));
+        r.add(Route.get("/api/backtest/batch/{market}/csv", AnalysisHandlers2.BatchBacktestCsv.class));
+
+        // Portfolio
+        r.add(Route.get("/api/portfolio", AnalysisHandlers2.PortfolioStateRoute.class));
+        r.add(Route.post("/api/portfolio/execute", AnalysisHandlers2.PortfolioExecute.class));
 
         // Sentiment / Pulse
         r.add(Route.get("/api/sentiment/{market}", AnalysisHandlers2.Sentiment.class));
@@ -119,7 +140,7 @@ public final class AnalysisModule implements Module2 {
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
 
-        // Auto-diagnosis
+        // Auto-diagnosis (with persistence for regression comparison)
         b.contribute(RuntimeHook.class).add("auto.diag", new RuntimeHook() {
             private java.util.concurrent.ScheduledExecutorService exec;
 
@@ -129,10 +150,12 @@ public final class AnalysisModule implements Module2 {
                 exec.scheduleAtFixedRate(() -> {
                     try {
                         var g = c.get(AnalyseGraph.class);
+                        var store = c.get(DiagnosisStore.class);
                         var stocks = c.get(WatchlistStore.class).load(Market.CN);
                         for (String code : stocks) {
                             try {
-                                g.diagnoseLight(code, Market.CN);
+                                var result = g.diagnoseLight(code, Market.CN);
+                                store.save(result, Market.CN);
                             } catch (Exception ignored) {
                             }
                         }
@@ -147,5 +170,16 @@ public final class AnalysisModule implements Module2 {
                 if (exec != null) exec.shutdownNow();
             }
         });
+    }
+
+    private static String readConfigFileKey(String key) {
+        try {
+            Path file = Path.of(System.getProperty("user.home"), ".freeway-agent", "config.json");
+            if (Files.exists(file)) {
+                JsonObject obj = JsonUtils.parseObject(Files.readString(file));
+                if (obj != null) return obj.getString(key);
+            }
+        } catch (IOException ignored) {}
+        return null;
     }
 }

@@ -49,19 +49,27 @@ public final class DataModule implements Module2 {
             c.get(MootdxClient.class), c.get(KlineStore.class),
             new HashSet<>(c.get(WatchlistStore.class).load(Market.CN))));
 
+        // ── Cache/store instances for adapters ──────────────────
+        var klineStore = new KlineStore(appDir);
+        var newsCache = new com.jujin.agent.data.db.NewsCache(appDir);
+        var fundamentalsCache = new com.jujin.agent.data.db.FundamentalsCache(appDir);
+
         // ── Adapters — contribute order = fallback priority ──
         var adapters = b.contribute(
             com.jujin.agent.data.spi.SourceAdapter.class);
         adapters.add("tencent-quote", new com.jujin.agent.data.adapter.TencentQuoteAdapter());
         adapters.add("sina-quote", new com.jujin.agent.data.adapter.SinaQuoteAdapter());
         adapters.add("db-kline", new com.jujin.agent.data.adapter.DbKLineAdapter());
-        adapters.add("sina-kline", new com.jujin.agent.data.adapter.SinaKLineAdapter());
-        adapters.add("yahoo-kline", new com.jujin.agent.data.adapter.YahooKLineAdapter());
+        adapters.add("sina-kline", new com.jujin.agent.data.adapter.SinaKLineAdapter(klineStore));
+        adapters.add("yahoo-kline", new com.jujin.agent.data.adapter.YahooKLineAdapter(klineStore));
         adapters.add("mootdx-kline", new com.jujin.agent.data.adapter.MootdxKLineAdapter());
-        adapters.add("eastmoney-news", new com.jujin.agent.data.adapter.EastMoneyNewsAdapter());
+        adapters.add("cailian-news", new com.jujin.agent.data.adapter.CailianPressNewsAdapter());
+        adapters.add("news-cache", new com.jujin.agent.data.adapter.NewsCacheAdapter());
+        adapters.add("fundamentals-cache", new com.jujin.agent.data.adapter.FundamentalsCacheAdapter());
+        adapters.add("eastmoney-news", new com.jujin.agent.data.adapter.EastMoneyNewsAdapter(newsCache));
         adapters.add("xueqiu-sentiment", new com.jujin.agent.data.adapter.XueqiuSentimentAdapter());
         adapters.add("guba-sentiment", new com.jujin.agent.data.adapter.GubaSentimentAdapter());
-        adapters.add("eastmoney-fundamentals", new com.jujin.agent.data.adapter.EastMoneyFundamentalsAdapter());
+        adapters.add("eastmoney-fundamentals", new com.jujin.agent.data.adapter.EastMoneyFundamentalsAdapter(fundamentalsCache));
         adapters.add("eastmoney-fundflow", new com.jujin.agent.data.adapter.FundFlowAdapter());
         adapters.add("eastmoney-signals", new com.jujin.agent.data.adapter.SignalDataAdapter());
 
@@ -137,6 +145,8 @@ public final class DataModule implements Module2 {
                             c.get(EventBus.class).publish("alert:" + a.code(),
                                 "预警: " + a.name() + "(" + a.code() + ")"
                                 + a.direction() + " " + a.targetPrice());
+                            WebhookClient.send("价格预警: " + a.name()
+                                + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
                         }
                     } catch (Exception e) {
                         LOG.warn("Scheduled task failed: {}", e.getMessage());

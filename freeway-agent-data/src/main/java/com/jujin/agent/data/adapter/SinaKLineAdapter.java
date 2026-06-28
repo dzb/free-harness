@@ -2,30 +2,43 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.UsKLineClient;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Fetches US K-line from Sina Finance. Also aggregates daily→weekly/monthly. */
+/** Fetches US K-line from Sina Finance. Also aggregates daily→weekly/monthly. Persists to KlineStore. */
 public final class SinaKLineAdapter implements SourceAdapter {
 
+    private static final Logger LOG = LoggerFactory.getLogger(SinaKLineAdapter.class);
+
     private final UsKLineClient client = new UsKLineClient();
+    private final KlineStore klineStore;
+
+    public SinaKLineAdapter() { this.klineStore = null; }
+    public SinaKLineAdapter(KlineStore klineStore) { this.klineStore = klineStore; }
 
     @Override public String name() { return "sina-kline"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE, DataTopic.WEEKLY_KLINE, DataTopic.MONTHLY_KLINE); }
     @Override public Set<Market> markets() { return Set.of(Market.US); }
-    @Override public int priority() { return 0; }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
         var daily = client.fetch(code, 250); // fetch more for aggregation
         if (daily.isEmpty()) return List.of();
+        // Persist daily K-line to local store
+        if (klineStore != null) {
+            try { klineStore.upsert(daily, code, Market.US); }
+            catch (Exception e) { LOG.warn("Failed to persist US K-line for {}: {}", code, e.getMessage()); }
+        }
         return switch (topic) {
             case KLINE -> {
                 var sb = new StringBuilder("日K线 (最近" + Math.min(daily.size(), 60) + "条, 来源: Sina Finance):\n");
