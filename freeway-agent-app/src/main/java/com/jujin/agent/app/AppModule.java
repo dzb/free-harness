@@ -8,6 +8,7 @@ import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -20,6 +21,12 @@ public final class AppModule implements Module2 {
 
     @Override
     public void bind(Binder b) {
+
+        // ── User profile ─────────────────────────────────────
+        b.bind(ProfileStore.class).to(ProfileStore.class);
+        var pr = b.contribute(Route.class);
+        pr.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
+        pr.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
 
         // ── SSE event stream ────────────────────────────────
         b.contribute(Route.class)

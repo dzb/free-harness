@@ -26,8 +26,11 @@ public final class NodeEmitter {
         // Non-analyst nodes
         m.put("collect", "数据采集");
         m.put("qualityGate", "数据质量门控");
+        m.put("assumptions", "关键假设评估");
         m.put("manager", "研报综合");
+        m.put("catalyst", "催化事件探测");
         m.put("neutralDebate", "中立方辩论裁判");
+        m.put("observer", "观察员");
         m.put("plan", "投资计划");
         m.put("trader", "交易方案");
         m.put("pm", "最终决策");
@@ -42,8 +45,9 @@ public final class NodeEmitter {
         m.put("market", 10); m.put("fundamentals", 16);
         m.put("sentiment", 22); m.put("news", 28);
         m.put("policy", 34); m.put("lockup", 40); m.put("hotMoney", 46);
-        m.put("qualityGate", 50); m.put("manager", 56);
-        m.put("plan", 62); m.put("trader", 66);
+        m.put("qualityGate", 50); m.put("assumptions", 54);
+        m.put("manager", 58); m.put("catalyst", 62);
+        m.put("plan", 66); m.put("trader", 70);
         // Debate rounds: 3 rounds × 2 sides = 6 nodes from 70-75
         int p = 70;
         for (int r = 0; r < 3; r++) {

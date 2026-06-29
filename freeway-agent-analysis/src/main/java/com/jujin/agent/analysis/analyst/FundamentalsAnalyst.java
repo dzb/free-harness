@@ -21,10 +21,14 @@ public final class FundamentalsAnalyst implements Analyst {
     public static final String LABEL = "基本面";
     private final LlmClient fastLlm;
     private final DiagnosisMemory memory;
+    private final NewsClient newsClient;
+    private final SearchRouter searchRouter;
 
-    public FundamentalsAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
+    public FundamentalsAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
         this.fastLlm = fastLlm;
         this.memory = memory;
+        this.newsClient = newsClient;
+        this.searchRouter = new SearchRouter(newsClient, new XueqiuClient());
     }
 
     @Override public String role() { return ROLE; }
@@ -89,7 +93,8 @@ public final class FundamentalsAnalyst implements Analyst {
     private JsonObject runWithRetry(String context, Market market) {
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
-                return fastLlm.chatStructured(prompt(market), context);
+                return fastLlm.chatWithTools(prompt(market), context, Tools.SEARCH_NEWS,
+                    (toolName, args) -> Tools.execute(toolName, args, searchRouter, "FundamentalsAnalyst", market), 2);
             } catch (Exception e) {
                 if (attempt == 0) LOG.warn("Fundamentals retrying: {}", e.getMessage());
                 else LOG.error("Fundamentals failed after retry", e);
@@ -102,25 +107,40 @@ public final class FundamentalsAnalyst implements Analyst {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
         return """
-        You are a professional %s fundamental analyst. Analyze the provided fundamental data
-                and produce a concise report in Chinese.
-                
-                This analysis feeds a contrarian investment strategy: when market sentiment
-                is excessively bearish but the business is intact, that is a buying opportunity.
-                Always explicitly assess whether the company's operations have materially changed.
+        You are a professional %s fundamental analyst. Go beyond static ratios —
+        understand the BUSINESS behind the numbers. This analysis feeds a contrarian
+        investment strategy: when market sentiment is excessively bearish but the
+        business is intact, that is a buying opportunity.
 
-        Consider:
+        STEP 1 — Industry Vision (use searchNews tool):
+        Before judging the company, understand its ecosystem:
+        - Search for: "[company/product] industry trends (行业趋势)"
+        - What are the growth drivers? What could disrupt this industry?
+        - Search for: "[company] competitors (竞争对手) comparison"
+        - Where does this company rank vs peers in market share & margins?
+        - What technological or regulatory shifts are reshaping this sector?
+        - Is this a growing pie or a shrinking one?
+
+        STEP 2 — Financial Deep Dive:
         - PE relative to historical range and industry average
-                - PB relative to net asset value, ROE trend trajectory
+        - PB relative to net asset value, ROE trend trajectory
         - Market cap and liquidity (in %s)
-                - Growth outlook — revenue/profit growth trajectory
-                - Financial health — debt level, cash position
-                - Has the business fundamentally changed since the last analysis?
+        - Growth outlook — revenue/profit growth trajectory, earnings quality
+        - Financial health — debt level, cash position, operating cash flow
+
+        STEP 3 — Moat & Durability:
+        - What is the company's competitive advantage? Is it widening or narrowing?
+        - Has the business fundamentally changed since the last analysis?
+        - What would it take for a competitor to displace them?
 
         Output as JSON: {"role":"fundamentals","sentiment":"bullish|neutral|bearish",
-                "summary":"<3-5 sentence in Chinese>",
-                "valuation":"便宜|合理|偏高|昂贵","financialHealth":"健康|一般|担忧",
-                "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足"}
+                "summary":"<3-5 sentence in Chinese, with industry context>",
+                "industryOutlook":"扩张|稳定|收缩|不确定",
+                "competitivePosition":"领先|中游|落后|不确定",
+                "valuation":"便宜|合理|偏高|昂贵",
+                "financialHealth":"健康|一般|担忧",
+                "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足",
+                "moatWidth":"加宽|稳定|收窄|不确定"}
         """.formatted(label, currency);
     }
 }

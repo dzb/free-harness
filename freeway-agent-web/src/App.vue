@@ -20,7 +20,8 @@
             </span>
             <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
               @keyup.enter="runDiagnosis(diagCode)" />
-            <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:70px" />
+            <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:60px" />
+            <NSelect v-model:value="diagPhil" :options="philOptions" size="tiny" style="width:80px" />
             <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" :disabled="store.diagLoading" size="small" type="primary">
               诊股
             </NButton>
@@ -122,8 +123,8 @@
                           <span v-if="s.status==='done' && s.summary" class="node-summary"
                             :class="{expanded: expandedNodes.has(s.label)}"
                             @click="() => expandedNodes.has(s.label) ? expandedNodes.delete(s.label) : expandedNodes.add(s.label)">
-                            {{ expandedNodes.has(s.label) ? s.summary : (s.summary.length > 80 ? s.summary.slice(0,80)+'…' : s.summary) }}
-                            <span class="expand-toggle">{{ expandedNodes.has(s.label) ? ' [收起]' : (s.summary.length > 80 ? ' [展开]' : '') }}</span>
+                            {{ expandedNodes.has(s.label) ? s.summary : (s.summary.length > 120 ? s.summary.slice(0,120)+'…' : s.summary) }}
+                            <span class="expand-toggle">{{ expandedNodes.has(s.label) ? ' [收起]' : (s.summary.length > 120 ? ' [展开]' : '') }}</span>
                           </span>
                         </div>
                       </div>
@@ -304,6 +305,11 @@ store.$subscribe((_m, s) => {
 const diagCode = ref('600519')
 const diagMode = ref("full")
 const diagModeOptions = [{label:"深",value:"full"},{label:"中",value:"medium"},{label:"浅",value:"light"}]
+const diagPhil = ref("valueContrarian")
+const philOptions = [
+  {label:"价投",value:"valueContrarian"},{label:"趋势",value:"momentum"},
+  {label:"成长",value:"garp"},{label:"量化",value:"quant"}
+]
 const indicatorData = ref<any[]>([])
 const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
@@ -505,7 +511,7 @@ async function runDiagnosis(code: string) {
   indicatorData.value = []
   indName.value = ''
   await store.fetchKLine(code, mkt)
-  await store.runDiagnosis(code, undefined, diagMode.value)
+  await store.runDiagnosis(code, undefined, diagMode.value, diagPhil.value)
 }
 
 function decisionLabel(d: string) { return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d }

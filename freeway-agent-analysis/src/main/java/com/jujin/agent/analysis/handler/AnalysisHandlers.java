@@ -8,7 +8,7 @@ import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Named;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -44,7 +44,7 @@ public final class AnalysisHandlers {
 
     public static final class Health implements RouteHandler {
         private final LlmClient fast;
-        public Health(@Inject @Named("fast") LlmClient fast) {
+        public Health(@Inject("fast") LlmClient fast) {
             this.fast = fast;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -109,6 +109,7 @@ public final class AnalysisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             long t0 = System.currentTimeMillis();
             String mode = ctx.queryParam("mode");
+            String phil = ctx.queryParam("philosophy");
             var result = "light".equals(mode) ? graph.diagnoseLight(Serialize.decode(ctx.pathVar("code")), Market.CN)
                 : "medium".equals(mode) ? graph.diagnoseMedium(Serialize.decode(ctx.pathVar("code")), Market.CN)
                 : graph.diagnose(Serialize.decode(ctx.pathVar("code")), Market.CN);
@@ -128,6 +129,7 @@ public final class AnalysisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
                 String mode = ctx.queryParam("mode");
+                String phil = ctx.queryParam("philosophy");
                 String code = Serialize.decode(ctx.pathVar("code"));
                 DiagnosisEvent.Listener listener = event -> {
                     synchronized (emitter) {
@@ -135,9 +137,9 @@ public final class AnalysisHandlers {
                     }
                 };
                 DiagnosisResult result;
-                if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener);
-                else if ("medium".equals(mode)) result = graph.diagnoseMedium(code, Market.CN, listener);
-                else result = graph.diagnose(code, Market.CN, listener);
+                if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, phil);
+                else if ("medium".equals(mode)) result = graph.diagnoseMedium(code, Market.CN, listener, phil);
+                else result = graph.diagnose(code, Market.CN, listener, phil);
                 store.save(result, Market.CN);
             }
         }

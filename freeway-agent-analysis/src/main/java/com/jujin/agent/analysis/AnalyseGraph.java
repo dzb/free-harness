@@ -7,6 +7,7 @@ import com.jujin.agent.analysis.analyst.*;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.agent.analysis.debate.DebateSummarizer;
 import com.jujin.agent.analysis.debate.NeutralDebate;
+import com.jujin.agent.analysis.debate.Observer;
 import com.jujin.agent.analysis.debate.RiskDebate;
 import com.jujin.agent.analysis.manager.ResearchManager;
 import com.jujin.agent.data.db.KlineStore;
@@ -18,7 +19,7 @@ import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.EventBus;
-import com.jujin.freeway.ioc.annotation.Named;
+import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +52,7 @@ public final class AnalyseGraph {
     private final LlmClient fastLlm, deepLlm;
     private final NewsClient newsClient;
     private final FundFlowClient fundFlowClient;
+    private final PhilosophyProfile philosophy;
     private final DiagnosisMemory memory;
     private final KlineStore klineRepo;
     private final DataFeed dataFeed;
@@ -69,21 +71,30 @@ public final class AnalyseGraph {
     private final BullBearDebate debateManager;
     private final RiskDebate riskDebate;
     private final NeutralDebate neutralDebate;
+    private final Observer observer;
+    private final AssumptionExtractor assumptionExtractor;
+    private final CatalystHunter catalystHunter;
     private final boolean enableNeutralDebate;
+    private final boolean enableObserver;
 
-    public AnalyseGraph(@Named("fast") LlmClient fastLlm,
-                        @Named("deep") LlmClient deepLlm,
+    public AnalyseGraph(@Inject("fast") LlmClient fastLlm,
+                        @Inject("deep") LlmClient deepLlm,
                         DataFeed dataFeed,
                         NewsClient newsClient, FundFlowClient fundFlowClient,
                         DiagnosisMemory memory, KlineStore klineRepo,
                         @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int debateRounds,
                         @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int riskRounds,
                         @Value("${DIAGNOSIS_NEUTRAL_DEBATE:false}") boolean enableNeutralDebate,
+                        @Value("${DIAGNOSIS_OBSERVER:false}") boolean enableObserver,
                         EventBus eventBus) {
         this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;
+        // Resolve investment philosophy from env (default: value contrarian)
+        String philId = System.getenv().getOrDefault("AGENT_PHILOSOPHY",
+            System.getProperty("AGENT_PHILOSOPHY", "valueContrarian"));
+        this.philosophy = PhilosophyProfile.of(philId);
         this.memory = memory;
         this.klineRepo = klineRepo;
         this.dataFeed = dataFeed;
@@ -92,7 +103,7 @@ public final class AnalyseGraph {
         this.eventBus = eventBus;
 
         this.marketAnalyst = new MarketAnalyst(fastLlm, memory);
-        this.fundamentalsAnalyst = new FundamentalsAnalyst(fastLlm, memory);
+        this.fundamentalsAnalyst = new FundamentalsAnalyst(fastLlm, memory, newsClient);
         this.sentimentAnalyst = new SentimentAnalyst(fastLlm, memory, newsClient);
         this.newsAnalyst = new NewsAnalyst(fastLlm, memory, newsClient);
         this.policyAnalyst = new PolicyAnalyst(fastLlm, memory, newsClient);
@@ -102,7 +113,11 @@ public final class AnalyseGraph {
         this.debateManager = new BullBearDebate(fastLlm, memory, debateRounds);
         this.riskDebate = new RiskDebate(fastLlm, memory, riskRounds);
         this.neutralDebate = new NeutralDebate(deepLlm, memory);
+        this.observer = new Observer(deepLlm, memory);
+        this.assumptionExtractor = new AssumptionExtractor(deepLlm);
+        this.catalystHunter = new CatalystHunter(deepLlm, newsClient);
         this.enableNeutralDebate = enableNeutralDebate;
+        this.enableObserver = enableObserver;
     }
 
     /**
@@ -179,22 +194,20 @@ public final class AnalyseGraph {
     private static String planPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are a %s investment strategist. Review the bull-bear debate below
-        and formulate a concrete investment plan. Be specific about price levels.
+        You are a %s investment strategist. CURRENT MARKET PRICE and key
+        technical levels are provided above. YOUR PLAN MUST BE BASED ON
+        THE CURRENT PRICE provided, not prices from debate text.
 
-        The plan must include:
-        - Entry price range (based on support/resistance from debate)
-        - Stop loss level (based on key breakdown points)
-        - Target price (based on valuation and catalysts)
-        - Time horizon (short-term <2w, medium-term 1-3m, long-term 6m+)
-        - Key catalysts that would trigger entry or exit
-                - Risk/reward ratio assessment (calculate: (target-entry)/(entry-stopLoss))
+        Include:
+        - Entry price range (near current price and support level)
+        - Stop loss level (below key support, realistic 5-10% loss)
+        - Target price (realistic upside based on valuation/technicals)
+        - Time horizon: short <2w | medium 1-3m | long 6m+
+        - Key catalysts that trigger entry or exit
+        - Risk/reward ratio
 
-        Output as JSON: {"plan":"<detailed plan in Chinese>",
-        "entryRange":"<e.g. 1150-1200>","stopLoss":"<price>","target":"<price>",
-                "horizon":"短期|中期|长期","catalysts":["catalyst1","catalyst2"], "max 3",
-        "riskReward":"<e.g. 有利(3:1)|中性(2:1)|不利(1:2)>",
-        "overallBias":"bullish|neutral|bearish"}
+        Output strictly valid JSON:
+        {"plan":"<detailed plan in Chinese>","entryRange":"<range>","stopLoss":"<price>","target":"<price>","horizon":"短期|中期|长期","catalysts":["c1","c2"],"riskReward":"有利|中性|不利","overallBias":"bullish|neutral|bearish"}
         """.formatted(label);
     }
 
@@ -227,11 +240,16 @@ public final class AnalyseGraph {
      * Medium diagnosis with SSE listener.
      */
     public DiagnosisResult diagnoseMedium(String ticker, Market market,
-                                          DiagnosisEvent.Listener listener) {
+                                          DiagnosisEvent.Listener listener, String philosophyOverride) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting MEDIUM diagnosis for {} ({})", ticker, code);
-        return runGraph(code, market, buildMediumGraph(), true, listener);
+        return runGraph(code, market, buildMediumGraph(), true, listener, philosophyOverride);
+    }
+
+    public DiagnosisResult diagnoseMedium(String ticker, Market market,
+                                          DiagnosisEvent.Listener listener) {
+        return diagnoseMedium(ticker, market, listener, null);
     }
 
     /** Lightweight diagnosis: analysts + Manager only. 8 nodes, ~2 min. */
@@ -243,11 +261,16 @@ public final class AnalyseGraph {
      * Lightweight diagnosis with SSE listener.
      */
     public DiagnosisResult diagnoseLight(String ticker, Market market,
-                                         DiagnosisEvent.Listener listener) {
+                                         DiagnosisEvent.Listener listener, String philosophyOverride) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
-        return runGraph(code, market, buildLightGraph(), false, listener);
+        return runGraph(code, market, buildLightGraph(), false, listener, philosophyOverride);
+    }
+
+    public DiagnosisResult diagnoseLight(String ticker, Market market,
+                                         DiagnosisEvent.Listener listener) {
+        return diagnoseLight(ticker, market, listener, null);
     }
 
     /** Common graph execution + result building. */
@@ -303,14 +326,16 @@ public final class AnalyseGraph {
         for (var a : AnalystRegistry.ALL)
             s.addActivity(a.role()).task("@" + a.role()).linkAdd("join");
         s.addParallel("join").linkAdd("qualityGate");
-        s.addActivity("qualityGate").task("@qualityGate").linkAdd("manager");
+        s.addActivity("qualityGate").task("@qualityGate").linkAdd("assumptions");
+        s.addActivity("assumptions").task("@assumptions").linkAdd("manager");
     }
 
     /** Build medium graph: light + 1 debate round. */
     private Graph buildMediumGraph() {
         return Graph.create("stock-diagnosis-medium", spec -> {
             buildCoreGraph(spec);
-            spec.addActivity("manager").task("@manager").linkAdd("bull0");
+            spec.addActivity("manager").task("@manager").linkAdd("catalyst");
+            spec.addActivity("catalyst").task("@catalyst").linkAdd("bull0");
             spec.addActivity("bull0").task("@bull0").linkAdd("bear0");
             spec.addActivity("bear0").task("@bear0").linkAdd("pm");
             spec.addActivity("pm").task("@pm").linkAdd("e");
@@ -322,7 +347,8 @@ public final class AnalyseGraph {
     private Graph buildLightGraph() {
         return Graph.create("stock-diagnosis-light", spec -> {
             buildCoreGraph(spec);
-            spec.addActivity("manager").task("@manager").linkAdd("pm");
+            spec.addActivity("manager").task("@manager").linkAdd("catalyst");
+            spec.addActivity("catalyst").task("@catalyst").linkAdd("pm");
             spec.addActivity("pm").task("@pm").linkAdd("e");
             spec.addEnd("e");
         });
@@ -363,6 +389,7 @@ public final class AnalyseGraph {
         FlowContext ctx = FlowContext.of();
         ctx.put(DiagnosisKeys.CODE, code); ctx.put(DiagnosisKeys.MARKET, market);
         ctx.put(DiagnosisKeys.BACKTEST_DATE, backtestDate);
+        ctx.put("philosophyContext", philosophy.toContext());
         engine.eval(buildGraph(), ctx);
         DiagnosisCheckpoint.clear(code, market);
         return buildResult(code, ctx);
@@ -402,7 +429,8 @@ public final class AnalyseGraph {
         return Graph.create("stock-diagnosis", spec -> {
             buildCoreGraph(spec);
 
-            spec.addActivity("manager").task("@manager").linkAdd("bull0");
+            spec.addActivity("manager").task("@manager").linkAdd("catalyst");
+            spec.addActivity("catalyst").task("@catalyst").linkAdd("bull0");
 
             // ── Multi-round debate ────────────────────────────
             spec.addActivity("bull0").task("@bull0").linkAdd("bear0");
@@ -410,9 +438,22 @@ public final class AnalyseGraph {
             spec.addActivity("bull1").task("@bull1").linkAdd("bear1");
             spec.addActivity("bear1").task("@bear1").linkAdd("bull2");
             spec.addActivity("bull2").task("@bull2").linkAdd("bear2");
-            if (enableNeutralDebate) {
+            // ── Post-debate: referee + observer (parallel when both enabled) ──
+            if (enableNeutralDebate && enableObserver) {
+                // Parallel fork: referee and observer run concurrently
+                spec.addActivity("bear2").task("@bear2").linkAdd("postDebateFork");
+                spec.addParallel("postDebateFork")
+                    .linkAdd("neutralDebate")
+                    .linkAdd("observer");
+                spec.addActivity("neutralDebate").task("@neutralDebate").linkAdd("postDebateJoin");
+                spec.addActivity("observer").task("@observer").linkAdd("postDebateJoin");
+                spec.addParallel("postDebateJoin").linkAdd("plan");
+            } else if (enableNeutralDebate) {
                 spec.addActivity("bear2").task("@bear2").linkAdd("neutralDebate");
                 spec.addActivity("neutralDebate").task("@neutralDebate").linkAdd("plan");
+            } else if (enableObserver) {
+                spec.addActivity("bear2").task("@bear2").linkAdd("observer");
+                spec.addActivity("observer").task("@observer").linkAdd("plan");
             } else {
                 spec.addActivity("bear2").task("@bear2").linkAdd("plan");
             }
@@ -453,11 +494,14 @@ public final class AnalyseGraph {
             case "lockup"           -> (c, n) -> lockupAnalyst.analyze(c);
             case "hotMoney"         -> (c, n) -> hotMoneyAnalyst.analyze(c);
             case "qualityGate"      -> this::qualityGate;
+            case "assumptions"      -> (c, n) -> assumptionExtractor.extract(c);
             case "manager"          -> (c, n) -> { researchManager.synthesize(c); };
+            case "catalyst"         -> (c, n) -> catalystHunter.hunt(c);
             case "plan"             -> this::makePlan;
             case "trader"           -> this::trade;
             case "pm"               -> this::finalDecide;
             case "neutralDebate"   -> (c, n) -> neutralDebate.evaluate(c, debateRounds);
+            case "observer"        -> (c, n) -> observer.observe(c);
             // Debate nodes delegated to BullBearDebate
             default -> {
                 if (name.startsWith("bull")) {
@@ -724,6 +768,11 @@ public final class AnalyseGraph {
 
     private DiagnosisResult runGraph(String code, Market market, Graph graph, boolean fullResult,
                                      DiagnosisEvent.Listener listener) {
+        return runGraph(code, market, graph, fullResult, listener, null);
+    }
+
+    private DiagnosisResult runGraph(String code, Market market, Graph graph, boolean fullResult,
+                                     DiagnosisEvent.Listener listener, String philosophyOverride) {
         long t0 = System.currentTimeMillis();
         FlowDriver driver = FlowDriverDefault.builder()
             .container(this::resolveTask)
@@ -732,6 +781,9 @@ public final class AnalyseGraph {
         FlowContext ctx = FlowContext.of();
         ctx.put(DiagnosisKeys.CODE, code); ctx.put(DiagnosisKeys.MARKET, market);
         if (listener != null) ctx.put(DiagnosisKeys.LISTENER, listener);
+        PhilosophyProfile activePhil = philosophyOverride != null && !philosophyOverride.isBlank()
+            ? PhilosophyProfile.of(philosophyOverride) : philosophy;
+        ctx.put("philosophyContext", activePhil.toContext());
 
         if (eventBus != null)
             eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
@@ -765,10 +817,16 @@ public final class AnalyseGraph {
 
     public DiagnosisResult diagnose(String ticker, Market market,
                                      DiagnosisEvent.Listener listener) {
+        return diagnose(ticker, market, listener, null);
+    }
+
+    public DiagnosisResult diagnose(String ticker, Market market,
+                                     DiagnosisEvent.Listener listener,
+                                     String philosophyOverride) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
-        LOG.info("Starting diagnosis for {} ({}) market={}", ticker, code, market);
-        return runGraph(code, market, buildGraph(), true, listener);
+        LOG.info("Starting diagnosis for {} ({}) phil={}", ticker, code, philosophyOverride != null ? philosophyOverride : philosophy.id());
+        return runGraph(code, market, buildGraph(), true, listener, philosophyOverride);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -818,7 +876,7 @@ public final class AnalyseGraph {
                 full.append(neutralCtx).append("\n");
         }
         try {
-            String pmInput = full.toString();
+            String pmInput = philosophy.toContext() + "\n\n" + full.toString();
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
             JsonObject d = deepLlm.chatStructured(
@@ -965,8 +1023,22 @@ public final class AnalyseGraph {
         LOG.info("Investment plan starting for {}", code);
         emit(ctx, "plan", "start", "");
         Market market = ctx.getAs(DiagnosisKeys.MARKET);
+
+        // Inject current price context BEFORE debate — critical for realistic pricing
+        var ts = ctx.<com.jujin.agent.data.indicator.TechnicalSummary>getAs(DiagnosisKeys.TECHNICAL_SUMMARY);
+        var priceCtx = new StringBuilder();
+        if (ts != null) {
+            priceCtx.append("=== 实时行情(基于此价格制定计划!) ===\n");
+            priceCtx.append("当前价格: ").append(ts.latestClose()).append("\n");
+            priceCtx.append("60日最高: ").append(ts.high60d()).append(" | 60日最低: ").append(ts.low60d()).append("\n");
+            priceCtx.append("20日均价: ").append(ts.ma20()).append(" | 最近成交量: ").append(ts.latestVolume()).append("\n");
+            priceCtx.append("RSI(14): ").append(ts.rsi14()).append("\n");
+            priceCtx.append("近期支撑: ").append(ts.support()).append(" | 近期阻力: ").append(ts.resistance()).append("\n\n");
+        }
+
         // Collect all debate arguments
         StringBuilder debate = new StringBuilder();
+        debate.append(priceCtx);
         debate.append("投资论点:\n").append(ctx.<String>getAs(DiagnosisKeys.THESIS)).append("\n\n");
         debate.append("=== 多轮辩论 ===\n");
         for (int r = 0; r < debateRounds; r++) {
@@ -984,7 +1056,7 @@ public final class AnalyseGraph {
         }
         try {
             JsonObject plan = deepLlm.chatStructured(
-                planPrompt(market), debate.toString());
+                planPrompt(market), philosophy.toContext() + "\n\n" + debate.toString());
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeEmitter.nv(plan, "plan", "投资计划生成失败");
             ctx.put(DiagnosisKeys.INVESTMENT_PLAN, ip);

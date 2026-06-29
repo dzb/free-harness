@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.jujin8.freeway</groupId>
         <artifactId>freeway-parent</artifactId>
-        <version>1.2.2-SNAPSHOT</version>
+        <version>1.2.2</version>
     </parent>
 
     <artifactId>freeway-agent-parent</artifactId>
@@ -25,7 +25,7 @@
     </scm>
 
     <properties>
-        <freeway.version>1.2.2-SNAPSHOT</freeway.version>
+        <freeway.version>1.2.2</freeway.version>
     </properties>
 
     <dependencyManagement>

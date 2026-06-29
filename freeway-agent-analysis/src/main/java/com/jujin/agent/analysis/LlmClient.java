@@ -46,57 +46,168 @@ public class LlmClient {
                                      List<Tool> tools, ToolExecutor executor, int maxTurns) throws IOException, InterruptedException {
         if (tools == null || tools.isEmpty())
             return chatStructured(systemPrompt, userMessage);
-        return call(buildBody(systemPrompt, userMessage));
-    }
 
-    private String buildBody(String systemPrompt, String userMessage) {
-        var messages = new LinkedHashMap<String, Object>();
-        var sys = new LinkedHashMap<String, Object>();
-        sys.put("role", "system"); sys.put("content", systemPrompt);
-        var usr = new LinkedHashMap<String, Object>();
-        usr.put("role", "user"); usr.put("content", userMessage);
-        messages.put("model", model);
-        messages.put("messages", List.of(sys, usr));
-        messages.put("response_format", Map.of("type", "json_object"));
-        return JsonUtils.stringify(messages);
+        // Build messages list for multi-turn conversation
+        List<Map<String, Object>> messages = new ArrayList<>();
+        messages.add(Map.of("role", "system", "content", systemPrompt));
+        messages.add(Map.of("role", "user", "content", userMessage));
+
+        for (int round = 0; round < maxTurns; round++) {
+            var body = buildBodyWithTools(messages, tools);
+            var resp = callRaw(body);
+            var toolCalls = extractToolCalls(resp);
+            if (toolCalls.isEmpty()) {
+                String content = resp.getString("content");
+                if (content != null && !content.isBlank())
+                    return parseJsonSafely(content);
+                break; // no content, no tools — give up this path
+            }
+            var asstMsg = new LinkedHashMap<String, Object>();
+            asstMsg.put("role", "assistant");
+            asstMsg.put("tool_calls", resp.raw().get("tool_calls"));
+            messages.add(asstMsg);
+            for (var tc : toolCalls) {
+                String result;
+                try { result = executor.execute(tc.name(), tc.args()); }
+                catch (Exception e) { result = "Error: " + e.getMessage(); }
+                messages.add(Map.of("role", "tool", "tool_call_id", tc.id(), "content", result != null ? result : ""));
+            }
+        }
+        // Finalize: NO response_format when conversation has tool_calls history
+        // (json_object is incompatible with tool_calls in OpenAI protocol)
+        messages.add(Map.of("role", "user", "content",
+            "Provide your final analysis as valid JSON now. No more tool calls."));
+        var body = buildBodyFinal(messages);
+        var resp = callRaw(body);
+        String content = resp.getString("content");
+        return content != null ? parseJsonSafely(content) : JsonUtils.parseObject("{}");
     }
 
     private JsonObject call(String body) throws IOException, InterruptedException {
+        var resp = callRaw(body);
+        String content = resp.getString("content");
+        if (content == null || content.isBlank())
+            throw new IOException("LLM returned empty content");
+        return parseJsonSafely(content);
+    }
+
+    private Message callRaw(String body) throws IOException, InterruptedException {
         var req = HttpRequest.newBuilder()
             .uri(URI.create(baseUrl + "/chat/completions"))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
-            .timeout(Duration.ofSeconds(60))
+            .timeout(Duration.ofSeconds(120))
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200)
-            throw new IOException("LLM API error " + resp.statusCode() + ": " + resp.body());
+            throw new IOException("LLM API error " + resp.statusCode() + ": "
+                + resp.body().substring(0, Math.min(500, resp.body().length())));
         JsonObject json = JsonUtils.parseObject(resp.body());
         JsonArray choices = json != null ? json.getArray("choices") : null;
         if (choices == null || choices.isEmpty())
             throw new IOException("LLM returned empty choices");
-        JsonObject message = choices.getObject(0).getObject("message");
-        if (message == null) throw new IOException("LLM response missing message");
-        String content = message.getString("content");
-        if (content == null || content.isBlank())
-            throw new IOException("LLM returned empty content");
-        content = content.strip();
-        if (content.startsWith("```")) {
-            int nl = content.indexOf('\n');
-            if (nl > 0) content = content.substring(nl);
-            int end = content.lastIndexOf("```");
-            if (end > 0) content = content.substring(0, end);
-            content = content.strip();
+        JsonObject msg = choices.getObject(0).getObject("message");
+        if (msg == null) throw new IOException("LLM response missing message");
+        return new Message(msg);
+    }
+
+    private static JsonObject parseJsonSafely(String content) {
+        if (content == null || content.isBlank()) return JsonUtils.parseObject("{}");
+        String raw = content.strip();
+        // Strip markdown code blocks
+        if (raw.startsWith("```")) {
+            int nl = raw.indexOf('\n');
+            if (nl > 0) raw = raw.substring(nl);
+            int end = raw.lastIndexOf("```");
+            if (end > 0) raw = raw.substring(0, end);
+            raw = raw.strip();
         }
-        JsonObject r = JsonUtils.parseObject(content);
-        if (r == null)
-            throw new IOException("LLM response not JSON: " + content.substring(0, Math.min(100, content.length())));
-        return r;
+        try {
+            return JsonUtils.parseObject(raw);
+        } catch (Exception e) {
+            // LLM may have embedded unescaped control chars — sanitize and retry
+            raw = sanitizeJsonStrings(raw);
+            return JsonUtils.parseObject(raw);
+        }
+    }
+
+    private static String sanitizeJsonStrings(String json) {
+        StringBuilder out = new StringBuilder();
+        boolean inString = false;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"' && (i == 0 || json.charAt(i - 1) != '\\')) {
+                inString = !inString;
+                out.append(c);
+            } else if (inString && c < 0x20) {
+                out.append(c == '\n' ? "\\n" : c == '\r' ? "\\r" : c == '\t' ? "\\t" : "");
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private record Message(JsonObject raw) {
+        String getString(String key) { return raw != null ? raw.getString(key) : null; }
+    }
+
+    private static List<ToolCall> extractToolCalls(Message msg) {
+        var calls = new ArrayList<ToolCall>();
+        JsonArray arr = msg.raw().getArray("tool_calls");
+        if (arr == null) return calls;
+        for (int i = 0; i < arr.size(); i++) {
+            JsonObject tc = arr.getObject(i);
+            if (tc == null) continue;
+            String id = tc.getString("id");
+            JsonObject fn = tc.getObject("function");
+            if (fn == null) continue;
+            String name = fn.getString("name");
+            String argsStr = fn.getString("arguments");
+            JsonObject args = argsStr != null ? JsonUtils.parseObject(argsStr) : JsonUtils.parseObject("{}");
+            calls.add(new ToolCall(id, name, args));
+        }
+        return calls;
     }
 
     public record Tool(String name, String description, Map<String, Object> parameters) {}
-    public record ToolCall(String id, String type, String function) {}
+    public record ToolCall(String id, String name, JsonObject args) {}
+
+    private String buildBody(String systemPrompt, String userMessage) {
+        return buildBodyWithTools(
+            List.of(Map.of("role", "system", "content", systemPrompt),
+                    Map.of("role", "user", "content", userMessage)), null);
+    }
+
+    /** Build final body: no tools, no response_format (incompatible with tool_calls history). */
+    private String buildBodyFinal(List<Map<String, Object>> messages) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("messages", messages);
+        body.put("temperature", 0.3);
+        body.put("max_tokens", 4096);
+        return JsonUtils.stringify(body);
+    }
+
+    private String buildBodyWithTools(List<Map<String, Object>> messages, List<Tool> tools) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("messages", messages);
+        if (tools != null && !tools.isEmpty()) {
+            var toolDefs = new ArrayList<Map<String, Object>>();
+            for (var t : tools) {
+                toolDefs.add(Map.of("type", "function", "function",
+                    Map.of("name", t.name(), "description", t.description(), "parameters", t.parameters())));
+            }
+            body.put("tools", toolDefs);
+        } else {
+            body.put("response_format", Map.of("type", "json_object"));
+        }
+        body.put("temperature", 0.3);
+        body.put("max_tokens", 4096);
+        return JsonUtils.stringify(body);
+    }
 
     @FunctionalInterface
     public interface ToolExecutor {

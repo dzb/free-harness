@@ -7,6 +7,7 @@ import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.LlmClient.Tool;
 import com.jujin.agent.analysis.MarketLabels;
+import com.jujin.agent.analysis.analyst.AssumptionExtractor;
 import com.jujin.agent.analysis.analyst.NodeEmitter;
 import com.jujin.agent.data.FundFlowClient;
 import com.jujin.agent.data.Market;
@@ -52,10 +53,17 @@ public final class ResearchManager {
         if (failures != null && failures > 0)
             sb.append("⚠️ 数据质量: ").append(failures)
               .append(" 份分析师报告未通过质量检查, 请降低对应报告的权重\n\n");
+        // Inject investment philosophy as system-level guidance
+        String philCtx = ctx.<String>getAs("philosophyContext");
+        if (philCtx != null && !philCtx.isBlank())
+            sb.append(philCtx).append("\n\n");
         for (var a : AnalystRegistry.ALL) {
             sb.append(a.label()).append(":\n")
               .append(ctx.<String>getAs(DiagnosisKeys.analystSummary(a.role()))).append("\n\n");
         }
+        // Include assumption extraction results
+        String assumptionCtx = AssumptionExtractor.buildContext(ctx);
+        if (!assumptionCtx.isBlank()) sb.append(assumptionCtx).append("\n");
         return sb.toString();
     }
 
@@ -95,6 +103,9 @@ public final class ResearchManager {
             ctx.put(DiagnosisKeys.THESIS, thesisText);
             ctx.put(DiagnosisKeys.MANAGER_SENTIMENT, NodeEmitter.nv(t, "overallSentiment", "neutral"));
             ctx.put(DiagnosisKeys.MANAGER_SUMMARY, thesisText);
+            // P3: causal chains
+            ctx.put("causalChains", NodeEmitter.nv(t, "causalChains", "[]"));
+            ctx.put("keyScenarios", NodeEmitter.nv(t, "keyScenarios", "[]"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms)", code, elapsed);
             emit.done();
@@ -109,25 +120,39 @@ public final class ResearchManager {
     private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are an investment research manager covering %s. Review the analyst
-        reports below and synthesize them into a single investment thesis.
+        You are an investment research manager covering %s. Your job is to
+        synthesize the analyst reports into a rigorous investment thesis.
 
-        You have access to tools to fill information gaps:
-        - searchNews(query): search financial news for specific topics when reports
-          mention something that needs deeper investigation
-        - getFundFlow(code): get structured capital flow data (A-shares) when the
-          hot money report lacks quantitative details
+        STEP 1 — Causal Chains:
+        For each key finding across the 7 reports, trace the complete causal chain:
+        External Event → Industry Impact → Company Financial Effect → Stock Price Reaction.
+        How strong is each link in the chain? What's the probability at each step?
 
-        Use tools when: analysts disagree on a key point, a report mentions a topic
-        without specifics, or quantitative data is missing. After gathering additional
-        context, synthesize a final thesis.
+        STEP 2 — Narrative Exploration (use tools here):
+        Before settling on the thesis, explore "what-if" scenarios:
+        - What macro trends could reshape this investment's trajectory?
+        - What technological shifts could disrupt or accelerate the company's growth?
+        - What policy or regulatory changes are on the horizon?
+        Use searchNews to validate these scenarios before proceeding.
 
-        Highlight agreements and disagreements between analysts. Your final output
-        must be valid JSON.
+        STEP 3 — Synthesis:
+        Only after completing steps 1-2, synthesize the final thesis. Include:
+        - The core investment narrative (with causal chain)
+        - What scenarios would prove it right vs. wrong
+        - The key numbers investors are watching
 
-        Output as JSON: {"thesis":"<synthesized thesis in Chinese>",
-        "bullPoints":["point1","point2"],"bearPoints":["point1","point2"],
-        "overallSentiment":"bullish|neutral|bearish"}
+        You have access to tools:
+        - searchNews(query): search financial news to validate scenarios and causal links
+        - getFundFlow(code): get A-share capital flow data
+
+        Output as JSON: {
+          "thesis":"<synthesized thesis in Chinese, with causal chain>",
+          "causalChains":["<event> → <sector impact> → <financial effect> → <price implication>", ...],
+          "keyScenarios":["<scenario description, probability, price impact>", ...],
+          "bullPoints":["point1","point2"],
+          "bearPoints":["point1","point2"],
+          "overallSentiment":"bullish|neutral|bearish"
+        }
         """.formatted(label);
     }
 }

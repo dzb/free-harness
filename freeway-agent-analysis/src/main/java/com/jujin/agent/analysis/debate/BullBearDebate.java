@@ -116,10 +116,16 @@ public final class BullBearDebate {
 
     private static String debatePrompt(Market m, String stance) {
         String label = MarketLabels.marketLabel(m);
+        String opposite = stance.equals("bullish") ? "bearish" : "bullish";
         return "You are a " + stance + " researcher for " + label
-            + ". Review the investment thesis and debate history below. "
-            + "Argue from the " + stance + " perspective. Be specific and reference data.\n\n"
+            + ". Review the investment thesis and debate history below.\n\n"
+            + "Your job:\n"
+            + "1. ARGUE from the " + stance + " perspective with specific evidence\n"
+            + "2. STRESS-TEST the " + opposite + " case: what extreme scenario would destroy it?\n"
+            + "3. Estimate the probability of that extreme scenario (1-100%)\n\n"
             + "Output as JSON: {\"role\":\"" + stance + "\",\"argument\":\"<argument in Chinese>\","
-            + "\"conviction\":\"high|medium|low\",\"keyEvidence\":[\"e1\",\"e2\"]}";
+            + "\"conviction\":\"high|medium|low\",\"keyEvidence\":[\"e1\",\"e2\"],"
+            + "\"extremeScenario\":\"<worst case for " + opposite + " thesis>\","
+            + "\"extremeProbability\":<1-100>}";
     }
 }

@@ -8,6 +8,8 @@ import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.LlmClient.Tool;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.SearchRouter;
+import com.jujin.agent.data.XueqiuClient;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -44,11 +46,13 @@ public final class LockupAnalyst implements Analyst {
     private final LlmClient fastLlm;
     private final DiagnosisMemory memory;
     private final NewsClient newsClient;
+    private final SearchRouter searchRouter;
 
     public LockupAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
         this.fastLlm = fastLlm;
         this.memory = memory;
         this.newsClient = newsClient;
+        this.searchRouter = new SearchRouter(newsClient, new XueqiuClient());
     }
 
     @Override public String role() { return ROLE; }
@@ -105,7 +109,7 @@ public final class LockupAnalyst implements Analyst {
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
                 return fastLlm.chatWithTools(prompt(market), context, TOOLS,
-                    (toolName, args) -> Tools.execute(toolName, args, newsClient, market), 1);
+                    (toolName, args) -> Tools.execute(toolName, args, searchRouter, "LockupAnalyst", market), 2);
             } catch (Exception e) {
                 if (attempt == 0) LOG.warn("Lockup retrying: {}", e.getMessage());
                 else LOG.error("Lockup failed after retry", e);

@@ -131,6 +131,12 @@ public final class DiagnosisKeys {
     public static final String NEUTRAL_DEBATE_CONFIDENCE     = "neutralDebateConfidence";
     public static final String NEUTRAL_DEBATE_SUMMARY        = "neutralDebateSummary";
 
+    // ── Assumption extraction ─────────────────────────────
+    public static final String ASSUMPTIONS         = "assumptions";
+    public static final String ASSUMPTION_RISKS    = "assumptionRisks";
+    public static final String ASSUMPTION_QUALITY  = "assumptionQuality";
+    public static final String ASSUMPTION_SUMMARY  = "assumptionSummary";
+
     // ── Per-role names (used for summary/sentiment keys) ─
 
     public static final String ROLE_MARKET        = "market";
