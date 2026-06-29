@@ -135,14 +135,27 @@ public class LlmClient {
     private static String sanitizeJsonStrings(String json) {
         StringBuilder out = new StringBuilder();
         boolean inString = false;
+        boolean afterBackslash = false;
         for (int i = 0; i < json.length(); i++) {
             char c = json.charAt(i);
+            if (inString && afterBackslash) {
+                // Valid JSON escapes: " \\ / b f n r t u
+                if (c != '"' && c != '\\' && c != '/' && c != 'b' && c != 'f'
+                    && c != 'n' && c != 'r' && c != 't' && c != 'u') {
+                    out.append(c); // drop the invalid backslash, keep the char
+                } else {
+                    out.append('\\').append(c);
+                }
+                afterBackslash = false;
+                continue;
+            }
             if (c == '"' && (i == 0 || json.charAt(i - 1) != '\\')) {
                 inString = !inString;
                 out.append(c);
             } else if (inString && c < 0x20) {
                 out.append(c == '\n' ? "\\n" : c == '\r' ? "\\r" : c == '\t' ? "\\t" : "");
             } else {
+                if (inString && c == '\\') afterBackslash = true;
                 out.append(c);
             }
         }

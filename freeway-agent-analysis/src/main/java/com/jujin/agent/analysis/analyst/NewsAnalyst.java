@@ -103,16 +103,16 @@ public final class NewsAnalyst implements Analyst {
     }
 
     private JsonObject runWithRetry(String context, Market market) {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                return fastLlm.chatWithTools(prompt(market), context, Tools.SEARCH_NEWS,
-                    (toolName, args) -> Tools.execute(toolName, args, searchRouter, "NewsAnalyst", market), 2);
-            } catch (Exception e) {
-                if (attempt == 0) LOG.warn("News retrying: {}", e.getMessage());
-                else LOG.error("News failed after retry", e);
-            }
+        try {
+            String enriched = Tools.preSearch(searchRouter, "news",
+                "公告 业绩 财报 重大合同 事件驱动",
+                "行业新闻 公司动态 机构调研", market)
+                + "\n\n" + context;
+            return fastLlm.chatStructured(prompt(market), enriched);
+        } catch (Exception e) {
+            LOG.warn("News analysis failed: {}", e.getMessage());
+            return null;
         }
-        return null;
     }
 
     private String prompt(Market m) {

@@ -106,16 +106,16 @@ public final class PolicyAnalyst implements Analyst {
     }
 
     private JsonObject runWithRetry(String context, Market market) {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                return fastLlm.chatWithTools(prompt(market), context, TOOLS,
-                    (toolName, args) -> Tools.execute(toolName, args, searchRouter, "PolicyAnalyst", market), 2);
-            } catch (Exception e) {
-                if (attempt == 0) LOG.warn("Policy retrying: {}", e.getMessage());
-                else LOG.error("Policy failed after retry", e);
-            }
+        try {
+            String enriched = Tools.preSearch(searchRouter, "policy",
+                "政策 监管 发改委 国务院 产业扶持",
+                "宏观政策 货币政策 行业规范", market)
+                + "\n\n" + context;
+            return fastLlm.chatStructured(prompt(market), enriched);
+        } catch (Exception e) {
+            LOG.warn("Policy analysis failed: {}", e.getMessage());
+            return null;
         }
-        return null;
     }
 
     private String prompt(Market m) {

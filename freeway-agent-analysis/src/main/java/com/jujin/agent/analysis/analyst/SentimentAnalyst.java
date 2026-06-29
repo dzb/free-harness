@@ -106,16 +106,16 @@ public final class SentimentAnalyst implements Analyst {
     }
 
     private JsonObject runWithRetry(String context, Market market) {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                return fastLlm.chatWithTools(prompt(market), context, Tools.SEARCH_NEWS,
-                    (toolName, args) -> Tools.execute(toolName, args, searchRouter, "SentimentAnalyst", market), 2);
-            } catch (Exception e) {
-                if (attempt == 0) LOG.warn("Sentiment retrying: {}", e.getMessage());
-                else LOG.error("Sentiment failed after retry", e);
-            }
+        try {
+            String enriched = Tools.preSearch(searchRouter, "sentiment",
+                "散户情绪 看多 看空 市场情绪",
+                "股吧 雪球 热门讨论 舆情", market)
+                + "\n\n" + context;
+            return fastLlm.chatStructured(prompt(market), enriched);
+        } catch (Exception e) {
+            LOG.warn("Sentiment analysis failed: {}", e.getMessage());
+            return null;
         }
-        return null;
     }
 
     private String prompt(Market m) {

@@ -1,46 +1,36 @@
 package com.jujin.agent.analysis.analyst;
 
-import com.jujin.agent.analysis.LlmClient.Tool;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.SearchRouter;
-import com.jujin.freeway.commons.json.JsonObject;
 
-import java.util.List;
-import java.util.Map;
-
-/** Shared tool definitions and executors for news-based analysts. */
+/** Search-first model: pre-enrich context, then single chatStructured call. */
 final class Tools {
 
     private Tools() {}
 
-    static final List<Tool> SEARCH_NEWS = List.of(
-        new Tool("searchNews", "Search financial news. Multi-source (East Money + Xueqiu for retail/industry angle), deduplicated, fresh (7 days).",
-            Map.of("type", "object",
-                "properties", Map.of("query", Map.of("type", "string", "description", "Search query in Chinese")),
-                "required", List.of("query")))
-    );
-
-    /** Execute search with multi-source routing and dedup (preferred). */
-    static String execute(String toolName, JsonObject args,
-                          SearchRouter router, String role, Market market) {
-        if ("searchNews".equals(toolName)) {
-            var q = args.getString("query");
-            if (q == null) return "Error: query required";
-            var result = router.search(q, role, market, 7);
-            return SearchRouter.format(result);
+    /**
+     * Pre-search with role-specific queries, enrich the analysis context.
+     * The LLM receives a complete, deduplicated, fresh information package
+     * and produces analysis in a single reliable call — no multi-round FC.
+     *
+     * @param router      SearchRouter with multi-source capability
+     * @param role        analyst role (sentiment, news, policy, lockup, hotMoney, fundamentals)
+     * @param query1      primary search query (role-specific)
+     * @param query2      secondary query (deeper angle) — may be null
+     * @param market      market context
+     */
+    static String preSearch(SearchRouter router, String role, String query1, String query2, Market market) {
+        var sb = new StringBuilder();
+        sb.append("=== 定向搜索信息 (多源/去重/7天内) ===\n");
+        if (query1 != null && !query1.isBlank()) {
+            var r1 = router.search(query1, role, market, 7);
+            sb.append(SearchRouter.format(r1));
         }
-        return "Unknown tool: " + toolName;
-    }
-
-    /** Fallback: execute with NewsClient only (for analysts without router). */
-    static String execute(String toolName, JsonObject args, NewsClient newsClient, Market market) {
-        if ("searchNews".equals(toolName)) {
-            var q = args.getString("query");
-            if (q == null) return "Error: query required";
-            var results = newsClient.search(q, market);
-            return NewsClient.formatArticles(results);
+        if (query2 != null && !query2.isBlank()) {
+            sb.append("\n---\n");
+            var r2 = router.search(query2, role, market, 7);
+            sb.append(SearchRouter.format(r2));
         }
-        return "Unknown tool: " + toolName;
+        return sb.toString();
     }
 }

@@ -113,16 +113,16 @@ public final class HotMoneyAnalyst implements Analyst {
     }
 
     private JsonObject runWithRetry(String context, Market market) {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                return fastLlm.chatWithTools(prompt(market), context, Tools.SEARCH_NEWS,
-                    (toolName, args) -> Tools.execute(toolName, args, searchRouter, "HotMoneyAnalyst", market), 2);
-            } catch (Exception e) {
-                if (attempt == 0) LOG.warn("Hot-money retrying: {}", e.getMessage());
-                else LOG.error("Hot-money failed after retry", e);
-            }
+        try {
+            String enriched = Tools.preSearch(searchRouter, "hotMoney",
+                "龙虎榜 北向资金 主力资金 游资 成交量",
+                "资金流向 板块轮动 主力净流入", market)
+                + "\n\n" + context;
+            return fastLlm.chatStructured(prompt(market), enriched);
+        } catch (Exception e) {
+            LOG.warn("Hot-money analysis failed: {}", e.getMessage());
+            return null;
         }
-        return null;
     }
 
     private String prompt(Market m) {

@@ -91,16 +91,16 @@ public final class FundamentalsAnalyst implements Analyst {
     }
 
     private JsonObject runWithRetry(String context, Market market) {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                return fastLlm.chatWithTools(prompt(market), context, Tools.SEARCH_NEWS,
-                    (toolName, args) -> Tools.execute(toolName, args, searchRouter, "FundamentalsAnalyst", market), 2);
-            } catch (Exception e) {
-                if (attempt == 0) LOG.warn("Fundamentals retrying: {}", e.getMessage());
-                else LOG.error("Fundamentals failed after retry", e);
-            }
+        try {
+            String enriched = Tools.preSearch(searchRouter, "fundamentals",
+                "行业趋势 竞争格局 财报",
+                "盈利预测 估值 营收增长", market)
+                + "\n\n" + context;
+            return fastLlm.chatStructured(prompt(market), enriched);
+        } catch (Exception e) {
+            LOG.warn("Fundamentals analysis failed: {}", e.getMessage());
+            return null;
         }
-        return null;
     }
 
     private String prompt(Market m) {

@@ -106,16 +106,16 @@ public final class LockupAnalyst implements Analyst {
     }
 
     private JsonObject runWithRetry(String context, Market market) {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                return fastLlm.chatWithTools(prompt(market), context, TOOLS,
-                    (toolName, args) -> Tools.execute(toolName, args, searchRouter, "LockupAnalyst", market), 2);
-            } catch (Exception e) {
-                if (attempt == 0) LOG.warn("Lockup retrying: {}", e.getMessage());
-                else LOG.error("Lockup failed after retry", e);
-            }
+        try {
+            String enriched = Tools.preSearch(searchRouter, "lockup",
+                "解禁 减持 限售股 大股东",
+                "增持 回购 股东变动", market)
+                + "\n\n" + context;
+            return fastLlm.chatStructured(prompt(market), enriched);
+        } catch (Exception e) {
+            LOG.warn("Lockup analysis failed: {}", e.getMessage());
+            return null;
         }
-        return null;
     }
 
     private String prompt(Market m) {

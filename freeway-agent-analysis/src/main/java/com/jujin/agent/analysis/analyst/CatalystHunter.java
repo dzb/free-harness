@@ -45,10 +45,7 @@ public final class CatalystHunter {
             ? ctx.<String>getAs(DiagnosisKeys.THESIS) : "(无)");
 
         try {
-            JsonObject r = deepLlm.chatWithTools(CATALYST_PROMPT, input.toString(),
-                Tools.SEARCH_NEWS,
-                (toolName, args) -> Tools.execute(toolName, args, newsClient, null),
-                2);
+            JsonObject r = deepLlm.chatStructured(CATALYST_PROMPT, input.toString());
             ctx.put("catalystSummary", NodeEmitter.nv(r, "summary", ""));
             ctx.put("catalystEvents", NodeEmitter.nv(r, "identifiedCatalysts", "[]"));
             ctx.put("catalystNearTermWatch", NodeEmitter.nv(r, "nearTermWatch", ""));
