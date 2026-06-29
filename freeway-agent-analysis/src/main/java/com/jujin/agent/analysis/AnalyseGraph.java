@@ -6,6 +6,7 @@ import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.analyst.*;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.agent.analysis.debate.DebateSummarizer;
+import com.jujin.agent.analysis.debate.NeutralDebate;
 import com.jujin.agent.analysis.debate.RiskDebate;
 import com.jujin.agent.analysis.manager.ResearchManager;
 import com.jujin.agent.data.db.KlineStore;
@@ -37,6 +38,7 @@ import java.util.concurrent.Executors;
  * <pre>
  * Collect → fork(PARALLEL) 7 analysts → join(PARALLEL) → QualityGate → Manager
  *   → Bull0 → Bear0 → Bull1 → Bear1 → Bull2 → Bear2  (3 rounds)
+ *   → [NeutralDebate]  (configurable, evaluates debate quality)
  *   → Plan → Trader
  *   → riskAgg0 → riskCon0 → riskNeu0 → riskAgg1 → riskCon1 → riskNeu1  (N rounds)
  *   → PM(position + decision)
@@ -66,6 +68,8 @@ public final class AnalyseGraph {
     private final ResearchManager researchManager;
     private final BullBearDebate debateManager;
     private final RiskDebate riskDebate;
+    private final NeutralDebate neutralDebate;
+    private final boolean enableNeutralDebate;
 
     public AnalyseGraph(@Named("fast") LlmClient fastLlm,
                         @Named("deep") LlmClient deepLlm,
@@ -74,6 +78,7 @@ public final class AnalyseGraph {
                         DiagnosisMemory memory, KlineStore klineRepo,
                         @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int debateRounds,
                         @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int riskRounds,
+                        @Value("${DIAGNOSIS_NEUTRAL_DEBATE:false}") boolean enableNeutralDebate,
                         EventBus eventBus) {
         this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
@@ -96,6 +101,8 @@ public final class AnalyseGraph {
         this.researchManager = new ResearchManager(deepLlm, newsClient, fundFlowClient, memory);
         this.debateManager = new BullBearDebate(fastLlm, memory, debateRounds);
         this.riskDebate = new RiskDebate(fastLlm, memory, riskRounds);
+        this.neutralDebate = new NeutralDebate(deepLlm, memory);
+        this.enableNeutralDebate = enableNeutralDebate;
     }
 
     /**
@@ -403,7 +410,12 @@ public final class AnalyseGraph {
             spec.addActivity("bull1").task("@bull1").linkAdd("bear1");
             spec.addActivity("bear1").task("@bear1").linkAdd("bull2");
             spec.addActivity("bull2").task("@bull2").linkAdd("bear2");
-            spec.addActivity("bear2").task("@bear2").linkAdd("plan");
+            if (enableNeutralDebate) {
+                spec.addActivity("bear2").task("@bear2").linkAdd("neutralDebate");
+                spec.addActivity("neutralDebate").task("@neutralDebate").linkAdd("plan");
+            } else {
+                spec.addActivity("bear2").task("@bear2").linkAdd("plan");
+            }
 
             // ── Investment plan + Trader ────────────────────
             spec.addActivity("plan").task("@plan").linkAdd("trader");
@@ -445,6 +457,7 @@ public final class AnalyseGraph {
             case "plan"             -> this::makePlan;
             case "trader"           -> this::trade;
             case "pm"               -> this::finalDecide;
+            case "neutralDebate"   -> (c, n) -> neutralDebate.evaluate(c, debateRounds);
             // Debate nodes delegated to BullBearDebate
             default -> {
                 if (name.startsWith("bull")) {
@@ -798,6 +811,12 @@ public final class AnalyseGraph {
         full.append("=== 交易方案 ===\n").append(ctx.<String>getOrDefault(DiagnosisKeys.TRADING_PLAN, "")).append("\n\n");
         full.append(DebateSummarizer.summarizeRisk(ctx, riskRounds)).append("\n");
         full.append(DebateSummarizer.summarizeDebate(ctx, debateRounds)).append("\n");
+        // Inject neutral debate assessment if available
+        if (enableNeutralDebate) {
+            String neutralCtx = NeutralDebate.buildContext(ctx);
+            if (!neutralCtx.isBlank())
+                full.append(neutralCtx).append("\n");
+        }
         try {
             String pmInput = full.toString();
             LOG.info("PM input context: {} chars, ~{} tokens",
@@ -956,6 +975,12 @@ public final class AnalyseGraph {
             debate.append("\n第").append(r + 1).append("轮:\n");
             debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
             debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
+        }
+        // Inject neutral debate assessment if available
+        if (enableNeutralDebate) {
+            String neutralCtx = NeutralDebate.buildContext(ctx);
+            if (!neutralCtx.isBlank())
+                debate.append("\n").append(neutralCtx).append("\n");
         }
         try {
             JsonObject plan = deepLlm.chatStructured(

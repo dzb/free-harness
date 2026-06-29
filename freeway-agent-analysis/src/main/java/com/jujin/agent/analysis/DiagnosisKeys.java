@@ -118,6 +118,19 @@ public final class DiagnosisKeys {
         return prefix + round + "Summary";
     }
 
+    // ── Neutral debate referee ──────────────────────────
+
+    public static final String NEUTRAL_DEBATE_NET_TILT      = "neutralDebateNetTilt";
+    public static final String NEUTRAL_DEBATE_STRONGER_SIDE  = "neutralDebateStrongerSide";
+    public static final String NEUTRAL_DEBATE_AGREEMENT      = "neutralDebateAgreement";
+    public static final String NEUTRAL_DEBATE_DISAGREEMENT   = "neutralDebateDisagreement";
+    public static final String NEUTRAL_DEBATE_BULL_STRONGEST = "neutralDebateBullStrongest";
+    public static final String NEUTRAL_DEBATE_BEAR_STRONGEST = "neutralDebateBearStrongest";
+    public static final String NEUTRAL_DEBATE_BLIND_SPOTS    = "neutralDebateBlindSpots";
+    public static final String NEUTRAL_DEBATE_ADVICE         = "neutralDebateAdvice";
+    public static final String NEUTRAL_DEBATE_CONFIDENCE     = "neutralDebateConfidence";
+    public static final String NEUTRAL_DEBATE_SUMMARY        = "neutralDebateSummary";
+
     // ── Per-role names (used for summary/sentiment keys) ─
 
     public static final String ROLE_MARKET        = "market";

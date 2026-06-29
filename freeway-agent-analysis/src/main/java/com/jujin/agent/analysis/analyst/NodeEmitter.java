@@ -27,6 +27,7 @@ public final class NodeEmitter {
         m.put("collect", "数据采集");
         m.put("qualityGate", "数据质量门控");
         m.put("manager", "研报综合");
+        m.put("neutralDebate", "中立方辩论裁判");
         m.put("plan", "投资计划");
         m.put("trader", "交易方案");
         m.put("pm", "最终决策");
@@ -43,13 +44,14 @@ public final class NodeEmitter {
         m.put("policy", 34); m.put("lockup", 40); m.put("hotMoney", 46);
         m.put("qualityGate", 50); m.put("manager", 56);
         m.put("plan", 62); m.put("trader", 66);
-        // Debate rounds: 3 rounds × 2 sides = 6 nodes from 70-80
+        // Debate rounds: 3 rounds × 2 sides = 6 nodes from 70-75
         int p = 70;
         for (int r = 0; r < 3; r++) {
             m.put("bull" + r, p++);
             m.put("bear" + r, p++);
         }
-        // Risk debate: 2 rounds × 3 stances = 6 nodes from 82-87
+        m.put("neutralDebate", 68);
+        // Risk debate: 2 rounds × 3 stances = 6 nodes from 76-81
         for (int r = 0; r < 2; r++) {
             m.put("riskAgg" + r, p++);
             m.put("riskCon" + r, p++);
