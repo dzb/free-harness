@@ -134,20 +134,7 @@ export const useMarketStore = defineStore('market', () => {
         }
         es.onerror = async () => {
           if (!received) {
-            try {
-              const r = await fetch(streamUrl.replace('/stream', ''))
-              const data = await r.json()
-              if (data.error) {
-                diagnosis.value = { error: data.error, help: data.help }
-              } else if (data.decision) {
-                diagnosis.value = mapResult(data)
-                received = true
-              } else {
-                diagnosis.value = { error: '诊股服务不可用', help: '请检查 LLM 配置或稍后重试' }
-              }
-            } catch (_) {
-              diagnosis.value = { error: '诊股服务不可用', help: '请检查 LLM 配置或稍后重试' }
-            }
+            diagnosis.value = { error: 'SSE 连接中断', help: '请重试诊股' }
           }
           es.close()
           resolve()

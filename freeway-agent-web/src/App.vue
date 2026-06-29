@@ -14,10 +14,6 @@
             </NTabs>
           </div>
           <NSpace align="center" :size="8">
-            <span v-if="selectedCode && !store.diagnosis" class="selected-badge">
-              {{ selectedCode }}
-              <NButton text size="tiny" @click="clearSelection" style="margin-left:4px">✕</NButton>
-            </span>
             <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
               @keyup.enter="runDiagnosis(diagCode)" />
             <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:60px" />
@@ -47,24 +43,15 @@
             size="small"
             style="width:180px"
           />
-          <span class="wl-tags">
-            <NTag v-for="c in store.quotes.slice(0,10)" :key="c.code||c.ticker"
-              size="tiny" closable :bordered="false"
-              @close="store.removeFromWatchlist(store.activeMarket, c.code||c.ticker)"
-              style="cursor:pointer;margin:1px"
-              @click="() => { diagCode = c.code || c.ticker; runDiagnosis(diagCode) }">
-              {{ c.code || c.ticker }}</NTag>
-            <span v-if="store.quotes.length > 10" style="font-size:11px;color:#888">
-              +{{ store.quotes.length - 10 }} 更多
-            </span>
-          </span>
         </div>
-        <!-- Health bar -->
+        <!-- Health bar: per-topic source status -->
         <div class="hdr-health" v-if="healthTopics.length && !store.diagLoading && !store.diagnosis">
-          <span v-for="t in healthTopics" :key="t.topic" class="health-dot"
+          <span v-for="t in healthTopics" :key="t.topic" class="health-item"
             :class="{ ok: t.ok, fail: !t.ok }"
-            :title="t.topic + (t.ok ? ' ✓' : ' ✗')"></span>
-          <span style="font-size:10px;color:#888;margin-left:4px">{{ healthTopics.filter(t=>t.ok).length }}/{{ healthTopics.length}} 适配器</span>
+            :title="t.topic + (t.ok ? ' ✓' : ' ✗')">
+            <span class="health-dot" :class="{ ok: t.ok, fail: !t.ok }"></span>
+            {{ topicLabel(t.topic) }}
+          </span>
           <span v-if="healthError" style="font-size:10px;color:#d03050;margin-left:8px">⚠ {{ healthError }}</span>
         </div>
       </NLayoutHeader>
@@ -353,12 +340,13 @@ function onSearchSelect(code: string) {
 const STAGE_ORDER: Record<string, number> = {
   '数据采集': 1,
   '技术分析': 2, '基本面分析': 3, '情绪分析': 4, '新闻分析': 5, '政策分析': 6, '解禁监控': 7, '游资追踪': 8,
-  '数据质量门控': 9, '研报综合': 10,
-  '多方辩论 R1': 11, '空方辩论 R1': 12, '多方辩论 R2': 13, '空方辩论 R2': 14, '多方辩论 R3': 15, '空方辩论 R3': 16,
-  '投资计划': 17, '交易方案': 18,
-  '激进风险 R1': 19, '保守风险 R1': 20, '中性风险 R1': 21,
-  '激进风险 R2': 22, '保守风险 R2': 23, '中性风险 R2': 24,
-  '最终决策': 25,
+  '数据质量门控': 9, '关键假设评估': 10, '研报综合': 11, '催化事件探测': 12,
+  '多方辩论 R1': 13, '空方辩论 R1': 14, '多方辩论 R2': 15, '空方辩论 R2': 16, '多方辩论 R3': 17, '空方辩论 R3': 18,
+  '中立方辩论裁判': 19, '观察员': 20,
+  '投资计划': 21, '交易方案': 22,
+  '激进风险 R1': 23, '保守风险 R1': 24, '中性风险 R1': 25,
+  '激进风险 R2': 26, '保守风险 R2': 27, '中性风险 R2': 28,
+  '最终决策': 29,
 }
 
 // Group SSE stages by label pattern — order-independent
@@ -376,7 +364,7 @@ const stageGroups = computed(() => {
   // Classify each stage by its label — pick the FIRST matching group
   const collect: any[] = []; const analysts: any[] = []; const quality: any[] = []
   const manager: any[] = []; const debate: any[] = []; const planTrader: any[] = []
-  const risk: any[] = []; const pm: any[] = []; const rest: any[] = []
+  const risk: any[] = []; const pm: any[] = []; const synth: any[] = []; const rest: any[] = []
 
   for (const s of all) {
     const L = s.label || ''
@@ -384,6 +372,7 @@ const stageGroups = computed(() => {
     else if (L.match(/技术|基本面|情绪|新闻|政策|解禁|游资/)) analysts.push(s)
     else if (L.includes('质量'))        quality.push(s)
     else if (L.includes('研报'))        manager.push(s)
+    else if (L.includes('假设') || L.includes('催化') || L.includes('中立') || L.includes('观察')) synth.push(s)
     else if (L.match(/多方|空方/))      debate.push(s)
     else if (L.match(/投资计划|交易方案/)) planTrader.push(s)
     else if (L.match(/激进|保守|中性/))  risk.push(s)
@@ -395,6 +384,7 @@ const stageGroups = computed(() => {
   if (collect.length)   groups.push(makeGroup('数据采集', 'single', collect))
   if (analysts.length)  groups.push(makeGroup('分析师 (' + analysts.length + ')', 'parallel', analysts))
   if (quality.length)   groups.push(makeGroup('数据质量', 'single', quality))
+  if (synth.length)     groups.push(makeGroup('综合评估 (' + synth.length + ')', 'sequence', synth))
   if (manager.length)   groups.push(makeGroup('研报综合', 'single', manager))
   if (debate.length)    groups.push(makeGroup('多轮辩论', 'sequence', debate))
   if (planTrader.length) groups.push(makeGroup('策略执行', 'single', planTrader))
@@ -412,8 +402,13 @@ const mktTagType = computed(() =>
   store.activeMarket === 'US' ? 'info' : store.activeMarket === 'HK' ? 'success' : 'warning')
 
 // ── Quote columns (wider columns for more data) ──────
+const delCol = { title: '', key: '_del', width: 28, render: (r: any) =>
+  h('span', { style: 'cursor:pointer;color:#d03050;font-size:14px',
+    onClick: (e: Event) => { e.stopPropagation(); store.removeFromWatchlist(store.activeMarket, r.code||r.ticker) } }, '✕') }
+
 const quoteColumns = computed<DataTableColumns>(() => {
   if (store.activeMarket === 'US') return [
+    delCol,
     { title: '代码', key: 'code', width: 75 },
     { title: '名称', key: 'name', width: 100, ellipsis: { tooltip: true } },
     { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
@@ -431,6 +426,7 @@ const quoteColumns = computed<DataTableColumns>(() => {
     }},
   ]
   if (store.activeMarket === 'HK') return [
+    delCol,
     { title: '代码', key: 'code', width: 80 },
     { title: '名称', key: 'name', width: 100, ellipsis: { tooltip: true } },
     { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
@@ -447,6 +443,7 @@ const quoteColumns = computed<DataTableColumns>(() => {
     }},
   ]
   return [
+    delCol,
     { title: '代码', key: 'code', width: 80 },
     { title: '名称', key: 'name', width: 80 },
     { title: '现价', key: 'curPrice', width: 75, render: (r: any) => r.curPrice?.toFixed(2) },
@@ -543,7 +540,8 @@ function downloadMd() {
   a.click()
   URL.revokeObjectURL(a.href)
 }
-function roleLabel(role: string) { return ({ market: '技术', fundamentals: '基本面', sentiment: '情绪', news: '新闻', policy: '政策', lockup: '解禁', hotMoney: '游资' } as any)[role] || role }
+function roleLabel(role: string) { return ({ role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪', role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资' } as any)[role] || role }
+function topicLabel(t: string) { return ({ QUOTE: '行情', KLINE: 'K线', WEEKLY_KLINE: '周K', MONTHLY_KLINE: '月K', NEWS: '新闻', FINANCIALS: '财务', SENTIMENT: '情绪', FUND_FLOW: '资金', SIGNALS: '信号', INDUSTRY: '行业' } as any)[t] || t }
 
 // ── Chart overlays ────────────────────────────────
 function extractOverlay(key: string, data: any[]) {
@@ -685,11 +683,13 @@ body { margin: 0; background: #101014; color: #ccc; }
 .hdr h2 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; }
 .hdr-tabs { margin-left: 8px; }
 .hdr-wl { display: flex; align-items: center; gap: 8px; padding: 4px 16px; border-top: 1px solid #1a1a2e; }
-.wl-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
 .hdr-health { display: flex; align-items: center; padding: 2px 16px; border-top: 1px solid #151525; }
-.health-dot { width: 6px; height: 6px; border-radius: 50%; margin: 0 1px; }
+.health-dot { width: 6px; height: 6px; border-radius: 50%; margin-right: 2px; }
 .health-dot.ok { background: #18a058; }
 .health-dot.fail { background: #d03050; }
+.health-item { display: inline-flex; align-items: center; font-size: 10px; margin: 0 3px; }
+.health-item.ok { color: #18a058; }
+.health-item.fail { color: #d03050; }
 .selected-badge { font-size: 12px; color: #a0a0e0; background: #a0a0e015; padding: 2px 8px; border-radius: 10px; }
 
 /* ── Main grid: wider left panel ────────── */
