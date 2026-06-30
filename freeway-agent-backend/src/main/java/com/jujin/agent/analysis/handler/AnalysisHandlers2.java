@@ -33,6 +33,7 @@ public final class AnalysisHandlers2 {
     private static DiagnosisResult streamDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market,
                                         SseEmitter emitter) {
         String mode = ctx.queryParam("mode");
+        String phil = ctx.queryParam("philosophy");
         DiagnosisEvent.Listener listener = event -> {
             synchronized (emitter) {
                 try { emitter.send(JsonUtils.stringify(eventMap(event))); } catch (Exception ignored) {}
@@ -40,18 +41,19 @@ public final class AnalysisHandlers2 {
         };
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(ctx.pathVar(pathVar));
-        if ("light".equals(mode)) return graph.diagnoseLight(ticker, market, listener);
-        else if ("medium".equals(mode)) return graph.diagnoseMedium(ticker, market, listener);
-        else return graph.diagnose(ticker, market, listener);
+        if ("light".equals(mode)) return graph.diagnoseLight(ticker, market, listener, phil);
+        else if ("medium".equals(mode)) return graph.diagnoseMedium(ticker, market, listener, phil);
+        else return graph.diagnose(ticker, market, listener, phil);
     }
 
     private static DiagnosisResult runDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market) {
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(ctx.pathVar(pathVar));
         String mode = ctx.queryParam("mode");
-        return "light".equals(mode) ? graph.diagnoseLight(ticker, market)
-            : "medium".equals(mode) ? graph.diagnoseMedium(ticker, market)
-            : graph.diagnose(ticker, market);
+        String phil = ctx.queryParam("philosophy");
+        return "light".equals(mode) ? graph.diagnoseLight(ticker, market, null, phil)
+            : "medium".equals(mode) ? graph.diagnoseMedium(ticker, market, null, phil)
+            : graph.diagnose(ticker, market, null, phil);
     }
 
     // ── US Stream ───────────────────────────────────────────

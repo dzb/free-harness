@@ -316,7 +316,7 @@ public final class AnalyseGraph {
         };
     }
 
-    /** Shared graph prefix: start → collect → 7 analysts → join → qualityGate → manager. */
+    /** Shared graph prefix: start → collect → 7 analysts → join → qualityGate. */
     private void buildCoreGraph(Object spec) {
         var s = (com.jujin.freeway.flow.GraphSpec) spec;
         s.addStart("s").linkAdd("collect");
@@ -326,16 +326,21 @@ public final class AnalyseGraph {
         for (var a : AnalystRegistry.ALL)
             s.addActivity(a.role()).task("@" + a.role()).linkAdd("join");
         s.addParallel("join").linkAdd("quality_gate");
-        s.addActivity("quality_gate").task("@quality_gate").linkAdd("assumptions");
-        s.addActivity("assumptions").task("@assumptions").linkAdd("catalyst");
-        s.addActivity("catalyst").task("@catalyst").linkAdd("manager");
+        s.addActivity("quality_gate").task("@quality_gate").linkAdd("manager");
     }
 
-    /** Build medium graph: light + 1 debate round. */
+    /** Assumptions + catalyst run AFTER manager so they can consume the investment thesis. */
+    private void chainPostManager(com.jujin.freeway.flow.GraphSpec spec) {
+        spec.addActivity("manager").task("@manager").linkAdd("assumptions");
+        spec.addActivity("assumptions").task("@assumptions").linkAdd("catalyst");
+    }
+
+    /** Build medium graph: core + assumptions + catalyst + 1 debate round. */
     private Graph buildMediumGraph() {
         return Graph.create("stock-diagnosis-medium", spec -> {
             buildCoreGraph(spec);
-            spec.addActivity("manager").task("@manager").linkAdd("bull-0");
+            chainPostManager(spec);
+            spec.addActivity("catalyst").task("@catalyst").linkAdd("bull-0");
             spec.addActivity("bull-0").task("@bull-0").linkAdd("bear-0");
             spec.addActivity("bear-0").task("@bear-0").linkAdd("pm");
             spec.addActivity("pm").task("@pm").linkAdd("e");
@@ -343,11 +348,12 @@ public final class AnalyseGraph {
         });
     }
 
-    /** Build a lightweight graph: collect → analysts → manager → pm. */
+    /** Build a lightweight graph: core + assumptions + catalyst + pm. */
     private Graph buildLightGraph() {
         return Graph.create("stock-diagnosis-light", spec -> {
             buildCoreGraph(spec);
-            spec.addActivity("manager").task("@manager").linkAdd("pm");
+            chainPostManager(spec);
+            spec.addActivity("catalyst").task("@catalyst").linkAdd("pm");
             spec.addActivity("pm").task("@pm").linkAdd("e");
             spec.addEnd("e");
         });
@@ -479,8 +485,9 @@ public final class AnalyseGraph {
     private Graph buildGraph() {
         return Graph.create("stock-diagnosis", spec -> {
             buildCoreGraph(spec);
+            chainPostManager(spec);
 
-            spec.addActivity("manager").task("@manager").linkAdd("bull-0");
+            spec.addActivity("catalyst").task("@catalyst").linkAdd("bull-0");
 
             // ── Multi-round debate ────────────────────────────
             spec.addActivity("bull-0").task("@bull-0").linkAdd("bear-0");
@@ -938,8 +945,9 @@ public final class AnalyseGraph {
         String catCtx = CatalystHunter.buildContext(ctx);
         if (!catCtx.isBlank())
             full.append(catCtx).append("\n");
+        String philCtxPM = ctx.<String>getOrDefault("philosophyContext", philosophy.toContext());
         try {
-            String pmInput = philosophy.toContext() + "\n\n" + full.toString();
+            String pmInput = philCtxPM + "\n\n" + full.toString();
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
             JsonObject d = deepLlm.chatStructured(
@@ -1080,9 +1088,10 @@ public final class AnalyseGraph {
         String catCtx = CatalystHunter.buildContext(ctx);
         if (!catCtx.isBlank())
             debate.append("\n").append(catCtx).append("\n");
+        String philCtx = ctx.<String>getOrDefault("philosophyContext", philosophy.toContext());
         try {
             JsonObject plan = deepLlm.chatStructured(
-                planPrompt(market), philosophy.toContext() + "\n\n" + debate.toString());
+                planPrompt(market), philCtx + "\n\n" + debate.toString());
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeEmitter.nv(plan, "plan", "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);

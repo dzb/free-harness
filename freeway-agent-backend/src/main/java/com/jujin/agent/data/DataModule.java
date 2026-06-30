@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit;
  * Routes with dependencies use {@code Route.get(path, Handler.class)}
  * → container auto-constructs and injects.
  */
-public final class DataModule implements Module2 {
+public final class DataModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataModule.class);
     private static final LocalTime COLLECT_TIME = LocalTime.of(15, 30);
@@ -45,6 +45,8 @@ public final class DataModule implements Module2 {
         b.bind(HkQuoteClient.class).to(HkQuoteClient.class);
         b.bind(UsKLineClient.class).to(UsKLineClient.class);
         b.bind(HkKLineClient.class).to(HkKLineClient.class);
+        b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
+        b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
         b.bind(DataCollector.class).to(c -> new DataCollector(
             c.get(MootdxClient.class), c.get(KlineStore.class),
             new HashSet<>(c.get(WatchlistStore.class).load(Market.CN))));

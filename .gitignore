@@ -1,8 +1,4 @@
-target/
-*.class
-*.jar
-*.war
-.idea/
-*.iml
-.DS_Store
-.env
+logs/
+*.log
+*.log.gz
+*.log.lck

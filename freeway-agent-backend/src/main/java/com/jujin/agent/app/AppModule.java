@@ -15,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Application facade module — cross-cutting concerns visible at the top level:
  * SSE event bridge, static file serving, global health checks.
  */
-public final class AppModule implements Module2 {
+public final class AppModule implements ModuleEx {
 
     private static final List<SseEmitter> CONNECTED = new CopyOnWriteArrayList<>();
 

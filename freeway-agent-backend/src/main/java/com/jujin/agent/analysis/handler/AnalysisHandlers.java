@@ -109,9 +109,10 @@ public final class AnalysisHandlers {
             long t0 = System.currentTimeMillis();
             String mode = ctx.queryParam("mode");
             String phil = ctx.queryParam("philosophy");
-            var result = "light".equals(mode) ? graph.diagnoseLight(Serialize.decode(ctx.pathVar("code")), Market.CN)
-                : "medium".equals(mode) ? graph.diagnoseMedium(Serialize.decode(ctx.pathVar("code")), Market.CN)
-                : graph.diagnose(Serialize.decode(ctx.pathVar("code")), Market.CN);
+            String code = Serialize.decode(ctx.pathVar("code"));
+            var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, phil)
+                : "medium".equals(mode) ? graph.diagnoseMedium(code, Market.CN, null, phil)
+                : graph.diagnose(code, Market.CN, null, phil);
             store.save(result, Market.CN);
             ctx.sendJson(200, result);
         }

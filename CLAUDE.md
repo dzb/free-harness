@@ -66,7 +66,7 @@ All modules use the root package `com.jujin.agent.*`. The parent POM is `com.juj
 
 ### Freeway Framework Patterns
 
-The project uses Freeway's **Module2** pattern for IoC wiring. Each module implements `Module2.bind(Binder)`:
+The project uses Freeway's **ModuleEx** pattern for IoC wiring. Each module implements `ModuleEx.bind(Binder)`:
 - `b.bind(Iface.class).to(Impl.class)` — service binding
 - `b.contribute(Route.class).add(Route.get("/path", handler))` — HTTP route registration
 - `b.contribute(RuntimeHook.class).add(...)` — startup/shutdown hooks
