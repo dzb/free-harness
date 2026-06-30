@@ -366,8 +366,8 @@ public final class AnalyseGraph {
         List<AnalystReport> reports = new ArrayList<>();
         for (var a : AnalystRegistry.ALL) {
             reports.add(new AnalystReport(a.role(),
-                ctx.getAs(a.role() + "_summary"),
-                ctx.getAs(a.role() + "_sentiment")));
+                NodeOutput.output(ctx, a.role()),
+                NodeOutput.sentiment(ctx, a.role())));
         }
 
         // Synthesis sections — same for all modes
@@ -536,13 +536,13 @@ public final class AnalyseGraph {
     private TaskComponent resolveTask(String name) {
         return switch (name) {
             case "collect"          -> this::collectData;
-            case KEY.ROLE_MARKET       -> (c, n) -> marketAnalyst.analyze(c);
-            case KEY.ROLE_FUNDAMENTALS -> (c, n) -> fundamentalsAnalyst.analyze(c);
-            case KEY.ROLE_SENTIMENT    -> (c, n) -> sentimentAnalyst.analyze(c);
-            case KEY.ROLE_NEWS         -> (c, n) -> newsAnalyst.analyze(c);
-            case KEY.ROLE_POLICY       -> (c, n) -> policyAnalyst.analyze(c);
-            case KEY.ROLE_LOCKUP       -> (c, n) -> lockupAnalyst.analyze(c);
-            case KEY.ROLE_HOT_MONEY    -> (c, n) -> hotMoneyAnalyst.analyze(c);
+            case MarketAnalyst.ROLE       -> (c, n) -> marketAnalyst.analyze(c);
+            case FundamentalsAnalyst.ROLE -> (c, n) -> fundamentalsAnalyst.analyze(c);
+            case SentimentAnalyst.ROLE    -> (c, n) -> sentimentAnalyst.analyze(c);
+            case NewsAnalyst.ROLE         -> (c, n) -> newsAnalyst.analyze(c);
+            case PolicyAnalyst.ROLE       -> (c, n) -> policyAnalyst.analyze(c);
+            case LockupAnalyst.ROLE       -> (c, n) -> lockupAnalyst.analyze(c);
+            case HotMoneyAnalyst.ROLE     -> (c, n) -> hotMoneyAnalyst.analyze(c);
             case "quality_gate"      -> this::qualityGate;
             case "assumptions"      -> (c, n) -> assumptionExtractor.extract(c);
             case "manager"          -> (c, n) -> { researchManager.synthesize(c); };
@@ -653,8 +653,7 @@ public final class AnalyseGraph {
                 var allItems = dataF.get();
                 ctx.put(KEY.DATA_ITEMS, allItems);
                 this.lastDataItems = allItems;
-                ctx.put(KEY.COLLECT_SUMMARY, name + " | K线: " + barCount + " 条");
-                ctx.put(KEY.COLLECT_SENTIMENT, "neutral");
+                NodeOutput.put(ctx, "collect", name + " | K线: " + barCount + " 条", "neutral");
                 long elapsed = System.currentTimeMillis() - t0;
                 LOG.info("Data collection done for {}@{} ({} items, {} ms)", code, market,
                     allItems != null ? allItems.size() : 0, elapsed);
@@ -950,8 +949,8 @@ public final class AnalyseGraph {
             ctx.put(KEY.DECISION, dec);
             ctx.put(KEY.CONFIDENCE, NodeEmitter.nv(d, KEY.CONFIDENCE, "50"));
             ctx.put(KEY.REASONING, reason);
-            ctx.put(KEY.PM_SENTIMENT, "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
-            ctx.put(KEY.PM_SUMMARY, reason);
+            NodeOutput.put(ctx, "pm", reason,
+                "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
             ctx.put(KEY.POSITION, NodeEmitter.nv(d, KEY.POSITION, "0"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("PM decision for {}: {} (conf={}%, pos={}%, {} ms)",
@@ -991,7 +990,7 @@ public final class AnalyseGraph {
         int totalChars = 0;
 
         for (var a : analysts) {
-            String report = ctx.<String>getAs(a.role() + "_summary");
+            String report = NodeOutput.output(ctx, a.role());
             String reportText = report != null ? report : "";
             int len = reportText.length();
             totalChars += len;
@@ -1024,16 +1023,16 @@ public final class AnalyseGraph {
                 + (failCount >= 4 ? "(跳过LLM复审 — " + failCount + "/7 报告未通过硬检查)\n" : "");
 
         ctx.put(KEY.DATA_QUALITY_SUMMARY, summary);
-        ctx.put(KEY.QUALITY_GATE_SENTIMENT, failCount == 0 ? "bullish" : failCount <= 2 ? "neutral" : "bearish");
-        ctx.put(KEY.QUALITY_GATE_SUMMARY, (7 - failCount) + "/7 通过, " + totalChars + " chars");
+        NodeOutput.put(ctx, "quality_gate",
+            (7 - failCount) + "/7 通过, " + totalChars + " chars",
+            failCount == 0 ? "bullish" : failCount <= 2 ? "neutral" : "bearish");
         if (failCount > 0) ctx.put(KEY.QUALITY_FAILURES, failCount);
         long elapsed = System.currentTimeMillis() - t0;
         LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - failCount, totalChars, elapsed);
         emit(ctx, "quality_gate", "done", "");
         } catch (Exception e) {
             LOG.error("Quality gate failed: {}", e.getMessage(), e);
-            ctx.put(KEY.QUALITY_GATE_SUMMARY, "质量门控异常: " + e.getMessage());
-            ctx.put(KEY.QUALITY_GATE_SENTIMENT, "neutral");
+            NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
             emit(ctx, "quality_gate", "error", e.getMessage());
         }
     }
@@ -1087,8 +1086,8 @@ public final class AnalyseGraph {
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeEmitter.nv(plan, "plan", "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);
-            ctx.put(KEY.PLAN_SUMMARY, ip);
-            ctx.put(KEY.PLAN_SENTIMENT, NodeEmitter.nv(plan, "overall_bias", "neutral"));
+            NodeOutput.put(ctx, "plan", ip,
+                NodeEmitter.nv(plan, "overall_bias", "neutral"));
             ctx.put(KEY.ENTRY_RANGE, NodeEmitter.nv(plan, KEY.ENTRY_RANGE, ""));
             ctx.put(KEY.STOP_LOSS, NodeEmitter.nv(plan, KEY.STOP_LOSS, ""));
             ctx.put(KEY.TARGET, NodeEmitter.nv(plan, KEY.TARGET, ""));
@@ -1118,8 +1117,7 @@ public final class AnalyseGraph {
             if (tr == null) throw new Exception("LLM returned null");
             String tp = NodeEmitter.nv(tr, "strategy", "交易方案生成失败");
             ctx.put(KEY.TRADING_PLAN, tp);
-            ctx.put(KEY.TRADER_SENTIMENT, "neutral");
-            ctx.put(KEY.TRADER_SUMMARY, tp);
+            NodeOutput.put(ctx, "trader", tp, "neutral");
             ctx.put(KEY.ENTRY_METHOD, NodeEmitter.nv(tr, KEY.ENTRY_METHOD, "分批"));
             ctx.put(KEY.MAX_POSITION, NodeEmitter.nv(tr, KEY.MAX_POSITION, ""));
             long elapsed = System.currentTimeMillis() - t0;

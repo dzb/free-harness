@@ -2,6 +2,7 @@ package com.jujin.agent.analysis.analyst;
 
 
 import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
@@ -23,7 +24,7 @@ import java.util.Set;
 public final class HotMoneyAnalyst implements Analyst {
 
     private static final Logger LOG = LoggerFactory.getLogger(HotMoneyAnalyst.class);
-    public static final String ROLE = KEY.ROLE_HOT_MONEY;
+    public static final String ROLE = "role_hot_money";
     public static final String LABEL = "游资";
     private static final Set<DataCategory> CATS = Set.of(
         DataCategory.FLOW, DataCategory.NEWS, DataCategory.CONTEXT);
@@ -32,6 +33,8 @@ public final class HotMoneyAnalyst implements Analyst {
     private final DiagnosisMemory memory;
     private final NewsClient newsClient;
     private final SearchRouter searchRouter;
+    private String mySummary;
+    private String mySentiment;
 
     public HotMoneyAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
         this.fastLlm = fastLlm;
@@ -42,6 +45,8 @@ public final class HotMoneyAnalyst implements Analyst {
 
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
+    @Override public String summary() { return mySummary; }
+    @Override public String sentiment() { return mySentiment; }
 
     @Override
     @SuppressWarnings("unchecked")
@@ -55,8 +60,9 @@ public final class HotMoneyAnalyst implements Analyst {
         emit.start("");
 
         if (market != Market.CN) {
-            ctx.put(ROLE + "_summary", "资金流向分析框架当前仅适用A股市场，" + market + "市场跳过");
-            ctx.put(ROLE + "_sentiment", "neutral");
+            this.mySentiment = "neutral";
+            this.mySummary = "资金流向分析框架当前仅适用A股市场，" + market + "市场跳过";
+            NodeOutput.put(ctx, this);
             emit.error("跳过");
             return;
         }
@@ -102,20 +108,21 @@ public final class HotMoneyAnalyst implements Analyst {
         String ctxStr = context.toString();
         JsonObject r = runWithRetry(name != null ? name : code, ctxStr, market);
         if (r != null) {
-            ctx.put(ROLE + "_summary", NodeEmitter.nv(r, "summary", "无分析"));
-            ctx.put(ROLE + "_sentiment", NodeEmitter.nv(r, "sentiment", "neutral"));
-            LOG.info("Hot-money analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
-            emit.done();
+            this.mySentiment = NodeEmitter.nv(r, "sentiment", "neutral");
+            this.mySummary = NodeEmitter.nv(r, "summary", "无分析");
         } else {
-            ctx.put(ROLE + "_summary", "游资分析暂不可用(重试后仍失败)");
-            ctx.put(ROLE + "_sentiment", "neutral");
+            this.mySentiment = "neutral";
+            this.mySummary = "游资分析暂不可用(重试后仍失败)";
             emit.error("retry exhausted");
         }
+        NodeOutput.put(ctx, this);
+        LOG.info("Hot-money analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
+        emit.done();
     }
 
     private JsonObject runWithRetry(String name, String context, Market market) {
         try {
-            String enriched = Tools.preSearch(searchRouter, KEY.ROLE_HOT_MONEY, name,
+            String enriched = Tools.preSearch(searchRouter, "role_hot_money", name,
                 "龙虎榜 北向资金 主力资金 游资 成交量",
                 "资金流向 板块轮动 主力净流入", market)
                 + "\n\n" + context;

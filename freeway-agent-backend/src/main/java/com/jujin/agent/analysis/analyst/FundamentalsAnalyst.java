@@ -2,6 +2,7 @@ package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
@@ -17,12 +18,14 @@ import java.util.List;
 public final class FundamentalsAnalyst implements Analyst {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsAnalyst.class);
-    public static final String ROLE = KEY.ROLE_FUNDAMENTALS;
+    public static final String ROLE = "role_fundamentals";
     public static final String LABEL = "基本面";
     private final LlmClient fastLlm;
     private final DiagnosisMemory memory;
     private final NewsClient newsClient;
     private final SearchRouter searchRouter;
+    private String mySummary;
+    private String mySentiment;
 
     public FundamentalsAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
         this.fastLlm = fastLlm;
@@ -33,6 +36,8 @@ public final class FundamentalsAnalyst implements Analyst {
 
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
+    @Override public String summary() { return mySummary; }
+    @Override public String sentiment() { return mySentiment; }
 
     @Override
     @SuppressWarnings("unchecked")
@@ -80,20 +85,21 @@ public final class FundamentalsAnalyst implements Analyst {
         String ctxStr = context.toString();
         JsonObject r = runWithRetry(name != null ? name : code, ctxStr, market);
         if (r != null) {
-            ctx.put(ROLE + "_summary", NodeEmitter.nv(r, "summary", "无分析"));
-            ctx.put(ROLE + "_sentiment", NodeEmitter.nv(r, "sentiment", "neutral"));
-            LOG.info("Fundamentals analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
-            emit.done();
+            this.mySentiment = NodeEmitter.nv(r, "sentiment", "neutral");
+            this.mySummary = NodeEmitter.nv(r, "summary", "无分析");
         } else {
-            ctx.put(ROLE + "_summary", "基本面分析失败(重试后仍失败)");
-            ctx.put(ROLE + "_sentiment", "neutral");
+            this.mySentiment = "neutral";
+            this.mySummary = "基本面分析失败(重试后仍失败)";
             emit.error("retry exhausted");
         }
+        NodeOutput.put(ctx, this);
+        LOG.info("Fundamentals analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
+        emit.done();
     }
 
     private JsonObject runWithRetry(String name, String context, Market market) {
         try {
-            String enriched = Tools.preSearch(searchRouter, KEY.ROLE_FUNDAMENTALS, name,
+            String enriched = Tools.preSearch(searchRouter, "role_fundamentals", name,
                 "行业趋势 竞争格局 财报",
                 "盈利预测 估值 营收增长", market)
                 + "\n\n" + context;

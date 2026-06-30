@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
@@ -22,7 +23,7 @@ import java.util.Set;
 public final class SentimentAnalyst implements Analyst {
 
     private static final Logger LOG = LoggerFactory.getLogger(SentimentAnalyst.class);
-    public static final String ROLE = KEY.ROLE_SENTIMENT;
+    public static final String ROLE = "role_sentiment";
     public static final String LABEL = "情绪";
     private static final Set<DataCategory> CATS = Set.of(DataCategory.NEWS, DataCategory.SENTIMENT);
 
@@ -30,6 +31,8 @@ public final class SentimentAnalyst implements Analyst {
     private final DiagnosisMemory memory;
     private final NewsClient newsClient;
     private final SearchRouter searchRouter;
+    private String mySummary;
+    private String mySentiment;
 
     public SentimentAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
         this.fastLlm = fastLlm;
@@ -40,6 +43,8 @@ public final class SentimentAnalyst implements Analyst {
 
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
+    @Override public String summary() { return mySummary; }
+    @Override public String sentiment() { return mySentiment; }
 
     @Override
     @SuppressWarnings("unchecked")
@@ -95,20 +100,21 @@ public final class SentimentAnalyst implements Analyst {
         String ctxStr = context.toString();
         JsonObject r = runWithRetry(name != null ? name : code, ctxStr, market);
         if (r != null) {
-            ctx.put(ROLE + "_summary", NodeEmitter.nv(r, "summary", "无分析"));
-            ctx.put(ROLE + "_sentiment", NodeEmitter.nv(r, "sentiment", "neutral"));
-            LOG.info("Sentiment analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
-            emit.done();
+            this.mySentiment = NodeEmitter.nv(r, "sentiment", "neutral");
+            this.mySummary = NodeEmitter.nv(r, "summary", "无分析");
         } else {
-            ctx.put(ROLE + "_summary", "情绪分析暂不可用(重试后仍失败)");
-            ctx.put(ROLE + "_sentiment", "neutral");
+            this.mySentiment = "neutral";
+            this.mySummary = "情绪分析暂不可用(重试后仍失败)";
             emit.error("retry exhausted");
         }
+        NodeOutput.put(ctx, this);
+        LOG.info("Sentiment analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
+        emit.done();
     }
 
     private JsonObject runWithRetry(String name, String context, Market market) {
         try {
-            String enriched = Tools.preSearch(searchRouter, KEY.ROLE_SENTIMENT, name,
+            String enriched = Tools.preSearch(searchRouter, "role_sentiment", name,
                 "散户情绪 看多 看空 市场情绪",
                 "股吧 雪球 热门讨论 舆情", market)
                 + "\n\n" + context;

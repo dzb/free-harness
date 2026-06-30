@@ -3,6 +3,7 @@ package com.jujin.agent.analysis.manager;
 import com.jujin.agent.analysis.AnalystRegistry;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.LlmClient.Tool;
@@ -59,7 +60,7 @@ public final class ResearchManager {
             sb.append(philCtx).append("\n\n");
         for (var a : AnalystRegistry.ALL) {
             sb.append(a.label()).append(":\n")
-              .append(ctx.<String>getAs(a.role() + "_summary")).append("\n\n");
+              .append(NodeOutput.output(ctx, a.role())).append("\n\n");
         }
         // Include assumption extraction results
         String assumptionCtx = AssumptionExtractor.buildContext(ctx);
@@ -101,8 +102,8 @@ public final class ResearchManager {
                 prompt(market), ctx2, TOOLS, executor, 3);
             String thesisText = NodeEmitter.nv(t, KEY.THESIS, ctx2);
             ctx.put(KEY.THESIS, thesisText);
-            ctx.put(KEY.MANAGER_SENTIMENT, NodeEmitter.nv(t, "overallSentiment", "neutral"));
-            ctx.put(KEY.MANAGER_SUMMARY, thesisText);
+            NodeOutput.put(ctx, "manager", thesisText,
+                NodeEmitter.nv(t, "overallSentiment", "neutral"));
             // P3: causal chains
             ctx.put("causalChains", NodeEmitter.nv(t, "causalChains", "[]"));
             ctx.put("keyScenarios", NodeEmitter.nv(t, "keyScenarios", "[]"));

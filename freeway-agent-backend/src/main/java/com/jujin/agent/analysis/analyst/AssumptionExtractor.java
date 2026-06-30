@@ -2,6 +2,7 @@ package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.analysis.KEY;
 import com.jujin.agent.analysis.LlmClient;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -57,21 +58,20 @@ public final class AssumptionExtractor {
             ctx.put(KEY.ASSUMPTIONS, assumptionsVal);
             ctx.put(KEY.ASSUMPTION_RISKS, risksVal);
             ctx.put(KEY.ASSUMPTION_QUALITY, qualityVal);
-            ctx.put(KEY.ASSUMPTIONS_SUMMARY, summaryVal);
-            ctx.put(KEY.ASSUMPTIONS_SENTIMENT, qualityVal);
+            NodeOutput.put(ctx, "assumptions", summaryVal, qualityVal);
             LOG.info("Assumption extraction done: summary={} assumptions={} risks={} quality={}",
                 summaryVal.length(), assumptionsVal.length(), risksVal.length(), qualityVal);
             emit.done();
         } else {
             ctx.put(KEY.ASSUMPTIONS, "");
-            ctx.put(KEY.ASSUMPTIONS_SUMMARY, "[假设提取] 失败");
+            NodeOutput.put(ctx, "assumptions", "[假设提取] 失败", "neutral");
             emit.error("both attempts failed");
         }
     }
 
     /** Build assumption context for injection into Manager / PM context. */
     public static String buildContext(FlowContext ctx) {
-        String summary = ctx.<String>getAs(KEY.ASSUMPTIONS_SUMMARY);
+        String summary = NodeOutput.output(ctx, "assumptions");
         String assumptions = ctx.<String>getAs(KEY.ASSUMPTIONS);
         String risks = ctx.<String>getAs(KEY.ASSUMPTION_RISKS);
 

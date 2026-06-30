@@ -31,7 +31,7 @@ final class DiagnosisCheckpoint {
         var keys = new LinkedHashSet<String>();
         // Setup
         keys.add(KEY.CODE); keys.add(KEY.MARKET); keys.add(KEY.NAME);
-        keys.add(KEY.COLLECT_SUMMARY);
+        keys.add("collect_summary"); keys.add("collect_sentiment");
         // 7 analyst outputs
         for (var a : AnalystRegistry.ALL) {
             keys.add(a.role() + "_summary");
@@ -39,12 +39,10 @@ final class DiagnosisCheckpoint {
         }
         // Quality gate
         keys.add(KEY.DATA_QUALITY_SUMMARY);
-        keys.add(KEY.QUALITY_GATE_SUMMARY);
-        keys.add(KEY.QUALITY_GATE_SENTIMENT);
+        keys.add("quality_gate_summary"); keys.add("quality_gate_sentiment");
         keys.add(KEY.QUALITY_FAILURES);
         // Manager
-        keys.add(KEY.MANAGER_SUMMARY);
-        keys.add(KEY.MANAGER_SENTIMENT);
+        keys.add("manager_summary"); keys.add("manager_sentiment");
         keys.add(KEY.THESIS);
         // Debate (3 rounds × 2 sides × 4 fields)
         for (int r = 0; r < 3; r++) {
@@ -57,15 +55,14 @@ final class DiagnosisCheckpoint {
         }
         // Investment plan
         keys.add(KEY.INVESTMENT_PLAN);
-        keys.add(KEY.PLAN_SUMMARY);
-        keys.add(KEY.PLAN_SENTIMENT);
+        keys.add("plan_summary"); keys.add("plan_sentiment");
         keys.add(KEY.ENTRY_RANGE);
         keys.add(KEY.STOP_LOSS);
         keys.add(KEY.TARGET);
         keys.add(KEY.HORIZON);
         // Trader
         keys.add(KEY.TRADING_PLAN);
-        keys.add(KEY.TRADER_SUMMARY);
+        keys.add("trader_summary"); keys.add("trader_sentiment");
         keys.add(KEY.ENTRY_METHOD);
         keys.add(KEY.MAX_POSITION);
         // Risk debate (2 rounds × 3 stances × position+argument+sentiment+summary)
@@ -81,8 +78,7 @@ final class DiagnosisCheckpoint {
         keys.add(KEY.DECISION);
         keys.add(KEY.CONFIDENCE);
         keys.add(KEY.REASONING);
-        keys.add(KEY.PM_SENTIMENT);
-        keys.add(KEY.PM_SUMMARY);
+        keys.add("pm_summary"); keys.add("pm_sentiment");
         keys.add(KEY.POSITION);
         // Risk metrics
         keys.add(KEY.RISK_METRICS);

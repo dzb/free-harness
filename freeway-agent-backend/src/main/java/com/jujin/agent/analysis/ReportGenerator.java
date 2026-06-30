@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.analysis.DiagnosisResult.AnalystReport;
+import com.jujin.agent.analysis.analyst.*;
 import com.jujin.agent.analysis.DiagnosisResult.Decision;
 
 /**
@@ -73,13 +74,13 @@ public final class ReportGenerator {
         case UNDERWEIGHT -> "减持"; case SELL -> "卖出"; }; }
 
     private static String roleLabel(String r) { return switch (r) {
-        case KEY.ROLE_MARKET       -> "技术面";
-        case KEY.ROLE_FUNDAMENTALS -> "基本面";
-        case KEY.ROLE_SENTIMENT    -> "市场情绪";
-        case KEY.ROLE_NEWS         -> "财经新闻";
-        case KEY.ROLE_POLICY       -> "政策分析";
-        case KEY.ROLE_LOCKUP       -> "解禁监控";
-        case KEY.ROLE_HOT_MONEY    -> "游资追踪";
+        case MarketAnalyst.ROLE       -> "技术面";
+        case FundamentalsAnalyst.ROLE -> "基本面";
+        case SentimentAnalyst.ROLE    -> "市场情绪";
+        case NewsAnalyst.ROLE         -> "财经新闻";
+        case PolicyAnalyst.ROLE       -> "政策分析";
+        case LockupAnalyst.ROLE       -> "解禁监控";
+        case HotMoneyAnalyst.ROLE     -> "游资追踪";
         default -> r; }; }
 
     private static String sentimentEmoji(String s) {

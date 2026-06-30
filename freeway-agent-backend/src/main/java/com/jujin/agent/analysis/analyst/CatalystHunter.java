@@ -2,6 +2,7 @@ package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.analysis.KEY;
 import com.jujin.agent.analysis.LlmClient;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.agent.data.NewsClient;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -47,21 +48,20 @@ public final class CatalystHunter {
         try {
             JsonObject r = deepLlm.chatStructured(CATALYST_PROMPT, input.toString());
             String summary = NodeEmitter.nv(r, "summary", "");
-            ctx.put(KEY.CATALYST_SUMMARY, summary);
-            ctx.put(KEY.CATALYST_SENTIMENT, "neutral");
+            NodeOutput.put(ctx, "catalyst", summary, "neutral");
             ctx.put("catalyst_events", NodeEmitter.nv(r, "identifiedCatalysts", "[]"));
             ctx.put("catalyst_near_term_watch", NodeEmitter.nv(r, "nearTermWatch", ""));
             LOG.info("Catalyst hunter done for {}", code);
             emit.done();
         } catch (Exception e) {
             LOG.error("Catalyst hunter failed: {}", e.getMessage(), e);
-            ctx.put(KEY.CATALYST_SUMMARY, "");
+            NodeOutput.put(ctx, "catalyst", "", "neutral");
             emit.error(e.getMessage());
         }
     }
 
     public static String buildContext(FlowContext ctx) {
-        String s = ctx.<String>getAs(KEY.CATALYST_SUMMARY);
+        String s = NodeOutput.output(ctx, "catalyst");
         if (s == null || s.isBlank()) return "";
         var sb = new StringBuilder("=== 催化事件分析 ===\n");
         sb.append(s).append("\n");

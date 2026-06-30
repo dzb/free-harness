@@ -2,6 +2,7 @@ package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
@@ -18,10 +19,12 @@ import java.util.List;
 public final class MarketAnalyst implements Analyst {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarketAnalyst.class);
-    public static final String ROLE = KEY.ROLE_MARKET;
+    public static final String ROLE = "role_market";
     public static final String LABEL = "技术面";
     private final LlmClient fastLlm;
     private final DiagnosisMemory memory;
+    private String mySummary;
+    private String mySentiment;
 
     public MarketAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
         this.fastLlm = fastLlm;
@@ -30,6 +33,8 @@ public final class MarketAnalyst implements Analyst {
 
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
+    @Override public String summary() { return mySummary; }
+    @Override public String sentiment() { return mySentiment; }
 
     @Override
     public void analyze(FlowContext ctx) {
@@ -63,16 +68,17 @@ public final class MarketAnalyst implements Analyst {
         String context = sb.toString();
         JsonObject r = runWithRetry(context, market);
         if (r != null) {
-            ctx.put(ROLE + "_summary", NodeEmitter.nv(r, "summary", "无分析"));
-            ctx.put(ROLE + "_sentiment", NodeEmitter.nv(r, "sentiment", "neutral"));
-            long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Market analyst done for {} ({} ms)", code, elapsed);
-            emit.done();
+            this.mySentiment = NodeEmitter.nv(r, "sentiment", "neutral");
+            this.mySummary = NodeEmitter.nv(r, "summary", "无分析");
         } else {
-            ctx.put(ROLE + "_summary", "技术分析失败(重试后仍失败)");
-            ctx.put(ROLE + "_sentiment", "neutral");
+            this.mySentiment = "neutral";
+            this.mySummary = "技术分析失败(重试后仍失败)";
             emit.error("retry exhausted");
         }
+        NodeOutput.put(ctx, this);
+        long elapsed = System.currentTimeMillis() - t0;
+        LOG.info("Market analyst done for {} ({} ms)", code, elapsed);
+        emit.done();
     }
 
     private JsonObject runWithRetry(String context, Market market) {

@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis.debate;
 
 import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
@@ -98,15 +99,13 @@ public final class Observer {
             ctx.put("observerPrinciples",      NodeEmitter.nv(r, "investmentPrinciples", ""));
             ctx.put("observerThinkingQuality", quality);
             ctx.put("observerAdvice",          NodeEmitter.nv(r, "adviceForPM", ""));
-            ctx.put(KEY.OBSERVER_SUMMARY, "[观察员] " + insight);
-            ctx.put(KEY.OBSERVER_SENTIMENT, "neutral");
+            NodeOutput.put(ctx, "observer", "[观察员] " + insight, "neutral");
 
             LOG.info("Observer done for {}: thinkingQuality={} ({} ms)",
                 code, quality, System.currentTimeMillis() - t0);
             emit.done();
         } else {
-            ctx.put(KEY.OBSERVER_SUMMARY, "[观察员] 分析失败");
-            ctx.put(KEY.OBSERVER_SENTIMENT, "neutral");
+            NodeOutput.put(ctx, "observer", "[观察员] 分析失败", "neutral");
             ctx.put("observerThinkingQuality", "unavailable");
             emit.error("Observer failed");
         }
@@ -116,7 +115,7 @@ public final class Observer {
      * Build observer advisory text for injection into Plan / PM context.
      */
     public static String buildContext(FlowContext ctx) {
-        String summary = ctx.<String>getAs(KEY.OBSERVER_SUMMARY);
+        String summary = NodeOutput.output(ctx, "observer");
         if (summary == null || summary.isBlank()) return "";
 
         var sb = new StringBuilder();

@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis.debate;
 
 import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
@@ -102,8 +103,7 @@ public final class NeutralDebate {
             String netTilt = NodeEmitter.nv(r, "netTilt", "neutral");
             String advice = NodeEmitter.nv(r, "adviceForPM", "");
             String summary = "[中立方评估] 净倾向: " + netTilt + " | 建议: " + advice;
-            ctx.put(KEY.NEUTRAL_DEBATE_SUMMARY, summary);
-            ctx.put(KEY.NEUTRAL_DEBATE_SENTIMENT, netTilt);
+            NodeOutput.put(ctx, "neutral_debate", summary, netTilt);
 
             LOG.info("Neutral debate done for {}: netTilt={} strongerSide={} ({} ms)",
                 code, netTilt,
@@ -112,7 +112,7 @@ public final class NeutralDebate {
             emit.done();
         } else {
             ctx.put(KEY.NEUTRAL_DEBATE_NET_TILT, "neutral");
-            ctx.put(KEY.NEUTRAL_DEBATE_SUMMARY, "[中立方评估] 评估失败");
+            NodeOutput.put(ctx, "neutral_debate", "[中立方评估] 评估失败", "neutral");
             emit.error("Neutral debate failed");
         }
     }
@@ -122,7 +122,7 @@ public final class NeutralDebate {
      * Returns empty string if no neutral assessment was run.
      */
     public static String buildContext(FlowContext ctx) {
-        String summary = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_SUMMARY);
+        String summary = NodeOutput.output(ctx, "neutral_debate");
         if (summary == null || summary.isBlank()) return "";
 
         var sb = new StringBuilder();

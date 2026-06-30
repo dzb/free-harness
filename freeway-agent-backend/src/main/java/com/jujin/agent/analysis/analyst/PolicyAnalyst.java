@@ -3,6 +3,7 @@ package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.LlmClient.Tool;
@@ -23,7 +24,7 @@ import java.util.stream.Collectors;
 public final class PolicyAnalyst implements Analyst {
 
     private static final Logger LOG = LoggerFactory.getLogger(PolicyAnalyst.class);
-    public static final String ROLE = KEY.ROLE_POLICY;
+    public static final String ROLE = "role_policy";
     public static final String LABEL = "政策";
     private static final Set<DataCategory> CATS = Set.of(DataCategory.NEWS, DataCategory.CONTEXT);
 
@@ -43,6 +44,8 @@ public final class PolicyAnalyst implements Analyst {
     private final DiagnosisMemory memory;
     private final NewsClient newsClient;
     private final SearchRouter searchRouter;
+    private String mySummary;
+    private String mySentiment;
 
     public PolicyAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
         this.fastLlm = fastLlm;
@@ -53,6 +56,8 @@ public final class PolicyAnalyst implements Analyst {
 
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
+    @Override public String summary() { return mySummary; }
+    @Override public String sentiment() { return mySentiment; }
 
     @Override
     @SuppressWarnings("unchecked")
@@ -66,8 +71,9 @@ public final class PolicyAnalyst implements Analyst {
         emit.start("");
 
         if (market != Market.CN) {
-            ctx.put(ROLE + "_summary", "政策分析框架当前仅适用A股市场，" + market + "市场跳过");
-            ctx.put(ROLE + "_sentiment", "neutral");
+            this.mySentiment = "neutral";
+            this.mySummary = "政策分析框架当前仅适用A股市场，" + market + "市场跳过";
+            NodeOutput.put(ctx, this);
             emit.error("跳过");
             return;
         }
@@ -75,15 +81,16 @@ public final class PolicyAnalyst implements Analyst {
         var context = buildContext(ctx, code);
         JsonObject r = runWithRetry(name != null ? name : code, context, market);
         if (r != null) {
-            ctx.put(ROLE + "_summary", NodeEmitter.nv(r, "summary", "无分析"));
-            ctx.put(ROLE + "_sentiment", NodeEmitter.nv(r, "sentiment", "neutral"));
-            LOG.info("Policy analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
-            emit.done();
+            this.mySentiment = NodeEmitter.nv(r, "sentiment", "neutral");
+            this.mySummary = NodeEmitter.nv(r, "summary", "无分析");
         } else {
-            ctx.put(ROLE + "_summary", "政策分析暂不可用(重试后仍失败)");
-            ctx.put(ROLE + "_sentiment", "neutral");
+            this.mySentiment = "neutral";
+            this.mySummary = "政策分析暂不可用(重试后仍失败)";
             emit.error("retry exhausted");
         }
+        NodeOutput.put(ctx, this);
+        LOG.info("Policy analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
+        emit.done();
     }
 
     @SuppressWarnings("unchecked")

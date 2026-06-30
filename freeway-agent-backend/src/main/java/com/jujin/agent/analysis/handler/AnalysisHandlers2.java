@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.analysis.*;
+import com.jujin.agent.analysis.analyst.*;
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataTopic;
@@ -161,7 +162,7 @@ public final class AnalysisHandlers2 {
             this.fundClient = fundClient; this.newsClient = newsClient;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(ctx.pathVar(KEY.ROLE_MARKET).toUpperCase());
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
             String fromStr = ctx.queryParam("from");
             String toStr = ctx.queryParam("to");
             LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
@@ -195,7 +196,7 @@ public final class AnalysisHandlers2 {
             double overallReturn = totalRuns > 0 ? totalReturn / totalRuns : 0;
 
             var resp = new LinkedHashMap<String, Object>();
-            resp.put(KEY.ROLE_MARKET, m.name()); resp.put("from", from.toString()); resp.put("to", to.toString());
+            resp.put("market", m.name()); resp.put("from", from.toString()); resp.put("to", to.toString());
             resp.put("stocks", rows.size());
             resp.put("totalRuns", totalRuns); resp.put("totalWins", totalWins);
             resp.put("overallWinRate", String.format("%.1f%%", overallWinRate));
@@ -220,7 +221,7 @@ public final class AnalysisHandlers2 {
             this.fundClient = fundClient; this.newsClient = newsClient;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(ctx.pathVar(KEY.ROLE_MARKET).toUpperCase());
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
             String fromStr = ctx.queryParam("from");
             String toStr = ctx.queryParam("to");
             LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
@@ -281,7 +282,7 @@ public final class AnalysisHandlers2 {
             this.graph = graph; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(ctx.pathVar(KEY.ROLE_MARKET).toUpperCase());
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
             var stocks = wl.load(m);
             String mode = ctx.queryParam("mode");
             var results = new ArrayList<Map<String, Object>>();
@@ -297,7 +298,7 @@ public final class AnalysisHandlers2 {
                     results.add(Map.of("code", code, "error", e.getMessage()));
                 }
             }
-            ctx.sendJson(200, Map.of(KEY.ROLE_MARKET, m.name(), "count", results.size(), "results", results));
+            ctx.sendJson(200, Map.of("market", m.name(), "count", results.size(), "results", results));
         }
     }
 
@@ -331,7 +332,7 @@ public final class AnalysisHandlers2 {
             this.wl = wl; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(ctx.pathVar(KEY.ROLE_MARKET).toUpperCase());
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
             var stocks = wl.load(m);
             int bullish = 0, bearish = 0, total = 0;
             for (String code : stocks) {
@@ -342,7 +343,7 @@ public final class AnalysisHandlers2 {
                 else if ("SELL".equals(dec) || "UNDERWEIGHT".equals(dec)) bearish++;
             }
             double pct = total > 0 ? (double) bullish / total * 100 : 0;
-            ctx.sendJson(200, Map.of(KEY.ROLE_MARKET, m.name(), "total", total,
+            ctx.sendJson(200, Map.of("market", m.name(), "total", total,
                 "bullish", bullish, "bearish", bearish, "neutral", total - bullish - bearish,
                 "temperature", pct > 60 ? "偏热" : pct > 40 ? "中性" : "偏冷",
                 "bullRatio", String.format("%.0f%%", pct)));
@@ -361,7 +362,7 @@ public final class AnalysisHandlers2 {
             String code = decode(ctx.pathVar("code"));
             Market market = Market.detect(code);
             var pulse = new LinkedHashMap<String, Object>();
-            pulse.put("code", code); pulse.put(KEY.ROLE_MARKET, market.name());
+            pulse.put("code", code); pulse.put("market", market.name());
             try {
                 var items = feed.fetch(DataTopic.QUOTE, code, market);
                 if (!items.isEmpty()) pulse.put("quote", items.get(0).content());
@@ -381,7 +382,7 @@ public final class AnalysisHandlers2 {
             this.wl = wl; this.tc = tc; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(ctx.pathVar(KEY.ROLE_MARKET).toUpperCase());
+            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
             var stocks = wl.load(m);
             var overview = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {
@@ -403,7 +404,7 @@ public final class AnalysisHandlers2 {
                     overview.add(Map.of("code", code, "error", e.getMessage()));
                 }
             }
-            ctx.sendJson(200, Map.of(KEY.ROLE_MARKET, m.name(), "count", overview.size(), "stocks", overview));
+            ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));
         }
     }
 
@@ -496,9 +497,9 @@ public final class AnalysisHandlers2 {
     public static final class Dag implements RouteHandler {
         @Override public void handle(HttpContext ctx) throws Exception {
             ctx.sendJson(200, Map.of(
-                "light", List.of("collect",KEY.ROLE_MARKET,KEY.ROLE_FUNDAMENTALS,KEY.ROLE_SENTIMENT,KEY.ROLE_NEWS,KEY.ROLE_POLICY,KEY.ROLE_LOCKUP,KEY.ROLE_HOT_MONEY,"quality_gate","assumptions","manager","pm"),
-                "medium", List.of("collect",KEY.ROLE_MARKET,KEY.ROLE_FUNDAMENTALS,KEY.ROLE_SENTIMENT,KEY.ROLE_NEWS,KEY.ROLE_POLICY,KEY.ROLE_LOCKUP,KEY.ROLE_HOT_MONEY,"quality_gate","assumptions","catalyst","manager","bull-0","bear-0","pm"),
-                "full", List.of("collect",KEY.ROLE_MARKET,KEY.ROLE_FUNDAMENTALS,KEY.ROLE_SENTIMENT,KEY.ROLE_NEWS,KEY.ROLE_POLICY,KEY.ROLE_LOCKUP,KEY.ROLE_HOT_MONEY,"quality_gate","assumptions","catalyst","manager","bull-0","bear-0","bull-1","bear-1","bull-2","bear-2","plan","trader","risk-agg-0","risk-con-0","risk-neu-0","risk-agg-1","risk-con-1","risk-neu-1","pm"),
+                "light", List.of("collect",MarketAnalyst.ROLE,FundamentalsAnalyst.ROLE,SentimentAnalyst.ROLE,NewsAnalyst.ROLE,PolicyAnalyst.ROLE,LockupAnalyst.ROLE,HotMoneyAnalyst.ROLE,"quality_gate","assumptions","manager","pm"),
+                "medium", List.of("collect",MarketAnalyst.ROLE,FundamentalsAnalyst.ROLE,SentimentAnalyst.ROLE,NewsAnalyst.ROLE,PolicyAnalyst.ROLE,LockupAnalyst.ROLE,HotMoneyAnalyst.ROLE,"quality_gate","assumptions","catalyst","manager","bull-0","bear-0","pm"),
+                "full", List.of("collect",MarketAnalyst.ROLE,FundamentalsAnalyst.ROLE,SentimentAnalyst.ROLE,NewsAnalyst.ROLE,PolicyAnalyst.ROLE,LockupAnalyst.ROLE,HotMoneyAnalyst.ROLE,"quality_gate","assumptions","catalyst","manager","bull-0","bear-0","bull-1","bear-1","bull-2","bear-2","plan","trader","risk-agg-0","risk-con-0","risk-neu-0","risk-agg-1","risk-con-1","risk-neu-1","pm"),
                 "debateRounds", 3, "riskRounds", 2));
         }
     }
@@ -530,7 +531,7 @@ public final class AnalysisHandlers2 {
         @Override public void handle(HttpContext ctx) throws Exception {
             var list = memory.listEntries().stream().map(e -> {
                 var m = new LinkedHashMap<String, Object>();
-                m.put("ticker", e.ticker()); m.put(KEY.ROLE_MARKET, e.market());
+                m.put("ticker", e.ticker()); m.put("market", e.market());
                 m.put("date", e.date()); m.put("decision", e.decision());
                 m.put("confidence", e.confidence()); m.put("pending", e.pending());
                 m.put("rawReturn", e.rawReturn() != null ? e.rawReturn() : "");
@@ -576,7 +577,7 @@ public final class AnalysisHandlers2 {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(ctx.pathVar("code")).toUpperCase();
-            String marketStr = ctx.queryParam(KEY.ROLE_MARKET);
+            String marketStr = ctx.queryParam("market");
             Market market = marketStr != null ? Market.valueOf(marketStr.toUpperCase()) : Market.detect(code);
             var pending = memory.getEntry(code);
             if (pending == null) {

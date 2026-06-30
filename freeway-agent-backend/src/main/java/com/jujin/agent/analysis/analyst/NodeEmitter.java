@@ -45,13 +45,13 @@ public final class NodeEmitter {
     private static Map<String, Integer> buildProgress() {
         var m = new java.util.LinkedHashMap<String, Integer>();
         m.put("collect", 5);
-        m.put(KEY.ROLE_MARKET, 10);
-        m.put(KEY.ROLE_FUNDAMENTALS, 16);
-        m.put(KEY.ROLE_SENTIMENT, 22);
-        m.put(KEY.ROLE_NEWS, 28);
-        m.put(KEY.ROLE_POLICY, 34);
-        m.put(KEY.ROLE_LOCKUP, 40);
-        m.put(KEY.ROLE_HOT_MONEY, 46);
+        m.put(MarketAnalyst.ROLE, 10);
+        m.put(FundamentalsAnalyst.ROLE, 16);
+        m.put(SentimentAnalyst.ROLE, 22);
+        m.put(NewsAnalyst.ROLE, 28);
+        m.put(PolicyAnalyst.ROLE, 34);
+        m.put(LockupAnalyst.ROLE, 40);
+        m.put(HotMoneyAnalyst.ROLE, 46);
         m.put("quality_gate", 50);
         m.put("assumptions", 54);
         m.put("manager", 58);
