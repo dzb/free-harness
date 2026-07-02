@@ -195,25 +195,6 @@ public final class AnalyseGraph {
         }
     }
 
-    private static String planPrompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        return """
-        You are a %s investment strategist. CURRENT MARKET PRICE and key
-        technical levels are provided above. YOUR PLAN MUST BE BASED ON
-        THE CURRENT PRICE provided, not prices from debate text.
-
-        Include:
-        - Entry price range (near current price and support level)
-        - Stop loss level (below key support, realistic 5-10%% loss)
-        - Target price (realistic upside based on valuation/technicals)
-        - Time horizon: short <2w | medium 1-3m | long 6m+
-        - Key catalysts that trigger entry or exit
-        - Risk/reward ratio
-
-        Output strictly valid JSON:
-        {"plan":"<detailed plan in Chinese>","entry_range":"<range>","stop_loss":"<price>","target":"<price>","horizon":"短期|中期|长期","catalysts":["c1","c2"],"risk_reward":"有利|中性|不利","overall_bias":"bullish|neutral|bearish"}
-        """.formatted(label);
-    }
 
     /** Resolve all pending memory entries (for automated batch reflection). */
     public void resolveAllPending() {
@@ -261,43 +242,6 @@ public final class AnalyseGraph {
         return runGraph(code, market, graph, mode, null);
     }
 
-    private static String traderPrompt(Market m) {
-        return switch (m) {
-            case CN -> """
-            You are an A-share trader. Convert the investment plan into an executable
-            trading strategy with the following constraints:
-
-            A-share trading rules:
-            - T+1: Stocks bought today cannot be sold until next trading day
-            - Price limits: Main board \u00b110%%, STAR/ChiNext \u00b120%%, BJSE \u00b130%%
-            - Lot size: 100 shares per lot, increments of 100
-            - Fees: stamp duty 0.05%% (sell only), commission ~0.025%%
-            - Auction: 9:15-9:25 opening call, 9:30-11:30 / 13:00-15:00 continuous
-
-            Strategy: split entry, stagger across price zones, gap-down at open = skip.
-
-            Output as JSON: {"strategy":"<detailed plan in Chinese>",
-            "entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘竞价|盘中回踩|尾盘|次日",
-            "max_position":"<shares in lots>","stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
-            "constraints":["T+1","10%%涨跌停","100股/手"],
-            "preMarketNotes":"<pre-market notes in Chinese>"}
-            """;
-            case US, HK -> """
-            You are a %s trader. Convert the investment plan into an executable
-            trading strategy.
-
-            Trading rules: T+0 available, no price limits, fractional shares,
-            extended hours trading (pre-market + after-hours).
-                    Watch overnight gap risk — check if pre-market volume confirms direction.
-
-            Output as JSON: {"strategy":"<detailed plan in Chinese>",
-            "entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘|盘中回踩|尾盘|盘前/盘后",
-            "max_position":"<shares or %%>","stop_loss_action":"盘中破位止损|收盘确认止损|条件单止损",
-            "constraints":["T+0","无涨跌停","碎股支持"],
-            "preMarketNotes":"<pre-market notes in Chinese>"}
-            """.formatted(MarketLabels.marketLabel(m));
-        };
-    }
 
     /** Register all DAG tasks as FlowMarker entries — engine resolves !markerName references. */
     private void registerMarkers(FlowEngine engine) {
@@ -543,34 +487,6 @@ public final class AnalyseGraph {
         return buildResult(code, ctx, "full");
     }
 
-    private static String pmPrompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
-        String currency = MarketLabels.currencyLabel(m);
-        return """
-        You are a senior portfolio manager for %s. Review the complete analysis:
-        - Analyst reports and investment thesis
-        - Multi-round bull-bear debate
-        - Trading plan with market constraints
-        - Three risk perspectives (aggressive / neutral / conservative)
-
-        Make a final investment decision. You must output:
-        - Rating: exactly one of BUY / OVERWEIGHT / HOLD / UNDERWEIGHT / SELL
-        - Position size: percentage of portfolio to allocate (0-100%%)
-        - Confidence: 1-100
-
-        Position guidelines:
-        BUY + high conviction > 20-40%%, OVERWEIGHT > 10-20%%, HOLD > 0%%,
-        UNDERWEIGHT > 0-5%%, SELL > 0%%
-
-        Consider: %s market context, risk in %s, and portfolio diversification.
-
-        Output as JSON: {"decision":"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL","confidence":<1-100>,
-        "position":<0-100>,"reasoning":"<reasoning in Chinese>",
-                "riskFactors":["risk1","risk2"],"max 3",
-                "monitorTriggers":["trigger1","trigger2"],"max 3",
-                "priorDeviation":"<how this differs from last decision on this stock, or \"no prior\">"}
-        """.formatted(label, label, currency);
-    }
 
     private String buildSynthesisContext(FlowContext ctx) {
         StringBuilder synth = new StringBuilder();
@@ -982,7 +898,7 @@ public final class AnalyseGraph {
             String pmInput = philosophy.toContext() + "\n\n" + buildFinalDecisionInput(ctx);
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
-            JsonObject d = deepLlm.chatStructured(pmPrompt(market), pmInput);
+            JsonObject d = deepLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
             String dec = NodeOutput.nv(d, KEY.PM_DECISION, "HOLD").toUpperCase();
             String reason = NodeOutput.nv(d, KEY.PM_REASONING, "");
             ctx.put(KEY.PM_DECISION, dec);
@@ -1085,7 +1001,7 @@ public final class AnalyseGraph {
         String debate = buildPlanContext(ctx);
         try {
             JsonObject plan = deepLlm.chatStructured(
-                planPrompt(market), philosophy.toContext() + "\n\n" + debate);
+                DiagnosisPrompts.plan(market), philosophy.toContext() + "\n\n" + debate);
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeOutput.nv(plan, "plan", "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);
@@ -1115,7 +1031,7 @@ public final class AnalyseGraph {
         Market market = ctx.getAs(KEY.MARKET);
         String planCtx = buildTraderInput(ctx);
         try {
-            JsonObject tr = fastLlm.chatStructured(traderPrompt(market), planCtx);
+            JsonObject tr = fastLlm.chatStructured(DiagnosisPrompts.trader(market), planCtx);
             if (tr == null) throw new Exception("LLM returned null");
             String tp = NodeOutput.nv(tr, "strategy", "交易方案生成失败");
             ctx.put(KEY.TRADING_PLAN, tp);
