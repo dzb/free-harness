@@ -69,6 +69,7 @@ com\jujin\agent\data\adapter\SignalDataAdapter.class
 com\jujin\agent\data\AgentEvent.class
 com\jujin\agent\analysis\QualityGateService$Snapshot.class
 com\jujin\agent\data\NewsClient.class
+com\jujin\agent\data\TimeUtils.class
 com\jujin\agent\analysis\PhilosophyProfile$RiskProfile.class
 com\jujin\agent\data\handler\DataHandlers$HkIndicator.class
 com\jujin\agent\data\DataModule.class

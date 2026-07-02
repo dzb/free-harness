@@ -26,11 +26,7 @@ public final class AnalysisModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisModule.class);
 
-    private static long minutesUntil(int h, int m) {
-        var now = LocalTime.now();
-        long mins = (h * 60L + m) - (now.getHour() * 60L + now.getMinute());
-        return mins <= 0 ? mins + 24 * 60 : mins;
-    }
+    private static long minutesUntil(int h, int m) { return TimeUtils.minutesUntil(h, m); }
 
     @Override
     public void bind(Binder b) {

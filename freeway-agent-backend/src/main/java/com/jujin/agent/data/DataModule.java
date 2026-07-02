@@ -167,9 +167,5 @@ public final class DataModule implements ModuleEx {
         });
     }
 
-    private static long delayTo(LocalTime target) {
-        LocalTime now = LocalTime.now();
-        long mins = (target.toSecondOfDay() / 60) - (now.toSecondOfDay() / 60);
-        return mins <= 0 ? mins + 24 * 60 : mins;
-    }
+    private static long delayTo(LocalTime target) { return TimeUtils.minutesUntil(target); }
 }
