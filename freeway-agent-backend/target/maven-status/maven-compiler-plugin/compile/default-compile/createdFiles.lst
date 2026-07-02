@@ -67,7 +67,7 @@ com\jujin\agent\analysis\handler\AnalysisHistoryHandlers.class
 com\jujin\agent\analysis\handler\AnalysisCnDiagnosisHandlers.class
 com\jujin\agent\data\adapter\SignalDataAdapter.class
 com\jujin\agent\data\AgentEvent.class
-com\jujin\agent\analysis\AnalyseGraph$QualityGateSnapshot.class
+com\jujin\agent\analysis\QualityGateService$Snapshot.class
 com\jujin\agent\data\NewsClient.class
 com\jujin\agent\analysis\PhilosophyProfile$RiskProfile.class
 com\jujin\agent\data\handler\DataHandlers$HkIndicator.class
@@ -94,6 +94,7 @@ com\jujin\agent\app\ProfileStore.class
 com\jujin\agent\data\TopicNormalizer$1.class
 com\jujin\agent\data\handler\DataHandlers$Screen.class
 com\jujin\agent\chat\handler\ChatHandler.class
+com\jujin\agent\analysis\QualityGateService.class
 com\jujin\agent\data\FundFlowClient$FundFlowData.class
 com\jujin\agent\analysis\analyst\BaseAnalyst.class
 com\jujin\agent\analysis\PhilosophyProfile$TimeProfile.class

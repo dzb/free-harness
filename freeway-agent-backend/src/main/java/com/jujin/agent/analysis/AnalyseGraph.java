@@ -80,6 +80,7 @@ public final class AnalyseGraph {
     private final CatalystHunter catalystHunter;
     private final boolean enableNeutralDebate;
     private final boolean enableObserver;
+    private final QualityGateService qualityGateService = new QualityGateService();
 
     public AnalyseGraph(@Inject("fast") LlmClient fastLlm,
                         @Inject("deep") LlmClient deepLlm,
@@ -733,14 +734,6 @@ public final class AnalyseGraph {
     // Quality Gate (P0)
     // ═══════════════════════════════════════════════════════════════
 
-    private static final int MIN_REPORT_LENGTH = 200;
-    private static final List<String> FAILURE_MARKERS = List.of(
-        "无法获取", "I cannot retrieve", "I don't have access",
-        "unable to fetch", "工具调用失败", "无分析", "分析失败", "暂不可用"
-    );
-
-    private record QualityGateSnapshot(String summary, int failCount, int totalChars) {}
-
     /** Generate LLM reflection on a past decision given the actual outcome. */
     private String generateReflection(DiagnosisMemory.PastEntry e,
                                        double raw, double alpha, int days,
@@ -938,7 +931,7 @@ public final class AnalyseGraph {
             Market market = ctx.getAs(KEY.MARKET);
             LOG.info("Quality gate running for {}@{}", code, market);
 
-            var snapshot = assessQualityGate(ctx, AnalystRegistry.ALL, code);
+            var snapshot = qualityGateService.assess(ctx, AnalystRegistry.ALL, code);
             ctx.put(KEY.DATA_QUALITY_SUMMARY, snapshot.summary());
         NodeOutput.put(ctx, "quality_gate",
                 (7 - snapshot.failCount()) + "/7 通过, " + snapshot.totalChars() + " chars",
@@ -952,44 +945,6 @@ public final class AnalyseGraph {
             NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
             ctx.put("quality_gate_error", e.getMessage());
         }
-    }
-
-    private QualityGateSnapshot assessQualityGate(FlowContext ctx, List<AnalystRegistry.Entry> analysts, String code) {
-        StringBuilder hardSummary = new StringBuilder();
-        int failCount = 0;
-        int totalChars = 0;
-
-        for (var a : analysts) {
-            String report = NodeOutput.output(ctx, a.role());
-            String reportText = report != null ? report : "";
-            int len = reportText.length();
-            totalChars += len;
-
-            boolean tooShort = len < MIN_REPORT_LENGTH;
-            int markers = 0;
-            for (String m : FAILURE_MARKERS) {
-                if (reportText.contains(m)) markers++;
-            }
-            boolean hasFailures = markers > 0 && (len - markers * 20) < MIN_REPORT_LENGTH;
-
-            String grade;
-            if (len == 0) { grade = "F"; failCount++; }
-            else if (hasFailures) { grade = "D"; failCount++; }
-            else if (tooShort) { grade = "C"; }
-            else if (markers > 0) { grade = "B"; }
-            else { grade = "A"; }
-
-            hardSummary.append("- ").append(a.label()).append(": [").append(grade).append("] ")
-                .append(len).append(" chars");
-            if (markers > 0) hardSummary.append(" (").append(markers).append(" failure markers)");
-            hardSummary.append("\n");
-        }
-
-        String summary = "## 数据质量门控\n\n"
-            + "**标的**: " + code + "\n\n"
-            + "### 硬检查\n" + hardSummary + "\n"
-            + (failCount >= 4 ? "(跳过LLM复审 — " + failCount + "/7 报告未通过硬检查)\n" : "");
-        return new QualityGateSnapshot(summary, failCount, totalChars);
     }
 
     private void makePlan(FlowContext ctx, Node node) {
