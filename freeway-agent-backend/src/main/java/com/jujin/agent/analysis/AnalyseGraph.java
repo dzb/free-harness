@@ -35,6 +35,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 
 /**
@@ -80,7 +81,6 @@ public final class AnalyseGraph {
     private final CatalystHunter catalystHunter;
     private final boolean enableNeutralDebate;
     private final boolean enableObserver;
-    private final Map<String, TaskComponent> taskRegistry = new LinkedHashMap<>();
 
     public AnalyseGraph(@Inject("fast") LlmClient fastLlm,
                         @Inject("deep") LlmClient deepLlm,
@@ -123,7 +123,6 @@ public final class AnalyseGraph {
         this.catalystHunter = new CatalystHunter(deepLlm, newsClient);
         this.enableNeutralDebate = enableNeutralDebate;
         this.enableObserver = enableObserver;
-        registerTaskRegistry();
     }
 
     /**
@@ -301,36 +300,37 @@ public final class AnalyseGraph {
         };
     }
 
-    private void registerTaskRegistry() {
-        registerCoreTasks();
-        registerAnalystTasks();
-    }
-
-    private void registerCoreTasks() {
-        registerTask("collect", this::collectData);
-        registerTask("quality_gate", this::qualityGate);
-        registerTask("assumptions", (c, n) -> assumptionExtractor.extract(c));
-        registerTask("manager", (c, n) -> researchManager.synthesize(c));
-        registerTask("catalyst", (c, n) -> catalystHunter.hunt(c));
-        registerTask("plan", this::makePlan);
-        registerTask("trader", this::trade);
-        registerTask("pm", this::finalDecide);
-        registerTask("neutral_debate", (c, n) -> neutralDebate.evaluate(c, debateRounds));
-        registerTask("observer", (c, n) -> observer.observe(c, debateRounds));
-    }
-
-    private void registerAnalystTasks() {
-        registerTask(MarketAnalyst.ROLE, (c, n) -> marketAnalyst.analyze(c));
-        registerTask(FundamentalsAnalyst.ROLE, (c, n) -> fundamentalsAnalyst.analyze(c));
-        registerTask(SentimentAnalyst.ROLE, (c, n) -> sentimentAnalyst.analyze(c));
-        registerTask(NewsAnalyst.ROLE, (c, n) -> newsAnalyst.analyze(c));
-        registerTask(PolicyAnalyst.ROLE, (c, n) -> policyAnalyst.analyze(c));
-        registerTask(LockupAnalyst.ROLE, (c, n) -> lockupAnalyst.analyze(c));
-        registerTask(HotMoneyAnalyst.ROLE, (c, n) -> hotMoneyAnalyst.analyze(c));
-    }
-
-    private void registerTask(String name, TaskComponent task) {
-        taskRegistry.put(name, task);
+    /** Register all DAG tasks as FlowMarker entries — engine resolves !markerName references. */
+    private void registerMarkers(FlowEngine engine) {
+        var idx = engine.markerIndex();
+        idx.register(this::collectData,            Set.of("core:collect"));
+        idx.register(this::qualityGate,            Set.of("core:quality_gate"));
+        idx.register((c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
+        idx.register((c, n) -> researchManager.synthesize(c),  Set.of("core:manager"));
+        idx.register((c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
+        idx.register(this::makePlan,               Set.of("core:plan"));
+        idx.register(this::trade,                  Set.of("core:trader"));
+        idx.register(this::finalDecide,            Set.of("core:pm"));
+        idx.register((c, n) -> neutralDebate.evaluate(c, debateRounds), Set.of("core:neutral_debate"));
+        idx.register((c, n) -> observer.observe(c, debateRounds),       Set.of("core:observer"));
+        idx.register((c, n) -> marketAnalyst.analyze(c),        Set.of("analyst:market"));
+        idx.register((c, n) -> fundamentalsAnalyst.analyze(c),  Set.of("analyst:fundamentals"));
+        idx.register((c, n) -> sentimentAnalyst.analyze(c),     Set.of("analyst:sentiment"));
+        idx.register((c, n) -> newsAnalyst.analyze(c),          Set.of("analyst:news"));
+        idx.register((c, n) -> policyAnalyst.analyze(c),        Set.of("analyst:policy"));
+        idx.register((c, n) -> lockupAnalyst.analyze(c),        Set.of("analyst:lockup"));
+        idx.register((c, n) -> hotMoneyAnalyst.analyze(c),      Set.of("analyst:hot_money"));
+        for (int r = 0; r < debateRounds; r++) {
+            final int round = r;
+            idx.register((c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull-" + round));
+            idx.register((c, n) -> debateManager.runDebateRound("bear", round, c), Set.of("debate:bear-" + round));
+        }
+        for (int r = 0; r < riskRounds; r++) {
+            final int round = r;
+            idx.register((c, n) -> riskDebate.runRound("aggressive", round, c),   Set.of("risk:agg-" + round));
+            idx.register((c, n) -> riskDebate.runRound("conservative", round, c), Set.of("risk:con-" + round));
+            idx.register((c, n) -> riskDebate.runRound("neutral", round, c),      Set.of("risk:neu-" + round));
+        }
     }
 
     /** Shared graph prefix: start → collect → 7 analysts → join → qualityGate. */
@@ -521,10 +521,11 @@ public final class AnalyseGraph {
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting backtest diagnosis for {} ({}) as-of {}", ticker, code, backtestDate);
         FlowDriver driver = FlowDriverDefault.builder()
-            .container(this::resolveTask)
+            .container(name -> null)
             .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
         FlowEngine engine = FlowEngine.newInstance(driver);
         engine.addInterceptor(new DiagnosisInterceptor());
+        registerMarkers(engine);
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market);
         ctx.put(KEY.BACKTEST_DATE, backtestDate);
@@ -663,35 +664,6 @@ public final class AnalyseGraph {
     private static void appendSection(StringBuilder sb, String title, String body) {
         if (body == null || body.isBlank()) return;
         sb.append("=== ").append(title).append(" ===\n").append(body).append("\n\n");
-    }
-
-    // ── Task resolution ─────────────────────────────────────────
-
-    private TaskComponent resolveTask(String name) {
-        TaskComponent task = taskRegistry.get(name);
-        if (task != null) return task;
-
-        if (name.startsWith("bull-")) {
-            int round = Integer.parseInt(name.substring(5));
-            return (c, n) -> debateManager.runDebateRound("bull", round, c);
-        }
-        if (name.startsWith("bear-")) {
-            int round = Integer.parseInt(name.substring(5));
-            return (c, n) -> debateManager.runDebateRound("bear", round, c);
-        }
-        if (name.startsWith("risk-agg-")) {
-            int round = Integer.parseInt(name.substring(9));
-            return (c, n) -> riskDebate.runRound("aggressive", round, c);
-        }
-        if (name.startsWith("risk-con-")) {
-            int round = Integer.parseInt(name.substring(9));
-            return (c, n) -> riskDebate.runRound("conservative", round, c);
-        }
-        if (name.startsWith("risk-neu-")) {
-            int round = Integer.parseInt(name.substring(9));
-            return (c, n) -> riskDebate.runRound("neutral", round, c);
-        }
-        return null;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -928,10 +900,11 @@ public final class AnalyseGraph {
                                      DiagnosisEvent.Listener listener, String philosophyOverride) {
         long t0 = System.currentTimeMillis();
         FlowDriver driver = FlowDriverDefault.builder()
-            .container(this::resolveTask)
+            .container(name -> null)
             .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
         FlowEngine engine = FlowEngine.newInstance(driver);
         engine.addInterceptor(new DiagnosisInterceptor());
+        registerMarkers(engine);
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market);
         if (listener != null) ctx.put(KEY.LISTENER, listener);
