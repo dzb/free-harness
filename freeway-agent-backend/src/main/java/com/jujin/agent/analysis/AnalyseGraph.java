@@ -18,7 +18,6 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.*;
-import com.jujin.freeway.flow.v1.GraphSpec;
 import com.jujin.freeway.flow.v2.GraphSpec2;
 import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
