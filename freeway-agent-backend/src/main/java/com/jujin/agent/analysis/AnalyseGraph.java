@@ -249,7 +249,7 @@ public final class AnalyseGraph {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
-        return runGraph(code, market, buildLightGraph(), "light", listener, philosophyOverride);
+        return runGraph(code, market, buildGraph(), "light", listener, philosophyOverride);
     }
 
     public DiagnosisResult diagnoseLight(String ticker, Market market,
@@ -370,9 +370,6 @@ public final class AnalyseGraph {
     }
 
     private void addDebateChain(GraphSpec2 spec) {
-        spec.addActivity("manager")
-            .title("研报综合").metaPut("progress", "58").metaPut("phase", "synthesis")
-            .task("@manager").linkAdd("bull-0");
         int p = 66;
         for (int r = 0; r < debateRounds; r++) {
             String bull = "bull-" + r, bear = "bear-" + r;
@@ -380,19 +377,30 @@ public final class AnalyseGraph {
                 .title("多方辩论 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
                 .metaPut("phase", "debate").metaPut("side", "bull").metaPut("round", String.valueOf(r))
                 .task("@bull-" + r).linkAdd(bear);
-            if (r < debateRounds - 1) {
+            if (r > 0 && r < debateRounds - 1) {
                 spec.addActivity(bear)
                     .title("空方辩论 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
                     .metaPut("phase", "debate").metaPut("side", "bear").metaPut("round", String.valueOf(r))
                     .task("@bear-" + r).linkAdd("bull-" + (r + 1));
+            } else if (r > 0) {
+                spec.addActivity(bear)
+                    .title("空方辩论 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
+                    .metaPut("phase", "debate").metaPut("side", "bear").metaPut("round", String.valueOf(r))
+                    .task("@bear-" + r);
             }
+        }
+        if (debateRounds > 0) {
+            spec.addActivity("bear-0")
+                .title("空方辩论 R1").metaPut("progress", "67")
+                .metaPut("phase", "debate").metaPut("side", "bear").metaPut("round", "0")
+                .task("@bear-0");
         }
     }
 
     private void addPostDebateBranch(GraphSpec2 spec) {
         String lastBear = "bear-" + (debateRounds - 1);
         if (enableNeutralDebate && enableObserver) {
-            spec.addActivity(lastBear).task("@" + lastBear).linkAdd("postDebateFork");
+            spec.link(lastBear, "postDebateFork");
             spec.addParallel("postDebateFork").linkAdd("neutral_debate").linkAdd("observer");
             spec.addActivity("neutral_debate")
                 .title("中立方辩论裁判").metaPut("progress", "72").metaPut("phase", "review")
@@ -402,17 +410,17 @@ public final class AnalyseGraph {
                 .task("@observer").linkAdd("postDebateJoin");
             spec.addParallel("postDebateJoin").linkAdd("plan");
         } else if (enableNeutralDebate) {
-            spec.addActivity(lastBear).task("@" + lastBear).linkAdd("neutral_debate");
+            spec.link(lastBear, "neutral_debate");
             spec.addActivity("neutral_debate")
                 .title("中立方辩论裁判").metaPut("progress", "72").metaPut("phase", "review")
                 .task("@neutral_debate").linkAdd("plan");
         } else if (enableObserver) {
-            spec.addActivity(lastBear).task("@" + lastBear).linkAdd("observer");
+            spec.link(lastBear, "observer");
             spec.addActivity("observer")
                 .title("观察员").metaPut("progress", "73").metaPut("phase", "review")
                 .task("@observer").linkAdd("plan");
         } else {
-            spec.addActivity(lastBear).task("@" + lastBear).linkAdd("plan");
+            spec.link(lastBear, "plan");
         }
     }
 
@@ -448,40 +456,41 @@ public final class AnalyseGraph {
         }
     }
 
-    private void addLightTail(GraphSpec2 spec) {
-        spec.addActivity("manager")
-            .title("研报综合").metaPut("progress", "58").metaPut("phase", "synthesis")
-            .task("@manager").linkAdd("pm");
-        spec.addActivity("pm")
-            .title("最终决策").metaPut("progress", "95").metaPut("phase", "decision")
-            .task("@pm").linkAdd("e");
-        spec.addEnd("e");
+    /** Single DAG with EXCLUSIVE gateways routing light/medium/full at runtime. */
+    private Graph buildGraph() {
+        return GraphSpec2.create("stock-diagnosis", "AI诊股", spec -> {
+            buildCoreGraph(spec);
+            spec.addActivity("manager")
+                .title("研报综合").metaPut("progress", "58").metaPut("phase", "synthesis")
+                .task("@manager").linkAdd("modeGate1");
+            spec.addExclusive("modeGate1").title("模式路由").metaPut("phase", "dispatch");
+            spec.link("modeGate1", "pm").title("light").when(modeIs("light"));
+            spec.link("modeGate1", "bull-0").title("medium/full").when(modeIn("medium", "full"));
+            addDebateChain(spec);
+            spec.addExclusive("modeGate2").title("辩论后路由").metaPut("phase", "dispatch");
+            spec.link("bear-0", "modeGate2");
+            spec.link("modeGate2", "pm").title("medium").when(modeIs("medium"));
+            if (debateRounds > 1)
+                spec.link("modeGate2", "bull-1").title("full").when(modeIn("light", "full"));
+            else
+                spec.link("modeGate2", "plan").title("full").when(modeIn("light", "full"));
+            addPostDebateBranch(spec);
+            addRiskChain(spec);
+            spec.addActivity("pm")
+                .title("最终决策").metaPut("progress", "95").metaPut("phase", "decision")
+                .task("@pm").linkAdd("e");
+            spec.addEnd("e");
+        }).create();
     }
 
-    private void addFullTail(GraphSpec2 spec) {
-        addDebateChain(spec);
-        addPostDebateBranch(spec);
-        addRiskChain(spec);
-        spec.addActivity("pm")
-            .title("最终决策").metaPut("progress", "95").metaPut("phase", "decision")
-            .task("@pm").linkAdd("e");
-        spec.addEnd("e");
+    private static ConditionComponent modeIs(String mode) {
+        return ctx -> mode.equals(ctx.<String>getOrDefault(KEY.MODE, "full"));
     }
 
-    private Graph buildAnalysisGraph(boolean light) {
-        return GraphSpec2.create(
-            light ? "stock-diagnosis-light" : "stock-diagnosis",
-            light ? "轻量诊股" : "AI诊股",
-            spec -> {
-                buildCoreGraph(spec);
-                if (light) { addLightTail(spec); } else { addFullTail(spec); }
-            }
-        ).create();
+    private static ConditionComponent modeIn(String... modes) {
+        var set = Set.of(modes);
+        return ctx -> set.contains(ctx.<String>getOrDefault(KEY.MODE, "full"));
     }
-
-    private Graph buildLightGraph() { return buildAnalysisGraph(true); }
-
-    private Graph buildGraph() { return buildAnalysisGraph(false); }
 
     // mode: "light" | "full"
     private DiagnosisResult buildResult(String code, FlowContext ctx, String mode) {
@@ -527,7 +536,7 @@ public final class AnalyseGraph {
         engine.addInterceptor(new DiagnosisInterceptor());
         registerMarkers(engine);
         FlowContext ctx = FlowContext.of();
-        ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market);
+        ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
         ctx.put(KEY.BACKTEST_DATE, backtestDate);
         ctx.put("philosophyContext", philosophy.toContext());
         engine.eval(buildGraph(), ctx);
@@ -906,7 +915,7 @@ public final class AnalyseGraph {
         engine.addInterceptor(new DiagnosisInterceptor());
         registerMarkers(engine);
         FlowContext ctx = FlowContext.of();
-        ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market);
+        ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, mode);
         if (listener != null) ctx.put(KEY.LISTENER, listener);
         PhilosophyProfile activePhil = philosophyOverride != null && !philosophyOverride.isBlank()
             ? PhilosophyProfile.of(philosophyOverride) : philosophy;
