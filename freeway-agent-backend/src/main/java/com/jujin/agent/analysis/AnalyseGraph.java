@@ -18,6 +18,7 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.*;
+import com.jujin.freeway.flow.v1.GraphSpec;
 import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
@@ -30,7 +31,9 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 
 /**
@@ -76,6 +79,7 @@ public final class AnalyseGraph {
     private final CatalystHunter catalystHunter;
     private final boolean enableNeutralDebate;
     private final boolean enableObserver;
+    private final Map<String, TaskComponent> taskRegistry = new LinkedHashMap<>();
 
     public AnalyseGraph(@Inject("fast") LlmClient fastLlm,
                         @Inject("deep") LlmClient deepLlm,
@@ -118,6 +122,7 @@ public final class AnalyseGraph {
         this.catalystHunter = new CatalystHunter(deepLlm, newsClient);
         this.enableNeutralDebate = enableNeutralDebate;
         this.enableObserver = enableObserver;
+        registerTaskRegistry();
     }
 
     /**
@@ -231,28 +236,7 @@ public final class AnalyseGraph {
 
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
 
-    /** Medium diagnosis: light + 1 round debate + PM. 12 nodes, ~3 min. */
-    public DiagnosisResult diagnoseMedium(String ticker, Market market) {
-        return diagnoseMedium(ticker, market, null);
-    }
-
-    /**
-     * Medium diagnosis with SSE listener.
-     */
-    public DiagnosisResult diagnoseMedium(String ticker, Market market,
-                                          DiagnosisEvent.Listener listener, String philosophyOverride) {
-        String resolved = TickerResolver.resolve(ticker);
-        final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
-        LOG.info("Starting MEDIUM diagnosis for {} ({})", ticker, code);
-        return runGraph(code, market, buildMediumGraph(), "medium", listener, philosophyOverride);
-    }
-
-    public DiagnosisResult diagnoseMedium(String ticker, Market market,
-                                          DiagnosisEvent.Listener listener) {
-        return diagnoseMedium(ticker, market, listener, null);
-    }
-
-    /** Lightweight diagnosis: analysts + Manager only. 8 nodes, ~2 min. */
+    /** Lightweight diagnosis: analysts + Manager + PM. */
     public DiagnosisResult diagnoseLight(String ticker, Market market) {
         return diagnoseLight(ticker, market, null);
     }
@@ -316,50 +300,135 @@ public final class AnalyseGraph {
         };
     }
 
+    private void registerTaskRegistry() {
+        registerCoreTasks();
+        registerAnalystTasks();
+    }
+
+    private void registerCoreTasks() {
+        registerTask("collect", this::collectData);
+        registerTask("quality_gate", this::qualityGate);
+        registerTask("assumptions", (c, n) -> assumptionExtractor.extract(c));
+        registerTask("manager", (c, n) -> researchManager.synthesize(c));
+        registerTask("catalyst", (c, n) -> catalystHunter.hunt(c));
+        registerTask("plan", this::makePlan);
+        registerTask("trader", this::trade);
+        registerTask("pm", this::finalDecide);
+        registerTask("neutral_debate", (c, n) -> neutralDebate.evaluate(c, debateRounds));
+        registerTask("observer", (c, n) -> observer.observe(c, debateRounds));
+    }
+
+    private void registerAnalystTasks() {
+        registerTask(MarketAnalyst.ROLE, (c, n) -> marketAnalyst.analyze(c));
+        registerTask(FundamentalsAnalyst.ROLE, (c, n) -> fundamentalsAnalyst.analyze(c));
+        registerTask(SentimentAnalyst.ROLE, (c, n) -> sentimentAnalyst.analyze(c));
+        registerTask(NewsAnalyst.ROLE, (c, n) -> newsAnalyst.analyze(c));
+        registerTask(PolicyAnalyst.ROLE, (c, n) -> policyAnalyst.analyze(c));
+        registerTask(LockupAnalyst.ROLE, (c, n) -> lockupAnalyst.analyze(c));
+        registerTask(HotMoneyAnalyst.ROLE, (c, n) -> hotMoneyAnalyst.analyze(c));
+    }
+
+    private void registerTask(String name, TaskComponent task) {
+        taskRegistry.put(name, task);
+    }
+
     /** Shared graph prefix: start → collect → 7 analysts → join → qualityGate. */
-    private void buildCoreGraph(Object spec) {
-        var s = (com.jujin.freeway.flow.GraphSpec) spec;
-        s.addStart("s").linkAdd("collect");
-        s.addActivity("collect").task("@collect").linkAdd("fork");
-        var fork = s.addParallel("fork");
+    private void buildCoreGraph(GraphSpec spec) {
+        spec.addStart("s").linkAdd("collect");
+        spec.addActivity("collect").task("@collect").linkAdd("fork");
+        var fork = spec.addParallel("fork");
         for (var a : AnalystRegistry.ALL) fork.linkAdd(a.role());
         for (var a : AnalystRegistry.ALL)
-            s.addActivity(a.role()).task("@" + a.role()).linkAdd("join");
-        s.addParallel("join").linkAdd("quality_gate");
-        s.addActivity("quality_gate").task("@quality_gate").linkAdd("manager");
-    }
-
-    /** Assumptions + catalyst run AFTER manager so they can consume the investment thesis. */
-    private void chainPostManager(com.jujin.freeway.flow.GraphSpec spec) {
-        spec.addActivity("manager").task("@manager").linkAdd("assumptions");
+            spec.addActivity(a.role()).task("@" + a.role()).linkAdd("join");
+        spec.addParallel("join").linkAdd("quality_gate");
+        spec.addActivity("quality_gate").task("@quality_gate").linkAdd("assumptions");
         spec.addActivity("assumptions").task("@assumptions").linkAdd("catalyst");
+        spec.addActivity("catalyst").task("@catalyst").linkAdd("manager");
     }
 
-    /** Build medium graph: core + assumptions + catalyst + 1 debate round. */
-    private Graph buildMediumGraph() {
-        return Graph.create("stock-diagnosis-medium", spec -> {
+    private void addDebateChain(GraphSpec spec) {
+        spec.addActivity("manager").task("@manager").linkAdd("bull-0");
+        for (int r = 0; r < debateRounds; r++) {
+            String bull = "bull-" + r;
+            String bear = "bear-" + r;
+            spec.addActivity(bull).task("@bull-" + r).linkAdd(bear);
+            if (r < debateRounds - 1) {
+                spec.addActivity(bear).task("@bear-" + r).linkAdd("bull-" + (r + 1));
+            }
+        }
+    }
+
+    private void addPostDebateBranch(GraphSpec spec) {
+        String lastBear = "bear-" + (debateRounds - 1);
+        if (enableNeutralDebate && enableObserver) {
+            spec.addActivity(lastBear).task("@" + lastBear).linkAdd("postDebateFork");
+            spec.addParallel("postDebateFork")
+                .linkAdd("neutral_debate")
+                .linkAdd("observer");
+            spec.addActivity("neutral_debate").task("@neutral_debate").linkAdd("postDebateJoin");
+            spec.addActivity("observer").task("@observer").linkAdd("postDebateJoin");
+            spec.addParallel("postDebateJoin").linkAdd("plan");
+        } else if (enableNeutralDebate) {
+            spec.addActivity(lastBear).task("@" + lastBear).linkAdd("neutral_debate");
+            spec.addActivity("neutral_debate").task("@neutral_debate").linkAdd("plan");
+        } else if (enableObserver) {
+            spec.addActivity(lastBear).task("@" + lastBear).linkAdd("observer");
+            spec.addActivity("observer").task("@observer").linkAdd("plan");
+        } else {
+            spec.addActivity(lastBear).task("@" + lastBear).linkAdd("plan");
+        }
+    }
+
+    private void addRiskChain(GraphSpec spec) {
+        spec.addActivity("plan").task("@plan").linkAdd("trader");
+        spec.addActivity("trader").task("@trader").linkAdd("risk-agg-0");
+        for (int r = 0; r < riskRounds; r++) {
+            String agg = "risk-agg-" + r, con = "risk-con-" + r, neu = "risk-neu-" + r;
+            spec.addActivity(agg).task("@risk-agg-" + r).linkAdd(con);
+            spec.addActivity(con).task("@risk-con-" + r).linkAdd(neu);
+            if (r < riskRounds - 1) {
+                spec.addActivity(neu).task("@risk-neu-" + r).linkAdd("risk-agg-" + (r + 1));
+            } else {
+                spec.addActivity(neu).task("@risk-neu-" + r).linkAdd("pm");
+            }
+        }
+    }
+
+    private void addLightTail(GraphSpec spec) {
+        spec.addActivity("manager").task("@manager").linkAdd("pm");
+        spec.addActivity("pm").task("@pm").linkAdd("e");
+        spec.addEnd("e");
+    }
+
+    private void addFullTail(GraphSpec spec) {
+        addDebateChain(spec);
+        addPostDebateBranch(spec);
+        addRiskChain(spec);
+        spec.addActivity("pm").task("@pm").linkAdd("e");
+        spec.addEnd("e");
+    }
+
+    private Graph buildAnalysisGraph(boolean light) {
+        return Graph.create(light ? "stock-diagnosis-light" : "stock-diagnosis", spec -> {
             buildCoreGraph(spec);
-            chainPostManager(spec);
-            spec.addActivity("catalyst").task("@catalyst").linkAdd("bull-0");
-            spec.addActivity("bull-0").task("@bull-0").linkAdd("bear-0");
-            spec.addActivity("bear-0").task("@bear-0").linkAdd("pm");
-            spec.addActivity("pm").task("@pm").linkAdd("e");
-            spec.addEnd("e");
+            if (light) {
+                addLightTail(spec);
+            } else {
+                addFullTail(spec);
+            }
         });
     }
 
-    /** Build a lightweight graph: core + assumptions + catalyst + pm. */
+    /** Build a lightweight graph: collect → analysts → manager → pm. */
     private Graph buildLightGraph() {
-        return Graph.create("stock-diagnosis-light", spec -> {
-            buildCoreGraph(spec);
-            chainPostManager(spec);
-            spec.addActivity("catalyst").task("@catalyst").linkAdd("pm");
-            spec.addActivity("pm").task("@pm").linkAdd("e");
-            spec.addEnd("e");
-        });
+        return buildAnalysisGraph(true);
     }
 
-    // mode: "light" | "medium" | "full"
+    private Graph buildGraph() {
+        return buildAnalysisGraph(false);
+    }
+
+    // mode: "light" | "full"
     private DiagnosisResult buildResult(String code, FlowContext ctx, String mode) {
         boolean isLight = "light".equals(mode);
         boolean isFull = "full".equals(mode);
@@ -376,59 +445,16 @@ public final class AnalyseGraph {
                 NodeOutput.sentiment(ctx, a.role())));
         }
 
-        // Synthesis sections — same for all modes
-        StringBuilder synthSections = new StringBuilder();
-        String asCtx = AssumptionExtractor.buildContext(ctx);
-        if (!asCtx.isBlank()) synthSections.append(asCtx).append("\n");
-        if (enableNeutralDebate) {
-            String neuCtx = NeutralDebate.buildContext(ctx);
-            if (!neuCtx.isBlank()) synthSections.append(neuCtx).append("\n");
-        }
-        if (enableObserver) {
-            String obsCtx = Observer.buildContext(ctx);
-            if (!obsCtx.isBlank()) synthSections.append(obsCtx).append("\n");
-        }
-        String catCtx = CatalystHunter.buildContext(ctx);
-        if (!catCtx.isBlank()) synthSections.append(catCtx).append("\n");
-
-        // Debate summary — light has none, medium has 1 round, full has all
-        StringBuilder debateAll = new StringBuilder();
-        debateAll.append(synthSections);
-        if (!isLight) {
-            for (int r = 0; r < debateRounds; r++) {
-                String ba = ctx.<String>getAs("bull-" + r + "-argument");
-                String bea = ctx.<String>getAs("bear-" + r + "-argument");
-                if (ba != null || bea != null) {
-                    debateAll.append("第").append(r + 1).append("轮:\n");
-                    debateAll.append("多方: ").append(ba).append("\n");
-                    debateAll.append("空方: ").append(bea != null ? bea : "无").append("\n\n");
-                }
-            }
-        }
-        String debateText = debateAll.length() > synthSections.length()
-            ? debateAll.toString() : synthSections + "(浅度诊断)";
-
-        // Risk debate — full mode only
-        StringBuilder riskSummary = new StringBuilder();
-        if (isFull) {
-            for (int r = 0; r < riskRounds; r++) {
-                riskSummary.append("第").append(r + 1).append("轮:\n");
-                riskSummary.append("激进: ").append(ctx.<String>getOrDefault("risk-aggressive-" + r + "-argument", "")).append("\n");
-                riskSummary.append("保守: ").append(ctx.<String>getOrDefault("risk-conservative-" + r + "-argument", "")).append("\n");
-                riskSummary.append("中性: ").append(ctx.<String>getOrDefault("risk-neutral-" + r + "-argument", "")).append("\n\n");
-            }
-        }
-
-        // Plan/trader — light mode has none
+        String debateText = buildDebateText(ctx, !isLight);
+        String riskSummary = buildRiskSummary(ctx, isFull);
         String plan = isLight ? "" : ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "");
         String trader = isLight ? "" : ctx.<String>getOrDefault(KEY.TRADING_PLAN, "");
-        BigDecimal pos = isLight ? BigDecimal.ZERO
-            : new BigDecimal(ctx.<String>getOrDefault(KEY.POSITION, "0"));
+        BigDecimal pos = isLight ? BigDecimal.ZERO : new BigDecimal(ctx.<String>getOrDefault(KEY.POSITION, "0"));
 
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.CONFIDENCE, "50")),
             ctx.<String>getOrDefault(KEY.REASONING, ""),
-            reports, debateText, plan, trader, riskSummary.toString(), pos);
+            reports, debateText, plan, trader, riskSummary, pos);
     }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
@@ -481,105 +507,135 @@ public final class AnalyseGraph {
         """.formatted(label, label, currency);
     }
 
-    /** Build the full DAG graph. */
-    private Graph buildGraph() {
-        return Graph.create("stock-diagnosis", spec -> {
-            buildCoreGraph(spec);
-            chainPostManager(spec);
+    private String buildSynthesisContext(FlowContext ctx) {
+        StringBuilder synth = new StringBuilder();
+        if (enableNeutralDebate) appendContext(synth, NeutralDebate.buildContext(ctx));
+        if (enableObserver) appendContext(synth, Observer.buildContext(ctx));
+        return synth.toString();
+    }
 
-            spec.addActivity("catalyst").task("@catalyst").linkAdd("bull-0");
-
-            // ── Multi-round debate ────────────────────────────
-            spec.addActivity("bull-0").task("@bull-0").linkAdd("bear-0");
-            spec.addActivity("bear-0").task("@bear-0").linkAdd("bull-1");
-            spec.addActivity("bull-1").task("@bull-1").linkAdd("bear-1");
-            spec.addActivity("bear-1").task("@bear-1").linkAdd("bull-2");
-            spec.addActivity("bull-2").task("@bull-2").linkAdd("bear-2");
-            // ── Post-debate: referee + observer (parallel when both enabled) ──
-            if (enableNeutralDebate && enableObserver) {
-                // Parallel fork: referee and observer run concurrently
-                spec.addActivity("bear-2").task("@bear-2").linkAdd("postDebateFork");
-                spec.addParallel("postDebateFork")
-                    .linkAdd("neutral_debate")
-                    .linkAdd("observer");
-                spec.addActivity("neutral_debate").task("@neutral_debate").linkAdd("postDebateJoin");
-                spec.addActivity("observer").task("@observer").linkAdd("postDebateJoin");
-                spec.addParallel("postDebateJoin").linkAdd("plan");
-            } else if (enableNeutralDebate) {
-                spec.addActivity("bear-2").task("@bear-2").linkAdd("neutral_debate");
-                spec.addActivity("neutral_debate").task("@neutral_debate").linkAdd("plan");
-            } else if (enableObserver) {
-                spec.addActivity("bear-2").task("@bear-2").linkAdd("observer");
-                spec.addActivity("observer").task("@observer").linkAdd("plan");
-            } else {
-                spec.addActivity("bear-2").task("@bear-2").linkAdd("plan");
+    private String buildDebateText(FlowContext ctx, boolean includeRounds) {
+        String synth = buildSynthesisContext(ctx);
+        if (!includeRounds) return synth + "(浅度诊断)";
+        StringBuilder debate = new StringBuilder(synth);
+        for (int r = 0; r < debateRounds; r++) {
+            String ba = ctx.<String>getAs("bull-" + r + "-argument");
+            String bea = ctx.<String>getAs("bear-" + r + "-argument");
+            if (ba != null || bea != null) {
+                debate.append("第").append(r + 1).append("轮:\n");
+                debate.append("多方: ").append(ba).append("\n");
+                debate.append("空方: ").append(bea != null ? bea : "无").append("\n\n");
             }
+        }
+        return debate.length() > synth.length() ? debate.toString() : synth + "(浅度诊断)";
+    }
 
-            // ── Investment plan + Trader ────────────────────
-            spec.addActivity("plan").task("@plan").linkAdd("trader");
-            spec.addActivity("trader").task("@trader").linkAdd("risk-agg-0");
+    private String buildRiskSummary(FlowContext ctx, boolean includeRounds) {
+        if (!includeRounds) return "";
+        StringBuilder riskSummary = new StringBuilder();
+        for (int r = 0; r < riskRounds; r++) {
+            riskSummary.append("第").append(r + 1).append("轮:\n");
+            riskSummary.append("激进: ").append(ctx.<String>getOrDefault("risk-aggressive-" + r + "-argument", "")).append("\n");
+            riskSummary.append("保守: ").append(ctx.<String>getOrDefault("risk-conservative-" + r + "-argument", "")).append("\n");
+            riskSummary.append("中性: ").append(ctx.<String>getOrDefault("risk-neutral-" + r + "-argument", "")).append("\n\n");
+        }
+        return riskSummary.toString();
+    }
 
-            // ── Three-way risk debate (cycling N rounds) ───
-            // wired: trader → riskAgg0 → riskCon0 → riskNeu0 → riskAgg1 → riskCon1 → riskNeu1 → pm
-            for (int r = 0; r < riskRounds; r++) {
-                String agg = "risk-agg-" + r, con = "risk-con-" + r, neu = "risk-neu-" + r;
-                spec.addActivity(agg).task("@risk-agg-" + r).linkAdd(con);
-                spec.addActivity(con).task("@risk-con-" + r).linkAdd(neu);
-                if (r < riskRounds - 1) {
-                    spec.addActivity(neu).task("@risk-neu-" + r).linkAdd("risk-agg-" + (r + 1));
-                } else {
-                    spec.addActivity(neu).task("@risk-neu-" + r).linkAdd("pm");
-                }
-            }
+    private String buildPlanContext(FlowContext ctx) {
+        var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
+        StringBuilder debate = new StringBuilder();
+        if (ts != null) {
+            debate.append("=== 实时行情(基于此价格制定计划!) ===\n");
+            debate.append("当前价格: ").append(ts.latestClose()).append("\n");
+            debate.append("60日最高: ").append(ts.high60d()).append(" | 60日最低: ").append(ts.low60d()).append("\n");
+            debate.append("20日均价: ").append(ts.ma20()).append(" | 最近成交量: ").append(ts.latestVolume()).append("\n");
+            debate.append("RSI(14): ").append(ts.rsi14()).append("\n");
+            debate.append("近期支撑: ").append(ts.support()).append(" | 近期阻力: ").append(ts.resistance()).append("\n\n");
+        }
+        debate.append("投资论点:\n").append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
+        debate.append("=== 多轮辩论 ===\n");
+        for (int r = 0; r < debateRounds; r++) {
+            String ba = ctx.getAs("bull-" + r + "-argument");
+            String bea = ctx.getAs("bear-" + r + "-argument");
+            debate.append("\n第").append(r + 1).append("轮:\n");
+            debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
+            debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
+        }
+        if (enableNeutralDebate) appendContext(debate, NeutralDebate.buildContext(ctx));
+        if (enableObserver) appendContext(debate, Observer.buildContext(ctx));
+        appendContext(debate, CatalystHunter.buildContext(ctx));
+        return debate.toString();
+    }
 
-            // ── Final PM ────────────────────────────────────
-            spec.addActivity("pm").task("@pm").linkAdd("e");
-            spec.addEnd("e");
-        });
+    private String buildTraderInput(FlowContext ctx) {
+        String planCtx = ctx.getAs(KEY.INVESTMENT_PLAN);
+        return planCtx != null ? planCtx : ctx.getAs(KEY.THESIS);
+    }
+
+    private String buildFinalDecisionInput(FlowContext ctx) {
+        StringBuilder full = new StringBuilder();
+        var pmTs = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
+        if (pmTs != null) {
+            full.append("=== 当前行情 ===\n最新收盘: ").append(pmTs.latestClose())
+                .append(" | 5日涨跌: ").append(pmTs.chg5d()).append("%")
+                .append(" | 60日最高: ").append(pmTs.high60d())
+                .append(" | 60日最低: ").append(pmTs.low60d()).append("\n\n");
+        }
+        appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.RISK_METRICS, ""));
+        appendSection(full, "投资论点", ctx.<String>getAs(KEY.THESIS));
+        if (memory != null) {
+            appendContext(full, memory.getPastContextForPrompt(ctx.getAs(KEY.CODE)));
+            appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE)));
+            appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE)));
+        }
+        appendSection(full, "投资计划", ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
+        appendSection(full, "交易方案", ctx.<String>getOrDefault(KEY.TRADING_PLAN, ""));
+        appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds));
+        appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds));
+        appendContext(full, AssumptionExtractor.buildContext(ctx));
+        if (enableNeutralDebate) appendContext(full, NeutralDebate.buildContext(ctx));
+        if (enableObserver) appendContext(full, Observer.buildContext(ctx));
+        appendContext(full, CatalystHunter.buildContext(ctx));
+        return full.toString();
+    }
+
+    private static void appendContext(StringBuilder sb, String text) {
+        if (text != null && !text.isBlank()) sb.append(text).append("\n");
+    }
+
+    private static void appendSection(StringBuilder sb, String title, String body) {
+        if (body == null || body.isBlank()) return;
+        sb.append("=== ").append(title).append(" ===\n").append(body).append("\n\n");
     }
 
     // ── Task resolution ─────────────────────────────────────────
 
     private TaskComponent resolveTask(String name) {
-        return switch (name) {
-            case "collect"          -> this::collectData;
-            case MarketAnalyst.ROLE       -> (c, n) -> marketAnalyst.analyze(c);
-            case FundamentalsAnalyst.ROLE -> (c, n) -> fundamentalsAnalyst.analyze(c);
-            case SentimentAnalyst.ROLE    -> (c, n) -> sentimentAnalyst.analyze(c);
-            case NewsAnalyst.ROLE         -> (c, n) -> newsAnalyst.analyze(c);
-            case PolicyAnalyst.ROLE       -> (c, n) -> policyAnalyst.analyze(c);
-            case LockupAnalyst.ROLE       -> (c, n) -> lockupAnalyst.analyze(c);
-            case HotMoneyAnalyst.ROLE     -> (c, n) -> hotMoneyAnalyst.analyze(c);
-            case "quality_gate"      -> this::qualityGate;
-            case "assumptions"      -> (c, n) -> assumptionExtractor.extract(c);
-            case "manager"          -> (c, n) -> { researchManager.synthesize(c); };
-            case "catalyst"         -> (c, n) -> catalystHunter.hunt(c);
-            case "plan"             -> this::makePlan;
-            case "trader"           -> this::trade;
-            case "pm"               -> this::finalDecide;
-            case "neutral_debate"   -> (c, n) -> neutralDebate.evaluate(c, debateRounds);
-            case "observer"        -> (c, n) -> observer.observe(c, debateRounds);
-            // Debate nodes delegated to BullBearDebate
-            default -> {
-                if (name.startsWith("bull-")) {
-                    int round = Integer.parseInt(name.substring(5));
-                    yield (c, n) -> debateManager.runDebateRound("bull", round, c);
-                } else if (name.startsWith("bear-")) {
-                    int round = Integer.parseInt(name.substring(5));
-                    yield (c, n) -> debateManager.runDebateRound("bear", round, c);
-                } else if (name.startsWith("risk-agg-")) {
-                    int round = Integer.parseInt(name.substring(9));
-                    yield (c, n) -> riskDebate.runRound("aggressive", round, c);
-                } else if (name.startsWith("risk-con-")) {
-                    int round = Integer.parseInt(name.substring(9));
-                    yield (c, n) -> riskDebate.runRound("conservative", round, c);
-                } else if (name.startsWith("risk-neu-")) {
-                    int round = Integer.parseInt(name.substring(9));
-                    yield (c, n) -> riskDebate.runRound("neutral", round, c);
-                }
-                yield null;
-            }
-        };
+        TaskComponent task = taskRegistry.get(name);
+        if (task != null) return task;
+
+        if (name.startsWith("bull-")) {
+            int round = Integer.parseInt(name.substring(5));
+            return (c, n) -> debateManager.runDebateRound("bull", round, c);
+        }
+        if (name.startsWith("bear-")) {
+            int round = Integer.parseInt(name.substring(5));
+            return (c, n) -> debateManager.runDebateRound("bear", round, c);
+        }
+        if (name.startsWith("risk-agg-")) {
+            int round = Integer.parseInt(name.substring(9));
+            return (c, n) -> riskDebate.runRound("aggressive", round, c);
+        }
+        if (name.startsWith("risk-con-")) {
+            int round = Integer.parseInt(name.substring(9));
+            return (c, n) -> riskDebate.runRound("conservative", round, c);
+        }
+        if (name.startsWith("risk-neu-")) {
+            int round = Integer.parseInt(name.substring(9));
+            return (c, n) -> riskDebate.runRound("neutral", round, c);
+        }
+        return null;
     }
 
     // ── SSE emit (for remaining nodes: debate, plan, trader, pm, qualityGate) ──
@@ -749,6 +805,8 @@ public final class AnalyseGraph {
         "unable to fetch", "工具调用失败", "无分析", "分析失败", "暂不可用"
     );
 
+    private record QualityGateSnapshot(String summary, int failCount, int totalChars) {}
+
     /** Generate LLM reflection on a past decision given the actual outcome. */
     private String generateReflection(DiagnosisMemory.PastEntry e,
                                        double raw, double alpha, int days,
@@ -900,58 +958,11 @@ public final class AnalyseGraph {
         Market market = ctx.getAs(KEY.MARKET);
         String code = ctx.getAs(KEY.CODE);
         LOG.info("PM final decision starting for {}@{}", code, market);
-        // Collect ALL inputs
-        StringBuilder full = new StringBuilder();
-        // Latest price from technical summary
-        var pmTs = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
-        if (pmTs != null)
-            full.append("=== 当前行情 ===\n最新收盘: ").append(pmTs.latestClose())
-                .append(" | 5日涨跌: ").append(pmTs.chg5d()).append("%")
-                .append(" | 60日最高: ").append(pmTs.high60d())
-                .append(" | 60日最低: ").append(pmTs.low60d()).append("\n\n");
-
-        full.append("=== 风险量化指标 ===\n")
-            .append(ctx.<String>getOrDefault(KEY.RISK_METRICS, "")).append("\n");
-        full.append("=== 投资论点 ===\n").append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
-        // Per-stock decision memory: what did I decide last time, what happened?
-        if (memory != null) {
-            String lastDecision = memory.getPastContextForPrompt(code);
-            if (!lastDecision.isBlank()) full.append(lastDecision).append("\n\n");
-            String pastCtx = memory.getPastContextFull(code);
-            if (!pastCtx.isBlank()) full.append(pastCtx).append("\n\n");
-            String calCtx = memory.getCalibrationContext(code);
-            if (!calCtx.isBlank()) full.append(calCtx).append("\n\n");
-        }
-        full.append("=== 投资计划 ===\n").append(ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "")).append("\n\n");
-        full.append("=== 交易方案 ===\n").append(ctx.<String>getOrDefault(KEY.TRADING_PLAN, "")).append("\n\n");
-        full.append(DebateSummarizer.summarizeRisk(ctx, riskRounds)).append("\n");
-        full.append(DebateSummarizer.summarizeDebate(ctx, debateRounds)).append("\n");
-        // Inject assumption assessment
-        String asCtx = AssumptionExtractor.buildContext(ctx);
-        if (!asCtx.isBlank())
-            full.append(asCtx).append("\n");
-        // Inject neutral debate assessment if available
-        if (enableNeutralDebate) {
-            String neutralCtx = NeutralDebate.buildContext(ctx);
-            if (!neutralCtx.isBlank())
-                full.append(neutralCtx).append("\n");
-        }
-        // Inject observer and catalyst if enabled
-        if (enableObserver) {
-            String obsCtx = Observer.buildContext(ctx);
-            if (!obsCtx.isBlank())
-                full.append(obsCtx).append("\n");
-        }
-        String catCtx = CatalystHunter.buildContext(ctx);
-        if (!catCtx.isBlank())
-            full.append(catCtx).append("\n");
-        String philCtxPM = ctx.<String>getOrDefault("philosophyContext", philosophy.toContext());
         try {
-            String pmInput = philCtxPM + "\n\n" + full.toString();
+            String pmInput = philosophy.toContext() + "\n\n" + buildFinalDecisionInput(ctx);
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
-            JsonObject d = deepLlm.chatStructured(
-                pmPrompt(market), pmInput);
+            JsonObject d = deepLlm.chatStructured(pmPrompt(market), pmInput);
             String dec = NodeEmitter.nv(d, KEY.DECISION, "HOLD").toUpperCase();
             String reason = NodeEmitter.nv(d, KEY.REASONING, "");
             ctx.put(KEY.DECISION, dec);
@@ -987,12 +998,27 @@ public final class AnalyseGraph {
         long t0 = System.currentTimeMillis();
         emit(ctx, "quality_gate", "start", "");
         try {
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
-        LOG.info("Quality gate running for {}@{}", code, market);
+            String code = ctx.getAs(KEY.CODE);
+            Market market = ctx.getAs(KEY.MARKET);
+            LOG.info("Quality gate running for {}@{}", code, market);
 
-        var analysts = AnalystRegistry.ALL;
+            var snapshot = assessQualityGate(ctx, AnalystRegistry.ALL, code);
+            ctx.put(KEY.DATA_QUALITY_SUMMARY, snapshot.summary());
+        NodeOutput.put(ctx, "quality_gate",
+                (7 - snapshot.failCount()) + "/7 通过, " + snapshot.totalChars() + " chars",
+                snapshot.failCount() == 0 ? "bullish" : snapshot.failCount() <= 2 ? "neutral" : "bearish");
+            if (snapshot.failCount() > 0) ctx.put(KEY.QUALITY_FAILURES, snapshot.failCount());
+            long elapsed = System.currentTimeMillis() - t0;
+            LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
+            emit(ctx, "quality_gate", "done", "");
+        } catch (Exception e) {
+            LOG.error("Quality gate failed: {}", e.getMessage(), e);
+            NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
+            emit(ctx, "quality_gate", "error", e.getMessage());
+        }
+    }
 
+    private QualityGateSnapshot assessQualityGate(FlowContext ctx, List<AnalystRegistry.Entry> analysts, String code) {
         StringBuilder hardSummary = new StringBuilder();
         int failCount = 0;
         int totalChars = 0;
@@ -1003,9 +1029,7 @@ public final class AnalyseGraph {
             int len = reportText.length();
             totalChars += len;
 
-            // Hard check 1: length
             boolean tooShort = len < MIN_REPORT_LENGTH;
-            // Hard check 2: failure markers
             int markers = 0;
             for (String m : FAILURE_MARKERS) {
                 if (reportText.contains(m)) markers++;
@@ -1028,21 +1052,8 @@ public final class AnalyseGraph {
         String summary = "## 数据质量门控\n\n"
             + "**标的**: " + code + "\n\n"
             + "### 硬检查\n" + hardSummary + "\n"
-                + (failCount >= 4 ? "(跳过LLM复审 — " + failCount + "/7 报告未通过硬检查)\n" : "");
-
-        ctx.put(KEY.DATA_QUALITY_SUMMARY, summary);
-        NodeOutput.put(ctx, "quality_gate",
-            (7 - failCount) + "/7 通过, " + totalChars + " chars",
-            failCount == 0 ? "bullish" : failCount <= 2 ? "neutral" : "bearish");
-        if (failCount > 0) ctx.put(KEY.QUALITY_FAILURES, failCount);
-        long elapsed = System.currentTimeMillis() - t0;
-        LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - failCount, totalChars, elapsed);
-        emit(ctx, "quality_gate", "done", "");
-        } catch (Exception e) {
-            LOG.error("Quality gate failed: {}", e.getMessage(), e);
-            NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
-            emit(ctx, "quality_gate", "error", e.getMessage());
-        }
+            + (failCount >= 4 ? "(跳过LLM复审 — " + failCount + "/7 报告未通过硬检查)\n" : "");
+        return new QualityGateSnapshot(summary, failCount, totalChars);
     }
 
     private void makePlan(FlowContext ctx, Node node) {
@@ -1051,47 +1062,10 @@ public final class AnalyseGraph {
         LOG.info("Investment plan starting for {}", code);
         emit(ctx, "plan", "start", "");
         Market market = ctx.getAs(KEY.MARKET);
-        var ts = ctx.<com.jujin.agent.data.indicator.TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
-        var priceCtx = new StringBuilder();
-        if (ts != null) {
-            priceCtx.append("=== 实时行情(基于此价格制定计划!) ===\n");
-            priceCtx.append("当前价格: ").append(ts.latestClose()).append("\n");
-            priceCtx.append("60日最高: ").append(ts.high60d()).append(" | 60日最低: ").append(ts.low60d()).append("\n");
-            priceCtx.append("20日均价: ").append(ts.ma20()).append(" | 最近成交量: ").append(ts.latestVolume()).append("\n");
-            priceCtx.append("RSI(14): ").append(ts.rsi14()).append("\n");
-            priceCtx.append("近期支撑: ").append(ts.support()).append(" | 近期阻力: ").append(ts.resistance()).append("\n\n");
-        }
-        StringBuilder debate = new StringBuilder();
-        debate.append(priceCtx);
-        debate.append("投资论点:\n").append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
-        debate.append("=== 多轮辩论 ===\n");
-        for (int r = 0; r < debateRounds; r++) {
-            String ba = ctx.getAs("bull-" + r + "-argument");
-            String bea = ctx.getAs("bear-" + r + "-argument");
-            debate.append("\n第").append(r + 1).append("轮:\n");
-            debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
-            debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
-        }
-        String asCtx = AssumptionExtractor.buildContext(ctx);
-        if (!asCtx.isBlank())
-            debate.append("\n").append(asCtx).append("\n");
-        if (enableNeutralDebate) {
-            String neutralCtx = NeutralDebate.buildContext(ctx);
-            if (!neutralCtx.isBlank())
-                debate.append("\n").append(neutralCtx).append("\n");
-        }
-        if (enableObserver) {
-            String obsCtx = Observer.buildContext(ctx);
-            if (!obsCtx.isBlank())
-                debate.append("\n").append(obsCtx).append("\n");
-        }
-        String catCtx = CatalystHunter.buildContext(ctx);
-        if (!catCtx.isBlank())
-            debate.append("\n").append(catCtx).append("\n");
-        String philCtx = ctx.<String>getOrDefault("philosophyContext", philosophy.toContext());
+        String debate = buildPlanContext(ctx);
         try {
             JsonObject plan = deepLlm.chatStructured(
-                planPrompt(market), philCtx + "\n\n" + debate.toString());
+                planPrompt(market), philosophy.toContext() + "\n\n" + debate);
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeEmitter.nv(plan, "plan", "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);
@@ -1119,8 +1093,7 @@ public final class AnalyseGraph {
         LOG.info("Trader starting for {}", code);
         emit(ctx, "trader", "start", "");
         Market market = ctx.getAs(KEY.MARKET);
-        String planCtx = ctx.getAs(KEY.INVESTMENT_PLAN);
-        if (planCtx == null) planCtx = ctx.getAs(KEY.THESIS);
+        String planCtx = buildTraderInput(ctx);
         try {
             JsonObject tr = fastLlm.chatStructured(traderPrompt(market), planCtx);
             if (tr == null) throw new Exception("LLM returned null");

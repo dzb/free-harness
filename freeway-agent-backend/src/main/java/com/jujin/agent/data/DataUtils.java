@@ -56,9 +56,24 @@ public final class DataUtils {
 
     /** Parse int query parameter with default. */
     public static int intParam(HttpContext ctx, String name, int def) {
-        String v = ctx.queryParam(name);
+        String v = queryParam(ctx, name);
         if (v == null || v.isBlank()) return def;
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return def; }
+    }
+
+    /** Read a query parameter as a nullable string. */
+    public static String queryParam(HttpContext ctx, String name) {
+        return ctx.queryParam(name).orElse(null);
+    }
+
+    /** Read a query parameter with a default value. */
+    public static String queryParam(HttpContext ctx, String name, String def) {
+        return ctx.queryParam(name).filter(v -> !v.isBlank()).orElse(def);
+    }
+
+    /** Read a path variable as a nullable string. */
+    public static String pathVar(HttpContext ctx, String name) {
+        return ctx.pathVar(name).orElse(null);
     }
 
     // ── Shared formatting ─────────────────────────────

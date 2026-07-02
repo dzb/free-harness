@@ -1,0 +1,72 @@
+package com.jujin.agent.analysis.handler;
+
+import com.jujin.agent.analysis.*;
+import com.jujin.agent.data.Market;
+import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.http.sse.SseEmitter;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import static com.jujin.agent.data.DataUtils.pathVar;
+
+/**
+ * US/HK diagnosis routes.
+ */
+public final class AnalysisMarketHandlers {
+
+    private AnalysisMarketHandlers() {}
+
+    public static final class UsDiagnoseStream implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final DiagnosisStore store;
+        public UsDiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+            this.graph = graph; this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try (SseEmitter emitter = ctx.sse()) {
+                var result = AnalysisDiagnosisSupport.streamDiagnosis(graph, ctx, Market.US, emitter);
+                store.save(result, Market.US);
+            }
+        }
+    }
+
+    public static final class HkDiagnoseStream implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final DiagnosisStore store;
+        public HkDiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+            this.graph = graph; this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try (SseEmitter emitter = ctx.sse()) {
+                var result = AnalysisDiagnosisSupport.streamDiagnosis(graph, ctx, Market.HK, emitter);
+                store.save(result, Market.HK);
+            }
+        }
+    }
+
+    public static final class UsDiagnose implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final DiagnosisStore store;
+        public UsDiagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+            this.graph = graph; this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var result = AnalysisDiagnosisSupport.runDiagnosis(graph, ctx, Market.US);
+            store.save(result, Market.US);
+            ctx.sendJson(200, result);
+        }
+    }
+
+    public static final class HkDiagnose implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final DiagnosisStore store;
+        public HkDiagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+            this.graph = graph; this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var result = AnalysisDiagnosisSupport.runDiagnosis(graph, ctx, Market.HK);
+            store.save(result, Market.HK);
+            ctx.sendJson(200, result);
+        }
+    }
+}

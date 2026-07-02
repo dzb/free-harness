@@ -60,9 +60,12 @@ public class LlmClient {
             var toolCalls = extractToolCalls(resp);
             if (toolCalls.isEmpty()) {
                 String content = resp.getString("content");
-                if (content != null && !content.isBlank())
-                    return parseJsonSafely(content);
-                break; // no content, no tools — give up this path
+                if (content != null && !content.isBlank()) {
+                    JsonObject r = parseJsonSafely(content);
+                    if (!r.isEmpty()) return r;
+                    return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
+                }
+                break;
             }
             var asstMsg = new LinkedHashMap<String, Object>();
             asstMsg.put("role", "assistant");
@@ -75,14 +78,19 @@ public class LlmClient {
                 messages.add(Map.of("role", "tool", "tool_call_id", tc.id(), "content", result != null ? result : ""));
             }
         }
-        // Finalize: NO response_format when conversation has tool_calls history
-        // (json_object is incompatible with tool_calls in OpenAI protocol)
+        // Finalize: no response_format (incompatible with tool_calls)
         messages.add(Map.of("role", "user", "content",
-            "Provide your final analysis as valid JSON now. No more tool calls."));
+            "Now respond directly to the user. If you called tools, summarize the result. Keep it brief and in Chinese."));
         var body = buildBodyFinal(messages);
         var resp = callRaw(body);
         String content = resp.getString("content");
-        return content != null ? parseJsonSafely(content) : JsonUtils.parseObject("{}");
+        if (content == null) return JsonUtils.parseObject("{}");
+        JsonObject r = parseJsonSafely(content);
+        // Wrap plain-text responses (not JSON) in {"reply":"..."}
+        if (r.isEmpty() && !content.isBlank()) {
+            return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
+        }
+        return r;
     }
 
     private JsonObject call(String body) throws IOException, InterruptedException {

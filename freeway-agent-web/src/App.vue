@@ -18,8 +18,11 @@
               @keyup.enter="runDiagnosis(diagCode)" />
             <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:60px" />
             <NSelect v-model:value="diagPhil" :options="philOptions" size="tiny" style="width:80px" />
-            <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" :disabled="store.diagLoading" size="small" type="primary">
+            <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" :disabled="store.diagLoading || chatMode" size="small" type="primary">
               诊股
+            </NButton>
+            <NButton @click="chatMode = !chatMode" :type="chatMode ? 'warning' : 'default'" size="small" secondary>
+              {{ chatMode ? '← 返回' : '对话' }}
             </NButton>
             <NButton @click="refresh" :loading="store.loading" size="small">刷新</NButton>
             <NButton @click="collect" size="small" secondary v-if="store.activeMarket==='CN'">采集</NButton>
@@ -73,7 +76,13 @@
 
           <!-- Right: Detail panel -->
           <div class="right-panel">
+            <!-- ====== Chat mode ====== -->
+            <template v-if="chatMode">
+              <ChatView />
+            </template>
+
             <!-- ====== Diagnosis ====== -->
+            <template v-else>
             <template v-if="store.diagLoading || store.diagnosis">
               <!-- Progress (collapsible after done) -->
               <NCard v-if="store.diagLoading || showDiag" size="small" class="card-diagnosis">
@@ -264,6 +273,7 @@
                 <NEmpty description="点击左侧股票查看 K 线，或输入代码点击「诊股」获取 AI 分析" />
               </NCard>
             </template>
+            </template> <!-- end v-else for chatMode -->
           </div>
         </div>
       </NLayoutContent>
@@ -278,6 +288,7 @@ import { darkTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCollapseItem, NTabs, NTab, NEmpty, NSelect, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from './components/KLineChart.vue'
+import ChatView from './components/ChatView.vue'
 import { useMarketStore } from './stores/market'
 import type { Market } from './stores/market'
 
@@ -289,9 +300,10 @@ store.$subscribe((_m, s) => {
     notifications.value = s.notifications.slice(0, 5)
   }
 })
+const chatMode = ref(false)
 const diagCode = ref('600519')
 const diagMode = ref("full")
-const diagModeOptions = [{label:"深",value:"full"},{label:"中",value:"medium"},{label:"浅",value:"light"}]
+const diagModeOptions = [{label:"深",value:"full"},{label:"浅",value:"light"}]
 const diagPhil = ref("valueContrarian")
 const philOptions = [
   {label:"价投",value:"valueContrarian"},{label:"趋势",value:"momentum"},

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.jujin.agent.data.NewsClientTest" time="0.2" tests="6" errors="0" skipped="0" failures="0">
+  <properties>
+    <property name="java.specification.version" value="25"/>
+    <property name="sun.jnu.encoding" value="UTF-8"/>
+    <property name="java.class.path" value="/Users/apple/Projects/freeway-agent/freeway-agent-backend/target/test-classes:/Users/apple/Projects/freeway-agent/freeway-agent-backend/target/classes:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-ioc/1.3.1-SNAPSHOT/freeway-ioc-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-http/1.3.1-SNAPSHOT/freeway-http-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-commons/1.3.1-SNAPSHOT/freeway-commons-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-boot/1.3.1-SNAPSHOT/freeway-boot-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-flow/1.3.1-SNAPSHOT/freeway-flow-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar:/Users/apple/.m2/repository/ch/qos/logback/logback-classic/1.3.16/logback-classic-1.3.16.jar:/Users/apple/.m2/repository/ch/qos/logback/logback-core/1.3.16/logback-core-1.3.16.jar:/Users/apple/.m2/repository/com/belerweb/pinyin4j/2.5.1/pinyin4j-2.5.1.jar:/Users/apple/.m2/repository/org/junit/jupiter/junit-jupiter/5.12.0/junit-jupiter-5.12.0.jar:/Users/apple/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.12.0/junit-jupiter-api-5.12.0.jar:/Users/apple/.m2/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/apple/.m2/repository/org/junit/platform/junit-platform-commons/1.12.0/junit-platform-commons-1.12.0.jar:/Users/apple/.m2/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/apple/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.12.0/junit-jupiter-params-5.12.0.jar:/Users/apple/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.12.0/junit-jupiter-engine-5.12.0.jar:/Users/apple/.m2/repository/org/junit/platform/junit-platform-engine/1.12.0/junit-platform-engine-1.12.0.jar:"/>
+    <property name="java.vm.vendor" value="Eclipse Adoptium"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="java.vendor.url" value="https://adoptium.net/"/>
+    <property name="user.timezone" value="Asia/Shanghai"/>
+    <property name="os.name" value="Mac OS X"/>
+    <property name="java.vm.specification.version" value="25"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="CN"/>
+    <property name="sun.boot.library.path" value="/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home/lib"/>
+    <property name="sun.java.command" value="/Users/apple/Projects/freeway-agent/freeway-agent-backend/target/surefire/surefirebooter-20260702180244218_3.jar /Users/apple/Projects/freeway-agent/freeway-agent-backend/target/surefire 2026-07-02T18-02-44_149-jvmRun1 surefire-20260702180244218_1tmp surefire_0-20260702180244218_2tmp"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="test" value="TickerNormalizerTest,NewsClientTest"/>
+    <property name="surefire.test.class.path" value="/Users/apple/Projects/freeway-agent/freeway-agent-backend/target/test-classes:/Users/apple/Projects/freeway-agent/freeway-agent-backend/target/classes:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-ioc/1.3.1-SNAPSHOT/freeway-ioc-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-http/1.3.1-SNAPSHOT/freeway-http-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-commons/1.3.1-SNAPSHOT/freeway-commons-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-boot/1.3.1-SNAPSHOT/freeway-boot-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/com/jujin8/freeway/freeway-flow/1.3.1-SNAPSHOT/freeway-flow-1.3.1-SNAPSHOT.jar:/Users/apple/.m2/repository/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar:/Users/apple/.m2/repository/ch/qos/logback/logback-classic/1.3.16/logback-classic-1.3.16.jar:/Users/apple/.m2/repository/ch/qos/logback/logback-core/1.3.16/logback-core-1.3.16.jar:/Users/apple/.m2/repository/com/belerweb/pinyin4j/2.5.1/pinyin4j-2.5.1.jar:/Users/apple/.m2/repository/org/junit/jupiter/junit-jupiter/5.12.0/junit-jupiter-5.12.0.jar:/Users/apple/.m2/repository/org/junit/jupiter/junit-jupiter-api/5.12.0/junit-jupiter-api-5.12.0.jar:/Users/apple/.m2/repository/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar:/Users/apple/.m2/repository/org/junit/platform/junit-platform-commons/1.12.0/junit-platform-commons-1.12.0.jar:/Users/apple/.m2/repository/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar:/Users/apple/.m2/repository/org/junit/jupiter/junit-jupiter-params/5.12.0/junit-jupiter-params-5.12.0.jar:/Users/apple/.m2/repository/org/junit/jupiter/junit-jupiter-engine/5.12.0/junit-jupiter-engine-5.12.0.jar:/Users/apple/.m2/repository/org/junit/platform/junit-platform-engine/1.12.0/junit-platform-engine-1.12.0.jar:"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="/Users/apple"/>
+    <property name="user.language" value="zh"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.version.date" value="2026-04-21"/>
+    <property name="java.home" value="/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home"/>
+    <property name="file.separator" value="/"/>
+    <property name="basedir" value="/Users/apple/Projects/freeway-agent/freeway-agent-backend"/>
+    <property name="java.vm.compressedOopsMode" value="Zero based"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="apple.awt.application.name" value="ForkedBooter"/>
+    <property name="surefire.real.class.path" value="/Users/apple/Projects/freeway-agent/freeway-agent-backend/target/surefire/surefirebooter-20260702180244218_3.jar"/>
+    <property name="user.script" value="Hans"/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="java.runtime.version" value="25.0.3+9-LTS"/>
+    <property name="user.name" value="apple"/>
+    <property name="stdout.encoding" value="UTF-8"/>
+    <property name="path.separator" value=":"/>
+    <property name="os.version" value="26.5.1"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="java.vendor.version" value="Temurin-25.0.3+9"/>
+    <property name="localRepository" value="/Users/apple/.m2/repository"/>
+    <property name="java.vendor.url.bug" value="https://github.com/adoptium/adoptium-support/issues"/>
+    <property name="java.io.tmpdir" value="/var/folders/kq/dz44fm994nz94zw2dfqnz_g00000gn/T/"/>
+    <property name="java.version" value="25.0.3"/>
+    <property name="user.dir" value="/Users/apple/Projects/freeway-agent/freeway-agent-backend"/>
+    <property name="os.arch" value="aarch64"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="native.encoding" value="UTF-8"/>
+    <property name="java.library.path" value="/Users/apple/Library/Java/Extensions:/Library/Java/Extensions:/Network/Library/Java/Extensions:/System/Library/Java/Extensions:/usr/lib/java:."/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="UTF-8"/>
+    <property name="java.vendor" value="Eclipse Adoptium"/>
+    <property name="java.vm.version" value="25.0.3+9-LTS"/>
+    <property name="stdin.encoding" value="UTF-8"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeBig"/>
+    <property name="java.class.version" value="69.0"/>
+  </properties>
+  <testcase name="fetchesCNStockNews" classname="com.jujin.agent.data.NewsClientTest" time="0.177">
+    <system-out><![CDATA[CN news articles: 0
+]]></system-out>
+    <system-err><![CDATA[SLF4J(W): Class path contains multiple SLF4J providers.
+SLF4J(W): Found provider [com.jujin.freeway.commons.logging.JULLoggerServiceProvider@37afeb11]
+SLF4J(W): Found provider [ch.qos.logback.classic.spi.LogbackServiceProvider@515aebb0]
+SLF4J(W): See https://www.slf4j.org/codes.html#multiple_bindings for an explanation.
+SLF4J(I): Actual provider is of type [com.jujin.freeway.commons.logging.JULLoggerServiceProvider@37afeb11]
+]]></system-err>
+  </testcase>
+  <testcase name="fetchesHKStockNews" classname="com.jujin.agent.data.NewsClientTest" time="0.001">
+    <system-out><![CDATA[HK news articles: 0
+]]></system-out>
+  </testcase>
+  <testcase name="handlesNullArticles" classname="com.jujin.agent.data.NewsClientTest" time="0.0"/>
+  <testcase name="fetchesUSStockNews" classname="com.jujin.agent.data.NewsClientTest" time="0.001">
+    <system-out><![CDATA[US news articles: 0
+]]></system-out>
+  </testcase>
+  <testcase name="handlesEmptyArticles" classname="com.jujin.agent.data.NewsClientTest" time="0.0">
+    <system-out><![CDATA[Empty articles text: 暂无相关新闻。
+]]></system-out>
+  </testcase>
+  <testcase name="formatArticlesReturnsText" classname="com.jujin.agent.data.NewsClientTest" time="0.006">
+    <system-out><![CDATA[Formatted text:
+近期相关新闻（来源: 东方财富/雅虎财经）:
+1. [测试来源] 2026-07-02 测试标题
+   测试摘要内容
+
+]]></system-out>
+  </testcase>
+</testsuite>

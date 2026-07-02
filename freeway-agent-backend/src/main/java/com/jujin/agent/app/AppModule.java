@@ -24,9 +24,9 @@ public final class AppModule implements ModuleEx {
 
         // ── User profile ─────────────────────────────────────
         b.bind(ProfileStore.class).to(ProfileStore.class);
-        var pr = b.contribute(Route.class);
-        pr.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
-        pr.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
+        var routes = b.contribute(Route.class);
+        routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
+        routes.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
 
         // ── SSE event stream ────────────────────────────────
         b.contribute(Route.class)

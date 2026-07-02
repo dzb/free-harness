@@ -1,8 +1,11 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analysis.handler.AnalysisHandlers;
-import com.jujin.agent.analysis.handler.AnalysisHandlers2;
+import com.jujin.agent.analysis.handler.*;
+import com.jujin.agent.chat.ChatAgent;
+import com.jujin.agent.chat.ChatMemory;
+import com.jujin.agent.chat.handler.ChatHandler;
 import com.jujin.agent.data.*;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -34,7 +37,8 @@ public final class AnalysisModule implements ModuleEx {
         boolean ready = ConfigStore.resolveApiKey() != null;
 
         // ── Metrics (always available, no dependencies) ──────
-        b.contribute(Route.class).add(Route.get("/api/metrics", ctx -> {
+        var routes = b.contribute(Route.class);
+        routes.add(Route.get("/api/metrics", ctx -> {
             var m = new LinkedHashMap<String, Object>();
             m.put("markets", "CN,US,HK");
             m.put("llm", ready ? "configured" : "disabled");
@@ -47,17 +51,28 @@ public final class AnalysisModule implements ModuleEx {
             for (var p : List.of("/api/analysis/{code}", "/api/us/analysis/{ticker}",
                     "/api/hk/analysis/{code}", "/api/analysis/{code}/stream",
                     "/api/us/analysis/{ticker}/stream", "/api/hk/analysis/{code}/stream"))
-                b.contribute(Route.class).add(Route.get(p, ctx -> ctx.sendJson(503, help)));
+                routes.add(Route.get(p, ctx -> ctx.sendJson(503, help)));
             return;
         }
 
         // ── IoC bindings ─────────────────────────────────────
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
+        b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
+        b.bind(SearchRouter.class).to(c -> new SearchRouter(
+            c.get(NewsClient.class), new XueqiuClient()));
+        b.bind(ChatMemory.class).to(ChatMemory.class);
+        b.bind(ChatAgent.class).to(c -> new ChatAgent(
+            c.get(LlmClient.class, "deep"), c.get(AnalyseGraph.class),
+            new BacktestService(c.get(AnalyseGraph.class), c.get(KlineStore.class),
+                c.get(FundamentalsClient.class), c.get(NewsClient.class)),
+            c.get(StockNameIndex.class), c.get(WatchlistStore.class),
+            c.get(PortfolioService.class), c.get(SearchRouter.class),
+            c.get(ChatMemory.class)));
         var apiKey = ConfigStore.resolveApiKey();
         b.bind(LlmClient.class).id("fast").to(c -> new FastLlmClient(apiKey)).primary();
         b.bind(LlmClient.class).id("deep").to(c -> new DeepLlmClient(apiKey));
@@ -68,65 +83,68 @@ public final class AnalysisModule implements ModuleEx {
 
         var r = b.contribute(Route.class);
 
+        // Chat (conversational agent)
+        r.add(Route.get("/api/chat", ChatHandler.ChatStream.class));
+
         // Health
-        r.add(Route.get("/api/analysis/health", AnalysisHandlers.Health.class));
+        r.add(Route.get("/api/analysis/health", AnalysisMetaHandlers.Health.class));
 
         // Search
-        r.add(Route.get("/api/search", AnalysisHandlers.Search.class));
+        r.add(Route.get("/api/search", AnalysisMetaHandlers.Search.class));
 
         // Diagnosis — CN
-        r.add(Route.get("/api/analysis/{code}", AnalysisHandlers.Diagnose.class));
-        r.add(Route.get("/api/analysis/{code}/stream", AnalysisHandlers.DiagnoseStream.class));
-        r.add(Route.get("/api/analysis/{code}/trend", AnalysisHandlers.Trend.class));
-        r.add(Route.get("/api/analysis/{code}/report", AnalysisHandlers.Report.class));
-        r.add(Route.post("/api/analysis/{code}/rerun", AnalysisHandlers2.ReRun.class));
+        r.add(Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class));
+        r.add(Route.get("/api/analysis/{code}/stream", AnalysisCnDiagnosisHandlers.DiagnoseStream.class));
+        r.add(Route.get("/api/analysis/{code}/trend", AnalysisCnTrendHandlers.Trend.class));
+        r.add(Route.get("/api/analysis/{code}/report", AnalysisReportHandlers.Report.class));
+        r.add(Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class));
 
         // Diagnosis — US
-        r.add(Route.get("/api/us/analysis/{ticker}", AnalysisHandlers2.UsDiagnose.class));
-        r.add(Route.get("/api/us/analysis/{ticker}/stream", AnalysisHandlers2.UsDiagnoseStream.class));
+        r.add(Route.get("/api/us/analysis/{ticker}", AnalysisMarketHandlers.UsDiagnose.class));
+        r.add(Route.get("/api/us/analysis/{ticker}/stream", AnalysisMarketHandlers.UsDiagnoseStream.class));
 
         // Diagnosis — HK
-        r.add(Route.get("/api/hk/analysis/{code}", AnalysisHandlers2.HkDiagnose.class));
-        r.add(Route.get("/api/hk/analysis/{code}/stream", AnalysisHandlers2.HkDiagnoseStream.class));
+        r.add(Route.get("/api/hk/analysis/{code}", AnalysisMarketHandlers.HkDiagnose.class));
+        r.add(Route.get("/api/hk/analysis/{code}/stream", AnalysisMarketHandlers.HkDiagnoseStream.class));
 
         // History
-        r.add(Route.get("/api/analysis/{code}/history", AnalysisHandlers.History.class));
-        r.add(Route.get("/api/analysis/history", AnalysisHandlers.HistoryRange.class));
+        r.add(Route.get("/api/analysis/{code}/history", AnalysisHistoryHandlers.History.class));
+        r.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
 
         // Batch / Compare
-        r.add(Route.get("/api/analysis/batch/{market}", AnalysisHandlers2.BatchDiagnose.class));
-        r.add(Route.get("/api/compare", AnalysisHandlers2.Compare.class));
+        r.add(Route.get("/api/analysis/batch/{market}", AnalysisDiagnosisHandlers.BatchDiagnose.class));
+        r.add(Route.get("/api/compare", AnalysisCompareHandlers.Compare.class));
 
         // Backtest
-        r.add(Route.get("/api/backtest/{code}", AnalysisHandlers2.Backtest.class));
-        r.add(Route.get("/api/backtest/batch/{market}", AnalysisHandlers2.BatchBacktest.class));
-        r.add(Route.get("/api/backtest/batch/{market}/csv", AnalysisHandlers2.BatchBacktestCsv.class));
+        r.add(Route.get("/api/backtest/{code}", AnalysisBacktestHandlers.Backtest.class));
+        r.add(Route.get("/api/backtest/batch/{market}", AnalysisBacktestHandlers.BatchBacktest.class));
+        r.add(Route.get("/api/backtest/batch/{market}/csv", AnalysisBacktestHandlers.BatchBacktestCsv.class));
 
         // Portfolio
-        r.add(Route.get("/api/portfolio", AnalysisHandlers2.PortfolioStateRoute.class));
-        r.add(Route.post("/api/portfolio/execute", AnalysisHandlers2.PortfolioExecute.class));
+        r.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
+        r.add(Route.post("/api/portfolio/execute", AnalysisOpsHandlers.PortfolioExecute.class));
 
         // Sentiment / Pulse
-        r.add(Route.get("/api/sentiment/{market}", AnalysisHandlers2.Sentiment.class));
-        r.add(Route.get("/api/pulse/{code}", AnalysisHandlers2.Pulse.class));
+        r.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
+        r.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));
 
         // Watchlist overview
-        r.add(Route.get("/api/watchlist/overview/{market}", AnalysisHandlers2.WatchlistOverview.class));
+        r.add(Route.get("/api/watchlist/overview/{market}", AnalysisOpsHandlers.WatchlistOverview.class));
 
         // Stats / Latest
-        r.add(Route.get("/api/analysis/stats", AnalysisHandlers2.Stats.class));
-        r.add(Route.get("/api/analysis/latest", AnalysisHandlers2.Latest.class));
+        r.add(Route.get("/api/analysis/stats", AnalysisSystemHandlers.Stats.class));
+        r.add(Route.get("/api/analysis/latest", AnalysisSystemHandlers.Latest.class));
 
         // DAG / DataFeed / Health
-        r.add(Route.get("/api/dag", AnalysisHandlers2.Dag.class));
-        r.add(Route.get("/api/datafeed", AnalysisHandlers2.DataFeedInfo.class));
-        r.add(Route.get("/api/health/all", AnalysisHandlers2.FullHealth.class));
+        r.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
+        r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
+        r.add(Route.get("/api/health/all", AnalysisSystemHandlers.FullHealth.class));
 
         // Memory API
-        r.add(Route.get("/api/memory", AnalysisHandlers2.MemoryList.class));
-        r.add(Route.get("/api/memory/{code}", AnalysisHandlers2.MemoryGet.class));
-        r.add(Route.post("/api/memory/{code}/reflect", AnalysisHandlers2.MemoryReflect.class));
-        r.add(Route.delete("/api/memory/{code}", AnalysisHandlers2.MemoryDelete.class));
+        r.add(Route.get("/api/memory", AnalysisMemoryHandlers.MemoryList.class));
+        r.add(Route.get("/api/memory/{code}", AnalysisMemoryHandlers.MemoryGet.class));
+        r.add(Route.post("/api/memory/{code}/reflect", AnalysisMemoryHandlers.MemoryReflect.class));
+        r.add(Route.delete("/api/memory/{code}", AnalysisMemoryHandlers.MemoryDelete.class));
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks

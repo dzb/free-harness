@@ -109,7 +109,8 @@ public final class BullBearDebate {
         sb.append("=== 7份原始分析师报告 ===\n");
         for (var a : ANALYSTS) {
             sb.append("### ").append(a.label()).append("分析师 ###\n");
-            sb.append(ctx.<String>getOrDefault(NodeOutput.output(ctx, a.role()), "无")).append("\n\n");
+            String report = NodeOutput.output(ctx, a.role());
+            sb.append(report != null ? report : "无").append("\n\n");
         }
         return sb.toString();
     }

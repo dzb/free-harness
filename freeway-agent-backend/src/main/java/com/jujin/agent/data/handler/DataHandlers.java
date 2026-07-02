@@ -15,6 +15,8 @@ import java.time.LocalDate;
 import java.util.*;
 
 import static com.jujin.agent.data.DataUtils.intParam;
+import static com.jujin.agent.data.DataUtils.pathVar;
+import static com.jujin.agent.data.DataUtils.queryParam;
 
 /**
  * Route handlers for DataModule. Each handler is a RouteHandler inner class
@@ -30,7 +32,7 @@ public final class DataHandlers {
         private final QuoteService svc;
         public CnQuote(@Inject QuoteService svc) { this.svc = svc; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            ctx.sendJson(200, svc.snapshot(ctx.pathVar("code")));
+            ctx.sendJson(200, svc.snapshot(pathVar(ctx, "code")));
         }
     }
 
@@ -38,7 +40,7 @@ public final class DataHandlers {
         private final QuoteService svc;
         public CnBatchQuote(@Inject QuoteService svc) { this.svc = svc; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String raw = ctx.queryParam("codes");
+            String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "codes required")); return;
             }
@@ -50,7 +52,7 @@ public final class DataHandlers {
         private final KlineStore repo;
         public CnKLine(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = ctx.pathVar("code");
+            String code = pathVar(ctx, "code");
             int bars = intParam(ctx, "bars", 250);
             ctx.sendJson(200, repo.query(code,
                 LocalDate.now().minusDays(bars), LocalDate.now()));
@@ -61,10 +63,10 @@ public final class DataHandlers {
         private final KlineStore repo;
         public CnIndicator(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = ctx.pathVar("code");
+            String code = pathVar(ctx, "code");
             int days = intParam(ctx, "days", 120);
             var bars = repo.query(code, LocalDate.now().minusDays(days), LocalDate.now());
-            ctx.sendJson(200, IndicatorService.compute(ctx.pathVar("name"), bars));
+            ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), bars));
         }
     }
 
@@ -88,7 +90,7 @@ public final class DataHandlers {
         private final DataCollector col;
         public DataCollect(@Inject DataCollector col) { this.col = col; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = ctx.queryParam("code");
+            String code = queryParam(ctx, "code");
             if (code != null && !code.isBlank()) {
                 int n = col.collectOne(code);
                 ctx.sendJson(200, Map.of("collected", n, "code", code));
@@ -103,7 +105,7 @@ public final class DataHandlers {
         private final KlineStore repo;
         public DataStats(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = ctx.queryParam("code") != null ? ctx.queryParam("code") : "600519";
+            String code = queryParam(ctx, "code", "600519");
             ctx.sendJson(200, Map.of("code", code, "bars", repo.count(code),
                 "storePath", Path.of(System.getProperty("user.home"), ".freeway-agent", "kline").toString()));
         }
@@ -113,7 +115,7 @@ public final class DataHandlers {
         private final KlineStore repo;
         public DataFreshness(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = ctx.queryParam("code") != null ? ctx.queryParam("code") : "600519";
+            String code = queryParam(ctx, "code", "600519");
             var lastDate = repo.latestDate(code);
             boolean fresh = lastDate.map(d ->
                 !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
@@ -135,9 +137,9 @@ public final class DataHandlers {
         private final AlertService alerts;
         public AlertsAdd(@Inject AlertService alerts) { this.alerts = alerts; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = ctx.queryParam("code");
-            String target = ctx.queryParam("target");
-            String dir = ctx.queryParam("direction");
+            String code = queryParam(ctx, "code");
+            String target = queryParam(ctx, "target");
+            String dir = queryParam(ctx, "direction");
             if (code == null || target == null) {
                 ctx.sendJson(400, Map.of("error", "code and target required")); return;
             }
@@ -150,7 +152,7 @@ public final class DataHandlers {
         private final AlertService alerts;
         public AlertsRemove(@Inject AlertService alerts) { this.alerts = alerts; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = ctx.queryParam("code");
+            String code = queryParam(ctx, "code");
             if (code != null) alerts.remove(code);
             ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));
         }
@@ -162,7 +164,7 @@ public final class DataHandlers {
         private final WatchlistStore wl;
         public WatchlistGet(@Inject WatchlistStore wl) { this.wl = wl; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
+            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
             ctx.sendJson(200, Map.of("market", m.name(), "stocks", wl.load(m)));
         }
     }
@@ -171,8 +173,8 @@ public final class DataHandlers {
         private final WatchlistStore wl;
         public WatchlistSave(@Inject WatchlistStore wl) { this.wl = wl; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(ctx.pathVar("market").toUpperCase());
-            String raw = ctx.queryParam("stocks");
+            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            String raw = queryParam(ctx, "stocks");
             if (raw == null || raw.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "stocks required")); return;
             }
@@ -188,7 +190,7 @@ public final class DataHandlers {
         public UsQuote(@Inject UsQuoteClient client) { this.client = client; }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                var q = client.fetch(ctx.pathVar("ticker"));
+                var q = client.fetch(pathVar(ctx, "ticker"));
                 if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
                 ctx.sendJson(200, toMap(q));
             } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
@@ -200,7 +202,7 @@ public final class DataHandlers {
         public UsBatchQuote(@Inject UsQuoteClient client) { this.client = client; }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                String raw = ctx.queryParam("codes");
+                String raw = queryParam(ctx, "codes");
                 if (raw == null || raw.isBlank()) {
                     ctx.sendJson(400, Map.of("error", "codes required")); return;
                 }
@@ -230,7 +232,7 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 int bars = intParam(ctx, "bars", 120);
-                ctx.sendJson(200, toBarList(client.fetch(ctx.pathVar("ticker"), bars)));
+                ctx.sendJson(200, toBarList(client.fetch(pathVar(ctx, "ticker"), bars)));
             } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
         }
     }
@@ -241,8 +243,8 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 int count = intParam(ctx, "bars", 120);
-                var bars = client.fetch(ctx.pathVar("ticker"), count);
-                ctx.sendJson(200, IndicatorService.compute(ctx.pathVar("name"), (List) bars));
+                var bars = client.fetch(pathVar(ctx, "ticker"), count);
+                ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
             } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
         }
     }
@@ -254,7 +256,7 @@ public final class DataHandlers {
         public HkQuote(@Inject HkQuoteClient client) { this.client = client; }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                var q = client.fetch(ctx.pathVar("code"));
+                var q = client.fetch(pathVar(ctx, "code"));
                 if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
                 ctx.sendJson(200, toMap(q));
             } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
@@ -266,7 +268,7 @@ public final class DataHandlers {
         public HkBatchQuote(@Inject HkQuoteClient client) { this.client = client; }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                String raw = ctx.queryParam("codes");
+                String raw = queryParam(ctx, "codes");
                 if (raw == null || raw.isBlank()) {
                     ctx.sendJson(400, Map.of("error", "codes required")); return;
                 }
@@ -295,8 +297,8 @@ public final class DataHandlers {
         public HkKLine(@Inject HkKLineClient client) { this.client = client; }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                String range = ctx.queryParam("range") != null ? ctx.queryParam("range") : "6mo";
-                ctx.sendJson(200, toBarList(client.fetchHk(ctx.pathVar("code"), range)));
+                String range = queryParam(ctx, "range", "6mo");
+                ctx.sendJson(200, toBarList(client.fetchHk(pathVar(ctx, "code"), range)));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
@@ -308,9 +310,9 @@ public final class DataHandlers {
         public HkIndicator(@Inject HkKLineClient client) { this.client = client; }
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                String range = ctx.queryParam("range") != null ? ctx.queryParam("range") : "6mo";
-                var bars = client.fetchHk(ctx.pathVar("code"), range);
-                ctx.sendJson(200, IndicatorService.compute(ctx.pathVar("name"), (List) bars));
+                String range = queryParam(ctx, "range", "6mo");
+                var bars = client.fetchHk(pathVar(ctx, "code"), range);
+                ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
             } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
         }
     }

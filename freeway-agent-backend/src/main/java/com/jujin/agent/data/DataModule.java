@@ -46,7 +46,6 @@ public final class DataModule implements ModuleEx {
         b.bind(UsKLineClient.class).to(UsKLineClient.class);
         b.bind(HkKLineClient.class).to(HkKLineClient.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
-        b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
         b.bind(DataCollector.class).to(c -> new DataCollector(
             c.get(MootdxClient.class), c.get(KlineStore.class),
             new HashSet<>(c.get(WatchlistStore.class).load(Market.CN))));

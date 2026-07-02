@@ -1,0 +1,60 @@
+package com.jujin.agent.analysis.handler;
+
+import com.jujin.agent.analysis.*;
+import com.jujin.agent.data.Market;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.http.sse.SseEmitter;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import static com.jujin.agent.data.DataUtils.pathVar;
+import static com.jujin.agent.data.DataUtils.queryParam;
+
+/**
+ * CN diagnosis routes.
+ */
+public final class AnalysisCnDiagnosisHandlers {
+
+    private AnalysisCnDiagnosisHandlers() {}
+
+    public static final class Diagnose implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final DiagnosisStore store;
+        public Diagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+            this.graph = graph; this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String mode = queryParam(ctx, "mode");
+            String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+            var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN)
+                : graph.diagnose(code, Market.CN);
+            store.save(result, Market.CN);
+            ctx.sendJson(200, result);
+        }
+    }
+
+    public static final class DiagnoseStream implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final DiagnosisStore store;
+        public DiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+            this.graph = graph; this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try (SseEmitter emitter = ctx.sse()) {
+                String mode = queryParam(ctx, "mode");
+                String phil = queryParam(ctx, "philosophy");
+                String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+                DiagnosisEvent.Listener listener = event -> {
+                    synchronized (emitter) {
+                        try { emitter.send(JsonUtils.stringify(AnalysisHandlers.Serialize.eventMap(event))); } catch (Exception ignored) {}
+                    }
+                };
+                DiagnosisResult result;
+                if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, phil);
+                else result = graph.diagnose(code, Market.CN, listener, phil);
+                store.save(result, Market.CN);
+            }
+        }
+    }
+}
