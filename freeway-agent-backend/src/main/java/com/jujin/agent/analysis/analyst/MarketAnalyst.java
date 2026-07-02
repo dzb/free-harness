@@ -2,7 +2,6 @@ package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.KEY;
-import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
@@ -11,47 +10,32 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
-public final class MarketAnalyst implements Analyst {
+public final class MarketAnalyst extends BaseAnalyst {
 
-    private static final Logger LOG = LoggerFactory.getLogger(MarketAnalyst.class);
     public static final String ROLE = "role_market";
     public static final String LABEL = "技术面";
-    private final LlmClient fastLlm;
-    private final DiagnosisMemory memory;
-    private String mySummary;
-    private String mySentiment;
 
     public MarketAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
-        this.fastLlm = fastLlm;
-        this.memory = memory;
+        super(fastLlm, memory);
     }
 
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
-    @Override public String summary() { return mySummary; }
-    @Override public String sentiment() { return mySentiment; }
+
+    @Override protected int maxAttempts() { return 2; }
 
     @Override
-    public void analyze(FlowContext ctx) {
-        long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
-        NodeEmitter emit = new NodeEmitter(ROLE, ctx);
-        LOG.info("Market analyst starting for {}", code);
-        emit.start("");
-
+    @SuppressWarnings("unchecked")
+    protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
         var ws = ctx.<TechnicalSummary.WeeklySummary>getAs(KEY.WEEKLY_SUMMARY);
         var sb = new StringBuilder(
             ts != null ? ts.toPromptContext() : "技术指标数据不足 (<20根K线)");
         if (ws != null) sb.append(ws.toPromptContext());
 
-        @SuppressWarnings("unchecked")
         List<? extends KLineBar> bars = ctx.getAs(KEY.BARS);
         if (bars != null && !bars.isEmpty()) {
             sb.append("\n\n=== 最近10日OHLCV ===\n");
@@ -59,41 +43,16 @@ public final class MarketAnalyst implements Analyst {
             for (int i = start; i < bars.size(); i++)
                 sb.append(bars.get(i).toOhlcvString()).append("\n");
         }
-
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, ROLE);
-            if (!hist.isBlank()) sb.insert(0, hist + "\n\n---\n\n");
-        }
-
-        String context = sb.toString();
-        JsonObject r = runWithRetry(context, market);
-        if (r != null) {
-            this.mySentiment = NodeEmitter.nv(r, "sentiment", "neutral");
-            this.mySummary = NodeEmitter.nv(r, "summary", "无分析");
-        } else {
-            this.mySentiment = "neutral";
-            this.mySummary = "技术分析失败(重试后仍失败)";
-            emit.error("retry exhausted");
-        }
-        NodeOutput.put(ctx, this);
-        long elapsed = System.currentTimeMillis() - t0;
-        LOG.info("Market analyst done for {} ({} ms)", code, elapsed);
-        emit.done();
+        return sb.toString();
     }
 
-    private JsonObject runWithRetry(String context, Market market) {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                return fastLlm.chatStructured(prompt(market), context);
-            } catch (Exception e) {
-                if (attempt == 0) LOG.warn("Market analyst retrying: {}", e.getMessage());
-                else LOG.error("Market analyst failed after retry", e);
-            }
-        }
-        return null;
+    @Override
+    protected JsonObject callLlm(String context, String name, Market market) throws Exception {
+        return fastLlm.chatStructured(prompt(market), context);
     }
 
-    private String prompt(Market m) {
+    @Override
+    protected String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String extra = m == Market.US
             ? "\n- Compare valuation to S&P 500 peers and sector averages"
@@ -114,4 +73,6 @@ public final class MarketAnalyst implements Analyst {
         "summary":"<3-5 sentence analysis in Chinese>"}
         """.formatted(label, extra);
     }
+
+    @Override protected String failMessage() { return "技术分析失败(重试后仍失败)"; }
 }

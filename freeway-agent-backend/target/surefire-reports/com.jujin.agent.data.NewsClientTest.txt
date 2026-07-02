@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: com.jujin.agent.data.NewsClientTest
--------------------------------------------------------------------------------
-Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.200 s -- in com.jujin.agent.data.NewsClientTest

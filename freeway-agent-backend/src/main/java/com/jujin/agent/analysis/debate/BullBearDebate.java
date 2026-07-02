@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis.debate;
 
 import com.jujin.agent.analysis.*;
-import com.jujin.agent.analysis.analyst.NodeEmitter;
+
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -50,9 +50,9 @@ public final class BullBearDebate {
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
         String nodeKey = side + "-" + round;
-        NodeEmitter emit = new NodeEmitter(nodeKey, ctx);
+
         String stance = side.equals("bull") ? "bullish" : "bearish";
-        emit.start("");
+
         LOG.info("Debate {} R{} starting for {}", side, round + 1, code);
 
         String memCtx = "";
@@ -88,16 +88,19 @@ public final class BullBearDebate {
         }
 
         if (r != null) {
-            ctx.put(side + "-" + round + "-argument", NodeEmitter.nv(r, "argument", side + "辩论结果"));
+            ctx.put(side + "-" + round + "-argument", NodeOutput.nv(r, "argument", side + "辩论结果"));
             ctx.put(side + "-" + round + "-sentiment", stance);
-            ctx.put(side + "-" + round + "-summary", NodeEmitter.nv(r, "argument", ""));
-            ctx.put(side + "-" + round + "-conviction", NodeEmitter.nv(r, "conviction", "medium"));
+            ctx.put(side + "-" + round + "-summary", NodeOutput.nv(r, "argument", ""));
+            ctx.put(side + "-" + round + "-conviction", NodeOutput.nv(r, "conviction", "medium"));
+            NodeOutput.put(ctx, nodeKey,
+                NodeOutput.nv(r, "argument", side + "辩论结果"), stance);
             LOG.info("{} debate R{} done for {} ({} ms)", side, round + 1, code, System.currentTimeMillis() - t0);
-            emit.done();
+
         } else {
             ctx.put(side + "-" + round + "-argument", side + "辩论失败");
             ctx.put(side + "-" + round + "-sentiment", "neutral");
-            emit.error(side + " debate failed");
+            NodeOutput.put(ctx, nodeKey, side + "辩论失败", "neutral");
+            ctx.put(nodeKey + "_error", side + " debate failed");
         }
     }
 

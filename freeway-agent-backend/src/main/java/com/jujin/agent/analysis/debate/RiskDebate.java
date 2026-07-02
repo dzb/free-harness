@@ -4,7 +4,8 @@ import com.jujin.agent.analysis.KEY;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
-import com.jujin.agent.analysis.analyst.NodeEmitter;
+import com.jujin.agent.analysis.NodeOutput;
+
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -42,18 +43,17 @@ public final class RiskDebate {
             default -> "neu";
         } + "-" + round;
 
-        NodeEmitter emit = new NodeEmitter(dagNode, ctx);
         // Per-role memory for this risk stance
         String memCtx = "";
         if (memory != null) {
             String hist = memory.getAnalystContextForPrompt(code, "risk-" + stance);
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
-        emit.start("");
+
         LOG.info("Risk debate {} R{} starting for {}", stance, round + 1, code);
 
         var input = new StringBuilder();
-        String riskMetrics = ctx.<String>getOrDefault(KEY.RISK_METRICS, "");
+        String riskMetrics = ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, "");
         if (!riskMetrics.isBlank())
             input.append("=== 风险量化指标 ===\n").append(riskMetrics).append("\n\n");
         input.append("投资计划:\n").append(ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "")).append("\n\n");
@@ -81,19 +81,21 @@ public final class RiskDebate {
         }
 
         if (r != null) {
-            String arg = NodeEmitter.nv(r, "argument", "");
+            String arg = NodeOutput.nv(r, "argument", "");
+            String sentiment = stance.equals("aggressive") ? "bullish"
+                : stance.equals("conservative") ? "bearish" : "neutral";
             ctx.put("risk-" + stance + "-" + round + "-argument", arg);
-            ctx.put("risk-" + stance + "-" + round + "-position", NodeEmitter.nv(r, "suggestedPosition", ""));
-            ctx.put("risk-" + (stance.equals("aggressive") ? "agg" : stance.equals("conservative") ? "con" : "neu") + "-" + round + "-sentiment",
-                stance.equals("aggressive") ? "bullish"
-                    : stance.equals("conservative") ? "bearish" : "neutral");
+            ctx.put("risk-" + stance + "-" + round + "-position", NodeOutput.nv(r, "suggestedPosition", ""));
+            ctx.put("risk-" + (stance.equals("aggressive") ? "agg" : stance.equals("conservative") ? "con" : "neu") + "-" + round + "-sentiment", sentiment);
             ctx.put("risk-" + (stance.equals("aggressive") ? "agg" : stance.equals("conservative") ? "con" : "neu") + "-" + round + "-summary", arg);
+            NodeOutput.put(ctx, dagNode, arg, sentiment);
             LOG.info("Risk debate {} R{} done for {} ({} ms)", stance, round + 1, code,
                 System.currentTimeMillis() - t0);
-            emit.done();
+
         } else {
             ctx.put("risk-" + stance + "-" + round + "-argument", stance + "风险分析R" + round + "失败");
-            emit.error("Risk debate failed");
+            NodeOutput.put(ctx, dagNode, stance + "风险分析失败", "neutral");
+            ctx.put(dagNode + "_error", "Risk debate failed");
         }
     }
 

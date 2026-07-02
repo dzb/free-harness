@@ -1,9 +1,11 @@
 package com.jujin.agent.analysis;
 
 /**
- * Centralized FlowContext key constants — unified lowercase_underscore format.
+ * FlowContext key constants — the DAG's data contract.
  *
- * <p>Prefixes identify key category: role_, cat_, risk_, debate_, neutral_debate_
+ * <p>Static keys use lowercase_underscore. Dynamic keys for debate/risk
+ * rounds use hyphens to match their node-id prefix convention.
+ * <p>PM-prefixed keys belong to the final Portfolio Manager decision step.
  */
 public final class KEY {
 
@@ -12,50 +14,39 @@ public final class KEY {
     // ── Input / setup ───────────────────────────────────
     public static final String CODE          = "code";
     public static final String MARKET        = "market";
+    public static final String MODE          = "mode";
     public static final String LISTENER      = "listener";
     public static final String BACKTEST_DATE = "backtest_date";
     public static final String NAME          = "name";
 
     // ── Raw data ────────────────────────────────────────
-    public static final String BARS              = "bars";
-    public static final String DATA_ITEMS        = "data_items";
-    public static final String RISK_METRICS      = "risk_metrics";
-    public static final String TECHNICAL_SUMMARY = "technical_summary";
-    public static final String WEEKLY_SUMMARY    = "weekly_summary";
+    public static final String BARS                 = "bars";
+    public static final String VOLATILITY_METRICS   = "volatility_metrics";
+    public static final String TECHNICAL_SUMMARY    = "technical_summary";
+    public static final String WEEKLY_SUMMARY       = "weekly_summary";
 
     // ── Quality gate ────────────────────────────────────
-    public static final String DATA_QUALITY_SUMMARY  = "data_quality_summary";
-    public static final String QUALITY_FAILURES       = "quality_failures";
+    public static final String DATA_QUALITY_SUMMARY   = "data_quality_summary";
+    public static final String QUALITY_FAILURE_COUNT   = "quality_failure_count";
 
-    // ── Thesis / Manager ────────────────────────────────
-    public static final String THESIS            = "thesis";
+    // ── Thesis ──────────────────────────────────────────
+    public static final String THESIS              = "thesis";
 
     // ── Investment plan ─────────────────────────────────
     public static final String INVESTMENT_PLAN = "investment_plan";
-    public static final String ENTRY_RANGE     = "entry_range";
-    public static final String STOP_LOSS       = "stop_loss";
-    public static final String TARGET          = "target";
-    public static final String HORIZON         = "horizon";
 
     // ── Trading plan ────────────────────────────────────
-    public static final String TRADING_PLAN     = "trading_plan";
-    public static final String ENTRY_METHOD     = "entry_method";
-    public static final String MAX_POSITION     = "max_position";
+    public static final String TRADING_PLAN  = "trading_plan";
 
-    // ── Final PM ────────────────────────────────────────
-    public static final String DECISION     = "decision";
-    public static final String CONFIDENCE   = "confidence";
-    public static final String REASONING    = "reasoning";
-    public static final String POSITION     = "position";
+    // ── Final PM decision ───────────────────────────────
+    public static final String PM_DECISION    = "pm_decision";
+    public static final String PM_CONFIDENCE  = "pm_confidence";
+    public static final String PM_REASONING   = "pm_reasoning";
+    public static final String ALLOCATION_PCT = "allocation_pct";
 
     // ── Assumption extraction ───────────────────────────
-    public static final String ASSUMPTIONS          = "assumptions";
-    public static final String ASSUMPTION_RISKS     = "assumption_risks";
-    public static final String ASSUMPTION_QUALITY   = "assumption_quality";
-
-    // ── Catalyst hunter ─────────────────────────────────
-
-    // ── Observer ────────────────────────────────────────
+    public static final String ASSUMPTIONS        = "assumptions";
+    public static final String ASSUMPTION_RISKS   = "assumption_risks";
 
     // ── Neutral debate referee ──────────────────────────
     public static final String NEUTRAL_DEBATE_NET_TILT      = "neutral_debate_net_tilt";
@@ -68,23 +59,9 @@ public final class KEY {
     public static final String NEUTRAL_DEBATE_ADVICE         = "neutral_debate_advice";
     public static final String NEUTRAL_DEBATE_CONFIDENCE     = "neutral_debate_confidence";
 
-    // ── Role names are defined in each analyst class ─────
+    // ── Dynamic key helpers (hyphen convention matching node-ids) ──
 
-    // ── Dynamic key helpers ─────────────────────────────
-
-    public static String debate_argument(String side, int round)  { return side + "-" + round + "-argument"; }
-    public static String debate_sentiment(String side, int round) { return side + "-" + round + "-sentiment"; }
     public static String debate_summary(String side, int round)   { return side + "-" + round + "-summary"; }
     public static String debate_conviction(String side, int round) { return side + "-" + round + "-conviction"; }
-    public static String risk_argument(String stance, int round)  { return "risk-" + stance + "-" + round + "-argument"; }
     public static String risk_position(String stance, int round)  { return "risk-" + stance + "-" + round + "-position"; }
-    public static String risk_node_sentiment(String stance, int round) {
-        String a = switch (stance) { case "aggressive" -> "agg"; case "conservative" -> "con"; default -> "neu"; };
-        return "risk-" + a + "-" + round + "-sentiment";
-    }
-    public static String risk_node_summary(String stance, int round) {
-        String a = switch (stance) { case "aggressive" -> "agg"; case "conservative" -> "con"; default -> "neu"; };
-        return "risk-" + a + "-" + round + "-summary";
-    }
-    public static String data_category(String category) { return "cat-" + category.toLowerCase(); }
 }

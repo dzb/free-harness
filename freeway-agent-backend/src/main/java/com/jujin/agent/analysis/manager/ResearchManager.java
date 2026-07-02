@@ -9,7 +9,7 @@ import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.LlmClient.Tool;
 import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.analysis.analyst.AssumptionExtractor;
-import com.jujin.agent.analysis.analyst.NodeEmitter;
+
 import com.jujin.agent.data.FundFlowClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
@@ -49,7 +49,7 @@ public final class ResearchManager {
     }
 
     private static String buildSynthesisInput(FlowContext ctx) {
-        Integer failures = ctx.getAs(KEY.QUALITY_FAILURES);
+        Integer failures = ctx.getAs(KEY.QUALITY_FAILURE_COUNT);
         var sb = new StringBuilder();
         if (failures != null && failures > 0)
             sb.append("⚠️ 数据质量: ").append(failures)
@@ -72,9 +72,8 @@ public final class ResearchManager {
         long t0 = System.currentTimeMillis();
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
-        NodeEmitter emit = new NodeEmitter("manager", ctx);
+
         LOG.info("Research manager synthesizing for {}@{}", code, market);
-        emit.start("");
 
         String memCtx = "";
         if (memory != null) {
@@ -100,21 +99,22 @@ public final class ResearchManager {
             };
             JsonObject t = deepLlm.chatWithTools(
                 prompt(market), ctx2, TOOLS, executor, 3);
-            String thesisText = NodeEmitter.nv(t, KEY.THESIS, ctx2);
+            String thesisText = NodeOutput.nv(t, KEY.THESIS, ctx2);
             ctx.put(KEY.THESIS, thesisText);
             NodeOutput.put(ctx, "manager", thesisText,
-                NodeEmitter.nv(t, "overallSentiment", "neutral"));
+                NodeOutput.nv(t, "overallSentiment", "neutral"));
             // P3: causal chains
-            ctx.put("causalChains", NodeEmitter.nv(t, "causalChains", "[]"));
-            ctx.put("keyScenarios", NodeEmitter.nv(t, "keyScenarios", "[]"));
+            ctx.put("causalChains", NodeOutput.nv(t, "causalChains", "[]"));
+            ctx.put("keyScenarios", NodeOutput.nv(t, "keyScenarios", "[]"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms)", code, elapsed);
-            emit.done();
+
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Manager failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.THESIS, ctx2);
-            emit.error(e.getMessage());
+            NodeOutput.put(ctx, "manager", ctx2, "neutral");
+            ctx.put("manager_error", e.getMessage());
         }
     }
 

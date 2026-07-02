@@ -1,0 +1,125 @@
+package com.jujin.agent.analysis.analyst;
+
+import com.jujin.agent.analysis.KEY;
+import com.jujin.agent.analysis.NodeOutput;
+import com.jujin.agent.analysis.DiagnosisMemory;
+import com.jujin.agent.analysis.LlmClient;
+import com.jujin.agent.data.Market;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.flow.FlowContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Template-method base for analyst implementations.
+ *
+ * <p>Subclasses implement only the hook methods:
+ * {@link #buildContext}, {@link #callLlm}, {@link #prompt}, {@link #failMessage}.
+ * The analyze() skeleton (timing, ctx extraction, memory, error handling,
+ * NodeOutput.put) is handled here.
+ */
+public abstract class BaseAnalyst implements Analyst {
+
+    private static final Logger LOG = LoggerFactory.getLogger(BaseAnalyst.class);
+
+    protected final LlmClient fastLlm;
+    protected final DiagnosisMemory memory;
+    protected String mySummary;
+    protected String mySentiment;
+
+    protected BaseAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
+        this.fastLlm = fastLlm;
+        this.memory = memory;
+    }
+
+    @Override public String summary()  { return mySummary; }
+    @Override public String sentiment() { return mySentiment; }
+
+    /* ── Template method ────────────────────────────────────── */
+
+    @Override
+    public void analyze(FlowContext ctx) {
+        long t0 = System.currentTimeMillis();
+        String code  = ctx.getAs(KEY.CODE);
+        String name  = ctx.<String>getAs(KEY.NAME);
+        Market market = ctx.getAs(KEY.MARKET);
+        LOG.info("{} analyst starting for {}", label(), code);
+
+        if (!supportsMarket(market)) {
+            this.mySentiment = "neutral";
+            this.mySummary = skipMessage(market);
+            NodeOutput.put(ctx, this);
+            ctx.put(node() + "_error", "跳过");
+            return;
+        }
+
+        String context = buildContext(ctx, code, name, market);
+        if (memory != null) {
+            String hist = memory.getAnalystContextForPrompt(code, node());
+            if (!hist.isBlank())
+                context = hist + "\n\n---\n\n" + context;
+        }
+
+        JsonObject r = (maxAttempts() > 1)
+            ? callLlmWithRetry(context, name, market)
+            : callLlmOnce(context, name, market);
+
+        if (r != null) {
+            this.mySentiment = NodeOutput.nv(r, "sentiment", "neutral");
+            this.mySummary  = NodeOutput.nv(r, "summary", "无分析");
+        } else {
+            this.mySentiment = "neutral";
+            this.mySummary  = failMessage();
+            ctx.put(node() + "_error", "retry exhausted");
+        }
+        NodeOutput.put(ctx, this);
+        LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+    }
+
+    private JsonObject callLlmOnce(String context, String name, Market market) {
+        try {
+            return callLlm(context, name, market);
+        } catch (Exception e) {
+            LOG.warn("{} analysis failed: {}", label(), e.getMessage());
+            return null;
+        }
+    }
+
+    private JsonObject callLlmWithRetry(String context, String name, Market market) {
+        int attempts = maxAttempts();
+        for (int a = 0; a < attempts; a++) {
+            try {
+                return callLlm(context, name, market);
+            } catch (Exception e) {
+                if (a == 0)
+                    LOG.warn("{} retrying: {}", label(), e.getMessage());
+                else
+                    LOG.error("{} failed after {} attempts", label(), attempts, e);
+            }
+        }
+        return null;
+    }
+
+    /* ── Hook methods ───────────────────────────────────────── */
+
+    /** Build the LLM context string from raw ctx data. */
+    protected abstract String buildContext(FlowContext ctx, String code, String name, Market market);
+
+    /** Execute the LLM call and return the parsed JSON response. */
+    protected abstract JsonObject callLlm(String context, String name, Market market) throws Exception;
+
+    /** Prompt template for this analyst. */
+    protected abstract String prompt(Market m);
+
+    /** Fallback message when LLM call fails. */
+    protected abstract String failMessage();
+
+    /** Whether this analyst supports a given market (default true). */
+    protected boolean supportsMarket(Market m) { return true; }
+
+    /** Message when the market is not supported. */
+    protected String skipMessage(Market m) { return ""; }
+
+    /** Max LLM call attempts (default 1 — single try). */
+    protected int maxAttempts() { return 1; }
+}

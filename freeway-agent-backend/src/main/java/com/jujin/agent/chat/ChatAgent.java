@@ -225,17 +225,6 @@ public final class ChatAgent {
         return sb.toString();
     }
 
-    static String messagesToPrompt(List<Map<String, Object>> history) {
-        var sb = new StringBuilder();
-        for (var m : history) {
-            String role = (String) m.getOrDefault("role", "user");
-            String content = (String) m.getOrDefault("content", "");
-            if (content.length() > 2000) content = content.substring(0, 2000) + "...";
-            sb.append(role).append(": ").append(content).append("\n\n");
-        }
-        return sb.toString();
-    }
-
     static String chatEvent(String type, String content) {
         return JsonUtils.stringify(Map.of("type", type, "content", content));
     }
@@ -243,12 +232,6 @@ public final class ChatAgent {
     private static String nvs(JsonObject obj, String key) {
         String v = obj.getString(key);
         return v != null && !v.isBlank() ? v : "";
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> T nv(JsonObject obj, String key, T def) {
-        Object v = obj.get(key);
-        return v != null ? (T) v : def;
     }
 
     // ── System prompt ────────────────────────────────────────

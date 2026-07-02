@@ -3,6 +3,8 @@ package com.jujin.agent.analysis;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,6 +21,7 @@ import java.util.Set;
  */
 final class DiagnosisCheckpoint {
 
+    private static final Logger LOG = LoggerFactory.getLogger(DiagnosisCheckpoint.class);
     private static final Path DIR = Path.of(System.getProperty("user.home"),
         ".freeway-agent", "market", "checkpoint");
 
@@ -40,7 +43,7 @@ final class DiagnosisCheckpoint {
         // Quality gate
         keys.add(KEY.DATA_QUALITY_SUMMARY);
         keys.add("quality_gate_summary"); keys.add("quality_gate_sentiment");
-        keys.add(KEY.QUALITY_FAILURES);
+        keys.add(KEY.QUALITY_FAILURE_COUNT);
         // Manager
         keys.add("manager_summary"); keys.add("manager_sentiment");
         keys.add(KEY.THESIS);
@@ -53,18 +56,12 @@ final class DiagnosisCheckpoint {
                 keys.add(KEY.debate_conviction(side, r));
             }
         }
-        // Investment plan
+        // Investment plan (detail fields embedded in plan text)
         keys.add(KEY.INVESTMENT_PLAN);
         keys.add("plan_summary"); keys.add("plan_sentiment");
-        keys.add(KEY.ENTRY_RANGE);
-        keys.add(KEY.STOP_LOSS);
-        keys.add(KEY.TARGET);
-        keys.add(KEY.HORIZON);
-        // Trader
+        // Trader (detail fields embedded in trading plan text)
         keys.add(KEY.TRADING_PLAN);
         keys.add("trader_summary"); keys.add("trader_sentiment");
-        keys.add(KEY.ENTRY_METHOD);
-        keys.add(KEY.MAX_POSITION);
         // Risk debate (2 rounds × 3 stances × position+argument+sentiment+summary)
         for (int r = 0; r < 2; r++) {
             for (var stance : new String[]{"aggressive", "conservative", "neutral"}) {
@@ -75,20 +72,20 @@ final class DiagnosisCheckpoint {
             }
         }
         // PM
-        keys.add(KEY.DECISION);
-        keys.add(KEY.CONFIDENCE);
-        keys.add(KEY.REASONING);
+        keys.add(KEY.PM_DECISION);
+        keys.add(KEY.PM_CONFIDENCE);
+        keys.add(KEY.PM_REASONING);
         keys.add("pm_summary"); keys.add("pm_sentiment");
-        keys.add(KEY.POSITION);
+        keys.add(KEY.ALLOCATION_PCT);
         // Risk metrics
-        keys.add(KEY.RISK_METRICS);
+        keys.add(KEY.VOLATILITY_METRICS);
         return Set.copyOf(keys);
     }
 
     static void save(String code, Market market, FlowContext ctx) {
         int count = 0;
         for (String key : SAVED_KEYS) if (ctx.get(key) != null) count++;
-        System.out.println("[Checkpoint] Saving " + count + " keys for " + code);
+        LOG.info("Saving {} keys for {}", count, code);
         try {
             Files.createDirectories(DIR);
             var subset = new LinkedHashMap<String, Object>();
@@ -102,7 +99,7 @@ final class DiagnosisCheckpoint {
                 Files.writeString(f, JsonUtils.stringify(subset));
             }
         } catch (Exception e) {
-            System.err.println("[Checkpoint] Save failed: " + e.getMessage());
+            LOG.error("Save failed for {}", code, e);
         }
     }
 

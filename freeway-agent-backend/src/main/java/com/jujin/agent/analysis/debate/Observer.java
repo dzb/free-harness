@@ -5,7 +5,7 @@ import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
-import com.jujin.agent.analysis.analyst.NodeEmitter;
+
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -43,8 +43,7 @@ public final class Observer {
         long t0 = System.currentTimeMillis();
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
-        NodeEmitter emit = new NodeEmitter("observer", ctx);
-        emit.start("");
+
         LOG.info("Munger-style observer watching for {}", code);
 
         // Memory context
@@ -91,23 +90,23 @@ public final class Observer {
         }
 
         if (r != null) {
-            String insight = NodeEmitter.nv(r, "coreInsight", "");
-            String quality = NodeEmitter.nv(r, "thinkingQuality", "adequate");
-            ctx.put("observerCoreInsight",    NodeEmitter.nv(r, "coreInsight", ""));
-            ctx.put("observerInversion",       NodeEmitter.nv(r, "inversion", ""));
-            ctx.put("observerThinkingFlaws",   NodeEmitter.nv(r, "thinkingFlaws", ""));
-            ctx.put("observerPrinciples",      NodeEmitter.nv(r, "investmentPrinciples", ""));
+            String insight = NodeOutput.nv(r, "coreInsight", "");
+            String quality = NodeOutput.nv(r, "thinkingQuality", "adequate");
+            ctx.put("observerCoreInsight",    NodeOutput.nv(r, "coreInsight", ""));
+            ctx.put("observerInversion",       NodeOutput.nv(r, "inversion", ""));
+            ctx.put("observerThinkingFlaws",   NodeOutput.nv(r, "thinkingFlaws", ""));
+            ctx.put("observerPrinciples",      NodeOutput.nv(r, "investmentPrinciples", ""));
             ctx.put("observerThinkingQuality", quality);
-            ctx.put("observerAdvice",          NodeEmitter.nv(r, "adviceForPM", ""));
+            ctx.put("observerAdvice",          NodeOutput.nv(r, "adviceForPM", ""));
             NodeOutput.put(ctx, "observer", "[观察员] " + insight, "neutral");
 
             LOG.info("Observer done for {}: thinkingQuality={} ({} ms)",
                 code, quality, System.currentTimeMillis() - t0);
-            emit.done();
+
         } else {
             NodeOutput.put(ctx, "observer", "[观察员] 分析失败", "neutral");
             ctx.put("observerThinkingQuality", "unavailable");
-            emit.error("Observer failed");
+            ctx.put("observer_error", "Observer failed");
         }
     }
 

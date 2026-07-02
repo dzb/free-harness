@@ -1,8 +1,13 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.adapter.*;
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.FundFlowCache;
+import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.handler.DataHandlers;
+import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 
@@ -37,7 +42,7 @@ public final class DataModule implements ModuleEx {
         b.bind(StockNameIndex.class).to(StockNameIndex.class);
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(DataFeed.class).to(c -> new DataFeed(
-            c.extension(com.jujin.agent.data.spi.SourceAdapter.class)));
+            c.extension(SourceAdapter.class)));
         b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(QuoteService.class).to(QuoteServiceImpl.class);
@@ -52,28 +57,27 @@ public final class DataModule implements ModuleEx {
 
         // ── Cache/store instances for adapters ──────────────────
         var klineStore = new KlineStore(appDir);
-        var newsCache = new com.jujin.agent.data.db.NewsCache(appDir);
-        var fundamentalsCache = new com.jujin.agent.data.db.FundamentalsCache(appDir);
-        var fundFlowCache = new com.jujin.agent.data.db.FundFlowCache(appDir);
+        var newsCache = new NewsCache(appDir);
+        var fundamentalsCache = new FundamentalsCache(appDir);
+        var fundFlowCache = new FundFlowCache(appDir);
 
         // ── Adapters — contribute order = fallback priority ──
-        var adapters = b.contribute(
-            com.jujin.agent.data.spi.SourceAdapter.class);
-        adapters.add("tencent-quote", new com.jujin.agent.data.adapter.TencentQuoteAdapter());
-        adapters.add("sina-quote", new com.jujin.agent.data.adapter.SinaQuoteAdapter());
-        adapters.add("db-kline", new com.jujin.agent.data.adapter.DbKLineAdapter());
-        adapters.add("sina-kline", new com.jujin.agent.data.adapter.SinaKLineAdapter(klineStore));
-        adapters.add("yahoo-kline", new com.jujin.agent.data.adapter.YahooKLineAdapter(klineStore));
-        adapters.add("mootdx-kline", new com.jujin.agent.data.adapter.MootdxKLineAdapter(klineStore));
-        adapters.add("cailian-news", new com.jujin.agent.data.adapter.CailianPressNewsAdapter(newsCache));
-        adapters.add("news-cache", new com.jujin.agent.data.adapter.NewsCacheAdapter());
-        adapters.add("fundamentals-cache", new com.jujin.agent.data.adapter.FundamentalsCacheAdapter());
-        adapters.add("eastmoney-news", new com.jujin.agent.data.adapter.EastMoneyNewsAdapter(newsCache));
-        adapters.add("xueqiu-sentiment", new com.jujin.agent.data.adapter.XueqiuSentimentAdapter(newsCache));
-        adapters.add("guba-sentiment", new com.jujin.agent.data.adapter.GubaSentimentAdapter(newsCache));
-        adapters.add("eastmoney-fundamentals", new com.jujin.agent.data.adapter.EastMoneyFundamentalsAdapter(fundamentalsCache));
-        adapters.add("eastmoney-fundflow", new com.jujin.agent.data.adapter.FundFlowAdapter(fundFlowCache));
-        adapters.add("eastmoney-signals", new com.jujin.agent.data.adapter.SignalDataAdapter());
+        var adapters = b.contribute(SourceAdapter.class);
+        adapters.add("tencent-quote", new TencentQuoteAdapter());
+        adapters.add("sina-quote", new SinaQuoteAdapter());
+        adapters.add("db-kline", new DbKLineAdapter());
+        adapters.add("sina-kline", new SinaKLineAdapter(klineStore));
+        adapters.add("yahoo-kline", new YahooKLineAdapter(klineStore));
+        adapters.add("mootdx-kline", new MootdxKLineAdapter(klineStore));
+        adapters.add("cailian-news", new CailianPressNewsAdapter(newsCache));
+        adapters.add("news-cache", new NewsCacheAdapter());
+        adapters.add("fundamentals-cache", new FundamentalsCacheAdapter());
+        adapters.add("eastmoney-news", new EastMoneyNewsAdapter(newsCache));
+        adapters.add("xueqiu-sentiment", new XueqiuSentimentAdapter(newsCache));
+        adapters.add("guba-sentiment", new GubaSentimentAdapter(newsCache));
+        adapters.add("eastmoney-fundamentals", new EastMoneyFundamentalsAdapter(fundamentalsCache));
+        adapters.add("eastmoney-fundflow", new FundFlowAdapter(fundFlowCache));
+        adapters.add("eastmoney-signals", new SignalDataAdapter());
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)

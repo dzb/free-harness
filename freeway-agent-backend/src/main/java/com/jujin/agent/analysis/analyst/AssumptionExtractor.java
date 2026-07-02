@@ -27,8 +27,7 @@ public final class AssumptionExtractor {
     }
 
     public void extract(FlowContext ctx) {
-        NodeEmitter emit = new NodeEmitter("assumptions", ctx);
-        emit.start("");
+
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Assumption extraction starting for {}", code);
 
@@ -51,21 +50,20 @@ public final class AssumptionExtractor {
             }
         }
         if (r != null) {
-            String summaryVal = NodeEmitter.nv(r, "summary", "");
-            String assumptionsVal = NodeEmitter.nv(r, "criticalAssumptions", "");
-            String risksVal = NodeEmitter.nv(r, "keyRisks", "");
-            String qualityVal = NodeEmitter.nv(r, "analysisQuality", "adequate");
+            String summaryVal = NodeOutput.nv(r, "summary", "");
+            String assumptionsVal = NodeOutput.nv(r, "criticalAssumptions", "");
+            String risksVal = NodeOutput.nv(r, "keyRisks", "");
+            String qualityVal = NodeOutput.nv(r, "analysisQuality", "adequate");
             ctx.put(KEY.ASSUMPTIONS, assumptionsVal);
             ctx.put(KEY.ASSUMPTION_RISKS, risksVal);
-            ctx.put(KEY.ASSUMPTION_QUALITY, qualityVal);
             NodeOutput.put(ctx, "assumptions", summaryVal, qualityVal);
             LOG.info("Assumption extraction done: summary={} assumptions={} risks={} quality={}",
                 summaryVal.length(), assumptionsVal.length(), risksVal.length(), qualityVal);
-            emit.done();
+
         } else {
             ctx.put(KEY.ASSUMPTIONS, "");
             NodeOutput.put(ctx, "assumptions", "[假设提取] 失败", "neutral");
-            emit.error("both attempts failed");
+            ctx.put("assumptions" + "_error", "both attempts failed");
         }
     }
 

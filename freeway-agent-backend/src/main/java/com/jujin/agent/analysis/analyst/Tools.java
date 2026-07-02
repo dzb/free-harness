@@ -15,6 +15,7 @@ final class Tools {
      *
      * @param router      SearchRouter with multi-source capability
      * @param role        analyst role (sentiment, news, policy, lockup, hotMoney, fundamentals)
+     * @param stockName   stock name or code to search for
      * @param query1      primary search query (role-specific)
      * @param query2      secondary query (deeper angle) — may be null
      * @param market      market context

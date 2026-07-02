@@ -580,14 +580,6 @@ async function fetchChartOverlays(code: string, mkt: string) {
   } catch (e) { console.error('chart overlays:', e) }
 }
 
-async function clearSelection() {
-  selectedCode.value = ''
-  store.kline = []
-  indicatorData.value = []
-  indName.value = ''
-  chartIndicators.value = null
-}
-
 // ── Indicators ──────────────────────────────────────
 async function fetchCnIndicator(name: string) {
   if (!selectedCode.value) return
@@ -702,8 +694,6 @@ body { margin: 0; background: #101014; color: #ccc; }
 .health-item { display: inline-flex; align-items: center; font-size: 10px; margin: 0 3px; }
 .health-item.ok { color: #18a058; }
 .health-item.fail { color: #d03050; }
-.selected-badge { font-size: 12px; color: #a0a0e0; background: #a0a0e015; padding: 2px 8px; border-radius: 10px; }
-
 /* ── Main grid: wider left panel ────────── */
 .main-grid { display: grid; grid-template-columns: minmax(460px, 1fr) minmax(420px, 1.4fr); gap: 12px; padding: 12px; height: calc(100vh - 52px); }
 .left-panel { min-width: 0; overflow: hidden; }

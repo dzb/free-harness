@@ -2,8 +2,8 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.analysis.DiagnosisResult.AnalystReport;
 import com.jujin.agent.analysis.DiagnosisResult.Decision;
-import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.analyst.*;
+import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.agent.analysis.debate.DebateSummarizer;
 import com.jujin.agent.analysis.debate.NeutralDebate;
@@ -111,7 +111,7 @@ public final class AnalyseGraph {
         this.sentimentAnalyst = new SentimentAnalyst(fastLlm, memory, newsClient);
         this.newsAnalyst = new NewsAnalyst(fastLlm, memory, newsClient);
         this.policyAnalyst = new PolicyAnalyst(fastLlm, memory, newsClient);
-        this.lockupAnalyst = new LockupAnalyst(fastLlm, memory, newsClient);
+        this.lockupAnalyst = new LockupAnalyst(fastLlm, memory);
         this.hotMoneyAnalyst = new HotMoneyAnalyst(fastLlm, memory, newsClient);
         this.researchManager = new ResearchManager(deepLlm, newsClient, fundFlowClient, memory);
         this.debateManager = new BullBearDebate(fastLlm, memory, debateRounds);
@@ -433,7 +433,7 @@ public final class AnalyseGraph {
         boolean isLight = "light".equals(mode);
         boolean isFull = "full".equals(mode);
 
-        Decision dec = switch (ctx.<String>getOrDefault(KEY.DECISION, "HOLD").toUpperCase()) {
+        Decision dec = switch (ctx.<String>getOrDefault(KEY.PM_DECISION, "HOLD").toUpperCase()) {
             case "BUY" -> Decision.BUY; case "OVERWEIGHT" -> Decision.OVERWEIGHT;
             case "UNDERWEIGHT" -> Decision.UNDERWEIGHT; case "SELL" -> Decision.SELL;
             default -> Decision.HOLD;
@@ -449,11 +449,11 @@ public final class AnalyseGraph {
         String riskSummary = buildRiskSummary(ctx, isFull);
         String plan = isLight ? "" : ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "");
         String trader = isLight ? "" : ctx.<String>getOrDefault(KEY.TRADING_PLAN, "");
-        BigDecimal pos = isLight ? BigDecimal.ZERO : new BigDecimal(ctx.<String>getOrDefault(KEY.POSITION, "0"));
+        BigDecimal pos = isLight ? BigDecimal.ZERO : new BigDecimal(ctx.<String>getOrDefault(KEY.ALLOCATION_PCT, "0"));
 
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
-            dec, new BigDecimal(ctx.<String>getOrDefault(KEY.CONFIDENCE, "50")),
-            ctx.<String>getOrDefault(KEY.REASONING, ""),
+            dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
+            ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
             reports, debateText, plan, trader, riskSummary, pos);
     }
     public DiagnosisResult diagnose(String ticker, Market market) {
@@ -582,7 +582,7 @@ public final class AnalyseGraph {
                 .append(" | 60日最高: ").append(pmTs.high60d())
                 .append(" | 60日最低: ").append(pmTs.low60d()).append("\n\n");
         }
-        appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.RISK_METRICS, ""));
+        appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, ""));
         appendSection(full, "投资论点", ctx.<String>getAs(KEY.THESIS));
         if (memory != null) {
             appendContext(full, memory.getPastContextForPrompt(ctx.getAs(KEY.CODE)));
@@ -643,11 +643,11 @@ public final class AnalyseGraph {
     private void emit(FlowContext ctx, String node, String status, String message) {
         DiagnosisEvent.Listener l = ctx.getAs(KEY.LISTENER);
         if (l == null) return;
-        String label = NodeEmitter.getLabel(node);
-        int progress = NodeEmitter.NODE_PROGRESS.getOrDefault(node, 60);
+        String label = DiagnosisInterceptor.getLabel(node);
+        int progress = DiagnosisInterceptor.NODE_PROGRESS.getOrDefault(node, 60);
         if ("done".equals(status)) {
-            String sentiment = ctx.getAs(NodeEmitter.sseKey(node, "sentiment"));
-            String summary = ctx.getAs(NodeEmitter.sseKey(node, "summary"));
+            String sentiment = ctx.getAs(node + "_sentiment");
+            String summary = ctx.getAs(node + "_summary");
             l.onEvent(DiagnosisEvent.done(node, label, progress,
                 sentiment != null ? sentiment : "neutral",
                 summary != null ? summary : ""));
@@ -714,7 +714,7 @@ public final class AnalyseGraph {
                 var dataF = exec.submit(() -> fetchAllTopics(code, market, btDate, ctx));
                 metricsF.get();
                 var allItems = dataF.get();
-                ctx.put(KEY.DATA_ITEMS, allItems);
+                ctx.put("data_items", allItems);
                 this.lastDataItems = allItems;
                 NodeOutput.put(ctx, "collect", name + " | K线: " + barCount + " 条", "neutral");
                 long elapsed = System.currentTimeMillis() - t0;
@@ -749,7 +749,7 @@ public final class AnalyseGraph {
         if (bars.isEmpty()) return;
         var closes = new ArrayList<BigDecimal>();
         for (var kb : bars) closes.add(kb.close());
-        ctx.put(KEY.RISK_METRICS, RiskMetrics.format(RiskMetrics.compute(closes)));
+        ctx.put(KEY.VOLATILITY_METRICS, RiskMetrics.format(RiskMetrics.compute(closes)));
         var ts = TechnicalSummary.compute(bars);
         if (ts != null) ctx.put(KEY.TECHNICAL_SUMMARY, ts);
         var ws = TechnicalSummary.computeWeekly(bars);
@@ -847,11 +847,11 @@ public final class AnalyseGraph {
                 selfCritique);
             JsonObject r = fastLlm.chatStructured("Output valid JSON with structured reflection.", prompt);
             if (r == null) return "反思生成失败";
-            String verdict = NodeEmitter.nv(r, "verdict", "unknown");
-            String breakdown = NodeEmitter.nv(r, "thesisBreakdown", "");
-            String lessons = NodeEmitter.nv(r, "lessons", "");
+            String verdict = NodeOutput.nv(r, "verdict", "unknown");
+            String breakdown = NodeOutput.nv(r, "thesisBreakdown", "");
+            String lessons = NodeOutput.nv(r, "lessons", "");
             String delta = r.get("confidenceDelta") != null ? r.get("confidenceDelta").toString() : "0";
-            String continuity = NodeEmitter.nv(r, "continuity", "");
+            String continuity = NodeOutput.nv(r, "continuity", "");
             return String.format("""
                 方向判断: %s
                 收益: raw %+.1f%% | alpha %+.1f%% | 持仓 %d天
@@ -963,25 +963,25 @@ public final class AnalyseGraph {
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
             JsonObject d = deepLlm.chatStructured(pmPrompt(market), pmInput);
-            String dec = NodeEmitter.nv(d, KEY.DECISION, "HOLD").toUpperCase();
-            String reason = NodeEmitter.nv(d, KEY.REASONING, "");
-            ctx.put(KEY.DECISION, dec);
-            ctx.put(KEY.CONFIDENCE, NodeEmitter.nv(d, KEY.CONFIDENCE, "50"));
-            ctx.put(KEY.REASONING, reason);
+            String dec = NodeOutput.nv(d, KEY.PM_DECISION, "HOLD").toUpperCase();
+            String reason = NodeOutput.nv(d, KEY.PM_REASONING, "");
+            ctx.put(KEY.PM_DECISION, dec);
+            ctx.put(KEY.PM_CONFIDENCE, NodeOutput.nv(d, KEY.PM_CONFIDENCE, "50"));
+            ctx.put(KEY.PM_REASONING, reason);
             NodeOutput.put(ctx, "pm", reason,
                 "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
-            ctx.put(KEY.POSITION, NodeEmitter.nv(d, KEY.POSITION, "0"));
+            ctx.put(KEY.ALLOCATION_PCT, NodeOutput.nv(d, KEY.ALLOCATION_PCT, "0"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("PM decision for {}: {} (conf={}%, pos={}%, {} ms)",
-                code, dec, NodeEmitter.nv(d, KEY.CONFIDENCE, "50"), NodeEmitter.nv(d, KEY.POSITION, "0"), elapsed);
+                code, dec, NodeOutput.nv(d, KEY.PM_CONFIDENCE, "50"), NodeOutput.nv(d, KEY.ALLOCATION_PCT, "0"), elapsed);
             emit(ctx, "pm", "done", "");
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("PM failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put(KEY.DECISION, "HOLD");
-            ctx.put(KEY.CONFIDENCE, "50");
-            ctx.put(KEY.REASONING, "异常: " + e.getMessage());
-            ctx.put(KEY.POSITION, "0");
+            ctx.put(KEY.PM_DECISION, "HOLD");
+            ctx.put(KEY.PM_CONFIDENCE, "50");
+            ctx.put(KEY.PM_REASONING, "异常: " + e.getMessage());
+            ctx.put(KEY.ALLOCATION_PCT, "0");
             emit(ctx, "pm", "error", e.getMessage());
         }
     }
@@ -1007,7 +1007,7 @@ public final class AnalyseGraph {
         NodeOutput.put(ctx, "quality_gate",
                 (7 - snapshot.failCount()) + "/7 通过, " + snapshot.totalChars() + " chars",
                 snapshot.failCount() == 0 ? "bullish" : snapshot.failCount() <= 2 ? "neutral" : "bearish");
-            if (snapshot.failCount() > 0) ctx.put(KEY.QUALITY_FAILURES, snapshot.failCount());
+            if (snapshot.failCount() > 0) ctx.put(KEY.QUALITY_FAILURE_COUNT, snapshot.failCount());
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
             emit(ctx, "quality_gate", "done", "");
@@ -1067,14 +1067,14 @@ public final class AnalyseGraph {
             JsonObject plan = deepLlm.chatStructured(
                 planPrompt(market), philosophy.toContext() + "\n\n" + debate);
             if (plan == null) throw new Exception("LLM returned null");
-            String ip = NodeEmitter.nv(plan, "plan", "投资计划生成失败");
+            String ip = NodeOutput.nv(plan, "plan", "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);
             NodeOutput.put(ctx, "plan", ip,
-                NodeEmitter.nv(plan, "overall_bias", "neutral"));
-            ctx.put(KEY.ENTRY_RANGE, NodeEmitter.nv(plan, KEY.ENTRY_RANGE, ""));
-            ctx.put(KEY.STOP_LOSS, NodeEmitter.nv(plan, KEY.STOP_LOSS, ""));
-            ctx.put(KEY.TARGET, NodeEmitter.nv(plan, KEY.TARGET, ""));
-            ctx.put(KEY.HORIZON, NodeEmitter.nv(plan, KEY.HORIZON, "中期"));
+                NodeOutput.nv(plan, "overall_bias", "neutral"));
+            ctx.put("entry_range", NodeOutput.nv(plan, "entry_range", ""));
+            ctx.put("stop_loss", NodeOutput.nv(plan, "stop_loss", ""));
+            ctx.put("target", NodeOutput.nv(plan, "target", ""));
+            ctx.put("horizon", NodeOutput.nv(plan, "horizon", "中期"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Investment plan done for {} ({} ms)", code, elapsed);
             emit(ctx, "plan", "done", "");
@@ -1097,11 +1097,11 @@ public final class AnalyseGraph {
         try {
             JsonObject tr = fastLlm.chatStructured(traderPrompt(market), planCtx);
             if (tr == null) throw new Exception("LLM returned null");
-            String tp = NodeEmitter.nv(tr, "strategy", "交易方案生成失败");
+            String tp = NodeOutput.nv(tr, "strategy", "交易方案生成失败");
             ctx.put(KEY.TRADING_PLAN, tp);
             NodeOutput.put(ctx, "trader", tp, "neutral");
-            ctx.put(KEY.ENTRY_METHOD, NodeEmitter.nv(tr, KEY.ENTRY_METHOD, "分批"));
-            ctx.put(KEY.MAX_POSITION, NodeEmitter.nv(tr, KEY.MAX_POSITION, ""));
+            ctx.put("entry_method", NodeOutput.nv(tr, "entry_method", "分批"));
+            ctx.put("max_position", NodeOutput.nv(tr, "max_position", ""));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Trader done for {} ({} ms)", code, elapsed);
             emit(ctx, "trader", "done", "");

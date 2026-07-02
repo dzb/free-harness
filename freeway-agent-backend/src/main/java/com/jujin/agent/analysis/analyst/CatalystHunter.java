@@ -33,8 +33,7 @@ public final class CatalystHunter {
     }
 
     public void hunt(FlowContext ctx) {
-        NodeEmitter emit = new NodeEmitter("catalyst", ctx);
-        emit.start("");
+
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Catalyst hunter starting for {}", code);
 
@@ -47,16 +46,16 @@ public final class CatalystHunter {
 
         try {
             JsonObject r = deepLlm.chatStructured(CATALYST_PROMPT, input.toString());
-            String summary = NodeEmitter.nv(r, "summary", "");
+            String summary = NodeOutput.nv(r, "summary", "");
             NodeOutput.put(ctx, "catalyst", summary, "neutral");
-            ctx.put("catalyst_events", NodeEmitter.nv(r, "identifiedCatalysts", "[]"));
-            ctx.put("catalyst_near_term_watch", NodeEmitter.nv(r, "nearTermWatch", ""));
+            ctx.put("catalyst_events", NodeOutput.nv(r, "identifiedCatalysts", "[]"));
+            ctx.put("catalyst_near_term_watch", NodeOutput.nv(r, "nearTermWatch", ""));
             LOG.info("Catalyst hunter done for {}", code);
-            emit.done();
+
         } catch (Exception e) {
             LOG.error("Catalyst hunter failed: {}", e.getMessage(), e);
             NodeOutput.put(ctx, "catalyst", "", "neutral");
-            emit.error(e.getMessage());
+            ctx.put("catalyst_error", e.getMessage());
         }
     }
 

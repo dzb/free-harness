@@ -2,64 +2,39 @@ package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.KEY;
-import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
-import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.flow.FlowContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
-public final class FundamentalsAnalyst implements Analyst {
+public final class FundamentalsAnalyst extends PreSearchAnalyst {
 
-    private static final Logger LOG = LoggerFactory.getLogger(FundamentalsAnalyst.class);
     public static final String ROLE = "role_fundamentals";
     public static final String LABEL = "基本面";
-    private final LlmClient fastLlm;
-    private final DiagnosisMemory memory;
-    private final NewsClient newsClient;
-    private final SearchRouter searchRouter;
-    private String mySummary;
-    private String mySentiment;
 
     public FundamentalsAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
-        this.fastLlm = fastLlm;
-        this.memory = memory;
-        this.newsClient = newsClient;
-        this.searchRouter = new SearchRouter(newsClient, new XueqiuClient());
+        super(fastLlm, memory, newsClient);
     }
 
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
-    @Override public String summary() { return mySummary; }
-    @Override public String sentiment() { return mySentiment; }
 
     @Override
     @SuppressWarnings("unchecked")
-    public void analyze(FlowContext ctx) {
-        long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        String name = ctx.getAs(KEY.NAME);
-        Market market = ctx.getAs(KEY.MARKET);
-        NodeEmitter emit = new NodeEmitter(ROLE, ctx);
-        LOG.info("Fundamentals analyst starting for {}", code);
-        emit.start("");
-
+    protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var context = new StringBuilder();
 
-        // Current price from technical summary
-        var faTs = ctx.<com.jujin.agent.data.indicator.TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
-        if (faTs != null)
-            context.append("最新收盘: ").append(faTs.latestClose())
-                .append(" | 60日最高: ").append(faTs.high60d())
-                .append(" | 60日最低: ").append(faTs.low60d()).append("\n\n");
+        var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
+        if (ts != null)
+            context.append("最新收盘: ").append(ts.latestClose())
+                .append(" | 60日最高: ").append(ts.high60d())
+                .append(" | 60日最低: ").append(ts.low60d()).append("\n\n");
 
-        // 1. Structured financial data (from FINANCIALS adapters)
         var finItems = (List<DataItem>) ctx.getAs("cat-fundamentals");
         if (!finItems.isEmpty()) {
             context.append("=== 基本面数据 ===\n");
@@ -67,7 +42,6 @@ public final class FundamentalsAnalyst implements Analyst {
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        // 2. Industry context (from CONTEXT adapters)
         var ctxItems = (List<DataItem>) ctx.getAs("cat-context");
         if (!ctxItems.isEmpty()) {
             context.append("=== 行业/市场环境 ===\n");
@@ -75,42 +49,17 @@ public final class FundamentalsAnalyst implements Analyst {
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        // 3. Per-role memory
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, ROLE);
-            if (!hist.isBlank())
-                context.insert(0, hist + "\n\n---\n\n");
-        }
-
-        String ctxStr = context.toString();
-        JsonObject r = runWithRetry(name != null ? name : code, ctxStr, market);
-        if (r != null) {
-            this.mySentiment = NodeEmitter.nv(r, "sentiment", "neutral");
-            this.mySummary = NodeEmitter.nv(r, "summary", "无分析");
-        } else {
-            this.mySentiment = "neutral";
-            this.mySummary = "基本面分析失败(重试后仍失败)";
-            emit.error("retry exhausted");
-        }
-        NodeOutput.put(ctx, this);
-        LOG.info("Fundamentals analyst done for {} ({} ms)", code, System.currentTimeMillis() - t0);
-        emit.done();
+        return context.toString();
     }
 
-    private JsonObject runWithRetry(String name, String context, Market market) {
-        try {
-            String enriched = Tools.preSearch(searchRouter, "role_fundamentals", name,
-                "行业趋势 竞争格局 财报",
-                "盈利预测 估值 营收增长", market)
-                + "\n\n" + context;
-            return fastLlm.chatStructured(prompt(market), enriched);
-        } catch (Exception e) {
-            LOG.warn("Fundamentals analysis failed: {}", e.getMessage());
-            return null;
-        }
-    }
+    @Override
+    protected String preSearchQuery1() { return "行业趋势 竞争格局 财报"; }
 
-    private String prompt(Market m) {
+    @Override
+    protected String preSearchQuery2() { return "盈利预测 估值 营收增长"; }
+
+    @Override
+    protected String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
         return """
@@ -150,4 +99,6 @@ public final class FundamentalsAnalyst implements Analyst {
                 "moatWidth":"加宽|稳定|收窄|不确定"}
         """.formatted(label, currency);
     }
+
+    @Override protected String failMessage() { return "基本面分析失败(重试后仍失败)"; }
 }

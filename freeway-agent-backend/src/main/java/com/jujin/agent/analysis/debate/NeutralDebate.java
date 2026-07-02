@@ -5,7 +5,7 @@ import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
-import com.jujin.agent.analysis.analyst.NodeEmitter;
+
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -42,8 +42,7 @@ public final class NeutralDebate {
         long t0 = System.currentTimeMillis();
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
-        NodeEmitter emit = new NodeEmitter("neutral_debate", ctx);
-        emit.start("");
+
         LOG.info("Neutral debate referee starting for {}", code);
 
         // Per-role memory for the neutral stance
@@ -81,39 +80,39 @@ public final class NeutralDebate {
 
         if (r != null) {
             ctx.put(KEY.NEUTRAL_DEBATE_NET_TILT,
-                NodeEmitter.nv(r, "netTilt", "neutral"));
+                NodeOutput.nv(r, "netTilt", "neutral"));
             ctx.put(KEY.NEUTRAL_DEBATE_STRONGER_SIDE,
-                NodeEmitter.nv(r, "strongerSide", "tie"));
+                NodeOutput.nv(r, "strongerSide", "tie"));
             ctx.put(KEY.NEUTRAL_DEBATE_AGREEMENT,
-                NodeEmitter.nv(r, "areasOfAgreement", ""));
+                NodeOutput.nv(r, "areasOfAgreement", ""));
             ctx.put(KEY.NEUTRAL_DEBATE_DISAGREEMENT,
-                NodeEmitter.nv(r, "coreDisagreement", ""));
+                NodeOutput.nv(r, "coreDisagreement", ""));
             ctx.put(KEY.NEUTRAL_DEBATE_BULL_STRONGEST,
-                NodeEmitter.nv(r, "bullStrongestPoint", ""));
+                NodeOutput.nv(r, "bullStrongestPoint", ""));
             ctx.put(KEY.NEUTRAL_DEBATE_BEAR_STRONGEST,
-                NodeEmitter.nv(r, "bearStrongestPoint", ""));
+                NodeOutput.nv(r, "bearStrongestPoint", ""));
             ctx.put(KEY.NEUTRAL_DEBATE_BLIND_SPOTS,
-                NodeEmitter.nv(r, "blindSpots", ""));
+                NodeOutput.nv(r, "blindSpots", ""));
             ctx.put(KEY.NEUTRAL_DEBATE_ADVICE,
-                NodeEmitter.nv(r, "adviceForPM", ""));
+                NodeOutput.nv(r, "adviceForPM", ""));
             ctx.put(KEY.NEUTRAL_DEBATE_CONFIDENCE,
-                NodeEmitter.nv(r, "confidenceInAssessment", "medium"));
+                NodeOutput.nv(r, "confidenceInAssessment", "medium"));
 
             // Build compact summary for SSE and PM
-            String netTilt = NodeEmitter.nv(r, "netTilt", "neutral");
-            String advice = NodeEmitter.nv(r, "adviceForPM", "");
+            String netTilt = NodeOutput.nv(r, "netTilt", "neutral");
+            String advice = NodeOutput.nv(r, "adviceForPM", "");
             String summary = "[中立方评估] 净倾向: " + netTilt + " | 建议: " + advice;
             NodeOutput.put(ctx, "neutral_debate", summary, netTilt);
 
             LOG.info("Neutral debate done for {}: netTilt={} strongerSide={} ({} ms)",
                 code, netTilt,
-                NodeEmitter.nv(r, "strongerSide", "tie"),
+                NodeOutput.nv(r, "strongerSide", "tie"),
                 System.currentTimeMillis() - t0);
-            emit.done();
+
         } else {
             ctx.put(KEY.NEUTRAL_DEBATE_NET_TILT, "neutral");
             NodeOutput.put(ctx, "neutral_debate", "[中立方评估] 评估失败", "neutral");
-            emit.error("Neutral debate failed");
+            ctx.put("neutral_debate_error", "Neutral debate failed");
         }
     }
 
