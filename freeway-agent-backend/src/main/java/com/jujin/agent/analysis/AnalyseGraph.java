@@ -19,6 +19,7 @@ import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.flow.v1.GraphSpec;
+import com.jujin.freeway.flow.v2.GraphSpec2;
 import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
@@ -333,100 +334,154 @@ public final class AnalyseGraph {
     }
 
     /** Shared graph prefix: start → collect → 7 analysts → join → qualityGate. */
-    private void buildCoreGraph(GraphSpec spec) {
+    private void buildCoreGraph(GraphSpec2 spec) {
         spec.addStart("s").linkAdd("collect");
-        spec.addActivity("collect").task("@collect").linkAdd("fork");
-        var fork = spec.addParallel("fork");
+        spec.addActivity("collect")
+            .title("数据采集").metaPut("progress", "5").metaPut("phase", "data")
+            .task("@collect").linkAdd("fork");
+        var fork = spec.addParallel("fork").metaPut("phase", "analysts");
         for (var a : AnalystRegistry.ALL) fork.linkAdd(a.role());
         for (var a : AnalystRegistry.ALL)
-            spec.addActivity(a.role()).task("@" + a.role()).linkAdd("join");
+            spec.addActivity(a.role())
+                .title(a.label() + "分析")
+                .metaPut("progress", String.valueOf(progressForAnalyst(a.role())))
+                .metaPut("phase", "analyst").metaPut("role", a.role())
+                .task("@" + a.role()).linkAdd("join");
         spec.addParallel("join").linkAdd("quality_gate");
-        spec.addActivity("quality_gate").task("@quality_gate").linkAdd("assumptions");
-        spec.addActivity("assumptions").task("@assumptions").linkAdd("catalyst");
-        spec.addActivity("catalyst").task("@catalyst").linkAdd("manager");
+        spec.addActivity("quality_gate")
+            .title("数据质量门控").metaPut("progress", "50").metaPut("phase", "review")
+            .task("@quality_gate").linkAdd("assumptions");
+        spec.addActivity("assumptions")
+            .title("关键假设评估").metaPut("progress", "54").metaPut("phase", "review")
+            .task("@assumptions").linkAdd("catalyst");
+        spec.addActivity("catalyst")
+            .title("催化事件探测").metaPut("progress", "62").metaPut("phase", "review")
+            .task("@catalyst").linkAdd("manager");
     }
 
-    private void addDebateChain(GraphSpec spec) {
-        spec.addActivity("manager").task("@manager").linkAdd("bull-0");
+    private static int progressForAnalyst(String role) {
+        return switch (role) {
+            case "role_market" -> 10; case "role_fundamentals" -> 16;
+            case "role_sentiment" -> 22; case "role_news" -> 28;
+            case "role_policy" -> 34; case "role_lockup" -> 40;
+            case "role_hot_money" -> 46;
+            default -> 50;
+        };
+    }
+
+    private void addDebateChain(GraphSpec2 spec) {
+        spec.addActivity("manager")
+            .title("研报综合").metaPut("progress", "58").metaPut("phase", "synthesis")
+            .task("@manager").linkAdd("bull-0");
+        int p = 66;
         for (int r = 0; r < debateRounds; r++) {
-            String bull = "bull-" + r;
-            String bear = "bear-" + r;
-            spec.addActivity(bull).task("@bull-" + r).linkAdd(bear);
+            String bull = "bull-" + r, bear = "bear-" + r;
+            spec.addActivity(bull)
+                .title("多方辩论 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
+                .metaPut("phase", "debate").metaPut("side", "bull").metaPut("round", String.valueOf(r))
+                .task("@bull-" + r).linkAdd(bear);
             if (r < debateRounds - 1) {
-                spec.addActivity(bear).task("@bear-" + r).linkAdd("bull-" + (r + 1));
+                spec.addActivity(bear)
+                    .title("空方辩论 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
+                    .metaPut("phase", "debate").metaPut("side", "bear").metaPut("round", String.valueOf(r))
+                    .task("@bear-" + r).linkAdd("bull-" + (r + 1));
             }
         }
     }
 
-    private void addPostDebateBranch(GraphSpec spec) {
+    private void addPostDebateBranch(GraphSpec2 spec) {
         String lastBear = "bear-" + (debateRounds - 1);
         if (enableNeutralDebate && enableObserver) {
             spec.addActivity(lastBear).task("@" + lastBear).linkAdd("postDebateFork");
-            spec.addParallel("postDebateFork")
-                .linkAdd("neutral_debate")
-                .linkAdd("observer");
-            spec.addActivity("neutral_debate").task("@neutral_debate").linkAdd("postDebateJoin");
-            spec.addActivity("observer").task("@observer").linkAdd("postDebateJoin");
+            spec.addParallel("postDebateFork").linkAdd("neutral_debate").linkAdd("observer");
+            spec.addActivity("neutral_debate")
+                .title("中立方辩论裁判").metaPut("progress", "72").metaPut("phase", "review")
+                .task("@neutral_debate").linkAdd("postDebateJoin");
+            spec.addActivity("observer")
+                .title("观察员").metaPut("progress", "73").metaPut("phase", "review")
+                .task("@observer").linkAdd("postDebateJoin");
             spec.addParallel("postDebateJoin").linkAdd("plan");
         } else if (enableNeutralDebate) {
             spec.addActivity(lastBear).task("@" + lastBear).linkAdd("neutral_debate");
-            spec.addActivity("neutral_debate").task("@neutral_debate").linkAdd("plan");
+            spec.addActivity("neutral_debate")
+                .title("中立方辩论裁判").metaPut("progress", "72").metaPut("phase", "review")
+                .task("@neutral_debate").linkAdd("plan");
         } else if (enableObserver) {
             spec.addActivity(lastBear).task("@" + lastBear).linkAdd("observer");
-            spec.addActivity("observer").task("@observer").linkAdd("plan");
+            spec.addActivity("observer")
+                .title("观察员").metaPut("progress", "73").metaPut("phase", "review")
+                .task("@observer").linkAdd("plan");
         } else {
             spec.addActivity(lastBear).task("@" + lastBear).linkAdd("plan");
         }
     }
 
-    private void addRiskChain(GraphSpec spec) {
-        spec.addActivity("plan").task("@plan").linkAdd("trader");
-        spec.addActivity("trader").task("@trader").linkAdd("risk-agg-0");
+    private void addRiskChain(GraphSpec2 spec) {
+        spec.addActivity("plan")
+            .title("投资计划").metaPut("progress", "74").metaPut("phase", "synthesis")
+            .task("@plan").linkAdd("trader");
+        spec.addActivity("trader")
+            .title("交易方案").metaPut("progress", "78").metaPut("phase", "synthesis")
+            .task("@trader").linkAdd("risk-agg-0");
+        int p = 82;
         for (int r = 0; r < riskRounds; r++) {
             String agg = "risk-agg-" + r, con = "risk-con-" + r, neu = "risk-neu-" + r;
-            spec.addActivity(agg).task("@risk-agg-" + r).linkAdd(con);
-            spec.addActivity(con).task("@risk-con-" + r).linkAdd(neu);
+            spec.addActivity(agg)
+                .title("激进风险 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
+                .metaPut("phase", "risk").metaPut("stance", "aggressive").metaPut("round", String.valueOf(r))
+                .task("@risk-agg-" + r).linkAdd(con);
+            spec.addActivity(con)
+                .title("保守风险 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
+                .metaPut("phase", "risk").metaPut("stance", "conservative").metaPut("round", String.valueOf(r))
+                .task("@risk-con-" + r).linkAdd(neu);
             if (r < riskRounds - 1) {
-                spec.addActivity(neu).task("@risk-neu-" + r).linkAdd("risk-agg-" + (r + 1));
+                spec.addActivity(neu)
+                    .title("中性风险 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
+                    .metaPut("phase", "risk").metaPut("stance", "neutral").metaPut("round", String.valueOf(r))
+                    .task("@risk-neu-" + r).linkAdd("risk-agg-" + (r + 1));
             } else {
-                spec.addActivity(neu).task("@risk-neu-" + r).linkAdd("pm");
+                spec.addActivity(neu)
+                    .title("中性风险 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
+                    .metaPut("phase", "risk").metaPut("stance", "neutral").metaPut("round", String.valueOf(r))
+                    .task("@risk-neu-" + r).linkAdd("pm");
             }
         }
     }
 
-    private void addLightTail(GraphSpec spec) {
-        spec.addActivity("manager").task("@manager").linkAdd("pm");
-        spec.addActivity("pm").task("@pm").linkAdd("e");
+    private void addLightTail(GraphSpec2 spec) {
+        spec.addActivity("manager")
+            .title("研报综合").metaPut("progress", "58").metaPut("phase", "synthesis")
+            .task("@manager").linkAdd("pm");
+        spec.addActivity("pm")
+            .title("最终决策").metaPut("progress", "95").metaPut("phase", "decision")
+            .task("@pm").linkAdd("e");
         spec.addEnd("e");
     }
 
-    private void addFullTail(GraphSpec spec) {
+    private void addFullTail(GraphSpec2 spec) {
         addDebateChain(spec);
         addPostDebateBranch(spec);
         addRiskChain(spec);
-        spec.addActivity("pm").task("@pm").linkAdd("e");
+        spec.addActivity("pm")
+            .title("最终决策").metaPut("progress", "95").metaPut("phase", "decision")
+            .task("@pm").linkAdd("e");
         spec.addEnd("e");
     }
 
     private Graph buildAnalysisGraph(boolean light) {
-        return Graph.create(light ? "stock-diagnosis-light" : "stock-diagnosis", spec -> {
-            buildCoreGraph(spec);
-            if (light) {
-                addLightTail(spec);
-            } else {
-                addFullTail(spec);
+        return GraphSpec2.create(
+            light ? "stock-diagnosis-light" : "stock-diagnosis",
+            light ? "轻量诊股" : "AI诊股",
+            spec -> {
+                buildCoreGraph(spec);
+                if (light) { addLightTail(spec); } else { addFullTail(spec); }
             }
-        });
+        ).create();
     }
 
-    /** Build a lightweight graph: collect → analysts → manager → pm. */
-    private Graph buildLightGraph() {
-        return buildAnalysisGraph(true);
-    }
+    private Graph buildLightGraph() { return buildAnalysisGraph(true); }
 
-    private Graph buildGraph() {
-        return buildAnalysisGraph(false);
-    }
+    private Graph buildGraph() { return buildAnalysisGraph(false); }
 
     // mode: "light" | "full"
     private DiagnosisResult buildResult(String code, FlowContext ctx, String mode) {
