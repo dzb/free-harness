@@ -469,6 +469,7 @@ public final class AnalyseGraph {
             .container(this::resolveTask)
             .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
         FlowEngine engine = FlowEngine.newInstance(driver);
+        engine.addInterceptor(new DiagnosisInterceptor());
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market);
         ctx.put(KEY.BACKTEST_DATE, backtestDate);
@@ -638,31 +639,13 @@ public final class AnalyseGraph {
         return null;
     }
 
-    // ── SSE emit (for remaining nodes: debate, plan, trader, pm, qualityGate) ──
-
-    private void emit(FlowContext ctx, String node, String status, String message) {
-        DiagnosisEvent.Listener l = ctx.getAs(KEY.LISTENER);
-        if (l == null) return;
-        String label = DiagnosisInterceptor.getLabel(node);
-        int progress = DiagnosisInterceptor.NODE_PROGRESS.getOrDefault(node, 60);
-        if ("done".equals(status)) {
-            String sentiment = ctx.getAs(node + "_sentiment");
-            String summary = ctx.getAs(node + "_summary");
-            l.onEvent(DiagnosisEvent.done(node, label, progress,
-                sentiment != null ? sentiment : "neutral",
-                summary != null ? summary : ""));
-        } else {
-            l.onEvent(DiagnosisEvent.start(node, label, progress));
-        }
-    }
-
     // ═══════════════════════════════════════════════════════════════
     // Collect
     // ═══════════════════════════════════════════════════════════════
 
     private void collectData(FlowContext ctx, Node node) {
         long t0 = System.currentTimeMillis();
-        emit(ctx, "collect", "start", "");
+
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
         LOG.info("Data collection starting for {}@{}", code, market);
@@ -721,11 +704,11 @@ public final class AnalyseGraph {
                 LOG.info("Data collection done for {}@{} ({} items, {} ms)", code, market,
                     allItems != null ? allItems.size() : 0, elapsed);
             }
-            emit(ctx, "collect", "done", "");
+
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Data collection failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            emit(ctx, "collect", "error", e.getMessage());
+            ctx.put("collect_error", e.getMessage());
             ctx.stop();
         }
     }
@@ -893,6 +876,7 @@ public final class AnalyseGraph {
             .container(this::resolveTask)
             .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
         FlowEngine engine = FlowEngine.newInstance(driver);
+        engine.addInterceptor(new DiagnosisInterceptor());
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market);
         if (listener != null) ctx.put(KEY.LISTENER, listener);
@@ -954,7 +938,7 @@ public final class AnalyseGraph {
 
     private void finalDecide(FlowContext ctx, Node node) {
         long t0 = System.currentTimeMillis();
-        emit(ctx, "pm", "start", "");
+
         Market market = ctx.getAs(KEY.MARKET);
         String code = ctx.getAs(KEY.CODE);
         LOG.info("PM final decision starting for {}@{}", code, market);
@@ -974,7 +958,7 @@ public final class AnalyseGraph {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("PM decision for {}: {} (conf={}%, pos={}%, {} ms)",
                 code, dec, NodeOutput.nv(d, KEY.PM_CONFIDENCE, "50"), NodeOutput.nv(d, KEY.ALLOCATION_PCT, "0"), elapsed);
-            emit(ctx, "pm", "done", "");
+
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("PM failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
@@ -982,7 +966,7 @@ public final class AnalyseGraph {
             ctx.put(KEY.PM_CONFIDENCE, "50");
             ctx.put(KEY.PM_REASONING, "异常: " + e.getMessage());
             ctx.put(KEY.ALLOCATION_PCT, "0");
-            emit(ctx, "pm", "error", e.getMessage());
+            ctx.put("pm_error", e.getMessage());
         }
     }
 
@@ -996,7 +980,7 @@ public final class AnalyseGraph {
 
     private void qualityGate(FlowContext ctx, Node node) {
         long t0 = System.currentTimeMillis();
-        emit(ctx, "quality_gate", "start", "");
+
         try {
             String code = ctx.getAs(KEY.CODE);
             Market market = ctx.getAs(KEY.MARKET);
@@ -1010,11 +994,11 @@ public final class AnalyseGraph {
             if (snapshot.failCount() > 0) ctx.put(KEY.QUALITY_FAILURE_COUNT, snapshot.failCount());
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
-            emit(ctx, "quality_gate", "done", "");
+
         } catch (Exception e) {
             LOG.error("Quality gate failed: {}", e.getMessage(), e);
             NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
-            emit(ctx, "quality_gate", "error", e.getMessage());
+            ctx.put("quality_gate_error", e.getMessage());
         }
     }
 
@@ -1060,7 +1044,7 @@ public final class AnalyseGraph {
         long t0 = System.currentTimeMillis();
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Investment plan starting for {}", code);
-        emit(ctx, "plan", "start", "");
+
         Market market = ctx.getAs(KEY.MARKET);
         String debate = buildPlanContext(ctx);
         try {
@@ -1077,12 +1061,12 @@ public final class AnalyseGraph {
             ctx.put("horizon", NodeOutput.nv(plan, "horizon", "中期"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Investment plan done for {} ({} ms)", code, elapsed);
-            emit(ctx, "plan", "done", "");
+
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Investment plan failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.INVESTMENT_PLAN, "投资计划生成失败: " + e.getMessage());
-            emit(ctx, "plan", "error", e.getMessage());
+            ctx.put("plan_error", e.getMessage());
             ctx.stop();
         }
     }
@@ -1091,7 +1075,7 @@ public final class AnalyseGraph {
         long t0 = System.currentTimeMillis();
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Trader starting for {}", code);
-        emit(ctx, "trader", "start", "");
+
         Market market = ctx.getAs(KEY.MARKET);
         String planCtx = buildTraderInput(ctx);
         try {
@@ -1104,12 +1088,12 @@ public final class AnalyseGraph {
             ctx.put("max_position", NodeOutput.nv(tr, "max_position", ""));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Trader done for {} ({} ms)", code, elapsed);
-            emit(ctx, "trader", "done", "");
+
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Trader failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.TRADING_PLAN, "交易方案生成失败: " + e.getMessage());
-            emit(ctx, "trader", "error", e.getMessage());
+            ctx.put("trader_error", e.getMessage());
             ctx.stop();
         }
     }
