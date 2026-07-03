@@ -78,9 +78,10 @@ public final class DebateSummarizer {
     // ── Helpers ────────────────────────────────────────────
 
     private static boolean isEnabled() {
-        return !"false".equalsIgnoreCase(
-            System.getProperty("DIAGNOSIS_DEBATE_COMPRESS", "false")
-        );
+        String v = System.getProperty("DIAGNOSIS_DEBATE_COMPRESS");
+        if (v == null) v = System.getenv("DIAGNOSIS_DEBATE_COMPRESS");
+        if (v == null) v = System.getenv("FREEWAY_DIAGNOSIS_DEBATE_COMPRESS");
+        return !"false".equalsIgnoreCase(v != null ? v : "false");
     }
 
     private static String firstSentence(String text) {

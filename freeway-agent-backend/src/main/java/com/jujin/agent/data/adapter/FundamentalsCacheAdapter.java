@@ -6,8 +6,8 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 
-import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -18,9 +18,8 @@ public final class FundamentalsCacheAdapter implements SourceAdapter {
 
     private final FundamentalsCache cache;
 
-    public FundamentalsCacheAdapter() {
-        this.cache = new FundamentalsCache(Path.of(System.getProperty("user.home"), ".freeway-agent"));
-    }
+    @Inject
+    public FundamentalsCacheAdapter(FundamentalsCache cache) { this.cache = cache; }
 
     @Override public String name() { return "fundamentals-cache"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.FINANCIALS); }

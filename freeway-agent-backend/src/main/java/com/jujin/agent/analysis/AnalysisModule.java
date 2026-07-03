@@ -1,6 +1,9 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.analysis.analyst.*;
+import com.jujin.agent.analysis.debate.*;
 import com.jujin.agent.analysis.handler.*;
+import com.jujin.agent.analysis.manager.*;
 import com.jujin.agent.chat.ChatAgent;
 import com.jujin.agent.chat.ChatMemory;
 import com.jujin.agent.chat.handler.ChatHandler;
@@ -28,9 +31,30 @@ public final class AnalysisModule implements ModuleEx {
 
     private static long minutesUntil(int h, int m) { return TimeUtils.minutesUntil(h, m); }
 
+    private static String nv(com.jujin.freeway.boot.AppConfig cfg, String key, String def) {
+        String v = cfg.get(key);
+        return v != null && !v.isBlank() ? v : def;
+    }
+
+    private static String resolveApiKey(com.jujin.freeway.boot.AppConfig cfg) {
+        String v = cfg.get("LLM_API_KEY");
+        if (v != null && !v.isBlank()) return v;
+        v = cfg.get("DEEPSEEK_API_KEY");
+        if (v != null && !v.isBlank()) return v;
+        // Direct env/sysprop fallback for unit tests
+        v = System.getProperty("LLM_API_KEY");
+        if (v == null) v = System.getenv("LLM_API_KEY");
+        if (v == null) v = System.getProperty("DEEPSEEK_API_KEY");
+        if (v == null) v = System.getenv("DEEPSEEK_API_KEY");
+        return v;
+    }
+
     @Override
     public void bind(Binder b) {
-        boolean ready = ConfigStore.resolveApiKey() != null;
+        // Check API key via Freeway cascade first, then direct env/sysprop
+        boolean ready = ConfigStore.resolveApiKey() != null
+            || System.getenv("FREEWAY_LLM_API_KEY") != null
+            || System.getenv("LLM_API_KEY") != null;
 
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
@@ -107,20 +131,48 @@ public final class AnalysisModule implements ModuleEx {
         // ═══════════════════════════════════════════════════════
 
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
+
+        // Diagnosis pipeline sub-components (field-injected into AnalyseGraph)
+        b.bind(MarketAnalyst.class).to(MarketAnalyst.class);
+        b.bind(FundamentalsAnalyst.class).to(FundamentalsAnalyst.class);
+        b.bind(SentimentAnalyst.class).to(SentimentAnalyst.class);
+        b.bind(NewsAnalyst.class).to(NewsAnalyst.class);
+        b.bind(PolicyAnalyst.class).to(PolicyAnalyst.class);
+        b.bind(LockupAnalyst.class).to(LockupAnalyst.class);
+        b.bind(HotMoneyAnalyst.class).to(HotMoneyAnalyst.class);
+        b.bind(ResearchManager.class).to(ResearchManager.class);
+        b.bind(BullBearDebate.class).to(BullBearDebate.class);
+        b.bind(RiskDebate.class).to(RiskDebate.class);
+        b.bind(NeutralDebate.class).to(NeutralDebate.class);
+        b.bind(Observer.class).to(Observer.class);
+        b.bind(AssumptionExtractor.class).to(AssumptionExtractor.class);
+        b.bind(CatalystHunter.class).to(CatalystHunter.class);
+        b.bind(QualityGateService.class).to(QualityGateService.class);
+
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
+        b.bind(XueqiuClient.class).to(XueqiuClient.class);
         b.bind(SearchRouter.class).to(c -> new SearchRouter(
-            c.get(NewsClient.class), new XueqiuClient()));
+            c.get(NewsClient.class), c.get(XueqiuClient.class)));
         b.bind(ChatMemory.class).to(ChatMemory.class);
+        b.bind(BacktestService.class).to(BacktestService.class);
         b.bind(ChatAgent.class).to(c -> new ChatAgent(
             c.get(LlmClient.class, "deep"), c.get(AnalyseGraph.class),
-            new BacktestService(c.get(AnalyseGraph.class), c.get(KlineStore.class),
-                c.get(FundamentalsClient.class), c.get(NewsClient.class)),
+            c.get(BacktestService.class),
             c.get(StockNameIndex.class), c.get(WatchlistStore.class),
             c.get(PortfolioService.class), c.get(SearchRouter.class),
             c.get(ChatMemory.class)));
-        var apiKey = ConfigStore.resolveApiKey();
-        b.bind(LlmClient.class).id("fast").to(c -> new FastLlmClient(apiKey)).primary();
-        b.bind(LlmClient.class).id("deep").to(c -> new DeepLlmClient(apiKey));
+        b.bind(LlmClient.class).id("fast").to(c -> {
+            var cfg = c.get(com.jujin.freeway.boot.AppConfig.class);
+            String baseUrl = nv(cfg, "LLM_BASE_URL", "https://api.deepseek.com/v1");
+            String model = nv(cfg, "LLM_FAST_MODEL", "deepseek-v4-flash");
+            return new FastLlmClient(resolveApiKey(cfg), baseUrl, model);
+        }).primary();
+        b.bind(LlmClient.class).id("deep").to(c -> {
+            var cfg = c.get(com.jujin.freeway.boot.AppConfig.class);
+            String baseUrl = nv(cfg, "LLM_BASE_URL", "https://api.deepseek.com/v1");
+            String model = nv(cfg, "LLM_DEEP_MODEL", "deepseek-v4-pro");
+            return new DeepLlmClient(resolveApiKey(cfg), baseUrl, model);
+        });
 
         // ═══════════════════════════════════════════════════════
         // LLM-dependent routes
@@ -167,6 +219,14 @@ public final class AnalysisModule implements ModuleEx {
         // DataFeed info
         r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
 
+        // ── LLM health check (aggregated at /health) ────────
+        b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("llm", () -> {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("ready", ready);
+            m.put("markets", "CN,US,HK");
+            return m;
+        });
+
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
@@ -200,7 +260,7 @@ public final class AnalysisModule implements ModuleEx {
             public void stop(Container c) {
                 if (exec != null) exec.shutdownNow();
             }
-        });
+        }).after("data.scheduler");
 
         // Auto-reflect — resolve all pending memory entries daily at 06:00
         b.contribute(RuntimeHook.class).add("auto.reflect", new RuntimeHook() {
@@ -222,6 +282,6 @@ public final class AnalysisModule implements ModuleEx {
             public void stop(Container c) {
                 if (exec != null) exec.shutdownNow();
             }
-        });
+        }).after("data.scheduler");
     }
 }

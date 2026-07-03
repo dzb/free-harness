@@ -8,6 +8,7 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,11 +21,13 @@ public final class YahooKLineAdapter implements SourceAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(YahooKLineAdapter.class);
 
-    private final HkKLineClient client = new HkKLineClient();
+    private final HkKLineClient client;
     private final KlineStore klineStore;
 
-    public YahooKLineAdapter() { this.klineStore = null; }
-    public YahooKLineAdapter(KlineStore klineStore) { this.klineStore = klineStore; }
+    @Inject
+    public YahooKLineAdapter(HkKLineClient client, KlineStore klineStore) {
+        this.client = client; this.klineStore = klineStore;
+    }
 
     @Override public String name() { return "yahoo-kline"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE); }

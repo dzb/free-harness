@@ -8,6 +8,7 @@ import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,7 +31,8 @@ public final class Observer {
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
 
-    public Observer(LlmClient deepLlm, DiagnosisMemory memory) {
+    @Inject
+    public Observer(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory) {
         this.deepLlm = deepLlm;
         this.memory = memory;
     }

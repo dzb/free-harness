@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,8 +32,9 @@ public final class UsQuoteClient {
     private final HttpClient http = DataUtils.HTTP;
     private final TencentQuoteClient tencent;
 
-    public UsQuoteClient() {
-        this.tencent = new TencentQuoteClient();
+    @Inject
+    public UsQuoteClient(TencentQuoteClient tencent) {
+        this.tencent = tencent;
     }
 
     /** Fetch a single US stock quote (Sina → Tencent fallback). */

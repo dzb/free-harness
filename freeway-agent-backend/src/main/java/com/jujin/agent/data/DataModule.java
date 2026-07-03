@@ -10,6 +10,7 @@ import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
+import com.jujin.freeway.ioc.extension.Contributions;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,29 +57,34 @@ public final class DataModule implements ModuleEx {
             c.get(MootdxClient.class), c.get(KlineStore.class),
             new HashSet<>(c.get(WatchlistStore.class).load(Market.CN))));
 
-        // ── Cache/store instances for adapters ──────────────────
-        var klineStore = new KlineStore(appDir);
-        var newsCache = new NewsCache(appDir);
-        var fundamentalsCache = new FundamentalsCache(appDir);
-        var fundFlowCache = new FundFlowCache(appDir);
+        // ── Cache/store bindings (shared singletons for adapters) ──
+        b.bind(NewsCache.class).to(c -> new NewsCache(
+            c.get(Path.class, "appDir")));
+        b.bind(FundamentalsCache.class).to(c -> new FundamentalsCache(
+            c.get(Path.class, "appDir")));
+        b.bind(FundFlowCache.class).to(c -> new FundFlowCache(
+            c.get(Path.class, "appDir")));
+        b.bind(CailianPressClient.class).to(CailianPressClient.class);
+        b.bind(SignalDataClient.class).to(SignalDataClient.class);
 
         // ── Adapters — contribute order = fallback priority ──
-        var adapters = b.contribute(SourceAdapter.class);
-        adapters.add("tencent-quote", new TencentQuoteAdapter());
-        adapters.add("sina-quote", new SinaQuoteAdapter());
-        adapters.add("db-kline", new DbKLineAdapter());
-        adapters.add("sina-kline", new SinaKLineAdapter(klineStore));
-        adapters.add("yahoo-kline", new YahooKLineAdapter(klineStore));
-        adapters.add("mootdx-kline", new MootdxKLineAdapter(klineStore));
-        adapters.add("cailian-news", new CailianPressNewsAdapter(newsCache));
-        adapters.add("news-cache", new NewsCacheAdapter());
-        adapters.add("fundamentals-cache", new FundamentalsCacheAdapter());
-        adapters.add("eastmoney-news", new EastMoneyNewsAdapter(newsCache));
-        adapters.add("xueqiu-sentiment", new XueqiuSentimentAdapter(newsCache));
-        adapters.add("guba-sentiment", new GubaSentimentAdapter(newsCache));
-        adapters.add("eastmoney-fundamentals", new EastMoneyFundamentalsAdapter(fundamentalsCache));
-        adapters.add("eastmoney-fundflow", new FundFlowAdapter(fundFlowCache));
-        adapters.add("eastmoney-signals", new SignalDataAdapter());
+        // add(Class) auto-instantiates via container, resolving @Inject constructors
+        Contributions<SourceAdapter> a = b.contribute(SourceAdapter.class);
+        a.add(TencentQuoteAdapter.class);
+        a.add(SinaQuoteAdapter.class);
+        a.add(DbKLineAdapter.class);
+        a.add(SinaKLineAdapter.class);
+        a.add(YahooKLineAdapter.class);
+        a.add(MootdxKLineAdapter.class);
+        a.add(CailianPressNewsAdapter.class);
+        a.add(NewsCacheAdapter.class);
+        a.add(FundamentalsCacheAdapter.class);
+        a.add(EastMoneyNewsAdapter.class);
+        a.add(XueqiuSentimentAdapter.class);
+        a.add(GubaSentimentAdapter.class);
+        a.add(EastMoneyFundamentalsAdapter.class);
+        a.add(FundFlowAdapter.class);
+        a.add(SignalDataAdapter.class);
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)
@@ -135,7 +141,7 @@ public final class DataModule implements ModuleEx {
                 }
                 c.get(StockNameIndex.class).ensureLoaded();
             }
-        });
+        }).after("app.events");
 
         // Scheduled collect + alerts
         b.contribute(RuntimeHook.class).add("data.scheduler", new RuntimeHook() {
@@ -150,9 +156,11 @@ public final class DataModule implements ModuleEx {
                         var triggered = c.get(AlertService.class)
                             .check(c.get(TencentQuoteClient.class));
                         for (var a : triggered) {
-                            c.get(EventBus.class).publish("alert:" + a.code(),
-                                "预警: " + a.name() + "(" + a.code() + ")"
-                                + a.direction() + " " + a.targetPrice());
+                            String msg = "预警: " + a.name() + "(" + a.code() + ")"
+                                + a.direction() + " " + a.targetPrice();
+                            c.get(EventBus.class).publish(
+                                new AgentEvent.PriceAlert(a.code(), a.name(),
+                                    a.direction(), a.targetPrice(), msg));
                             WebhookClient.send("价格预警: " + a.name()
                                 + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
                         }
@@ -165,7 +173,7 @@ public final class DataModule implements ModuleEx {
             @Override public void stop(Container c) {
                 if (exec != null) exec.shutdownNow();
             }
-        });
+        }).after("data.warmup");
     }
 
     private static long delayTo(LocalTime target) { return TimeUtils.minutesUntil(target); }

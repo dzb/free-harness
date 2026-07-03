@@ -3,9 +3,7 @@ package com.jujin.agent.analysis.analyst;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.SearchRouter;
-import com.jujin.agent.data.XueqiuClient;
 import com.jujin.freeway.commons.json.JsonObject;
 
 /**
@@ -19,9 +17,9 @@ public abstract class PreSearchAnalyst extends BaseAnalyst {
 
     protected final SearchRouter searchRouter;
 
-    protected PreSearchAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
+    protected PreSearchAnalyst(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
         super(fastLlm, memory);
-        this.searchRouter = new SearchRouter(newsClient, new XueqiuClient());
+        this.searchRouter = searchRouter;
     }
 
     @Override

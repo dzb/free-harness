@@ -10,6 +10,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
 
@@ -18,6 +19,7 @@ public final class MarketAnalyst extends BaseAnalyst {
     public static final String ROLE = "role_market";
     public static final String LABEL = "技术面";
 
+    @Inject
     public MarketAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
         super(fastLlm, memory);
     }

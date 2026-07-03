@@ -8,6 +8,7 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.Instant;
 import java.util.List;
@@ -17,10 +18,12 @@ import java.util.Set;
 public final class MootdxKLineAdapter implements SourceAdapter {
 
     private final KlineStore klineStore;
-    private final MootdxClient client = new MootdxClient();
+    private final MootdxClient client;
 
-        public MootdxKLineAdapter(KlineStore klineStore) {
+    @Inject
+    public MootdxKLineAdapter(KlineStore klineStore, MootdxClient client) {
         this.klineStore = klineStore;
+        this.client = client;
     }
 
     @Override public String name() { return "mootdx-kline"; }

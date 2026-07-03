@@ -51,6 +51,9 @@ public final class DataCollector {
                     new AgentEvent.DataCollectProgress(code, i, watchlist.size(), null));
             } catch (Exception e) {
                 LOG.warn("Failed to collect K-line for {}", code, e);
+                if (eventBus != null)
+                    eventBus.publish(new AgentEvent.DataCollectFailed(
+                        "采集 " + code + " 失败: " + e.getMessage()));
             }
         }
         LOG.info("Collected {} K-line bars across {} stocks", total, watchlist.size());

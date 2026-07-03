@@ -51,74 +51,53 @@ import java.util.concurrent.Executors;
 public final class AnalyseGraph {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalyseGraph.class);
-    private final int debateRounds, riskRounds;
-    private final LlmClient fastLlm, deepLlm;
-    private final NewsClient newsClient;
-    private final FundFlowClient fundFlowClient;
+    private final LlmClient deepLlm;
     private final PhilosophyProfile philosophy;
     private final DiagnosisMemory memory;
     private final KlineStore klineRepo;
     private final DataFeed dataFeed;
     private final QuoteService quoteService;
     private final EventBus eventBus;
+    @Inject private LlmClient fastLlm;
+    @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
+    @Value("${DIAGNOSIS_RISK_ROUNDS:2}") private int riskRounds;
     private volatile List<DataItem> lastDataItems;
 
-    // ── Extracted analysts / manager ──────────────────────
-    private final MarketAnalyst marketAnalyst;
-    private final FundamentalsAnalyst fundamentalsAnalyst;
-    private final SentimentAnalyst sentimentAnalyst;
-    private final NewsAnalyst newsAnalyst;
-    private final PolicyAnalyst policyAnalyst;
-    private final LockupAnalyst lockupAnalyst;
-    private final HotMoneyAnalyst hotMoneyAnalyst;
-    private final ResearchManager researchManager;
-    private final BullBearDebate debateManager;
-    private final RiskDebate riskDebate;
-    private final NeutralDebate neutralDebate;
-    private final Observer observer;
-    private final AssumptionExtractor assumptionExtractor;
-    private final CatalystHunter catalystHunter;
-    private final QualityGateService qualityGateService = new QualityGateService();
+    // ── IoC field-injected sub-components ──────────────────────
+    @Inject private MarketAnalyst marketAnalyst;
+    @Inject private FundamentalsAnalyst fundamentalsAnalyst;
+    @Inject private SentimentAnalyst sentimentAnalyst;
+    @Inject private NewsAnalyst newsAnalyst;
+    @Inject private PolicyAnalyst policyAnalyst;
+    @Inject private LockupAnalyst lockupAnalyst;
+    @Inject private HotMoneyAnalyst hotMoneyAnalyst;
+    @Inject private ResearchManager researchManager;
+    @Inject private BullBearDebate debateManager;
+    @Inject private RiskDebate riskDebate;
+    @Inject private NeutralDebate neutralDebate;
+    @Inject private Observer observer;
+    @Inject private AssumptionExtractor assumptionExtractor;
+    @Inject private CatalystHunter catalystHunter;
+    @Inject private QualityGateService qualityGateService;
+    @Inject private FlowEngine engine;
+    private volatile boolean engineReady;
+    private volatile Graph cachedGraph;
 
-    public AnalyseGraph(@Inject("fast") LlmClient fastLlm,
-                        @Inject("deep") LlmClient deepLlm,
+    public AnalyseGraph(@Inject("deep") LlmClient deepLlm,
                         DataFeed dataFeed,
                         QuoteService quoteService,
-                        NewsClient newsClient, FundFlowClient fundFlowClient,
                         DiagnosisMemory memory, KlineStore klineRepo,
-                        @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int debateRounds,
-                        @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int riskRounds,
                         EventBus eventBus) {
-        this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
-        this.newsClient = newsClient;
-        this.fundFlowClient = fundFlowClient;
+        this.dataFeed = dataFeed;
         this.quoteService = quoteService;
+        this.memory = memory;
+        this.klineRepo = klineRepo;
+        this.eventBus = eventBus;
         // Resolve investment philosophy from env (default: value contrarian)
         String philId = System.getenv().getOrDefault("AGENT_PHILOSOPHY",
             System.getProperty("AGENT_PHILOSOPHY", "valueContrarian"));
         this.philosophy = PhilosophyProfile.of(philId);
-        this.memory = memory;
-        this.klineRepo = klineRepo;
-        this.dataFeed = dataFeed;
-        this.debateRounds = debateRounds;
-        this.riskRounds = riskRounds;
-        this.eventBus = eventBus;
-
-        this.marketAnalyst = new MarketAnalyst(fastLlm, memory);
-        this.fundamentalsAnalyst = new FundamentalsAnalyst(fastLlm, memory, newsClient);
-        this.sentimentAnalyst = new SentimentAnalyst(fastLlm, memory, newsClient);
-        this.newsAnalyst = new NewsAnalyst(fastLlm, memory, newsClient);
-        this.policyAnalyst = new PolicyAnalyst(fastLlm, memory, newsClient);
-        this.lockupAnalyst = new LockupAnalyst(fastLlm, memory);
-        this.hotMoneyAnalyst = new HotMoneyAnalyst(fastLlm, memory, newsClient);
-        this.researchManager = new ResearchManager(deepLlm, newsClient, fundFlowClient, memory);
-        this.debateManager = new BullBearDebate(fastLlm, memory, debateRounds);
-        this.riskDebate = new RiskDebate(fastLlm, memory, riskRounds);
-        this.neutralDebate = new NeutralDebate(deepLlm, memory);
-        this.observer = new Observer(deepLlm, memory);
-        this.assumptionExtractor = new AssumptionExtractor(fastLlm);
-        this.catalystHunter = new CatalystHunter(deepLlm, newsClient);
     }
 
     /**
@@ -241,6 +220,33 @@ public final class AnalyseGraph {
 
 
     /** Register all DAG tasks as FlowMarker entries — engine resolves !markerName references. */
+    private void ensureEngineReady() {
+        if (engineReady) return;
+        synchronized (this) {
+            if (engineReady) return;
+            engine.addInterceptor(new DiagnosisInterceptor());
+            registerMarkers(engine);
+            validateGraphMarkers(buildGraph(), engine);
+            engineReady = true;
+        }
+    }
+
+    /** Fail-fast: verify every !markerName in the graph has a registered handler. */
+    private static void validateGraphMarkers(Graph graph, FlowEngine engine) {
+        var known = engine.markerIndex().knownMarkers();
+        var graphMarkers = new java.util.HashSet<String>();
+        for (var node : graph.getNodes().values()) {
+            var task = node.getTask();
+            if (task != null && task.isMarkerRef())
+                graphMarkers.addAll(task.getMarkerNames());
+        }
+        graphMarkers.removeAll(known);
+        if (!graphMarkers.isEmpty())
+            throw new IllegalStateException(
+                "JSON graph references markers with no registered handler: " + graphMarkers
+                + ". Check DIAGNOSIS_DEBATE_ROUNDS/DIAGNOSIS_RISK_ROUNDS vs graph definition.");
+    }
+
     private void registerMarkers(FlowEngine engine) {
         var idx = engine.markerIndex();
         idx.register(this::collectData,            Set.of("core:collect"));
@@ -274,11 +280,14 @@ public final class AnalyseGraph {
     }
 
     private Graph buildGraph() {
+        Graph g = cachedGraph;
+        if (g != null) return g;
         try {
             String json = new String(getClass().getClassLoader()
                 .getResourceAsStream("graphs/stock-diagnosis.json").readAllBytes(),
                 java.nio.charset.StandardCharsets.UTF_8);
-            return com.jujin.freeway.flow.v2.GraphSpec2.fromText(json).create();
+            cachedGraph = com.jujin.freeway.flow.v2.GraphSpec2.fromText(json).create();
+            return cachedGraph;
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Failed to load diagnosis graph", e);
         }
@@ -321,12 +330,7 @@ public final class AnalyseGraph {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting backtest diagnosis for {} ({}) as-of {}", ticker, code, backtestDate);
-        FlowDriver driver = FlowDriverDefault.builder()
-            .container(name -> null)
-            .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
-        FlowEngine engine = FlowEngine.newInstance(driver);
-        engine.addInterceptor(new DiagnosisInterceptor());
-        registerMarkers(engine);
+        ensureEngineReady();
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
         ctx.put(KEY.BACKTEST_DATE, backtestDate);
@@ -692,12 +696,7 @@ public final class AnalyseGraph {
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener, String philosophyOverride) {
         long t0 = System.currentTimeMillis();
-        FlowDriver driver = FlowDriverDefault.builder()
-            .container(name -> null)
-            .executor(Executors.newVirtualThreadPerTaskExecutor()).build();
-        FlowEngine engine = FlowEngine.newInstance(driver);
-        engine.addInterceptor(new DiagnosisInterceptor());
-        registerMarkers(engine);
+        ensureEngineReady();
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, mode);
         if (listener != null) ctx.put(KEY.LISTENER, listener);
@@ -716,7 +715,15 @@ public final class AnalyseGraph {
             }
         });
 
-        engine.eval(graph, ctx);
+        try {
+            engine.eval(graph, ctx);
+        } catch (Exception e) {
+            LOG.error("Diagnosis failed for {} after {} ms", code,
+                System.currentTimeMillis() - t0, e);
+            if (eventBus != null)
+                eventBus.publish(new AgentEvent.DiagnosisFailed(code, e.getMessage()));
+            throw e;
+        }
         var result = buildResult(code, ctx, mode);
         if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
         if (memory != null && result != null) memory.markPending(code, market, result);

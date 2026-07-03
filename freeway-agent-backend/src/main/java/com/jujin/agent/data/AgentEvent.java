@@ -16,6 +16,7 @@ public sealed interface AgentEvent {
     record DiagnosisDone(String code, String market, String decision, int confidence, int position) implements AgentEvent {}
     record DiagnosisFailed(String code, String error) implements AgentEvent {}
     record FreshnessAlert(String code, String latestDate) implements AgentEvent {}
+    record PriceAlert(String code, String name, String direction, java.math.BigDecimal targetPrice, String message) implements AgentEvent {}
 
     /**
      * Serialize to a JSON string for SSE output.
@@ -65,6 +66,14 @@ public sealed interface AgentEvent {
                 m.put("type", "freshness:alert");
                 m.put("code", a.code());
                 m.put("latestDate", a.latestDate());
+            }
+            case PriceAlert a -> {
+                m.put("type", "price:alert");
+                m.put("code", a.code());
+                m.put("name", a.name());
+                m.put("direction", a.direction());
+                m.put("targetPrice", a.targetPrice().toString());
+                m.put("message", a.message());
             }
         }
         return JsonUtils.stringify(m);

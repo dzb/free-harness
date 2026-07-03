@@ -398,24 +398,24 @@ public class LlmClient {
 
 final class FastLlmClient extends LlmClient {
 
-    FastLlmClient(String apiKey) {
+    FastLlmClient(String apiKey, String baseUrl, String model) {
         super(
             resolve(apiKey),
-            "https://api.deepseek.com/v1",
+            !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
             "",
-            "deepseek-v4-flash"
+            !model.isBlank() ? model : "deepseek-v4-flash"
         );
     }
 }
 
 final class DeepLlmClient extends LlmClient {
 
-    DeepLlmClient(String apiKey) {
+    DeepLlmClient(String apiKey, String baseUrl, String model) {
         super(
             resolve(apiKey),
-            "https://api.deepseek.com/v1",
+            !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
             "",
-            "deepseek-v4-pro"
+            !model.isBlank() ? model : "deepseek-v4-pro"
         );
     }
 }

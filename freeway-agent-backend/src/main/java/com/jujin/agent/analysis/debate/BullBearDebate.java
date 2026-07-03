@@ -4,6 +4,8 @@ import com.jujin.agent.analysis.*;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.annotation.Value;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,10 +22,11 @@ public final class BullBearDebate {
     private final DiagnosisMemory memory;
     private final int rounds;
 
+    @Inject
     public BullBearDebate(
         LlmClient fastLlm,
         DiagnosisMemory memory,
-        int rounds
+        @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int rounds
     ) {
         this.fastLlm = fastLlm;
         this.memory = memory;

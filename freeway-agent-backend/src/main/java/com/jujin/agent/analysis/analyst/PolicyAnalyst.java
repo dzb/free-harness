@@ -8,6 +8,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.*;
 
@@ -16,7 +17,8 @@ public final class PolicyAnalyst extends BaseAnalyst {
     public static final String ROLE = "role_policy";
     public static final String LABEL = "政策";
 
-    public PolicyAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
+    @Inject
+    public PolicyAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
         super(fastLlm, memory);
     }
 

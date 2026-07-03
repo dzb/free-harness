@@ -4,6 +4,7 @@ import com.jujin.agent.data.*;
 import com.jujin.agent.data.model.*;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.Instant;
 import java.util.*;
@@ -15,10 +16,11 @@ import java.util.*;
 public final class XueqiuSentimentAdapter implements SourceAdapter {
 
     private final NewsCache newsCache;
-    private final XueqiuClient client = new XueqiuClient();
+    private final XueqiuClient client;
 
-        public XueqiuSentimentAdapter(NewsCache newsCache) {
-        this.newsCache = newsCache;
+    @Inject
+    public XueqiuSentimentAdapter(XueqiuClient client, NewsCache newsCache) {
+        this.client = client; this.newsCache = newsCache;
     }
 
     @Override public String name() { return "xueqiu-sentiment"; }

@@ -14,6 +14,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,8 +40,9 @@ public final class ResearchManager {
     private final FundFlowClient fundFlowClient;
     private final DiagnosisMemory memory;
 
-    public ResearchManager(LlmClient deepLlm, NewsClient newsClient, FundFlowClient fundFlowClient,
-                           DiagnosisMemory memory) {
+    @Inject
+    public ResearchManager(@Inject("deep") LlmClient deepLlm, NewsClient newsClient,
+                           FundFlowClient fundFlowClient, DiagnosisMemory memory) {
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;

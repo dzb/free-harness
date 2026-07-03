@@ -6,6 +6,7 @@ import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,6 +23,7 @@ public final class AssumptionExtractor {
     private static final Logger LOG = LoggerFactory.getLogger(AssumptionExtractor.class);
     private final LlmClient fastLlm;
 
+    @Inject
     public AssumptionExtractor(LlmClient fastLlm) {
         this.fastLlm = fastLlm;
     }

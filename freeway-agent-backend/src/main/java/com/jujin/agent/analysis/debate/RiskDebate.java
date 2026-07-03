@@ -8,6 +8,8 @@ import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,7 +27,9 @@ public final class RiskDebate {
     private final DiagnosisMemory memory;
     private final int rounds;
 
-    public RiskDebate(LlmClient fastLlm, DiagnosisMemory memory, int rounds) {
+    @Inject
+    public RiskDebate(LlmClient fastLlm, DiagnosisMemory memory,
+                      @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int rounds) {
         this.fastLlm = fastLlm;
         this.memory = memory;
         this.rounds = rounds;

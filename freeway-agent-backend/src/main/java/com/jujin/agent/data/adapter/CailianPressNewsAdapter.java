@@ -7,6 +7,7 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.Instant;
 import java.util.List;
@@ -20,10 +21,11 @@ import java.util.Set;
 public final class CailianPressNewsAdapter implements SourceAdapter {
 
     private final NewsCache newsCache;
-    private final CailianPressClient client = new CailianPressClient();
+    private final CailianPressClient client;
 
-        public CailianPressNewsAdapter(NewsCache newsCache) {
-        this.newsCache = newsCache;
+    @Inject
+    public CailianPressNewsAdapter(CailianPressClient client, NewsCache newsCache) {
+        this.client = client; this.newsCache = newsCache;
     }
 
     @Override public String name() { return "cailian-news"; }

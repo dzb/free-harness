@@ -2,11 +2,15 @@ package com.jujin.agent.app;
 
 import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.data.WebhookClient;
+import com.jujin.freeway.http.filter.ExceptionMapper;
+import com.jujin.freeway.http.filter.HealthCheck;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -89,11 +93,31 @@ public final class AppModule implements ModuleEx {
                             a.code() +
                             " 最新K线: " +
                             a.latestDate();
+                        case AgentEvent.PriceAlert a -> "价格预警: " +
+                            a.name() +
+                            "(" + a.code() + ") " +
+                            a.direction() + " " +
+                            a.targetPrice().toString();
                         default -> null;
                     };
                 }
             }
-        );
+        ).before("data.warmup");
+
+        // ── Unified error handling ──────────────────────────
+        binder.contribute(ExceptionMapper.class).add((ctx, ex) -> {
+            var msg = Map.of("error",
+                ex.getMessage() != null ? ex.getMessage() : "internal error");
+            ctx.sendJson(500, msg);
+            return true;
+        });
+
+        // ── Health checks (aggregated at /health by HealthFilter) ──
+        binder.contribute(HealthCheck.class).add("server", () -> {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("status", "ok");
+            return m;
+        });
 
         // ── Static frontend (SPA fallthrough) ───────────────
         binder

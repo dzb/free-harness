@@ -6,6 +6,7 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,7 +19,10 @@ import java.util.Set;
 public final class SignalDataAdapter implements SourceAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(SignalDataAdapter.class);
-    private final SignalDataClient client = new SignalDataClient();
+    private final SignalDataClient client;
+
+    @Inject
+    public SignalDataAdapter(SignalDataClient client) { this.client = client; }
 
     @Override public String name() { return "eastmoney-signals"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.SIGNALS, DataTopic.INDUSTRY); }

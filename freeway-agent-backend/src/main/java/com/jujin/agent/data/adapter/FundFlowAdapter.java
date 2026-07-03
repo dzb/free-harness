@@ -7,6 +7,7 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,10 +20,11 @@ public final class FundFlowAdapter implements SourceAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundFlowAdapter.class);
     private final FundFlowCache flowCache;
-    private final FundFlowClient client = new FundFlowClient();
+    private final FundFlowClient client;
 
-        public FundFlowAdapter(FundFlowCache flowCache) {
-        this.flowCache = flowCache;
+    @Inject
+    public FundFlowAdapter(FundFlowClient client, FundFlowCache flowCache) {
+        this.client = client; this.flowCache = flowCache;
     }
 
     @Override public String name() { return "eastmoney-fundflow"; }

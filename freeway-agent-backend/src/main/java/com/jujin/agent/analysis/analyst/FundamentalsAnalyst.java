@@ -9,6 +9,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
 
@@ -17,8 +18,9 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
     public static final String ROLE = "role_fundamentals";
     public static final String LABEL = "基本面";
 
-    public FundamentalsAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
-        super(fastLlm, memory, newsClient);
+    @Inject
+    public FundamentalsAnalyst(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
+        super(fastLlm, memory, searchRouter);
     }
 
     @Override public String role() { return ROLE; }

@@ -5,9 +5,10 @@ import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.SearchRouter;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.Comparator;
 import java.util.List;
@@ -17,8 +18,9 @@ public final class SentimentAnalyst extends PreSearchAnalyst {
     public static final String ROLE = "role_sentiment";
     public static final String LABEL = "情绪";
 
-    public SentimentAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
-        super(fastLlm, memory, newsClient);
+    @Inject
+    public SentimentAnalyst(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
+        super(fastLlm, memory, searchRouter);
     }
 
     @Override public String role() { return ROLE; }

@@ -1,8 +1,8 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analysis.*;
-import com.jujin.agent.data.*;
-import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.analysis.BacktestService;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.WatchlistStore;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -26,14 +26,8 @@ public final class AnalysisBacktestHandlers {
     private AnalysisBacktestHandlers() {}
 
     public static final class Backtest implements RouteHandler {
-        private final AnalyseGraph graph;
-        private final KlineStore kline;
-        private final FundamentalsClient fundClient;
-        private final NewsClient newsClient;
-        public Backtest(@Inject AnalyseGraph graph, @Inject KlineStore kline, @Inject FundamentalsClient fundClient, @Inject NewsClient newsClient) {
-            this.graph = graph; this.kline = kline;
-            this.fundClient = fundClient; this.newsClient = newsClient;
-        }
+        private final BacktestService bt;
+        public Backtest(@Inject BacktestService bt) { this.bt = bt; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
             String fromStr = queryParam(ctx, "from");
@@ -44,7 +38,6 @@ public final class AnalysisBacktestHandlers {
             if (market != Market.CN) {
                 ctx.sendJson(400, Map.of("error", "Backtest only supports A-shares")); return;
             }
-            var bt = new BacktestService(graph, kline, fundClient, newsClient);
             var stats = bt.run(code, Market.CN, from, to);
             var resp = new LinkedHashMap<String, Object>();
             resp.put("code", code); resp.put("from", from.toString()); resp.put("to", to.toString());
@@ -59,16 +52,10 @@ public final class AnalysisBacktestHandlers {
     }
 
     public static final class BatchBacktest implements RouteHandler {
-        private final AnalyseGraph graph;
-        private final KlineStore kline;
+        private final BacktestService bt;
         private final WatchlistStore wl;
-        private final FundamentalsClient fundClient;
-        private final NewsClient newsClient;
-        public BatchBacktest(@Inject AnalyseGraph graph, @Inject KlineStore kline,
-                             @Inject WatchlistStore wl,
-                             @Inject FundamentalsClient fundClient, @Inject NewsClient newsClient) {
-            this.graph = graph; this.kline = kline; this.wl = wl;
-            this.fundClient = fundClient; this.newsClient = newsClient;
+        public BatchBacktest(@Inject BacktestService bt, @Inject WatchlistStore wl) {
+            this.bt = bt; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
@@ -84,7 +71,6 @@ public final class AnalysisBacktestHandlers {
 
             for (String code : stocks) {
                 try {
-                    var bt = new BacktestService(graph, kline, fundClient, newsClient);
                     var stats = bt.run(code, m, from, to);
                     if (stats.totalRuns() == 0) continue;
                     totalRuns += stats.totalRuns();
@@ -116,16 +102,10 @@ public final class AnalysisBacktestHandlers {
     }
 
     public static final class BatchBacktestCsv implements RouteHandler {
-        private final AnalyseGraph graph;
-        private final KlineStore kline;
+        private final BacktestService bt;
         private final WatchlistStore wl;
-        private final FundamentalsClient fundClient;
-        private final NewsClient newsClient;
-        public BatchBacktestCsv(@Inject AnalyseGraph graph, @Inject KlineStore kline,
-                                @Inject WatchlistStore wl,
-                                @Inject FundamentalsClient fundClient, @Inject NewsClient newsClient) {
-            this.graph = graph; this.kline = kline; this.wl = wl;
-            this.fundClient = fundClient; this.newsClient = newsClient;
+        public BatchBacktestCsv(@Inject BacktestService bt, @Inject WatchlistStore wl) {
+            this.bt = bt; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
@@ -136,7 +116,6 @@ public final class AnalysisBacktestHandlers {
             var sb = new StringBuilder("code,decision,runs,wins,winRate,avgReturn\n");
             for (String code : wl.load(m)) {
                 try {
-                    var bt = new BacktestService(graph, kline, fundClient, newsClient);
                     var stats = bt.run(code, m, from, to);
                     if (stats.totalRuns() == 0) continue;
                     String dec = !stats.results().isEmpty() ? stats.results().get(0).decision().name() : "";

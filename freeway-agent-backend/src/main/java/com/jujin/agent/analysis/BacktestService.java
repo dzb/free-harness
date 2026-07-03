@@ -8,6 +8,7 @@ import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,13 +34,19 @@ public final class BacktestService {
     private final KlineStore klineStore;
     private final FundamentalsClient fundClient;
     private final NewsClient newsClient;
+    private final FundamentalsCache fundamentalsCache;
+    private final NewsCache newsCache;
 
+    @Inject
     public BacktestService(AnalyseGraph diagnosisGraph, KlineStore klineStore,
-                           FundamentalsClient fundClient, NewsClient newsClient) {
+                           FundamentalsClient fundClient, NewsClient newsClient,
+                           FundamentalsCache fundamentalsCache, NewsCache newsCache) {
         this.diagnosisGraph = diagnosisGraph;
         this.klineStore = klineStore;
         this.fundClient = fundClient;
         this.newsClient = newsClient;
+        this.fundamentalsCache = fundamentalsCache;
+        this.newsCache = newsCache;
     }
 
     public record BacktestResult(
@@ -54,10 +61,12 @@ public final class BacktestService {
     ) {}
 
     public BacktestStats run(String code, Market market, LocalDate from, LocalDate to) {
-        // Pre-fetch and cache fundamentals/news for the date range
-        var appDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
-        var fundCache = new FundamentalsCache(appDir);
-        var newsCacher = new NewsCache(appDir);
+        // Use IoC-injected caches (set via constructor or lazy init)
+        // Caches are injected via constructor; fall back to direct creation for test compatibility
+        var fundCache = this.fundamentalsCache != null ? this.fundamentalsCache
+            : new FundamentalsCache(Path.of(System.getProperty("user.home"), ".freeway-agent"));
+        var newsCacher = this.newsCache != null ? this.newsCache
+            : new NewsCache(Path.of(System.getProperty("user.home"), ".freeway-agent"));
         try {
             var fi = fundClient.fetch(code, market);
             if (!fi.isEmpty()) fundCache.append(code, fi);

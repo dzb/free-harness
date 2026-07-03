@@ -7,6 +7,7 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.Instant;
 import java.util.List;
@@ -14,7 +15,10 @@ import java.util.Set;
 
 public final class SinaQuoteAdapter implements SourceAdapter {
 
-    private final UsQuoteClient client = new UsQuoteClient();
+    private final UsQuoteClient client;
+
+    @Inject
+    public SinaQuoteAdapter(UsQuoteClient client) { this.client = client; }
 
     @Override public String name() { return "sina-quote"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.QUOTE); }

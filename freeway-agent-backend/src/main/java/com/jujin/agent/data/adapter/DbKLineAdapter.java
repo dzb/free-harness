@@ -7,8 +7,8 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.ioc.annotation.Inject;
 
-import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,10 +21,11 @@ public final class DbKLineAdapter implements SourceAdapter {
 
     private final KlineStore repo;
 
-    public DbKLineAdapter() {
-        this.repo = new KlineStore(Path.of(
-                System.getProperty("user.home"), ".freeway-agent"));
-    }
+    @Inject
+    public DbKLineAdapter(KlineStore repo) { this.repo = repo; }
+
+    // package-private zero-arg for deserialization
+    DbKLineAdapter() { this.repo = null; }
 
     @Override public String name() { return "db-kline"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE); }

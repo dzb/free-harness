@@ -5,10 +5,11 @@ import com.jujin.agent.analysis.KEY;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.SearchRouter;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.*;
 
@@ -17,8 +18,9 @@ public final class HotMoneyAnalyst extends PreSearchAnalyst {
     public static final String ROLE = "role_hot_money";
     public static final String LABEL = "游资";
 
-    public HotMoneyAnalyst(LlmClient fastLlm, DiagnosisMemory memory, NewsClient newsClient) {
-        super(fastLlm, memory, newsClient);
+    @Inject
+    public HotMoneyAnalyst(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
+        super(fastLlm, memory, searchRouter);
     }
 
     @Override public String role() { return ROLE; }

@@ -37,7 +37,11 @@ public final class ConfigStore {
         for (String candidate : new String[]{"LLM_API_KEY", "DEEPSEEK_API_KEY"}) {
             String v = System.getProperty(candidate);
             if (v != null && !v.isBlank()) return v;
+            v = System.getProperty("FREEWAY_" + candidate);
+            if (v != null && !v.isBlank()) return v;
             v = System.getenv(candidate);
+            if (v != null && !v.isBlank()) return v;
+            v = System.getenv("FREEWAY_" + candidate);
             if (v != null && !v.isBlank()) return v;
             v = ConfigStore.get(candidate);
             if (v != null && !v.isBlank()) return v;

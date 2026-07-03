@@ -8,6 +8,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.Comparator;
 import java.util.List;
@@ -18,6 +19,7 @@ public final class LockupAnalyst extends BaseAnalyst {
     public static final String ROLE = "role_lockup";
     public static final String LABEL = "解禁";
 
+    @Inject
     public LockupAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
         super(fastLlm, memory);
     }

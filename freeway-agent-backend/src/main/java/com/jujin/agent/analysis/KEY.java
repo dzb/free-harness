@@ -162,13 +162,26 @@ public final class KEY {
     public static final String LLM_ASSUMPTION_QUALITY              = "llm_assumption_quality";
 
     // ── Error capture (debeggability) ───────────────────
-    public static final String ERROR_COLLECT  = "error_collect";
-    public static final String ERROR_QUALITY  = "error_quality";
-    public static final String ERROR_PM       = "error_pm";
-    public static final String ERROR_PLAN     = "error_plan";
-    public static final String ERROR_TRADER   = "error_trader";
-    public static final String ERROR_NEUTRAL  = "error_neutral";
-    public static final String ERROR_OBSERVER = "error_observer";
+    public static final String ERROR_COLLECT   = "error_collect";
+    public static final String ERROR_QUALITY   = "error_quality";
+    public static final String ERROR_PM        = "error_pm";
+    public static final String ERROR_PLAN      = "error_plan";
+    public static final String ERROR_TRADER    = "error_trader";
+    public static final String ERROR_NEUTRAL   = "error_neutral";
+    public static final String ERROR_OBSERVER  = "error_observer";
+    public static final String ERROR_MANAGER   = "manager_error";
+    public static final String ERROR_CATALYST  = "catalyst_error";
+    public static final String ERROR_ASSUMPTION = "assumptions_error";
+
+    // ── Intermediate data (stashed in FlowContext) ────────
+    public static final String QUOTE_PE      = "quote_pe";
+    public static final String QUOTE_PE_TTM  = "quote_pe_ttm";
+    public static final String QUOTE_PB      = "quote_pb";
+    public static final String DATA_ITEMS    = "data_items";
+
+    // ── Catalyst hunter outputs ───────────────────────────
+    public static final String CATALYST_EVENTS      = "catalyst_events";
+    public static final String CATALYST_NEAR_TERM   = "catalyst_near_term_watch";
 
     // ═══════════════════════════════════════════════════════
     // Dynamic key helpers — underscore separator, round-aware
