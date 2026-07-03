@@ -32,8 +32,19 @@ public final class AnalysisModule implements ModuleEx {
     public void bind(Binder b) {
         boolean ready = ConfigStore.resolveApiKey() != null;
 
-        // ── Metrics (always available, no dependencies) ──────
+        // ── IoC bindings (always available, no LLM dependency) ─
+        b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
+        b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
+        b.bind(PortfolioService.class).to(PortfolioService.class);
+        b.bind(NewsClient.class).to(NewsClient.class);
+
+        // ═══════════════════════════════════════════════════════
+        // Routes — always available (no LLM dependency)
+        // ═══════════════════════════════════════════════════════
+
         var routes = b.contribute(Route.class);
+
+        // Metrics
         routes.add(Route.get("/api/metrics", ctx -> {
             var m = new LinkedHashMap<String, Object>();
             m.put("markets", "CN,US,HK");
@@ -41,23 +52,61 @@ public final class AnalysisModule implements ModuleEx {
             ctx.sendJson(200, m);
         }));
 
+        // Search
+        routes.add(Route.get("/api/search", AnalysisMetaHandlers.Search.class));
+
+        // Memory API (list, get, delete — reflect needs AnalyseGraph)
+        routes.add(Route.get("/api/memory", AnalysisMemoryHandlers.MemoryList.class));
+        routes.add(Route.get("/api/memory/{code}", AnalysisMemoryHandlers.MemoryGet.class));
+        routes.add(Route.delete("/api/memory/{code}", AnalysisMemoryHandlers.MemoryDelete.class));
+
+        // History
+        routes.add(Route.get("/api/analysis/{code}/history", AnalysisHistoryHandlers.History.class));
+        routes.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
+
+        // System (stats, latest, dag, full health)
+        routes.add(Route.get("/api/analysis/stats", AnalysisSystemHandlers.Stats.class));
+        routes.add(Route.get("/api/analysis/latest", AnalysisSystemHandlers.Latest.class));
+        routes.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
+        routes.add(Route.get("/api/health/all", AnalysisSystemHandlers.FullHealth.class));
+
+        // Sentiment / Pulse / Watchlist overview
+        routes.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
+        routes.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));
+        routes.add(Route.get("/api/watchlist/overview/{market}", AnalysisOpsHandlers.WatchlistOverview.class));
+
+        // Portfolio (read-only state)
+        routes.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
+
         if (!ready) {
             var help = Map.of("error", "LLM not configured",
                 "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
-            for (var p : List.of("/api/analysis/{code}", "/api/us/analysis/{ticker}",
-                    "/api/hk/analysis/{code}", "/api/analysis/{code}/stream",
-                    "/api/us/analysis/{ticker}/stream", "/api/hk/analysis/{code}/stream"))
+            // LLM-dependent endpoints — return 503 with help message
+            for (var p : List.of(
+                    "/api/chat",
+                    "/api/analysis/health",
+                    "/api/analysis/{code}", "/api/analysis/{code}/stream",
+                    "/api/analysis/{code}/trend", "/api/analysis/{code}/report",
+                    "/api/us/analysis/{ticker}", "/api/us/analysis/{ticker}/stream",
+                    "/api/hk/analysis/{code}", "/api/hk/analysis/{code}/stream",
+                    "/api/compare", "/api/datafeed",
+                    "/api/backtest/{code}", "/api/backtest/batch/{market}",
+                    "/api/backtest/batch/{market}/csv"))
                 routes.add(Route.get(p, ctx -> ctx.sendJson(503, help)));
+            for (var p : List.of(
+                    "/api/analysis/{code}/rerun",
+                    "/api/analysis/batch/{market}",
+                    "/api/memory/{code}/reflect",
+                    "/api/portfolio/execute"))
+                routes.add(Route.post(p, ctx -> ctx.sendJson(503, help)));
             return;
         }
 
-        // ── IoC bindings ─────────────────────────────────────
-        b.bind(NewsClient.class).to(NewsClient.class);
+        // ═══════════════════════════════════════════════════════
+        // LLM-dependent IoC bindings
+        // ═══════════════════════════════════════════════════════
+
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
-        b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
-        b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
-        b.bind(PortfolioService.class).to(PortfolioService.class);
-        b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
         b.bind(SearchRouter.class).to(c -> new SearchRouter(
             c.get(NewsClient.class), new XueqiuClient()));
@@ -74,7 +123,7 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(LlmClient.class).id("deep").to(c -> new DeepLlmClient(apiKey));
 
         // ═══════════════════════════════════════════════════════
-        // Routes — Class-based (container injects dependencies)
+        // LLM-dependent routes
         // ═══════════════════════════════════════════════════════
 
         var r = b.contribute(Route.class);
@@ -84,9 +133,6 @@ public final class AnalysisModule implements ModuleEx {
 
         // Health
         r.add(Route.get("/api/analysis/health", AnalysisMetaHandlers.Health.class));
-
-        // Search
-        r.add(Route.get("/api/search", AnalysisMetaHandlers.Search.class));
 
         // Diagnosis — CN
         r.add(Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class));
@@ -103,10 +149,6 @@ public final class AnalysisModule implements ModuleEx {
         r.add(Route.get("/api/hk/analysis/{code}", AnalysisMarketHandlers.HkDiagnose.class));
         r.add(Route.get("/api/hk/analysis/{code}/stream", AnalysisMarketHandlers.HkDiagnoseStream.class));
 
-        // History
-        r.add(Route.get("/api/analysis/{code}/history", AnalysisHistoryHandlers.History.class));
-        r.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
-
         // Batch / Compare
         r.add(Route.get("/api/analysis/batch/{market}", AnalysisDiagnosisHandlers.BatchDiagnose.class));
         r.add(Route.get("/api/compare", AnalysisCompareHandlers.Compare.class));
@@ -116,31 +158,14 @@ public final class AnalysisModule implements ModuleEx {
         r.add(Route.get("/api/backtest/batch/{market}", AnalysisBacktestHandlers.BatchBacktest.class));
         r.add(Route.get("/api/backtest/batch/{market}/csv", AnalysisBacktestHandlers.BatchBacktestCsv.class));
 
-        // Portfolio
-        r.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
+        // Portfolio execute (trade execution needs AnalyseGraph)
         r.add(Route.post("/api/portfolio/execute", AnalysisOpsHandlers.PortfolioExecute.class));
 
-        // Sentiment / Pulse
-        r.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
-        r.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));
-
-        // Watchlist overview
-        r.add(Route.get("/api/watchlist/overview/{market}", AnalysisOpsHandlers.WatchlistOverview.class));
-
-        // Stats / Latest
-        r.add(Route.get("/api/analysis/stats", AnalysisSystemHandlers.Stats.class));
-        r.add(Route.get("/api/analysis/latest", AnalysisSystemHandlers.Latest.class));
-
-        // DAG / DataFeed / Health
-        r.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
-        r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
-        r.add(Route.get("/api/health/all", AnalysisSystemHandlers.FullHealth.class));
-
-        // Memory API
-        r.add(Route.get("/api/memory", AnalysisMemoryHandlers.MemoryList.class));
-        r.add(Route.get("/api/memory/{code}", AnalysisMemoryHandlers.MemoryGet.class));
+        // Memory reflect (needs AnalyseGraph)
         r.add(Route.post("/api/memory/{code}/reflect", AnalysisMemoryHandlers.MemoryReflect.class));
-        r.add(Route.delete("/api/memory/{code}", AnalysisMemoryHandlers.MemoryDelete.class));
+
+        // DataFeed info
+        r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks

@@ -70,6 +70,8 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   function mapResult(evt: any) {
+    let analystReports = []
+    try { analystReports = JSON.parse(evt.analystReportsJson || '[]') } catch (_) {}
     return {
       ticker: evt.ticker,
       tickerName: evt.tickerName,
@@ -78,7 +80,7 @@ export const useMarketStore = defineStore('market', () => {
       confidence: parseFloat(evt.confidence) || 0,
       position: parseFloat(evt.position) || 0,
       reasoning: evt.reasoning,
-      analystReports: JSON.parse(evt.analystReportsJson || '[]'),
+      analystReports,
       debateSummary: evt.debateSummary,
       investmentPlan: evt.investmentPlan || '',
       tradingPlan: evt.tradingPlan || '',
@@ -126,11 +128,15 @@ export const useMarketStore = defineStore('market', () => {
             }
             if (evt.status === 'result' && evt.extra) {
               received = true
-              diagnosis.value = mapResult(evt.extra)
+              try {
+                diagnosis.value = mapResult(evt.extra)
+              } catch (err) {
+                diagnosis.value = { error: '结果解析失败', help: String(err) }
+              }
               es.close()
               resolve()
             }
-          } catch (_) {}
+          } catch (_) { /* ignore parse errors on non-result events */ }
         }
         es.onerror = async () => {
           if (!received) {

@@ -11,9 +11,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Fetches key financial indicators from East Money datacenter.
@@ -39,6 +41,81 @@ public final class FundamentalsClient {
         Double eps, Double bps,
         Double debtRatio, Double currentRatio
     ) {}
+
+    /**
+     * Compute trailing 12-month EPS for A-share stocks by decomposing cumulative
+     * quarterly reports into single-quarter EPS and summing the most recent 4 quarters.
+     * Returns null when data is insufficient.
+     */
+    public BigDecimal computeTtmEps(String code) {
+        try {
+            String url = DATACENTER_URL + "?reportName=RPT_LICO_FN_CPD"
+                + "&columns=REPORTDATE,BASIC_EPS"
+                + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
+                + "&pageNumber=1&pageSize=8&sortColumns=REPORTDATE&sortTypes=-1"
+                + "&source=HSF10&client=PC";
+            var req = HttpRequest.newBuilder().uri(URI.create(url))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://data.eastmoney.com/").GET().build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) return null;
+
+            JsonObject root = JsonUtils.parseObject(resp.body());
+            if (root == null) return null;
+            JsonObject result = root.getObject("result");
+            if (result == null) return null;
+            JsonArray data = result.getArray("data");
+            if (data == null || data.size() < 5) return null;
+
+            // Gather (date, cumulative EPS) pairs, oldest first
+            var rows = new ArrayList<Map.Entry<String, Double>>();
+            for (int i = 0; i < data.size(); i++) {
+                JsonObject r = data.getObject(i);
+                if (r == null) continue;
+                String d = r.getString("REPORTDATE");
+                Object epsObj = r.get("BASIC_EPS");
+                if (d == null || epsObj == null) continue;
+                try { rows.add(Map.entry(d, Double.parseDouble(epsObj.toString()))); }
+                catch (NumberFormatException ignored) { }
+            }
+            rows.sort(Map.Entry.comparingByKey());
+
+            // Decompose cumulative EPS → single-quarter EPS
+            var quarters = new ArrayList<Double>();
+            Double prevQ1 = null, prevH1Cum = null, prevQ3Cum = null;
+            String prevYear = null;
+            for (var row : rows) {
+                String d = row.getKey();
+                double cumEps = row.getValue();
+                String y = d.substring(0, 4);
+                String mmdd = d.substring(5, 10);
+
+                // Reset per-year accumulators when year changes
+                if (!y.equals(prevYear)) { prevQ1 = null; prevH1Cum = null; prevQ3Cum = null; prevYear = y; }
+
+                double singleQ;
+                switch (mmdd) {
+                    case "03-31" -> { singleQ = cumEps; prevQ1 = cumEps; }          // Q1 only
+                    case "06-30" -> { singleQ = cumEps - (prevQ1 != null ? prevQ1 : 0); prevH1Cum = cumEps; }  // H1 - Q1 = Q2
+                    case "09-30" -> { singleQ = cumEps - (prevH1Cum != null ? prevH1Cum : 0); prevQ3Cum = cumEps; } // Q1-3 - H1 = Q3
+                    case "12-31" -> { singleQ = cumEps - (prevQ3Cum != null ? prevQ3Cum : 0); } // FY - Q3cum = Q4
+                    default -> { continue; }
+                }
+                // Guard against negative single-quarter EPS from data errors
+                if (singleQ < 0) singleQ = 0;
+                quarters.add(singleQ);
+            }
+
+            if (quarters.size() < 4) return null;
+            // Sum last 4 single-quarter EPS
+            double ttm = 0;
+            for (int i = quarters.size() - 4; i < quarters.size(); i++) ttm += quarters.get(i);
+            return BigDecimal.valueOf(Math.round(ttm * 100.0) / 100.0);
+        } catch (Exception e) {
+            return null; // graceful degradation — TTM PE is optional
+        }
+    }
 
     public List<FinIndicator> fetch(String code, Market market) throws IOException, InterruptedException {
         String apiCode, reportName, filterField;

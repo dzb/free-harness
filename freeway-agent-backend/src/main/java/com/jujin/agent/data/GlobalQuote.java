@@ -25,7 +25,8 @@ public record GlobalQuote(
     BigDecimal amount,       // turnover in native currency
 
     // ── Valuation (nullable — source-dependent) ──────
-    BigDecimal pe,           // PE ratio (trailing or TTM)
+    BigDecimal pe,           // PE ratio (static, based on last annual report)
+    BigDecimal peTtm,        // PE ratio (TTM, trailing 12 months)
     BigDecimal pb,           // Price-to-book
     BigDecimal marketCap,    // Total market cap in native currency (亿 for CN/HK, 亿USD for US)
     BigDecimal eps,          // Earnings per share
@@ -81,7 +82,7 @@ public record GlobalQuote(
         private String name;
         private BigDecimal curPrice, lastClose, open, high, low;
         private long volume;
-        private BigDecimal amount, pe, pb, marketCap, eps, dividendYield;
+        private BigDecimal amount, pe, peTtm, pb, marketCap, eps, dividendYield;
         private BigDecimal high52w, low52w, totalValue, circulateValue;
         private double turnover;
         private BigDecimal highLimit, lowLimit, changePct;
@@ -99,6 +100,7 @@ public record GlobalQuote(
         public Builder volume(long v)              { volume = v; return this; }
         public Builder amount(BigDecimal v)        { amount = v; return this; }
         public Builder pe(BigDecimal v)            { pe = v; return this; }
+        public Builder peTtm(BigDecimal v)         { peTtm = v; return this; }
         public Builder pb(BigDecimal v)            { pb = v; return this; }
         public Builder marketCap(BigDecimal v)     { marketCap = v; return this; }
         public Builder eps(BigDecimal v)           { eps = v; return this; }
@@ -116,7 +118,7 @@ public record GlobalQuote(
 
         public GlobalQuote build() {
             return new GlobalQuote(code, name, market, curPrice, lastClose, open, high, low,
-                volume, amount, pe, pb, marketCap, eps, dividendYield, high52w, low52w,
+                volume, amount, pe, peTtm, pb, marketCap, eps, dividendYield, high52w, low52w,
                 totalValue, circulateValue, turnover, highLimit, lowLimit, changePct, timestamp, source);
         }
     }

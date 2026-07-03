@@ -72,9 +72,11 @@ public final class AnalysisOpsHandlers {
         private final WatchlistStore wl;
         private final TencentQuoteClient tc;
         private final DiagnosisStore store;
+        private final FundamentalsClient fundamentals;
         public WatchlistOverview(@Inject WatchlistStore wl, @Inject TencentQuoteClient tc,
-                                 @Inject DiagnosisStore store) {
-            this.wl = wl; this.tc = tc; this.store = store;
+                                 @Inject DiagnosisStore store,
+                                 @Inject FundamentalsClient fundamentals) {
+            this.wl = wl; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
@@ -89,6 +91,12 @@ public final class AnalysisOpsHandlers {
                     if (q != null) {
                         item.put("name", q.name()); item.put("price", q.curPrice());
                         item.put("changePct", q.changePctComputed()); item.put("pe", q.pe());
+                        // Compute TTM PE from quarterly financials (A-share only)
+                        if (m == Market.CN && q.curPrice() != null) {
+                            var ttmEps = fundamentals.computeTtmEps(code);
+                            if (ttmEps != null && ttmEps.signum() != 0)
+                                item.put("peTtm", q.curPrice().divide(ttmEps, 2, java.math.RoundingMode.HALF_UP));
+                        }
                     }
                     if (!history.isEmpty()) {
                         item.put("lastDecision", history.get(0).get("decision"));

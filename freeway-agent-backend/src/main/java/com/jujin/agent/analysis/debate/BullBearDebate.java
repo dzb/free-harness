@@ -47,10 +47,10 @@ public final class BullBearDebate {
 
     private static boolean consensusReached(FlowContext ctx, int round) {
         String prevBullSent = ctx.<String>getAs(
-            "bull-" + (round - 1) + "-sentiment"
+            KEY.debate_sentiment("bull", round - 1)
         );
         String prevBearSent = ctx.<String>getAs(
-            "bear-" + (round - 1) + "-sentiment"
+            KEY.debate_sentiment("bear", round - 1)
         );
         if (prevBullSent == null || prevBearSent == null) return false;
         return prevBullSent.equals(prevBearSent);
@@ -92,8 +92,8 @@ public final class BullBearDebate {
             .append("\n\n--- 辩论历史 ---\n");
 
         for (int pr = 0; pr < round; pr++) {
-            String pb = ctx.<String>getAs("bull-" + pr + "-argument");
-            String pe = ctx.<String>getAs("bear-" + pr + "-argument");
+            String pb = ctx.<String>getAs(KEY.debate_argument("bull", pr));
+            String pe = ctx.<String>getAs(KEY.debate_argument("bear", pr));
             if (pb != null) ctx2.append("\n第")
                 .append(pr + 1)
                 .append("轮多方: ")
@@ -112,7 +112,7 @@ public final class BullBearDebate {
             );
 
         if (!isFirstSpeaker) {
-            String thisBull = ctx.<String>getAs("bull-" + round + "-argument");
+            String thisBull = ctx.<String>getAs(KEY.debate_argument("bull", round));
             ctx2.append("\n本轮多方观点: ")
                 .append(thisBull != null ? thisBull : "暂无")
                 .append("\n");
@@ -136,22 +136,22 @@ public final class BullBearDebate {
 
         if (r != null) {
             ctx.put(
-                side + "-" + round + "-argument",
-                NodeOutput.nv(r, "argument", side + "辩论结果")
+                KEY.debate_argument(side, round),
+                NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, side + "辩论结果")
             );
-            ctx.put(side + "-" + round + "-sentiment", stance);
+            ctx.put(KEY.debate_sentiment(side, round), stance);
             ctx.put(
-                side + "-" + round + "-summary",
-                NodeOutput.nv(r, "argument", "")
+                KEY.debate_summary(side, round),
+                NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, "")
             );
             ctx.put(
-                side + "-" + round + "-conviction",
-                NodeOutput.nv(r, "conviction", "medium")
+                KEY.debate_conviction(side, round),
+                NodeOutput.nv(r, KEY.LLM_DEBATE_CONVICTION, "medium")
             );
             NodeOutput.put(
                 ctx,
                 nodeKey,
-                NodeOutput.nv(r, "argument", side + "辩论结果"),
+                NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, side + "辩论结果"),
                 stance
             );
             LOG.info(
@@ -205,8 +205,8 @@ public final class BullBearDebate {
             "3. Estimate the probability of that extreme scenario (1-100%)\n\n" +
             "Output as JSON: {\"role\":\"" +
             stance +
-            "\",\"argument\":\"<argument in Chinese>\"," +
-            "\"conviction\":\"high|medium|low\",\"keyEvidence\":[\"e1\",\"e2\"]," +
+            "\",\"llm_debate_argument\":\"<argument in Chinese>\"," +
+            "\"llm_debate_conviction\":\"high|medium|low\",\"keyEvidence\":[\"e1\",\"e2\"]," +
             "\"extremeScenario\":\"<worst case for " +
             opposite +
             " thesis>\"," +

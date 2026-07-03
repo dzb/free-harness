@@ -63,10 +63,10 @@ public final class NeutralDebate {
         input.append("=== 多空辩论全文 ===\n");
 
         for (int r = 0; r < debateRounds; r++) {
-            String bullArg = ctx.<String>getAs("bull-" + r + "-argument");
-            String bearArg = ctx.<String>getAs("bear-" + r + "-argument");
-            String bullConv = ctx.<String>getAs("bull-" + r + "-conviction");
-            String bearConv = ctx.<String>getAs("bear-" + r + "-conviction");
+            String bullArg = ctx.<String>getAs(KEY.debate_argument("bull", r));
+            String bearArg = ctx.<String>getAs(KEY.debate_argument("bear", r));
+            String bullConv = ctx.<String>getAs(KEY.debate_conviction("bull", r));
+            String bearConv = ctx.<String>getAs(KEY.debate_conviction("bear", r));
             input
                 .append("\n第")
                 .append(r + 1)
@@ -98,46 +98,19 @@ public final class NeutralDebate {
         }
 
         if (r != null) {
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_NET_TILT,
-                NodeOutput.nv(r, "netTilt", "neutral")
-            );
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_STRONGER_SIDE,
-                NodeOutput.nv(r, "strongerSide", "tie")
-            );
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_AGREEMENT,
-                NodeOutput.nv(r, "areasOfAgreement", "")
-            );
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_DISAGREEMENT,
-                NodeOutput.nv(r, "coreDisagreement", "")
-            );
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_BULL_STRONGEST,
-                NodeOutput.nv(r, "bullStrongestPoint", "")
-            );
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_BEAR_STRONGEST,
-                NodeOutput.nv(r, "bearStrongestPoint", "")
-            );
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_BLIND_SPOTS,
-                NodeOutput.nv(r, "blindSpots", "")
-            );
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_ADVICE,
-                NodeOutput.nv(r, "adviceForPM", "")
-            );
-            ctx.put(
-                KEY.NEUTRAL_DEBATE_CONFIDENCE,
-                NodeOutput.nv(r, "confidenceInAssessment", "medium")
-            );
+            ctx.put(KEY.NEUTRAL_NET_TILT, NodeOutput.nv(r, KEY.LLM_NEUTRAL_NET_TILT, "neutral"));
+            ctx.put(KEY.NEUTRAL_STRONGER_SIDE, NodeOutput.nv(r, KEY.LLM_NEUTRAL_STRONGER_SIDE, "tie"));
+            ctx.put(KEY.NEUTRAL_AGREEMENT, NodeOutput.nv(r, KEY.LLM_NEUTRAL_AGREEMENT, ""));
+            ctx.put(KEY.NEUTRAL_DISAGREEMENT, NodeOutput.nv(r, KEY.LLM_NEUTRAL_DISAGREEMENT, ""));
+            ctx.put(KEY.NEUTRAL_BULL_STRONGEST, NodeOutput.nv(r, KEY.LLM_NEUTRAL_BULL_STRONGEST, ""));
+            ctx.put(KEY.NEUTRAL_BEAR_STRONGEST, NodeOutput.nv(r, KEY.LLM_NEUTRAL_BEAR_STRONGEST, ""));
+            ctx.put(KEY.NEUTRAL_BLIND_SPOTS, NodeOutput.nv(r, KEY.LLM_NEUTRAL_BLIND_SPOTS, ""));
+            ctx.put(KEY.NEUTRAL_ADVICE, NodeOutput.nv(r, KEY.LLM_NEUTRAL_ADVICE, ""));
+            ctx.put(KEY.NEUTRAL_CONFIDENCE, NodeOutput.nv(r, KEY.LLM_NEUTRAL_CONFIDENCE, "medium"));
 
             // Build compact summary for SSE and PM
-            String netTilt = NodeOutput.nv(r, "netTilt", "neutral");
-            String advice = NodeOutput.nv(r, "adviceForPM", "");
+            String netTilt = NodeOutput.nv(r, KEY.LLM_NEUTRAL_NET_TILT, "neutral");
+            String advice = NodeOutput.nv(r, KEY.LLM_NEUTRAL_ADVICE, "");
             String summary =
                 "[中立方评估] 净倾向: " + netTilt + " | 建议: " + advice;
             NodeOutput.put(ctx, "neutral_debate", summary, netTilt);
@@ -146,18 +119,18 @@ public final class NeutralDebate {
                 "Neutral debate done for {}: netTilt={} strongerSide={} ({} ms)",
                 code,
                 netTilt,
-                NodeOutput.nv(r, "strongerSide", "tie"),
+                NodeOutput.nv(r, KEY.LLM_NEUTRAL_STRONGER_SIDE, "tie"),
                 System.currentTimeMillis() - t0
             );
         } else {
-            ctx.put(KEY.NEUTRAL_DEBATE_NET_TILT, "neutral");
+            ctx.put(KEY.NEUTRAL_NET_TILT, "neutral");
             NodeOutput.put(
                 ctx,
                 "neutral_debate",
                 "[中立方评估] 评估失败",
                 "neutral"
             );
-            ctx.put("neutral_debate_error", "Neutral debate failed");
+            ctx.put(KEY.ERROR_NEUTRAL, "Neutral debate failed");
         }
     }
 
@@ -172,21 +145,21 @@ public final class NeutralDebate {
         var sb = new StringBuilder();
         sb.append("=== 中立方辩论裁判评估 ===\n");
 
-        String netTilt = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_NET_TILT);
+        String netTilt = ctx.<String>getAs(KEY.NEUTRAL_NET_TILT);
         if (netTilt != null) sb.append("净倾向: ").append(netTilt).append("\n");
 
-        String stronger = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_STRONGER_SIDE);
+        String stronger = ctx.<String>getAs(KEY.NEUTRAL_STRONGER_SIDE);
         if (stronger != null) sb.append("论据更强方: ")
             .append(stronger)
             .append("\n");
 
-        String agreement = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_AGREEMENT);
+        String agreement = ctx.<String>getAs(KEY.NEUTRAL_AGREEMENT);
         if (agreement != null && !agreement.isBlank()) sb.append("双方共识: ")
             .append(agreement)
             .append("\n");
 
         String disagreement = ctx.<String>getAs(
-            KEY.NEUTRAL_DEBATE_DISAGREEMENT
+            KEY.NEUTRAL_DISAGREEMENT
         );
         if (disagreement != null && !disagreement.isBlank()) sb.append(
             "核心分歧: "
@@ -194,27 +167,27 @@ public final class NeutralDebate {
             .append(disagreement)
             .append("\n");
 
-        String bullBest = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_BULL_STRONGEST);
+        String bullBest = ctx.<String>getAs(KEY.NEUTRAL_BULL_STRONGEST);
         if (bullBest != null && !bullBest.isBlank()) sb.append("牛方最强论据: ")
             .append(bullBest)
             .append("\n");
 
-        String bearBest = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_BEAR_STRONGEST);
+        String bearBest = ctx.<String>getAs(KEY.NEUTRAL_BEAR_STRONGEST);
         if (bearBest != null && !bearBest.isBlank()) sb.append("空方最强论据: ")
             .append(bearBest)
             .append("\n");
 
-        String blind = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_BLIND_SPOTS);
+        String blind = ctx.<String>getAs(KEY.NEUTRAL_BLIND_SPOTS);
         if (blind != null && !blind.isBlank()) sb.append("盲点: ")
             .append(blind)
             .append("\n");
 
-        String advice = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_ADVICE);
+        String advice = ctx.<String>getAs(KEY.NEUTRAL_ADVICE);
         if (advice != null && !advice.isBlank()) sb.append("给PM的建议: ")
             .append(advice)
             .append("\n");
 
-        String conf = ctx.<String>getAs(KEY.NEUTRAL_DEBATE_CONFIDENCE);
+        String conf = ctx.<String>getAs(KEY.NEUTRAL_CONFIDENCE);
         if (conf != null) sb.append("评估置信度: ").append(conf).append("\n");
 
         return sb.toString();
@@ -239,15 +212,15 @@ public final class NeutralDebate {
 
         Output as JSON:
         {
-          "netTilt": "bullish|slightlyBullish|neutral|slightlyBearish|bearish",
-          "strongerSide": "bull|bear|tie",
-          "areasOfAgreement": ["双方都认为...", ...],
-          "coreDisagreement": "<事实分歧 or 解读分歧, explain briefly>",
-          "bullStrongestPoint": "<牛方最强论据, one sentence>",
-          "bearStrongestPoint": "<空方最强论据, one sentence>",
-          "blindSpots": ["双方都未考虑的...", ...],
-          "confidenceInAssessment": "high|medium|low",
-          "adviceForPM": "<一句话给投资经理的建议 in Chinese>"
+          "llm_neutral_net_tilt": "bullish|slightlyBullish|neutral|slightlyBearish|bearish",
+          "llm_neutral_stronger_side": "bull|bear|tie",
+          "llm_neutral_agreement": ["双方都认为...", ...],
+          "llm_neutral_disagreement": "<事实分歧 or 解读分歧, explain briefly>",
+          "llm_neutral_bull_strongest": "<牛方最强论据, one sentence>",
+          "llm_neutral_bear_strongest": "<空方最强论据, one sentence>",
+          "llm_neutral_blind_spots": ["双方都未考虑的...", ...],
+          "llm_neutral_confidence": "high|medium|low",
+          "llm_neutral_advice": "<一句话给投资经理的建议 in Chinese>"
         }
         """.formatted(label);
     }

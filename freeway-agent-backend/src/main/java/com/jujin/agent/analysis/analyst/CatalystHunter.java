@@ -53,15 +53,12 @@ public final class CatalystHunter {
                 CATALYST_PROMPT,
                 input.toString()
             );
-            String summary = NodeOutput.nv(r, "summary", "");
+            String summary = NodeOutput.nv(r, KEY.LLM_CATALYST_SUMMARY, "");
             NodeOutput.put(ctx, "catalyst", summary, "neutral");
-            ctx.put(
-                "catalyst_events",
-                NodeOutput.nv(r, "identifiedCatalysts", "[]")
-            );
-            ctx.put(
-                "catalyst_near_term_watch",
-                NodeOutput.nv(r, "nearTermWatch", "")
+            ctx.put("catalyst_events",
+                NodeOutput.nv(r, KEY.LLM_CATALYST_IDENTIFIED, "[]"));
+            ctx.put("catalyst_near_term_watch",
+                NodeOutput.nv(r, KEY.LLM_CATALYST_NEAR_TERM, ""));
             );
             LOG.info("Catalyst hunter done for {}", code);
         } catch (Exception e) {
@@ -102,11 +99,11 @@ public final class CatalystHunter {
         decision timelines, M&A rumors, and index rebalancing schedules.
 
         Output as JSON: {
-          "summary": "<2-3 sentence summary of the catalyst landscape in Chinese>",
-          "identifiedCatalysts": [
+          "llm_catalyst_summary": "<2-3 sentence summary of the catalyst landscape in Chinese>",
+          "llm_catalyst_identified": [
             {"event":"<description>","timeline":"near|medium|long","probability":"high|medium|low","direction":"positive|negative|either","impact":"minimal|moderate|significant","pricedIn":true|false}
           ],
-          "nearTermWatch": "<what to watch in the next month, in Chinese>"
+          "llm_catalyst_near_term": "<what to watch in the next month, in Chinese>"
         }
         """;
 }

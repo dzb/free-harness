@@ -50,8 +50,8 @@ final class DiagnosisCheckpoint {
         // Debate (3 rounds × 2 sides × 4 fields)
         for (int r = 0; r < 3; r++) {
             for (var side : new String[]{"bull", "bear"}) {
-                keys.add(side + "-" + r + "-argument");
-                keys.add(side + "-" + r + "-sentiment");
+                keys.add(KEY.debate_argument(side, r));
+                keys.add(KEY.debate_sentiment(side, r));
                 keys.add(KEY.debate_summary(side, r));
                 keys.add(KEY.debate_conviction(side, r));
             }
@@ -65,10 +65,10 @@ final class DiagnosisCheckpoint {
         // Risk debate (2 rounds × 3 stances × position+argument+sentiment+summary)
         for (int r = 0; r < 2; r++) {
             for (var stance : new String[]{"aggressive", "conservative", "neutral"}) {
-                keys.add("risk-" + stance + "-" + r + "-argument");
+                keys.add(KEY.risk_argument(stance, r));
                 keys.add(KEY.risk_position(stance, r));
-                keys.add("risk-" + (stance.equals("aggressive") ? "agg" : stance.equals("conservative") ? "con" : "neu") + "-" + r + "-sentiment");
-                keys.add("risk-" + (stance.equals("aggressive") ? "agg" : stance.equals("conservative") ? "con" : "neu") + "-" + r + "-summary");
+                keys.add(KEY.risk_sentiment(stance, r));
+                keys.add(KEY.risk_summary(stance, r));
             }
         }
         // PM
@@ -76,7 +76,7 @@ final class DiagnosisCheckpoint {
         keys.add(KEY.PM_CONFIDENCE);
         keys.add(KEY.PM_REASONING);
         keys.add("pm_summary"); keys.add("pm_sentiment");
-        keys.add(KEY.ALLOCATION_PCT);
+        keys.add(KEY.PM_POSITION);
         // Risk metrics
         keys.add(KEY.VOLATILITY_METRICS);
         return Set.copyOf(keys);

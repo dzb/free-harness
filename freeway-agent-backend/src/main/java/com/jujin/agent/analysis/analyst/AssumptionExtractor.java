@@ -50,10 +50,10 @@ public final class AssumptionExtractor {
             }
         }
         if (r != null) {
-            String summaryVal = NodeOutput.nv(r, "summary", "");
-            String assumptionsVal = NodeOutput.nv(r, "criticalAssumptions", "");
-            String risksVal = NodeOutput.nv(r, "keyRisks", "");
-            String qualityVal = NodeOutput.nv(r, "analysisQuality", "adequate");
+            String summaryVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_SUMMARY, "");
+            String assumptionsVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_CRITICAL_ASSUMPTIONS, "");
+            String risksVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_KEY_RISKS, "");
+            String qualityVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_QUALITY, "adequate");
             ctx.put(KEY.ASSUMPTIONS, assumptionsVal);
             ctx.put(KEY.ASSUMPTION_RISKS, risksVal);
             NodeOutput.put(ctx, "assumptions", summaryVal, qualityVal);
@@ -95,9 +95,9 @@ public final class AssumptionExtractor {
         summary in Chinese.
 
         Output JSON:
-        {"summary":"<2 sentences in Chinese>","criticalAssumptions":[
+        {"llm_assumption_summary":"<2 sentences in Chinese>","llm_assumption_critical_assumptions":[
           {"assumption":"<statement>","source":"<analyst>","reliability":"high|medium|low","impactIfWrong":"critical|significant|minor","howToVerify":"<>"}
-        ],"keyRisks":["<>"],"analysisQuality":"rigorous|adequate|superficial"}
+        ],"llm_assumption_key_risks":["<>"],"llm_assumption_quality":"rigorous|adequate|superficial"}
         """;
 
     private static final String ASSUMPTION_PROMPT = """
@@ -121,8 +121,8 @@ public final class AssumptionExtractor {
 
         Output as JSON:
         {
-          "summary": "<2-3 sentence overall assessment of analysis quality from an assumption perspective, in Chinese>",
-          "criticalAssumptions": [
+          "llm_assumption_summary": "<2-3 sentence overall assessment of analysis quality from an assumption perspective, in Chinese>",
+          "llm_assumption_critical_assumptions": [
             {
               "assumption": "<statement>",
               "source": "<which analyst/report>",
@@ -132,8 +132,8 @@ public final class AssumptionExtractor {
             }
           ],
           "contradictions": ["<assumption A from report X contradicts assumption B from report Y>", ...],
-          "keyRisks": ["<risk if critical assumptions are wrong>", ...],
-          "analysisQuality": "rigorous|adequate|superficial"
+          "llm_assumption_key_risks": ["<risk if critical assumptions are wrong>", ...],
+          "llm_assumption_quality": "rigorous|adequate|superficial"
         }
         """;
 }

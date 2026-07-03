@@ -34,19 +34,6 @@
             </div>
           </NSpace>
         </div>
-        <!-- Watchlist tags + search -->
-        <div class="hdr-wl">
-          <NAutoComplete
-            v-model:value="searchQuery"
-            :options="searchOptions"
-            :loading="searchLoading"
-            placeholder="搜索添加自选..."
-            @update:value="onSearchInput"
-            @select="onSearchSelect"
-            size="small"
-            style="width:180px"
-          />
-        </div>
         <!-- Health bar: per-topic source status -->
         <div class="hdr-health" v-if="healthTopics.length && !store.diagLoading && !store.diagnosis">
           <span v-for="t in healthTopics" :key="t.topic" class="health-item"
@@ -64,9 +51,24 @@
         <div class="main-grid">
           <!-- Left: Quote table -->
           <div class="left-panel">
-            <NCard :title="mktLabel + '行情'" size="small" class="card-full">
-              <template #header-extra>
-                <NTag size="tiny" :bordered="false">{{ store.quotes.length }} 只</NTag>
+            <NCard size="small" class="card-full">
+              <template #header>
+                <div class="card-hdr">
+                  <span>{{ mktLabel }}行情</span>
+                  <NSpace align="center" :size="8">
+                    <NTag size="tiny" :bordered="false">{{ store.quotes.length }} 只</NTag>
+                    <NAutoComplete
+                      v-model:value="searchQuery"
+                      :options="searchOptions"
+                      :loading="searchLoading"
+                      placeholder="添加自选..."
+                      @update:value="onSearchInput"
+                      @select="onSearchSelect"
+                      size="tiny"
+                      style="width:140px"
+                    />
+                  </NSpace>
+                </div>
               </template>
               <NDataTable :columns="quoteColumns" :data="store.quotes" :loading="store.loading"
                 size="small" :row-props="rp" :max-height="'calc(100vh - 160px)'"
@@ -414,24 +416,32 @@ const mktTagType = computed(() =>
   store.activeMarket === 'US' ? 'info' : store.activeMarket === 'HK' ? 'success' : 'warning')
 
 // ── Quote columns (wider columns for more data) ──────
-const delCol = { title: '', key: '_del', width: 28, render: (r: any) =>
-  h('span', { style: 'cursor:pointer;color:#d03050;font-size:14px',
+const delCol = { title: '', key: '_del', width: 22, render: (r: any) =>
+  h('span', { style: 'cursor:pointer;color:#d03050;font-size:12px;opacity:0.6',
     onClick: (e: Event) => { e.stopPropagation(); store.removeFromWatchlist(store.activeMarket, r.code||r.ticker) } }, '✕') }
 
 const quoteColumns = computed<DataTableColumns>(() => {
   if (store.activeMarket === 'US') return [
     delCol,
-    { title: '代码', key: 'code', width: 75 },
-    { title: '名称', key: 'name', width: 100, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
-    { title: '涨跌%', key: 'changePct', width: 85, render: (r: any) => {
+    { title: '代码', key: 'code', width: 64 },
+    { title: '名称', key: 'name', minWidth: 52, ellipsis: { tooltip: true } },
+    { title: '现价', key: 'curPrice', width: 66, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
+    { title: '涨跌%', key: 'changePct', width: 72, render: (r: any) => {
       const v = r.changePct; if (v == null) return '-'
-      return (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%'
+      const color = +v > 0 ? '#d03050' : +v < 0 ? '#18a058' : '#999'
+      return h('span', { style: { color, fontWeight: '500' } }, (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 60, render: (r: any) => r.pe?.toFixed?.(1) ?? '-' },
-    { title: '52周高', key: 'high52w', width: 80, render: (r: any) => r.high52w?.toFixed?.(1) ?? '-' },
-    { title: '52周低', key: 'low52w', width: 80, render: (r: any) => r.low52w?.toFixed?.(1) ?? '-' },
-    { title: '市值', key: 'marketCap', width: 85, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 44, render: (r: any) => {
+      const v = r.pe; if (v == null) return '-'
+      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
+    }},
+    { title: 'PE(TTM)', key: 'peTtm', width: 56, render: (r: any) => {
+      const v = r.peTtm; if (v == null) return '-'
+      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
+    }},
+    { title: '52周高', key: 'high52w', width: 66, render: (r: any) => r.high52w?.toFixed?.(1) ?? '-' },
+    { title: '52周低', key: 'low52w', width: 66, render: (r: any) => r.low52w?.toFixed?.(1) ?? '-' },
+    { title: '市值', key: 'marketCap', width: 72, align: 'right', render: (r: any) => {
       const v = r.marketCap; if (v == null) return '-'
       const n = +v; if (n > 1e12) return (n/1e12).toFixed(2)+'T'
       if (n > 1e9) return (n/1e9).toFixed(1)+'B'; return (n/1e8).toFixed(1)+'亿'
@@ -439,34 +449,54 @@ const quoteColumns = computed<DataTableColumns>(() => {
   ]
   if (store.activeMarket === 'HK') return [
     delCol,
-    { title: '代码', key: 'code', width: 80 },
-    { title: '名称', key: 'name', width: 100, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
-    { title: '涨跌%', key: 'changePct', width: 85, render: (r: any) => {
+    { title: '代码', key: 'code', width: 64 },
+    { title: '名称', key: 'name', minWidth: 52, ellipsis: { tooltip: true } },
+    { title: '现价', key: 'curPrice', width: 66, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
+    { title: '涨跌%', key: 'changePct', width: 72, render: (r: any) => {
       const v = r.changePct; if (v == null) return '-'
-      return (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%'
+      const color = +v > 0 ? '#d03050' : +v < 0 ? '#18a058' : '#999'
+      return h('span', { style: { color, fontWeight: '500' } }, (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 60, render: (r: any) => r.pe?.toFixed?.(1) ?? '-' },
-    { title: '最高', key: 'high', width: 75, render: (r: any) => r.high?.toFixed?.(2) ?? '-' },
-    { title: '最低', key: 'low', width: 75, render: (r: any) => r.low?.toFixed?.(2) ?? '-' },
-    { title: '成交额', key: 'amount', width: 85, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 44, render: (r: any) => {
+      const v = r.pe; if (v == null) return '-'
+      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
+    }},
+    { title: 'PE(TTM)', key: 'peTtm', width: 56, render: (r: any) => {
+      const v = r.peTtm; if (v == null) return '-'
+      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
+    }},
+    { title: '最高', key: 'high', width: 64, render: (r: any) => r.high?.toFixed?.(2) ?? '-' },
+    { title: '最低', key: 'low', width: 64, render: (r: any) => r.low?.toFixed?.(2) ?? '-' },
+    { title: '成交额', key: 'amount', width: 72, align: 'right', render: (r: any) => {
       const v = r.amount; if (v == null) return '-'
       return (+v/1e8).toFixed(1)+'亿'
     }},
   ]
   return [
     delCol,
-    { title: '代码', key: 'code', width: 80 },
-    { title: '名称', key: 'name', width: 80 },
-    { title: '现价', key: 'curPrice', width: 75, render: (r: any) => r.curPrice?.toFixed(2) },
-    { title: '涨跌%', key: 'changePct', width: 80, render: (r: any) => {
+    { title: '代码', key: 'code', width: 64 },
+    { title: '名称', key: 'name', minWidth: 48, ellipsis: { tooltip: true } },
+    { title: '现价', key: 'curPrice', width: 62, render: (r: any) => r.curPrice?.toFixed(2) },
+    { title: '涨跌%', key: 'changePct', width: 70, render: (r: any) => {
       const v = r.curPrice != null && r.lastClose != null
         ? ((r.curPrice - r.lastClose) / r.lastClose * 100) : null
-      return v != null ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '-'
+      if (v == null) return '-'
+      const color = v > 0 ? '#d03050' : v < 0 ? '#18a058' : '#999'
+      return h('span', { style: { color, fontWeight: '500' } }, (v > 0 ? '+' : '') + v.toFixed(2) + '%')
     }},
-    { title: 'PE(TTM)', key: 'pe', width: 70, render: (r: any) => r.pe?.toFixed(1) ?? '-' },
-    { title: 'PB', key: 'pb', width: 60, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
-    { title: '市值(亿)', key: 'totalValue', width: 90, render: (r: any) => r.totalValue?.toFixed?.(0) ?? '-' },
+    { title: 'PE', key: 'pe', width: 44, render: (r: any) => {
+      const v = r.pe; if (v == null) return '-'
+      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
+    }},
+    { title: 'PE(TTM)', key: 'peTtm', width: 56, render: (r: any) => {
+      const v = r.peTtm; if (v == null) return '-'
+      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
+    }},
+    { title: 'PB', key: 'pb', width: 44, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
+    { title: '市值(亿)', key: 'totalValue', width: 72, align: 'right', render: (r: any) => {
+      const v = r.totalValue; if (v == null) return '-'
+      return (+v).toFixed(0)
+    }},
   ]
 })
 
@@ -686,7 +716,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 .hdr-l { display: flex; align-items: center; gap: 8px; }
 .hdr h2 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; }
 .hdr-tabs { margin-left: 8px; }
-.hdr-wl { display: flex; align-items: center; gap: 8px; padding: 4px 16px; border-top: 1px solid #1a1a2e; }
+.card-hdr { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 .hdr-health { display: flex; align-items: center; padding: 2px 16px; border-top: 1px solid #151525; }
 .health-dot { width: 6px; height: 6px; border-radius: 50%; margin-right: 2px; }
 .health-dot.ok { background: #18a058; }
@@ -695,11 +725,14 @@ body { margin: 0; background: #101014; color: #ccc; }
 .health-item.ok { color: #18a058; }
 .health-item.fail { color: #d03050; }
 /* ── Main grid: wider left panel ────────── */
-.main-grid { display: grid; grid-template-columns: minmax(460px, 1fr) minmax(420px, 1.4fr); gap: 12px; padding: 12px; height: calc(100vh - 52px); }
+.main-grid { display: grid; grid-template-columns: minmax(360px, 0.85fr) minmax(420px, 1.5fr); gap: 8px; padding: 8px; height: calc(100vh - 52px); }
 .left-panel { min-width: 0; overflow: hidden; }
 .right-panel { min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .card-full { height: 100%; }
 .card-full .n-card__content { padding: 0; }
+.card-full .n-data-table { font-size: 12px; table-layout: fixed; width: 100%; }
+.card-full .n-data-table-th { padding: 4px 6px !important; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.card-full .n-data-table-td { padding: 2px 6px !important; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Notifications ──────────────────────── */
 .notif-stack { position: fixed; bottom: 12px; right: 12px; z-index: 9999; display: flex; flex-direction: column; gap: 4px; max-width: 320px; }

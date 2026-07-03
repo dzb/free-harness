@@ -26,7 +26,7 @@ public final class DiagnosisPrompts {
         - Risk/reward ratio
 
         Output strictly valid JSON:
-        {"plan":"<detailed plan in Chinese>","entry_range":"<range>","stop_loss":"<price>","target":"<price>","horizon":"短期|中期|长期","catalysts":["c1","c2"],"risk_reward":"有利|中性|不利","overall_bias":"bullish|neutral|bearish"}
+        {"llm_plan":"<detailed plan in Chinese>","llm_plan_entry_range":"<range>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","catalysts":["c1","c2"],"risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
         """.formatted(label);
     }
 
@@ -45,9 +45,9 @@ public final class DiagnosisPrompts {
 
             Strategy: split entry, stagger across price zones, gap-down at open = skip.
 
-            Output as JSON: {"strategy":"<detailed plan in Chinese>",
-            "entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘竞价|盘中回踩|尾盘|次日",
-            "max_position":"<shares in lots>","stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
+            Output as JSON: {"llm_trader_strategy":"<detailed plan in Chinese>",
+            "llm_trader_entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘竞价|盘中回踩|尾盘|次日",
+            "llm_trader_max_position":"<shares in lots>","stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
             "constraints":["T+1","10%%涨跌停","100股/手"],
             "preMarketNotes":"<pre-market notes in Chinese>"}
             """;
@@ -59,9 +59,9 @@ public final class DiagnosisPrompts {
             extended hours trading (pre-market + after-hours).
                     Watch overnight gap risk — check if pre-market volume confirms direction.
 
-            Output as JSON: {"strategy":"<detailed plan in Chinese>",
-            "entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘|盘中回踩|尾盘|盘前/盘后",
-            "max_position":"<shares or %%>","stop_loss_action":"盘中破位止损|收盘确认止损|条件单止损",
+            Output as JSON: {"llm_trader_strategy":"<detailed plan in Chinese>",
+            "llm_trader_entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘|盘中回踩|尾盘|盘前/盘后",
+            "llm_trader_max_position":"<shares or %%>","stop_loss_action":"盘中破位止损|收盘确认止损|条件单止损",
             "constraints":["T+0","无涨跌停","碎股支持"],
             "preMarketNotes":"<pre-market notes in Chinese>"}
             """.formatted(MarketLabels.marketLabel(m));
@@ -103,9 +103,9 @@ public final class DiagnosisPrompts {
         Confidence must be 1-100. The decision must be BUY, OVERWEIGHT,
         HOLD, UNDERWEIGHT, or SELL.
 
-        Output as JSON: {"decision":"<BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL>",
-        "confidence":<1-100>,"reasoning":"<detailed reasoning in Chinese>",
-        "position":<0-100>}
+        Output as JSON: {"llm_pm_decision":"<BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL>",
+        "llm_pm_confidence":<1-100>,"llm_pm_reasoning":"<detailed reasoning in Chinese>",
+        "llm_pm_position":<0-100>}
         """.formatted(label);
     }
 }

@@ -79,13 +79,13 @@ public final class RiskDebate {
         input.append("\n--- 风险辩论历史 ---\n");
         for (int r = 0; r < rounds; r++) {
             String prevAgg = ctx.<String>getAs(
-                "risk-aggressive-" + r + "-argument"
+                KEY.risk_argument("aggressive", r)
             );
             String prevCon = ctx.<String>getAs(
-                "risk-conservative-" + r + "-argument"
+                KEY.risk_argument("conservative", r)
             );
             String prevNeu = ctx.<String>getAs(
-                "risk-neutral-" + r + "-argument"
+                KEY.risk_argument("neutral", r)
             );
             if (r < round || (r == round && !stance.equals("aggressive"))) {
                 if (prevAgg != null) input
@@ -130,41 +130,17 @@ public final class RiskDebate {
         }
 
         if (r != null) {
-            String arg = NodeOutput.nv(r, "argument", "");
+            String arg = NodeOutput.nv(r, KEY.LLM_RISK_ARGUMENT, "");
             String sentiment = stance.equals("aggressive")
                 ? "bullish"
                 : stance.equals("conservative")
                   ? "bearish"
                   : "neutral";
-            ctx.put("risk-" + stance + "-" + round + "-argument", arg);
-            ctx.put(
-                "risk-" + stance + "-" + round + "-position",
-                NodeOutput.nv(r, "suggestedPosition", "")
-            );
-            ctx.put(
-                "risk-" +
-                    (stance.equals("aggressive")
-                        ? "agg"
-                        : stance.equals("conservative")
-                          ? "con"
-                          : "neu") +
-                    "-" +
-                    round +
-                    "-sentiment",
-                sentiment
-            );
-            ctx.put(
-                "risk-" +
-                    (stance.equals("aggressive")
-                        ? "agg"
-                        : stance.equals("conservative")
-                          ? "con"
-                          : "neu") +
-                    "-" +
-                    round +
-                    "-summary",
-                arg
-            );
+            ctx.put(KEY.risk_argument(stance, round), arg);
+            ctx.put(KEY.risk_position(stance, round),
+                NodeOutput.nv(r, KEY.LLM_RISK_POSITION, ""));
+            ctx.put(KEY.risk_sentiment(stance, round), sentiment);
+            ctx.put(KEY.risk_summary(stance, round), arg);
             NodeOutput.put(ctx, dagNode, arg, sentiment);
             LOG.info(
                 "Risk debate {} R{} done for {} ({} ms)",
@@ -174,8 +150,7 @@ public final class RiskDebate {
                 System.currentTimeMillis() - t0
             );
         } else {
-            ctx.put(
-                "risk-" + stance + "-" + round + "-argument",
+            ctx.put(KEY.risk_argument(stance, round),
                 stance + "风险分析R" + round + "失败"
             );
             NodeOutput.put(ctx, dagNode, stance + "风险分析失败", "neutral");
@@ -192,8 +167,8 @@ public final class RiskDebate {
             wider stop loss to avoid being shaken out. Focus on upside potential
             and asymmetric reward opportunities.
 
-            Output as JSON: {"role":"aggressive","argument":"<argument in Chinese>",
-            "suggestedPosition":"<higher %%>","keyEvidence":["e1","e2"],
+            Output as JSON: {"role":"aggressive","llm_risk_argument":"<argument in Chinese>",
+            "llm_risk_position":"<higher %%>","keyEvidence":["e1","e2"],
             "confidence":"high|medium|low"}
             """;
             case "conservative" -> """
@@ -202,8 +177,8 @@ public final class RiskDebate {
             (after confirmation), tighter stop loss. Focus on capital preservation
             and downside protection.
 
-            Output as JSON: {"role":"conservative","argument":"<argument in Chinese>",
-            "suggestedPosition":"<lower %%>","keyEvidence":["e1","e2"],
+            Output as JSON: {"role":"conservative","llm_risk_argument":"<argument in Chinese>",
+            "llm_risk_position":"<lower %%>","keyEvidence":["e1","e2"],
             "confidence":"high|medium|low"}
             """;
             default -> """
@@ -211,8 +186,8 @@ public final class RiskDebate {
             Argue for a NEUTRAL approach -- moderate position, standard entry,
             balanced stop loss. Weigh both upside and downside equally.
 
-            Output as JSON: {"role":"neutral","argument":"<argument in Chinese>",
-            "suggestedPosition":"<moderate %%>","keyEvidence":["e1","e2"],
+            Output as JSON: {"role":"neutral","llm_risk_argument":"<argument in Chinese>",
+            "llm_risk_position":"<moderate %%>","keyEvidence":["e1","e2"],
             "confidence":"high|medium|low"}
             """.formatted(label);
         };

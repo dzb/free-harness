@@ -66,8 +66,8 @@ public final class Observer {
         // Append full debate transcript (all rounds)
         input.append("=== 多空辩论全文 ===\n");
         for (int r = 0; r < debateRounds; r++) {
-            String bull = ctx.<String>getAs("bull-" + r + "-argument");
-            String bear = ctx.<String>getAs("bear-" + r + "-argument");
+            String bull = ctx.<String>getAs(KEY.debate_argument("bull", r));
+            String bear = ctx.<String>getAs(KEY.debate_argument("bear", r));
             if (bull != null || bear != null) {
                 input
                     .append("\n第")
@@ -107,20 +107,14 @@ public final class Observer {
         }
 
         if (r != null) {
-            String insight = NodeOutput.nv(r, "coreInsight", "");
-            String quality = NodeOutput.nv(r, "thinkingQuality", "adequate");
-            ctx.put("observerCoreInsight", NodeOutput.nv(r, "coreInsight", ""));
-            ctx.put("observerInversion", NodeOutput.nv(r, "inversion", ""));
-            ctx.put(
-                "observerThinkingFlaws",
-                NodeOutput.nv(r, "thinkingFlaws", "")
-            );
-            ctx.put(
-                "observerPrinciples",
-                NodeOutput.nv(r, "investmentPrinciples", "")
-            );
-            ctx.put("observerThinkingQuality", quality);
-            ctx.put("observerAdvice", NodeOutput.nv(r, "adviceForPM", ""));
+            String insight = NodeOutput.nv(r, KEY.LLM_OBSERVER_INSIGHT, "");
+            String quality = NodeOutput.nv(r, KEY.LLM_OBSERVER_QUALITY, "adequate");
+            ctx.put(KEY.OBSERVER_INSIGHT, insight);
+            ctx.put(KEY.OBSERVER_INVERSION, NodeOutput.nv(r, KEY.LLM_OBSERVER_INVERSION, ""));
+            ctx.put(KEY.OBSERVER_FLAWS, NodeOutput.nv(r, KEY.LLM_OBSERVER_FLAWS, ""));
+            ctx.put(KEY.OBSERVER_PRINCIPLES, NodeOutput.nv(r, KEY.LLM_OBSERVER_PRINCIPLES, ""));
+            ctx.put(KEY.OBSERVER_QUALITY, quality);
+            ctx.put(KEY.OBSERVER_ADVICE, NodeOutput.nv(r, KEY.LLM_OBSERVER_ADVICE, ""));
             NodeOutput.put(ctx, "observer", "[观察员] " + insight, "neutral");
 
             LOG.info(
@@ -131,8 +125,8 @@ public final class Observer {
             );
         } else {
             NodeOutput.put(ctx, "observer", "[观察员] 分析失败", "neutral");
-            ctx.put("observerThinkingQuality", "unavailable");
-            ctx.put("observer_error", "Observer failed");
+            ctx.put(KEY.OBSERVER_QUALITY, "unavailable");
+            ctx.put(KEY.ERROR_OBSERVER, "Observer failed");
         }
     }
 
@@ -146,32 +140,32 @@ public final class Observer {
         var sb = new StringBuilder();
         sb.append("=== 观察员 (Munger-Style) 独立洞见 ===\n");
 
-        String insight = ctx.<String>getAs("observerCoreInsight");
+        String insight = ctx.<String>getAs(KEY.OBSERVER_INSIGHT);
         if (insight != null && !insight.isBlank()) sb.append("核心洞见: ")
             .append(insight)
             .append("\n");
 
-        String flaws = ctx.<String>getAs("observerThinkingFlaws");
+        String flaws = ctx.<String>getAs(KEY.OBSERVER_FLAWS);
         if (flaws != null && !flaws.isBlank()) sb.append("思维偏误: ")
             .append(flaws)
             .append("\n");
 
-        String inversion = ctx.<String>getAs("observerInversion");
+        String inversion = ctx.<String>getAs(KEY.OBSERVER_INVERSION);
         if (inversion != null && !inversion.isBlank()) sb.append("逆向思考: ")
             .append(inversion)
             .append("\n");
 
-        String principles = ctx.<String>getAs("observerPrinciples");
+        String principles = ctx.<String>getAs(KEY.OBSERVER_PRINCIPLES);
         if (principles != null && !principles.isBlank()) sb.append("投资原则: ")
             .append(principles)
             .append("\n");
 
-        String quality = ctx.<String>getAs("observerThinkingQuality");
+        String quality = ctx.<String>getAs(KEY.OBSERVER_QUALITY);
         if (quality != null) sb.append("思考质量: ")
             .append(quality)
             .append("\n");
 
-        String advice = ctx.<String>getAs("observerAdvice");
+        String advice = ctx.<String>getAs(KEY.OBSERVER_ADVICE);
         if (advice != null && !advice.isBlank()) sb.append("给 PM 的忠告: ")
             .append(advice)
             .append("\n");
@@ -222,12 +216,12 @@ public final class Observer {
 
         Output as JSON:
         {
-          "coreInsight": "<the ONE thing the PM must take away, in Chinese, 2-3 sentences>",
-          "thinkingFlaws": ["<specific bias or flawed assumption>", ...],
-          "inversion": "<invert the dominant thesis — what kills it? 2-3 sentences in Chinese>",
-          "investmentPrinciples": ["<principle>: <why it applies here>", ...],
-          "thinkingQuality": "excellent|good|adequate|superficial",
-          "adviceForPM": "<short, memorable advice in Chinese, 1-2 sentences. Munger-quote style.>"
+          "llm_observer_insight": "<the ONE thing the PM must take away, in Chinese, 2-3 sentences>",
+          "llm_observer_flaws": ["<specific bias or flawed assumption>", ...],
+          "llm_observer_inversion": "<invert the dominant thesis — what kills it? 2-3 sentences in Chinese>",
+          "llm_observer_principles": ["<principle>: <why it applies here>", ...],
+          "llm_observer_quality": "excellent|good|adequate|superficial",
+          "llm_observer_advice": "<short, memorable advice in Chinese, 1-2 sentences. Munger-quote style.>"
         }
         """.formatted(label);
     }

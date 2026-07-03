@@ -55,7 +55,7 @@ public final class ResearchManager {
             sb.append("⚠️ 数据质量: ").append(failures)
               .append(" 份分析师报告未通过质量检查, 请降低对应报告的权重\n\n");
         // Inject investment philosophy as system-level guidance
-        String philCtx = ctx.<String>getAs("philosophyContext");
+        String philCtx = ctx.<String>getAs(KEY.PHILOSOPHY_CTX);
         if (philCtx != null && !philCtx.isBlank())
             sb.append(philCtx).append("\n\n");
         for (var a : AnalystRegistry.ALL) {

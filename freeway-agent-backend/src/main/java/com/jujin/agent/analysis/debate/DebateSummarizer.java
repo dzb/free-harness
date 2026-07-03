@@ -23,10 +23,10 @@ public final class DebateSummarizer {
         if (!isEnabled()) return rawDebate(ctx, debateRounds);
         var sb = new StringBuilder("=== 辩论结论 (压缩) ===\n");
         for (int r = 0; r < debateRounds; r++) {
-            String bullArg = ctx.<String>getAs("bull-" + r + "-argument");
-            String bearArg = ctx.<String>getAs("bear-" + r + "-argument");
-            String bullConv = ctx.<String>getAs("bull-" + r + "-conviction");
-            String bearConv = ctx.<String>getAs("bear-" + r + "-conviction");
+            String bullArg = ctx.<String>getAs(KEY.debate_argument("bull", r));
+            String bearArg = ctx.<String>getAs(KEY.debate_argument("bear", r));
+            String bullConv = ctx.<String>getAs(KEY.debate_conviction("bull", r));
+            String bearConv = ctx.<String>getAs(KEY.debate_conviction("bear", r));
 
             sb.append("R")
                 .append(r + 1)
@@ -59,7 +59,7 @@ public final class DebateSummarizer {
                 "neutral",
             }) {
                 String arg = ctx.<String>getAs(
-                    "risk-" + stance + "-" + r + "-argument"
+                    KEY.risk_argument(stance, r)
                 );
                 String pos = ctx.<String>getAs(KEY.risk_position(stance, r));
                 sb.append(label(stance))
@@ -111,12 +111,12 @@ public final class DebateSummarizer {
             sb.append("R")
                 .append(r + 1)
                 .append(" 多方: ")
-                .append(ctx.<String>getOrDefault("bull-" + r + "-argument", ""))
+                .append(ctx.<String>getOrDefault(KEY.debate_argument("bull", r), ""))
                 .append("\n");
             sb.append("R")
                 .append(r + 1)
                 .append(" 空方: ")
-                .append(ctx.<String>getOrDefault("bear-" + r + "-argument", ""))
+                .append(ctx.<String>getOrDefault(KEY.debate_argument("bear", r), ""))
                 .append("\n");
         }
         return sb.toString();
@@ -131,7 +131,7 @@ public final class DebateSummarizer {
             sb.append("  激进: ")
                 .append(
                     ctx.<String>getOrDefault(
-                        "risk-aggressive-" + r + "-argument",
+                        KEY.risk_argument("aggressive", r),
                         ""
                     )
                 )
@@ -139,7 +139,7 @@ public final class DebateSummarizer {
             sb.append("  保守: ")
                 .append(
                     ctx.<String>getOrDefault(
-                        "risk-conservative-" + r + "-argument",
+                        KEY.risk_argument("conservative", r),
                         ""
                     )
                 )
@@ -147,7 +147,7 @@ public final class DebateSummarizer {
             sb.append("  中性: ")
                 .append(
                     ctx.<String>getOrDefault(
-                        "risk-neutral-" + r + "-argument",
+                        KEY.risk_argument("neutral", r),
                         ""
                     )
                 )

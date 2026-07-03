@@ -457,7 +457,7 @@ public final class AnalyseGraph {
         String riskSummary = buildRiskSummary(ctx, isFull);
         String plan = isLight ? "" : ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "");
         String trader = isLight ? "" : ctx.<String>getOrDefault(KEY.TRADING_PLAN, "");
-        BigDecimal pos = isLight ? BigDecimal.ZERO : new BigDecimal(ctx.<String>getOrDefault(KEY.ALLOCATION_PCT, "0"));
+        BigDecimal pos = isLight ? BigDecimal.ZERO : new BigDecimal(ctx.<String>getOrDefault(KEY.PM_POSITION, "0"));
 
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
@@ -482,7 +482,7 @@ public final class AnalyseGraph {
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
         ctx.put(KEY.BACKTEST_DATE, backtestDate);
-        ctx.put("philosophyContext", philosophy.toContext());
+        ctx.put(KEY.PHILOSOPHY_CTX, philosophy.toContext());
         engine.eval(buildGraph(), ctx);
         DiagnosisCheckpoint.clear(code, market);
         return buildResult(code, ctx, "full");
@@ -501,8 +501,8 @@ public final class AnalyseGraph {
         if (!includeRounds) return synth + "(浅度诊断)";
         StringBuilder debate = new StringBuilder(synth);
         for (int r = 0; r < debateRounds; r++) {
-            String ba = ctx.<String>getAs("bull-" + r + "-argument");
-            String bea = ctx.<String>getAs("bear-" + r + "-argument");
+            String ba = ctx.<String>getAs(KEY.debate_argument("bull", r));
+            String bea = ctx.<String>getAs(KEY.debate_argument("bear", r));
             if (ba != null || bea != null) {
                 debate.append("第").append(r + 1).append("轮:\n");
                 debate.append("多方: ").append(ba).append("\n");
@@ -517,9 +517,9 @@ public final class AnalyseGraph {
         StringBuilder riskSummary = new StringBuilder();
         for (int r = 0; r < riskRounds; r++) {
             riskSummary.append("第").append(r + 1).append("轮:\n");
-            riskSummary.append("激进: ").append(ctx.<String>getOrDefault("risk-aggressive-" + r + "-argument", "")).append("\n");
-            riskSummary.append("保守: ").append(ctx.<String>getOrDefault("risk-conservative-" + r + "-argument", "")).append("\n");
-            riskSummary.append("中性: ").append(ctx.<String>getOrDefault("risk-neutral-" + r + "-argument", "")).append("\n\n");
+            riskSummary.append("激进: ").append(ctx.<String>getOrDefault(KEY.risk_argument("aggressive", r), "")).append("\n");
+            riskSummary.append("保守: ").append(ctx.<String>getOrDefault(KEY.risk_argument("conservative", r), "")).append("\n");
+            riskSummary.append("中性: ").append(ctx.<String>getOrDefault(KEY.risk_argument("neutral", r), "")).append("\n\n");
         }
         return riskSummary.toString();
     }
@@ -538,8 +538,8 @@ public final class AnalyseGraph {
         debate.append("投资论点:\n").append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
         debate.append("=== 多轮辩论 ===\n");
         for (int r = 0; r < debateRounds; r++) {
-            String ba = ctx.getAs("bull-" + r + "-argument");
-            String bea = ctx.getAs("bear-" + r + "-argument");
+            String ba = ctx.getAs(KEY.debate_argument("bull", r));
+            String bea = ctx.getAs(KEY.debate_argument("bear", r));
             debate.append("\n第").append(r + 1).append("轮:\n");
             debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
             debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
@@ -660,7 +660,7 @@ public final class AnalyseGraph {
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Data collection failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put("collect_error", e.getMessage());
+            ctx.put(KEY.ERROR_COLLECT, e.getMessage());
             ctx.stop();
         }
     }
@@ -756,11 +756,11 @@ public final class AnalyseGraph {
                 You are a trading analyst reviewing your own past decision now that the outcome is known.
                 Produce a structured self-reflection as JSON:
                 {
-                  "verdict": "correct" or "wrong",
-                  "thesisBreakdown": "<bullet points: each analyst thesis vs what actually happened>",
-                  "lessons": "<1-2 concrete, specific lessons for next time>",
-                              "confidenceDelta": <integer -50 to +50, based on |originalConfidence - accuracy|>,
-                  "continuity": "<how this connects to previous reflection, or '' if first time>"
+                  "llm_reflection_verdict": "correct" or "wrong",
+                  "llm_reflection_thesis_breakdown": "<bullet points: each analyst thesis vs what actually happened>",
+                  "llm_reflection_lessons": "<1-2 concrete, specific lessons for next time>",
+                  "llm_reflection_confidence_delta": <integer -50 to +50, based on |originalConfidence - accuracy|>,
+                  "llm_reflection_continuity": "<how this connects to previous reflection, or '' if first time>"
                 }
                 Stock: %s | Decision: %s | Original confidence: %d%%
                 Outcome after %d days: raw %+.1f%% | alpha %+.1f%%
@@ -774,11 +774,11 @@ public final class AnalyseGraph {
                 selfCritique);
             JsonObject r = fastLlm.chatStructured("Output valid JSON with structured reflection.", prompt);
             if (r == null) return "反思生成失败";
-            String verdict = NodeOutput.nv(r, "verdict", "unknown");
-            String breakdown = NodeOutput.nv(r, "thesisBreakdown", "");
-            String lessons = NodeOutput.nv(r, "lessons", "");
-            String delta = r.get("confidenceDelta") != null ? r.get("confidenceDelta").toString() : "0";
-            String continuity = NodeOutput.nv(r, "continuity", "");
+            String verdict = NodeOutput.nv(r, KEY.LLM_REFLECTION_VERDICT, "unknown");
+            String breakdown = NodeOutput.nv(r, KEY.LLM_REFLECTION_THESIS_BREAKDOWN, "");
+            String lessons = NodeOutput.nv(r, KEY.LLM_REFLECTION_LESSONS, "");
+            String delta = r.get(KEY.LLM_REFLECTION_CONFIDENCE_DELTA) != null ? r.get(KEY.LLM_REFLECTION_CONFIDENCE_DELTA).toString() : "0";
+            String continuity = NodeOutput.nv(r, KEY.LLM_REFLECTION_CONTINUITY, "");
             return String.format("""
                 方向判断: %s
                 收益: raw %+.1f%% | alpha %+.1f%% | 持仓 %d天
@@ -827,7 +827,7 @@ public final class AnalyseGraph {
         if (listener != null) ctx.put(KEY.LISTENER, listener);
         PhilosophyProfile activePhil = philosophyOverride != null && !philosophyOverride.isBlank()
             ? PhilosophyProfile.of(philosophyOverride) : philosophy;
-        ctx.put("philosophyContext", activePhil.toContext());
+        ctx.put(KEY.PHILOSOPHY_CTX, activePhil.toContext());
 
         if (eventBus != null)
             eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
@@ -892,17 +892,17 @@ public final class AnalyseGraph {
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
             JsonObject d = deepLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
-            String dec = NodeOutput.nv(d, KEY.PM_DECISION, "HOLD").toUpperCase();
-            String reason = NodeOutput.nv(d, KEY.PM_REASONING, "");
+            String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
+            String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
             ctx.put(KEY.PM_DECISION, dec);
-            ctx.put(KEY.PM_CONFIDENCE, NodeOutput.nv(d, KEY.PM_CONFIDENCE, "50"));
+            ctx.put(KEY.PM_CONFIDENCE, NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
             ctx.put(KEY.PM_REASONING, reason);
             NodeOutput.put(ctx, "pm", reason,
                 "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
-            ctx.put(KEY.ALLOCATION_PCT, NodeOutput.nv(d, KEY.ALLOCATION_PCT, "0"));
+            ctx.put(KEY.PM_POSITION, NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("PM decision for {}: {} (conf={}%, pos={}%, {} ms)",
-                code, dec, NodeOutput.nv(d, KEY.PM_CONFIDENCE, "50"), NodeOutput.nv(d, KEY.ALLOCATION_PCT, "0"), elapsed);
+                code, dec, NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"), NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"), elapsed);
 
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
@@ -910,8 +910,8 @@ public final class AnalyseGraph {
             ctx.put(KEY.PM_DECISION, "HOLD");
             ctx.put(KEY.PM_CONFIDENCE, "50");
             ctx.put(KEY.PM_REASONING, "异常: " + e.getMessage());
-            ctx.put(KEY.ALLOCATION_PCT, "0");
-            ctx.put("pm_error", e.getMessage());
+            ctx.put(KEY.PM_POSITION, "0");
+            ctx.put(KEY.ERROR_PM, e.getMessage());
         }
     }
 
@@ -943,7 +943,7 @@ public final class AnalyseGraph {
         } catch (Exception e) {
             LOG.error("Quality gate failed: {}", e.getMessage(), e);
             NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
-            ctx.put("quality_gate_error", e.getMessage());
+            ctx.put(KEY.ERROR_QUALITY, e.getMessage());
         }
     }
 
@@ -958,14 +958,14 @@ public final class AnalyseGraph {
             JsonObject plan = deepLlm.chatStructured(
                 DiagnosisPrompts.plan(market), philosophy.toContext() + "\n\n" + debate);
             if (plan == null) throw new Exception("LLM returned null");
-            String ip = NodeOutput.nv(plan, "plan", "投资计划生成失败");
+            String ip = NodeOutput.nv(plan, KEY.LLM_PLAN, "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);
             NodeOutput.put(ctx, "plan", ip,
-                NodeOutput.nv(plan, "overall_bias", "neutral"));
-            ctx.put("entry_range", NodeOutput.nv(plan, "entry_range", ""));
-            ctx.put("stop_loss", NodeOutput.nv(plan, "stop_loss", ""));
-            ctx.put("target", NodeOutput.nv(plan, "target", ""));
-            ctx.put("horizon", NodeOutput.nv(plan, "horizon", "中期"));
+                NodeOutput.nv(plan, KEY.LLM_PLAN_OVERALL_BIAS, "neutral"));
+            ctx.put(KEY.PLAN_ENTRY_RANGE, NodeOutput.nv(plan, KEY.LLM_PLAN_ENTRY_RANGE, ""));
+            ctx.put(KEY.PLAN_STOP_LOSS, NodeOutput.nv(plan, KEY.LLM_PLAN_STOP_LOSS, ""));
+            ctx.put(KEY.PLAN_TARGET, NodeOutput.nv(plan, KEY.LLM_PLAN_TARGET, ""));
+            ctx.put(KEY.PLAN_HORIZON, NodeOutput.nv(plan, KEY.LLM_PLAN_HORIZON, "中期"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Investment plan done for {} ({} ms)", code, elapsed);
 
@@ -973,7 +973,7 @@ public final class AnalyseGraph {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Investment plan failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.INVESTMENT_PLAN, "投资计划生成失败: " + e.getMessage());
-            ctx.put("plan_error", e.getMessage());
+            ctx.put(KEY.ERROR_PLAN, e.getMessage());
             ctx.stop();
         }
     }
@@ -988,11 +988,11 @@ public final class AnalyseGraph {
         try {
             JsonObject tr = fastLlm.chatStructured(DiagnosisPrompts.trader(market), planCtx);
             if (tr == null) throw new Exception("LLM returned null");
-            String tp = NodeOutput.nv(tr, "strategy", "交易方案生成失败");
+            String tp = NodeOutput.nv(tr, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
             ctx.put(KEY.TRADING_PLAN, tp);
             NodeOutput.put(ctx, "trader", tp, "neutral");
-            ctx.put("entry_method", NodeOutput.nv(tr, "entry_method", "分批"));
-            ctx.put("max_position", NodeOutput.nv(tr, "max_position", ""));
+            ctx.put(KEY.TRADER_ENTRY_METHOD, NodeOutput.nv(tr, KEY.LLM_TRADER_ENTRY_METHOD, "分批"));
+            ctx.put(KEY.TRADER_MAX_POSITION, NodeOutput.nv(tr, KEY.LLM_TRADER_MAX_POSITION, ""));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Trader done for {} ({} ms)", code, elapsed);
 
@@ -1000,7 +1000,7 @@ public final class AnalyseGraph {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Trader failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.TRADING_PLAN, "交易方案生成失败: " + e.getMessage());
-            ctx.put("trader_error", e.getMessage());
+            ctx.put(KEY.ERROR_TRADER, e.getMessage());
             ctx.stop();
         }
     }

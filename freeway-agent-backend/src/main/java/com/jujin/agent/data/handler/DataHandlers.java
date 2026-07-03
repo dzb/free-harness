@@ -325,7 +325,7 @@ public final class DataHandlers {
         putIf(m, "curPrice", q.curPrice()); putIf(m, "lastClose", q.lastClose());
         putIf(m, "open", q.open()); putIf(m, "high", q.high()); putIf(m, "low", q.low());
         if (q.volume() > 0) m.put("volume", q.volume());
-        putIf(m, "amount", q.amount()); putIf(m, "pe", q.pe()); putIf(m, "pb", q.pb());
+        putIf(m, "amount", q.amount()); putIf(m, "pe", q.pe()); putIf(m, "peTtm", q.peTtm()); putIf(m, "pb", q.pb());
         putIf(m, "marketCap", q.marketCap()); putIf(m, "eps", q.eps());
         putIf(m, "high52w", q.high52w()); putIf(m, "low52w", q.low52w());
         putIf(m, "changePct", q.changePctComputed());
