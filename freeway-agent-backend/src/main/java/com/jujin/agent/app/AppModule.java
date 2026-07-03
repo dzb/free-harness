@@ -6,9 +6,7 @@ import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
-
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -17,20 +15,20 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public final class AppModule implements ModuleEx {
 
-    private static final List<SseEmitter> CONNECTED = new CopyOnWriteArrayList<>();
+    private static final List<SseEmitter> CONNECTED =
+        new CopyOnWriteArrayList<>();
 
     @Override
-    public void bind(Binder b) {
-
+    public void bind(Binder binder) {
         // ── User profile ─────────────────────────────────────
-        b.bind(ProfileStore.class).to(ProfileStore.class);
-        var routes = b.contribute(Route.class);
+        binder.bind(ProfileStore.class).to(ProfileStore.class);
+        var routes = binder.contribute(Route.class);
         routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
         routes.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
 
         // ── SSE event stream ────────────────────────────────
-        b.contribute(Route.class)
-            .add(Route.get("/api/events/stream", ctx -> {
+        binder.contribute(Route.class).add(
+            Route.get("/api/events/stream", ctx -> {
                 SseEmitter emitter = null;
                 try {
                     emitter = ctx.sse();
@@ -45,43 +43,65 @@ public final class AppModule implements ModuleEx {
                 } finally {
                     if (emitter != null) CONNECTED.remove(emitter);
                 }
-            }));
+            })
+        );
 
         // Subscribe EventBus → broadcast (SSE + WebHook)
-        b.contribute(RuntimeHook.class).add("app.events", new RuntimeHook() {
-            @Override
-            public void start(Container c) {
-                c.get(EventBus.class).subscribe(AgentEvent.class, event -> {
-                    String sse = event.toSse();
-                    for (var emitter : CONNECTED) {
-                        try { emitter.send(sse); } catch (Exception ignored) {
-                            CONNECTED.remove(emitter);
+        binder.contribute(RuntimeHook.class).add(
+            "app.events",
+            new RuntimeHook() {
+                @Override
+                public void start(Container c) {
+                    c.get(EventBus.class).subscribe(AgentEvent.class, event -> {
+                        String sse = event.toSse();
+                        for (var emitter : CONNECTED) {
+                            try {
+                                emitter.send(sse);
+                            } catch (Exception ignored) {
+                                CONNECTED.remove(emitter);
+                            }
                         }
-                    }
-                    // WebHook notification for diagnosis done / collect done / alerts
-                    String msg = toNotify(event);
-                    if (msg != null) WebhookClient.send(msg);
-                });
+                        // WebHook notification for diagnosis done / collect done / alerts
+                        String msg = toNotify(event);
+                        if (msg != null) WebhookClient.send(msg);
+                    });
+                }
+
+                private String toNotify(AgentEvent event) {
+                    return switch (event) {
+                        case AgentEvent.DiagnosisDone d -> "诊股完成: " +
+                            d.code() +
+                            " " +
+                            d.decision() +
+                            " (" +
+                            d.confidence() +
+                            "%)";
+                        case AgentEvent.DiagnosisFailed f -> "诊股失败: " +
+                            f.code() +
+                            " — " +
+                            f.error();
+                        case AgentEvent.DataCollectDone d -> "数据采集: " +
+                            d.collected() +
+                            " 条";
+                        case AgentEvent.DataCollectFailed f -> "采集失败: " +
+                            f.error();
+                        case AgentEvent.FreshnessAlert a -> "数据新鲜度: " +
+                            a.code() +
+                            " 最新K线: " +
+                            a.latestDate();
+                        default -> null;
+                    };
+                }
             }
-            private String toNotify(AgentEvent event) {
-                return switch (event) {
-                    case AgentEvent.DiagnosisDone d ->
-                        "诊股完成: " + d.code() + " " + d.decision() + " (" + d.confidence() + "%)";
-                    case AgentEvent.DiagnosisFailed f ->
-                        "诊股失败: " + f.code() + " — " + f.error();
-                    case AgentEvent.DataCollectDone d ->
-                        "数据采集: " + d.collected() + " 条";
-                    case AgentEvent.DataCollectFailed f ->
-                        "采集失败: " + f.error();
-                    case AgentEvent.FreshnessAlert a ->
-                        "数据新鲜度: " + a.code() + " 最新K线: " + a.latestDate();
-                    default -> null;
-                };
-            }
-        });
+        );
 
         // ── Static frontend (SPA fallthrough) ───────────────
-        b.contribute(StaticResourceMount.class)
-            .add(StaticResourceMount.classpath("/", "/frontend").fallthrough(true));
+        binder
+            .contribute(StaticResourceMount.class)
+            .add(
+                StaticResourceMount.classpath("/", "/frontend").fallthrough(
+                    true
+                )
+            );
     }
 }

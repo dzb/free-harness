@@ -23,7 +23,9 @@ import org.slf4j.LoggerFactory;
  */
 public final class CatalystHunter {
 
-    private static final Logger LOG = LoggerFactory.getLogger(CatalystHunter.class);
+    private static final Logger LOG = LoggerFactory.getLogger(
+        CatalystHunter.class
+    );
     private final LlmClient deepLlm;
     private final NewsClient newsClient;
 
@@ -33,7 +35,6 @@ public final class CatalystHunter {
     }
 
     public void hunt(FlowContext ctx) {
-
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Catalyst hunter starting for {}", code);
 
@@ -41,17 +42,28 @@ public final class CatalystHunter {
         input.append("=== 7份分析师报告 ===\n");
         input.append(BullBearDebate.buildAnalystReportContext(ctx));
         input.append("\n=== 综合投资论点 ===\n");
-        input.append(ctx.<String>getAs(KEY.THESIS) != null
-            ? ctx.<String>getAs(KEY.THESIS) : "(无)");
+        input.append(
+            ctx.<String>getAs(KEY.THESIS) != null
+                ? ctx.<String>getAs(KEY.THESIS)
+                : "(无)"
+        );
 
         try {
-            JsonObject r = deepLlm.chatStructured(CATALYST_PROMPT, input.toString());
+            JsonObject r = deepLlm.chatStructured(
+                CATALYST_PROMPT,
+                input.toString()
+            );
             String summary = NodeOutput.nv(r, "summary", "");
             NodeOutput.put(ctx, "catalyst", summary, "neutral");
-            ctx.put("catalyst_events", NodeOutput.nv(r, "identifiedCatalysts", "[]"));
-            ctx.put("catalyst_near_term_watch", NodeOutput.nv(r, "nearTermWatch", ""));
+            ctx.put(
+                "catalyst_events",
+                NodeOutput.nv(r, "identifiedCatalysts", "[]")
+            );
+            ctx.put(
+                "catalyst_near_term_watch",
+                NodeOutput.nv(r, "nearTermWatch", "")
+            );
             LOG.info("Catalyst hunter done for {}", code);
-
         } catch (Exception e) {
             LOG.error("Catalyst hunter failed: {}", e.getMessage(), e);
             NodeOutput.put(ctx, "catalyst", "", "neutral");
@@ -67,7 +79,9 @@ public final class CatalystHunter {
         String events = ctx.<String>getAs("catalyst_events");
         if (events != null && !events.isBlank()) sb.append(events).append("\n");
         String watch = ctx.<String>getAs("catalyst_near_term_watch");
-        if (watch != null && !watch.isBlank()) sb.append("近期关注: ").append(watch).append("\n");
+        if (watch != null && !watch.isBlank()) sb.append("近期关注: ")
+            .append(watch)
+            .append("\n");
         return sb.toString();
     }
 

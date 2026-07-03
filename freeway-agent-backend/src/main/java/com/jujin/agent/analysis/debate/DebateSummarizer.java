@@ -28,11 +28,19 @@ public final class DebateSummarizer {
             String bullConv = ctx.<String>getAs("bull-" + r + "-conviction");
             String bearConv = ctx.<String>getAs("bear-" + r + "-conviction");
 
-            sb.append("R").append(r + 1).append(" ");
-            sb.append("多方(").append(bullConv != null ? bullConv : "?").append("): ")
-                .append(firstSentence(bullArg)).append("\n");
-            sb.append("   空方(").append(bearConv != null ? bearConv : "?").append("): ")
-                .append(firstSentence(bearArg)).append("\n");
+            sb.append("R")
+                .append(r + 1)
+                .append(" ");
+            sb.append("多方(")
+                .append(bullConv != null ? bullConv : "?")
+                .append("): ")
+                .append(firstSentence(bullArg))
+                .append("\n");
+            sb.append("   空方(")
+                .append(bearConv != null ? bearConv : "?")
+                .append("): ")
+                .append(firstSentence(bearArg))
+                .append("\n");
         }
         return sb.toString();
     }
@@ -42,13 +50,24 @@ public final class DebateSummarizer {
         if (!isEnabled()) return rawRisk(ctx, riskRounds);
         var sb = new StringBuilder("=== 风险结论 (压缩) ===\n");
         for (int r = 0; r < riskRounds; r++) {
-            sb.append("R").append(r + 1).append(" ");
-            for (String stance : new String[]{"aggressive", "conservative", "neutral"}) {
-                String arg = ctx.<String>getAs("risk-" + stance + "-" + r + "-argument");
+            sb.append("R")
+                .append(r + 1)
+                .append(" ");
+            for (String stance : new String[] {
+                "aggressive",
+                "conservative",
+                "neutral",
+            }) {
+                String arg = ctx.<String>getAs(
+                    "risk-" + stance + "-" + r + "-argument"
+                );
                 String pos = ctx.<String>getAs(KEY.risk_position(stance, r));
-                sb.append(label(stance)).append("(pos ")
+                sb.append(label(stance))
+                    .append("(pos ")
                     .append(pos != null ? pos + "%" : "?")
-                    .append("): ").append(firstSentence(arg)).append(" | ");
+                    .append("): ")
+                    .append(firstSentence(arg))
+                    .append(" | ");
             }
             sb.setLength(sb.length() - 3); // remove trailing " | "
             sb.append("\n");
@@ -59,7 +78,9 @@ public final class DebateSummarizer {
     // ── Helpers ────────────────────────────────────────────
 
     private static boolean isEnabled() {
-        return !"false".equalsIgnoreCase(System.getProperty("DIAGNOSIS_DEBATE_COMPRESS", "false"));
+        return !"false".equalsIgnoreCase(
+            System.getProperty("DIAGNOSIS_DEBATE_COMPRESS", "false")
+        );
     }
 
     private static String firstSentence(String text) {
@@ -67,7 +88,12 @@ public final class DebateSummarizer {
         // Take up to first period, or first 80 chars
         int dot = text.indexOf("。");
         int newline = text.indexOf("\n");
-        int end = dot > 0 ? dot + 1 : newline > 0 ? newline : Math.min(80, text.length());
+        int end =
+            dot > 0
+                ? dot + 1
+                : newline > 0
+                  ? newline
+                  : Math.min(80, text.length());
         return text.substring(0, end).replace("\n", " ").strip();
     }
 
@@ -82,10 +108,16 @@ public final class DebateSummarizer {
     private static String rawDebate(FlowContext ctx, int rounds) {
         var sb = new StringBuilder("=== 多轮辩论摘要 ===\n");
         for (int r = 0; r < rounds; r++) {
-            sb.append("R").append(r + 1).append(" 多方: ")
-                .append(ctx.<String>getOrDefault("bull-" + r + "-argument", "")).append("\n");
-            sb.append("R").append(r + 1).append(" 空方: ")
-                .append(ctx.<String>getOrDefault("bear-" + r + "-argument", "")).append("\n");
+            sb.append("R")
+                .append(r + 1)
+                .append(" 多方: ")
+                .append(ctx.<String>getOrDefault("bull-" + r + "-argument", ""))
+                .append("\n");
+            sb.append("R")
+                .append(r + 1)
+                .append(" 空方: ")
+                .append(ctx.<String>getOrDefault("bear-" + r + "-argument", ""))
+                .append("\n");
         }
         return sb.toString();
     }
@@ -93,10 +125,33 @@ public final class DebateSummarizer {
     private static String rawRisk(FlowContext ctx, int rounds) {
         var sb = new StringBuilder("=== 风险辩论 (多轮) ===\n");
         for (int r = 0; r < rounds; r++) {
-            sb.append("第").append(r + 1).append("轮:\n");
-            sb.append("  激进: ").append(ctx.<String>getOrDefault("risk-aggressive-" + r + "-argument", "")).append("\n");
-            sb.append("  保守: ").append(ctx.<String>getOrDefault("risk-conservative-" + r + "-argument", "")).append("\n");
-            sb.append("  中性: ").append(ctx.<String>getOrDefault("risk-neutral-" + r + "-argument", "")).append("\n");
+            sb.append("第")
+                .append(r + 1)
+                .append("轮:\n");
+            sb.append("  激进: ")
+                .append(
+                    ctx.<String>getOrDefault(
+                        "risk-aggressive-" + r + "-argument",
+                        ""
+                    )
+                )
+                .append("\n");
+            sb.append("  保守: ")
+                .append(
+                    ctx.<String>getOrDefault(
+                        "risk-conservative-" + r + "-argument",
+                        ""
+                    )
+                )
+                .append("\n");
+            sb.append("  中性: ")
+                .append(
+                    ctx.<String>getOrDefault(
+                        "risk-neutral-" + r + "-argument",
+                        ""
+                    )
+                )
+                .append("\n");
         }
         return sb.toString();
     }

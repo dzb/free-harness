@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,23 +30,37 @@ public class LlmClient {
         this(apiKey, baseUrl, null, model);
     }
 
-    public LlmClient(String apiKey, String baseUrl, String backupUrl, String model) {
+    public LlmClient(
+        String apiKey,
+        String baseUrl,
+        String backupUrl,
+        String model
+    ) {
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
         this.backupUrl = backupUrl;
         this.model = model;
         this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(30)).build();
+            .connectTimeout(Duration.ofSeconds(30))
+            .build();
     }
 
-    public JsonObject chatStructured(String systemPrompt, String userMessage) throws IOException, InterruptedException {
+    public JsonObject chatStructured(String systemPrompt, String userMessage)
+        throws IOException, InterruptedException {
         return call(buildBody(systemPrompt, userMessage));
     }
 
-    public JsonObject chatWithTools(String systemPrompt, String userMessage,
-                                     List<Tool> tools, ToolExecutor executor, int maxTurns) throws IOException, InterruptedException {
-        if (tools == null || tools.isEmpty())
-            return chatStructured(systemPrompt, userMessage);
+    public JsonObject chatWithTools(
+        String systemPrompt,
+        String userMessage,
+        List<Tool> tools,
+        ToolExecutor executor,
+        int maxTurns
+    ) throws IOException, InterruptedException {
+        if (tools == null || tools.isEmpty()) return chatStructured(
+            systemPrompt,
+            userMessage
+        );
 
         // Build messages list for multi-turn conversation
         List<Map<String, Object>> messages = new ArrayList<>();
@@ -63,7 +76,9 @@ public class LlmClient {
                 if (content != null && !content.isBlank()) {
                     JsonObject r = parseJsonSafely(content);
                     if (!r.isEmpty()) return r;
-                    return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
+                    return JsonUtils.parseObject(
+                        "{\"reply\":" + JsonUtils.stringify(content) + "}"
+                    );
                 }
                 break;
             }
@@ -73,14 +88,32 @@ public class LlmClient {
             messages.add(asstMsg);
             for (var tc : toolCalls) {
                 String result;
-                try { result = executor.execute(tc.name(), tc.args()); }
-                catch (Exception e) { result = "Error: " + e.getMessage(); }
-                messages.add(Map.of("role", "tool", "tool_call_id", tc.id(), "content", result != null ? result : ""));
+                try {
+                    result = executor.execute(tc.name(), tc.args());
+                } catch (Exception e) {
+                    result = "Error: " + e.getMessage();
+                }
+                messages.add(
+                    Map.of(
+                        "role",
+                        "tool",
+                        "tool_call_id",
+                        tc.id(),
+                        "content",
+                        result != null ? result : ""
+                    )
+                );
             }
         }
         // Finalize: no response_format (incompatible with tool_calls)
-        messages.add(Map.of("role", "user", "content",
-            "Now respond directly to the user. If you called tools, summarize the result. Keep it brief and in Chinese."));
+        messages.add(
+            Map.of(
+                "role",
+                "user",
+                "content",
+                "Now respond directly to the user. If you called tools, summarize the result. Keep it brief and in Chinese."
+            )
+        );
         var body = buildBodyFinal(messages);
         var resp = callRaw(body);
         String content = resp.getString("content");
@@ -88,20 +121,25 @@ public class LlmClient {
         JsonObject r = parseJsonSafely(content);
         // Wrap plain-text responses (not JSON) in {"reply":"..."}
         if (r.isEmpty() && !content.isBlank()) {
-            return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
+            return JsonUtils.parseObject(
+                "{\"reply\":" + JsonUtils.stringify(content) + "}"
+            );
         }
         return r;
     }
 
-    private JsonObject call(String body) throws IOException, InterruptedException {
+    private JsonObject call(String body)
+        throws IOException, InterruptedException {
         var resp = callRaw(body);
         String content = resp.getString("content");
-        if (content == null || content.isBlank())
-            throw new IOException("LLM returned empty content");
+        if (content == null || content.isBlank()) throw new IOException(
+            "LLM returned empty content"
+        );
         return parseJsonSafely(content);
     }
 
-    private Message callRaw(String body) throws IOException, InterruptedException {
+    private Message callRaw(String body)
+        throws IOException, InterruptedException {
         var req = HttpRequest.newBuilder()
             .uri(URI.create(baseUrl + "/chat/completions"))
             .header("Content-Type", "application/json")
@@ -110,20 +148,26 @@ public class LlmClient {
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200)
-            throw new IOException("LLM API error " + resp.statusCode() + ": "
-                + resp.body().substring(0, Math.min(500, resp.body().length())));
+        if (resp.statusCode() != 200) throw new IOException(
+            "LLM API error " +
+                resp.statusCode() +
+                ": " +
+                resp.body().substring(0, Math.min(500, resp.body().length()))
+        );
         JsonObject json = JsonUtils.parseObject(resp.body());
         JsonArray choices = json != null ? json.getArray("choices") : null;
-        if (choices == null || choices.isEmpty())
-            throw new IOException("LLM returned empty choices");
+        if (choices == null || choices.isEmpty()) throw new IOException(
+            "LLM returned empty choices"
+        );
         JsonObject msg = choices.getObject(0).getObject("message");
         if (msg == null) throw new IOException("LLM response missing message");
         return new Message(msg);
     }
 
     private static JsonObject parseJsonSafely(String content) {
-        if (content == null || content.isBlank()) return JsonUtils.parseObject("{}");
+        if (content == null || content.isBlank()) return JsonUtils.parseObject(
+            "{}"
+        );
         String raw = content.strip();
         // Strip markdown code blocks
         if (raw.startsWith("```")) {
@@ -141,11 +185,15 @@ public class LlmClient {
                 raw = sanitizeJsonStrings(raw);
                 return JsonUtils.parseObject(raw);
             } catch (Exception e2) {
-                LOG.warn("parseJsonSafely both attempts failed rawLen={} "
-                    + "firstErr={} secondErr={} rawHead={} rawTail={}",
-                    content.length(), e.getMessage(), e2.getMessage(),
+                LOG.warn(
+                    "parseJsonSafely both attempts failed rawLen={} " +
+                        "firstErr={} secondErr={} rawHead={} rawTail={}",
+                    content.length(),
+                    e.getMessage(),
+                    e2.getMessage(),
                     content.substring(0, Math.min(500, content.length())),
-                    content.substring(Math.max(0, content.length() - 200)));
+                    content.substring(Math.max(0, content.length() - 200))
+                );
                 return JsonUtils.parseObject("{}");
             }
         }
@@ -162,11 +210,19 @@ public class LlmClient {
                     // Peek ahead: if next non-WS char is JSON structural, this closes the string;
                     // otherwise escape it as \"
                     int peek = i + 1;
-                    while (peek < json.length() && Character.isWhitespace(json.charAt(peek)))
+                    while (
+                            peek < json.length() &&
+                            Character.isWhitespace(json.charAt(peek))
+                        )
                         peek++;
                     if (peek < json.length()) {
                         char after = json.charAt(peek);
-                        if (after == ':' || after == ',' || after == '}' || after == ']') {
+                        if (
+                            after == ':' ||
+                            after == ',' ||
+                            after == '}' ||
+                            after == ']'
+                        ) {
                             inString = false;
                             out.append(c);
                         } else {
@@ -181,16 +237,32 @@ public class LlmClient {
                 }
             } else if (inString && c == '\\' && i + 1 < json.length()) {
                 char next = json.charAt(i + 1);
-                if (next == '"' || next == '\\' || next == '/' || next == 'b'
-                    || next == 'f' || next == 'n' || next == 'r' || next == 't'
-                    || next == 'u') {
+                if (
+                    next == '"' ||
+                    next == '\\' ||
+                    next == '/' ||
+                    next == 'b' ||
+                    next == 'f' ||
+                    next == 'n' ||
+                    next == 'r' ||
+                    next == 't' ||
+                    next == 'u'
+                ) {
                     out.append('\\').append(next);
                 } else {
                     out.append(next);
                 }
                 i++;
             } else if (inString && c < 0x20) {
-                out.append(c == '\n' ? "\\n" : c == '\r' ? "\\r" : c == '\t' ? "\\t" : "");
+                out.append(
+                    c == '\n'
+                        ? "\\n"
+                        : c == '\r'
+                          ? "\\r"
+                          : c == '\t'
+                            ? "\\t"
+                            : ""
+                );
             } else {
                 out.append(c);
             }
@@ -199,7 +271,9 @@ public class LlmClient {
     }
 
     private record Message(JsonObject raw) {
-        String getString(String key) { return raw != null ? raw.getString(key) : null; }
+        String getString(String key) {
+            return raw != null ? raw.getString(key) : null;
+        }
     }
 
     private static List<ToolCall> extractToolCalls(Message msg) {
@@ -214,19 +288,31 @@ public class LlmClient {
             if (fn == null) continue;
             String name = fn.getString("name");
             String argsStr = fn.getString("arguments");
-            JsonObject args = argsStr != null ? JsonUtils.parseObject(argsStr) : JsonUtils.parseObject("{}");
+            JsonObject args =
+                argsStr != null
+                    ? JsonUtils.parseObject(argsStr)
+                    : JsonUtils.parseObject("{}");
             calls.add(new ToolCall(id, name, args));
         }
         return calls;
     }
 
-    public record Tool(String name, String description, Map<String, Object> parameters) {}
+    public record Tool(
+        String name,
+        String description,
+        Map<String, Object> parameters
+    ) {}
+
     public record ToolCall(String id, String name, JsonObject args) {}
 
     private String buildBody(String systemPrompt, String userMessage) {
         return buildBodyWithTools(
-            List.of(Map.of("role", "system", "content", systemPrompt),
-                    Map.of("role", "user", "content", userMessage)), null);
+            List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userMessage)
+            ),
+            null
+        );
     }
 
     /** Build final body: no tools, no response_format (incompatible with tool_calls history). */
@@ -239,15 +325,31 @@ public class LlmClient {
         return JsonUtils.stringify(body);
     }
 
-    private String buildBodyWithTools(List<Map<String, Object>> messages, List<Tool> tools) {
+    private String buildBodyWithTools(
+        List<Map<String, Object>> messages,
+        List<Tool> tools
+    ) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("messages", messages);
         if (tools != null && !tools.isEmpty()) {
             var toolDefs = new ArrayList<Map<String, Object>>();
             for (var t : tools) {
-                toolDefs.add(Map.of("type", "function", "function",
-                    Map.of("name", t.name(), "description", t.description(), "parameters", t.parameters())));
+                toolDefs.add(
+                    Map.of(
+                        "type",
+                        "function",
+                        "function",
+                        Map.of(
+                            "name",
+                            t.name(),
+                            "description",
+                            t.description(),
+                            "parameters",
+                            t.parameters()
+                        )
+                    )
+                );
             }
             body.put("tools", toolDefs);
         } else {
@@ -258,10 +360,15 @@ public class LlmClient {
         try {
             return JsonUtils.stringify(body);
         } catch (RuntimeException e) {
-            LOG.warn("buildBody stringify failed model={} msgCount={} msg0Len={} error={}",
-                model, messages.size(),
-                !messages.isEmpty() ? String.valueOf(messages.get(0).get("content")).length() : 0,
-                e.toString());
+            LOG.warn(
+                "buildBody stringify failed model={} msgCount={} msg0Len={} error={}",
+                model,
+                messages.size(),
+                !messages.isEmpty()
+                    ? String.valueOf(messages.get(0).get("content")).length()
+                    : 0,
+                e.toString()
+            );
             throw e;
         }
     }
@@ -271,28 +378,44 @@ public class LlmClient {
         String execute(String toolName, JsonObject args);
     }
 
-    @Override public String toString() {
-        String masked = apiKey != null && apiKey.length() > 8
-            ? apiKey.substring(0, 8) + "..." : "null";
+    @Override
+    public String toString() {
+        String masked =
+            apiKey != null && apiKey.length() > 8
+                ? apiKey.substring(0, 8) + "..."
+                : "null";
         return "LlmClient{model='" + model + "', apiKey='" + masked + "'}";
     }
 
     /** Resolve API key: use non-empty @Value result, fall back to ConfigStore. */
     static String resolve(String value) {
-        if (value != null && !value.isBlank() && !value.startsWith("${"))
-            return value;
+        if (
+            value != null && !value.isBlank() && !value.startsWith("${")
+        ) return value;
         return ConfigStore.resolveApiKey();
     }
 }
 
 final class FastLlmClient extends LlmClient {
+
     FastLlmClient(String apiKey) {
-        super(resolve(apiKey), "https://api.deepseek.com/v1", "", "deepseek-v4-flash");
+        super(
+            resolve(apiKey),
+            "https://api.deepseek.com/v1",
+            "",
+            "deepseek-v4-flash"
+        );
     }
 }
 
 final class DeepLlmClient extends LlmClient {
+
     DeepLlmClient(String apiKey) {
-        super(resolve(apiKey), "https://api.deepseek.com/v1", "", "deepseek-v4-pro");
+        super(
+            resolve(apiKey),
+            "https://api.deepseek.com/v1",
+            "",
+            "deepseek-v4-pro"
+        );
     }
 }

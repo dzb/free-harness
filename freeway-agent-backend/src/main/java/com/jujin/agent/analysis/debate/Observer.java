@@ -1,11 +1,10 @@
 package com.jujin.agent.analysis.debate;
 
-import com.jujin.agent.analysis.KEY;
-import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
+import com.jujin.agent.analysis.KEY;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
-
+import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -56,8 +55,10 @@ public final class Observer {
         // Build observation input: analyst reports + thesis + debate + neutral assessment
         var input = new StringBuilder(memCtx);
         input.append(BullBearDebate.buildAnalystReportContext(ctx));
-        input.append("\n=== 投资论点 (Research Manager) ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
+        input
+            .append("\n=== 投资论点 (Research Manager) ===\n")
+            .append(ctx.<String>getAs(KEY.THESIS))
+            .append("\n\n");
         input.append("=== 中性裁判评估 (Neutral Debate Referee) ===\n");
         String neutralCtx = NeutralDebate.buildContext(ctx);
         input.append(neutralCtx.isBlank() ? "(无)" : neutralCtx).append("\n\n");
@@ -68,23 +69,39 @@ public final class Observer {
             String bull = ctx.<String>getAs("bull-" + r + "-argument");
             String bear = ctx.<String>getAs("bear-" + r + "-argument");
             if (bull != null || bear != null) {
-                input.append("\n第").append(r + 1).append("轮:\n");
-                if (bull != null) input.append("多方: ").append(bull).append("\n");
-                if (bear != null) input.append("空方: ").append(bear).append("\n");
+                input
+                    .append("\n第")
+                    .append(r + 1)
+                    .append("轮:\n");
+                if (bull != null) input
+                    .append("多方: ")
+                    .append(bull)
+                    .append("\n");
+                if (bear != null) input
+                    .append("空方: ")
+                    .append(bear)
+                    .append("\n");
             }
         }
 
         // Also review the investment plan and trading strategy
         String planText = ctx.<String>getAs(KEY.INVESTMENT_PLAN);
-        if (planText != null && !planText.isBlank())
-            input.append("\n=== 投资计划 ===\n").append(planText).append("\n");
+        if (planText != null && !planText.isBlank()) input
+            .append("\n=== 投资计划 ===\n")
+            .append(planText)
+            .append("\n");
         String tradeText = ctx.<String>getAs(KEY.TRADING_PLAN);
-        if (tradeText != null && !tradeText.isBlank())
-            input.append("\n=== 交易方案 ===\n").append(tradeText).append("\n");
+        if (tradeText != null && !tradeText.isBlank()) input
+            .append("\n=== 交易方案 ===\n")
+            .append(tradeText)
+            .append("\n");
 
         JsonObject r = null;
         try {
-            r = deepLlm.chatStructured(observerPrompt(market), input.toString());
+            r = deepLlm.chatStructured(
+                observerPrompt(market),
+                input.toString()
+            );
         } catch (Exception e) {
             LOG.error("Observer failed for {}: {}", code, e.getMessage(), e);
         }
@@ -92,17 +109,26 @@ public final class Observer {
         if (r != null) {
             String insight = NodeOutput.nv(r, "coreInsight", "");
             String quality = NodeOutput.nv(r, "thinkingQuality", "adequate");
-            ctx.put("observerCoreInsight",    NodeOutput.nv(r, "coreInsight", ""));
-            ctx.put("observerInversion",       NodeOutput.nv(r, "inversion", ""));
-            ctx.put("observerThinkingFlaws",   NodeOutput.nv(r, "thinkingFlaws", ""));
-            ctx.put("observerPrinciples",      NodeOutput.nv(r, "investmentPrinciples", ""));
+            ctx.put("observerCoreInsight", NodeOutput.nv(r, "coreInsight", ""));
+            ctx.put("observerInversion", NodeOutput.nv(r, "inversion", ""));
+            ctx.put(
+                "observerThinkingFlaws",
+                NodeOutput.nv(r, "thinkingFlaws", "")
+            );
+            ctx.put(
+                "observerPrinciples",
+                NodeOutput.nv(r, "investmentPrinciples", "")
+            );
             ctx.put("observerThinkingQuality", quality);
-            ctx.put("observerAdvice",          NodeOutput.nv(r, "adviceForPM", ""));
+            ctx.put("observerAdvice", NodeOutput.nv(r, "adviceForPM", ""));
             NodeOutput.put(ctx, "observer", "[观察员] " + insight, "neutral");
 
-            LOG.info("Observer done for {}: thinkingQuality={} ({} ms)",
-                code, quality, System.currentTimeMillis() - t0);
-
+            LOG.info(
+                "Observer done for {}: thinkingQuality={} ({} ms)",
+                code,
+                quality,
+                System.currentTimeMillis() - t0
+            );
         } else {
             NodeOutput.put(ctx, "observer", "[观察员] 分析失败", "neutral");
             ctx.put("observerThinkingQuality", "unavailable");
@@ -121,27 +147,34 @@ public final class Observer {
         sb.append("=== 观察员 (Munger-Style) 独立洞见 ===\n");
 
         String insight = ctx.<String>getAs("observerCoreInsight");
-        if (insight != null && !insight.isBlank())
-            sb.append("核心洞见: ").append(insight).append("\n");
+        if (insight != null && !insight.isBlank()) sb.append("核心洞见: ")
+            .append(insight)
+            .append("\n");
 
         String flaws = ctx.<String>getAs("observerThinkingFlaws");
-        if (flaws != null && !flaws.isBlank())
-            sb.append("思维偏误: ").append(flaws).append("\n");
+        if (flaws != null && !flaws.isBlank()) sb.append("思维偏误: ")
+            .append(flaws)
+            .append("\n");
 
         String inversion = ctx.<String>getAs("observerInversion");
-        if (inversion != null && !inversion.isBlank())
-            sb.append("逆向思考: ").append(inversion).append("\n");
+        if (inversion != null && !inversion.isBlank()) sb.append("逆向思考: ")
+            .append(inversion)
+            .append("\n");
 
         String principles = ctx.<String>getAs("observerPrinciples");
-        if (principles != null && !principles.isBlank())
-            sb.append("投资原则: ").append(principles).append("\n");
+        if (principles != null && !principles.isBlank()) sb.append("投资原则: ")
+            .append(principles)
+            .append("\n");
 
         String quality = ctx.<String>getAs("observerThinkingQuality");
-        if (quality != null) sb.append("思考质量: ").append(quality).append("\n");
+        if (quality != null) sb.append("思考质量: ")
+            .append(quality)
+            .append("\n");
 
         String advice = ctx.<String>getAs("observerAdvice");
-        if (advice != null && !advice.isBlank())
-            sb.append("给 PM 的忠告: ").append(advice).append("\n");
+        if (advice != null && !advice.isBlank()) sb.append("给 PM 的忠告: ")
+            .append(advice)
+            .append("\n");
 
         return sb.toString();
     }
