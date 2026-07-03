@@ -12,7 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Neutral debate referee — runs once after all bull-bear rounds complete.
+ * Neutral debate referee — runs once after all bull_bear rounds complete.
  * Reviews the full debate transcript and produces a structured assessment of
  * argument quality, areas of agreement, blind spots, and a recommended net tilt.
  *
@@ -34,7 +34,7 @@ public final class NeutralDebate {
     }
 
     /**
-     * Evaluate the full bull-bear debate and produce a neutral assessment.
+     * Evaluate the full bull_bear debate and produce a neutral assessment.
      *
      * @param ctx          flow context with all debate rounds already stored
      * @param debateRounds how many bull/bear rounds were run
@@ -197,7 +197,7 @@ public final class NeutralDebate {
         String label = MarketLabels.marketLabel(m);
         return """
         You are a neutral debate referee for %s. You have read ALL rounds of
-        the bull-bear debate above. Your job is NOT to debate or pick a side —
+        the bull_bear debate above. Your job is NOT to debate or pick a side —
         it is to OBJECTIVELY EVALUATE the quality of arguments from both sides.
 
         Assess:

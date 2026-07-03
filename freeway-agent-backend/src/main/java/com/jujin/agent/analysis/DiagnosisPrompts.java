@@ -33,8 +33,10 @@ public final class DiagnosisPrompts {
     static String trader(Market m) {
         return switch (m) {
             case CN -> """
-            You are an A-share trader. Convert the investment plan into an executable
-            trading strategy with the following constraints:
+            You are an A-share execution trader. The investment plan below ALREADY
+            covers the thesis, valuation, catalysts, and risk/reward. Your job is
+            ONLY to specify the MECHANICS of execution — how to enter, how to size,
+            how to exit. Do NOT repeat the investment thesis or valuation reasoning.
 
             A-share trading rules:
             - T+1: Stocks bought today cannot be sold until next trading day
@@ -45,21 +47,22 @@ public final class DiagnosisPrompts {
 
             Strategy: split entry, stagger across price zones, gap-down at open = skip.
 
-            Output as JSON: {"llm_trader_strategy":"<detailed plan in Chinese>",
+            Output as JSON: {"llm_trader_strategy":"<1-2 sentence execution summary, no thesis>",
             "llm_trader_entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘竞价|盘中回踩|尾盘|次日",
             "llm_trader_max_position":"<shares in lots>","stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
             "constraints":["T+1","10%%涨跌停","100股/手"],
             "preMarketNotes":"<pre-market notes in Chinese>"}
             """;
             case US, HK -> """
-            You are a %s trader. Convert the investment plan into an executable
-            trading strategy.
+            You are a %s execution trader. The investment plan below ALREADY covers
+            the thesis, valuation, catalysts, and risk/reward. Your job is ONLY to
+            specify execution mechanics. Do NOT repeat the investment thesis.
 
             Trading rules: T+0 available, no price limits, fractional shares,
             extended hours trading (pre-market + after-hours).
                     Watch overnight gap risk — check if pre-market volume confirms direction.
 
-            Output as JSON: {"llm_trader_strategy":"<detailed plan in Chinese>",
+            Output as JSON: {"llm_trader_strategy":"<1-2 sentence execution summary, no thesis>",
             "llm_trader_entry_method":"一次性|分批3次|分批5次","entry_timing":"开盘|盘中回踩|尾盘|盘前/盘后",
             "llm_trader_max_position":"<shares or %%>","stop_loss_action":"盘中破位止损|收盘确认止损|条件单止损",
             "constraints":["T+0","无涨跌停","碎股支持"],

@@ -73,7 +73,7 @@ public final class AnalysisSystemHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             ctx.sendJson(200, Map.of(
                 "light", List.of("collect",MarketAnalyst.ROLE,FundamentalsAnalyst.ROLE,SentimentAnalyst.ROLE,NewsAnalyst.ROLE,PolicyAnalyst.ROLE,LockupAnalyst.ROLE,HotMoneyAnalyst.ROLE,"quality_gate","assumptions","catalyst","manager","pm"),
-                "full", List.of("collect",MarketAnalyst.ROLE,FundamentalsAnalyst.ROLE,SentimentAnalyst.ROLE,NewsAnalyst.ROLE,PolicyAnalyst.ROLE,LockupAnalyst.ROLE,HotMoneyAnalyst.ROLE,"quality_gate","assumptions","catalyst","manager","bull-0","bear-0","bull-1","bear-1","bull-2","bear-2","plan","trader","risk-agg-0","risk-con-0","risk-neu-0","risk-agg-1","risk-con-1","risk-neu-1","pm"),
+                "full", List.of("collect",MarketAnalyst.ROLE,FundamentalsAnalyst.ROLE,SentimentAnalyst.ROLE,NewsAnalyst.ROLE,PolicyAnalyst.ROLE,LockupAnalyst.ROLE,HotMoneyAnalyst.ROLE,"quality_gate","assumptions","catalyst","manager","bull_0","bear_0","bull_1","bear_1","bull_2","bear_2","plan","trader","risk_agg_0","risk_con_0","risk_neu_0","risk_agg_1","risk_con_1","risk_neu_1","pm"),
                 "debateRounds", 3, "riskRounds", 2));
         }
     }

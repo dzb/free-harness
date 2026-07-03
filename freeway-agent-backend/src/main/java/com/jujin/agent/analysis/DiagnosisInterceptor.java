@@ -65,8 +65,8 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         m.put("catalyst", 62);
         int p = 66;
         for (int r = 0; r < 3; r++) {
-            m.put("bull-" + r, p++);
-            m.put("bear-" + r, p++);
+            m.put("bull_" + r, p++);
+            m.put("bear_" + r, p++);
         }
         m.put("neutral_debate", 72);
         m.put("observer", 73);
@@ -74,9 +74,9 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         m.put("trader", 78);
         p = 82;
         for (int r = 0; r < 2; r++) {
-            m.put("risk-agg-" + r, p++);
-            m.put("risk-con-" + r, p++);
-            m.put("risk-neu-" + r, p++);
+            m.put("risk_agg_" + r, p++);
+            m.put("risk_con_" + r, p++);
+            m.put("risk_neu_" + r, p++);
         }
         m.put("pm", 95);
         return Collections.unmodifiableMap(m);
@@ -154,23 +154,23 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
     public static String getLabel(String node) {
         String l = NODE_LABELS.get(node);
         if (l != null) return l;
-        if (node.startsWith("bull-")) {
+        if (node.startsWith("bull_")) {
             int r = Integer.parseInt(node.substring(5)) + 1;
             return "多方辩论 R" + r;
         }
-        if (node.startsWith("bear-")) {
+        if (node.startsWith("bear_")) {
             int r = Integer.parseInt(node.substring(5)) + 1;
             return "空方辩论 R" + r;
         }
-        if (node.startsWith("risk-agg-")) {
+        if (node.startsWith("risk_agg_")) {
             int r = Integer.parseInt(node.substring(9)) + 1;
             return "激进风险 R" + r;
         }
-        if (node.startsWith("risk-con-")) {
+        if (node.startsWith("risk_con_")) {
             int r = Integer.parseInt(node.substring(9)) + 1;
             return "保守风险 R" + r;
         }
-        if (node.startsWith("risk-neu-")) {
+        if (node.startsWith("risk_neu_")) {
             int r = Integer.parseInt(node.substring(9)) + 1;
             return "中性风险 R" + r;
         }

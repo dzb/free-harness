@@ -179,7 +179,7 @@ public final class Observer {
         You are an independent observer for %s — a Munger-style "wise old investor
         in the corner" who has seen many market cycles and human follies. You have
         watched the 7 analysts do their work, the research manager synthesize their
-        thesis, and the bull-bear debate unfold. You have also seen the neutral
+        thesis, and the bull_bear debate unfold. You have also seen the neutral
         referee's assessment.
 
         Your role is NOT to debate, judge, score, or pick sides. Your role is to

@@ -18,7 +18,6 @@ import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.*;
-import com.jujin.freeway.flow.v2.GraphSpec2;
 import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
@@ -60,6 +59,7 @@ public final class AnalyseGraph {
     private final DiagnosisMemory memory;
     private final KlineStore klineRepo;
     private final DataFeed dataFeed;
+    private final QuoteService quoteService;
     private final EventBus eventBus;
     private volatile List<DataItem> lastDataItems;
 
@@ -78,24 +78,22 @@ public final class AnalyseGraph {
     private final Observer observer;
     private final AssumptionExtractor assumptionExtractor;
     private final CatalystHunter catalystHunter;
-    private final boolean enableNeutralDebate;
-    private final boolean enableObserver;
     private final QualityGateService qualityGateService = new QualityGateService();
 
     public AnalyseGraph(@Inject("fast") LlmClient fastLlm,
                         @Inject("deep") LlmClient deepLlm,
                         DataFeed dataFeed,
+                        QuoteService quoteService,
                         NewsClient newsClient, FundFlowClient fundFlowClient,
                         DiagnosisMemory memory, KlineStore klineRepo,
                         @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int debateRounds,
                         @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int riskRounds,
-                        @Value("${DIAGNOSIS_NEUTRAL_DEBATE:false}") boolean enableNeutralDebate,
-                        @Value("${DIAGNOSIS_OBSERVER:false}") boolean enableObserver,
                         EventBus eventBus) {
         this.fastLlm = fastLlm;
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;
+        this.quoteService = quoteService;
         // Resolve investment philosophy from env (default: value contrarian)
         String philId = System.getenv().getOrDefault("AGENT_PHILOSOPHY",
             System.getProperty("AGENT_PHILOSOPHY", "valueContrarian"));
@@ -121,8 +119,6 @@ public final class AnalyseGraph {
         this.observer = new Observer(deepLlm, memory);
         this.assumptionExtractor = new AssumptionExtractor(fastLlm);
         this.catalystHunter = new CatalystHunter(deepLlm, newsClient);
-        this.enableNeutralDebate = enableNeutralDebate;
-        this.enableObserver = enableObserver;
     }
 
     /**
@@ -266,174 +262,26 @@ public final class AnalyseGraph {
         idx.register((c, n) -> hotMoneyAnalyst.analyze(c),      Set.of("analyst:hot_money"));
         for (int r = 0; r < debateRounds; r++) {
             final int round = r;
-            idx.register((c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull-" + round));
-            idx.register((c, n) -> debateManager.runDebateRound("bear", round, c), Set.of("debate:bear-" + round));
+            idx.register((c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull_" + round));
+            idx.register((c, n) -> debateManager.runDebateRound("bear", round, c), Set.of("debate:bear_" + round));
         }
         for (int r = 0; r < riskRounds; r++) {
             final int round = r;
-            idx.register((c, n) -> riskDebate.runRound("aggressive", round, c),   Set.of("risk:agg-" + round));
-            idx.register((c, n) -> riskDebate.runRound("conservative", round, c), Set.of("risk:con-" + round));
-            idx.register((c, n) -> riskDebate.runRound("neutral", round, c),      Set.of("risk:neu-" + round));
+            idx.register((c, n) -> riskDebate.runRound("aggressive", round, c),   Set.of("risk:agg_" + round));
+            idx.register((c, n) -> riskDebate.runRound("conservative", round, c), Set.of("risk:con_" + round));
+            idx.register((c, n) -> riskDebate.runRound("neutral", round, c),      Set.of("risk:neu_" + round));
         }
     }
 
-    /** Shared graph prefix: start → collect → 7 analysts → join → qualityGate. */
-    private void buildCoreGraph(GraphSpec2 spec) {
-        spec.addStart("s").linkAdd("collect");
-        spec.addActivity("collect")
-            .title("数据采集").metaPut("progress", "5").metaPut("phase", "data")
-            .task("!core:collect").linkAdd("fork");
-        var fork = spec.addParallel("fork").metaPut("phase", "analysts");
-        for (var a : AnalystRegistry.ALL) fork.linkAdd(a.role());
-        for (var a : AnalystRegistry.ALL)
-            spec.addActivity(a.role())
-                .title(a.label() + "分析")
-                .metaPut("progress", String.valueOf(progressForAnalyst(a.role())))
-                .metaPut("phase", "analyst").metaPut("role", a.role())
-                .task("!analyst:" + a.role().replace("role_", "")).linkAdd("join");
-        spec.addParallel("join").linkAdd("quality_gate");
-        spec.addActivity("quality_gate")
-            .title("数据质量门控").metaPut("progress", "50").metaPut("phase", "review")
-            .task("!core:quality_gate").linkAdd("manager");
-        spec.addActivity("assumptions")
-            .title("关键假设评估").metaPut("progress", "54").metaPut("phase", "review")
-            .task("!core:assumptions").linkAdd("catalyst");
-        spec.addActivity("catalyst")
-            .title("催化事件探测").metaPut("progress", "62").metaPut("phase", "review")
-            .task("!core:catalyst");
-    }
-
-    private static int progressForAnalyst(String role) {
-        return switch (role) {
-            case "role_market" -> 10; case "role_fundamentals" -> 16;
-            case "role_sentiment" -> 22; case "role_news" -> 28;
-            case "role_policy" -> 34; case "role_lockup" -> 40;
-            case "role_hot_money" -> 46;
-            default -> 50;
-        };
-    }
-
-    private void addDebateChain(GraphSpec2 spec) {
-        int p = 66;
-        for (int r = 0; r < debateRounds; r++) {
-            String bull = "bull-" + r, bear = "bear-" + r;
-            spec.addActivity(bull)
-                .title("多方辩论 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
-                .metaPut("phase", "debate").metaPut("side", "bull").metaPut("round", String.valueOf(r))
-                .task("!debate:bull-" + r).linkAdd(bear);
-            if (r > 0 && r < debateRounds - 1) {
-                spec.addActivity(bear)
-                    .title("空方辩论 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
-                    .metaPut("phase", "debate").metaPut("side", "bear").metaPut("round", String.valueOf(r))
-                    .task("!debate:bear-" + r).linkAdd("bull-" + (r + 1));
-            } else if (r > 0) {
-                spec.addActivity(bear)
-                    .title("空方辩论 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
-                    .metaPut("phase", "debate").metaPut("side", "bear").metaPut("round", String.valueOf(r))
-                    .task("!debate:bear-" + r);
-            }
-        }
-        if (debateRounds > 0) {
-            spec.addActivity("bear-0")
-                .title("空方辩论 R1").metaPut("progress", "67")
-                .metaPut("phase", "debate").metaPut("side", "bear").metaPut("round", "0")
-                .task("!debate:bear-0");
-        }
-    }
-
-    private void addPostDebateBranch(GraphSpec2 spec) {
-        String lastBear = "bear-" + (debateRounds - 1);
-        if (enableNeutralDebate && enableObserver) {
-            spec.link(lastBear, "postDebateFork");
-            spec.addParallel("postDebateFork").linkAdd("neutral_debate").linkAdd("observer");
-            spec.addActivity("neutral_debate")
-                .title("中立方辩论裁判").metaPut("progress", "72").metaPut("phase", "review")
-                .task("!core:neutral_debate").linkAdd("postDebateJoin");
-            spec.addActivity("observer")
-                .title("观察员").metaPut("progress", "73").metaPut("phase", "review")
-                .task("!core:observer").linkAdd("postDebateJoin");
-            spec.addParallel("postDebateJoin").linkAdd("plan");
-        } else if (enableNeutralDebate) {
-            spec.link(lastBear, "neutral_debate");
-            spec.addActivity("neutral_debate")
-                .title("中立方辩论裁判").metaPut("progress", "72").metaPut("phase", "review")
-                .task("!core:neutral_debate").linkAdd("plan");
-        } else if (enableObserver) {
-            spec.link(lastBear, "observer");
-            spec.addActivity("observer")
-                .title("观察员").metaPut("progress", "73").metaPut("phase", "review")
-                .task("!core:observer").linkAdd("plan");
-        } else {
-            spec.link(lastBear, "plan");
-        }
-    }
-
-    private void addRiskChain(GraphSpec2 spec) {
-        spec.addActivity("plan")
-            .title("投资计划").metaPut("progress", "74").metaPut("phase", "synthesis")
-            .task("!core:plan").linkAdd("trader");
-        spec.addActivity("trader")
-            .title("交易方案").metaPut("progress", "78").metaPut("phase", "synthesis")
-            .task("!core:trader").linkAdd("risk-agg-0");
-        int p = 82;
-        for (int r = 0; r < riskRounds; r++) {
-            String agg = "risk-agg-" + r, con = "risk-con-" + r, neu = "risk-neu-" + r;
-            spec.addActivity(agg)
-                .title("激进风险 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
-                .metaPut("phase", "risk").metaPut("stance", "aggressive").metaPut("round", String.valueOf(r))
-                .task("!risk:agg-" + r).linkAdd(con);
-            spec.addActivity(con)
-                .title("保守风险 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
-                .metaPut("phase", "risk").metaPut("stance", "conservative").metaPut("round", String.valueOf(r))
-                .task("!risk:con-" + r).linkAdd(neu);
-            if (r < riskRounds - 1) {
-                spec.addActivity(neu)
-                    .title("中性风险 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
-                    .metaPut("phase", "risk").metaPut("stance", "neutral").metaPut("round", String.valueOf(r))
-                    .task("!risk:neu-" + r).linkAdd("risk-agg-" + (r + 1));
-            } else {
-                spec.addActivity(neu)
-                    .title("中性风险 R" + (r + 1)).metaPut("progress", String.valueOf(p++))
-                    .metaPut("phase", "risk").metaPut("stance", "neutral").metaPut("round", String.valueOf(r))
-                    .task("!risk:neu-" + r).linkAdd("pm");
-            }
-        }
-    }
-
-    /** Single DAG with EXCLUSIVE gateways routing light/medium/full at runtime. */
     private Graph buildGraph() {
-        return GraphSpec2.create("stock-diagnosis", "AI诊股", spec -> {
-            buildCoreGraph(spec);
-            spec.addActivity("manager")
-                .title("研报综合").metaPut("progress", "58").metaPut("phase", "synthesis")
-                .task("!core:manager").linkAdd("assumptions");
-            spec.addExclusive("modeGate1").title("模式路由").metaPut("phase", "dispatch");
-            spec.link("modeGate1", "pm").title("light").when(modeIs("light"));
-            spec.link("modeGate1", "bull-0").title("medium/full").when(modeIn("medium", "full"));
-            addDebateChain(spec);
-            spec.addExclusive("modeGate2").title("辩论后路由").metaPut("phase", "dispatch");
-            spec.link("bear-0", "modeGate2");
-            spec.link("modeGate2", "pm").title("medium").when(modeIs("medium"));
-            spec.link("modeGate2", "catalyst").title("full").when(modeIs("full"));
-            spec.addActivity("catalyst")
-                .title("催化事件探测").metaPut("progress", "62").metaPut("phase", "review")
-                .task("!core:catalyst").linkAdd("plan");
-            addPostDebateBranch(spec);
-            addRiskChain(spec);
-            spec.addActivity("pm")
-                .title("最终决策").metaPut("progress", "95").metaPut("phase", "decision")
-                .task("!core:pm").linkAdd("e");
-            spec.addEnd("e");
-        }).create();
-    }
-
-    private static ConditionComponent modeIs(String mode) {
-        return ctx -> mode.equals(ctx.<String>getOrDefault(KEY.MODE, "full"));
-    }
-
-    private static ConditionComponent modeIn(String... modes) {
-        var set = Set.of(modes);
-        return ctx -> set.contains(ctx.<String>getOrDefault(KEY.MODE, "full"));
+        try {
+            String json = new String(getClass().getClassLoader()
+                .getResourceAsStream("graphs/stock-diagnosis.json").readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8);
+            return com.jujin.freeway.flow.v2.GraphSpec2.fromText(json).create();
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Failed to load diagnosis graph", e);
+        }
     }
 
     // mode: "light" | "full"
@@ -491,8 +339,8 @@ public final class AnalyseGraph {
 
     private String buildSynthesisContext(FlowContext ctx) {
         StringBuilder synth = new StringBuilder();
-        if (enableNeutralDebate) appendContext(synth, NeutralDebate.buildContext(ctx));
-        if (enableObserver) appendContext(synth, Observer.buildContext(ctx));
+        appendContext(synth, NeutralDebate.buildContext(ctx));
+        appendContext(synth, Observer.buildContext(ctx));
         return synth.toString();
     }
 
@@ -535,6 +383,17 @@ public final class AnalyseGraph {
             debate.append("RSI(14): ").append(ts.rsi14()).append("\n");
             debate.append("近期支撑: ").append(ts.support()).append(" | 近期阻力: ").append(ts.resistance()).append("\n\n");
         }
+        // Real-time valuation from current quote (avoids LLM hallucinating stale PE)
+        String quotePe = ctx.getAs("quote_pe");
+        String quotePeTtm = ctx.getAs("quote_pe_ttm");
+        String quotePb = ctx.getAs("quote_pb");
+        if (quotePe != null && !quotePe.isBlank()) {
+            debate.append("=== 实时估值 (当前报价) ===\n");
+            debate.append("PE(静): ").append(quotePe);
+            if (quotePeTtm != null && !quotePeTtm.isBlank()) debate.append(" | PE(TTM): ").append(quotePeTtm);
+            if (quotePb != null && !quotePb.isBlank()) debate.append(" | PB: ").append(quotePb);
+            debate.append("\n\n");
+        }
         debate.append("投资论点:\n").append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
         debate.append("=== 多轮辩论 ===\n");
         for (int r = 0; r < debateRounds; r++) {
@@ -544,8 +403,8 @@ public final class AnalyseGraph {
             debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
             debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
         }
-        if (enableNeutralDebate) appendContext(debate, NeutralDebate.buildContext(ctx));
-        if (enableObserver) appendContext(debate, Observer.buildContext(ctx));
+        appendContext(debate, NeutralDebate.buildContext(ctx));
+        appendContext(debate, Observer.buildContext(ctx));
         appendContext(debate, CatalystHunter.buildContext(ctx));
         return debate.toString();
     }
@@ -562,7 +421,16 @@ public final class AnalyseGraph {
             full.append("=== 当前行情 ===\n最新收盘: ").append(pmTs.latestClose())
                 .append(" | 5日涨跌: ").append(pmTs.chg5d()).append("%")
                 .append(" | 60日最高: ").append(pmTs.high60d())
-                .append(" | 60日最低: ").append(pmTs.low60d()).append("\n\n");
+                .append(" | 60日最低: ").append(pmTs.low60d()).append("\n");
+            String pmPe = ctx.getAs("quote_pe");
+            String pmPeTtm = ctx.getAs("quote_pe_ttm");
+            String pmPb = ctx.getAs("quote_pb");
+            if (pmPe != null && !pmPe.isBlank())
+                full.append("PE(静): ").append(pmPe)
+                    .append(pmPeTtm != null && !pmPeTtm.isBlank() ? " | PE(TTM): " + pmPeTtm : "")
+                    .append(pmPb != null && !pmPb.isBlank() ? " | PB: " + pmPb : "")
+                    .append("\n");
+            full.append("\n");
         }
         appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, ""));
         appendSection(full, "投资论点", ctx.<String>getAs(KEY.THESIS));
@@ -576,8 +444,8 @@ public final class AnalyseGraph {
         appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds));
         appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds));
         appendContext(full, AssumptionExtractor.buildContext(ctx));
-        if (enableNeutralDebate) appendContext(full, NeutralDebate.buildContext(ctx));
-        if (enableObserver) appendContext(full, Observer.buildContext(ctx));
+        appendContext(full, NeutralDebate.buildContext(ctx));
+        appendContext(full, Observer.buildContext(ctx));
         appendContext(full, CatalystHunter.buildContext(ctx));
         return full.toString();
     }
@@ -628,6 +496,14 @@ public final class AnalyseGraph {
 
             ctx.put(KEY.NAME, name);
             ctx.put(KEY.BARS, bars);
+            try {
+                var q = quoteService.snapshot(code);
+                if (q != null) {
+                    ctx.put("quote_pe", q.pe() != null ? q.pe().toString() : "");
+                    ctx.put("quote_pe_ttm", q.peTtm() != null ? q.peTtm().toString() : "");
+                    ctx.put("quote_pb", q.pb() != null ? q.pb().toString() : "");
+                }
+            } catch (Exception e) { /* non-critical */ }
             final List<? extends KLineBar> fb = bars;
             final int barCount = fb.size();
 
