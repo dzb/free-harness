@@ -294,13 +294,13 @@ public final class AnalyseGraph {
         spec.addParallel("join").linkAdd("quality_gate");
         spec.addActivity("quality_gate")
             .title("数据质量门控").metaPut("progress", "50").metaPut("phase", "review")
-            .task("!core:quality_gate").linkAdd("assumptions");
+            .task("!core:quality_gate").linkAdd("manager");
         spec.addActivity("assumptions")
             .title("关键假设评估").metaPut("progress", "54").metaPut("phase", "review")
             .task("!core:assumptions").linkAdd("catalyst");
         spec.addActivity("catalyst")
             .title("催化事件探测").metaPut("progress", "62").metaPut("phase", "review")
-            .task("!core:catalyst").linkAdd("manager");
+            .task("!core:catalyst");
     }
 
     private static int progressForAnalyst(String role) {
@@ -406,7 +406,7 @@ public final class AnalyseGraph {
             buildCoreGraph(spec);
             spec.addActivity("manager")
                 .title("研报综合").metaPut("progress", "58").metaPut("phase", "synthesis")
-                .task("!core:manager").linkAdd("modeGate1");
+                .task("!core:manager").linkAdd("assumptions");
             spec.addExclusive("modeGate1").title("模式路由").metaPut("phase", "dispatch");
             spec.link("modeGate1", "pm").title("light").when(modeIs("light"));
             spec.link("modeGate1", "bull-0").title("medium/full").when(modeIn("medium", "full"));
@@ -414,10 +414,10 @@ public final class AnalyseGraph {
             spec.addExclusive("modeGate2").title("辩论后路由").metaPut("phase", "dispatch");
             spec.link("bear-0", "modeGate2");
             spec.link("modeGate2", "pm").title("medium").when(modeIs("medium"));
-            if (debateRounds > 1)
-                spec.link("modeGate2", "bull-1").title("full").when(modeIn("light", "full"));
-            else
-                spec.link("modeGate2", "plan").title("full").when(modeIn("light", "full"));
+            spec.link("modeGate2", "catalyst").title("full").when(modeIs("full"));
+            spec.addActivity("catalyst")
+                .title("催化事件探测").metaPut("progress", "62").metaPut("phase", "review")
+                .task("!core:catalyst").linkAdd("plan");
             addPostDebateBranch(spec);
             addRiskChain(spec);
             spec.addActivity("pm")
@@ -723,7 +723,7 @@ public final class AnalyseGraph {
         }
 
         for (var cat : DataCategory.values())
-            ctx.put("cat-" + cat.name().toLowerCase(), List.copyOf(byCategory.get(cat)));
+            ctx.put("cat_" + cat.name().toLowerCase(), List.copyOf(byCategory.get(cat)));
         return items;
     }
     private List<DataItem> topicCache;

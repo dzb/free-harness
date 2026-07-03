@@ -29,8 +29,8 @@ public final class PolicyAnalyst extends BaseAnalyst {
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var newsItems = (List<DataItem>) ctx.getAs("cat-news");
-        var ctxItems = (List<DataItem>) ctx.getAs("cat-context");
+        var newsItems = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
+        var ctxItems = (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT);
         var combined = new ArrayList<DataItem>();
         if (newsItems != null) combined.addAll(newsItems);
         if (ctxItems != null) combined.addAll(ctxItems);

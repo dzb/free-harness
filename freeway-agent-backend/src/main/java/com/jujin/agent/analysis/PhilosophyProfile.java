@@ -108,7 +108,7 @@ public record PhilosophyProfile(
     public String toContext() {
         var sb = new StringBuilder();
         sb.append("=== 投资哲学 ===\n");
-        sb.append("流派: ").append(label()).append(" (").append(patron()).append(")\n");
+        sb.append("流派: ").append(label()).append("\n");
         sb.append("核心理念: ").append(coreBelief()).append("\n");
         sb.append("决策框架: ").append(decisionFrame()).append("\n");
         sb.append("风险偏好: 单票上限").append(risk().maxPositionPct()).append("% ")

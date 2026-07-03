@@ -32,15 +32,15 @@ public final class HotMoneyAnalyst extends PreSearchAnalyst {
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var context = new StringBuilder();
 
-        var flowItems = (List<DataItem>) ctx.getAs("cat-flow");
+        var flowItems = (List<DataItem>) ctx.getAs(KEY.CAT_FLOW);
         if (flowItems != null && !flowItems.isEmpty()) {
             context.append("=== 资金流向 (结构化数据) ===\n");
             for (var item : flowItems)
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        var newsItems = (List<DataItem>) ctx.getAs("cat-news");
-        var ctxItems2 = (List<DataItem>) ctx.getAs("cat-context");
+        var newsItems = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
+        var ctxItems2 = (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT);
         var combined = new ArrayList<DataItem>();
         if (newsItems != null) combined.addAll(newsItems);
         if (ctxItems2 != null) combined.addAll(ctxItems2);

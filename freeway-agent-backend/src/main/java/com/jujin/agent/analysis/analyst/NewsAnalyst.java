@@ -29,7 +29,7 @@ public final class NewsAnalyst extends PreSearchAnalyst {
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var context = new StringBuilder();
-        var items = ((List<DataItem>) ctx.getAs("cat-news"))
+        var items = ((List<DataItem>) ctx.getAs(KEY.CAT_NEWS))
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         var sourceHistogram = new LinkedHashMap<String, List<DataItem>>();
         for (var item : items)

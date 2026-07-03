@@ -34,6 +34,15 @@ public final class KEY {
     public static final String TECHNICAL_SUMMARY  = "technical_summary";
     public static final String WEEKLY_SUMMARY     = "weekly_summary";
 
+    // ── Data categories (collected by DataFeed, consumed by analysts) ──
+    public static final String CAT_MARKET        = "cat_market";
+    public static final String CAT_FUNDAMENTALS  = "cat_fundamentals";
+    public static final String CAT_NEWS          = "cat_news";
+    public static final String CAT_SENTIMENT     = "cat_sentiment";
+    public static final String CAT_FLOW          = "cat_flow";
+    public static final String CAT_POLICY        = "cat_policy";
+    public static final String CAT_CONTEXT       = "cat_context";
+
     // ── Philosophy context ──────────────────────────────
     public static final String PHILOSOPHY_CTX = "philosophy_context";
 

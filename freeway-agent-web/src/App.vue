@@ -8,24 +8,27 @@
             <h2>Freeway Agent</h2>
             <NTabs type="bar" :value="store.activeMarket" @update:value="(v: any) => store.switchMarket(v)"
               size="small" class="hdr-tabs">
-              <NTab name="CN">A股</NTab>
-              <NTab name="US">美股</NTab>
-              <NTab name="HK">港股</NTab>
+              <NTab name="CN" :disabled="store.diagLoading">A股</NTab>
+              <NTab name="US" :disabled="store.diagLoading">美股</NTab>
+              <NTab name="HK" :disabled="store.diagLoading">港股</NTab>
             </NTabs>
           </div>
           <NSpace align="center" :size="8">
             <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
-              @keyup.enter="runDiagnosis(diagCode)" />
+              :disabled="store.diagLoading" @keyup.enter="runDiagnosis(diagCode)" />
             <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:60px" />
             <NSelect v-model:value="diagPhil" :options="philOptions" size="tiny" style="width:80px" />
             <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" :disabled="store.diagLoading || chatMode" size="small" type="primary">
               诊股
             </NButton>
+            <NButton v-if="store.diagLoading" @click="store.cancelDiagnosis()" size="small" type="warning" secondary>
+              ✕ 取消
+            </NButton>
             <NButton @click="chatMode = !chatMode" :type="chatMode ? 'warning' : 'default'" size="small" secondary>
               {{ chatMode ? '← 返回' : '对话' }}
             </NButton>
-            <NButton @click="refresh" :loading="store.loading" size="small">刷新</NButton>
-            <NButton @click="collect" size="small" secondary v-if="store.activeMarket==='CN'">采集</NButton>
+            <NButton @click="refresh" :loading="store.loading" :disabled="store.diagLoading" size="small">刷新</NButton>
+            <NButton @click="collect" size="small" secondary :disabled="store.diagLoading" v-if="store.activeMarket==='CN'">采集</NButton>
             <div class="notif-stack" v-if="notifications.length">
               <div v-for="(n,i) in notifications.slice(0,3)" :key="i" class="notif-item"
                 :class="{ 'notif-warn': n.type.includes('failed') || n.type.includes('alert'), 'notif-ok': n.type.includes('done') }">
@@ -65,7 +68,7 @@
                       @update:value="onSearchInput"
                       @select="onSearchSelect"
                       size="tiny"
-                      style="width:140px"
+                      style="width:200px"
                     />
                   </NSpace>
                 </div>
@@ -119,10 +122,12 @@
                           <span v-if="s.sentiment==='bullish'" class="node-tag up">看多</span>
                           <span v-else-if="s.sentiment==='bearish'" class="node-tag down">看空</span>
                           <span v-if="s.status==='done' && s.summary" class="node-summary"
-                            :class="{expanded: expandedNodes.has(s.label)}"
-                            @click="() => expandedNodes.has(s.label) ? expandedNodes.delete(s.label) : expandedNodes.add(s.label)">
+                            :class="{expanded: expandedNodes.has(s.label)}">
                             {{ expandedNodes.has(s.label) ? s.summary : (s.summary.length > 120 ? s.summary.slice(0,120)+'…' : s.summary) }}
-                            <span class="expand-toggle">{{ expandedNodes.has(s.label) ? ' [收起]' : (s.summary.length > 120 ? ' [展开]' : '') }}</span>
+                            <span v-if="s.summary.length > 120" class="expand-toggle"
+                              @click.stop="expandedNodes.has(s.label) ? expandedNodes.delete(s.label) : expandedNodes.add(s.label)">
+                              {{ expandedNodes.has(s.label) ? '[收起]' : '[展开]' }}
+                            </span>
                           </span>
                         </div>
                       </div>
@@ -423,19 +428,19 @@ const delCol = { title: '', key: '_del', width: 22, render: (r: any) =>
 const quoteColumns = computed<DataTableColumns>(() => {
   if (store.activeMarket === 'US') return [
     delCol,
-    { title: '代码', key: 'code', width: 64 },
-    { title: '名称', key: 'name', minWidth: 52, ellipsis: { tooltip: true } },
+    { title: '代码', key: 'code', minWidth: 0 },
+    { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
     { title: '现价', key: 'curPrice', width: 66, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
     { title: '涨跌%', key: 'changePct', width: 72, render: (r: any) => {
       const v = r.changePct; if (v == null) return '-'
       const color = +v > 0 ? '#d03050' : +v < 0 ? '#18a058' : '#999'
       return h('span', { style: { color, fontWeight: '500' } }, (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 44, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 52, render: (r: any) => {
       const v = r.pe; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 56, render: (r: any) => {
+    { title: 'PE(TTM)', key: 'peTtm', width: 64, render: (r: any) => {
       const v = r.peTtm; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
@@ -449,19 +454,19 @@ const quoteColumns = computed<DataTableColumns>(() => {
   ]
   if (store.activeMarket === 'HK') return [
     delCol,
-    { title: '代码', key: 'code', width: 64 },
-    { title: '名称', key: 'name', minWidth: 52, ellipsis: { tooltip: true } },
+    { title: '代码', key: 'code', minWidth: 0 },
+    { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
     { title: '现价', key: 'curPrice', width: 66, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
     { title: '涨跌%', key: 'changePct', width: 72, render: (r: any) => {
       const v = r.changePct; if (v == null) return '-'
       const color = +v > 0 ? '#d03050' : +v < 0 ? '#18a058' : '#999'
       return h('span', { style: { color, fontWeight: '500' } }, (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 44, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 52, render: (r: any) => {
       const v = r.pe; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 56, render: (r: any) => {
+    { title: 'PE(TTM)', key: 'peTtm', width: 64, render: (r: any) => {
       const v = r.peTtm; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
@@ -474,8 +479,8 @@ const quoteColumns = computed<DataTableColumns>(() => {
   ]
   return [
     delCol,
-    { title: '代码', key: 'code', width: 64 },
-    { title: '名称', key: 'name', minWidth: 48, ellipsis: { tooltip: true } },
+    { title: '代码', key: 'code', minWidth: 0 },
+    { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
     { title: '现价', key: 'curPrice', width: 62, render: (r: any) => r.curPrice?.toFixed(2) },
     { title: '涨跌%', key: 'changePct', width: 70, render: (r: any) => {
       const v = r.curPrice != null && r.lastClose != null
@@ -484,15 +489,15 @@ const quoteColumns = computed<DataTableColumns>(() => {
       const color = v > 0 ? '#d03050' : v < 0 ? '#18a058' : '#999'
       return h('span', { style: { color, fontWeight: '500' } }, (v > 0 ? '+' : '') + v.toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 44, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 52, render: (r: any) => {
       const v = r.pe; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 56, render: (r: any) => {
+    { title: 'PE(TTM)', key: 'peTtm', width: 64, render: (r: any) => {
       const v = r.peTtm; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
-    { title: 'PB', key: 'pb', width: 44, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
+    { title: 'PB', key: 'pb', width: 52, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
     { title: '市值(亿)', key: 'totalValue', width: 72, align: 'right', render: (r: any) => {
       const v = r.totalValue; if (v == null) return '-'
       return (+v).toFixed(0)
@@ -524,7 +529,7 @@ function selectStock(code: string) {
   _lastKlineMkt.value = store.activeMarket
   store.fetchKLine(code)
   store.fetchDiagHistory(code)
-  store.diagnosis = null
+  if (!store.diagLoading) store.diagnosis = null  // preserve running diagnosis
   indicatorData.value = []
   indName.value = ''
   chartIndicators.value = null
@@ -730,9 +735,9 @@ body { margin: 0; background: #101014; color: #ccc; }
 .right-panel { min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .card-full { height: 100%; }
 .card-full .n-card__content { padding: 0; }
-.card-full .n-data-table { font-size: 12px; table-layout: fixed; width: 100%; }
-.card-full .n-data-table-th { padding: 4px 6px !important; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.card-full .n-data-table-td { padding: 2px 6px !important; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-full .n-data-table { font-size: 13px; table-layout: fixed; width: 100%; }
+.card-full .n-data-table-th { padding: 4px 6px !important; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.card-full .n-data-table-td { padding: 3px 6px !important; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Notifications ──────────────────────── */
 .notif-stack { position: fixed; bottom: 12px; right: 12px; z-index: 9999; display: flex; flex-direction: column; gap: 4px; max-width: 320px; }
@@ -745,26 +750,26 @@ body { margin: 0; background: #101014; color: #ccc; }
 
 /* ── Diagnosis ──────────────────────────── */
 .diag-header { display: flex; align-items: center; gap: 8px; }
-.diag-title { font-size: 16px; font-weight: 600; flex: 1; }
+.diag-title { font-size: 14px; font-weight: 600; flex: 1; }
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
-.dbox { padding: 12px 20px; border-radius: 10px; text-align: center; min-width: 90px; flex-shrink: 0; }
+.dbox { padding: 10px 16px; border-radius: 10px; text-align: center; min-width: 80px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
 .dbox.OVERWEIGHT { background: #f0a02018; border: 1px solid #f0a02040; }
 .dbox.HOLD { background: #88888818; border: 1px solid #88888840; }
 .dbox.UNDERWEIGHT { background: #ff980018; border: 1px solid #ff980040; }
 .dbox.SELL { background: #26a69a18; border: 1px solid #26a69a40; }
-.dl { font-size: 26px; font-weight: 700; }
+.dl { font-size: 22px; font-weight: 700; }
 .BUY .dl { color: #ef5350; }
 .OVERWEIGHT .dl { color: #f0a020; }
 .HOLD .dl { color: #888; }
 .UNDERWEIGHT .dl { color: #ff9800; }
 .SELL .dl { color: #26a69a; }
-.dc { font-size: 13px; color: #888; margin-top: 2px; }
-.reason { margin: 0; line-height: 1.7; font-size: 15px; color: #bbb; flex: 1; }
+.dc { font-size: 12px; color: #888; margin-top: 2px; }
+.reason { margin: 0; line-height: 1.7; font-size: 13px; color: #bbb; flex: 1; }
 
 .analyst-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
-.analyst-summary { font-size: 15px; line-height: 1.5; color: #bbb; }
-.debate { font-size: 14px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
+.analyst-summary { font-size: 13px; line-height: 1.5; color: #bbb; }
+.debate { font-size: 13px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
 
 /* ── Progress timeline ─────────────────── */
 .progress-timeline { display: flex; flex-direction: column; gap: 0; }

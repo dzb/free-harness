@@ -8,6 +8,9 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.sse.SseEmitter;
 
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
 import static com.jujin.agent.analysis.handler.AnalysisHandlers.Serialize.decode;
 import static com.jujin.agent.analysis.handler.AnalysisHandlers.Serialize.eventMap;
 import static com.jujin.agent.data.DataUtils.pathVar;
@@ -19,6 +22,12 @@ final class AnalysisDiagnosisSupport {
 
     static DiagnosisResult streamDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market, SseEmitter emitter) {
         String mode = queryParam(ctx, "mode");
+        var heartbeat = Executors.newSingleThreadScheduledExecutor();
+        heartbeat.scheduleAtFixedRate(() -> {
+            synchronized (emitter) {
+                try { emitter.send(": heartbeat\n\n"); } catch (Exception ignored) { heartbeat.shutdown(); }
+            }
+        }, 15, 15, TimeUnit.SECONDS);
         DiagnosisEvent.Listener listener = event -> {
             synchronized (emitter) {
                 try { emitter.send(JsonUtils.stringify(eventMap(event))); } catch (Exception ignored) {}
@@ -26,8 +35,11 @@ final class AnalysisDiagnosisSupport {
         };
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, pathVar));
-        if ("light".equals(mode)) return graph.diagnoseLight(ticker, market, listener);
-        return graph.diagnose(ticker, market, listener);
+        DiagnosisResult result;
+        if ("light".equals(mode)) result = graph.diagnoseLight(ticker, market, listener);
+        else result = graph.diagnose(ticker, market, listener);
+        heartbeat.shutdown();
+        return result;
     }
 
     static DiagnosisResult runDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market) {

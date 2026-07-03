@@ -90,7 +90,16 @@ export const useMarketStore = defineStore('market', () => {
 
   // ── Diagnosis ─────────────────────────────────────────
 
+  let activeDiagES: EventSource | null = null
+
+  function abortDiagnosis() {
+    try { activeDiagES?.close() } catch (_) { /* ignore */ }
+    activeDiagES = null
+  }
+
   async function runDiagnosis(code: string, market?: Market, mode?: string, philosophy?: string) {
+    if (diagLoading.value) return  // guard: prevent re-entry
+    abortDiagnosis()               // clean up any stale connection
     diagLoading.value = true
     diagProgress.value = 0
     diagLabel.value = '启动中...'
@@ -106,6 +115,7 @@ export const useMarketStore = defineStore('market', () => {
       if (philosophy && philosophy !== 'valueContrarian') streamUrl += sep + `philosophy=${philosophy}`
       await new Promise<void>((resolve) => {
         const es = new EventSource(streamUrl)
+        activeDiagES = es
         let received = false
         es.onmessage = (e) => {
           try {
@@ -148,6 +158,17 @@ export const useMarketStore = defineStore('market', () => {
       })
     } catch (_) {
     } finally {
+      activeDiagES = null
+      diagLoading.value = false
+      diagProgress.value = 0
+      diagLabel.value = ''
+    }
+  }
+
+  /** Cancel a running diagnosis — safe to call from UI cleanup. */
+  function cancelDiagnosis() {
+    abortDiagnosis()
+    if (diagLoading.value) {
       diagLoading.value = false
       diagProgress.value = 0
       diagLabel.value = ''
@@ -232,6 +253,7 @@ export const useMarketStore = defineStore('market', () => {
 
   // ── Market switching ──────────────────────────────────
   function switchMarket(market: Market) {
+    if (diagLoading.value) return  // guard: don't switch during diagnosis
     activeMarket.value = market
     quotes.value = []
     kline.value = []
@@ -247,5 +269,6 @@ export const useMarketStore = defineStore('market', () => {
     fetchQuotes, fetchKLine, runScreener, runDiagnosis, collectData, switchMarket,
     addToWatchlist, removeFromWatchlist, searchStocks,
     diagHistory, fetchDiagHistory,
+    cancelDiagnosis, abortDiagnosis,
   }
 })

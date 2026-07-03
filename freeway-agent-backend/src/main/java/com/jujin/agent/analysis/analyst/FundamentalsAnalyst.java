@@ -35,14 +35,14 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
                 .append(" | 60日最高: ").append(ts.high60d())
                 .append(" | 60日最低: ").append(ts.low60d()).append("\n\n");
 
-        var finItems = (List<DataItem>) ctx.getAs("cat-fundamentals");
+        var finItems = (List<DataItem>) ctx.getAs(KEY.CAT_FUNDAMENTALS);
         if (!finItems.isEmpty()) {
             context.append("=== 基本面数据 ===\n");
             for (var item : finItems)
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        var ctxItems = (List<DataItem>) ctx.getAs("cat-context");
+        var ctxItems = (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT);
         if (!ctxItems.isEmpty()) {
             context.append("=== 行业/市场环境 ===\n");
             for (var item : ctxItems)

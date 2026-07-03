@@ -8,7 +8,6 @@ import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.LlmClient.Tool;
 import com.jujin.agent.analysis.MarketLabels;
-import com.jujin.agent.analysis.analyst.AssumptionExtractor;
 
 import com.jujin.agent.data.FundFlowClient;
 import com.jujin.agent.data.Market;
@@ -62,9 +61,6 @@ public final class ResearchManager {
             sb.append(a.label()).append(":\n")
               .append(NodeOutput.output(ctx, a.role())).append("\n\n");
         }
-        // Include assumption extraction results
-        String assumptionCtx = AssumptionExtractor.buildContext(ctx);
-        if (!assumptionCtx.isBlank()) sb.append(assumptionCtx).append("\n");
         return sb.toString();
     }
 
@@ -103,9 +99,6 @@ public final class ResearchManager {
             ctx.put(KEY.THESIS, thesisText);
             NodeOutput.put(ctx, "manager", thesisText,
                 NodeOutput.nv(t, "overallSentiment", "neutral"));
-            // P3: causal chains
-            ctx.put("causalChains", NodeOutput.nv(t, "causalChains", "[]"));
-            ctx.put("keyScenarios", NodeOutput.nv(t, "keyScenarios", "[]"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms)", code, elapsed);
 
@@ -148,8 +141,6 @@ public final class ResearchManager {
 
         Output as JSON: {
           "thesis":"<synthesized thesis in Chinese, with causal chain>",
-          "causalChains":["<event> → <sector impact> → <financial effect> → <price implication>", ...],
-          "keyScenarios":["<scenario description, probability, price impact>", ...],
           "bullPoints":["point1","point2"],
           "bearPoints":["point1","point2"],
           "overallSentiment":"bullish|neutral|bearish"

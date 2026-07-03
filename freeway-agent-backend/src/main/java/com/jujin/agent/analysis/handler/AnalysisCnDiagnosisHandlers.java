@@ -8,6 +8,9 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
 import static com.jujin.agent.data.DataUtils.pathVar;
 import static com.jujin.agent.data.DataUtils.queryParam;
 
@@ -45,6 +48,13 @@ public final class AnalysisCnDiagnosisHandlers {
                 String mode = queryParam(ctx, "mode");
                 String phil = queryParam(ctx, "philosophy");
                 String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+                // Keep-alive heartbeat — prevents browser timeout during long LLM calls
+                var heartbeat = Executors.newSingleThreadScheduledExecutor();
+                heartbeat.scheduleAtFixedRate(() -> {
+                    synchronized (emitter) {
+                        try { emitter.send(": heartbeat\n\n"); } catch (Exception ignored) { heartbeat.shutdown(); }
+                    }
+                }, 15, 15, TimeUnit.SECONDS);
                 DiagnosisEvent.Listener listener = event -> {
                     synchronized (emitter) {
                         try { emitter.send(JsonUtils.stringify(AnalysisHandlers.Serialize.eventMap(event))); } catch (Exception ignored) {}
@@ -54,6 +64,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, phil);
                 else result = graph.diagnose(code, Market.CN, listener, phil);
                 store.save(result, Market.CN);
+                heartbeat.shutdown();
             }
         }
     }

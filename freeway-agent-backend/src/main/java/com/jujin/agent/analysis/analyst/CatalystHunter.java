@@ -59,7 +59,6 @@ public final class CatalystHunter {
                 NodeOutput.nv(r, KEY.LLM_CATALYST_IDENTIFIED, "[]"));
             ctx.put("catalyst_near_term_watch",
                 NodeOutput.nv(r, KEY.LLM_CATALYST_NEAR_TERM, ""));
-            );
             LOG.info("Catalyst hunter done for {}", code);
         } catch (Exception e) {
             LOG.error("Catalyst hunter failed: {}", e.getMessage(), e);

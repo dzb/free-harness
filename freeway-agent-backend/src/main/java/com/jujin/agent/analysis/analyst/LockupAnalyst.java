@@ -31,7 +31,7 @@ public final class LockupAnalyst extends BaseAnalyst {
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var items = (List<DataItem>) ctx.getAs("cat-news");
+        var items = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
         var context = items != null ? items.stream()
             .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
             .map(DataItem::toFormattedText)
