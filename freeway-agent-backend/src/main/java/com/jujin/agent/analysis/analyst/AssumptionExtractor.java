@@ -53,7 +53,7 @@ public final class AssumptionExtractor {
         }
         if (r != null) {
             String summaryVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_SUMMARY, "");
-            String assumptionsVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_CRITICAL_ASSUMPTIONS, "");
+            String assumptionsVal = NodeOutput.nv(r, KEY.LLM_CRITICAL_ASSUMPTIONS, "");
             String risksVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_KEY_RISKS, "");
             String qualityVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_QUALITY, "adequate");
             ctx.put(KEY.ASSUMPTIONS, assumptionsVal);
@@ -65,7 +65,7 @@ public final class AssumptionExtractor {
         } else {
             ctx.put(KEY.ASSUMPTIONS, "");
             NodeOutput.put(ctx, "assumptions", "[假设提取] 失败", "neutral");
-            ctx.put("assumptions" + "_error", "both attempts failed");
+            ctx.put(KEY.ERROR_ASSUMPTIONS, "both attempts failed");
         }
     }
 
@@ -97,7 +97,7 @@ public final class AssumptionExtractor {
         summary in Chinese.
 
         Output JSON:
-        {"llm_assumption_summary":"<2 sentences in Chinese>","llm_assumption_critical_assumptions":[
+        {"llm_assumption_summary":"<2 sentences in Chinese>","llm_critical_assumptions":[
           {"assumption":"<statement>","source":"<analyst>","reliability":"high|medium|low","impactIfWrong":"critical|significant|minor","howToVerify":"<>"}
         ],"llm_assumption_key_risks":["<>"],"llm_assumption_quality":"rigorous|adequate|superficial"}
         """;
@@ -124,7 +124,7 @@ public final class AssumptionExtractor {
         Output as JSON:
         {
           "llm_assumption_summary": "<2-3 sentence overall assessment of analysis quality from an assumption perspective, in Chinese>",
-          "llm_assumption_critical_assumptions": [
+          "llm_critical_assumptions": [
             {
               "assumption": "<statement>",
               "source": "<which analyst/report>",

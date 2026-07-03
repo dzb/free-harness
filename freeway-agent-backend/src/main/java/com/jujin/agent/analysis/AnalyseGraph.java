@@ -313,7 +313,7 @@ public final class AnalyseGraph {
         String debateText = buildDebateText(ctx, !isLight);
         String riskSummary = buildRiskSummary(ctx, isFull);
         String plan = isLight ? "" : ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "");
-        String trader = isLight ? "" : ctx.<String>getOrDefault(KEY.TRADING_PLAN, "");
+        String trader = isLight ? "" : ctx.<String>getOrDefault(KEY.TRADER_PLAN, "");
         BigDecimal pos = isLight ? BigDecimal.ZERO : new BigDecimal(ctx.<String>getOrDefault(KEY.PM_POSITION, "0"));
 
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
@@ -388,9 +388,9 @@ public final class AnalyseGraph {
             debate.append("近期支撑: ").append(ts.support()).append(" | 近期阻力: ").append(ts.resistance()).append("\n\n");
         }
         // Real-time valuation from current quote (avoids LLM hallucinating stale PE)
-        String quotePe = ctx.getAs("quote_pe");
-        String quotePeTtm = ctx.getAs("quote_pe_ttm");
-        String quotePb = ctx.getAs("quote_pb");
+        String quotePe = ctx.getAs(KEY.QUOTE_PE);
+        String quotePeTtm = ctx.getAs(KEY.QUOTE_PE_TTM);
+        String quotePb = ctx.getAs(KEY.QUOTE_PB);
         if (quotePe != null && !quotePe.isBlank()) {
             debate.append("=== 实时估值 (当前报价) ===\n");
             debate.append("PE(静): ").append(quotePe);
@@ -426,9 +426,9 @@ public final class AnalyseGraph {
                 .append(" | 5日涨跌: ").append(pmTs.chg5d()).append("%")
                 .append(" | 60日最高: ").append(pmTs.high60d())
                 .append(" | 60日最低: ").append(pmTs.low60d()).append("\n");
-            String pmPe = ctx.getAs("quote_pe");
-            String pmPeTtm = ctx.getAs("quote_pe_ttm");
-            String pmPb = ctx.getAs("quote_pb");
+            String pmPe = ctx.getAs(KEY.QUOTE_PE);
+            String pmPeTtm = ctx.getAs(KEY.QUOTE_PE_TTM);
+            String pmPb = ctx.getAs(KEY.QUOTE_PB);
             if (pmPe != null && !pmPe.isBlank())
                 full.append("PE(静): ").append(pmPe)
                     .append(pmPeTtm != null && !pmPeTtm.isBlank() ? " | PE(TTM): " + pmPeTtm : "")
@@ -443,13 +443,13 @@ public final class AnalyseGraph {
             appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE)));
             appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE)));
         }
+        appendContext(full, Observer.buildContext(ctx));
         appendSection(full, "投资计划", ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
-        appendSection(full, "交易方案", ctx.<String>getOrDefault(KEY.TRADING_PLAN, ""));
+        appendSection(full, "交易方案", ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""));
         appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds));
         appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds));
         appendContext(full, AssumptionExtractor.buildContext(ctx));
         appendContext(full, NeutralDebate.buildContext(ctx));
-        appendContext(full, Observer.buildContext(ctx));
         appendContext(full, CatalystHunter.buildContext(ctx));
         return full.toString();
     }
@@ -503,9 +503,9 @@ public final class AnalyseGraph {
             try {
                 var q = quoteService.snapshot(code);
                 if (q != null) {
-                    ctx.put("quote_pe", q.pe() != null ? q.pe().toString() : "");
-                    ctx.put("quote_pe_ttm", q.peTtm() != null ? q.peTtm().toString() : "");
-                    ctx.put("quote_pb", q.pb() != null ? q.pb().toString() : "");
+                    ctx.put(KEY.QUOTE_PE, q.pe() != null ? q.pe().toString() : "");
+                    ctx.put(KEY.QUOTE_PE_TTM, q.peTtm() != null ? q.peTtm().toString() : "");
+                    ctx.put(KEY.QUOTE_PB, q.pb() != null ? q.pb().toString() : "");
                 }
             } catch (Exception e) { /* non-critical */ }
             final List<? extends KLineBar> fb = bars;
@@ -529,7 +529,7 @@ public final class AnalyseGraph {
                 var dataF = exec.submit(() -> fetchAllTopics(code, market, btDate, ctx));
                 metricsF.get();
                 var allItems = dataF.get();
-                ctx.put("data_items", allItems);
+                ctx.put(KEY.DATA_ITEMS, allItems);
                 this.lastDataItems = allItems;
                 NodeOutput.put(ctx, "collect", name + " | K线: " + barCount + " 条", "neutral");
                 long elapsed = System.currentTimeMillis() - t0;
@@ -815,7 +815,7 @@ public final class AnalyseGraph {
             LOG.info("Quality gate running for {}@{}", code, market);
 
             var snapshot = qualityGateService.assess(ctx, AnalystRegistry.ALL, code);
-            ctx.put(KEY.DATA_QUALITY_SUMMARY, snapshot.summary());
+            ctx.put(KEY.QUALITY_SUMMARY, snapshot.summary());
         NodeOutput.put(ctx, "quality_gate",
                 (7 - snapshot.failCount()) + "/7 通过, " + snapshot.totalChars() + " chars",
                 snapshot.failCount() == 0 ? "bullish" : snapshot.failCount() <= 2 ? "neutral" : "bearish");
@@ -826,7 +826,7 @@ public final class AnalyseGraph {
         } catch (Exception e) {
             LOG.error("Quality gate failed: {}", e.getMessage(), e);
             NodeOutput.put(ctx, "quality_gate", "质量门控异常: " + e.getMessage(), "neutral");
-            ctx.put(KEY.ERROR_QUALITY, e.getMessage());
+            ctx.put(KEY.ERROR_QUALITY_GATE, e.getMessage());
         }
     }
 
@@ -872,7 +872,7 @@ public final class AnalyseGraph {
             JsonObject tr = fastLlm.chatStructured(DiagnosisPrompts.trader(market), planCtx);
             if (tr == null) throw new Exception("LLM returned null");
             String tp = NodeOutput.nv(tr, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
-            ctx.put(KEY.TRADING_PLAN, tp);
+            ctx.put(KEY.TRADER_PLAN, tp);
             NodeOutput.put(ctx, "trader", tp, "neutral");
             ctx.put(KEY.TRADER_ENTRY_METHOD, NodeOutput.nv(tr, KEY.LLM_TRADER_ENTRY_METHOD, "分批"));
             ctx.put(KEY.TRADER_MAX_POSITION, NodeOutput.nv(tr, KEY.LLM_TRADER_MAX_POSITION, ""));
@@ -882,7 +882,7 @@ public final class AnalyseGraph {
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Trader failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put(KEY.TRADING_PLAN, "交易方案生成失败: " + e.getMessage());
+            ctx.put(KEY.TRADER_PLAN, "交易方案生成失败: " + e.getMessage());
             ctx.put(KEY.ERROR_TRADER, e.getMessage());
             ctx.stop();
         }

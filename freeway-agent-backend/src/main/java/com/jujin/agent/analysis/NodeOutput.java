@@ -18,25 +18,25 @@ public final class NodeOutput {
     /** Write node output to FlowContext. Null fields are skipped. */
     public static void put(FlowContext ctx, DagNode n) {
         String s = n.summary();
-        if (s != null) ctx.put(n.node() + "_summary", s);
+        if (s != null) ctx.put(KEY.summary(n.node()), s);
         String t = n.sentiment();
-        if (t != null) ctx.put(n.node() + "_sentiment", t);
+        if (t != null) ctx.put(KEY.sentiment(n.node()), t);
     }
 
     /** Convenience: non-DagNode callers specify summary + sentiment directly. */
     public static void put(FlowContext ctx, String node, String summary, String sentiment) {
-        if (summary != null) ctx.put(node + "_summary", summary);
-        if (sentiment != null) ctx.put(node + "_sentiment", sentiment);
+        if (summary != null) ctx.put(KEY.summary(node), summary);
+        if (sentiment != null) ctx.put(KEY.sentiment(node), sentiment);
     }
 
     /** Read summary text for any node. */
     public static String output(FlowContext ctx, String node) {
-        return ctx.<String>getAs(node + "_summary");
+        return ctx.<String>getAs(KEY.summary(node));
     }
 
     /** Read sentiment for SSE display. */
     public static String sentiment(FlowContext ctx, String node) {
-        return ctx.<String>getAs(node + "_sentiment");
+        return ctx.<String>getAs(KEY.sentiment(node));
     }
 
     /**

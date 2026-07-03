@@ -65,8 +65,8 @@ public abstract class BaseAnalyst implements Analyst {
             : callLlmOnce(context, name, market);
 
         if (r != null) {
-            this.mySentiment = NodeOutput.nv(r, "sentiment", "neutral");
-            this.mySummary  = NodeOutput.nv(r, "summary", "无分析");
+            this.mySentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
+            this.mySummary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "无分析");
         } else {
             this.mySentiment = "neutral";
             this.mySummary  = failMessage();

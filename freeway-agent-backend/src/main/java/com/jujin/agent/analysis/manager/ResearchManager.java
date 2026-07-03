@@ -109,7 +109,7 @@ public final class ResearchManager {
             LOG.error("Manager failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.THESIS, ctx2);
             NodeOutput.put(ctx, "manager", ctx2, "neutral");
-            ctx.put("manager_error", e.getMessage());
+            ctx.put(KEY.ERROR_MANAGER, e.getMessage());
         }
     }
 

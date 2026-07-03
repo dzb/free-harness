@@ -132,7 +132,7 @@ public final class NeutralDebate {
                 "[中立方评估] 评估失败",
                 "neutral"
             );
-            ctx.put(KEY.ERROR_NEUTRAL, "Neutral debate failed");
+            ctx.put(KEY.ERROR_NEUTRAL_DEBATE, "Neutral debate failed");
         }
     }
 

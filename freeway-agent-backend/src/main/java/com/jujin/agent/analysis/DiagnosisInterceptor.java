@@ -15,7 +15,7 @@ import java.util.Map;
  * engine calls for every node in the DAG.
  *
  * <h3>Error detection</h3>
- * When a node fails, it stores {@code ctx.put(nodeId + "_error", message)}
+ * When a node fails, it stores {@code ctx.put("error_" + nodeId, message)}
  * instead of calling {@code emit.error()}. The interceptor checks for this key
  * in {@code onNodeEnd} and emits a proper error event.
  *
@@ -107,7 +107,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         int progress = resolveProgress(node);
 
         // Check for error stored by the node's catch block
-        String errorMsg = ctx.getAs(nodeId + "_error");
+        String errorMsg = ctx.getAs("error_" + nodeId);
         if (errorMsg != null) {
             listener.onEvent(DiagnosisEvent.error(nodeId, label, progress, errorMsg));
             return;

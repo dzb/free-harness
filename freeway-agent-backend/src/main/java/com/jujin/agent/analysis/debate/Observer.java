@@ -92,7 +92,7 @@ public final class Observer {
             .append("\n=== 投资计划 ===\n")
             .append(planText)
             .append("\n");
-        String tradeText = ctx.<String>getAs(KEY.TRADING_PLAN);
+        String tradeText = ctx.<String>getAs(KEY.TRADER_PLAN);
         if (tradeText != null && !tradeText.isBlank()) input
             .append("\n=== 交易方案 ===\n")
             .append(tradeText)

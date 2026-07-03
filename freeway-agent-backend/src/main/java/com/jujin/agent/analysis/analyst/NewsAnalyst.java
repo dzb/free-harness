@@ -68,8 +68,8 @@ public final class NewsAnalyst extends PreSearchAnalyst {
         - Cross-source verification: events confirmed by multiple sources are stronger
         - Potential catalysts: events that could drive re-rating or sentiment shift
 
-        Output as JSON: {"role":"role_news","sentiment":"bullish|neutral|bearish",
-        "summary":"<2-4 sentence analysis in Chinese>",
+        Output as JSON: {"llm_role":"role_news","llm_sentiment":"bullish|neutral|bearish",
+        "llm_summary":"<2-4 sentence analysis in Chinese>",
         "keyEvents":[{"event":"...","source":"...","date":"...","impact":"利好|利空|中性",
           "credibility":"高|中|低"}],
         "catalystPotential":"强催化剂|温和催化剂|无催化剂"}

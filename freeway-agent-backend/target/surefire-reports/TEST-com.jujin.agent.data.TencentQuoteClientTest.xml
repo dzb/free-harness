@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://maven.apache.org/surefire/maven-surefire-plugin/xsd/surefire-test-report.xsd" version="3.0.2" name="com.jujin.agent.data.TencentQuoteClientTest" time="0.199" tests="2" errors="0" skipped="0" failures="0">
+  <properties>
+    <property name="java.specification.version" value="25"/>
+    <property name="sun.cpu.isalist" value="amd64"/>
+    <property name="sun.jnu.encoding" value="GBK"/>
+    <property name="java.class.path" value="C:\Users\Z13\Projects\freeway-agent\freeway-agent-backend\target\test-classes;C:\Users\Z13\Projects\freeway-agent\freeway-agent-backend\target\classes;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-ioc\1.3.1\freeway-ioc-1.3.1.jar;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-http\1.3.1\freeway-http-1.3.1.jar;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-commons\1.3.1\freeway-commons-1.3.1.jar;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-boot\1.3.1\freeway-boot-1.3.1.jar;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-flow\1.3.1\freeway-flow-1.3.1.jar;C:\Users\Z13\.m2\repository\org\slf4j\slf4j-api\2.0.17\slf4j-api-2.0.17.jar;C:\Users\Z13\.m2\repository\com\belerweb\pinyin4j\2.5.1\pinyin4j-2.5.1.jar;C:\Users\Z13\.m2\repository\org\junit\jupiter\junit-jupiter\5.12.0\junit-jupiter-5.12.0.jar;C:\Users\Z13\.m2\repository\org\junit\jupiter\junit-jupiter-api\5.12.0\junit-jupiter-api-5.12.0.jar;C:\Users\Z13\.m2\repository\org\opentest4j\opentest4j\1.3.0\opentest4j-1.3.0.jar;C:\Users\Z13\.m2\repository\org\junit\platform\junit-platform-commons\1.12.0\junit-platform-commons-1.12.0.jar;C:\Users\Z13\.m2\repository\org\apiguardian\apiguardian-api\1.1.2\apiguardian-api-1.1.2.jar;C:\Users\Z13\.m2\repository\org\junit\jupiter\junit-jupiter-params\5.12.0\junit-jupiter-params-5.12.0.jar;C:\Users\Z13\.m2\repository\org\junit\jupiter\junit-jupiter-engine\5.12.0\junit-jupiter-engine-5.12.0.jar;C:\Users\Z13\.m2\repository\org\junit\platform\junit-platform-engine\1.12.0\junit-platform-engine-1.12.0.jar;"/>
+    <property name="java.vm.vendor" value="Eclipse Adoptium"/>
+    <property name="sun.arch.data.model" value="64"/>
+    <property name="user.variant" value=""/>
+    <property name="java.vendor.url" value="https://adoptium.net/"/>
+    <property name="user.timezone" value="Asia/Shanghai"/>
+    <property name="os.name" value="Windows 11"/>
+    <property name="java.vm.specification.version" value="25"/>
+    <property name="sun.java.launcher" value="SUN_STANDARD"/>
+    <property name="user.country" value="CN"/>
+    <property name="sun.boot.library.path" value="D:\Scoop\apps\temurin25-jdk\current\bin"/>
+    <property name="sun.java.command" value="C:\Users\Z13\AppData\Local\Temp\surefire2866799353379662667\surefirebooter-20260704005456863_3.jar C:\Users\Z13\AppData\Local\Temp\surefire2866799353379662667 2026-07-04T00-54-56_627-jvmRun1 surefire-20260704005456863_1tmp surefire_0-20260704005456863_2tmp"/>
+    <property name="jdk.debug" value="release"/>
+    <property name="surefire.test.class.path" value="C:\Users\Z13\Projects\freeway-agent\freeway-agent-backend\target\test-classes;C:\Users\Z13\Projects\freeway-agent\freeway-agent-backend\target\classes;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-ioc\1.3.1\freeway-ioc-1.3.1.jar;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-http\1.3.1\freeway-http-1.3.1.jar;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-commons\1.3.1\freeway-commons-1.3.1.jar;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-boot\1.3.1\freeway-boot-1.3.1.jar;C:\Users\Z13\.m2\repository\com\jujin8\freeway\freeway-flow\1.3.1\freeway-flow-1.3.1.jar;C:\Users\Z13\.m2\repository\org\slf4j\slf4j-api\2.0.17\slf4j-api-2.0.17.jar;C:\Users\Z13\.m2\repository\com\belerweb\pinyin4j\2.5.1\pinyin4j-2.5.1.jar;C:\Users\Z13\.m2\repository\org\junit\jupiter\junit-jupiter\5.12.0\junit-jupiter-5.12.0.jar;C:\Users\Z13\.m2\repository\org\junit\jupiter\junit-jupiter-api\5.12.0\junit-jupiter-api-5.12.0.jar;C:\Users\Z13\.m2\repository\org\opentest4j\opentest4j\1.3.0\opentest4j-1.3.0.jar;C:\Users\Z13\.m2\repository\org\junit\platform\junit-platform-commons\1.12.0\junit-platform-commons-1.12.0.jar;C:\Users\Z13\.m2\repository\org\apiguardian\apiguardian-api\1.1.2\apiguardian-api-1.1.2.jar;C:\Users\Z13\.m2\repository\org\junit\jupiter\junit-jupiter-params\5.12.0\junit-jupiter-params-5.12.0.jar;C:\Users\Z13\.m2\repository\org\junit\jupiter\junit-jupiter-engine\5.12.0\junit-jupiter-engine-5.12.0.jar;C:\Users\Z13\.m2\repository\org\junit\platform\junit-platform-engine\1.12.0\junit-platform-engine-1.12.0.jar;"/>
+    <property name="sun.cpu.endian" value="little"/>
+    <property name="user.home" value="C:\Users\Z13"/>
+    <property name="user.language" value="zh"/>
+    <property name="java.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.version.date" value="2026-04-21"/>
+    <property name="java.home" value="D:\Scoop\apps\temurin25-jdk\current"/>
+    <property name="file.separator" value="\"/>
+    <property name="basedir" value="C:\Users\Z13\Projects\freeway-agent\freeway-agent-backend"/>
+    <property name="java.vm.compressedOopsMode" value="Zero based"/>
+    <property name="line.separator" value="&#10;"/>
+    <property name="java.vm.specification.vendor" value="Oracle Corporation"/>
+    <property name="java.specification.name" value="Java Platform API Specification"/>
+    <property name="surefire.real.class.path" value="C:\Users\Z13\AppData\Local\Temp\surefire2866799353379662667\surefirebooter-20260704005456863_3.jar"/>
+    <property name="user.script" value=""/>
+    <property name="sun.management.compiler" value="HotSpot 64-Bit Tiered Compilers"/>
+    <property name="java.runtime.version" value="25.0.3+9-LTS"/>
+    <property name="user.name" value="Z13"/>
+    <property name="stdout.encoding" value="GBK"/>
+    <property name="path.separator" value=";"/>
+    <property name="os.version" value="10.0"/>
+    <property name="java.runtime.name" value="OpenJDK Runtime Environment"/>
+    <property name="file.encoding" value="UTF-8"/>
+    <property name="java.vm.name" value="OpenJDK 64-Bit Server VM"/>
+    <property name="java.vendor.version" value="Temurin-25.0.3+9"/>
+    <property name="localRepository" value="C:\Users\Z13\.m2\repository"/>
+    <property name="java.vendor.url.bug" value="https://github.com/adoptium/adoptium-support/issues"/>
+    <property name="java.io.tmpdir" value="C:\Users\Z13\AppData\Local\Temp\"/>
+    <property name="java.version" value="25.0.3"/>
+    <property name="user.dir" value="C:\Users\Z13\Projects\freeway-agent\freeway-agent-backend"/>
+    <property name="os.arch" value="amd64"/>
+    <property name="java.vm.specification.name" value="Java Virtual Machine Specification"/>
+    <property name="sun.os.patch.level" value=""/>
+    <property name="native.encoding" value="GBK"/>
+    <property name="java.library.path" value="D:\Scoop\apps\temurin25-jdk\current\bin;C:\Windows\Sun\Java\bin;C:\Windows\system32;C:\Windows;C:\Users\Z13\bin;D:\Scoop\apps\git\2.54.0\mingw64\bin;D:\Scoop\apps\git\2.54.0\usr\local\bin;D:\Scoop\apps\git\2.54.0\usr\bin;D:\Scoop\apps\git\2.54.0\usr\bin;D:\Scoop\apps\git\2.54.0\mingw64\bin;D:\Scoop\apps\git\2.54.0\usr\bin;C:\Users\Z13\bin;C:\Program Files\coreutils\bin;C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0;C:\Users\Z13\.freeway-agent\bin;C:\Program Files\coreutils\bin;C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0;C:\Users\Z13\.freeway-agent\bin;C:\Program Files\coreutils\bin;C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0;D:\Scoop\apps\python\current\Scripts;D:\Scoop\apps\python\current;D:\Scoop\apps\nodejs\current\bin;D:\Scoop\apps\nodejs\current;D:\Scoop\apps\temurin25-jdk\current\bin;D:\Scoop\apps\git\current\cmd;D:\Scoop\apps\maven\current\bin;D:\Scoop\apps\gsudo\current;C:\Users\Z13\AppData\Local\Microsoft\WindowsApps;D:\Scoop\shims;C:\Users\Z13\.soloncode\bin;C:\Users\Z13\AppData\Local\Programs\Zed\bin;C:\Users\Z13\AppData\Local\Microsoft\WinGet\Links;C:\Users\Z13\AppData\Local\Programs\Ollama;D:\Scoop\apps\git\2.54.0\usr\bin\vendor_perl;D:\Scoop\apps\git\2.54.0\usr\bin\core_perl;."/>
+    <property name="java.vm.info" value="mixed mode, sharing"/>
+    <property name="stderr.encoding" value="GBK"/>
+    <property name="java.vendor" value="Eclipse Adoptium"/>
+    <property name="java.vm.version" value="25.0.3+9-LTS"/>
+    <property name="stdin.encoding" value="GBK"/>
+    <property name="sun.io.unicode.encoding" value="UnicodeLittle"/>
+    <property name="java.class.version" value="69.0"/>
+  </properties>
+  <testcase name="fetchesMoutaiQuote" classname="com.jujin.agent.data.TencentQuoteClientTest" time="0.145">
+    <system-out><![CDATA[贵州茅台 price=1194.45 PE=18.05 PB=6.41 marketCap=14931.60
+]]></system-out>
+  </testcase>
+  <testcase name="batchFetch" classname="com.jujin.agent.data.TencentQuoteClientTest" time="0.052">
+    <system-out><![CDATA[600519 贵州茅台 1194.45
+000858 五 粮 液 73.21
+688017 绿的谐波 488.00
+]]></system-out>
+  </testcase>
+</testsuite>

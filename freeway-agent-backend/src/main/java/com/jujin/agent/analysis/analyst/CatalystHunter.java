@@ -57,15 +57,15 @@ public final class CatalystHunter {
             );
             String summary = NodeOutput.nv(r, KEY.LLM_CATALYST_SUMMARY, "");
             NodeOutput.put(ctx, "catalyst", summary, "neutral");
-            ctx.put("catalyst_events",
+            ctx.put(KEY.CATALYST_EVENTS,
                 NodeOutput.nv(r, KEY.LLM_CATALYST_IDENTIFIED, "[]"));
-            ctx.put("catalyst_near_term_watch",
+            ctx.put(KEY.CATALYST_NEAR_TERM_WATCH,
                 NodeOutput.nv(r, KEY.LLM_CATALYST_NEAR_TERM, ""));
             LOG.info("Catalyst hunter done for {}", code);
         } catch (Exception e) {
             LOG.error("Catalyst hunter failed: {}", e.getMessage(), e);
             NodeOutput.put(ctx, "catalyst", "", "neutral");
-            ctx.put("catalyst_error", e.getMessage());
+            ctx.put(KEY.ERROR_CATALYST, e.getMessage());
         }
     }
 
@@ -76,7 +76,7 @@ public final class CatalystHunter {
         sb.append(s).append("\n");
         String events = ctx.<String>getAs("catalyst_events");
         if (events != null && !events.isBlank()) sb.append(events).append("\n");
-        String watch = ctx.<String>getAs("catalyst_near_term_watch");
+        String watch = ctx.<String>getAs(KEY.CATALYST_NEAR_TERM_WATCH);
         if (watch != null && !watch.isBlank()) sb.append("近期关注: ")
             .append(watch)
             .append("\n");

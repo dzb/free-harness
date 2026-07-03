@@ -77,7 +77,7 @@ public final class RiskDebate {
             .append("\n\n");
         input
             .append("交易方案:\n")
-            .append(ctx.<String>getOrDefault(KEY.TRADING_PLAN, ""))
+            .append(ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""))
             .append("\n\n");
         input.append(BullBearDebate.buildAnalystReportContext(ctx));
         input.append("\n--- 风险辩论历史 ---\n");
@@ -143,6 +143,8 @@ public final class RiskDebate {
             ctx.put(KEY.risk_argument(stance, round), arg);
             ctx.put(KEY.risk_position(stance, round),
                 NodeOutput.nv(r, KEY.LLM_RISK_POSITION, ""));
+            ctx.put(KEY.risk_confidence(stance, round),
+                NodeOutput.nv(r, KEY.LLM_RISK_CONFIDENCE, "medium"));
             ctx.put(KEY.risk_sentiment(stance, round), sentiment);
             ctx.put(KEY.risk_summary(stance, round), arg);
             NodeOutput.put(ctx, dagNode, arg, sentiment);
@@ -173,7 +175,7 @@ public final class RiskDebate {
 
             Output as JSON: {"role":"aggressive","llm_risk_argument":"<argument in Chinese>",
             "llm_risk_position":"<higher %%>","keyEvidence":["e1","e2"],
-            "confidence":"high|medium|low"}
+            "llm_risk_confidence":"high|medium|low"}
             """;
             case "conservative" -> """
             You are a conservative risk manager. Review the trading plan below.
@@ -183,7 +185,7 @@ public final class RiskDebate {
 
             Output as JSON: {"role":"conservative","llm_risk_argument":"<argument in Chinese>",
             "llm_risk_position":"<lower %%>","keyEvidence":["e1","e2"],
-            "confidence":"high|medium|low"}
+            "llm_risk_confidence":"high|medium|low"}
             """;
             default -> """
             You are a balanced risk analyst for %s. Review the trading plan below.
@@ -192,7 +194,7 @@ public final class RiskDebate {
 
             Output as JSON: {"role":"neutral","llm_risk_argument":"<argument in Chinese>",
             "llm_risk_position":"<moderate %%>","keyEvidence":["e1","e2"],
-            "confidence":"high|medium|low"}
+            "llm_risk_confidence":"high|medium|low"}
             """.formatted(label);
         };
     }

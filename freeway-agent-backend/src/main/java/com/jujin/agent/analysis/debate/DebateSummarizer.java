@@ -27,17 +27,21 @@ public final class DebateSummarizer {
             String bearArg = ctx.<String>getAs(KEY.debate_argument("bear", r));
             String bullConv = ctx.<String>getAs(KEY.debate_conviction("bull", r));
             String bearConv = ctx.<String>getAs(KEY.debate_conviction("bear", r));
+            String bullConf = ctx.<String>getAs(KEY.debate_confidence("bull", r));
+            String bearConf = ctx.<String>getAs(KEY.debate_confidence("bear", r));
 
             sb.append("R")
                 .append(r + 1)
                 .append(" ");
-            sb.append("多方(")
+            sb.append("多方(conv=")
                 .append(bullConv != null ? bullConv : "?")
+                .append(bullConf != null ? " conf=" + bullConf : "")
                 .append("): ")
                 .append(firstSentence(bullArg))
                 .append("\n");
-            sb.append("   空方(")
+            sb.append("   空方(conv=")
                 .append(bearConv != null ? bearConv : "?")
+                .append(bearConf != null ? " conf=" + bearConf : "")
                 .append("): ")
                 .append(firstSentence(bearArg))
                 .append("\n");
@@ -62,9 +66,11 @@ public final class DebateSummarizer {
                     KEY.risk_argument(stance, r)
                 );
                 String pos = ctx.<String>getAs(KEY.risk_position(stance, r));
+                String conf = ctx.<String>getAs(KEY.risk_confidence(stance, r));
                 sb.append(label(stance))
                     .append("(pos ")
                     .append(pos != null ? pos + "%" : "?")
+                    .append(conf != null ? ", conf " + conf : "")
                     .append("): ")
                     .append(firstSentence(arg))
                     .append(" | ");

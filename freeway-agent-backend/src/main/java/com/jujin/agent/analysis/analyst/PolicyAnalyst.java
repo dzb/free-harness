@@ -67,8 +67,8 @@ public final class PolicyAnalyst extends BaseAnalyst {
         Force grading: Guidance < Ministry Notice < State Council Document < Law.
         Time window: short-term (1-2w) / medium-term (1-3m) / long-term (6m+).
 
-        Output as JSON: {"role":"role_policy","sentiment":"bullish|neutral|bearish",
-        "summary":"<3-5 sentence analysis in Chinese>",
+        Output as JSON: {"llm_role":"role_policy","llm_sentiment":"bullish|neutral|bearish",
+        "llm_summary":"<3-5 sentence analysis in Chinese>",
         "policyEvents":[{"event":"...","issuer":"...","date":"...","impact":"利好|利空|中性","strength":"强|中|弱"}],
         "industryDirection":"扶持|限制|中性",
         "overallRating":"重大利好|利好|中性|利空|重大利空",

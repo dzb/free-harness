@@ -80,8 +80,8 @@ public final class HotMoneyAnalyst extends PreSearchAnalyst {
         If the structured data is insufficient, use searchNews to find
         supplementary capital flow reports and sentiment.
 
-        Output as JSON: {"role":"role_hot_money","sentiment":"bullish|neutral|bearish",
-        "summary":"<3-5 sentence analysis in Chinese>",
+        Output as JSON: {"llm_role":"role_hot_money","llm_sentiment":"bullish|neutral|bearish",
+        "llm_summary":"<3-5 sentence analysis in Chinese>",
         "mainForceSignal":"净流入|净流出|平衡|数据不足",
         "northboundSignal":"持续流入|持续流出|震荡|数据不足",
         "hotConcept":"<current hot sector/concept in Chinese, or '无明显热点'>",

@@ -21,187 +21,232 @@ public final class KEY {
     private KEY() {}
 
     // ── Input / setup ───────────────────────────────────
-    public static final String CODE          = "code";
-    public static final String MARKET        = "market";
-    public static final String MODE          = "mode";
-    public static final String LISTENER      = "listener";
+    public static final String CODE = "code";
+    public static final String MARKET = "market";
+    public static final String MODE = "mode";
+    public static final String LISTENER = "listener";
     public static final String BACKTEST_DATE = "backtest_date";
-    public static final String NAME          = "name";
+    public static final String NAME = "name";
 
     // ── Raw data ────────────────────────────────────────
-    public static final String BARS               = "bars";
+    public static final String BARS = "bars";
     public static final String VOLATILITY_METRICS = "volatility_metrics";
-    public static final String TECHNICAL_SUMMARY  = "technical_summary";
-    public static final String WEEKLY_SUMMARY     = "weekly_summary";
+    public static final String TECHNICAL_SUMMARY = "technical_summary";
+    public static final String WEEKLY_SUMMARY = "weekly_summary";
 
     // ── Data categories (collected by DataFeed, consumed by analysts) ──
-    public static final String CAT_MARKET        = "cat_market";
-    public static final String CAT_FUNDAMENTALS  = "cat_fundamentals";
-    public static final String CAT_NEWS          = "cat_news";
-    public static final String CAT_SENTIMENT     = "cat_sentiment";
-    public static final String CAT_FLOW          = "cat_flow";
-    public static final String CAT_POLICY        = "cat_policy";
-    public static final String CAT_CONTEXT       = "cat_context";
+    public static final String CAT_MARKET = "cat_market";
+    public static final String CAT_FUNDAMENTALS = "cat_fundamentals";
+    public static final String CAT_NEWS = "cat_news";
+    public static final String CAT_SENTIMENT = "cat_sentiment";
+    public static final String CAT_FLOW = "cat_flow";
+    public static final String CAT_POLICY = "cat_policy";
+    public static final String CAT_CONTEXT = "cat_context";
 
     // ── Philosophy context ──────────────────────────────
-    public static final String PHILOSOPHY_CTX = "philosophy_context";
+    public static final String PHILOSOPHY_CTX = "philosophy_ctx";
 
     // ── Quality gate ────────────────────────────────────
-    public static final String DATA_QUALITY_SUMMARY = "data_quality_summary";
+    public static final String QUALITY_SUMMARY = "quality_summary";
     public static final String QUALITY_FAILURE_COUNT = "quality_failure_count";
 
     // ── Thesis ──────────────────────────────────────────
     public static final String THESIS = "thesis";
 
     // ── Investment plan ─────────────────────────────────
-    public static final String INVESTMENT_PLAN  = "investment_plan";
+    public static final String INVESTMENT_PLAN = "investment_plan";
     public static final String PLAN_ENTRY_RANGE = "plan_entry_range";
-    public static final String PLAN_STOP_LOSS   = "plan_stop_loss";
-    public static final String PLAN_TARGET      = "plan_target";
-    public static final String PLAN_HORIZON     = "plan_horizon";
+    public static final String PLAN_STOP_LOSS = "plan_stop_loss";
+    public static final String PLAN_TARGET = "plan_target";
+    public static final String PLAN_HORIZON = "plan_horizon";
 
     // ── Trading plan ────────────────────────────────────
-    public static final String TRADING_PLAN        = "trading_plan";
+    public static final String TRADER_PLAN = "trader_plan";
     public static final String TRADER_ENTRY_METHOD = "trader_entry_method";
     public static final String TRADER_MAX_POSITION = "trader_max_position";
 
     // ── Final PM decision ───────────────────────────────
-    public static final String PM_DECISION   = "pm_decision";
+    public static final String PM_DECISION = "pm_decision";
     public static final String PM_CONFIDENCE = "pm_confidence";
-    public static final String PM_REASONING  = "pm_reasoning";
-    public static final String PM_POSITION   = "pm_position";
+    public static final String PM_REASONING = "pm_reasoning";
+    public static final String PM_POSITION = "pm_position";
 
     // ── Assumption extraction ───────────────────────────
-    public static final String ASSUMPTIONS      = "assumptions";
+    public static final String ASSUMPTIONS = "assumptions";
     public static final String ASSUMPTION_RISKS = "assumption_risks";
 
     // ── Neutral debate referee ──────────────────────────
-    public static final String NEUTRAL_NET_TILT      = "neutral_net_tilt";
-    public static final String NEUTRAL_STRONGER_SIDE  = "neutral_stronger_side";
-    public static final String NEUTRAL_AGREEMENT      = "neutral_agreement";
-    public static final String NEUTRAL_DISAGREEMENT   = "neutral_disagreement";
+    public static final String NEUTRAL_NET_TILT = "neutral_net_tilt";
+    public static final String NEUTRAL_STRONGER_SIDE = "neutral_stronger_side";
+    public static final String NEUTRAL_AGREEMENT = "neutral_agreement";
+    public static final String NEUTRAL_DISAGREEMENT = "neutral_disagreement";
     public static final String NEUTRAL_BULL_STRONGEST = "neutral_bull_strongest";
     public static final String NEUTRAL_BEAR_STRONGEST = "neutral_bear_strongest";
-    public static final String NEUTRAL_BLIND_SPOTS    = "neutral_blind_spots";
-    public static final String NEUTRAL_ADVICE         = "neutral_advice";
-    public static final String NEUTRAL_CONFIDENCE     = "neutral_confidence";
+    public static final String NEUTRAL_BLIND_SPOTS = "neutral_blind_spots";
+    public static final String NEUTRAL_ADVICE = "neutral_advice";
+    public static final String NEUTRAL_CONFIDENCE = "neutral_confidence";
 
     // ── Observer (Munger-style independent review) ──────
-    public static final String OBSERVER_INSIGHT    = "observer_insight";
-    public static final String OBSERVER_INVERSION  = "observer_inversion";
-    public static final String OBSERVER_FLAWS      = "observer_flaws";
+    public static final String OBSERVER_INSIGHT = "observer_insight";
+    public static final String OBSERVER_INVERSION = "observer_inversion";
+    public static final String OBSERVER_FLAWS = "observer_flaws";
     public static final String OBSERVER_PRINCIPLES = "observer_principles";
-    public static final String OBSERVER_QUALITY    = "observer_quality";
-    public static final String OBSERVER_ADVICE     = "observer_advice";
+    public static final String OBSERVER_QUALITY = "observer_quality";
+    public static final String OBSERVER_ADVICE = "observer_advice";
 
     // ── LLM output fields (prompt JSON contract) ────────
     //    Read from LLM response via NodeOutput.nv(r, KEY.LLM_*, default).
     //    Stored in FlowContext under the corresponding scoped key.
 
-    public static final String LLM_PM_DECISION     = "llm_pm_decision";
-    public static final String LLM_PM_CONFIDENCE   = "llm_pm_confidence";
-    public static final String LLM_PM_REASONING    = "llm_pm_reasoning";
-    public static final String LLM_PM_POSITION     = "llm_pm_position";
+    public static final String LLM_PM_DECISION = "llm_pm_decision";
+    public static final String LLM_PM_CONFIDENCE = "llm_pm_confidence";
+    public static final String LLM_PM_REASONING = "llm_pm_reasoning";
+    public static final String LLM_PM_POSITION = "llm_pm_position";
 
-    public static final String LLM_PLAN              = "llm_plan";
-    public static final String LLM_PLAN_ENTRY_RANGE  = "llm_plan_entry_range";
-    public static final String LLM_PLAN_STOP_LOSS    = "llm_plan_stop_loss";
-    public static final String LLM_PLAN_TARGET       = "llm_plan_target";
-    public static final String LLM_PLAN_HORIZON      = "llm_plan_horizon";
+    public static final String LLM_PLAN = "llm_plan";
+    public static final String LLM_PLAN_ENTRY_RANGE = "llm_plan_entry_range";
+    public static final String LLM_PLAN_STOP_LOSS = "llm_plan_stop_loss";
+    public static final String LLM_PLAN_TARGET = "llm_plan_target";
+    public static final String LLM_PLAN_HORIZON = "llm_plan_horizon";
     public static final String LLM_PLAN_OVERALL_BIAS = "llm_plan_overall_bias";
 
-    public static final String LLM_TRADER_STRATEGY     = "llm_trader_strategy";
+    public static final String LLM_TRADER_STRATEGY = "llm_trader_strategy";
     public static final String LLM_TRADER_ENTRY_METHOD = "llm_trader_entry_method";
     public static final String LLM_TRADER_MAX_POSITION = "llm_trader_max_position";
 
-    public static final String LLM_NEUTRAL_NET_TILT      = "llm_neutral_net_tilt";
-    public static final String LLM_NEUTRAL_STRONGER_SIDE  = "llm_neutral_stronger_side";
-    public static final String LLM_NEUTRAL_AGREEMENT      = "llm_neutral_agreement";
-    public static final String LLM_NEUTRAL_DISAGREEMENT   = "llm_neutral_disagreement";
+    public static final String LLM_NEUTRAL_NET_TILT = "llm_neutral_net_tilt";
+    public static final String LLM_NEUTRAL_STRONGER_SIDE = "llm_neutral_stronger_side";
+    public static final String LLM_NEUTRAL_AGREEMENT = "llm_neutral_agreement";
+    public static final String LLM_NEUTRAL_DISAGREEMENT = "llm_neutral_disagreement";
     public static final String LLM_NEUTRAL_BULL_STRONGEST = "llm_neutral_bull_strongest";
     public static final String LLM_NEUTRAL_BEAR_STRONGEST = "llm_neutral_bear_strongest";
-    public static final String LLM_NEUTRAL_BLIND_SPOTS    = "llm_neutral_blind_spots";
-    public static final String LLM_NEUTRAL_ADVICE         = "llm_neutral_advice";
-    public static final String LLM_NEUTRAL_CONFIDENCE     = "llm_neutral_confidence";
+    public static final String LLM_NEUTRAL_BLIND_SPOTS = "llm_neutral_blind_spots";
+    public static final String LLM_NEUTRAL_ADVICE = "llm_neutral_advice";
+    public static final String LLM_NEUTRAL_CONFIDENCE = "llm_neutral_confidence";
 
-    public static final String LLM_OBSERVER_INSIGHT    = "llm_observer_insight";
-    public static final String LLM_OBSERVER_INVERSION  = "llm_observer_inversion";
-    public static final String LLM_OBSERVER_FLAWS      = "llm_observer_flaws";
+    public static final String LLM_OBSERVER_INSIGHT = "llm_observer_insight";
+    public static final String LLM_OBSERVER_INVERSION = "llm_observer_inversion";
+    public static final String LLM_OBSERVER_FLAWS = "llm_observer_flaws";
     public static final String LLM_OBSERVER_PRINCIPLES = "llm_observer_principles";
-    public static final String LLM_OBSERVER_QUALITY    = "llm_observer_quality";
-    public static final String LLM_OBSERVER_ADVICE     = "llm_observer_advice";
+    public static final String LLM_OBSERVER_QUALITY = "llm_observer_quality";
+    public static final String LLM_OBSERVER_ADVICE = "llm_observer_advice";
 
     // Debate / risk generic outputs (reused each round — stored under round-specific ctx key)
-    public static final String LLM_DEBATE_ARGUMENT    = "llm_debate_argument";
-    public static final String LLM_DEBATE_CONVICTION  = "llm_debate_conviction";
-    public static final String LLM_RISK_ARGUMENT      = "llm_risk_argument";
-    public static final String LLM_RISK_POSITION      = "llm_risk_position";
-    public static final String LLM_RISK_CONFIDENCE    = "llm_risk_confidence";
+    public static final String LLM_DEBATE_ARGUMENT = "llm_debate_argument";
+    public static final String LLM_DEBATE_CONVICTION = "llm_debate_conviction";
+    public static final String LLM_DEBATE_CONFIDENCE = "llm_debate_confidence";
+    public static final String LLM_RISK_ARGUMENT = "llm_risk_argument";
+    public static final String LLM_RISK_POSITION = "llm_risk_position";
+    public static final String LLM_RISK_CONFIDENCE = "llm_risk_confidence";
 
-    // Analyst generic outputs
-    public static final String LLM_ANALYST_ROLE      = "role";
-    public static final String LLM_ANALYST_SENTIMENT = "sentiment";
-    public static final String LLM_ANALYST_SUMMARY   = "summary";
+    // Analyst generic outputs (LLM prompt JSON field names)
+    public static final String LLM_ROLE = "llm_role";
+    public static final String LLM_SENTIMENT = "llm_sentiment";
+    public static final String LLM_SUMMARY = "llm_summary";
 
     // Reflection
-    public static final String LLM_REFLECTION_VERDICT        = "llm_reflection_verdict";
+    public static final String LLM_REFLECTION_VERDICT = "llm_reflection_verdict";
     public static final String LLM_REFLECTION_THESIS_BREAKDOWN = "llm_reflection_thesis_breakdown";
-    public static final String LLM_REFLECTION_LESSONS         = "llm_reflection_lessons";
+    public static final String LLM_REFLECTION_LESSONS = "llm_reflection_lessons";
     public static final String LLM_REFLECTION_CONFIDENCE_DELTA = "llm_reflection_confidence_delta";
-    public static final String LLM_REFLECTION_CONTINUITY      = "llm_reflection_continuity";
+    public static final String LLM_REFLECTION_CONTINUITY = "llm_reflection_continuity";
 
     // Catalyst hunter
-    public static final String LLM_CATALYST_SUMMARY       = "llm_catalyst_summary";
-    public static final String LLM_CATALYST_IDENTIFIED     = "llm_catalyst_identified";
-    public static final String LLM_CATALYST_NEAR_TERM      = "llm_catalyst_near_term";
+    public static final String LLM_CATALYST_SUMMARY = "llm_catalyst_summary";
+    public static final String LLM_CATALYST_IDENTIFIED = "llm_catalyst_identified";
+    public static final String LLM_CATALYST_NEAR_TERM = "llm_catalyst_near_term";
 
     // Assumption extractor
-    public static final String LLM_ASSUMPTION_SUMMARY              = "llm_assumption_summary";
-    public static final String LLM_ASSUMPTION_CRITICAL_ASSUMPTIONS = "llm_assumption_critical_assumptions";
-    public static final String LLM_ASSUMPTION_KEY_RISKS            = "llm_assumption_key_risks";
-    public static final String LLM_ASSUMPTION_QUALITY              = "llm_assumption_quality";
+    public static final String LLM_ASSUMPTION_SUMMARY = "llm_assumption_summary";
+    public static final String LLM_CRITICAL_ASSUMPTIONS = "llm_critical_assumptions";
+    public static final String LLM_ASSUMPTION_KEY_RISKS = "llm_assumption_key_risks";
+    public static final String LLM_ASSUMPTION_QUALITY = "llm_assumption_quality";
 
     // ── Error capture (debeggability) ───────────────────
-    public static final String ERROR_COLLECT   = "error_collect";
-    public static final String ERROR_QUALITY   = "error_quality";
-    public static final String ERROR_PM        = "error_pm";
-    public static final String ERROR_PLAN      = "error_plan";
-    public static final String ERROR_TRADER    = "error_trader";
-    public static final String ERROR_NEUTRAL   = "error_neutral";
-    public static final String ERROR_OBSERVER  = "error_observer";
-    public static final String ERROR_MANAGER   = "manager_error";
-    public static final String ERROR_CATALYST  = "catalyst_error";
-    public static final String ERROR_ASSUMPTION = "assumptions_error";
+    public static final String ERROR_COLLECT = "error_collect";
+    public static final String ERROR_QUALITY_GATE = "error_quality_gate";
+    public static final String ERROR_PM = "error_pm";
+    public static final String ERROR_PLAN = "error_plan";
+    public static final String ERROR_TRADER = "error_trader";
+    public static final String ERROR_NEUTRAL_DEBATE = "error_neutral_debate";
+    public static final String ERROR_OBSERVER = "error_observer";
+    public static final String ERROR_MANAGER = "error_manager";
+    public static final String ERROR_CATALYST = "error_catalyst";
+    public static final String ERROR_ASSUMPTIONS = "error_assumptions";
 
     // ── Intermediate data (stashed in FlowContext) ────────
-    public static final String QUOTE_PE      = "quote_pe";
-    public static final String QUOTE_PE_TTM  = "quote_pe_ttm";
-    public static final String QUOTE_PB      = "quote_pb";
-    public static final String DATA_ITEMS    = "data_items";
+    public static final String QUOTE_PE = "quote_pe";
+    public static final String QUOTE_PE_TTM = "quote_pe_ttm";
+    public static final String QUOTE_PB = "quote_pb";
+    public static final String DATA_ITEMS = "data_items";
 
     // ── Catalyst hunter outputs ───────────────────────────
-    public static final String CATALYST_EVENTS      = "catalyst_events";
-    public static final String CATALYST_NEAR_TERM   = "catalyst_near_term_watch";
+    public static final String CATALYST_EVENTS = "catalyst_events";
+    public static final String CATALYST_NEAR_TERM_WATCH = "catalyst_near_term_watch";
 
     // ═══════════════════════════════════════════════════════
-    // Dynamic key helpers — underscore separator, round-aware
+    // Dynamic key helpers — underscore separator
     // ═══════════════════════════════════════════════════════
+
+    /**
+     * Generic node output summary key: {@code node + "_summary"}. Shared by NodeOutput & checkpoint.
+     */
+    public static String summary(String node) {
+        return node + "_summary";
+    }
+
+    /**
+     * Generic node output sentiment key: {@code node + "_sentiment"}. Shared by NodeOutput & checkpoint.
+     */
+    public static String sentiment(String node) {
+        return node + "_sentiment";
+    }
 
     /** FlowContext key for a debate-round argument: e.g. {@code bull_0_argument}. */
-    public static String debate_argument(String side, int round)    { return side + "_" + round + "_argument"; }
+    public static String debate_argument(String side, int round) {
+        return side + "_" + round + "_argument";
+    }
+
     /** FlowContext key for a debate-round conviction: e.g. {@code bear_1_conviction}. */
-    public static String debate_conviction(String side, int round)  { return side + "_" + round + "_conviction"; }
+    public static String debate_conviction(String side, int round) {
+        return side + "_" + round + "_conviction";
+    }
+    /** FlowContext key for a debate-round confidence: e.g. {@code bull_1_confidence}. */
+    public static String debate_confidence(String side, int round) {
+        return side + "_" + round + "_confidence";
+    }
+
     /** FlowContext key for a debate-round sentiment. */
-    public static String debate_sentiment(String side, int round)   { return side + "_" + round + "_sentiment"; }
+    public static String debate_sentiment(String side, int round) {
+        return side + "_" + round + "_sentiment";
+    }
+
     /** FlowContext key for a debate-round summary (SSE display). */
-    public static String debate_summary(String side, int round)     { return side + "_" + round + "_summary"; }
+    public static String debate_summary(String side, int round) {
+        return side + "_" + round + "_summary";
+    }
 
     /** FlowContext key for a risk-round argument. */
-    public static String risk_argument(String stance, int round)    { return "risk_" + stance + "_" + round + "_argument"; }
+    public static String risk_argument(String stance, int round) {
+        return "risk_" + stance + "_" + round + "_argument";
+    }
+
     /** FlowContext key for a risk-round position suggestion. */
-    public static String risk_position(String stance, int round)    { return "risk_" + stance + "_" + round + "_position"; }
+    public static String risk_position(String stance, int round) {
+        return "risk_" + stance + "_" + round + "_position";
+    }
+
     /** FlowContext key for a risk-round sentiment. */
-    public static String risk_sentiment(String stance, int round)   { return "risk_" + stance + "_" + round + "_sentiment"; }
+    public static String risk_sentiment(String stance, int round) {
+        return "risk_" + stance + "_" + round + "_sentiment";
+    }
+
     /** FlowContext key for a risk-round summary. */
-    public static String risk_summary(String stance, int round)     { return "risk_" + stance + "_" + round + "_summary"; }
+    public static String risk_summary(String stance, int round) {
+        return "risk_" + stance + "_" + round + "_summary";
+    }
+    /** FlowContext key for a risk-round confidence: e.g. {@code risk_aggressive_0_confidence}. */
+    public static String risk_confidence(String stance, int round) {
+        return "risk_" + stance + "_" + round + "_confidence";
+    }
 }

@@ -61,8 +61,8 @@ public final class LockupAnalyst extends BaseAnalyst {
         - Pre-disclosure: 15 trading days advance notice required
         - Motivation: premium over cost basis = stronger incentive
 
-        Output as JSON: {"role":"role_lockup","sentiment":"bullish|neutral|bearish",
-        "summary":"<2-4 sentence analysis in Chinese>",
+        Output as JSON: {"llm_role":"role_lockup","llm_sentiment":"bullish|neutral|bearish",
+        "llm_summary":"<2-4 sentence analysis in Chinese>",
         "insiderActivity":"增持|减持|无变动|数据缺失",
         "lockupEvents":[{"event":"...","date":"...","scale":"...","impact":"重大|中等|轻微"}],
         "reductionPressure":"重大压力|中等压力|轻微压力|无明显压力",

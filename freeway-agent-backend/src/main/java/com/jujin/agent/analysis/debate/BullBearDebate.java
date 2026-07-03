@@ -151,6 +151,10 @@ public final class BullBearDebate {
                 KEY.debate_conviction(side, round),
                 NodeOutput.nv(r, KEY.LLM_DEBATE_CONVICTION, "medium")
             );
+            ctx.put(
+                KEY.debate_confidence(side, round),
+                NodeOutput.nv(r, KEY.LLM_DEBATE_CONFIDENCE, "medium")
+            );
             NodeOutput.put(
                 ctx,
                 nodeKey,
@@ -174,7 +178,7 @@ public final class BullBearDebate {
 
     public static String buildAnalystReportContext(FlowContext ctx) {
         var sb = new StringBuilder();
-        String qGate = ctx.<String>getOrDefault(KEY.DATA_QUALITY_SUMMARY, "");
+        String qGate = ctx.<String>getOrDefault(KEY.QUALITY_SUMMARY, "");
         if (!qGate.isBlank()) sb.append(
             "=== 数据质量评估 (低质量报告需降权使用) ===\n"
         )
@@ -209,7 +213,8 @@ public final class BullBearDebate {
             "Output as JSON: {\"role\":\"" +
             stance +
             "\",\"llm_debate_argument\":\"<argument in Chinese>\"," +
-            "\"llm_debate_conviction\":\"high|medium|low\",\"keyEvidence\":[\"e1\",\"e2\"]," +
+            "\"llm_debate_conviction\":\"high|medium|low\"," +
+            "\"llm_debate_confidence\":\"high|medium|low\",\"keyEvidence\":[\"e1\",\"e2\"]," +
             "\"extremeScenario\":\"<worst case for " +
             opposite +
             " thesis>\"," +

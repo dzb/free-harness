@@ -34,39 +34,41 @@ final class DiagnosisCheckpoint {
         var keys = new LinkedHashSet<String>();
         // Setup
         keys.add(KEY.CODE); keys.add(KEY.MARKET); keys.add(KEY.NAME);
-        keys.add("collect_summary"); keys.add("collect_sentiment");
+        keys.add(KEY.summary("collect")); keys.add(KEY.sentiment("collect"));
         // 7 analyst outputs
         for (var a : AnalystRegistry.ALL) {
-            keys.add(a.role() + "_summary");
-            keys.add(a.role() + "_sentiment");
+            keys.add(KEY.summary(a.role()));
+            keys.add(KEY.sentiment(a.role()));
         }
         // Quality gate
-        keys.add(KEY.DATA_QUALITY_SUMMARY);
-        keys.add("quality_gate_summary"); keys.add("quality_gate_sentiment");
+        keys.add(KEY.QUALITY_SUMMARY);
+        keys.add(KEY.summary("quality_gate")); keys.add(KEY.sentiment("quality_gate"));
         keys.add(KEY.QUALITY_FAILURE_COUNT);
         // Manager
-        keys.add("manager_summary"); keys.add("manager_sentiment");
+        keys.add(KEY.summary("manager")); keys.add(KEY.sentiment("manager"));
         keys.add(KEY.THESIS);
-        // Debate (3 rounds × 2 sides × 4 fields)
+        // Debate (3 rounds × 2 sides × argument+conviction+confidence+sentiment+summary)
         for (int r = 0; r < 3; r++) {
             for (var side : new String[]{"bull", "bear"}) {
                 keys.add(KEY.debate_argument(side, r));
+                keys.add(KEY.debate_conviction(side, r));
+                keys.add(KEY.debate_confidence(side, r));
                 keys.add(KEY.debate_sentiment(side, r));
                 keys.add(KEY.debate_summary(side, r));
-                keys.add(KEY.debate_conviction(side, r));
             }
         }
         // Investment plan (detail fields embedded in plan text)
         keys.add(KEY.INVESTMENT_PLAN);
-        keys.add("plan_summary"); keys.add("plan_sentiment");
+        keys.add(KEY.summary("plan")); keys.add(KEY.sentiment("plan"));
         // Trader (detail fields embedded in trading plan text)
-        keys.add(KEY.TRADING_PLAN);
-        keys.add("trader_summary"); keys.add("trader_sentiment");
-        // Risk debate (2 rounds × 3 stances × position+argument+sentiment+summary)
+        keys.add(KEY.TRADER_PLAN);
+        keys.add(KEY.summary("trader")); keys.add(KEY.sentiment("trader"));
+        // Risk debate (2 rounds × 3 stances × argument+position+confidence+sentiment+summary)
         for (int r = 0; r < 2; r++) {
             for (var stance : new String[]{"aggressive", "conservative", "neutral"}) {
                 keys.add(KEY.risk_argument(stance, r));
                 keys.add(KEY.risk_position(stance, r));
+                keys.add(KEY.risk_confidence(stance, r));
                 keys.add(KEY.risk_sentiment(stance, r));
                 keys.add(KEY.risk_summary(stance, r));
             }
@@ -75,7 +77,7 @@ final class DiagnosisCheckpoint {
         keys.add(KEY.PM_DECISION);
         keys.add(KEY.PM_CONFIDENCE);
         keys.add(KEY.PM_REASONING);
-        keys.add("pm_summary"); keys.add("pm_sentiment");
+        keys.add(KEY.summary("pm")); keys.add(KEY.sentiment("pm"));
         keys.add(KEY.PM_POSITION);
         // Risk metrics
         keys.add(KEY.VOLATILITY_METRICS);

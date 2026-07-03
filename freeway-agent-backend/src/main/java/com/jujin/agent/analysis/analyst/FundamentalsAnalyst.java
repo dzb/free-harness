@@ -91,8 +91,8 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
         - Has the business fundamentally changed since the last analysis?
         - What would it take for a competitor to displace them?
 
-        Output as JSON: {"role":"role_fundamentals","sentiment":"bullish|neutral|bearish",
-                "summary":"<3-5 sentence in Chinese, with industry context>",
+        Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish",
+                "llm_summary":"<3-5 sentence in Chinese, with industry context>",
                 "industryOutlook":"扩张|稳定|收缩|不确定",
                 "competitivePosition":"领先|中游|落后|不确定",
                 "valuation":"便宜|合理|偏高|昂贵",
