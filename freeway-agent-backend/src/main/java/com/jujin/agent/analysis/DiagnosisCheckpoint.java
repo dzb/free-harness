@@ -30,6 +30,9 @@ final class DiagnosisCheckpoint {
     /** Keys serialized to checkpoint — strings and numbers only. */
     private static final Set<String> SAVED_KEYS = buildSavedKeys();
 
+    /** Expose for completeness gate — the canonical contract of pipeline outputs. */
+    public static Set<String> savedKeys() { return SAVED_KEYS; }
+
     private static Set<String> buildSavedKeys() {
         var keys = new LinkedHashSet<String>();
         // Setup

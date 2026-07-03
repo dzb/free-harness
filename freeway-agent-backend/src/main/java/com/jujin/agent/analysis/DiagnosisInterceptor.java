@@ -40,6 +40,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         m.put("catalyst", "催化事件探测");
         m.put("neutral_debate", "中立方辩论裁判");
         m.put("observer", "观察员");
+        m.put("completeness", "信息完整性校验");
         m.put("plan", "投资计划");
         m.put("trader", "交易方案");
         m.put("pm", "最终决策");
@@ -70,6 +71,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         }
         m.put("neutral_debate", 72);
         m.put("observer", 73);
+        m.put("completeness", 93);
         m.put("plan", 74);
         m.put("trader", 78);
         p = 82;

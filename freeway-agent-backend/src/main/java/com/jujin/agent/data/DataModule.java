@@ -8,6 +8,7 @@ import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.spi.SourceAdapter;
+import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.extension.Contributions;
@@ -53,6 +54,14 @@ public final class DataModule implements ModuleEx {
         b.bind(UsKLineClient.class).to(UsKLineClient.class);
         b.bind(HkKLineClient.class).to(HkKLineClient.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
+
+        // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates)
+        b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
+            new com.jujin.freeway.flow.FlowDriverDefault(null,
+                Executors.newVirtualThreadPerTaskExecutor()));
+        b.bind(NewsClient.class).to(NewsClient.class);
+        b.bind(FundFlowClient.class).to(FundFlowClient.class);
+        b.bind(XueqiuClient.class).to(XueqiuClient.class);
         b.bind(DataCollector.class).to(c -> new DataCollector(
             c.get(MootdxClient.class), c.get(KlineStore.class),
             new HashSet<>(c.get(WatchlistStore.class).load(Market.CN))));

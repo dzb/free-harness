@@ -76,7 +76,7 @@ public final class BullBearDebate {
         long t0 = System.currentTimeMillis();
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
-        String nodeKey = side + "-" + round;
+        String nodeKey = side + "_" + round;
 
         String stance = side.equals("bull") ? "bullish" : "bearish";
 
@@ -169,10 +169,9 @@ public final class BullBearDebate {
                 System.currentTimeMillis() - t0
             );
         } else {
-            ctx.put(side + "-" + round + "-argument", side + "辩论失败");
-            ctx.put(side + "-" + round + "-sentiment", "neutral");
+            ctx.put(KEY.debate_argument(side, round), side + "辩论失败");
+            ctx.put(KEY.debate_sentiment(side, round), "neutral");
             NodeOutput.put(ctx, nodeKey, side + "辩论失败", "neutral");
-            ctx.put(nodeKey + "_error", side + " debate failed");
         }
     }
 

@@ -60,7 +60,6 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
-        b.bind(NewsClient.class).to(NewsClient.class);
 
         // ═══════════════════════════════════════════════════════
         // Routes — always available (no LLM dependency)
@@ -130,8 +129,6 @@ public final class AnalysisModule implements ModuleEx {
         // LLM-dependent IoC bindings
         // ═══════════════════════════════════════════════════════
 
-        b.bind(FundFlowClient.class).to(FundFlowClient.class);
-
         // Diagnosis pipeline sub-components (field-injected into AnalyseGraph)
         b.bind(MarketAnalyst.class).to(MarketAnalyst.class);
         b.bind(FundamentalsAnalyst.class).to(FundamentalsAnalyst.class);
@@ -148,9 +145,9 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AssumptionExtractor.class).to(AssumptionExtractor.class);
         b.bind(CatalystHunter.class).to(CatalystHunter.class);
         b.bind(QualityGateService.class).to(QualityGateService.class);
+        b.bind(CompletenessGate.class).to(CompletenessGate.class);
 
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
-        b.bind(XueqiuClient.class).to(XueqiuClient.class);
         b.bind(SearchRouter.class).to(c -> new SearchRouter(
             c.get(NewsClient.class), c.get(XueqiuClient.class)));
         b.bind(ChatMemory.class).to(ChatMemory.class);

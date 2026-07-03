@@ -30,6 +30,7 @@ public final class DebateSummarizer {
             String bullConf = ctx.<String>getAs(KEY.debate_confidence("bull", r));
             String bearConf = ctx.<String>getAs(KEY.debate_confidence("bear", r));
 
+            if (r > 0) sb.append("───\n");
             sb.append("R")
                 .append(r + 1)
                 .append(" ");
@@ -38,8 +39,8 @@ public final class DebateSummarizer {
                 .append(bullConf != null ? " conf=" + bullConf : "")
                 .append("): ")
                 .append(firstSentence(bullArg))
-                .append("\n");
-            sb.append("   空方(conv=")
+                .append("\n\n");
+            sb.append("空方(conv=")
                 .append(bearConv != null ? bearConv : "?")
                 .append(bearConf != null ? " conf=" + bearConf : "")
                 .append("): ")
@@ -54,9 +55,10 @@ public final class DebateSummarizer {
         if (!isEnabled()) return rawRisk(ctx, riskRounds);
         var sb = new StringBuilder("=== 风险结论 (压缩) ===\n");
         for (int r = 0; r < riskRounds; r++) {
+            if (r > 0) sb.append("───\n");
             sb.append("R")
                 .append(r + 1)
-                .append(" ");
+                .append("\n");
             for (String stance : new String[] {
                 "aggressive",
                 "conservative",
@@ -67,16 +69,15 @@ public final class DebateSummarizer {
                 );
                 String pos = ctx.<String>getAs(KEY.risk_position(stance, r));
                 String conf = ctx.<String>getAs(KEY.risk_confidence(stance, r));
-                sb.append(label(stance))
+                sb.append("  ")
+                    .append(label(stance))
                     .append("(pos ")
                     .append(pos != null ? pos + "%" : "?")
                     .append(conf != null ? ", conf " + conf : "")
                     .append("): ")
                     .append(firstSentence(arg))
-                    .append(" | ");
+                    .append("\n");
             }
-            sb.setLength(sb.length() - 3); // remove trailing " | "
-            sb.append("\n");
         }
         return sb.toString();
     }

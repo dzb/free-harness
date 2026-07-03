@@ -56,7 +56,6 @@ public final class AnalyseGraph {
     private final DiagnosisMemory memory;
     private final KlineStore klineRepo;
     private final DataFeed dataFeed;
-    private final QuoteService quoteService;
     private final EventBus eventBus;
     @Inject private LlmClient fastLlm;
     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
@@ -79,18 +78,17 @@ public final class AnalyseGraph {
     @Inject private AssumptionExtractor assumptionExtractor;
     @Inject private CatalystHunter catalystHunter;
     @Inject private QualityGateService qualityGateService;
+    @Inject private CompletenessGate completenessGate;
     @Inject private FlowEngine engine;
     private volatile boolean engineReady;
     private volatile Graph cachedGraph;
 
     public AnalyseGraph(@Inject("deep") LlmClient deepLlm,
                         DataFeed dataFeed,
-                        QuoteService quoteService,
                         DiagnosisMemory memory, KlineStore klineRepo,
                         EventBus eventBus) {
         this.deepLlm = deepLlm;
         this.dataFeed = dataFeed;
-        this.quoteService = quoteService;
         this.memory = memory;
         this.klineRepo = klineRepo;
         this.eventBus = eventBus;
@@ -256,6 +254,7 @@ public final class AnalyseGraph {
         idx.register((c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
         idx.register(this::makePlan,               Set.of("core:plan"));
         idx.register(this::trade,                  Set.of("core:trader"));
+        idx.register((c, n) -> completenessGate.check(c), Set.of("core:completeness"));
         idx.register(this::finalDecide,            Set.of("core:pm"));
         idx.register((c, n) -> neutralDebate.evaluate(c, debateRounds), Set.of("core:neutral_debate"));
         idx.register((c, n) -> observer.observe(c, debateRounds),       Set.of("core:observer"));
@@ -500,14 +499,6 @@ public final class AnalyseGraph {
 
             ctx.put(KEY.NAME, name);
             ctx.put(KEY.BARS, bars);
-            try {
-                var q = quoteService.snapshot(code);
-                if (q != null) {
-                    ctx.put(KEY.QUOTE_PE, q.pe() != null ? q.pe().toString() : "");
-                    ctx.put(KEY.QUOTE_PE_TTM, q.peTtm() != null ? q.peTtm().toString() : "");
-                    ctx.put(KEY.QUOTE_PB, q.pb() != null ? q.pb().toString() : "");
-                }
-            } catch (Exception e) { /* non-critical */ }
             final List<? extends KLineBar> fb = bars;
             final int barCount = fb.size();
 

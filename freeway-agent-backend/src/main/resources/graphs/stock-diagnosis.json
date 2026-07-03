@@ -310,6 +310,16 @@
       }
     },
     {
+      "id": "completeness",
+      "type": "activity",
+      "title": "信息完整性校验",
+      "task": "!core:completeness",
+      "meta": {
+        "progress": "93",
+        "phase": "decision"
+      }
+    },
+    {
       "id": "pm",
       "type": "activity",
       "title": "最终决策",
@@ -465,7 +475,7 @@
     },
     {
       "from": "mode_gate_1",
-      "to": "pm",
+      "to": "completeness",
       "title": "light",
       "when": "mode=='light'"
     },
@@ -493,7 +503,7 @@
     },
     {
       "from": "mode_gate_2",
-      "to": "pm",
+      "to": "completeness",
       "title": "medium",
       "when": "mode=='medium'"
     },
@@ -537,6 +547,10 @@
     },
     {
       "from": "risk_neu_1",
+      "to": "completeness"
+    },
+    {
+      "from": "completeness",
       "to": "pm"
     },
     {
