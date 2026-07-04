@@ -278,7 +278,7 @@ public final class AnalyseGraph {
         }
     }
 
-    private Graph buildGraph() {
+    public Graph buildGraph() {
         Graph g = cachedGraph;
         if (g != null) return g;
         try {
@@ -762,7 +762,8 @@ public final class AnalyseGraph {
         String code = ctx.getAs(KEY.CODE);
         LOG.info("PM final decision starting for {}@{}", code, market);
         try {
-            String pmInput = philosophy.toContext() + "\n\n" + buildFinalDecisionInput(ctx);
+            String philCtx = ctx.<String>getOrDefault(KEY.PHILOSOPHY_CTX, philosophy.toContext());
+            String pmInput = philCtx + "\n\n" + buildFinalDecisionInput(ctx);
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
             JsonObject d = deepLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
@@ -829,8 +830,9 @@ public final class AnalyseGraph {
         Market market = ctx.getAs(KEY.MARKET);
         String debate = buildPlanContext(ctx);
         try {
+            String philCtx = ctx.<String>getOrDefault(KEY.PHILOSOPHY_CTX, philosophy.toContext());
             JsonObject plan = deepLlm.chatStructured(
-                DiagnosisPrompts.plan(market), philosophy.toContext() + "\n\n" + debate);
+                DiagnosisPrompts.plan(market), philCtx + "\n\n" + debate);
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeOutput.nv(plan, KEY.LLM_PLAN, "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);

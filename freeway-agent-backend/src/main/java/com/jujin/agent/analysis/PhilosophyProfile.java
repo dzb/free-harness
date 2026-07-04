@@ -62,11 +62,16 @@ public record PhilosophyProfile(
     /** 成长 GARP — Peter Lynch 风格，合理价格买成长 */
     public static final PhilosophyProfile GARP = new PhilosophyProfile(
         "garp", "成长GARP", "彼得·林奇",
-        "寻找 PEG < 1 的成长股。了解你的公司比了解市场更重要。"
-            + "催化剂事件是持仓的理由，估值是买入的价格锚。"
-            + "持有直到故事改变，而不是股价改变。",
-        "优先关注: 催化事件 > 行业前景 > 基本面质量 > 情绪面."
-            + "技术面用于择时。重点寻找被低估的成长故事。",
+        "寻找 PEG < 1 的成长股——用合理的价格买成长。\n"
+            + "核心指标 PEG = 市盈率(PE) ÷ 净利润复合增速(G)。\n"
+            + "- PEG ≤ 0.5: 极度低估，可能是价值陷阱或市场误判\n"
+            + "- PEG 0.5~1.0: 典型GARP标的，估值匹配增长，高性价比\n"
+            + "- PEG 1.0~1.5: 合理偏贵，需催化事件支撑\n"
+            + "- PEG > 1.5: 估值透支成长，泡沫风险大，回避\n"
+            + "- PEG < 0.3 且增速很低(<5%): 属于价值股，不是GARP\n"
+            + "了解你的公司比了解市场更重要。持有直到故事改变，而不是股价改变。",
+        "优先关注: PEG指标 > 催化事件 > 基本面质量 > 行业前景."
+            + "技术面用于择时。财务分析必须输出PEG计算。"  ,
         Map.of(FundamentalsAnalyst.ROLE, 1.3, NewsAnalyst.ROLE, 1.2, SentimentAnalyst.ROLE, 1.1,
             PolicyAnalyst.ROLE, 1.0, MarketAnalyst.ROLE, 0.9, HotMoneyAnalyst.ROLE, 0.8, LockupAnalyst.ROLE, 0.7),
         new RiskProfile(20, 15, 8),

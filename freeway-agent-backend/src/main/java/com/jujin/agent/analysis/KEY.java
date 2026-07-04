@@ -90,7 +90,7 @@ public final class KEY {
     public static final String NEUTRAL_ADVICE = "neutral_advice";
     public static final String NEUTRAL_CONFIDENCE = "neutral_confidence";
 
-    // ── Observer (Munger-style independent review) ──────
+    // ── Observer (Zhuangzi-style philosophical review) ──────
     public static final String OBSERVER_INSIGHT = "observer_insight";
     public static final String OBSERVER_INVERSION = "observer_inversion";
     public static final String OBSERVER_FLAWS = "observer_flaws";

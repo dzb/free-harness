@@ -59,8 +59,18 @@ public final class ResearchManager {
         String philCtx = ctx.<String>getAs(KEY.PHILOSOPHY_CTX);
         if (philCtx != null && !philCtx.isBlank())
             sb.append(philCtx).append("\n\n");
+        // Analyst weighting table — translate role IDs to Chinese labels
+        sb.append("=== 分析师权重 (投资哲学指定) ===\n");
+        sb.append("| 分析维度 | 权重 | 权重含义 |\n");
+        sb.append("|----------|------|----------|\n");
         for (var a : AnalystRegistry.ALL) {
-            sb.append(a.label()).append(":\n")
+            double w = AnalystRegistry.weightFor(a.role(), philCtx);
+            String tier = w >= 1.3 ? "★★★ 核心参考" : w >= 0.9 ? "★★ 正常参考" : "★ 辅助参考";
+            sb.append("| ").append(a.label()).append(" | ").append(String.format("%.1f", w)).append(" | ").append(tier).append(" |\n");
+        }
+        sb.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。\n\n");
+        for (var a : AnalystRegistry.ALL) {
+            sb.append(a.label()).append(" (权重 ").append(String.format("%.1f", AnalystRegistry.weightFor(a.role(), philCtx))).append("):\n")
               .append(NodeOutput.output(ctx, a.role())).append("\n\n");
         }
         return sb.toString();

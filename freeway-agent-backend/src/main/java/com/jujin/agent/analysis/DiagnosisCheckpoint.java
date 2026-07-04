@@ -33,6 +33,23 @@ final class DiagnosisCheckpoint {
     /** Expose for completeness gate — the canonical contract of pipeline outputs. */
     public static Set<String> savedKeys() { return SAVED_KEYS; }
 
+    /** Keys expected before PM (completeness gate runs pre-PM, excludes PM output). */
+    private static final Set<String> PRE_PM_KEYS = buildPrePmKeys();
+
+    public static Set<String> prePmKeys() { return PRE_PM_KEYS; }
+
+    private static Set<String> buildPrePmKeys() {
+        var keys = new LinkedHashSet<>(SAVED_KEYS);
+        // Remove PM output — completeness runs BEFORE finalDecide
+        keys.remove(KEY.PM_DECISION);
+        keys.remove(KEY.PM_CONFIDENCE);
+        keys.remove(KEY.PM_REASONING);
+        keys.remove(KEY.summary("pm"));
+        keys.remove(KEY.sentiment("pm"));
+        keys.remove(KEY.PM_POSITION);
+        return Set.copyOf(keys);
+    }
+
     private static Set<String> buildSavedKeys() {
         var keys = new LinkedHashSet<String>();
         // Setup
@@ -47,6 +64,8 @@ final class DiagnosisCheckpoint {
         keys.add(KEY.QUALITY_SUMMARY);
         keys.add(KEY.summary("quality_gate")); keys.add(KEY.sentiment("quality_gate"));
         keys.add(KEY.QUALITY_FAILURE_COUNT);
+        // Assumptions
+        keys.add(KEY.summary("assumptions")); keys.add(KEY.sentiment("assumptions"));
         // Manager
         keys.add(KEY.summary("manager")); keys.add(KEY.sentiment("manager"));
         keys.add(KEY.THESIS);
@@ -63,6 +82,12 @@ final class DiagnosisCheckpoint {
         // Investment plan (detail fields embedded in plan text)
         keys.add(KEY.INVESTMENT_PLAN);
         keys.add(KEY.summary("plan")); keys.add(KEY.sentiment("plan"));
+        // Catalyst hunter
+        keys.add(KEY.summary("catalyst")); keys.add(KEY.sentiment("catalyst"));
+        // Neutral debate
+        keys.add(KEY.summary("neutral_debate")); keys.add(KEY.sentiment("neutral_debate"));
+        // Observer
+        keys.add(KEY.summary("observer")); keys.add(KEY.sentiment("observer"));
         // Trader (detail fields embedded in trading plan text)
         keys.add(KEY.TRADER_PLAN);
         keys.add(KEY.summary("trader")); keys.add(KEY.sentiment("trader"));

@@ -1,6 +1,6 @@
 <template>
-  <NConfigProvider :theme="darkTheme">
-    <NLayout class="app">
+  <NConfigProvider :theme="currentTheme">
+    <NLayout class="app" :class="{ 'light-mode': isLight }">
       <!-- Header -->
       <NLayoutHeader bordered>
         <div class="hdr">
@@ -12,6 +12,11 @@
               <NTab name="US" :disabled="store.diagLoading">美股</NTab>
               <NTab name="HK" :disabled="store.diagLoading">港股</NTab>
             </NTabs>
+            <span class="hdr-health" v-if="healthTopics.length">
+              <span v-for="t in healthTopics" :key="t.topic" class="health-dot"
+                :class="{ ok: t.ok, fail: !t.ok }"
+                :title="topicLabel(t.topic) + (t.ok ? ' ✓' : ' ✗')"></span>
+            </span>
           </div>
           <NSpace align="center" :size="8">
             <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
@@ -23,6 +28,9 @@
             </NButton>
             <NButton v-if="store.diagLoading" @click="store.cancelDiagnosis()" size="small" type="warning" secondary>
               ✕ 取消
+            </NButton>
+            <NButton @click="toggleTheme" size="small" secondary :title="isLight ? '切暗色' : '切日间'">
+              {{ isLight ? '☀' : '☾' }}
             </NButton>
             <NButton @click="chatMode = !chatMode" :type="chatMode ? 'warning' : 'default'" size="small" secondary>
               {{ chatMode ? '← 返回' : '对话' }}
@@ -36,16 +44,6 @@
               </div>
             </div>
           </NSpace>
-        </div>
-        <!-- Health bar: per-topic source status -->
-        <div class="hdr-health" v-if="healthTopics.length && !store.diagLoading && !store.diagnosis">
-          <span v-for="t in healthTopics" :key="t.topic" class="health-item"
-            :class="{ ok: t.ok, fail: !t.ok }"
-            :title="t.topic + (t.ok ? ' ✓' : ' ✗')">
-            <span class="health-dot" :class="{ ok: t.ok, fail: !t.ok }"></span>
-            {{ topicLabel(t.topic) }}
-          </span>
-          <span v-if="healthError" style="font-size:10px;color:#d03050;margin-left:8px">⚠ {{ healthError }}</span>
         </div>
       </NLayoutHeader>
 
@@ -167,18 +165,14 @@
                   <p class="reason">{{ store.diagnosis.reasoning }}</p>
                 </div>
                 <NCollapse>
-                  <NCollapseItem title="投资计划与交易策略" name="strategy" v-if="store.diagnosis.investmentPlan || store.diagnosis.tradingPlan">
-                    <div v-if="store.diagnosis.investmentPlan" style="margin-bottom:12px">
-                      <div style="font-size:14px;color:#888;margin-bottom:4px">━━ 投资计划 ━━</div>
-                      <pre class="debate">{{ store.diagnosis.investmentPlan }}</pre>
-                    </div>
-                    <div v-if="store.diagnosis.tradingPlan">
-                      <div style="font-size:14px;color:#888;margin-bottom:4px">━━ 交易方案 ━━</div>
-                      <pre class="debate">{{ store.diagnosis.tradingPlan }}</pre>
-                    </div>
-                  </NCollapseItem>
                   <NCollapseItem title="风险辩论" name="risk" v-if="store.diagnosis.riskDebateSummary">
                     <pre class="debate">{{ store.diagnosis.riskDebateSummary }}</pre>
+                  </NCollapseItem>
+                  <NCollapseItem title="交易方案" name="trader" v-if="store.diagnosis.tradingPlan">
+                    <pre class="debate">{{ store.diagnosis.tradingPlan }}</pre>
+                  </NCollapseItem>
+                  <NCollapseItem title="投资计划" name="plan" v-if="store.diagnosis.investmentPlan">
+                    <pre class="debate">{{ store.diagnosis.investmentPlan }}</pre>
                   </NCollapseItem>
                   <NCollapseItem title="多轮辩论" name="d">
                     <pre class="debate">{{ store.diagnosis.debateSummary }}</pre>
@@ -290,7 +284,7 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
-import { darkTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
+import { darkTheme, lightTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
   NCollapseItem, NTabs, NTab, NEmpty, NSelect, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
@@ -380,36 +374,48 @@ const stageGroups = computed(() => {
     return { label, type, stages: items, doneCount }
   }
 
-  // Classify each stage by its label — pick the FIRST matching group
+  // Classify each stage by its label — order matches DAG execution
   const collect: any[] = []; const analysts: any[] = []; const quality: any[] = []
-  const manager: any[] = []; const debate: any[] = []; const planTrader: any[] = []
-  const risk: any[] = []; const pm: any[] = []; const synth: any[] = []; const rest: any[] = []
+  const assumptions: any[] = []; const manager: any[] = []; const catalyst: any[] = []
+  const debate: any[] = []; const plan: any[] = []; const trader: any[] = []
+  const risk: any[] = []; const neutral: any[] = []; const observer: any[] = []
+  const completeness: any[] = []; const pm: any[] = []; const rest: any[] = []
 
   for (const s of all) {
     const L = s.label || ''
     if (L.includes('采集'))             collect.push(s)
     else if (L.match(/技术|基本面|情绪|新闻|政策|解禁|游资/)) analysts.push(s)
     else if (L.includes('质量'))        quality.push(s)
+    else if (L.includes('假设'))        assumptions.push(s)
     else if (L.includes('研报'))        manager.push(s)
-    else if (L.includes('假设') || L.includes('催化') || L.includes('中立') || L.includes('观察')) synth.push(s)
+    else if (L.includes('催化'))        catalyst.push(s)
     else if (L.match(/多方|空方/))      debate.push(s)
-    else if (L.match(/投资计划|交易方案/)) planTrader.push(s)
-    else if (L.match(/激进|保守|中性/))  risk.push(s)
+    else if (L.includes('投资计划'))    plan.push(s)
+    else if (L.includes('交易方案'))    trader.push(s)
+    else if (L.match(/激进|保守|中性/) && L.includes('风险')) risk.push(s)
+    else if (L.includes('中立'))        neutral.push(s)
+    else if (L.includes('观察'))        observer.push(s)
+    else if (L.includes('完整性'))      completeness.push(s)
     else if (L.includes('决策'))        pm.push(s)
     else                                rest.push(s)
   }
 
   const groups: any[] = []
-  if (collect.length)   groups.push(makeGroup('数据采集', 'single', collect))
-  if (analysts.length)  groups.push(makeGroup('分析师 (' + analysts.length + ')', 'parallel', analysts))
-  if (quality.length)   groups.push(makeGroup('数据质量', 'single', quality))
-  if (synth.length)     groups.push(makeGroup('综合评估 (' + synth.length + ')', 'sequence', synth))
-  if (manager.length)   groups.push(makeGroup('研报综合', 'single', manager))
-  if (debate.length)    groups.push(makeGroup('多轮辩论', 'sequence', debate))
-  if (planTrader.length) groups.push(makeGroup('策略执行', 'single', planTrader))
-  if (risk.length)      groups.push(makeGroup('风险辩论', 'sequence', risk))
-  if (pm.length)        groups.push(makeGroup('最终决策', 'single', pm))
-  if (rest.length)      groups.push(makeGroup('其他', 'sequence', rest))
+  if (collect.length)     groups.push(makeGroup('数据采集', 'single', collect))
+  if (analysts.length)    groups.push(makeGroup('分析师 (' + analysts.length + ')', 'parallel', analysts))
+  if (quality.length)     groups.push(makeGroup('数据质量', 'single', quality))
+  if (manager.length)     groups.push(makeGroup('研报综合', 'single', manager))
+  if (assumptions.length) groups.push(makeGroup('关键假设', 'single', assumptions))
+  if (debate.length)      groups.push(makeGroup('多轮辩论', 'sequence', debate))
+  // neutral_debate + observer run in parallel after debates, before plan/trader
+  if (neutral.length || observer.length) groups.push(makeGroup(
+    '独立评估 (' + (neutral.length + observer.length) + ')', 'parallel', [...neutral, ...observer]))
+  if (catalyst.length)    groups.push(makeGroup('催化探测', 'single', catalyst))
+  if (plan.length || trader.length) groups.push(makeGroup('策略执行', 'single', [...plan, ...trader]))
+  if (risk.length)        groups.push(makeGroup('风险辩论', 'sequence', risk))
+  if (completeness.length)   groups.push(makeGroup('信息完整性', 'single', completeness))
+  if (pm.length)             groups.push(makeGroup('最终决策', 'single', pm))
+  if (rest.length)        groups.push(makeGroup('其他', 'sequence', rest))
   return groups
 })
 
@@ -422,8 +428,8 @@ const mktTagType = computed(() =>
 
 // ── Quote columns (wider columns for more data) ──────
 const delCol = { title: '', key: '_del', width: 22, render: (r: any) =>
-  h('span', { style: 'cursor:pointer;color:#d03050;font-size:12px;opacity:0.6',
-    onClick: (e: Event) => { e.stopPropagation(); store.removeFromWatchlist(store.activeMarket, r.code||r.ticker) } }, '✕') }
+  h('span', { style: 'cursor:pointer;color:#d03050;font-size:13px',
+    onClick: (e: Event) => { e.stopPropagation(); store.removeFromWatchlist(store.activeMarket, r.code||r.ticker) } }, '×') }
 
 const quoteColumns = computed<DataTableColumns>(() => {
   if (store.activeMarket === 'US') return [
@@ -701,7 +707,9 @@ async function fetchHealth() {
   try {
     const r = await fetch('/api/datafeed')
     const data = await r.json()
-    healthTopics.value = Object.entries(data.topics || {}).map(([k,v]) => ({ topic: k, ok: !!v }))
+    healthTopics.value = Object.entries(data.topics || {})
+      .filter(([k,_]) => k !== 'empty')
+      .map(([k,v]) => ({ topic: k, ok: !!v }))
     healthError.value = ''
   } catch (e: any) { healthError.value = e.message || 'unreachable' }
 }
@@ -710,6 +718,39 @@ onMounted(() => { store.fetchQuotes('CN'); store.connectEvents(); fetchHealth() 
 
 function refresh() { store.fetchQuotes() }
 function collect() { store.collectData().then((r: any) => alert('采集: ' + r.collected + ' 条')) }
+
+// ── Theme toggle ──────────────────────────────────────
+const isLight = ref(false)
+const warmLight = {
+  common: {
+    primaryColor: '#D4850A',
+    primaryColorHover: '#E8963E',
+    primaryColorPressed: '#B8730A',
+    primaryColorSuppl: '#F0C060',
+    infoColor: '#D4A24E',
+    successColor: '#7A9D54',
+    warningColor: '#D4850A',
+    errorColor: '#C0503C',
+    bodyColor: '#FFF8F2',
+    cardColor: '#FFFFFF',
+    popoverColor: '#FFFFFF',
+    inputColor: '#FFFBF7',
+    modalColor: '#FFFFFF',
+    tableColor: '#FFFDF9',
+    textColor1: '#3D2B14',
+    textColor2: '#5C4220',
+    textColor3: '#8B7355',
+    borderColor: '#333333',
+    dividerColor: '#F0E0D0',
+    closeColor: '#8B7355',
+    closeColorHover: '#5C4220',
+  },
+}
+const currentTheme = computed(() => isLight.value
+  ? Object.assign({}, lightTheme, warmLight)
+  : darkTheme)
+
+function toggleTheme() { isLight.value = !isLight.value }
 </script>
 
 <style>
@@ -722,8 +763,8 @@ body { margin: 0; background: #101014; color: #ccc; }
 .hdr h2 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; }
 .hdr-tabs { margin-left: 8px; }
 .card-hdr { display: flex; align-items: center; justify-content: space-between; width: 100%; }
-.hdr-health { display: flex; align-items: center; padding: 2px 16px; border-top: 1px solid #151525; }
-.health-dot { width: 6px; height: 6px; border-radius: 50%; margin-right: 2px; }
+.hdr-health { display: inline-flex; align-items: center; gap: 6px; margin-left: 24px; }
+.health-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; flex-shrink: 0; }
 .health-dot.ok { background: #18a058; }
 .health-dot.fail { background: #d03050; }
 .health-item { display: inline-flex; align-items: center; font-size: 10px; margin: 0 3px; }
@@ -735,9 +776,9 @@ body { margin: 0; background: #101014; color: #ccc; }
 .right-panel { min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .card-full { height: 100%; }
 .card-full .n-card__content { padding: 0; }
-.card-full .n-data-table { font-size: 13px; table-layout: fixed; width: 100%; }
-.card-full .n-data-table-th { padding: 4px 6px !important; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.card-full .n-data-table-td { padding: 3px 6px !important; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-full .n-data-table { font-size: 14px; table-layout: fixed; width: 100%; }
+.card-full .n-data-table-th { padding: 5px 8px !important; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.card-full .n-data-table-td { padding: 4px 8px !important; line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── Notifications ──────────────────────── */
 .notif-stack { position: fixed; bottom: 12px; right: 12px; z-index: 9999; display: flex; flex-direction: column; gap: 4px; max-width: 320px; }
@@ -750,7 +791,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 
 /* ── Diagnosis ──────────────────────────── */
 .diag-header { display: flex; align-items: center; gap: 8px; }
-.diag-title { font-size: 14px; font-weight: 600; flex: 1; }
+.diag-title { font-size: 15px; font-weight: 600; flex: 1; }
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
 .dbox { padding: 10px 16px; border-radius: 10px; text-align: center; min-width: 80px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
@@ -758,25 +799,25 @@ body { margin: 0; background: #101014; color: #ccc; }
 .dbox.HOLD { background: #88888818; border: 1px solid #88888840; }
 .dbox.UNDERWEIGHT { background: #ff980018; border: 1px solid #ff980040; }
 .dbox.SELL { background: #26a69a18; border: 1px solid #26a69a40; }
-.dl { font-size: 22px; font-weight: 700; }
+.dl { font-size: 24px; font-weight: 700; }
 .BUY .dl { color: #ef5350; }
 .OVERWEIGHT .dl { color: #f0a020; }
 .HOLD .dl { color: #888; }
 .UNDERWEIGHT .dl { color: #ff9800; }
 .SELL .dl { color: #26a69a; }
-.dc { font-size: 12px; color: #888; margin-top: 2px; }
-.reason { margin: 0; line-height: 1.7; font-size: 13px; color: #bbb; flex: 1; }
+.dc { font-size: 13px; color: #888; margin-top: 2px; }
+.reason { margin: 0; line-height: 1.7; font-size: 14px; color: #bbb; flex: 1; }
 
 .analyst-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
-.analyst-summary { font-size: 13px; line-height: 1.5; color: #bbb; }
-.debate { font-size: 13px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
+.analyst-summary { font-size: 15px; line-height: 1.5; color: #bbb; }
+.debate { font-size: 15px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
 
 /* ── Progress timeline ─────────────────── */
 .progress-timeline { display: flex; flex-direction: column; gap: 0; }
 .phase-group { border-left: 2px solid #2a2a3e; padding-left: 14px; margin-bottom: 10px; }
-.phase-label { font-size: 12px; color: #888; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
+.phase-label { font-size: 13px; color: #888; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
 .phase-nodes { display: flex; flex-direction: column; gap: 4px; }
-.phase-node { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+.phase-node { display: flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
 .phase-node .node-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
   border: 2px solid #444; background: transparent; }
 .phase-node.done .node-dot { background: #26a69a; border-color: #26a69a; }
@@ -826,6 +867,35 @@ body { margin: 0; background: #101014; color: #ccc; }
 .reflection-body { margin-top: 6px; padding: 8px; background: #151525; border-radius: 6px; max-height: 200px; overflow-y: auto; }
 .reflection-text { font-size: 13px; white-space: pre-wrap; margin: 0; color: #aaa; line-height: 1.6; }
 .reflection-pending { font-size: 12px; color: #888; margin-top: 6px; display: flex; align-items: center; gap: 8px; }
+
+/* ── Light mode overrides (warm amber palette) ────────── */
+.light-mode .health-dot.fail { background: #C03020; }
+.light-mode .health-dot.ok { background: #3A8D34; }
+.light-mode .main-grid { height: calc(100vh - 52px); }
+.light-mode .notif-item { background: #FFF8F2; border: 2px solid #222; color: #111; font-weight: 500; }
+.light-mode .notif-item.notif-warn { border-color: #C03020; background: #C0503C10; color: #801010; }
+.light-mode .notif-item.notif-ok { border-color: #5A8D34; background: #7A9D5410; color: #3A5D14; }
+.light-mode :deep(.row-selected td) { background: #F0C06020 !important; }
+.light-mode .dbox { border-width: 2px; }
+.light-mode .dbox.BUY { background: #C0503C10; border: 2px solid #C0503C; }
+.light-mode .dbox.OVERWEIGHT { background: #D4850A10; border: 2px solid #D4850A; }
+.light-mode .dbox.HOLD { background: #8B735510; border: 2px solid #8B7355; }
+.light-mode .dbox.UNDERWEIGHT { background: #D4A24E10; border: 2px solid #D4A24E; }
+.light-mode .dbox.SELL { background: #7A9D5410; border: 2px solid #7A9D54; }
+.light-mode .reason { color: #111; }
+.light-mode .analyst-summary { color: #111; }
+.light-mode .debate { color: #1a1a1a; }
+.light-mode .phase-group { border-left: 3px solid #222; }
+.light-mode .phase-label { color: #333; font-weight: 700; }
+.light-mode .phase-node .node-dot { border: 2px solid #555; }
+.light-mode .phase-node .node-label { color: #111; }
+.light-mode .phase-node.done .node-label { color: #000; }
+.light-mode .phase-node .node-summary { color: #222; }
+.light-mode .reflection-body { border: 2px solid #333; }
+.light-mode .reflection-text { color: #111; }
+.light-mode { --n-card-border: 2px solid #555; }
+.light-mode .reflection-body { background: #FFF8F2; }
+.light-mode .reflection-text { color: #5C4220; }
 
 @media print {
   .no-print { display: none !important; }

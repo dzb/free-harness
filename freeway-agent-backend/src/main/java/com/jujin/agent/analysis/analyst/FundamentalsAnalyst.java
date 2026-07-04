@@ -58,7 +58,7 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
     protected String preSearchQuery1() { return "行业趋势 竞争格局 财报"; }
 
     @Override
-    protected String preSearchQuery2() { return "盈利预测 估值 营收增长"; }
+    protected String preSearchQuery2() { return "盈利预测 EPS增速 PEG 营收增长"; }
 
     @Override
     protected String prompt(Market m) {
@@ -83,6 +83,10 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
         - PE relative to historical range and industry average
         - PB relative to net asset value, ROE trend trajectory
         - Market cap and liquidity (in %s)
+        - **PEG (Price/Earnings to Growth) — THE KEY GARP METRIC**:
+          PEG = 市盈率(PE) ÷ 净利润复合增速(G)
+          从历史EPS数据估算近3年净利润CAGR作为G，用当前PE计算PEG。
+          PEG ≤ 1: GARP标的   PEG 1~1.5: 偏贵   PEG > 1.5: 泡沫   PEG < 0.3且低增速: 价值股
         - Growth outlook — revenue/profit growth trajectory, earnings quality
         - Financial health — debt level, cash position, operating cash flow
 
@@ -92,11 +96,12 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
         - What would it take for a competitor to displace them?
 
         Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish",
-                "llm_summary":"<3-5 sentence in Chinese, with industry context>",
+                "llm_summary":"<3-5 sentence in Chinese, with industry context and PEG数值>",
                 "industryOutlook":"扩张|稳定|收缩|不确定",
                 "competitivePosition":"领先|中游|落后|不确定",
                 "valuation":"便宜|合理|偏高|昂贵",
                 "financialHealth":"健康|一般|担忧",
+                "peg":<numeric PEG value, or null if cannot compute>,"
                 "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足",
                 "moatWidth":"加宽|稳定|收窄|不确定"}
         """.formatted(label, currency);

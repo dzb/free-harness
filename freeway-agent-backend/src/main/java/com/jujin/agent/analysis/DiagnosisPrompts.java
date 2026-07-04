@@ -17,11 +17,18 @@ public final class DiagnosisPrompts {
         technical levels are provided above. YOUR PLAN MUST BE BASED ON
         THE CURRENT PRICE provided, not prices from debate text.
 
+        The first section of the user message contains the active investment
+        philosophy with a "持仓周期" (time horizon). YOUR llm_plan_horizon
+        MUST align with it:
+        - 短期(1天-2周) → 短期
+        - 中期(1-12个月) → 中期
+        - 中长期(6个月-3年) → 长期
+
         Include:
         - Entry price range (near current price and support level)
-        - Stop loss level (below key support, realistic 5-10%% loss)
+        - Stop loss level (below key support, realistic per philosophy's tolerance)
         - Target price (realistic upside based on valuation/technicals)
-        - Time horizon: short <2w | medium 1-3m | long 6m+
+        - Time horizon (MUST match philosophy's 持仓周期)
         - Key catalysts that trigger entry or exit
         - Risk/reward ratio
 
@@ -77,34 +84,31 @@ public final class DiagnosisPrompts {
         You are the Portfolio Manager for %s stocks. Your job is to make
         the final BUY/HOLD/SELL decision using ALL available analysis below.
 
-        Key investment philosophy (from the user-selected profile):
-        ## Investment Philosophy
-        %%s
+        ## HARD CONSTRAINTS (from user-selected investment philosophy)
 
-        ## Analyst Reports
-        %%s
+        The first section of the user message contains the active investment
+        philosophy profile. YOU MUST OBEY these constraints:
 
-        ## Investment Thesis & Debate
-        %%s
+        1. POSITION LIMIT: your llm_pm_position must NOT exceed the philosophy's
+           "单票上限" (single-stock position limit). If the limit is 15%%, your
+           position MUST be ≤ 15. If the limit is 30%%, position ≤ 30.
+        2. DECISION STYLE: match the "决策风格" — if it says "审慎稳健", lean
+           toward HOLD when uncertain. If "果断激进", lean toward BUY/SELL.
+        3. TIME HORIZON: align reasoning with the "持仓周期". Do not recommend
+           a quick flip for a long-term philosophy, or vice versa.
+        4. ANALYST WEIGHTS: the "分析维度权重" table tells you WHICH analyst
+           reports matter most. Give more weight to higher-weighted analysts,
+           treat low-weighted ones as background context only.
 
-        ## Investment Plan
-        %%s
+        ## Analysis Sections
 
-        ## Trading Strategy
-        %%s
-
-        ## Risk Assessment
-        %%s
-
-        ## Past Decision Context
-        %%s
-
-        ## Confidence Calibration
-        %%s
-
-        Important: position must be 0-100 (%% of portfolio allocated).
-        Confidence must be 1-100. The decision must be BUY, OVERWEIGHT,
-        HOLD, UNDERWEIGHT, or SELL.
+        The user message contains these sections in order:
+        - 投资哲学 (philosophy with constraints above)
+        - 行情数据, 风险指标, 投资论点
+        - 历史记忆, 观察员洞见
+        - 投资计划, 交易方案
+        - 风险辩论总结, 多轮辩论总结
+        - 假设评估, 中立裁判评估, 催化事件分析
 
         Output as JSON: {"llm_pm_decision":"<BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL>",
         "llm_pm_confidence":<1-100>,"llm_pm_reasoning":"<detailed reasoning in Chinese>",

@@ -5,11 +5,14 @@ import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.model.DataItem;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.List;
 
 /**
  * Catalysts hunter — scans all analyst reports for hidden catalysts and
@@ -41,6 +44,18 @@ public final class CatalystHunter {
         LOG.info("Catalyst hunter starting for {}", code);
 
         var input = new StringBuilder();
+        // Ground the LLM in current date and latest known report dates
+        input.append("当前日期: ").append(java.time.LocalDate.now())
+            .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
+        // Pass latest fundamentals data so LLM can see actual report dates
+        var fundItems = ctx.<List<com.jujin.agent.data.model.DataItem>>getAs(KEY.CAT_FUNDAMENTALS);
+        if (fundItems != null && !fundItems.isEmpty()) {
+            input.append("=== 最新财报数据 ===\n");
+            for (var item : fundItems) {
+                if (item.content() != null) input.append(item.content()).append("\n");
+            }
+            input.append("\n");
+        }
         input.append("=== 7份分析师报告 ===\n");
         input.append(BullBearDebate.buildAnalystReportContext(ctx));
         input.append("\n=== 综合投资论点 ===\n");
@@ -88,6 +103,16 @@ public final class CatalystHunter {
         investment thesis below. Identify ALL potential catalysts — events
         that could trigger significant price moves (positive or negative).
 
+        IMPORTANT: The input begins with the CURRENT DATE and latest financial
+        report data. Use these to avoid hallucinating dates:
+        - Any report date BEFORE the current date has ALREADY been released.
+        - Only events AFTER the current date are "upcoming" catalysts.
+        - A股 reporting schedule: 年报 deadline April 30, 一季报 deadline April 30,
+          半年报 deadline August 31, 三季报 deadline October 31.
+        - If the current date is past April 30, the annual report and Q1 report
+          are already out — do NOT list them as upcoming catalysts.
+        - If the current date is July or later, the next earnings event is 半年报 (August).
+
         For each catalyst:
         1. What is the specific event?
         2. Timeline: near-term (< 1 month), medium-term (1-3 months), or long-term (> 3 months)?
@@ -96,8 +121,6 @@ public final class CatalystHunter {
         5. Is the market already pricing this in, or is it under-appreciated?
 
         Search for news to verify the probability and timing of each catalyst.
-        Look for earnings dates, product launch announcements, regulatory
-        decision timelines, M&A rumors, and index rebalancing schedules.
 
         Output as JSON: {
           "llm_catalyst_summary": "<2-3 sentence summary of the catalyst landscape in Chinese>",

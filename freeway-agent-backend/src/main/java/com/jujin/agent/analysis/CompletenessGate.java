@@ -24,7 +24,7 @@ public final class CompletenessGate {
 
     public void check(FlowContext ctx) {
         String code = ctx.getAs(KEY.CODE);
-        Set<String> expected = DiagnosisCheckpoint.savedKeys();
+        Set<String> expected = DiagnosisCheckpoint.prePmKeys();
         List<String> missing = new ArrayList<>();
 
         for (String key : expected) {
@@ -47,6 +47,7 @@ public final class CompletenessGate {
         if (!missing.isEmpty()) {
             LOG.warn("[{}] 管线信息缺失 {}/{}: {}", code, missing.size(),
                 expected.size(), missing);
+            LOG.info("[{}] MISSING KEYS: {}", code, missing);
         } else {
             LOG.info("[{}] 管线信息完整 {}/{}", code, present, expected.size());
         }
