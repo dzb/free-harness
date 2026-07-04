@@ -72,7 +72,7 @@
                 </div>
               </template>
               <NDataTable :columns="quoteColumns" :data="store.quotes" :loading="store.loading"
-                size="small" :row-props="rp" :max-height="'calc(100vh - 160px)'"
+                size="small" :row-props="rp"
                 :row-class-name="rowCls" />
             </NCard>
           </div>
@@ -761,8 +761,10 @@ function toggleTheme() { isLight.value = !isLight.value }
 </script>
 
 <style>
+html, body { height: 100%; overflow: hidden; }
 body { margin: 0; background: #101014; color: #ccc; }
-.app { min-height: 100vh; }
+.app { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+.app .n-layout-content { flex: 1; overflow: hidden; }
 
 /* ── Header ─────────────────────────────── */
 .hdr { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; height: 52px; }
@@ -778,11 +780,12 @@ body { margin: 0; background: #101014; color: #ccc; }
 .health-item.ok { color: #18a058; }
 .health-item.fail { color: #d03050; }
 /* ── Main grid: wider left panel ────────── */
-.main-grid { display: grid; grid-template-columns: minmax(360px, 0.85fr) minmax(420px, 1.5fr); gap: 8px; padding: 8px; height: calc(100vh - 52px); }
-.left-panel { min-width: 0; overflow: hidden; }
+.main-grid { display: grid; grid-template-columns: minmax(360px, 0.85fr) minmax(420px, 1.5fr); gap: 8px; padding: 8px; height: 100%; }
+.left-panel { min-width: 0; overflow-y: auto; }
 .right-panel { min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.card-full { height: 100%; }
-.card-full .n-card__content { padding: 0; }
+.card-full { height: 100%; display: flex; flex-direction: column; }
+.card-full .n-card__content { flex: 1; overflow: auto; }
+.card-full .n-card__content { padding: 0; flex: 1; overflow: auto; }
 .card-full .n-data-table { font-size: 14px; table-layout: fixed; width: 100%; }
 .card-full .n-data-table-th { padding: 5px 8px !important; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .card-full .n-data-table-td { padding: 4px 8px !important; line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -878,7 +881,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 /* ── Light mode overrides (warm amber palette) ────────── */
 .light-mode .health-dot.fail { background: #C03020; }
 .light-mode .health-dot.ok { background: #3A8D34; }
-.light-mode .main-grid { height: calc(100vh - 52px); }
+.light-mode .main-grid { height: 100%; }
 .light-mode .notif-item { background: #FFF8F2; border: 2px solid #222; color: #111; font-weight: 500; }
 .light-mode .notif-item.notif-warn { border-color: #C03020; background: #C0503C10; color: #801010; }
 .light-mode .notif-item.notif-ok { border-color: #5A8D34; background: #7A9D5410; color: #3A5D14; }

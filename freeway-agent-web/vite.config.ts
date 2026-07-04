@@ -3,7 +3,14 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
-  server: { port: 3000, proxy: { '/api': 'http://localhost:8080' } },
+  server: {
+    port: 3000,
+    proxy: { '/api': 'http://localhost:8080' },
+    warmup: { clientFiles: ['./src/main.ts', './src/App.vue', './src/stores/market.ts'] },
+  },
+  optimizeDeps: {
+    include: ['vue', 'pinia', 'naive-ui', 'lightweight-charts'],
+  },
   build: {
     rollupOptions: {
       output: {
