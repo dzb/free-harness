@@ -14,7 +14,6 @@ import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.data.indicator.RiskMetrics;
 import com.jujin.agent.data.indicator.TechnicalSummary;
-import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -518,31 +517,21 @@ public final class AnalyseGraph {
             final List<? extends KLineBar> fb = bars;
             final int barCount = fb.size();
 
-            // Phase 2: parallel compute indicators + fetch all data topics
-            try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
-                var metricsF = exec.submit(() -> {
-                    computeIndicators(ctx, fb, code);
-                    // Freshness check (independent of DataFeed)
-                    if (!fb.isEmpty()) {
-                        var lastDate = fb.get(barCount - 1).date();
-                        if (lastDate.isBefore(LocalDate.now().minusDays(1))) {
-                            LOG.warn("K-line data is stale: latest={}, today={}", lastDate, LocalDate.now());
-                            if (eventBus != null)
-                                eventBus.publish(new AgentEvent.FreshnessAlert(code, lastDate.toString()));
-                        }
-                    }
-                    return null;
-                });
-                var dataF = exec.submit(() -> fetchAllTopics(code, market, btDate, ctx));
-                metricsF.get();
-                var allItems = dataF.get();
-                ctx.put(KEY.DATA_ITEMS, allItems);
-                this.lastDataItems = allItems;
-                NodeOutput.put(ctx, "collect", name + " | K线: " + barCount + " 条", "neutral");
-                long elapsed = System.currentTimeMillis() - t0;
-                LOG.info("Data collection done for {}@{} ({} items, {} ms)", code, market,
-                    allItems != null ? allItems.size() : 0, elapsed);
+            // Phase 2: compute indicators (analysts pull data on-demand via DataSession)
+            computeIndicators(ctx, fb, code);
+            // Freshness check
+            if (!fb.isEmpty()) {
+                var lastDate = fb.get(barCount - 1).date();
+                if (lastDate.isBefore(LocalDate.now().minusDays(1))) {
+                    LOG.warn("K-line data is stale: latest={}, today={}", lastDate, LocalDate.now());
+                    if (eventBus != null)
+                        eventBus.publish(new AgentEvent.FreshnessAlert(code, lastDate.toString()));
+                }
             }
+            NodeOutput.put(ctx, "collect", name + " | K线: " + barCount + " 条", "neutral");
+            long elapsed = System.currentTimeMillis() - t0;
+            LOG.info("Data collection done for {}@{} (K-line: {} bars, {} ms)", code, market,
+                barCount, elapsed);
 
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
@@ -577,45 +566,6 @@ public final class AnalyseGraph {
         var ws = TechnicalSummary.computeWeekly(bars);
         if (ws != null) ctx.put(KEY.WEEKLY_SUMMARY, ws);
     }
-
-    /** Fetch all topics, normalize, pre-categorize. TTL cache per stock (5 min). */
-    private List<DataItem> fetchAllTopics(String code, Market market, LocalDate btDate, FlowContext ctx) {
-        List<DataItem> items;
-        var byCategory = new EnumMap<DataCategory, List<DataItem>>(DataCategory.class);
-        for (var cat : DataCategory.values()) byCategory.put(cat, new ArrayList<>());
-
-        String ck = code + "|" + market + "|" + (btDate != null ? btDate : "");
-        long now = System.currentTimeMillis();
-        if (topicCache != null && now - topicCacheTime < 300_000 && ck.equals(topicCacheKey)) {
-            items = new ArrayList<>(topicCache);
-            for (var item : items) byCategory.get(item.category()).add(item);
-        } else {
-            items = new ArrayList<>();
-            for (var topic : DataTopic.values()) {
-                try {
-                    var normalized = btDate != null
-                        ? dataFeed.collect(topic, code, market, btDate)
-                        : dataFeed.collect(topic, code, market);
-                    if (normalized != null) {
-                        items.add(normalized);
-                        byCategory.get(normalized.category()).add(normalized);
-                    }
-                } catch (Exception e) {
-                    LOG.debug("DataFeed collect failed for {} {}: {}", topic, code, e.getMessage());
-                }
-            }
-            topicCache = items;
-            topicCacheTime = now;
-            topicCacheKey = ck;
-        }
-
-        for (var cat : DataCategory.values())
-            ctx.put("cat_" + cat.name().toLowerCase(), List.copyOf(byCategory.get(cat)));
-        return items;
-    }
-    private volatile List<DataItem> topicCache;
-    private volatile long topicCacheTime;
-    private volatile String topicCacheKey;
 
     // ═══════════════════════════════════════════════════════════════
     // Quality Gate (P0)
