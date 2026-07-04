@@ -62,8 +62,8 @@ public final class LocalDataStore {
     // Search cache (TTL-based, cross-diagnosis)
     // ═══════════════════════════════════════════════════════════════
 
-    /** Search result cached for 10 minutes — short enough to stay fresh, long enough to dedupe. */
-    private static final Duration SEARCH_CACHE_TTL = Duration.ofMinutes(10);
+    /** Search result cached for 5 minutes — matches old topicCache behavior, covers reruns. */
+    private static final Duration SEARCH_CACHE_TTL = Duration.ofMinutes(5);
 
     private record SearchEntry(String result, Instant expiresAt) {}
     private final ConcurrentHashMap<String, SearchEntry> searchCache = new ConcurrentHashMap<>();
