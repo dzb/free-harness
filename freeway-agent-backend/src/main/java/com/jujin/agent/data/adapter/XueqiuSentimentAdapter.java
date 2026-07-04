@@ -34,6 +34,6 @@ public final class XueqiuSentimentAdapter implements SourceAdapter {
         var posts = client.search(query);
         if (posts.isEmpty()) return List.of();
         return List.of(new DataItem(DataCategory.SENTIMENT, "xueqiu", "xueqiu", 7,
-            Instant.now(), XueqiuClient.formatPosts(posts)));
+            Instant.now(), code, XueqiuClient.formatPosts(posts)));
     }
 }

@@ -37,6 +37,6 @@ public final class DbKLineAdapter implements SourceAdapter {
         if (bars.isEmpty()) return List.of();
         var content = DataUtils.formatKlineBars(bars, "日K线", "本地存储", 60);
         return List.of(new DataItem(DataCategory.MARKET, "kline", "db-kline", 8,
-            Instant.now(), content));
+            Instant.now(), code, content));
     }
 }

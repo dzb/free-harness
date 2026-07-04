@@ -29,7 +29,7 @@ public final class TencentQuoteAdapter implements SourceAdapter {
         var q = client.fetchOne(code, market);
         if (q == null || q.curPrice() == null) return List.of();
         return List.of(new DataItem(DataCategory.MARKET, "quote", "tencent", 9,
-            Instant.now(), format(q)));
+            Instant.now(), code, format(q)));
     }
 
     private static String format(GlobalQuote q) {

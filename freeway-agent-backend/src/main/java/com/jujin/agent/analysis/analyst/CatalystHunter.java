@@ -41,15 +41,18 @@ public final class CatalystHunter {
 
     public void hunt(FlowContext ctx) {
         String code = ctx.getAs(KEY.CODE);
+        String name = ctx.getAs(KEY.NAME);
         LOG.info("Catalyst hunter starting for {}", code);
 
         var input = new StringBuilder();
+        input.append(BaseAnalyst.anchor(name, code));
         // Ground the LLM in current date and latest known report dates
         input.append("当前日期: ").append(java.time.LocalDate.now())
             .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
         // Pass latest fundamentals data so LLM can see actual report dates
-        var fundItems = ctx.<List<com.jujin.agent.data.model.DataItem>>getAs(KEY.CAT_FUNDAMENTALS);
-        if (fundItems != null && !fundItems.isEmpty()) {
+        var fundItems = BaseAnalyst.filterByCode(
+            ctx.<List<com.jujin.agent.data.model.DataItem>>getAs(KEY.CAT_FUNDAMENTALS), code);
+        if (!fundItems.isEmpty()) {
             input.append("=== 最新财报数据 ===\n");
             for (var item : fundItems) {
                 if (item.content() != null) input.append(item.content()).append("\n");

@@ -37,6 +37,6 @@ public final class CailianPressNewsAdapter implements SourceAdapter {
         var articles = client.fetch(50);
         if (articles.isEmpty()) return List.of();
         return List.of(new DataItem(DataCategory.NEWS, "cailian", "cailian", 9,
-            Instant.now(), CailianPressClient.format(articles)));
+            Instant.now(), code, CailianPressClient.format(articles)));
     }
 }

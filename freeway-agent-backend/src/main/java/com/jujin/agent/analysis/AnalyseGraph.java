@@ -605,9 +605,9 @@ public final class AnalyseGraph {
             ctx.put("cat_" + cat.name().toLowerCase(), List.copyOf(byCategory.get(cat)));
         return items;
     }
-    private List<DataItem> topicCache;
-    private long topicCacheTime;
-    private String topicCacheKey;
+    private volatile List<DataItem> topicCache;
+    private volatile long topicCacheTime;
+    private volatile String topicCacheKey;
 
     // ═══════════════════════════════════════════════════════════════
     // Quality Gate (P0)

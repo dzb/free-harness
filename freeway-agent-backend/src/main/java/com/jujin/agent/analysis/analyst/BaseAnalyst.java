@@ -5,6 +5,8 @@ import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.model.DataItem;
+import java.util.List;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
@@ -122,4 +124,33 @@ public abstract class BaseAnalyst implements Analyst {
 
     /** Max LLM call attempts (default 1 — single try). */
     protected int maxAttempts() { return 1; }
+
+    // ── Shared utilities for subclasses ────────────────────────
+
+    /**
+     * Filter data items by stockCode, rejecting items that belong to a different stock.
+     * Items with null/blank stockCode are allowed through (legacy data, no identity).
+     * Logs a warning for each cross-stock item filtered out.
+     */
+    protected static List<DataItem> filterByCode(List<DataItem> items, String code) {
+        if (items == null || items.isEmpty()) return List.of();
+        if (code == null) return items; // no filter possible
+        return items.stream().filter(item -> {
+            String sc = item.stockCode();
+            if (sc == null || sc.isBlank()) return true; // legacy — let through
+            boolean match = sc.equals(code);
+            if (!match)
+                LOG.warn("Cross-stock data filtered: item for {} in diagnosis of {}", sc, code);
+            return match;
+        }).toList();
+    }
+
+    /**
+     * Prepend a stock identity anchor to the prompt context so the LLM knows
+     * exactly which stock the data belongs to.
+     */
+    protected static String anchor(String name, String code) {
+        if (name == null || name.isBlank()) return "";
+        return "分析对象: " + name + (code != null ? "(" + code + ")" : "") + "\n\n";
+    }
 }

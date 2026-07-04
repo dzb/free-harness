@@ -38,6 +38,6 @@ public final class NewsCacheAdapter implements SourceAdapter {
         if (articles.isEmpty()) return List.of();
         String content = "历史新闻 (截至 " + asOfDate + "):\n" + String.join("\n", articles);
         return List.of(new DataItem(DataCategory.NEWS, "cached-news", "news-cache", 8,
-            Instant.now(), content));
+            Instant.now(), code, content));
     }
 }

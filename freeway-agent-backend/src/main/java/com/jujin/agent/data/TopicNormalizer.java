@@ -47,8 +47,9 @@ public final class TopicNormalizer {
         var sb = new StringBuilder("综合新闻 (" + articles.size() + " 条, 多源合并):\n");
         for (var a : articles.values())
             sb.append(a).append("\n");
+        String code = items.isEmpty() ? null : items.get(0).stockCode();
         return new DataItem(DataCategory.NEWS, "news", "merged", maxCred,
-            Instant.now(), sb.toString());
+            Instant.now(), code, sb.toString());
     }
 
     // ── Generic: merge all text content, dedup ──
@@ -64,8 +65,9 @@ public final class TopicNormalizer {
         }
         if (seen.isEmpty()) return empty(items.get(0).subCategory());
         String content = seen.stream().collect(Collectors.joining("\n"));
+        String code = items.isEmpty() ? null : items.get(0).stockCode();
         return new DataItem(items.get(0).category(), items.get(0).subCategory(),
-            "merged", maxCred, Instant.now(), content);
+            "merged", maxCred, Instant.now(), code, content);
     }
 
     // ── KLINE: merge by date, prefer highest credibility source ──
@@ -93,8 +95,9 @@ public final class TopicNormalizer {
             sb.append(line).append("\n");
         var cat = items.get(0).category();
         var sub = items.get(0).subCategory();
+        String code = items.isEmpty() ? null : items.get(0).stockCode();
         return new DataItem(cat, sub, "merged", maxCred,
-            Instant.now(), sb.toString());
+            Instant.now(), code, sb.toString());
     }
 
     // ── Fallback: use first non-empty ──
@@ -110,6 +113,6 @@ public final class TopicNormalizer {
 
     private static DataItem empty(String subCategory) {
         return new DataItem(DataCategory.MARKET, subCategory, "system", 0,
-            Instant.now(), "");
+            Instant.now(), null, "");
     }
 }

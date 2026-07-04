@@ -42,6 +42,6 @@ public final class EastMoneyNewsAdapter implements SourceAdapter {
             catch (Exception e) { LOG.warn("NewsCache append failed for {}: {}", code, e.getMessage()); }
         }
         return List.of(new DataItem(DataCategory.NEWS, "news", "eastmoney", 6,
-            Instant.now(), NewsClient.formatArticles(articles)));
+            Instant.now(), code, NewsClient.formatArticles(articles)));
     }
 }

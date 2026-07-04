@@ -41,6 +41,6 @@ public final class EastMoneyFundamentalsAdapter implements SourceAdapter {
             catch (Exception e) { LOG.warn("FundamentalsCache append failed for {}: {}", code, e.getMessage()); }
         }
         return List.of(new DataItem(DataCategory.FUNDAMENTALS, "financials", "eastmoney", 8,
-            Instant.now(), FundamentalsClient.format(indicators)));
+            Instant.now(), code, FundamentalsClient.format(indicators)));
     }
 }

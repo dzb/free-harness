@@ -33,11 +33,14 @@ public final class LockupAnalyst extends BaseAnalyst {
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var items = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
-        var context = items != null ? items.stream()
-            .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
-            .map(DataItem::toFormattedText)
-            .collect(Collectors.joining("\n\n")) : "";
+        var items = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
+        var context = anchor(name, code);
+        if (!items.isEmpty()) {
+            context += items.stream()
+                .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
+                .map(DataItem::toFormattedText)
+                .collect(Collectors.joining("\n\n"));
+        }
         context += "\n\n[你的任务是关注解禁、减持、大股东动向相关风险。"
             + "可使用checkLockup工具专门搜索解禁/减持事件。]";
         return context;

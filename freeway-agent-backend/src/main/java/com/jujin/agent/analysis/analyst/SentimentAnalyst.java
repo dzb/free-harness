@@ -30,8 +30,9 @@ public final class SentimentAnalyst extends PreSearchAnalyst {
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var context = new StringBuilder();
+        context.append(anchor(name, code));
 
-        var newsItems = ((List<DataItem>) ctx.getAs(KEY.CAT_NEWS))
+        var newsItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code)
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         if (!newsItems.isEmpty()) {
             context.append("=== 正规媒体报道 (较高可信度) ===\n");
@@ -41,7 +42,7 @@ public final class SentimentAnalyst extends PreSearchAnalyst {
                     .append(item.content()).append("\n\n");
         }
 
-        var sentItems = (List<DataItem>) ctx.getAs(KEY.CAT_SENTIMENT);
+        var sentItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_SENTIMENT), code);
         if (!sentItems.isEmpty()) {
             context.append("=== 社区帖子 (较低可信度，仅供参考情绪倾向) ===\n");
             for (var item : sentItems)

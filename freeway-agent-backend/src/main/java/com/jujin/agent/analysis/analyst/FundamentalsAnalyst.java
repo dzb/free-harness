@@ -30,6 +30,7 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var context = new StringBuilder();
+        context.append(anchor(name, code));
 
         var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
         if (ts != null)
@@ -37,14 +38,14 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
                 .append(" | 60日最高: ").append(ts.high60d())
                 .append(" | 60日最低: ").append(ts.low60d()).append("\n\n");
 
-        var finItems = (List<DataItem>) ctx.getAs(KEY.CAT_FUNDAMENTALS);
+        var finItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_FUNDAMENTALS), code);
         if (!finItems.isEmpty()) {
             context.append("=== 基本面数据 ===\n");
             for (var item : finItems)
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        var ctxItems = (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT);
+        var ctxItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
         if (!ctxItems.isEmpty()) {
             context.append("=== 行业/市场环境 ===\n");
             for (var item : ctxItems)

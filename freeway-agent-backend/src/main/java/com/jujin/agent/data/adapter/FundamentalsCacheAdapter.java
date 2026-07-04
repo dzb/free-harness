@@ -36,6 +36,6 @@ public final class FundamentalsCacheAdapter implements SourceAdapter {
         String content = cache.query(code, asOfDate);
         if (content.isBlank()) return List.of();
         return List.of(new DataItem(DataCategory.FUNDAMENTALS, "cached-fundamentals", "fundamentals-cache", 8,
-            Instant.now(), "历史财务指标 (截至 " + asOfDate + "):\n" + content));
+            Instant.now(), code, "历史财务指标 (截至 " + asOfDate + "):\n" + content));
     }
 }

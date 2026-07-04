@@ -44,6 +44,6 @@ public final class YahooKLineAdapter implements SourceAdapter {
         }
         var content = DataUtils.formatKlineBars(bars, "日K线", "Yahoo Finance", bars.size());
         return List.of(new DataItem(DataCategory.MARKET, "kline", "yahoo", 6,
-            Instant.now(), content));
+            Instant.now(), code, content));
     }
 }

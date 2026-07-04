@@ -53,6 +53,6 @@ public final class MootdxKLineAdapter implements SourceAdapter {
         String label = topic == DataTopic.KLINE ? "日K线" : topic == DataTopic.WEEKLY_KLINE ? "周线" : "月线";
         var subCat = topic == DataTopic.KLINE ? "kline" : topic == DataTopic.WEEKLY_KLINE ? "weekly-kline" : "monthly-kline";
         var content = DataUtils.formatKlineBars(bars, label, "TDX/mootdx", 60);
-        return List.of(new DataItem(DataCategory.MARKET, subCat, "mootdx", 8, Instant.now(), content));
+        return List.of(new DataItem(DataCategory.MARKET, subCat, "mootdx", 8, Instant.now(), code, content));
     }
 }

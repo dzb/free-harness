@@ -43,7 +43,7 @@ public final class FundFlowAdapter implements SourceAdapter {
                 catch (Exception e) { /* best-effort persist */ }
             }
             return List.of(new DataItem(DataCategory.FLOW, "fund-flow", "eastmoney", 7,
-                Instant.now(), text));
+                Instant.now(), code, text));
         } catch (Exception e) {
             LOG.warn("Fund flow fetch failed: {}", e.getMessage());
             return List.of();

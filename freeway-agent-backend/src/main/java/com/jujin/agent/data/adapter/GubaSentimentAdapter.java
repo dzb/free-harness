@@ -32,6 +32,6 @@ public final class GubaSentimentAdapter implements SourceAdapter {
         var posts = client.fetchGuba(code, code);
         if (posts.isEmpty()) return List.of();
         return List.of(new DataItem(DataCategory.SENTIMENT, "guba", "eastmoney-guba", 3,
-            Instant.now(), NewsClient.formatGuba(posts)));
+            Instant.now(), code, NewsClient.formatGuba(posts)));
     }
 }

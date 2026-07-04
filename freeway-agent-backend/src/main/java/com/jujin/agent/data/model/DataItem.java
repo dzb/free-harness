@@ -12,12 +12,15 @@ public record DataItem(
     String source,           // source identifier: "tencent", "sina", "eastmoney", "yahoo"
     int credibility,         // 1 (lowest) to 10 (highest)
     Instant timestamp,       // when this data was fetched
+    String stockCode,        // stock code this data belongs to (e.g. "600519"); null for legacy
     String content           // formatted text for LLM consumption
 ) {
     /** Render as formatted text with metadata header for LLM prompt building. */
     public String toFormattedText() {
-        return "[%s | %s | cred:%d/10 | %s]\n%s".formatted(
-            category, source, credibility, timestamp, content);
+        String codeTag = stockCode != null && !stockCode.isBlank()
+            ? " | " + stockCode : "";
+        return "[%s | %s%s | cred:%d/10 | %s]\n%s".formatted(
+            category, source, codeTag, credibility, timestamp, content);
     }
 
     /** Single-line summary for logging/debugging. */

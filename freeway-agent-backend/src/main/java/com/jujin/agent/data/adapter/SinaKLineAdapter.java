@@ -49,7 +49,7 @@ public final class SinaKLineAdapter implements SourceAdapter {
             case KLINE -> {
                 var content = DataUtils.formatKlineBars(daily, "日K线", "Sina Finance", 60);
                 yield List.of(new DataItem(DataCategory.MARKET, "kline", "sina", 6,
-                    Instant.now(), content));
+                    Instant.now(), code, content));
             }
             case WEEKLY_KLINE, MONTHLY_KLINE -> {
                 var aggregated = aggregate(daily, topic == DataTopic.WEEKLY_KLINE);
@@ -57,7 +57,7 @@ public final class SinaKLineAdapter implements SourceAdapter {
                 var content = DataUtils.formatKlineBars(aggregated, label, "Sina Finance", 60);
                 yield List.of(new DataItem(DataCategory.MARKET,
                     topic == DataTopic.WEEKLY_KLINE ? "weekly-kline" : "monthly-kline",
-                    "sina", 6, Instant.now(), content));
+                    "sina", 6, Instant.now(), code, content));
             }
             default -> List.of();
         };

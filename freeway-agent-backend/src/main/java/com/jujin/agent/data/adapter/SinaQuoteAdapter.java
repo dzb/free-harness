@@ -29,7 +29,7 @@ public final class SinaQuoteAdapter implements SourceAdapter {
         var q = client.fetchSina(code);
         if (q == null || q.curPrice() == null) return List.of();
         return List.of(new DataItem(DataCategory.MARKET, "quote", "sina", 7,
-            Instant.now(), format(q)));
+            Instant.now(), code, format(q)));
     }
 
     private static String format(GlobalQuote q) {

@@ -37,21 +37,21 @@ public final class SignalDataAdapter implements SourceAdapter {
                 try {
                     var lhb = client.fetchDragonTigerBoard(code, 30);
                     if (!lhb.isEmpty()) items.add(new DataItem(DataCategory.FLOW, "dragon-tiger",
-                        "eastmoney", 6, now, SignalDataClient.formatDragonTiger(lhb)));
+                        "eastmoney", 6, now, code, SignalDataClient.formatDragonTiger(lhb)));
                 } catch (Exception e) {
                     LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
                 try {
                     var eps = client.fetchConsensus(code);
                     if (!eps.isEmpty()) items.add(new DataItem(DataCategory.FUNDAMENTALS, "consensus",
-                        "eastmoney", 7, now, SignalDataClient.formatConsensus(eps)));
+                        "eastmoney", 7, now, code, SignalDataClient.formatConsensus(eps)));
                 } catch (Exception e) {
                     LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
                 try {
                     var cb = client.fetchConceptBlocks(code);
                     if (!cb.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "concept",
-                        "eastmoney", 5, now, SignalDataClient.formatBlocks(cb)));
+                        "eastmoney", 5, now, code, SignalDataClient.formatBlocks(cb)));
                 } catch (Exception e) {
                     LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
@@ -60,14 +60,14 @@ public final class SignalDataAdapter implements SourceAdapter {
                 try {
                     var ir = client.fetchIndustryRanking();
                     if (!ir.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "industry",
-                        "eastmoney", 6, now, SignalDataClient.formatIndustryRanking(ir)));
+                        "eastmoney", 6, now, code, SignalDataClient.formatIndustryRanking(ir)));
                 } catch (Exception e) {
                     LOG.debug("Sub-source failed: {}", e.getMessage());
                 }
                 try {
                     var hs = client.fetchHotStocks();
                     if (!hs.isEmpty()) items.add(new DataItem(DataCategory.CONTEXT, "hot-stocks",
-                        "eastmoney", 5, now, SignalDataClient.formatHotStocks(hs)));
+                        "eastmoney", 5, now, code, SignalDataClient.formatHotStocks(hs)));
                 } catch (Exception e) {
                     LOG.debug("Sub-source failed: {}", e.getMessage());
                 }

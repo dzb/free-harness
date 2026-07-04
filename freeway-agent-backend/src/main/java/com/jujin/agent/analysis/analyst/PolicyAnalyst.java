@@ -31,15 +31,18 @@ public final class PolicyAnalyst extends BaseAnalyst {
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var newsItems = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
-        var ctxItems = (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT);
+        var newsItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
+        var ctxItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
         var combined = new ArrayList<DataItem>();
-        if (newsItems != null) combined.addAll(newsItems);
-        if (ctxItems != null) combined.addAll(ctxItems);
-        var context = combined.stream()
-            .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
-            .map(DataItem::toFormattedText)
-            .collect(java.util.stream.Collectors.joining("\n\n"));
+        combined.addAll(newsItems);
+        combined.addAll(ctxItems);
+        var context = anchor(name, code);
+        if (!combined.isEmpty()) {
+            context += combined.stream()
+                .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
+                .map(DataItem::toFormattedText)
+                .collect(java.util.stream.Collectors.joining("\n\n"));
+        }
         context += "\n\n[你的任务是从政策角度分析，评估宏观/监管/产业政策影响。使用五层框架：宏观→监管→产业→地方→国际。"
             + "可使用searchRegulation专门搜索监管文件。]";
         return context;
