@@ -81,16 +81,15 @@ public final class AnalysisSystemHandlers {
     }
 
     public static final class DataFeedInfo implements RouteHandler {
-        private final AnalyseGraph graph;
-        public DataFeedInfo(@Inject AnalyseGraph graph) { this.graph = graph; }
+        private final DataFeed dataFeed;
+        public DataFeedInfo(@Inject DataFeed dataFeed) { this.dataFeed = dataFeed; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var items = graph.getLastDataItems();
+            var health = dataFeed.healthCheck();
             var topics = new LinkedHashMap<String, Object>();
-            for (var item : items) topics.putIfAbsent(item.subCategory(), item.source());
+            health.forEach((t, ok) -> topics.put(t.name(), ok));
             var info = new LinkedHashMap<String, Object>();
             info.put("markets", List.of("CN","US","HK"));
             info.put("adapterCount", topics.size());
-            info.put("lastItemCount", items.size());
             info.put("topics", topics);
             ctx.sendJson(200, info);
         }

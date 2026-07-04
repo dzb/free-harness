@@ -60,8 +60,6 @@ public final class AnalyseGraph {
     @Inject private LlmClient fastLlm;
     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
     @Value("${DIAGNOSIS_RISK_ROUNDS:2}") private int riskRounds;
-    private volatile List<DataItem> lastDataItems;
-
     // ── IoC field-injected sub-components ──────────────────────
     @Inject private MarketAnalyst marketAnalyst;
     @Inject private FundamentalsAnalyst fundamentalsAnalyst;
@@ -97,13 +95,6 @@ public final class AnalyseGraph {
         String styleId = System.getenv().getOrDefault("AGENT_INVEST_STYLE",
             System.getProperty("AGENT_INVEST_STYLE", "valueContrarian"));
         this.investStyle = InvestStyleProfile.of(styleId);
-    }
-
-    /**
-     * Expose last fetched data items for debug endpoint.
-     */
-    public List<DataItem> getLastDataItems() {
-        return lastDataItems != null ? lastDataItems : List.of();
     }
 
     // ═══════════════════════════════════════════════════════════════
