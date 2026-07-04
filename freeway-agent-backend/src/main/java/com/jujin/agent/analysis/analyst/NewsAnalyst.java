@@ -8,6 +8,10 @@ import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SearchRouter;
 import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -27,12 +31,26 @@ public final class NewsAnalyst extends PreSearchAnalyst {
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
 
+    @Override protected List<DataSpec> dataSpecs() {
+        return List.of(DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.NEWS_CYCLE));
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+
+        List<DataItem> raw;
+        if (session != null && store != null) {
+            raw = store.query(session, dataSpecs().get(0));
+        } else {
+            raw = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
+        }
+
         var context = new StringBuilder();
         context.append(anchor(name, code));
-        var items = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code)
+        var items = filterByCode(raw, code)
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         var sourceHistogram = new LinkedHashMap<String, List<DataItem>>();
         for (var item : items)

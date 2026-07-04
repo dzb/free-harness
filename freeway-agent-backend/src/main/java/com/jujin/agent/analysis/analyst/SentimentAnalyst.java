@@ -7,6 +7,10 @@ import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SearchRouter;
 import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -26,13 +30,25 @@ public final class SentimentAnalyst extends PreSearchAnalyst {
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
 
+    @Override protected List<DataSpec> dataSpecs() {
+        return List.of(
+            DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.DAILY),
+            DataSpec.of(DataTopic.SENTIMENT, DataSpec.Freshness.DAILY));
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+
         var context = new StringBuilder();
         context.append(anchor(name, code));
 
-        var newsItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code)
+        List<DataItem> rawNews = (session != null && store != null)
+            ? store.query(session, dataSpecs().get(0))
+            : (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
+        var newsItems = filterByCode(rawNews, code)
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         if (!newsItems.isEmpty()) {
             context.append("=== 正规媒体报道 (较高可信度) ===\n");
@@ -42,7 +58,10 @@ public final class SentimentAnalyst extends PreSearchAnalyst {
                     .append(item.content()).append("\n\n");
         }
 
-        var sentItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_SENTIMENT), code);
+        List<DataItem> rawSent = (session != null && store != null)
+            ? store.query(session, dataSpecs().get(1))
+            : (List<DataItem>) ctx.getAs(KEY.CAT_SENTIMENT);
+        var sentItems = filterByCode(rawSent, code);
         if (!sentItems.isEmpty()) {
             context.append("=== 社区帖子 (较低可信度，仅供参考情绪倾向) ===\n");
             for (var item : sentItems)

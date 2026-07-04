@@ -7,6 +7,10 @@ import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -26,9 +30,18 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
 
+    @Override protected List<DataSpec> dataSpecs() {
+        return List.of(
+            DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL),
+            DataSpec.of(DataTopic.INDUSTRY, DataSpec.Freshness.NEWS_CYCLE));
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+
         var context = new StringBuilder();
         context.append(anchor(name, code));
 
@@ -38,14 +51,20 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
                 .append(" | 60日最高: ").append(ts.high60d())
                 .append(" | 60日最低: ").append(ts.low60d()).append("\n\n");
 
-        var finItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_FUNDAMENTALS), code);
+        var finItems = filterByCode(
+            (session != null && store != null)
+                ? store.query(session, dataSpecs().get(0))
+                : (List<DataItem>) ctx.getAs(KEY.CAT_FUNDAMENTALS), code);
         if (!finItems.isEmpty()) {
             context.append("=== 基本面数据 ===\n");
             for (var item : finItems)
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        var ctxItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
+        var ctxItems = filterByCode(
+            (session != null && store != null)
+                ? store.query(session, dataSpecs().get(1))
+                : (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
         if (!ctxItems.isEmpty()) {
             context.append("=== 行业/市场环境 ===\n");
             for (var item : ctxItems)

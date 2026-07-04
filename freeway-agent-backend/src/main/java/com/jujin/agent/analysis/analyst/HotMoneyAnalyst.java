@@ -7,6 +7,10 @@ import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SearchRouter;
 import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -29,21 +33,40 @@ public final class HotMoneyAnalyst extends PreSearchAnalyst {
     @Override protected boolean supportsMarket(Market m) { return m == Market.CN; }
     @Override protected String skipMessage(Market m) { return "游资/资金监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 
+    @Override protected List<DataSpec> dataSpecs() {
+        return List.of(
+            DataSpec.of(DataTopic.FUND_FLOW, DataSpec.Freshness.INTRADAY),
+            DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.DAILY),
+            DataSpec.of(DataTopic.SIGNALS, DataSpec.Freshness.DAILY));
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+
         var context = new StringBuilder();
         context.append(anchor(name, code));
 
-        var flowItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_FLOW), code);
+        var flowItems = filterByCode(
+            (session != null && store != null)
+                ? store.query(session, dataSpecs().get(0))
+                : (List<DataItem>) ctx.getAs(KEY.CAT_FLOW), code);
         if (!flowItems.isEmpty()) {
             context.append("=== 资金流向 (结构化数据) ===\n");
             for (var item : flowItems)
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        var newsItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
-        var ctxItems2 = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
+        var newsItems = filterByCode(
+            (session != null && store != null)
+                ? store.query(session, dataSpecs().get(1))
+                : (List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
+        var ctxItems2 = filterByCode(
+            (session != null && store != null)
+                ? store.query(session, dataSpecs().get(2))
+                : (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems2);

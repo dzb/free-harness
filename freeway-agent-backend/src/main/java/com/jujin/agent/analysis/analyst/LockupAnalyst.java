@@ -6,6 +6,10 @@ import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -30,20 +34,33 @@ public final class LockupAnalyst extends BaseAnalyst {
     @Override protected boolean supportsMarket(Market m) { return m == Market.CN; }
     @Override protected String skipMessage(Market m) { return "解禁/减持监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 
+    @Override protected List<DataSpec> dataSpecs() {
+        return List.of(DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.NEWS_CYCLE));
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var items = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
-        var context = anchor(name, code);
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+
+        List<DataItem> items;
+        if (session != null && store != null) {
+            items = filterByCode(store.query(session, dataSpecs().get(0)), code);
+        } else {
+            items = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
+        }
+
+        var context = new StringBuilder(anchor(name, code));
         if (!items.isEmpty()) {
-            context += items.stream()
+            items.stream()
                 .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
                 .map(DataItem::toFormattedText)
-                .collect(Collectors.joining("\n\n"));
+                .forEach(s -> context.append(s).append("\n\n"));
         }
-        context += "\n\n[你的任务是关注解禁、减持、大股东动向相关风险。"
-            + "可使用checkLockup工具专门搜索解禁/减持事件。]";
-        return context;
+        context.append("\n[你的任务是关注解禁、减持、大股东动向相关风险。"
+            + "可使用checkLockup工具专门搜索解禁/减持事件。]");
+        return context.toString();
     }
 
     @Override
