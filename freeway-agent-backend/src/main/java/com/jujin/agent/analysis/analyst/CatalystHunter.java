@@ -6,6 +6,10 @@ import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -50,8 +54,13 @@ public final class CatalystHunter {
         input.append("当前日期: ").append(java.time.LocalDate.now())
             .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
         // Pass latest fundamentals data so LLM can see actual report dates
-        var fundItems = BaseAnalyst.filterByCode(
-            ctx.<List<com.jujin.agent.data.model.DataItem>>getAs(KEY.CAT_FUNDAMENTALS), code);
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+        var fundItems = (session != null && store != null)
+            ? BaseAnalyst.filterByCode(
+                store.query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code)
+            : BaseAnalyst.filterByCode(
+                ctx.<List<DataItem>>getAs(KEY.CAT_FUNDAMENTALS), code);
         if (!fundItems.isEmpty()) {
             input.append("=== 最新财报数据 ===\n");
             for (var item : fundItems) {
