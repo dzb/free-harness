@@ -109,6 +109,21 @@ public record InvestStyleProfile(
     /** Default (value contrarian). */
     public static InvestStyleProfile defaultProfile() { return VALUE_CONTRARIAN; }
 
+    /**
+     * Search cache TTL in minutes — must survive at least one full diagnosis
+     * (~5 min) plus a rerun. Shorter styles refresh sooner; longer styles
+     * tolerate staleness since fundamentals/industry data ages slowly.
+     */
+    public int searchCacheTtlMinutes() {
+        return switch (id) {
+            case "momentum" -> 10;         // trend: one diagnosis + one rerun
+            case "quant" -> 8;             // quant: one light diagnosis + rerun
+            case "garp" -> 20;             // growth: several reruns
+            case "valueContrarian" -> 30;  // value: fundamentals stable intraday
+            default -> 10;
+        };
+    }
+
     /** Format the profile as context text for LLM ingestion. */
     public String toContext() {
         var sb = new StringBuilder();

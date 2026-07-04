@@ -33,6 +33,7 @@ public abstract class BaseAnalyst implements Analyst {
     protected String mySentiment;
     protected DataSession currentSession;
     protected LocalDataStore currentStore;
+    protected String currentInvestStyle;
 
     protected BaseAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
         this.fastLlm = fastLlm;
@@ -52,6 +53,7 @@ public abstract class BaseAnalyst implements Analyst {
         Market market = ctx.getAs(KEY.MARKET);
         this.currentSession = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         this.currentStore = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+        this.currentInvestStyle = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "valueContrarian");
         LOG.info("{} analyst starting for {}", label(), code);
 
         if (!supportsMarket(market)) {

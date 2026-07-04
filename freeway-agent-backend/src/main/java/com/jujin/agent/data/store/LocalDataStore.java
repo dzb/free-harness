@@ -59,21 +59,19 @@ public final class LocalDataStore {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // Search cache (TTL-based, cross-diagnosis)
+    // Search cache (TTL varies by investment style, cross-diagnosis)
     // ═══════════════════════════════════════════════════════════════
-
-    /** Search result cached for 5 minutes — matches old topicCache behavior, covers reruns. */
-    private static final Duration SEARCH_CACHE_TTL = Duration.ofMinutes(5);
 
     private record SearchEntry(String result, Instant expiresAt) {}
     private final ConcurrentHashMap<String, SearchEntry> searchCache = new ConcurrentHashMap<>();
 
     /**
      * Look up a cached search result. Returns null if not found or expired.
-     * Key format: {@code code|role|query|market}
+     * Key format: {@code code|investStyle|role|query|market}
      */
-    public String querySearchCache(String code, String role, String query, Market market) {
-        var key = code + "|" + role + "|" + query + "|" + market;
+    public String querySearchCache(String code, String investStyle, String role,
+                                   String query, Market market) {
+        var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
         var entry = searchCache.get(key);
         if (entry == null) return null;
         if (Instant.now().isAfter(entry.expiresAt())) {
@@ -83,10 +81,14 @@ public final class LocalDataStore {
         return entry.result();
     }
 
-    /** Store a search result in cache. */
-    public void putSearchCache(String code, String role, String query, Market market, String result) {
-        var key = code + "|" + role + "|" + query + "|" + market;
-        searchCache.put(key, new SearchEntry(result, Instant.now().plus(SEARCH_CACHE_TTL)));
+    /**
+     * Store a search result in cache with a style-specific TTL.
+     * @param ttlMinutes TTL in minutes — use {@code InvestStyleProfile.searchCacheTtlMinutes()}
+     */
+    public void putSearchCache(String code, String investStyle, String role,
+                               String query, Market market, String result, int ttlMinutes) {
+        var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
+        searchCache.put(key, new SearchEntry(result, Instant.now().plus(Duration.ofMinutes(ttlMinutes))));
     }
 
     // ═══════════════════════════════════════════════════════════════

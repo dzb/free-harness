@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis.analyst;
 
 import com.jujin.agent.analysis.DiagnosisMemory;
+import com.jujin.agent.analysis.InvestStyleProfile;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SearchRouter;
@@ -24,10 +25,12 @@ public abstract class PreSearchAnalyst extends BaseAnalyst {
 
     @Override
     protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        // Extract code from session for cache key
+        // Extract code and style for cache key
         String code = currentSession != null ? currentSession.code() : name;
-        String enriched = Tools.preSearch(currentStore, code, searchRouter, node(),
-            name != null ? name : "", preSearchQuery1(), preSearchQuery2(), market)
+        int ttl = InvestStyleProfile.of(currentInvestStyle).searchCacheTtlMinutes();
+        String enriched = Tools.preSearch(currentStore, code, currentInvestStyle, ttl,
+            searchRouter, node(), name != null ? name : "",
+            preSearchQuery1(), preSearchQuery2(), market)
             + "\n\n" + context;
         return fastLlm.chatStructured(prompt(market), enriched);
     }
