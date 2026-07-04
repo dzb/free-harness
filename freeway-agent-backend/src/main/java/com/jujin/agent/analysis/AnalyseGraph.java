@@ -10,6 +10,7 @@ import com.jujin.agent.analysis.debate.NeutralDebate;
 import com.jujin.agent.analysis.debate.Observer;
 import com.jujin.agent.analysis.debate.RiskDebate;
 import com.jujin.agent.analysis.manager.ResearchManager;
+import com.jujin.agent.data.TencentQuoteClient;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.data.indicator.RiskMetrics;
@@ -78,6 +79,7 @@ public final class AnalyseGraph {
     @Inject private QualityGateService qualityGateService;
     @Inject private CompletenessGate completenessGate;
     @Inject private LocalDataStore store;
+    @Inject private TencentQuoteClient quoteClient;
     @Inject private FlowEngine engine;
     private volatile boolean engineReady;
     private volatile Graph cachedGraph;
@@ -505,6 +507,21 @@ public final class AnalyseGraph {
 
             ctx.put(KEY.NAME, name);
             ctx.put(KEY.BARS, bars);
+
+            // Phase 1b: snapshot PE/PB from quote for PM prompt
+            if (btDate == null) {
+                try {
+                    var quote = quoteClient.fetchOne(code, market);
+                    if (quote != null) {
+                        if (quote.pe() != null) ctx.put(KEY.QUOTE_PE, quote.pe().toString());
+                        if (quote.peTtm() != null) ctx.put(KEY.QUOTE_PE_TTM, quote.peTtm().toString());
+                        if (quote.pb() != null) ctx.put(KEY.QUOTE_PB, quote.pb().toString());
+                    }
+                } catch (Exception e) {
+                    LOG.debug("Quote PE/PB fetch failed for {}: {}", code, e.getMessage());
+                }
+            }
+
             final List<? extends KLineBar> fb = bars;
             final int barCount = fb.size();
 
@@ -799,10 +816,6 @@ public final class AnalyseGraph {
             ctx.put(KEY.INVESTMENT_PLAN, ip);
             NodeOutput.put(ctx, "plan", ip,
                 NodeOutput.nv(plan, KEY.LLM_PLAN_OVERALL_BIAS, "neutral"));
-            ctx.put(KEY.PLAN_ENTRY_RANGE, NodeOutput.nv(plan, KEY.LLM_PLAN_ENTRY_RANGE, ""));
-            ctx.put(KEY.PLAN_STOP_LOSS, NodeOutput.nv(plan, KEY.LLM_PLAN_STOP_LOSS, ""));
-            ctx.put(KEY.PLAN_TARGET, NodeOutput.nv(plan, KEY.LLM_PLAN_TARGET, ""));
-            ctx.put(KEY.PLAN_HORIZON, NodeOutput.nv(plan, KEY.LLM_PLAN_HORIZON, "中期"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Investment plan done for {} ({} ms)", code, elapsed);
 
@@ -828,8 +841,6 @@ public final class AnalyseGraph {
             String tp = NodeOutput.nv(tr, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
             ctx.put(KEY.TRADER_PLAN, tp);
             NodeOutput.put(ctx, "trader", tp, "neutral");
-            ctx.put(KEY.TRADER_ENTRY_METHOD, NodeOutput.nv(tr, KEY.LLM_TRADER_ENTRY_METHOD, "分批"));
-            ctx.put(KEY.TRADER_MAX_POSITION, NodeOutput.nv(tr, KEY.LLM_TRADER_MAX_POSITION, ""));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Trader done for {} ({} ms)", code, elapsed);
 

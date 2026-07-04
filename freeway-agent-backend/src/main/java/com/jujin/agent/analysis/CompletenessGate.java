@@ -35,9 +35,6 @@ public final class CompletenessGate {
         double completeness = expected.isEmpty() ? 100.0
             : present * 100.0 / expected.size();
 
-        ctx.put(KEY.COMPLETENESS_PCT, String.format("%.0f", completeness));
-        ctx.put(KEY.COMPLETENESS_MISSING, String.join(", ", missing));
-
         String summary = String.format("管线完整性: %d/%d (%.0f%%)",
             present, expected.size(), completeness);
         String sentiment = completeness >= 90 ? "bullish"

@@ -53,10 +53,6 @@ public final class KEY {
     public static final String QUALITY_SUMMARY = "quality_summary";
     public static final String QUALITY_FAILURE_COUNT = "quality_failure_count";
 
-    // ── Completeness gate (pre-PM) ──────────────────────
-    public static final String COMPLETENESS_PCT     = "completeness_pct";
-    public static final String COMPLETENESS_MISSING = "completeness_missing";
-
     // ── Thesis ──────────────────────────────────────────
     public static final String THESIS = "thesis";
 
@@ -185,7 +181,6 @@ public final class KEY {
     public static final String QUOTE_PE = "quote_pe";
     public static final String QUOTE_PE_TTM = "quote_pe_ttm";
     public static final String QUOTE_PB = "quote_pb";
-    public static final String DATA_ITEMS = "data_items";
 
     // ── Catalyst hunter outputs ───────────────────────────
     public static final String CATALYST_EVENTS = "catalyst_events";
