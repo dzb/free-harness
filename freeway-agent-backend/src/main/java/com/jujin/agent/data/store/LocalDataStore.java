@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Local-first data access layer — cache-or-fetch semantics.
@@ -56,6 +57,39 @@ public final class LocalDataStore {
         this.fundFlowCache = fundFlowCache;
         this.dataFeed = dataFeed;
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Search cache (TTL-based, cross-diagnosis)
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Search result cached for 10 minutes — short enough to stay fresh, long enough to dedupe. */
+    private static final Duration SEARCH_CACHE_TTL = Duration.ofMinutes(10);
+
+    private record SearchEntry(String result, Instant expiresAt) {}
+    private final ConcurrentHashMap<String, SearchEntry> searchCache = new ConcurrentHashMap<>();
+
+    /**
+     * Look up a cached search result. Returns null if not found or expired.
+     * Key format: {@code code|role|query|market}
+     */
+    public String querySearchCache(String code, String role, String query, Market market) {
+        var key = code + "|" + role + "|" + query + "|" + market;
+        var entry = searchCache.get(key);
+        if (entry == null) return null;
+        if (Instant.now().isAfter(entry.expiresAt())) {
+            searchCache.remove(key);
+            return null;
+        }
+        return entry.result();
+    }
+
+    /** Store a search result in cache. */
+    public void putSearchCache(String code, String role, String query, Market market, String result) {
+        var key = code + "|" + role + "|" + query + "|" + market;
+        searchCache.put(key, new SearchEntry(result, Instant.now().plus(SEARCH_CACHE_TTL)));
+    }
+
+    // ═══════════════════════════════════════════════════════════════
 
     /** Create a new per-diagnosis session. */
     public DataSession newSession(String code, Market market, LocalDate asOfDate) {

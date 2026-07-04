@@ -7,6 +7,8 @@ import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.LocalDataStore;
 import java.util.List;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -29,6 +31,8 @@ public abstract class BaseAnalyst implements Analyst {
     protected final DiagnosisMemory memory;
     protected String mySummary;
     protected String mySentiment;
+    protected DataSession currentSession;
+    protected LocalDataStore currentStore;
 
     protected BaseAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
         this.fastLlm = fastLlm;
@@ -46,6 +50,8 @@ public abstract class BaseAnalyst implements Analyst {
         String code  = ctx.getAs(KEY.CODE);
         String name  = ctx.<String>getAs(KEY.NAME);
         Market market = ctx.getAs(KEY.MARKET);
+        this.currentSession = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        this.currentStore = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
         LOG.info("{} analyst starting for {}", label(), code);
 
         if (!supportsMarket(market)) {

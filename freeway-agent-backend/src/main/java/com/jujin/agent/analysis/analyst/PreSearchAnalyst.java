@@ -24,7 +24,9 @@ public abstract class PreSearchAnalyst extends BaseAnalyst {
 
     @Override
     protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        String enriched = Tools.preSearch(searchRouter, node(),
+        // Extract code from session for cache key
+        String code = currentSession != null ? currentSession.code() : name;
+        String enriched = Tools.preSearch(currentStore, code, searchRouter, node(),
             name != null ? name : "", preSearchQuery1(), preSearchQuery2(), market)
             + "\n\n" + context;
         return fastLlm.chatStructured(prompt(market), enriched);
