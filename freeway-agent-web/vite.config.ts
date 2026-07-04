@@ -7,6 +7,7 @@ export default defineConfig({
     port: 3000,
     proxy: { '/api': 'http://localhost:8080' },
     warmup: { clientFiles: ['./src/main.ts', './src/App.vue', './src/stores/market.ts'] },
+    headers: { 'Cache-Control': 'no-store' },
   },
   optimizeDeps: {
     include: ['vue', 'pinia', 'naive-ui', 'lightweight-charts'],
