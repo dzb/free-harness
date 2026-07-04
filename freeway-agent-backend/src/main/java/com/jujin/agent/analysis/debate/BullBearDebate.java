@@ -138,29 +138,19 @@ public final class BullBearDebate {
         }
 
         if (r != null) {
-            ctx.put(
-                KEY.debate_argument(side, round),
-                NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, side + "辩论结果")
-            );
+            String fallback = "（" + side + "方第" + (round + 1) + "轮辩论内容生成异常）";
+            String arg = NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, fallback);
+            if (fallback.equals(arg)) {
+                LOG.warn("{} debate R{} argument field missing in LLM response", side, round + 1);
+            }
+            ctx.put(KEY.debate_argument(side, round), arg);
             ctx.put(KEY.debate_sentiment(side, round), stance);
-            ctx.put(
-                KEY.debate_summary(side, round),
-                NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, "")
-            );
-            ctx.put(
-                KEY.debate_conviction(side, round),
-                NodeOutput.nv(r, KEY.LLM_DEBATE_CONVICTION, "medium")
-            );
-            ctx.put(
-                KEY.debate_confidence(side, round),
-                NodeOutput.nv(r, KEY.LLM_DEBATE_CONFIDENCE, "medium")
-            );
-            NodeOutput.put(
-                ctx,
-                nodeKey,
-                NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, side + "辩论结果"),
-                stance
-            );
+            ctx.put(KEY.debate_summary(side, round), arg);
+            ctx.put(KEY.debate_conviction(side, round),
+                NodeOutput.nv(r, KEY.LLM_DEBATE_CONVICTION, "medium"));
+            ctx.put(KEY.debate_confidence(side, round),
+                NodeOutput.nv(r, KEY.LLM_DEBATE_CONFIDENCE, "medium"));
+            NodeOutput.put(ctx, nodeKey, arg, stance);
             LOG.info(
                 "{} debate R{} done for {} ({} ms)",
                 side,
