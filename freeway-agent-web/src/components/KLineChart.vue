@@ -82,6 +82,7 @@ function renderOverlays() {
 }
 
 watch(() => [props.data, props.indicators], () => {
+  if (!props.data || props.data.length === 0) return
   if (!chart) initChart()
   renderBars()
   renderOverlays()
@@ -90,9 +91,11 @@ watch(() => [props.data, props.indicators], () => {
 
 onMounted(() => {
   initChart()
-  renderBars()
-  renderOverlays()
-  if (chart) chart.timeScale().fitContent()
+  if (props.data && props.data.length > 0) {
+    renderBars()
+    renderOverlays()
+    if (chart) chart.timeScale().fitContent()
+  }
   const resize = () => chart?.resize(c.value!.clientWidth||800, 400)
   window.addEventListener('resize', resize)
   onUnmounted(() => { window.removeEventListener('resize', resize); chart?.remove() })

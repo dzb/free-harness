@@ -6,7 +6,10 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: { '/api': 'http://localhost:8080' },
-    warmup: { clientFiles: ['./src/main.ts', './src/App.vue', './src/stores/market.ts'] },
+    warmup: { clientFiles: [
+      './src/main.ts', './src/App.vue', './src/stores/market.ts',
+      './src/components/KLineChart.vue', './src/components/ChatView.vue',
+    ]},
     headers: { 'Cache-Control': 'no-store' },
   },
   optimizeDeps: {
