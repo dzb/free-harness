@@ -27,7 +27,8 @@ public final class DataUtils {
 
     /** Shared HttpClient — reuse across all clients for connection pooling. */
     public static final HttpClient HTTP = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(5)).build();
+        .connectTimeout(Duration.ofSeconds(5))
+        .version(HttpClient.Version.HTTP_1_1).build();
 
     // ── Field accessors ─────────────────────────────
 

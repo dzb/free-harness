@@ -20,9 +20,9 @@ import java.time.Duration;
 public final class FundFlowClient {
 
     private static final String FUND_FLOW_API =
-        "https://push2.eastmoney.com/api/qt/stock/fflow/kline/get";
+        "https://push2his.eastmoney.com/api/qt/stock/fflow/daykline/get";
     private static final String NORTHBOUND_API =
-        "https://push2.eastmoney.com/api/qt/kamt.kline/get";
+        "https://push2his.eastmoney.com/api/qt/kamt.kline/get";
 
     private final HttpClient http;
 
@@ -50,7 +50,7 @@ public final class FundFlowClient {
         String secid = secid(code);
         // Use fflow/kline/get endpoint (push2.eastmoney.com/api/qt/stock/get is geo-blocked)
         String url = FUND_FLOW_API + "?secid=" + secid +
-            "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57&klt=1&lmt=1";
+            "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57&lmt=1";
 
         for (int attempt = 0; attempt < 2; attempt++) {
             try {

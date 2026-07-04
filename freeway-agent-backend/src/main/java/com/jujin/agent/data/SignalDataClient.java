@@ -128,7 +128,7 @@ public final class SignalDataClient {
 
     public List<ConceptBlock> fetchConceptBlocks(String code) throws IOException, InterruptedException {
         String secid = code.startsWith("6") ? "1." + code : "0." + code;
-        String url = "https://push2.eastmoney.com/api/qt/slist/get"
+        String url = "https://push2his.eastmoney.com/api/qt/slist/get"
             + "?secid=" + secid
             + "&spt=1&fltt=2&invt=2"
             + "&fields=f12,f14,f3,f104,f128";
@@ -208,7 +208,7 @@ public final class SignalDataClient {
     public record IndustryRank(String name, BigDecimal changePct, int stockCount, String leadingStock) {}
 
     public List<IndustryRank> fetchIndustryRanking() throws IOException, InterruptedException {
-        String url = "https://push2.eastmoney.com/api/qt/clist/get"
+        String url = "https://push2his.eastmoney.com/api/qt/clist/get"
             + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:2"
             + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
         var req = HttpRequest.newBuilder().uri(URI.create(url))
@@ -256,7 +256,7 @@ public final class SignalDataClient {
 
     /** Fetch today's top gainers with reason tags. A-stock only. */
     public List<HotStock> fetchHotStocks() throws IOException, InterruptedException {
-        String url = "https://push2.eastmoney.com/api/qt/clist/get"
+        String url = "https://push2his.eastmoney.com/api/qt/clist/get"
             + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
             + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f18";
         var req = HttpRequest.newBuilder().uri(URI.create(url))
