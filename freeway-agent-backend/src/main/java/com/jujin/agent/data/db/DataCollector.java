@@ -40,14 +40,9 @@ public final class DataCollector {
         this.eventBus = eventBus;
     }
 
-    /** Load the current watchlist from persistent store (always fresh). */
-    private Set<String> loadWatchlist() {
-        return watchlistStore.load(Market.CN);
-    }
-
     /** Collect K-line for all watched stocks. Returns total bars upserted. */
     public int collectAll() {
-        Set<String> stocks = loadWatchlist(); // always read latest from store
+        Set<String> stocks = watchlist(); // always read latest from store
         if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
         int total = 0, i = 0;
         for (String code : stocks) {
@@ -90,7 +85,7 @@ public final class DataCollector {
     }
 
     public void watch(String code) {
-        Set<String> current = watchlistStore.load(Market.CN);
+        Set<String> current = new java.util.HashSet<>(watchlist());
         if (current.add(code)) watchlistStore.save(Market.CN, current);
     }
 
