@@ -64,7 +64,7 @@ public final class DataModule implements ModuleEx {
         b.bind(XueqiuClient.class).to(XueqiuClient.class);
         b.bind(DataCollector.class).to(c -> new DataCollector(
             c.get(MootdxClient.class), c.get(KlineStore.class),
-            new HashSet<>(c.get(WatchlistStore.class).load(Market.CN))));
+            c.get(WatchlistStore.class)));
 
         // ── Cache/store bindings (shared singletons for adapters) ──
         b.bind(NewsCache.class).to(c -> new NewsCache(

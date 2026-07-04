@@ -7,8 +7,10 @@ import com.jujin.freeway.ioc.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.WatchlistStore;
+
 import java.io.IOException;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -24,31 +26,37 @@ public final class DataCollector {
 
     private final MootdxClient mootdx;
     private final KlineStore repo;
-    private final Set<String> watchlist;
+    private final WatchlistStore watchlistStore;
     private final EventBus eventBus;
 
-    public DataCollector(MootdxClient mootdx, KlineStore repo, Set<String> watchlist) {
-        this(mootdx, repo, watchlist, null);
+    public DataCollector(MootdxClient mootdx, KlineStore repo, WatchlistStore watchlistStore) {
+        this(mootdx, repo, watchlistStore, null);
     }
 
-    public DataCollector(MootdxClient mootdx, KlineStore repo, Set<String> watchlist, EventBus eventBus) {
+    public DataCollector(MootdxClient mootdx, KlineStore repo, WatchlistStore watchlistStore, EventBus eventBus) {
         this.mootdx = Objects.requireNonNull(mootdx, "mootdx");
         this.repo = Objects.requireNonNull(repo, "repo");
-        this.watchlist = new HashSet<>(watchlist);
+        this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
         this.eventBus = eventBus;
+    }
+
+    /** Load the current watchlist from persistent store (always fresh). */
+    private Set<String> loadWatchlist() {
+        return watchlistStore.load(Market.CN);
     }
 
     /** Collect K-line for all watched stocks. Returns total bars upserted. */
     public int collectAll() {
-        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(watchlist.size()));
+        Set<String> stocks = loadWatchlist(); // always read latest from store
+        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
         int total = 0, i = 0;
-        for (String code : watchlist) {
+        for (String code : stocks) {
             try {
                 int n = collectIncremental(code, 300);
                 total += n;
                 i++;
                 if (eventBus != null) eventBus.publish(
-                    new AgentEvent.DataCollectProgress(code, i, watchlist.size(), null));
+                    new AgentEvent.DataCollectProgress(code, i, stocks.size(), null));
             } catch (Exception e) {
                 LOG.warn("Failed to collect K-line for {}", code, e);
                 if (eventBus != null)
@@ -56,8 +64,8 @@ public final class DataCollector {
                         "采集 " + code + " 失败: " + e.getMessage()));
             }
         }
-        LOG.info("Collected {} K-line bars across {} stocks", total, watchlist.size());
-        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectDone(total, watchlist.size()));
+        LOG.info("Collected {} K-line bars across {} stocks", total, stocks.size());
+        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectDone(total, stocks.size()));
         return total;
     }
 
@@ -81,7 +89,10 @@ public final class DataCollector {
         return collectIncremental(code, 300);
     }
 
-    public void watch(String code) { watchlist.add(code); }
+    public void watch(String code) {
+        Set<String> current = watchlistStore.load(Market.CN);
+        if (current.add(code)) watchlistStore.save(Market.CN, current);
+    }
 
-    public Set<String> watchlist() { return Set.copyOf(watchlist); }
+    public Set<String> watchlist() { return watchlistStore.load(Market.CN); }
 }
