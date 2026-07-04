@@ -43,8 +43,9 @@ public final class KEY {
     public static final String CAT_POLICY = "cat_policy";
     public static final String CAT_CONTEXT = "cat_context";
 
-    // ── Philosophy context ──────────────────────────────
-    public static final String PHILOSOPHY_CTX = "philosophy_ctx";
+    // ── Invest style context ──────────────────────────────
+    public static final String INVEST_STYLE_CTX = "invest_style_ctx";
+    public static final String INVEST_STYLE_ID = "invest_style_id";
 
     // ── Quality gate ────────────────────────────────────
     public static final String QUALITY_SUMMARY = "quality_summary";

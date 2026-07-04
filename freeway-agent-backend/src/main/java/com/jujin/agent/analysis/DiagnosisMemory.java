@@ -21,20 +21,24 @@ import java.util.concurrent.ConcurrentHashMap;
  * Phase B (resolve): on next same-ticker diagnosis, fetch actual returns,
  *   generate LLM reflection, store resolved entry.
  *
- * <p>Matches TradingAgents-astock's TradingMemoryLog: append-only markdown
- * log with [date | ticker | rating | raw% | alpha% | Nd] tags.
+ * <p>Memory is keyed by ticker + investStyle so decisions made under
+ * different investment styles (momentum, valueContrarian, etc.) are
+ * stored and reflected independently.
  */
 public final class DiagnosisMemory {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisMemory.class);
+    private static final Set<String> KNOWN_INVEST_STYLES =
+        Set.of("momentum", "valueContrarian", "garp", "quant");
+
     private final int maxEntries;
     private final Path baseDir;
     private final Map<String, PastEntry> cache = new ConcurrentHashMap<>();
-    /** Side-map: last resolved reflection per ticker (carried across overwrites). */
+    /** Side-map: last resolved reflection per ticker+investStyle (carried across overwrites). */
     private final Map<String, String> lastReflections = new ConcurrentHashMap<>();
 
     public record PastEntry(
-        String ticker, String market, String date, String decision,
+        String ticker, String investStyle, String market, String date, String decision,
         int confidence, int position, String reasoning,
         boolean pending, String rawReturn, String alphaReturn, String holdingDays,
         String reflection, String reportsJson
@@ -48,7 +52,27 @@ public final class DiagnosisMemory {
         this.maxEntries = maxEntries;
         this.baseDir = baseDir.resolve("market/memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
+        migrateLegacyFiles();
         loadAll();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Key helpers
+    // ═══════════════════════════════════════════════════════════════
+
+    private static String key(String ticker) {
+        return ticker.toUpperCase();
+    }
+
+    private static String key(String ticker, String investStyle) {
+        return ticker.toUpperCase()
+            + (investStyle != null && !investStyle.isBlank() ? "_" + investStyle : "");
+    }
+
+    private static String filename(String ticker, String investStyle) {
+        return investStyle != null && !investStyle.isBlank()
+            ? ticker + "_" + investStyle + ".json"
+            : ticker + ".json";
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -57,6 +81,11 @@ public final class DiagnosisMemory {
 
     /** Store a pending decision with analyst reports for per-role memory. */
     public void markPending(String ticker, Market market, DiagnosisResult result) {
+        markPending(ticker, null, market, result);
+    }
+
+    /** Store a pending decision with investStyle tag. */
+    public void markPending(String ticker, String investStyle, Market market, DiagnosisResult result) {
         if (result == null) return;
         // Serialize analyst reports for per-role memory
         String reportsJson = null;
@@ -76,19 +105,19 @@ public final class DiagnosisMemory {
             }
         }
         // Snapshot previous resolved reflection before overwriting (for self-assessment)
-        var old = cache.get(key(ticker));
+        var old = cache.get(key(ticker, investStyle));
         if (old != null && !old.pending() && old.reflection() != null) {
-            lastReflections.put(key(ticker), old.reflection());
+            lastReflections.put(key(ticker, investStyle), old.reflection());
         }
 
         var entry = new PastEntry(
-            ticker, market != null ? market.name() : "CN", result.date(), result.decision().name(),
+            ticker, investStyle, market != null ? market.name() : "CN", result.date(), result.decision().name(),
             result.confidence() != null ? result.confidence().intValue() : 0,
             result.position() != null ? result.position().intValue() : 0,
             result.reasoning(),
             true, null, null, null, null, reportsJson
         );
-        cache.put(key(ticker), entry);
+        cache.put(key(ticker, investStyle), entry);
         save(ticker, entry);
         rotate();
     }
@@ -108,8 +137,8 @@ public final class DiagnosisMemory {
         int toDrop = (int) (resolvedCount - maxEntries);
         for (int i = 0; i < toDrop && i < resolved.size(); i++) {
             var e = resolved.get(i);
-            cache.remove(key(e.ticker()));
-            try { Files.deleteIfExists(baseDir.resolve(e.ticker() + ".json")); }
+            cache.remove(key(e.ticker(), e.investStyle()));
+            try { Files.deleteIfExists(baseDir.resolve(filename(e.ticker(), e.investStyle()))); }
             catch (IOException ignored) {}
         }
         LOG.info("Memory rotation: dropped {} oldest entries, {} remain", toDrop, cache.size());
@@ -119,10 +148,15 @@ public final class DiagnosisMemory {
     // Phase B: Resolve (called before next diagnosis)
     // ═══════════════════════════════════════════════════════════════
 
-    /** Get pending entries that need resolution. */
+    /** Get pending entries that need resolution (searches all invest styles). */
     public Optional<PastEntry> getPending(String ticker) {
-        var e = cache.get(key(ticker));
-        return (e != null && e.pending()) ? Optional.of(e) : Optional.empty();
+        String k = key(ticker);
+        for (var e : cache.values()) {
+            if (key(e.ticker()).equals(k) && e.pending()) {
+                return Optional.of(e);
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -130,21 +164,26 @@ public final class DiagnosisMemory {
      * @param outcome raw return, alpha, holding days, and reflection text
      */
     public void resolve(String ticker, Outcome outcome) {
-        var old = cache.get(key(ticker));
+        resolve(ticker, null, outcome);
+    }
+
+    /** Resolve a pending entry for a specific investStyle. */
+    public void resolve(String ticker, String investStyle, Outcome outcome) {
+        var old = cache.get(key(ticker, investStyle));
         if (old == null || !old.pending()) return;
         String rawFmt = String.format("%+.1f%%", outcome.rawReturn() * 100);
         String alphaFmt = String.format("%+.1f%%", outcome.alphaReturn() * 100);
         var resolved = new PastEntry(
-            old.ticker(), old.market(), old.date(), old.decision(),
+            old.ticker(), investStyle, old.market(), old.date(), old.decision(),
             old.confidence(), old.position(), old.reasoning(),
             false, rawFmt, alphaFmt, outcome.holdingDays() + "d",
             outcome.reflection(), old.reportsJson()
         );
-        cache.put(key(ticker), resolved);
+        cache.put(key(ticker, investStyle), resolved);
         save(ticker, resolved);
         // Also snapshot for self-assessment continuity
         if (outcome.reflection() != null) {
-            lastReflections.put(key(ticker), outcome.reflection());
+            lastReflections.put(key(ticker, investStyle), outcome.reflection());
         }
     }
 
@@ -152,61 +191,104 @@ public final class DiagnosisMemory {
     // Prompt injection
     // ═══════════════════════════════════════════════════════════════
 
-    /** Get past context for PM prompt — includes resolved reflections. */
+    /** Get past context for PM prompt — includes resolved reflections, filtered by investStyle. */
     public String getPastContextForPrompt(String ticker) {
-        var entry = cache.get(key(ticker));
+        return getPastContextForPrompt(ticker, null);
+    }
+
+    /** Get past context for PM prompt — same investStyle preferred, cross-style as fallback. */
+    public String getPastContextForPrompt(String ticker, String investStyle) {
+        var entry = cache.get(key(ticker, investStyle));
+        if (entry == null && investStyle != null) {
+            // Fallback: check any entry for this ticker
+            String k = key(ticker);
+            for (var e : cache.values()) {
+                if (key(e.ticker()).equals(k) && !e.pending()) {
+                    entry = e;
+                    break;
+                }
+            }
+            if (entry == null) return "";
+            // Cross-style fallback with tag
+            String styleTag = entry.investStyle() != null
+                ? " (投资风格: " + entry.investStyle() + ")" : "";
+            return formatEntry(entry, styleTag);
+        }
         if (entry == null) return "";
 
         if (entry.pending()) {
             return "上次决策 (" + entry.date() + "): **" + entry.decision()
                 + "** (置信度 " + entry.confidence() + "%) — 结果尚未揭晓\n";
         }
+        return formatEntry(entry, "");
+    }
 
+    private String formatEntry(PastEntry entry, String tag) {
         return """
-        **Lessons from prior decisions and outcomes:**
+        **Lessons from prior decisions and outcomes:**%s
         上次分析 %s (%s): **%s** (置信度 %d%%)
         实际收益: %s | Alpha: %s | 持仓: %s
         反思: %s
 
         请结合上次的经验教训做出本次决策。
-        """.formatted(ticker, entry.date(), entry.decision(), entry.confidence(),
+        """.formatted(tag, entry.ticker(), entry.date(), entry.decision(), entry.confidence(),
             entry.rawReturn(), entry.alphaReturn(), entry.holdingDays(),
             entry.reflection() != null ? entry.reflection() : "无");
     }
 
     /** Get past context with cross-ticker lessons. Same-ticker (up to 3) + cross-ticker (up to 3). */
     public String getPastContextFull(String ticker) {
+        return getPastContextFull(ticker, null);
+    }
+
+    /** Get past context filtered by investStyle. Same-style primary, cross-style tagged. */
+    public String getPastContextFull(String ticker, String investStyle) {
         var allEntries = loadAllEntries();
         if (allEntries.isEmpty()) return "";
 
-        // Split into same-ticker and cross-ticker
-        var same = new ArrayList<PastEntry>();
-        var cross = new ArrayList<PastEntry>();
+        // Four-way split
+        var sameTickerSameStyle = new ArrayList<PastEntry>();
+        var sameTickerDiffStyle = new ArrayList<PastEntry>();
+        var crossTickerSameStyle = new ArrayList<PastEntry>();
+        var crossTickerDiffStyle = new ArrayList<PastEntry>();
         String k = key(ticker);
+
         for (var e : allEntries) {
             if (e.pending()) continue;
-            if (key(e.ticker()).equals(k)) same.add(e);
-            else cross.add(e);
+            boolean sameTicker = key(e.ticker()).equals(k);
+            boolean sameStyle = investStyle != null && investStyle.equals(e.investStyle());
+            if (sameTicker && sameStyle) sameTickerSameStyle.add(e);
+            else if (sameTicker) sameTickerDiffStyle.add(e);
+            else if (sameStyle) crossTickerSameStyle.add(e);
+            else crossTickerDiffStyle.add(e);
         }
 
         // Reverse: most recent first
-        Collections.reverse(same);
-        Collections.reverse(cross);
+        sameTickerSameStyle.sort((a, b) -> b.date().compareTo(a.date()));
+        sameTickerDiffStyle.sort((a, b) -> b.date().compareTo(a.date()));
+        crossTickerSameStyle.sort((a, b) -> b.date().compareTo(a.date()));
+        crossTickerDiffStyle.sort((a, b) -> b.date().compareTo(a.date()));
 
         StringBuilder sb = new StringBuilder();
-        if (!same.isEmpty()) {
-            sb.append("**Prior analyses of ").append(ticker).append(" (most recent first):**\n");
-            int n = Math.min(same.size(), 3);
-            for (int i = 0; i < n; i++) {
-                sb.append(formatFull(same.get(i))).append("\n");
-            }
+        if (!sameTickerSameStyle.isEmpty()) {
+            sb.append("**Prior analyses of ").append(ticker).append(" (same style, most recent first):**\n");
+            for (int i = 0; i < Math.min(sameTickerSameStyle.size(), 3); i++)
+                sb.append(formatFull(sameTickerSameStyle.get(i))).append("\n");
         }
-        if (!cross.isEmpty()) {
-            sb.append("**Cross-ticker lessons from other stocks:**\n");
-            int n = Math.min(cross.size(), 3);
-            for (int i = 0; i < n; i++) {
-                sb.append(formatReflectionOnly(cross.get(i))).append("\n");
-            }
+        if (!sameTickerDiffStyle.isEmpty()) {
+            sb.append("**Prior analyses of ").append(ticker).append(" (different style):**\n");
+            for (int i = 0; i < Math.min(sameTickerDiffStyle.size(), 2); i++)
+                sb.append(formatFullWithStyle(sameTickerDiffStyle.get(i))).append("\n");
+        }
+        if (!crossTickerSameStyle.isEmpty()) {
+            sb.append("**Cross-ticker lessons (same style):**\n");
+            for (int i = 0; i < Math.min(crossTickerSameStyle.size(), 2); i++)
+                sb.append(formatReflectionOnly(crossTickerSameStyle.get(i))).append("\n");
+        }
+        if (!crossTickerDiffStyle.isEmpty()) {
+            sb.append("**Cross-ticker lessons (different style):**\n");
+            for (int i = 0; i < Math.min(crossTickerDiffStyle.size(), 1); i++)
+                sb.append(formatReflectionOnly(crossTickerDiffStyle.get(i))).append("\n");
         }
         return sb.toString();
     }
@@ -214,13 +296,21 @@ public final class DiagnosisMemory {
     /**
      * Get the previous diagnosis report for a specific analyst role.
      * Returns formatted context with what the analyst predicted and what actually happened.
+     * Analyst memory is NOT filtered by investStyle (analysts are style-agnostic).
+     * Now includes invest style annotation for context.
      */
     public String getAnalystContextForPrompt(String ticker, String role) {
-        var entry = cache.get(key(ticker));
-        if (entry == null || entry.pending() || entry.reportsJson() == null) return "";
+        // Find most recent resolved entry across all invest styles
+        String k = key(ticker);
+        PastEntry best = null;
+        for (var e : cache.values()) {
+            if (!key(e.ticker()).equals(k) || e.pending()) continue;
+            if (best == null || e.date().compareTo(best.date()) > 0) best = e;
+        }
+        if (best == null || best.reportsJson() == null) return "";
 
         try {
-            var reports = JsonUtils.parseArray(entry.reportsJson());
+            var reports = JsonUtils.parseArray(best.reportsJson());
             if (reports == null) return "";
             for (int i = 0; i < reports.size(); i++) {
                 var r = reports.getObject(i);
@@ -228,11 +318,14 @@ public final class DiagnosisMemory {
                 if (!role.equals(r.getString("role"))) continue;
                 String summary = r.getString("summary");
                 String sentiment = r.getString("sentiment");
-                String rawRet = entry.rawReturn() != null ? entry.rawReturn() : "未知";
+                String rawRet = best.rawReturn() != null ? best.rawReturn() : "未知";
                 String summaryPreview = summary != null && summary.length() > 120
                     ? summary.substring(0, 120) + "..." : summary;
+                String styleNote = best.investStyle() != null
+                    ? " (当时投资风格: " + best.investStyle() + ")"
+                    : "";
                 return String.format("""
-                    【你上次的分析回顾】
+                    【你上次的分析回顾】%s
                     上次分析 %s (%s):
                     判断: %s
                     情绪: %s
@@ -240,11 +333,11 @@ public final class DiagnosisMemory {
                     反思: %s
                     请参考上次的判断结果, 做本次分析时保持一致性或修正错误。
                     """.stripIndent(),
-                    ticker, entry.date(),
+                    styleNote, ticker, best.date(),
                     summaryPreview != null ? summaryPreview : "无",
                     sentiment != null ? sentiment : "neutral",
                     rawRet,
-                    entry.reflection() != null ? entry.reflection() : "无");
+                    best.reflection() != null ? best.reflection() : "无");
             }
         } catch (Exception e) {
             LOG.debug("Failed to parse analyst reports for {} {}: {}", ticker, role, e.getMessage());
@@ -252,14 +345,34 @@ public final class DiagnosisMemory {
         return "";
     }
 
-    /** Get the last resolved reflection for a ticker (for self-assessment continuity). */
+    /** Get the last resolved reflection for a ticker+investStyle (for self-assessment continuity). */
     public String getLastReflection(String ticker) {
         return lastReflections.get(key(ticker));
     }
 
+    /** Get the last resolved reflection for a specific investStyle. */
+    public String getLastReflection(String ticker, String investStyle) {
+        return lastReflections.get(key(ticker, investStyle));
+    }
+
     private String formatFull(PastEntry e) {
-        return String.format("[%s | %s | %s | %s | %s | %s]\n决策: %s\n反思: %s",
-            e.date(), e.ticker(), e.decision(), e.rawReturn() != null ? e.rawReturn() : "pending",
+        return String.format("[%s | %s | %s | %s | %s | %s | %s]\n决策: %s\n反思: %s",
+            e.date(), e.ticker(), e.investStyle() != null ? e.investStyle() : "-",
+            e.decision(), e.rawReturn() != null ? e.rawReturn() : "pending",
+            e.alphaReturn() != null ? e.alphaReturn() : "-",
+            e.holdingDays() != null ? e.holdingDays() : "-",
+            e.reasoning() != null && e.reasoning().length() > 200
+                ? e.reasoning().substring(0, 200) + "..." : e.reasoning(),
+            e.reflection() != null ? e.reflection() : "无");
+    }
+
+    private String formatFullWithStyle(PastEntry e) {
+        String tag = e.investStyle() != null
+            ? " [投资风格: " + e.investStyle() + "]"
+            : "";
+        return String.format("[%s | %s%s | %s | %s | %s | %s]\n决策: %s\n反思: %s",
+            e.date(), e.ticker(), tag,
+            e.decision(), e.rawReturn() != null ? e.rawReturn() : "pending",
             e.alphaReturn() != null ? e.alphaReturn() : "-",
             e.holdingDays() != null ? e.holdingDays() : "-",
             e.reasoning() != null && e.reasoning().length() > 200
@@ -268,8 +381,10 @@ public final class DiagnosisMemory {
     }
 
     private String formatReflectionOnly(PastEntry e) {
-        String tag = String.format("[%s | %s | %s | %s]",
-            e.date(), e.ticker(), e.decision(), e.rawReturn() != null ? e.rawReturn() : "pending");
+        String tag = String.format("[%s | %s | %s | %s | %s]",
+            e.date(), e.ticker(), e.decision(),
+            e.rawReturn() != null ? e.rawReturn() : "pending",
+            e.investStyle() != null ? e.investStyle() : "-");
         if (e.reflection() != null) return tag + "\n" + e.reflection();
         String preview = e.reasoning() != null ? e.reasoning() : "";
         return tag + "\n" + (preview.length() > 200 ? preview.substring(0, 200) + "..." : preview);
@@ -288,17 +403,68 @@ public final class DiagnosisMemory {
         return List.copyOf(new ArrayList<>(cache.values()));
     }
 
-    /** Get a single entry by ticker. */
+    /** List all entries for a ticker across all invest styles. */
+    public List<PastEntry> listEntries(String ticker) {
+        String k = key(ticker);
+        return cache.values().stream()
+            .filter(e -> key(e.ticker()).equals(k))
+            .toList();
+    }
+
+    /** Get a single entry by ticker (returns any style match). */
     public PastEntry getEntry(String ticker) {
-        return cache.get(key(ticker));
+        return getEntry(ticker, null);
+    }
+
+    /** Get a single entry by ticker + investStyle. */
+    public PastEntry getEntry(String ticker, String investStyle) {
+        if (investStyle != null) {
+            var e = cache.get(key(ticker, investStyle));
+            if (e != null) return e;
+        }
+        // Fallback: any entry for this ticker
+        String k = key(ticker);
+        for (var e : cache.values()) {
+            if (key(e.ticker()).equals(k)) return e;
+        }
+        return null;
     }
 
     /** Delete an entry by ticker. Returns true if existed and deleted. */
     public boolean deleteEntry(String ticker) {
-        PastEntry removed = cache.remove(key(ticker));
+        return deleteEntry(ticker, null);
+    }
+
+    /** Delete an entry by ticker + investStyle. */
+    public boolean deleteEntry(String ticker, String investStyle) {
+        String removalKey;
+        PastEntry removed;
+        if (investStyle != null) {
+            removalKey = key(ticker, investStyle);
+            removed = cache.remove(removalKey);
+        } else {
+            // Delete all entries for this ticker
+            String k = key(ticker);
+            boolean any = false;
+            var iter = cache.entrySet().iterator();
+            while (iter.hasNext()) {
+                var e = iter.next();
+                if (key(e.getValue().ticker()).equals(k)) {
+                    iter.remove();
+                    try {
+                        Files.deleteIfExists(baseDir.resolve(
+                            filename(e.getValue().ticker(), e.getValue().investStyle())));
+                    } catch (IOException ignored) {}
+                    any = true;
+                }
+            }
+            return any;
+        }
         if (removed != null) {
-            try { Files.deleteIfExists(baseDir.resolve(ticker + ".json")); }
-            catch (IOException ignored) {}
+            try {
+                Files.deleteIfExists(baseDir.resolve(
+                    filename(removed.ticker(), removed.investStyle())));
+            } catch (IOException ignored) {}
         }
         return removed != null;
     }
@@ -309,18 +475,22 @@ public final class DiagnosisMemory {
 
     /**
      * Compute historical accuracy statistics for a ticker from resolved entries.
-     * Returns a map: {wins, losses, total, accuracyRate, avgConfidence, calibrationError}.
      */
     public Map<String, Object> accuracyStats(String ticker) {
+        return accuracyStats(ticker, null);
+    }
+
+    /** Compute accuracy stats filtered by investStyle. */
+    public Map<String, Object> accuracyStats(String ticker, String investStyle) {
         String k = key(ticker);
         int wins = 0, losses = 0, total = 0, confSum = 0;
         for (var e : cache.values()) {
             if (!key(e.ticker()).equals(k) || e.pending()) continue;
+            if (investStyle != null && !investStyle.equals(e.investStyle())) continue;
             total++;
             confSum += e.confidence();
             if (e.rawReturn() != null) {
                 double ret = parseReturn(e.rawReturn());
-                // BUY/OVERWEIGHT → positive return = win; SELL/UNDERWEIGHT → negative = win
                 boolean isBuy = "BUY".equals(e.decision()) || "OVERWEIGHT".equals(e.decision());
                 boolean isSell = "SELL".equals(e.decision()) || "UNDERWEIGHT".equals(e.decision());
                 if ((isBuy && ret > 0) || (isSell && ret < 0) || "HOLD".equals(e.decision()))
@@ -331,7 +501,6 @@ public final class DiagnosisMemory {
         }
         double rate = total > 0 ? (double) wins / total : 0;
         double avgConf = total > 0 ? (double) confSum / total : 0;
-        // Calibration error: |accuracy - avgConfidence/100|
         double calError = total > 0 ? Math.abs(rate - avgConf / 100.0) : 0;
         return Map.of(
             "wins", wins, "losses", losses, "total", total,
@@ -342,16 +511,24 @@ public final class DiagnosisMemory {
 
     /** Build calibration context string for PM prompt injection. */
     public String getCalibrationContext(String ticker) {
-        var stats = accuracyStats(ticker);
+        return getCalibrationContext(ticker, null);
+    }
+
+    /** Build calibration context filtered by investStyle. */
+    public String getCalibrationContext(String ticker, String investStyle) {
+        var stats = accuracyStats(ticker, investStyle);
         int total = (int) stats.get("total");
         if (total == 0) return "";
+        String scope = investStyle != null
+            ? " (投资风格: " + investStyle + ")"
+            : "";
         return String.format("""
-            历史决策校准 (积累 %d 次):
+            历史决策校准%s (积累 %d 次):
             准确率: %s | 平均置信度: %s | 校准误差: %s
             在过往 %d 次决策中, 实际区间收益为正的比例为 %s。
             请根据这一历史记录调整本次置信度, 避免过度自信或不足。
             """,
-            total, stats.get("accuracyRate"), stats.get("avgConfidence"),
+            scope, total, stats.get("accuracyRate"), stats.get("avgConfidence"),
             stats.get("calibrationError"), total, stats.get("accuracyRate"));
     }
 
@@ -368,12 +545,27 @@ public final class DiagnosisMemory {
         try (var files = Files.list(baseDir)) {
             files.filter(f -> f.toString().endsWith(".json")).forEach(f -> {
                 try {
-                    String ticker = f.getFileName().toString().replace(".json", "");
+                    String name = f.getFileName().toString().replace(".json", "");
+                    // Parse: {TICKER}_{INVESTSTYLE}.json or legacy {TICKER}.json
+                    String ticker, investStyle;
+                    int lastUnderscore = name.lastIndexOf('_');
+                    if (lastUnderscore > 0 && KNOWN_INVEST_STYLES.contains(name.substring(lastUnderscore + 1))) {
+                        ticker = name.substring(0, lastUnderscore);
+                        investStyle = name.substring(lastUnderscore + 1);
+                    } else {
+                        ticker = name;
+                        investStyle = null; // legacy
+                    }
                     String json = Files.readString(f);
                     JsonObject obj = JsonUtils.parseObject(json);
                     if (obj != null) {
-                        cache.put(key(ticker), new PastEntry(
+                        // Prefer parsed investStyle, fall back to filename-derived
+                        String parsedStyle = obj.getString("investStyle");
+                        if (parsedStyle == null || parsedStyle.isBlank())
+                            parsedStyle = investStyle;
+                        cache.put(key(ticker, parsedStyle), new PastEntry(
                             ticker,
+                            parsedStyle,
                             obj.getString("market"),
                             obj.getString("date"), obj.getString("decision"),
                             obj.getInt("confidence") != null ? obj.getInt("confidence") : 0,
@@ -395,7 +587,9 @@ public final class DiagnosisMemory {
     private void save(String ticker, PastEntry entry) {
         try {
             var m = new LinkedHashMap<String, Object>();
-            m.put("ticker", entry.ticker()); m.put("market", entry.market());
+            m.put("ticker", entry.ticker());
+            m.put("investStyle", entry.investStyle());
+            m.put("market", entry.market());
             m.put("date", entry.date());
             m.put("decision", entry.decision()); m.put("confidence", entry.confidence());
             m.put("position", entry.position()); m.put("reasoning", entry.reasoning());
@@ -405,13 +599,39 @@ public final class DiagnosisMemory {
             if (entry.holdingDays() != null) m.put("holdingDays", entry.holdingDays());
             if (entry.reflection() != null) m.put("reflection", entry.reflection());
             if (entry.reportsJson() != null) m.put("reports", entry.reportsJson());
-            Files.writeString(baseDir.resolve(ticker + ".json"), JsonUtils.stringify(m));
+            Files.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
+                JsonUtils.stringify(m));
         } catch (IOException e) {
             LOG.warn("Failed to save memory for {}", ticker, e);
         }
     }
 
-    private static String key(String ticker) {
-        return ticker.toUpperCase();
+    /**
+     * Migrate legacy {TICKER}.json files to {TICKER}_valueContrarian.json.
+     * Runs once at startup after loadAll().
+     */
+    private void migrateLegacyFiles() {
+        try (var files = Files.list(baseDir)) {
+            files.filter(f -> f.toString().endsWith(".json")).forEach(f -> {
+                String name = f.getFileName().toString().replace(".json", "");
+                // Only migrate files without an underscore-philosophy suffix
+                int lastUnderscore = name.lastIndexOf('_');
+                if (lastUnderscore > 0 && KNOWN_INVEST_STYLES.contains(name.substring(lastUnderscore + 1)))
+                    return; // Already migrated
+                try {
+                    String json = Files.readString(f);
+                    JsonObject obj = JsonUtils.parseObject(json);
+                    if (obj != null && (obj.getString("investStyle") == null || obj.getString("investStyle").isBlank())) {
+                        obj.put("investStyle", "valueContrarian");
+                        String newName = name + "_valueContrarian.json";
+                        Files.writeString(baseDir.resolve(newName), JsonUtils.stringify(obj));
+                        Files.delete(f);
+                        LOG.info("Migrated legacy memory file: {} → {}", name + ".json", newName);
+                    }
+                } catch (Exception e) {
+                    LOG.warn("Failed to migrate legacy memory file {}: {}", name, e.getMessage());
+                }
+            });
+        } catch (IOException ignored) {}
     }
 }

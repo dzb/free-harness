@@ -9,6 +9,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.Map;
 
 import static com.jujin.agent.data.DataUtils.pathVar;
+import static com.jujin.agent.data.DataUtils.queryParam;
 
 /**
  * CN trend route.
@@ -26,8 +27,9 @@ public final class AnalysisCnTrendHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
-            var result = graph.diagnose(code, market);
-            String prevCtx = memory.getPastContextForPrompt(code);
+            String investStyle = queryParam(ctx, "investStyle");
+            var result = graph.diagnose(code, market, null, investStyle);
+            String prevCtx = memory.getPastContextForPrompt(code);  // TODO: pass investStyle after memory update
             boolean hasPrev = !prevCtx.isBlank();
             String trend = "首次诊股";
             if (hasPrev) {

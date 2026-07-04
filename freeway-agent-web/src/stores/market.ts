@@ -97,7 +97,7 @@ export const useMarketStore = defineStore('market', () => {
     activeDiagES = null
   }
 
-  async function runDiagnosis(code: string, market?: Market, mode?: string, philosophy?: string) {
+  async function runDiagnosis(code: string, market?: Market, mode?: string, investStyle?: string) {
     if (diagLoading.value) return  // guard: prevent re-entry
     abortDiagnosis()               // clean up any stale connection
     diagLoading.value = true
@@ -112,7 +112,7 @@ export const useMarketStore = defineStore('market', () => {
       else streamUrl = `${apiBase}/analysis/${code}/stream`
       let sep = streamUrl.includes('?') ? '&' : '?'
       if (mode && mode !== 'full') { streamUrl += sep + `mode=${mode}`; sep = '&' }
-      if (philosophy && philosophy !== 'valueContrarian') streamUrl += sep + `philosophy=${philosophy}`
+      if (investStyle && investStyle !== 'valueContrarian') streamUrl += sep + `investStyle=${investStyle}`
       await new Promise<void>((resolve) => {
         const es = new EventSource(streamUrl)
         activeDiagES = es

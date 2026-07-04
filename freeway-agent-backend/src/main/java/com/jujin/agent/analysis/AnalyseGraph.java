@@ -52,7 +52,7 @@ public final class AnalyseGraph {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalyseGraph.class);
     private final LlmClient deepLlm;
-    private final PhilosophyProfile philosophy;
+    private final InvestStyleProfile investStyle;
     private final DiagnosisMemory memory;
     private final KlineStore klineRepo;
     private final DataFeed dataFeed;
@@ -92,10 +92,10 @@ public final class AnalyseGraph {
         this.memory = memory;
         this.klineRepo = klineRepo;
         this.eventBus = eventBus;
-        // Resolve investment philosophy from env (default: value contrarian)
-        String philId = System.getenv().getOrDefault("AGENT_PHILOSOPHY",
-            System.getProperty("AGENT_PHILOSOPHY", "valueContrarian"));
-        this.philosophy = PhilosophyProfile.of(philId);
+        // Resolve investment style from env (default: value contrarian)
+        String styleId = System.getenv().getOrDefault("AGENT_INVEST_STYLE",
+            System.getProperty("AGENT_INVEST_STYLE", "valueContrarian"));
+        this.investStyle = InvestStyleProfile.of(styleId);
     }
 
     /**
@@ -115,6 +115,12 @@ public final class AnalyseGraph {
      * Public for manual reflection API (called from handler).
      */
     public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending) {
+        resolvePending(code, market, pending, pending.investStyle());
+    }
+
+    /** Resolve pending with explicit investStyle for reflection continuity. */
+    public void resolvePending(String code, Market market, DiagnosisMemory.PastEntry pending,
+                               String investStyle) {
         LocalDate decisionDate = LocalDate.parse(pending.date());
         final BigDecimal priceNow = fetchCurrentPrice(code, market);
         final BigDecimal priceThen = fetchPriceAtDate(code, market, decisionDate);
@@ -125,10 +131,11 @@ public final class AnalyseGraph {
         double alphaReturn = rawReturn - fetchBenchmarkReturn(market, decisionDate);
         int holdingDays = (int) ChronoUnit.DAYS.between(decisionDate, LocalDate.now());
 
+        String style = investStyle != null ? investStyle : pending.investStyle();
         try {
             String reflection = generateReflection(pending, rawReturn, alphaReturn, holdingDays,
-                memory != null ? memory.getLastReflection(code) : null);
-            memory.resolve(code, new DiagnosisMemory.Outcome(rawReturn, alphaReturn, holdingDays, reflection));
+                memory != null ? memory.getLastReflection(code, style) : null, style);
+            memory.resolve(code, style, new DiagnosisMemory.Outcome(rawReturn, alphaReturn, holdingDays, reflection));
             LOG.info("Reflection resolved for {}: raw={:+.1%}", code, rawReturn * 100);
         } catch (Exception e) {
             LOG.warn("Reflection generation failed for {}: {}", code, e.getMessage());
@@ -179,7 +186,7 @@ public final class AnalyseGraph {
             try {
                 Market market = entry.market() != null
                     ? Market.valueOf(entry.market()) : Market.CN;
-                resolvePending(entry.ticker(), market, entry);
+                resolvePending(entry.ticker(), market, entry, entry.investStyle());
                 count++;
             } catch (Exception e) {
                 LOG.warn("Auto-reflect failed for {}: {}", entry.ticker(), e.getMessage());
@@ -199,11 +206,11 @@ public final class AnalyseGraph {
      * Lightweight diagnosis with SSE listener.
      */
     public DiagnosisResult diagnoseLight(String ticker, Market market,
-                                         DiagnosisEvent.Listener listener, String philosophyOverride) {
+                                         DiagnosisEvent.Listener listener, String investStyleOverride) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
-        return runGraph(code, market, buildGraph(), "light", listener, philosophyOverride);
+        return runGraph(code, market, buildGraph(), "light", listener, investStyleOverride);
     }
 
     public DiagnosisResult diagnoseLight(String ticker, Market market,
@@ -333,7 +340,7 @@ public final class AnalyseGraph {
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
         ctx.put(KEY.BACKTEST_DATE, backtestDate);
-        ctx.put(KEY.PHILOSOPHY_CTX, philosophy.toContext());
+        ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
         engine.eval(buildGraph(), ctx);
         DiagnosisCheckpoint.clear(code, market);
         return buildResult(code, ctx, "full");
@@ -438,9 +445,10 @@ public final class AnalyseGraph {
         appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, ""));
         appendSection(full, "投资论点", ctx.<String>getAs(KEY.THESIS));
         if (memory != null) {
-            appendContext(full, memory.getPastContextForPrompt(ctx.getAs(KEY.CODE)));
-            appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE)));
-            appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE)));
+            String styleId = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "valueContrarian");
+            appendContext(full, memory.getPastContextForPrompt(ctx.getAs(KEY.CODE), styleId));
+            appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE), styleId));
+            appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE), styleId));
         }
         appendContext(full, Observer.buildContext(ctx));
         appendSection(full, "投资计划", ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
@@ -608,13 +616,16 @@ public final class AnalyseGraph {
     /** Generate LLM reflection on a past decision given the actual outcome. */
     private String generateReflection(DiagnosisMemory.PastEntry e,
                                        double raw, double alpha, int days,
-                                       String prevReflection) {
+                                       String prevReflection, String investStyle) {
         try {
+            String styleNote = investStyle != null
+                ? "Invest style at time of decision: " + investStyle + "\n"
+                : "";
             String selfCritique = "";
             if (prevReflection != null && !prevReflection.isBlank()) {
                 selfCritique = String.format("""
 
-                    === 上次反思回顾 ===
+                    === 上次反思回顾 (同投资风格) ===
                     你对上一次诊断的反思如下:
                     %s
 
@@ -633,13 +644,13 @@ public final class AnalyseGraph {
                   "llm_reflection_confidence_delta": <integer -50 to +50, based on |originalConfidence - accuracy|>,
                   "llm_reflection_continuity": "<how this connects to previous reflection, or '' if first time>"
                 }
-                Stock: %s | Decision: %s | Original confidence: %d%%
+                %sStock: %s | Decision: %s | Original confidence: %d%%
                 Outcome after %d days: raw %+.1f%% | alpha %+.1f%%
 
                 Original reasoning (thesis + analyst reports):
                 %s
                 %s
-                """, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
+                """, styleNote, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
                 e.reasoning() != null && e.reasoning().length() > 500
                     ? e.reasoning().substring(0, 500) + "..." : e.reasoning(),
                 selfCritique);
@@ -685,22 +696,23 @@ public final class AnalyseGraph {
     }
 
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
-                                     DiagnosisEvent.Listener listener, String philosophyOverride) {
+                                     DiagnosisEvent.Listener listener, String investStyleOverride) {
         long t0 = System.currentTimeMillis();
         ensureEngineReady();
         FlowContext ctx = FlowContext.of();
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, mode);
         if (listener != null) ctx.put(KEY.LISTENER, listener);
-        PhilosophyProfile activePhil = philosophyOverride != null && !philosophyOverride.isBlank()
-            ? PhilosophyProfile.of(philosophyOverride) : philosophy;
-        ctx.put(KEY.PHILOSOPHY_CTX, activePhil.toContext());
+        InvestStyleProfile activeStyle = investStyleOverride != null && !investStyleOverride.isBlank()
+            ? InvestStyleProfile.of(investStyleOverride) : investStyle;
+        ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
+        ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
 
         if (eventBus != null)
             eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
 
         if (memory != null) memory.getPending(code).ifPresent(pending -> {
             try {
-                resolvePending(code, market, pending);
+                resolvePending(code, market, pending, activeStyle.id());
             } catch (Exception e) {
                 LOG.warn("Reflection resolve failed for {}: {}", code, e.getMessage());
             }
@@ -717,7 +729,7 @@ public final class AnalyseGraph {
         }
         var result = buildResult(code, ctx, mode);
         if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
-        if (memory != null && result != null) memory.markPending(code, market, result);
+        if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
 
         if (eventBus != null && result != null)
             eventBus.publish(new AgentEvent.DiagnosisDone(code, market.name(),
@@ -740,11 +752,11 @@ public final class AnalyseGraph {
 
     public DiagnosisResult diagnose(String ticker, Market market,
                                      DiagnosisEvent.Listener listener,
-                                     String philosophyOverride) {
+                                     String investStyleOverride) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
-        LOG.info("Starting diagnosis for {} ({}) phil={}", ticker, code, philosophyOverride != null ? philosophyOverride : philosophy.id());
-        return runGraph(code, market, buildGraph(), "full", listener, philosophyOverride);
+        LOG.info("Starting diagnosis for {} ({}) style={}", ticker, code, investStyleOverride != null ? investStyleOverride : investStyle.id());
+        return runGraph(code, market, buildGraph(), "full", listener, investStyleOverride);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -762,8 +774,8 @@ public final class AnalyseGraph {
         String code = ctx.getAs(KEY.CODE);
         LOG.info("PM final decision starting for {}@{}", code, market);
         try {
-            String philCtx = ctx.<String>getOrDefault(KEY.PHILOSOPHY_CTX, philosophy.toContext());
-            String pmInput = philCtx + "\n\n" + buildFinalDecisionInput(ctx);
+            String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
+            String pmInput = styleCtx + "\n\n" + buildFinalDecisionInput(ctx);
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
             JsonObject d = deepLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
@@ -830,9 +842,9 @@ public final class AnalyseGraph {
         Market market = ctx.getAs(KEY.MARKET);
         String debate = buildPlanContext(ctx);
         try {
-            String philCtx = ctx.<String>getOrDefault(KEY.PHILOSOPHY_CTX, philosophy.toContext());
+            String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
             JsonObject plan = deepLlm.chatStructured(
-                DiagnosisPrompts.plan(market), philCtx + "\n\n" + debate);
+                DiagnosisPrompts.plan(market), styleCtx + "\n\n" + debate);
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeOutput.nv(plan, KEY.LLM_PLAN, "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);

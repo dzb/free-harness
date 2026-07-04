@@ -30,8 +30,9 @@ public final class AnalysisCnDiagnosisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String mode = queryParam(ctx, "mode");
             String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
-            var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN)
-                : graph.diagnose(code, Market.CN);
+            String investStyle = queryParam(ctx, "investStyle");
+            var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, investStyle)
+                : graph.diagnose(code, Market.CN, null, investStyle);
             store.save(result, Market.CN);
             ctx.sendJson(200, result);
         }
@@ -46,7 +47,7 @@ public final class AnalysisCnDiagnosisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             try (SseEmitter emitter = ctx.sse()) {
                 String mode = queryParam(ctx, "mode");
-                String phil = queryParam(ctx, "philosophy");
+                String investStyle = queryParam(ctx, "investStyle");
                 String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
                 // Keep-alive heartbeat — prevents browser timeout during long LLM calls
                 var heartbeat = Executors.newSingleThreadScheduledExecutor();
@@ -61,8 +62,8 @@ public final class AnalysisCnDiagnosisHandlers {
                     }
                 };
                 DiagnosisResult result;
-                if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, phil);
-                else result = graph.diagnose(code, Market.CN, listener, phil);
+                if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
+                else result = graph.diagnose(code, Market.CN, listener, investStyle);
                 store.save(result, Market.CN);
                 heartbeat.shutdown();
             }

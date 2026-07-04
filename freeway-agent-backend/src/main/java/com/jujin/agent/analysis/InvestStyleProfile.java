@@ -4,13 +4,13 @@ import com.jujin.agent.analysis.analyst.*;
 import java.util.*;
 
 /**
- * Investment philosophy profile — the agent's "soul".
+ * Investment style profile — the agent's "soul".
  * <p>
  * Each profile defines a decision framework, observation weights,
  * risk tolerance, and position approach. Injected into Manager,
  * Plan, and PM prompts to personalise the entire analysis pipeline.
  */
-public record PhilosophyProfile(
+public record InvestStyleProfile(
     String id,              // "momentum", "valueContrarian", "garp", "quant"
     String label,           // 趋势动量, 价值逆向, 成长GARP, 量化对冲
     String patron,          // 代表人物
@@ -29,7 +29,7 @@ public record PhilosophyProfile(
     // ═══════════════════════════════════════════════════════════════
 
     /** 趋势动量 — 短线游资风格，追强汰弱，量价为主 */
-    public static final PhilosophyProfile MOMENTUM = new PhilosophyProfile(
+    public static final InvestStyleProfile MOMENTUM = new InvestStyleProfile(
         "momentum", "趋势动量", "炒股养家 / 鑫多多 / Askiing",
         "顺势而为，强者恒强。市场的方向就是你的方向。不预测，只跟随。"
             + "量价关系比基本面更能告诉你资金在想什么。"
@@ -44,7 +44,7 @@ public record PhilosophyProfile(
     );
 
     /** 价值逆向 — 芒格/李录风格，长持有，安全边际第一 */
-    public static final PhilosophyProfile VALUE_CONTRARIAN = new PhilosophyProfile(
+    public static final InvestStyleProfile VALUE_CONTRARIAN = new InvestStyleProfile(
         "valueContrarian", "价值逆向", "查理·芒格 / 李录 / 段永平",
         "用合理的价格买入伟大的公司，然后什么都不做。"
             + "在别人恐惧时贪婪，但只在自己的能力圈内贪婪。"
@@ -60,7 +60,7 @@ public record PhilosophyProfile(
     );
 
     /** 成长 GARP — Peter Lynch 风格，合理价格买成长 */
-    public static final PhilosophyProfile GARP = new PhilosophyProfile(
+    public static final InvestStyleProfile GARP = new InvestStyleProfile(
         "garp", "成长GARP", "彼得·林奇",
         "寻找 PEG < 1 的成长股——用合理的价格买成长。\n"
             + "核心指标 PEG = 市盈率(PE) ÷ 净利润复合增速(G)。\n"
@@ -80,7 +80,7 @@ public record PhilosophyProfile(
     );
 
     /** 量化对冲 — Simons 风格，纯概率，无观点 */
-    public static final PhilosophyProfile QUANT = new PhilosophyProfile(
+    public static final InvestStyleProfile QUANT = new InvestStyleProfile(
         "quant", "量化对冲", "詹姆斯·西蒙斯",
         "没有观点，只有概率。任何单一事件都是噪音，统计优势才是信号。"
             + "分散是唯一的免费午餐。永远不要让单笔交易决定生死。"
@@ -95,24 +95,24 @@ public record PhilosophyProfile(
     );
 
     /** All available profiles for selection. */
-    public static final List<PhilosophyProfile> ALL = List.of(
+    public static final List<InvestStyleProfile> ALL = List.of(
         MOMENTUM, VALUE_CONTRARIAN, GARP, QUANT
     );
 
     /** Lookup by id. */
-    public static PhilosophyProfile of(String id) {
+    public static InvestStyleProfile of(String id) {
         if (id == null || id.isBlank()) return VALUE_CONTRARIAN;
         return ALL.stream().filter(p -> p.id().equalsIgnoreCase(id))
             .findFirst().orElse(VALUE_CONTRARIAN);
     }
 
     /** Default (value contrarian). */
-    public static PhilosophyProfile defaultProfile() { return VALUE_CONTRARIAN; }
+    public static InvestStyleProfile defaultProfile() { return VALUE_CONTRARIAN; }
 
     /** Format the profile as context text for LLM ingestion. */
     public String toContext() {
         var sb = new StringBuilder();
-        sb.append("=== 投资哲学 ===\n");
+        sb.append("=== 投资风格 ===\n");
         sb.append("流派: ").append(label()).append("\n");
         sb.append("核心理念: ").append(coreBelief()).append("\n");
         sb.append("决策框架: ").append(decisionFrame()).append("\n");

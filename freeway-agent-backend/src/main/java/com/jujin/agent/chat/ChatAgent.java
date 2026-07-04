@@ -128,13 +128,13 @@ public final class ChatAgent {
         if (code.isBlank()) return "请提供股票代码";
         String mode = nvs(args, "mode");
         if (mode.isBlank()) mode = "full";
-        String phil = nvs(args, "philosophy");
-        if (phil.isBlank()) phil = "valueContrarian";
+        String investStyle = nvs(args, "investStyle");
+        if (investStyle.isBlank()) investStyle = "valueContrarian";
 
         Market market = Market.detect(code);
         DiagnosisResult r = "light".equals(mode)
-            ? diagnoseGraph.diagnoseLight(code, market)
-            : diagnoseGraph.diagnose(code, market);
+            ? diagnoseGraph.diagnoseLight(code, market, null, investStyle)
+            : diagnoseGraph.diagnose(code, market, null, investStyle);
         return r != null ? formatDiagnosis(r) : "诊股失败";
     }
 
@@ -243,7 +243,7 @@ public final class ChatAgent {
 
         Available tools:
         - runDiagnosis: analyze a stock with full multi-analyst pipeline.
-          Args: {code (required), mode (light/full), philosophy (momentum/valueContrarian/garp/quant)}
+          Args: {code (required), mode (light/full), investStyle (momentum/valueContrarian/garp/quant)}
         - searchNews: search financial news.
           Args: {query (required)}
         - searchStock: find stock codes by name.
@@ -264,12 +264,12 @@ public final class ChatAgent {
         """;
 
     private static final List<LlmClient.Tool> ALL_TOOLS = List.of(
-        new LlmClient.Tool("runDiagnosis", "Run full multi-analyst stock diagnosis. Args: code (required), mode (light/full), philosophy (momentum/valueContrarian/garp/quant)",
+        new LlmClient.Tool("runDiagnosis", "Run full multi-analyst stock diagnosis. Args: code (required), mode (light/full), investStyle (momentum/valueContrarian/garp/quant)",
             Map.of("type", "object",
                 "properties", Map.of(
                     "code", Map.of("type", "string", "description", "Stock code, e.g. 600519"),
                     "mode", Map.of("type", "string", "description", "light or full"),
-                    "philosophy", Map.of("type", "string", "description", "momentum/valueContrarian/garp/quant")),
+                    "investStyle", Map.of("type", "string", "description", "momentum/valueContrarian/garp/quant")),
                 "required", List.of("code"))),
         new LlmClient.Tool("searchNews", "Search financial news. Args: query (required)",
             Map.of("type", "object",

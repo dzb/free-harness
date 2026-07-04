@@ -55,22 +55,22 @@ public final class ResearchManager {
         if (failures != null && failures > 0)
             sb.append("⚠️ 数据质量: ").append(failures)
               .append(" 份分析师报告未通过质量检查, 请降低对应报告的权重\n\n");
-        // Inject investment philosophy as system-level guidance
-        String philCtx = ctx.<String>getAs(KEY.PHILOSOPHY_CTX);
-        if (philCtx != null && !philCtx.isBlank())
-            sb.append(philCtx).append("\n\n");
+        // Inject investment style as system-level guidance
+        String styleCtx = ctx.<String>getAs(KEY.INVEST_STYLE_CTX);
+        if (styleCtx != null && !styleCtx.isBlank())
+            sb.append(styleCtx).append("\n\n");
         // Analyst weighting table — translate role IDs to Chinese labels
-        sb.append("=== 分析师权重 (投资哲学指定) ===\n");
+        sb.append("=== 分析师权重 (投资风格指定) ===\n");
         sb.append("| 分析维度 | 权重 | 权重含义 |\n");
         sb.append("|----------|------|----------|\n");
         for (var a : AnalystRegistry.ALL) {
-            double w = AnalystRegistry.weightFor(a.role(), philCtx);
+            double w = AnalystRegistry.weightFor(a.role(), styleCtx);
             String tier = w >= 1.3 ? "★★★ 核心参考" : w >= 0.9 ? "★★ 正常参考" : "★ 辅助参考";
             sb.append("| ").append(a.label()).append(" | ").append(String.format("%.1f", w)).append(" | ").append(tier).append(" |\n");
         }
         sb.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。\n\n");
         for (var a : AnalystRegistry.ALL) {
-            sb.append(a.label()).append(" (权重 ").append(String.format("%.1f", AnalystRegistry.weightFor(a.role(), philCtx))).append("):\n")
+            sb.append(a.label()).append(" (权重 ").append(String.format("%.1f", AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
               .append(NodeOutput.output(ctx, a.role())).append("\n\n");
         }
         return sb.toString();

@@ -22,6 +22,7 @@ final class AnalysisDiagnosisSupport {
 
     static DiagnosisResult streamDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market, SseEmitter emitter) {
         String mode = queryParam(ctx, "mode");
+        String investStyle = queryParam(ctx, "investStyle");
         var heartbeat = Executors.newSingleThreadScheduledExecutor();
         heartbeat.scheduleAtFixedRate(() -> {
             synchronized (emitter) {
@@ -36,8 +37,8 @@ final class AnalysisDiagnosisSupport {
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, pathVar));
         DiagnosisResult result;
-        if ("light".equals(mode)) result = graph.diagnoseLight(ticker, market, listener);
-        else result = graph.diagnose(ticker, market, listener);
+        if ("light".equals(mode)) result = graph.diagnoseLight(ticker, market, listener, investStyle);
+        else result = graph.diagnose(ticker, market, listener, investStyle);
         heartbeat.shutdown();
         return result;
     }
@@ -46,7 +47,8 @@ final class AnalysisDiagnosisSupport {
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, pathVar));
         String mode = queryParam(ctx, "mode");
-        return "light".equals(mode) ? graph.diagnoseLight(ticker, market)
-            : graph.diagnose(ticker, market);
+        String investStyle = queryParam(ctx, "investStyle");
+        return "light".equals(mode) ? graph.diagnoseLight(ticker, market, null, investStyle)
+            : graph.diagnose(ticker, market, null, investStyle);
     }
 }

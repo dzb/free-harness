@@ -22,7 +22,7 @@
             <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
               :disabled="store.diagLoading" @keyup.enter="runDiagnosis(diagCode)" />
             <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:60px" />
-            <NSelect v-model:value="diagPhil" :options="philOptions" size="tiny" style="width:80px" />
+            <NSelect v-model:value="investStyle" :options="investStyleOptions" size="tiny" style="width:80px" />
             <NButton @click="runDiagnosis(diagCode)" :loading="store.diagLoading" :disabled="store.diagLoading || chatMode" size="small" type="primary">
               诊股
             </NButton>
@@ -283,7 +283,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import { darkTheme, lightTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
   NCollapseItem, NTabs, NTab, NEmpty, NSelect, NAutoComplete } from 'naive-ui'
@@ -305,8 +305,8 @@ const chatMode = ref(false)
 const diagCode = ref('600519')
 const diagMode = ref("full")
 const diagModeOptions = [{label:"深",value:"full"},{label:"浅",value:"light"}]
-const diagPhil = ref("valueContrarian")
-const philOptions = [
+const investStyle = ref("valueContrarian")
+const investStyleOptions = [
   {label:"价投",value:"valueContrarian"},{label:"趋势",value:"momentum"},
   {label:"成长",value:"garp"},{label:"量化",value:"quant"}
 ]
@@ -561,7 +561,7 @@ async function runDiagnosis(code: string) {
   indicatorData.value = []
   indName.value = ''
   await store.fetchKLine(code, mkt)
-  await store.runDiagnosis(code, undefined, diagMode.value, diagPhil.value)
+  await store.runDiagnosis(code, undefined, diagMode.value, investStyle.value)
 }
 
 function decisionLabel(d: string) { return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d }
@@ -662,10 +662,16 @@ async function fetchIndicator(name: string) {
   } catch (e) { console.error(e) }
 }
 
+// Refresh memory panel when investment style changes
+watch(investStyle, () => {
+  if (selectedCode.value) fetchMemory(selectedCode.value)
+})
+
 // ── Memory / Reflection ───────────────────────────────────
 async function fetchMemory(code: string) {
   try {
-    const r = await fetch(`/api/memory/${code}`)
+    const styleParam = investStyle.value ? `?investStyle=${investStyle.value}` : ''
+    const r = await fetch(`/api/memory/${code}${styleParam}`)
     if (r.ok) {
       memoryEntry.value = await r.json()
       memoryEntry.value._expand = false
@@ -678,7 +684,8 @@ async function fetchMemory(code: string) {
 async function triggerReflect(code: string) {
   reflectLoading.value = true
   try {
-    const r = await fetch(`/api/memory/${code}/reflect`, { method: 'POST' })
+    const styleParam = investStyle.value ? `?investStyle=${investStyle.value}` : ''
+    const r = await fetch(`/api/memory/${code}/reflect${styleParam}`, { method: 'POST' })
     if (r.ok) {
       memoryEntry.value = await r.json()
       memoryEntry.value._expand = true
