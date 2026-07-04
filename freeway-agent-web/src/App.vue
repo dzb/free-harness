@@ -801,7 +801,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 
 /* ── Diagnosis ──────────────────────────── */
 .diag-header { display: flex; align-items: center; gap: 8px; }
-.diag-title { font-size: 15px; font-weight: 600; flex: 1; }
+.diag-title { font-size: 16px; font-weight: 600; flex: 1; }
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
 .dbox { padding: 10px 16px; border-radius: 10px; text-align: center; min-width: 80px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
@@ -816,18 +816,18 @@ body { margin: 0; background: #101014; color: #ccc; }
 .UNDERWEIGHT .dl { color: #ff9800; }
 .SELL .dl { color: #26a69a; }
 .dc { font-size: 13px; color: #888; margin-top: 2px; }
-.reason { margin: 0; line-height: 1.7; font-size: 14px; color: #bbb; flex: 1; }
+.reason { margin: 0; line-height: 1.7; font-size: 15px; color: #bbb; flex: 1; }
 
 .analyst-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
-.analyst-summary { font-size: 15px; line-height: 1.5; color: #bbb; }
-.debate { font-size: 15px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
+.analyst-summary { font-size: 16px; line-height: 1.5; color: #bbb; }
+.debate { font-size: 16px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
 
 /* ── Progress timeline ─────────────────── */
 .progress-timeline { display: flex; flex-direction: column; gap: 0; }
 .phase-group { border-left: 2px solid #2a2a3e; padding-left: 14px; margin-bottom: 10px; }
-.phase-label { font-size: 13px; color: #888; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
+.phase-label { font-size: 14px; color: #888; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
 .phase-nodes { display: flex; flex-direction: column; gap: 4px; }
-.phase-node { display: flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
+.phase-node { display: flex; align-items: center; gap: 8px; font-size: 15px; flex-wrap: wrap; }
 .phase-node .node-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
   border: 2px solid #444; background: transparent; }
 .phase-node.done .node-dot { background: #26a69a; border-color: #26a69a; }
@@ -838,7 +838,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 .phase-node .node-tag { font-size: 11px; padding: 1px 5px; border-radius: 3px; }
 .phase-node .node-tag.up { color: #ef5350; background: #ef535015; }
 .phase-node .node-tag.down { color: #26a69a; background: #26a69a15; }
-.phase-node .node-summary { font-size: 12px; color: #999; width: 100%; margin-left: 18px; line-height: 1.5;
+.phase-node .node-summary { font-size: 13px; color: #999; width: 100%; margin-left: 18px; line-height: 1.5;
   white-space: pre-wrap; cursor: pointer; }
 .phase-node .node-summary .expand-toggle { font-size: 11px; color: #2080f0; white-space: nowrap; }
 
@@ -861,7 +861,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 .card-placeholder { flex: 1; display: flex; align-items: center; justify-content: center; }
 
 /* ── Reflection panel ─────────────────── */
-.reflection-entry { font-size: 13px; line-height: 1.6; }
+.reflection-entry { font-size: 14px; line-height: 1.6; }
 .reflection-hdr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .reflection-decision { font-weight: 700; font-size: 14px; padding: 1px 6px; border-radius: 3px; }
 .reflection-decision.BUY { color: #ef5350; background: #ef535015; }
@@ -895,7 +895,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 .light-mode .reason { color: #111; }
 .light-mode .analyst-summary { color: #111; }
 .light-mode .debate { color: #1a1a1a; }
-.light-mode .phase-group { border-left: 3px solid #222; }
+.light-mode .phase-group { border-left: 1px solid #222; }
 .light-mode .phase-label { color: #333; font-weight: 700; }
 .light-mode .phase-node .node-dot { border: 2px solid #555; }
 .light-mode .phase-node .node-label { color: #111; }
