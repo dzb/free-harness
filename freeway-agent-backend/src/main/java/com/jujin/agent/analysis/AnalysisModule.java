@@ -9,6 +9,7 @@ import com.jujin.agent.chat.ChatMemory;
 import com.jujin.agent.chat.handler.ChatHandler;
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -60,6 +61,7 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
+        b.bind(LocalDataStore.class).to(LocalDataStore.class);
 
         // ═══════════════════════════════════════════════════════
         // Routes — always available (no LLM dependency)

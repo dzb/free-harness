@@ -11,6 +11,7 @@ import com.jujin.agent.analysis.debate.Observer;
 import com.jujin.agent.analysis.debate.RiskDebate;
 import com.jujin.agent.analysis.manager.ResearchManager;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.data.indicator.RiskMetrics;
 import com.jujin.agent.data.indicator.TechnicalSummary;
 import com.jujin.agent.data.model.DataCategory;
@@ -79,6 +80,7 @@ public final class AnalyseGraph {
     @Inject private CatalystHunter catalystHunter;
     @Inject private QualityGateService qualityGateService;
     @Inject private CompletenessGate completenessGate;
+    @Inject private LocalDataStore store;
     @Inject private FlowEngine engine;
     private volatile boolean engineReady;
     private volatile Graph cachedGraph;
@@ -483,6 +485,12 @@ public final class AnalyseGraph {
         try {
             LocalDate btDate = ctx.getAs(KEY.BACKTEST_DATE);
             LocalDate refDate = btDate != null ? btDate : LocalDate.now();
+
+            // Create data session — anchors this diagnosis for on-demand analyst queries
+            if (store != null) {
+                ctx.put(KEY.DATA_SESSION, store.newSession(code, market, btDate));
+                ctx.put(KEY.DATA_STORE, store);
+            }
 
             // Phase 1: parallel fetch name + K-line bars (independent data sources)
             String name;

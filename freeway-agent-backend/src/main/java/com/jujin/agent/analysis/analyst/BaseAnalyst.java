@@ -6,6 +6,7 @@ import com.jujin.agent.analysis.DiagnosisMemory;
 import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.spi.DataSpec;
 import java.util.List;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -124,6 +125,14 @@ public abstract class BaseAnalyst implements Analyst {
 
     /** Max LLM call attempts (default 1 — single try). */
     protected int maxAttempts() { return 1; }
+
+    /**
+     * Declare data requirements for this analyst.
+     * Each DataSpec describes what topic, how fresh, and minimum items needed.
+     * Override in subclasses to declare per-analyst data contracts.
+     * Default: empty (no additional data requirements).
+     */
+    protected List<DataSpec> dataSpecs() { return List.of(); }
 
     // ── Shared utilities for subclasses ────────────────────────
 

@@ -27,6 +27,8 @@ public final class KEY {
     public static final String LISTENER = "listener";
     public static final String BACKTEST_DATE = "backtest_date";
     public static final String NAME = "name";
+    public static final String DATA_SESSION = "data_session";
+    public static final String DATA_STORE = "data_store";
 
     // ── Raw data ────────────────────────────────────────
     public static final String BARS = "bars";
