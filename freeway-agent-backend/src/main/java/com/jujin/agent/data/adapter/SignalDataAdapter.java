@@ -2,6 +2,7 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SignalDataClient;
+import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -11,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -20,9 +22,13 @@ public final class SignalDataAdapter implements SourceAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(SignalDataAdapter.class);
     private final SignalDataClient client;
+    private final ConsensusCache consensusCache;
 
     @Inject
-    public SignalDataAdapter(SignalDataClient client) { this.client = client; }
+    public SignalDataAdapter(SignalDataClient client, ConsensusCache consensusCache) {
+        this.client = client;
+        this.consensusCache = consensusCache;
+    }
 
     @Override public String name() { return "eastmoney-signals"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.SIGNALS, DataTopic.INDUSTRY); }
@@ -43,8 +49,25 @@ public final class SignalDataAdapter implements SourceAdapter {
                 }
                 try {
                     var eps = client.fetchConsensus(code);
-                    if (!eps.isEmpty()) items.add(new DataItem(DataCategory.FUNDAMENTALS, "consensus",
-                        "eastmoney", 7, now, code, SignalDataClient.formatConsensus(eps)));
+                    if (!eps.isEmpty()) {
+                        // Persist to local cache
+                        if (consensusCache != null) {
+                            try {
+                                var records = eps.stream()
+                                    .map(e -> new ConsensusCache.ConsensusRecord(
+                                        e.fiscalYear(), e.analystCount(),
+                                        e.epsAvg() != null ? e.epsAvg().doubleValue() : null,
+                                        e.forwardPE() != null ? e.forwardPE().doubleValue() : null,
+                                        e.peg() != null ? e.peg().doubleValue() : null))
+                                    .toList();
+                                consensusCache.append(code, LocalDate.now(), records);
+                            } catch (Exception ce) {
+                                LOG.warn("ConsensusCache append failed for {}: {}", code, ce.getMessage());
+                            }
+                        }
+                        items.add(new DataItem(DataCategory.FUNDAMENTALS, "consensus",
+                            "eastmoney", 7, now, code, SignalDataClient.formatConsensus(eps)));
+                    }
                 } catch (Exception e) {
                     LOG.debug("Sub-source failed: {}", e.getMessage());
                 }

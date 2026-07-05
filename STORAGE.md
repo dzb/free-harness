@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> freeway-agent v0.0.5+ | 根目录: `~/.freeway-agent/`
+> freeway-agent v0.0.10+ | 根目录: `~/.freeway-agent/`
 
 ---
 
@@ -8,32 +8,35 @@
 
 ```
 ~/.freeway-agent/
-├── market/
-│   ├── kline/              # K线 — 固定二进制格式 (56 bytes/record)
-│   │   ├── CN/             # A股
-│   │   │   ├── 600519.bin
-│   │   │   └── ...
-│   │   ├── US/             # 美股
-│   │   └── HK/             # 港股
-│   ├── memory/             # 反思记忆 — 每股票一个JSON
-│   ├── watchlist/          # 自选列表 — 每市场一个JSON
-│   ├── news/               # 新闻缓存 — 每股票一个JSONL
-│   │   ├── 600519.jsonl
-│   │   └── ...
-│   ├── fundflow/           # 资金流缓存 — 每股票一个JSONL
-│   │   ├── 600519.jsonl
-│   │   └── ...
-│   ├── fundamentals/       # 基本面缓存 — 每股票一个JSONL
-│   │   ├── 600519.jsonl
-│   │   └── ...
-│   └── checkpoint/         # 诊断检查点
-│       ├── 600519_CN.json
-│       └── ...
+├── market/                     # 全量市场数据 (按数据域分目录)
+│   │
+│   ├── kline/                  # K线 — 固定二进制格式 (56 bytes/record)
+│   │   ├── CN/{code}.bin       #   A股日线
+│   │   ├── US/{code}.bin       #   美股日线
+│   │   └── HK/{code}.bin       #   港股日线
+│   │
+│   ├── news/{code}.jsonl       # 新闻缓存 — 每股票一个JSONL
+│   ├── fundamentals/{code}.jsonl  # 基本面缓存 — 每股票一个JSONL
+│   ├── fundflow/{code}.jsonl   # 资金流缓存 — 每股票一个JSONL
+│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.10+)
+│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.10+)
+│   │
+│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.10+)
+│   │   ├── eastmoney_concept.jsonl   # 东方财富概念板块日快照
+│   │   ├── eastmoney_industry.jsonl  # 申万行业日排名
+│   │   └── fuyao_concept.jsonl       # 同花顺概念日快照
+│   │
+│   ├── memory/{code}.json      # 反思记忆 — 每股票一个JSON
+│   ├── watchlist/{market}.json # 自选列表 — 每市场一个JSON
+│   ├── stocks.jsonl            # 股票名索引 (全量A股~5500只)
+│   └── checkpoint/{code}_{market}.json  # 诊断检查点 (完成后自动清除)
+│
 ├── analysis/
-│   └── history.jsonl       # 诊断历史 — 单文件JSONL追加
-├── portfolio.json           # 虚拟持仓
-├── alerts.json              # 价格预警
-└── config.json              # 统一配置
+│   └── history.jsonl           # 诊断历史 — 单文件JSONL追加
+│
+├── portfolio.json              # 虚拟持仓
+├── alerts.json                 # 价格预警
+└── config.json                 # 统一配置 (CLAUDE.md → env → sysprop)
 ```
 
 ---
@@ -47,6 +50,9 @@
 | **新闻缓存** | `market/news/{TICKER}.jsonl` | `market/news/600519.jsonl` |
 | **资金流缓存** | `market/fundflow/{TICKER}.jsonl` | `market/fundflow/600519.jsonl` |
 | **基本面缓存** | `market/fundamentals/{TICKER}.jsonl` | `market/fundamentals/600519.jsonl` |
+| **分析师预期** | `market/consensus/{TICKER}.jsonl` | `market/consensus/600519.jsonl` |
+| **公告缓存** | `market/announcements/{TICKER}.jsonl` | `market/announcements/600519.jsonl` |
+| **板块时序** | `market/sectors/{source}_{type}.jsonl` | `market/sectors/eastmoney_concept.jsonl` |
 | **自选列表** | `market/watchlist/{market_lower}.json` | `market/watchlist/cn.json` |
 | **股票名索引** | `market/stocks.jsonl` | 基础数据 — 全量A股(5534只)，JSONL缓存，首次自动拉取 |
 | **诊断检查点** | `market/checkpoint/{code}_{market}.json` | 诊断中断后可从此恢复，完成后自动清除 |

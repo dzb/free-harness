@@ -1,0 +1,83 @@
+package com.jujin.agent.data.db;
+
+import com.jujin.agent.data.CninfoClient.Announcement;
+import com.jujin.agent.data.DataUtils;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Date-keyed announcement cache for 巨潮资讯 (cninfo.com.cn).
+ *
+ * <p>Each line captures a single announcement with its type, title,
+ * and PDF URL, stamped with the fetch date for backtest replay.
+ *
+ * <p>Files: {@code ~/.freeway-agent/market/announcements/{code}.jsonl}
+ * <br>Each line: {"date":"2026-07-05","title":"...","type":"...","pdf":"..."}
+ */
+public final class AnnouncementsCache {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AnnouncementsCache.class);
+
+    private final Path dir;
+
+    public AnnouncementsCache(Path baseDir) {
+        this.dir = baseDir.resolve("market/announcements");
+        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    }
+
+    /** Append announcements for a stock. */
+    public void append(String code, List<Announcement> announcements, LocalDate fetchDate) {
+        if (announcements == null || announcements.isEmpty()) return;
+        try {
+            var sb = new StringBuilder();
+            for (var a : announcements) {
+                sb.append("{\"date\":\"").append(fetchDate)
+                  .append("\",\"title\":\"").append(escape(a.title()))
+                  .append("\",\"type\":\"").append(escape(a.typeName()))
+                  .append("\",\"pdf\":\"").append(escape(a.pdfUrl() != null ? a.pdfUrl() : "")).append("\"}\n");
+            }
+            Files.writeString(file(code), sb.toString(),
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            LOG.warn("AnnouncementsCache append failed for {}: {}", code, e.getMessage());
+        }
+    }
+
+    /** Query announcements as-of a specific date. */
+    public List<String> query(String code, LocalDate asOf) {
+        var results = new ArrayList<String>();
+        Path f = file(code);
+        if (!Files.exists(f)) return results;
+        try {
+            for (String line : Files.readAllLines(f)) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                try {
+                    JsonObject obj = JsonUtils.parseObject(line);
+                    if (obj == null) continue;
+                    String ds = obj.getString("date");
+                    if (ds != null && !LocalDate.parse(ds).isAfter(asOf)) {
+                        results.add("[" + obj.getString("type") + "] " + obj.getString("title"));
+                    }
+                } catch (Exception ignored) {}
+            }
+        } catch (IOException e) {
+            LOG.warn("AnnouncementsCache query failed for {}: {}", code, e.getMessage());
+        }
+        return results;
+    }
+
+    private Path file(String code) { return dir.resolve(code + ".jsonl"); }
+    private static String escape(String s) { return DataUtils.escapeJson(s); }
+}

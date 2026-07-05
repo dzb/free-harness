@@ -13,5 +13,6 @@ public enum DataTopic {
     SENTIMENT,     // Social/community sentiment
     FUND_FLOW,     // Capital flow, northbound money
     SIGNALS,       // Dragon tiger, consensus, concept blocks
-    INDUSTRY       // Industry ranking, hot stocks
+    INDUSTRY,      // Industry ranking, hot stocks
+    POLICY         // Regulatory announcements, corporate disclosures
 }

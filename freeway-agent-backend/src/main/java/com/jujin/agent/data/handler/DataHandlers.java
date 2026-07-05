@@ -3,6 +3,7 @@ package com.jujin.agent.data.handler;
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.indicator.IndicatorService;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
 import com.jujin.freeway.http.HttpContext;
@@ -347,5 +348,49 @@ public final class DataHandlers {
             m.put("amount", bar.amount());
             return m;
         }).map(m -> (Map<String, Object>) m).toList();
+    }
+
+    // ── Sector trend ─────────────────────────────────────────
+
+    public static final class SectorTrend implements RouteHandler {
+        private final SectorCache cache;
+        public SectorTrend(@Inject SectorCache cache) { this.cache = cache; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String source = queryParam(ctx, "source", "eastmoney");
+                String type = queryParam(ctx, "type", "concept");
+                int topN = intParam(ctx, "topN", 10);
+                // Support explicit from/to or fall back to days window
+                String fromStr = queryParam(ctx, "from", null);
+                String toStr = queryParam(ctx, "to", null);
+                LocalDate to, from;
+                if (toStr != null) {
+                    to = LocalDate.parse(toStr);
+                    from = fromStr != null ? LocalDate.parse(fromStr) : to.minusDays(30);
+                } else {
+                    to = LocalDate.now();
+                    from = to.minusDays(intParam(ctx, "days", 30));
+                }
+                var data = cache.query(source, type, from, to);
+                var hot = SectorCache.findHottest(data, topN);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("source", source);
+                result.put("type", type);
+                result.put("days", data.stream().map(d -> Map.of(
+                    "date", d.date().toString(),
+                    "sectors", d.sectors().stream().limit(topN)
+                        .map(s -> Map.of("name", s.name(), "changePct", s.changePct(),
+                            "stockCount", s.stockCount(), "leader", s.leader() != null ? s.leader() : ""))
+                        .toList()
+                )).toList());
+                result.put("hottest", hot.stream()
+                    .map(h -> Map.of("name", h.name(), "heat", h.heat(),
+                        "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
+                    .toList());
+                ctx.sendJson(200, result);
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
     }
 }

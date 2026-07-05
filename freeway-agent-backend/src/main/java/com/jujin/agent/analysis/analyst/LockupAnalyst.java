@@ -35,7 +35,9 @@ public final class LockupAnalyst extends BaseAnalyst {
     @Override protected String skipMessage(Market m) { return "解禁/减持监控框架当前仅适用A股市场，" + m + "市场跳过"; }
 
     @Override protected List<DataSpec> dataSpecs() {
-        return List.of(DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.NEWS_CYCLE));
+        return List.of(
+            DataSpec.of(DataTopic.NEWS, DataSpec.Freshness.NEWS_CYCLE),
+            DataSpec.of(DataTopic.POLICY, DataSpec.Freshness.NEWS_CYCLE));
     }
 
     @Override
@@ -44,22 +46,40 @@ public final class LockupAnalyst extends BaseAnalyst {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
 
-        List<DataItem> items;
-        if (session != null && store != null) {
-            items = filterByCode(store.query(session, dataSpecs().get(0)), code);
-        } else {
-            items = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
-        }
-
         var context = new StringBuilder(anchor(name, code));
-        if (!items.isEmpty()) {
-            items.stream()
+
+        // NEWS data
+        List<DataItem> newsItems;
+        if (session != null && store != null) {
+            newsItems = filterByCode(store.query(session, dataSpecs().get(0)), code);
+        } else {
+            newsItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
+        }
+        if (!newsItems.isEmpty()) {
+            newsItems.stream()
                 .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
                 .map(DataItem::toFormattedText)
                 .forEach(s -> context.append(s).append("\n\n"));
         }
+
+        // POLICY data (巨潮资讯公告 — 解禁/减持/质押)
+        List<DataItem> policyItems;
+        if (session != null && store != null) {
+            policyItems = filterByCode(store.query(session, dataSpecs().get(1)), code);
+        } else {
+            policyItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_POLICY), code);
+        }
+        if (!policyItems.isEmpty()) {
+            context.append("=== 巨潮资讯官方公告 (含减持/解禁/质押信息) ===\n");
+            policyItems.stream()
+                .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
+                .map(DataItem::toFormattedText)
+                .forEach(s -> context.append(s).append("\n\n"));
+        }
+
         context.append("\n[你的任务是关注解禁、减持、大股东动向相关风险。"
-            + "可使用checkLockup工具专门搜索解禁/减持事件。]");
+            + "可使用checkLockup工具专门搜索解禁/减持事件。"
+            + "优先从上方巨潮资讯官方公告中提取解禁/减持信息。]");
         return context.toString();
     }
 

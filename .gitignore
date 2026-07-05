@@ -2,3 +2,6 @@ logs/
 *.log
 *.log.gz
 *.log.lck
+
+.soloncode/
+target/

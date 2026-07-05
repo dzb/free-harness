@@ -1,11 +1,15 @@
 package com.jujin.agent.data;
 
 import com.jujin.agent.data.adapter.*;
+import com.jujin.agent.data.db.AnnouncementsCache;
+import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.flow.FlowDriverDefault;
@@ -73,8 +77,19 @@ public final class DataModule implements ModuleEx {
             c.get(Path.class, "appDir")));
         b.bind(FundFlowCache.class).to(c -> new FundFlowCache(
             c.get(Path.class, "appDir")));
+        b.bind(SectorCache.class).to(c -> new SectorCache(
+            c.get(Path.class, "appDir")));
+        b.bind(AnnouncementsCache.class).to(c -> new AnnouncementsCache(
+            c.get(Path.class, "appDir")));
+        b.bind(ConsensusCache.class).to(c -> new ConsensusCache(
+            c.get(Path.class, "appDir")));
         b.bind(CailianPressClient.class).to(CailianPressClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
+        b.bind(SectorCollector.class).to(c -> new SectorCollector(
+            c.get(SectorCache.class), c.get(SignalDataClient.class)));
+        b.bind(CninfoClient.class).to(CninfoClient.class);
+        b.bind(InfowayClient.class).to(InfowayClient.class);
+        b.bind(FuyaoClient.class).to(FuyaoClient.class);
 
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
@@ -94,6 +109,10 @@ public final class DataModule implements ModuleEx {
         a.add(EastMoneyFundamentalsAdapter.class);
         a.add(FundFlowAdapter.class);
         a.add(SignalDataAdapter.class);
+        a.add(CninfoAnnouncementAdapter.class);
+        a.add(InfowayFundamentalsAdapter.class);
+        a.add(InfowayMarketSentimentAdapter.class);
+        a.add(FuyaoDataAdapter.class);
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)
@@ -109,6 +128,7 @@ public final class DataModule implements ModuleEx {
         r.add(Route.post("/api/data/collect", DataHandlers.DataCollect.class));
         r.add(Route.get("/api/data/stats", DataHandlers.DataStats.class));
         r.add(Route.get("/api/data/freshness", DataHandlers.DataFreshness.class));
+        r.add(Route.get("/api/sectors/trend", DataHandlers.SectorTrend.class));
 
         // Alerts
         r.add(Route.get("/api/alerts", DataHandlers.AlertsList.class));
@@ -162,6 +182,13 @@ public final class DataModule implements ModuleEx {
                     try {
                         int n = c.get(DataCollector.class).collectAll();
                         LOG.info("Auto-collected {} K-line bars", n);
+                        // Collect sector performance snapshots (daily)
+                        try {
+                            int s = c.get(SectorCollector.class).collectAll();
+                            LOG.info("Auto-collected {} sector entries", s);
+                        } catch (Exception e) {
+                            LOG.warn("Sector collection failed: {}", e.getMessage());
+                        }
                         var triggered = c.get(AlertService.class)
                             .check(c.get(TencentQuoteClient.class));
                         for (var a : triggered) {

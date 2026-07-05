@@ -26,6 +26,7 @@ public final class TopicNormalizer {
             case SENTIMENT -> mergeText(items, "情绪分析");
             case FINANCIALS, FUND_FLOW, SIGNALS -> mergeFirst(items);
             case INDUSTRY -> mergeFirst(items);
+            case POLICY -> mergeFirst(items);
         };
     }
 
