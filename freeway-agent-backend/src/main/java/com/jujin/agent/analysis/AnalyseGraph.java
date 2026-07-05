@@ -3,6 +3,8 @@ package com.jujin.agent.analysis;
 import com.jujin.agent.analysis.DiagnosisResult.AnalystReport;
 import com.jujin.agent.analysis.DiagnosisResult.Decision;
 import com.jujin.agent.analysis.analyst.*;
+import com.jujin.agent.app.DiagnosticContext;
+import com.jujin.agent.app.MetricEvent;
 import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.agent.analysis.debate.DebateSummarizer;
@@ -80,6 +82,7 @@ public final class AnalyseGraph {
     @Inject private CompletenessGate completenessGate;
     @Inject private LocalDataStore store;
     @Inject private TencentQuoteClient quoteClient;
+    @Inject private DataService dataService;
     @Inject private FlowEngine engine;
     private volatile boolean engineReady;
     private volatile Graph cachedGraph;
@@ -335,6 +338,7 @@ public final class AnalyseGraph {
         ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, "full");
         ctx.put(KEY.BACKTEST_DATE, backtestDate);
         ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
+        ctx.put(KEY.INVEST_STYLE_ID, investStyle.id());
         engine.eval(buildGraph(), ctx);
         DiagnosisCheckpoint.clear(code, market);
         return buildResult(code, ctx, "full");
@@ -476,7 +480,6 @@ public final class AnalyseGraph {
         LOG.info("Data collection starting for {}@{}", code, market);
         try {
             LocalDate btDate = ctx.getAs(KEY.BACKTEST_DATE);
-            LocalDate refDate = btDate != null ? btDate : LocalDate.now();
 
             // Create data session — anchors this diagnosis for on-demand analyst queries
             if (store != null) {
@@ -484,62 +487,34 @@ public final class AnalyseGraph {
                 ctx.put(KEY.DATA_STORE, store);
             }
 
-            // Phase 1: parallel fetch name + K-line bars (independent data sources)
-            String name;
-            List<? extends KLineBar> bars;
-            try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
-                var nameF = exec.submit(() -> fetchName(code, market, btDate));
-                var barsF = exec.submit(() -> klineRepo.query(code, market, refDate.minusDays(250), refDate));
-                name = nameF.get();
-                bars = barsF.get();
-            }
-
-            // Auto-collect: if no K-line data, trigger multi-source fetch + normalize
-            if (bars != null && bars.isEmpty() && btDate == null) {
-                try {
-                    dataFeed.collect(DataTopic.KLINE, code, market);
-                    bars = klineRepo.query(code, market, refDate.minusDays(120), refDate);
-                } catch (Exception e) {
-                    LOG.warn("Auto-collect K-line failed for {}: {}", code, e.getMessage());
-                }
-            }
-            if (bars == null) bars = List.of();
-
+            // DataService handles cache staleness and auto-collection transparently
+            String name = dataService.getStockName(code, market);
+            var bars = btDate != null
+                ? klineRepo.query(code, market, btDate.minusDays(250), btDate)
+                : dataService.getKLine(code, market);
             ctx.put(KEY.NAME, name);
             ctx.put(KEY.BARS, bars);
 
-            // Phase 1b: snapshot PE/PB from quote for PM prompt
+            // Snapshot live PE/PB for PM prompt
             if (btDate == null) {
                 try {
-                    var quote = quoteClient.fetchOne(code, market);
+                    var quote = dataService.getQuote(code, market);
                     if (quote != null) {
                         if (quote.pe() != null) ctx.put(KEY.QUOTE_PE, quote.pe().toString());
                         if (quote.peTtm() != null) ctx.put(KEY.QUOTE_PE_TTM, quote.peTtm().toString());
                         if (quote.pb() != null) ctx.put(KEY.QUOTE_PB, quote.pb().toString());
                     }
                 } catch (Exception e) {
-                    LOG.debug("Quote PE/PB fetch failed for {}: {}", code, e.getMessage());
+                    LOG.debug("Quote PE/PB fetch failed: {}", e.getMessage());
                 }
             }
 
-            final List<? extends KLineBar> fb = bars;
-            final int barCount = fb.size();
-
-            // Phase 2: compute indicators (analysts pull data on-demand via DataSession)
-            computeIndicators(ctx, fb, code);
-            // Freshness check
-            if (!fb.isEmpty()) {
-                var lastDate = fb.get(barCount - 1).date();
-                if (lastDate.isBefore(LocalDate.now().minusDays(1))) {
-                    LOG.warn("K-line data is stale: latest={}, today={}", lastDate, LocalDate.now());
-                    if (eventBus != null)
-                        eventBus.publish(new AgentEvent.FreshnessAlert(code, lastDate.toString()));
-                }
-            }
-            NodeOutput.put(ctx, "collect", name + " | K线: " + barCount + " 条", "neutral");
+            // Compute indicators (diagnosis concern, stays here)
+            computeIndicators(ctx, bars, code);
+            NodeOutput.put(ctx, "collect", name + " | K线: " + bars.size() + " 条", "neutral");
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Data collection done for {}@{} (K-line: {} bars, {} ms)", code, market,
-                barCount, elapsed);
+                bars.size(), elapsed);
 
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
@@ -547,21 +522,6 @@ public final class AnalyseGraph {
             ctx.put(KEY.ERROR_COLLECT, e.getMessage());
             ctx.stop();
         }
-    }
-
-    private String fetchName(String code, Market market, LocalDate btDate) {
-        if (btDate != null) return code; // backtest: no live quote
-        try {
-            var items = dataFeed.fetch(DataTopic.QUOTE, code, market);
-            if (!items.isEmpty()) {
-                String c = items.get(0).content();
-                int idx = c.indexOf(" (");
-                return idx > 0 ? c.substring(0, idx).strip() : code;
-            }
-        } catch (Exception e) {
-            LOG.warn("Quote fetch failed for {}: {}", code, e.getMessage());
-        }
-        return code;
     }
 
     private void computeIndicators(FlowContext ctx, List<? extends KLineBar> bars, String code) {
@@ -664,47 +624,63 @@ public final class AnalyseGraph {
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener, String investStyleOverride) {
         long t0 = System.currentTimeMillis();
-        ensureEngineReady();
-        FlowContext ctx = FlowContext.of();
-        ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, mode);
-        if (listener != null) ctx.put(KEY.LISTENER, listener);
-        InvestStyleProfile activeStyle = investStyleOverride != null && !investStyleOverride.isBlank()
-            ? InvestStyleProfile.of(investStyleOverride) : investStyle;
-        ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
-        ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
 
-        if (eventBus != null)
-            eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
-
-        if (memory != null) memory.getPending(code).ifPresent(pending -> {
-            try {
-                resolvePending(code, market, pending, activeStyle.id());
-            } catch (Exception e) {
-                LOG.warn("Reflection resolve failed for {}: {}", code, e.getMessage());
-            }
-        });
-
+        // Set diagnostic context for structured logging across all DAG nodes
+        DiagnosticContext.set(code, market.name());
         try {
-            engine.eval(graph, ctx);
-        } catch (Exception e) {
-            LOG.error("Diagnosis failed for {} after {} ms", code,
-                System.currentTimeMillis() - t0, e);
-            if (eventBus != null)
-                eventBus.publish(new AgentEvent.DiagnosisFailed(code, e.getMessage()));
-            throw e;
-        }
-        var result = buildResult(code, ctx, mode);
-        if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
-        if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
+            ensureEngineReady();
+            FlowContext ctx = FlowContext.of();
+            ctx.put(KEY.CODE, code); ctx.put(KEY.MARKET, market); ctx.put(KEY.MODE, mode);
+            if (listener != null) ctx.put(KEY.LISTENER, listener);
+            InvestStyleProfile activeStyle = investStyleOverride != null && !investStyleOverride.isBlank()
+                ? InvestStyleProfile.of(investStyleOverride) : investStyle;
+            ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
+            ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
 
-        if (eventBus != null && result != null)
-            eventBus.publish(new AgentEvent.DiagnosisDone(code, market.name(),
-                    result.decision().name(),
-                    result.confidence() != null ? result.confidence().intValue() : 0,
-                    result.position() != null ? result.position().intValue() : 0));
-        LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms",
-                code, result.decision(), result.confidence(), result.position(), System.currentTimeMillis() - t0);
-        return result;
+            if (eventBus != null)
+                eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
+
+            if (eventBus != null)
+                eventBus.publish(new MetricEvent.DiagnosisStarted(code, market.name(), mode));
+
+            if (memory != null) memory.getPending(code).ifPresent(pending -> {
+                try {
+                    resolvePending(code, market, pending, activeStyle.id());
+                } catch (Exception e) {
+                    LOG.warn("Reflection resolve failed for {}: {}", code, e.getMessage());
+                }
+            });
+
+            try {
+                engine.eval(graph, ctx);
+            } catch (Exception e) {
+                long durationMs = System.currentTimeMillis() - t0;
+                LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
+                if (eventBus != null) {
+                    eventBus.publish(new AgentEvent.DiagnosisFailed(code, e.getMessage()));
+                    eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
+                }
+                throw e;
+            }
+            var result = buildResult(code, ctx, mode);
+            if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
+            if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
+
+            long durationMs = System.currentTimeMillis() - t0;
+            if (eventBus != null && result != null) {
+                eventBus.publish(new AgentEvent.DiagnosisDone(code, market.name(),
+                        result.decision().name(),
+                        result.confidence() != null ? result.confidence().intValue() : 0,
+                        result.position() != null ? result.position().intValue() : 0));
+                eventBus.publish(new MetricEvent.DiagnosisSuccess(code, market.name(), durationMs));
+            }
+            LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms",
+                    code, result.decision(), result.confidence(), result.position(), durationMs);
+            return result;
+        } finally {
+            // Always clear diagnostic context to avoid leaking to thread pool
+            DiagnosticContext.clear();
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════

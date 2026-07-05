@@ -1,180 +1,457 @@
 <template>
   <div class="chat-container">
+    <!-- Header -->
+    <div class="chat-header">
+      <div class="header-left">
+        <span class="chat-title">💬 AI 对话</span>
+        <span class="session-id" v-if="sessionId">会话: {{ sessionId.substring(0, 8) }}</span>
+      </div>
+      <div class="header-right">
+        <NButton text size="tiny" @click="clearHistory" :disabled="thinking">🗑️ 清空</NButton>
+        <NButton text size="tiny" @click="exportChat" :disabled="!messages.length">💾 导出</NButton>
+      </div>
+    </div>
+
     <!-- Messages -->
     <div class="chat-messages" ref="msgContainer">
       <div v-for="(m, i) in messages" :key="i" :class="['chat-msg', m.role]">
         <div class="chat-avatar">{{ m.role === 'user' ? '👤' : '🤖' }}</div>
         <div class="chat-bubble">
-          <div v-if="m.role === 'assistant'" class="chat-content" v-html="renderMarkdown(m.content)" />
-          <div v-else class="chat-content">{{ m.content }}</div>
-          <!-- Tool call cards -->
-          <div v-if="m.tools?.length" class="tool-cards">
-            <div v-for="t in m.tools" :key="t.name" class="tool-card">
-              <span class="tool-icon">🔧</span>
-              <span class="tool-name">{{ toolLabel(t.name) }}</span>
-              <span v-if="t.status==='running'" class="tool-status running">执行中...</span>
-              <span v-else-if="t.status==='done'" class="tool-status done">✓</span>
-              <span v-else class="tool-status error">✗</span>
+          <div class="chat-timestamp">{{ formatTime(m.timestamp) }}</div>
+
+          <!-- 推荐卡片 -->
+          <div v-if="m.type === 'recommendations' && m.recommendations?.length" class="rec-cards">
+            <div v-for="rec in m.recommendations" :key="rec.code" class="rec-card" @click="quickSend(rec.code)">
+              <div class="rec-header">
+                <span class="rec-code">{{ rec.code }}</span>
+                <span class="rec-name">{{ rec.name }}</span>
+                <span class="rec-score">{{ rec.score }}分</span>
+              </div>
+              <div class="rec-reason">{{ rec.reason }}</div>
+              <NButton size="tiny" @click.stop="quickSend(rec.code + '怎么样')">诊股</NButton>
             </div>
           </div>
+
+          <!-- 普通文本内容 -->
+          <div v-if="m.content" class="chat-content" v-html="renderMarkdown(m.content)" />
         </div>
       </div>
+
       <!-- Typing indicator -->
-      <div v-if="thinking" class="chat-msg assistant">
+      <div v-if="thinking && !diagProgress.active" class="chat-msg assistant">
         <div class="chat-avatar">🤖</div>
-        <div class="chat-bubble thinking"><span class="dot">●</span><span class="dot">●</span><span class="dot">●</span></div>
+        <div class="chat-bubble thinking">
+          <span class="dot">●</span><span class="dot">●</span><span class="dot">●</span>
+          <span class="thinking-text">AI思考中...</span>
+        </div>
+      </div>
+
+      <!-- Empty state -->
+      <div v-if="!messages.length && !thinking && !diagProgress.active" class="chat-empty">
+        <div class="empty-icon">💬</div>
+        <div class="empty-title">开始对话</div>
+        <div class="empty-desc">可以问我关于股票的任何问题</div>
+        <div class="quick-actions">
+          <NButton size="small" @click="quickSend('茅台怎么样')">茅台怎么样</NButton>
+          <NButton size="small" @click="quickSend('帮我设置投资画像')">设置画像</NButton>
+          <NButton size="small" @click="quickSend('推荐股票')">推荐股票</NButton>
+        </div>
+      </div>
+    </div>
+
+    <!-- 诊断进度条（独立于对话消息） -->
+    <div v-if="diagProgress.active" class="diag-progress-bar">
+      <div class="progress-header">
+        <span class="progress-icon">🔍</span>
+        <span class="progress-status">{{ diagProgress.status || '诊断中...' }}</span>
+        <span class="progress-percent">{{ diagProgress.percent }}%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" :style="{ width: diagProgress.percent + '%' }"></div>
+      </div>
+      <div v-if="diagProgress.analysts.length" class="progress-analysts">
+        <div v-for="a in diagProgress.analysts" :key="a.name" :class="['pa-item', a.status]">
+          <span>{{ a.status === 'done' ? '✅' : a.status === 'running' ? '⏳' : '⏸️' }}</span>
+          <span>{{ a.label }}</span>
+        </div>
       </div>
     </div>
 
     <!-- Input area -->
     <div class="chat-input-area">
-      <NInput v-model:value="inputText" type="textarea" :autosize="{minRows:1,maxRows:3}"
-        placeholder="输入消息... 例如: 茅台怎么看 / 把600519加入自选 / 最近白酒板块什么情况"
-        @keydown.enter.exact.prevent="sendMessage"
-        :disabled="thinking" />
-      <NButton type="primary" @click="sendMessage" :loading="thinking" :disabled="!inputText.trim()" size="small">
-        发送
-      </NButton>
+      <div class="input-toolbar">
+        <NButton text size="tiny" @click="showExamples = !showExamples">💡 示例</NButton>
+        <span class="char-count" :class="{ warn: inputText.length > 500 }">{{ inputText.length }}/500</span>
+      </div>
+      <div class="input-row">
+        <NInput
+          v-model:value="inputText"
+          type="textarea"
+          :autosize="{minRows:1,maxRows:4}"
+          placeholder="输入消息... 支持股票名称/代码、画像引导、推荐请求"
+          @keydown.enter.exact.prevent="sendMessage"
+          :disabled="thinking"
+          :maxlength="500"
+        />
+        <NButton type="primary" @click="sendMessage" :loading="thinking" :disabled="!inputText.trim() || diagProgress.active" size="small" class="send-btn">
+          {{ thinking ? '发送中' : '发送' }}
+        </NButton>
+      </div>
+      <div v-if="showExamples" class="example-prompts">
+        <span class="example-label">示例:</span>
+        <NTag v-for="ex in examplePrompts" :key="ex" size="small" @click="quickSend(ex)" style="cursor:pointer">{{ ex }}</NTag>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
-import { NInput, NButton } from 'naive-ui'
+import { ref, reactive, nextTick, onMounted } from 'vue'
+import { NInput, NButton, NTag, useMessage } from 'naive-ui'
 
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
-  tools?: { name: string; status: string }[]
+  timestamp: number
+  type?: 'text' | 'recommendations'
+  recommendations?: { code: string; name: string; score: number; reason: string }[]
+}
+
+interface DiagProgress {
+  active: boolean
+  code: string
+  percent: number
+  status: string
+  analysts: { name: string; label: string; status: string }[]
 }
 
 const messages = ref<ChatMsg[]>([])
 const inputText = ref('')
 const thinking = ref(false)
-const sessionId = ref('')
+const sessionId = ref(localStorage.getItem('chat_session') || '')
 const msgContainer = ref<HTMLElement>()
+const showExamples = ref(false)
+const messageApi = useMessage()
 
-// Welcome message
-messages.value.push({
-  role: 'assistant',
-  content: '你好！我是 Freeway Agent。可以帮你诊股、搜索新闻、管理自选、查看行情。试试输入「茅台怎么看」或「把600519加入自选」。'
+const diagProgress = reactive<DiagProgress>({
+  active: false,
+  code: '',
+  percent: 0,
+  status: '',
+  analysts: [],
 })
 
-function toolLabel(name: string): string {
-  const map: Record<string, string> = {
-    runDiagnosis: '诊股分析', searchNews: '新闻搜索',
-    searchStock: '股票搜索', getQuote: '行情查询',
-    manageWatchlist: '自选管理', checkPortfolio: '组合查询'
-  }
-  return map[name] || name
+const examplePrompts = [
+  '茅台怎么样', '宁德时代怎么样', '招商银行怎么样',
+  '帮我设置投资画像', '推荐股票', '推荐消费股'
+]
+
+let diagEventSource: EventSource | null = null
+
+onMounted(() => {
+  messages.value.push({
+    role: 'assistant',
+    content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
+    timestamp: Date.now()
+  })
+})
+
+function quickSend(text: string) {
+  inputText.value = text
+  sendMessage()
 }
 
 async function sendMessage() {
   const text = inputText.value.trim()
-  if (!text || thinking.value) return
-  inputText.value = ''
+  if (!text || thinking.value || diagProgress.active) return
+  if (text.length > 500) { messageApi.warning('消息长度不能超过500字符'); return }
 
-  const userMsg: ChatMsg = { role: 'user', content: text }
+  inputText.value = ''
+  showExamples.value = false
+
+  const userMsg: ChatMsg = { role: 'user', content: text, timestamp: Date.now() }
   messages.value.push(userMsg)
   scrollDown()
 
   thinking.value = true
-  const assistantMsg: ChatMsg = { role: 'assistant', content: '', tools: [] }
+  const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
   messages.value.push(assistantMsg)
+  scrollDown()
 
-  const url = `/api/chat?message=${encodeURIComponent(text)}`
-    + (sessionId.value ? `&session=${sessionId.value}` : '')
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: sessionId.value || 'default', message: text })
+    })
 
-  const es = new EventSource(url)
-  let currentTool = ''
-
-  es.onmessage = (e) => {
-    try {
-      const evt = JSON.parse(e.data)
-      switch (evt.type) {
-        case 'session':
-          sessionId.value = evt.session
-          break
-        case 'tool_start':
-          currentTool = evt.tool
-          assistantMsg.tools!.push({ name: evt.tool, status: 'running' })
-          break
-        case 'tool_result':
-          const idx = assistantMsg.tools!.findIndex(t => t.name === (evt.tool || currentTool))
-          if (idx >= 0) assistantMsg.tools![idx].status = evt.error ? 'error' : 'done'
-          break
-        case 'text':
-          assistantMsg.content += evt.content
-          scrollDown()
-          break
-        case 'error':
-          assistantMsg.content = evt.content
-          es.close()
-          break
-      }
-    } catch (_) {}
-  }
-
-  es.onerror = () => {
-    es.close()
-    thinking.value = false
-    if (!assistantMsg.content && !assistantMsg.tools?.length) {
-      assistantMsg.content = '抱歉，连接中断，请重试。'
+    if (!res.ok) {
+      const err = await res.text()
+      throw new Error(`HTTP ${res.status}: ${err}`)
     }
+
+    const data = await res.json()
+
+    switch (data.type) {
+      case 'TEXT':
+        assistantMsg.content = data.text
+        break
+
+      case 'DIAGNOSIS_STREAMING':
+        // 对话消息显示提示文字，进度条独立显示
+        assistantMsg.content = '正在诊断 ' + data.code + '，请稍候...'
+        startDiagnosisProgress(data.code, data.streamUrl)
+        break
+
+      case 'DIAGNOSIS':
+        assistantMsg.content = formatDiagnosisReport(data.result)
+        break
+
+      case 'RECOMMENDATIONS':
+        assistantMsg.type = 'recommendations'
+        assistantMsg.recommendations = data.recommendations
+        assistantMsg.content = data.text
+        break
+
+      case 'PROFILE_GUIDANCE':
+        assistantMsg.content = data.text
+        break
+
+      case 'ERROR':
+        assistantMsg.content = '❌ ' + data.text
+        break
+
+      default:
+        assistantMsg.content = data.text || '收到响应（类型: ' + data.type + '）'
+    }
+
+  } catch (err: any) {
+    console.error('Chat error:', err)
+    const lastMsg = messages.value[messages.value.length - 1]
+    if (lastMsg?.role === 'assistant') {
+      lastMsg.content = '❌ 请求失败: ' + (err.message || '网络错误')
+    }
+  } finally {
+    thinking.value = false
+    scrollDown()
   }
 }
 
+/** 启动诊断进度条（独立于对话消息） */
+function startDiagnosisProgress(code: string, streamUrl: string) {
+  // 关闭旧连接
+  if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
+
+  diagProgress.active = true
+  diagProgress.code = code
+  diagProgress.percent = 0
+  diagProgress.status = '准备诊断...'
+  diagProgress.analysts = []
+
+  const es = new EventSource(streamUrl)
+  diagEventSource = es
+
+  es.onmessage = (e) => {
+    try {
+      if (e.data.startsWith(':')) return // heartbeat
+      const event = JSON.parse(e.data)
+
+      if (event.status === 'result') {
+        diagProgress.percent = 100
+        diagProgress.status = '✅ 诊断完成'
+        es.close()
+        diagEventSource = null
+        // 结果追加为聊天消息
+        const result = event.extra || event
+        messages.value.push({
+          role: 'assistant',
+          content: formatDiagnosisReportFromEvent(result),
+          timestamp: Date.now(),
+        })
+        scrollDown()
+        return
+      }
+
+      if (event.status === 'error') {
+        diagProgress.status = '❌ ' + (event.message || '诊断失败')
+        es.close()
+        diagEventSource = null
+        return
+      }
+
+      // 更新进度
+      if (event.progress !== undefined) {
+        diagProgress.percent = event.progress
+        diagProgress.status = event.label || event.message || '诊断中...'
+      }
+
+      // 更新分析师列表
+      if (event.node && event.status) {
+        const label = event.label || event.node
+        const idx = diagProgress.analysts.findIndex(a => a.name === event.node)
+        if (idx >= 0) {
+          diagProgress.analysts[idx].status =
+            event.status === 'done' ? 'done' : event.status === 'start' ? 'running' : 'pending'
+        } else if (event.status === 'start' || event.status === 'done') {
+          diagProgress.analysts.push({ name: event.node, label, status: event.status === 'done' ? 'done' : 'running' })
+        }
+      }
+    } catch (_) { /* skip parse errors */ }
+  }
+
+  es.onerror = () => {
+    if (!diagProgress.active) return
+    diagProgress.status = '⚠️ 连接中断，请重试'
+    es.close()
+    diagEventSource = null
+  }
+}
+function formatDiagnosisReport(result: any): string {
+  return [
+    `【${result.ticker} 诊断结果】`,
+    '',
+    `决策：${result.decision}`,
+    `置信度：${(result.confidence * 100).toFixed(0)}%`,
+    result.position > 0 ? `建议仓位：${result.position}%` : '',
+    '',
+    result.reasoning ? `分析摘要：${result.reasoning.substring(0, 300)}` : '',
+    '',
+    result.investmentPlan ? `投资计划：${result.investmentPlan}` : '',
+    result.tradingPlan ? `交易方案：${result.tradingPlan}` : '',
+  ].filter(Boolean).join('\n')
+}
+
+function formatDiagnosisReportFromEvent(event: any): string {
+  const decision = event.decision || event.extra?.decision || 'HOLD'
+  const confidence = event.confidence || event.extra?.confidence || 50
+  const reasoning = event.reasoning || event.extra?.reasoning || ''
+  const position = event.position || event.extra?.position || 0
+  const plan = event.extra?.investmentPlan || ''
+  const trader = event.extra?.tradingPlan || ''
+
+  return [
+    `【诊断结果】`,
+    '',
+    `决策：${decision}`,
+    `置信度：${confidence}%`,
+    position > 0 ? `建议仓位：${position}%` : '',
+    '',
+    reasoning ? `分析摘要：${reasoning.substring(0, 300)}` : '',
+    plan ? `\n投资计划：${plan}` : '',
+    trader ? `交易方案：${trader}` : '',
+  ].filter(Boolean).join('\n')
+}
+
+function clearHistory() {
+  if (confirm('确定清空对话历史吗？')) {
+    messages.value = []
+    messageApi.success('对话历史已清空')
+  }
+}
+
+function exportChat() {
+  const text = messages.value
+    .map(m => `[${formatTime(m.timestamp)}] ${m.role === 'user' ? '用户' : 'AI'}:\n${m.content}`)
+    .join('\n\n')
+  const blob = new Blob([text], { type: 'text/plain' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url; a.download = `chat-${Date.now()}.txt`; a.click()
+  URL.revokeObjectURL(url)
+  messageApi.success('对话已导出')
+}
+
 function scrollDown() {
-  nextTick(() => {
-    const el = msgContainer.value
-    if (el) el.scrollTop = el.scrollHeight
-  })
+  nextTick(() => { msgContainer.value?.scrollTo({ top: msgContainer.value.scrollHeight, behavior: 'smooth' }) })
+}
+
+function formatTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
 function renderMarkdown(text: string): string {
   if (!text) return ''
   return text
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-    .replace(/\n\n/g, '<br><br>')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
     .replace(/\n/g, '<br>')
-    .replace(/🟢/g, '<span style="color:#18a058">🟢</span>')
-    .replace(/🔴/g, '<span style="color:#d03050">🔴</span>')
-    .replace(/🟡/g, '<span style="color:#f0a020">🟡</span>')
+    .replace(/✅/g, '<span style="color:#18a058">✅</span>')
+    .replace(/❌/g, '<span style="color:#d03050">❌</span>')
 }
 </script>
 
 <style scoped>
 .chat-container {
-  display: flex; flex-direction: column; height: calc(100vh - 160px);
-  background: #1a1a2e; border-radius: 8px;
+  display: flex; flex-direction: column; height: 100%;
+  background: #1a1a2e; border-radius: 8px; overflow: hidden;
 }
-.chat-messages {
-  flex: 1; overflow-y: auto; padding: 16px;
-  display: flex; flex-direction: column; gap: 12px;
+.chat-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid #333; background: #252538;
 }
-.chat-msg { display: flex; gap: 10px; max-width: 90%; }
+.header-left { display: flex; align-items: center; gap: 12px; }
+.chat-title { font-weight: 600; font-size: 15px; color: #fff; }
+.session-id { font-size: 11px; color: #888; font-family: monospace; }
+.header-right { display: flex; gap: 8px; }
+.chat-messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; scroll-behavior: smooth; }
+.chat-messages::-webkit-scrollbar { width: 6px; }
+.chat-messages::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+.chat-msg { display: flex; gap: 10px; max-width: 85%; animation: slideIn .3s ease-out; }
+@keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 .chat-msg.user { align-self: flex-end; flex-direction: row-reverse; }
 .chat-msg.assistant { align-self: flex-start; }
-.chat-avatar { width: 32px; height: 32px; border-radius: 50%; background: #333;
-  display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
-.chat-bubble { padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.6; max-width: 100%; overflow-wrap: break-word; }
-.chat-msg.user .chat-bubble { background: #2080f0; color: #fff; }
-.chat-msg.assistant .chat-bubble { background: #2a2a3e; color: #ddd; }
-.chat-bubble.thinking { padding: 14px 20px; }
-.dot { animation: blink 1.4s infinite; margin: 0 2px; color: #888; }
+.chat-avatar { width: 36px; height: 36px; border-radius: 50%; background: #333; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.chat-bubble { padding: 12px 16px; border-radius: 12px; font-size: 14px; line-height: 1.7; max-width: 100%; overflow-wrap: break-word; }
+.chat-msg.user .chat-bubble { background: #2080f0; color: #fff; border-bottom-right-radius: 4px; }
+.chat-msg.assistant .chat-bubble { background: #2a2a3e; color: #ddd; border-bottom-left-radius: 4px; }
+.chat-timestamp { font-size: 11px; color: #888; margin-bottom: 4px; }
+.chat-bubble.thinking { padding: 16px 24px; display: flex; align-items: center; gap: 8px; }
+.thinking-text { font-size: 13px; color: #888; }
+.dot { animation: blink 1.4s infinite; margin: 0 2px; color: #888; font-size: 20px; }
 .dot:nth-child(2) { animation-delay: .2s; }
 .dot:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%,60%,100% { opacity: .2; } 30% { opacity: 1; } }
-.chat-content :deep(b) { color: #fff; }
-.tool-cards { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
-.tool-card { display: flex; align-items: center; gap: 4px; padding: 4px 8px;
-  background: #333; border-radius: 6px; font-size: 12px; }
-.tool-icon { font-size: 12px; }
-.tool-name { color: #aaa; }
-.tool-status.running { color: #f0a020; }
-.tool-status.done { color: #18a058; }
-.tool-status.error { color: #d03050; }
-.chat-input-area { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #333; }
-.chat-input-area :deep(.n-input) { flex: 1; }
+
+/* 诊断进度条（独立于对话消息） */
+.diag-progress-bar {
+  padding: 12px 16px;
+  background: #1e1e32;
+  border-top: 1px solid #333;
+  border-bottom: 1px solid #333;
+}
+.progress-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+.progress-icon { font-size: 16px; }
+.progress-status { flex: 1; color: #aaa; }
+.progress-percent { color: #2080f0; font-weight: 600; }
+.progress-track { height: 4px; background: #444; border-radius: 2px; overflow: hidden; }
+.progress-fill { height: 100%; background: #2080f0; border-radius: 2px; transition: width .3s ease; }
+.progress-analysts { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
+.pa-item { display: flex; align-items: center; gap: 4px; padding: 3px 8px; background: #2a2a42; border-radius: 4px; font-size: 12px; }
+.pa-item.done { color: #18a058; }
+.pa-item.running { color: #2080f0; animation: pulse 1.5s ease-in-out infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .6; } }
+
+/* 推荐卡片 */
+.rec-cards { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.rec-card { background: #333; border-radius: 8px; padding: 12px; cursor: pointer; transition: background .2s; border: 1px solid #444; }
+.rec-card:hover { background: #3a3a4e; }
+.rec-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.rec-code { font-weight: 600; color: #2080f0; font-family: monospace; }
+.rec-name { flex: 1; color: #ddd; }
+.rec-score { color: #f0a020; font-weight: 600; font-size: 13px; }
+.rec-reason { font-size: 12px; color: #888; margin-bottom: 8px; }
+
+.chat-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #888; }
+.empty-icon { font-size: 48px; opacity: .5; }
+.empty-title { font-size: 18px; font-weight: 600; color: #aaa; }
+.empty-desc { font-size: 13px; }
+.quick-actions { display: flex; gap: 8px; margin-top: 16px; }
+.chat-input-area { padding: 12px 16px; border-top: 1px solid #333; background: #252538; }
+.input-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.char-count { font-size: 11px; color: #888; }
+.char-count.warn { color: #f0a020; }
+.input-row { display: flex; gap: 8px; align-items: flex-end; }
+.input-row :deep(.n-input) { flex: 1; }
+.send-btn { height: 32px; }
+.example-prompts { margin-top: 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.example-label { font-size: 12px; color: #888; }
 </style>

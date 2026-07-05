@@ -99,10 +99,17 @@ public record InvestStyleProfile(
         MOMENTUM, VALUE_CONTRARIAN, GARP, QUANT
     );
 
-    /** Lookup by id. */
+    /** Lookup by id. Supports aliases: "trend" → momentum, "value" → valueContrarian, "growth" → garp. */
     public static InvestStyleProfile of(String id) {
         if (id == null || id.isBlank()) return VALUE_CONTRARIAN;
-        return ALL.stream().filter(p -> p.id().equalsIgnoreCase(id))
+        String normalized = switch (id.toLowerCase()) {
+            case "trend", "momentum" -> "momentum";
+            case "value", "valuecontrarian" -> "valueContrarian";
+            case "growth", "garp" -> "garp";
+            case "quant", "quantitative" -> "quant";
+            default -> id;
+        };
+        return ALL.stream().filter(p -> p.id().equalsIgnoreCase(normalized))
             .findFirst().orElse(VALUE_CONTRARIAN);
     }
 

@@ -49,6 +49,7 @@ public final class DataModule implements ModuleEx {
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(DataFeed.class).to(c -> new DataFeed(
             c.extension(SourceAdapter.class)));
+        b.bind(DataService.class).to(DataService.class);
         b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
@@ -69,6 +70,8 @@ public final class DataModule implements ModuleEx {
         b.bind(DataCollector.class).to(c -> new DataCollector(
             c.get(MootdxClient.class), c.get(KlineStore.class),
             c.get(WatchlistStore.class)));
+        b.bind(com.jujin.agent.data.MarketStockListService.class).to(com.jujin.agent.data.MarketStockListService.class);
+        b.bind(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class).to(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class);
 
         // ── Cache/store bindings (shared singletons for adapters) ──
         b.bind(NewsCache.class).to(c -> new NewsCache(
@@ -158,17 +161,19 @@ public final class DataModule implements ModuleEx {
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
 
-        // Warm-up
+        // Warm-up — stock name index is fast, keep synchronous (needed by search API immediately).
+        // Data collection is deferred to a virtual thread so the HTTP server can start serving
+        // without waiting for mootdx TCP connections. Only checks stocks stale >1 day.
         b.contribute(RuntimeHook.class).add("data.warmup", new RuntimeHook() {
             @Override public void start(Container c) {
-                try {
-                    c.get(MootdxClient.class).kline("600519", MootdxClient.Period.DAILY, 1);
-                } catch (IOException ignored) {
-                }
-                try { c.get(DataCollector.class).collectAll(); } catch (Exception e) {
-                    LOG.warn("Warm-up collect failed: {}", e.getMessage());
-                }
                 c.get(StockNameIndex.class).ensureLoaded();
+                Thread.ofVirtual().name("data-warmup").start(() -> {
+                    try {
+                        c.get(DataCollector.class).collectIfStale(1);
+                    } catch (Exception e) {
+                        LOG.warn("Warm-up collect failed: {}", e.getMessage());
+                    }
+                });
             }
         }).after("app.events");
 

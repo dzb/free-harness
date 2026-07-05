@@ -1,6 +1,7 @@
 <template>
   <NConfigProvider :theme="currentTheme">
-    <NLayout class="app" :class="{ 'light-mode': isLight }">
+    <NMessageProvider>
+      <NLayout class="app" :class="{ 'light-mode': isLight }">
       <!-- Header -->
       <NLayoutHeader bordered>
         <div class="hdr">
@@ -279,6 +280,7 @@
         </div>
       </NLayoutContent>
     </NLayout>
+    </NMessageProvider>
   </NConfigProvider>
 </template>
 
@@ -286,7 +288,7 @@
 import { computed, h, onMounted, ref, watch } from 'vue'
 import { darkTheme, lightTheme, NConfigProvider, NLayout, NLayoutHeader, NLayoutContent,
   NCard, NDataTable, NButton, NSpace, NInput, NTag, NCollapse,
-  NCollapseItem, NTabs, NTab, NEmpty, NSelect, NAutoComplete } from 'naive-ui'
+  NCollapseItem, NTabs, NTab, NEmpty, NSelect, NAutoComplete, NMessageProvider } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from './components/KLineChart.vue'
 import ChatView from './components/ChatView.vue'
@@ -428,8 +430,9 @@ const mktTagType = computed(() =>
 
 // ── Quote columns (wider columns for more data) ──────
 const delCol = { title: '', key: '_del', width: 22, render: (r: any) =>
-  h('span', { style: 'cursor:pointer;color:#d03050;font-size:13px',
-    onClick: (e: Event) => { e.stopPropagation(); store.removeFromWatchlist(store.activeMarket, r.code||r.ticker) } }, '×') }
+  h('span', { style: 'cursor:pointer;color:#d03050;font-size:12px;line-height:1',
+    innerHTML: '&#x2716;',
+    onClick: (e: Event) => { e.stopPropagation(); store.removeFromWatchlist(store.activeMarket, r.code||r.ticker) } }) }
 
 const quoteColumns = computed<DataTableColumns>(() => {
   if (store.activeMarket === 'US') return [

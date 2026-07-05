@@ -1,5 +1,7 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.app.DiagnosticContext;
+import com.jujin.agent.app.MetricEvent;
 import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.data.MootdxClient;
 import com.jujin.agent.data.MootdxClient.KLineEntry;
@@ -11,6 +13,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.WatchlistStore;
 
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -42,26 +45,86 @@ public final class DataCollector {
 
     /** Collect K-line for all watched stocks. Returns total bars upserted. */
     public int collectAll() {
-        Set<String> stocks = watchlist(); // always read latest from store
-        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
-        int total = 0, i = 0;
-        for (String code : stocks) {
-            try {
-                int n = collectIncremental(code, 300);
-                total += n;
-                i++;
-                if (eventBus != null) eventBus.publish(
-                    new AgentEvent.DataCollectProgress(code, i, stocks.size(), null));
-            } catch (Exception e) {
-                LOG.warn("Failed to collect K-line for {}", code, e);
-                if (eventBus != null)
-                    eventBus.publish(new AgentEvent.DataCollectFailed(
-                        "采集 " + code + " 失败: " + e.getMessage()));
+        DiagnosticContext.put("task", "data-collection");
+        try {
+            long startTime = System.currentTimeMillis();
+            Set<String> stocks = watchlist(); // always read latest from store
+            if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
+            int total = 0, i = 0;
+            for (String code : stocks) {
+                try {
+                    int n = collectIncremental(code, 300);
+                    total += n;
+                    i++;
+                    if (eventBus != null) eventBus.publish(
+                        new AgentEvent.DataCollectProgress(code, i, stocks.size(), null));
+                } catch (Exception e) {
+                    LOG.warn("Failed to collect K-line for {}", code, e);
+                    if (eventBus != null)
+                        eventBus.publish(new AgentEvent.DataCollectFailed(
+                            "采集 " + code + " 失败: " + e.getMessage()));
+                }
             }
+            long durationMs = System.currentTimeMillis() - startTime;
+            LOG.info("Collected {} K-line bars across {} stocks in {}ms", total, stocks.size(), durationMs);
+            if (eventBus != null) {
+                eventBus.publish(new AgentEvent.DataCollectDone(total, stocks.size()));
+                eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+            }
+            return total;
+        } finally {
+            DiagnosticContext.remove("task");
         }
-        LOG.info("Collected {} K-line bars across {} stocks", total, stocks.size());
-        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectDone(total, stocks.size()));
-        return total;
+    }
+
+    /**
+     * Collect K-line only for stocks whose latest stored bar is older than
+     * {@code maxAgeDays}. Skips stocks that are already fresh, avoiding mootdx
+     * TCP connections for them.
+     *
+     * @param maxAgeDays  max allowed age in calendar days (e.g. 1 = skip if
+     *                    we have data from yesterday or today)
+     * @return total bars upserted
+     */
+    public int collectIfStale(int maxAgeDays) {
+        DiagnosticContext.put("task", "data-collection-stale");
+        try {
+            long startTime = System.currentTimeMillis();
+            Set<String> stocks = watchlist();
+            LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
+            if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
+            int total = 0, i = 0, skipped = 0;
+            for (String code : stocks) {
+                try {
+                    var latest = repo.latestDate(code);
+                    if (latest.isPresent() && latest.get().isAfter(cutoff)) {
+                        skipped++;
+                        i++;
+                        continue; // fresh enough, skip
+                    }
+                    int n = collectIncremental(code, 300);
+                    total += n;
+                    i++;
+                    if (eventBus != null) eventBus.publish(
+                        new AgentEvent.DataCollectProgress(code, i, stocks.size(), null));
+                } catch (Exception e) {
+                    LOG.warn("Failed to collect K-line for {}", code, e);
+                    if (eventBus != null)
+                        eventBus.publish(new AgentEvent.DataCollectFailed(
+                            "采集 " + code + " 失败: " + e.getMessage()));
+                }
+            }
+            long durationMs = System.currentTimeMillis() - startTime;
+            LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks, {}ms",
+                skipped, total, stocks.size(), durationMs);
+            if (eventBus != null) {
+                eventBus.publish(new AgentEvent.DataCollectDone(total, stocks.size()));
+                eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+            }
+            return total;
+        } finally {
+            DiagnosticContext.remove("task");
+        }
     }
 
     /** Fetch and store K-line for a single stock, only newer than stored. */
