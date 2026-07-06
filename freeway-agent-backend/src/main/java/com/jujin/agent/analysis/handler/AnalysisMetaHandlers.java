@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.analysis.LlmClient;
-import com.jujin.agent.data.StockNameIndex;
+import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -32,8 +32,8 @@ public final class AnalysisMetaHandlers {
     }
 
     public static final class Search implements RouteHandler {
-        private final StockNameIndex idx;
-        public Search(@Inject StockNameIndex idx) { this.idx = idx; }
+        private final StockInfoIndex idx;
+        public Search(@Inject StockInfoIndex idx) { this.idx = idx; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String q = queryParam(ctx, "q");
             if (q == null || q.isBlank()) {
@@ -41,7 +41,19 @@ public final class AnalysisMetaHandlers {
             }
             int limit = Math.min(20, ctx.queryParam("limit").map(Integer::parseInt).orElse(10));
             var results = idx.search(q, limit).stream()
-                .map(e -> Map.<String,Object>of("code", e.code(), "name", e.name(), "market", e.market().name()))
+                .map(id -> {
+                    var core = idx.getCore(id);
+                    var m = new java.util.LinkedHashMap<String, Object>();
+                    m.put("code", id.code());
+                    m.put("name", id.name());
+                    m.put("market", id.market().name());
+                    if (core != null) {
+                        m.put("exchange", core.exchange().name());
+                        m.put("board", core.board().name());
+                        m.put("area", core.area());
+                    }
+                    return m;
+                })
                 .toList();
             ctx.sendJson(200, Map.of("query", q, "count", results.size(), "results", results));
         }

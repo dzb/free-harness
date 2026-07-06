@@ -30,7 +30,8 @@ public final class ConsensusCache {
 
     private final Path dir;
 
-    public ConsensusCache(Path baseDir) {
+    @com.jujin.freeway.ioc.annotation.Inject
+    public ConsensusCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
         this.dir = baseDir.resolve("market/consensus");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }

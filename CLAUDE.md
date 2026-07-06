@@ -75,6 +75,8 @@ The project uses Freeway's **ModuleEx** pattern for IoC wiring. Each module impl
 
 `FreewayApp.run(args, modules)` bootstraps the IoC container with the given modules and starts the embedded HTTP server.
 
+**IoC conventions:** Prefer `@Inject` on constructors with `.to(Xxx.class)` bindings. The container auto-resolves constructor parameters. Use qualified injection (`@Inject("appDir") Path`) for named bindings. The only remaining `c ->` lambdas are `LlmClient` (fast/deep) which need env-var resolution at construction time. `List<Foo>` and `Extension<Foo>` are injectable — prefer `List` when only iteration is needed (see `DataFeed`).
+
 **Module wiring:** `AgentApp.main()` instantiates two modules — `DataModule` (all data routes + adapters + DB + alerts) and `AnalysisModule` (diagnosis + memory + backtest + portfolio routes). There is no `QuoteModule` or `GlobalQuoteModule`; these were consolidated.
 
 ### Observability & Metrics
@@ -135,7 +137,21 @@ Also provides `toYahoo()`, `toSinaPrefix()`, `toTencent()` for external API symb
 
 `GlobalQuote` is the unified multi-market quote record. Nullable fields for market-specific data (PE, PB, 52w range, market cap, etc.). Uses the **Builder pattern** for incremental construction — each data source (Sina, Tencent, Yahoo) populates the fields it has, and `build()` produces the final record.
 
-`StockNameIndex` resolves Chinese stock names to codes (e.g., "贵州茅台" → "600519"). Fetches the full ~6000-stock A-share list from East Money (paginated), cached to `~/.freeway-agent/market/stocks.jsonl`. Supports pinyin search (full + initials) via pinyin4j. Route: `GET /api/search?q=...&limit=...`. Used by the frontend autocomplete and by `AnalyseGraph` so the diagnosis endpoint accepts both codes and Chinese names.
+### Stock Identity Model
+
+The system uses a layered stock identity model:
+
+- **`StockIdentity`** — lightweight pipeline identifier: `record(String code, String name, Market market)`. The canonical "pointer" to a stock; replaces `(String code, Market market)` parameter pairs across the entire codebase. Factory: `StockIdentity.of(code, market)` or `StockIdentity.of(code, name, market)`.
+
+- **`StockInfo`** — full reference data: `record(StockIdentity identity, Exchange exchange, Board board, String area, String industry, List<String> conceptTags)`. Tier-1 fields (exchange/board/area) populated at startup from East Money. Tier-2 fields (industry/conceptTags) lazy-loaded via FuyaoClient by `StockInfoEnricher`.
+
+- **`Exchange`** / **`Board`** — enums with `detect(code)` that delegate market classification to `Market.detect()`, then specialize by CN code prefix (e.g., `688→STAR`, `6→SSE`).
+
+- **`StockInfoIndex`** — stock catalog (~300 lines). Answers "which stocks exist" and "how to find them." Loads all ~6000 CN stocks from East Money batch API (`fields=f12,f14,f15`) at startup, derives exchange/board, persists to `stocks.jsonl`. Provides 5-phase search (exact code → prefix → substring → pinyin → TickerResolver) returning `List<StockIdentity>`. `getCore(StockIdentity)` returns Tier-1 `StockInfo`; `getIdentity(code)` returns resolved `StockIdentity`.
+
+- **`StockInfoEnricher`** — lazy enrichment engine. Fetches industry + concept tags from FuyaoClient (同花顺) on demand, caches in-memory (TTL 5 min) and persists to `stock_info.jsonl` (separate from `stocks.jsonl` so index rebuilds don't lose enrichment). `FuyaoDataAdapter` shares the enricher cache via `peekCache()`/`putCache()` to avoid duplicate API calls within a diagnosis.
+
+- **`DataService`** — assembly point. Combines `StockInfoIndex` (core fields) + `StockInfoEnricher` (enrichment) into complete `StockInfo`. All public methods accept `StockIdentity`.
 
 ## Data Layer (`freeway-agent-data`)
 
@@ -145,7 +161,7 @@ The data layer has **two coexisting patterns**:
 
 1. **Legacy direct clients** — `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `XueqiuClient`, `CailianPressClient`, `SignalDataClient`. Each owns its own HTTP client (or TCP socket), parses responses, and returns domain objects. These still work independently and are used directly by some routes.
 
-2. **Adapter + DataFeed architecture** — the newer pattern. Each data source implements `SourceAdapter` (SPI interface in `spi/`), declaring which `DataTopic`(s) and `Market`(s) it serves. `DataFeed` (backed by Freeway `Extension<SourceAdapter>`) runs all matching adapters in parallel via `collect()`, merges results through `TopicNormalizer` (dedup by credibility), and returns unified `DataItem` records. `fetch()` provides failover-chain semantics (first non-empty adapter wins).
+2. **Adapter + DataFeed architecture** — the newer pattern. Each data source implements `SourceAdapter` (SPI interface in `spi/`), declaring which `DataTopic`(s) and `Market`(s) it serves. `DataFeed` receives `List<SourceAdapter>` via constructor injection (ordered by contribution priority). Runs all matching adapters in parallel via `collect()`, merges results through `TopicNormalizer` (dedup by credibility), and returns unified `DataItem` records. `fetch()` provides failover-chain semantics (first non-empty adapter wins).
 
 **Key model types:**
 - `DataCategory` — enum: `MARKET`, `FUNDAMENTALS`, `NEWS`, `SENTIMENT`, `FLOW`, `POLICY`, `CONTEXT`

@@ -45,9 +45,11 @@ public final class HotMoneyAnalyst extends PreSearchAnalyst {
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
+        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
-        var context = new StringBuilder();
-        context.append(anchor(name, code));
+        var context = new StringBuilder(
+            identity != null ? anchor(identity, info) : anchor(name, code));
 
         var flowItems = filterByCode(
             (session != null && store != null)

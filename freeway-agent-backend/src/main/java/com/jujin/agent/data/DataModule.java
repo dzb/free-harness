@@ -45,10 +45,10 @@ public final class DataModule implements ModuleEx {
         b.bind(Path.class).id("appDir").to(appDir);
         b.bind(KlineStore.class).to(KlineStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
-        b.bind(StockNameIndex.class).to(StockNameIndex.class);
+        b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
+        b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);
-        b.bind(DataFeed.class).to(c -> new DataFeed(
-            c.extension(SourceAdapter.class)));
+        b.bind(DataFeed.class).to(DataFeed.class);
         b.bind(DataService.class).to(DataService.class);
         b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
@@ -67,29 +67,20 @@ public final class DataModule implements ModuleEx {
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(XueqiuClient.class).to(XueqiuClient.class);
-        b.bind(DataCollector.class).to(c -> new DataCollector(
-            c.get(MootdxClient.class), c.get(KlineStore.class),
-            c.get(WatchlistStore.class)));
+        b.bind(DataCollector.class).to(DataCollector.class);
         b.bind(com.jujin.agent.data.MarketStockListService.class).to(com.jujin.agent.data.MarketStockListService.class);
         b.bind(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class).to(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class);
 
         // ── Cache/store bindings (shared singletons for adapters) ──
-        b.bind(NewsCache.class).to(c -> new NewsCache(
-            c.get(Path.class, "appDir")));
-        b.bind(FundamentalsCache.class).to(c -> new FundamentalsCache(
-            c.get(Path.class, "appDir")));
-        b.bind(FundFlowCache.class).to(c -> new FundFlowCache(
-            c.get(Path.class, "appDir")));
-        b.bind(SectorCache.class).to(c -> new SectorCache(
-            c.get(Path.class, "appDir")));
-        b.bind(AnnouncementsCache.class).to(c -> new AnnouncementsCache(
-            c.get(Path.class, "appDir")));
-        b.bind(ConsensusCache.class).to(c -> new ConsensusCache(
-            c.get(Path.class, "appDir")));
+        b.bind(NewsCache.class).to(NewsCache.class);
+        b.bind(FundamentalsCache.class).to(FundamentalsCache.class);
+        b.bind(FundFlowCache.class).to(FundFlowCache.class);
+        b.bind(SectorCache.class).to(SectorCache.class);
+        b.bind(AnnouncementsCache.class).to(AnnouncementsCache.class);
+        b.bind(ConsensusCache.class).to(ConsensusCache.class);
         b.bind(CailianPressClient.class).to(CailianPressClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
-        b.bind(SectorCollector.class).to(c -> new SectorCollector(
-            c.get(SectorCache.class), c.get(SignalDataClient.class)));
+        b.bind(SectorCollector.class).to(SectorCollector.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
@@ -166,7 +157,8 @@ public final class DataModule implements ModuleEx {
         // without waiting for mootdx TCP connections. Only checks stocks stale >1 day.
         b.contribute(RuntimeHook.class).add("data.warmup", new RuntimeHook() {
             @Override public void start(Container c) {
-                c.get(StockNameIndex.class).ensureLoaded();
+                c.get(StockInfoIndex.class).ensureLoaded();
+                c.get(StockInfoEnricher.class).warmup();
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     try {
                         c.get(DataCollector.class).collectIfStale(1);

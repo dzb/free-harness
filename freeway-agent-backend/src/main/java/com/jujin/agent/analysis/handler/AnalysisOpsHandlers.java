@@ -84,7 +84,7 @@ public final class AnalysisOpsHandlers {
             var overview = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {
                 try {
-                    var q = tc.fetchOne(code, m);
+                    var q = tc.fetchOne(StockIdentity.of(code, m));
                     var history = store.query(code, 1);
                     var item = new LinkedHashMap<String, Object>();
                     item.put("code", code);
@@ -139,7 +139,7 @@ public final class AnalysisOpsHandlers {
             if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
             Market market = Market.detect(code);
             var result = graph.diagnose(code, market);
-            var price = tc.fetchOne(code, market);
+            var price = tc.fetchOne(StockIdentity.of(code, market));
             var trade = pf.execute(result, price != null ? price.curPrice() : null, market);
             ctx.sendJson(200, Map.of("trade", trade != null ? trade.decision().name() : "HOLD",
                 "cash", pf.state().cash().toString()));

@@ -4,7 +4,6 @@ import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
-import com.jujin.freeway.ioc.extension.Extension;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.time.LocalDate;
 
 /**
- * Multi-source data feed backed by a Freeway {@link Extension}.
+ * Multi-source data feed backed by contributed {@link SourceAdapter}s.
  *
  * <p>Contribution order = fallback order: first adapter for a
  * topic/market is primary; empty results or exceptions fall through.
@@ -24,10 +23,11 @@ public final class DataFeed {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataFeed.class);
 
-    private final Extension<SourceAdapter> adapters;
+    private final List<SourceAdapter> adapters;
 
-    public DataFeed(Extension<SourceAdapter> adapters) {
-        this.adapters = adapters;
+    @com.jujin.freeway.ioc.annotation.Inject
+    public DataFeed(List<SourceAdapter> adapters) {
+        this.adapters = List.copyOf(adapters);
     }
 
     /** Collect live data — same as collect(topic, code, market, null). */
@@ -40,7 +40,7 @@ public final class DataFeed {
      * This is the primary data acquisition method — analysis layer sees 1 DataItem per topic.
      */
     public DataItem collect(DataTopic topic, String code, Market market, LocalDate asOfDate) {
-        var candidates = adapters.all().stream()
+        var candidates = adapters.stream()
             .filter(a -> a.isEnabled() && a.topics().contains(topic) && a.markets().contains(market))
             .toList();
         if (candidates.isEmpty()) return TopicNormalizer.normalize(topic, List.of());
@@ -66,7 +66,7 @@ public final class DataFeed {
     /** Fetch from adapters — returns first non-empty result (failover chain). */
     public List<DataItem> fetch(DataTopic topic, String code, Market market) {
         List<String> errors = new ArrayList<>();
-        for (var a : adapters.all()) {
+        for (var a : adapters) {
             if (!a.isEnabled() || !a.topics().contains(topic) || !a.markets().contains(market))
                 continue;
             try {

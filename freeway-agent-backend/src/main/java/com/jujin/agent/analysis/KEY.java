@@ -30,6 +30,10 @@ public final class KEY {
     public static final String DATA_SESSION = "data_session";
     public static final String DATA_STORE = "data_store";
 
+    // ── StockIdentity / StockInfo ─────────────────────────
+    public static final String STOCK_IDENTITY = "stock_identity";
+    public static final String STOCK_INFO = "stock_info";
+
     // ── Raw data ────────────────────────────────────────
     public static final String BARS = "bars";
     public static final String VOLATILITY_METRICS = "volatility_metrics";
@@ -100,6 +104,9 @@ public final class KEY {
     // ── LLM output fields (prompt JSON contract) ────────
     //    Read from LLM response via NodeOutput.nv(r, KEY.LLM_*, default).
     //    Stored in FlowContext under the corresponding scoped key.
+
+    public static final String LLM_THESIS = "llm_thesis";
+    public static final String LLM_OVERALL_SENTIMENT = "llm_overall_sentiment";
 
     public static final String LLM_PM_DECISION = "llm_pm_decision";
     public static final String LLM_PM_CONFIDENCE = "llm_pm_confidence";

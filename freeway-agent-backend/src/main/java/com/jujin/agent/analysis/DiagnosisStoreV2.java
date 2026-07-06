@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -108,6 +109,11 @@ public final class DiagnosisStoreV2 {
     /**
      * Load latest diagnosis for specific stock and style
      */
+    /** StockIdentity 重载。 */
+    public Optional<Map<String, Object>> loadLatest(StockIdentity stock, String investStyle) {
+        return loadLatest(stock.code(), stock.market(), investStyle);
+    }
+
     public Optional<Map<String, Object>> loadLatest(String code, Market market, String investStyle) {
         String filename = investStyle != null && !investStyle.isBlank()
             ? market.name() + "_" + investStyle + ".jsonl"

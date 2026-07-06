@@ -46,7 +46,7 @@ class StyleBasedStockPickerTest {
         );
         watchlistStore.save(Market.CN, testStocks);
 
-        picker = new StyleBasedStockPicker(watchlistStore);
+        picker = new StyleBasedStockPicker(watchlistStore, null);
     }
 
     @Test
@@ -245,7 +245,7 @@ class StyleBasedStockPickerTest {
         // 确保是空的
         emptyStore.save(Market.CN, Set.of());
 
-        StyleBasedStockPicker emptyPicker = new StyleBasedStockPicker(emptyStore);
+        StyleBasedStockPicker emptyPicker = new StyleBasedStockPicker(emptyStore, null);
 
         InvestorProfile profile = createProfile(
             RiskTolerance.BALANCED,

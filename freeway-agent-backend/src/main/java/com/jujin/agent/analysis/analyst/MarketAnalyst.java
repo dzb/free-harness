@@ -32,10 +32,14 @@ public final class MarketAnalyst extends BaseAnalyst {
     @Override
     @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
+        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
+        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
+        var anchorText = identity != null ? anchor(identity, info) : anchor(name, code);
+
         var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
         var ws = ctx.<TechnicalSummary.WeeklySummary>getAs(KEY.WEEKLY_SUMMARY);
-        var sb = new StringBuilder(
-            ts != null ? ts.toPromptContext() : "技术指标数据不足 (<20根K线)");
+        var sb = new StringBuilder(anchorText);
+        sb.append(ts != null ? ts.toPromptContext() : "技术指标数据不足 (<20根K线)");
         if (ws != null) sb.append(ws.toPromptContext());
 
         List<? extends KLineBar> bars = ctx.getAs(KEY.BARS);

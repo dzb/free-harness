@@ -5,6 +5,7 @@ import com.jujin.agent.app.MetricEvent;
 import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.data.MootdxClient;
 import com.jujin.agent.data.MootdxClient.KLineEntry;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +33,7 @@ public final class DataCollector {
     private final WatchlistStore watchlistStore;
     private final EventBus eventBus;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public DataCollector(MootdxClient mootdx, KlineStore repo, WatchlistStore watchlistStore) {
         this(mootdx, repo, watchlistStore, null);
     }
@@ -96,7 +98,7 @@ public final class DataCollector {
             int total = 0, i = 0, skipped = 0;
             for (String code : stocks) {
                 try {
-                    var latest = repo.latestDate(code);
+                    var latest = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
                     if (latest.isPresent() && latest.get().isAfter(cutoff)) {
                         skipped++;
                         i++;
@@ -129,7 +131,7 @@ public final class DataCollector {
 
     /** Fetch and store K-line for a single stock, only newer than stored. */
     int collectIncremental(String code, int maxBars) throws IOException {
-        var latest = repo.latestDate(code);
+        var latest = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
         List<KLineEntry> bars = mootdx.kline(code, MootdxClient.Period.DAILY, maxBars);
         if (latest.isPresent()) {
             bars = bars.stream()

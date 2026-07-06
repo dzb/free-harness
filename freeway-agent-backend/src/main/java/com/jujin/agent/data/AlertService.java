@@ -55,7 +55,7 @@ public final class AlertService {
         for (Alert a : alerts) {
             if (a.triggered()) continue;
             try {
-                var q = quoteClient.fetchOne(a.code(), Market.detect(a.code()));
+                var q = quoteClient.fetchOne(StockIdentity.of(a.code(), Market.detect(a.code())));
                 if (q == null || q.curPrice() == null) continue;
                 BigDecimal price = q.curPrice();
                 boolean hit = "above".equals(a.direction())

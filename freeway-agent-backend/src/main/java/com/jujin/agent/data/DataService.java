@@ -32,114 +32,105 @@ public final class DataService {
     private final KlineStore klineStore;
     private final DataFeed dataFeed;
     private final TencentQuoteClient quoteClient;
-    private final StockNameIndex stockNameIndex;
+    private final StockInfoIndex stockInfoIndex;
+    private final StockInfoEnricher stockInfoEnricher;
 
     public DataService(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
-                       @Inject StockNameIndex stockNameIndex) {
+                       @Inject StockInfoIndex stockInfoIndex,
+                       @Inject StockInfoEnricher stockInfoEnricher) {
         this.klineStore = klineStore;
         this.dataFeed = dataFeed;
         this.quoteClient = quoteClient;
-        this.stockNameIndex = stockNameIndex;
+        this.stockInfoIndex = stockInfoIndex;
+        this.stockInfoEnricher = stockInfoEnricher;
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 公开 API
+    // 公开 API — 统一使用 StockIdentity
     // ═══════════════════════════════════════════════════════════════
 
-    /** 获取股票名称（从内存索引或实时查询）。 */
-    public String getStockName(String code, Market market) {
-        stockNameIndex.ensureLoaded();
-        var entry = stockNameIndex.search(code, 1).stream()
-            .filter(e -> e.code().equals(code))
-            .findFirst();
-        if (entry.isPresent()) return entry.get().name();
-        try {
-            var items = dataFeed.fetch(DataTopic.QUOTE, code, market);
-            if (!items.isEmpty()) {
-                String c = items.get(0).content();
-                int idx = c.indexOf(" (");
-                return idx > 0 ? c.substring(0, idx).strip() : code;
-            }
-        } catch (Exception e) {
-            LOG.debug("Name fetch failed for {}: {}", code, e.getMessage());
-        }
-        return code;
+    /** 从目录解析 StockIdentity（补全名称）。 */
+    public StockIdentity resolveIdentity(String code, Market market) {
+        var id = stockInfoIndex.getIdentity(code);
+        return id != null ? id : StockIdentity.of(code, market);
+    }
+
+    /** 获取股票名称 — StockIdentity.name() 通常已就绪。 */
+    public String getStockName(StockIdentity stock) {
+        return stock.name();
     }
 
     /**
-     * 获取 K 线数据。
+     * 获取股票完整参考信息 — 组装 StockInfoIndex（核心字段）+ StockInfoEnricher（行业/概念）。
      *
-     * <p>本地 KlineStore 中有满足新鲜度要求的数据则直接返回；
-     * 否则自动触发采集（通过 DataFeed/mootdx），持久化后再返回。
-     *
-     * @param code      股票代码
-     * @param market    市场
-     * @param period    周期（日/周/月）
-     * @param minBars   最少需要的 K 线根数（用于确定查询时间范围）
-     * @param freshness 可接受的数据新鲜度
-     * @return K 线列表（至少 {@code minBars} 根，不足时有多少返多少）
+     * <p>核心字段（exchange/board/area）始终填充。行业/概念来自缓存，
+     * 未富化时为 null/空列表。需要确保富化时调用 {@link #enrichStockInfo}。
      */
-    public List<? extends KLineBar> getKLine(String code, Market market,
-                                              KlineStore.Period period, int minBars,
-                                              Freshness freshness) {
-        LocalDate to = LocalDate.now();
-        LocalDate from = to.minusDays(minBars + 10L); // 额外 buffer，避免边界截断
-        var bars = klineStore.query(code, market, period, from, to);
-
-        if (isFreshEnough(bars, freshness)) {
-            return bars;
+    public StockInfo getStockInfo(StockIdentity stock) {
+        var core = stockInfoIndex.getCore(stock);
+        if (core == null) return null;
+        var cached = stockInfoEnricher.peekCache(stock.code());
+        if (cached != null && !cached.industry().isBlank()) {
+            return core.enrich(cached.industry(), cached.conceptTags());
         }
+        return core;
+    }
 
-        // 新鲜度不满足 → 尝试补充
-        try {
-            int fetched = fetchAndStoreKLine(code, market, period);
-            if (fetched > 0) {
-                bars = klineStore.query(code, market, period, from, to);
-            }
-        } catch (Exception e) {
-            LOG.warn("Failed to refresh K-line for {}: {}", code, e.getMessage());
-        }
-
-        return bars;
+    /**
+     * 获取富化后的 StockInfo（含行业和概念标签）。
+     * 触发 FuyaoClient API 调用（如缓存未命中）。结果持久化并缓存。
+     */
+    public StockInfo enrichStockInfo(StockIdentity stock) {
+        var core = stockInfoIndex.getCore(stock);
+        if (core == null) return null;
+        var entry = stockInfoEnricher.enrich(stock);
+        return core.enrich(entry.industry(), entry.conceptTags());
     }
 
     /** 获取 K 线（默认日线 + 250 根 + 容忍 3 天）。 */
-    public List<? extends KLineBar> getKLine(String code, Market market) {
-        return getKLine(code, market, KlineStore.Period.DAILY, 250, Freshness.RECENT);
+    public List<? extends KLineBar> getKLine(StockIdentity stock) {
+        return getKLine(stock, KlineStore.Period.DAILY, 250, Freshness.RECENT);
     }
 
-    /**
-     * 获取实时行情（含 PE/PB）。
-     *
-     * <p>行情数据始终实时查询，不读缓存。
-     */
-    public GlobalQuote getQuote(String code, Market market) {
+    /** 获取 K 线数据（完整参数）。 */
+    public List<? extends KLineBar> getKLine(StockIdentity stock,
+                                              KlineStore.Period period, int minBars,
+                                              Freshness freshness) {
+        LocalDate to = LocalDate.now();
+        LocalDate from = to.minusDays(minBars + 10L);
+        var code = stock.code(); var market = stock.market();
+        var bars = klineStore.query(code, market, period, from, to);
+
+        if (isFreshEnough(bars, freshness)) return bars;
+
         try {
-            return quoteClient.fetchOne(code, market);
+            int fetched = fetchAndStoreKLine(code, market, period);
+            if (fetched > 0)
+                bars = klineStore.query(code, market, period, from, to);
         } catch (Exception e) {
-            LOG.warn("Quote fetch failed for {}: {}", code, e.getMessage());
+            LOG.warn("Failed to refresh K-line for {}: {}", code, e.getMessage());
+        }
+        return bars;
+    }
+
+    /** 获取实时行情（含 PE/PB）。 */
+    public GlobalQuote getQuote(StockIdentity stock) {
+        try {
+            return quoteClient.fetchOne(stock);
+        } catch (Exception e) {
+            LOG.warn("Quote fetch failed for {}: {}", stock.code(), e.getMessage());
             return null;
         }
     }
 
-    /**
-     * 获取数据项（基本面、新闻、情绪等）。
-     *
-     * <p>非 K 线类数据走 DataFeed 适配器架构，自动使用 {@code FundamentalsCache}、
-     * {@code NewsCache} 等本地缓存。
-     *
-     * @param topic     数据主题
-     * @param code      股票代码
-     * @param market    市场
-     * @return 归一化的 DataItem（空 content 表示无数据）
-     */
-    public DataItem getData(DataTopic topic, String code, Market market) {
+    /** 获取数据项（基本面、新闻、情绪等）。 */
+    public DataItem getData(DataTopic topic, StockIdentity stock) {
         try {
-            return dataFeed.collect(topic, code, market);
+            return dataFeed.collect(topic, stock.code(), stock.market());
         } catch (Exception e) {
-            LOG.warn("Data fetch failed for {} topic={}: {}", code, topic, e.getMessage());
+            LOG.warn("Data fetch failed for {} topic={}: {}", stock.code(), topic, e.getMessage());
             return TopicNormalizer.normalize(topic, Collections.emptyList());
         }
     }

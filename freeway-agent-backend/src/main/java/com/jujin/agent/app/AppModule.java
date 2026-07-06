@@ -1,6 +1,7 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.data.AgentEvent;
+import com.jujin.agent.data.ConfigStore;
 import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
 import com.jujin.agent.profile.ProfileHandlers;
@@ -45,26 +46,21 @@ public final class AppModule implements ModuleEx {
         binder.bind(com.jujin.agent.profile.ProfileStore.class).to(com.jujin.agent.profile.ProfileStore.class);
         binder.bind(com.jujin.agent.profile.ProfileGuidanceAgent.class).to(com.jujin.agent.profile.ProfileGuidanceAgent.class);
         binder.bind(com.jujin.agent.profile.StyleMatcher.class).to(com.jujin.agent.profile.StyleMatcher.class);
-        binder.bind(com.jujin.agent.profile.StyleBasedStockPicker.class).to(c ->
-            new com.jujin.agent.profile.StyleBasedStockPicker(c.get(com.jujin.agent.data.WatchlistStore.class))
-        );
+        binder.bind(com.jujin.agent.profile.StyleBasedStockPicker.class)
+            .to(com.jujin.agent.profile.StyleBasedStockPicker.class);
         binder.bind(com.jujin.agent.profile.StyleBasedStockPickerV2.class).to(com.jujin.agent.profile.StyleBasedStockPickerV2.class);
 
-        // ── Chat Agent v2 ────────────────────────────────────
-        binder.bind(com.jujin.agent.chat.IntentClassifier.class).to(com.jujin.agent.chat.IntentClassifier.class);
-        binder.bind(com.jujin.agent.chat.ChatMemory.class).to(com.jujin.agent.chat.ChatMemory.class);
-        binder.bind(com.jujin.agent.chat.ChatAgent.class).to(c ->
-            new com.jujin.agent.chat.ChatAgent(
-                c.get(com.jujin.agent.chat.IntentClassifier.class),
-                c.get(com.jujin.agent.analysis.AnalyseGraph.class),
-                c.get(com.jujin.agent.profile.ProfileGuidanceAgent.class),
-                c.get(com.jujin.agent.profile.StyleBasedStockPicker.class),
-                c.get(com.jujin.agent.profile.StyleMatcher.class),
-                c.get(com.jujin.agent.profile.ProfileStore.class),
-                c.get(com.jujin.agent.chat.ChatMemory.class),
-                c.get(com.jujin.agent.analysis.DiagnosisStoreV2.class)
-            )
-        );
+        // ── Chat Agent v2 (conditional on LLM availability) ────
+        boolean llmReady = ConfigStore.resolveApiKey() != null
+            || System.getenv("FREEWAY_LLM_API_KEY") != null
+            || System.getenv("LLM_API_KEY") != null;
+
+        if (llmReady) {
+            binder.bind(com.jujin.agent.chat.IntentClassifier.class).to(com.jujin.agent.chat.IntentClassifier.class);
+            binder.bind(com.jujin.agent.chat.ChatMemory.class).to(com.jujin.agent.chat.ChatMemory.class);
+            binder.bind(com.jujin.agent.chat.ChatAgent.class)
+                .to(com.jujin.agent.chat.ChatAgent.class);
+        }
 
         var routes = binder.contribute(Route.class);
         routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
@@ -75,10 +71,18 @@ public final class AppModule implements ModuleEx {
         routes.add(Route.post("/api/profile/guidance/answer", ProfileHandlers.AnswerGuidance.class));
         routes.add(Route.post("/api/profile/guidance/confirm", ProfileHandlers.ConfirmProfile.class));
 
-        // ── Chat endpoints ───────────────────────────────────────
-        routes.add(Route.post("/api/chat", com.jujin.agent.chat.handler.ChatHandlers.SendMessage.class));
-        routes.add(Route.get("/api/chat/history", com.jujin.agent.chat.handler.ChatHandlers.GetHistory.class));
-        routes.add(Route.delete("/api/chat/session", com.jujin.agent.chat.handler.ChatHandlers.ClearSession.class));
+        // ── Chat endpoints (503 when LLM not configured) ─────────
+        var chatHelp = Map.of("error", "LLM not configured",
+            "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
+        if (llmReady) {
+            routes.add(Route.post("/api/chat", com.jujin.agent.chat.handler.ChatHandlers.SendMessage.class));
+            routes.add(Route.get("/api/chat/history", com.jujin.agent.chat.handler.ChatHandlers.GetHistory.class));
+            routes.add(Route.delete("/api/chat/session", com.jujin.agent.chat.handler.ChatHandlers.ClearSession.class));
+        } else {
+            routes.add(Route.post("/api/chat", ctx -> ctx.sendJson(503, chatHelp)));
+            routes.add(Route.get("/api/chat/history", ctx -> ctx.sendJson(503, chatHelp)));
+            routes.add(Route.delete("/api/chat/session", ctx -> ctx.sendJson(503, chatHelp)));
+        }
 
         // ── Metrics endpoint ─────────────────────────────────────
         routes.add(Route.get("/api/metrics", MetricsHandler.class));

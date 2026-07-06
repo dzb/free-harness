@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis;
 
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -80,6 +81,11 @@ public final class DiagnosisMemory {
     // ═══════════════════════════════════════════════════════════════
 
     /** Store a pending decision with analyst reports for per-role memory. */
+    /** StockIdentity 重载。 */
+    public void markPending(StockIdentity stock, DiagnosisResult result) {
+        markPending(stock.code(), null, stock.market(), result);
+    }
+
     public void markPending(String ticker, Market market, DiagnosisResult result) {
         markPending(ticker, null, market, result);
     }

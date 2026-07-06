@@ -29,6 +29,7 @@ public final class SearchRouter {
     private final NewsClient newsClient;
     private final XueqiuClient xueqiuClient;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public SearchRouter(NewsClient newsClient, XueqiuClient xueqiuClient) {
         this.newsClient = newsClient;
         this.xueqiuClient = xueqiuClient;

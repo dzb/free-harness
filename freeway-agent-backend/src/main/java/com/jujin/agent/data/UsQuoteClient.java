@@ -44,7 +44,7 @@ public final class UsQuoteClient {
         } catch (Exception e) {
             LOG.debug("Sina US quote fetch failed for {}: {}", ticker, e.getMessage());
         }
-        return tencent.fetchOne(ticker, Market.US);
+        return tencent.fetchOne(StockIdentity.of(ticker, Market.US));
     }
 
     /** Batch fetch from Sina with Tencent fallback for failures. */
@@ -58,7 +58,7 @@ public final class UsQuoteClient {
         for (String t : tickers) {
             if (!results.containsKey(t)) {
                 try {
-                    var q = tencent.fetchOne(t, Market.US);
+                    var q = tencent.fetchOne(StockIdentity.of(t, Market.US));
                     if (q != null) results.put(t, q);
                 } catch (Exception e) {
                     LOG.debug("Tencent US fallback fetch failed for {}: {}", t, e.getMessage());
@@ -98,7 +98,7 @@ public final class UsQuoteClient {
         String[] f = m.group(1).split(",");
         if (f.length < 30) return null;
         try {
-            return GlobalQuote.builder(ticker, Market.US)
+            return GlobalQuote.builder(StockIdentity.of(ticker, Market.US))
                 .name(field(f,0)).curPrice(bd(f, 1)).changePct(bd(f, 2))
                 .open(bd(f, 5)).high(bd(f, 6)).low(bd(f, 7))
                 .high52w(bd(f, 8)).low52w(bd(f, 9))

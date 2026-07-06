@@ -42,13 +42,13 @@ public final class TencentQuoteClient {
 
     /** Fetch a single quote. Auto-detects market from code format. */
     public GlobalQuote fetchOne(String code) throws IOException, InterruptedException {
-        return fetchOne(code, Market.detect(code));
+        return fetchOne(StockIdentity.of(code, Market.detect(code)));
     }
 
-    /** Fetch a single quote for a known market. */
-    public GlobalQuote fetchOne(String code, Market market) throws IOException, InterruptedException {
-        var results = fetch(List.of(code), market);
-        return results.getOrDefault(code, null);
+    /** Fetch a single quote. */
+    public GlobalQuote fetchOne(StockIdentity stock) throws IOException, InterruptedException {
+        var results = fetch(List.of(stock.code()), stock.market());
+        return results.getOrDefault(stock.code(), null);
     }
 
     /** Batch fetch — auto-detect market from each code. */
@@ -109,7 +109,7 @@ public final class TencentQuoteClient {
 
     /** Parse A-share format (50+ fields, different field layout). */
     private GlobalQuote parseCn(String code, String[] f) {
-        return GlobalQuote.builder(code, Market.CN)
+        return GlobalQuote.builder(StockIdentity.of(code, Market.CN))
             .name(DataUtils.field(f, 1))
             .curPrice(DataUtils.bd(f, 3)).lastClose(DataUtils.bd(f, 4))
             .open(DataUtils.bd(f, 5)).high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))
@@ -125,7 +125,7 @@ public final class TencentQuoteClient {
 
     /** Parse US/HK format (71-78 fields, same layout). */
     private GlobalQuote parseGlobal(String code, Market market, String[] f) {
-        return GlobalQuote.builder(code, market)
+        return GlobalQuote.builder(StockIdentity.of(code, market))
             .name(DataUtils.field(f, 1))
             .curPrice(DataUtils.bd(f, 3)).lastClose(DataUtils.bd(f, 4))
             .open(DataUtils.bd(f, 5)).volume(DataUtils.lng(f, 6))

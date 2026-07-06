@@ -107,7 +107,7 @@ public final class DataHandlers {
         public DataStats(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
-            ctx.sendJson(200, Map.of("code", code, "bars", repo.count(code),
+            ctx.sendJson(200, Map.of("code", code, "bars", repo.count(StockIdentity.of(code, Market.detect(code))),
                 "storePath", Path.of(System.getProperty("user.home"), ".freeway-agent", "kline").toString()));
         }
     }
@@ -117,7 +117,7 @@ public final class DataHandlers {
         public DataFreshness(@Inject KlineStore repo) { this.repo = repo; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
-            var lastDate = repo.latestDate(code);
+            var lastDate = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
             boolean fresh = lastDate.map(d ->
                 !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
             ctx.sendJson(200, Map.of("code", code, "fresh", fresh,

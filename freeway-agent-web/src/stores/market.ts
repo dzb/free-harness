@@ -3,6 +3,23 @@ import { ref } from 'vue'
 
 export type Market = 'CN' | 'US' | 'HK'
 
+/** 轻量级股票管线标识 — 对应 Java StockIdentity。 */
+export interface StockIdentity {
+  code: string
+  name: string
+  market: string
+}
+
+/** 股票完整参考数据 — 对应 Java StockInfo。 */
+export interface StockInfo {
+  identity: StockIdentity
+  exchange: string
+  board: string
+  area: string
+  industry: string | null
+  conceptTags: string[]
+}
+
 export const useMarketStore = defineStore('market', () => {
   const quotes = ref<any[]>([])
   const kline = ref<any[]>([])
@@ -230,7 +247,7 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   // ── Stock search ──────────────────────────────────────
-  const searchResults = ref<{code:string, name:string, market:string}[]>([])
+  const searchResults = ref<StockIdentity[]>([])
 
   async function searchStocks(query: string) {
     if (!query || query.length < 1) { searchResults.value = []; return }

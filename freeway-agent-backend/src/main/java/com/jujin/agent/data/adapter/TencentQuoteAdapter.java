@@ -2,6 +2,7 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.GlobalQuote;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.TencentQuoteClient;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
@@ -26,7 +27,7 @@ public final class TencentQuoteAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
-        var q = client.fetchOne(code, market);
+        var q = client.fetchOne(StockIdentity.of(code, market));
         if (q == null || q.curPrice() == null) return List.of();
         return List.of(new DataItem(DataCategory.MARKET, "quote", "tencent", 9,
             Instant.now(), code, format(q)));

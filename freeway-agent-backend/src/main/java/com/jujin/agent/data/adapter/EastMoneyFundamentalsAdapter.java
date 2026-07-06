@@ -2,6 +2,7 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.FundamentalsClient;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
@@ -33,7 +34,7 @@ public final class EastMoneyFundamentalsAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
-        var indicators = client.fetch(code, market);
+        var indicators = client.fetch(StockIdentity.of(code, market));
         if (indicators.isEmpty()) return List.of();
         // Persist to local cache for backtest replay
         if (cache != null) {

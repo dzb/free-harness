@@ -1,8 +1,8 @@
 package com.jujin.agent.profile;
 
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.*;
 import com.jujin.agent.profile.InvestorProfile.*;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -10,15 +10,13 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * 基于风格的股票推荐器
- *
- * <p>根据用户画像和投资风格，从自选股池中筛选并推荐股票。
+ * 基于风格的股票推荐器 — 使用 StockInfo 真实分类数据替代代码前缀启发式。
  *
  * <p>推荐逻辑：
  * <ul>
- *   <li>价值投资：低PE、低PB、高分红率
- *   <li>成长投资：高成长性、强趋势、业绩增长
- *   <li>均衡配置：估值合理、基本面稳健、行业分散
+ *   <li>价值投资：主板蓝筹、金融、消费、高分红行业
+ *   <li>成长投资：创业板/科创板、科技/医药/新能源
+ *   <li>均衡配置：行业龙头、基本面稳健、行业分散
  * </ul>
  */
 public class StyleBasedStockPicker {
@@ -26,17 +24,20 @@ public class StyleBasedStockPicker {
     private static final Logger LOG = LoggerFactory.getLogger(StyleBasedStockPicker.class);
 
     private final WatchlistStore watchlistStore;
+    private final StockInfoIndex stockInfoIndex;
 
-    public StyleBasedStockPicker(WatchlistStore watchlistStore) {
+    @Inject
+    public StyleBasedStockPicker(WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex) {
         this.watchlistStore = watchlistStore;
+        this.stockInfoIndex = stockInfoIndex;
     }
 
     /**
-     * 推荐股票
+     * 推荐股票。
      *
      * @param profile 用户画像
-     * @param market 市场
-     * @param topN 返回Top N推荐
+     * @param market  市场
+     * @param topN    返回 Top N 推荐
      * @return 推荐股票列表
      */
     public List<StockRecommendation> recommend(InvestorProfile profile, Market market, int topN) {
@@ -45,7 +46,6 @@ public class StyleBasedStockPicker {
             return Collections.emptyList();
         }
 
-        // 获取自选股池
         Set<String> watchlist = watchlistStore.load(market);
         if (watchlist.isEmpty()) {
             LOG.warn("Empty watchlist for market {}, returning empty recommendations", market);
@@ -55,243 +55,170 @@ public class StyleBasedStockPicker {
         LOG.info("Recommending stocks for user {} with style {}, market {}, pool size: {}",
             profile.userId(), profile.style(), market, watchlist.size());
 
-        // 根据风格筛选股票
         List<StockRecommendation> candidates = watchlist.stream()
             .map(code -> evaluateStock(code, profile, market))
-            .filter(rec -> rec.score() > 0)  // 过滤掉不合适的股票
+            .filter(rec -> rec.score() > 0)
             .sorted(Comparator.comparingDouble(StockRecommendation::score).reversed())
             .limit(topN)
             .collect(Collectors.toList());
 
         LOG.info("Generated {} recommendations for user {}", candidates.size(), profile.userId());
-
         return candidates;
     }
 
     /**
-     * 评估单只股票
+     * 评估单只股票 — 基于 StockInfo 真实分类数据。
      */
     private StockRecommendation evaluateStock(String code, InvestorProfile profile, Market market) {
-        double score = calculateScore(code, profile);
-        String reason = generateReason(code, profile);
-
-        return new StockRecommendation(
-            code,
-            getStockName(code),
-            market,
-            score,
-            reason,
-            profile.style()
-        );
+        var info = stockInfoIndex != null ? stockInfoIndex.getCore(StockIdentity.of(code, market)) : null;
+        String name = info != null ? info.name() : code;
+        double score = calculateScore(info, profile);
+        String reason = generateReason(info, profile);
+        return new StockRecommendation(code, name, market, score, reason, profile.style());
     }
 
     /**
-     * 计算综合评分（0-100）
+     * 计算综合评分（0-100）。
      */
-    private double calculateScore(String code, InvestorProfile profile) {
-        double baseScore = 50.0;  // 基础分
-
-        // 根据投资风格调整评分
-        double styleScore = calculateStyleScore(code, profile.style());
-
-        // 根据风险承受能力调整
-        double riskScore = calculateRiskScore(code, profile.riskTolerance());
-
-        // 根据投资期限调整
-        double horizonScore = calculateHorizonScore(code, profile.horizon());
-
-        // 综合评分（加权平均）
-        double finalScore = styleScore * 0.5 + riskScore * 0.3 + horizonScore * 0.2;
-
-        // 限制在0-100
-        return Math.max(0, Math.min(100, finalScore));
+    private double calculateScore(StockInfo info, InvestorProfile profile) {
+        double styleScore = calculateStyleScore(info, profile.style());
+        double riskScore = calculateRiskScore(info, profile.riskTolerance());
+        double horizonScore = calculateHorizonScore(info, profile.horizon());
+        return Math.max(0, Math.min(100, styleScore * 0.5 + riskScore * 0.3 + horizonScore * 0.2));
     }
 
     /**
-     * 计算风格匹配分数
+     * 计算风格匹配分数 — 基于真实行业/板块/概念数据。
      */
-    private double calculateStyleScore(String code, InvestmentStyle style) {
-        // 简化版：基于股票代码模式
-        // 实际应该结合实时市场数据（PE、PB、成长性等）
+    private double calculateStyleScore(StockInfo info, InvestmentStyle style) {
+        if (info == null) return 50.0;
+        String industry = info.industry() != null ? info.industry() : "";
+        Board board = info.board();
+        boolean hasConcepts = !info.conceptTags().isEmpty();
+        var tags = info.conceptTags();
 
         return switch (style) {
             case VALUE -> {
-                // 价值投资偏好：大盘蓝筹、银行、保险、消费
-                if (isLargeCapStock(code)) yield 80.0;
-                if (isFinancialStock(code)) yield 75.0;
-                if (isConsumerStock(code)) yield 70.0;
+                // 价值投资：主板蓝筹、金融、消费、高分红
+                if (board == Board.MAIN) yield 80.0;
+                if (matchesAny(industry, "银行", "保险", "证券")) yield 80.0;
+                if (matchesAny(industry, "白酒", "食品", "家电")) yield 75.0;
                 yield 50.0;
             }
             case GROWTH -> {
-                // 成长投资偏好：科技、医药、新能源
-                if (isTechStock(code)) yield 85.0;
-                if (isMedicalStock(code)) yield 80.0;
-                if (isNewEnergyStock(code)) yield 75.0;
+                // 成长投资：创业板/科创板、科技、医药、新能源
+                if (board == Board.STAR) yield 85.0;
+                if (board == Board.GEM) yield 80.0;
+                if (matchesAny(industry, "半导体", "芯片", "软件", "计算机")) yield 85.0;
+                if (matchesAny(industry, "医药", "医疗", "生物")) yield 80.0;
+                if (hasConcepts && matchesAnyTag(tags, "新能源", "锂电池", "储能", "光伏")) yield 80.0;
                 yield 50.0;
             }
             case BALANCED -> {
-                // 均衡配置：行业龙头、稳健成长
-                if (isIndustryLeader(code)) yield 75.0;
+                // 均衡配置：行业龙头
+                if (board == Board.MAIN && !industry.isBlank()) yield 75.0;
                 yield 60.0;
             }
         };
     }
 
     /**
-     * 计算风险匹配分数
+     * 计算风险匹配分数。
      */
-    private double calculateRiskScore(String code, RiskTolerance risk) {
+    private double calculateRiskScore(StockInfo info, RiskTolerance risk) {
+        if (info == null) return 60.0;
+        Board board = info.board();
+
         return switch (risk) {
             case CONSERVATIVE -> {
-                // 保守型：偏好大盘、低波动
-                if (isLargeCapStock(code)) yield 80.0;
-                if (isVolatileStock(code)) yield 40.0;  // 高波动性股票扣分
+                if (board == Board.MAIN) yield 80.0;
+                if (board == Board.STAR || board == Board.GEM) yield 40.0;
                 yield 60.0;
             }
             case AGGRESSIVE -> {
-                // 进取型：接受高波动、小盘股
-                if (isSmallCapStock(code)) yield 75.0;
-                if (isVolatileStock(code)) yield 70.0;
+                if (board == Board.GEM || board == Board.STAR) yield 75.0;
                 yield 60.0;
             }
-            case BALANCED -> 60.0;  // 稳健型：中性
+            case BALANCED -> 60.0;
         };
     }
 
     /**
-     * 计算期限匹配分数
+     * 计算期限匹配分数。
      */
-    private double calculateHorizonScore(String code, InvestmentHorizon horizon) {
+    private double calculateHorizonScore(StockInfo info, InvestmentHorizon horizon) {
+        if (info == null) return 60.0;
+        String industry = info.industry() != null ? info.industry() : "";
+
         return switch (horizon) {
             case LONG_TERM -> {
-                // 长期：偏好基本面好、分红稳定
-                if (isHighDividendStock(code)) yield 80.0;
-                if (isLargeCapStock(code)) yield 75.0;
+                // 长期：偏好基本面稳健的行业
+                if (matchesAny(industry, "银行", "白酒", "电力")) yield 80.0;
+                if (info.board() == Board.MAIN) yield 75.0;
                 yield 60.0;
             }
             case SHORT_TERM -> {
-                // 短期：偏好热点、高beta
-                if (isHotSectorStock(code)) yield 75.0;
-                if (isVolatileStock(code)) yield 70.0;
+                // 短期：偏好高波动板块和热门概念
+                if (info.board() == Board.GEM || info.board() == Board.STAR) yield 75.0;
+                if (!info.conceptTags().isEmpty()) yield 70.0;
                 yield 60.0;
             }
-            case MEDIUM_TERM -> 60.0;  // 中期：中性
+            case MEDIUM_TERM -> 60.0;
         };
     }
 
     /**
-     * 生成推荐理由
+     * 生成推荐理由 — 基于真实分类数据。
      */
-    private String generateReason(String code, InvestorProfile profile) {
+    private String generateReason(StockInfo info, InvestorProfile profile) {
+        if (info == null) return "综合评分良好";
         List<String> reasons = new ArrayList<>();
+        String industry = info.industry() != null ? info.industry() : "";
 
-        // 根据风格生成理由
         switch (profile.style()) {
             case VALUE -> {
-                if (isLargeCapStock(code)) reasons.add("大盘蓝筹，估值合理");
-                if (isHighDividendStock(code)) reasons.add("高分红率");
-                if (isFinancialStock(code)) reasons.add("金融行业龙头");
+                if (info.board() == Board.MAIN && !industry.isBlank())
+                    reasons.add(industry + "主板蓝筹，估值合理");
+                if (matchesAny(industry, "银行", "保险"))
+                    reasons.add("金融行业龙头，高分红率");
             }
             case GROWTH -> {
-                if (isTechStock(code)) reasons.add("科技成长股");
-                if (isNewEnergyStock(code)) reasons.add("新能源赛道");
-                if (isMedicalStock(code)) reasons.add("医药创新");
+                if (info.board() == Board.STAR) reasons.add("科创板成长股");
+                if (info.board() == Board.GEM) reasons.add("创业板高成长");
+                if (!industry.isBlank()) reasons.add(industry + "赛道");
             }
             case BALANCED -> {
-                if (isIndustryLeader(code)) reasons.add("行业龙头");
-                reasons.add("基本面稳健");
+                if (info.board() == Board.MAIN) reasons.add("行业龙头");
+                if (!industry.isBlank()) reasons.add("基本面稳健");
             }
         }
 
-        // 根据风险承受能力补充
-        if (profile.riskTolerance() == RiskTolerance.CONSERVATIVE && isLargeCapStock(code)) {
+        if (profile.riskTolerance() == RiskTolerance.CONSERVATIVE && info.board() == Board.MAIN)
             reasons.add("适合保守型投资");
-        }
 
         return reasons.isEmpty() ? "综合评分良好" : String.join("；", reasons);
     }
 
-    // ========== 股票特征判断方法（简化版） ==========
+    // ── 工具方法 ────────────────────────────────────────────
 
-    private boolean isLargeCapStock(String code) {
-        // 简化判断：600、000开头的部分是大盘股
-        return code.startsWith("600") || code.startsWith("000");
+    private static boolean matchesAny(String text, String... keywords) {
+        if (text == null || text.isBlank()) return false;
+        for (var kw : keywords)
+            if (text.contains(kw)) return true;
+        return false;
     }
 
-    private boolean isSmallCapStock(String code) {
-        // 简化判断：300、688开头
-        return code.startsWith("300") || code.startsWith("688");
+    private static boolean matchesAnyTag(List<String> tags, String... keywords) {
+        for (var tag : tags)
+            for (var kw : keywords)
+                if (tag.contains(kw)) return true;
+        return false;
     }
 
-    private boolean isFinancialStock(String code) {
-        // 银行（60xxxx）、保险（60xxxx）
-        return code.matches("60(0|1|2)\\d{3}");
-    }
+    // ═══════════════════════════════════════════════════════════════
+    // 股票推荐结果
+    // ═══════════════════════════════════════════════════════════════
 
-    private boolean isConsumerStock(String code) {
-        // 消费类：600519（茅台）等
-        return code.equals("600519") || code.startsWith("60087");
-    }
-
-    private boolean isTechStock(String code) {
-        // 科技股：688、300开头
-        return code.startsWith("688") || code.startsWith("300");
-    }
-
-    private boolean isMedicalStock(String code) {
-        // 医药：300、600开头的部分
-        return code.startsWith("3006") || code.startsWith("6006");
-    }
-
-    private boolean isNewEnergyStock(String code) {
-        // 新能源：300750（宁德时代）等
-        return code.equals("300750") || code.startsWith("6888");
-    }
-
-    private boolean isVolatileStock(String code) {
-        // 高波动：创业板、科创板
-        return code.startsWith("300") || code.startsWith("688");
-    }
-
-    private boolean isHighDividendStock(String code) {
-        // 高分红：银行、保险、消费龙头
-        return isFinancialStock(code) || code.equals("600519");
-    }
-
-    private boolean isHotSectorStock(String code) {
-        // 热点板块：科技、新能源
-        return isTechStock(code) || isNewEnergyStock(code);
-    }
-
-    private boolean isIndustryLeader(String code) {
-        // 行业龙头（简化判断）
-        return isLargeCapStock(code) || code.equals("600519") || code.equals("300750");
-    }
-
-    private Market determineMarket(String code) {
-        if (code.startsWith("6") || code.startsWith("0") || code.startsWith("3")) {
-            return Market.CN;
-        } else if (code.length() <= 5 && code.matches("\\d+")) {
-            return Market.HK;
-        } else {
-            return Market.US;
-        }
-    }
-
-    private String getStockName(String code) {
-        // 简化版：返回代码
-        // 实际应该从数据库或缓存获取
-        return switch (code) {
-            case "600519" -> "贵州茅台";
-            case "300750" -> "宁德时代";
-            case "000858" -> "五粮液";
-            default -> code;
-        };
-    }
-
-    /**
-     * 股票推荐结果
-     */
     public record StockRecommendation(
         String code,              // 股票代码
         String name,              // 股票名称
@@ -302,7 +229,7 @@ public class StyleBasedStockPicker {
     ) implements Comparable<StockRecommendation> {
         @Override
         public int compareTo(StockRecommendation other) {
-            return Double.compare(other.score, this.score);  // 降序
+            return Double.compare(other.score, this.score);
         }
     }
 }

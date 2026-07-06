@@ -83,10 +83,9 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/analysis/{code}/history", AnalysisCnDiagnosisHandlers.GetDiagnosisHistory.class));
         routes.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
 
-        // System (stats, latest, dag, full health)
+        // System (stats, latest, full health)
         routes.add(Route.get("/api/analysis/stats", AnalysisSystemHandlers.Stats.class));
         routes.add(Route.get("/api/analysis/latest", AnalysisSystemHandlers.Latest.class));
-        routes.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
         routes.add(Route.get("/api/health/all", AnalysisSystemHandlers.FullHealth.class));
 
         // Sentiment / Pulse / Watchlist overview
@@ -118,6 +117,8 @@ public final class AnalysisModule implements ModuleEx {
                     "/api/memory/{code}/reflect",
                     "/api/portfolio/execute"))
                 routes.add(Route.post(p, ctx -> ctx.sendJson(503, help)));
+            // DAG needs AnalyseGraph — also return 503
+            routes.add(Route.get("/api/dag", ctx -> ctx.sendJson(503, help)));
             return;
         }
 
@@ -144,18 +145,10 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(CompletenessGate.class).to(CompletenessGate.class);
 
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
-        b.bind(SearchRouter.class).to(c -> new SearchRouter(
-            c.get(NewsClient.class), c.get(XueqiuClient.class)));
+        b.bind(SearchRouter.class).to(SearchRouter.class);
         // TODO: Re-enable ChatMemory after chat module refactoring
         // b.bind(ChatMemory.class).to(ChatMemory.class);
         b.bind(BacktestService.class).to(BacktestService.class);
-        // TODO: Re-enable ChatAgent after chat module refactoring
-        // b.bind(ChatAgent.class).to(c -> new ChatAgent(
-        //     c.get(LlmClient.class, "deep"), c.get(AnalyseGraph.class),
-        //     c.get(BacktestService.class),
-        //     c.get(StockNameIndex.class), c.get(WatchlistStore.class),
-        //     c.get(PortfolioService.class), c.get(SearchRouter.class),
-        //     c.get(ChatMemory.class)));
         b.bind(LlmClient.class).id("fast").to(c -> {
             var cfg = c.get(com.jujin.freeway.boot.AppConfig.class);
             String baseUrl = nv(cfg, "LLM_BASE_URL", "https://api.deepseek.com/v1");
@@ -175,9 +168,8 @@ public final class AnalysisModule implements ModuleEx {
 
         var r = b.contribute(Route.class);
 
-        // Chat (conversational agent)
-        // TODO: Re-enable chat routes after chat module refactoring
-        // r.add(Route.get("/api/chat", ChatHandler.ChatStream.class));
+        // DAG (needs AnalyseGraph — registered here when LLM is ready)
+        r.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
 
         // Health
         r.add(Route.get("/api/analysis/health", AnalysisMetaHandlers.Health.class));

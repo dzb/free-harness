@@ -26,7 +26,8 @@ public final class FundamentalsCache extends JsonlCacheBase {
 
     private final Path dir;
 
-    public FundamentalsCache(Path baseDir) {
+    @com.jujin.freeway.ioc.annotation.Inject
+    public FundamentalsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
         this.dir = baseDir.resolve("market/fundamentals");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }

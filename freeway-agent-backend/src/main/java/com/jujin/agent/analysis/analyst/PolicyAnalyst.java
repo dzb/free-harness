@@ -43,6 +43,8 @@ public final class PolicyAnalyst extends BaseAnalyst {
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
+        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var newsItems = filterByCode(
             (session != null && store != null)
@@ -55,7 +57,7 @@ public final class PolicyAnalyst extends BaseAnalyst {
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems);
-        var context = anchor(name, code);
+        var context = identity != null ? anchor(identity, info) : anchor(name, code);
         if (!combined.isEmpty()) {
             context += combined.stream()
                 .sorted(Comparator.comparingInt(DataItem::credibility).reversed())

@@ -107,10 +107,10 @@ public final class ResearchManager {
             };
             JsonObject t = deepLlm.chatWithTools(
                 prompt(market), ctx2, TOOLS, executor, 3);
-            String thesisText = NodeOutput.nv(t, KEY.THESIS, ctx2);
+            String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, ctx2);
             ctx.put(KEY.THESIS, thesisText);
             NodeOutput.put(ctx, "manager", thesisText,
-                NodeOutput.nv(t, "overallSentiment", "neutral"));
+                NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral"));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms)", code, elapsed);
 
@@ -152,10 +152,10 @@ public final class ResearchManager {
         - getFundFlow(code): get A-share capital flow data
 
         Output as JSON: {
-          "thesis":"<synthesized thesis in Chinese, with causal chain>",
-          "bullPoints":["point1","point2"],
-          "bearPoints":["point1","point2"],
-          "overallSentiment":"bullish|neutral|bearish"
+          "llm_thesis":"<synthesized thesis in Chinese, with causal chain>",
+          "llm_bull_points":["point1","point2"],
+          "llm_bear_points":["point1","point2"],
+          "llm_overall_sentiment":"bullish|neutral|bearish"
         }
         """.formatted(label);
     }

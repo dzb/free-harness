@@ -34,6 +34,7 @@ public final class SectorCollector {
     private final SectorCache cache;
     private final SignalDataClient signalClient;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public SectorCollector(SectorCache cache, SignalDataClient signalClient) {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.signalClient = Objects.requireNonNull(signalClient, "signalClient");

@@ -5,6 +5,8 @@ import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.NodeOutput;
 import com.jujin.agent.analysis.debate.BullBearDebate;
 import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StockInfo;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
@@ -48,8 +50,12 @@ public final class CatalystHunter {
         String name = ctx.getAs(KEY.NAME);
         LOG.info("Catalyst hunter starting for {}", code);
 
-        var input = new StringBuilder();
-        input.append(BaseAnalyst.anchor(name, code));
+        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
+        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
+
+        var input = new StringBuilder(
+            identity != null ? BaseAnalyst.anchor(identity, info)
+                             : BaseAnalyst.anchor(name, code));
         // Ground the LLM in current date and latest known report dates
         input.append("当前日期: ").append(java.time.LocalDate.now())
             .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
@@ -101,7 +107,7 @@ public final class CatalystHunter {
         if (s == null || s.isBlank()) return "";
         var sb = new StringBuilder("=== 催化事件分析 ===\n");
         sb.append(s).append("\n");
-        String events = ctx.<String>getAs("catalyst_events");
+        String events = ctx.<String>getAs(KEY.CATALYST_EVENTS);
         if (events != null && !events.isBlank()) sb.append(events).append("\n");
         String watch = ctx.<String>getAs(KEY.CATALYST_NEAR_TERM_WATCH);
         if (watch != null && !watch.isBlank()) sb.append("近期关注: ")

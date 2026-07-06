@@ -38,7 +38,8 @@ public final class SectorCache {
 
     private final Path dir;
 
-    public SectorCache(Path baseDir) {
+    @com.jujin.freeway.ioc.annotation.Inject
+    public SectorCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
         this.dir = baseDir.resolve("market/sectors");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }

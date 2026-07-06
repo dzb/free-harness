@@ -72,8 +72,9 @@ public record GlobalQuote(
 
     // ── Builder for incremental construction ──────────
 
-    public static Builder builder(String code, Market market) {
-        return new Builder(code, market);
+    /** 使用 StockIdentity 创建 Builder。 */
+    public static Builder builder(StockIdentity stock) {
+        return new Builder(stock.code(), stock.market()).name(stock.name());
     }
 
     public static final class Builder {

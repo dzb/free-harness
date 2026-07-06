@@ -194,6 +194,24 @@ public final class AnalyseGraph {
 
     public DiagnosisResult diagnose(String ticker) { return diagnose(ticker, Market.CN, null); }
 
+    // ── StockIdentity 重载（Phase 5） ──────────────────────
+
+    /** 使用 StockIdentity 运行诊断（简写 — CN 市场默认）。 */
+    public DiagnosisResult diagnose(StockIdentity stock) {
+        return diagnose(stock.code(), stock.market(), null);
+    }
+
+    /** 使用 StockIdentity 运行诊断并指定投资风格。 */
+    public DiagnosisResult diagnose(StockIdentity stock, DiagnosisEvent.Listener listener,
+                                     String investStyleOverride) {
+        return diagnose(stock.code(), stock.market(), listener, investStyleOverride);
+    }
+
+    /** Lightweight diagnosis with StockIdentity. */
+    public DiagnosisResult diagnoseLight(StockIdentity stock, DiagnosisEvent.Listener listener) {
+        return diagnoseLight(stock.code(), stock.market(), listener);
+    }
+
     /** Lightweight diagnosis: analysts + Manager + PM. */
     public DiagnosisResult diagnoseLight(String ticker, Market market) {
         return diagnoseLight(ticker, market, null);
@@ -322,7 +340,8 @@ public final class AnalyseGraph {
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
             ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
-            reports, debateText, plan, trader, riskSummary, pos);
+            reports, debateText, plan, trader, riskSummary, pos,
+            ctx.<StockInfo>getAs(KEY.STOCK_INFO));
     }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
@@ -481,24 +500,31 @@ public final class AnalyseGraph {
         try {
             LocalDate btDate = ctx.getAs(KEY.BACKTEST_DATE);
 
+            // 构建 StockIdentity（一次查表获取真实名称）
+            var identity = dataService.resolveIdentity(code, market);
+            String name = identity.name();
+
             // Create data session — anchors this diagnosis for on-demand analyst queries
             if (store != null) {
                 ctx.put(KEY.DATA_SESSION, store.newSession(code, market, btDate));
                 ctx.put(KEY.DATA_STORE, store);
             }
 
-            // DataService handles cache staleness and auto-collection transparently
-            String name = dataService.getStockName(code, market);
+            // DataService — 统一 StockIdentity 入口
             var bars = btDate != null
                 ? klineRepo.query(code, market, btDate.minusDays(250), btDate)
-                : dataService.getKLine(code, market);
+                : dataService.getKLine(identity);
             ctx.put(KEY.NAME, name);
             ctx.put(KEY.BARS, bars);
+
+            // StockInfo — 分类元数据注入管线
+            ctx.put(KEY.STOCK_IDENTITY, identity);
+            ctx.put(KEY.STOCK_INFO, dataService.getStockInfo(identity));
 
             // Snapshot live PE/PB for PM prompt
             if (btDate == null) {
                 try {
-                    var quote = dataService.getQuote(code, market);
+                    var quote = dataService.getQuote(identity);
                     if (quote != null) {
                         if (quote.pe() != null) ctx.put(KEY.QUOTE_PE, quote.pe().toString());
                         if (quote.peTtm() != null) ctx.put(KEY.QUOTE_PE_TTM, quote.peTtm().toString());

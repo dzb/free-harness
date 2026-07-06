@@ -170,4 +170,32 @@ public abstract class BaseAnalyst implements Analyst {
         if (name == null || name.isBlank()) return "";
         return "分析对象: " + name + (code != null ? "(" + code + ")" : "") + "\n\n";
     }
+
+    /**
+     * 增强版 anchor — 注入 StockInfo 分类元数据（行业/板块/概念）。
+     *
+     * <p>LLM 不仅知道分析的是哪只股票，还能直接获得行业归属、交易板块和概念标签，
+     * 无需从非结构化新闻中推断。生成格式：
+     * <pre>
+     * 分析对象: 贵州茅台(600519)
+     * 行业: 白酒 | 上交所主板 | 地区: 贵州
+     * 概念: 国企改革, 大消费, MSCI概念
+     * </pre>
+     */
+    protected static String anchor(com.jujin.agent.data.StockIdentity identity,
+                                   com.jujin.agent.data.StockInfo info) {
+        if (identity == null || identity.name() == null || identity.name().isBlank()) return "";
+        var sb = new StringBuilder("分析对象: ")
+            .append(identity.name()).append("(").append(identity.code()).append(")");
+        if (info != null) {
+            boolean hasIndustry = info.industry() != null && !info.industry().isBlank();
+            sb.append("\n行业: ").append(hasIndustry ? info.industry() : "未知");
+            sb.append(" | ").append(info.board().label());
+            if (!info.area().isBlank())
+                sb.append(" | 地区: ").append(info.area());
+            if (!info.conceptTags().isEmpty())
+                sb.append("\n概念: ").append(String.join(", ", info.conceptTags()));
+        }
+        return sb.append("\n\n").toString();
+    }
 }

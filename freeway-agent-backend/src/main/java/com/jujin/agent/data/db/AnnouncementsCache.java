@@ -31,7 +31,8 @@ public final class AnnouncementsCache {
 
     private final Path dir;
 
-    public AnnouncementsCache(Path baseDir) {
+    @com.jujin.freeway.ioc.annotation.Inject
+    public AnnouncementsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
         this.dir = baseDir.resolve("market/announcements");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }

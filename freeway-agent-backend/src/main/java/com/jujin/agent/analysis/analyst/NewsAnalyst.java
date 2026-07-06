@@ -40,6 +40,8 @@ public final class NewsAnalyst extends PreSearchAnalyst {
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
+        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         List<DataItem> raw;
         if (session != null && store != null) {
@@ -48,8 +50,8 @@ public final class NewsAnalyst extends PreSearchAnalyst {
             raw = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
         }
 
-        var context = new StringBuilder();
-        context.append(anchor(name, code));
+        var context = new StringBuilder(
+            identity != null ? anchor(identity, info) : anchor(name, code));
         var items = filterByCode(raw, code)
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         var sourceHistogram = new LinkedHashMap<String, List<DataItem>>();

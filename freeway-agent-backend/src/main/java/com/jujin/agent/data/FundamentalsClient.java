@@ -117,7 +117,9 @@ public final class FundamentalsClient {
         }
     }
 
-    public List<FinIndicator> fetch(String code, Market market) throws IOException, InterruptedException {
+    /** 获取基本面财务指标。 */
+    public List<FinIndicator> fetch(StockIdentity stock) throws IOException, InterruptedException {
+        String code = stock.code(); Market market = stock.market();
         String apiCode, reportName, filterField;
 
         if (market == Market.CN) {

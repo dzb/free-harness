@@ -21,7 +21,7 @@ public final class QuoteServiceImpl implements QuoteService {
 
     @Override
     public GlobalQuote snapshot(String code) throws IOException, InterruptedException {
-        return enrichTtm(tencent.fetchOne(code, Market.CN));
+        return enrichTtm(tencent.fetchOne(StockIdentity.of(code, Market.CN)));
     }
 
     @Override
@@ -37,7 +37,7 @@ public final class QuoteServiceImpl implements QuoteService {
         BigDecimal ttmEps = fundamentals.computeTtmEps(q.code());
         if (ttmEps == null || ttmEps.signum() == 0) return q;
         BigDecimal peTtm = q.curPrice().divide(ttmEps, 2, java.math.RoundingMode.HALF_UP);
-        return GlobalQuote.builder(q.code(), q.market())
+        return GlobalQuote.builder(StockIdentity.of(q.code(), q.market()))
             .name(q.name()).curPrice(q.curPrice()).lastClose(q.lastClose())
             .open(q.open()).high(q.high()).low(q.low())
             .volume(q.volume()).amount(q.amount())

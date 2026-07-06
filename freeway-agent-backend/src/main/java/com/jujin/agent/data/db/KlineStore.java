@@ -2,6 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -147,10 +148,9 @@ public final class KlineStore {
     }
 
     /** Get latest date for a stock (default period = DAILY). */
-    public Optional<LocalDate> latestDate(String code) { return latestDate(code, Market.CN); }
-
-    public Optional<LocalDate> latestDate(String code, Market market) {
-        return latestDate(code, market, Period.DAILY);
+    /** 获取最新 K 线日期。 */
+    public Optional<LocalDate> latestDate(StockIdentity stock) {
+        return latestDate(stock.code(), stock.market(), Period.DAILY);
     }
 
     public Optional<LocalDate> latestDate(String code, Market market, Period period) {
@@ -170,10 +170,8 @@ public final class KlineStore {
     }
 
     /** Count bars for a stock (default period = DAILY). */
-    public long count(String code) { return count(code, Market.CN); }
-
-    public long count(String code, Market market) {
-        return count(code, market, Period.DAILY);
+    public long count(StockIdentity stock) {
+        return count(stock.code(), stock.market(), Period.DAILY);
     }
 
     public long count(String code, Market market, Period period) {

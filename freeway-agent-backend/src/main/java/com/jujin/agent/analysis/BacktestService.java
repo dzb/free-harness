@@ -2,6 +2,7 @@ package com.jujin.agent.analysis;
 
 import com.jujin.agent.analysis.DiagnosisResult.Decision;
 import com.jujin.agent.data.FundamentalsClient;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
@@ -60,6 +61,11 @@ public final class BacktestService {
         List<BacktestResult> results
     ) {}
 
+    /** StockIdentity 重载。 */
+    public BacktestStats run(StockIdentity stock, LocalDate from, LocalDate to) {
+        return run(stock.code(), stock.market(), from, to);
+    }
+
     public BacktestStats run(String code, Market market, LocalDate from, LocalDate to) {
         // Use IoC-injected caches (set via constructor or lazy init)
         // Caches are injected via constructor; fall back to direct creation for test compatibility
@@ -68,7 +74,7 @@ public final class BacktestService {
         var newsCacher = this.newsCache != null ? this.newsCache
             : new NewsCache(Path.of(System.getProperty("user.home"), ".freeway-agent"));
         try {
-            var fi = fundClient.fetch(code, market);
+            var fi = fundClient.fetch(StockIdentity.of(code, market));
             if (!fi.isEmpty()) fundCache.append(code, fi);
         } catch (Exception e) {
             LOG.warn("Backtest fundamentals cache seed failed for {}: {}", code, e.getMessage());

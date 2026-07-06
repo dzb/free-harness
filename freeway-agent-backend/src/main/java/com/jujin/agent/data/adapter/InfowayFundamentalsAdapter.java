@@ -2,6 +2,7 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.InfowayClient;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -49,7 +50,7 @@ public final class InfowayFundamentalsAdapter implements SourceAdapter {
 
         // 1. Valuation statistics (PE, PB, ROE, etc.)
         try {
-            var stats = client.fetchStatistics(code, market);
+            var stats = client.fetchStatistics(StockIdentity.of(code, market));
             if (!stats.isEmpty()) {
                 items.add(new DataItem(DataCategory.FUNDAMENTALS, "valuation",
                     "infoway", 7, now, code, InfowayClient.formatStats(stats)));
@@ -60,7 +61,7 @@ public final class InfowayFundamentalsAdapter implements SourceAdapter {
 
         // 2. Income statement
         try {
-            var income = client.fetchIncomeStatement(code, market);
+            var income = client.fetchIncomeStatement(StockIdentity.of(code, market));
             if (!income.isEmpty()) {
                 items.add(new DataItem(DataCategory.FUNDAMENTALS, "income",
                     "infoway", 7, now, code, InfowayClient.formatIncome(income)));

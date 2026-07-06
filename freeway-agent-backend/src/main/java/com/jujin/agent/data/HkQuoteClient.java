@@ -39,7 +39,7 @@ public final class HkQuoteClient {
     public GlobalQuote fetch(String code) throws IOException, InterruptedException {
         GlobalQuote q = null;
         try {
-            q = tencent.fetchOne(code, Market.HK);
+            q = tencent.fetchOne(StockIdentity.of(code, Market.HK));
         } catch (Exception e) {
             LOG.debug("Tencent HK quote fetch failed for {}: {}", code, e.getMessage());
         }
@@ -94,7 +94,7 @@ public final class HkQuoteClient {
         String[] f = m.group(1).split(",");
         if (f.length < 15) return null;
         try {
-            return GlobalQuote.builder(code, Market.HK)
+            return GlobalQuote.builder(StockIdentity.of(code, Market.HK))
                 .name(field(f,1)).open(bd(f, 2)).lastClose(bd(f, 3))
                 .high(bd(f, 4)).low(bd(f, 5)).curPrice(bd(f, 6))
                 .changePct(bd(f, 8)).amount(bd(f, 11)).volume(lng(f, 12))

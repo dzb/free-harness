@@ -11,7 +11,7 @@ class TencentQuoteClientTest {
     @Test
     void fetchesMoutaiQuote() throws Exception {
         var client = new TencentQuoteClient();
-        var q = client.fetchOne("600519", Market.CN);
+        var q = client.fetchOne(StockIdentity.of("600519", Market.CN));
         assertNotNull(q);
         assertEquals("600519", q.code());
         String cleanName = q.name().replaceAll("^[A-Z*]+", "").strip();

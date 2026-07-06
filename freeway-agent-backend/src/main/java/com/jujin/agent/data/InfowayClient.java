@@ -55,8 +55,9 @@ public final class InfowayClient {
      * @param market CN/US/HK
      * @return map of metric name → (value, ttmValue)
      */
-    public Map<String, StatEntry> fetchStatistics(String code, Market market)
+    public Map<String, StatEntry> fetchStatistics(StockIdentity stock)
             throws IOException, InterruptedException {
+        String code = stock.code(); Market market = stock.market();
         if (!isAvailable()) return Map.of();
         String symbol = toSymbol(code, market);
         String type = toType(market);
@@ -71,8 +72,9 @@ public final class InfowayClient {
      *
      * @return list of period records, newest first
      */
-    public List<IncomeRecord> fetchIncomeStatement(String code, Market market)
+    public List<IncomeRecord> fetchIncomeStatement(StockIdentity stock)
             throws IOException, InterruptedException {
+        String code = stock.code(); Market market = stock.market();
         if (!isAvailable()) return List.of();
         String symbol = toSymbol(code, market);
         String type = toType(market);

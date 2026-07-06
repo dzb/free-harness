@@ -6,6 +6,8 @@ import com.jujin.agent.analysis.LlmClient;
 import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SearchRouter;
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StockInfo;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
@@ -41,9 +43,11 @@ public final class SentimentAnalyst extends PreSearchAnalyst {
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
+        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
+        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
-        var context = new StringBuilder();
-        context.append(anchor(name, code));
+        var context = new StringBuilder(
+            identity != null ? anchor(identity, info) : anchor(name, code));
 
         List<DataItem> rawNews = (session != null && store != null)
             ? store.query(session, dataSpecs().get(0))

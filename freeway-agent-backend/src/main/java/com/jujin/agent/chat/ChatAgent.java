@@ -40,6 +40,7 @@ public class ChatAgent {
     private final ChatMemory chatMemory;
     private final DiagnosisStoreV2 diagnosisStore;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
         IntentClassifier intentClassifier,
         AnalyseGraph analyseGraph,

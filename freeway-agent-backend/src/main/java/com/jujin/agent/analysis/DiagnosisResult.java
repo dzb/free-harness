@@ -1,5 +1,7 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.data.StockInfo;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -19,7 +21,9 @@ public record DiagnosisResult(
     // ── Phase 3: Risk debate ──────────────────────────
     String riskDebateSummary,
     // ── Phase 4: Position sizing ──────────────────────
-    BigDecimal position         // 0-100, percentage of portfolio
+    BigDecimal position,        // 0-100, percentage of portfolio
+    // ── StockInfo metadata ────────────────────────────
+    StockInfo stockInfo         // 股票分类元数据（交易所/板块/行业/概念），可选
 ) {
     public DiagnosisResult {
         if (position == null) position = BigDecimal.ZERO;
