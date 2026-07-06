@@ -2,6 +2,9 @@ package com.jujin.agent.app;
 
 import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.data.WebhookClient;
+import com.jujin.agent.profile.ProfileGuidanceAgent;
+import com.jujin.agent.profile.ProfileHandlers;
+import com.jujin.freeway.boot.AppConfig;
 import com.jujin.freeway.http.filter.ExceptionMapper;
 import com.jujin.freeway.http.filter.HealthCheck;
 import com.jujin.freeway.http.route.Route;
@@ -15,7 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Application facade module — cross-cutting concerns visible at the top level:
- * SSE event bridge, static file serving, global health checks.
+ * SSE event bridge, static file serving, global health checks, config initialization.
  */
 public final class AppModule implements ModuleEx {
 
@@ -24,11 +27,61 @@ public final class AppModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
+        // ── Config initialization ───────────────────────────────
+        binder.contribute(RuntimeHook.class).add(
+            "app.config",
+            new RuntimeHook() {
+                @Override
+                public void start(Container c) {
+                    Config.init(c.get(AppConfig.class));
+                }
+            }
+        ).before("app.events");
+
+        // ── MetricsCollector ────────────────────────────────────
+        binder.bind(MetricsCollector.class).to(MetricsCollector.class);
+
         // ── User profile ─────────────────────────────────────
-        binder.bind(ProfileStore.class).to(ProfileStore.class);
+        binder.bind(com.jujin.agent.profile.ProfileStore.class).to(com.jujin.agent.profile.ProfileStore.class);
+        binder.bind(com.jujin.agent.profile.ProfileGuidanceAgent.class).to(com.jujin.agent.profile.ProfileGuidanceAgent.class);
+        binder.bind(com.jujin.agent.profile.StyleMatcher.class).to(com.jujin.agent.profile.StyleMatcher.class);
+        binder.bind(com.jujin.agent.profile.StyleBasedStockPicker.class).to(c ->
+            new com.jujin.agent.profile.StyleBasedStockPicker(c.get(com.jujin.agent.data.WatchlistStore.class))
+        );
+        binder.bind(com.jujin.agent.profile.StyleBasedStockPickerV2.class).to(com.jujin.agent.profile.StyleBasedStockPickerV2.class);
+
+        // ── Chat Agent v2 ────────────────────────────────────
+        binder.bind(com.jujin.agent.chat.IntentClassifier.class).to(com.jujin.agent.chat.IntentClassifier.class);
+        binder.bind(com.jujin.agent.chat.ChatMemory.class).to(com.jujin.agent.chat.ChatMemory.class);
+        binder.bind(com.jujin.agent.chat.ChatAgent.class).to(c ->
+            new com.jujin.agent.chat.ChatAgent(
+                c.get(com.jujin.agent.chat.IntentClassifier.class),
+                c.get(com.jujin.agent.analysis.AnalyseGraph.class),
+                c.get(com.jujin.agent.profile.ProfileGuidanceAgent.class),
+                c.get(com.jujin.agent.profile.StyleBasedStockPicker.class),
+                c.get(com.jujin.agent.profile.StyleMatcher.class),
+                c.get(com.jujin.agent.profile.ProfileStore.class),
+                c.get(com.jujin.agent.chat.ChatMemory.class),
+                c.get(com.jujin.agent.analysis.DiagnosisStoreV2.class)
+            )
+        );
+
         var routes = binder.contribute(Route.class);
         routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
         routes.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
+
+        // ── Profile guidance endpoints ───────────────────────────
+        routes.add(Route.post("/api/profile/guidance/start", ProfileHandlers.StartGuidance.class));
+        routes.add(Route.post("/api/profile/guidance/answer", ProfileHandlers.AnswerGuidance.class));
+        routes.add(Route.post("/api/profile/guidance/confirm", ProfileHandlers.ConfirmProfile.class));
+
+        // ── Chat endpoints ───────────────────────────────────────
+        routes.add(Route.post("/api/chat", com.jujin.agent.chat.handler.ChatHandlers.SendMessage.class));
+        routes.add(Route.get("/api/chat/history", com.jujin.agent.chat.handler.ChatHandlers.GetHistory.class));
+        routes.add(Route.delete("/api/chat/session", com.jujin.agent.chat.handler.ChatHandlers.ClearSession.class));
+
+        // ── Metrics endpoint ─────────────────────────────────────
+        routes.add(Route.get("/api/metrics", MetricsHandler.class));
 
         // ── SSE event stream ────────────────────────────────
         binder.contribute(Route.class).add(

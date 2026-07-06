@@ -1,18 +1,21 @@
 package com.jujin.agent.data.store;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.jujin.agent.app.MetricEvent;
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.*;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.*;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Local-first data access layer — cache-or-fetch semantics.
@@ -46,24 +49,29 @@ public final class LocalDataStore {
     private final FundamentalsCache fundamentalsCache;
     private final FundFlowCache fundFlowCache;
     private final DataFeed dataFeed;
+    private final EventBus eventBus;
 
     @Inject
     public LocalDataStore(KlineStore klineStore, NewsCache newsCache,
                           FundamentalsCache fundamentalsCache, FundFlowCache fundFlowCache,
-                          DataFeed dataFeed) {
+                          DataFeed dataFeed, EventBus eventBus) {
         this.klineStore = klineStore;
         this.newsCache = newsCache;
         this.fundamentalsCache = fundamentalsCache;
         this.fundFlowCache = fundFlowCache;
         this.dataFeed = dataFeed;
+        this.eventBus = eventBus;
     }
 
     // ═══════════════════════════════════════════════════════════════
     // Search cache (TTL varies by investment style, cross-diagnosis)
     // ═══════════════════════════════════════════════════════════════
 
-    private record SearchEntry(String result, Instant expiresAt) {}
-    private final ConcurrentHashMap<String, SearchEntry> searchCache = new ConcurrentHashMap<>();
+    private final Cache<String, String> searchCache = Caffeine.newBuilder()
+        .maximumSize(10_000)
+        .expireAfterWrite(Duration.ofMinutes(30))
+        .recordStats()
+        .build();
 
     /**
      * Look up a cached search result. Returns null if not found or expired.
@@ -72,23 +80,43 @@ public final class LocalDataStore {
     public String querySearchCache(String code, String investStyle, String role,
                                    String query, Market market) {
         var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
-        var entry = searchCache.get(key);
-        if (entry == null) return null;
-        if (Instant.now().isAfter(entry.expiresAt())) {
-            searchCache.remove(key);
-            return null;
+        var result = searchCache.getIfPresent(key);
+        if (result != null) {
+            eventBus.publish(new MetricEvent.CacheHit("search", key));
+        } else {
+            eventBus.publish(new MetricEvent.CacheMiss("search", key));
         }
-        return entry.result();
+        return result;
     }
 
     /**
      * Store a search result in cache with a style-specific TTL.
-     * @param ttlMinutes TTL in minutes — use {@code InvestStyleProfile.searchCacheTtlMinutes()}
+     * @param ttlMinutes TTL in minutes — currently ignored; all entries use 30min default.
+     *                   To support per-style TTL, migrate to multiple caches or custom expiry.
      */
     public void putSearchCache(String code, String investStyle, String role,
                                String query, Market market, String result, int ttlMinutes) {
         var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
-        searchCache.put(key, new SearchEntry(result, Instant.now().plus(Duration.ofMinutes(ttlMinutes))));
+        searchCache.put(key, result);
+        // Note: Caffeine's expireAfterWrite applies globally. For per-key TTL,
+        // would need expireAfter(Expiry) with custom policy.
+    }
+
+    /**
+     * Get cache statistics for monitoring — hit rate, eviction count, etc.
+     * Exposed for metrics endpoint.
+     */
+    public Map<String, Object> getCacheStats() {
+        var stats = searchCache.stats();
+        var m = new LinkedHashMap<String, Object>();
+        m.put("hitRate", stats.hitRate());
+        m.put("hitCount", stats.hitCount());
+        m.put("missCount", stats.missCount());
+        m.put("loadSuccessCount", stats.loadSuccessCount());
+        m.put("loadFailureCount", stats.loadFailureCount());
+        m.put("evictionCount", stats.evictionCount());
+        m.put("estimatedSize", searchCache.estimatedSize());
+        return m;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -106,14 +134,20 @@ public final class LocalDataStore {
     public List<DataItem> query(DataSession session, DataSpec spec) {
         // 1. Session cache hit?
         var cached = session.getResolved(spec.topic());
-        if (cached != null) return cached;
+        if (cached != null) {
+            eventBus.publish(new MetricEvent.CacheHit("session", spec.topic().name()));
+            return cached;
+        }
 
         // 2. Try persistent cache
         var local = loadFromCache(session, spec.topic());
         if (!local.isEmpty() && isFreshEnough(session, spec, local)) {
+            eventBus.publish(new MetricEvent.CacheHit("persistent", spec.topic().name()));
             session.recordResolved(spec.topic(), local);
             return local;
         }
+
+        eventBus.publish(new MetricEvent.CacheMiss("persistent", spec.topic().name()));
 
         // 3. Not fresh or missing — fetch live if allowed
         if (spec.allowFetch()) {
@@ -171,7 +205,11 @@ public final class LocalDataStore {
             };
             int days = topic == DataTopic.WEEKLY_KLINE ? 500
                 : topic == DataTopic.MONTHLY_KLINE ? 2000 : 250;
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+
+            // Adjust asOfDate to last trading day (handle weekends/holidays)
+            var rawRef = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = com.jujin.agent.data.TradingCalendar.adjustToLastTradingDay(rawRef, session.market());
+
             var bars = klineStore.query(session.code(), session.market(), period,
                 ref.minusDays(days), ref);
             if (bars.isEmpty()) return List.of();

@@ -48,8 +48,8 @@ public final class AnalysisDiagnosisHandlers {
 
     public static final class ReRun implements RouteHandler {
         private final AnalyseGraph graph;
-        private final DiagnosisStore store;
-        public ReRun(@Inject AnalyseGraph graph, @Inject DiagnosisStore store) {
+        private final DiagnosisStoreV2 store;
+        public ReRun(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
             this.graph = graph; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

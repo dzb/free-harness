@@ -19,8 +19,10 @@ import java.util.List;
  * Date-keyed news cache for point-in-time backtest replay.
  * Files: {@code ~/.freeway-agent/market/news/{code}.jsonl}
  * Each line: {"date":"2026-06-25","title":"...","text":"..."}
+ *
+ * <p>Writes are serialized via single-thread executor to prevent line interleaving.
  */
-public final class NewsCache {
+public final class NewsCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(NewsCache.class);
 
@@ -34,19 +36,17 @@ public final class NewsCache {
     /** Append articles for a stock. Filters to only the fetch date. */
     public void append(String code, List<NewsClient.NewsArticle> articles, LocalDate fetchDate) {
         if (articles.isEmpty()) return;
-        try {
-            var sb = new StringBuilder();
-            for (var a : articles) {
-                if (a.date() == null) continue;
-                sb.append("{\"date\":\"").append(escape(a.date().toString()))
-                  .append("\",\"title\":\"").append(escape(a.title()))
-                  .append("\",\"text\":\"").append(escape(a.summary()))
-                  .append("\"}\n");
-            }
-            if (!sb.isEmpty())
-                Files.writeString(file(code), sb.toString(), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        } catch (IOException e) {
-            LOG.warn("NewsCache append failed for {}: {}", code, e.getMessage());
+
+        var sb = new StringBuilder();
+        for (var a : articles) {
+            if (a.date() == null) continue;
+            sb.append("{\"date\":\"").append(escape(a.date().toString()))
+              .append("\",\"title\":\"").append(escape(a.title()))
+              .append("\",\"text\":\"").append(escape(a.summary()))
+              .append("\"}\n");
+        }
+        if (!sb.isEmpty()) {
+            appendAsync(file(code), sb.toString());
         }
     }
 

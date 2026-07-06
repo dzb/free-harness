@@ -25,13 +25,14 @@ cd freeway-agent-web && npm run preview      # Preview production build
 # Run all tests
 mvn test
 
-# Run a single test class (all tests are in freeway-agent-data; analysis/app/cli have none)
-mvn -pl freeway-agent-data test -Dtest=TencentQuoteClientTest
+# Run a single test class
+mvn -pl freeway-agent-backend test -Dtest=TencentQuoteClientTest
+mvn -pl freeway-agent-backend test -Dtest=MetricsCollectorTest
 ```
 
 The backend starts on `http://localhost:8080`. The frontend dev server runs on `http://localhost:3000` and proxies `/api` to the backend.
 
-**Test conventions:** All tests are real integration tests that hit live third-party APIs — no Mockito, no stubs. Tests instantiate concrete classes directly (no DI container). All tests are in `freeway-agent-data`; there are no tests in `freeway-agent-analysis`, `freeway-agent-app`, or `freeway-agent-cli`.
+**Test conventions:** Tests are real integration tests that hit live third-party APIs — no Mockito, no stubs. Tests instantiate concrete classes directly (no DI container, except for IoC-dependent tests like MetricsCollectorTest). Tests are primarily in `freeway-agent-backend/src/test/java/com/jujin/agent/data/` for data layer tests, and `freeway-agent-backend/src/test/java/com/jujin/agent/app/` for app-level tests.
 
 **Logging:** SLF4J over Logback (via Freeway's `freeway-boot` dependency). Logback is configured via `logback.xml` on the classpath. Default level is INFO; set `-Dlog.level=DEBUG` for debug logging.
 
@@ -75,6 +76,51 @@ The project uses Freeway's **ModuleEx** pattern for IoC wiring. Each module impl
 `FreewayApp.run(args, modules)` bootstraps the IoC container with the given modules and starts the embedded HTTP server.
 
 **Module wiring:** `AgentApp.main()` instantiates two modules — `DataModule` (all data routes + adapters + DB + alerts) and `AnalysisModule` (diagnosis + memory + backtest + portfolio routes). There is no `QuoteModule` or `GlobalQuoteModule`; these were consolidated.
+
+### Observability & Metrics
+
+**MetricsCollector** (`app.MetricsCollector`) — centralized metrics aggregation via EventBus. Subscribes to `MetricEvent` (sealed interface with 8 event types) and exposes aggregated statistics via `/api/metrics`.
+
+**Event-driven metrics** — business logic publishes events, MetricsCollector subscribes:
+- `MetricEvent.CacheHit/CacheMiss` — published by `LocalDataStore` on cache lookups
+- `MetricEvent.AdapterLatency` — published by data adapters on fetch completion
+- `MetricEvent.DiagnosisStarted/Success/Failure` — published by `AnalyseGraph` on diagnosis lifecycle
+- `MetricEvent.DataCollectionComplete` — published by `DataCollector` on batch completion
+- `MetricEvent.LlmTokenUsage` — (reserved for LLM client integration)
+
+**Thread-safe aggregation**: Uses `ConcurrentHashMap`, `AtomicLong`, `LongAdder` for lock-free counters. `LatencyStats` inner class tracks min/max/avg per adapter.
+
+**Metrics endpoint** (`GET /api/metrics`) returns JSON with:
+- `uptime` / `startTime` — system uptime
+- `cache.hitRate` / `cache.byType` — cache performance by type (session/persistent/search)
+- `adapters` — per-adapter latency stats (count/avg/min/max)
+- `diagnosis` — total/success/failed counts, success rate, last duration
+- `llm.tokensUsed` / `llm.estimatedCost` — LLM usage tracking
+- `dataCollection` — last collection time/stock count/duration
+
+**Zero coupling**: Business code only calls `eventBus.publish(new MetricEvent.XXX(...))`. No direct dependency on MetricsCollector.
+
+**DiagnosticContext** (`app.DiagnosticContext`) — structured logging via MDC (Mapped Diagnostic Context). Sets thread-local context (code/market/diagId) that appears in all log statements, enabling full-chain tracing of a single diagnosis across 24 DAG nodes.
+
+**Usage**:
+```java
+DiagnosticContext.set("600519", "CN");
+try {
+    LOG.info("Starting diagnosis");  // Logs with [code=600519 market=CN diagId=a1b2c3d4]
+    // ... diagnosis logic
+} finally {
+    DiagnosticContext.clear();  // Must clear to avoid ThreadLocal leak
+}
+```
+
+**Log format**: Freeway's JULConsoleFormatter includes MDC automatically:
+```
+15:30:45.123 INFO  [code=600519 market=CN diagId=a1b2c3d4] AnalyseGraph - Starting diagnosis
+```
+
+**File logging**: Enable with `-Dfreeway.log.file=~/.freeway-agent/logs/agent.log`. Supports time+size dual rotation with GZIP compression.
+
+**Integration points**: `AnalyseGraph.runGraph()` (diagnosis), `DataCollector.collectAll()` (data collection).
 
 ### Market Model
 
@@ -390,9 +436,9 @@ The entire UI lives in a **single `App.vue` component** (~789 lines) — there i
 |---|---|---|
 | GET | `/healthz` | Health check |
 | GET | `/api/health/all` | Full health check (all subsystems) |
+| GET | `/api/metrics` | System metrics (cache hit rates, diagnosis stats, adapter latency, LLM usage, data collection) |
 | GET | `/api/dag` | DAG topology viewer |
 | GET | `/api/datafeed` | DataFeed adapter status |
-| GET | `/api/metrics` | System metrics |
 
 ## Supplemental Documentation
 

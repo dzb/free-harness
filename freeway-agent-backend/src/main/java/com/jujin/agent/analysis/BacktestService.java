@@ -70,7 +70,9 @@ public final class BacktestService {
         try {
             var fi = fundClient.fetch(code, market);
             if (!fi.isEmpty()) fundCache.append(code, fi);
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            LOG.warn("Backtest fundamentals cache seed failed for {}: {}", code, e.getMessage());
+        }
         // Collect latest news to seed the cache (for subsequent backtest dates)
         try {
             var articles = newsClient.fetch(code, "", market);

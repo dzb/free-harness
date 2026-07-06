@@ -18,9 +18,22 @@ import java.util.concurrent.ConcurrentHashMap;
  * of the diagnosis. When 6 analysts all request NEWS, only the first triggers
  * a cache-or-fetch; the rest get the session-cached result.
  *
+ * <p><b>Thread Safety</b>: This class is thread-safe for concurrent reads and writes.
+ * The {@code resolved} and {@code resolvedAt} maps use {@link ConcurrentHashMap} to
+ * allow parallel {@code query()} calls from multiple analyst nodes during the DAG
+ * fork-join execution phase. Example: 7 analysts run in parallel on virtual threads,
+ * each calling {@code LocalDataStore.query(session, spec)} concurrently — the first
+ * to request a topic triggers fetch, subsequent calls get the cached result.
+ *
+ * <p><b>Lifecycle</b>: Created at diagnosis start, discarded after diagnosis completes.
+ * No cross-diagnosis sharing — each diagnosis gets its own session instance.
+ *
+ * <p><b>Isolation</b>: Backtest mode uses {@code asOfDate} to filter cached data,
+ * ensuring point-in-time replay without leaking future data.
+ *
  * <p>{@link #extend()} creates a child session that inherits already-resolved
  * topics but can re-fetch with stricter freshness requirements — used by
- * multi-round LLM data deepening.
+ * multi-round LLM data deepening (currently unused, reserved for future).
  */
 public final class DataSession {
 

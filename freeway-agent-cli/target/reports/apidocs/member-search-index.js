@@ -1,1 +1,0 @@
-memberSearchIndex = [{"p":"com.jujin.agent.cli","c":"Fa","l":"Fa()","u":"%3Cinit%3E()","k":"3"},{"p":"com.jujin.agent.cli","c":"Fa","l":"main(String[])","u":"main(java.lang.String[])","k":"6"},{"p":"com.jujin.agent.cli","c":"Fa","l":"run()"}];updateSearchResults();

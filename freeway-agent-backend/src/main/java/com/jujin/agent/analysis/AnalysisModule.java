@@ -4,9 +4,10 @@ import com.jujin.agent.analysis.analyst.*;
 import com.jujin.agent.analysis.debate.*;
 import com.jujin.agent.analysis.handler.*;
 import com.jujin.agent.analysis.manager.*;
-import com.jujin.agent.chat.ChatAgent;
-import com.jujin.agent.chat.ChatMemory;
-import com.jujin.agent.chat.handler.ChatHandler;
+// TODO: Re-enable after chat module refactoring
+// import com.jujin.agent.chat.ChatAgent;
+// import com.jujin.agent.chat.ChatMemory;
+// import com.jujin.agent.chat.handler.ChatHandler;
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.store.LocalDataStore;
@@ -59,7 +60,8 @@ public final class AnalysisModule implements ModuleEx {
 
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
-        b.bind(DiagnosisStore.class).to(DiagnosisStore.class);
+        b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
+        b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
 
@@ -69,14 +71,6 @@ public final class AnalysisModule implements ModuleEx {
 
         var routes = b.contribute(Route.class);
 
-        // Metrics
-        routes.add(Route.get("/api/metrics", ctx -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("markets", "CN,US,HK");
-            m.put("llm", ready ? "configured" : "disabled");
-            ctx.sendJson(200, m);
-        }));
-
         // Search
         routes.add(Route.get("/api/search", AnalysisMetaHandlers.Search.class));
 
@@ -85,8 +79,8 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/memory/{code}", AnalysisMemoryHandlers.MemoryGet.class));
         routes.add(Route.delete("/api/memory/{code}", AnalysisMemoryHandlers.MemoryDelete.class));
 
-        // History
-        routes.add(Route.get("/api/analysis/{code}/history", AnalysisHistoryHandlers.History.class));
+        // History (V2 — not LLM-dependent)
+        routes.add(Route.get("/api/analysis/{code}/history", AnalysisCnDiagnosisHandlers.GetDiagnosisHistory.class));
         routes.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
 
         // System (stats, latest, dag, full health)
@@ -152,14 +146,16 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
         b.bind(SearchRouter.class).to(c -> new SearchRouter(
             c.get(NewsClient.class), c.get(XueqiuClient.class)));
-        b.bind(ChatMemory.class).to(ChatMemory.class);
+        // TODO: Re-enable ChatMemory after chat module refactoring
+        // b.bind(ChatMemory.class).to(ChatMemory.class);
         b.bind(BacktestService.class).to(BacktestService.class);
-        b.bind(ChatAgent.class).to(c -> new ChatAgent(
-            c.get(LlmClient.class, "deep"), c.get(AnalyseGraph.class),
-            c.get(BacktestService.class),
-            c.get(StockNameIndex.class), c.get(WatchlistStore.class),
-            c.get(PortfolioService.class), c.get(SearchRouter.class),
-            c.get(ChatMemory.class)));
+        // TODO: Re-enable ChatAgent after chat module refactoring
+        // b.bind(ChatAgent.class).to(c -> new ChatAgent(
+        //     c.get(LlmClient.class, "deep"), c.get(AnalyseGraph.class),
+        //     c.get(BacktestService.class),
+        //     c.get(StockNameIndex.class), c.get(WatchlistStore.class),
+        //     c.get(PortfolioService.class), c.get(SearchRouter.class),
+        //     c.get(ChatMemory.class)));
         b.bind(LlmClient.class).id("fast").to(c -> {
             var cfg = c.get(com.jujin.freeway.boot.AppConfig.class);
             String baseUrl = nv(cfg, "LLM_BASE_URL", "https://api.deepseek.com/v1");
@@ -180,7 +176,8 @@ public final class AnalysisModule implements ModuleEx {
         var r = b.contribute(Route.class);
 
         // Chat (conversational agent)
-        r.add(Route.get("/api/chat", ChatHandler.ChatStream.class));
+        // TODO: Re-enable chat routes after chat module refactoring
+        // r.add(Route.get("/api/chat", ChatHandler.ChatStream.class));
 
         // Health
         r.add(Route.get("/api/analysis/health", AnalysisMetaHandlers.Health.class));
@@ -188,6 +185,8 @@ public final class AnalysisModule implements ModuleEx {
         // Diagnosis — CN
         r.add(Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class));
         r.add(Route.get("/api/analysis/{code}/stream", AnalysisCnDiagnosisHandlers.DiagnoseStream.class));
+        r.add(Route.get("/api/analysis/{code}/latest", AnalysisCnDiagnosisHandlers.GetLatestDiagnosis.class));
+        r.add(Route.post("/api/analysis/batch/status", AnalysisCnDiagnosisHandlers.BatchDiagnosisStatus.class));
         r.add(Route.get("/api/analysis/{code}/trend", AnalysisCnTrendHandlers.Trend.class));
         r.add(Route.get("/api/analysis/{code}/report", AnalysisReportHandlers.Report.class));
         r.add(Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class));

@@ -23,8 +23,8 @@ public final class AnalysisSystemHandlers {
     private AnalysisSystemHandlers() {}
 
     public static final class Latest implements RouteHandler {
-        private final DiagnosisStore store;
-        public Latest(@Inject DiagnosisStore store) { this.store = store; }
+        private final DiagnosisStoreV2 store;
+        public Latest(@Inject DiagnosisStoreV2 store) { this.store = store; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String date = queryParam(ctx, "date");
             LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
@@ -53,9 +53,9 @@ public final class AnalysisSystemHandlers {
     }
 
     public static final class FullHealth implements RouteHandler {
-        private final DiagnosisStore store;
+        private final DiagnosisStoreV2 store;
         private final NewsClient news;
-        public FullHealth(@Inject DiagnosisStore store, @Inject NewsClient news) {
+        public FullHealth(@Inject DiagnosisStoreV2 store, @Inject NewsClient news) {
             this.store = store; this.news = news;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

@@ -19,8 +19,10 @@ import java.util.List;
  * Date-keyed fund flow cache for point-in-time backtest replay.
  * Files: {@code ~/.freeway-agent/market/fundflow/{code}.jsonl}
  * Each line: {"date":"2026-06-25","content":"..."}
+ *
+ * <p>Writes are serialized via single-thread executor to prevent line interleaving.
  */
-public final class FundFlowCache {
+public final class FundFlowCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundFlowCache.class);
 
@@ -34,13 +36,10 @@ public final class FundFlowCache {
     /** Append fund flow data for a stock on a specific date. */
     public void append(String code, String content, LocalDate date) {
         if (content == null || content.isBlank()) return;
-        try {
-            String line = "{\"date\":\"" + date + "\",\"content\":\""
-                + DataUtils.escapeJson(content) + "\"}\n";
-            Files.writeString(file(code), line, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        } catch (IOException e) {
-            LOG.warn("FundFlowCache append failed for {}: {}", code, e.getMessage());
-        }
+
+        String line = "{\"date\":\"" + date + "\",\"content\":\""
+            + DataUtils.escapeJson(content) + "\"}\n";
+        appendAsync(file(code), line);
     }
 
     /** Query fund flow data as-of a specific date. */

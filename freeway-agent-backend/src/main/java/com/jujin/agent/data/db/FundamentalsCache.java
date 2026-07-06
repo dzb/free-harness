@@ -17,8 +17,10 @@ import java.util.List;
 /**
  * Date-keyed fundamentals cache for point-in-time backtest replay.
  * Captures FinIndicator records as they're fetched, keyed by report date.
+ *
+ * <p>Writes are serialized via single-thread executor to prevent line interleaving.
  */
-public final class FundamentalsCache {
+public final class FundamentalsCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsCache.class);
 
@@ -31,21 +33,18 @@ public final class FundamentalsCache {
 
     public void append(String code, List<FinIndicator> indicators) {
         if (indicators.isEmpty()) return;
-        try {
-            var sb = new StringBuilder();
-            for (var ind : indicators) {
-                if (ind.reportDate() == null) continue;
-                sb.append("{\"reportDate\":\"").append(ind.reportDate())
-                        .append("\",\"revenue\":").append(DataUtils.escapeJson(ind.revenue() != null ? ind.revenue().toString() : "0"))
-                  .append(",\"netProfit\":").append(ind.netProfit() != null ? ind.netProfit() : 0)
-                  .append(",\"roe\":").append(ind.roe() != null ? ind.roe() : 0)
-                  .append(",\"eps\":").append(ind.eps() != null ? ind.eps() : 0)
-                  .append("}\n");
-            }
-            Files.writeString(file(code), sb.toString(), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        } catch (IOException e) {
-            LOG.warn("FundamentalsCache append failed: {}", e.getMessage());
+
+        var sb = new StringBuilder();
+        for (var ind : indicators) {
+            if (ind.reportDate() == null) continue;
+            sb.append("{\"reportDate\":\"").append(ind.reportDate())
+                    .append("\",\"revenue\":").append(DataUtils.escapeJson(ind.revenue() != null ? ind.revenue().toString() : "0"))
+              .append(",\"netProfit\":").append(ind.netProfit() != null ? ind.netProfit() : 0)
+              .append(",\"roe\":").append(ind.roe() != null ? ind.roe() : 0)
+              .append(",\"eps\":").append(ind.eps() != null ? ind.eps() : 0)
+              .append("}\n");
         }
+        appendAsync(file(code), sb.toString());
     }
 
     /** Get the most recent fundamentals as of a date. */
