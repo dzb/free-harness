@@ -2,7 +2,9 @@ package com.jujin.agent.data.handler;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.SectorAccelerationService;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.indicator.IndicatorService;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
@@ -89,7 +91,10 @@ public final class DataHandlers {
 
     public static final class DataCollect implements RouteHandler {
         private final DataCollector col;
-        public DataCollect(@Inject DataCollector col) { this.col = col; }
+        private final SectorCollector secCol;
+        public DataCollect(@Inject DataCollector col, @Inject SectorCollector secCol) {
+            this.col = col; this.secCol = secCol;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code != null && !code.isBlank()) {
@@ -97,7 +102,9 @@ public final class DataHandlers {
                 ctx.sendJson(200, Map.of("collected", n, "code", code));
             } else {
                 int count = col.collectAll();
-                ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist().size()));
+                int sec = secCol.collectAll();
+                ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist().size(),
+                    "sectors", sec));
             }
         }
     }
@@ -387,6 +394,30 @@ public final class DataHandlers {
                     .map(h -> Map.of("name", h.name(), "heat", h.heat(),
                         "appearanceDays", h.appearanceDays(), "avgChangePct", h.avgChangePct()))
                     .toList());
+                ctx.sendJson(200, result);
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    // ── Sector acceleration ────────────────────────────────────
+
+    public static final class SectorAcceleration implements RouteHandler {
+        private final SectorAccelerationService service;
+        public SectorAcceleration(@Inject SectorAccelerationService service) { this.service = service; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String source = queryParam(ctx, "source", "eastmoney");
+                String type = queryParam(ctx, "type", "concept");
+                int days = intParam(ctx, "days", 7);
+                int topN = intParam(ctx, "topN", 20);
+                var data = service.analyze(source, type, days, topN);
+                var result = new LinkedHashMap<String, Object>();
+                result.put("source", source);
+                result.put("type", type);
+                result.put("days", days);
+                result.put("entries", data);
                 ctx.sendJson(200, result);
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));

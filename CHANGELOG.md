@@ -4,6 +4,43 @@
 
 ---
 
+## v0.0.7 — 多周期月线 + DeepSeek 合规 + 管线深化
+
+### 月线多周期
+- `TechnicalSummary.computeMonthly()` + `MonthlySummary` record（趋势/MA3-MA6排列/方向共振）
+- `MarketAnalyst` 消费日线+周线+月线三周期，"daily vs weekly vs monthly"
+
+### DeepSeek API 合规
+- `buildBodyFinal()` 补 `response_format: json_object`（多轮 tool-calling 终态）
+- `max_tokens` 实例化：fast=4096 / deep=8192 / thinking=8192
+- PM 节点引入 Thinking Mode：`thinking: {type:"enabled"} + reasoning_effort: "high"`（非 `deepseek-reasoner` 独立模型）
+
+### Plan 结构化字段接入
+- `makePlan()` 解析 entry_range/stop_loss/target/horizon/catalysts/risk_reward 存 ctx
+- `buildTraderInput()` 注入精确入场区间+止损价+目标价
+- PM `buildFinalDecisionInput()` 注入计划持仓周期 vs 风格要求
+
+### Manager 多轮深化 (deepenData)
+- Manager 新增 `deepenData(topic)` tool：DataSession.extend() → 严格 Freshness 重查
+- Manager prompt STEP 3 Contradiction Identification
+
+### 分析师置信度 + 矛盾识别
+- 7 分析师 JSON schema 新增 `llm_confidence`(0-100)
+- `NodeOutput.put/confidence()` 读写 + `AnalystReport.confidence` 字段
+- Manager prompt STEP 3 显式识别分析师矛盾，`llm_conflicts` 注入 BullBearDebate
+
+### 诊股缓存
+- `DiagnosisFreshness` 变化指纹：SHA256(logic + data dates)
+- `NewsCache/AnnouncementsCache/SectorCache.latestDate()`
+- `DiagnosisStoreV2.findCached()`：同日+指纹匹配 → 直接返回
+
+### KEY 审计 + 死代码清理
+- 全量 KEY 读写一致性审计（40+ 键验证通过）
+- 清理 14 个死常量（PLAN_*/TRADER_* 子字段 + CAT_MARKET + LLM_ROLE）
+- `QUALITY_FAILURE_COUNT` 始终写入
+
+---
+
 ## v0.0.6 — 规范审计 + 代码修复 + IoC 收敛
 
 ### Bug 修复

@@ -33,7 +33,7 @@ public final class DiagnosisPrompts {
         - Risk/reward ratio
 
         Output strictly valid JSON:
-        {"llm_plan":"<detailed plan in Chinese>","llm_plan_entry_range":"<range>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","catalysts":["c1","c2"],"risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
+        {"llm_plan":"<detailed plan in Chinese>","llm_plan_entry_range":"<price range, e.g. 12.50-13.00>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","llm_plan_catalysts":["c1","c2"],"llm_plan_risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
         """.formatted(label);
     }
 

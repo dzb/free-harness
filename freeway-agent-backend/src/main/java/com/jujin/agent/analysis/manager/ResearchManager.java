@@ -12,6 +12,11 @@ import com.jujin.agent.analysis.MarketLabels;
 import com.jujin.agent.data.FundFlowClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.store.DataSession;
+import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -20,6 +25,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 public final class ResearchManager {
 
@@ -32,21 +38,28 @@ public final class ResearchManager {
         new Tool("getFundFlow", "Get structured capital flow data (A-shares only).",
             Map.of("type", "object",
                 "properties", Map.of(KEY.CODE, Map.of("type", "string", "description", "Stock code")),
-                "required", List.of(KEY.CODE)))
+                "required", List.of(KEY.CODE))),
+        new Tool("deepenData", "Re-fetch data for a topic with stricter freshness. Use when an analyst report appears stale or when critical claims need the most current data. Topics: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS.",
+            Map.of("type", "object",
+                "properties", Map.of("topic", Map.of("type", "string", "description", "Data topic to deepen: FINANCIALS|NEWS|SENTIMENT|FUND_FLOW|SIGNALS")),
+                "required", List.of("topic")))
     );
 
     private final LlmClient deepLlm;
     private final NewsClient newsClient;
     private final FundFlowClient fundFlowClient;
     private final DiagnosisMemory memory;
+    private final LocalDataStore store;
 
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, NewsClient newsClient,
-                           FundFlowClient fundFlowClient, DiagnosisMemory memory) {
+                           FundFlowClient fundFlowClient, DiagnosisMemory memory,
+                           LocalDataStore store) {
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;
         this.memory = memory;
+        this.store = store;
     }
 
     private static String buildSynthesisInput(FlowContext ctx) {
@@ -83,6 +96,7 @@ public final class ResearchManager {
 
         LOG.info("Research manager synthesizing for {}@{}", code, market);
 
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         String memCtx = "";
         if (memory != null) {
             String hist = memory.getAnalystContextForPrompt(code, "manager");
@@ -101,6 +115,8 @@ public final class ResearchManager {
                         var ff = fundFlowClient.fetch(code);
                         var nb = fundFlowClient.fetchNorthboundNet();
                         return FundFlowClient.format(ff, nb);
+                    } else if ("deepenData".equals(toolName)) {
+                        return runDeepenData(args.getString("topic"), code, market, session);
                     }
                 } catch (Exception e) { /* best-effort, let LLM handle missing data */ }
                 return "Unknown tool: " + toolName;
@@ -162,6 +178,10 @@ public final class ResearchManager {
         You have access to tools:
         - searchNews(query): search financial news to validate scenarios and causal links
         - getFundFlow(code): get A-share capital flow data
+        - deepenData(topic): re-fetch the latest data for a topic with stricter freshness.
+          Use when an analyst report appears based on stale data, or when a critical
+          claim needs verification with the most current data. Valid topics: FINANCIALS,
+          NEWS, SENTIMENT, FUND_FLOW, SIGNALS.
 
         Output as JSON: {
           "llm_thesis":"<synthesized thesis in Chinese, with causal chain>",
@@ -171,5 +191,21 @@ public final class ResearchManager {
           "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<what they disagree on>","resolution":"<your assessment or 'unresolved'>","keyDisagreement":"<data|timeframe|valuation|sentiment>"}]
         }
         """.formatted(label);
+    }
+
+    /** Re-fetch data for a topic with stricter freshness via DataSession.extend(). */
+    private String runDeepenData(String topicStr, String code, Market market, DataSession session) {
+        try {
+            DataTopic topic = DataTopic.valueOf(topicStr.toUpperCase());
+            var child = session.extend();
+            var spec = DataSpec.of(topic, DataSpec.Freshness.DAILY);  // stricter than normal
+            var items = store.query(child, spec);
+            if (items.isEmpty()) return "[deepenData] " + topicStr + ": 无新数据可用";
+            return "[deepenData] " + topicStr + " (最新数据, " + items.size() + " 条):\n"
+                + items.stream().map(DataItem::toFormattedText)
+                    .collect(Collectors.joining("\n"));
+        } catch (IllegalArgumentException e) {
+            return "Unknown topic: " + topicStr + ". Valid: FINANCIALS, NEWS, SENTIMENT, FUND_FLOW, SIGNALS";
+        }
     }
 }

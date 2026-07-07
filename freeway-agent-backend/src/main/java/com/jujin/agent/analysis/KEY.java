@@ -39,9 +39,9 @@ public final class KEY {
     public static final String VOLATILITY_METRICS = "volatility_metrics";
     public static final String TECHNICAL_SUMMARY = "technical_summary";
     public static final String WEEKLY_SUMMARY = "weekly_summary";
+    public static final String MONTHLY_SUMMARY = "monthly_summary";
 
     // ── Data categories (collected by DataFeed, consumed by analysts) ──
-    public static final String CAT_MARKET = "cat_market";
     public static final String CAT_FUNDAMENTALS = "cat_fundamentals";
     public static final String CAT_NEWS = "cat_news";
     public static final String CAT_SENTIMENT = "cat_sentiment";
@@ -62,15 +62,9 @@ public final class KEY {
 
     // ── Investment plan ─────────────────────────────────
     public static final String INVESTMENT_PLAN = "investment_plan";
-    public static final String PLAN_ENTRY_RANGE = "plan_entry_range";
-    public static final String PLAN_STOP_LOSS = "plan_stop_loss";
-    public static final String PLAN_TARGET = "plan_target";
-    public static final String PLAN_HORIZON = "plan_horizon";
 
     // ── Trading plan ────────────────────────────────────
     public static final String TRADER_PLAN = "trader_plan";
-    public static final String TRADER_ENTRY_METHOD = "trader_entry_method";
-    public static final String TRADER_MAX_POSITION = "trader_max_position";
 
     // ── Final PM decision ───────────────────────────────
     public static final String PM_DECISION = "pm_decision";
@@ -115,16 +109,17 @@ public final class KEY {
     public static final String LLM_PM_REASONING = "llm_pm_reasoning";
     public static final String LLM_PM_POSITION = "llm_pm_position";
 
+    // ── Plan structured fields (parsed from LLM output, used by Trader/PM) ──
     public static final String LLM_PLAN = "llm_plan";
+    public static final String LLM_PLAN_OVERALL_BIAS = "llm_plan_overall_bias";
     public static final String LLM_PLAN_ENTRY_RANGE = "llm_plan_entry_range";
     public static final String LLM_PLAN_STOP_LOSS = "llm_plan_stop_loss";
     public static final String LLM_PLAN_TARGET = "llm_plan_target";
     public static final String LLM_PLAN_HORIZON = "llm_plan_horizon";
-    public static final String LLM_PLAN_OVERALL_BIAS = "llm_plan_overall_bias";
+    public static final String LLM_PLAN_CATALYSTS = "llm_plan_catalysts";
+    public static final String LLM_PLAN_RISK_REWARD = "llm_plan_risk_reward";
 
     public static final String LLM_TRADER_STRATEGY = "llm_trader_strategy";
-    public static final String LLM_TRADER_ENTRY_METHOD = "llm_trader_entry_method";
-    public static final String LLM_TRADER_MAX_POSITION = "llm_trader_max_position";
 
     public static final String LLM_NEUTRAL_NET_TILT = "llm_neutral_net_tilt";
     public static final String LLM_NEUTRAL_STRONGER_SIDE = "llm_neutral_stronger_side";
@@ -152,7 +147,6 @@ public final class KEY {
     public static final String LLM_RISK_CONFIDENCE = "llm_risk_confidence";
 
     // Analyst generic outputs (LLM prompt JSON field names)
-    public static final String LLM_ROLE = "llm_role";
     public static final String LLM_SENTIMENT = "llm_sentiment";
     public static final String LLM_SUMMARY = "llm_summary";
     public static final String LLM_CONFIDENCE = "llm_confidence";

@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> freeway-agent v0.0.6+ | 根目录: `~/.freeway-agent/`
+> freeway-agent v0.0.7+ | 根目录: `~/.freeway-agent/`
 
 ---
 
@@ -18,10 +18,10 @@
 │   ├── news/{code}.jsonl       # 新闻缓存 — 每股票一个JSONL
 │   ├── fundamentals/{code}.jsonl  # 基本面缓存 — 每股票一个JSONL
 │   ├── fundflow/{code}.jsonl   # 资金流缓存 — 每股票一个JSONL
-│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.6+)
-│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.6+)
+│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.7+)
+│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.7+)
 │   │
-│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.6+)
+│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.7+)
 │   │   ├── eastmoney_concept.jsonl   # 东方财富概念板块日快照
 │   │   ├── eastmoney_industry.jsonl  # 申万行业日排名
 │   │   └── fuyao_concept.jsonl       # 同花顺概念日快照

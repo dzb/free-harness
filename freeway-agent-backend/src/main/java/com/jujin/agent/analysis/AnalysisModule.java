@@ -132,6 +132,7 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(BacktestService.class).to(BacktestService.class);
         b.bind(LlmClient.class).id("fast").to(FastLlmClient.class).primary();
         b.bind(LlmClient.class).id("deep").to(DeepLlmClient.class);
+        b.bind(LlmClient.class).id("thinking").to(ThinkingLlmClient.class);
 
         // ═══════════════════════════════════════════════════════
         // LLM-dependent routes

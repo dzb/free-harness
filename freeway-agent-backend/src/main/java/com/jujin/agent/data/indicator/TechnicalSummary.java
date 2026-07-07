@@ -5,6 +5,7 @@ import com.jujin.agent.data.KLineBar;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -419,6 +420,78 @@ public record TechnicalSummary(
             var ma10w = last(IndicatorCalc.ma(closes, 10));
             if (ma5w == null || ma10w == null) return "数据不足";
             return ma5w.compareTo(ma10w) > 0 ? "多头" : "空头";
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Monthly aggregation from daily bars
+    // ═══════════════════════════════════════════════════════════════
+
+    public static MonthlySummary computeMonthly(List<? extends KLineBar> daily) {
+        if (daily == null || daily.size() < 20) return null;
+        var monthly = new ArrayList<KLineBar>() {};
+        var monthBars = new LinkedHashMap<java.time.YearMonth, ArrayList<KLineBar>>();
+        for (var b : daily) {
+            var ym = java.time.YearMonth.from(b.date());
+            monthBars.computeIfAbsent(ym, k -> new ArrayList<>()).add(b);
+        }
+        for (var list : monthBars.values()) {
+            if (list.size() < 10) continue;
+            var open = list.get(0).open();
+            var close = list.get(list.size() - 1).close();
+            var high = list.stream().map(KLineBar::high).max(Comparator.naturalOrder()).orElse(close);
+            var low = list.stream().map(KLineBar::low).min(Comparator.naturalOrder()).orElse(close);
+            var vol = list.stream().mapToLong(KLineBar::volume).sum();
+            monthly.add(new KLineBar() {
+                public LocalDate date() { return list.get(list.size()-1).date(); }
+                public BigDecimal open() { return open; }
+                public BigDecimal high() { return high; }
+                public BigDecimal low() { return low; }
+                public BigDecimal close() { return close; }
+                public long volume() { return vol; }
+                public BigDecimal amount() { return BigDecimal.ZERO; }
+            });
+        }
+        return new MonthlySummary(monthly);
+    }
+
+    public record MonthlySummary(List<KLineBar> bars, String trend, String maAlignment) {
+        MonthlySummary(List<KLineBar> bars) {
+            this(bars, computeMonthlyTrend(bars), computeMonthlyMaAlign(bars));
+        }
+        public String toPromptContext() {
+            if (bars.isEmpty()) return "月线数据不足\n";
+            var last = bars.get(bars.size() - 1);
+            var sb = new StringBuilder("=== 月线分析 (")
+                .append(bars.size()).append(" 月) ===\n");
+            sb.append("最新月收盘: ").append(last.close())
+                .append(" 开:").append(last.open())
+                .append(" 高:").append(last.high())
+                .append(" 低:").append(last.low()).append("\n");
+            sb.append("月趋势: ").append(trend()).append("\n");
+            sb.append("月线方向: ").append(resonance()).append("\n");
+            return sb.toString();
+        }
+        private String resonance() {
+            if ("上升".equals(trend()) && "多头".equals(maAlignment())) return "月线看多(长周期确认)";
+            if ("下降".equals(trend()) && "空头".equals(maAlignment())) return "月线看空(长周期压力)";
+            if ("上升".equals(trend())) return "月线上升但排列分歧";
+            if ("下降".equals(trend())) return "月线下降但排列分歧";
+            return "月线方向不明确";
+        }
+        private static String computeMonthlyTrend(List<KLineBar> bars) {
+            if (bars.size() < 3) return "数据不足";
+            int n = bars.size();
+            var firstClose = bars.get(Math.max(0, n - 6)).close();
+            var lastClose = bars.get(n - 1).close();
+            return lastClose.compareTo(firstClose) > 0 ? "上升" : "下降";
+        }
+        private static String computeMonthlyMaAlign(List<KLineBar> bars) {
+            var closes = bars.stream().map(KLineBar::close).toList();
+            var ma3 = last(IndicatorCalc.ma(closes, 3));
+            var ma6 = last(IndicatorCalc.ma(closes, 6));
+            if (ma3 == null || ma6 == null) return "数据不足";
+            return ma3.compareTo(ma6) > 0 ? "多头" : "空头";
         }
     }
 }

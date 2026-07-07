@@ -55,6 +55,7 @@ public final class AnalyseGraph {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalyseGraph.class);
     private final LlmClient deepLlm;
+    private final LlmClient thinkingLlm;
     private final InvestStyleProfile investStyle;
     private final DiagnosisMemory memory;
     private final KlineStore klineRepo;
@@ -89,11 +90,13 @@ public final class AnalyseGraph {
     private volatile Graph cachedGraph;
 
     public AnalyseGraph(@Inject("deep") LlmClient deepLlm,
+                        @Inject("thinking") LlmClient thinkingLlm,
                         DataFeed dataFeed,
                         DiagnosisMemory memory, KlineStore klineRepo,
                         EventBus eventBus,
                         @Value("${AGENT_INVEST_STYLE:value}") String styleId) {
         this.deepLlm = deepLlm;
+        this.thinkingLlm = thinkingLlm;
         this.dataFeed = dataFeed;
         this.memory = memory;
         this.klineRepo = klineRepo;
@@ -444,8 +447,27 @@ public final class AnalyseGraph {
     }
 
     private String buildTraderInput(FlowContext ctx) {
+        var sb = new StringBuilder();
         String planCtx = ctx.getAs(KEY.INVESTMENT_PLAN);
-        return planCtx != null ? planCtx : ctx.getAs(KEY.THESIS);
+        sb.append(planCtx != null ? planCtx : ctx.getAs(KEY.THESIS));
+
+        // Inject structured plan parameters for precise execution
+        String entryRange = ctx.getAs(KEY.LLM_PLAN_ENTRY_RANGE);
+        String stopLoss = ctx.getAs(KEY.LLM_PLAN_STOP_LOSS);
+        String target = ctx.getAs(KEY.LLM_PLAN_TARGET);
+        String horizon = ctx.getAs(KEY.LLM_PLAN_HORIZON);
+        if (entryRange != null && !entryRange.isBlank() || stopLoss != null && !stopLoss.isBlank()) {
+            sb.append("\n\n=== 计划参数（结构化，优先使用） ===");
+            if (entryRange != null && !entryRange.isBlank())
+                sb.append("\n入场区间: ").append(entryRange);
+            if (stopLoss != null && !stopLoss.isBlank())
+                sb.append("\n止损价: ").append(stopLoss);
+            if (target != null && !target.isBlank())
+                sb.append("\n目标价: ").append(target);
+            if (horizon != null && !horizon.isBlank())
+                sb.append("\n持仓周期: ").append(horizon);
+        }
+        return sb.toString();
     }
 
     private String buildFinalDecisionInput(FlowContext ctx) {
@@ -476,6 +498,14 @@ public final class AnalyseGraph {
         }
         appendContext(full, Observer.buildContext(ctx));
         appendSection(full, "投资计划", ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
+        // Structured plan parameters for precise decision-making
+        String planHorizon = ctx.<String>getOrDefault(KEY.LLM_PLAN_HORIZON, "");
+        if (!planHorizon.isBlank())
+            full.append("[计划持仓周期: ").append(planHorizon)
+                .append(" | 风格要求: ").append(investStyle.time().defaultHorizon()).append("]\n");
+        String planRiskReward = ctx.<String>getOrDefault(KEY.LLM_PLAN_RISK_REWARD, "");
+        if (!planRiskReward.isBlank())
+            full.append("[风险收益比: ").append(planRiskReward).append("]\n");
         appendSection(full, "交易方案", ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""));
         appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds));
         appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds));
@@ -566,6 +596,8 @@ public final class AnalyseGraph {
         if (ts != null) ctx.put(KEY.TECHNICAL_SUMMARY, ts);
         var ws = TechnicalSummary.computeWeekly(bars);
         if (ws != null) ctx.put(KEY.WEEKLY_SUMMARY, ws);
+        var ms = TechnicalSummary.computeMonthly(bars);
+        if (ms != null) ctx.put(KEY.MONTHLY_SUMMARY, ms);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -757,7 +789,7 @@ public final class AnalyseGraph {
             String pmInput = styleCtx + "\n\n" + buildFinalDecisionInput(ctx);
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
-            JsonObject d = deepLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
+            JsonObject d = thinkingLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
             String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
             String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
             int confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
@@ -813,7 +845,7 @@ public final class AnalyseGraph {
         NodeOutput.put(ctx, "quality_gate",
                 (7 - snapshot.failCount()) + "/7 通过, " + snapshot.totalChars() + " chars",
                 snapshot.failCount() == 0 ? "bullish" : snapshot.failCount() <= 2 ? "neutral" : "bearish");
-            if (snapshot.failCount() > 0) ctx.put(KEY.QUALITY_FAILURE_COUNT, snapshot.failCount());
+            ctx.put(KEY.QUALITY_FAILURE_COUNT, snapshot.failCount());
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
 
@@ -838,6 +870,14 @@ public final class AnalyseGraph {
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeOutput.nv(plan, KEY.LLM_PLAN, "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);
+            // Structured plan fields — consumed by Trader, RiskDebate, PM
+            ctx.put(KEY.LLM_PLAN_ENTRY_RANGE, NodeOutput.nv(plan, KEY.LLM_PLAN_ENTRY_RANGE, ""));
+            ctx.put(KEY.LLM_PLAN_STOP_LOSS, NodeOutput.nv(plan, KEY.LLM_PLAN_STOP_LOSS, ""));
+            ctx.put(KEY.LLM_PLAN_TARGET, NodeOutput.nv(plan, KEY.LLM_PLAN_TARGET, ""));
+            ctx.put(KEY.LLM_PLAN_HORIZON, NodeOutput.nv(plan, KEY.LLM_PLAN_HORIZON, "中期"));
+            ctx.put(KEY.LLM_PLAN_RISK_REWARD, NodeOutput.nv(plan, KEY.LLM_PLAN_RISK_REWARD, "中性"));
+            if (plan.get(KEY.LLM_PLAN_CATALYSTS) != null)
+                ctx.put(KEY.LLM_PLAN_CATALYSTS, plan.get(KEY.LLM_PLAN_CATALYSTS).toString());
             NodeOutput.put(ctx, "plan", ip,
                 NodeOutput.nv(plan, KEY.LLM_PLAN_OVERALL_BIAS, "neutral"));
             long elapsed = System.currentTimeMillis() - t0;

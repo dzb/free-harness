@@ -81,6 +81,7 @@ public final class DataModule implements ModuleEx {
         b.bind(CailianPressClient.class).to(CailianPressClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
         b.bind(SectorCollector.class).to(SectorCollector.class);
+        b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
@@ -123,6 +124,7 @@ public final class DataModule implements ModuleEx {
         r.add(Route.get("/api/data/stats", DataHandlers.DataStats.class));
         r.add(Route.get("/api/data/freshness", DataHandlers.DataFreshness.class));
         r.add(Route.get("/api/sectors/trend", DataHandlers.SectorTrend.class));
+        r.add(Route.get("/api/sectors/acceleration", DataHandlers.SectorAcceleration.class));
 
         // Alerts
         r.add(Route.get("/api/alerts", DataHandlers.AlertsList.class));

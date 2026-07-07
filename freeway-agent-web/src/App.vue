@@ -269,6 +269,9 @@
                 </div>
               </NCard>
 
+              <!-- Sector acceleration -->
+              <SectorPanel />
+
               <!-- Empty state -->
               <NCard v-if="!store.kline.length && (!store.signals.length || store.activeMarket!=='CN')"
                 size="small" class="card-placeholder">
@@ -292,6 +295,7 @@ import { darkTheme, lightTheme, NConfigProvider, NLayout, NLayoutHeader, NLayout
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from './components/KLineChart.vue'
 import ChatView from './components/ChatView.vue'
+import SectorPanel from './components/SectorPanel.vue'
 import { useMarketStore } from './stores/market'
 import type { Market } from './stores/market'
 

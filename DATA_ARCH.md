@@ -1,6 +1,6 @@
 # 数据存取架构 (DATA ARCHITECTURE)
 
-> freeway-agent v0.0.6+ | 从采集到消费的完整数据流设计
+> freeway-agent v0.0.7+ | 从采集到消费的完整数据流设计
 
 ---
 

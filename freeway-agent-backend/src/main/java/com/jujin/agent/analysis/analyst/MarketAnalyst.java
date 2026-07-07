@@ -38,9 +38,11 @@ public final class MarketAnalyst extends BaseAnalyst {
 
         var ts = ctx.<TechnicalSummary>getAs(KEY.TECHNICAL_SUMMARY);
         var ws = ctx.<TechnicalSummary.WeeklySummary>getAs(KEY.WEEKLY_SUMMARY);
+        var ms = ctx.<TechnicalSummary.MonthlySummary>getAs(KEY.MONTHLY_SUMMARY);
         var sb = new StringBuilder(anchorText);
         sb.append(ts != null ? ts.toPromptContext() : "技术指标数据不足 (<20根K线)");
         if (ws != null) sb.append(ws.toPromptContext());
+        if (ms != null) sb.append(ms.toPromptContext());
 
         List<? extends KLineBar> bars = ctx.getAs(KEY.BARS);
         if (bars != null && !bars.isEmpty()) {
@@ -73,7 +75,7 @@ public final class MarketAnalyst extends BaseAnalyst {
         - Trend direction (bullish / bearish / sideways)
         - Support and resistance levels (from the pre-computed key levels)
         - Volume patterns (accumulation / distribution) and any divergence
-        - Multi-timeframe alignment (daily vs weekly direction)%s
+        - Multi-timeframe alignment (daily vs weekly vs monthly direction)%s
 
         Output as JSON: {"llm_role":"role_market","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<3-5 sentence analysis in Chinese>"}

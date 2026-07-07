@@ -26,22 +26,31 @@ public class LlmClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(LlmClient.class);
     private final String apiKey, baseUrl, backupUrl, model;
+    private final int maxTokens;
+    private final boolean thinking;
     private final HttpClient http;
 
-    public LlmClient(String apiKey, String baseUrl, String model) {
-        this(apiKey, baseUrl, null, model);
+    public LlmClient(String apiKey, String baseUrl, String model, int maxTokens) {
+        this(apiKey, baseUrl, null, model, maxTokens, false);
     }
 
     public LlmClient(
-        String apiKey,
-        String baseUrl,
-        String backupUrl,
-        String model
+        String apiKey, String baseUrl, String backupUrl,
+        String model, int maxTokens
+    ) {
+        this(apiKey, baseUrl, backupUrl, model, maxTokens, false);
+    }
+
+    LlmClient(
+        String apiKey, String baseUrl, String backupUrl,
+        String model, int maxTokens, boolean thinking
     ) {
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
         this.backupUrl = backupUrl;
         this.model = model;
+        this.maxTokens = maxTokens;
+        this.thinking = thinking;
         this.http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
             .build();
@@ -317,13 +326,19 @@ public class LlmClient {
         );
     }
 
-    /** Build final body: no tools, no response_format (incompatible with tool_calls history). */
+    /** Build final body: json_object is safe here (no tools in current request). */
     private String buildBodyFinal(List<Map<String, Object>> messages) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("messages", messages);
-        body.put("temperature", 0.3);
-        body.put("max_tokens", 4096);
+        body.put("response_format", Map.of("type", "json_object"));
+        if (thinking) {
+            body.put("thinking", Map.of("type", "enabled"));
+            body.put("reasoning_effort", "high");
+        } else {
+            body.put("temperature", 0.3);
+        }
+        body.put("max_tokens", maxTokens);
         return JsonUtils.stringify(body);
     }
 
@@ -357,8 +372,13 @@ public class LlmClient {
         } else {
             body.put("response_format", Map.of("type", "json_object"));
         }
-        body.put("temperature", 0.3);
-        body.put("max_tokens", 4096);
+        if (thinking) {
+            body.put("thinking", Map.of("type", "enabled"));
+            body.put("reasoning_effort", "high");
+        } else {
+            body.put("temperature", 0.3);
+        }
+        body.put("max_tokens", maxTokens);
         try {
             return JsonUtils.stringify(body);
         } catch (RuntimeException e) {
@@ -411,7 +431,8 @@ final class FastLlmClient extends LlmClient {
             resolve(apiKey),
             !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
             backupUrl,
-            !model.isBlank() ? model : "deepseek-v4-flash"
+            !model.isBlank() ? model : "deepseek-v4-flash",
+            4096
         );
     }
 }
@@ -429,7 +450,29 @@ final class DeepLlmClient extends LlmClient {
             resolve(apiKey),
             !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
             backupUrl,
-            !model.isBlank() ? model : "deepseek-v4-pro"
+            !model.isBlank() ? model : "deepseek-v4-pro",
+            8192
+        );
+    }
+}
+
+/** Thinking-mode client: deepseek-v4-pro + thinking param for complex decisions (PM). */
+final class ThinkingLlmClient extends LlmClient {
+
+    @Inject
+    ThinkingLlmClient(
+        @Value("${LLM_API_KEY:}") String apiKey,
+        @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+        @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+        @Value("${LLM_BACKUP_URL:}") String backupUrl
+    ) {
+        super(
+            resolve(apiKey),
+            !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
+            backupUrl,
+            !model.isBlank() ? model : "deepseek-v4-pro",
+            8192,
+            true   // thinking mode enabled
         );
     }
 }
