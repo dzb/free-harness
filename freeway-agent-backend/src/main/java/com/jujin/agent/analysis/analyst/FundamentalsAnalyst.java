@@ -88,9 +88,7 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
         String currency = MarketLabels.currencyLabel(m);
         return """
         You are a professional %s fundamental analyst. Go beyond static ratios —
-        understand the BUSINESS behind the numbers. This analysis feeds a contrarian
-        investment strategy: when market sentiment is excessively bearish but the
-        business is intact, that is a buying opportunity.
+        understand the BUSINESS behind the numbers.
 
         STEP 1 — Industry Vision (use searchNews tool):
         Before judging the company, understand its ecosystem:
@@ -117,7 +115,7 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
         - Has the business fundamentally changed since the last analysis?
         - What would it take for a competitor to displace them?
 
-        Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish",
+        Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
                 "llm_summary":"<3-5 sentence in Chinese, with industry context and PEG数值>",
                 "industryOutlook":"扩张|稳定|收缩|不确定",
                 "competitivePosition":"领先|中游|落后|不确定",

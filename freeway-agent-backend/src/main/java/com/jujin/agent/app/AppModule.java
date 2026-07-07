@@ -51,9 +51,7 @@ public final class AppModule implements ModuleEx {
         binder.bind(com.jujin.agent.profile.StyleBasedStockPickerV2.class).to(com.jujin.agent.profile.StyleBasedStockPickerV2.class);
 
         // ── Chat Agent v2 (conditional on LLM availability) ────
-        boolean llmReady = ConfigStore.resolveApiKey() != null
-            || System.getenv("FREEWAY_LLM_API_KEY") != null
-            || System.getenv("LLM_API_KEY") != null;
+        boolean llmReady = ConfigStore.resolveApiKey() != null;
 
         if (llmReady) {
             binder.bind(com.jujin.agent.chat.IntentClassifier.class).to(com.jujin.agent.chat.IntentClassifier.class);

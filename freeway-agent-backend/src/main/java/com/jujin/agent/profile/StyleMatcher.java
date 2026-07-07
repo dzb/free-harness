@@ -28,7 +28,7 @@ public class StyleMatcher {
     public InvestStyleProfile matchStyle(InvestorProfile profile) {
         if (profile == null) {
             LOG.warn("Null profile provided, using default style");
-            return InvestStyleProfile.of("valueContrarian");
+            return InvestStyleProfile.of("value");
         }
 
         // 根据画像的投资风格映射到InvestStyleProfile
@@ -45,14 +45,14 @@ public class StyleMatcher {
      *
      * <p>映射关系：
      * <ul>
-     *   <li>价值投资 → valueContrarian（价值逆向）
+     *   <li>价值投资 → value（价值逆向）
      *   <li>成长投资 → garp（成长合理价）
      *   <li>均衡配置 → momentum（趋势动量，相对均衡）
      * </ul>
      */
     private String mapToStyleId(InvestmentStyle style) {
         return switch (style) {
-            case VALUE -> "valueContrarian";   // 价值投资 -> 价值逆向
+            case VALUE -> "value";   // 价值投资 -> 价值逆向
             case GROWTH -> "garp";              // 成长投资 -> GARP (Growth at Reasonable Price)
             case BALANCED -> "momentum";        // 均衡配置 -> 趋势动量（相对均衡）
         };
@@ -259,7 +259,7 @@ public class StyleMatcher {
     ) {
         public static DiagnosisParams createDefault() {
             return new DiagnosisParams(
-                "valueContrarian",
+                "value",
                 30,
                 0.15,
                 true,
@@ -281,7 +281,7 @@ public class StyleMatcher {
     ) {
         public static StyleDescription createDefault() {
             return new StyleDescription(
-                "valueContrarian",
+                "value",
                 "价值投资",
                 "关注低估值、高分红股票，追求长期稳定回报。",
                 new String[]{"下跌风险小", "长期收益稳定"},

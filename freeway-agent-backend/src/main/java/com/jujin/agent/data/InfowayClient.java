@@ -272,11 +272,7 @@ public final class InfowayClient {
     // ── Helpers ──────────────────────────────────────────────
 
     private static String resolveApiKey() {
-        String k = System.getProperty("INFOWAY_API_KEY");
-        if (k != null && !k.isBlank()) return k;
-        k = System.getenv("INFOWAY_API_KEY");
-        if (k != null && !k.isBlank()) return k;
-        return null;
+        return com.jujin.agent.app.Config.getInfowayApiKey();
     }
 
     private static String toSymbol(String code, Market market) {

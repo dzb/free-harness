@@ -19,9 +19,9 @@
 
 ## 问题背景
 
-`PIPELINE_PATTERNS.md` §4 确立了投资风格三层架构：分析师层风格无关 → Manager 层加权 → PM 层硬约束。但记忆系统在此架构之前建立，key 只有 ticker 一个维度。用户可以用 4 种不同风格诊股（momentum / valueContrarian / garp / quant），每种产出不同的仓位、置信度、交易方案。记忆系统把不同风格的决策混在一起，导致：
+`PIPELINE_PATTERNS.md` §4 确立了投资风格三层架构：分析师层风格无关 → Manager 层加权 → PM 层硬约束。但记忆系统在此架构之前建立，key 只有 ticker 一个维度。用户可以用 4 种不同风格诊股（momentum / value / garp / quant），每种产出不同的仓位、置信度、交易方案。记忆系统把不同风格的决策混在一起，导致：
 
-1. 校准统计把 momentum 的激进决策和 valueContrarian 的保守决策混合计算
+1. 校准统计把 momentum 的激进决策和 value 的保守决策混合计算
 2. 反思连续性在风格边界上断裂（"应该更快止损" vs "伟大公司不需要止损"）
 3. `?investStyle=xxx` override 会静默覆盖同一 ticker 的历史
 
@@ -31,7 +31,7 @@
 
 **B. PM 记忆按风格过滤** — `getPastContextForPrompt/Full/CalibrationContext` 按当前风格过滤。同风格优先，跨风格降级为 tagged reference。
 
-**C. 文件命名变更** — 从 `{TICKER}.json` → `{TICKER}_{INVESTSTYLE}.json`。旧文件自动迁移为 `valueContrarian`。
+**C. 文件命名变更** — 从 `{TICKER}.json` → `{TICKER}_{INVESTSTYLE}.json`。旧文件自动迁移为 `value`。
 
 ---
 
@@ -75,7 +75,7 @@ private static String key(String ticker, String investStyle) {
 
 ```java
 private static final Set<String> KNOWN_INVEST_STYLES =
-    Set.of("momentum", "valueContrarian", "garp", "quant");
+    Set.of("momentum", "value", "garp", "quant");
 ```
 
 ### 2.3 lastReflections 改为 ticker+investStyle 维度
@@ -151,8 +151,8 @@ pending     → 仍返回 pending 提示
 构造函数中 `loadAll()` 之后调用 `migrateLegacyFiles()`：
 
 1. 扫描 `{TICKER}.json`（不含 `_` 分隔符）
-2. 读取 JSON，设置 `investStyle: "valueContrarian"`
-3. 写入 `{TICKER}_valueContrarian.json`
+2. 读取 JSON，设置 `investStyle: "value"`
+3. 写入 `{TICKER}_value.json`
 4. 删除旧文件
 
 ---
@@ -186,7 +186,7 @@ pending     → 仍返回 pending 提示
 - appendContext(full, memory.getPastContextForPrompt(ctx.getAs(KEY.CODE)));
 - appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE)));
 - appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE)));
-+ String investStyle = ctx.getOrDefault(KEY.INVEST_STYLE_ID, "valueContrarian");
++ String investStyle = ctx.getOrDefault(KEY.INVEST_STYLE_ID, "value");
 + appendContext(full, memory.getPastContextForPrompt(code, investStyle));
 + appendContext(full, memory.getPastContextFull(code, investStyle));
 + appendContext(full, memory.getCalibrationContext(code, investStyle));
@@ -301,7 +301,7 @@ watch(investStyle, () => {
 
 ```typescript
 function investStyleLabel(s: string) {
-    return ({ momentum: '趋势', valueContrarian: '价投', garp: '成长', quant: '量化' } as any)[s] || s
+    return ({ momentum: '趋势', value: '价投', garp: '成长', quant: '量化' } as any)[s] || s
 }
 ```
 
@@ -327,7 +327,7 @@ function investStyleLabel(s: string) {
 ## 八、验证方案
 
 1. **编译通过**: `mvn -pl freeway-agent-data compile`
-2. **迁移验证**: 创建旧格式 `600519.json` → 重启 → 验证自动重命名为 `600519_valueContrarian.json`
+2. **迁移验证**: 创建旧格式 `600519.json` → 重启 → 验证自动重命名为 `600519_value.json`
 3. **风格隔离**: 对同一 ticker 用不同风格各诊股一次 → 验证两个独立文件
 4. **跨风格回退**: 用风格 C 查看风格 A 的记忆 → 应返回带标注的结果
 5. **反思连续性**: 同一风格下诊断两次 → 验证连续性在风格内

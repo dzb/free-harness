@@ -85,10 +85,7 @@ public final class DebateSummarizer {
     // ── Helpers ────────────────────────────────────────────
 
     private static boolean isEnabled() {
-        String v = System.getProperty("DIAGNOSIS_DEBATE_COMPRESS");
-        if (v == null) v = System.getenv("DIAGNOSIS_DEBATE_COMPRESS");
-        if (v == null) v = System.getenv("FREEWAY_DIAGNOSIS_DEBATE_COMPRESS");
-        return !"false".equalsIgnoreCase(v != null ? v : "false");
+        return com.jujin.agent.app.Config.isDiagnosisDebateCompress();
     }
 
     private static String firstSentence(String text) {

@@ -6,7 +6,7 @@ export function useDiagnosis() {
 
   const diagCode = ref('')
   const diagMode = ref('full')
-  const investStyle = ref('valueContrarian')
+  const investStyle = ref('value')
   const showDiag = ref(true)
 
   const diagModeOptions = [
@@ -16,10 +16,10 @@ export function useDiagnosis() {
   ]
 
   const investStyleOptions = [
-    { label: '价值', value: 'valueContrarian' },
-    { label: '成长', value: 'growth' },
+    { label: '价投', value: 'value' },
     { label: '趋势', value: 'momentum' },
-    { label: '平衡', value: 'balanced' }
+    { label: '成长', value: 'garp' },
+    { label: '量化', value: 'quant' }
   ]
 
   const diagPlaceholder = computed(() => {

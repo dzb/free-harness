@@ -4,6 +4,8 @@ import com.jujin.agent.data.ConfigStore;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.annotation.Value;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -398,11 +400,17 @@ public class LlmClient {
 
 final class FastLlmClient extends LlmClient {
 
-    FastLlmClient(String apiKey, String baseUrl, String model) {
+    @Inject
+    FastLlmClient(
+        @Value("${LLM_API_KEY:}") String apiKey,
+        @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+        @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
+        @Value("${LLM_BACKUP_URL:}") String backupUrl
+    ) {
         super(
             resolve(apiKey),
             !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
-            "",
+            backupUrl,
             !model.isBlank() ? model : "deepseek-v4-flash"
         );
     }
@@ -410,11 +418,17 @@ final class FastLlmClient extends LlmClient {
 
 final class DeepLlmClient extends LlmClient {
 
-    DeepLlmClient(String apiKey, String baseUrl, String model) {
+    @Inject
+    DeepLlmClient(
+        @Value("${LLM_API_KEY:}") String apiKey,
+        @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+        @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+        @Value("${LLM_BACKUP_URL:}") String backupUrl
+    ) {
         super(
             resolve(apiKey),
             !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
-            "",
+            backupUrl,
             !model.isBlank() ? model : "deepseek-v4-pro"
         );
     }

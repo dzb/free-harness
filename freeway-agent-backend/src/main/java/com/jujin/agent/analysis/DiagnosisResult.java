@@ -42,6 +42,7 @@ public record DiagnosisResult(
     public record AnalystReport(
         String role,
         String summary,
-        String sentiment
+        String sentiment,
+        int confidence
     ) {}
 }

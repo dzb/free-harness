@@ -45,6 +45,18 @@ public final class DiagnosisPrompts {
             ONLY to specify the MECHANICS of execution — how to enter, how to size,
             how to exit. Do NOT repeat the investment thesis or valuation reasoning.
 
+            ## STYLE CONSTRAINTS (from user-selected investment philosophy)
+            The first section of the user message contains the active investment
+            philosophy. YOU MUST OBEY these constraints:
+            - "单票上限": your max position MUST NOT exceed this limit
+            - "止损容差": your stop loss must align with this tolerance (wider stop
+              for value/long-term, tighter for momentum/short-term). If tolerance
+              is 10%%, set stop at ~10%% below entry; if 5%%, set at ~5%%.
+            - "持仓周期": your execution strategy must match the time horizon —
+              quick entry for short-term, patient accumulation for long-term.
+            - "决策风格": if "审慎稳健", use smaller batches (5+ splits). If
+              "果断激进", use fewer, larger batches (1-3 splits).
+
             A-share trading rules:
             - T+1: Stocks bought today cannot be sold until next trading day
             - Price limits: Main board ±10%%, STAR/ChiNext ±20%%, BJSE ±30%%
@@ -64,6 +76,11 @@ public final class DiagnosisPrompts {
             You are a %s execution trader. The investment plan below ALREADY covers
             the thesis, valuation, catalysts, and risk/reward. Your job is ONLY to
             specify execution mechanics. Do NOT repeat the investment thesis.
+
+            ## STYLE CONSTRAINTS (from user-selected investment philosophy)
+            The first section of the user message contains the active investment
+            philosophy. YOU MUST OBEY its "单票上限", "止损容差", "持仓周期",
+            and "决策风格" — same rules as A-share trader above.
 
             Trading rules: T+0 available, no price limits, fractional shares,
             extended hours trading (pre-market + after-hours).

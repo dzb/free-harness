@@ -307,9 +307,9 @@ const chatMode = ref(false)
 const diagCode = ref('600519')
 const diagMode = ref("full")
 const diagModeOptions = [{label:"深",value:"full"},{label:"浅",value:"light"}]
-const investStyle = ref("valueContrarian")
+const investStyle = ref("value")
 const investStyleOptions = [
-  {label:"价投",value:"valueContrarian"},{label:"趋势",value:"momentum"},
+  {label:"价投",value:"value"},{label:"趋势",value:"momentum"},
   {label:"成长",value:"garp"},{label:"量化",value:"quant"}
 ]
 const indicatorData = ref<any[]>([])

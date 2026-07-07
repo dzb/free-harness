@@ -33,7 +33,7 @@ class StyleMatcherTest {
 
         InvestStyleProfile styleProfile = matcher.matchStyle(profile);
 
-        assertEquals("valueContrarian", styleProfile.id());
+        assertEquals("value", styleProfile.id());
     }
 
     @Test
@@ -67,7 +67,7 @@ class StyleMatcherTest {
         InvestStyleProfile styleProfile = matcher.matchStyle(null);
 
         // 默认返回价值投资
-        assertEquals("valueContrarian", styleProfile.id());
+        assertEquals("value", styleProfile.id());
     }
 
     @Test
@@ -80,7 +80,7 @@ class StyleMatcherTest {
 
         DiagnosisParams params = matcher.generateDiagnosisParams(profile);
 
-        assertEquals("valueContrarian", params.styleId());
+        assertEquals("value", params.styleId());
         assertEquals(30, params.riskTolerance());
         assertTrue(params.maxPosition() >= 0.10);
         assertTrue(params.maxPosition() <= 0.40);
@@ -121,7 +121,7 @@ class StyleMatcherTest {
     void testGenerateDiagnosisParamsNullProfile() {
         DiagnosisParams params = matcher.generateDiagnosisParams(null);
 
-        assertEquals("valueContrarian", params.styleId());
+        assertEquals("value", params.styleId());
         assertEquals(30, params.riskTolerance());
         assertEquals(0.15, params.maxPosition());
         assertTrue(params.conservativeMode());
@@ -201,7 +201,7 @@ class StyleMatcherTest {
 
         StyleDescription desc = matcher.describeStyle(profile);
 
-        assertEquals("valueContrarian", desc.styleId());
+        assertEquals("value", desc.styleId());
         assertEquals("价值投资", desc.styleName());
         assertTrue(desc.description().contains("价值投资"));
         assertTrue(desc.strengths().length > 0);
@@ -243,7 +243,7 @@ class StyleMatcherTest {
     void testDescribeStyleNullProfile() {
         StyleDescription desc = matcher.describeStyle(null);
 
-        assertEquals("valueContrarian", desc.styleId());
+        assertEquals("value", desc.styleId());
         assertEquals("价值投资", desc.styleName());
     }
 

@@ -15,6 +15,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Date-keyed announcement cache for 巨潮资讯 (cninfo.com.cn).
@@ -77,6 +78,25 @@ public final class AnnouncementsCache {
             LOG.warn("AnnouncementsCache query failed for {}: {}", code, e.getMessage());
         }
         return results;
+    }
+
+    /** Latest announcement date for freshness detection. */
+    public Optional<LocalDate> latestDate(String code) {
+        Path f = file(code);
+        if (!Files.exists(f)) return Optional.empty();
+        try {
+            String last = null;
+            for (String line : Files.readAllLines(f)) {
+                line = line.strip();
+                if (!line.isBlank()) last = line;
+            }
+            if (last != null) {
+                JsonObject obj = JsonUtils.parseObject(last);
+                String ds = obj.getString("date");
+                if (ds != null) return Optional.of(LocalDate.parse(ds));
+            }
+        } catch (Exception ignored) {}
+        return Optional.empty();
     }
 
     private Path file(String code) { return dir.resolve(code + ".jsonl"); }

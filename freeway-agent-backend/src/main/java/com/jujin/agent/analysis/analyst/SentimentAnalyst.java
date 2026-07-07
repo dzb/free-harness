@@ -107,7 +107,7 @@ public final class SentimentAnalyst extends PreSearchAnalyst {
                   material negative news is often a contrarian signal -- especially when
                   the company's underlying business has not changed.
 
-        Output as JSON: {"llm_role":"role_sentiment","llm_sentiment":"bullish|neutral|bearish",
+        Output as JSON: {"llm_role":"role_sentiment","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<2-4 sentence analysis in Chinese>",
                 "keyTopics":["topic1","topic2"],"newsCount":"<N>",
                 "contrarianSignal":"过度悲观(机会区)|中性|过度乐观(风险区)",

@@ -28,7 +28,7 @@ public class BatchDiagnosisService {
     private final DataCollector dataCollector;
 
     private static final List<String> INVEST_STYLES = List.of(
-        "valueContrarian", "momentum", "garp", "quant"
+        "value", "momentum", "garp", "quant"
     );
 
     public BatchDiagnosisService(

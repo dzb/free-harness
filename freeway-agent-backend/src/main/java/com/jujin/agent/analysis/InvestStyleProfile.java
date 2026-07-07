@@ -11,7 +11,7 @@ import java.util.*;
  * Plan, and PM prompts to personalise the entire analysis pipeline.
  */
 public record InvestStyleProfile(
-    String id,              // "momentum", "valueContrarian", "garp", "quant"
+    String id,              // "momentum", "value", "garp", "quant"
     String label,           // 趋势动量, 价值逆向, 成长GARP, 量化对冲
     String patron,          // 代表人物
     String coreBelief,      // 核心理念 (injected into prompts as system preamble)
@@ -44,8 +44,8 @@ public record InvestStyleProfile(
     );
 
     /** 价值逆向 — 芒格/李录风格，长持有，安全边际第一 */
-    public static final InvestStyleProfile VALUE_CONTRARIAN = new InvestStyleProfile(
-        "valueContrarian", "价值逆向", "查理·芒格 / 李录 / 段永平",
+    public static final InvestStyleProfile VALUE = new InvestStyleProfile(
+        "value", "价值逆向", "查理·芒格 / 李录 / 段永平",
         "用合理的价格买入伟大的公司，然后什么都不做。"
             + "在别人恐惧时贪婪，但只在自己的能力圈内贪婪。"
             + "安全边际是第一原则。宁愿错过，不愿做错。"
@@ -96,25 +96,25 @@ public record InvestStyleProfile(
 
     /** All available profiles for selection. */
     public static final List<InvestStyleProfile> ALL = List.of(
-        MOMENTUM, VALUE_CONTRARIAN, GARP, QUANT
+        MOMENTUM, VALUE, GARP, QUANT
     );
 
-    /** Lookup by id. Supports aliases: "trend" → momentum, "value" → valueContrarian, "growth" → garp. */
+    /** Lookup by id. Supports aliases: "trend" → momentum, "valueContrarian"/"value" → value, "growth" → garp. */
     public static InvestStyleProfile of(String id) {
-        if (id == null || id.isBlank()) return VALUE_CONTRARIAN;
+        if (id == null || id.isBlank()) return VALUE;
         String normalized = switch (id.toLowerCase()) {
             case "trend", "momentum" -> "momentum";
-            case "value", "valuecontrarian" -> "valueContrarian";
+            case "value", "valuecontrarian" -> "value";
             case "growth", "garp" -> "garp";
             case "quant", "quantitative" -> "quant";
             default -> id;
         };
         return ALL.stream().filter(p -> p.id().equalsIgnoreCase(normalized))
-            .findFirst().orElse(VALUE_CONTRARIAN);
+            .findFirst().orElse(VALUE);
     }
 
-    /** Default (value contrarian). */
-    public static InvestStyleProfile defaultProfile() { return VALUE_CONTRARIAN; }
+    /** Default (value). */
+    public static InvestStyleProfile defaultProfile() { return VALUE; }
 
     /**
      * Search cache TTL in minutes — must survive at least one full diagnosis
@@ -126,7 +126,7 @@ public record InvestStyleProfile(
             case "momentum" -> 10;         // trend: one diagnosis + one rerun
             case "quant" -> 8;             // quant: one light diagnosis + rerun
             case "garp" -> 20;             // growth: several reruns
-            case "valueContrarian" -> 30;  // value: fundamentals stable intraday
+            case "value" -> 30;            // value: fundamentals stable intraday
             default -> 10;
         };
     }

@@ -1,6 +1,6 @@
 # 数据存取架构 (DATA ARCHITECTURE)
 
-> freeway-agent v0.0.10+ | 从采集到消费的完整数据流设计
+> freeway-agent v0.0.5+ | 从采集到消费的完整数据流设计
 
 ---
 
@@ -15,13 +15,13 @@
         ▼                            ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  HTTP Routes (DataHandlers + AnalysisHandlers)              │  路由层
-│  30+ endpoints, 每个 RouteHandler @Inject 注入依赖          │
+│  60+ endpoints, 每个 RouteHandler @Inject 注入依赖          │
 └─────────────────────────────────────────────────────────────┘
         │
         ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  AnalyseGraph (DAG)                                         │  分析引擎层
-│  23 nodes, FlowDriver virtual-thread 并行                   │
+│  30 活动节点 (+8 路由), FlowDriver virtual-thread 并行       │
 │  ┌─────────┐ ┌──────────┐ ┌────────┐ ┌──────┐ ┌────┐     │
 │  │Collect  │ │7 Analyst │ │Manager │ │Debate│ │ PM │     │
 │  │(fetch   │→│(parallel)│→│(tools) │→│(bull │→│(pm) │     │
@@ -41,9 +41,9 @@
         │
         ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  SourceAdapter SPI (15 个实现)                               │  数据源层
+│  SourceAdapter SPI (19 个实现)                               │  数据源层
 │  tencent, sina, yahoo, mootdx, eastmoney, cailian,          │
-│  xueqiu, guba, cninfo, infoway, fuyao, baidu               │
+│  xueqiu, guba, cninfo, infoway, fuyao, baidu                │
 └─────────────────────────────────────────────────────────────┘
         │
         ▼
@@ -173,7 +173,7 @@ List<DataSpec> dataSpecs() {
   │
   ├→ store.newSession(code, market, btDate)
   │     ├─ session 缓存 ConcurrentHashMap
-  │     ├─ 持有 backtestDate (回测模式下限制数据可见性)
+  │     ├─ 持有 asOfDate (回测模式下限制数据可见性，null = 实时)
   │     └─ 绑定 stockCode + market
   │
   ├→ Analyst 调用 store.query(session, dataSpec)
@@ -200,7 +200,7 @@ List<DataSpec> dataSpecs() {
 ├─────────────┼───────────────┼────────────────────────────┤
 │ 固定record  │ append-only    │ 全量读/全量写              │
 │ 56B/rec     │ 按时间行追加    │ 启动时加载到内存           │
-│ LE byte     │ 回测按 asOf 过滤│ 写时同步落盘              │
+│ BE byte     │ 回测按 asOf 过滤│ 写时同步落盘              │
 │ 二分搜索     │ 每行 100-500B │                           │
 ├─────────────┼───────────────┼────────────────────────────┤
 │ K线数据      │ 新闻/基本面/   │ 自选/持仓/预警/配置        │
@@ -211,7 +211,7 @@ List<DataSpec> dataSpecs() {
 
 ### 4.2 Binary Store (KlineStore)
 
-K线数据是唯一使用**固定宽度二进制格式**的存储类型，每 record 56 bytes，little-endian：
+K线数据是唯一使用**固定宽度二进制格式**的存储类型，每 record 56 bytes，big-endian（Java ByteBuffer 默认）：
 
 ```c
 struct KLineRecord {
@@ -231,9 +231,9 @@ struct KLineRecord {
 | 文件 | `kline/{MARKET}/{code}.bin` |
 | 周期后缀 | 日线无后缀, 周线 `_W`, 月线 `_M` |
 | 排序 | 按 `trade_date` 升序 |
-| 读取 | `FileChannel.map()` → 二分搜索 O(log n) |
-| 写入 | `DataCollector` 增量 upsert |
-| 迁移 | V1 (44B) 自动迁移到 V2 (56B) |
+| 读取 | `ByteBuffer.allocate()` + `FileChannel.read()` → 二分搜索 O(log n)（避免 Windows MappedByteBuffer 文件锁） |
+| 写入 | `DataCollector` 全量重写（读入 TreeMap 合并 → TRUNCATE_EXISTING 写回） |
+| 兼容 | V1 (44B) 透明读取（amount 默认 0），`upsert()` 时自动升级为 V2 |
 
 ### 4.3 JSONL Cache 模式
 
@@ -298,7 +298,8 @@ Step 2: Collect 节点 (数据采集)
     └─ RiskMetrics.compute(closes)     → 波动率/VaR/夏普
 
 2d. 直播拉取 PE/PB (用于 PM prompt)
-    quoteClient.fetchOne("600519", CN) → PE_TTM, PB
+    dataService.getQuote(identity) → quoteClient.fetchOne()
+    → PE_TTM, PE, PB
 
 Step 3: 7 个分析师并行运行 (FlowDriver virtual-thread)
 ───────────────
@@ -320,12 +321,13 @@ SentimentAnalyst:     NEWS + SENTIMENT
 NewsAnalyst:          NEWS
 PolicyAnalyst:        NEWS
 LockupAnalyst:        NEWS + POLICY 🆕 (Cninfo 公告)
-HotMoneyAnalyst:      FUND_FLOW + NEWS + SENTIMENT
+HotMoneyAnalyst:      FUND_FLOW + NEWS + SIGNALS（龙虎榜/一致预期/概念板块，非社区情绪）
 
 Step 4: QualityGate → Manager → Debate → PM
 ───────────────
-所有数据已就绪, 后续节点只读取 FlowContext 中的分析结果,
-不再直接访问数据层。PM 最终从 DataSession 读 PE/PB 等值。
+所有数据已就绪, 大部分后续节点只读取 FlowContext 中的分析结果。
+例外: Manager 通过 LLM tool-calling 直接访问 NewsClient + FundFlowClient
+进行实时搜索。PM 最终从 FlowContext 读 PE/PB 等值。
 
 Step 5: 诊断完成
 ───────────────
@@ -365,7 +367,7 @@ Step 5: 诊断完成
 │  FINANCIALS 的请求进来:                              │
 │  ├─ EastMoneyFundamentalsAdapter → HTTP (vthread)   │
 │  └─ InfowayFundamentalsAdapter   → HTTP (vthread)   │
-│  30s timeout, 先到先得, 取 credibility 最高          │
+│  并行执行, 各 30s timeout, 全部完成后取 credibility 最高 │
 └────────────────────────────────────────────────────┘
 ```
 
@@ -402,10 +404,10 @@ store.query(FINANCIALS, null)           store.query(FINANCIALS, "2026-01-15")
 ```
 
 实现机制：
-- `DataSession` 持有 `backtestDate` 参数
-- `LocalDataStore` 所有 `query()` 调用传入 `asOfDate`
-- `DataSpec.cacheOnly()` 在回测模式下阻止直播拉取
-- `SourceAdapter.fetch(topic, code, market, asOfDate)` 支持日期感知
+- `DataSession` 持有 `asOfDate` 参数（null = 实时模式）
+- `LocalDataStore` 所有查询从 `session.asOfDate()` 获取日期约束
+- `DataSpec.cacheOnly()` 在回测模式下阻止直播拉取（allowFetch = false）
+- `SourceAdapter.fetch(topic, code, market, asOfDate)` 支持日期感知（默认忽略）
 
 ---
 
@@ -416,20 +418,22 @@ store.query(FINANCIALS, null)           store.query(FINANCIALS, "2026-01-15")
 ```
 客户端 ← SSE (text/event-stream) ─── 服务端
                                             │
- │  ← event: data-collect     progress: 10% │  DataCollector.start()
- │  ← event: data-collect     progress: 50% │
- │  ← event: data-collect     progress: 100%│
+ │  ← data: {"type":"collect:progress"...}  │  DataCollector
+ │  ← data: {"type":"collect:done"...}      │
  │                                           │
- │  ← event: node-progress    "技术分析中..."│  MarketAnalyst.analyze()
- │  ← event: node-progress    "基本面分析中" │  FundamentalsAnalyst.analyze()
- │  ← event: node-progress    "多空辩论第1轮"│  BullBearDebate
- │  ← event: node-progress    "组合经理决策" │  PM.finalDecide()
+ │  ← data: {"status":"start","node":...}   │  MarketAnalyst.analyze()
+ │  ← data: {"status":"done","node":...}    │
+ │  ← data: {"status":"start","node":...}   │  BullBearDebate
+ │  ← data: {"status":"start","node":...}   │  PM.finalDecide()
  │                                           │
- │  ← event: diagnosis-done   result: {...}  │
+ │  ← data: {"status":"result",...}         │  诊断完成
 ```
 
-通过 `DiagnosisEvent.Listener` 回调 + `NodeEmitter.NODE_PROGRESS` 映射，
-23 个 DAG 节点映射到 0-100 进度值。
+SSE 事件无命名 `event:` 类型，统一通过 `data:` 行传输 JSON。
+前端通过 JSON 内的 `status` 字段（`start`/`done`/`error`/`result`）区分事件。
+
+通过 `DiagnosisEvent.Listener` 回调 + `DiagnosisInterceptor.NODE_PROGRESS` 映射，
+30 个 DAG 节点映射到 0-100 进度值。
 
 ---
 
@@ -440,11 +444,11 @@ store.query(FINANCIALS, null)           store.query(FINANCIALS, "2026-01-15")
 | 故障场景 | 行为 | 影响 |
 |---------|------|------|
 | 某个 Adapter HTTP 超时 | DataFeed 跳过，30s 超时自动放弃 | 该源数据缺失，其他源继续 |
-| 所有 Adapter 挂掉 | TopicNormalizer 返回空 DataItem | Analyst 触发 retry, 3次后使用 failMessage |
+| 所有 Adapter 挂掉 | TopicNormalizer 返回空 DataItem，LocalDataStore 返回过期缓存 | Analyst 使用降级数据；默认无 LLM 重试（仅 MarketAnalyst 重试 1 次） |
 | 本地缓存文件损坏 | parse 异常被 catch，返回空列表 | 下次诊断重新直播拉取 |
 | API Key 未配置 | InfowayAdapter.isEnabled()=false | 不参与采集，无影响 |
 | K线数据陈旧 | DataFeed 自动触发收集 | 增加首次诊断延迟 ~5s |
-| 诊断中断 | Checkpoint 保存 ctx 到 JSON | 下次诊断从断点恢复 |
+| 诊断中断 | Checkpoint 基础设施就绪（`save()`/文件格式已定义），未接入主诊断流 | 目前无自动恢复 |
 
 ### 9.2 优雅降级链 (Graceful Degradation)
 
@@ -453,7 +457,7 @@ store.query(FINANCIALS, null)           store.query(FINANCIALS, "2026-01-15")
             │
 降级1步:   主源失败 → failover 到次源
             │
-降级2步:   所有直播源失败 → 读缓存 (即使过期)
+降级2步:   所有直播源失败 → 返回过期缓存（即使超过 Freshness 窗口）
             │
 降级3步:   缓存也无 → Analyst 输出 "数据暂不可用"
             │
@@ -472,7 +476,9 @@ interface SourceAdapter {
     Set<DataTopic> topics();                // 生产哪些 Topic
     Set<Market> markets();                  // 覆盖哪些市场
     List<DataItem> fetch(topic, code, mkt); // 核心方法
+    List<DataItem> fetch(topic, code, mkt, LocalDate asOf); // 日期感知重载
     default boolean isEnabled();            // 开关
+    default void setEnabled(boolean e);     // 运行期开关
 }
 ```
 
@@ -490,13 +496,18 @@ record DataSpec(
 ### 10.3 Analyst (消费者接口)
 
 ```java
-interface Analyst {
+// 核心接口 (Analyst.java) — 最小化
+interface Analyst extends DagNode {
     String role();                           // 角色名
     String label();                          // 中文标签
-    List<DataSpec> dataSpecs();              // 数据需求声明
     void analyze(FlowContext ctx);           // 执行分析
-    String summary();                        // 结果摘要
-    String sentiment();                      // 情绪判断
+    // summary(), sentiment() 继承自 DagNode
+}
+
+// 数据契约声明在抽象基类 (BaseAnalyst.java)
+abstract class BaseAnalyst implements Analyst {
+    protected List<DataSpec> dataSpecs();    // 子类重写以声明数据需求
+    protected int maxAttempts();             // LLM 重试次数 (默认 1)
 }
 ```
 
@@ -531,7 +542,7 @@ class SectorCollector {
 
 | 访问模式 | 读取路径 | 写入路径 | 一致性保证 |
 |---------|---------|---------|-----------|
-| K线查最近250天 | `KlineStore.query()` → mmap → 二分搜索 | `DataCollector` → upsert | 文件锁 + 增量 upsert |
+| K线查最近250天 | `KlineStore.query()` → heap buffer → 二分搜索 | `DataCollector` → 全量重写（TreeMap 合并 → TRUNCATE_EXISTING） | 单文件隔离（per-stock per-file） |
 | 新闻查最近7天 | `LocalDataStore` → cache-or-fetch → `NewsCache.query()` | `EastMoneyNewsAdapter` → `append()` | 最终一致 |
 | 基本面查最近4期 | `LocalDataStore` → cache-or-fetch → `FundamentalsCache.query()` | `EastMoneyFundamentalsAdapter` → `append()` | 最终一致 |
 | 板块趋势查30天 | `SectorCache.query()` → JSONL 线性扫描 | `SectorCollector` → 每日15:30 `append()` | 每日快照 |

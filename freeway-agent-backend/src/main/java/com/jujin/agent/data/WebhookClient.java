@@ -20,8 +20,7 @@ public final class WebhookClient {
     private WebhookClient() {}
 
     public static String url() {
-        return System.getProperty("NOTIFY_WEBHOOK_URL",
-            System.getenv("NOTIFY_WEBHOOK_URL"));
+        return com.jujin.agent.app.Config.getNotifyWebhookUrl();
     }
 
     /** Send a text message. Returns true on success. */

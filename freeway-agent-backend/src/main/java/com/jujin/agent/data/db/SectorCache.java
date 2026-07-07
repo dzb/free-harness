@@ -15,6 +15,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Date-keyed sector/industry performance cache for trend analysis.
@@ -135,6 +136,25 @@ public final class SectorCache {
 
     /** One day's snapshot. */
     public record SectorDay(LocalDate date, List<SectorEntry> sectors) {}
+
+    /** Latest snapshot date for freshness detection. */
+    public Optional<LocalDate> latestDate(String source, String type) {
+        Path f = file(source, type);
+        if (!Files.exists(f)) return Optional.empty();
+        try {
+            String last = null;
+            for (String line : Files.readAllLines(f)) {
+                line = line.strip();
+                if (!line.isBlank()) last = line;
+            }
+            if (last != null) {
+                JsonObject obj = JsonUtils.parseObject(last);
+                String ds = obj.getString("date");
+                if (ds != null) return Optional.of(LocalDate.parse(ds));
+            }
+        } catch (Exception ignored) {}
+        return Optional.empty();
+    }
 
     private Path file(String source, String type) {
         return dir.resolve(source + "_" + type + ".jsonl");

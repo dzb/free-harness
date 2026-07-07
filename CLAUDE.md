@@ -75,7 +75,7 @@ The project uses Freeway's **ModuleEx** pattern for IoC wiring. Each module impl
 
 `FreewayApp.run(args, modules)` bootstraps the IoC container with the given modules and starts the embedded HTTP server.
 
-**IoC conventions:** Prefer `@Inject` on constructors with `.to(Xxx.class)` bindings. The container auto-resolves constructor parameters. Use qualified injection (`@Inject("appDir") Path`) for named bindings. The only remaining `c ->` lambdas are `LlmClient` (fast/deep) which need env-var resolution at construction time. `List<Foo>` and `Extension<Foo>` are injectable — prefer `List` when only iteration is needed (see `DataFeed`).
+**IoC conventions:** Prefer `@Inject` on constructors with `.to(Xxx.class)` bindings. The container auto-resolves constructor parameters. Use qualified injection (`@Inject("appDir") Path`) for named bindings. All bindings use `.to(Xxx.class)` — no `c ->` lambdas remain. `List<Foo>` and `Extension<Foo>` are injectable — prefer `List` when only iteration is needed (see `DataFeed`).
 
 **Module wiring:** `AgentApp.main()` instantiates two modules — `DataModule` (all data routes + adapters + DB + alerts) and `AnalysisModule` (diagnosis + memory + backtest + portfolio routes). There is no `QuoteModule` or `GlobalQuoteModule`; these were consolidated.
 

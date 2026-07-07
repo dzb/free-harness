@@ -129,7 +129,7 @@ export const useMarketStore = defineStore('market', () => {
       else streamUrl = `${apiBase}/analysis/${code}/stream`
       let sep = streamUrl.includes('?') ? '&' : '?'
       if (mode && mode !== 'full') { streamUrl += sep + `mode=${mode}`; sep = '&' }
-      if (investStyle && investStyle !== 'valueContrarian') streamUrl += sep + `investStyle=${investStyle}`
+      if (investStyle && investStyle !== 'value') streamUrl += sep + `investStyle=${investStyle}`
       await new Promise<void>((resolve) => {
         const es = new EventSource(streamUrl)
         activeDiagES = es

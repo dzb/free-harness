@@ -75,7 +75,7 @@ public final class MarketAnalyst extends BaseAnalyst {
         - Volume patterns (accumulation / distribution) and any divergence
         - Multi-timeframe alignment (daily vs weekly direction)%s
 
-        Output as JSON: {"llm_role":"role_market","llm_sentiment":"bullish|neutral|bearish",
+        Output as JSON: {"llm_role":"role_market","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<3-5 sentence analysis in Chinese>"}
         """.formatted(label, extra);
     }

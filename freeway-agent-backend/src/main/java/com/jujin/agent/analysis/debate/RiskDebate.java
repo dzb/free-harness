@@ -156,7 +156,7 @@ public final class RiskDebate {
                 stance + "风险分析R" + round + "失败"
             );
             NodeOutput.put(ctx, dagNode, stance + "风险分析失败", "neutral");
-            ctx.put(dagNode + "_error", "Risk debate failed");
+            ctx.put(KEY.error(dagNode), "Risk debate failed");
         }
     }
 

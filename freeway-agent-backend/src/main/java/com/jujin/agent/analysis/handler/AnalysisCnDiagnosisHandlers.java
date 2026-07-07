@@ -25,16 +25,36 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class Diagnose implements RouteHandler {
         private final AnalyseGraph graph;
         private final DiagnosisStoreV2 store;
-        public Diagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
-            this.graph = graph; this.store = store;
+        private final DiagnosisFreshness freshness;
+        public Diagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
+                        @Inject DiagnosisFreshness freshness) {
+            this.graph = graph; this.store = store; this.freshness = freshness;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String mode = queryParam(ctx, "mode");
             String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
             String investStyle = queryParam(ctx, "investStyle");
+            InvestStyleProfile style = InvestStyleProfile.of(investStyle);
+
+            // Check cache
+            String dagJson = graph.getDagJson();
+            if (dagJson != null) {
+                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
+                    graph.debateRounds(), graph.riskRounds());
+                if (fp.isPresent()) {
+                    Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, investStyle, fp.get());
+                    if (cached.isPresent()) {
+                        ctx.sendJson(200, cached.get());
+                        return;
+                    }
+                }
+            }
+
             var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, investStyle)
                 : graph.diagnose(code, Market.CN, null, investStyle);
-            store.save(result, Market.CN);
+            Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
+                graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
+            store.save(result, Market.CN, investStyle, fp.orElse(null));
             ctx.sendJson(200, result);
         }
     }
@@ -42,14 +62,34 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class DiagnoseStream implements RouteHandler {
         private final AnalyseGraph graph;
         private final DiagnosisStoreV2 store;
-        public DiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
-            this.graph = graph; this.store = store;
+        private final DiagnosisFreshness freshness;
+        public DiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
+                              @Inject DiagnosisFreshness freshness) {
+            this.graph = graph; this.store = store; this.freshness = freshness;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            String mode = queryParam(ctx, "mode");
+            String investStyle = queryParam(ctx, "investStyle");
+            String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+
+            // ── Check for cached same-day result (before opening SSE) ──
+            InvestStyleProfile style = InvestStyleProfile.of(investStyle);
+            String dagJson = graph.getDagJson();
+            if (dagJson != null) {
+                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
+                    graph.debateRounds(), graph.riskRounds());
+                if (fp.isPresent()) {
+                    Optional<Map<String, Object>> cached = store.findCached(
+                        code, Market.CN, investStyle, fp.get());
+                    if (cached.isPresent()) {
+                        ctx.sendJson(200, cached.get());
+                        return;
+                    }
+                }
+            }
+
             try (SseEmitter emitter = ctx.sse()) {
-                String mode = queryParam(ctx, "mode");
-                String investStyle = queryParam(ctx, "investStyle");
-                String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+                // ── Full diagnosis with SSE streaming ──
                 // Keep-alive heartbeat — prevents browser timeout during long LLM calls
                 var heartbeat = Executors.newSingleThreadScheduledExecutor();
                 heartbeat.scheduleAtFixedRate(() -> {
@@ -65,7 +105,10 @@ public final class AnalysisCnDiagnosisHandlers {
                 DiagnosisResult result;
                 if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
                 else result = graph.diagnose(code, Market.CN, listener, investStyle);
-                store.save(result, Market.CN);
+                // Save with fingerprint for future cache hits
+                Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
+                    graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
+                store.save(result, Market.CN, investStyle, fp.orElse(null));
                 heartbeat.shutdown();
             }
         }
@@ -73,7 +116,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
     /**
      * 获取最新诊断报告（当日）
-     * GET /api/analysis/{code}/latest?style=valueContrarian
+     * GET /api/analysis/{code}/latest?style=value
      */
     public static final class GetLatestDiagnosis implements RouteHandler {
         private final DiagnosisStoreV2 diagnosisStore;
@@ -85,7 +128,7 @@ public final class AnalysisCnDiagnosisHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
-            String style = queryParam(ctx, "style", "valueContrarian");
+            String style = queryParam(ctx, "style", "value");
 
             Optional<Map<String, Object>> diagnosis =
                 diagnosisStore.loadLatest(code, Market.CN, style);
@@ -105,7 +148,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
     /**
      * 查询历史诊断记录
-     * GET /api/analysis/{code}/history?style=valueContrarian&limit=10
+     * GET /api/analysis/{code}/history?style=value&limit=10
      */
     public static final class GetDiagnosisHistory implements RouteHandler {
         private final DiagnosisStoreV2 diagnosisStore;
@@ -117,7 +160,7 @@ public final class AnalysisCnDiagnosisHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
-            String style = queryParam(ctx, "style", "valueContrarian");
+            String style = queryParam(ctx, "style", "value");
             String limitStr = queryParam(ctx, "limit", "10");
             int limit = Integer.parseInt(limitStr);
 
@@ -136,7 +179,7 @@ public final class AnalysisCnDiagnosisHandlers {
     /**
      * 批量查询诊断状态
      * POST /api/analysis/batch/status
-     * Body: {"codes": ["600519", "000858"], "style": "valueContrarian"}
+     * Body: {"codes": ["600519", "000858"], "style": "value"}
      */
     public static final class BatchDiagnosisStatus implements RouteHandler {
         private final DiagnosisStoreV2 diagnosisStore;
@@ -150,7 +193,7 @@ public final class AnalysisCnDiagnosisHandlers {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             @SuppressWarnings("unchecked")
             List<String> codes = (List<String>) body.get("codes");
-            String style = (String) body.getOrDefault("style", "valueContrarian");
+            String style = (String) body.getOrDefault("style", "value");
 
             Map<String, Boolean> status = new LinkedHashMap<>();
             for (String code : codes) {

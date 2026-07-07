@@ -21,6 +21,8 @@ public final class NodeOutput {
         if (s != null) ctx.put(KEY.summary(n.node()), s);
         String t = n.sentiment();
         if (t != null) ctx.put(KEY.sentiment(n.node()), t);
+        int c = n.confidence();
+        if (c >= 0) ctx.put(KEY.confidence(n.node()), c);
     }
 
     /** Convenience: non-DagNode callers specify summary + sentiment directly. */
@@ -37,6 +39,12 @@ public final class NodeOutput {
     /** Read sentiment for SSE display. */
     public static String sentiment(FlowContext ctx, String node) {
         return ctx.<String>getAs(KEY.sentiment(node));
+    }
+
+    /** Read self-assessed confidence 0-100. */
+    public static int confidence(FlowContext ctx, String node) {
+        Integer v = ctx.getAs(KEY.confidence(node));
+        return v != null ? v : 50;
     }
 
     /**

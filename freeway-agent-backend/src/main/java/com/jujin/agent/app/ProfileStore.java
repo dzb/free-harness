@@ -31,7 +31,7 @@ public final class ProfileStore {
     public Map<String, Object> load() {
         if (cache != null) return cache;
         Map<String, Object> defaults = new LinkedHashMap<>();
-        defaults.put("investStyle", envOr("AGENT_INVEST_STYLE", "valueContrarian"));
+        defaults.put("investStyle", envOr("AGENT_INVEST_STYLE", "value"));
         defaults.put("capital", 500000);
         defaults.put("maxPositionPct", 20);
         defaults.put("horizon", "中长期");

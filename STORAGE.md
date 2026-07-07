@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> freeway-agent v0.0.10+ | 根目录: `~/.freeway-agent/`
+> freeway-agent v0.0.5+ | 根目录: `~/.freeway-agent/`
 
 ---
 
@@ -18,17 +18,17 @@
 │   ├── news/{code}.jsonl       # 新闻缓存 — 每股票一个JSONL
 │   ├── fundamentals/{code}.jsonl  # 基本面缓存 — 每股票一个JSONL
 │   ├── fundflow/{code}.jsonl   # 资金流缓存 — 每股票一个JSONL
-│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.10+)
-│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.10+)
+│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.5+)
+│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.5+)
 │   │
-│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.10+)
+│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.5+)
 │   │   ├── eastmoney_concept.jsonl   # 东方财富概念板块日快照
 │   │   ├── eastmoney_industry.jsonl  # 申万行业日排名
 │   │   └── fuyao_concept.jsonl       # 同花顺概念日快照
 │   │
-│   ├── memory/{code}.json      # 反思记忆 — 每股票一个JSON
+│   ├── memory/{code}_{investStyle}.json  # 反思记忆 — 每股票每风格一个JSON
 │   ├── watchlist/{market}.json # 自选列表 — 每市场一个JSON
-│   ├── stocks.jsonl            # 股票名索引 (全量A股~5500只)
+│   ├── stocks.jsonl            # 股票名索引 (全量A股~6000只)
 │   └── checkpoint/{code}_{market}.json  # 诊断检查点 (完成后自动清除)
 │
 ├── analysis/
@@ -46,7 +46,7 @@
 | 规则 | 模式 | 示例 |
 |---|---|---|
 | **行情/K线** | `market/kline/{MARKET}/{TICKER}.bin` | `market/kline/CN/600519.bin` |
-| **反思记忆** | `market/memory/{TICKER}.json` | `market/memory/600519.json` |
+| **反思记忆** | `market/memory/{TICKER}_{INVESTSTYLE}.json` | `market/memory/600519_value.json` |
 | **新闻缓存** | `market/news/{TICKER}.jsonl` | `market/news/600519.jsonl` |
 | **资金流缓存** | `market/fundflow/{TICKER}.jsonl` | `market/fundflow/600519.jsonl` |
 | **基本面缓存** | `market/fundamentals/{TICKER}.jsonl` | `market/fundamentals/600519.jsonl` |
@@ -54,7 +54,7 @@
 | **公告缓存** | `market/announcements/{TICKER}.jsonl` | `market/announcements/600519.jsonl` |
 | **板块时序** | `market/sectors/{source}_{type}.jsonl` | `market/sectors/eastmoney_concept.jsonl` |
 | **自选列表** | `market/watchlist/{market_lower}.json` | `market/watchlist/cn.json` |
-| **股票名索引** | `market/stocks.jsonl` | 基础数据 — 全量A股(5534只)，JSONL缓存，首次自动拉取 |
+| **股票名索引** | `market/stocks.jsonl` | `StockInfoIndex` 管理。全量A股(~6000只)，JSONL缓存，首次自动拉取 |
 | **诊断检查点** | `market/checkpoint/{code}_{market}.json` | 诊断中断后可从此恢复，完成后自动清除 |
 | **诊断历史** | `analysis/history.jsonl` | 单文件追加 |
 | **持仓** | `portfolio.json` | 根目录单例 |
@@ -74,11 +74,15 @@
 
 | 数据类型 | 加载时机 | 缓存策略 | 查找复杂度 |
 |---|---|---|---|
-| K-line `.bin` | 首次查询时 `FileChannel.map()` | 用后即弃（OS page cache 自动缓存） | 二分搜索 O(log n) |
+| K-line `.bin` | 首次查询时 `ByteBuffer.allocate()` + `FileChannel.read()` | 用后即弃（OS page cache 自动缓存；避免 Windows `MappedByteBuffer` 文件锁） | 二分搜索 O(log n) |
 | 记忆 `.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
 | 自选 `.json` | `WatchlistStore` 构造时加载 | 内存常驻 | O(1) |
 | 诊断 `analysis/history.jsonl` | 每次查询时 `Files.readAllLines()` | 用后即弃（<1000行，全量读也无感） | O(n) 线性扫描 |
 | 持仓/预警/配置 `.json` | 构造时加载到内存 | 内存常驻 + 写时同步落盘 | O(1) |
+| 缓存 `.jsonl` (news/fundamentals/fundflow/consensus/announcements) | 按 asOfDate 查询时逐行扫描 | 用后即弃 | O(n) 线性扫描 |
+| 板块 `.jsonl` (sectors) | 按需查询 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
+| 股票索引 `stocks.jsonl` | `StockInfoIndex` 首次查询时批量拉取并缓存 | 内存常驻 + JSONL 持久化 | O(1) HashMap |
+| 检查点 `.json` | `DiagnosisCheckpoint` 按需读写 | 用后即弃（完成后自动清除） | O(1) 直接路径 |
 
 ---
 
@@ -95,6 +99,7 @@
 ```json
 {
   "ticker": "600519",
+  "investStyle": "value",
   "market": "CN",
   "date": "2026-06-01",
   "decision": "BUY",
@@ -113,6 +118,7 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `ticker` | String | 规范化的股票代码（`600519`/`AAPL`/`00700`） |
+| `investStyle` | String | 投资风格 ID，如 `value`、`momentum`。文件名和内存 key 均按风格隔离 |
 | `market` | String | `CN` / `US` / `HK` |
 | `date` | String | 诊断日期 YYYY-MM-DD |
 | `decision` | String | BUY / OVERWEIGHT / HOLD / UNDERWEIGHT / SELL |
@@ -158,8 +164,9 @@ Phase A (诊断完成时)                          Phase B (下次诊断/手动/
                     +----------------------------------------------+
                     |  下次诊断时注入 PM 上下文                       |
                     |                                              |
-                    |  getPastContextFull(code)                     |
-                    |  +-- PastContext: 同股最多3条 + 跨股最多3条    |
+                    |  getPastContextFull(code, investStyle)            |
+                    |  +-- PastContext: 同股同风格≤3 + 同股异风格≤2    |
+                    |  |                + 跨股同风格≤2 + 跨股异风格≤1  |
                     |  +-- Calibration: 历史准确率/平均置信度/校准误差 |
                     |  +-- AnalystHistory: 每个 role 看到自己上次的判断 |
                     +----------------------------------------------+
@@ -193,6 +200,9 @@ Phase A (诊断完成时)                          Phase B (下次诊断/手动/
 #### 2. 置信度校准 (Confidence Calibration)
 
 DiagnosisMemory.accuracyStats(ticker) 计算该股票的历史决策统计：
+
+> **计分规则：** BUY/OVERWEIGHT + 正收益 → win；SELL/UNDERWEIGHT + 负收益 → win；
+> HOLD 始终计为 win（表示不建议交易，保守策略）。此规则为已知简化项，后续可用阈值判定优化。
 
 ```text
 wins: 4, losses: 1, total: 5
@@ -243,15 +253,15 @@ RuntimeHook auto.reflect 每天早上 06:00 扫描所有 pending 条目。
 
 ### 反思 Prompt 结构
 
-反思由 fastLlm 生成，要求输出结构化 JSON：
+反思由 fastLlm 生成，要求输出结构化 JSON（使用 `llm_` 前缀以遵循项目 KEY 命名约定）：
 
 ```json
 {
-  "verdict": "correct",
-  "thesisBreakdown": "技术面(看多) v 股价突破MA20后持续上行\n基本面(看多) v Q2业绩超预期验证增长逻辑\n情绪(看空) x 散户悲观未影响上涨",
-  "lessons": "1. 技术面信号领先基本面约2周，应更重视价格行为\n2. 散户情绪在强势行情中为反向指标",
-  "confidenceDelta": 10,
-  "continuity": "延续上次对散户情绪的观察，进一步确认其反向指标特性"
+  "llm_reflection_verdict": "correct",
+  "llm_reflection_thesis_breakdown": "技术面(看多) v 股价突破MA20后持续上行\n基本面(看多) v Q2业绩超预期验证增长逻辑\n情绪(看空) x 散户悲观未影响上涨",
+  "llm_reflection_lessons": "1. 技术面信号领先基本面约2周，应更重视价格行为\n2. 散户情绪在强势行情中为反向指标",
+  "llm_reflection_confidence_delta": 10,
+  "llm_reflection_continuity": "延续上次对散户情绪的观察，进一步确认其反向指标特性"
 }
 ```
 
@@ -321,7 +331,7 @@ K 线下方增加「反思历史」卡片：
 
 ## 索引策略
 
-- **K-line**：文件名即索引。给定 `(market, ticker)` 直接定位文件，无需目录遍历。文件内部按日期排序，内存映射后用二分搜索定位日期范围。
+- **K-line**：文件名即索引。给定 `(market, ticker)` 直接定位文件，无需目录遍历。文件内部按日期排序，heap buffer 读取后用二分搜索定位日期范围。
 - **诊断历史**：单文件，按时间自然追加。查询时线性扫描即可（年增长 ~7000 行，全量扫 <5ms）。
 - **记忆/自选/配置**：启动时全量加载到内存 Map，运行时 O(1) 访问。写操作同步落盘。
 
@@ -332,7 +342,7 @@ K 线下方增加「反思历史」卡片：
 ### V2 (当前版本，56 bytes/record)
 
 ```
-每个 record 56 bytes，固定宽度，little-endian：
+每个 record 56 bytes，固定宽度，big-endian（Java ByteBuffer 默认）：
 
 Offset  Size   Type     Field
 0       4      int32    trade_date (epoch days since 1970-01-01)
@@ -347,10 +357,10 @@ Offset  Size   Type     Field
 
 文件内 records 按 `trade_date` 升序排列。
 
-### V1 (历史版本，44 bytes/record — 自动迁移)
+### V1 (历史版本，44 bytes/record — 透明兼容)
 
-旧格式无 amount 字段。首次读取时自动迁移：`migrate(code, market, period)` 检测到
-`fileSize % 44 == 0 && fileSize % 56 != 0` 时，读取全部 V1 记录，回写 V2 格式。
+旧格式无 amount 字段。读取时自动检测：若 `fileSize % 44 == 0 && fileSize % 56 != 0`，
+则按 V1 格式读取，amount 默认填 0。无需显式迁移——`upsert()` 写入时自动升级为 V2 格式。
 
 ### Period 后缀约定
 

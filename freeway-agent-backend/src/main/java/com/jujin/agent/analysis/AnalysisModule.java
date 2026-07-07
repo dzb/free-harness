@@ -33,34 +33,15 @@ public final class AnalysisModule implements ModuleEx {
 
     private static long minutesUntil(int h, int m) { return TimeUtils.minutesUntil(h, m); }
 
-    private static String nv(com.jujin.freeway.boot.AppConfig cfg, String key, String def) {
-        String v = cfg.get(key);
-        return v != null && !v.isBlank() ? v : def;
-    }
-
-    private static String resolveApiKey(com.jujin.freeway.boot.AppConfig cfg) {
-        String v = cfg.get("LLM_API_KEY");
-        if (v != null && !v.isBlank()) return v;
-        v = cfg.get("DEEPSEEK_API_KEY");
-        if (v != null && !v.isBlank()) return v;
-        // Direct env/sysprop fallback for unit tests
-        v = System.getProperty("LLM_API_KEY");
-        if (v == null) v = System.getenv("LLM_API_KEY");
-        if (v == null) v = System.getProperty("DEEPSEEK_API_KEY");
-        if (v == null) v = System.getenv("DEEPSEEK_API_KEY");
-        return v;
-    }
-
     @Override
     public void bind(Binder b) {
-        // Check API key via Freeway cascade first, then direct env/sysprop
-        boolean ready = ConfigStore.resolveApiKey() != null
-            || System.getenv("FREEWAY_LLM_API_KEY") != null
-            || System.getenv("LLM_API_KEY") != null;
+        // Check API key via ConfigStore cascade (sysprop → env → config.json, with DEEPSEEK fallback)
+        boolean ready = ConfigStore.resolveApiKey() != null;
 
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
+        b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
         b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
@@ -149,18 +130,8 @@ public final class AnalysisModule implements ModuleEx {
         // TODO: Re-enable ChatMemory after chat module refactoring
         // b.bind(ChatMemory.class).to(ChatMemory.class);
         b.bind(BacktestService.class).to(BacktestService.class);
-        b.bind(LlmClient.class).id("fast").to(c -> {
-            var cfg = c.get(com.jujin.freeway.boot.AppConfig.class);
-            String baseUrl = nv(cfg, "LLM_BASE_URL", "https://api.deepseek.com/v1");
-            String model = nv(cfg, "LLM_FAST_MODEL", "deepseek-v4-flash");
-            return new FastLlmClient(resolveApiKey(cfg), baseUrl, model);
-        }).primary();
-        b.bind(LlmClient.class).id("deep").to(c -> {
-            var cfg = c.get(com.jujin.freeway.boot.AppConfig.class);
-            String baseUrl = nv(cfg, "LLM_BASE_URL", "https://api.deepseek.com/v1");
-            String model = nv(cfg, "LLM_DEEP_MODEL", "deepseek-v4-pro");
-            return new DeepLlmClient(resolveApiKey(cfg), baseUrl, model);
-        });
+        b.bind(LlmClient.class).id("fast").to(FastLlmClient.class).primary();
+        b.bind(LlmClient.class).id("deep").to(DeepLlmClient.class);
 
         // ═══════════════════════════════════════════════════════
         // LLM-dependent routes

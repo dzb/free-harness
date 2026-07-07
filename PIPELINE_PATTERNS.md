@@ -50,7 +50,9 @@ collect → 7analysts(parallel) → quality_gate → manager → assumptions
 **三层架构**:
 1. **分析师层** — 哲学无关，保持独立视角
 2. **Manager 层** — 根据 philosophy.analystWeights 真实加权综合
-3. **PM 层** — 哲学作为硬约束（仓位上限/时间周期/决策风格）
+3. **PM 层** — 哲学作为硬约束，双层防护：
+   - **Prompt 引导**：LLM 指令要求遵守单票上限/决策风格/持仓周期
+   - **Code 安全帽**：`finalDecide()` 读取 `maxPositionPct`，LLM 输出超限时 clamp + WARN 日志
 
 **PEG 专项**: GARP 哲学的核心指标。在 PhilosophyProfile.coreBelief 定义公式和五档标准（≤0.5/0.5~1/1~1.5/>1.5/低增速），FundamentalsAnalyst 提示词要求输出 peg 数值字段。
 

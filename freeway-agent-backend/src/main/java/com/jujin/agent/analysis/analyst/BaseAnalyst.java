@@ -31,6 +31,7 @@ public abstract class BaseAnalyst implements Analyst {
     protected final DiagnosisMemory memory;
     protected String mySummary;
     protected String mySentiment;
+    protected int myConfidence = 50;
     protected DataSession currentSession;
     protected LocalDataStore currentStore;
     protected String currentInvestStyle;
@@ -42,6 +43,8 @@ public abstract class BaseAnalyst implements Analyst {
 
     @Override public String summary()  { return mySummary; }
     @Override public String sentiment() { return mySentiment; }
+    /** Analyst's self-assessed confidence (0-100). */
+    public int confidence() { return myConfidence; }
 
     /* ── Template method ────────────────────────────────────── */
 
@@ -53,14 +56,14 @@ public abstract class BaseAnalyst implements Analyst {
         Market market = ctx.getAs(KEY.MARKET);
         this.currentSession = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         this.currentStore = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
-        this.currentInvestStyle = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "valueContrarian");
+        this.currentInvestStyle = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
         LOG.info("{} analyst starting for {}", label(), code);
 
         if (!supportsMarket(market)) {
             this.mySentiment = "neutral";
             this.mySummary = skipMessage(market);
             NodeOutput.put(ctx, this);
-            ctx.put(node() + "_error", "跳过");
+            ctx.put(KEY.error(node()), "跳过");
             return;
         }
 
@@ -78,10 +81,15 @@ public abstract class BaseAnalyst implements Analyst {
         if (r != null) {
             this.mySentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
             this.mySummary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "无分析");
+            try {
+                Object c = r.get(KEY.LLM_CONFIDENCE);
+                if (c != null) this.myConfidence = Integer.parseInt(c.toString());
+            } catch (NumberFormatException ignored) {}
         } else {
             this.mySentiment = "neutral";
             this.mySummary  = failMessage();
-            ctx.put(node() + "_error", "retry exhausted");
+            this.myConfidence = 0;
+            ctx.put(KEY.error(node()), "retry exhausted");
         }
         NodeOutput.put(ctx, this);
         LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);

@@ -134,7 +134,7 @@ public final class Config {
      */
     public static String getInvestStyle() {
         return get("profile.investStyle",
-            get("AGENT_INVEST_STYLE", "valueContrarian"));
+            get("AGENT_INVEST_STYLE", "value"));
     }
 
     /**

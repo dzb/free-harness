@@ -109,6 +109,10 @@ public final class ResearchManager {
                 prompt(market), ctx2, TOOLS, executor, 3);
             String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, ctx2);
             ctx.put(KEY.THESIS, thesisText);
+            // Store identified conflicts for debate seeding
+            if (t.get(KEY.LLM_CONFLICTS) != null) {
+                ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
+            }
             NodeOutput.put(ctx, "manager", thesisText,
                 NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral"));
             long elapsed = System.currentTimeMillis() - t0;
@@ -141,8 +145,16 @@ public final class ResearchManager {
         - What policy or regulatory changes are on the horizon?
         Use searchNews to validate these scenarios before proceeding.
 
-        STEP 3 — Synthesis:
-        Only after completing steps 1-2, synthesize the final thesis. Include:
+        STEP 3 — Contradiction Identification:
+        The 7 analysts may disagree. Explicitly identify any conflicts between them:
+        - Which pairs of analysts came to opposing conclusions?
+        - What specific facts or assumptions do they disagree on?
+        - Is the disagreement about data interpretation, or about different time horizons?
+        - What additional data would resolve the conflict?
+        Surface these contradictions — do NOT smooth them over. Disagreement is signal.
+
+        STEP 4 — Synthesis:
+        Only after completing steps 1-3, synthesize the final thesis. Include:
         - The core investment narrative (with causal chain)
         - What scenarios would prove it right vs. wrong
         - The key numbers investors are watching
@@ -155,7 +167,8 @@ public final class ResearchManager {
           "llm_thesis":"<synthesized thesis in Chinese, with causal chain>",
           "llm_bull_points":["point1","point2"],
           "llm_bear_points":["point1","point2"],
-          "llm_overall_sentiment":"bullish|neutral|bearish"
+          "llm_overall_sentiment":"bullish|neutral|bearish",
+          "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<what they disagree on>","resolution":"<your assessment or 'unresolved'>","keyDisagreement":"<data|timeframe|valuation|sentiment>"}]
         }
         """.formatted(label);
     }

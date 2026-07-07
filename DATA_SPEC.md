@@ -1,12 +1,12 @@
 # 数据规格 (DATA SPEC)
 
-> freeway-agent v0.0.10+ | 定义从数据采集 → 持久化 → 分析消费的完整契约
+> freeway-agent v0.0.5+ | 定义从数据采集 → 持久化 → 分析消费的完整契约
 
 ---
 
 ## 一、数据域总览
 
-本项目覆盖六大数据域，通过 `DataCategory` 枚举标识：
+本项目覆盖七大数据域，通过 `DataCategory` 枚举标识：
 
 | 数据域 | Category | 示例数据 | 主要来源 |
 |--------|----------|---------|---------|
@@ -28,26 +28,25 @@
 
 | # | Adapter | 市场 | Cred | 回退位置 |
 |---|---------|------|------|---------|
-| 1 | tencent-quote | CN/US/HK | 7 | 主数据源 |
-| 2 | sina-quote | US | 6 | US fallback |
+| 1 | tencent-quote | CN/US/HK | 9 | 主数据源 |
+| 2 | sina-quote | US | 7 | US fallback |
 
 ### 2.2 K线 (KLINE / WEEKLY_KLINE / MONTHLY_KLINE)
 
 | # | Adapter | 周期 | 市场 | Cred | 策略 |
 |---|---------|------|------|------|------|
 | 1 | db-kline | DAILY | CN | 8 | 本地存储优先 |
-| 2 | sina-kline | DAILY/WEEKLY/MONTHLY | US | 7 | US主源 |
-| 3 | yahoo-kline | DAILY | HK | 7 | HK主源 |
-| 4 | mootdx-kline | DAILY/WEEKLY/MONTHLY | CN | 6 | CN fallback |
+| 2 | mootdx-kline | DAILY/WEEKLY/MONTHLY | CN | 8 | CN fallback |
+| 3 | sina-kline | DAILY/WEEKLY/MONTHLY | US | 6 | US主源 |
+| 4 | yahoo-kline | DAILY | HK | 6 | HK主源 |
 
 ### 2.3 新闻 (NEWS)
 
 | # | Adapter | 市场 | Cred | 特点 |
 |---|---------|------|------|------|
 | 1 | cailian-news | CN | 9 | 最快快讯 |
-| 2 | news-cache | CN/US/HK | 7 | 本地回放 |
+| 2 | news-cache | CN/US/HK | 8 | 本地回放 |
 | 3 | eastmoney-news | CN/US/HK | 6 | 覆盖面广 |
-| 4 | fundamentals-cache | CN/US/HK | 5 | 本地回放 |
 
 ### 2.4 情绪 (SENTIMENT)
 
@@ -61,7 +60,8 @@
 | # | Adapter | 市场 | Cred | 特点 |
 |---|---------|------|------|------|
 | 1 | eastmoney-fundamentals | CN/US/HK | 8 | 主源，多市场 |
-| 2 | infoway-fundamentals | CN/US/HK | 7 | 备用，需 API Key |
+| 2 | fundamentals-cache | CN/US/HK | 8 | 本地回放 |
+| 3 | infoway-fundamentals | CN/US/HK | 7 | 备用，需 API Key |
 
 ### 2.6 资金流 (FUND_FLOW)
 
@@ -96,15 +96,15 @@
 
 每个分析师通过 `dataSpecs()` 声明数据需求，`LocalDataStore` 按需供应：
 
-| 分析师 | Role | 消费的 Topic | 新鲜度 | 必需？ |
-|--------|------|-------------|--------|-------|
-| MarketAnalyst | 技术 | KLINE | DAILY | 是 |
-| FundamentalsAnalyst | 基本面 | FINANCIALS, INDUSTRY | FUNDAMENTAL, NEWS_CYCLE | 是 |
-| SentimentAnalyst | 情绪 | NEWS, SENTIMENT | NEWS_CYCLE | 否 |
-| NewsAnalyst | 新闻 | NEWS | NEWS_CYCLE | 否 |
-| PolicyAnalyst | 政策 | NEWS | NEWS_CYCLE | 否 |
-| LockupAnalyst | 解禁 | NEWS, POLICY | NEWS_CYCLE | 否 |
-| HotMoneyAnalyst | 游资 | NEWS, SENTIMENT, FUND_FLOW | NEWS_CYCLE | 否 |
+| 分析师 | Role | 消费的 Topic | 新鲜度 | 必需？ | 备注 |
+|--------|------|-------------|--------|-------|------|
+| MarketAnalyst | 技术 | — (不通过 DataFeed) | — | 是 | 直接使用预计算的 TechnicalSummary/WeeklySummary/RiskMetrics，不声明 dataSpecs |
+| FundamentalsAnalyst | 基本面 | FINANCIALS, INDUSTRY | FUNDAMENTAL, NEWS_CYCLE | 是 | |
+| SentimentAnalyst | 情绪 | NEWS, SENTIMENT | DAILY | 否 | |
+| NewsAnalyst | 新闻 | NEWS | NEWS_CYCLE | 否 | |
+| PolicyAnalyst | 政策 | NEWS, INDUSTRY | NEWS_CYCLE | 否 | |
+| LockupAnalyst | 解禁 | NEWS, POLICY | NEWS_CYCLE | 否 | |
+| HotMoneyAnalyst | 游资 | FUND_FLOW, NEWS, SIGNALS | INTRADAY, DAILY, DAILY | 否 | SIGNALS=龙虎榜/一致预期，非社区情绪 |
 
 ---
 
@@ -129,7 +129,7 @@
 |-------|------|------|
 | QUOTE | `mergeFirst` | 取credibility最高的有数据源 |
 | KLINE/WEEKLY/MONTHLY | `mergeKline` | 按日期去重，高cred覆盖低cred |
-| NEWS | `normalizeNews` | 全量合并，按标题去重，按日期排序 |
+| NEWS | `normalizeNews` | 全量合并，按标题去重（LinkedHashMap 保序） |
 | SENTIMENT | `mergeText` | 合并所有文本，去重行 |
 | FINANCIALS, FUND_FLOW, SIGNALS | `mergeFirst` | 取credibility最高 |
 | INDUSTRY | `mergeFirst` | 取credibility最高 |
@@ -180,7 +180,7 @@ sectors/{source}_{type}.jsonl:
 
 ### 6.3 K-line 二进制格式
 
-K线数据使用**固定宽度二进制格式**存储，每个 record 56 bytes，little-endian：
+K线数据使用**固定宽度二进制格式**存储，每个 record 56 bytes，big-endian（Java ByteBuffer 默认）：
 
 ```
 Offset  Size   Type     Field         说明
@@ -197,9 +197,9 @@ Offset  Size   Type     Field         说明
 - 文件内 records 按 `trade_date` 升序排列
 - 文件路径：`kline/{MARKET}/{code}.bin`
 - 多周期：`{code}.bin`=日线，`{code}_W.bin`=周线，`{code}_M.bin`=月线
-- 旧版 V1 (44 bytes/record) 自动迁移到 V2
-- 读取方式：`FileChannel.map()` → 二分搜索定位日期范围
-- 写入方式：`DataCollector` 增量 append，仅补充最新 bars
+- 旧版 V1 (44 bytes/record) 透明兼容读取（amount 默认 0），upsert 时自动升级
+- 读取方式：`ByteBuffer.allocate()` + `FileChannel.read()` → 二分搜索（避免 Windows MappedByteBuffer 文件锁）
+- 写入方式：全量重写（读入 TreeMap 合并新旧 bars → TRUNCATE_EXISTING 写回整个文件）
 
 ### 6.4 文件生命周期
 
@@ -227,9 +227,9 @@ Offset  Size   Type     Field         说明
 
 | 分值 | 定义 | 典型来源 |
 |------|------|---------|
-| 9-10 | 官方一手数据 | 巨潮公告、财报原文 |
-| 7-8 | 权威第三方 | 东方财富数据中心、Infoway API |
-| 5-6 | 可靠聚合 | 新浪/腾讯行情、财联社新闻 |
+| 9-10 | 一手/权威实时 | 巨潮公告、腾讯行情 |
+| 7-8 | 权威第三方/本地持久化 | 东方财富数据中心、Infoway API、db-kline、缓存 |
+| 5-6 | 可靠聚合 | 新浪/雅虎行情、财联社新闻 |
 | 3-4 | 社区/非结构化 | 雪球、股吧帖子 |
 | 1-2 | 衍生/推断 | 行业排名、资金流估算 |
 
@@ -264,7 +264,8 @@ Offset  Size   Type     Field         说明
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/memory` | 反思记忆列表 |
-| GET/POST/DELETE | `/api/memory/{code}[/reflect]` | 记忆管理 |
+| GET/DELETE | `/api/memory/{code}` | 查看/清除记忆 |
+| POST | `/api/memory/{code}/reflect` | 手动触发反思 |
 | GET | `/api/watchlist/{market}` | 自选列表 |
 | GET | `/api/alerts` | 预警列表 |
 
@@ -277,9 +278,12 @@ Offset  Size   Type     Field         说明
 | `SourceAdapter` | SPI接口，定义fetch/name/topics/markets | `data/spi/` |
 | `DataFeed` | 多源数据采集，failover/parallel策略 | `data/` |
 | `LocalDataStore` | 本地优先数据访问层，cache-or-fetch | `data/store/` |
+| `DataSession` | 单次诊断的数据会话，持有 asOfDate + 缓存 | `data/store/` |
 | `TopicNormalizer` | 多源合并/去重/排序 | `data/` |
-| `*Cache` (6个) | JSONL持久化 | `data/db/` |
+| `KlineStore` | K线二进制存储引擎（56B/rec, big-endian, 二分搜索） | `data/db/` |
+| `*Cache` (6个) | JSONL持久化（News/Fundamentals/FundFlow/Consensus/Announcements/Sector） | `data/db/` |
 | `DataCollector` | K线定时采集 | `data/db/` |
 | `SectorCollector` | 板块定时采集 | `data/db/` |
-| `BaseAnalyst` | 分析师模板方法 | `analysis/analyst/` |
-| `DataSpec` | 数据规格记录(topic, freshness, minItems) | `data/spi/` |
+| `DataService` | 数据门面，组装 StockInfo + Enricher + Quote | `data/` |
+| `BaseAnalyst` | 分析师模板方法（含 protected dataSpecs()） | `analysis/analyst/` |
+| `DataSpec` | 数据规格记录(topic, freshness, minItems, allowFetch) | `data/spi/` |

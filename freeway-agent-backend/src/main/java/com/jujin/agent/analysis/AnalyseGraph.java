@@ -63,6 +63,7 @@ public final class AnalyseGraph {
     @Inject private LlmClient fastLlm;
     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
     @Value("${DIAGNOSIS_RISK_ROUNDS:2}") private int riskRounds;
+    String dagJson; // cached DAG JSON for freshness fingerprint
     // ── IoC field-injected sub-components ──────────────────────
     @Inject private MarketAnalyst marketAnalyst;
     @Inject private FundamentalsAnalyst fundamentalsAnalyst;
@@ -90,15 +91,13 @@ public final class AnalyseGraph {
     public AnalyseGraph(@Inject("deep") LlmClient deepLlm,
                         DataFeed dataFeed,
                         DiagnosisMemory memory, KlineStore klineRepo,
-                        EventBus eventBus) {
+                        EventBus eventBus,
+                        @Value("${AGENT_INVEST_STYLE:value}") String styleId) {
         this.deepLlm = deepLlm;
         this.dataFeed = dataFeed;
         this.memory = memory;
         this.klineRepo = klineRepo;
         this.eventBus = eventBus;
-        // Resolve investment style from env (default: value contrarian)
-        String styleId = System.getenv().getOrDefault("AGENT_INVEST_STYLE",
-            System.getProperty("AGENT_INVEST_STYLE", "valueContrarian"));
         this.investStyle = InvestStyleProfile.of(styleId);
     }
 
@@ -304,15 +303,22 @@ public final class AnalyseGraph {
         Graph g = cachedGraph;
         if (g != null) return g;
         try {
-            String json = new String(getClass().getClassLoader()
+            dagJson = new String(getClass().getClassLoader()
                 .getResourceAsStream("graphs/stock-diagnosis.json").readAllBytes(),
                 java.nio.charset.StandardCharsets.UTF_8);
-            cachedGraph = com.jujin.freeway.flow.v2.GraphSpec2.fromText(json).create();
+            cachedGraph = com.jujin.freeway.flow.v2.GraphSpec2.fromText(dagJson).create();
             return cachedGraph;
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Failed to load diagnosis graph", e);
         }
     }
+
+    /** Cached DAG JSON for freshness fingerprint. */
+    public String getDagJson() { return dagJson; }
+    /** Debate rounds for freshness fingerprint. */
+    public int debateRounds() { return debateRounds; }
+    /** Risk rounds for freshness fingerprint. */
+    public int riskRounds() { return riskRounds; }
 
     // mode: "light" | "full"
     private DiagnosisResult buildResult(String code, FlowContext ctx, String mode) {
@@ -328,7 +334,8 @@ public final class AnalyseGraph {
         for (var a : AnalystRegistry.ALL) {
             reports.add(new AnalystReport(a.role(),
                 NodeOutput.output(ctx, a.role()),
-                NodeOutput.sentiment(ctx, a.role())));
+                NodeOutput.sentiment(ctx, a.role()),
+                NodeOutput.confidence(ctx, a.role())));
         }
 
         String debateText = buildDebateText(ctx, !isLight);
@@ -462,7 +469,7 @@ public final class AnalyseGraph {
         appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, ""));
         appendSection(full, "投资论点", ctx.<String>getAs(KEY.THESIS));
         if (memory != null) {
-            String styleId = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "valueContrarian");
+            String styleId = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
             appendContext(full, memory.getPastContextForPrompt(ctx.getAs(KEY.CODE), styleId));
             appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE), styleId));
             appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE), styleId));
@@ -601,10 +608,14 @@ public final class AnalyseGraph {
 
                 Original reasoning (thesis + analyst reports):
                 %s
+
+                Analyst reports at decision time:
+                %s
                 %s
                 """, styleNote, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
                 e.reasoning() != null && e.reasoning().length() > 500
                     ? e.reasoning().substring(0, 500) + "..." : e.reasoning(),
+                e.reportsJson() != null ? e.reportsJson() : "(no analyst reports)",
                 selfCritique);
             JsonObject r = fastLlm.chatStructured("Output valid JSON with structured reflection.", prompt);
             if (r == null) return "反思生成失败";
@@ -671,7 +682,7 @@ public final class AnalyseGraph {
 
             if (memory != null) memory.getPending(code).ifPresent(pending -> {
                 try {
-                    resolvePending(code, market, pending, activeStyle.id());
+                    resolvePending(code, market, pending, pending.investStyle());
                 } catch (Exception e) {
                     LOG.warn("Reflection resolve failed for {}: {}", code, e.getMessage());
                 }
@@ -749,15 +760,26 @@ public final class AnalyseGraph {
             JsonObject d = deepLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
             String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
             String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
+            int confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
+            int pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
+
+            // ── Code-level safety cap: philosophy position limit is a HARD constraint
+            int maxPct = investStyle.risk().maxPositionPct();
+            if (pos > maxPct) {
+                LOG.warn("PM position {}%% exceeds philosophy limit {}%% for {} — clamping",
+                    pos, maxPct, investStyle.id());
+                pos = maxPct;
+            }
+
             ctx.put(KEY.PM_DECISION, dec);
-            ctx.put(KEY.PM_CONFIDENCE, NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
+            ctx.put(KEY.PM_CONFIDENCE, String.valueOf(confidence));
             ctx.put(KEY.PM_REASONING, reason);
             NodeOutput.put(ctx, "pm", reason,
                 "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
-            ctx.put(KEY.PM_POSITION, NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
+            ctx.put(KEY.PM_POSITION, String.valueOf(pos));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("PM decision for {}: {} (conf={}%, pos={}%, {} ms)",
-                code, dec, NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"), NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"), elapsed);
+                code, dec, confidence, pos, elapsed);
 
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
@@ -836,7 +858,8 @@ public final class AnalyseGraph {
         LOG.info("Trader starting for {}", code);
 
         Market market = ctx.getAs(KEY.MARKET);
-        String planCtx = buildTraderInput(ctx);
+        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
+        String planCtx = styleCtx + "\n\n" + buildTraderInput(ctx);
         try {
             JsonObject tr = fastLlm.chatStructured(DiagnosisPrompts.trader(market), planCtx);
             if (tr == null) throw new Exception("LLM returned null");

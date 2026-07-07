@@ -88,8 +88,14 @@ public final class BullBearDebate {
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
 
-        var ctx2 = new StringBuilder(memCtx)
-            .append(buildAnalystReportContext(ctx))
+        String conflicts = ctx.<String>getAs(KEY.THESIS_CONFLICTS);
+        var ctx2 = new StringBuilder(memCtx);
+        if (conflicts != null && !conflicts.isBlank() && !"[]".equals(conflicts.strip())) {
+            ctx2.append("=== 识别的矛盾 (辩论重点) ===\n")
+                .append("以下矛盾由研究总监在分析报告中识别。你的辩论必须针对这些矛盾展开。\n")
+                .append(conflicts).append("\n\n");
+        }
+        ctx2.append(buildAnalystReportContext(ctx))
             .append("\n=== 投资论点 ===\n")
             .append(ctx.<String>getAs(KEY.THESIS))
             .append("\n\n--- 辩论历史 ---\n");

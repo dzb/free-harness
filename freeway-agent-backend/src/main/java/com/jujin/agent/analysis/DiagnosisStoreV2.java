@@ -30,7 +30,7 @@ public final class DiagnosisStoreV2 {
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisStoreV2.class);
 
     private static final List<String> INVEST_STYLES = List.of(
-        "valueContrarian", "momentum", "garp", "quant"
+        "value", "momentum", "garp", "quant"
     );
 
     private final Path baseDir;
@@ -69,7 +69,7 @@ public final class DiagnosisStoreV2 {
      * Save diagnosis result (backward compatible, uses default style)
      */
     public void save(DiagnosisResult result, Market market) {
-        save(result, market, "valueContrarian");
+        save(result, market, "value");
     }
 
     /**
@@ -147,12 +147,53 @@ public final class DiagnosisStoreV2 {
     }
 
     /**
-     * Check if diagnosis exists for today
+     * Check if diagnosis exists for today.
      */
     public boolean existsToday(String code, Market market, String investStyle) {
         String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
         Optional<Map<String, Object>> latest = loadLatest(code, market, investStyle);
         return latest.isPresent() && today.equals(latest.get().get("date"));
+    }
+
+    /**
+     * Return cached result if today's diagnosis exists with a matching change fingerprint,
+     * meaning no new data or logic changes since it was generated.
+     */
+    public Optional<Map<String, Object>> findCached(String code, Market market,
+                                                     String investStyle, String fingerprint) {
+        String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
+        Optional<Map<String, Object>> latest = loadLatest(code, market, investStyle);
+        if (latest.isEmpty()) return Optional.empty();
+        Map<String, Object> entry = latest.get();
+        if (!today.equals(entry.get("date"))) return Optional.empty();
+        String cachedFp = (String) entry.get("_fingerprint");
+        if (cachedFp != null && cachedFp.equals(fingerprint)) {
+            return latest;
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Save diagnosis result with change fingerprint for cache invalidation.
+     */
+    public void save(DiagnosisResult result, Market market, String investStyle, String fingerprint) {
+        String filename = investStyle != null && !investStyle.isBlank()
+            ? market.name() + "_" + investStyle + ".jsonl"
+            : market.name() + ".jsonl";
+        Path file = baseDir.resolve(filename);
+
+        try {
+            var json = serializeResult(result, investStyle);
+            json.put("_fingerprint", fingerprint);
+            String line = JsonUtils.stringify(json) + "\n";
+            Files.writeString(file, line,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.APPEND);
+            LOG.debug("Saved diagnosis: {} {} style={} fp={}", result.ticker(), market, investStyle,
+                fingerprint != null ? fingerprint.substring(0, 8) : "null");
+        } catch (IOException e) {
+            LOG.error("Failed to save diagnosis: {}", result.ticker(), e);
+        }
     }
 
     /**

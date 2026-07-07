@@ -106,6 +106,8 @@ public final class KEY {
     //    Stored in FlowContext under the corresponding scoped key.
 
     public static final String LLM_THESIS = "llm_thesis";
+    public static final String LLM_CONFLICTS = "llm_conflicts";
+    public static final String THESIS_CONFLICTS = "thesis_conflicts";
     public static final String LLM_OVERALL_SENTIMENT = "llm_overall_sentiment";
 
     public static final String LLM_PM_DECISION = "llm_pm_decision";
@@ -153,6 +155,7 @@ public final class KEY {
     public static final String LLM_ROLE = "llm_role";
     public static final String LLM_SENTIMENT = "llm_sentiment";
     public static final String LLM_SUMMARY = "llm_summary";
+    public static final String LLM_CONFIDENCE = "llm_confidence";
 
     // Reflection
     public static final String LLM_REFLECTION_VERDICT = "llm_reflection_verdict";
@@ -209,6 +212,22 @@ public final class KEY {
      */
     public static String sentiment(String node) {
         return node + "_sentiment";
+    }
+
+    /**
+     * Generic node confidence key: {@code node + "_confidence"}.
+     * Stores self-assessed confidence (0-100) from analyst and debate nodes.
+     */
+    public static String confidence(String node) {
+        return node + "_confidence";
+    }
+
+    /**
+     * Generic node error key: {@code "error_" + node}. Mirrors DiagnosisInterceptor read side.
+     * Replaces ad-hoc {@code node + "_error"} (suffix) which did not match interceptor reads.
+     */
+    public static String error(String node) {
+        return "error_" + node;
     }
 
     /** FlowContext key for a debate-round argument: e.g. {@code bull_0_argument}. */

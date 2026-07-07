@@ -23,14 +23,14 @@ import java.util.concurrent.ConcurrentHashMap;
  *   generate LLM reflection, store resolved entry.
  *
  * <p>Memory is keyed by ticker + investStyle so decisions made under
- * different investment styles (momentum, valueContrarian, etc.) are
+ * different investment styles (momentum, value, etc.) are
  * stored and reflected independently.
  */
 public final class DiagnosisMemory {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisMemory.class);
     private static final Set<String> KNOWN_INVEST_STYLES =
-        Set.of("momentum", "valueContrarian", "garp", "quant");
+        Set.of("momentum", "value", "garp", "quant");
 
     private final int maxEntries;
     private final Path baseDir;
@@ -613,7 +613,7 @@ public final class DiagnosisMemory {
     }
 
     /**
-     * Migrate legacy {TICKER}.json files to {TICKER}_valueContrarian.json.
+     * Migrate legacy {TICKER}.json files to {TICKER}_value.json.
      * Runs once at startup after loadAll().
      */
     private void migrateLegacyFiles() {
@@ -628,8 +628,8 @@ public final class DiagnosisMemory {
                     String json = Files.readString(f);
                     JsonObject obj = JsonUtils.parseObject(json);
                     if (obj != null && (obj.getString("investStyle") == null || obj.getString("investStyle").isBlank())) {
-                        obj.put("investStyle", "valueContrarian");
-                        String newName = name + "_valueContrarian.json";
+                        obj.put("investStyle", "value");
+                        String newName = name + "_value.json";
                         Files.writeString(baseDir.resolve(newName), JsonUtils.stringify(obj));
                         Files.delete(f);
                         LOG.info("Migrated legacy memory file: {} → {}", name + ".json", newName);
