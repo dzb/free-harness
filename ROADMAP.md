@@ -1,6 +1,6 @@
 # freeway-agent 演进路线
 
-> last updated: 2026-07-05 | v0.0.5
+> last updated: 2026-07-05 | v0.0.6
 
 ---
 
@@ -13,7 +13,7 @@
 - 5 档决策 (BUY/OVERWEIGHT/HOLD/UNDERWEIGHT/SELL) + 仓位
 - 4 投资风格（价值逆向 / 趋势动量 / 成长GARP / 量化对冲）
 
-### 数据供给架构 (v0.0.5 — 推送→拉取)
+### 数据供给架构 (v0.0.6 — 推送→拉取)
 - `DataSpec` — 分析师声明数据需求（topic + 新鲜度 + 最小条数）
 - `DataSession` — 诊断级隔离，同诊断内相同 topic 只需首次拉取
 - `LocalDataStore` — cache-or-fetch 本地优先数据层，封装 KlineStore/NewsCache/FundamentalsCache/FundFlowCache + DataFeed
@@ -78,4 +78,4 @@ A股: 行情 + K线(KlineStore) + 新闻 + 情绪(雪球/股吧) + 资金流 + �
 | v0.0.1 | 24节点DAG + 三市场 + 回测 + 对比 + 持仓 + 定时 + 信号数据 |
 | v0.0.2 | Fallback + 风险指标 + 股吧 + HTML报告 + 价格预警 |
 | v0.0.3 | 三档深度 + 批量诊股 + 财务报表 + 行业数据 + 诊断历史H2 + 数据层重构(DataSource/Adapter) |
-| v0.0.5 | 投资风格 + 推送→拉取数据架构 + DataItem.stockCode 跨股防御 + 风格感知搜索缓存 |
+| v0.0.6 | 投资风格 + 推送→拉取数据架构 + DataItem.stockCode 跨股防御 + 风格感知搜索缓存 |
