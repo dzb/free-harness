@@ -343,9 +343,11 @@ public final class AnalyseGraph {
 
         String debateText = buildDebateText(ctx, !isLight);
         String riskSummary = buildRiskSummary(ctx, isFull);
-        String plan = isLight ? "" : ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "");
-        String trader = isLight ? "" : ctx.<String>getOrDefault(KEY.TRADER_PLAN, "");
-        BigDecimal pos = isLight ? BigDecimal.ZERO : new BigDecimal(ctx.<String>getOrDefault(KEY.PM_POSITION, "0"));
+        String plan = ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "");
+        String trader = ctx.<String>getOrDefault(KEY.TRADER_PLAN, "");
+        String posStr = ctx.<String>getOrDefault(KEY.PM_POSITION, "0");
+        BigDecimal pos = posStr != null && !posStr.isBlank()
+            ? new BigDecimal(posStr) : BigDecimal.ZERO;
 
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),

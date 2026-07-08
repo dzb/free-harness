@@ -166,17 +166,21 @@
                   <p class="reason">{{ store.diagnosis.reasoning }}</p>
                 </div>
                 <NCollapse>
+                  <NCollapseItem title="投资计划与交易方案" name="plan" v-if="store.diagnosis.investmentPlan || store.diagnosis.tradingPlan">
+                    <div v-if="store.diagnosis.investmentPlan">
+                      <strong>投资计划</strong>
+                      <pre class="debate">{{ store.diagnosis.investmentPlan }}</pre>
+                    </div>
+                    <div v-if="store.diagnosis.tradingPlan" style="margin-top:12px">
+                      <strong>交易方案</strong>
+                      <pre class="debate">{{ store.diagnosis.tradingPlan }}</pre>
+                    </div>
+                  </NCollapseItem>
                   <NCollapseItem title="风险辩论" name="risk" v-if="store.diagnosis.riskDebateSummary">
-                    <pre class="debate">{{ store.diagnosis.riskDebateSummary }}</pre>
-                  </NCollapseItem>
-                  <NCollapseItem title="交易方案" name="trader" v-if="store.diagnosis.tradingPlan">
-                    <pre class="debate">{{ store.diagnosis.tradingPlan }}</pre>
-                  </NCollapseItem>
-                  <NCollapseItem title="投资计划" name="plan" v-if="store.diagnosis.investmentPlan">
-                    <pre class="debate">{{ store.diagnosis.investmentPlan }}</pre>
+                    <div class="debate" v-html="formatDebateHtml(store.diagnosis.riskDebateSummary)"></div>
                   </NCollapseItem>
                   <NCollapseItem title="多轮辩论" name="d">
-                    <pre class="debate">{{ store.diagnosis.debateSummary }}</pre>
+                    <div class="debate" v-html="formatDebateHtml(store.diagnosis.debateSummary)"></div>
                   </NCollapseItem>
                   <NCollapseItem title="分析师报告 (7份)" name="r">
                     <div v-for="r in store.diagnosis.analystReports" :key="r.role" class="analyst-row">
@@ -417,7 +421,7 @@ const stageGroups = computed(() => {
   if (neutral.length || observer.length) groups.push(makeGroup(
     '独立评估 (' + (neutral.length + observer.length) + ')', 'parallel', [...neutral, ...observer]))
   if (catalyst.length)    groups.push(makeGroup('催化探测', 'single', catalyst))
-  if (plan.length || trader.length) groups.push(makeGroup('策略执行', 'single', [...plan, ...trader]))
+  if (plan.length || trader.length) groups.push(makeGroup('投资计划与交易方案', 'single', [...plan, ...trader]))
   if (risk.length)        groups.push(makeGroup('风险辩论', 'sequence', risk))
   if (completeness.length)   groups.push(makeGroup('信息完整性', 'single', completeness))
   if (pm.length)             groups.push(makeGroup('最终决策', 'single', pm))
@@ -443,17 +447,17 @@ const quoteColumns = computed<DataTableColumns>(() => {
     delCol,
     { title: '代码', key: 'code', minWidth: 0 },
     { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 66, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
-    { title: '涨跌%', key: 'changePct', width: 72, render: (r: any) => {
+    { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
+    { title: '涨跌%', key: 'changePct', width: 76, render: (r: any) => {
       const v = r.changePct; if (v == null) return '-'
       const color = +v > 0 ? '#d03050' : +v < 0 ? '#18a058' : '#999'
       return h('span', { style: { color, fontWeight: '500' } }, (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 52, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 60, render: (r: any) => {
       const v = r.pe; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 64, render: (r: any) => {
+    { title: 'PE(TTM)', key: 'peTtm', width: 68, render: (r: any) => {
       const v = r.peTtm; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
@@ -469,17 +473,17 @@ const quoteColumns = computed<DataTableColumns>(() => {
     delCol,
     { title: '代码', key: 'code', minWidth: 0 },
     { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 66, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
-    { title: '涨跌%', key: 'changePct', width: 72, render: (r: any) => {
+    { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
+    { title: '涨跌%', key: 'changePct', width: 76, render: (r: any) => {
       const v = r.changePct; if (v == null) return '-'
       const color = +v > 0 ? '#d03050' : +v < 0 ? '#18a058' : '#999'
       return h('span', { style: { color, fontWeight: '500' } }, (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 52, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 60, render: (r: any) => {
       const v = r.pe; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 64, render: (r: any) => {
+    { title: 'PE(TTM)', key: 'peTtm', width: 68, render: (r: any) => {
       const v = r.peTtm; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
@@ -494,23 +498,23 @@ const quoteColumns = computed<DataTableColumns>(() => {
     delCol,
     { title: '代码', key: 'code', minWidth: 0 },
     { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 62, render: (r: any) => r.curPrice?.toFixed(2) },
-    { title: '涨跌%', key: 'changePct', width: 70, render: (r: any) => {
+    { title: '现价', key: 'curPrice', width: 76, render: (r: any) => r.curPrice?.toFixed(2) },
+    { title: '涨跌%', key: 'changePct', width: 76, render: (r: any) => {
       const v = r.curPrice != null && r.lastClose != null
         ? ((r.curPrice - r.lastClose) / r.lastClose * 100) : null
       if (v == null) return '-'
       const color = v > 0 ? '#d03050' : v < 0 ? '#18a058' : '#999'
       return h('span', { style: { color, fontWeight: '500' } }, (v > 0 ? '+' : '') + v.toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 52, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 60, render: (r: any) => {
       const v = r.pe; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 64, render: (r: any) => {
+    { title: 'PE(TTM)', key: 'peTtm', width: 68, render: (r: any) => {
       const v = r.peTtm; if (v == null) return '-'
       return +v < 0 ? Math.round(v) : (+v).toFixed(1)
     }},
-    { title: 'PB', key: 'pb', width: 52, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
+    { title: 'PB', key: 'pb', width: 60, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
     { title: '市值(亿)', key: 'totalValue', width: 72, align: 'right', render: (r: any) => {
       const v = r.totalValue; if (v == null) return '-'
       return (+v).toFixed(0)
@@ -582,8 +586,11 @@ function downloadMd() {
   lines.push('## 投资决策')
   lines.push(d.reasoning)
   lines.push('')
-  if (d.investmentPlan) { lines.push('## 投资计划'); lines.push(d.investmentPlan); lines.push('') }
-  if (d.tradingPlan) { lines.push('## 交易方案'); lines.push(d.tradingPlan); lines.push('') }
+  if (d.investmentPlan || d.tradingPlan) {
+    lines.push('## 投资计划与交易方案')
+    if (d.investmentPlan) { lines.push(d.investmentPlan); lines.push('') }
+    if (d.tradingPlan) { lines.push(d.tradingPlan); lines.push('') }
+  }
   if (d.riskDebateSummary) { lines.push('## 风险辩论'); lines.push(d.riskDebateSummary); lines.push('') }
   lines.push('## 多轮辩论')
   lines.push(d.debateSummary)
@@ -602,6 +609,27 @@ function downloadMd() {
 }
 function roleLabel(role: string) { return ({ role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪', role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资' } as any)[role] || role }
 function topicLabel(t: string) { return ({ QUOTE: '行情', KLINE: 'K线', WEEKLY_KLINE: '周K', MONTHLY_KLINE: '月K', NEWS: '新闻', FINANCIALS: '财务', SENTIMENT: '情绪', FUND_FLOW: '资金', SIGNALS: '信号', INDUSTRY: '行业' } as any)[t] || t }
+
+// Format debate text — add spacing between rounds and sections
+function formatDebateHtml(text: string) {
+  if (!text) return ''
+  // Escape HTML
+  let s = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  // === Section headers === → styled block
+  s = s.replace(/^={3,}\s*(.+?)\s*={3,}/gm, '<div class="debate-hdr">$1</div>')
+  // Round headers: 第N轮: → styled block (compact)
+  s = s.replace(/^(第\d+轮:)/gm, '<div class="debate-round">$1</div>')
+  // Labeled lines: 多方:, 空方:, 激进:, 保守:, 中性: → bold + indent
+  s = s.replace(/^(多方|空方|激进|保守|中性):\s*/gm, '<span class="debate-side">$1</span> ')
+  // Wrap each content line in a debate-line div, skip empty lines
+  s = s.split('\n').map(line => {
+    const t = line.trim()
+    if (!t) return null
+    if (t.startsWith('<div')) return line  // already wrapped
+    return '<div class="debate-line">' + line + '</div>'
+  }).filter(Boolean).join('\n')
+  return s
+}
 
 // ── Chart overlays ────────────────────────────────
 function extractOverlay(key: string, data: any[]) {
@@ -808,7 +836,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 
 /* ── Diagnosis ──────────────────────────── */
 .diag-header { display: flex; align-items: center; gap: 8px; }
-.diag-title { font-size: 16px; font-weight: 600; flex: 1; }
+.diag-title { font-size: 15px; font-weight: 600; flex: 1; }
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
 .dbox { padding: 10px 16px; border-radius: 10px; text-align: center; min-width: 80px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
@@ -816,18 +844,27 @@ body { margin: 0; background: #101014; color: #ccc; }
 .dbox.HOLD { background: #88888818; border: 1px solid #88888840; }
 .dbox.UNDERWEIGHT { background: #ff980018; border: 1px solid #ff980040; }
 .dbox.SELL { background: #26a69a18; border: 1px solid #26a69a40; }
-.dl { font-size: 24px; font-weight: 700; }
+.dl { font-size: 22px; font-weight: 700; }
 .BUY .dl { color: #ef5350; }
 .OVERWEIGHT .dl { color: #f0a020; }
 .HOLD .dl { color: #888; }
 .UNDERWEIGHT .dl { color: #ff9800; }
 .SELL .dl { color: #26a69a; }
 .dc { font-size: 13px; color: #888; margin-top: 2px; }
-.reason { margin: 0; line-height: 1.7; font-size: 15px; color: #bbb; flex: 1; }
+.reason { margin: 0; line-height: 1.7; font-size: 14px; color: #bbb; flex: 1; }
 
-.analyst-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
-.analyst-summary { font-size: 16px; line-height: 1.5; color: #bbb; }
-.debate { font-size: 16px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
+.analyst-row { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 12px; }
+.analyst-summary { font-size: 14px; line-height: 1.5; color: #bbb; }
+.debate { font-size: 14px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }
+.debate .debate-hdr { font-weight: 700; color: #ccc; font-size: 15px; margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid #444; }
+.debate .debate-hdr:first-child { margin-top: 0; }
+.debate .debate-round { font-weight: 600; color: #b8a0e0; font-size: 14px; margin: 2px 0 1px; }
+.debate .debate-side { font-weight: 600; color: #8bc4f0; display: inline-block; min-width: 3.2em; }
+.debate .debate-line { padding: 0; }
+/* Collapse item spacing and alignment — content aligns with title text */
+.diag-decision + .n-collapse .n-collapse-item__content-inner { padding: 0 16px 0 20px; }
+.n-collapse-item .n-collapse-item__header { padding: 6px 16px 6px 0; }
+.n-collapse-item__content-wrapper { padding: 0 !important; }
 
 /* ── Progress timeline ─────────────────── */
 .progress-timeline { display: flex; flex-direction: column; gap: 0; }
@@ -902,6 +939,9 @@ body { margin: 0; background: #101014; color: #ccc; }
 .light-mode .reason { color: #111; }
 .light-mode .analyst-summary { color: #111; }
 .light-mode .debate { color: #1a1a1a; }
+.light-mode .debate .debate-hdr { color: #222; border-bottom-color: #ccc; }
+.light-mode .debate .debate-round { color: #6b3fa0; }
+.light-mode .debate .debate-side { color: #1a6bb5; }
 .light-mode .phase-group { border-left: 1px solid #222; }
 .light-mode .phase-label { color: #333; font-weight: 700; }
 .light-mode .phase-node .node-dot { border: 2px solid #555; }

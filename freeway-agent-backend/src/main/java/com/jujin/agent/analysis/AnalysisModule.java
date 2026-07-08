@@ -215,7 +215,7 @@ public final class AnalysisModule implements ModuleEx {
                     } catch (Exception e) {
                         LOG.warn("[auto-diag] {}", e.getMessage());
                     }
-                }, minutesUntil(16, 0), 24 * 60, TimeUnit.MINUTES);
+                }, minutesUntil(17, 0), 24 * 60, TimeUnit.MINUTES);
             }
 
             @Override

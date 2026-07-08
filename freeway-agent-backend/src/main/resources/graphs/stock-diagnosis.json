@@ -310,6 +310,14 @@
       }
     },
     {
+      "id": "mode_gate_3",
+      "type": "exclusive",
+      "title": "计划后路由",
+      "meta": {
+        "phase": "dispatch"
+      }
+    },
+    {
       "id": "completeness",
       "type": "activity",
       "title": "信息完整性校验",
@@ -475,7 +483,7 @@
     },
     {
       "from": "mode_gate_1",
-      "to": "completeness",
+      "to": "plan",
       "title": "light",
       "when": "mode=='light'"
     },
@@ -503,7 +511,7 @@
     },
     {
       "from": "mode_gate_2",
-      "to": "completeness",
+      "to": "plan",
       "title": "medium",
       "when": "mode=='medium'"
     },
@@ -523,7 +531,17 @@
     },
     {
       "from": "trader",
-      "to": "risk_agg_0"
+      "to": "mode_gate_3"
+    },
+    {
+      "from": "mode_gate_3",
+      "to": "risk_agg_0",
+      "title": "full",
+      "when": "mode=='full'"
+    },
+    {
+      "from": "mode_gate_3",
+      "to": "completeness"
     },
     {
       "from": "risk_agg_0",
