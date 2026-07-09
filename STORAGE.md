@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> freeway-agent v0.0.7+ | 根目录: `~/.freeway-agent/`
+> freeway-agent v0.0.8+ | 根目录: `~/.freeway-agent/`
 
 ---
 
@@ -18,10 +18,10 @@
 │   ├── news/{code}.jsonl       # 新闻缓存 — 每股票一个JSONL
 │   ├── fundamentals/{code}.jsonl  # 基本面缓存 — 每股票一个JSONL
 │   ├── fundflow/{code}.jsonl   # 资金流缓存 — 每股票一个JSONL
-│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.7+)
-│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.7+)
+│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.8+)
+│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.8+)
 │   │
-│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.7+)
+│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.8+)
 │   │   ├── eastmoney_concept.jsonl   # 东方财富概念板块日快照
 │   │   ├── eastmoney_industry.jsonl  # 申万行业日排名
 │   │   └── fuyao_concept.jsonl       # 同花顺概念日快照
@@ -97,7 +97,7 @@
 
 ### 核心数据模型
 
-每股票一个 JSON 文件 `market/memory/{TICKER}.json`，包含完整诊断快照：
+每股票一个 JSON 文件 `diagnosis/memory/{TICKER}.json`，包含完整诊断快照：
 
 ```json
 {
@@ -149,7 +149,7 @@ Phase A (诊断完成时)                          Phase B (下次诊断/手动/
 |    -> reportsJson        |  --pending-->  |    用 pending.date 查收盘价     |
 | 2. 快照前次反思到         |                | 2. fetchCurrentPrice(今日)      |
 |    lastReflections       |                | 3. rawReturn = (now-then)/then |
-| 3. 写 market/memory/*.json|                | 4. benchmarkReturn             |
+| 3. 写 diagnosis/memory/*.json|                | 4. benchmarkReturn             |
 |    {pending: true}       |                |    - CN -> 沪深300(000300)     |
 | 4. 轮转: 超 maxEntries(50)|                |    - US -> SPY                 |
 |    的 resolved 条目被清理 |                |    - HK -> HSI                 |

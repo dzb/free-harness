@@ -25,7 +25,7 @@ public record DataSpec(
         REALTIME,
         /** Within 1 hour — stale after market session (FUND_FLOW). */
         INTRADAY,
-        /** Within 1 trading day (KLINE, SENTIMENT). */
+        /** Within 1 trading day (KLINE_DAILY, SENTIMENT). */
         DAILY,
         /** Within 7 days (NEWS, SIGNALS, INDUSTRY). */
         NEWS_CYCLE,

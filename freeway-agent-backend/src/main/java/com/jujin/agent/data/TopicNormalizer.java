@@ -71,7 +71,7 @@ public final class TopicNormalizer {
             "merged", maxCred, Instant.now(), code, content);
     }
 
-    // ── KLINE: merge by date, prefer highest credibility source ──
+    // ── KLINE_DAILY: merge by date, prefer highest credibility source ──
 
     private static DataItem mergeKline(List<DataItem> items) {
         int maxCred = items.stream().mapToInt(DataItem::credibility).max().orElse(0);
