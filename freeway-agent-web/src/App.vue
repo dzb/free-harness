@@ -608,7 +608,7 @@ function downloadMd() {
   URL.revokeObjectURL(a.href)
 }
 function roleLabel(role: string) { return ({ role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪', role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资' } as any)[role] || role }
-function topicLabel(t: string) { return ({ QUOTE: '行情', KLINE: 'K线', WEEKLY_KLINE: '周K', MONTHLY_KLINE: '月K', NEWS: '新闻', FINANCIALS: '财务', SENTIMENT: '情绪', FUND_FLOW: '资金', SIGNALS: '信号', INDUSTRY: '行业' } as any)[t] || t }
+function topicLabel(t: string) { return ({ QUOTE: '行情', KLINE_DAILY: 'K线', KLINE_WEEKLY: '周K', KLINE_MONTHLY: '月K', NEWS: '新闻', FINANCIALS: '财务', SENTIMENT: '情绪', FUND_FLOW: '资金', SIGNALS: '信号', INDUSTRY: '行业' } as any)[t] || t }
 
 // Format debate text — add spacing between rounds and sections
 function formatDebateHtml(text: string) {

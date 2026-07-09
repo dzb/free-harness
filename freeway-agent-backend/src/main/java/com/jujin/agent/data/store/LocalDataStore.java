@@ -187,7 +187,7 @@ public final class LocalDataStore {
 
     private List<DataItem> loadFromCache(DataSession session, DataTopic topic) {
         return switch (topic) {
-            case KLINE, WEEKLY_KLINE, MONTHLY_KLINE -> loadKline(session, topic);
+            case KLINE_DAILY, KLINE_WEEKLY, KLINE_MONTHLY -> loadKline(session, topic);
             case NEWS -> loadNews(session);
             case FINANCIALS -> loadFundamentals(session);
             case FUND_FLOW -> loadFundFlow(session);
@@ -199,12 +199,12 @@ public final class LocalDataStore {
     private List<DataItem> loadKline(DataSession session, DataTopic topic) {
         try {
             var period = switch (topic) {
-                case WEEKLY_KLINE -> KlineStore.Period.WEEKLY;
-                case MONTHLY_KLINE -> KlineStore.Period.MONTHLY;
+                case KLINE_WEEKLY -> KlineStore.Period.WEEKLY;
+                case KLINE_MONTHLY -> KlineStore.Period.MONTHLY;
                 default -> KlineStore.Period.DAILY;
             };
-            int days = topic == DataTopic.WEEKLY_KLINE ? 500
-                : topic == DataTopic.MONTHLY_KLINE ? 2000 : 250;
+            int days = topic == DataTopic.KLINE_WEEKLY ? 500
+                : topic == DataTopic.KLINE_MONTHLY ? 2000 : 250;
 
             // Adjust asOfDate to last trading day (handle weekends/holidays)
             var rawRef = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();

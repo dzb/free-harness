@@ -163,7 +163,7 @@ public final class DataService {
             }
         }
         // US/HK → DataFeed 适配器
-        dataFeed.collect(DataTopic.KLINE, code, market);
+        dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
         return 0;
     }
 }

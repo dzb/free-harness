@@ -31,7 +31,7 @@ public record DataSpec(
         NEWS_CYCLE,
         /** Within 30 days (FINANCIALS). */
         FUNDAMENTAL,
-        /** Within 90 days — archival data (WEEKLY_KLINE, MONTHLY_KLINE). */
+        /** Within 90 days — archival data (KLINE_WEEKLY, KLINE_MONTHLY). */
         STABLE
     }
 

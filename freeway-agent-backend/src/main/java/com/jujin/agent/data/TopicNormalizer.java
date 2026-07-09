@@ -22,7 +22,7 @@ public final class TopicNormalizer {
         return switch (topic) {
             case NEWS -> normalizeNews(items);
             case QUOTE -> mergeFirst(items);
-            case KLINE, WEEKLY_KLINE, MONTHLY_KLINE -> mergeKline(items);
+            case KLINE_DAILY, KLINE_WEEKLY, KLINE_MONTHLY -> mergeKline(items);
             case SENTIMENT -> mergeText(items, "情绪分析");
             case FINANCIALS, FUND_FLOW, SIGNALS -> mergeFirst(items);
             case INDUSTRY -> mergeFirst(items);
@@ -90,7 +90,7 @@ public final class TopicNormalizer {
                 merged.putIfAbsent(dateKey, line);
             }
         }
-        if (merged.isEmpty()) return empty(DataTopic.KLINE);
+        if (merged.isEmpty()) return empty(DataTopic.KLINE_DAILY);
         var sb = new StringBuilder("日K线 (" + merged.size() + " 条, 多源合并):\n");
         for (var line : merged.values())
             sb.append(line).append("\n");

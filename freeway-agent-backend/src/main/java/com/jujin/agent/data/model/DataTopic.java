@@ -5,9 +5,9 @@ package com.jujin.agent.data.model;
  */
 public enum DataTopic {
     QUOTE,         // Real-time price snapshot
-    KLINE,         // Daily OHLCV bars
-    WEEKLY_KLINE,  // Weekly OHLCV bars
-    MONTHLY_KLINE, // Monthly OHLCV bars
+    KLINE_DAILY,         // Daily OHLCV bars
+    KLINE_WEEKLY,  // Weekly OHLCV bars
+    KLINE_MONTHLY, // Monthly OHLCV bars
     NEWS,          // Financial news articles
     FINANCIALS,    // Financial statements + key metrics
     SENTIMENT,     // Social/community sentiment

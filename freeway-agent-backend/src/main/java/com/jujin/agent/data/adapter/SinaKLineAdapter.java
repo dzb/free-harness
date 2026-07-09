@@ -33,7 +33,7 @@ public final class SinaKLineAdapter implements SourceAdapter {
     }
 
     @Override public String name() { return "sina-kline"; }
-    @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE, DataTopic.WEEKLY_KLINE, DataTopic.MONTHLY_KLINE); }
+    @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE_DAILY, DataTopic.KLINE_WEEKLY, DataTopic.KLINE_MONTHLY); }
     @Override public Set<Market> markets() { return Set.of(Market.US); }
 
     @Override
@@ -46,17 +46,17 @@ public final class SinaKLineAdapter implements SourceAdapter {
             catch (Exception e) { LOG.warn("Failed to persist US K-line for {}: {}", code, e.getMessage()); }
         }
         return switch (topic) {
-            case KLINE -> {
+            case KLINE_DAILY -> {
                 var content = DataUtils.formatKlineBars(daily, "日K线", "Sina Finance", 60);
                 yield List.of(new DataItem(DataCategory.MARKET, "kline", "sina", 6,
                     Instant.now(), code, content));
             }
-            case WEEKLY_KLINE, MONTHLY_KLINE -> {
-                var aggregated = aggregate(daily, topic == DataTopic.WEEKLY_KLINE);
-                String label = topic == DataTopic.WEEKLY_KLINE ? "周线" : "月线";
+            case KLINE_WEEKLY, KLINE_MONTHLY -> {
+                var aggregated = aggregate(daily, topic == DataTopic.KLINE_WEEKLY);
+                String label = topic == DataTopic.KLINE_WEEKLY ? "周线" : "月线";
                 var content = DataUtils.formatKlineBars(aggregated, label, "Sina Finance", 60);
                 yield List.of(new DataItem(DataCategory.MARKET,
-                    topic == DataTopic.WEEKLY_KLINE ? "weekly-kline" : "monthly-kline",
+                    topic == DataTopic.KLINE_WEEKLY ? "weekly-kline" : "monthly-kline",
                     "sina", 6, Instant.now(), code, content));
             }
             default -> List.of();

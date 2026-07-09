@@ -30,7 +30,7 @@ public final class YahooKLineAdapter implements SourceAdapter {
     }
 
     @Override public String name() { return "yahoo-kline"; }
-    @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE); }
+    @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE_DAILY); }
     @Override public Set<Market> markets() { return Set.of(Market.HK); }
 
     @Override

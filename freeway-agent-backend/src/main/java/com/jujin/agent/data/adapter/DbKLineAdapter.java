@@ -28,7 +28,7 @@ public final class DbKLineAdapter implements SourceAdapter {
     DbKLineAdapter() { this.repo = null; }
 
     @Override public String name() { return "db-kline"; }
-    @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE); }
+    @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE_DAILY); }
     @Override public Set<Market> markets() { return Set.of(Market.CN); }
 
     @Override
