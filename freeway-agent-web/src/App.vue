@@ -15,8 +15,8 @@
             </NTabs>
             <span class="hdr-health" v-if="healthTopics.length">
               <span v-for="t in healthTopics" :key="t.topic" class="health-dot"
-                :class="{ ok: t.ok, fail: !t.ok }"
-                :title="topicLabel(t.topic) + (t.ok ? ' ✓' : ' ✗')"></span>
+                :class="{ ok: t.ok === true, warn: t.ok === null, fail: t.ok === false }"
+                :title="topicLabel(t.topic) + (t.ok === true ? ' ✓' : t.ok === null ? ' ⚠ no data' : ' ✗ ' + (t.err||''))"></span>
             </span>
           </div>
           <NSpace align="center" :size="8">
@@ -751,7 +751,13 @@ async function fetchHealth() {
     const data = await r.json()
     healthTopics.value = Object.entries(data.topics || {})
       .filter(([k,_]) => k !== 'empty')
-      .map(([k,v]) => ({ topic: k, ok: !!v }))
+      .map(([k,v]) => {
+        if (typeof v === 'boolean') return { topic: k, ok: v }
+        if (v.registered === false) return { topic: k, ok: false, err: 'no adapter' }
+        if (v.error) return { topic: k, ok: false, err: v.error }
+        if (v.available) return { topic: k, ok: true }
+        return { topic: k, ok: null, err: 'no data' }
+      })
     healthError.value = ''
   } catch (e: any) { healthError.value = e.message || 'unreachable' }
 }
@@ -810,6 +816,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 .hdr-health { display: inline-flex; align-items: center; gap: 6px; margin-left: 24px; }
 .health-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; flex-shrink: 0; }
 .health-dot.ok { background: #18a058; }
+.health-dot.warn { background: #d4a017; }
 .health-dot.fail { background: #d03050; }
 .health-item { display: inline-flex; align-items: center; font-size: 10px; margin: 0 3px; }
 .health-item.ok { color: #18a058; }
@@ -924,6 +931,7 @@ body { margin: 0; background: #101014; color: #ccc; }
 
 /* ── Light mode overrides (warm amber palette) ────────── */
 .light-mode .health-dot.fail { background: #C03020; }
+.light-mode .health-dot.warn { background: #B8960F; }
 .light-mode .health-dot.ok { background: #3A8D34; }
 .light-mode .main-grid { height: 100%; }
 .light-mode .notif-item { background: #FFF8F2; border: 2px solid #222; color: #111; font-weight: 500; }

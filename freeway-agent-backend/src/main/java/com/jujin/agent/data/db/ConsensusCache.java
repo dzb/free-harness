@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,7 +23,7 @@ import java.util.List;
  * <p>Files: {@code ~/.freeway-agent/market/consensus/{code}.jsonl}
  * <br>Each line: {"date":"2026-07-05","fiscalYear":"2026","analystCount":12,"eps":2.5,"pe":20.0,"peg":1.2}
  */
-public final class ConsensusCache {
+public final class ConsensusCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(ConsensusCache.class);
 
@@ -39,22 +38,17 @@ public final class ConsensusCache {
     /** Append consensus estimates for a stock. */
     public void append(String code, LocalDate fetchDate, List<ConsensusRecord> records) {
         if (records == null || records.isEmpty()) return;
-        try {
-            var sb = new StringBuilder();
-            for (var r : records) {
-                sb.append("{\"date\":\"").append(fetchDate)
-                  .append("\",\"fiscalYear\":\"").append(escape(r.fiscalYear()))
-                  .append("\",\"analystCount\":").append(r.analystCount())
-                  .append(",\"eps\":").append(r.eps() != null ? r.eps() : "null")
-                  .append(",\"pe\":").append(r.pe() != null ? r.pe() : "null")
-                  .append(",\"peg\":").append(r.peg() != null ? r.peg() : "null")
-                  .append("}\n");
-            }
-            Files.writeString(file(code), sb.toString(),
-                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        } catch (IOException e) {
-            LOG.warn("ConsensusCache append failed for {}: {}", code, e.getMessage());
+        var sb = new StringBuilder();
+        for (var r : records) {
+            sb.append("{\"date\":\"").append(fetchDate)
+              .append("\",\"fiscalYear\":\"").append(escape(r.fiscalYear()))
+              .append("\",\"analystCount\":").append(r.analystCount())
+              .append(",\"eps\":").append(r.eps() != null ? r.eps() : "null")
+              .append(",\"pe\":").append(r.pe() != null ? r.pe() : "null")
+              .append(",\"peg\":").append(r.peg() != null ? r.peg() : "null")
+              .append("}\n");
         }
+        appendAsync(file(code), sb.toString());
     }
 
     /** Query consensus history as-of a date. Returns formatted strings. */

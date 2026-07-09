@@ -97,5 +97,6 @@ public final class NewsAnalyst extends PreSearchAnalyst {
         """.formatted(label);
     }
 
-    @Override protected String failMessage() { return "新闻分析暂不可用(重试后仍失败)"; }
+    @Override protected int maxAttempts() { return 2; }
+    @Override protected String failMessage() { return "新闻分析暂不可用"; }
 }

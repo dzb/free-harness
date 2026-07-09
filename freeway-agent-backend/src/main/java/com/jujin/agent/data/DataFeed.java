@@ -8,27 +8,112 @@ import com.jujin.agent.data.spi.SourceAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.time.LocalDate;
 
 /**
  * Multi-source data feed backed by contributed {@link SourceAdapter}s.
  *
- * <p>Contribution order = fallback order: first adapter for a
- * topic/market is primary; empty results or exceptions fall through.
+ * <p>Features:
+ * <ul>
+ *   <li><b>Parallel collect</b> — runs ALL matching adapters concurrently, merges by credibility</li>
+ *   <li><b>Failover chain</b> — {@link #fetch} tries adapters in priority order, returns first hit</li>
+ *   <li><b>Health-aware routing</b> — adapters with consecutive failures are auto-disabled;
+ *       periodically re-enabled for recovery checks</li>
+ * </ul>
  */
 public final class DataFeed {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataFeed.class);
 
+    /** Consecutive failures before an adapter is auto-disabled. */
+    private static final int FAILURE_THRESHOLD = 3;
+
+    /** How often to re-enable disabled adapters for a recovery probe. */
+    private static final Duration RECOVERY_INTERVAL = Duration.ofMinutes(5);
+
     private final List<SourceAdapter> adapters;
+    /** Adapter names disabled by health tracker. */
+    private final Set<String> disabled = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, FailureRecord> failures = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService recoveryScheduler;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public DataFeed(List<SourceAdapter> adapters) {
         this.adapters = List.copyOf(adapters);
+        this.recoveryScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            var t = new Thread(r, "datafeed-recovery");
+            t.setDaemon(true);
+            return t;
+        });
+        this.recoveryScheduler.scheduleAtFixedRate(
+            this::recoverAdapters, 1, RECOVERY_INTERVAL.toMinutes(), TimeUnit.MINUTES);
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Health-aware adapter routing
+    // ═══════════════════════════════════════════════════════════════
+
+    private record FailureRecord(int count, Instant lastFailure) {}
+
+    /** Called after each adapter failure. Disables adapter if threshold exceeded. */
+    void recordFailure(SourceAdapter adapter) {
+        String name = adapter.name();
+        FailureRecord rec = failures.merge(name,
+            new FailureRecord(1, Instant.now()),
+            (old, __) -> new FailureRecord(old.count() + 1, Instant.now()));
+        if (rec.count() >= FAILURE_THRESHOLD && !disabled.contains(name)) {
+            disabled.add(name);
+            LOG.warn("Adapter [{}] disabled after {} consecutive failures (last: {})",
+                name, rec.count(), rec.lastFailure());
+        }
+    }
+
+    /** Called after each successful adapter fetch. Resets failure count. */
+    void recordSuccess(SourceAdapter adapter) {
+        String name = adapter.name();
+        FailureRecord prev = failures.remove(name);
+        if (prev != null) {
+            LOG.info("Adapter [{}] recovered after {} failures", name, prev.count());
+        }
+    }
+
+    /** Periodically re-enable disabled adapters to probe recovery. */
+    void recoverAdapters() {
+        for (var a : adapters) {
+            if (disabled.contains(a.name())) {
+                disabled.remove(a.name());
+                LOG.info("Adapter [{}] re-enabled for recovery probe", a.name());
+            }
+        }
+    }
+
+    /** Get a snapshot of adapter health for diagnostics. */
+    public Map<String, Object> adapterHealth() {
+        var result = new LinkedHashMap<String, Object>();
+        for (var a : adapters) {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("enabled", !disabled.contains(a.name()));
+            m.put("topics", a.topics().stream().map(Enum::name).toList());
+            m.put("markets", a.markets().stream().map(Enum::name).toList());
+            FailureRecord rec = failures.get(a.name());
+            if (rec != null) {
+                m.put("failures", rec.count());
+                m.put("lastFailure", rec.lastFailure().toString());
+            } else {
+                m.put("failures", 0);
+            }
+            result.put(a.name(), m);
+        }
+        return result;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Data collection
+    // ═══════════════════════════════════════════════════════════════
 
     /** Collect live data — same as collect(topic, code, market, null). */
     public DataItem collect(DataTopic topic, String code, Market market) {
@@ -36,51 +121,64 @@ public final class DataFeed {
     }
 
     /**
-     * Collect from ALL matching adapters in parallel, then normalize into a single DataItem.
-     * This is the primary data acquisition method — analysis layer sees 1 DataItem per topic.
+     * Collect from ALL matching (enabled) adapters in parallel, merging by credibility.
+     * If an adapter fails, it is recorded and skipped — other adapters still contribute.
      */
     public DataItem collect(DataTopic topic, String code, Market market, LocalDate asOfDate) {
         var candidates = adapters.stream()
-            .filter(a -> a.isEnabled() && a.topics().contains(topic) && a.markets().contains(market))
+            .filter(a -> !disabled.contains(a.name()) && a.topics().contains(topic) && a.markets().contains(market))
             .toList();
         if (candidates.isEmpty()) return TopicNormalizer.normalize(topic, List.of());
 
-        // Parallel fetch from all adapters
         var allItems = new ArrayList<DataItem>();
         try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
             var futures = new ArrayList<java.util.concurrent.Future<List<DataItem>>>();
             for (var a : candidates) {
                 futures.add(exec.submit(() -> {
-                    try { return a.fetch(topic, code, market, asOfDate); }
-                    catch (Exception e) { return List.<DataItem>of(); }
+                    try {
+                        var items = a.fetch(topic, code, market, asOfDate);
+                        recordSuccess(a);
+                        return items;
+                    } catch (Exception e) {
+                        recordFailure(a);
+                        LOG.warn("{} failed for {}@{}: {}", a.name(), code, market, e.getMessage());
+                        return List.<DataItem>of();
+                    }
                 }));
             }
             for (var f : futures) {
                 try { allItems.addAll(f.get(30, TimeUnit.SECONDS)); }
-                catch (Exception e) { LOG.warn("Adapter timeout for {}: {}", topic, e.getMessage()); }
+                catch (Exception e) { /* handled per-adapter above */ }
             }
         }
         return TopicNormalizer.normalize(topic, allItems);
     }
 
-    /** Fetch from adapters — returns first non-empty result (failover chain). */
+    /**
+     * Fetch from adapters — returns first non-empty result (failover chain).
+     * Skips disabled adapters automatically.
+     */
     public List<DataItem> fetch(DataTopic topic, String code, Market market) {
         List<String> errors = new ArrayList<>();
         for (var a : adapters) {
-            if (!a.isEnabled() || !a.topics().contains(topic) || !a.markets().contains(market))
+            if (disabled.contains(a.name()) || !a.topics().contains(topic) || !a.markets().contains(market))
                 continue;
             try {
                 var items = a.fetch(topic, code, market);
                 if (!items.isEmpty()) {
+                    recordSuccess(a);
                     LOG.debug("{} → {} items for {}@{}", a.name(), items.size(), code, market);
                     return items;
                 }
             } catch (Exception e) {
+                recordFailure(a);
                 errors.add(a.name() + ": " + e.getMessage());
                 LOG.warn("{} failed for {}@{}: {}", a.name(), code, market, e.getMessage());
             }
         }
-        if (!errors.isEmpty()) LOG.warn("All adapters failed for {}@{}: {}", code, market, errors);
+        if (!errors.isEmpty()) {
+            LOG.warn("All adapters failed for {}@{}: {}", code, market, errors);
+        }
         return List.of();
     }
 
@@ -97,11 +195,47 @@ public final class DataFeed {
         return result;
     }
 
-    public Map<DataTopic, Boolean> healthCheck() {
-        var result = new LinkedHashMap<DataTopic, Boolean>();
+    // ═══════════════════════════════════════════════════════════════
+    // Health check
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * Health check — two-tier:
+     * <ol>
+     *   <li>Is at least one (enabled) adapter registered for this topic?</li>
+     *   <li>Did the probe fetch return data?</li>
+     * </ol>
+     */
+    public Map<String, Object> healthCheck() {
+        var result = new LinkedHashMap<String, Object>();
         for (var topic : DataTopic.values()) {
-            try { result.put(topic, !fetch(topic, "600519", Market.CN).isEmpty()); }
-            catch (Exception e) { result.put(topic, false); }
+            String t = topic.name();
+            var enabled = adapters.stream()
+                .anyMatch(a -> !disabled.contains(a.name()) && a.topics().contains(topic));
+            var registered = adapters.stream()
+                .anyMatch(a -> a.topics().contains(topic));
+
+            if (!registered) {
+                result.put(t, Map.of("registered", false));
+                continue;
+            }
+            if (!enabled) {
+                result.put(t, Map.of("registered", true, "available", false,
+                    "error", "all adapters disabled after failures, awaiting recovery"));
+                continue;
+            }
+
+            try {
+                var items = fetch(topic, "600519", Market.CN);
+                if (!items.isEmpty()) {
+                    result.put(t, Map.of("registered", true, "available", true));
+                } else {
+                    result.put(t, Map.of("registered", true, "available", false));
+                }
+            } catch (Exception e) {
+                LOG.warn("Health probe failed for {}: {}", t, e.getMessage());
+                result.put(t, Map.of("registered", true, "available", false, "error", e.getMessage()));
+            }
         }
         return result;
     }

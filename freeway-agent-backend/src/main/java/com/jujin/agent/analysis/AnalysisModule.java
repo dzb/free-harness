@@ -203,12 +203,12 @@ public final class AnalysisModule implements ModuleEx {
                 exec.scheduleAtFixedRate(() -> {
                     try {
                         var g = c.get(AnalyseGraph.class);
-                        var store = c.get(DiagnosisStore.class);
+                        var store = c.get(DiagnosisStoreV2.class);
                         var stocks = c.get(WatchlistStore.class).load(Market.CN);
                         for (String code : stocks) {
                             try {
                                 var result = g.diagnoseLight(code, Market.CN);
-                                store.save(result, Market.CN);
+                                store.save(result, Market.CN, "value");
                             } catch (Exception ignored) {
                             }
                         }

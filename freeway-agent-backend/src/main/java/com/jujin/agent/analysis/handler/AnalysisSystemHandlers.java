@@ -84,13 +84,15 @@ public final class AnalysisSystemHandlers {
         private final DataFeed dataFeed;
         public DataFeedInfo(@Inject DataFeed dataFeed) { this.dataFeed = dataFeed; }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if ("adapters".equals(queryParam(ctx, "detail"))) {
+                ctx.sendJson(200, dataFeed.adapterHealth());
+                return;
+            }
             var health = dataFeed.healthCheck();
-            var topics = new LinkedHashMap<String, Object>();
-            health.forEach((t, ok) -> topics.put(t.name(), ok));
             var info = new LinkedHashMap<String, Object>();
             info.put("markets", List.of("CN","US","HK"));
-            info.put("adapterCount", topics.size());
-            info.put("topics", topics);
+            info.put("adapterCount", health.size());
+            info.put("topics", health);
             ctx.sendJson(200, info);
         }
     }

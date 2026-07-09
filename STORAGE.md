@@ -26,13 +26,14 @@
 │   │   ├── eastmoney_industry.jsonl  # 申万行业日排名
 │   │   └── fuyao_concept.jsonl       # 同花顺概念日快照
 │   │
-│   ├── memory/{code}_{investStyle}.json  # 反思记忆 — 每股票每风格一个JSON
 │   ├── watchlist/{market}.json # 自选列表 — 每市场一个JSON
-│   ├── stocks.jsonl            # 股票名索引 (全量A股~6000只)
-│   └── checkpoint/{code}_{market}.json  # 诊断检查点 (完成后自动清除)
+│   └── stocks.jsonl            # 股票名索引 (全量A股~6000只)
 │
-├── analysis/
-│   └── history.jsonl           # 诊断历史 — 单文件JSONL追加
+├── diagnosis/                  # 诊断系统数据
+│   ├── history/{M}_{CODE}.jsonl    # 诊断历史 — 每股票一个JSONL追加
+│   ├── index/{M}_{STYLE}.jsonl     # 风格索引 — 按投资风格组织，方便跨股票查询
+│   ├── memory/{code}_{investStyle}.json  # 反思记忆 — 每股票每风格一个JSON
+│   └── checkpoint/{code}_{market}.json  # 诊断检查点 (诊断中断恢复用，24h 自动清理)
 │
 ├── portfolio.json              # 虚拟持仓
 ├── alerts.json                 # 价格预警
@@ -46,7 +47,7 @@
 | 规则 | 模式 | 示例 |
 |---|---|---|
 | **行情/K线** | `market/kline/{MARKET}/{TICKER}.bin` | `market/kline/CN/600519.bin` |
-| **反思记忆** | `market/memory/{TICKER}_{INVESTSTYLE}.json` | `market/memory/600519_value.json` |
+| **反思记忆** | `diagnosis/memory/{TICKER}_{INVESTSTYLE}.json` | `diagnosis/memory/600519_value.json` |
 | **新闻缓存** | `market/news/{TICKER}.jsonl` | `market/news/600519.jsonl` |
 | **资金流缓存** | `market/fundflow/{TICKER}.jsonl` | `market/fundflow/600519.jsonl` |
 | **基本面缓存** | `market/fundamentals/{TICKER}.jsonl` | `market/fundamentals/600519.jsonl` |
@@ -55,8 +56,9 @@
 | **板块时序** | `market/sectors/{source}_{type}.jsonl` | `market/sectors/eastmoney_concept.jsonl` |
 | **自选列表** | `market/watchlist/{market_lower}.json` | `market/watchlist/cn.json` |
 | **股票名索引** | `market/stocks.jsonl` | `StockInfoIndex` 管理。全量A股(~6000只)，JSONL缓存，首次自动拉取 |
-| **诊断检查点** | `market/checkpoint/{code}_{market}.json` | 诊断中断后可从此恢复，完成后自动清除 |
-| **诊断历史** | `analysis/history.jsonl` | 单文件追加 |
+| **诊断检查点** | `diagnosis/checkpoint/{code}_{market}.json` | 诊断中断后可从此恢复，24h 自动清理 |
+| **诊断历史** | `diagnosis/history/{MARKET}_{CODE}.jsonl` | `diagnosis/history/CN_600519.jsonl` — 每股票独立文件，按时间追加 |
+| **风格索引** | `diagnosis/index/{MARKET}_{STYLE}.jsonl` | `diagnosis/index/CN_value.jsonl` — 按投资风格组织，含 `code` + `date` + `decision` |
 | **持仓** | `portfolio.json` | 根目录单例 |
 | **预警** | `alerts.json` | 根目录单例 |
 | **配置** | `config.json` | 根目录单例 |
@@ -75,14 +77,15 @@
 | 数据类型 | 加载时机 | 缓存策略 | 查找复杂度 |
 |---|---|---|---|
 | K-line `.bin` | 首次查询时 `ByteBuffer.allocate()` + `FileChannel.read()` | 用后即弃（OS page cache 自动缓存；避免 Windows `MappedByteBuffer` 文件锁） | 二分搜索 O(log n) |
-| 记忆 `.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
+| 记忆 `diagnosis/memory/*.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
 | 自选 `.json` | `WatchlistStore` 构造时加载 | 内存常驻 | O(1) |
-| 诊断 `analysis/history.jsonl` | 每次查询时 `Files.readAllLines()` | 用后即弃（<1000行，全量读也无感） | O(n) 线性扫描 |
+| 诊断历史 `diagnosis/history/` | 按股票查询时 `Files.readAllLines()` | 用后即弃（单文件通常 <100行） | O(n) 扫描单文件 |
+| 风格索引 `diagnosis/index/` | `loadByStyle()` 时 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
 | 持仓/预警/配置 `.json` | 构造时加载到内存 | 内存常驻 + 写时同步落盘 | O(1) |
 | 缓存 `.jsonl` (news/fundamentals/fundflow/consensus/announcements) | 按 asOfDate 查询时逐行扫描 | 用后即弃 | O(n) 线性扫描 |
 | 板块 `.jsonl` (sectors) | 按需查询 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
 | 股票索引 `stocks.jsonl` | `StockInfoIndex` 首次查询时批量拉取并缓存 | 内存常驻 + JSONL 持久化 | O(1) HashMap |
-| 检查点 `.json` | `DiagnosisCheckpoint` 按需读写 | 用后即弃（完成后自动清除） | O(1) 直接路径 |
+| 检查点 `diagnosis/checkpoint/*.json` | `DiagnosisCheckpoint` 按需读写 | 用后即弃（24h 自动清理） | O(1) 直接路径 |
 
 ---
 

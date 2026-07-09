@@ -52,6 +52,8 @@ public final class StockInfoIndex {
     private final List<CoreEntry> entries = new CopyOnWriteArrayList<>();
     /** code → "fullPinyin|initials"  如 "guizhoumaotai|gzmt"。 */
     private final ConcurrentHashMap<String, String> pinyinCache = new ConcurrentHashMap<>();
+    /** 防止 API 失败后反复重试。 */
+    private volatile boolean fetchAttempted;
 
     private final Path cacheFile;
 
@@ -74,6 +76,7 @@ public final class StockInfoIndex {
     /** 确保索引已加载（幂等）。 */
     public void ensureLoaded() {
         if (!entries.isEmpty()) return;
+        if (fetchAttempted) return; // API already failed this session, don't retry
         if (Files.exists(cacheFile)) {
             loadStocksJsonl();
         } else {
@@ -84,6 +87,9 @@ public final class StockInfoIndex {
                 TickerResolver.cache(e.name, e.code);
                 pinyinCache.put(e.code, toPinyin(e.name));
             }
+        } else {
+            fetchAttempted = true;
+            LOG.warn("Stock index is empty — search disabled until next restart");
         }
         LOG.info("StockInfoIndex loaded: {} stocks", entries.size());
     }

@@ -100,5 +100,6 @@ public final class PolicyAnalyst extends BaseAnalyst {
         """;
     }
 
-    @Override protected String failMessage() { return "政策分析暂不可用(重试后仍失败)"; }
+    @Override protected int maxAttempts() { return 2; }
+    @Override protected String failMessage() { return "政策分析暂不可用"; }
 }

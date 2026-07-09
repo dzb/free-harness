@@ -127,5 +127,6 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
         """.formatted(label, currency);
     }
 
-    @Override protected String failMessage() { return "基本面分析失败(重试后仍失败)"; }
+    @Override protected int maxAttempts() { return 3; }
+    @Override protected String failMessage() { return "基本面分析暂不可用"; }
 }

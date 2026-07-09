@@ -29,14 +29,14 @@ public final class FuyaoClient {
 
     private static final String CONCEPT_API =
         "https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/stock_concept_list";
-    private static final String INDUSTRY_API =
-        "https://basic.10jqka.com.cn/fuyao/f10_stock_index/industry/v1/stock_industry";
     private static final Logger LOG = LoggerFactory.getLogger(FuyaoClient.class);
 
     private final HttpClient http;
 
     public FuyaoClient() {
-        this.http = DataUtils.HTTP;
+        this.http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
     }
 
     /** A concept sector tag from 同花顺 classification. */
@@ -60,15 +60,11 @@ public final class FuyaoClient {
 
     /**
      * Fetch industry sector info for a stock.
-     *
-     * @param code A-share stock code
-     * @return industry info, null if not found
+     * Note: Fuyao industry API (10jqka) is deprecated as of 2026-07 — returns 404.
+     * Falls back to null; industry data sourced from East Money instead.
      */
-    public IndustrySector fetchIndustry(String code) throws IOException, InterruptedException {
-        String marketId = resolveMarketId(code);
-        String url = INDUSTRY_API + "?market_id=" + marketId
-            + "&code=" + code + "&locale=zh_CN";
-        return parseIndustry(fetchJson(url));
+    public IndustrySector fetchIndustry(String code) {
+        return null;
     }
 
     // ── HTTP ─────────────────────────────────────────────────
@@ -95,8 +91,20 @@ public final class FuyaoClient {
         var results = new ArrayList<ConceptTag>();
         if (root == null) return results;
         try {
-            // Try common response structures
-            // 1. Direct data.stock_concept_list array
+            // New format: {"status_code": 0, "data": [{name, concept_id, ...}, ...]}
+            JsonArray dataArr = root.getArray("data");
+            if (dataArr != null) {
+                for (int i = 0; i < dataArr.size(); i++) {
+                    var item = dataArr.getObject(i);
+                    if (item == null) continue;
+                    results.add(new ConceptTag(
+                        item.getString("name"),
+                        String.valueOf(item.getInt("concept_id"))
+                    ));
+                }
+                if (!results.isEmpty()) return results;
+            }
+            // Legacy format: data.stock_concept_list or root.stock_concept_list
             JsonObject data = root.getObject("data");
             if (data != null) {
                 JsonArray list = data.getArray("stock_concept_list");
@@ -112,7 +120,6 @@ public final class FuyaoClient {
                     if (!results.isEmpty()) return results;
                 }
             }
-            // 2. Direct stock_concept_list at root
             JsonArray direct = root.getArray("stock_concept_list");
             if (direct != null) {
                 for (int i = 0; i < direct.size(); i++) {
@@ -128,25 +135,6 @@ public final class FuyaoClient {
             LOG.warn("Failed to parse Fuyao concepts: {}", e.getMessage());
         }
         return results;
-    }
-
-    private IndustrySector parseIndustry(JsonObject root) {
-        if (root == null) return null;
-        try {
-            JsonObject data = root.getObject("data");
-            if (data == null) return null;
-            JsonObject ind = data.getObject("stock_industry");
-            if (ind == null) ind = data.getObject("industry");
-            if (ind != null) {
-                return new IndustrySector(
-                    ind.getString("industry_name"),
-                    ind.getString("industry_code")
-                );
-            }
-        } catch (Exception e) {
-            LOG.warn("Failed to parse Fuyao industry: {}", e.getMessage());
-        }
-        return null;
     }
 
     // ── Formatting ───────────────────────────────────────────

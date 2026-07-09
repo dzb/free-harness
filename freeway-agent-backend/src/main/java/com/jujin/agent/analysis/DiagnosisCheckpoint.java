@@ -9,6 +9,9 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -17,13 +20,43 @@ import java.util.Set;
  * Saves/resumes FlowContext state so interrupted diagnoses can continue
  * from the last completed node instead of restarting.
  *
- * <p>Checkpoint file: {@code market/checkpoint/{code}_{market}.json}
+ * <p>Checkpoint file: {@code diagnosis/checkpoint/{code}_{market}.json}
  */
 final class DiagnosisCheckpoint {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisCheckpoint.class);
     private static final Path DIR = Path.of(System.getProperty("user.home"),
+        ".freeway-agent", "diagnosis", "checkpoint");
+    private static final Path OLD_DIR = Path.of(System.getProperty("user.home"),
         ".freeway-agent", "market", "checkpoint");
+
+    /** Max age for checkpoint files — older files are considered abandoned. */
+    private static final Duration MAX_AGE = Duration.ofHours(24);
+
+    static {
+        migrateFromOldLocation();
+        cleanupStale();
+    }
+
+    /** One-time migration from old market/checkpoint to diagnosis/checkpoint. */
+    private static void migrateFromOldLocation() {
+        if (!Files.exists(OLD_DIR)) return;
+        if (Files.exists(DIR)) {
+            // New location already exists; old can be cleaned up
+            try (var files = Files.list(OLD_DIR)) {
+                files.forEach(f -> { try { Files.delete(f); } catch (IOException ignored) {} });
+            } catch (IOException ignored) {}
+            try { Files.delete(OLD_DIR); } catch (IOException ignored) {}
+            return;
+        }
+        try {
+            Files.createDirectories(DIR.getParent());
+            Files.move(OLD_DIR, DIR);
+            LOG.info("Migrated checkpoints: {} → {}", OLD_DIR, DIR);
+        } catch (IOException e) {
+            LOG.warn("Checkpoint migration failed: {}", e.getMessage());
+        }
+    }
 
     private DiagnosisCheckpoint() {}
 
@@ -150,5 +183,27 @@ final class DiagnosisCheckpoint {
 
     private static Path file(String code, Market market) {
         return DIR.resolve(code + "_" + market.name() + ".json");
+    }
+
+    /**
+     * Remove checkpoint files older than MAX_AGE.
+     * Called once at class load to clean up abandoned checkpoints from crashed diagnoses.
+     */
+    static void cleanupStale() {
+        if (!Files.exists(DIR)) return;
+        Instant cutoff = Instant.now().minus(MAX_AGE);
+        try (var files = Files.list(DIR)) {
+            for (Path f : (Iterable<Path>) files::iterator) {
+                try {
+                    FileTime lastMod = Files.getLastModifiedTime(f);
+                    if (lastMod.toInstant().isBefore(cutoff)) {
+                        Files.delete(f);
+                        LOG.info("Cleaned stale checkpoint: {} (age {})",
+                            f.getFileName(),
+                            Duration.between(lastMod.toInstant(), Instant.now()).toHours() + "h");
+                    }
+                } catch (IOException ignored) {}
+            }
+        } catch (IOException ignored) {}
     }
 }

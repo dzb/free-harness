@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  * <p>Subclasses should call {@link #appendAsync(Path, String)} instead of
  * directly writing to files.
  */
-abstract class JsonlCacheBase {
+public abstract class JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonlCacheBase.class);
 

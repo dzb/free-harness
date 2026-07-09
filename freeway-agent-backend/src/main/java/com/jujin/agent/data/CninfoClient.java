@@ -30,7 +30,7 @@ import java.util.List;
 public final class CninfoClient {
 
     private static final String QUERY_URL =
-        "https://www.cninfo.com.cn/new/hisAnnouncement/query";
+        "https://www.cninfo.com.cn/new/fulltextSearch/full";
     private static final String PDF_BASE =
         "https://static.cninfo.com.cn/";
     private static final Logger LOG = LoggerFactory.getLogger(CninfoClient.class);
@@ -61,23 +61,9 @@ public final class CninfoClient {
      * @return list of announcements, newest first
      */
     public List<Announcement> fetch(String code, int limit) throws IOException, InterruptedException {
-        String plate = code.startsWith("6") ? "sse" : "szse";
-        String column = plate;
-
-        String body = "pageNum=1"
-            + "&pageSize=" + limit
-            + "&column=" + column
-            + "&tabName=fulltext"
-            + "&plate=" + plate
-            + "&stock=" + URLEncoder.encode(code, StandardCharsets.UTF_8)
-            + "&searchkey="
-            + "&secid="
-            + "&category="
-            + "&trade="
-            + "&seDate="
-            + "&sortName="
-            + "&sortType="
-            + "&isHLtitle=true";
+        String body = "searchkey=" + URLEncoder.encode(code, StandardCharsets.UTF_8)
+            + "&sdate=&edate=&isfulltext=false"
+            + "&pageNum=1&pageSize=" + limit;
 
         var req = HttpRequest.newBuilder()
             .uri(URI.create(QUERY_URL))

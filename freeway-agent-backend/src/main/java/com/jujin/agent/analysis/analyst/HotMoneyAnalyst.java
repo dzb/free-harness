@@ -116,5 +116,6 @@ public final class HotMoneyAnalyst extends PreSearchAnalyst {
         """;
     }
 
-    @Override protected String failMessage() { return "游资分析暂不可用(重试后仍失败)"; }
+    @Override protected int maxAttempts() { return 2; }
+    @Override protected String failMessage() { return "游资分析暂不可用"; }
 }

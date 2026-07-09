@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
  *
  * <p>Source routing logic:
  * <ul>
- *   <li>Sentiment → Xueqiu + East Money (retail sentiment)</li>
+ *   <li>Sentiment → East Money (retail sentiment)</li>
  *   <li>News → Cailian Press (fastest) + East Money</li>
  *   <li>Policy → East Money (broad coverage)</li>
  *   <li>Lockup → East Money</li>
@@ -27,12 +27,9 @@ public final class SearchRouter {
     private static final Logger LOG = LoggerFactory.getLogger(SearchRouter.class);
 
     private final NewsClient newsClient;
-    private final XueqiuClient xueqiuClient;
-
     @com.jujin.freeway.ioc.annotation.Inject
-    public SearchRouter(NewsClient newsClient, XueqiuClient xueqiuClient) {
+    public SearchRouter(NewsClient newsClient) {
         this.newsClient = newsClient;
-        this.xueqiuClient = xueqiuClient;
     }
 
     /**
@@ -44,28 +41,23 @@ public final class SearchRouter {
 
         switch (role) {
             case "sentiment" -> {
-                // Retail sentiment: Xueqiu first, East Money supplement
-                fetchXueqiu(query, allArticles);
                 fetchEastMoney(query, market, allArticles);
             }
             case "news" -> {
-                // News: East Money + Xueqiu for breadth
+                // News: East Money
                 fetchEastMoney(query, market, allArticles);
-                fetchXueqiu(query, allArticles);
             }
             case "policy", "lockup", "hotMoney" -> {
                 // A-share specific: East Money has best coverage
                 fetchEastMoney(query, market, allArticles);
             }
             case "fundamentals" -> {
-                // Broad: East Money + Xueqiu
+                // Broad: East Money
                 fetchEastMoney(query, market, allArticles);
-                fetchXueqiu(query, allArticles);
             }
             default -> {
                 // Manager / others: all sources
                 fetchEastMoney(query, market, allArticles);
-                fetchXueqiu(query, allArticles);
             }
         }
 
@@ -115,17 +107,6 @@ public final class SearchRouter {
                                  List<NewsClient.NewsArticle> out) {
         try {
             out.addAll(newsClient.search(query, market));
-        } catch (Exception e) { /* best-effort */ }
-    }
-
-    private void fetchXueqiu(String query, List<NewsClient.NewsArticle> out) {
-        try {
-            var posts = xueqiuClient.search(query);
-            for (var p : posts) {
-                out.add(new NewsClient.NewsArticle(
-                    p.title(), truncate(p.text(), 300), "雪球",
-                    parseISODate(p.date()), ""));
-            }
         } catch (Exception e) { /* best-effort */ }
     }
 

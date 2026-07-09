@@ -51,10 +51,52 @@ public final class DiagnosisMemory {
     public DiagnosisMemory(@Inject("appDir") Path baseDir,
                            @Value("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
-        this.baseDir = baseDir.resolve("market/memory");
+        this.baseDir = baseDir.resolve("diagnosis/memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
+        migrateFromOldLocation(baseDir);
         migrateLegacyFiles();
         loadAll();
+        loadLastReflections();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Path helpers
+    // ═══════════════════════════════════════════════════════════════
+
+    private Path lastReflectionsFile() {
+        return baseDir.resolve(".last_reflections.json");
+    }
+
+    /** One-time migration from old market/memory to diagnosis/memory. */
+    private void migrateFromOldLocation(Path appDir) {
+        Path oldDir = appDir.resolve("market/memory");
+        if (!Files.exists(oldDir)) return;
+        boolean hasNewData = false;
+        if (Files.exists(baseDir)) {
+            try (var files = Files.list(baseDir)) {
+                hasNewData = files.findAny().isPresent();
+            } catch (IOException ignored) {}
+        }
+        if (hasNewData) {
+            // New location already has data; clean up old
+            try { try (var files = Files.list(oldDir)) {
+                files.forEach(f -> { try { Files.delete(f); } catch (IOException ignored) {} });
+            } } catch (IOException ignored) {}
+            try { Files.delete(oldDir); } catch (IOException ignored) {}
+            return;
+        }
+        try {
+            Files.createDirectories(baseDir.getParent());
+            try (var files = Files.list(oldDir)) {
+                for (Path f : (Iterable<Path>) files::iterator) {
+                    Files.move(f, baseDir.resolve(f.getFileName()));
+                }
+            }
+            Files.delete(oldDir);
+            LOG.info("Migrated memory: {} → {}", oldDir, baseDir);
+        } catch (IOException e) {
+            LOG.warn("Memory directory migration failed: {}", e.getMessage());
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -114,6 +156,7 @@ public final class DiagnosisMemory {
         var old = cache.get(key(ticker, investStyle));
         if (old != null && !old.pending() && old.reflection() != null) {
             lastReflections.put(key(ticker, investStyle), old.reflection());
+            saveLastReflections();
         }
 
         var entry = new PastEntry(
@@ -190,6 +233,7 @@ public final class DiagnosisMemory {
         // Also snapshot for self-assessment continuity
         if (outcome.reflection() != null) {
             lastReflections.put(key(ticker, investStyle), outcome.reflection());
+            saveLastReflections();
         }
     }
 
@@ -270,10 +314,10 @@ public final class DiagnosisMemory {
         }
 
         // Reverse: most recent first
-        sameTickerSameStyle.sort((a, b) -> b.date().compareTo(a.date()));
-        sameTickerDiffStyle.sort((a, b) -> b.date().compareTo(a.date()));
-        crossTickerSameStyle.sort((a, b) -> b.date().compareTo(a.date()));
-        crossTickerDiffStyle.sort((a, b) -> b.date().compareTo(a.date()));
+        sameTickerSameStyle.sort((a, b) -> nullSafeCmp(b.date(), a.date()));
+        sameTickerDiffStyle.sort((a, b) -> nullSafeCmp(b.date(), a.date()));
+        crossTickerSameStyle.sort((a, b) -> nullSafeCmp(b.date(), a.date()));
+        crossTickerDiffStyle.sort((a, b) -> nullSafeCmp(b.date(), a.date()));
 
         StringBuilder sb = new StringBuilder();
         if (!sameTickerSameStyle.isEmpty()) {
@@ -311,7 +355,7 @@ public final class DiagnosisMemory {
         PastEntry best = null;
         for (var e : cache.values()) {
             if (!key(e.ticker()).equals(k) || e.pending()) continue;
-            if (best == null || e.date().compareTo(best.date()) > 0) best = e;
+            if (best == null || gt(e.date(), best.date())) best = e;
         }
         if (best == null || best.reportsJson() == null) return "";
 
@@ -448,6 +492,15 @@ public final class DiagnosisMemory {
         if (investStyle != null) {
             removalKey = key(ticker, investStyle);
             removed = cache.remove(removalKey);
+            if (removed != null) {
+                try {
+                    Files.deleteIfExists(baseDir.resolve(
+                        filename(removed.ticker(), removed.investStyle())));
+                } catch (IOException ignored) {}
+                lastReflections.remove(removalKey);
+                saveLastReflections();
+            }
+            return removed != null;
         } else {
             // Delete all entries for this ticker
             String k = key(ticker);
@@ -461,18 +514,13 @@ public final class DiagnosisMemory {
                         Files.deleteIfExists(baseDir.resolve(
                             filename(e.getValue().ticker(), e.getValue().investStyle())));
                     } catch (IOException ignored) {}
+                    lastReflections.remove(e.getKey());
                     any = true;
                 }
             }
+            if (any) saveLastReflections();
             return any;
         }
-        if (removed != null) {
-            try {
-                Files.deleteIfExists(baseDir.resolve(
-                    filename(removed.ticker(), removed.investStyle())));
-            } catch (IOException ignored) {}
-        }
-        return removed != null;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -610,6 +658,52 @@ public final class DiagnosisMemory {
         } catch (IOException e) {
             LOG.warn("Failed to save memory for {}", ticker, e);
         }
+    }
+
+    /** Persist lastReflections to disk so continuity survives restarts. */
+    private void saveLastReflections() {
+        try {
+            var copy = new LinkedHashMap<String, Object>();
+            for (var e : lastReflections.entrySet()) {
+                copy.put(e.getKey(), e.getValue());
+            }
+            Files.writeString(lastReflectionsFile(), JsonUtils.stringify(copy));
+        } catch (IOException e) {
+            LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
+        }
+    }
+
+    /** Load lastReflections from disk. Silently handles missing/corrupt file. */
+    private void loadLastReflections() {
+        Path f = lastReflectionsFile();
+        if (!Files.exists(f)) return;
+        try {
+            JsonObject obj = JsonUtils.parseObject(Files.readString(f));
+            if (obj != null) {
+                for (String key : obj.keySet()) {
+                    String val = obj.getString(key);
+                    if (val != null) {
+                        lastReflections.put(key, val);
+                    }
+                }
+                LOG.info("Loaded {} lastReflections entries from disk", lastReflections.size());
+            }
+        } catch (Exception e) {
+            LOG.warn("Failed to load lastReflections: {}", e.getMessage());
+        }
+    }
+
+    /** Null-safe string comparison for dates. */
+    private static int nullSafeCmp(String a, String b) {
+        if (a == null && b == null) return 0;
+        if (a == null) return -1;
+        if (b == null) return 1;
+        return a.compareTo(b);
+    }
+
+    /** Null-safe greater-than for strings. */
+    private static boolean gt(String a, String b) {
+        return nullSafeCmp(a, b) > 0;
     }
 
     /**

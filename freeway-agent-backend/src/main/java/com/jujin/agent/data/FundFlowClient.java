@@ -20,14 +20,16 @@ import java.time.Duration;
 public final class FundFlowClient {
 
     private static final String FUND_FLOW_API =
-        "https://push2his.eastmoney.com/api/qt/stock/fflow/daykline/get";
+        "https://push2.eastmoney.com/api/qt/stock/fflow/daykline/get";
     private static final String NORTHBOUND_API =
-        "https://push2his.eastmoney.com/api/qt/kamt.kline/get";
+        "https://push2.eastmoney.com/api/qt/kamt.kline/get";
 
     private final HttpClient http;
 
     public FundFlowClient() {
-        this.http = DataUtils.HTTP;
+        this.http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
     }
 
     /** Structured fund flow + northbound data for a CN stock. */

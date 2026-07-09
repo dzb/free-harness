@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,7 +32,7 @@ import java.util.Optional;
  *
  * <p>Each line: {"date":"2026-07-05","snapshot":[{"name":"...","changePct":2.5,...}]}
  */
-public final class SectorCache {
+public final class SectorCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(SectorCache.class);
 
@@ -65,23 +64,18 @@ public final class SectorCache {
      */
     public void append(String source, String type, LocalDate date, List<SectorEntry> sectors) {
         if (sectors == null || sectors.isEmpty()) return;
-        try {
-            var sb = new StringBuilder();
-            sb.append("{\"date\":\"").append(date).append("\",\"snapshot\":[");
-            for (int i = 0; i < sectors.size(); i++) {
-                var s = sectors.get(i);
-                if (i > 0) sb.append(",");
-                sb.append("{\"name\":\"").append(escape(s.name()))
-                  .append("\",\"changePct\":").append(s.changePct())
-                  .append(",\"stockCount\":").append(s.stockCount())
-                  .append(",\"leader\":\"").append(escape(s.leader() != null ? s.leader() : "")).append("\"}");
-            }
-            sb.append("]}\n");
-            Files.writeString(file(source, type), sb.toString(),
-                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        } catch (IOException e) {
-            LOG.warn("SectorCache append failed for {}_{}: {}", source, type, e.getMessage());
+        var sb = new StringBuilder();
+        sb.append("{\"date\":\"").append(date).append("\",\"snapshot\":[");
+        for (int i = 0; i < sectors.size(); i++) {
+            var s = sectors.get(i);
+            if (i > 0) sb.append(",");
+            sb.append("{\"name\":\"").append(escape(s.name()))
+              .append("\",\"changePct\":").append(s.changePct())
+              .append(",\"stockCount\":").append(s.stockCount())
+              .append(",\"leader\":\"").append(escape(s.leader() != null ? s.leader() : "")).append("\"}");
         }
+        sb.append("]}\n");
+        appendAsync(file(source, type), sb.toString());
     }
 
     /**
@@ -97,35 +91,37 @@ public final class SectorCache {
         var results = new ArrayList<SectorDay>();
         Path f = file(source, type);
         if (!Files.exists(f)) return results;
-        try {
-            for (String line : Files.readAllLines(f)) {
-                line = line.strip();
-                if (line.isBlank()) continue;
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    if (obj == null) continue;
-                    String ds = obj.getString("date");
-                    if (ds == null) continue;
-                    LocalDate d = LocalDate.parse(ds);
-                    if ((from != null && d.isBefore(from)) || (to != null && d.isAfter(to)))
-                        continue;
-                    var snapshot = new ArrayList<SectorEntry>();
-                    JsonArray arr = obj.getArray("snapshot");
-                    if (arr != null) {
-                        for (int i = 0; i < arr.size(); i++) {
-                            JsonObject s = arr.getObject(i);
-                            if (s == null) continue;
-                            snapshot.add(new SectorEntry(
-                                s.getString("name"),
-                                s.getDouble("changePct") != null ? s.getDouble("changePct") : 0.0,
-                                s.getInt("stockCount") != null ? s.getInt("stockCount") : 0,
-                                s.getString("leader")
-                            ));
+        try (var stream = Files.lines(f)) {
+            stream.map(String::strip)
+                .filter(line -> !line.isBlank())
+                .forEach(line -> {
+                    try {
+                        JsonObject obj = JsonUtils.parseObject(line);
+                        if (obj == null) return;
+                        String ds = obj.getString("date");
+                        if (ds == null) return;
+                        LocalDate d = LocalDate.parse(ds);
+                        if ((from != null && d.isBefore(from)) || (to != null && d.isAfter(to)))
+                            return;
+                        var snapshot = new ArrayList<SectorEntry>();
+                        JsonArray arr = obj.getArray("snapshot");
+                        if (arr != null) {
+                            for (int i = 0; i < arr.size(); i++) {
+                                JsonObject s = arr.getObject(i);
+                                if (s == null) continue;
+                                snapshot.add(new SectorEntry(
+                                    s.getString("name"),
+                                    s.getDouble("changePct") != null ? s.getDouble("changePct") : 0.0,
+                                    s.getInt("stockCount") != null ? s.getInt("stockCount") : 0,
+                                    s.getString("leader")
+                                ));
+                            }
                         }
+                        results.add(new SectorDay(d, snapshot));
+                    } catch (Exception e) {
+                        LOG.debug("Skipping unparseable sector entry: {}", e.getMessage());
                     }
-                    results.add(new SectorDay(d, snapshot));
-                } catch (Exception ignored) {}
-            }
+                });
         } catch (IOException e) {
             LOG.warn("SectorCache query failed for {}_{}: {}", source, type, e.getMessage());
         }
@@ -141,12 +137,11 @@ public final class SectorCache {
     public Optional<LocalDate> latestDate(String source, String type) {
         Path f = file(source, type);
         if (!Files.exists(f)) return Optional.empty();
-        try {
-            String last = null;
-            for (String line : Files.readAllLines(f)) {
-                line = line.strip();
-                if (!line.isBlank()) last = line;
-            }
+        try (var stream = Files.lines(f)) {
+            String last = stream.map(String::strip)
+                .filter(l -> !l.isBlank())
+                .reduce((first, second) -> second)
+                .orElse(null);
             if (last != null) {
                 JsonObject obj = JsonUtils.parseObject(last);
                 String ds = obj.getString("date");

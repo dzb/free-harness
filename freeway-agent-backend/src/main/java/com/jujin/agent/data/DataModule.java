@@ -9,6 +9,7 @@ import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.spi.SourceAdapter;
@@ -66,7 +67,6 @@ public final class DataModule implements ModuleEx {
                 Executors.newVirtualThreadPerTaskExecutor()));
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
-        b.bind(XueqiuClient.class).to(XueqiuClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);
         b.bind(com.jujin.agent.data.MarketStockListService.class).to(com.jujin.agent.data.MarketStockListService.class);
         b.bind(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class).to(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class);
@@ -82,6 +82,7 @@ public final class DataModule implements ModuleEx {
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
         b.bind(SectorCollector.class).to(SectorCollector.class);
         b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
+        b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
@@ -99,7 +100,6 @@ public final class DataModule implements ModuleEx {
         a.add(NewsCacheAdapter.class);
         a.add(FundamentalsCacheAdapter.class);
         a.add(EastMoneyNewsAdapter.class);
-        a.add(XueqiuSentimentAdapter.class);
         a.add(GubaSentimentAdapter.class);
         a.add(EastMoneyFundamentalsAdapter.class);
         a.add(FundFlowAdapter.class);
@@ -167,6 +167,22 @@ public final class DataModule implements ModuleEx {
                     } catch (Exception e) {
                         LOG.warn("Warm-up collect failed: {}", e.getMessage());
                     }
+                    // Also try collecting sector snapshots (daily, best-effort)
+                    int sectorCount = 0;
+                    try {
+                        sectorCount = c.get(SectorCollector.class).collectAll();
+                    } catch (Exception e) {
+                        LOG.debug("Sector warm-up skipped: {}", e.getMessage());
+                    }
+                    // Fallback: Derive sector data from component stock prices (no push2 dependency)
+                    if (sectorCount == 0) {
+                        try {
+                            int d = c.get(SectorDerivedService.class).deriveAndStore();
+                            if (d > 0) LOG.info("Warm-up derived {} sector entries from stock prices", d);
+                        } catch (Exception e) {
+                            LOG.debug("Sector derived warm-up skipped: {}", e.getMessage());
+                        }
+                    }
                 });
             }
         }).after("app.events");
@@ -209,6 +225,26 @@ public final class DataModule implements ModuleEx {
                 if (exec != null) exec.shutdownNow();
             }
         }).after("data.warmup");
+
+        // Flush and close async JSONL cache writers on shutdown
+        b.contribute(RuntimeHook.class).add("data.cache.shutdown", new RuntimeHook() {
+            @Override public void start(Container c) {}
+            @Override public void stop(Container c) {
+                closeCache(c, NewsCache.class);
+                closeCache(c, FundFlowCache.class);
+                closeCache(c, FundamentalsCache.class);
+                closeCache(c, SectorCache.class);
+                closeCache(c, AnnouncementsCache.class);
+                closeCache(c, ConsensusCache.class);
+            }
+            private void closeCache(Container c, Class<? extends JsonlCacheBase> type) {
+                try {
+                    c.get(type).close();
+                } catch (Exception e) {
+                    LOG.warn("Failed to close {}: {}", type.getSimpleName(), e.getMessage());
+                }
+            }
+        }).after("data.scheduler");
     }
 
     private static long delayTo(LocalTime target) { return TimeUtils.minutesUntil(target); }

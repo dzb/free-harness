@@ -5,6 +5,7 @@ import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.SectorAccelerationService;
+import com.jujin.agent.data.SectorDerivedService;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.indicator.IndicatorService;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
@@ -92,8 +93,9 @@ public final class DataHandlers {
     public static final class DataCollect implements RouteHandler {
         private final DataCollector col;
         private final SectorCollector secCol;
-        public DataCollect(@Inject DataCollector col, @Inject SectorCollector secCol) {
-            this.col = col; this.secCol = secCol;
+        private final SectorDerivedService derivedService;
+        public DataCollect(@Inject DataCollector col, @Inject SectorCollector secCol, @Inject SectorDerivedService derivedService) {
+            this.col = col; this.secCol = secCol; this.derivedService = derivedService;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
@@ -103,6 +105,7 @@ public final class DataHandlers {
             } else {
                 int count = col.collectAll();
                 int sec = secCol.collectAll();
+                if (sec == 0) sec = derivedService.deriveAndStore();
                 ctx.sendJson(200, Map.of("collected", count, "watchlist", col.watchlist().size(),
                     "sectors", sec));
             }

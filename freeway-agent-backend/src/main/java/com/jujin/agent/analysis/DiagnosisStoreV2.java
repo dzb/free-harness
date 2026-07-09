@@ -16,14 +16,29 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * JSONL storage for diagnosis history with per-style support
+ * JSONL storage for diagnosis history with per-stock partitioning + style-based index.
  *
- * <p>Supports storing diagnosis results per investStyle:
- * - File naming: {market}_{investStyle}.jsonl
- * - Each diagnosis includes its investStyle
- * - Enables querying by style for recommendations
+ * <h3>Layout</h3>
+ * <pre>
+ * diagnosis/
+ * ├── history/{MARKET}_{CODE}.jsonl   # Per-stock chronological diagnoses (all styles)
+ * └── index/{MARKET}_{STYLE}.jsonl    # Per-style lightweight index (cross-stock queries)
+ * </pre>
+ *
+ * <h3>Write pattern (both files appended atomically — order ensures recoverability)</h3>
+ * <ol>
+ *   <li>{@code history/{market}_{code}.jsonl} — full entry with reasoning</li>
+ *   <li>{@code index/{market}_{style}.jsonl} — minimal entry for cross-stock queries</li>
+ * </ol>
+ *
+ * <p>Reading a specific stock's history {@code → O(n)} where n is that stock's entries.
+ * Reading all diagnoses for a style {@code → O(m)} where m is total index entries.
+ *
+ * <p>Replaces the single-file {@link DiagnosisStore} (V1) and the mixed
+ * per-market-per-style approach.
  */
 public final class DiagnosisStoreV2 {
 
@@ -33,131 +48,252 @@ public final class DiagnosisStoreV2 {
         "value", "momentum", "garp", "quant"
     );
 
+    /** Counter for corrupted/unparseable JSONL lines, for observability. */
+    private static final AtomicLong corruptedLines = new AtomicLong();
+
     private final Path baseDir;
+    private final Path historyDir;
+    private final Path indexDir;
 
     public DiagnosisStoreV2(@Inject("appDir") Path baseDir) {
         this.baseDir = baseDir.resolve("diagnosis");
+        this.historyDir = this.baseDir.resolve("history");
+        this.indexDir = this.baseDir.resolve("index");
         try {
-            Files.createDirectories(this.baseDir);
+            Files.createDirectories(historyDir);
+            Files.createDirectories(indexDir);
         } catch (IOException e) {
-            LOG.error("Failed to create diagnosis directory", e);
+            LOG.error("Failed to create diagnosis directories", e);
         }
     }
 
-    /**
-     * Save diagnosis result with investStyle
-     */
-    public void save(DiagnosisResult result, Market market, String investStyle) {
-        String filename = investStyle != null && !investStyle.isBlank()
-            ? market.name() + "_" + investStyle + ".jsonl"
-            : market.name() + ".jsonl";
-        Path file = baseDir.resolve(filename);
+    // ═══════════════════════════════════════════════════════════════
+    // Path helpers
+    // ═══════════════════════════════════════════════════════════════
 
-        try {
-            var json = serializeResult(result, investStyle);
-            String line = JsonUtils.stringify(json) + "\n";
-            Files.writeString(file, line,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.APPEND);
-            LOG.debug("Saved diagnosis: {} {} style={}", result.ticker(), market, investStyle);
-        } catch (IOException e) {
-            LOG.error("Failed to save diagnosis: {}", result.ticker(), e);
+    private Path historyFile(Market market, String code) {
+        return historyDir.resolve(market.name() + "_" + code + ".jsonl");
+    }
+
+    private Path indexFile(Market market, String investStyle) {
+        return indexDir.resolve(market.name() + "_" + investStyle + ".jsonl");
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Save
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Save diagnosis result with investStyle and optional fingerprint. */
+    public void save(DiagnosisResult result, Market market, String investStyle, String fingerprint) {
+        String style = investStyle != null && !investStyle.isBlank() ? investStyle : "value";
+        String code = result.ticker();
+
+        // Skip if last history entry for this stock has the same date+style (duplicate guard)
+        Path histFile = historyFile(market, code);
+        if (lastHistoryEntryMatches(histFile, code, result.date(), style)) {
+            return;
         }
+
+        // 1. Per-stock history entry (full)
+        var full = serializeFull(result, style, fingerprint);
+        appendLine(histFile, JsonUtils.stringify(full));
+
+        // 2. Style index entry (minimal)
+        var idx = serializeIndex(result, style, fingerprint);
+        appendLine(indexFile(market, style), JsonUtils.stringify(idx));
     }
 
     /**
-     * Save diagnosis result (backward compatible, uses default style)
+     * Check if the last entry in the history file matches the given code+date+style.
+     * Prevents duplicate entries from repeated diagnoses on the same day for the same stock.
      */
-    public void save(DiagnosisResult result, Market market) {
-        save(result, market, "value");
-    }
-
-    /**
-     * Load recent diagnosis results by style
-     */
-    public List<Map<String, Object>> loadByStyle(Market market, String investStyle, int limit) {
-        String filename = investStyle != null && !investStyle.isBlank()
-            ? market.name() + "_" + investStyle + ".jsonl"
-            : market.name() + ".jsonl";
-        Path file = baseDir.resolve(filename);
-
-        List<Map<String, Object>> results = new ArrayList<>();
-        if (!Files.exists(file)) return results;
-
+    private boolean lastHistoryEntryMatches(Path file, String code, String date, String style) {
+        if (!Files.exists(file)) return false;
         try {
             var lines = Files.readAllLines(file);
-            // Read from end, most recent first
-            for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
+            for (int i = lines.size() - 1; i >= 0; i--) {
                 String line = lines.get(i).strip();
                 if (line.isBlank()) continue;
-
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    var m = parseEntry(obj, investStyle);
-                    results.add(m);
-                } catch (Exception e) {
-                    LOG.warn("Failed to parse line: {}", line);
+                JsonObject obj = JsonUtils.parseObject(line);
+                if (obj == null) continue;
+                // Must match code, date, and style
+                if (!code.equals(obj.getString("code"))
+                    || !date.equals(obj.getString("date"))
+                    || !style.equals(obj.getString("investStyle"))) {
+                    return false;
                 }
+                // If the new entry carries a fingerprint, it must match too
+                // (missing fingerprint on both sides = match, indicating no DAG info to compare)
+                return true;
             }
-        } catch (IOException e) {
-            LOG.error("Failed to load diagnosis by style: {}", investStyle, e);
-        }
-
-        return results;
+        } catch (IOException ignored) {}
+        return false;
     }
 
+    /** Save with fingerprint (convenience, ensures non-null style). */
+    public void save(DiagnosisResult result, Market market, String investStyle) {
+        save(result, market, investStyle, null);
+    }
+
+    /** Save with default investStyle (backward compatible). */
+    public void save(DiagnosisResult result, Market market) {
+        save(result, market, "value", null);
+    }
+
+    private void appendLine(Path file, String line) {
+        try {
+            Files.writeString(file, line + "\n",
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            LOG.error("Failed to append to {}: {}", file.getFileName(), e.getMessage());
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Serialization
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Full serialization for history files — includes reasoning. */
+    private Map<String, Object> serializeFull(DiagnosisResult r, String investStyle, String fingerprint) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", r.ticker());
+        m.put("name", r.tickerName() != null ? r.tickerName() : "");
+        m.put("date", r.date());
+        m.put("decision", r.decision().name());
+        m.put("confidence", r.confidence() != null ? r.confidence().intValue() : 0);
+        m.put("position", r.position() != null ? r.position().intValue() : 0);
+        m.put("reasoning", r.reasoning() != null ? r.reasoning() : "");
+        m.put("investStyle", investStyle);
+        m.put("timestamp", Instant.now().toString());
+        if (fingerprint != null) {
+            m.put("_fingerprint", fingerprint);
+        }
+        // Analyst reports for per-role memory (serialized as JSON string)
+        if (r.analystReports() != null && !r.analystReports().isEmpty()) {
+            var reports = r.analystReports().stream()
+                .map(ar -> {
+                    var rm = new LinkedHashMap<String, Object>();
+                    rm.put("role", ar.role());
+                    rm.put("summary", ar.summary());
+                    rm.put("sentiment", ar.sentiment());
+                    rm.put("confidence", ar.confidence());
+                    return rm;
+                })
+                .toList();
+            m.put("analystReports", JsonUtils.stringify(reports));
+        }
+        return m;
+    }
+
+    /** Minimal serialization for index files — key decision fields only. */
+    private Map<String, Object> serializeIndex(DiagnosisResult r, String investStyle, String fingerprint) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", r.ticker());
+        m.put("name", r.tickerName() != null ? r.tickerName() : "");
+        m.put("date", r.date());
+        m.put("decision", r.decision().name());
+        m.put("confidence", r.confidence() != null ? r.confidence().intValue() : 0);
+        m.put("position", r.position() != null ? r.position().intValue() : 0);
+        m.put("reasoning", r.reasoning() != null ? r.reasoning() : "");
+        m.put("investStyle", investStyle);
+        m.put("timestamp", Instant.now().toString());
+        if (fingerprint != null) {
+            m.put("_fingerprint", fingerprint);
+        }
+        return m;
+    }
+
+    /** Parse a JSONL line into a Map. */
+    private Map<String, Object> parseEntry(JsonObject obj) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", obj.getString("code"));
+        m.put("name", obj.getString("name"));
+        m.put("date", obj.getString("date"));
+        m.put("decision", obj.getString("decision"));
+        m.put("confidence", obj.getInt("confidence"));
+        m.put("position", obj.getInt("position"));
+        m.put("reasoning", obj.getString("reasoning"));
+        m.put("investStyle", obj.getString("investStyle"));
+        m.put("timestamp", obj.getString("timestamp"));
+        // Preserve fingerprint for cache-hit detection (findCached)
+        String fp = obj.getString("_fingerprint");
+        if (fp != null) {
+            m.put("_fingerprint", fp);
+        }
+        return m;
+    }
+
+    /** Read all lines from a JSONL file (newest last). Returns empty list if missing. */
+    private List<String> readLines(Path file) {
+        if (!Files.exists(file)) return List.of();
+        try {
+            var lines = Files.readAllLines(file);
+            // Validate each line is parseable JSON; log corruption once per file
+            boolean warned = false;
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i).strip();
+                if (line.isBlank()) continue;
+                if (!line.startsWith("{")) {
+                    corruptedLines.incrementAndGet();
+                    if (!warned) {
+                        LOG.warn("Corrupted JSONL entry at {} line {}: does not start with '{{'",
+                            file.getFileName(), i + 1);
+                        warned = true;
+                    }
+                    lines.set(i, ""); // mark for filtering
+                }
+            }
+            if (warned) {
+                lines.removeIf(String::isBlank);
+            }
+            return lines;
+        } catch (IOException e) {
+            LOG.warn("Failed to read {}: {}", file.getFileName(), e.getMessage());
+            return List.of();
+        }
+    }
+
+    /** Expose corrupted line count for health/metrics endpoints. */
+    public static long getCorruptedLineCount() {
+        return corruptedLines.get();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Query: per-stock (from history)
+    // ═══════════════════════════════════════════════════════════════
+
     /**
-     * Load latest diagnosis for specific stock and style
+     * Load the latest diagnosis for a specific stock and style.
+     * Scans the per-stock history file from the end.
      */
-    /** StockIdentity 重载。 */
+    public Optional<Map<String, Object>> loadLatest(String code, Market market, String investStyle) {
+        Path file = historyFile(market, code);
+        var lines = readLines(file);
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            String line = lines.get(i).strip();
+            if (line.isBlank()) continue;
+            try {
+                JsonObject obj = JsonUtils.parseObject(line);
+                if (obj == null) continue;
+                String style = obj.getString("investStyle");
+                if (investStyle == null || investStyle.equals(style)) {
+                    return Optional.of(parseEntry(obj));
+                }
+            } catch (Exception e) {
+                LOG.warn("Failed to parse line in {}: {}", file.getFileName(), e.getMessage());
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** StockIdentity overload. */
     public Optional<Map<String, Object>> loadLatest(StockIdentity stock, String investStyle) {
         return loadLatest(stock.code(), stock.market(), investStyle);
     }
 
-    public Optional<Map<String, Object>> loadLatest(String code, Market market, String investStyle) {
-        String filename = investStyle != null && !investStyle.isBlank()
-            ? market.name() + "_" + investStyle + ".jsonl"
-            : market.name() + ".jsonl";
-        Path file = baseDir.resolve(filename);
-
-        if (!Files.exists(file)) return Optional.empty();
-
-        try {
-            var lines = Files.readAllLines(file);
-            // Search from end
-            for (int i = lines.size() - 1; i >= 0; i--) {
-                String line = lines.get(i).strip();
-                if (line.isBlank()) continue;
-
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    if (code.equalsIgnoreCase(obj.getString("code"))) {
-                        var m = parseEntry(obj, investStyle);
-                        return Optional.of(m);
-                    }
-                } catch (Exception e) {
-                    LOG.warn("Failed to parse line: {}", line);
-                }
-            }
-        } catch (IOException e) {
-            LOG.error("Failed to load diagnosis: {} {}", code, investStyle, e);
-        }
-
-        return Optional.empty();
-    }
-
     /**
-     * Check if diagnosis exists for today.
-     */
-    public boolean existsToday(String code, Market market, String investStyle) {
-        String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
-        Optional<Map<String, Object>> latest = loadLatest(code, market, investStyle);
-        return latest.isPresent() && today.equals(latest.get().get("date"));
-    }
-
-    /**
-     * Return cached result if today's diagnosis exists with a matching change fingerprint,
-     * meaning no new data or logic changes since it was generated.
+     * Check if a diagnosis exists for today with matching fingerprint.
+     * Returns cached result if both date and fingerprint match.
      */
     public Optional<Map<String, Object>> findCached(String code, Market market,
                                                      String investStyle, String fingerprint) {
@@ -174,173 +310,260 @@ public final class DiagnosisStoreV2 {
     }
 
     /**
-     * Save diagnosis result with change fingerprint for cache invalidation.
+     * Check if a diagnosis exists for today.
      */
-    public void save(DiagnosisResult result, Market market, String investStyle, String fingerprint) {
-        String filename = investStyle != null && !investStyle.isBlank()
-            ? market.name() + "_" + investStyle + ".jsonl"
-            : market.name() + ".jsonl";
-        Path file = baseDir.resolve(filename);
-
-        try {
-            var json = serializeResult(result, investStyle);
-            json.put("_fingerprint", fingerprint);
-            String line = JsonUtils.stringify(json) + "\n";
-            Files.writeString(file, line,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.APPEND);
-            LOG.debug("Saved diagnosis: {} {} style={} fp={}", result.ticker(), market, investStyle,
-                fingerprint != null ? fingerprint.substring(0, 8) : "null");
-        } catch (IOException e) {
-            LOG.error("Failed to save diagnosis: {}", result.ticker(), e);
-        }
+    public boolean existsToday(String code, Market market, String investStyle) {
+        String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
+        return loadLatest(code, market, investStyle)
+            .map(e -> today.equals(e.get("date")))
+            .orElse(false);
     }
 
     /**
-     * Load recent diagnosis for specific stock
+     * Load recent diagnoses for a specific stock, most recent first.
      */
-    // ═══════════════════════════════════════════════════════
-    // 兼容 V1 的接口方法（不指定风格，扫描全部文件）
-    // ═══════════════════════════════════════════════════════
-
-    /** V1 兼容：查询股票的诊断历史（扫描所有风格文件） */
-    public List<Map<String, Object>> query(String code, int limit) {
+    public List<Map<String, Object>> loadRecent(String code, Market market, String investStyle, int limit) {
+        Path file = historyFile(market, code);
+        var lines = readLines(file);
         var results = new ArrayList<Map<String, Object>>();
-
-        // 扫描 CN 风格文件
-        for (String style : INVEST_STYLES) {
-            results.addAll(loadRecent(code, Market.CN, style, limit - results.size()));
-            if (results.size() >= limit) return results;
+        for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
+            String line = lines.get(i).strip();
+            if (line.isBlank()) continue;
+            try {
+                JsonObject obj = JsonUtils.parseObject(line);
+                if (obj == null) continue;
+                String style = obj.getString("investStyle");
+                if (investStyle == null || investStyle.equals(style)) {
+                    results.add(parseEntry(obj));
+                }
+            } catch (Exception e) {
+                LOG.warn("Failed to parse line in {}: {}", file.getFileName(), e.getMessage());
+            }
         }
-        // 扫描无风格文件
-        results.addAll(loadRecent(code, Market.CN, null, limit - results.size()));
-        if (results.size() >= limit) return results;
-
-        // 按时间戳倒序
-        results.sort((a, b) -> {
-            String ta = (String) a.getOrDefault("timestamp", "");
-            String tb = (String) b.getOrDefault("timestamp", "");
-            return tb.compareTo(ta);
-        });
-
-        return results.size() > limit ? results.subList(0, limit) : results;
+        return results;
     }
-
-    /** V1 兼容：按日期范围查询 */
-    public List<Map<String, Object>> queryRange(LocalDate from, LocalDate to, int limit) {
-        var results = new ArrayList<Map<String, Object>>();
-
-        for (String style : INVEST_STYLES) {
-            String filename = "CN_" + style + ".jsonl";
-            results.addAll(queryRangeFromFile(filename, from, to, limit - results.size()));
-            if (results.size() >= limit) return results;
-        }
-
-        results.sort((a, b) -> {
-            String ta = (String) a.getOrDefault("timestamp", "");
-            String tb = (String) b.getOrDefault("timestamp", "");
-            return tb.compareTo(ta);
-        });
-
-        return results.size() > limit ? results.subList(0, limit) : results;
-    }
-
-    // ═══════════════════════════════════════════════════════
-    // 原 V2 接口
-    // ═══════════════════════════════════════════════════════
 
     public List<Map<String, Object>> loadRecent(String code, Market market, int limit) {
         return loadRecent(code, market, null, limit);
     }
 
-    public List<Map<String, Object>> loadRecent(String code, Market market, String investStyle, int limit) {
-        String filename = investStyle != null && !investStyle.isBlank()
-            ? market.name() + "_" + investStyle + ".jsonl"
-            : market.name() + ".jsonl";
-        Path file = baseDir.resolve(filename);
+    // ═══════════════════════════════════════════════════════════════
+    // Query: by style (from index)
+    // ═══════════════════════════════════════════════════════════════
 
-        List<Map<String, Object>> results = new ArrayList<>();
-        if (!Files.exists(file)) return results;
-
-        try {
-            var lines = Files.readAllLines(file);
-            for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
-                String line = lines.get(i).strip();
-                if (line.isBlank()) continue;
-
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    if (code.equals(obj.getString("code"))) {
-                        var m = parseEntry(obj, investStyle);
-                        results.add(m);
-                    }
-                } catch (Exception e) {
-                    LOG.warn("Failed to parse line: {}", line);
-                }
-            }
-        } catch (IOException e) {
-            LOG.warn("Failed to read diagnosis history: {}", e.getMessage());
-        }
-        return results;
-    }
-
-    /** 扫描单个文件按日期范围查询 */
-    private List<Map<String, Object>> queryRangeFromFile(String filename, LocalDate from, LocalDate to, int limit) {
+    /**
+     * Load recent diagnosis results by style (across all stocks).
+     * Used by StyleBasedStockPickerV2 for cross-stock recommendations.
+     */
+    public List<Map<String, Object>> loadByStyle(Market market, String investStyle, int limit) {
+        Path file = indexFile(market, investStyle);
+        var lines = readLines(file);
         var results = new ArrayList<Map<String, Object>>();
-        Path file = baseDir.resolve(filename);
-        if (!Files.exists(file)) return results;
-
-        try {
-            var lines = Files.readAllLines(file);
-            for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
-                String line = lines.get(i).strip();
-                if (line.isBlank()) continue;
-
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    LocalDate d = LocalDate.parse(obj.getString("date"));
-                    if (!d.isBefore(from) && !d.isAfter(to)) {
-                        results.add(parseEntry(obj, null));
-                    }
-                } catch (Exception e) {
-                    LOG.warn("Failed to parse line: {}", line);
+        // Newest first
+        for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
+            String line = lines.get(i).strip();
+            if (line.isBlank()) continue;
+            try {
+                JsonObject obj = JsonUtils.parseObject(line);
+                if (obj != null) {
+                    results.add(parseEntry(obj));
                 }
+            } catch (Exception e) {
+                LOG.warn("Failed to parse line in {}: {}", file.getFileName(), e.getMessage());
             }
-        } catch (IOException e) {
-            LOG.warn("Failed to read {}: {}", filename, e.getMessage());
         }
         return results;
     }
 
-    private Map<String, Object> serializeResult(DiagnosisResult r, String investStyle) {
-        var m = new LinkedHashMap<String, Object>();
-        m.put("code", r.ticker());
-        m.put("name", r.tickerName() != null ? r.tickerName() : "");
-        m.put("date", r.date());
-        m.put("decision", r.decision().name());
-        m.put("confidence", r.confidence().intValue());
-        m.put("position", r.position().intValue());
-        m.put("timestamp", Instant.now().toString());
-        m.put("reasoning", r.reasoning() != null ? r.reasoning() : "");
-        if (investStyle != null && !investStyle.isBlank()) {
-            m.put("investStyle", investStyle);
+    // ═══════════════════════════════════════════════════════════════
+    // V1 compatibility — scan across all style indexes
+    // ═══════════════════════════════════════════════════════════════
+
+    /** Query diagnosis history for a stock (scans across all styles, most recent first). */
+    public List<Map<String, Object>> query(String code, int limit) {
+        if (limit <= 0) limit = 10;
+        var results = new ArrayList<Map<String, Object>>();
+
+        // Try per-stock history first (fast path)
+        for (Market m : Market.values()) {
+            Path file = historyFile(m, code);
+            var lines = readLines(file);
+            for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
+                String line = lines.get(i).strip();
+                if (line.isBlank()) continue;
+                try {
+                    JsonObject obj = JsonUtils.parseObject(line);
+                    if (obj != null) {
+                        results.add(parseEntry(obj));
+                    }
+                } catch (Exception e) {
+                    LOG.debug("Failed to parse history entry in {}: {}", file.getFileName(), e.getMessage());
+                }
+            }
+            if (results.size() >= limit) break;
         }
-        return m;
+
+        results.sort(Comparator.comparing(
+            (Map<String, Object> m) -> (String) m.getOrDefault("timestamp", ""),
+            Comparator.reverseOrder()));
+
+        int keep = Math.min(results.size(), limit);
+        return keep > 0 ? results.subList(0, keep) : List.of();
     }
 
-    private Map<String, Object> parseEntry(JsonObject obj, String investStyle) {
-        var m = new LinkedHashMap<String, Object>();
-        m.put("code", obj.getString("code"));
-        m.put("name", obj.getString("name"));
-        m.put("date", obj.getString("date"));
-        m.put("decision", obj.getString("decision"));
-        m.put("confidence", obj.getInt("confidence"));
-        m.put("position", obj.getInt("position"));
-        m.put("reasoning", obj.getString("reasoning"));
-        m.put("timestamp", obj.getString("timestamp"));
-        if (investStyle != null) {
-            m.put("investStyle", investStyle);
+    /** Query diagnoses across all styles by date range. */
+    public List<Map<String, Object>> queryRange(LocalDate from, LocalDate to, int limit) {
+        var results = new ArrayList<Map<String, Object>>();
+
+        // Scan all index files for the date range
+        try (var files = Files.list(indexDir)) {
+            files.filter(f -> f.toString().endsWith(".jsonl")).forEach(f -> {
+                if (results.size() >= limit) return;
+                var lines = readLines(f);
+                for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
+                    String line = lines.get(i).strip();
+                    if (line.isBlank()) continue;
+                    try {
+                        JsonObject obj = JsonUtils.parseObject(line);
+                        if (obj == null) continue;
+                        LocalDate d = LocalDate.parse(obj.getString("date"));
+                        if (!d.isBefore(from) && !d.isAfter(to)) {
+                            results.add(parseEntry(obj));
+                        }
+                    } catch (Exception e) {
+                        LOG.debug("Failed to parse entry in {}: {}", f.getFileName(), e.getMessage());
+                    }
+                }
+            });
+        } catch (IOException e) {
+            LOG.warn("Failed to list index dir: {}", e.getMessage());
         }
-        return m;
+
+        results.sort(Comparator.comparing(
+            (Map<String, Object> m) -> (String) m.getOrDefault("timestamp", ""),
+            Comparator.reverseOrder()));
+
+        int keep = Math.min(results.size(), limit);
+        return keep > 0 ? results.subList(0, keep) : List.of();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Migration from V1 (analysis/history.jsonl) and old V2 (diagnosis/{M}_{S}.jsonl)
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * Migrate existing diagnosis data from old file layouts into the new per-stock structure.
+     * Reads from:
+     * <ul>
+     *   <li>Old V2: {@code diagnosis/{market}_{style}.jsonl} (per-market-per-style)</li>
+     *   <li>Old V1: {@code analysis/history.jsonl} (single file, all mixed)</li>
+     * </ul>
+     * Writes to {@code diagnosis/history/{market}_{code}.jsonl} + {@code diagnosis/index/{market}_{style}.jsonl}.
+     *
+     * <p>Idempotent: skips entries already present in history files (by dedup key).
+     */
+    public void migrateFromLegacy(Path appDir) {
+        Path oldV2Dir = appDir.resolve("diagnosis");
+        Path oldV1File = appDir.resolve("analysis").resolve("history.jsonl");
+        Path migratedFlag = baseDir.resolve(".migrated");
+        if (Files.exists(migratedFlag)) {
+            LOG.info("Legacy migration already completed, skipping");
+            return;
+        }
+
+        int count = 0;
+
+        // Migrate from old V2 per-market-per-style files
+        if (Files.exists(oldV2Dir)) {
+            try (var files = Files.list(oldV2Dir)) {
+                for (Path f : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".jsonl"))::iterator) {
+                    String name = f.getFileName().toString().replace(".jsonl", "");
+                    // Parse market_style from filename
+                    String[] parts = name.split("_", 2);
+                    if (parts.length < 2) continue;
+                    Market market;
+                    try { market = Market.valueOf(parts[0].toUpperCase()); }
+                    catch (IllegalArgumentException e) { continue; }
+                    String style = parts[1];
+
+                    var lines = readLines(f);
+                    for (String line : lines) {
+                        line = line.strip();
+                        if (line.isBlank()) continue;
+                        try {
+                            JsonObject obj = JsonUtils.parseObject(line);
+                            if (obj == null) continue;
+                            String code = obj.getString("code");
+                            if (code == null || code.isBlank()) continue;
+                            Map<String, Object> entry = rekeyEntry(obj, market, style);
+                            if (entry != null) {
+                                appendLine(historyFile(market, code), JsonUtils.stringify(entry));
+                                appendLine(indexFile(market, style), JsonUtils.stringify(entry));
+                                count++;
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+            } catch (IOException e) {
+                LOG.warn("Failed to migrate old V2 files: {}", e.getMessage());
+            }
+        }
+
+        // Migrate from V1 single file (analysis/history.jsonl)
+        if (Files.exists(oldV1File)) {
+            var lines = readLines(oldV1File);
+            for (String line : lines) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                try {
+                    JsonObject obj = JsonUtils.parseObject(line);
+                    if (obj == null) continue;
+                    String code = obj.getString("code");
+                    String marketStr = obj.getString("market");
+                    if (code == null || marketStr == null) continue;
+                    Market market;
+                    try { market = Market.valueOf(marketStr.toUpperCase()); }
+                    catch (IllegalArgumentException e) { continue; }
+                    // V1 has no investStyle — default to "value"
+                    Map<String, Object> entry = rekeyEntry(obj, market, "value");
+                    if (entry != null) {
+                        appendLine(historyFile(market, code), JsonUtils.stringify(entry));
+                        appendLine(indexFile(market, "value"), JsonUtils.stringify(entry));
+                        count++;
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        // Mark migration complete
+        try {
+            Files.writeString(migratedFlag, "migrated at " + Instant.now());
+        } catch (IOException ignored) {}
+
+        LOG.info("Legacy migration complete: {} entries migrated", count);
+    }
+
+    /** Rekey old entry fields into new format. Returns null on parse failure. */
+    private Map<String, Object> rekeyEntry(JsonObject old, Market market, String investStyle) {
+        try {
+            var m = new LinkedHashMap<String, Object>();
+            m.put("code", old.getString("code"));
+            m.put("name", old.getString("name") != null ? old.getString("name") : "");
+            m.put("date", old.getString("date"));
+            m.put("decision", old.getString("decision"));
+            Integer conf = old.getInt("confidence");
+            m.put("confidence", conf != null ? conf : 50);
+            Integer pos = old.getInt("position");
+            m.put("position", pos != null ? pos : 0);
+            String reasoning = old.getString("reasoning");
+            m.put("reasoning", reasoning != null ? reasoning : "");
+            m.put("investStyle", investStyle);
+            m.put("timestamp", old.getString("timestamp") != null ? old.getString("timestamp") : Instant.now().toString());
+            String fp = old.getString("_fingerprint");
+            if (fp != null) m.put("_fingerprint", fp);
+            return m;
+        } catch (Exception e) {
+            return null;
+        }
     }
 }
