@@ -1,6 +1,7 @@
 package com.jujin.agent.data.handler;
 
 import com.jujin.agent.data.*;
+import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.db.KlineStore;
@@ -425,6 +426,51 @@ public final class DataHandlers {
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
+        }
+    }
+
+    // ── Data Backfill ──────────────────────────────────────────
+
+    public static final class BackfillStart implements RouteHandler {
+        private final DataBackfillService backfill;
+        public BackfillStart(@Inject DataBackfillService backfill) { this.backfill = backfill; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String phasesRaw = queryParam(ctx, "phases");
+                Set<String> phases = phasesRaw != null
+                    ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
+                String codesRaw = queryParam(ctx, "codes");
+                List<String> codes = codesRaw != null
+                    ? Arrays.asList(codesRaw.split(",")) : null;
+                var result = backfill.backfill(phases, codes);
+                ctx.sendJson(200, result.toJson());
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    public static final class BackfillStatus implements RouteHandler {
+        private final DataBackfillService backfill;
+        public BackfillStatus(@Inject DataBackfillService backfill) { this.backfill = backfill; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var progress = backfill.loadProgress();
+                var m = progress.toJson();
+                m.put("running", backfill.isRunning());
+                ctx.sendJson(200, m);
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    public static final class BackfillStop implements RouteHandler {
+        private final DataBackfillService backfill;
+        public BackfillStop(@Inject DataBackfillService backfill) { this.backfill = backfill; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            backfill.cancel();
+            ctx.sendJson(200, Map.of("status", "cancelling"));
         }
     }
 }

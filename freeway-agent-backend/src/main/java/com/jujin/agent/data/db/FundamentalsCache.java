@@ -62,7 +62,7 @@ public final class FundamentalsCache extends JsonlCacheBase {
                     JsonObject obj = JsonUtils.parseObject(line);
                     String ds = obj.getString("reportDate");
                     if (ds == null) continue;
-                    LocalDate d = LocalDate.parse(ds);
+                    LocalDate d = LocalDate.parse(ds.substring(0, 10));
                     if (!d.isAfter(asOf) && (bestDate == null || d.isAfter(bestDate))) {
                         bestDate = d;
                         best = "营收:" + obj.getBigDecimal("revenue") + "亿 净利:" + obj.getBigDecimal("netProfit")

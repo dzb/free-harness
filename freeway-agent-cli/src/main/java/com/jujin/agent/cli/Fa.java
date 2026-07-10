@@ -289,9 +289,9 @@ public class Fa implements Runnable {
         }
     }
 
-    @Command(name = "backtest", aliases = "b", description = "回测 [code] 或 batch [market]")
+    @Command(name = "backtest", aliases = "b", description = "回测 [code] 或 batch [market] 或 --strategy")
     static class Backtest implements Runnable {
-        @CommandLine.Parameters(paramLabel = "CODE/MARKET") String param;
+        @CommandLine.Parameters(paramLabel = "CODE/MARKET", arity = "0..1") String param;
         @CommandLine.Option(names = {"-f", "--from"}, description = "开始日期 YYYY-MM-DD")
         String from;
         @CommandLine.Option(names = {"-t", "--to"}, description = "结束日期 YYYY-MM-DD")
@@ -300,7 +300,43 @@ public class Fa implements Runnable {
         boolean batch;
         @CommandLine.Option(names = {"--csv"}, description = "以 CSV 格式输出批量回测")
         boolean csv;
+        // ── 策略回测 ──
+        @CommandLine.Option(names = {"--strategy"}, description = "策略回测: value/momentum/garp")
+        String strategy;
+        @CommandLine.Option(names = {"--topN"}, description = "持仓数量（默认 30）")
+        int topN = 30;
+        @CommandLine.Option(names = {"--latest"}, description = "查看最近策略回测结果")
+        boolean latest;
         @Override public void run() {
+            // ── 策略回测 ──
+            if (strategy != null || latest) {
+                if (latest) {
+                    String json = get("/backtest/latest");
+                    if (json == null) return;
+                    println(BOLD + "━━━ 最近策略回测 ━━━" + RESET);
+                    println("策略: " + extractStr(json, "config.strategy"));
+                    println("总收益: " + extractStr(json, "metrics.totalReturn"));
+                    println("年化: " + extractStr(json, "metrics.annualizedReturn"));
+                    println("基准: " + extractStr(json, "metrics.benchmarkReturn"));
+                    println("夏普: " + extractStr(json, "metrics.sharpe"));
+                    println("最大回撤: " + extractStr(json, "metrics.maxDrawdown"));
+                    println("胜率: " + extractStr(json, "metrics.winRate"));
+                    return;
+                }
+                String q = "?strategy=" + strategy + "&topN=" + topN;
+                if (from != null) q += "&start=" + from;
+                if (to != null) q += "&end=" + to;
+                println("策略回测启动中...");
+                String json = get("/backtest/run" + q, "POST");
+                if (json == null) return;
+                println(GREEN + "回测完成" + RESET);
+                println("总收益: " + extractStr(json, "metrics.totalReturn") + "  基准: " + extractStr(json, "metrics.benchmarkReturn"));
+                println("年化: " + extractStr(json, "metrics.annualizedReturn") + "  夏普: " + extractStr(json, "metrics.sharpe"));
+                println("最大回撤: " + extractStr(json, "metrics.maxDrawdown") + "  胜率: " + extractStr(json, "metrics.winRate"));
+                return;
+            }
+            // ── 原有回测 ──
+            if (param == null) { err("需要参数: CODE/MARKET 或 --strategy"); return; }
             String q = "";
             if (from != null) q += (q.isEmpty() ? "" : "&") + "from=" + from;
             if (to != null) q += (q.isEmpty() ? "" : "&") + "to=" + to;
@@ -406,6 +442,14 @@ public class Fa implements Runnable {
         boolean stats;
         @CommandLine.Option(names = {"--freshness"}, description = "查看数据新鲜度")
         boolean freshness;
+        @CommandLine.Option(names = {"--backfill"}, description = "启动全量数据预拉取")
+        boolean backfill;
+        @CommandLine.Option(names = {"--phases"}, description = "预拉取阶段: stock_info,kline_daily,fundamentals,news,fundflow (默认全部)")
+        String phases;
+        @CommandLine.Option(names = {"--codes"}, description = "限定股票列表，逗号分隔")
+        String stockCodes;
+        @CommandLine.Option(names = {"--backfill-status"}, description = "查看预拉取进度")
+        boolean backfillStatus;
         @Override public void run() {
             if (stats) {
                 String json = get("/data/stats");
@@ -424,6 +468,42 @@ public class Fa implements Runnable {
                 for (String item : items)
                     println("  " + extractStr(item, "code") + "  " + extractStr(item, "name")
                         + "  最新: " + extractStr(item, "latestDate") + "  " + extractStr(item, "status"));
+                return;
+            }
+            if (backfillStatus) {
+                String json = get("/data/backfill/progress");
+                if (json == null) return;
+                println(BOLD + "━━━ 预拉取进度 ━━━" + RESET);
+                println("状态: " + extractStr(json, "status") + "  |  运行中: " + extractStr(json, "running"));
+                // 打印各阶段进度（JSON 块）
+                int idx = json.indexOf("\"phases\":");
+                if (idx > 0) {
+                    String rest = json.substring(idx + 9);
+                    int brace = 0;
+                    StringBuilder phaseBlock = new StringBuilder();
+                    for (int i = 0; i < rest.length(); i++) {
+                        char c = rest.charAt(i);
+                        if (c == '{') brace++;
+                        if (brace > 0) {
+                            phaseBlock.append(c);
+                            if (c == '}') {
+                                brace--;
+                                if (brace == 0) break;
+                            }
+                        }
+                    }
+                    println("阶段详情: " + phaseBlock);
+                }
+                return;
+            }
+            if (backfill) {
+                var q = new StringBuilder();
+                if (phases != null) q.append("?phases=").append(phases);
+                if (stockCodes != null) q.append(q.length() > 0 ? "&" : "?").append("codes=").append(stockCodes);
+                String json = get("/data/backfill" + q.toString(), "POST");
+                if (json == null) return;
+                println(GREEN + "预拉取已启动" + RESET);
+                println("状态: " + extractStr(json, "status"));
                 return;
             }
             String q = code != null ? "?code=" + code : "";
@@ -733,16 +813,83 @@ public class Fa implements Runnable {
         }
     }
 
-    @Command(name = "batch", description = "批量诊股")
+    @Command(name = "batch", description = "批量诊股 / 量化评分")
     static class Batch implements Runnable {
-        @CommandLine.Parameters(paramLabel = "MARKET") String market;
+        @CommandLine.Parameters(paramLabel = "MARKET", arity = "0..1") String market;
         @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
         String mode;
         @CommandLine.Option(names = {"--status"}, description = "查询批量诊股状态（需要 --batch-id）")
         String batchId;
         @CommandLine.Option(names = {"--id"}, description = "任务 ID（与 --status 配合）")
         String taskId;
+        // ── 量化评分选项 ──
+        @CommandLine.Option(names = {"--score"}, description = "启动全量量化评分（无 LLM）")
+        boolean score;
+        @CommandLine.Option(names = {"--scores"}, description = "查询评分结果")
+        boolean queryScores;
+        @CommandLine.Option(names = {"--top"}, description = "返回前 N 名（默认 50）")
+        int topN = 50;
+        @CommandLine.Option(names = {"--strategy"}, description = "策略筛选: value/momentum/garp")
+        String strategy;
+        @CommandLine.Option(names = {"--scoredate"}, description = "评分日期（默认 latest）")
+        String scoreDate;
+        @CommandLine.Option(names = {"--recommend"}, description = "查看今日荐股")
+        boolean recommend;
         @Override public void run() {
+            // ── 今日荐股 ──
+            if (recommend) {
+                String json = get("/batch/recommendations");
+                if (json == null) return;
+                println(BOLD + "━━━ 今日荐股 ━━━" + RESET);
+                var overall = extractArray(json, "overall");
+                if (overall.isEmpty()) { println(YELLOW + "暂无荐股数据" + RESET); return; }
+                for (String r : overall) {
+                    String c = extractStr(r, "code"), n = extractStr(r, "name");
+                    String sig = extractStr(r, "signal"), score = extractStr(r, "score");
+                    String reason = extractStr(r, "reason");
+                    String color = "SELL".equals(sig) ? RED : "BUY".equals(sig) ? GREEN
+                        : "OVERWEIGHT".equals(sig) ? GREEN : YELLOW;
+                    println("  " + c + " " + n + "  " + color + sig + RESET + " (" + score + ")");
+                    println("    " + reason);
+                }
+                return;
+            }
+            // ── 全量量化评分 ──
+            if (score) {
+                String json = get("/batch/run", "POST");
+                if (json == null) return;
+                println(GREEN + "量化评分已启动" + RESET);
+                println("状态: " + extractStr(json, "status"));
+                println("已评分: " + extractStr(json, "totalScored") + " 只股票");
+                return;
+            }
+            if (queryScores) {
+                String q = "?topN=" + topN;
+                if (strategy != null) q += "&strategy=" + strategy;
+                if (scoreDate != null) q += "&date=" + scoreDate;
+                String json = get("/batch/scores" + q);
+                if (json == null) return;
+                println(BOLD + "━━━ 量化评分 Top " + topN + " ━━━" + RESET);
+                println("策略: " + (strategy != null ? strategy : "全部"));
+                var scores = extractArray(json, "scores");
+                if (scores.isEmpty()) { println(YELLOW + "暂无评分数据" + RESET); return; }
+                for (int i = 0; i < scores.size() && i < topN; i++) {
+                    String s = scores.get(i);
+                    String c = extractStr(s, "code"), n = extractStr(s, "name");
+                    String comp = extractStr(s, "compositeScore"), tech = extractStr(s, "techScore");
+                    String fund = extractStr(s, "fundamentalScore");
+                    double cs = comp.isEmpty() ? 0 : Double.parseDouble(comp);
+                    String color = cs >= 70 ? GREEN : cs >= 55 ? YELLOW : RESET;
+                    println("  " + (i+1) + ". " + c + " " + n + "  " + color + comp + RESET
+                        + " (技术:" + tech + " 基本:" + fund + ")");
+                }
+                return;
+            }
+            // ── 传统 LLM 批量诊股 ──
+            if (market == null) {
+                println(RED + "需要指定市场 (CN/US/HK) 或使用 --score/--scores" + RESET);
+                return;
+            }
             if (batchId != null) {
                 String q = "?batchId=" + encode(batchId);
                 if (taskId != null) q += "&taskId=" + taskId;

@@ -200,6 +200,26 @@ public final class StockInfoIndex {
     /** 索引条目数。 */
     public int size() { return entries.size(); }
 
+    /** 获取所有条目的 StockIdentity 列表。 */
+    public List<StockIdentity> allIdentities() {
+        ensureLoaded();
+        var result = new ArrayList<StockIdentity>(entries.size());
+        for (var e : entries) {
+            result.add(StockIdentity.of(e.code, e.name, e.market));
+        }
+        return result;
+    }
+
+    /** 获取所有 CN 市场条目的代码列表。 */
+    public List<String> allCnCodes() {
+        ensureLoaded();
+        var result = new ArrayList<String>(entries.size());
+        for (var e : entries) {
+            if (e.market == Market.CN) result.add(e.code);
+        }
+        return result;
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 内部 — 加载
     // ═══════════════════════════════════════════════════════════════

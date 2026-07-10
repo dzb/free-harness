@@ -38,6 +38,14 @@
             </NButton>
             <NButton @click="refresh" :loading="store.loading" :disabled="store.diagLoading" size="small">刷新</NButton>
             <NButton @click="collect" size="small" secondary :disabled="store.diagLoading" v-if="store.activeMarket==='CN'">采集</NButton>
+            <NButton @click="runBatch" size="small" type="primary" secondary
+              :loading="batchLoading" :disabled="batchLoading" v-if="store.activeMarket==='CN'">
+              批量评分
+            </NButton>
+            <NButton @click="showBacktest = !showBacktest" size="small" secondary v-if="store.activeMarket==='CN'"
+              :type="showBacktest ? 'warning' : 'default'">
+              回测
+            </NButton>
             <div class="notif-stack" v-if="notifications.length">
               <div v-for="(n,i) in notifications.slice(0,3)" :key="i" class="notif-item"
                 :class="{ 'notif-warn': n.type.includes('failed') || n.type.includes('alert'), 'notif-ok': n.type.includes('done') }">
@@ -273,6 +281,58 @@
                 </div>
               </NCard>
 
+              <!-- Batch scoring results -->
+              <NCard v-if="batchResult" size="small" class="card-batch">
+                <template #header>
+                  <div class="card-hdr">
+                    <span style="font-weight:600">批量评分</span>
+                    <NSpace :size="6">
+                      <NTag size="tiny" :bordered="false">{{ batchDate }}</NTag>
+                      <NButton size="tiny" text @click="batchResult = null">✕ 关闭</NButton>
+                    </NSpace>
+                  </div>
+                </template>
+                <NTabs type="line" size="small" :value="batchStrategy" @update:value="(v:any)=>switchBatchStrategy(v)">
+                  <NTab name="all">综合 Top 10</NTab>
+                  <NTab name="value">价值型</NTab>
+                  <NTab name="momentum">动量型</NTab>
+                  <NTab name="garp">成长型(GARP)</NTab>
+                </NTabs>
+                <div style="margin-top:8px">
+                  <NDataTable size="small" :columns="batchColumns" :data="batchDisplay"
+                    :loading="batchLoading" :max-height="420" />
+                </div>
+                <div v-if="batchSummary" style="margin-top:6px;font-size:12px;color:#888">
+                  全量评分共 {{ batchSummary.totalScored }} 只，每策略 Top 10 | 更新时间 {{ batchDate }}
+                </div>
+              </NCard>
+
+              <!-- Strategy Backtest -->
+              <NCard v-if="showBacktest" size="small" class="card-batch">
+                <template #header>
+                  <div class="card-hdr">
+                    <span style="font-weight:600">策略回测</span>
+                    <NSpace :size="6">
+                      <NSelect v-model:value="btStrategy" :options="btStrategyOptions" size="tiny" style="width:90px" />
+                      <NButton @click="runBacktest" size="tiny" type="primary" :loading="btLoading">运行</NButton>
+                      <NButton size="tiny" text @click="showBacktest = false">✕</NButton>
+                    </NSpace>
+                  </div>
+                </template>
+                <div v-if="btResult" class="bt-metrics">
+                  <div class="bt-metric"><span class="bt-label">总收益</span><span class="bt-val" :class="btResult.metrics?.totalReturn >= 0 ? 'up' : 'down'">{{ fmtPct(btResult.metrics?.totalReturn) }}</span></div>
+                  <div class="bt-metric"><span class="bt-label">基准</span><span class="bt-val">{{ fmtPct(btResult.metrics?.benchmarkReturn) }}</span></div>
+                  <div class="bt-metric"><span class="bt-label">年化</span><span class="bt-val">{{ fmtPct(btResult.metrics?.annualizedReturn) }}</span></div>
+                  <div class="bt-metric"><span class="bt-label">夏普</span><span class="bt-val">{{ btResult.metrics?.sharpe?.toFixed?.(2) }}</span></div>
+                  <div class="bt-metric"><span class="bt-label">回撤</span><span class="bt-val down">{{ fmtPct(btResult.metrics?.maxDrawdown) }}</span></div>
+                  <div class="bt-metric"><span class="bt-label">胜率</span><span class="bt-val">{{ fmtPct(btResult.metrics?.winRate) }}</span></div>
+                </div>
+                <div v-if="btLoading" style="padding:20px;text-align:center;color:#888">回测计算中（约 1-2 分钟）...</div>
+                <div v-if="btResult?.periods?.length" style="margin-top:8px">
+                  <NDataTable size="tiny" :columns="btPeriodColumns" :data="btPeriodData" :max-height="200" />
+                </div>
+              </NCard>
+
               <!-- Sector acceleration -->
               <SectorPanel />
 
@@ -330,6 +390,104 @@ const expandedNodes = ref(new Set<string>())
 const memoryEntry = ref<any>(null)
 const reflectLoading = ref(false)
 const showDiag = ref(false)
+
+// ── Batch scoring ──────────────────────────────────────
+const batchMode = ref(false)
+const batchLoading = ref(false)
+const batchResult = ref<any>(null)
+const batchStrategy = ref('all')
+const batchSummary = ref<any>(null)
+const batchDate = ref('')
+
+const batchColumns: DataTableColumns = [
+  { title: '#', key: 'seq', width: 36, render: (_:any,i:number) => i+1 },
+  { title: '代码', key: 'code', width: 72 },
+  { title: '名称', key: 'name', width: 84, ellipsis: { tooltip: true } },
+  { title: '综合分', key: 'score', width: 68, render: (r:any) => h('span',{
+    style:{color: r.score >= 70 ? '#d03050' : r.score >= 60 ? '#f0a020' : '#999', fontWeight:'500'}
+  }, r.score?.toFixed?.(1) ?? '-') },
+  { title: '信号', key: 'signal', width: 66, render: (r:any) => h(NTag, {
+    size:'tiny', type: r.signal==='BUY' ? 'success' : r.signal==='SELL' ? 'error' : 'warning',
+    bordered: false }, () => r.signal) },
+  { title: '技术', key: 'techScore', width: 44, render: (r:any) => r.techScore?.toFixed?.(0) ?? '-' },
+  { title: '基本面', key: 'fundamentalScore', width: 56, render: (r:any) => r.fundamentalScore?.toFixed?.(0) ?? '-' },
+  { title: '推荐理由', key: 'reason', ellipsis: { tooltip: true } },
+]
+
+const batchDisplay = computed(() => {
+  if (!batchResult.value) return []
+  if (batchStrategy.value === 'all') {
+    return (batchResult.value.overall || []).map((s:any,i:number) => ({...s, _idx: i+1}))
+  }
+  const pick = batchResult.value.strategies?.find((s:any) => s.strategy === batchStrategy.value)
+  return (pick?.picks || []).map((s:any,i:number) => ({...s, _idx: i+1}))
+})
+
+function switchBatchStrategy(v: string) { batchStrategy.value = v }
+
+async function runBatch() {
+  if (batchLoading.value) return
+  batchLoading.value = true
+  batchResult.value = null
+  try {
+    // 触发评分
+    await fetch('/api/batch/run', { method: 'POST' })
+    // 读取荐股结果
+    const r = await fetch('/api/batch/recommendations')
+    if (!r.ok) throw new Error('评分失败')
+    const data = await r.json()
+    batchResult.value = data
+    batchDate.value = data.date || new Date().toLocaleDateString('zh-CN')
+    batchStrategy.value = 'all'
+    // 同时读 summary
+    const s = await fetch('/api/batch/status')
+    if (s.ok) batchSummary.value = await s.json()
+  } catch (e: any) {
+    alert('批量评分失败: ' + e.message)
+  } finally {
+    batchLoading.value = false
+  }
+}
+
+// ── Backtest ────────────────────────────────────────────
+const showBacktest = ref(false)
+const btStrategy = ref('momentum')
+const btStrategyOptions = [
+  {label:'价值型',value:'value'},{label:'动量型',value:'momentum'},{label:'GARP',value:'garp'}
+]
+const btLoading = ref(false)
+const btResult = ref<any>(null)
+
+const btPeriodColumns = [
+  { title:'日期', key:'date', width:88 },
+  { title:'组合净值', key:'portfolioNav', width:80, render:(r:any) => r.portfolioNav?.toFixed?.(4) },
+  { title:'基准净值', key:'benchmarkNav', width:80, render:(r:any) => r.benchmarkNav?.toFixed?.(4) },
+  { title:'本期收益', key:'periodReturn', width:72, render:(r:any) => h('span',{
+    style:{color:r.periodReturn >= 0 ? '#d03050' : '#18a058'}
+  }, (r.periodReturn >= 0 ? '+' : '') + (r.periodReturn * 100)?.toFixed?.(1) + '%') },
+  { title:'基准收益', key:'benchReturn', width:72, render:(r:any) => ((r.benchReturn * 100)?.toFixed?.(1) ?? '') + '%' },
+  { title:'持仓', key:'holdings', ellipsis:{tooltip:true}, render:(r:any) => r.holdings?.length ?? 0 },
+]
+const btPeriodData = computed(() => btResult.value?.periods?.slice() ?? [])
+
+function fmtPct(v:any) {
+  if (v == null) return '-'
+  return (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'
+}
+
+async function runBacktest() {
+  btLoading.value = true
+  btResult.value = null
+  try {
+    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, {method:'POST'})
+    if (!r.ok) throw new Error('回测失败')
+    btResult.value = await r.json()
+  } catch (e: any) {
+    alert('回测失败: ' + e.message)
+  } finally {
+    btLoading.value = false
+  }
+}
 
 // ── Watchlist search ──────────────────────────────────────
 const searchQuery = ref('')
@@ -813,6 +971,13 @@ body { margin: 0; background: #101014; color: #ccc; }
 .hdr h2 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; }
 .hdr-tabs { margin-left: 8px; }
 .card-hdr { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.bt-metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.bt-metric { background: #1a1a2e; border-radius: 4px; padding: 6px 8px; display: flex; flex-direction: column; align-items: center; }
+.light-mode .bt-metric { background: #f5f5f5; }
+.bt-label { font-size: 11px; color: #888; }
+.bt-val { font-size: 14px; font-weight: 700; }
+.bt-val.up { color: #d03050; }
+.bt-val.down { color: #18a058; }
 .hdr-health { display: inline-flex; align-items: center; gap: 6px; margin-left: 24px; }
 .health-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; flex-shrink: 0; }
 .health-dot.ok { background: #18a058; }

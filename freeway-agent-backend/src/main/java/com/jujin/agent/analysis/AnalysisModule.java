@@ -43,6 +43,11 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
         b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
+        b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
+        b.bind(RecommendationService.class).to(RecommendationService.class);
+        b.bind(KellyCalibrationService.class).to(KellyCalibrationService.class);
+        b.bind(SectorHeatService.class).to(SectorHeatService.class);
+        b.bind(StrategyBacktestService.class).to(StrategyBacktestService.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
 
@@ -76,6 +81,16 @@ public final class AnalysisModule implements ModuleEx {
 
         // Portfolio (read-only state)
         routes.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
+
+        // Batch scoring (no LLM required)
+        routes.add(Route.post("/api/batch/run", AnalysisBatchHandlers.BatchRun.class));
+        routes.add(Route.get("/api/batch/status", AnalysisBatchHandlers.BatchStatus.class));
+        routes.add(Route.get("/api/batch/scores", AnalysisBatchHandlers.BatchScores.class));
+        routes.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
+        routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
+        routes.add(Route.post("/api/batch/calibrate", AnalysisBatchHandlers.BatchCalibrate.class));
+        routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
+        routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
 
         if (!ready) {
             var help = Map.of("error", "LLM not configured",
