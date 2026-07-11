@@ -448,6 +448,8 @@ public class Fa implements Runnable {
         String phases;
         @CommandLine.Option(names = {"--codes"}, description = "限定股票列表，逗号分隔")
         String stockCodes;
+        @CommandLine.Option(names = {"--since"}, description = "回填起始日期 (yyyy-MM-dd)，已有覆盖则跳过")
+        String since;
         @CommandLine.Option(names = {"--backfill-status"}, description = "查看预拉取进度")
         boolean backfillStatus;
         @Override public void run() {
@@ -500,6 +502,7 @@ public class Fa implements Runnable {
                 var q = new StringBuilder();
                 if (phases != null) q.append("?phases=").append(phases);
                 if (stockCodes != null) q.append(q.length() > 0 ? "&" : "?").append("codes=").append(stockCodes);
+                if (since != null) q.append(q.length() > 0 ? "&" : "?").append("since=").append(since);
                 String json = get("/data/backfill" + q.toString(), "POST");
                 if (json == null) return;
                 println(GREEN + "预拉取已启动" + RESET);

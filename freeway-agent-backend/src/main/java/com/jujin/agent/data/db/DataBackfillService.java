@@ -57,6 +57,8 @@ public final class DataBackfillService {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean cancelled;
+    /** If non-null, re-check all stocks for coverage back to this date. */
+    private volatile LocalDate sinceDate;
 
     @Inject
     public DataBackfillService(
@@ -94,20 +96,29 @@ public final class DataBackfillService {
     /**
      * 启动回填。
      *
-     * @param phases 要运行的阶段列表。null 或空表示全部。
-     * @param codes  限定股票列表。null 或空表示全部 CN 股票。
+     * @param phases   要运行的阶段列表。null 或空表示全部。
+     * @param codes    限定股票列表。null 或空表示全部 CN 股票。
+     * @param sinceDate 如果非 null，检查数据覆盖范围是否回退至此日期，
+     *                  已有足够数据则跳过。同时重置进度状态使阶段重新运行。
      */
-    public BackfillProgress backfill(Set<String> phases, List<String> codes) {
+    public BackfillProgress backfill(Set<String> phases, List<String> codes, LocalDate sinceDate) {
         if (!running.compareAndSet(false, true)) {
             LOG.warn("Backfill already running");
             return loadProgress();
         }
         cancelled = false;
+        this.sinceDate = sinceDate;
         try {
             return runBackfill(phases, codes);
         } finally {
+            this.sinceDate = null;
             running.set(false);
         }
+    }
+
+    /** 向后兼容 — 不带 sinceDate。 */
+    public BackfillProgress backfill(Set<String> phases, List<String> codes) {
+        return backfill(phases, codes, null);
     }
 
     /** 读取当前进度（不启动采集）。 */
@@ -166,7 +177,15 @@ public final class DataBackfillService {
         if (phases != null && !phases.isEmpty() && !phases.contains(phaseName)) return;
 
         var phase = progress.phases.computeIfAbsent(phaseName, k -> new PhaseProgress());
-        if (!"pending".equals(phase.status)) {
+        if (sinceDate != null) {
+            // 重置已完成阶段，让 runner 用 sinceDate 检查每只股的覆盖范围
+            if (!"pending".equals(phase.status)) {
+                phase.status = "pending";
+                phase.completed = 0;
+                phase.errors.clear();
+                LOG.info("Phase [{}] reset to pending (sinceDate={})", phaseName, sinceDate);
+            }
+        } else if (!"pending".equals(phase.status)) {
             LOG.info("Phase [{}] already done/skipped (status={}), skipping", phaseName, phase.status);
             return;
         }
@@ -225,12 +244,18 @@ public final class DataBackfillService {
 
     private void backfillKLineDaily(String code) throws Exception {
         var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
-        if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
+        if (sinceDate != null) {
+            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
+            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))
+                && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+        } else {
+            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
+        }
 
         // 先试 Mootdx (TCP), 失败时用 Baidu (HTTP) 兜底
         boolean done = false;
         try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.DAILY, 500);
+            var bars = mootdxClient.kline(code, MootdxClient.Period.DAILY, 800);
             if (bars != null && !bars.isEmpty()) {
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
                 done = true;
@@ -247,9 +272,15 @@ public final class DataBackfillService {
 
     private void backfillKLineWeekly(String code) throws Exception {
         var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.WEEKLY);
-        if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
+        if (sinceDate != null) {
+            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.WEEKLY);
+            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))
+                && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+        } else {
+            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
+        }
         try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.WEEKLY, 200);
+            var bars = mootdxClient.kline(code, MootdxClient.Period.WEEKLY, 400);
             if (bars != null && !bars.isEmpty()) {
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.WEEKLY);
                 return;
@@ -261,9 +292,15 @@ public final class DataBackfillService {
 
     private void backfillKLineMonthly(String code) throws Exception {
         var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.MONTHLY);
-        if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
+        if (sinceDate != null) {
+            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.MONTHLY);
+            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))
+                && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+        } else {
+            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
+        }
         try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.MONTHLY, 100);
+            var bars = mootdxClient.kline(code, MootdxClient.Period.MONTHLY, 200);
             if (bars != null && !bars.isEmpty()) {
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.MONTHLY);
                 return;
@@ -289,21 +326,41 @@ public final class DataBackfillService {
     }
 
     private void backfillFundamentals(String code) throws Exception {
-        if (!fundamentalsCache.query(code, LocalDate.now()).isBlank()) return;
+        if (sinceDate != null) {
+            var earliest = fundamentalsCache.earliestDate(code);
+            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+        } else {
+            if (!fundamentalsCache.query(code, LocalDate.now()).isBlank()) return;
+        }
         dataFeed.collect(DataTopic.FINANCIALS, code, Market.CN);
     }
 
     private void backfillNews(String code) throws Exception {
-        var latest = newsCache.latestDate(code);
-        if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
+        if (sinceDate != null) {
+            var latest = newsCache.latestDate(code);
+            var earliest = newsCache.earliestDate(code);
+            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))
+                && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+        } else {
+            var latest = newsCache.latestDate(code);
+            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
+        }
         dataFeed.collect(DataTopic.NEWS, code, Market.CN);
     }
 
     private void backfillFundFlow(String code) throws Exception {
+        if (sinceDate != null) {
+            var earliest = fundFlowCache.earliestDate(code);
+            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+        }
         dataFeed.collect(DataTopic.FUND_FLOW, code, Market.CN);
     }
 
     private void backfillAnnouncements(String code) throws Exception {
+        if (sinceDate != null) {
+            var earliest = announcementsCache.earliestDate(code);
+            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+        }
         dataFeed.collect(DataTopic.POLICY, code, Market.CN);
     }
 

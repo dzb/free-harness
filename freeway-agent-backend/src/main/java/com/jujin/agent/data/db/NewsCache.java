@@ -75,6 +75,22 @@ public final class NewsCache extends JsonlCacheBase {
         return results;
     }
 
+    /** Earliest article date. Empty if no cache file. */
+    public Optional<LocalDate> earliestDate(String code) {
+        Path f = file(code);
+        if (!Files.exists(f)) return Optional.empty();
+        try {
+            for (String line : Files.readAllLines(f)) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                JsonObject obj = JsonUtils.parseObject(line);
+                String ds = obj.getString("date");
+                if (ds != null) return Optional.of(LocalDate.parse(ds));
+            }
+        } catch (Exception ignored) {}
+        return Optional.empty();
+    }
+
     /** Latest article date for freshness detection. Empty if no cache file. */
     public Optional<LocalDate> latestDate(String code) {
         Path f = file(code);
