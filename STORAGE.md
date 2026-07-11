@@ -34,6 +34,15 @@
 │   ├── index/{M}_{STYLE}.jsonl     # 风格索引 — 按投资风格组织，方便跨股票查询
 │   ├── memory/{code}_{investStyle}.json  # 反思记忆 — 每股票每风格一个JSON
 │   └── checkpoint/{code}_{market}.json  # 诊断检查点 (诊断中断恢复用，24h 自动清理)
+│   ├── backfill/progress.json      # 数据预采集进度 — JSON (v0.0.8+)
+│   ├── backtest/latest_result.json # 策略回测最新结果 — JSON (v0.0.8+)
+│   ├── batch/{date}/               # 批量评分按日分目录 (v0.0.8+)
+│   │   └── scores.jsonl            #   全量评分JSONL
+│   ├── batch/latest → {date}       #   符号链接指向最近一次
+│   ├── calibration/kelly.json      # 凯利公式校准表 — JSON (v0.0.8+)
+│   └── recommendations/            # 每日荐股 (v0.0.8+)
+│       ├── daily.jsonl             #   追加历史
+│       └── today.json              #   当日覆盖（快速读取）
 │
 ├── portfolio.json              # 虚拟持仓
 ├── alerts.json                 # 价格预警

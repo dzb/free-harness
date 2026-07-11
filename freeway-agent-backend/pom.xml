@@ -11,10 +11,20 @@
     </parent>
 
     <artifactId>freeway-agent-backend</artifactId>
-    <name>Freeway :: Agent :: Backend</name>
-    <description>AI-powered multi-market stock analysis agent — data + diagnosis + app in one module</description>
+    <name>Freeway :: Agent :: Backend (Umbrella)</name>
+    <description>AI agent umbrella — HTTP handlers, chat, profile, app bootstrap. Depends on data/strategy/core/backtest.</description>
 
     <dependencies>
+        <!-- Internal modules -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-strategy</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-analyst</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-backtest</artifactId>
+            <version>${project.version}</version></dependency>
+
         <!-- Freeway framework -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>

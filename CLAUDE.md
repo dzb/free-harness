@@ -38,14 +38,29 @@ Resolution chain: **sysprop → FREEWAY_sysprop → env → FREEWAY_env → `~/.
 
 ## Architecture Overview
 
-Two Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.1`):
+Five Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.1`):
 
-| Module | Role |
-|---|---|
-| `freeway-agent-backend` | All-in-one: data layer, LLM diagnosis engine, HTTP server, Chat Agent, Profile system |
-| `freeway-agent-cli` | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
+| Module | Lines | Role |
+|---|---|---|
+| `freeway-agent-data` | 11,404 | Data layer: market data storage, feeds, adapters, models, indicators |
+| `freeway-agent-strategy` | 1,389 | Quantitative scoring: batch scoring engine, recommendations, sector heat |
+| `freeway-agent-analyst` | 7,235 | LLM diagnosis engine: AnalyseGraph, analysts, debates, memory |
+| `freeway-agent-backtest` | 1,035 | Portfolio backtesting: StrategyBacktestService, Kelly calibration |
+| `freeway-agent-backend` (umbrella) | 5,468 | Agent app: HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
+| `freeway-agent-cli` | 1,347 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
+
+**Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← backend(umbrella)`
 
 **Module wiring** (`AgentApp.main()`): `AppModule` + `DataModule` + `AnalysisModule` + `FlowModule` + `HttpModule`.
+
+### Working in a sub-module
+
+```bash
+mvn -pl freeway-agent-data compile          # data layer only (11K lines)
+mvn -pl freeway-agent-strategy test         # scoring tests only
+mvn -pl freeway-agent-backend test           # full integration tests
+mvn install -DskipTests                     # build everything
+```
 
 ### Freeway IoC Patterns
 

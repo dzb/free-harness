@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalTime;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,7 +48,11 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(RecommendationService.class).to(RecommendationService.class);
         b.bind(KellyCalibrationService.class).to(KellyCalibrationService.class);
         b.bind(SectorHeatService.class).to(SectorHeatService.class);
-        b.bind(StrategyBacktestService.class).to(StrategyBacktestService.class);
+        b.bind(BacktestEngine.class).to(BacktestEngine.create());
+        b.bind(BacktestSerializer.class).to(
+            new BacktestSerializer(Path.of(System.getProperty("user.home"), ".freeway-agent")));
+        b.bind(com.jujin.agent.analysis.KlineMarketDataAccess.class).to(
+            com.jujin.agent.analysis.KlineMarketDataAccess.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
 
@@ -89,6 +94,8 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
         routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
         routes.add(Route.post("/api/batch/calibrate", AnalysisBatchHandlers.BatchCalibrate.class));
+        routes.add(Route.get("/api/batch/weights", AnalysisBatchHandlers.WeightsStatus.class));
+        routes.add(Route.post("/api/batch/weights/reset", AnalysisBatchHandlers.WeightsReset.class));
         routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
         routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
 
