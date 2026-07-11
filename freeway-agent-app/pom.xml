@@ -16,6 +16,10 @@
 
     <dependencies>
         <!-- Internal modules -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-model</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-store</artifactId>
+            <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-strategy</artifactId>

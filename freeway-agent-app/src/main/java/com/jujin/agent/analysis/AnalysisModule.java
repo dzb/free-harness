@@ -1,14 +1,17 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analysis.analyst.*;
-import com.jujin.agent.analysis.debate.*;
+import com.jujin.agent.analyst.analyst.*;
+import com.jujin.agent.analyst.debate.*;
 import com.jujin.agent.analysis.handler.*;
-import com.jujin.agent.analysis.manager.*;
+import com.jujin.agent.analyst.*;
+import com.jujin.agent.analyst.manager.*;
 // TODO: Re-enable after chat module refactoring
 // import com.jujin.agent.chat.ChatAgent;
 // import com.jujin.agent.chat.ChatMemory;
 // import com.jujin.agent.chat.handler.ChatHandler;
 import com.jujin.agent.data.*;
+import com.jujin.agent.strategy.*;
+import com.jujin.agent.backtest.*;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.http.route.Route;
@@ -51,8 +54,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(BacktestEngine.class).to(BacktestEngine.create());
         b.bind(BacktestSerializer.class).to(
             new BacktestSerializer(Path.of(System.getProperty("user.home"), ".freeway-agent")));
-        b.bind(com.jujin.agent.analysis.KlineMarketDataAccess.class).to(
-            com.jujin.agent.analysis.KlineMarketDataAccess.class);
+        b.bind(com.jujin.agent.backtest.KlineMarketDataAccess.class).to(
+            com.jujin.agent.backtest.KlineMarketDataAccess.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
 
@@ -152,9 +155,7 @@ public final class AnalysisModule implements ModuleEx {
         // TODO: Re-enable ChatMemory after chat module refactoring
         // b.bind(ChatMemory.class).to(ChatMemory.class);
         b.bind(BacktestService.class).to(BacktestService.class);
-        b.bind(LlmClient.class).id("fast").to(FastLlmClient.class).primary();
-        b.bind(LlmClient.class).id("deep").to(DeepLlmClient.class);
-        b.bind(LlmClient.class).id("thinking").to(ThinkingLlmClient.class);
+        LlmClient.bindAll(b);
 
         // ═══════════════════════════════════════════════════════
         // LLM-dependent routes

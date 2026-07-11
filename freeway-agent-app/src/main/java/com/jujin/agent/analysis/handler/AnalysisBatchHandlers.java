@@ -1,19 +1,19 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analysis.BatchDiagnosisService;
-import com.jujin.agent.analysis.RecommendationService;
-import com.jujin.agent.analysis.WeightCalibrator;
-import com.jujin.agent.analysis.StrategyDef;
-import com.jujin.agent.analysis.StrategyWeights;
-import com.jujin.agent.analysis.BacktestEngine;
-import com.jujin.agent.analysis.BacktestConfig;
-import com.jujin.agent.analysis.BacktestSerializer;
-import com.jujin.agent.analysis.KlineMarketDataAccess;
-import com.jujin.agent.analysis.PortfolioManager;
-import com.jujin.agent.analysis.ScoringSignalProvider;
-import com.jujin.agent.analysis.trade.MomentumStrategy;
-import com.jujin.agent.analysis.trade.GarpStrategy;
-import com.jujin.agent.analysis.trade.ValueStrategy;
+import com.jujin.agent.strategy.BatchDiagnosisService;
+import com.jujin.agent.strategy.RecommendationService;
+import com.jujin.agent.backtest.WeightCalibrator;
+import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.StrategyWeights;
+import com.jujin.agent.backtest.BacktestEngine;
+import com.jujin.agent.backtest.BacktestConfig;
+import com.jujin.agent.backtest.BacktestSerializer;
+import com.jujin.agent.backtest.KlineMarketDataAccess;
+import com.jujin.agent.backtest.PortfolioManager;
+import com.jujin.agent.backtest.ScoringSignalProvider;
+import com.jujin.agent.backtest.trade.MomentumStrategy;
+import com.jujin.agent.backtest.trade.GarpStrategy;
+import com.jujin.agent.backtest.trade.ValueStrategy;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
@@ -134,7 +134,7 @@ public final class AnalysisBatchHandlers {
         private final KlineStore klineStore;
         private final FundamentalsCache fundamentalsCache;
         private final NewsCache newsCache;
-        private final com.jujin.agent.analysis.SectorHeatService sectorHeatService;
+        private final com.jujin.agent.strategy.SectorHeatService sectorHeatService;
 
         public BatchCalibrate(@Inject BacktestEngine engine,
                                @Inject KlineMarketDataAccess marketData,
@@ -143,7 +143,7 @@ public final class AnalysisBatchHandlers {
                                @Inject KlineStore klineStore,
                                @Inject FundamentalsCache fundamentalsCache,
                                @Inject NewsCache newsCache,
-                               @Inject com.jujin.agent.analysis.SectorHeatService sectorHeatService) {
+                               @Inject com.jujin.agent.strategy.SectorHeatService sectorHeatService) {
             this.engine = engine;
             this.marketData = marketData;
             this.serializer = serializer;
@@ -216,7 +216,7 @@ public final class AnalysisBatchHandlers {
         private final KlineStore klineStore;
         private final FundamentalsCache fundamentalsCache;
         private final NewsCache newsCache;
-        private final com.jujin.agent.analysis.SectorHeatService sectorHeatService;
+        private final com.jujin.agent.strategy.SectorHeatService sectorHeatService;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject KlineMarketDataAccess marketData,
@@ -225,7 +225,7 @@ public final class AnalysisBatchHandlers {
                            @Inject KlineStore klineStore,
                            @Inject FundamentalsCache fundamentalsCache,
                            @Inject NewsCache newsCache,
-                           @Inject com.jujin.agent.analysis.SectorHeatService sectorHeatService) {
+                           @Inject com.jujin.agent.strategy.SectorHeatService sectorHeatService) {
             this.engine = engine;
             this.marketData = marketData;
             this.serializer = serializer;

@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analysis.BacktestService;
+import com.jujin.agent.analyst.BacktestService;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.WatchlistStore;
 import com.jujin.freeway.commons.json.JsonUtils;

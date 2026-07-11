@@ -15,6 +15,10 @@
     <description>Quantitative scoring engine — batch scoring, recommendations, sector heat</description>
 
     <dependencies>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-model</artifactId>
+            <version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-store</artifactId>
+            <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>

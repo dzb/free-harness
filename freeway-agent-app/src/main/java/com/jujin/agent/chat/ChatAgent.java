@@ -1,8 +1,8 @@
 package com.jujin.agent.chat;
 
-import com.jujin.agent.analysis.AnalyseGraph;
-import com.jujin.agent.analysis.DiagnosisResult;
-import com.jujin.agent.analysis.DiagnosisStoreV2;
+import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.analyst.DiagnosisStoreV2;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.profile.InvestorProfile;
 import com.jujin.agent.profile.ProfileGuidanceAgent;

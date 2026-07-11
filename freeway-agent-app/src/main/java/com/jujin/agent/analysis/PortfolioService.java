@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analysis.DiagnosisResult.Decision;
+import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;

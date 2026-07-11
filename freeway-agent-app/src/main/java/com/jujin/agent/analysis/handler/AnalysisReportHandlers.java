@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analysis.AnalyseGraph;
-import com.jujin.agent.analysis.ReportGenerator;
+import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.ReportGenerator;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;

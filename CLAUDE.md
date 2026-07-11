@@ -38,28 +38,33 @@ Resolution chain: **sysprop → FREEWAY_sysprop → env → FREEWAY_env → `~/.
 
 ## Architecture Overview
 
-Five Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.1`):
+Five Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.1`), with the data layer split into 4 sub-modules:
 
-| Module | Lines | Role |
+| Module | Files | Role |
 |---|---|---|
-| `freeway-agent-data` | 11,404 | Data layer: market data storage, feeds, adapters, models, indicators |
+| `freeway-agent-data-model` | 25 | POJO + SPI interfaces + utilities, **zero dependencies** |
+| `freeway-agent-data-store` | 15 | Storage layer, cache, collection services (depends on model) |
+| `freeway-agent-data-client` | 21 | HTTP clients + adapters (depends on model) |
+| `freeway-agent-data` (combined) | 37 | Orchestration, metrics, stock pickers, cross-layer coordination |
 | `freeway-agent-strategy` | 1,888 | Quantitative scoring: batch scoring, recommendations, strategy defs, factor utils |
 | `freeway-agent-analyst` | 7,235 | LLM diagnosis engine: AnalyseGraph, analysts, debates, memory |
 | `freeway-agent-backtest` | 2,379 | Portfolio backtesting: engine, 3 trading strategies, weight calibration |
 | `freeway-agent-app` (umbrella) | 5,648 | Agent app: HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
 | `freeway-agent-cli` | 1,350 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
-**Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
+**Dependency chain:** `model ←{store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
 
 **Module wiring** (`AgentApp.main()`): `AppModule` + `DataModule` + `AnalysisModule` + `FlowModule` + `HttpModule`.
 
 ### Working in a sub-module
 
 ```bash
-mvn -pl freeway-agent-data compile          # data layer only (11K lines)
-mvn -pl freeway-agent-strategy test         # scoring tests only
-mvn -pl freeway-agent-app test           # full integration tests
-mvn install -DskipTests                     # build everything
+mvn -pl freeway-agent-data-model compile     # POJO layer only
+mvn -pl freeway-agent-data-store compile     # storage layer
+mvn -pl freeway-agent-data compile           # combined data module
+mvn -pl freeway-agent-strategy test          # scoring tests only
+mvn -pl freeway-agent-app test               # full integration tests
+mvn install -DskipTests                      # build everything
 ```
 
 ### Freeway IoC Patterns
@@ -168,11 +173,23 @@ Key new commands:
 
 ### Frontend
 
-Vue 3 + TS + Vite 8. Dependencies: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.0, vue-tsc ^3.3.
+Vue 3 + TS + Vite 8. Dependencies: naive-ui ^2.44, lightweight-charts ^5.2, pinia ^3.0, vue-router ^4.6, vue-tsc ^3.3.
 
-No Vue Router — `v-if` sections. Store: `stores/market.ts` (Pinia). Dev server proxies `/api` → `:8080`.
+**Vue Router** (lazy-loaded views) — `router/index.ts` with 7 routes: Home, Diagnosis, Chat, Backtest, Batch, Sector, Settings.
 
-Components: `App.vue`, `KLineChart.vue`, `DiagnosisPanel.vue`, `DiagnosisProgress.vue`, `ChatView.vue`, `QuoteTable.vue`, `SectorPanel.vue`, `AppHeader.vue`, `HealthIndicator.vue` (🟢🟡🔴 three-state dots), `NotificationStack.vue`.
+**Pinia stores** split into 4 files:
+- `stores/market.ts` — quote snapshots, kline data, watchlist
+- `stores/diagnosis.ts` — diagnosis state, event stream, history
+- `stores/ui.ts` — theme (light/dark), layout state
+- `stores/notification.ts` — toast/notification stack (`connectEvents()` via SSE)
+
+**Views** (`views/`): `HomeView.vue`, `DiagnosisView.vue`, `ChatView.vue`, `BacktestView.vue`, `BatchView.vue`, `SectorView.vue`, `SettingsView.vue` (independent Naive UI config panel + localStorage).
+
+**Components** (`components/`): `layout/AppHeader.vue`, `KLineChart.vue`, `ChatView.vue`, `SectorPanel.vue`.
+
+**App.vue** — lightweight shell: `NConfigProvider` wrapping `AppHeader` + `<router-view>` with `keep-alive` support.
+
+Dev server proxies `/api` → `:8080`.
 
 ## API Endpoints Quick Reference
 

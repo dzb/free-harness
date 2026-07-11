@@ -64,6 +64,9 @@
     </dependencyManagement>
 
     <modules>
+        <module>freeway-agent-data-model</module>
+        <module>freeway-agent-data-store</module>
+        <module>freeway-agent-data-client</module>
         <module>freeway-agent-data</module>
         <module>freeway-agent-strategy</module>
         <module>freeway-agent-analyst</module>

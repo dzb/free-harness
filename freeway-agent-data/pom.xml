@@ -12,9 +12,14 @@
 
     <artifactId>freeway-agent-data</artifactId>
     <name>Freeway :: Agent :: Data Service</name>
-    <description>Market data layer — storage, feeds, adapters, models</description>
+    <description>Market data layer — core services, indicators, screeners, and cross-layer adapters</description>
 
     <dependencies>
+        <!-- Data sub-modules -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-model</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-store</artifactId><version>${project.version}</version></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-agent-data-client</artifactId><version>${project.version}</version></dependency>
+
         <!-- Freeway framework -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>

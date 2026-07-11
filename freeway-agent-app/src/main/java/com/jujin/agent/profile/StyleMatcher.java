@@ -1,6 +1,6 @@
 package com.jujin.agent.profile;
 
-import com.jujin.agent.analysis.InvestStyleProfile;
+import com.jujin.agent.analyst.InvestStyleProfile;
 import com.jujin.agent.profile.InvestorProfile.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

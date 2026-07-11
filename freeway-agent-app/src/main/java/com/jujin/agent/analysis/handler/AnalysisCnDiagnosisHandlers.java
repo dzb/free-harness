@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analysis.*;
+import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;

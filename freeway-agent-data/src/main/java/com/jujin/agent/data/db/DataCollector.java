@@ -1,7 +1,7 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.app.DiagnosticContext;
-import com.jujin.agent.app.MetricEvent;
+import com.jujin.agent.data.DiagnosticContext;
+import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.data.MootdxClient;
 import com.jujin.agent.data.MootdxClient.KLineEntry;

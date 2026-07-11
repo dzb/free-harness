@@ -1,6 +1,6 @@
 package com.jujin.agent.profile;
 
-import com.jujin.agent.analysis.InvestStyleProfile;
+import com.jujin.agent.analyst.InvestStyleProfile;
 import com.jujin.agent.profile.InvestorProfile.*;
 import com.jujin.agent.profile.StyleMatcher.*;
 import org.junit.jupiter.api.BeforeEach;

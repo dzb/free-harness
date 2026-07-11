@@ -1,6 +1,6 @@
 package com.jujin.agent.app;
 
-import com.jujin.agent.analysis.InvestStyleProfile;
+import com.jujin.agent.analyst.InvestStyleProfile;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
