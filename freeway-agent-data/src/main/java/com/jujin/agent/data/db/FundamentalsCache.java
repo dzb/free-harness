@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Date-keyed fundamentals cache for point-in-time backtest replay.
@@ -46,6 +47,22 @@ public final class FundamentalsCache extends JsonlCacheBase {
               .append("}\n");
         }
         appendAsync(file(code), sb.toString());
+    }
+
+    /** Earliest report date. Empty if no cache file. */
+    public Optional<LocalDate> earliestDate(String code) {
+        Path f = file(code);
+        if (!Files.exists(f)) return Optional.empty();
+        try {
+            for (String line : Files.readAllLines(f)) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                JsonObject obj = JsonUtils.parseObject(line);
+                String ds = obj.getString("reportDate");
+                if (ds != null) return Optional.of(LocalDate.parse(ds.substring(0, 10)));
+            }
+        } catch (Exception ignored) {}
+        return Optional.empty();
     }
 
     /** Get the most recent fundamentals as of a date. */

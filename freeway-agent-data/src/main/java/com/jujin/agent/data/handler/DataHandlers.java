@@ -442,7 +442,9 @@ public final class DataHandlers {
                 String codesRaw = queryParam(ctx, "codes");
                 List<String> codes = codesRaw != null
                     ? Arrays.asList(codesRaw.split(",")) : null;
-                var result = backfill.backfill(phases, codes);
+                String sinceRaw = queryParam(ctx, "since");
+                LocalDate sinceDate = sinceRaw != null ? LocalDate.parse(sinceRaw) : null;
+                var result = backfill.backfill(phases, codes, sinceDate);
                 ctx.sendJson(200, result.toJson());
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));

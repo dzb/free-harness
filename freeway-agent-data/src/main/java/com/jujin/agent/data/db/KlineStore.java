@@ -178,6 +178,21 @@ public final class KlineStore {
         } catch (IOException e) { return Optional.empty(); }
     }
 
+    /** Get earliest date for a stock (default period = DAILY). */
+    public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
+        Path file = filePath(code, market, period);
+        if (!Files.exists(file)) return Optional.empty();
+        try (var ch = FileChannel.open(file, StandardOpenOption.READ)) {
+            long size = ch.size();
+            int rs = detectRecordSize(size);
+            if (rs == 0 || size == 0) return Optional.empty();
+            var buf = ByteBuffer.allocate(rs);
+            ch.read(buf);
+            buf.flip();
+            return Optional.of(LocalDate.ofEpochDay(buf.getInt(0)));
+        } catch (IOException e) { return Optional.empty(); }
+    }
+
     /** Count bars for a stock (default period = DAILY). */
     public long count(StockIdentity stock) {
         return count(stock.code(), stock.market(), Period.DAILY);

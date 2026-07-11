@@ -95,6 +95,22 @@ public final class AnnouncementsCache extends JsonlCacheBase {
         return Optional.empty();
     }
 
+    /** Earliest announcement date. Empty if no cache file. */
+    public Optional<LocalDate> earliestDate(String code) {
+        Path f = file(code);
+        if (!Files.exists(f)) return Optional.empty();
+        try {
+            for (String line : Files.readAllLines(f)) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                JsonObject obj = JsonUtils.parseObject(line);
+                String ds = obj.getString("date");
+                if (ds != null) return Optional.of(LocalDate.parse(ds));
+            }
+        } catch (Exception ignored) {}
+        return Optional.empty();
+    }
+
     private Path file(String code) { return dir.resolve(code + ".jsonl"); }
     private static String escape(String s) { return DataUtils.escapeJson(s); }
 }

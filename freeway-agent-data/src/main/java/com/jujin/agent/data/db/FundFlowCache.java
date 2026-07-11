@@ -14,6 +14,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Date-keyed fund flow cache for point-in-time backtest replay.
@@ -41,6 +42,22 @@ public final class FundFlowCache extends JsonlCacheBase {
         String line = "{\"date\":\"" + date + "\",\"content\":\""
             + DataUtils.escapeJson(content) + "\"}\n";
         appendAsync(file(code), line);
+    }
+
+    /** Earliest fund flow date. Empty if no cache file. */
+    public Optional<LocalDate> earliestDate(String code) {
+        Path f = file(code);
+        if (!Files.exists(f)) return Optional.empty();
+        try {
+            for (String line : Files.readAllLines(f)) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                JsonObject obj = JsonUtils.parseObject(line);
+                String ds = obj.getString("date");
+                if (ds != null) return Optional.of(LocalDate.parse(ds));
+            }
+        } catch (Exception ignored) {}
+        return Optional.empty();
     }
 
     /** Query fund flow data as-of a specific date. */
