@@ -31,6 +31,7 @@ import java.util.Map;
              Fa.Batch.class, Fa.Latest.class, Fa.HealthAll.class,
              Fa.AnalysisStats.class, Fa.Recent.class,
              Fa.Profile.class, Fa.Data.class,
+             Fa.Calibrate.class, Fa.Weights.class,
              CommandLine.HelpCommand.class
          },
          mixinStandardHelpOptions = true)
@@ -303,10 +304,16 @@ public class Fa implements Runnable {
         // ── 策略回测 ──
         @CommandLine.Option(names = {"--strategy"}, description = "策略回测: value/momentum/garp")
         String strategy;
-        @CommandLine.Option(names = {"--topN"}, description = "持仓数量（默认 30）")
-        int topN = 30;
+        @CommandLine.Option(names = {"--topN"}, description = "持仓数量 (默认 5)")
+        int topN = 5;
         @CommandLine.Option(names = {"--latest"}, description = "查看最近策略回测结果")
         boolean latest;
+        @CommandLine.Option(names = {"--timing5"}, description = "择时满仓阈值 (默认 75)")
+        int timing5 = 75;
+        @CommandLine.Option(names = {"--timing3"}, description = "择时半仓阈值 (默认 60)")
+        int timing3 = 60;
+        @CommandLine.Option(names = {"--timing1"}, description = "择时谨慎阈值 (默认 45)")
+        int timing1 = 45;
         @Override public void run() {
             // ── 策略回测 ──
             if (strategy != null || latest) {
@@ -314,25 +321,30 @@ public class Fa implements Runnable {
                     String json = get("/backtest/latest");
                     if (json == null) return;
                     println(BOLD + "━━━ 最近策略回测 ━━━" + RESET);
-                    println("策略: " + extractStr(json, "config.strategy"));
-                    println("总收益: " + extractStr(json, "metrics.totalReturn"));
-                    println("年化: " + extractStr(json, "metrics.annualizedReturn"));
-                    println("基准: " + extractStr(json, "metrics.benchmarkReturn"));
-                    println("夏普: " + extractStr(json, "metrics.sharpe"));
-                    println("最大回撤: " + extractStr(json, "metrics.maxDrawdown"));
-                    println("胜率: " + extractStr(json, "metrics.winRate"));
+                    println("策略: " + extractStr(json, "strategyId"));
+                    println("总收益: " + pct(extractStr(json, "metrics.totalReturn")));
+                    println("基准:   " + pct(extractStr(json, "metrics.benchmarkReturn")));
+                    println("超额:   " + pct(extractStr(json, "metrics.alpha")));
+                    println("夏普:   " + extractStr(json, "metrics.sharpe"));
+                    println("Sortino:" + extractStr(json, "metrics.sortino"));
+                    println("最大回撤:" + pct(extractStr(json, "metrics.maxDrawdown")));
+                    println("胜率:   " + pct(extractStr(json, "metrics.winRate")));
+                    println("交易:   " + extractStr(json, "metrics.totalTrades"));
                     return;
                 }
-                String q = "?strategy=" + strategy + "&topN=" + topN;
+                String q = "?strategy=" + strategy + "&topN=" + topN
+                    + "&timing5=" + timing5 + "&timing3=" + timing3 + "&timing1=" + timing1;
                 if (from != null) q += "&start=" + from;
                 if (to != null) q += "&end=" + to;
-                println("策略回测启动中...");
+                println("策略回测 " + strategy + " topN=" + topN + " ...");
                 String json = get("/backtest/run" + q, "POST");
                 if (json == null) return;
-                println(GREEN + "回测完成" + RESET);
-                println("总收益: " + extractStr(json, "metrics.totalReturn") + "  基准: " + extractStr(json, "metrics.benchmarkReturn"));
-                println("年化: " + extractStr(json, "metrics.annualizedReturn") + "  夏普: " + extractStr(json, "metrics.sharpe"));
-                println("最大回撤: " + extractStr(json, "metrics.maxDrawdown") + "  胜率: " + extractStr(json, "metrics.winRate"));
+                println(GREEN + "━━━ 回测完成 " + strategy + " ━━━" + RESET);
+                println("总收益: " + pct(extractStr(json, "metrics.totalReturn")) + "  基准: " + pct(extractStr(json, "metrics.benchmarkReturn")));
+                println("超额:   " + pct(extractStr(json, "metrics.alpha")) + "  夏普: " + extractStr(json, "metrics.sharpe"));
+                println("Sortino:" + extractStr(json, "metrics.sortino") + "  Calmar:" + extractStr(json, "metrics.calmar"));
+                println("最大回撤:" + pct(extractStr(json, "metrics.maxDrawdown")) + "  胜率: " + pct(extractStr(json, "metrics.winRate")));
+                println("交易:   " + extractStr(json, "metrics.totalTrades") + "  周期: " + extractStr(json, "metrics.totalPeriods"));
                 return;
             }
             // ── 原有回测 ──
@@ -368,6 +380,70 @@ public class Fa implements Runnable {
                 println("总次数: " + extractStr(json, "totalRuns"));
                 println("胜率:   " + extractStr(json, "winRate"));
                 println("收益:   " + extractStr(json, "avgReturn"));
+            }
+        }
+    }
+
+    @Command(name = "calibrate", aliases = "cal", description = "校准因子权重（网格搜索+自动保存）")
+    static class Calibrate implements Runnable {
+        @CommandLine.Option(names = {"--strategy"}, description = "策略: value/momentum/garp (默认 momentum)")
+        String strategy = "momentum";
+        @CommandLine.Option(names = {"--steps"}, description = "网格步数 (默认 1, 约7个候选)")
+        int steps = 1;
+        @CommandLine.Option(names = {"--train-start"}, description = "训练集开始 YYYY-MM-DD")
+        String trainStart;
+        @CommandLine.Option(names = {"--train-end"},   description = "训练集结束 YYYY-MM-DD")
+        String trainEnd;
+        @CommandLine.Option(names = {"--test-start"},  description = "测试集开始 YYYY-MM-DD")
+        String testStart;
+        @CommandLine.Option(names = {"--test-end"},    description = "测试集结束 YYYY-MM-DD")
+        String testEnd;
+        @Override public void run() {
+            String q = "?strategy=" + strategy + "&steps=" + steps;
+            if (trainStart != null) q += "&trainStart=" + trainStart;
+            if (trainEnd   != null) q += "&trainEnd=" + trainEnd;
+            if (testStart  != null) q += "&testStart=" + testStart;
+            if (testEnd    != null) q += "&testEnd=" + testEnd;
+            println("校准 " + strategy + " (steps=" + steps + ") ...");
+            String json = get("/batch/calibrate" + q, "POST");
+            if (json == null) return;
+            println(GREEN + "━━━ 校准完成" + RESET);
+            println("候选数:    " + extractStr(json, "candidates"));
+            println("基准:      " + extractStr(json, "benchmark"));
+            println("最优权重:  " + extractStr(json, "bestWeights"));
+            println("最优夏普:  " + extractStr(json, "bestSharpe"));
+            println("校准评分:  " + extractStr(json, "bestScore"));
+            println("过拟合:    " + extractStr(json, "overfit"));
+            println("自动保存:  " + extractStr(json, "autoSaved"));
+            println("训练:      " + extractStr(json, "trainStart") + " ~ " + extractStr(json, "trainEnd"));
+            println("测试:      " + extractStr(json, "testStart") + " ~ " + extractStr(json, "testEnd"));
+        }
+    }
+
+    @Command(name = "weights", description = "查看/重置因子权重")
+    static class Weights implements Runnable {
+        @CommandLine.Option(names = {"--reset"}, description = "重置指定策略的权重到内置默认值")
+        String reset;
+        @Override public void run() {
+            if (reset != null) {
+                String json = get("/batch/weights/reset?strategy=" + reset, "POST");
+                if (json == null) return;
+                println("已重置 " + reset + " 到内置默认权重");
+                return;
+            }
+            String json = get("/batch/weights");
+            if (json == null) return;
+            println(BOLD + "━━━ 当前有效权重 ━━━" + RESET);
+            for (String key : new String[]{"momentum","value","garp"}) {
+                println("\n" + CYAN + "■ " + key + RESET);
+                println("  内置:    " + extractStr(json, key + ".builtin"));
+                String cal = extractStr(json, key + ".calibrated");
+                if (!"none".equals(cal)) {
+                    println("  校准:    " + cal);
+                    println("  校准夏普:" + extractStr(json, key + ".calibratedSharpe"));
+                    println("  校准日期:" + extractStr(json, key + ".calibratedAt"));
+                }
+                println("  → 生效:  " + extractStr(json, key + ".effective"));
             }
         }
     }
@@ -1229,6 +1305,11 @@ public class Fa implements Runnable {
     }
 
     static String extractStr(String json, String key) { return attr(json, key); }
+    static String pct(String s) {
+        if (s == null || s.isBlank()) return "—";
+        try { return String.format("%+.2f%%", Double.parseDouble(s) * 100); }
+        catch (NumberFormatException e) { return s; }
+    }
 
     static Map<String, String> extractFields(String json) {
         var map = new LinkedHashMap<String, String>();
