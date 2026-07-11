@@ -48,39 +48,46 @@ public final class WeightCalibrator {
      * @param testEnd      测试集结束
      */
     public CalibrationResult calibrate(TradingStrategy strategy,
-                                        List<double[]> candidates,
+                                        List<double[]> weightCandidates,
+                                        List<int[]> thresholdCandidates,
                                         LocalDate trainStart, LocalDate trainEnd,
                                         LocalDate testStart, LocalDate testEnd) {
         var def = strategy.definition();
         var benchmark = def.benchmarkCode();
 
-        LOG.info("Calibrating {}: {} candidates, train {}-{}, test {}-{}, benchmark={}",
-            def.id(), candidates.size(), trainStart, trainEnd, testStart, testEnd, benchmark);
+        int totalCandidates = weightCandidates.size() * thresholdCandidates.size();
+        LOG.info("Calibrating {}: {} weights × {} thresholds = {} total, train {}-{}, test {}-{}, benchmark={}",
+            def.id(), weightCandidates.size(), thresholdCandidates.size(), totalCandidates,
+            trainStart, trainEnd, testStart, testEnd, benchmark);
 
         // ══ Phase 1: 训练集 grid search (并行) ══
-        int threads = Math.min(candidates.size(), Runtime.getRuntime().availableProcessors());
+        int threads = Math.min(totalCandidates, Runtime.getRuntime().availableProcessors());
         var trainResults = new ConcurrentLinkedQueue<WeightTrial>();
         var counter = new AtomicInteger(0);
         try (var executor = Executors.newFixedThreadPool(threads, r -> {
             var t = new Thread(r); t.setName("calib-train"); return t;
         })) {
             var futures = new ArrayList<Future<?>>();
-            for (double[] w : candidates) {
-                futures.add(executor.submit(() -> {
-                    var modifiedDef = new StrategyDef.Override(def, w);
-                    var sp = scorerTemplate.freshCopy().withOverride(modifiedDef);
-                    var config = BacktestConfig.standard(trainStart, trainEnd);
-                    var pf = new PortfolioManager(config.initialCapital());
-                    var result = engine.run(config, sp, market, pf);
-                    double score = CalibrationScorer.score(result.metrics());
-                    if (score > 0) {
-                        trainResults.add(new WeightTrial(w, result.metrics(), score));
-                    }
-                    int n = counter.incrementAndGet();
-                    if (n % 4 == 0) {
-                        LOG.info("  train [{}/{}] done", n, candidates.size());
-                    }
-                }));
+            for (double[] w : weightCandidates) {
+                for (int[] th : thresholdCandidates) {
+                    final var weights = w; final var thresholds = th;
+                    futures.add(executor.submit(() -> {
+                        var sp = scorerTemplate.freshCopy()
+                            .withOverride(new StrategyDef.Override(def, weights))
+                            .withThresholds(thresholds[0], thresholds[1], thresholds[2]);
+                        var config = BacktestConfig.standard(trainStart, trainEnd);
+                        var pf = new PortfolioManager(config.initialCapital());
+                        var result = engine.run(config, sp, market, pf);
+                        double score = CalibrationScorer.score(result.metrics());
+                        if (score > 0) {
+                            trainResults.add(new WeightTrial(weights, result.metrics(), score, thresholds));
+                        }
+                        int n = counter.incrementAndGet();
+                        if (n % 8 == 0) {
+                            LOG.info("  train [{}/{}] done", n, totalCandidates);
+                        }
+                    }));
+                }
             }
             for (var f : futures) f.get();
         } catch (Exception e) {
@@ -96,25 +103,37 @@ public final class WeightCalibrator {
                 String.format("(score=%.3f sharpe=%.2f)", t.score, t.metrics.sharpe())
             ).toList());
 
-        // ══ Phase 2: 测试集验证 (串行，只 topK) ══
+        // ══ Phase 2: 测试集验证 (串行，只 topK, 使用策略自配基准) ══
         var validationResults = new ArrayList<WeightTrial>();
         for (var trial : topResults) {
             var modifiedDef = new StrategyDef.Override(def, trial.weights);
-            var sp = scorerTemplate.freshCopy().withOverride(modifiedDef);
-            var config = BacktestConfig.standard(testStart, testEnd);
+            var sp = scorerTemplate.freshCopy()
+                .withOverride(modifiedDef)
+                .withThresholds(trial.thresholds[0], trial.thresholds[1], trial.thresholds[2]);
+            var config = new BacktestConfig(testStart, testEnd, 1.0,
+                BacktestConfig.DEFAULT_STAMP_TAX, BacktestConfig.DEFAULT_COMMISSION,
+                BacktestConfig.DEFAULT_SLIPPAGE, benchmark);
             var pf = new PortfolioManager(config.initialCapital());
             var result = engine.run(config, sp, market, pf);
             double testScore = CalibrationScorer.score(result.metrics());
-            validationResults.add(new WeightTrial(trial.weights, result.metrics(), testScore));
-            LOG.info("  test weights={}: score={:.3f} sharpe={:.2f} dd={:.1f}%",
-                Arrays.toString(trial.weights), testScore,
-                result.metrics().sharpe(), result.metrics().maxDrawdown() * 100);
+            validationResults.add(new WeightTrial(trial.weights, result.metrics(), testScore, trial.thresholds));
+            LOG.info("  test weights={} th=[{},{},{}]: score={:.3f} sharpe={:.2f} dd={:.1f}%",
+                Arrays.toString(trial.weights), trial.thresholds[0], trial.thresholds[1], trial.thresholds[2],
+                testScore, result.metrics().sharpe(), result.metrics().maxDrawdown() * 100);
+        }
+
+        if (validationResults.isEmpty()) {
+            LOG.warn("All validation trials filtered out — no viable calibration found");
+            return new CalibrationResult(null, 0, 0, false, List.of(),
+                trainStart, trainEnd, testStart, testEnd, benchmark);
         }
 
         validationResults.sort((a, b) -> Double.compare(b.score, a.score));
         var best = validationResults.get(0);
+        // 精确匹配: weights + thresholds
         var bestTrain = trainResults.stream()
-            .filter(t -> Arrays.equals(t.weights, best.weights))
+            .filter(t -> Arrays.equals(t.weights, best.weights)
+                && Arrays.equals(t.thresholds, best.thresholds))
             .findFirst().orElse(null);
 
         // ══ Phase 3: 过拟合检测 ══
@@ -129,7 +148,7 @@ public final class WeightCalibrator {
         if (!overfit && best.score > 0) {
             var cal = new StrategyWeights.Calibration(
                 def.id(), best.weights, best.metrics.sharpe(),
-                LocalDate.now(), candidates.size());
+                LocalDate.now(), totalCandidates);
             StrategyWeights.save(cal);
             LOG.info("Auto-saved calibrated weights for {}: sharpe={:.2f} dd={:.1f}% weights={}",
                 def.id(), best.metrics.sharpe(),
@@ -158,8 +177,26 @@ public final class WeightCalibrator {
             trainStart, trainEnd, testStart, testEnd, benchmark);
     }
 
+    /** 生成择时阈值候选。约束: 90≥t5>t3>t1≥30。覆盖独立变化场景。 */
+    public static List<int[]> generateThresholdGrid() {
+        var result = new ArrayList<int[]>();
+        // 默认值
+        result.add(new int[]{75, 60, 45});
+        // 整体偏移（保留）
+        result.add(new int[]{80, 65, 50});
+        result.add(new int[]{70, 55, 40});
+        // 独立变化：t5 变，t3/t1 不变
+        result.add(new int[]{80, 60, 45});
+        result.add(new int[]{70, 60, 45});
+        // t1 变，t5/t3 不变（加宽低位带）
+        result.add(new int[]{75, 60, 40});
+        // 紧凑型：间距压缩
+        result.add(new int[]{75, 65, 50});
+        return result;
+    }
+
     /** 生成候选权重网格。 */
-    public static List<double[]> generateGrid(StrategyDef base, int steps) {
+    public static List<double[]> generateWeightGrid(StrategyDef base, int steps) {
         var result = new ArrayList<double[]>();
         double[] baseW = base.weights();
         double step = 0.05;
@@ -186,7 +223,8 @@ public final class WeightCalibrator {
     // 数据模型
     // ═══════════════════════════════════════════════════════
 
-    private record WeightTrial(double[] weights, BacktestMetrics metrics, double score) {}
+    private record WeightTrial(double[] weights, BacktestMetrics metrics, double score,
+                                int[] thresholds) {}
 
     public record CalibrationResult(
         double[]   bestWeights,

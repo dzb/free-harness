@@ -43,6 +43,9 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 权重覆盖（校准期间使用），null 则使用策略默认权重 */
     private volatile double[] overrideWeights;
 
+    /** 择时阈值覆盖（校准期间使用），null 则使用策略默认阈值 */
+    private volatile int[] overrideThresholds;
+
     /** 评分缓存 — 避免每个交易日都重新评分全量 5000+ 股票 */
     private LocalDate scoreCacheDate;
     private List<StockScore> scoreCache;
@@ -63,13 +66,22 @@ public final class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
-    /** 设置权重覆盖（校准期间使用）。修改自身并返回 this。 */
+    /** 权重覆盖（校准期间）。修改自身并返回 this。 */
     public ScoringSignalProvider withOverride(StrategyDef.Override def) {
         this.overrideWeights = def.weights();
         return this;
     }
 
-    /** 创建新实例 — K 线缓存由静态 ConcurrentHashMap 共享，无需显式复制。 */
+    /** 择时阈值覆盖（校准期间）。修改自身并返回 this。传播到 MomentumStrategy。 */
+    public ScoringSignalProvider withThresholds(int t5, int t3, int t1) {
+        this.overrideThresholds = new int[]{t5, t3, t1};
+        if (strategy instanceof com.jujin.agent.analysis.trade.MomentumStrategy ms) {
+            ms.setThresholds(t5, t3, t1);
+        }
+        return this;
+    }
+
+    /** 创建新实例同时继承阈值覆盖 — K 线缓存由静态 ConcurrentHashMap 共享。 */
     public ScoringSignalProvider freshCopy() {
         return new ScoringSignalProvider(strategy, stockInfoIndex,
             klineStore, fundamentalsCache, newsCache, sectorHeatService);
@@ -115,7 +127,8 @@ public final class ScoringSignalProvider implements SignalProvider {
                 double tech = computeTechScore(code, asOf);
                 double fund = computeFundScore(code, asOf);
                 double sent = computeSentScore(code, asOf);
-                double flow = 50;
+                double liq = computeLiquidityScore(code, asOf);  // 换手率/流动性因子
+                double flow = liq;  // 复用 flow 维度（资金流=50 没有区分度）
                 var identity = stockInfoIndex.getIdentity(code);
 
                 double custom = overrideWeights != null
@@ -125,8 +138,12 @@ public final class ScoringSignalProvider implements SignalProvider {
                 double ms = StrategyDef.MOMENTUM.composite(tech, fund, sent, flow);
                 double gs = StrategyDef.GARP.composite(tech, fund, sent, flow);
 
+                // GARP 专属: PEG/增长因子加分
+                double pegBoost = computePegBoost(code, asOf);
+                double gsAdjusted = Math.min(100, gs + pegBoost);
+
                 var ss = new StockScore(code, identity != null ? identity.name() : "",
-                    "", tech, fund, sent, flow, vs, ms, gs);
+                    "", tech, fund, sent, flow, vs, ms, gsAdjusted);
                 scored.add(new AbstractMap.SimpleImmutableEntry<>(ss, custom));
             } catch (Exception e) { /* skip */ }
         }
@@ -152,6 +169,16 @@ public final class ScoringSignalProvider implements SignalProvider {
         return ScoreUtils.scoreFundamental(val);
     }
 
+    private double computeLiquidityScore(String code, LocalDate asOf) {
+        var bars = klineCache.get(code);
+        if (bars == null) {
+            bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                asOf.minusDays(300), asOf);
+            if (bars != null) klineCache.put(code, bars);
+        }
+        return ScoreUtils.scoreLiquidity(sliceTo(bars, asOf));
+    }
+
     private double computeSentScore(String code, LocalDate asOf) {
         var bc = newsCacheMap.computeIfAbsent(code, k -> new HashMap<>());
         var val = bc.computeIfAbsent(asOf, d -> newsCache.query(code, d));
@@ -171,5 +198,50 @@ public final class ScoringSignalProvider implements SignalProvider {
 
     private static double weighted(double[] w, double t, double f, double s, double fl) {
         return Math.max(0, Math.min(100, t * w[0] + f * w[1] + s * w[2] + fl * w[3]));
+    }
+
+    /** GARP 专属: 用 PEG 和营收增长率给 garpScore 加/减分。 */
+    private double computePegBoost(String code, LocalDate asOf) {
+        try {
+            var history = fundamentalsCache.queryHistory(code, asOf, 90, 5);
+            if (history.size() < 2) return 0;
+            // 最新季报 + 上年同期（索引 0=最新, 找 reportDate 差距 ~1 年的）
+            String latest = formatFundLine(history.get(0));
+            String prev = latest;
+            for (int i = 1; i < history.size(); i++) {
+                String cand = formatFundLine(history.get(i));
+                // 粗略匹配: 距最新约 4 个季度的
+                if (history.size() >= 5 && i == 4) { prev = cand; break; }
+                if (i == history.size() - 1) prev = cand;
+            }
+            double price = getClosePrice(code, asOf);
+            if (price <= 0) return 0;
+            double pegScore = GrowthScoreUtil.scorePEG(price, latest, prev);
+            double growthScore = GrowthScoreUtil.scoreEarningsGrowth(latest, prev);
+            return (pegScore - 50) * 0.15 + (growthScore - 50) * 0.10;
+        } catch (Exception e) { return 0; }
+    }
+
+    /** 将 JSONL 行转为 FundamentalsCache 同款格式化字符串。 */
+    private static String formatFundLine(String json) {
+        try {
+            var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
+            return "营收:" + obj.getBigDecimal("revenue") + "亿 净利:" + obj.getBigDecimal("netProfit")
+                + "亿 ROE:" + obj.getBigDecimal("roe") + "% EPS:" + obj.getBigDecimal("eps");
+        } catch (Exception e) { return ""; }
+    }
+
+    private double getClosePrice(String code, LocalDate asOf) {
+        var bars = klineCache.get(code);
+        if (bars == null) {
+            bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                asOf.minusDays(300), asOf);
+            if (bars != null) klineCache.put(code, bars);
+        }
+        if (bars == null) return 0;
+        for (int i = bars.size() - 1; i >= 0; i--) {
+            if (!bars.get(i).date().isAfter(asOf)) return bars.get(i).close().doubleValue();
+        }
+        return 0;
     }
 }

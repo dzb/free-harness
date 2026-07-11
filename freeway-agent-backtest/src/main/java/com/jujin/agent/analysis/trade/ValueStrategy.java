@@ -80,7 +80,7 @@ public final class ValueStrategy implements TradingStrategy {
             for (StockScore s : todayRanked) {
                 if (slots <= 0) break;
                 if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
-                if (s.valueScore() >= 60 && s.fundamentalScore() >= 55) {
+                if (s.valueScore() >= 55 && s.fundamentalScore() >= 40) {
                     double price = snapshot.price(s.code());
                     if (price <= 0) continue;
                     orders.add(new Order.Enter(s.code(), s.name(), EntryMode.SCALING, 0, price,

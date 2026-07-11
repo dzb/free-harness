@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -49,6 +50,41 @@ public final class FundamentalsCache extends JsonlCacheBase {
         appendAsync(file(code), sb.toString());
     }
 
+    /**
+     * 获取指定日期之前最近 N 条季报数据（最新的在前）。
+     * 用于计算营收增长率、盈利增长率等 YoY 指标。
+     */
+    public List<String> queryHistory(String code, LocalDate asOf, int publishLagDays, int maxQuarters) {
+        var results = new ArrayList<String>();
+        Path f = file(code);
+        if (!Files.exists(f)) return results;
+        try (var lines = Files.lines(f)) {
+            var entries = new ArrayList<String[]>();
+            var it = lines.iterator();
+            while (it.hasNext()) {
+                String line = it.next().strip();
+                if (line.isBlank()) continue;
+                try {
+                    JsonObject obj = JsonUtils.parseObject(line);
+                    String ds = obj.getString("reportDate");
+                    if (ds == null) continue;
+                    LocalDate reportDate = LocalDate.parse(ds.substring(0, 10));
+                    if (!reportDate.isAfter(asOf) && !reportDate.plusDays(publishLagDays).isAfter(asOf)) {
+                        entries.add(new String[]{reportDate.toString(), line});
+                    }
+                } catch (Exception ignored) {}
+            }
+            // 按 reportDate 降序
+            entries.sort((a, b) -> b[0].compareTo(a[0]));
+            for (int i = 0; i < Math.min(maxQuarters, entries.size()); i++) {
+                results.add(entries.get(i)[1]);
+            }
+        } catch (IOException e) {
+            LOG.warn("FundamentalsCache queryHistory failed: {}", e.getMessage());
+        }
+        return results;
+    }
+
     /** Earliest report date. Empty if no cache file. */
     public Optional<LocalDate> earliestDate(String code) {
         Path f = file(code);
@@ -65,8 +101,22 @@ public final class FundamentalsCache extends JsonlCacheBase {
         return Optional.empty();
     }
 
-    /** Get the most recent fundamentals as of a date. */
+    /** Get the most recent fundamentals as of a date (default 90-day publication lag). */
     public String query(String code, LocalDate asOf) {
+        return query(code, asOf, 90);
+    }
+
+    /**
+     * Get the most recent fundamentals as of a date, with publication lag.
+     *
+     * @param code         stock code
+     * @param asOf         query date (the "today" of the backtest)
+     * @param publishLagDays 报告从统计日到公告日的延迟天数。
+     *                       Q1(3/31→4/30)=30, Q2(6/30→8/31)=60,
+     *                       Q3(9/30→10/31)=30, 年报(12/31→4/30)=120。
+     *                       保守默认 90 天。
+     */
+    public String query(String code, LocalDate asOf, int publishLagDays) {
         Path f = file(code);
         if (!Files.exists(f)) return "";
         String best = "";
@@ -80,11 +130,14 @@ public final class FundamentalsCache extends JsonlCacheBase {
                     JsonObject obj = JsonUtils.parseObject(line);
                     String ds = obj.getString("reportDate");
                     if (ds == null) continue;
-                    LocalDate d = LocalDate.parse(ds.substring(0, 10));
-                    if (!d.isAfter(asOf) && (bestDate == null || d.isAfter(bestDate))) {
-                        bestDate = d;
-                        best = "营收:" + obj.getBigDecimal("revenue") + "亿 净利:" + obj.getBigDecimal("netProfit")
-                            + "亿 ROE:" + obj.getBigDecimal("roe") + "% EPS:" + obj.getBigDecimal("eps");
+                    LocalDate reportDate = LocalDate.parse(ds.substring(0, 10));
+                    // 报告必须在 asOf 之前且已公开（reportDate + lag ≤ asOf）
+                    if (!reportDate.isAfter(asOf) && !reportDate.plusDays(publishLagDays).isAfter(asOf)) {
+                        if (bestDate == null || reportDate.isAfter(bestDate)) {
+                            bestDate = reportDate;
+                            best = "营收:" + obj.getBigDecimal("revenue") + "亿 净利:" + obj.getBigDecimal("netProfit")
+                                + "亿 ROE:" + obj.getBigDecimal("roe") + "% EPS:" + obj.getBigDecimal("eps");
+                        }
                     }
                 } catch (Exception ignored) {}
             }

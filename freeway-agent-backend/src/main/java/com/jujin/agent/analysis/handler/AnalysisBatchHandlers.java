@@ -175,19 +175,20 @@ public final class AnalysisBatchHandlers {
                 };
 
                 var baseDef = tradingStrategy.definition();
-                var candidates = WeightCalibrator.generateGrid(baseDef, steps);
+                var weightGrid = WeightCalibrator.generateWeightGrid(baseDef, steps);
+                var thresholdGrid = WeightCalibrator.generateThresholdGrid();
                 var scorer = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
                     klineStore, fundamentalsCache, newsCache, sectorHeatService);
 
                 var calibrator = new WeightCalibrator(engine, marketData, serializer, scorer);
-                var calResult = calibrator.calibrate(tradingStrategy, candidates,
+                var calResult = calibrator.calibrate(tradingStrategy, weightGrid, thresholdGrid,
                     LocalDate.parse(trainStartStr), LocalDate.parse(trainEndStr),
                     LocalDate.parse(testStartStr), LocalDate.parse(testEndStr));
 
                 var resp = new LinkedHashMap<String, Object>();
                 resp.put("strategy", strategyId);
                 resp.put("benchmark", baseDef.benchmarkCode());
-                resp.put("candidates", candidates.size());
+                resp.put("candidates", weightGrid.size() * thresholdGrid.size());
                 resp.put("trainStart", trainStartStr);
                 resp.put("trainEnd", trainEndStr);
                 resp.put("testStart", testStartStr);

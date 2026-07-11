@@ -111,6 +111,43 @@ public final class ScoreUtils {
         return false;
     }
 
+    /**
+     * 流动性评分 (0-100, 基准 50)。
+     * 基于成交量变化率作为换手率的代理。
+     */
+    public static double scoreLiquidity(List<? extends com.jujin.agent.data.KLineBar> bars) {
+        if (bars == null || bars.size() < 20) return 50;
+        int n = bars.size();
+        double todayVol = bars.get(n - 1).volume();
+        double avgVol20 = avgVolume(bars, 20);
+        double avgVol60 = avgVolume(bars, 60);
+        if (avgVol20 <= 0) return 50;
+
+        double score = 50;
+        double vr20 = todayVol / avgVol20;
+        double vr60 = avgVol60 > 0 ? avgVol20 / avgVol60 : 1.0;
+
+        if (vr20 > 2.0) score += 15;       // 大幅放量 → 高流动性
+        else if (vr20 > 1.5) score += 10;
+        else if (vr20 > 1.0) score += 5;
+        else if (vr20 < 0.3) score -= 10;  // 极度缩量 → 流动性枯竭
+        else if (vr20 < 0.5) score -= 5;
+
+        if (vr60 > 1.5) score += 5;         // 中期放量趋势
+        else if (vr60 < 0.5) score -= 5;
+
+        return clamp(score);
+    }
+
+    private static double avgVolume(List<? extends com.jujin.agent.data.KLineBar> bars, int period) {
+        int n = bars.size();
+        double sum = 0; int count = 0;
+        for (int i = Math.max(0, n - period); i < n; i++) {
+            sum += bars.get(i).volume(); count++;
+        }
+        return count > 0 ? sum / count : 0;
+    }
+
     static double clamp(double v) {
         return Math.max(0, Math.min(100, v));
     }

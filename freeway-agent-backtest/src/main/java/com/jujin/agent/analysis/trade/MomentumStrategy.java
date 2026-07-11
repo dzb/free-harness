@@ -35,8 +35,8 @@ public final class MomentumStrategy implements TradingStrategy {
     private static final double SIGNAL_FLOOR = 30;     // 动量分散跌破此值 = 反转
     private static final int RANK_FLOOR = 200;          // 跌出前200 = 不强了
 
-    // 择时阈值
-    private final int threshold5, threshold3, threshold1;
+    // 择时阈值 (volatile for calibration override)
+    private volatile int threshold5 = 75, threshold3 = 60, threshold1 = 45;
 
     // 凯利校准表 (惰性加载)
     private static volatile KellyTable kellyTable;
@@ -48,6 +48,11 @@ public final class MomentumStrategy implements TradingStrategy {
     }
 
     public MomentumStrategy() { this(75, 60, 45); }
+
+    /** 校准期间动态调整阈值。 */
+    public void setThresholds(int t5, int t3, int t1) {
+        this.threshold5 = t5; this.threshold3 = t3; this.threshold1 = t1;
+    }
 
     @Override
     public StrategyDef definition() { return StrategyDef.MOMENTUM; }
@@ -105,16 +110,16 @@ public final class MomentumStrategy implements TradingStrategy {
         for (StockScore s : todayRanked) {
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
-            if (s.momentumScore() < 50) break;
+            // 行业轮动补正后检查（先算 adjustedScore，再决定是否突破门控）
+            double sectorBoost = getSectorBoost(s.code(), snapshot);
+            double adjustedScore = s.momentumScore() + sectorBoost;
+            if (adjustedScore < 50) continue;  // 得分不足，试下一个
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
 
             // 凯利过滤: 分数段无正期望 → 不进场
             double kelly = getKellyFraction(s.momentumScore());
-            if (kelly < 0.05) {
-                if (slots == targetCount) slots--; // 至少尝试下一个
-                continue;
-            }
+            if (kelly < 0.05) continue;  // 跳过，不消耗slot
 
             // 凯利仓位权重: 分数越高→仓位越大
             double size = Math.min(1.0, kelly * 3.0);
@@ -172,6 +177,19 @@ public final class MomentumStrategy implements TradingStrategy {
 
     private static Optional<StockScore> findScore(String code, List<StockScore> ranked) {
         return ranked.stream().filter(s -> s.code().equals(code)).findFirst();
+    }
+
+    /** 行业轮动: 股票所在板块的平均热度 → 动量补正 [-3, +5]。 */
+    private static double getSectorBoost(String code, MarketSnapshot snapshot) {
+        var heat = snapshot.sectorHeat();
+        if (heat == null || heat.isEmpty()) return 0;
+        // 简单: 取板块热度的中位数作为市场基调，对高动量股加权
+        double sum = 0; int count = 0;
+        for (double v : heat.values()) { sum += v; count++; }
+        if (count == 0) return 0;
+        double avg = sum / count;
+        // 平均热度 × 50 → [-3, +5] 范围
+        return Math.max(-3, Math.min(5, avg * 50));
     }
 
     private static Set<String> holdingCodes(List<Position> holdings) {

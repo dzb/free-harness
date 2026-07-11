@@ -33,7 +33,7 @@ public final class TimingScoreUtil {
         double ma60 = ma(benchmarkBars, n, 60);
         double today = benchmarkBars.get(n - 1).close().doubleValue();
 
-        if (today > ma20 && ma10 > ma20) score += 20;          // 多头排列
+        if (today > ma20 && ma10 > ma20 && ma20 > ma60) score += 20;  // 多头排列: 短>中>长
         else if (today > ma20) score += 10;                     // 站上 MA20
         else if (today < ma60) score -= 20;                     // 跌破 MA60
         else if (today < ma20) score -= 10;

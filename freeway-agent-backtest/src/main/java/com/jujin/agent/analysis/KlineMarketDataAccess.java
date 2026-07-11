@@ -20,6 +20,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private final KlineStore klineStore;
     private final StockInfoIndex stockInfoIndex;
+    private final SectorHeatService sectorHeatService;
 
     // 回测生命周期缓存: date → snapshot (实例级，轻量)
     private final Map<LocalDate, MarketSnapshot> snapshotCache = new HashMap<>();
@@ -31,9 +32,11 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private static volatile List<KLineBar> benchmarkBars;
 
     @Inject
-    public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex) {
+    public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
+                                  SectorHeatService sectorHeatService) {
         this.klineStore = klineStore;
         this.stockInfoIndex = stockInfoIndex;
+        this.sectorHeatService = sectorHeatService;
     }
 
     @Override
@@ -62,8 +65,11 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         // 择时分: 对基准指数做技术分析
         double timingScore = computeTimingScore(date, market);
 
+        // 板块热度: 加载当前最新的板块涨跌数据
+        Map<String, Double> sectorHeat = loadSectorHeat(date);
+
         var snapshot = new MarketSnapshot(date, market, prices,
-            Map.of(), suspensions, benchChange, 0.0, timingScore, this);
+            sectorHeat, suspensions, benchChange, 0.0, timingScore, this);
         snapshotCache.put(date, snapshot);
         return snapshot;
     }
@@ -118,6 +124,27 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         double today = getCachedClosePrice("000905", market, date);
         double yesterday = getCachedClosePrice("000905", market, date.minusDays(1));
         return (today > 0 && yesterday > 0) ? (today - yesterday) / yesterday : 0;
+    }
+
+    /** 加载板块热度映射（惰性，缓存首次结果）。 */
+    private static volatile Map<String, Double> cachedSectorHeat;
+    private Map<String, Double> loadSectorHeat(LocalDate date) {
+        if (cachedSectorHeat != null) return cachedSectorHeat;
+        try {
+            var heatMap = sectorHeatService.getHeatMap();
+            @SuppressWarnings("unchecked")
+            var sectors = (List<Map<String, Object>>) heatMap.get("sectors");
+            if (sectors != null) {
+                var result = new HashMap<String, Double>();
+                for (var s : sectors) {
+                    result.put((String) s.get("name"),
+                        ((Number) s.getOrDefault("changePct", 0.0)).doubleValue());
+                }
+                cachedSectorHeat = result;
+                return result;
+            }
+        } catch (Exception e) { /* 忽略，返回空 */ }
+        return Map.of();
     }
 
     /** 计算基准指数的择时分 (0-100) — 只算一次并缓存基准 K 线。 */
