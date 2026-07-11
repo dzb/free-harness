@@ -10,8 +10,8 @@
         <version>0.0.9</version>
     </parent>
 
-    <artifactId>freeway-agent-backend</artifactId>
-    <name>Freeway :: Agent :: Backend (Umbrella)</name>
+    <artifactId>freeway-agent-app</artifactId>
+    <name>Freeway :: Agent :: App (Umbrella)</name>
     <description>AI agent umbrella — HTTP handlers, chat, profile, app bootstrap. Depends on data/strategy/core/backtest.</description>
 
     <dependencies>

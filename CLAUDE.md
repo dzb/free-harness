@@ -5,13 +5,13 @@ Guidance for working with this repo.
 ## Build & Run
 
 ```bash
-mvn -pl freeway-agent-backend exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # start backend
-mvn -pl freeway-agent-backend package -DskipTests && java -jar target/freeway-agent.jar  # uber-jar
+mvn -pl freeway-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # start backend
+mvn -pl freeway-agent-app package -DskipTests && java -jar target/freeway-agent.jar  # uber-jar
 mvn -pl freeway-agent-cli package -DskipTests
 java -jar freeway-agent-cli/target/freeway-agent-cli-*.jar diagnose 600519  # CLI
-cd freeway-agent-web && npm install && npm run dev  # frontend :3000, proxies /api → :8080
+cd freeway-agent-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
 mvn test                                           # all tests
-mvn -pl freeway-agent-backend test -Dtest=XxxTest  # single test
+mvn -pl freeway-agent-app test -Dtest=XxxTest  # single test
 ```
 
 **Tests:** Real integration tests (live APIs, no mocks/stubs). Located in `src/test/java/com/jujin/agent/{data,app,profile}/`.
@@ -46,10 +46,10 @@ Five Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freewa
 | `freeway-agent-strategy` | 1,888 | Quantitative scoring: batch scoring, recommendations, strategy defs, factor utils |
 | `freeway-agent-analyst` | 7,235 | LLM diagnosis engine: AnalyseGraph, analysts, debates, memory |
 | `freeway-agent-backtest` | 2,379 | Portfolio backtesting: engine, 3 trading strategies, weight calibration |
-| `freeway-agent-backend` (umbrella) | 5,648 | Agent app: HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
+| `freeway-agent-app` (umbrella) | 5,648 | Agent app: HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
 | `freeway-agent-cli` | 1,350 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
-**Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← backend(umbrella)`
+**Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
 
 **Module wiring** (`AgentApp.main()`): `AppModule` + `DataModule` + `AnalysisModule` + `FlowModule` + `HttpModule`.
 
@@ -58,7 +58,7 @@ Five Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freewa
 ```bash
 mvn -pl freeway-agent-data compile          # data layer only (11K lines)
 mvn -pl freeway-agent-strategy test         # scoring tests only
-mvn -pl freeway-agent-backend test           # full integration tests
+mvn -pl freeway-agent-app test           # full integration tests
 mvn install -DskipTests                     # build everything
 ```
 

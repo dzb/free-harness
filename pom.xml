@@ -68,7 +68,7 @@
         <module>freeway-agent-strategy</module>
         <module>freeway-agent-analyst</module>
         <module>freeway-agent-backtest</module>
-        <module>freeway-agent-backend</module>
+        <module>freeway-agent-app</module>
         <module>freeway-agent-cli</module>
     </modules>
 </project>
