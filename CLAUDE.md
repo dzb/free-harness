@@ -43,11 +43,11 @@ Five Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freewa
 | Module | Lines | Role |
 |---|---|---|
 | `freeway-agent-data` | 11,404 | Data layer: market data storage, feeds, adapters, models, indicators |
-| `freeway-agent-strategy` | 1,389 | Quantitative scoring: batch scoring engine, recommendations, sector heat |
+| `freeway-agent-strategy` | 1,888 | Quantitative scoring: batch scoring, recommendations, strategy defs, factor utils |
 | `freeway-agent-analyst` | 7,235 | LLM diagnosis engine: AnalyseGraph, analysts, debates, memory |
-| `freeway-agent-backtest` | 1,035 | Portfolio backtesting: StrategyBacktestService, Kelly calibration |
-| `freeway-agent-backend` (umbrella) | 5,468 | Agent app: HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
-| `freeway-agent-cli` | 1,347 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
+| `freeway-agent-backtest` | 2,379 | Portfolio backtesting: engine, 3 trading strategies, weight calibration |
+| `freeway-agent-backend` (umbrella) | 5,648 | Agent app: HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
+| `freeway-agent-cli` | 1,350 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
 **Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← backend(umbrella)`
 
@@ -158,7 +158,13 @@ Analyst failures are retried:
 
 ### CLI
 
-picocli CLI (`Fa.java`) — 22 subcommands: `diagnose|d|diag`, `quote|q`, `kline|k`, `indicator|i`, `search|s`, `watchlist|w`, `portfolio|pf`, `overview`, `screen`, `backtest|b`, `compare`, `sentiment`, `alerts`, `collect`, `pulse`, `dag`, `datafeed|df`, `status`, `metrics`, `memory|mem`, `history|hist`, `rerun`.
+picocli CLI (`Fa.java`) — 30+ subcommands: `diagnose|d|diag`, `quote|q`, `kline|k`, `indicator|i`, `search|s`, `watchlist|w`, `portfolio|pf`, `overview`, `screen`, `backtest|b`, `compare`, `sentiment`, `alerts`, `collect`, `pulse`, `dag`, `datafeed|df`, `status`, `metrics`, `memory|mem`, `history|hist`, `rerun`, `sector`, `trend`, `report`, `batch`, `latest`, `health-all`, `stats`, `recent`, `profile`, `data`, **`calibrate|cal`**, **`weights`**.
+
+Key new commands:
+- `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` — strategy backtest
+- `fa cal --strategy value --steps 2` — weight calibration (grid search + auto-save)
+- `fa weights` — show current effective weights
+- `fa weights --reset momentum` — reset to built-in defaults
 
 ### Frontend
 
@@ -174,7 +180,14 @@ Routes in 3 modules — grep `Route.get/post/delete` for exact params:
 
 **DataModule** — CN quotes/batch/kline/indicator/screen/collect/stats/freshness/sectors, US/HK quotes/batch/kline/indicator/watchlist, alerts CRUD, watchlist.
 
-**AnalysisModule** — diagnosis CN/US/HK (all with `/stream`), `/latest`, `/history`, `/trend`, `/report`, `/rerun`, `/batch/{market}`, `/batch/status`, `/compare`, `/backtest`, `/portfolio/execute`, `/memory`, `/memory/{code}/reflect`, `/search`, `/sentiment`, `/pulse`, `/watchlist/overview`, `/dag`, `/analysis/health`, `/health/all`, `/datafeed` (supports `?detail=adapters` for per-adapter health), `/analysis/stats`, `/analysis/latest`.
+**AnalysisModule** — diagnosis CN/US/HK (all with `/stream`), `/latest`, `/history`, `/trend`, `/report`, `/rerun`, `/batch/{market}`, `/batch/status`, `/compare`, `/backtest`, `/portfolio/execute`, `/memory`, `/memory/{code}/reflect`, `/search`, `/sentiment`, `/pulse`, `/watchlist/overview`, `/dag`, `/analysis/health`, `/health/all`, `/datafeed` (supports `?detail=adapters`), `/analysis/stats`, `/analysis/latest`.
+
+Strategy backtest & calibration (new in v0.0.9):
+- `POST /api/backtest/run?strategy=momentum&topN=5&start=...&end=...&timing5=75&timing3=60&timing1=45` — strategy backtest
+- `GET /api/backtest/latest` — latest backtest result
+- `POST /api/batch/calibrate?strategy=value&steps=2&trainStart=...&trainEnd=...&testStart=...&testEnd=...` — weight calibration
+- `GET /api/batch/weights` — current effective weights (builtin/calibrated/effective)
+- `POST /api/batch/weights/reset?strategy=momentum` — reset to defaults
 
 **AppModule** — `/api/profile`, `/api/profile/guidance/*`, `/api/chat`, `/api/chat/history`, `/api/chat/session`, `/api/metrics`, `/api/events/stream`.
 
@@ -183,3 +196,4 @@ Infrastructure: `GET /healthz`.
 ## Supplemental Documentation
 
 `STORAGE.md` — full data model: directory layout, K-line binary format, cache JSONL formats, file lifecycle.
+`docs/strategy-design.md` — strategy & backtest architecture: three strategies, factor system, calibration flow.
