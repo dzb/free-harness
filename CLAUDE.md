@@ -16,7 +16,7 @@ mvn -pl freeway-agent-app test -Dtest=XxxTest  # single test
 
 **Tests:** Real integration tests (live APIs, no mocks/stubs). Located in `src/test/java/com/jujin/agent/{data,app,profile}/`.
 
-**Logging:** SLF4J/Logback via freeway-boot. `-Dlog.level=DEBUG` for debug. `-Dfreeway.log.file=...` for file logging with rotation.
+**Logging:** SLF4J → JUL (java.util.logging), configured by `freeway-agent-app/src/main/resources/logging.properties` (root INFO; `com.jujin.freeway`=WARNING; `com.jujin.agent`=INFO). Levels come from that file (or a custom one via `-Djava.util.logging.config.file`), using JUL names — DEBUG=FINE. Enable file logging (with rotation) via `-Dfreeway.log.file=...`. See `docs/configuration.md` for the full logging surface.
 
 ## Required Config
 
