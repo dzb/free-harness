@@ -117,15 +117,4 @@ public record InvestorProfile(
     public BigDecimal riskBudget() {
         return totalCapital.multiply(BigDecimal.valueOf(0.8));
     }
-
-    /**
-     * 获取推荐的最大仓位比例
-     */
-    public double maxPositionRatio() {
-        return switch (riskTolerance) {
-            case CONSERVATIVE -> 0.15;  // 保守型最多15%
-            case BALANCED -> 0.20;      // 稳健型最多20%
-            case AGGRESSIVE -> 0.30;    // 进取型最多30%
-        };
-    }
 }

@@ -208,28 +208,4 @@ class ProfileGuidanceAgentTest {
         BigDecimal riskBudget = profile.riskBudget();
         assertEquals(0, BigDecimal.valueOf(80).compareTo(riskBudget));
     }
-
-    @Test
-    void testMaxPositionRatio() {
-        InvestorProfile conservative = new InvestorProfile(
-            "test", RiskTolerance.CONSERVATIVE, InvestmentHorizon.LONG_TERM,
-            InvestmentStyle.VALUE, BigDecimal.valueOf(100), BigDecimal.valueOf(20),
-            null, null
-        );
-        assertEquals(0.15, conservative.maxPositionRatio());
-
-        InvestorProfile balanced = new InvestorProfile(
-            "test", RiskTolerance.BALANCED, InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.BALANCED, BigDecimal.valueOf(100), BigDecimal.valueOf(20),
-            null, null
-        );
-        assertEquals(0.20, balanced.maxPositionRatio());
-
-        InvestorProfile aggressive = new InvestorProfile(
-            "test", RiskTolerance.AGGRESSIVE, InvestmentHorizon.SHORT_TERM,
-            InvestmentStyle.GROWTH, BigDecimal.valueOf(100), BigDecimal.valueOf(20),
-            null, null
-        );
-        assertEquals(0.30, aggressive.maxPositionRatio());
-    }
 }

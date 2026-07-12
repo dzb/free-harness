@@ -59,66 +59,6 @@ public class StyleMatcher {
     }
 
     /**
-     * 生成诊断参数
-     *
-     * @param profile 用户画像
-     * @return 诊断参数对象
-     */
-    public DiagnosisParams generateDiagnosisParams(InvestorProfile profile) {
-        if (profile == null) {
-            return DiagnosisParams.createDefault();
-        }
-
-        return new DiagnosisParams(
-            mapToStyleId(profile.style()),
-            calculateRiskTolerance(profile.riskTolerance()),
-            calculateMaxPosition(profile),
-            shouldUseConservativeMode(profile),
-            profile.horizon()
-        );
-    }
-
-    /**
-     * 计算风险容忍度（0-100）
-     */
-    private int calculateRiskTolerance(RiskTolerance riskTolerance) {
-        return switch (riskTolerance) {
-            case CONSERVATIVE -> 30;  // 保守型：30分
-            case BALANCED -> 60;      // 稳健型：60分
-            case AGGRESSIVE -> 90;    // 进取型：90分
-        };
-    }
-
-    /**
-     * 计算最大建议仓位
-     */
-    private double calculateMaxPosition(InvestorProfile profile) {
-        // 基础仓位（根据风险承受能力）
-        double basePosition = profile.maxPositionRatio();
-
-        // 根据投资期限调整
-        double horizonMultiplier = switch (profile.horizon()) {
-            case SHORT_TERM -> 0.8;   // 短期：降低20%
-            case MEDIUM_TERM -> 1.0;  // 中期：保持
-            case LONG_TERM -> 1.2;    // 长期：提高20%
-        };
-
-        double adjustedPosition = basePosition * horizonMultiplier;
-
-        // 限制在10%-40%之间
-        return Math.max(0.10, Math.min(0.40, adjustedPosition));
-    }
-
-    /**
-     * 是否应该使用保守模式
-     */
-    private boolean shouldUseConservativeMode(InvestorProfile profile) {
-        // 保守型 + 短期 = 保守模式
-        return profile.riskTolerance() == RiskTolerance.CONSERVATIVE
-            && profile.horizon() == InvestmentHorizon.SHORT_TERM;
-    }
-
-    /**
      * 获取风格描述
      */
     public StyleDescription describeStyle(InvestorProfile profile) {
@@ -245,27 +185,6 @@ public class StyleMatcher {
                 "大中小盘均衡"
             };
         };
-    }
-
-    /**
-     * 诊断参数
-     */
-    public record DiagnosisParams(
-        String styleId,              // 风格ID
-        int riskTolerance,           // 风险容忍度 0-100
-        double maxPosition,          // 最大建议仓位 0-1
-        boolean conservativeMode,    // 保守模式
-        InvestmentHorizon horizon    // 投资期限
-    ) {
-        public static DiagnosisParams createDefault() {
-            return new DiagnosisParams(
-                "value",
-                30,
-                0.15,
-                true,
-                InvestmentHorizon.LONG_TERM
-            );
-        }
     }
 
     /**
