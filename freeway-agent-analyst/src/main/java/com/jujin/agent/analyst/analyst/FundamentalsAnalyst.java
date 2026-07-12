@@ -51,7 +51,16 @@ public final class FundamentalsAnalyst extends PreSearchAnalyst {
         if (ts != null)
             context.append("最新收盘: ").append(ts.latestClose())
                 .append(" | 60日最高: ").append(ts.high60d())
-                .append(" | 60日最低: ").append(ts.low60d()).append("\n\n");
+                .append(" | 60日最低: ").append(ts.low60d()).append("\n");
+
+        // 注入当前实时估值,避免 LLM 凭空推算
+        var qPe = ctx.<String>getAs(KEY.QUOTE_PE);
+        var qPeTtm = ctx.<String>getAs(KEY.QUOTE_PE_TTM);
+        var qPb = ctx.<String>getAs(KEY.QUOTE_PB);
+        if (qPe != null) context.append("当前PE: ").append(qPe);
+        if (qPeTtm != null) context.append(" | PE(TTM): ").append(qPeTtm);
+        if (qPb != null) context.append(" | PB: ").append(qPb);
+        if (qPe != null || qPb != null) context.append("\n\n");
 
         var finItems = filterByCode(
             (session != null && store != null)
