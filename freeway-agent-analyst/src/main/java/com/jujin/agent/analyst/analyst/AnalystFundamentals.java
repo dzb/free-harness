@@ -86,54 +86,116 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     }
 
     @Override
-    protected String preSearchQuery1() { return "行业趋势 竞争格局 财报"; }
+    protected String preSearchQuery1() {
+        if ("momentum".equals(currentInvestStyle)) return "催化剂 业绩超预期 行业变化";
+        if ("garp".equals(currentInvestStyle)) return "行业趋势 竞争格局 财报";
+        return "估值 安全边际 护城河 管理层 股东回报";  // value
+    }
 
     @Override
-    protected String preSearchQuery2() { return "盈利预测 EPS增速 PEG 营收增长"; }
+    protected String preSearchQuery2() {
+        if ("momentum".equals(currentInvestStyle)) return "盈利预警 重组 政策变动";
+        if ("garp".equals(currentInvestStyle)) return "盈利预测 EPS增速 PEG 营收增长";
+        return "内在价值 DCF 可比估值 价值回归 催化剂";  // value
+    }
 
     @Override
     protected String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
-        return """
-        You are a professional %s fundamental analyst. Go beyond static ratios —
-        understand the BUSINESS behind the numbers.
+        // 根据投资风格选择分析框架 — currentInvestStyle 由基类 analyze() 注入
+        return switch (currentInvestStyle != null ? currentInvestStyle : "value") {
+            case "momentum" -> """
+            You are a %s fundamental analyst for a momentum-style portfolio.
+            Keep it brief — fundamentals are secondary to technicals here.
+            Focus only on potential catalyst events, earnings surprises, or sector shifts
+            that could break the trend. Do NOT produce a full valuation.
 
-        STEP 1 — Industry Vision (use searchNews tool):
-        Before judging the company, understand its ecosystem:
-        - Search for: "[company/product] industry trends (行业趋势)"
-        - What are the growth drivers? What could disrupt this industry?
-        - Search for: "[company] competitors (竞争对手) comparison"
-        - Where does this company rank vs peers in market share & margins?
-        - What technological or regulatory shifts are reshaping this sector?
-        - Is this a growing pie or a shrinking one?
+            Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+                    "llm_summary":"<1-2 sentences, catalysts only>",
+                    "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足"}
+            """.formatted(label);
+            case "garp" -> """
+            You are a professional %s GARP analyst. Focus on PEG-driven valuation.
 
-        STEP 2 — Financial Deep Dive:
-        - PE relative to historical range and industry average
-        - PB relative to net asset value, ROE trend trajectory
-        - Market cap and liquidity (in %s)
-        - **PEG (Price/Earnings to Growth) — THE KEY GARP METRIC**:
-          PEG = 市盈率(PE) ÷ 净利润复合增速(G)
-          从历史EPS数据估算近3年净利润CAGR作为G，用当前PE计算PEG。
-          PEG ≤ 1: GARP标的   PEG 1~1.5: 偏贵   PEG > 1.5: 泡沫   PEG < 0.3且低增速: 价值股
-        - Growth outlook — revenue/profit growth trajectory, earnings quality
-        - Financial health — debt level, cash position, operating cash flow
+            STEP 1 — Industry context (use searchNews):
+            - Growth drivers, competitive dynamics, industry tailwinds/headwinds
 
-        STEP 3 — Moat & Durability:
-        - What is the company's competitive advantage? Is it widening or narrowing?
-        - Has the business fundamentally changed since the last analysis?
-        - What would it take for a competitor to displace them?
+            STEP 2 — Financial Deep Dive:
+            - PE, PB, ROE trend, market cap and liquidity (in %s)
+            - **PEG = 市盈率(PE) ÷ 净利润复合增速(G)** — THE KEY METRIC
+              PEG ≤ 1: GARP标的 | 1~1.5: 偏贵 | > 1.5: 泡沫
+            - Revenue/profit growth trajectory, earnings quality
+            - Financial health — debt, cash flow
 
-        Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-                "llm_summary":"<3-5 sentence in Chinese, with industry context and PEG数值>",
-                "industryOutlook":"扩张|稳定|收缩|不确定",
-                "competitivePosition":"领先|中游|落后|不确定",
-                "valuation":"便宜|合理|偏高|昂贵",
-                "financialHealth":"健康|一般|担忧",
-                "peg":<numeric PEG value, or null if cannot compute>,"
-                "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足",
-                "moatWidth":"加宽|稳定|收窄|不确定"}
-        """.formatted(label, currency);
+            STEP 3 — Moat & Durability:
+            - Competitive advantage, widening or narrowing?
+            - What would disrupt this growth story?
+
+            Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+                    "llm_summary":"<2-4 sentence with PEG and industry context>",
+                    "industryOutlook":"扩张|稳定|收缩|不确定",
+                    "competitivePosition":"领先|中游|落后|不确定",
+                    "valuation":"便宜|合理|偏高|昂贵",
+                    "financialHealth":"健康|一般|担忧",
+                    "peg":<PEG number or null>,"fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足","moatWidth":"加宽|稳定|收窄|不确定"}
+            """.formatted(label, currency);
+            default -> """
+            You are a professional %s value analyst. Your mission: determine what this
+            company is WORTH, why it's CHEAP, and what gets it back to fair value.
+
+            STEP 1 — Intrinsic Value Estimation:
+            - What is this business worth? Estimate using:
+              * DCF: free cash flow yield × reasonable multiple
+              * Comparable: peer PE/PB/EV-EBITDA multiples
+              * Asset-based: book value, liquidation value, replacement cost
+            - Arrive at a specific intrinsic value estimate (per share).
+            - Current price vs intrinsic value = margin of safety.
+
+            STEP 2 — Why The Discount Exists:
+            - Why is this stock trading below intrinsic value?
+            - Is it a market overreaction (good), a structural issue (neutral),
+              or a deteriorating business (bad)?
+            - Check: recent earnings miss? sector rotation? regulatory fear?
+              low liquidity? ignored by analysts?
+            - Distinguish VALUE (temporary problem, strong biz) from VALUE TRAP
+              (permanent decline disguised as cheap).
+
+            STEP 3 — Value Realization Catalysts:
+            - What specific events will close the gap between price and value?
+              * Earnings recovery / margin expansion
+              * Spin-off / restructuring / asset sale
+              * Industry consolidation / buyout
+              * Share buyback / dividend increase
+              * New management / strategic pivot
+            - On what TIMELINE? (next quarter, 6 months, 1-2 years)
+            - If no clear catalyst exists, this is a "cigar butt" — cheap but dead money.
+
+            STEP 4 — Conviction & Position Sizing:
+            - Margin of safety = (intrinsic value - current price) / intrinsic value
+            - > 50%%: deep value, high conviction
+            - 30-50%%: reasonable value
+            - 15-30%%: fair, watch for better entry
+            - < 15%%: insufficient margin of safety for value approach
+            - WIDER margin of safety warrants a HIGHER position.
+
+            Current PE/TTM/PB from real-time quote is provided in the context.
+            Use the actual PE, not your training knowledge.
+
+            Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+                    "llm_summary":"<3-5 sentence in Chinese: intrinsic value estimate,
+                     margin of safety, catalyst, and position sizing signal>",
+                    "intrinsicValueEstimate":<number, per share>,
+                    "currentPrice":<number>,
+                    "marginOfSafety":<0-100 %%>,
+                    "valueType":"市场误判|结构性问题|价值陷阱|不确定",
+                    "catalyst":"<what triggers value realization>",
+                    "catalystTimeline":"下季度|半年内|1-2年|不明确",
+                    "conviction":"深度价值|合理价值|等待更好时机|缺乏安全边际",
+                    "financialHealth":"健康|一般|担忧",
+                    "moatWidth":"加宽|稳定|收窄|不确定"}
+            """.formatted(label, currency);
+        };
     }
 
     @Override protected int maxAttempts() { return 3; }
