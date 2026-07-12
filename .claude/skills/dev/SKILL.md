@@ -46,7 +46,11 @@ nohup mvn -pl freeway-agent-app exec:java \
   -Dexec.mainClass=com.jujin.agent.app.AgentApp > /tmp/fa-backend.log 2>&1 &
 
 # 或用 shaded uber-jar：mvn -pl freeway-agent-app package -DskipTests 后
-# nohup java -jar freeway-agent-app/target/freeway-agent.jar > /tmp/fa-backend.log 2>&1 &
+# nohup java -Djava.net.preferIPv4Stack=true -jar \
+#   freeway-agent-app/target/freeway-agent.jar > /tmp/fa-backend.log 2>&1 &
+#
+# 注意: -Djava.net.preferIPv4Stack=true 可防止某些环境下
+# IPv6 DNS 解析失败导致 LLM API 连不上(UnresolvedAddressException)
 ```
 
 后端监听 `http://localhost:8080`。启动含数据热身(采集/衍生板块),**约 30–40s** 才就绪；看到日志 `Freeway Agent started on http://localhost:8080` 即可。
