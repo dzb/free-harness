@@ -19,8 +19,11 @@
       <div class="bt-metric"><span class="bt-label">胜率</span><span class="bt-val">{{ fmtPct(btResult.metrics?.winRate) }}</span></div>
     </div>
     <div v-if="btLoading" style="padding:20px;text-align:center;color:#888">回测计算中（约 1-2 分钟）...</div>
-    <div v-if="btResult?.periods?.length" style="margin-top:8px">
-          <NDataTable size="small" :columns="btPeriodColumns" :data="btPeriodData" :max-height="200" />
+    <div v-if="btResult?.records?.length" style="margin-top:10px">
+      <BacktestNavChart :records="btResult.records" :benchmark-code="btResult.config?.benchmarkCode" />
+    </div>
+    <div v-if="btResult?.records?.length" style="margin-top:8px">
+      <NDataTable size="small" :columns="btPeriodColumns" :data="btPeriodData" :max-height="220" />
     </div>
   </NCard>
 </template>
@@ -28,6 +31,7 @@
 import { computed, h, ref } from 'vue'
 import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
+import BacktestNavChart from '../components/BacktestNavChart.vue'
 
 const btStrategy = ref('momentum')
 const btStrategyOptions = [
@@ -39,16 +43,17 @@ const btLoading = ref(false)
 const btResult = ref<any>(null)
 
 const btPeriodColumns: DataTableColumns = [
-  { title: '日期', key: 'date', width: 88 },
-  { title: '组合净值', key: 'portfolioNav', width: 80, render: (r: any) => r.portfolioNav?.toFixed?.(4) },
-  { title: '基准净值', key: 'benchmarkNav', width: 80, render: (r: any) => r.benchmarkNav?.toFixed?.(4) },
-  { title: '本期收益', key: 'periodReturn', width: 72, render: (r: any) => h('span', {
-    style: { color: r.periodReturn >= 0 ? '#d03050' : '#18a058' }
-  }, (r.periodReturn >= 0 ? '+' : '') + (r.periodReturn * 100)?.toFixed?.(1) + '%') },
-  { title: '基准收益', key: 'benchReturn', width: 72, render: (r: any) => ((r.benchReturn * 100)?.toFixed?.(1) ?? '') + '%' },
-  { title: '持仓', key: 'holdings', ellipsis: { tooltip: true }, render: (r: any) => r.holdings?.length ?? 0 },
+  { title: '日期', key: 'date', width: 96 },
+  { title: '组合净值', key: 'nav', width: 84, render: (r: any) => r.nav?.toFixed?.(4) },
+  { title: '基准净值', key: 'benchmarkNav', width: 84, render: (r: any) => r.benchmarkNav?.toFixed?.(4) },
+  {
+    title: '仓位%', key: 'weight', width: 72,
+    render: (r: any) => r.nav > 0 ? ((r.positionValue / r.nav) * 100).toFixed(1) + '%' : '-',
+  },
+  { title: '现金%', key: 'cash', width: 72, render: (r: any) => r.nav > 0 ? ((r.cash / r.nav) * 100).toFixed(1) + '%' : '-' },
+  { title: '持仓数', key: 'positionCount', width: 64 },
 ]
-const btPeriodData = computed(() => btResult.value?.periods?.slice() ?? [])
+const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
 
 function fmtPct(v: any) {
   if (v == null) return '-'
