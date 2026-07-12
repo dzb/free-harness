@@ -18,7 +18,7 @@ public record BacktestResult(
         m.put("config", config.toJson());
         m.put("strategyId", strategyId);
         m.put("metrics", metrics.toJson());
-        m.put("records", records.stream().map(DailyRecord::toJson).toList());
+        m.put("records", records.stream().map(r -> r.toJson(config.initialCapital())).toList());
         return m;
     }
 }

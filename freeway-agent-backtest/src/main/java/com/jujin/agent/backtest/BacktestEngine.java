@@ -66,6 +66,12 @@ public final class BacktestEngine {
             var orders = provider.evaluate(d, snapshot,
                 portfolio.positions(), portfolio.availableCash());
 
+            // 2.5 记录当日交易决策（有指令才输出，便于按天串联选股→买卖）
+            if (!orders.isEmpty()) {
+                LOG.info("── 交易日 {}: 策略产生 {} 笔指令 (持仓{}只, 可用现金{}) ──",
+                    d, orders.size(), portfolio.positionCount(), round2(portfolio.availableCash()));
+            }
+
             // 3. 调组合管理: 执行买卖
             portfolio.apply(orders, snapshot, config);
 

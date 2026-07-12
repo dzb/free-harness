@@ -16,6 +16,8 @@ import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -28,6 +30,8 @@ import java.util.stream.Collectors;
  * 在每个交易日：全量评分 → 策略评估 → 输出操作指令。
  */
 public final class ScoringSignalProvider implements SignalProvider {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ScoringSignalProvider.class);
 
     private final TradingStrategy strategy;
     private final StockInfoIndex stockInfoIndex;
@@ -153,6 +157,17 @@ public final class ScoringSignalProvider implements SignalProvider {
         }
 
         scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
+
+        // 选股日志：输出综合分 Top10 候选池（每次评分刷新时）
+        if (LOG.isInfoEnabled() && !scored.isEmpty()) {
+            String top = scored.stream().limit(10)
+                .map(en -> String.format("%s(%s)=%.1f", en.getKey().code(),
+                    en.getKey().name(), en.getValue()))
+                .collect(Collectors.joining(", "));
+            LOG.info("选股@{} 策略[{}] 全市场{}只评分完成, Top10(综合分): {}",
+                asOf, def.id(), scored.size(), top);
+        }
+
         return scored.stream().map(Map.Entry::getKey).toList();
     }
 

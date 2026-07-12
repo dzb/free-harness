@@ -21,13 +21,23 @@ public record DailyRecord(
     List<Order>    orders              // 当日执行的订单
 ) {
     public Map<String, Object> toJson() {
+        return toJson(1.0);
+    }
+
+    /**
+     * 序列化。money 字段按 {@code base}(初始资金)归一化为 1.0 基准的净值指数，
+     * 使前端「组合净值」与「基准净值」(始终 1.0 起)同尺度可比——
+     * 与内部使用的真实资金规模解耦（真实规模只用于日志里的真实股数/金额）。
+     */
+    public Map<String, Object> toJson(double base) {
+        double b = base > 0 ? base : 1.0;
         var m = new LinkedHashMap<String, Object>();
         m.put("date", date.toString());
-        m.put("nav", Math.round(nav * 10000) / 10000.0);
+        m.put("nav", Math.round(nav / b * 10000) / 10000.0);
         m.put("benchmarkNav", Math.round(benchmarkNav * 10000) / 10000.0);
-        m.put("cash", Math.round(cash * 10000) / 10000.0);
-        m.put("positionValue", Math.round(positionValue * 10000) / 10000.0);
-        m.put("fees", Math.round(fees * 100000) / 100000.0);
+        m.put("cash", Math.round(cash / b * 10000) / 10000.0);
+        m.put("positionValue", Math.round(positionValue / b * 10000) / 10000.0);
+        m.put("fees", Math.round(fees / b * 100000) / 100000.0);
         m.put("positionCount", positions.size());
         return m;
     }

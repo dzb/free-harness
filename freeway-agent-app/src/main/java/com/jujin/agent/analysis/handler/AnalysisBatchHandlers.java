@@ -242,7 +242,7 @@ public final class AnalysisBatchHandlers {
                 int topN = intParam(ctx, "topN", 30);
                 String startStr = queryParam(ctx, "start", "2025-01-01");
                 String endStr = queryParam(ctx, "end", LocalDate.now().toString());
-                double capital = Double.parseDouble(queryParam(ctx, "capital", "1.0"));
+                double capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
 
                 int timing5 = intParam(ctx, "timing5", 75);
                 int timing3 = intParam(ctx, "timing3", 60);

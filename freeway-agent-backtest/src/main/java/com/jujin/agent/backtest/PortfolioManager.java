@@ -112,9 +112,15 @@ public final class PortfolioManager {
 
     private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config) {
         double price = snapshot.price(e.code());
-        if (price <= 0 || snapshot.isSuspended(e.code())) return;
+        if (price <= 0 || snapshot.isSuspended(e.code())) {
+            LOG.debug("  跳过买入 {}({}) — 停牌或无收盘价", e.code(), e.name());
+            return;
+        }
         // 涨停无法买入
-        if (isLimitUp(e.code(), price, snapshot)) return;
+        if (isLimitUp(e.code(), price, snapshot)) {
+            LOG.debug("  跳过买入 {}({}) — 涨停无法买入", e.code(), e.name());
+            return;
+        }
 
         int newPicks = (int)(e.shares() / (e.price() > 0 ? 1.0 : price)) + 1;
         double perStock = holdings.isEmpty() && newPicks > 0 ? availableCash() / newPicks : e.shares() * price;
@@ -136,6 +142,8 @@ public final class PortfolioManager {
                 snapshot.date(), snapshot.date().plusDays(1), price);
             holdings.put(e.code(), pos);
             todayOrders.add(e);
+            LOG.info(String.format("  买入 %s(%s) %.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
+                e.code(), e.name(), shares, price, invest, fee, cash, e.reason()));
         } else {
             // auto-size: 等权分配
             double available = availableCash();
@@ -150,6 +158,8 @@ public final class PortfolioManager {
                 snapshot.date(), snapshot.date().plusDays(1), price);
             holdings.put(e.code(), pos);
             todayOrders.add(e);
+            LOG.info(String.format("  买入 %s(%s) %.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
+                e.code(), e.name(), shares, price, invest, fee, cash, e.reason()));
         }
     }
 
@@ -158,22 +168,32 @@ public final class PortfolioManager {
         if (pos == null) return;
 
         // T+1 检查
-        if (snapshot.date().isBefore(pos.availableDate())) return;
+        if (snapshot.date().isBefore(pos.availableDate())) {
+            LOG.debug("  跳过卖出 {} — T+1未到 (可卖日 {})", x.code(), pos.availableDate());
+            return;
+        }
 
         double price = snapshot.price(x.code());
         if (price <= 0) {
             // 跌停卖不出：延迟到次日
+            LOG.debug("  跳过卖出 {} — 停牌或无收盘价", x.code());
             return;
         }
         // 跌停无法卖出：延迟到次日
-        if (isLimitDown(x.code(), price, snapshot)) return;
+        if (isLimitDown(x.code(), price, snapshot)) {
+            LOG.debug("  跳过卖出 {} — 跌停无法卖出", x.code());
+            return;
+        }
 
         double proceeds = pos.shares() * price;
         double fee = proceeds * (config.stampTax() + config.commission() + config.slippage());
+        double realizedRet = pos.avgCost() > 0 ? (price - pos.avgCost()) / pos.avgCost() : 0;
         cash += proceeds - fee;
         todayFees += fee;
         holdings.remove(x.code());
         todayOrders.add(x);
+        LOG.info(String.format("  卖出 %s(%s) %.0f股 @%.2f 得%.2f 费%.2f 收益%.1f%% 剩现金%.2f [%s]",
+            x.code(), pos.name(), pos.shares(), price, proceeds, fee, realizedRet * 100, cash, x.detail()));
     }
 
     private void applyAdjust(Adjust a, MarketSnapshot snapshot, BacktestConfig config) {
@@ -198,6 +218,8 @@ public final class PortfolioManager {
             cash -= (additionalInvest + fee);
             todayFees += fee;
             todayOrders.add(a);
+            LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s]",
+                pos.code(), pos.name(), newShares, price, additionalInvest, fee, cash, a.reason()));
         } else if (a.type() == AdjustType.REDUCE) {
             double reduceShares = pos.shares() * a.deltaRatio();
             if (reduceShares <= 0) return;
@@ -214,6 +236,8 @@ public final class PortfolioManager {
                 holdings.put(pos.code(), updated);
             }
             todayOrders.add(a);
+            LOG.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
+                pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
         }
     }
 }
