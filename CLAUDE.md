@@ -32,7 +32,7 @@ DIAGNOSIS_DEBATE_ROUNDS=3        # bull/bear rounds
 DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 ```
 
-Resolution chain: **sysprop → FREEWAY_sysprop → env → FREEWAY_env → `~/.freeway-agent/config.json`** with LLM/DEEPSEEK fallback at each level. See `ConfigStore.resolveApiKey()`. General config via `Config` class (`app/Config.java`) reads the same cascade.
+**Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.freeway-agent/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` (data-store) and `Config` (app) have been removed.
 
 **JDK 25+**
 
@@ -214,3 +214,4 @@ Infrastructure: `GET /healthz`.
 
 `STORAGE.md` — full data model: directory layout, K-line binary format, cache JSONL formats, file lifecycle.
 `docs/strategy-design.md` — strategy & backtest architecture: three strategies, factor system, calibration flow.
+`docs/configuration.md` — full config reference: every config key (LLM/diagnosis/HTTP/CLI), defaults, and how the app-as-provider resolution works.

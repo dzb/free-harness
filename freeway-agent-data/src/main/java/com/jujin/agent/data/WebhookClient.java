@@ -1,5 +1,8 @@
 package com.jujin.agent.data;
 
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.annotation.Value;
+
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -9,7 +12,7 @@ import java.time.Duration;
 
 /**
  * Sends plain-text messages to a WebHook URL (企业微信机器人等).
- * Reads {@code NOTIFY_WEBHOOK_URL} from system property / env var.
+ * The {@code NOTIFY_WEBHOOK_URL} is injected by the app config provider.
  * Silent on failure — never throws.
  */
 public final class WebhookClient {
@@ -17,15 +20,15 @@ public final class WebhookClient {
     private static final HttpClient HTTP = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5)).build();
 
-    private WebhookClient() {}
+    private final String url;
 
-    public static String url() {
-        return ConfigStore.resolveNotifyWebhookUrl();
+    @Inject
+    public WebhookClient(@Value("${NOTIFY_WEBHOOK_URL:}") String url) {
+        this.url = url;
     }
 
     /** Send a text message. Returns true on success. */
-    public static boolean send(String message) {
-        String url = url();
+    public boolean send(String message) {
         if (url == null || url.isBlank()) return false;
         try {
             // 企业微信机器人 JSON 格式

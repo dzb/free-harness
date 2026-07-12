@@ -19,8 +19,8 @@ public final class DebateSummarizer {
      * Summarize bull/bear debate across all rounds.
      * Returns compact text or full raw text if compression is disabled.
      */
-    public static String summarizeDebate(FlowContext ctx, int debateRounds) {
-        if (!isEnabled()) return rawDebate(ctx, debateRounds);
+    public static String summarizeDebate(FlowContext ctx, int debateRounds, boolean compress) {
+        if (!compress) return rawDebate(ctx, debateRounds);
         var sb = new StringBuilder("=== 辩论结论 (压缩) ===\n");
         for (int r = 0; r < debateRounds; r++) {
             String bullArg = ctx.<String>getAs(KEY.debate_argument("bull", r));
@@ -51,8 +51,8 @@ public final class DebateSummarizer {
     }
 
     /** Summarize risk debate across all rounds. */
-    public static String summarizeRisk(FlowContext ctx, int riskRounds) {
-        if (!isEnabled()) return rawRisk(ctx, riskRounds);
+    public static String summarizeRisk(FlowContext ctx, int riskRounds, boolean compress) {
+        if (!compress) return rawRisk(ctx, riskRounds);
         var sb = new StringBuilder("=== 风险结论 (压缩) ===\n");
         for (int r = 0; r < riskRounds; r++) {
             if (r > 0) sb.append("───\n");
@@ -83,10 +83,6 @@ public final class DebateSummarizer {
     }
 
     // ── Helpers ────────────────────────────────────────────
-
-    private static boolean isEnabled() {
-        return com.jujin.agent.data.ConfigStore.isDiagnosisDebateCompress();
-    }
 
     private static String firstSentence(String text) {
         if (text == null || text.isBlank()) return "(无)";

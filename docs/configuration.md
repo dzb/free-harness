@@ -1,0 +1,137 @@
+# freeway-agent 配置说明
+
+> 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`config-default.json`、CLI 与框架 HttpModule)。
+> 配置架构见文末「配置提供机制」。
+
+## 快速开始
+
+**零配置即可启动**——不设任何项也能起服务;只是 LLM 相关功能(诊断/聊天)会被禁用。
+
+唯一「实质必需」项是一把 LLM key。最小可用启动:
+
+```bash
+export DEEPSEEK_API_KEY=sk-xxxx      # 或 LLM_API_KEY，二选一
+mvn -pl freeway-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
+```
+
+启动 banner 打印 `LLM: enabled` 即表示 key 已被识别。其余配置项均有默认值,按需覆盖。
+
+---
+
+## 配置项清单
+
+### 1. LLM(诊断 / 聊天核心)
+
+| 配置项 | 作用 | 默认 | 必需性 |
+|---|---|---|---|
+| `LLM_API_KEY` | LLM API key | 空 | **诊断/聊天必需**(否则 `LLM: disabled`,chat 返回 503) |
+| `DEEPSEEK_API_KEY` | `LLM_API_KEY` 的回退别名 | 空 | 与上者二选一 |
+| `LLM_BASE_URL` | LLM 网关地址 | `https://api.deepseek.com/v1` | 可选 |
+| `LLM_FAST_MODEL` | 分析师用快模型 | `deepseek-v4-flash` | 可选 |
+| `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
+| `LLM_BACKUP_URL` | 故障转移网关 | 空 | 可选 |
+
+### 2. 诊断行为(全可选,有默认)
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `DIAGNOSIS_DEBATE_ROUNDS` | 多空辩论轮数 | `3` |
+| `DIAGNOSIS_RISK_ROUNDS` | 风险辩论轮数 | `2` |
+| `DIAGNOSIS_DEBATE_COMPRESS` | 辩论压缩开关(也可写 config.json 嵌套 `diagnosis.debateCompress`) | `false` |
+| `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
+| `AGENT_INVEST_STYLE` | 默认投资风格:`value` / `garp` / `momentum` / `quant` | `value` |
+
+### 3. 可选增强 / 通知
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `INFOWAY_API_KEY` | Infoway 增强数据(缺省则该 adapter 优雅降级) | 空 |
+| `NOTIFY_WEBHOOK_URL` | 企业微信机器人通知 URL | 空 |
+
+### 4. HTTP 服务(框架,可选)
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `freeway.http.server.port` | 监听端口 | `8080` |
+| `freeway.http.server.host` | 监听地址 | `127.0.0.1` |
+
+> 兼容旧前缀 `freeway.web.server.port`。
+
+### 5. 日志(框架,仅 `-D` 系统属性)
+
+| 配置项 | 作用 |
+|---|---|
+| `-Dlog.level=DEBUG` | 日志级别 |
+| `-Dfreeway.log.file=...` | 文件日志(带轮转) |
+
+### 6. CLI(仅 `freeway-agent-cli`)
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `FA_API_URL` | CLI 连接后端的地址 | `http://localhost:8080/api` |
+
+---
+
+## 提供方式与优先级
+
+所有配置由 **应用入口 `AgentConfigLoader` 装配进 `AppConfig`,各层经 `@Value` 消费**。
+
+提供渠道(优先级 **低 → 高**):
+
+```
+~/.freeway-agent/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
+```
+
+此外:
+
+- **裸环境变量 / `-D` 系统属性** 对上表所有 `UPPER_SNAKE` 键直接生效
+  (如 `export LLM_API_KEY=sk-xxx` 或 `-DLLM_API_KEY=sk-xxx`)。
+- **API key 类**(`LLM_API_KEY` / `INFOWAY_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
+  且 `LLM_API_KEY` 缺省时自动回退到 `DEEPSEEK_API_KEY`。
+  完整级联:`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`。
+- **`config.json`** 支持嵌套对象:会被递归扁平化并生成 `UPPER_SNAKE` 别名
+  (如 `{"diagnosis":{"debateCompress":true}}` → 键 `diagnosis.debateCompress` 与 `DIAGNOSIS_DEBATE_COMPRESS`)。
+
+### 环境变量示例
+
+```bash
+export LLM_API_KEY=sk-xxxx
+export LLM_DEEP_MODEL=deepseek-v4-pro
+export DIAGNOSIS_DEBATE_ROUNDS=3
+export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx
+```
+
+### `~/.freeway-agent/config.json` 示例
+
+```json
+{
+  "LLM_API_KEY": "sk-xxxx",
+  "LLM_BASE_URL": "https://api.deepseek.com/v1",
+  "LLM_FAST_MODEL": "deepseek-v4-flash",
+  "LLM_DEEP_MODEL": "deepseek-v4-pro",
+  "AGENT_INVEST_STYLE": "value",
+  "MEMORY_MAX_ENTRIES": 50,
+  "INFOWAY_API_KEY": "",
+  "NOTIFY_WEBHOOK_URL": "",
+  "diagnosis": {
+    "debateRounds": 3,
+    "riskRounds": 2,
+    "debateCompress": false
+  }
+}
+```
+
+---
+
+## 配置提供机制(架构)
+
+freeway-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
+
+- `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,产出**完整的** `AppConfig`:
+  合并 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名)+ 框架级联(application.* → profiles → `FREEWAY_*` env → CLI)
+  + API key 补全(`FREEWAY_` 前缀 + `DEEPSEEK→LLM` 回退)。
+- 各层通过 `@Value`/注入从容器消费配置,**不 import 任何配置类**。
+- 解析级联封装在 `app/ConfigBootstrap.java`,供 `AgentConfigLoader` 与少数「容器启动前」的门控使用
+  (`AppModule` / `AnalysisModule` / `AgentApp` 判断 LLM key 是否就绪)。
+
+> 历史上的 `ConfigStore`(data-store)与 `Config`(app)已移除;配置权威统一收归 app 入口。

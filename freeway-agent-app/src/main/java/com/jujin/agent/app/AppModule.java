@@ -1,11 +1,9 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.data.AgentEvent;
-import com.jujin.agent.data.ConfigStore;
 import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
 import com.jujin.agent.profile.ProfileHandlers;
-import com.jujin.freeway.boot.AppConfig;
 import com.jujin.freeway.http.filter.ExceptionMapper;
 import com.jujin.freeway.http.filter.HealthCheck;
 import com.jujin.freeway.http.route.Route;
@@ -28,17 +26,6 @@ public final class AppModule implements ModuleEx {
 
     @Override
     public void bind(Binder binder) {
-        // ── Config initialization ───────────────────────────────
-        binder.contribute(RuntimeHook.class).add(
-            "app.config",
-            new RuntimeHook() {
-                @Override
-                public void start(Container c) {
-                    Config.init(c.get(AppConfig.class));
-                }
-            }
-        ).before("app.events");
-
         // ── MetricsCollector ────────────────────────────────────
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);
 
@@ -51,7 +38,7 @@ public final class AppModule implements ModuleEx {
         binder.bind(com.jujin.agent.profile.StyleBasedStockPickerV2.class).to(com.jujin.agent.profile.StyleBasedStockPickerV2.class);
 
         // ── Chat Agent v2 (conditional on LLM availability) ────
-        boolean llmReady = ConfigStore.resolveApiKey() != null;
+        boolean llmReady = ConfigBootstrap.resolveApiKey() != null;
 
         if (llmReady) {
             binder.bind(com.jujin.agent.chat.IntentClassifier.class).to(com.jujin.agent.chat.IntentClassifier.class);
@@ -122,7 +109,7 @@ public final class AppModule implements ModuleEx {
                         }
                         // WebHook notification for diagnosis done / collect done / alerts
                         String msg = toNotify(event);
-                        if (msg != null) WebhookClient.send(msg);
+                        if (msg != null) c.get(WebhookClient.class).send(msg);
                     });
                 }
 

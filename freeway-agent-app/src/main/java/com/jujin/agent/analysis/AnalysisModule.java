@@ -14,6 +14,7 @@ import com.jujin.agent.strategy.*;
 import com.jujin.agent.backtest.*;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -39,8 +40,8 @@ public final class AnalysisModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        // Check API key via ConfigStore cascade (sysprop → env → config.json, with DEEPSEEK fallback)
-        boolean ready = ConfigStore.resolveApiKey() != null;
+        // Check API key via app config provider (sysprop → env → config.json, with DEEPSEEK fallback)
+        boolean ready = ConfigBootstrap.resolveApiKey() != null;
 
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);

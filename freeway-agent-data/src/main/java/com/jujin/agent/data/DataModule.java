@@ -88,6 +88,7 @@ public final class DataModule implements ModuleEx {
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
+        b.bind(WebhookClient.class).to(WebhookClient.class);
 
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
@@ -219,7 +220,7 @@ public final class DataModule implements ModuleEx {
                             c.get(EventBus.class).publish(
                                 new AgentEvent.PriceAlert(a.code(), a.name(),
                                     a.direction(), a.targetPrice(), msg));
-                            WebhookClient.send("价格预警: " + a.name()
+                            c.get(WebhookClient.class).send("价格预警: " + a.name()
                                 + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
                         }
                     } catch (Exception e) {

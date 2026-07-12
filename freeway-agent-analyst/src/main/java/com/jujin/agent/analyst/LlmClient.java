@@ -1,6 +1,5 @@
 package com.jujin.agent.analyst;
 
-import com.jujin.agent.data.ConfigStore;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -410,14 +409,6 @@ public class LlmClient {
         return "LlmClient{model='" + model + "', apiKey='" + masked + "'}";
     }
 
-    /** Resolve API key: use non-empty @Value result, fall back to ConfigStore. */
-    static String resolve(String value) {
-        if (
-            value != null && !value.isBlank() && !value.startsWith("${")
-        ) return value;
-        return ConfigStore.resolveApiKey();
-    }
-
     /**
      * Register all LLM client implementations (fast, deep, thinking) with the IoC container.
      * Used by modules to avoid direct reference to package-private implementation classes.
@@ -439,7 +430,7 @@ public class LlmClient {
         @Value("${LLM_BACKUP_URL:}") String backupUrl
     ) {
         super(
-            resolve(apiKey),
+            apiKey,
             !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
             backupUrl,
             !model.isBlank() ? model : "deepseek-v4-flash",
@@ -458,7 +449,7 @@ public class LlmClient {
         @Value("${LLM_BACKUP_URL:}") String backupUrl
     ) {
         super(
-            resolve(apiKey),
+            apiKey,
             !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
             backupUrl,
             !model.isBlank() ? model : "deepseek-v4-pro",
@@ -478,7 +469,7 @@ public class LlmClient {
         @Value("${LLM_BACKUP_URL:}") String backupUrl
     ) {
         super(
-            resolve(apiKey),
+            apiKey,
             !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
             backupUrl,
             !model.isBlank() ? model : "deepseek-v4-pro",

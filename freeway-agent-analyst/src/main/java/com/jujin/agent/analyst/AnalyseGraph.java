@@ -64,6 +64,7 @@ public final class AnalyseGraph {
     @Inject private LlmClient fastLlm;
     @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
     @Value("${DIAGNOSIS_RISK_ROUNDS:2}") private int riskRounds;
+    @Value("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
     String dagJson; // cached DAG JSON for freshness fingerprint
     // ── IoC field-injected sub-components ──────────────────────
     @Inject private MarketAnalyst marketAnalyst;
@@ -509,8 +510,8 @@ public final class AnalyseGraph {
         if (!planRiskReward.isBlank())
             full.append("[风险收益比: ").append(planRiskReward).append("]\n");
         appendSection(full, "交易方案", ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""));
-        appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds));
-        appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds));
+        appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds, debateCompress));
+        appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds, debateCompress));
         appendContext(full, AssumptionExtractor.buildContext(ctx));
         appendContext(full, NeutralDebate.buildContext(ctx));
         appendContext(full, CatalystHunter.buildContext(ctx));

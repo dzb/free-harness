@@ -1,7 +1,6 @@
 package com.jujin.agent.app;
 
 import com.jujin.agent.analysis.AnalysisModule;
-import com.jujin.agent.data.ConfigStore;
 import com.jujin.agent.data.DataModule;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.flow.FlowModule;
@@ -23,7 +22,7 @@ public class AgentApp {
         System.out.println("Freeway Agent started on http://localhost:8080");
         System.out.println(
             "  LLM: " +
-                (ConfigStore.resolveApiKey() != null ? "enabled" : "disabled")
+                (ConfigBootstrap.resolveApiKey() != null ? "enabled" : "disabled")
         );
     }
 }

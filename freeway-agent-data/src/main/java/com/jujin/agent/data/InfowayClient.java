@@ -3,6 +3,8 @@ package com.jujin.agent.data;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.annotation.Value;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,10 +39,10 @@ public final class InfowayClient {
     private final HttpClient http;
     private final String apiKey;
 
-    public InfowayClient() {
+    @Inject
+    public InfowayClient(@Value("${INFOWAY_API_KEY:}") String apiKey) {
         this.http = DataUtils.HTTP;
-        // Resolve API key: sysprop → env
-        this.apiKey = resolveApiKey();
+        this.apiKey = apiKey;
     }
 
     /** Check whether the API key is configured. */
@@ -270,10 +272,6 @@ public final class InfowayClient {
     }
 
     // ── Helpers ──────────────────────────────────────────────
-
-    private static String resolveApiKey() {
-        return ConfigStore.resolveInfowayApiKey();
-    }
 
     private static String toSymbol(String code, Market market) {
         return switch (market) {
