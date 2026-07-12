@@ -54,7 +54,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NLayoutHeader, NTabs, NTab, NSpace, NInput, NSelect, NButton } from 'naive-ui'
 import { useMarketStore } from '../../stores/market'
@@ -68,7 +68,8 @@ const diagStore = useDiagnosisStore()
 const notifStore = useNotificationStore()
 const uiStore = useUiStore()
 
-const diagCode = ref('600519')
+const diagCode = ref(marketStore.selectedCode || '600519')
+watch(() => marketStore.selectedCode, (v) => { if (v) diagCode.value = v })
 const diagMode = ref('full')
 const diagModeOptions = [{label:'深',value:'full'},{label:'浅',value:'light'}]
 const investStyle = ref('value')

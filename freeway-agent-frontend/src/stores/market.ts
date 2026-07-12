@@ -26,6 +26,7 @@ export const useMarketStore = defineStore('market', () => {
   const signals = ref<any[]>([])
   const loading = ref(false)
   const activeMarket = ref<Market>('CN')
+  const selectedCode = ref('')     // 当前选中的股票代码,HomeView/AppHeader 共享
   const apiBase = '/api'
 
   // ── Watchlist (fetched from backend, with fallback) ────
@@ -126,7 +127,7 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   return {
-    quotes, kline, signals, loading, activeMarket, searchResults,
+    quotes, kline, signals, loading, activeMarket, selectedCode, searchResults,
     loadWatchlist, fetchQuotes, fetchKLine, runScreener, collectData, switchMarket,
     addToWatchlist, removeFromWatchlist, searchStocks,
   }

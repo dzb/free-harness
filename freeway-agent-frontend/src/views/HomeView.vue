@@ -179,7 +179,10 @@ const marketStore = useMarketStore()
 const diagStore = useDiagnosisStore()
 const uiStore = useUiStore()
 
-const selectedCode = ref('')
+const selectedCode = computed({
+  get: () => marketStore.selectedCode,
+  set: (v: string) => { marketStore.selectedCode = v },
+})
 const indicatorData = ref<any[]>([])
 const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
