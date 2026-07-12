@@ -87,20 +87,20 @@ class StyleBasedStockPickerTest {
     }
 
     @Test
-    void testRecommendBalancedStyle() {
+    void testRecommendTrendStyle() {
         InvestorProfile profile = createProfile(
             RiskTolerance.BALANCED,
             InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.BALANCED
+            InvestmentStyle.TREND
         );
 
         List<StockRecommendation> recommendations = picker.recommend(profile, Market.CN, 5);
 
         assertFalse(recommendations.isEmpty());
 
-        // 均衡配置应该包含多种类型
+        // 趋势风格：推荐结果应带该风格
         StockRecommendation top = recommendations.get(0);
-        assertEquals(InvestmentStyle.BALANCED, top.style());
+        assertEquals(InvestmentStyle.TREND, top.style());
     }
 
     @Test
@@ -115,7 +115,7 @@ class StyleBasedStockPickerTest {
         InvestorProfile profile = createProfile(
             RiskTolerance.BALANCED,
             InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.BALANCED
+            InvestmentStyle.TREND
         );
 
         // 请求Top 3
@@ -132,7 +132,7 @@ class StyleBasedStockPickerTest {
         InvestorProfile profile = createProfile(
             RiskTolerance.BALANCED,
             InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.BALANCED
+            InvestmentStyle.TREND
         );
 
         List<StockRecommendation> recommendations = picker.recommend(profile, Market.CN, 10);
@@ -171,7 +171,7 @@ class StyleBasedStockPickerTest {
         InvestorProfile profile = createProfile(
             RiskTolerance.BALANCED,
             InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.BALANCED
+            InvestmentStyle.TREND
         );
 
         List<StockRecommendation> recommendations = picker.recommend(profile, Market.CN, 10);
@@ -250,7 +250,7 @@ class StyleBasedStockPickerTest {
         InvestorProfile profile = createProfile(
             RiskTolerance.BALANCED,
             InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.BALANCED
+            InvestmentStyle.TREND
         );
 
         List<StockRecommendation> recommendations = emptyPicker.recommend(profile, Market.CN, 5);

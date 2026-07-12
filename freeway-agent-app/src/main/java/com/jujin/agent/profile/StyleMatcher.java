@@ -47,14 +47,14 @@ public class StyleMatcher {
      * <ul>
      *   <li>价值投资 → value（价值逆向）
      *   <li>成长投资 → garp（成长合理价）
-     *   <li>均衡配置 → momentum（趋势动量，相对均衡）
+     *   <li>趋势 → momentum（趋势动量）
      * </ul>
      */
     private String mapToStyleId(InvestmentStyle style) {
         return switch (style) {
             case VALUE -> "value";   // 价值投资 -> 价值逆向
             case GROWTH -> "garp";              // 成长投资 -> GARP (Growth at Reasonable Price)
-            case BALANCED -> "momentum";        // 均衡配置 -> 趋势动量（相对均衡）
+            case TREND -> "momentum";           // 趋势 -> 趋势动量
         };
     }
 
@@ -100,9 +100,9 @@ public class StyleMatcher {
                 profile.riskTolerance().label(),
                 profile.horizon().label()
             );
-            case BALANCED -> String.format(
-                "均衡配置策略，适合风险承受能力为%s、投资期限%s的投资者。" +
-                "结合价值与成长，分散风险，追求稳健增长。",
+            case TREND -> String.format(
+                "趋势动量策略，适合风险承受能力为%s、投资期限%s的投资者。" +
+                "关注强趋势、高动量股票，顺势而为，及时止盈止损。",
                 profile.riskTolerance().label(),
                 profile.horizon().label()
             );
@@ -126,11 +126,11 @@ public class StyleMatcher {
                 "灵活调整仓位",
                 "短期收益可观"
             };
-            case BALANCED -> new String[]{
-                "风险分散",
-                "攻守兼备",
-                "适应性强",
-                "收益稳健"
+            case TREND -> new String[]{
+                "顺势而为，把握趋势",
+                "上涨阶段收益高",
+                "动量强，弹性大",
+                "止盈止损纪律清晰"
             };
         };
     }
@@ -152,11 +152,11 @@ public class StyleMatcher {
                 "趋势反转风险",
                 "需要及时止损"
             };
-            case BALANCED -> new String[]{
-                "收益可能不如单一策略",
-                "需要更多研究",
-                "调仓频率适中",
-                "对市场判断要求高"
+            case TREND -> new String[]{
+                "追高回调风险",
+                "趋势反转损失快",
+                "换手频繁、成本高",
+                "对择时要求高"
             };
         };
     }
@@ -178,11 +178,11 @@ public class StyleMatcher {
                 "业绩持续增长股",
                 "新兴产业龙头"
             };
-            case BALANCED -> new String[]{
-                "估值合理的成长股",
-                "稳定分红的价值股",
-                "行业配置分散",
-                "大中小盘均衡"
+            case TREND -> new String[]{
+                "强势上涨趋势股",
+                "高换手活跃题材股",
+                "创业板/科创板动量股",
+                "板块轮动领涨股"
             };
         };
     }

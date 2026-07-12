@@ -153,7 +153,7 @@ public class ProfileGuidanceAgent {
                         "A. 接受推荐 - " + recommended.label(),
                         "B. 价值投资 - " + InvestmentStyle.VALUE.description(),
                         "C. 成长投资 - " + InvestmentStyle.GROWTH.description(),
-                        "D. 均衡配置 - " + InvestmentStyle.BALANCED.description()
+                        "D. 趋势 - " + InvestmentStyle.TREND.description()
                     ),
                     session.getProgress()
                 );
@@ -213,7 +213,7 @@ public class ProfileGuidanceAgent {
             }
             case "B", "价值", "价值投资" -> ParseResult.success(InvestmentStyle.VALUE);
             case "C", "成长", "成长投资" -> ParseResult.success(InvestmentStyle.GROWTH);
-            case "D", "均衡", "均衡配置" -> ParseResult.success(InvestmentStyle.BALANCED);
+            case "D", "趋势", "趋势投资" -> ParseResult.success(InvestmentStyle.TREND);
             default -> ParseResult.failure("请输入A、B、C或D");
         };
     }
@@ -238,17 +238,12 @@ public class ProfileGuidanceAgent {
      */
     private InvestmentStyle recommendStyle(ConversationSession session) {
         RiskTolerance risk = session.getAnswer(ConversationSession.Step.RISK_TOLERANCE);
-        InvestmentHorizon horizon = session.getAnswer(ConversationSession.Step.INVESTMENT_HORIZON);
 
-        // 推荐矩阵
+        // 风险承受度递增 → 风格递进：价值 < 成长(GARP) < 趋势(动量)
         return switch (risk) {
-            case CONSERVATIVE -> horizon == InvestmentHorizon.LONG_TERM
-                ? InvestmentStyle.VALUE
-                : InvestmentStyle.BALANCED;
-            case AGGRESSIVE -> horizon == InvestmentHorizon.SHORT_TERM
-                ? InvestmentStyle.GROWTH
-                : InvestmentStyle.BALANCED;
-            case BALANCED -> InvestmentStyle.BALANCED;
+            case CONSERVATIVE -> InvestmentStyle.VALUE;   // 保守 → 价值逆向
+            case BALANCED -> InvestmentStyle.GROWTH;      // 稳健 → 成长GARP
+            case AGGRESSIVE -> InvestmentStyle.TREND;     // 进取 → 趋势动量
         };
     }
 

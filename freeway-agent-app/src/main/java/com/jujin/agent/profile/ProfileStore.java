@@ -88,12 +88,18 @@ public class ProfileStore {
             json.get("userId").toString(),
             InvestorProfile.RiskTolerance.valueOf(json.get("riskTolerance").toString()),
             InvestorProfile.InvestmentHorizon.valueOf(json.get("horizon").toString()),
-            InvestorProfile.InvestmentStyle.valueOf(json.get("style").toString()),
+            parseStyle(json.get("style").toString()),
             new BigDecimal(json.get("totalCapital").toString()),
             new BigDecimal(json.get("maxSinglePosition").toString()),
             json.get("createdAt") != null ? LocalDateTime.parse(json.get("createdAt").toString()) : null,
             json.get("updatedAt") != null ? LocalDateTime.parse(json.get("updatedAt").toString()) : null
         );
+    }
+
+    /** 兼容旧画像：曾用的 BALANCED（均衡）已重命名为 TREND（趋势）。 */
+    private static InvestorProfile.InvestmentStyle parseStyle(String raw) {
+        if ("BALANCED".equals(raw)) return InvestorProfile.InvestmentStyle.TREND;
+        return InvestorProfile.InvestmentStyle.valueOf(raw);
     }
 
     /**

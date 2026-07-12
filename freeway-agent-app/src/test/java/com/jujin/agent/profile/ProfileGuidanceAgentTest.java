@@ -106,8 +106,8 @@ class ProfileGuidanceAgentTest {
 
         var profile = ((GuidanceResponse.Complete) confirmation).profile();
 
-        // 进取+短期 → 成长投资
-        assertEquals(InvestmentStyle.GROWTH, profile.style());
+        // 进取 → 趋势（风险递增：价值<成长<趋势）
+        assertEquals(InvestmentStyle.TREND, profile.style());
     }
 
     @Test

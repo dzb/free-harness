@@ -68,7 +68,7 @@ public record InvestorProfile(
     public enum InvestmentStyle {
         VALUE("价值投资", "低估值、高分红、长期持有"),
         GROWTH("成长投资", "高成长、强趋势、灵活操作"),
-        BALANCED("均衡配置", "价值+成长，分散风险");
+        TREND("趋势", "强趋势、动量、顺势而为");
 
         private final String label;
         private final String description;

@@ -50,11 +50,11 @@ class StyleMatcherTest {
     }
 
     @Test
-    void testMatchStyleBalanced() {
+    void testMatchStyleTrend() {
         InvestorProfile profile = createProfile(
             RiskTolerance.BALANCED,
             InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.BALANCED
+            InvestmentStyle.TREND
         );
 
         InvestStyleProfile styleProfile = matcher.matchStyle(profile);
@@ -104,18 +104,18 @@ class StyleMatcherTest {
     }
 
     @Test
-    void testDescribeStyleBalanced() {
+    void testDescribeStyleTrend() {
         InvestorProfile profile = createProfile(
             RiskTolerance.BALANCED,
             InvestmentHorizon.MEDIUM_TERM,
-            InvestmentStyle.BALANCED
+            InvestmentStyle.TREND
         );
 
         StyleDescription desc = matcher.describeStyle(profile);
 
         assertEquals("momentum", desc.styleId());
-        assertEquals("均衡配置", desc.styleName());
-        assertTrue(desc.description().contains("均衡配置"));
+        assertEquals("趋势", desc.styleName());
+        assertTrue(desc.description().contains("趋势"));
     }
 
     @Test

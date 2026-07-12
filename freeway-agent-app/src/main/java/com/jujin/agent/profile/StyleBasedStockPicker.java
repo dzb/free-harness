@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>价值投资：主板蓝筹、金融、消费、高分红行业
  *   <li>成长投资：创业板/科创板、科技/医药/新能源
- *   <li>均衡配置：行业龙头、基本面稳健、行业分散
+ *   <li>趋势：活跃题材、创业板/科创板、强动量领涨
  * </ul>
  */
 public class StyleBasedStockPicker {
@@ -114,10 +114,11 @@ public class StyleBasedStockPicker {
                 if (hasConcepts && matchesAnyTag(tags, "新能源", "锂电池", "储能", "光伏")) yield 80.0;
                 yield 50.0;
             }
-            case BALANCED -> {
-                // 均衡配置：行业龙头
-                if (board == Board.MAIN && !industry.isBlank()) yield 75.0;
-                yield 60.0;
+            case TREND -> {
+                // 趋势动量：活跃题材、创业板/科创板
+                if (board == Board.GEM || board == Board.STAR) yield 78.0;
+                if (hasConcepts) yield 70.0;
+                yield 55.0;
             }
         };
     }
@@ -187,9 +188,9 @@ public class StyleBasedStockPicker {
                 if (info.board() == Board.GEM) reasons.add("创业板高成长");
                 if (!industry.isBlank()) reasons.add(industry + "赛道");
             }
-            case BALANCED -> {
-                if (info.board() == Board.MAIN) reasons.add("行业龙头");
-                if (!industry.isBlank()) reasons.add("基本面稳健");
+            case TREND -> {
+                if (info.board() == Board.GEM || info.board() == Board.STAR) reasons.add("高弹性动量板块");
+                if (!industry.isBlank()) reasons.add(industry + "趋势活跃");
             }
         }
 
