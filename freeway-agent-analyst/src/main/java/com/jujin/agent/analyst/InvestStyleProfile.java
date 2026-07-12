@@ -54,7 +54,7 @@ public record InvestStyleProfile(
             + "短期技术面和资金流向是噪音。关注护城河、管理层质量和现金流。",
         Map.of(FundamentalsAnalyst.ROLE, 1.5, PolicyAnalyst.ROLE, 1.2, LockupAnalyst.ROLE, 1.3,
             MarketAnalyst.ROLE, 0.6, HotMoneyAnalyst.ROLE, 0.3, SentimentAnalyst.ROLE, 0.7, NewsAnalyst.ROLE, 0.8),
-        new RiskProfile(15, 20, 10),
+        new RiskProfile(15, 20, 20),
         new TimeProfile("中长期(6个月-3年)", 180),
         "审慎稳健"
     );
