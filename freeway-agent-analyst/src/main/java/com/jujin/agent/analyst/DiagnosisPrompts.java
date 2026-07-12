@@ -31,8 +31,8 @@ public final class DiagnosisPrompts {
         Different philosophies have different approaches to entry/exit:
         - 价值逆向:买在左侧,买入后可能继续下跌.安全边际优先,止损容差大(20%%-30%%),
           不因短期波动止损,只因基本面变化离场.中长期持有.
-        - 成长GARP:PEG驱动估值,止损容差中等(8%%),中短期持有
-        - 趋势动量:量价信号触发,止损容差小(5%%),短期持有,趋势破位必须离场
+        - 成长GARP:PEG驱动估值,止损容差中等(10%%-20%%),中短期持有
+        - 趋势动量:量价信号触发,止损容差小(5%%-10%%),短期持有,趋势破位必须离场,不因估值便宜持仓
 
         Include:
         - Entry price range (near current price and support level)

@@ -38,7 +38,7 @@ public record InvestStyleProfile(
             + "基本面权重降低。重点关注量价异动和游资席位。",
         Map.of(MarketAnalyst.ROLE, 1.3, HotMoneyAnalyst.ROLE, 1.5, SentimentAnalyst.ROLE, 1.2,
             FundamentalsAnalyst.ROLE, 0.5, NewsAnalyst.ROLE, 0.8, PolicyAnalyst.ROLE, 0.7, LockupAnalyst.ROLE, 0.6),
-        new RiskProfile(30, 10, 5),
+        new RiskProfile(30, 10, 8),
         new TimeProfile("短期(1天-2周)", 14),
         "果断激进"
     );
@@ -74,7 +74,7 @@ public record InvestStyleProfile(
             + "技术面用于择时。财务分析必须输出PEG计算。"  ,
         Map.of(FundamentalsAnalyst.ROLE, 1.3, NewsAnalyst.ROLE, 1.2, SentimentAnalyst.ROLE, 1.1,
             PolicyAnalyst.ROLE, 1.0, MarketAnalyst.ROLE, 0.9, HotMoneyAnalyst.ROLE, 0.8, LockupAnalyst.ROLE, 0.7),
-        new RiskProfile(20, 15, 8),
+        new RiskProfile(20, 15, 15),
         new TimeProfile("中期(1-12个月)", 90),
         "审慎稳健"
     );
