@@ -8,13 +8,6 @@ const routes: RouteRecordRaw[] = [
     meta: { keepAlive: true, title: '首页' },
   },
   {
-    path: '/diagnosis/:code',
-    name: 'Diagnosis',
-    component: () => import('../views/DiagnosisView.vue'),
-    props: true,
-    meta: { title: '诊断' },
-  },
-  {
     path: '/chat',
     name: 'Chat',
     component: () => import('../views/ChatView.vue'),

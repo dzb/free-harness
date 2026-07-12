@@ -27,6 +27,8 @@
     </div>
 
     <div class="right-panel">
+      <DiagnosisPanel v-if="diagStore.diagnosis || diagStore.diagLoading" />
+
       <NCard v-if="marketStore.kline.length" title="K线图" size="small" class="card-kline">
         <template #header-extra>
           <span v-if="selectedCode" class="chart-label">{{ selectedCode }}</span>
@@ -167,6 +169,7 @@ import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab, NEmpty, NSelect,
 import type { DataTableColumns } from 'naive-ui'
 import KLineChart from '../components/KLineChart.vue'
 import SectorPanel from '../components/SectorPanel.vue'
+import DiagnosisPanel from '../components/DiagnosisPanel.vue'
 import { useMarketStore } from '../stores/market'
 import { useDiagnosisStore } from '../stores/diagnosis'
 import { useUiStore } from '../stores/ui'

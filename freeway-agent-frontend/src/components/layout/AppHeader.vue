@@ -82,9 +82,20 @@ const healthTopics = ref<{topic:string, ok:boolean | null, err?:string}[]>([])
 const diagPlaceholder = computed(() =>
   marketStore.activeMarket === 'US' ? 'AAPL' : marketStore.activeMarket === 'HK' ? '00700' : '600519')
 
-function goDiagnosis() {
+async function goDiagnosis() {
   if (!diagCode.value) return
-  router.push({ name: 'Diagnosis', params: { code: diagCode.value }, query: { mode: diagMode.value, style: investStyle.value } })
+  // 先检查 LLM 是否可用,避免 SSE 连上即失效
+  try {
+    const r = await fetch('/api/analysis/health')
+    const health = await r.json()
+    if (health.llm !== 'configured') {
+      diagStore.diagnosis = { error: 'LLM 未配置', help: '请设置 DEEPSEEK_API_KEY 或 LLM_API_KEY 后重启' }
+      return
+    }
+  } catch (e) {
+    // 联网失败也试,后端可能自愈
+  }
+  diagStore.runDiagnosis(diagCode.value, marketStore.activeMarket, diagMode.value, investStyle.value)
 }
 
 async function fetchHealth() {
