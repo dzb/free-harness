@@ -26,11 +26,20 @@ public final class DiagnosisPrompts {
 
         Include:
         - Entry price range (near current price and support level)
-        - Stop loss level (below key support, realistic per philosophy's tolerance)
-        - Target price (realistic upside based on valuation/technicals)
+        - Stop loss level (below entry range; MUST be below entry_range minimum)
+        - Target price (above entry range; MUST be above entry_range maximum)
         - Time horizon (MUST match philosophy's 持仓周期)
         - Key catalysts that trigger entry or exit
         - Risk/reward ratio
+
+        ## LOGICAL CONSISTENCY (MANDATORY)
+        llm_plan (narrative) and the structured fields MUST agree:
+        - stop_loss < entry_range.min ≤ current price ≤ entry_range.max < target
+        - If you recommend "加仓 at lower prices", that price must be ≥ stop_loss.
+          You CANNOT recommend adding at a price BELOW stop loss — it would already
+          be stopped out.
+        - If you recommend "分批建仓 near X", then X must be within entry_range.
+        - Do NOT describe both "跌到Y加仓" and "在Y上方止损" — that is contradictory.
 
         Output strictly valid JSON:
         {"llm_plan":"<detailed plan in Chinese>","llm_plan_entry_range":"<price range, e.g. 12.50-13.00>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","llm_plan_catalysts":["c1","c2"],"llm_plan_risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
