@@ -81,12 +81,17 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     @Override
     public OptionalDouble openPrice(String code, Market market, LocalDate date) {
-        var bars = KLineCacheManager.getOrLoad(code, klineStore, market, date, 10);
+        // 先查缓存, 确保缓存覆盖目标日期(类似 getCachedClosePrice 的越界重载)
+        var bars = KLineCacheManager.get(code);
+        if (bars == null || bars.isEmpty() || date.isBefore(bars.get(0).date())
+            || date.isAfter(bars.get(bars.size() - 1).date())) {
+            bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+                date.minusDays(100), date.plusDays(10));
+            if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
+        }
         if (bars != null) {
             for (var b : bars) {
-                if (b.date().equals(date)) {
-                    return OptionalDouble.of(b.open().doubleValue());
-                }
+                if (b.date().equals(date)) return OptionalDouble.of(b.open().doubleValue());
             }
         }
         return OptionalDouble.empty();

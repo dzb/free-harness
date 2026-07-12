@@ -132,12 +132,17 @@ public final class ScoringSignalProvider implements SignalProvider {
 
         for (String code : codes) {
             try {
+                var identity = stockInfoIndex.getIdentity(code);
+                String name = identity != null ? identity.name() : "";
+
+                // 跳过 ST/*ST 不可交易标的
+                if (isStStock(name)) continue;
+
                 double tech = computeTechScore(code, asOf);
                 double fund = computeFundScore(code, asOf);
                 double sent = computeSentScore(code, asOf);
-                double liq = computeLiquidityScore(code, asOf);  // 换手率/流动性因子
-                double flow = liq;  // 复用 flow 维度（资金流=50 没有区分度）
-                var identity = stockInfoIndex.getIdentity(code);
+                double liq = computeLiquidityScore(code, asOf);
+                double flow = liq;
 
                 double custom = overrideWeights != null
                     ? weighted(overrideWeights, tech, fund, sent, flow)
@@ -246,5 +251,14 @@ public final class ScoringSignalProvider implements SignalProvider {
             if (!bars.get(i).date().isAfter(asOf)) return bars.get(i).close().doubleValue();
         }
         return 0;
+    }
+
+    /** 判断股票是否 ST/*ST/退市。 */
+    private static boolean isStStock(String name) {
+        if (name == null || name.isBlank()) return true;
+        String u = name.toUpperCase().strip();
+        return u.startsWith("*ST") || u.startsWith("ST")
+            || u.startsWith("SST") || u.startsWith("S*ST")
+            || u.startsWith("NST") || u.contains("退");
     }
 }
