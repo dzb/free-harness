@@ -1,8 +1,11 @@
 package com.jujin.agent.backtest.trade;
 
-import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
+import com.jujin.agent.backtest.StrategyParams;
+import com.jujin.agent.backtest.StrategyParams.TradeParams;
+import com.jujin.agent.backtest.StrategyParams.TimingPolicy;
+import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
 
 import java.time.LocalDate;
@@ -11,24 +14,31 @@ import java.util.*;
 /**
  * GARP 型策略 — 成长+估值+择时控仓。
  *
+ * <p>参数由 {@link TradeParams} + {@link TimingPolicy}(NEUTRAL) 注入。
+ *
  * <pre>
- * 持仓: 择时分动态控制
- *   ≥75 → 5只(满仓) | ≥50 → 3只(正常) | ≥30→2只(谨慎) | <30→1只(底仓)
- * 周期: 30-120 天
- * 出场: 止盈 +30% / 持仓 > 120 天 / 评分 < 40
- * 换股: 每 30 天审视，评分差 > 15 才换
- * 因子: garpScore + PEG boost（来自 ScoringSignalProvider）
+ * 持仓: TimingPolicy.targetCount (NEUTRAL: 保底仓1只, 永不空仓)
+ * 周期: minHolding - maxHolding 天
+ * 出场: 止盈 takeProfit / 持仓 > maxHolding 时间止损 / garpScore < scoreFloor
+ * 换股: 每 reviewInterval 天审视, 评分差 > replaceDelta 才换
+ * 因子: garpScore >= entryGate
  * </pre>
  */
 public final class GarpStrategy implements TradingStrategy {
 
-    private static final int TOP_N = 5;
-    private static final int MIN_HOLDING = 30;
-    private static final int MAX_HOLDING = 120;
-    private static final double TAKE_PROFIT = 0.30;
-    private static final double SCORE_FLOOR = 40;
-    private static final int REVIEW_INTERVAL = 30;
-    private static final double REPLACE_DELTA = 15;
+    private final TradeParams tp;
+    private final TimingPolicy timing;
+
+    /** 全参数构造。 */
+    public GarpStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
+        this.tp = tradeParams;
+        this.timing = timingPolicy;
+    }
+
+    /** 无参构造(= 现状行为, 回归保护)。 */
+    public GarpStrategy() {
+        this(StrategyParams.garp().trade(), StrategyParams.garp().timing());
+    }
 
     @Override
     public StrategyDef definition() { return StrategyDef.GARP; }
@@ -40,12 +50,10 @@ public final class GarpStrategy implements TradingStrategy {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
 
-        // 择时仓位: GARP 永不空仓，最小 1 只
-        int targetCount = timingTargetCount(snapshot.timingScore());
+        int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
 
         // ══ 出场 ══
         if (targetCount == 1 && holdings.size() > 1) {
-            // 择时降仓: 卖出超出目标的部分，保留 garpScore 最高的 1 只
             holdings.stream()
                 .sorted(Comparator.comparingDouble(p -> {
                     var s = findScore(p.code(), todayRanked);
@@ -61,24 +69,24 @@ public final class GarpStrategy implements TradingStrategy {
                 continue;
             int days = pos.holdingDays(date);
 
-            if (pos.returnPct() >= TAKE_PROFIT) {
+            if (pos.returnPct() >= tp.takeProfit()) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
                     String.format("止盈 +%.0f%%", pos.returnPct() * 100)));
                 continue;
             }
-            if (days >= MAX_HOLDING) {
+            if (days >= tp.maxHolding()) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
                     "持仓到期 " + days + "天"));
                 continue;
             }
             var score = findScore(pos.code(), todayRanked);
-            if (score.isPresent() && score.get().garpScore() < SCORE_FLOOR) {
+            if (score.isPresent() && score.get().garpScore() < tp.scoreFloor()) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                    "GARP评分跌破 " + SCORE_FLOOR));
+                    "GARP评分跌破 " + tp.scoreFloor()));
                 continue;
             }
             // 月度审视换股
-            if (days >= MIN_HOLDING && days % REVIEW_INTERVAL == 0) {
+            if (days >= tp.minHolding() && days % tp.reviewInterval() == 0) {
                 var better = findReplacement(pos, todayRanked, heldCodes);
                 if (better.isPresent()) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
@@ -101,7 +109,7 @@ public final class GarpStrategy implements TradingStrategy {
         for (StockScore s : todayRanked) {
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
-            if (s.garpScore() < 45) break;
+            if (s.garpScore() < tp.entryGate()) break;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
             orders.add(new Order.Enter(s.code(), s.name(), EntryMode.FULL, 0, price,
@@ -112,14 +120,6 @@ public final class GarpStrategy implements TradingStrategy {
         return orders;
     }
 
-    /** 择时: 永不空仓，底仓 1 只。 */
-    private static int timingTargetCount(double timingScore) {
-        if (timingScore >= 75) return 5;
-        if (timingScore >= 50) return 3;
-        if (timingScore >= 30) return 2;
-        return 1;  // 极端熊市保留 1 只底仓
-    }
-
     private Optional<StockScore> findReplacement(Position pos, List<StockScore> ranked,
                                                   Set<String> held) {
         var cur = findScore(pos.code(), ranked);
@@ -127,7 +127,7 @@ public final class GarpStrategy implements TradingStrategy {
         double curScore = cur.get().garpScore();
         for (StockScore s : ranked) {
             if (held.contains(s.code())) continue;
-            if (s.garpScore() - curScore > REPLACE_DELTA) return Optional.of(s);
+            if (s.garpScore() - curScore > tp.replaceDelta()) return Optional.of(s);
         }
         return Optional.empty();
     }

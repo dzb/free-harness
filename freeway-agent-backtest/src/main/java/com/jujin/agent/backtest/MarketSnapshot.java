@@ -20,6 +20,7 @@ public record MarketSnapshot(
     double                benchmarkChange,    // 基准当日涨跌幅
     double                benchmarkVolatility20d, // 基准20日波动率
     double                timingScore,        // 市场择时分 [0,100]
+    double                benchmarkDrawdown60d, // 基准60日回撤深度 (用于 CONTRARIAN)
     MarketDataAccess      fallback            // 延迟加载fallback（null则无）
 ) {
 

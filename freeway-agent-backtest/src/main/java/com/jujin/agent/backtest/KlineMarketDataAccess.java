@@ -60,14 +60,15 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             }
         }
 
-        // 择时分: 对基准指数做技术分析
+        // 择时分 + 60日回撤: 对基准指数做技术分析
         double timingScore = computeTimingScore(date, market);
+        double drawdown60d = computeBenchmarkDrawdown(date, market);
 
         // 板块热度: 加载当前最新的板块涨跌数据
         Map<String, Double> sectorHeat = loadSectorHeat(date);
 
         var snapshot = new MarketSnapshot(date, market, prices,
-            sectorHeat, suspensions, benchChange, 0.0, timingScore, this);
+            sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, this);
         snapshotCache.put(date, snapshot);
         return snapshot;
     }
@@ -145,20 +146,37 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return Map.of();
     }
 
-    /** 计算基准指数的择时分 (0-100) — 只算一次并缓存基准 K 线。 */
+    /** 计算基准指数的择时分 (0-100) — 惰性加载，使用进程级共享缓存。 */
     private double computeTimingScore(LocalDate date, Market market) {
+        var bars = loadBenchmarkBars(date, market);
+        return TimingScoreUtil.score(bars);
+    }
+
+    /** 计算基准指数 60 日回撤深度。 */
+    private double computeBenchmarkDrawdown(LocalDate date, Market market) {
+        var bars = loadBenchmarkBars(date, market);
+        if (bars.isEmpty()) return 0;
+        int n = bars.size();
+        double today = bars.get(n - 1).close().doubleValue();
+        double max60 = today;
+        for (int i = Math.max(0, n - 60); i < n; i++) {
+            double v = bars.get(i).close().doubleValue();
+            if (v > max60) max60 = v;
+        }
+        return max60 > 0 ? (max60 - today) / max60 : 0;
+    }
+
+    /** 截取基准 K 线到指定日期（惰性加载，进程级缓存）。 */
+    private List<KLineBar> loadBenchmarkBars(LocalDate date, Market market) {
         if (benchmarkBars == null) {
             benchmarkBars = klineStore.query("000905", market, KlineStore.Period.DAILY,
                 date.minusDays(365), date.plusDays(10));
         }
-        if (benchmarkBars == null || benchmarkBars.isEmpty()) return 50;
-
-        // 截取到当日的数据
+        if (benchmarkBars == null || benchmarkBars.isEmpty()) return List.of();
         var slice = new ArrayList<KLineBar>();
         for (var b : benchmarkBars) {
             if (!b.date().isAfter(date)) slice.add(b);
         }
-        if (slice.isEmpty()) return 50;
-        return TimingScoreUtil.score(slice);
+        return slice;
     }
 }
