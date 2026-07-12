@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.time.Duration;
@@ -13,8 +14,12 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class MootdxClient {
+
+    private static final Logger LOG = LoggerFactory.getLogger(MootdxClient.class);
 
     private static final int PORT = 7709;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
@@ -117,41 +122,47 @@ public final class MootdxClient {
      */
     static List<KLineEntry> parseBars(byte[] data) {
         ByteBuffer buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        if (buf.remaining() < 2) return List.of();
         int count = Short.toUnsignedInt(buf.getShort());
-        if (count == 0) return List.of();
+        if (count == 0 || count > 800) return List.of();
 
         List<KLineEntry> entries = new ArrayList<>(Math.min(count, 800));
         int preDiffBase = 0;
 
-        for (int i = 0; i < count; i++) {
-            // Date: 4 bytes, YYYYMMDD integer (daily/weekly/monthly K-line)
-            int zipDay = buf.getInt();
-            int year  = zipDay / 10000;
-            int month = (zipDay % 10000) / 100;
-            int day   = zipDay % 100;
+        for (int i = 0; i < count && buf.remaining() >= 20; i++) {
+            try {
+                // Date: 4 bytes, YYYYMMDD integer (daily/weekly/monthly K-line)
+                int zipDay = buf.getInt();
+                int year  = zipDay / 10000;
+                int month = (zipDay % 10000) / 100;
+                int day   = zipDay % 100;
 
-            // Prices: encoded as variable-length signed diffs (UTF-8-like)
-            int priceOpenDiff  = readPrice(buf);
-            int priceCloseDiff = readPrice(buf);
-            int priceHighDiff  = readPrice(buf);
-            int priceLowDiff   = readPrice(buf);
+                // Prices: encoded as variable-length signed diffs (UTF-8-like)
+                int priceOpenDiff  = readPrice(buf);
+                int priceCloseDiff = readPrice(buf);
+                int priceHighDiff  = readPrice(buf);
+                int priceLowDiff   = readPrice(buf);
 
-            // Volume + Amount: unsigned 32-bit
-            long volume = Integer.toUnsignedLong(buf.getInt());
-            long amount = Integer.toUnsignedLong(buf.getInt());
+                // Volume + Amount: unsigned 32-bit
+                long volume = Integer.toUnsignedLong(buf.getInt());
+                long amount = Integer.toUnsignedLong(buf.getInt());
 
-            // Decode diff → absolute price (×1000)
-            double open  = (preDiffBase + priceOpenDiff) / 1000.0;
-            priceOpenDiff += preDiffBase;
-            double close = (priceOpenDiff + priceCloseDiff) / 1000.0;
-            double high  = (priceOpenDiff + priceHighDiff) / 1000.0;
-            double low   = (priceOpenDiff + priceLowDiff) / 1000.0;
-            preDiffBase  = priceOpenDiff + priceCloseDiff;
+                // Decode diff → absolute price (×1000)
+                double open  = (preDiffBase + priceOpenDiff) / 1000.0;
+                priceOpenDiff += preDiffBase;
+                double close = (priceOpenDiff + priceCloseDiff) / 1000.0;
+                double high  = (priceOpenDiff + priceHighDiff) / 1000.0;
+                double low   = (priceOpenDiff + priceLowDiff) / 1000.0;
+                preDiffBase  = priceOpenDiff + priceCloseDiff;
 
-            entries.add(new KLineEntry(
-                LocalDate.of(year, month, day),
-                bd(open), bd(high), bd(low), bd(close), volume, bd(amount)
-            ));
+                entries.add(new KLineEntry(
+                    LocalDate.of(year, month, day),
+                    bd(open), bd(high), bd(low), bd(close), volume, bd(amount)
+                ));
+            } catch (BufferUnderflowException e) {
+                LOG.warn("parseBars truncated at entry {}/{} after {} bars", i, count, entries.size());
+                break;
+            }
         }
         return List.copyOf(entries);
     }
