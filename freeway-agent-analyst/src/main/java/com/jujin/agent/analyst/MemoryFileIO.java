@@ -23,11 +23,11 @@ final class MemoryFileIO {
         Set.of("momentum", "value", "garp", "quant");
 
     private final Path baseDir;
-    private final ConcurrentHashMap<String, DiagnosisMemory.PastEntry> cache;
+    private final Map<String, DiagnosisMemory.PastEntry> cache;
     private final Map<String, String> lastReflections;
 
     MemoryFileIO(Path baseDir,
-                 ConcurrentHashMap<String, DiagnosisMemory.PastEntry> cache,
+                 Map<String, DiagnosisMemory.PastEntry> cache,
                  Map<String, String> lastReflections) {
         this.baseDir = baseDir;
         this.cache = cache;
