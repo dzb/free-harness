@@ -80,6 +80,19 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     }
 
     @Override
+    public OptionalDouble openPrice(String code, Market market, LocalDate date) {
+        var bars = KLineCacheManager.getOrLoad(code, klineStore, market, date, 10);
+        if (bars != null) {
+            for (var b : bars) {
+                if (b.date().equals(date)) {
+                    return OptionalDouble.of(b.open().doubleValue());
+                }
+            }
+        }
+        return OptionalDouble.empty();
+    }
+
+    @Override
     public OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback) {
         for (int i = 1; i <= maxLookback; i++) {
             double p = getCachedClosePrice(code, market, date.minusDays(i));

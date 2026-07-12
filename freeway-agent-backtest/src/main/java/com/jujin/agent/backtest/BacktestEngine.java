@@ -5,9 +5,12 @@ import com.jujin.agent.data.TradingCalendar;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.jujin.agent.backtest.trade.Order;
+
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 
 /**
  * 回测引擎 — 不关心信号来源，只管按交易日推进并记账。
@@ -45,6 +48,8 @@ public final class BacktestEngine {
      * @param portfolio 组合管理器（已初始化现金）
      * @return 回测结果
      */
+    private static final FillModel DEFAULT_FILL = FillModel.nextOpen();
+
     public BacktestResult run(BacktestConfig config, SignalProvider provider,
                                MarketDataAccess market, PortfolioManager portfolio) {
         LOG.info("Backtest starting: {}-{}, initialCapital={}, benchmark={}",
@@ -55,25 +60,40 @@ public final class BacktestEngine {
 
         int tradeDays = 0;
         LocalDate d = config.startDate();
+        var pendingOrders = new ArrayList<Order>();
         while (!d.isAfter(config.endDate())) {
             if (!TradingCalendar.isTradingDay(d, Market.CN)) { d = d.plusDays(1); continue; }
             tradeDays++;
 
-            // 1. 获取今日市场数据
+            // 1. 获取今日市场快照(含收盘价)
             var snapshot = market.snapshot(d, Market.CN);
 
-            // 2. 调策略: 输入市场 + 持仓 → 操作指令
+            // 2. 执行上交易日的待成交订单(次日开盘成交, 消除前视偏差)
+            if (!pendingOrders.isEmpty()) {
+                var fillPrices = new HashMap<String, Double>();
+                for (var o : pendingOrders) {
+                    String code = (o instanceof Order.Enter e) ? e.code()
+                        : (o instanceof Order.Exit x) ? x.code()
+                        : (o instanceof Order.Adjust a) ? a.code() : "";
+                    if (code.isEmpty()) continue;
+                    double fp = DEFAULT_FILL.fillPrice(code, d, Market.CN, market);
+                    if (fp > 0) fillPrices.put(code, fp);
+                }
+                portfolio.apply(pendingOrders, snapshot, config, fillPrices);
+                pendingOrders.clear();
+            }
+
+            // 3. 调策略: 今日收盘后决策
             var orders = provider.evaluate(d, snapshot,
                 portfolio.positions(), portfolio.availableCash());
 
-            // 2.5 记录当日交易决策（有指令才输出，便于按天串联选股→买卖）
             if (!orders.isEmpty()) {
                 LOG.info("── 交易日 {}: 策略产生 {} 笔指令 (持仓{}只, 可用现金{}) ──",
                     d, orders.size(), portfolio.positionCount(), round2(portfolio.availableCash()));
             }
 
-            // 3. 调组合管理: 执行买卖
-            portfolio.apply(orders, snapshot, config);
+            // 保存待成交(次日开盘再执行)
+            pendingOrders.addAll(orders);
 
             // 4. 按收盘价重估
             portfolio.revalue(snapshot);
