@@ -7,62 +7,94 @@ import java.util.List;
 /**
  * 市场择时评分 — 基于基准指数的趋势、波动率、回撤判断风险偏好。
  *
- * <pre>
- * 满分 100 = 风险偏好（满仓），0 = 风险规避（空仓现金）
+ * <p>满分 100 = 风险偏好（满仓），0 = 风险规避（空仓现金）。四维度:
+ * 趋势方向(40) / 波动率(25) / 回撤深度(25) / 成交量(10)。
  *
- * 四条规则：
- * 1. 趋势方向 (40分): MA20 斜率方向
- * 2. 波动率 (25分): 低波加分，高波扣分
- * 3. 回撤深度 (25分): 深回撤→防御
- * 4. 成交量 (10分): 缩量→观望
- * </pre>
+ * <p>阈值可通过 {@link #score(List, TimingParams)} 传入自定义参数,
+ * 默认 {@link TimingParams#DEFAULT} = 现状 hardcode 值(回归保护)。
  */
 public final class TimingScoreUtil {
 
     private TimingScoreUtil() {}
 
+    /** 择时阈值参数(默认 = 现状 hardcode)。 */
+    public record TimingParams(
+        /* MA 周期 */
+        int maShort, int maMid, int maLong,
+        /* 趋势方向分值 */
+        int bullishScore, int mildBullScore, int bearishScore, int mildBearScore,
+        /* 回撤分档: 阈值 [+bonus 或 -penalty] */
+        double ddLowThresh, int ddLowScore, double ddNormThresh, int ddNormScore,
+        double ddBearThresh, int ddBearPenalty, double ddDeepBearThresh, int ddDeepBearPenalty,
+        /* 波动率 */
+        double volLow, int volLowScore, double volNorm, int volNormScore,
+        double volHigh, int volHighPenalty, double volExtreme, int volExtremePenalty,
+        /* 量比 */
+        double vrHigh, int vrHighScore, double vrNorm, int vrNormScore,
+        double vrLow, int vrLowPenalty
+    ) {
+        public static final TimingParams DEFAULT = new TimingParams(
+            10, 20, 60,
+            20, 10, -20, -10,
+            0.05, 15, 0.10, 5, 0.15, -10, 0.20, -20,
+            0.15, 15, 0.25, 5, 0.30, -5, 0.40, -15,
+            1.5, 8, 1.0, 3, 0.5, -3
+        );
+    }
+
     public static double score(List<? extends KLineBar> benchmarkBars) {
-        if (benchmarkBars == null || benchmarkBars.size() < 20) return 50;
+        return score(benchmarkBars, TimingParams.DEFAULT);
+    }
+
+    public static double score(List<? extends KLineBar> benchmarkBars, TimingParams p) {
+        if (benchmarkBars == null || benchmarkBars.size() < Math.max(p.maShort, p.maLong))
+            return 50;
 
         int n = benchmarkBars.size();
         double score = 50;
 
-        // 1. 趋势方向 (40分): 今日 vs 20日前 MA 位置
-        double ma20 = ma(benchmarkBars, n, 20);
-        double ma10 = ma(benchmarkBars, n, 10);
-        double ma60 = ma(benchmarkBars, n, 60);
+        // 1. 趋势方向 (满分 40)
+        double ma20 = ma(benchmarkBars, n, p.maMid);
+        double ma10 = ma(benchmarkBars, n, p.maShort);
+        double ma60 = ma(benchmarkBars, n, p.maLong);
         double today = benchmarkBars.get(n - 1).close().doubleValue();
 
-        if (today > ma20 && ma10 > ma20 && ma20 > ma60) score += 20;  // 多头排列: 短>中>长
-        else if (today > ma20) score += 10;                     // 站上 MA20
-        else if (today < ma60) score -= 20;                     // 跌破 MA60
-        else if (today < ma20) score -= 10;
+        if (today > ma20 && ma10 > ma20 && ma20 > ma60)
+            score += p.bullishScore;
+        else if (today > ma20)
+            score += p.mildBullScore;
+        else if (today < ma60)
+            score += p.bearishScore;
+        else if (today < ma20)
+            score += p.mildBearScore;
 
-        // 2. 波动率 (25分): 20日年化波动率
-        double vol = volatility(benchmarkBars, n, 20);
-        if (vol < 0.15) score += 15;          // 低波 → 安全
-        else if (vol < 0.25) score += 5;      // 正常
-        else if (vol > 0.40) score -= 15;     // 高波 → 危险
-        else if (vol > 0.30) score -= 5;
+        // 2. 波动率 (满分 25)
+        double vol = volatility(benchmarkBars, n, p.maMid);
+        if (vol < p.volLow) score += p.volLowScore;
+        else if (vol < p.volNorm) score += p.volNormScore;
+        else if (vol > p.volExtreme) score += p.volExtremePenalty;
+        else if (vol > p.volHigh) score += p.volHighPenalty;
 
-        // 3. 回撤深度 (25分): 当前价格距离 60 日高点的回撤幅度
-        double max60 = max(benchmarkBars, n, 60);
+        // 3. 回撤深度 (满分 25)
+        double max60 = max(benchmarkBars, n, p.maLong);
         double drawdown = (max60 - today) / max60;
-        if (drawdown < 0.05) score += 15;         // 接近高点
-        else if (drawdown < 0.10) score += 5;
-        else if (drawdown > 0.20) score -= 20;    // 深度回调 → 减仓
-        else if (drawdown > 0.15) score -= 10;
+        if (drawdown < p.ddLowThresh) score += p.ddLowScore;
+        else if (drawdown < p.ddNormThresh) score += p.ddNormScore;
+        else if (drawdown > p.ddDeepBearThresh) score += p.ddDeepBearPenalty;
+        else if (drawdown > p.ddBearThresh) score += p.ddBearPenalty;
 
-        // 4. 成交量 (10分): 今日相对 20 日均量
+        // 4. 成交量 (满分 10)
         double todayVol = benchmarkBars.get(n - 1).volume();
-        double avg20Vol = avgVolume(benchmarkBars, n, 20);
+        double avg20Vol = avgVolume(benchmarkBars, n, p.maMid);
         double volRatio = avg20Vol > 0 ? todayVol / avg20Vol : 1;
-        if (volRatio > 1.5) score += 8;
-        else if (volRatio > 1.0) score += 3;
-        else if (volRatio < 0.5) score -= 3;
+        if (volRatio > p.vrHigh) score += p.vrHighScore;
+        else if (volRatio > p.vrNorm) score += p.vrNormScore;
+        else if (volRatio < p.vrLow) score += p.vrLowPenalty;
 
         return clamp(score);
     }
+
+    // ── 低层辅助 ──
 
     private static double ma(List<? extends KLineBar> bars, int n, int period) {
         double sum = 0; int count = 0;

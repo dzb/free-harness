@@ -112,10 +112,20 @@ public final class ScoreUtils {
     }
 
     /**
-     * 流动性评分 (0-100, 基准 50)。
-     * 基于成交量变化率作为换手率的代理。
+     * 流动性评分 (0-100, 基准 50)，使用默认阈值。
      */
     public static double scoreLiquidity(List<? extends com.jujin.agent.data.KLineBar> bars) {
+        return scoreLiquidity(bars, 0.3);
+    }
+
+    /**
+     * 流动性评分 (0-100, 基准 50)。
+     * 基于成交量变化率作为换手率的代理。
+     *
+     * @param liquidityFloor 缩量地板阈值 (默认 0.3, 低于此值扣流动性)
+     */
+    public static double scoreLiquidity(List<? extends com.jujin.agent.data.KLineBar> bars,
+                                         double liquidityFloor) {
         if (bars == null || bars.size() < 20) return 50;
         int n = bars.size();
         double todayVol = bars.get(n - 1).volume();
@@ -127,13 +137,14 @@ public final class ScoreUtils {
         double vr20 = todayVol / avgVol20;
         double vr60 = avgVol60 > 0 ? avgVol20 / avgVol60 : 1.0;
 
-        if (vr20 > 2.0) score += 15;       // 大幅放量 → 高流动性
+        // TODO: 参数化其余阈值
+        if (vr20 > 2.0) score += 15;
         else if (vr20 > 1.5) score += 10;
         else if (vr20 > 1.0) score += 5;
-        else if (vr20 < 0.3) score -= 10;  // 极度缩量 → 流动性枯竭
+        else if (vr20 < liquidityFloor) score -= 10;
         else if (vr20 < 0.5) score -= 5;
 
-        if (vr60 > 1.5) score += 5;         // 中期放量趋势
+        if (vr60 > 1.5) score += 5;
         else if (vr60 < 0.5) score -= 5;
 
         return clamp(score);
