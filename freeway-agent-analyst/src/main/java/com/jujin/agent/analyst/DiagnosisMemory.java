@@ -29,14 +29,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class DiagnosisMemory {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisMemory.class);
-    private static final Set<String> KNOWN_INVEST_STYLES =
-        Set.of("momentum", "value", "garp", "quant");
-
     private final int maxEntries;
-    private final Path baseDir;
-    private final Map<String, PastEntry> cache = new ConcurrentHashMap<>();
-    /** Side-map: last resolved reflection per ticker+investStyle (carried across overwrites). */
-    private final Map<String, String> lastReflections = new ConcurrentHashMap<>();
+    final Path baseDir;   // package-visible for MemoryFileIO
+    final Map<String, PastEntry> cache = new ConcurrentHashMap<>();   // shared with MemoryFileIO
+    final Map<String, String> lastReflections = new ConcurrentHashMap<>();   // shared with MemoryFileIO
+    private final MemoryFileIO io;
 
     public record PastEntry(
         String ticker, String investStyle, String market, String date, String decision,
@@ -53,69 +50,11 @@ public final class DiagnosisMemory {
         this.maxEntries = maxEntries;
         this.baseDir = baseDir.resolve("diagnosis/memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
-        migrateFromOldLocation(baseDir);
-        migrateLegacyFiles();
-        loadAll();
-        loadLastReflections();
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // Path helpers
-    // ═══════════════════════════════════════════════════════════════
-
-    private Path lastReflectionsFile() {
-        return baseDir.resolve(".last_reflections.json");
-    }
-
-    /** One-time migration from old market/memory to diagnosis/memory. */
-    private void migrateFromOldLocation(Path appDir) {
-        Path oldDir = appDir.resolve("market/memory");
-        if (!Files.exists(oldDir)) return;
-        boolean hasNewData = false;
-        if (Files.exists(baseDir)) {
-            try (var files = Files.list(baseDir)) {
-                hasNewData = files.findAny().isPresent();
-            } catch (IOException ignored) {}
-        }
-        if (hasNewData) {
-            // New location already has data; clean up old
-            try { try (var files = Files.list(oldDir)) {
-                files.forEach(f -> { try { Files.delete(f); } catch (IOException ignored) {} });
-            } } catch (IOException ignored) {}
-            try { Files.delete(oldDir); } catch (IOException ignored) {}
-            return;
-        }
-        try {
-            Files.createDirectories(baseDir.getParent());
-            try (var files = Files.list(oldDir)) {
-                for (Path f : (Iterable<Path>) files::iterator) {
-                    Files.move(f, baseDir.resolve(f.getFileName()));
-                }
-            }
-            Files.delete(oldDir);
-            LOG.info("Migrated memory: {} → {}", oldDir, baseDir);
-        } catch (IOException e) {
-            LOG.warn("Memory directory migration failed: {}", e.getMessage());
-        }
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // Key helpers
-    // ═══════════════════════════════════════════════════════════════
-
-    private static String key(String ticker) {
-        return ticker.toUpperCase();
-    }
-
-    private static String key(String ticker, String investStyle) {
-        return ticker.toUpperCase()
-            + (investStyle != null && !investStyle.isBlank() ? "_" + investStyle : "");
-    }
-
-    private static String filename(String ticker, String investStyle) {
-        return investStyle != null && !investStyle.isBlank()
-            ? ticker + "_" + investStyle + ".json"
-            : ticker + ".json";
+        this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections);
+        io.migrateFromOldLocation(baseDir);
+        io.migrateLegacyFiles();
+        io.loadAll();
+        io.loadLastReflections();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -153,10 +92,10 @@ public final class DiagnosisMemory {
             }
         }
         // Snapshot previous resolved reflection before overwriting (for self-assessment)
-        var old = cache.get(key(ticker, investStyle));
+        var old = cache.get(MemoryFileIO.key(ticker, investStyle));
         if (old != null && !old.pending() && old.reflection() != null) {
-            lastReflections.put(key(ticker, investStyle), old.reflection());
-            saveLastReflections();
+            lastReflections.put(MemoryFileIO.key(ticker, investStyle), old.reflection());
+            io.saveLastReflections();
         }
 
         var entry = new PastEntry(
@@ -166,8 +105,8 @@ public final class DiagnosisMemory {
             result.reasoning(),
             true, null, null, null, null, reportsJson
         );
-        cache.put(key(ticker, investStyle), entry);
-        save(ticker, entry);
+        cache.put(MemoryFileIO.key(ticker, investStyle), entry);
+        io.save(ticker, entry);
         rotate();
     }
 
@@ -186,9 +125,8 @@ public final class DiagnosisMemory {
         int toDrop = (int) (resolvedCount - maxEntries);
         for (int i = 0; i < toDrop && i < resolved.size(); i++) {
             var e = resolved.get(i);
-            cache.remove(key(e.ticker(), e.investStyle()));
-            try { Files.deleteIfExists(baseDir.resolve(filename(e.ticker(), e.investStyle()))); }
-            catch (IOException ignored) {}
+            cache.remove(MemoryFileIO.key(e.ticker(), e.investStyle()));
+            io.deleteFile(e.ticker(), e.investStyle());
         }
         LOG.info("Memory rotation: dropped {} oldest entries, {} remain", toDrop, cache.size());
     }
@@ -199,9 +137,9 @@ public final class DiagnosisMemory {
 
     /** Get pending entries that need resolution (searches all invest styles). */
     public Optional<PastEntry> getPending(String ticker) {
-        String k = key(ticker);
+        String k = MemoryFileIO.key(ticker);
         for (var e : cache.values()) {
-            if (key(e.ticker()).equals(k) && e.pending()) {
+            if (MemoryFileIO.key(e.ticker()).equals(k) && e.pending()) {
                 return Optional.of(e);
             }
         }
@@ -218,7 +156,7 @@ public final class DiagnosisMemory {
 
     /** Resolve a pending entry for a specific investStyle. */
     public void resolve(String ticker, String investStyle, Outcome outcome) {
-        var old = cache.get(key(ticker, investStyle));
+        var old = cache.get(MemoryFileIO.key(ticker, investStyle));
         if (old == null || !old.pending()) return;
         String rawFmt = String.format("%+.1f%%", outcome.rawReturn() * 100);
         String alphaFmt = String.format("%+.1f%%", outcome.alphaReturn() * 100);
@@ -228,12 +166,12 @@ public final class DiagnosisMemory {
             false, rawFmt, alphaFmt, outcome.holdingDays() + "d",
             outcome.reflection(), old.reportsJson()
         );
-        cache.put(key(ticker, investStyle), resolved);
-        save(ticker, resolved);
+        cache.put(MemoryFileIO.key(ticker, investStyle), resolved);
+        io.save(ticker, resolved);
         // Also snapshot for self-assessment continuity
         if (outcome.reflection() != null) {
-            lastReflections.put(key(ticker, investStyle), outcome.reflection());
-            saveLastReflections();
+            lastReflections.put(MemoryFileIO.key(ticker, investStyle), outcome.reflection());
+            io.saveLastReflections();
         }
     }
 
@@ -248,12 +186,12 @@ public final class DiagnosisMemory {
 
     /** Get past context for PM prompt — same investStyle preferred, cross-style as fallback. */
     public String getPastContextForPrompt(String ticker, String investStyle) {
-        var entry = cache.get(key(ticker, investStyle));
+        var entry = cache.get(MemoryFileIO.key(ticker, investStyle));
         if (entry == null && investStyle != null) {
             // Fallback: check any entry for this ticker
-            String k = key(ticker);
+            String k = MemoryFileIO.key(ticker);
             for (var e : cache.values()) {
-                if (key(e.ticker()).equals(k) && !e.pending()) {
+                if (MemoryFileIO.key(e.ticker()).equals(k) && !e.pending()) {
                     entry = e;
                     break;
                 }
@@ -301,11 +239,11 @@ public final class DiagnosisMemory {
         var sameTickerDiffStyle = new ArrayList<PastEntry>();
         var crossTickerSameStyle = new ArrayList<PastEntry>();
         var crossTickerDiffStyle = new ArrayList<PastEntry>();
-        String k = key(ticker);
+        String k = MemoryFileIO.key(ticker);
 
         for (var e : allEntries) {
             if (e.pending()) continue;
-            boolean sameTicker = key(e.ticker()).equals(k);
+            boolean sameTicker = MemoryFileIO.key(e.ticker()).equals(k);
             boolean sameStyle = investStyle != null && investStyle.equals(e.investStyle());
             if (sameTicker && sameStyle) sameTickerSameStyle.add(e);
             else if (sameTicker) sameTickerDiffStyle.add(e);
@@ -314,10 +252,10 @@ public final class DiagnosisMemory {
         }
 
         // Reverse: most recent first
-        sameTickerSameStyle.sort((a, b) -> nullSafeCmp(b.date(), a.date()));
-        sameTickerDiffStyle.sort((a, b) -> nullSafeCmp(b.date(), a.date()));
-        crossTickerSameStyle.sort((a, b) -> nullSafeCmp(b.date(), a.date()));
-        crossTickerDiffStyle.sort((a, b) -> nullSafeCmp(b.date(), a.date()));
+        sameTickerSameStyle.sort((a, b) -> cmpDateDesc(b.date(), a.date()));
+        sameTickerDiffStyle.sort((a, b) -> cmpDateDesc(b.date(), a.date()));
+        crossTickerSameStyle.sort((a, b) -> cmpDateDesc(b.date(), a.date()));
+        crossTickerDiffStyle.sort((a, b) -> cmpDateDesc(b.date(), a.date()));
 
         StringBuilder sb = new StringBuilder();
         if (!sameTickerSameStyle.isEmpty()) {
@@ -351,11 +289,11 @@ public final class DiagnosisMemory {
      */
     public String getAnalystContextForPrompt(String ticker, String role) {
         // Find most recent resolved entry across all invest styles
-        String k = key(ticker);
+        String k = MemoryFileIO.key(ticker);
         PastEntry best = null;
         for (var e : cache.values()) {
-            if (!key(e.ticker()).equals(k) || e.pending()) continue;
-            if (best == null || gt(e.date(), best.date())) best = e;
+            if (!MemoryFileIO.key(e.ticker()).equals(k) || e.pending()) continue;
+            if (best == null || cmpDateDesc(e.date(), best.date()) > 0) best = e;
         }
         if (best == null || best.reportsJson() == null) return "";
 
@@ -397,12 +335,12 @@ public final class DiagnosisMemory {
 
     /** Get the last resolved reflection for a ticker+investStyle (for self-assessment continuity). */
     public String getLastReflection(String ticker) {
-        return lastReflections.get(key(ticker));
+        return lastReflections.get(MemoryFileIO.key(ticker));
     }
 
     /** Get the last resolved reflection for a specific investStyle. */
     public String getLastReflection(String ticker, String investStyle) {
-        return lastReflections.get(key(ticker, investStyle));
+        return lastReflections.get(MemoryFileIO.key(ticker, investStyle));
     }
 
     private String formatFull(PastEntry e) {
@@ -455,9 +393,9 @@ public final class DiagnosisMemory {
 
     /** List all entries for a ticker across all invest styles. */
     public List<PastEntry> listEntries(String ticker) {
-        String k = key(ticker);
+        String k = MemoryFileIO.key(ticker);
         return cache.values().stream()
-            .filter(e -> key(e.ticker()).equals(k))
+            .filter(e -> MemoryFileIO.key(e.ticker()).equals(k))
             .toList();
     }
 
@@ -469,13 +407,13 @@ public final class DiagnosisMemory {
     /** Get a single entry by ticker + investStyle. */
     public PastEntry getEntry(String ticker, String investStyle) {
         if (investStyle != null) {
-            var e = cache.get(key(ticker, investStyle));
+            var e = cache.get(MemoryFileIO.key(ticker, investStyle));
             if (e != null) return e;
         }
         // Fallback: any entry for this ticker
-        String k = key(ticker);
+        String k = MemoryFileIO.key(ticker);
         for (var e : cache.values()) {
-            if (key(e.ticker()).equals(k)) return e;
+            if (MemoryFileIO.key(e.ticker()).equals(k)) return e;
         }
         return null;
     }
@@ -490,35 +428,29 @@ public final class DiagnosisMemory {
         String removalKey;
         PastEntry removed;
         if (investStyle != null) {
-            removalKey = key(ticker, investStyle);
+            removalKey = MemoryFileIO.key(ticker, investStyle);
             removed = cache.remove(removalKey);
             if (removed != null) {
-                try {
-                    Files.deleteIfExists(baseDir.resolve(
-                        filename(removed.ticker(), removed.investStyle())));
-                } catch (IOException ignored) {}
+                io.deleteFile(removed.ticker(), removed.investStyle());
                 lastReflections.remove(removalKey);
-                saveLastReflections();
+                io.saveLastReflections();
             }
             return removed != null;
         } else {
             // Delete all entries for this ticker
-            String k = key(ticker);
+            String k = MemoryFileIO.key(ticker);
             boolean any = false;
             var iter = cache.entrySet().iterator();
             while (iter.hasNext()) {
                 var e = iter.next();
-                if (key(e.getValue().ticker()).equals(k)) {
+                if (MemoryFileIO.key(e.getValue().ticker()).equals(k)) {
                     iter.remove();
-                    try {
-                        Files.deleteIfExists(baseDir.resolve(
-                            filename(e.getValue().ticker(), e.getValue().investStyle())));
-                    } catch (IOException ignored) {}
+                    io.deleteFile(e.getValue().ticker(), e.getValue().investStyle());
                     lastReflections.remove(e.getKey());
                     any = true;
                 }
             }
-            if (any) saveLastReflections();
+            if (any) io.saveLastReflections();
             return any;
         }
     }
@@ -536,10 +468,10 @@ public final class DiagnosisMemory {
 
     /** Compute accuracy stats filtered by investStyle. */
     public Map<String, Object> accuracyStats(String ticker, String investStyle) {
-        String k = key(ticker);
+        String k = MemoryFileIO.key(ticker);
         int wins = 0, losses = 0, total = 0, confSum = 0;
         for (var e : cache.values()) {
-            if (!key(e.ticker()).equals(k) || e.pending()) continue;
+            if (!MemoryFileIO.key(e.ticker()).equals(k) || e.pending()) continue;
             if (investStyle != null && !investStyle.equals(e.investStyle())) continue;
             total++;
             confSum += e.confidence();
@@ -586,6 +518,14 @@ public final class DiagnosisMemory {
             stats.get("calibrationError"), total, stats.get("accuracyRate"));
     }
 
+    /** Null-safe descending date comparator for sort(). */
+    private static int cmpDateDesc(String a, String b) {
+        if (a == b) return 0;
+        if (a == null) return -1;
+        if (b == null) return 1;
+        return a.compareTo(b);
+    }
+
     private static double parseReturn(String raw) {
         if (raw == null || raw.isBlank()) return 0;
         try {
@@ -593,145 +533,4 @@ public final class DiagnosisMemory {
         } catch (NumberFormatException e) { return 0; }
     }
 
-    // ── File I/O ──────────────────────────────────────────
-
-    private void loadAll() {
-        try (var files = Files.list(baseDir)) {
-            files.filter(f -> f.toString().endsWith(".json")).forEach(f -> {
-                try {
-                    String name = f.getFileName().toString().replace(".json", "");
-                    // Parse: {TICKER}_{INVESTSTYLE}.json or legacy {TICKER}.json
-                    String ticker, investStyle;
-                    int lastUnderscore = name.lastIndexOf('_');
-                    if (lastUnderscore > 0 && KNOWN_INVEST_STYLES.contains(name.substring(lastUnderscore + 1))) {
-                        ticker = name.substring(0, lastUnderscore);
-                        investStyle = name.substring(lastUnderscore + 1);
-                    } else {
-                        ticker = name;
-                        investStyle = null; // legacy
-                    }
-                    String json = Files.readString(f);
-                    JsonObject obj = JsonUtils.parseObject(json);
-                    if (obj != null) {
-                        // Prefer parsed investStyle, fall back to filename-derived
-                        String parsedStyle = obj.getString("investStyle");
-                        if (parsedStyle == null || parsedStyle.isBlank())
-                            parsedStyle = investStyle;
-                        cache.put(key(ticker, parsedStyle), new PastEntry(
-                            ticker,
-                            parsedStyle,
-                            obj.getString("market"),
-                            obj.getString("date"), obj.getString("decision"),
-                            obj.getInt("confidence") != null ? obj.getInt("confidence") : 0,
-                            obj.getInt("position") != null ? obj.getInt("position") : 0,
-                            obj.getString("reasoning"),
-                            Boolean.TRUE.equals(obj.get("pending")),
-                            obj.getString("rawReturn"), obj.getString("alphaReturn"),
-                            obj.getString("holdingDays"), obj.getString("reflection"),
-                            obj.getString("reports")
-                        ));
-                    }
-                } catch (Exception e) {
-                    LOG.warn("Failed to parse diagnosis memory entry: {}", e.getMessage());
-                }
-            });
-        } catch (IOException ignored) {}
-    }
-
-    private void save(String ticker, PastEntry entry) {
-        try {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("ticker", entry.ticker());
-            m.put("investStyle", entry.investStyle());
-            m.put("market", entry.market());
-            m.put("date", entry.date());
-            m.put("decision", entry.decision()); m.put("confidence", entry.confidence());
-            m.put("position", entry.position()); m.put("reasoning", entry.reasoning());
-            m.put("pending", entry.pending());
-            if (entry.rawReturn() != null) m.put("rawReturn", entry.rawReturn());
-            if (entry.alphaReturn() != null) m.put("alphaReturn", entry.alphaReturn());
-            if (entry.holdingDays() != null) m.put("holdingDays", entry.holdingDays());
-            if (entry.reflection() != null) m.put("reflection", entry.reflection());
-            if (entry.reportsJson() != null) m.put("reports", entry.reportsJson());
-            Files.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
-                JsonUtils.stringify(m));
-        } catch (IOException e) {
-            LOG.warn("Failed to save memory for {}", ticker, e);
-        }
-    }
-
-    /** Persist lastReflections to disk so continuity survives restarts. */
-    private void saveLastReflections() {
-        try {
-            var copy = new LinkedHashMap<String, Object>();
-            for (var e : lastReflections.entrySet()) {
-                copy.put(e.getKey(), e.getValue());
-            }
-            Files.writeString(lastReflectionsFile(), JsonUtils.stringify(copy));
-        } catch (IOException e) {
-            LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
-        }
-    }
-
-    /** Load lastReflections from disk. Silently handles missing/corrupt file. */
-    private void loadLastReflections() {
-        Path f = lastReflectionsFile();
-        if (!Files.exists(f)) return;
-        try {
-            JsonObject obj = JsonUtils.parseObject(Files.readString(f));
-            if (obj != null) {
-                for (String key : obj.keySet()) {
-                    String val = obj.getString(key);
-                    if (val != null) {
-                        lastReflections.put(key, val);
-                    }
-                }
-                LOG.info("Loaded {} lastReflections entries from disk", lastReflections.size());
-            }
-        } catch (Exception e) {
-            LOG.warn("Failed to load lastReflections: {}", e.getMessage());
-        }
-    }
-
-    /** Null-safe string comparison for dates. */
-    private static int nullSafeCmp(String a, String b) {
-        if (a == null && b == null) return 0;
-        if (a == null) return -1;
-        if (b == null) return 1;
-        return a.compareTo(b);
-    }
-
-    /** Null-safe greater-than for strings. */
-    private static boolean gt(String a, String b) {
-        return nullSafeCmp(a, b) > 0;
-    }
-
-    /**
-     * Migrate legacy {TICKER}.json files to {TICKER}_value.json.
-     * Runs once at startup after loadAll().
-     */
-    private void migrateLegacyFiles() {
-        try (var files = Files.list(baseDir)) {
-            files.filter(f -> f.toString().endsWith(".json")).forEach(f -> {
-                String name = f.getFileName().toString().replace(".json", "");
-                // Only migrate files without an underscore-philosophy suffix
-                int lastUnderscore = name.lastIndexOf('_');
-                if (lastUnderscore > 0 && KNOWN_INVEST_STYLES.contains(name.substring(lastUnderscore + 1)))
-                    return; // Already migrated
-                try {
-                    String json = Files.readString(f);
-                    JsonObject obj = JsonUtils.parseObject(json);
-                    if (obj != null && (obj.getString("investStyle") == null || obj.getString("investStyle").isBlank())) {
-                        obj.put("investStyle", "value");
-                        String newName = name + "_value.json";
-                        Files.writeString(baseDir.resolve(newName), JsonUtils.stringify(obj));
-                        Files.delete(f);
-                        LOG.info("Migrated legacy memory file: {} → {}", name + ".json", newName);
-                    }
-                } catch (Exception e) {
-                    LOG.warn("Failed to migrate legacy memory file {}: {}", name, e.getMessage());
-                }
-            });
-        } catch (IOException ignored) {}
-    }
 }
