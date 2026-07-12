@@ -74,7 +74,7 @@ public record InvestStyleProfile(
             + "技术面用于择时。财务分析必须输出PEG计算。"  ,
         Map.of(FundamentalsAnalyst.ROLE, 1.3, NewsAnalyst.ROLE, 1.2, SentimentAnalyst.ROLE, 1.1,
             PolicyAnalyst.ROLE, 1.0, MarketAnalyst.ROLE, 0.9, HotMoneyAnalyst.ROLE, 0.8, LockupAnalyst.ROLE, 0.7),
-        new RiskProfile(20, 15, 15),
+        new RiskProfile(20, 15, 12),
         new TimeProfile("中期(1-12个月)", 90),
         "审慎稳健"
     );
