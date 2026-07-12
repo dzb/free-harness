@@ -18,13 +18,13 @@ public final class AnalystRegistry {
     public record Entry(String role, String label) {}
 
     public static final List<Entry> ALL = List.of(
-        e(MarketAnalyst.ROLE,       MarketAnalyst.LABEL),
-        e(FundamentalsAnalyst.ROLE, FundamentalsAnalyst.LABEL),
-        e(SentimentAnalyst.ROLE,    SentimentAnalyst.LABEL),
-        e(NewsAnalyst.ROLE,         NewsAnalyst.LABEL),
-        e(PolicyAnalyst.ROLE,       PolicyAnalyst.LABEL),
-        e(LockupAnalyst.ROLE,       LockupAnalyst.LABEL),
-        e(HotMoneyAnalyst.ROLE,     HotMoneyAnalyst.LABEL)
+        e(AnalystMarket.ROLE,       AnalystMarket.LABEL),
+        e(AnalystFundamentals.ROLE, AnalystFundamentals.LABEL),
+        e(AnalystSentiment.ROLE,    AnalystSentiment.LABEL),
+        e(AnalystNews.ROLE,         AnalystNews.LABEL),
+        e(AnalystPolicy.ROLE,       AnalystPolicy.LABEL),
+        e(AnalystLockup.ROLE,       AnalystLockup.LABEL),
+        e(AnalystHotMoney.ROLE,     AnalystHotMoney.LABEL)
     );
 
     private static Entry e(String role, String label) {

@@ -19,13 +19,13 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.Comparator;
 import java.util.List;
 
-public final class SentimentAnalyst extends PreSearchAnalyst {
+public final class AnalystSentiment extends AnalystPreSearch {
 
     public static final String ROLE = "role_sentiment";
     public static final String LABEL = "情绪";
 
     @Inject
-    public SentimentAnalyst(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
+    public AnalystSentiment(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
         super(fastLlm, memory, searchRouter);
     }
 

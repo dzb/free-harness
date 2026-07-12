@@ -54,8 +54,8 @@ public final class CatalystHunter {
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var input = new StringBuilder(
-            identity != null ? BaseAnalyst.anchor(identity, info)
-                             : BaseAnalyst.anchor(name, code));
+            identity != null ? AnalystBase.anchor(identity, info)
+                             : AnalystBase.anchor(name, code));
         // Ground the LLM in current date and latest known report dates
         input.append("当前日期: ").append(java.time.LocalDate.now())
             .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
@@ -63,9 +63,9 @@ public final class CatalystHunter {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
         var fundItems = (session != null && store != null)
-            ? BaseAnalyst.filterByCode(
+            ? AnalystBase.filterByCode(
                 store.query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code)
-            : BaseAnalyst.filterByCode(
+            : AnalystBase.filterByCode(
                 ctx.<List<DataItem>>getAs(KEY.CAT_FUNDAMENTALS), code);
         if (!fundItems.isEmpty()) {
             input.append("=== 最新财报数据 ===\n");

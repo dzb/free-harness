@@ -16,13 +16,13 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.*;
 
-public final class PolicyAnalyst extends BaseAnalyst {
+public final class AnalystPolicy extends AnalystBase {
 
     public static final String ROLE = "role_policy";
     public static final String LABEL = "政策";
 
     @Inject
-    public PolicyAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
+    public AnalystPolicy(LlmClient fastLlm, DiagnosisMemory memory) {
         super(fastLlm, memory);
     }
 

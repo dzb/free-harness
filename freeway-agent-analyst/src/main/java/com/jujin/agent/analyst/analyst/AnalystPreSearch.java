@@ -14,11 +14,11 @@ import com.jujin.freeway.commons.json.JsonObject;
  * leaves three additional hooks: {@link #preSearchQuery1}, {@link #preSearchQuery2},
  * and {@link #prompt}.
  */
-public abstract class PreSearchAnalyst extends BaseAnalyst {
+public abstract class AnalystPreSearch extends AnalystBase {
 
     protected final SearchRouter searchRouter;
 
-    protected PreSearchAnalyst(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
+    protected AnalystPreSearch(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
         super(fastLlm, memory);
         this.searchRouter = searchRouter;
     }

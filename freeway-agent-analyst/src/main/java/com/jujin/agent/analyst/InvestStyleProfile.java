@@ -36,8 +36,8 @@ public record InvestStyleProfile(
             + "止损是交易的成本，不是错误。",
         "优先关注: 资金流向 > 技术面 > 情绪面 > 催化事件 > 新闻."
             + "基本面权重降低。重点关注量价异动和游资席位。",
-        Map.of(MarketAnalyst.ROLE, 1.3, HotMoneyAnalyst.ROLE, 1.5, SentimentAnalyst.ROLE, 1.2,
-            FundamentalsAnalyst.ROLE, 0.5, NewsAnalyst.ROLE, 0.8, PolicyAnalyst.ROLE, 0.7, LockupAnalyst.ROLE, 0.6),
+        Map.of(AnalystMarket.ROLE, 1.3, AnalystHotMoney.ROLE, 1.5, AnalystSentiment.ROLE, 1.2,
+            AnalystFundamentals.ROLE, 0.5, AnalystNews.ROLE, 0.8, AnalystPolicy.ROLE, 0.7, AnalystLockup.ROLE, 0.6),
         new RiskProfile(30, 10, 8),
         new TimeProfile("短期(1天-2周)", 14),
         "果断激进"
@@ -52,8 +52,8 @@ public record InvestStyleProfile(
             + "伟大的生意不需要每天都关注股价。",
         "优先关注: 基本面质量 > 假设可靠性 > 政策面 > 解禁风险."
             + "短期技术面和资金流向是噪音。关注护城河、管理层质量和现金流。",
-        Map.of(FundamentalsAnalyst.ROLE, 1.5, PolicyAnalyst.ROLE, 1.2, LockupAnalyst.ROLE, 1.3,
-            MarketAnalyst.ROLE, 0.6, HotMoneyAnalyst.ROLE, 0.3, SentimentAnalyst.ROLE, 0.7, NewsAnalyst.ROLE, 0.8),
+        Map.of(AnalystFundamentals.ROLE, 1.5, AnalystPolicy.ROLE, 1.2, AnalystLockup.ROLE, 1.3,
+            AnalystMarket.ROLE, 0.6, AnalystHotMoney.ROLE, 0.3, AnalystSentiment.ROLE, 0.7, AnalystNews.ROLE, 0.8),
         new RiskProfile(15, 20, 20),
         new TimeProfile("中长期(6个月-3年)", 180),
         "审慎稳健"
@@ -72,8 +72,8 @@ public record InvestStyleProfile(
             + "了解你的公司比了解市场更重要。持有直到故事改变，而不是股价改变。",
         "优先关注: PEG指标 > 催化事件 > 基本面质量 > 行业前景."
             + "技术面用于择时。财务分析必须输出PEG计算。"  ,
-        Map.of(FundamentalsAnalyst.ROLE, 1.3, NewsAnalyst.ROLE, 1.2, SentimentAnalyst.ROLE, 1.1,
-            PolicyAnalyst.ROLE, 1.0, MarketAnalyst.ROLE, 0.9, HotMoneyAnalyst.ROLE, 0.8, LockupAnalyst.ROLE, 0.7),
+        Map.of(AnalystFundamentals.ROLE, 1.3, AnalystNews.ROLE, 1.2, AnalystSentiment.ROLE, 1.1,
+            AnalystPolicy.ROLE, 1.0, AnalystMarket.ROLE, 0.9, AnalystHotMoney.ROLE, 0.8, AnalystLockup.ROLE, 0.7),
         new RiskProfile(20, 15, 12),
         new TimeProfile("中期(1-12个月)", 90),
         "审慎稳健"
@@ -87,8 +87,8 @@ public record InvestStyleProfile(
             + "纪律和仓位管理比预测方向更重要。",
         "优先关注: 技术面统计 > 资金流向模式 > 风险指标."
             + "避免叙事性分析。关注统计学显著性而非故事。",
-        Map.of(MarketAnalyst.ROLE, 1.4, HotMoneyAnalyst.ROLE, 1.3, FundamentalsAnalyst.ROLE, 0.9,
-            SentimentAnalyst.ROLE, 0.5, NewsAnalyst.ROLE, 0.5, PolicyAnalyst.ROLE, 0.5, LockupAnalyst.ROLE, 0.7),
+        Map.of(AnalystMarket.ROLE, 1.4, AnalystHotMoney.ROLE, 1.3, AnalystFundamentals.ROLE, 0.9,
+            AnalystSentiment.ROLE, 0.5, AnalystNews.ROLE, 0.5, AnalystPolicy.ROLE, 0.5, AnalystLockup.ROLE, 0.7),
         new RiskProfile(5, 5, 2),
         new TimeProfile("极短期(1-5天)", 5),
         "数据驱动"

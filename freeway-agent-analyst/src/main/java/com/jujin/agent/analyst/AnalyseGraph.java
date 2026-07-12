@@ -67,13 +67,13 @@ public final class AnalyseGraph {
     @Value("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
     String dagJson; // cached DAG JSON for freshness fingerprint
     // ── IoC field-injected sub-components ──────────────────────
-    @Inject private MarketAnalyst marketAnalyst;
-    @Inject private FundamentalsAnalyst fundamentalsAnalyst;
-    @Inject private SentimentAnalyst sentimentAnalyst;
-    @Inject private NewsAnalyst newsAnalyst;
-    @Inject private PolicyAnalyst policyAnalyst;
-    @Inject private LockupAnalyst lockupAnalyst;
-    @Inject private HotMoneyAnalyst hotMoneyAnalyst;
+    @Inject private AnalystMarket marketAnalyst;
+    @Inject private AnalystFundamentals fundamentalsAnalyst;
+    @Inject private AnalystSentiment sentimentAnalyst;
+    @Inject private AnalystNews newsAnalyst;
+    @Inject private AnalystPolicy policyAnalyst;
+    @Inject private AnalystLockup lockupAnalyst;
+    @Inject private AnalystHotMoney hotMoneyAnalyst;
     @Inject private ResearchManager researchManager;
     @Inject private BullBearDebate debateManager;
     @Inject private RiskDebate riskDebate;

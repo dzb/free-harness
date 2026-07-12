@@ -134,13 +134,13 @@ public final class AnalysisModule implements ModuleEx {
         // ═══════════════════════════════════════════════════════
 
         // Diagnosis pipeline sub-components (field-injected into AnalyseGraph)
-        b.bind(MarketAnalyst.class).to(MarketAnalyst.class);
-        b.bind(FundamentalsAnalyst.class).to(FundamentalsAnalyst.class);
-        b.bind(SentimentAnalyst.class).to(SentimentAnalyst.class);
-        b.bind(NewsAnalyst.class).to(NewsAnalyst.class);
-        b.bind(PolicyAnalyst.class).to(PolicyAnalyst.class);
-        b.bind(LockupAnalyst.class).to(LockupAnalyst.class);
-        b.bind(HotMoneyAnalyst.class).to(HotMoneyAnalyst.class);
+        b.bind(AnalystMarket.class).to(AnalystMarket.class);
+        b.bind(AnalystFundamentals.class).to(AnalystFundamentals.class);
+        b.bind(AnalystSentiment.class).to(AnalystSentiment.class);
+        b.bind(AnalystNews.class).to(AnalystNews.class);
+        b.bind(AnalystPolicy.class).to(AnalystPolicy.class);
+        b.bind(AnalystLockup.class).to(AnalystLockup.class);
+        b.bind(AnalystHotMoney.class).to(AnalystHotMoney.class);
         b.bind(ResearchManager.class).to(ResearchManager.class);
         b.bind(BullBearDebate.class).to(BullBearDebate.class);
         b.bind(RiskDebate.class).to(RiskDebate.class);

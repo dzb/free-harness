@@ -18,13 +18,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
-public final class LockupAnalyst extends BaseAnalyst {
+public final class AnalystLockup extends AnalystBase {
 
     public static final String ROLE = "role_lockup";
     public static final String LABEL = "解禁";
 
     @Inject
-    public LockupAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
+    public AnalystLockup(LlmClient fastLlm, DiagnosisMemory memory) {
         super(fastLlm, memory);
     }
 

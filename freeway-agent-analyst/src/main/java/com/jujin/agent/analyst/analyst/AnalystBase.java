@@ -23,9 +23,9 @@ import org.slf4j.LoggerFactory;
  * The analyze() skeleton (timing, ctx extraction, memory, error handling,
  * NodeOutput.put) is handled here.
  */
-public abstract class BaseAnalyst implements Analyst {
+public abstract class AnalystBase implements Analyst {
 
-    private static final Logger LOG = LoggerFactory.getLogger(BaseAnalyst.class);
+    private static final Logger LOG = LoggerFactory.getLogger(AnalystBase.class);
 
     protected final LlmClient fastLlm;
     protected final DiagnosisMemory memory;
@@ -36,7 +36,7 @@ public abstract class BaseAnalyst implements Analyst {
     protected LocalDataStore currentStore;
     protected String currentInvestStyle;
 
-    protected BaseAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
+    protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory) {
         this.fastLlm = fastLlm;
         this.memory = memory;
     }

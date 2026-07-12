@@ -17,13 +17,13 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
 
-public final class FundamentalsAnalyst extends PreSearchAnalyst {
+public final class AnalystFundamentals extends AnalystPreSearch {
 
     public static final String ROLE = "role_fundamentals";
     public static final String LABEL = "基本面";
 
     @Inject
-    public FundamentalsAnalyst(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
+    public AnalystFundamentals(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
         super(fastLlm, memory, searchRouter);
     }
 

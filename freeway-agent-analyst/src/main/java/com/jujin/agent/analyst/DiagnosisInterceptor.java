@@ -53,13 +53,13 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
     private static Map<String, Integer> buildProgress() {
         var m = new LinkedHashMap<String, Integer>();
         m.put("collect", 5);
-        m.put(MarketAnalyst.ROLE, 10);
-        m.put(FundamentalsAnalyst.ROLE, 16);
-        m.put(SentimentAnalyst.ROLE, 22);
-        m.put(NewsAnalyst.ROLE, 28);
-        m.put(PolicyAnalyst.ROLE, 34);
-        m.put(LockupAnalyst.ROLE, 40);
-        m.put(HotMoneyAnalyst.ROLE, 46);
+        m.put(AnalystMarket.ROLE, 10);
+        m.put(AnalystFundamentals.ROLE, 16);
+        m.put(AnalystSentiment.ROLE, 22);
+        m.put(AnalystNews.ROLE, 28);
+        m.put(AnalystPolicy.ROLE, 34);
+        m.put(AnalystLockup.ROLE, 40);
+        m.put(AnalystHotMoney.ROLE, 46);
         m.put("quality_gate", 50);
         m.put("assumptions", 54);
         m.put("manager", 58);

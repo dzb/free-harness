@@ -74,13 +74,13 @@ public final class ReportGenerator {
         case UNDERWEIGHT -> "减持"; case SELL -> "卖出"; }; }
 
     private static String roleLabel(String r) { return switch (r) {
-        case MarketAnalyst.ROLE       -> "技术面";
-        case FundamentalsAnalyst.ROLE -> "基本面";
-        case SentimentAnalyst.ROLE    -> "市场情绪";
-        case NewsAnalyst.ROLE         -> "财经新闻";
-        case PolicyAnalyst.ROLE       -> "政策分析";
-        case LockupAnalyst.ROLE       -> "解禁监控";
-        case HotMoneyAnalyst.ROLE     -> "游资追踪";
+        case AnalystMarket.ROLE       -> "技术面";
+        case AnalystFundamentals.ROLE -> "基本面";
+        case AnalystSentiment.ROLE    -> "市场情绪";
+        case AnalystNews.ROLE         -> "财经新闻";
+        case AnalystPolicy.ROLE       -> "政策分析";
+        case AnalystLockup.ROLE       -> "解禁监控";
+        case AnalystHotMoney.ROLE     -> "游资追踪";
         default -> r; }; }
 
     private static String sentimentEmoji(String s) {

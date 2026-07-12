@@ -14,13 +14,13 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.List;
 
-public final class MarketAnalyst extends BaseAnalyst {
+public final class AnalystMarket extends AnalystBase {
 
     public static final String ROLE = "role_market";
     public static final String LABEL = "技术面";
 
     @Inject
-    public MarketAnalyst(LlmClient fastLlm, DiagnosisMemory memory) {
+    public AnalystMarket(LlmClient fastLlm, DiagnosisMemory memory) {
         super(fastLlm, memory);
     }
 
