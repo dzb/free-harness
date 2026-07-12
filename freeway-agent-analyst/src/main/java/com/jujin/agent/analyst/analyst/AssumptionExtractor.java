@@ -3,7 +3,7 @@ package com.jujin.agent.analyst.analyst;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.NodeOutput;
-import com.jujin.agent.analyst.debate.BullBearDebate;
+import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -34,7 +34,7 @@ public final class AssumptionExtractor {
         LOG.info("Assumption extraction starting for {}", code);
 
         var input = new StringBuilder();
-        input.append(BullBearDebate.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystReportContext(ctx));
         input.append("\n=== 投资论点 ===\n")
             .append(ctx.<String>getAs(KEY.THESIS) != null
                 ? ctx.<String>getAs(KEY.THESIS) : "(未生成)");

@@ -20,17 +20,17 @@ import org.slf4j.LoggerFactory;
  * <p>Uses {@code deepLlm} because synthesis requires deeper reasoning than
  * fast adversarial generation.
  */
-public final class NeutralDebate {
+public final class DebateNeutral {
 
     private static final Logger LOG = LoggerFactory.getLogger(
-        NeutralDebate.class
+        DebateNeutral.class
     );
 
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
 
     @Inject
-    public NeutralDebate(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory) {
+    public DebateNeutral(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory) {
         this.deepLlm = deepLlm;
         this.memory = memory;
     }
@@ -57,7 +57,7 @@ public final class NeutralDebate {
 
         // Build context: analyst reports + thesis + FULL debate (all rounds, uncompressed)
         var input = new StringBuilder(memCtx);
-        input.append(BullBearDebate.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystReportContext(ctx));
         input
             .append("\n=== 投资论点 ===\n")
             .append(ctx.<String>getAs(KEY.THESIS))

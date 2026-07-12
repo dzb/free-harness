@@ -142,9 +142,9 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AnalystLockup.class).to(AnalystLockup.class);
         b.bind(AnalystHotMoney.class).to(AnalystHotMoney.class);
         b.bind(ResearchManager.class).to(ResearchManager.class);
-        b.bind(BullBearDebate.class).to(BullBearDebate.class);
-        b.bind(RiskDebate.class).to(RiskDebate.class);
-        b.bind(NeutralDebate.class).to(NeutralDebate.class);
+        b.bind(DebateBullBear.class).to(DebateBullBear.class);
+        b.bind(DebateRisk.class).to(DebateRisk.class);
+        b.bind(DebateNeutral.class).to(DebateNeutral.class);
         b.bind(Observer.class).to(Observer.class);
         b.bind(AssumptionExtractor.class).to(AssumptionExtractor.class);
         b.bind(CatalystHunter.class).to(CatalystHunter.class);

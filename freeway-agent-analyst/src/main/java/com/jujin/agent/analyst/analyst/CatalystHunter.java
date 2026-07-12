@@ -3,7 +3,7 @@ package com.jujin.agent.analyst.analyst;
 import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.NodeOutput;
-import com.jujin.agent.analyst.debate.BullBearDebate;
+import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.agent.data.NewsClient;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfo;
@@ -75,7 +75,7 @@ public final class CatalystHunter {
             input.append("\n");
         }
         input.append("=== 7份分析师报告 ===\n");
-        input.append(BullBearDebate.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystReportContext(ctx));
         input.append("\n=== 综合投资论点 ===\n");
         input.append(
             ctx.<String>getAs(KEY.THESIS) != null

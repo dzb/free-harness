@@ -6,11 +6,11 @@ import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.data.DiagnosticContext;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.debate.BullBearDebate;
+import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.agent.analyst.debate.DebateSummarizer;
-import com.jujin.agent.analyst.debate.NeutralDebate;
+import com.jujin.agent.analyst.debate.DebateNeutral;
 import com.jujin.agent.analyst.debate.Observer;
-import com.jujin.agent.analyst.debate.RiskDebate;
+import com.jujin.agent.analyst.debate.DebateRisk;
 import com.jujin.agent.analyst.manager.ResearchManager;
 import com.jujin.agent.data.TencentQuoteClient;
 import com.jujin.agent.data.db.KlineStore;
@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
  * <pre>
  * Collect → fork(PARALLEL) 7 analysts → join(PARALLEL) → QualityGate → Manager
  *   → Bull0 → Bear0 → Bull1 → Bear1 → Bull2 → Bear2  (3 rounds)
- *   → [NeutralDebate]  (configurable, evaluates debate quality)
+ *   → [DebateNeutral]  (configurable, evaluates debate quality)
  *   → Plan → Trader
  *   → riskAgg0 → riskCon0 → riskNeu0 → riskAgg1 → riskCon1 → riskNeu1  (N rounds)
  *   → PM(position + decision)
@@ -75,9 +75,9 @@ public final class AnalyseGraph {
     @Inject private AnalystLockup lockupAnalyst;
     @Inject private AnalystHotMoney hotMoneyAnalyst;
     @Inject private ResearchManager researchManager;
-    @Inject private BullBearDebate debateManager;
-    @Inject private RiskDebate riskDebate;
-    @Inject private NeutralDebate neutralDebate;
+    @Inject private DebateBullBear debateManager;
+    @Inject private DebateRisk riskDebate;
+    @Inject private DebateNeutral neutralDebate;
     @Inject private Observer observer;
     @Inject private AssumptionExtractor assumptionExtractor;
     @Inject private CatalystHunter catalystHunter;
@@ -379,7 +379,7 @@ public final class AnalyseGraph {
 
     private String buildSynthesisContext(FlowContext ctx) {
         StringBuilder synth = new StringBuilder();
-        appendContext(synth, NeutralDebate.buildContext(ctx));
+        appendContext(synth, DebateNeutral.buildContext(ctx));
         appendContext(synth, Observer.buildContext(ctx));
         return synth.toString();
     }
@@ -443,7 +443,7 @@ public final class AnalyseGraph {
             debate.append("多方: ").append(ba != null ? ba : "无").append("\n");
             debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
         }
-        appendContext(debate, NeutralDebate.buildContext(ctx));
+        appendContext(debate, DebateNeutral.buildContext(ctx));
         appendContext(debate, Observer.buildContext(ctx));
         appendContext(debate, CatalystHunter.buildContext(ctx));
         return debate.toString();
@@ -513,7 +513,7 @@ public final class AnalyseGraph {
         appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds, debateCompress));
         appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds, debateCompress));
         appendContext(full, AssumptionExtractor.buildContext(ctx));
-        appendContext(full, NeutralDebate.buildContext(ctx));
+        appendContext(full, DebateNeutral.buildContext(ctx));
         appendContext(full, CatalystHunter.buildContext(ctx));
         return full.toString();
     }
@@ -873,7 +873,7 @@ public final class AnalyseGraph {
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeOutput.nv(plan, KEY.LLM_PLAN, "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);
-            // Structured plan fields — consumed by Trader, RiskDebate, PM
+            // Structured plan fields — consumed by Trader, DebateRisk, PM
             ctx.put(KEY.LLM_PLAN_ENTRY_RANGE, NodeOutput.nv(plan, KEY.LLM_PLAN_ENTRY_RANGE, ""));
             ctx.put(KEY.LLM_PLAN_STOP_LOSS, NodeOutput.nv(plan, KEY.LLM_PLAN_STOP_LOSS, ""));
             ctx.put(KEY.LLM_PLAN_TARGET, NodeOutput.nv(plan, KEY.LLM_PLAN_TARGET, ""));

@@ -19,16 +19,16 @@ import org.slf4j.LoggerFactory;
  * <p>Each perspective independently argues its risk stance, receiving the full
  * trading plan, analyst reports, and prior round history.
  */
-public final class RiskDebate {
+public final class DebateRisk {
 
-    private static final Logger LOG = LoggerFactory.getLogger(RiskDebate.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DebateRisk.class);
 
     private final LlmClient fastLlm;
     private final DiagnosisMemory memory;
     private final int rounds;
 
     @Inject
-    public RiskDebate(LlmClient fastLlm, DiagnosisMemory memory,
+    public DebateRisk(LlmClient fastLlm, DiagnosisMemory memory,
                       @Value("${DIAGNOSIS_RISK_ROUNDS:2}") int rounds) {
         this.fastLlm = fastLlm;
         this.memory = memory;
@@ -75,7 +75,7 @@ public final class RiskDebate {
             .append("交易方案:\n")
             .append(ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""))
             .append("\n\n");
-        input.append(BullBearDebate.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystReportContext(ctx));
         input.append("\n--- 风险辩论历史 ---\n");
         for (int r = 0; r < rounds; r++) {
             String prevAgg = ctx.<String>getAs(

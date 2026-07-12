@@ -10,10 +10,10 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public final class BullBearDebate {
+public final class DebateBullBear {
 
     private static final Logger LOG = LoggerFactory.getLogger(
-        BullBearDebate.class
+        DebateBullBear.class
     );
     private static final List<AnalystRegistry.Entry> ANALYSTS =
         AnalystRegistry.ALL;
@@ -23,7 +23,7 @@ public final class BullBearDebate {
     private final int rounds;
 
     @Inject
-    public BullBearDebate(
+    public DebateBullBear(
         LlmClient fastLlm,
         DiagnosisMemory memory,
         @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int rounds

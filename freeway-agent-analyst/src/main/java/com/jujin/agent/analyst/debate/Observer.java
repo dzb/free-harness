@@ -18,7 +18,7 @@ import org.slf4j.LoggerFactory;
  * the detachment of someone who sees the butterfly and the dream.
  *
  * <p>The Observer does NOT debate, does NOT pick sides, and does NOT judge
- * argument quality (that's the NeutralDebate referee's job). It is the
+ * argument quality (that's the DebateNeutral referee's job). It is the
  * voice from 2000 years ago — using Daoist wisdom to reveal what the
  * numbers and theses cannot say.
  *
@@ -56,13 +56,13 @@ public final class Observer {
 
         // Build observation input: analyst reports + thesis + debate + neutral assessment
         var input = new StringBuilder(memCtx);
-        input.append(BullBearDebate.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystReportContext(ctx));
         input
             .append("\n=== 投资论点 (Research Manager) ===\n")
             .append(ctx.<String>getAs(KEY.THESIS))
             .append("\n\n");
         input.append("=== 中性裁判评估 (Neutral Debate Referee) ===\n");
-        String neutralCtx = NeutralDebate.buildContext(ctx);
+        String neutralCtx = DebateNeutral.buildContext(ctx);
         input.append(neutralCtx.isBlank() ? "(无)" : neutralCtx).append("\n\n");
 
         // Append full debate transcript (all rounds)
