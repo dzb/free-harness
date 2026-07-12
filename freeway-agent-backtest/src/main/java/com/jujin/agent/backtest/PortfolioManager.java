@@ -154,8 +154,8 @@ public final class PortfolioManager {
         double maxByBuffer = cashBufferPct > 0 ? (availableCash() - cashBufferPct * nav) : Double.MAX_VALUE;
         double capped = Math.min(desiredInvest, Math.min(maxByPosition, maxByBuffer));
         if (capped < desiredInvest && capped > 0) {
-            LOG.debug("  仓位截断:{}/{}→{} (上限={:.1%} 缓冲={:.1%})",
-                desiredInvest, price, capped, singleMaxPct, cashBufferPct);
+            LOG.info(String.format("  仓位截断: 投入%.2f→%.2f (上限%.0f%% 缓冲%.0f%%)",
+                desiredInvest, capped, singleMaxPct * 100, cashBufferPct * 100));
         }
         return Math.max(0, Math.min(capped, availableCash()));
     }
