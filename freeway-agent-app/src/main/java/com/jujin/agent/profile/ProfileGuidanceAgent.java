@@ -26,10 +26,10 @@ public class ProfileGuidanceAgent {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProfileGuidanceAgent.class);
 
-    private final ProfileStore profileStore;
+    private final UserProfileStore profileStore;
     private final Map<String, ConversationSession> activeSessions;
 
-    public ProfileGuidanceAgent(ProfileStore profileStore) {
+    public ProfileGuidanceAgent(UserProfileStore profileStore) {
         this.profileStore = profileStore;
         this.activeSessions = new ConcurrentHashMap<>();
     }

@@ -17,9 +17,9 @@ public final class ProfileHandlers {
      * 获取用户画像 GET /api/profile
      */
     public static final class GetProfile implements RouteHandler {
-        private final ProfileStore store;
+        private final UserProfileStore store;
 
-        public GetProfile(@Inject ProfileStore store) {
+        public GetProfile(@Inject UserProfileStore store) {
             this.store = store;
         }
 
@@ -41,9 +41,9 @@ public final class ProfileHandlers {
      * 保存用户画像 PUT /api/profile
      */
     public static final class PutProfile implements RouteHandler {
-        private final ProfileStore store;
+        private final UserProfileStore store;
 
-        public PutProfile(@Inject ProfileStore store) {
+        public PutProfile(@Inject UserProfileStore store) {
             this.store = store;
         }
 

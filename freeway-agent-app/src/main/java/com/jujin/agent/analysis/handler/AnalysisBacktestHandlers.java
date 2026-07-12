@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analyst.BacktestService;
+import com.jujin.agent.analyst.DiagnosisReplayService;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.WatchlistStore;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -26,8 +26,8 @@ public final class AnalysisBacktestHandlers {
     private AnalysisBacktestHandlers() {}
 
     public static final class Backtest implements RouteHandler {
-        private final BacktestService bt;
-        public Backtest(@Inject BacktestService bt) { this.bt = bt; }
+        private final DiagnosisReplayService bt;
+        public Backtest(@Inject DiagnosisReplayService bt) { this.bt = bt; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
             String fromStr = queryParam(ctx, "from");
@@ -52,9 +52,9 @@ public final class AnalysisBacktestHandlers {
     }
 
     public static final class BatchBacktest implements RouteHandler {
-        private final BacktestService bt;
+        private final DiagnosisReplayService bt;
         private final WatchlistStore wl;
-        public BatchBacktest(@Inject BacktestService bt, @Inject WatchlistStore wl) {
+        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl) {
             this.bt = bt; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -102,9 +102,9 @@ public final class AnalysisBacktestHandlers {
     }
 
     public static final class BatchBacktestCsv implements RouteHandler {
-        private final BacktestService bt;
+        private final DiagnosisReplayService bt;
         private final WatchlistStore wl;
-        public BatchBacktestCsv(@Inject BacktestService bt, @Inject WatchlistStore wl) {
+        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl) {
             this.bt = bt; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

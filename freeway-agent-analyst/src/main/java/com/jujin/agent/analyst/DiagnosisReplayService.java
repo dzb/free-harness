@@ -25,9 +25,9 @@ import java.util.List;
  * Runs diagnosis as-of each historical date, using only data available
  * up to that point. Requires {@link AnalyseGraph#diagnoseWithDate}.
  */
-public final class BacktestService {
+public final class DiagnosisReplayService {
 
-    private static final Logger LOG = LoggerFactory.getLogger(BacktestService.class);
+    private static final Logger LOG = LoggerFactory.getLogger(DiagnosisReplayService.class);
     private static final int LOOKBACK_DAYS = 60;
     private static final int FORWARD_DAYS = 5;
 
@@ -39,7 +39,7 @@ public final class BacktestService {
     private final NewsCache newsCache;
 
     @Inject
-    public BacktestService(AnalyseGraph diagnosisGraph, KlineStore klineStore,
+    public DiagnosisReplayService(AnalyseGraph diagnosisGraph, KlineStore klineStore,
                            FundamentalsClient fundClient, NewsClient newsClient,
                            FundamentalsCache fundamentalsCache, NewsCache newsCache) {
         this.diagnosisGraph = diagnosisGraph;

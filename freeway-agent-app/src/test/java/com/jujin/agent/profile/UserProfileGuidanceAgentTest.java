@@ -15,19 +15,19 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * ProfileGuidanceAgent单元测试
  */
-class ProfileGuidanceAgentTest {
+class UserProfileGuidanceAgentTest {
 
-    private ProfileStore store;
+    private UserProfileStore store;
     private ProfileGuidanceAgent agent;
 
     @BeforeEach
     void setUp(@TempDir Path tempDir) {
         var container = Freeway.create(binder -> {
             binder.bind(Path.class).id("appDir").to(tempDir);
-            binder.bind(ProfileStore.class).to(ProfileStore.class);
+            binder.bind(UserProfileStore.class).to(UserProfileStore.class);
         });
 
-        store = container.get(ProfileStore.class);
+        store = container.get(UserProfileStore.class);
         agent = new ProfileGuidanceAgent(store);
     }
 

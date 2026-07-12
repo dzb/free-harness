@@ -30,7 +30,7 @@ public final class AppModule implements ModuleEx {
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);
 
         // ── User profile ─────────────────────────────────────
-        binder.bind(com.jujin.agent.profile.ProfileStore.class).to(com.jujin.agent.profile.ProfileStore.class);
+        binder.bind(com.jujin.agent.profile.UserProfileStore.class).to(com.jujin.agent.profile.UserProfileStore.class);
         binder.bind(com.jujin.agent.profile.ProfileGuidanceAgent.class).to(com.jujin.agent.profile.ProfileGuidanceAgent.class);
         binder.bind(com.jujin.agent.profile.StyleMatcher.class).to(com.jujin.agent.profile.StyleMatcher.class);
         binder.bind(com.jujin.agent.profile.StyleBasedStockPicker.class)

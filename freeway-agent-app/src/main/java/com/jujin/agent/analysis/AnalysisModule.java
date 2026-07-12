@@ -155,7 +155,7 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(SearchRouter.class).to(SearchRouter.class);
         // TODO: Re-enable ChatMemory after chat module refactoring
         // b.bind(ChatMemory.class).to(ChatMemory.class);
-        b.bind(BacktestService.class).to(BacktestService.class);
+        b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
         LlmClient.bindAll(b);
 
         // ═══════════════════════════════════════════════════════

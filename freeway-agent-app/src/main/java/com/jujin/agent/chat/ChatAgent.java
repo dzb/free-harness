@@ -6,7 +6,7 @@ import com.jujin.agent.analyst.DiagnosisStoreV2;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.profile.InvestorProfile;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
-import com.jujin.agent.profile.ProfileStore;
+import com.jujin.agent.profile.UserProfileStore;
 import com.jujin.agent.profile.StyleBasedStockPicker;
 import com.jujin.agent.profile.StyleMatcher;
 import org.slf4j.Logger;
@@ -36,7 +36,7 @@ public class ChatAgent {
     private final ProfileGuidanceAgent profileGuidanceAgent;
     private final StyleBasedStockPicker stockPicker;
     private final StyleMatcher styleMatcher;
-    private final ProfileStore profileStore;
+    private final UserProfileStore profileStore;
     private final ChatMemory chatMemory;
     private final DiagnosisStoreV2 diagnosisStore;
 
@@ -47,7 +47,7 @@ public class ChatAgent {
         ProfileGuidanceAgent profileGuidanceAgent,
         StyleBasedStockPicker stockPicker,
         StyleMatcher styleMatcher,
-        ProfileStore profileStore,
+        UserProfileStore profileStore,
         ChatMemory chatMemory,
         DiagnosisStoreV2 diagnosisStore
     ) {

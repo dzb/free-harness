@@ -18,12 +18,12 @@ import java.util.Optional;
  *
  * <p>存储位置: ~/.freeway-agent/profiles/{userId}.json
  */
-public class ProfileStore {
+public class UserProfileStore {
 
-    private static final Logger LOG = LoggerFactory.getLogger(ProfileStore.class);
+    private static final Logger LOG = LoggerFactory.getLogger(UserProfileStore.class);
     private final Path profilesDir;
 
-    public ProfileStore(@Inject("appDir") Path appDir) {
+    public UserProfileStore(@Inject("appDir") Path appDir) {
         this.profilesDir = appDir.resolve("profiles");
         try {
             Files.createDirectories(this.profilesDir);
