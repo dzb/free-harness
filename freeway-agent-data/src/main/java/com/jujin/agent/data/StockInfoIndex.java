@@ -10,9 +10,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,9 +54,11 @@ public final class StockInfoIndex {
     private volatile boolean fetchAttempted;
 
     private final Path cacheFile;
+    private final HttpGateway http;
 
-    public StockInfoIndex(@Inject("appDir") Path baseDir) {
+    public StockInfoIndex(@Inject("appDir") Path baseDir, HttpGateway http) {
         this.cacheFile = baseDir.resolve("market").resolve("stocks.jsonl");
+        this.http = http;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -262,7 +262,6 @@ public final class StockInfoIndex {
 
     private void fetchFromEastMoney() {
         try {
-            var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
             int page = 1;
             while (true) {
                 String url = EASTMONEY_URL.replace("pn=1", "pn=" + page);
@@ -271,7 +270,7 @@ public final class StockInfoIndex {
                     .header("User-Agent", DataUtils.UA)
                     .header("Referer", "https://quote.eastmoney.com/")
                     .GET().build();
-                var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+                var resp = http.send(req);
                 JsonObject root = JsonUtils.parseObject(resp.body());
                 if (root == null) break;
                 JsonObject data = root.getObject("data");

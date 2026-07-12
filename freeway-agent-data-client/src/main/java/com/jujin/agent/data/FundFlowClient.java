@@ -2,15 +2,13 @@ package com.jujin.agent.data;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
@@ -24,12 +22,11 @@ public final class FundFlowClient {
     private static final String NORTHBOUND_API =
         "https://push2.eastmoney.com/api/qt/kamt.kline/get";
 
-    private final HttpClient http;
+    private final HttpGateway http;
 
-    public FundFlowClient() {
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    @Inject
+    public FundFlowClient(HttpGateway http) {
+        this.http = http;
     }
 
     /** Structured fund flow + northbound data for a CN stock. */
@@ -54,21 +51,14 @@ public final class FundFlowClient {
         String url = FUND_FLOW_API + "?secid=" + secid +
             "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57&lmt=1";
 
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                var req = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(8))
-                        .header("User-Agent", DataUtils.UA)
-                    .header("Referer", "https://quote.eastmoney.com/")
-                    .GET().build();
-                var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                if (resp.statusCode() == 200) return parseFundFlow(code, resp.body());
-            } catch (IOException e) {
-                if (attempt == 1) throw e;
-                Thread.sleep(500);
-            }
-        }
+        var req = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://quote.eastmoney.com/")
+            .GET().build();
+        var resp = http.send(req);   // gateway 内部重试传输失败
+        if (resp.statusCode() == 200) return parseFundFlow(code, resp.body());
         return null;
     }
 
@@ -113,7 +103,7 @@ public final class FundFlowClient {
             .header("Referer", "https://data.eastmoney.com/")
             .GET().build();
 
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = http.send(req);
         if (resp.statusCode() != 200) return null;
 
         JsonObject root = JsonUtils.parseObject(resp.body());

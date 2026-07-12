@@ -3,13 +3,12 @@ package com.jujin.agent.data;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,12 +19,11 @@ import java.util.List;
  */
 public final class SignalDataClient {
 
-    private final HttpClient http;
+    private final HttpGateway http;
 
-    public SignalDataClient() {
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    @Inject
+    public SignalDataClient(HttpGateway http) {
+        this.http = http;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -52,7 +50,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseLhb(JsonUtils.parseObject(resp.body()));
     }
@@ -95,7 +93,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseConsensus(JsonUtils.parseObject(resp.body()));
     }
@@ -138,7 +136,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://quote.eastmoney.com/").GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseBlocks(JsonUtils.parseObject(resp.body()));
     }
@@ -216,7 +214,7 @@ public final class SignalDataClient {
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseIndustryRanking(JsonUtils.parseObject(resp.body()));
     }
@@ -264,7 +262,7 @@ public final class SignalDataClient {
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseHotStocks(JsonUtils.parseObject(resp.body()));
     }

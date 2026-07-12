@@ -3,16 +3,14 @@ package com.jujin.agent.data;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,12 +29,11 @@ public final class FuyaoClient {
         "https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/stock_concept_list";
     private static final Logger LOG = LoggerFactory.getLogger(FuyaoClient.class);
 
-    private final HttpClient http;
+    private final HttpGateway http;
 
-    public FuyaoClient() {
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    @Inject
+    public FuyaoClient(HttpGateway http) {
+        this.http = http;
     }
 
     /** A concept sector tag from 同花顺 classification. */
@@ -77,7 +74,7 @@ public final class FuyaoClient {
             .header("Accept", "application/json, text/plain, */*")
             .timeout(Duration.ofSeconds(10))
             .GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        var resp = http.send(req);
         if (resp.statusCode() != 200) {
             LOG.warn("Fuyao returned {} for {}", resp.statusCode(), url);
             return null;

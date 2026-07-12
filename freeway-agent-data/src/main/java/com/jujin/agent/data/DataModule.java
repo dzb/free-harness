@@ -45,6 +45,7 @@ public final class DataModule implements ModuleEx {
 
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("appDir").to(appDir);
+        b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
         b.bind(KlineStore.class).to(KlineStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);

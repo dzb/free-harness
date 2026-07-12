@@ -57,6 +57,18 @@ mvn -pl freeway-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentAp
 
 > 兼容旧前缀 `freeway.web.server.port`。
 
+### 4.1 数据层 HTTP 传输(HttpGateway,可选)
+
+数据抓取客户端共享一个单例 `HttpGateway`(`DefaultHttpGateway`),连接超时与重试统一配置:
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `http.connectTimeoutSec` | 共享 HttpClient 连接超时(秒) | `10` |
+| `http.maxAttempts` | 每次请求最多尝试次数(1=不重试) | `2` |
+| `http.retryBackoffMs` | 重试间隔(毫秒,仅对传输失败重试) | `500` |
+
+> per-call 的**读超时**挂在各请求的 `HttpRequest.timeout(...)` 上,不由此处控制。`LlmClient`(analyst)与 CLI 自带独立 HttpClient,不走此网关。
+
 ### 5. 日志
 
 **机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `freeway-agent-app/src/main/resources/logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。

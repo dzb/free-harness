@@ -8,9 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -35,16 +33,14 @@ public final class SectorDerivedService {
     private final StockInfoEnricher enricher;
     private final WatchlistStore watchlistStore;
     private final SectorCache sectorCache;
-    private final HttpClient http;
+    private final HttpGateway http;
 
     public SectorDerivedService(StockInfoEnricher enricher, WatchlistStore watchlistStore,
-                                SectorCache sectorCache) {
+                                SectorCache sectorCache, HttpGateway http) {
         this.enricher = enricher;
         this.watchlistStore = watchlistStore;
         this.sectorCache = sectorCache;
-        this.http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+        this.http = http;
     }
 
     /**
@@ -147,7 +143,7 @@ public final class SectorDerivedService {
                     .header("User-Agent", DataUtils.UA)
                     .GET().build();
 
-                var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                var resp = http.send(req);
                 // Tencent returns GBK-encoded data
                 String body = new String(resp.body().getBytes(StandardCharsets.ISO_8859_1), "GBK");
 
