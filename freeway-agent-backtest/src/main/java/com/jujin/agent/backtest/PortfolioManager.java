@@ -22,12 +22,22 @@ public final class PortfolioManager {
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioManager.class);
 
     private double cash;
+    private final double singleMaxPct;   // 单票上限(1.0=无限制)
+    private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
     private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
     private final List<Order> todayOrders = new ArrayList<>();
     private double todayFees;
 
+    /** 无仓位上限(兼容旧调用方, 单票100%/无缓冲 = 现状行为)。 */
     public PortfolioManager(double initialCapital) {
+        this(initialCapital, 1.0, 0.0);
+    }
+
+    /** 带风控上限。 */
+    public PortfolioManager(double initialCapital, double singleMaxPct, double cashBufferPct) {
         this.cash = initialCapital;
+        this.singleMaxPct = singleMaxPct;
+        this.cashBufferPct = cashBufferPct;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -135,6 +145,21 @@ public final class PortfolioManager {
         return snapshot.price(code);
     }
 
+    /** 买入时计算单票上限+现金缓冲截断。返回最大可用投资额(含费用)。 */
+    private double enforceCaps(double desiredInvest, double price) {
+        double nav = nav();
+        // 单票上限: 该票持仓市值不得超过 singleMaxPct × NAV
+        double maxByPosition = singleMaxPct < 1.0 ? singleMaxPct * nav : Double.MAX_VALUE;
+        // 现金缓冲: 交易后现金不得低于 cashBufferPct × NAV
+        double maxByBuffer = cashBufferPct > 0 ? (availableCash() - cashBufferPct * nav) : Double.MAX_VALUE;
+        double capped = Math.min(desiredInvest, Math.min(maxByPosition, maxByBuffer));
+        if (capped < desiredInvest && capped > 0) {
+            LOG.debug("  仓位截断:{}/{}→{} (上限={:.1%} 缓冲={:.1%})",
+                desiredInvest, price, capped, singleMaxPct, cashBufferPct);
+        }
+        return Math.max(0, Math.min(capped, availableCash()));
+    }
+
     private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config,
                              Map<String, Double> fillPrices) {
         double price = priceFor(e.code(), snapshot, fillPrices);
@@ -142,7 +167,6 @@ public final class PortfolioManager {
             LOG.debug("  跳过买入 {}({}) — 停牌或无收盘价", e.code(), e.name());
             return;
         }
-        // 涨停无法买入
         if (isLimitUp(e.code(), price, snapshot)) {
             LOG.debug("  跳过买入 {}({}) — 涨停无法买入", e.code(), e.name());
             return;
@@ -152,8 +176,7 @@ public final class PortfolioManager {
         double perStock = holdings.isEmpty() && newPicks > 0 ? availableCash() / newPicks : e.shares() * price;
 
         if (e.shares() > 0) {
-            // explicit shares from TradingStrategy
-            double invest = Math.min(e.shares() * price, availableCash());
+            double invest = Math.min(e.shares() * price, enforceCaps(e.shares() * price, price));
             if (invest <= 0) return;
             double fee = invest * (config.commission() + config.slippage());
             invest -= fee;
@@ -170,7 +193,7 @@ public final class PortfolioManager {
             LOG.info(String.format("  买入 %s(%s) %.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
                 e.code(), e.name(), shares, price, invest, fee, cash, e.reason()));
         } else {
-            double available = availableCash();
+            double available = enforceCaps(availableCash(), price);
             double investPer = available / Math.max(newPicks, 1);
             double fee = investPer * (config.commission() + config.slippage());
             double invest = investPer - fee;

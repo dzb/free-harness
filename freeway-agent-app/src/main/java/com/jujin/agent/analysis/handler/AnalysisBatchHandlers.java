@@ -11,6 +11,7 @@ import com.jujin.agent.backtest.BacktestSerializer;
 import com.jujin.agent.backtest.KlineMarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManager;
 import com.jujin.agent.backtest.ScoringSignalProvider;
+import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
@@ -265,7 +266,9 @@ public final class AnalysisBatchHandlers {
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
                     klineStore, fundamentalsCache, newsCache, sectorHeatService);
-                var portfolio = new PortfolioManager(config.initialCapital());
+                var portfolio = new PortfolioManager(config.initialCapital(),
+                    StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
+                    StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0);
                 var result = engine.run(config, provider, marketData, portfolio);
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());
