@@ -26,6 +26,8 @@ public record TechnicalSummary(
     BigDecimal chg20d,          // 20-day change %
     BigDecimal high60d,         // 60-day highest close
     BigDecimal low60d,          // 60-day lowest close
+    BigDecimal high52w,         // 250-day highest close (≈52周)
+    BigDecimal low52w,          // 250-day lowest close
     // — Moving averages —
     BigDecimal ma5, BigDecimal ma10, BigDecimal ma20,
     String maAlignment,         // "多头排列" | "空头排列" | "交叉"
@@ -80,6 +82,10 @@ public record TechnicalSummary(
             .max(Comparator.naturalOrder()).orElse(latestClose);
         BigDecimal low60d = closes.subList(Math.max(0, n - 60), n).stream()
             .min(Comparator.naturalOrder()).orElse(latestClose);
+        BigDecimal high52w = closes.subList(Math.max(0, n - 250), n).stream()
+            .max(Comparator.naturalOrder()).orElse(high60d);
+        BigDecimal low52w = closes.subList(Math.max(0, n - 250), n).stream()
+            .min(Comparator.naturalOrder()).orElse(low60d);
 
         // MA
         var ma5List = IndicatorCalc.ma(closes, 5);
@@ -153,6 +159,7 @@ public record TechnicalSummary(
 
         return new TechnicalSummary(
             latestClose, chg5d, chg20d, high60d, low60d,
+            high52w, low52w,
             ma5, ma10, ma20, maAlign,
             macdDif, macdDea, macdHist, macdSig,
             rsi14, rsiZone,

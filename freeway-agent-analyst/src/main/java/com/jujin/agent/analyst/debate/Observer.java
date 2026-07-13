@@ -149,32 +149,29 @@ public final class Observer {
                 else sb.append("价量同向\n");
             }
 
-            // 反者道之动: 从 bars 算 250 日位置
-            if (bars != null && bars.size() >= 250) {
-                int n = bars.size();
-                double close = bars.get(n-1).close().doubleValue();
-                double hi250 = 0, lo250 = Double.MAX_VALUE;
-                for (int i=Math.max(0,n-250); i<n; i++) {
-                    double h = bars.get(i).high().doubleValue();
-                    double l = bars.get(i).low().doubleValue();
-                    if (h > hi250) hi250 = h; if (l < lo250) lo250 = l;
-                }
-                double pos250 = hi250 > lo250 ? (close-lo250)/(hi250-lo250)*100 : 50;
-                sb.append(String.format("反者道之动: 250日位置%.0f%% | ", pos250));
-                if (pos250 > 85) sb.append("⚠高位-趋势确认→警惕反转\n");
-                else if (pos250 < 15) sb.append("⚡低位-绝望中见底\n");
+            // 反者道之动: 52周位置 (≈250日)
+            if (ts != null && ts.high52w() != null) {
+                double close  = ts.latestClose().doubleValue();
+                double hi52   = ts.high52w().doubleValue();
+                double lo52   = ts.low52w().doubleValue();
+                double pos52w = hi52 > lo52 ? (close-lo52)/(hi52-lo52)*100 : 50;
+                sb.append(String.format("反者道之动: 52周位置%.0f%% | ", pos52w));
+                if (pos52w > 85) sb.append("⚠高位-趋势确认→警惕反转\n");
+                else if (pos52w < 15) sb.append("⚡低位-绝望中见底\n");
                 else sb.append("中性区间\n");
             }
 
-            // 路线图阶段: 60日位置 + 趋势
+            // 路线图阶段: 52周+60日联合判断
             if (ts != null) {
-                double close = ts.latestClose().doubleValue();
-                double hi60  = ts.high60d().doubleValue();
-                double lo60  = ts.low60d().doubleValue();
-                double chg60 = hi60 > lo60 ? (close-lo60)/(hi60-lo60)*100 : 50;
-                sb.append(String.format("路线图阶段: 60日位置%.0f%% | ", chg60));
-                if (chg60 < 30) sb.append("可能吸筹/洗盘\n");
-                else if (chg60 > 70) sb.append("可能主升/出货\n");
+                double close  = ts.latestClose().doubleValue();
+                double hi60   = ts.high60d().doubleValue();
+                double lo60   = ts.low60d().doubleValue();
+                double chg60  = hi60 > lo60 ? (close-lo60)/(hi60-lo60)*100 : 50;
+                double pos52w = ts.high52w() != null && ts.high52w().doubleValue() > ts.low52w().doubleValue()
+                    ? (close-ts.low52w().doubleValue())/(ts.high52w().doubleValue()-ts.low52w().doubleValue())*100 : 50;
+                sb.append(String.format("路线图: 60日%.0f%% 52周%.0f%% | ", chg60, pos52w));
+                if (pos52w < 30 && chg60 < 40) sb.append("可能吸筹/洗盘\n");
+                else if (pos52w > 70 && chg60 > 60) sb.append("可能主升/出货\n");
                 else sb.append("震荡过渡\n");
             }
             return sb.toString();
