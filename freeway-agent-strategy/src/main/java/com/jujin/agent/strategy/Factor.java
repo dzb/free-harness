@@ -48,7 +48,13 @@ public enum Factor {
 
     // ── 规模 (价值型偏好大公司=稳定性, 越大越好) ──
     REVENUE_SCALE,// 营收规模 log10 归一化 强度: 越高规模越大
-    ASSET_SCALE;  // 净资产规模 log10 归一化 强度: 越高规模越大
+    ASSET_SCALE,  // 净资产规模 log10 归一化 强度: 越高规模越大
+
+    // ── 深度质量 (12字段补全后新增) ──
+    CASH_QUALITY,    // 现金质量 opCFps/eps 强度: 越高利润现金含量越高
+    ASSET_TURNOVER,  // 资产周转率 revenue/totalAssets 强度: 越高运营越高效
+    EQUITY_MULTIPLIER,// 权益乘数 totalAssets/totalEquity 强度: 越高杠杆越大
+    ROA;             // 总资产收益率 netProfit/totalAssets 强度: 越高越好(不被杠杆扭曲)
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

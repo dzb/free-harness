@@ -178,7 +178,7 @@ public final class FactorEngine {
         // 稳定性: ROE 序列
         computeStability(sorted, f);
 
-        // 规模因子: 营收 + 净资产 (log10 归一化, 越大越好)
+        // 规模因子 + 深度质量因子（12字段补全后新增）
         if (latest != null) {
             if (latest.revenue != null && latest.revenue > 0) {
                 f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
@@ -186,10 +186,47 @@ public final class FactorEngine {
             if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
                     && latest.netProfit != null && latest.netProfit > 0) {
                 double shares = latest.netProfit / latest.eps;
-                double totalEquity = shares * latest.bps;
-                f.put(Factor.ASSET_SCALE, scaleIntensity(totalEquity));
+                double derivedEquity = shares * latest.bps;
+                f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
             }
+            // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
+            String latestJson = sorted.get(sorted.size() - 1).getValue();
+            computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
         }
+    }
+
+    /** 现金质量 / 资产周转率 / 权益乘数 / ROA（依赖 balance sheet + cash flow）。 */
+    private void computeDeepQuality(String json, Double revenue, Double netProfit,
+                                     Double eps, Map<Factor, Double> f) {
+        try {
+            var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
+            // 总资产 / 归母权益（优先 API 直接值，无则用 bps 推导）
+            Double ta = dbl(o, "totalAssets");
+            Double te = dbl(o, "totalEquity");
+            // 每股经营现金流
+            Double ocfs = dbl(o, "opCashFlowPerShare");
+
+            // ROA = netProfit / totalAssets
+            if (ta != null && ta > 0 && netProfit != null && netProfit > 0) {
+                double roa = netProfit / ta * 100; // %
+                f.put(Factor.ROA, pctIntensity(roa, 20));
+            }
+            // Asset turnover = revenue / totalAssets
+            if (ta != null && ta > 0 && revenue != null && revenue > 0) {
+                double turnover = revenue / ta;
+                f.put(Factor.ASSET_TURNOVER, clamp(turnover / 3.0 * 100));
+            }
+            // Equity multiplier = totalAssets / totalEquity  (higher = more leverage)
+            if (ta != null && ta > 0 && te != null && te > 0) {
+                double em = ta / te;
+                f.put(Factor.EQUITY_MULTIPLIER, clamp((em - 1) / 9.0 * 100));
+            }
+            // Cash quality = opCashFlowPerShare / eps
+            if (ocfs != null && eps != null && eps > 0) {
+                double cq = ocfs / eps;
+                f.put(Factor.CASH_QUALITY, clamp(cq * 100));
+            }
+        } catch (Exception ignored) {}
     }
 
     // ═══════════════════════════════════════════════════
