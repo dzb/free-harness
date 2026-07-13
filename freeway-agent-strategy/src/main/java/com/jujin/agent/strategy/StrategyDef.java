@@ -155,6 +155,7 @@ public enum StrategyDef {
         w.put(Factor.TRUE_PROFIT, 0.15);       // min(CASH_QUALITY, ROE)
         w.put(Factor.CASH_QUALITY, 0.05);
         w.put(Factor.EQUITY_MULTIPLIER, -0.10); // 高杠杆=线性惩罚
+        w.put(Factor.SECTOR_EARNINGS, 0.03);
         w.put(Factor.ROA, 0.0);
         w.put(Factor.ASSET_TURNOVER, 0.0);
         return w;
@@ -220,6 +221,7 @@ public enum StrategyDef {
         w.put(Factor.TRUE_PROFIT, 0.08);
         w.put(Factor.CASH_QUALITY, 0.03);
         w.put(Factor.EQUITY_MULTIPLIER, -0.05);
+        w.put(Factor.SECTOR_EARNINGS, 0.08);
         w.put(Factor.ROA, 0.0);
         w.put(Factor.ASSET_TURNOVER, 0.0);
         return w;

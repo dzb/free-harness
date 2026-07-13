@@ -132,8 +132,9 @@ public final class ScoringSignalProvider implements SignalProvider {
                 double gs = StrategyDef.GARP.score(factors);
                 double valScore = cheapness(factors);
 
+                double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
                 var ss = new StockScore(code, identity.name(),
-                    "", tech, fund, sent, flow, vs, ms, gs, valScore);
+                    "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap);
                 scored.add(new AbstractMap.SimpleImmutableEntry<>(ss, custom));
             } catch (Exception e) { /* skip */ }
         }

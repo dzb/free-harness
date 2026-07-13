@@ -231,6 +231,9 @@ public final class FactorEngine {
                 double cq = ocfs / eps;
                 f.put(Factor.CASH_QUALITY, clamp(cq * 100));
             }
+            // 行业盈利增速: 个股 netProfitYoy 作行业景气代理
+            Double npy = dbl(o, "netProfitYoy");
+            if (npy != null) f.put(Factor.SECTOR_EARNINGS, pctIntensity(Math.max(npy, 0), 50));
         } catch (Exception ignored) {}
     }
 

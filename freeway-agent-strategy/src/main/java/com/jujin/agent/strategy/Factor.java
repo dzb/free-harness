@@ -55,7 +55,8 @@ public enum Factor {
     ASSET_TURNOVER,  // 资产周转率 revenue/totalAssets 强度: 越高运营越高效
     EQUITY_MULTIPLIER,// 权益乘数 totalAssets/totalEquity 强度: 越高杠杆越大
     ROA,             // 总资产收益率 netProfit/totalAssets 强度: 越高越好(不被杠杆扭曲)
-    TRUE_PROFIT;     // 真实盈利: min(CASH_QUALITY, ROE) 强度: 两高才算高
+    TRUE_PROFIT,     // 真实盈利: min(CASH_QUALITY, ROE) 强度: 两高才算高
+    SECTOR_EARNINGS; // 行业盈利增速: 个股revenueYoy作代理 强度: 越高行业越景俏
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

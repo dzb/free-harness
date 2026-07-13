@@ -88,7 +88,12 @@ public final class GarpStrategy implements TradingStrategy {
                     "GARP评分跌破 " + tp.scoreFloor()));
                 continue;
             }
-            // 月度审视换股（按交易天数）
+            // 艾古路线图: 出货/混沌期 → 强制离场
+            if (score.isPresent() && score.get().roadmapStage() < 10) {
+                orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                    "路线图出货期 阶段" + Math.round(score.get().roadmapStage())));
+                continue;
+            }
             if (tradeDays >= tp.minHolding() && tradeDays % tp.reviewInterval() == 0) {
                 var better = findReplacement(pos, todayRanked, heldCodes);
                 if (better.isPresent()) {
