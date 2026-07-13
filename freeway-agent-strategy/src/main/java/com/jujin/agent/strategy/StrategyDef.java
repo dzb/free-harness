@@ -151,11 +151,12 @@ public enum StrategyDef {
         // 规模因子: 大盘更稳, 远离小盘价值陷阱
         w.put(Factor.REVENUE_SCALE, 0.02);
         w.put(Factor.ASSET_SCALE, 0.02);
-        // 深度质量: 现金质量+ROA(不被杠杆扭曲)最重要; 高杠杆=减分
-        w.put(Factor.CASH_QUALITY, 0.08);
-        w.put(Factor.ROA, 0.05);
-        w.put(Factor.EQUITY_MULTIPLIER, -0.05);
-        w.put(Factor.ASSET_TURNOVER, 0.03);
+        // 深度质量: 现金质量(99%覆盖) — opCFps/eps
+        w.put(Factor.CASH_QUALITY, 0.06);
+        // ROA/EQUITY_MULTIPLIER/ASSET_TURNOVER: 待 BS 日期匹配修复后启用
+        w.put(Factor.ROA, 0.0);
+        w.put(Factor.EQUITY_MULTIPLIER, 0.0);
+        w.put(Factor.ASSET_TURNOVER, 0.0);
         return w;
     }
 
@@ -216,11 +217,11 @@ public enum StrategyDef {
         w.put(Factor.ROADMAP, 0.10);
         w.put(Factor.REVENUE_SCALE, 0.02);
         w.put(Factor.ASSET_SCALE, 0.02);
-        // 深度质量: GARP 侧重效率+ROA; 杠杆适度; 现金质量轻
-        w.put(Factor.CASH_QUALITY, 0.03);
-        w.put(Factor.ROA, 0.05);
-        w.put(Factor.EQUITY_MULTIPLIER, -0.03);
-        w.put(Factor.ASSET_TURNOVER, 0.05);
+        // 深度质量: 现金质量(99%覆盖)
+        w.put(Factor.CASH_QUALITY, 0.02);
+        w.put(Factor.ROA, 0.0);
+        w.put(Factor.EQUITY_MULTIPLIER, 0.0);
+        w.put(Factor.ASSET_TURNOVER, 0.0);
         return w;
     }
 
