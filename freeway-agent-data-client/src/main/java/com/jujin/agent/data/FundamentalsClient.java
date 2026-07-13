@@ -14,8 +14,12 @@ import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Fetches key financial indicators from East Money datacenter.
@@ -23,6 +27,8 @@ import java.util.Map;
  * US/HK: RPT_USF10/HKF10_FN_GMAININDICATOR via SECUCODE.
  */
 public final class FundamentalsClient {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FundamentalsClient.class);
 
     private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
@@ -145,9 +151,82 @@ public final class FundamentalsClient {
             .header("Referer", "https://data.eastmoney.com/").GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
-        return market == Market.CN
-            ? parseLicp(JsonUtils.parseObject(resp.body()))
-            : parseGmain(JsonUtils.parseObject(resp.body()));
+        if (market != Market.CN)
+            return parseGmain(JsonUtils.parseObject(resp.body()));
+
+        // CN: 利润表 + 资产负债表合并
+        var indicators = parseLicp(JsonUtils.parseObject(resp.body()));
+        if (indicators.isEmpty()) return List.of();
+        var bs = fetchBalanceSheet(apiCode);
+        if (!bs.isEmpty()) mergeBalanceSheet(indicators, bs);
+        return indicators;
+    }
+
+    /** CN 资产负债表: RPT_DMSK_FN_BALANCE (debtRatio + currentRatio)。 */
+    private Map<String, double[]> fetchBalanceSheet(String code) {
+        try {
+            String url = DATACENTER_URL + "?reportName=RPT_DMSK_FN_BALANCE&columns=ALL"
+                + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
+                + "&pageNumber=1&pageSize=4&source=HSF10&client=PC";
+            var req = HttpRequest.newBuilder().uri(URI.create(url))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://data.eastmoney.com/").GET().build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) return Map.of();
+            return parseBalanceSheet(JsonUtils.parseObject(resp.body()));
+        } catch (Exception e) {
+            LOG.warn("Balance sheet fetch failed for {}: {}", code, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private Map<String, double[]> parseBalanceSheet(JsonObject root) {
+        var map = new LinkedHashMap<String, double[]>();
+        if (root == null) return map;
+        JsonObject result = root.getObject("result");
+        if (result == null) return map;
+        JsonArray data = result.getArray("data");
+        if (data == null) return map;
+        for (int i = 0; i < data.size(); i++) {
+            JsonObject r = data.getObject(i);
+            if (r == null) continue;
+            String date = r.getString("REPORT_DATE");
+            if (date == null) continue;
+            Double debtRatio = dbl(r, "DEBT_ASSET_RATIO");
+            Double currentRatio = dbl(r, "CURRENT_RATIO");
+            map.put(date, new double[]{
+                debtRatio != null ? debtRatio : 0,
+                currentRatio != null ? currentRatio : 0
+            });
+        }
+        return map;
+    }
+
+    private static void mergeBalanceSheet(List<FinIndicator> indicators,
+                                           Map<String, double[]> bs) {
+        for (FinIndicator ind : indicators) {
+            String date = ind.reportDate();
+            if (date == null) continue;
+            String key = date.length() >= 10 ? date.substring(0, 10) : date;
+            for (var e : bs.entrySet()) {
+                String bsKey = e.getKey().length() >= 10 ? e.getKey().substring(0, 10) : e.getKey();
+                if (bsKey.equals(key)) {
+                    double[] vals = e.getValue();
+                    indicators.set(indicators.indexOf(ind), new FinIndicator(
+                        ind.reportDate(), ind.reportType(),
+                        ind.revenue(), ind.revenueYoy(),
+                        ind.netProfit(), ind.netProfitYoy(),
+                        ind.grossMargin(), ind.netMargin(),
+                        ind.roe(), ind.roa(),
+                        ind.eps(), ind.bps(),
+                        vals[0] > 0 ? vals[0] : null,     // debtRatio
+                        vals[1] > 0 ? vals[1] : null      // currentRatio
+                    ));
+                    break;
+                }
+            }
+        }
     }
 
     /** Parse RPT_LICO_FN_CPD (CN stocks — new API). */
@@ -161,14 +240,19 @@ public final class FundamentalsClient {
         for (int i = 0; i < Math.min(data.size(), 4); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
+            Double rev = dbl(r, "TOTAL_OPERATE_INCOME");
+            Double np = dbl(r, "PARENT_NETPROFIT");
+            // RPT_LICO_FN_CPD 无 netMargin/debtRatio/currentRatio
+            // netMargin 可从 netProfit/revenue 可靠推导（不含 noise 问题）
+            Double netMargin = (rev != null && rev > 0 && np != null) ? np / rev * 100 : null;
             items.add(new FinIndicator(
                 r.getString("REPORTDATE"), "年报/季报",
-                dbl(r, "TOTAL_OPERATE_INCOME"), dbl(r, "YSTZ"),
-                dbl(r, "PARENT_NETPROFIT"), dbl(r, "SJLTZ"),
-                dbl(r, "XSMLL"), null,
+                rev, dbl(r, "YSTZ"),
+                np, dbl(r, "SJLTZ"),
+                dbl(r, "XSMLL"), netMargin,
                 dbl(r, "WEIGHTAVG_ROE"), null,
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
-                dbl(r, "YSHZ"), dbl(r, "SJLHZ")
+                null, null
             ));
         }
         return items;
