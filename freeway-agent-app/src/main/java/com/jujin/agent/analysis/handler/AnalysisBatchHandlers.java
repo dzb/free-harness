@@ -2,7 +2,6 @@ package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.strategy.BatchDiagnosisService;
 import com.jujin.agent.strategy.RecommendationService;
-import com.jujin.agent.backtest.WeightCalibrator;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.agent.backtest.BacktestEngine;
@@ -126,85 +125,18 @@ public final class AnalysisBatchHandlers {
         }
     }
 
-    /** POST /api/batch/calibrate — 运行权重校准。 */
+    /**
+     * POST /api/batch/calibrate — 已废弃。
+     * 4 维权重校准被因子权重模型取代。因子权重编码投资哲学,非可自动调优参数。
+     */
+    @Deprecated
     public static final class BatchCalibrate implements RouteHandler {
-        private final BacktestEngine engine;
-        private final KlineMarketDataAccess marketData;
-        private final BacktestSerializer serializer;
-        private final StockInfoIndex stockInfoIndex;
-        private final KlineStore klineStore;
-        private final FundamentalsCache fundamentalsCache;
-        private final NewsCache newsCache;
-        private final com.jujin.agent.strategy.SectorHeatService sectorHeatService;
-
-        public BatchCalibrate(@Inject BacktestEngine engine,
-                               @Inject KlineMarketDataAccess marketData,
-                               @Inject BacktestSerializer serializer,
-                               @Inject StockInfoIndex stockInfoIndex,
-                               @Inject KlineStore klineStore,
-                               @Inject FundamentalsCache fundamentalsCache,
-                               @Inject NewsCache newsCache,
-                               @Inject com.jujin.agent.strategy.SectorHeatService sectorHeatService) {
-            this.engine = engine;
-            this.marketData = marketData;
-            this.serializer = serializer;
-            this.stockInfoIndex = stockInfoIndex;
-            this.klineStore = klineStore;
-            this.fundamentalsCache = fundamentalsCache;
-            this.newsCache = newsCache;
-            this.sectorHeatService = sectorHeatService;
-        }
-
+        public BatchCalibrate() {}
         @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String strategyId = queryParam(ctx, "strategy", "momentum");
-                int steps = intParam(ctx, "steps", 3);
-
-                // 日期：默认 train 18个月 → test 12个月
-                LocalDate today = LocalDate.now();
-                LocalDate testStart = today.minusMonths(12);
-                LocalDate trainStart = testStart.minusMonths(18);
-                String trainStartStr = queryParam(ctx, "trainStart", trainStart.toString());
-                String trainEndStr = queryParam(ctx, "trainEnd", testStart.minusDays(1).toString());
-                String testStartStr = queryParam(ctx, "testStart", testStart.toString());
-                String testEndStr = queryParam(ctx, "testEnd", today.toString());
-
-                var tradingStrategy = switch (strategyId.toLowerCase()) {
-                    case "value", "valuecontrarian" -> new ValueStrategy();
-                    case "garp", "growth" -> new GarpStrategy();
-                    default -> new MomentumStrategy();
-                };
-
-                var baseDef = tradingStrategy.definition();
-                var weightGrid = WeightCalibrator.generateWeightGrid(baseDef, steps);
-                var thresholdGrid = WeightCalibrator.generateThresholdGrid();
-                var scorer = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-                    klineStore, fundamentalsCache, newsCache, sectorHeatService);
-
-                var calibrator = new WeightCalibrator(engine, marketData, serializer, scorer);
-                var calResult = calibrator.calibrate(tradingStrategy, weightGrid, thresholdGrid,
-                    LocalDate.parse(trainStartStr), LocalDate.parse(trainEndStr),
-                    LocalDate.parse(testStartStr), LocalDate.parse(testEndStr));
-
-                var resp = new LinkedHashMap<String, Object>();
-                resp.put("strategy", strategyId);
-                resp.put("benchmark", baseDef.benchmarkCode());
-                resp.put("candidates", weightGrid.size() * thresholdGrid.size());
-                resp.put("trainStart", trainStartStr);
-                resp.put("trainEnd", trainEndStr);
-                resp.put("testStart", testStartStr);
-                resp.put("testEnd", testEndStr);
-                resp.put("bestWeights", calResult.bestWeights() != null
-                    ? java.util.Arrays.toString(calResult.bestWeights()) : "N/A");
-                resp.put("bestSharpe", calResult.bestSharpe());
-                resp.put("bestScore", calResult.bestScore());
-                resp.put("overfit", calResult.overfit());
-                resp.put("autoSaved", !calResult.overfit() && calResult.bestScore() > 0);
-                resp.put("allResults", calResult.allResults());
-                ctx.sendJson(200, resp);
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
+            ctx.sendJson(400, Map.of(
+                "error", "calibration deprecated",
+                "reason", "4-dim weight calibration replaced by factor-weight model",
+                "migration", "factor weights encode investment philosophy and are not auto-tunable"));
         }
     }
 

@@ -1,7 +1,5 @@
 package com.jujin.agent.backtest.trade;
 
-import com.jujin.agent.backtest.KellyCalibrationService;
-import com.jujin.agent.backtest.KellyCalibrationService.KellyTable;
 import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
 import com.jujin.agent.backtest.StrategyParams;
@@ -38,9 +36,6 @@ public final class MomentumStrategy implements TradingStrategy {
 
     // volatile for calibration backward compat (WeightCalibrator 调用 setThresholds)
     private volatile int _t5 = 75, _t3 = 60, _t1 = 45;
-
-    // 凯利校准表 (惰性加载)
-    private static volatile KellyTable kellyTable;
 
     /** 三参数构造(校准期间用)。退化为旧式 timingTargetCount。 */
     public MomentumStrategy(int threshold5, int threshold3, int threshold1) {
@@ -144,43 +139,17 @@ public final class MomentumStrategy implements TradingStrategy {
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
 
-            // 凯利过滤
-            double kelly = getKellyFraction(s.momentumScore());
-            if (kelly < tp.kellyFilter()) continue;
-
-            // 凯利仓位权重
-            double size = Math.min(1.0, kelly * 3.0);
-            EntryMode mode = size > 0.8 ? EntryMode.FULL
-                : size > 0.5 ? EntryMode.HALF : EntryMode.QUARTER;
+            // 分数梯度仓位: 越强越大
+            EntryMode mode = adjustedScore >= 70 ? EntryMode.FULL
+                : adjustedScore >= 60 ? EntryMode.HALF : EntryMode.QUARTER;
 
             orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
-                String.format("动量%.0f kelly=%.0f%% 择时%.0f",
-                    s.momentumScore(), kelly * 100, snapshot.timingScore())));
+                String.format("动量%.0f 择时%.0f",
+                    s.momentumScore(), snapshot.timingScore())));
             slots--;
         }
 
         return orders;
-    }
-
-    /** 凯利仓位。 */
-    private static double getKellyFraction(double score) {
-        if (kellyTable == null) {
-            try {
-                var f = java.nio.file.Path.of(
-                    System.getProperty("user.home"), ".freeway-agent",
-                    "diagnosis/calibration/kelly.json");
-                if (java.nio.file.Files.exists(f)) {
-                    var json = java.nio.file.Files.readString(f);
-                    kellyTable = KellyCalibrationService.parseKellyTable(json);
-                }
-            } catch (Exception e) { return 0.10; }
-        }
-        if (kellyTable == null) return 0.10;
-        var stats = kellyTable.tables().get(20);
-        if (stats == null) return 0.10;
-        int bucket = ((int) score / 10) * 10;
-        var entry = stats.buckets().get(bucket);
-        return entry != null ? entry.kelly() : 0.10;
     }
 
     /** 行业轮动: 板块平均热度 → 动量补正 [sectorBoostMin, sectorBoostMax]。 */

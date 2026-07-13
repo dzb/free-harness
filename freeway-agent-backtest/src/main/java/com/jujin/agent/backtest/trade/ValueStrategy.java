@@ -28,6 +28,11 @@ public final class ValueStrategy implements TradingStrategy {
     private final TradeParams tp;
     private final TimingPolicy timing;
 
+    // 估值便宜度闸口: 价值型必须"够便宜"才入场
+    private static final double VALUATION_FLOOR = 55;
+    // 估值过高闸口: 持仓估值分过低(泡沫化)即离场
+    private static final double OVERVALUATION_EXIT = 25;
+
     /** 全参数构造。 */
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
         this.tp = tradeParams;
@@ -66,7 +71,14 @@ public final class ValueStrategy implements TradingStrategy {
                     continue;
                 }
                 var score = findScore(pos.code(), todayRanked);
-                if (score.isPresent() && score.get().fundamentalScore() < tp.scoreFloor()) {
+                if (score.isEmpty()) continue;
+                // 估值过高(泡沫化)→离场
+                if (score.get().valuationScore() < OVERVALUATION_EXIT) {
+                    orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                        "估值过高: " + Math.round(score.get().valuationScore())));
+                    continue;
+                }
+                if (score.get().fundamentalScore() < tp.scoreFloor()) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                         "基本面恶化: " + Math.round(score.get().fundamentalScore())));
                 }
@@ -92,7 +104,8 @@ public final class ValueStrategy implements TradingStrategy {
             for (StockScore s : todayRanked) {
                 if (slots <= 0) break;
                 if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
-                if (s.valueScore() >= tp.entryValueMin() && s.fundamentalScore() >= tp.entryFundMin()) {
+                if (s.valueScore() >= tp.entryValueMin() && s.fundamentalScore() >= tp.entryFundMin()
+                        && s.valuationScore() >= VALUATION_FLOOR) {
                     double price = snapshot.price(s.code());
                     if (price <= 0) continue;
                     orders.add(new Order.Enter(s.code(), s.name(), EntryMode.SCALING, 0, price,

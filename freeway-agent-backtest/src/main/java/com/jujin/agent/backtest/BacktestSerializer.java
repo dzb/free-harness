@@ -21,26 +21,6 @@ public final class BacktestSerializer {
         this.outputDir = appDir.resolve("diagnosis/backtest");
     }
 
-    /** 持久化校准结果。 */
-    public void persistCalibration(String strategyId, WeightCalibrator.CalibrationResult result) {
-        try {
-            var f = outputDir.resolve("calibration_" + strategyId + ".json");
-            var sb = new StringBuilder("[\n");
-            for (int i = 0; i < result.allResults().size(); i++) {
-                var r = result.allResults().get(i);
-                sb.append(String.format("  {\"weights\":\"%s\",\"sharpe\":%.2f,\"totalReturn\":%.4f,\"maxDrawdown\":%.4f}",
-                    r.get("weights"), (Double) r.get("sharpe"),
-                    (Double) r.get("totalReturn"), (Double) r.get("maxDrawdown")));
-                if (i < result.allResults().size() - 1) sb.append(",");
-                sb.append("\n");
-            }
-            sb.append("]\n");
-            Files.writeString(f, sb.toString());
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to persist calibration", e);
-        }
-    }
-
     /** 持久化完整的回测结果。 */
     public void persist(BacktestResult result) {
         try {

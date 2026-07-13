@@ -49,8 +49,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
         b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
+        b.bind(FactorEngine.class).to(FactorEngine.class);
         b.bind(RecommendationService.class).to(RecommendationService.class);
-        b.bind(KellyCalibrationService.class).to(KellyCalibrationService.class);
         b.bind(SectorHeatService.class).to(SectorHeatService.class);
         b.bind(BacktestEngine.class).to(BacktestEngine.create());
         b.bind(BacktestSerializer.class).to(

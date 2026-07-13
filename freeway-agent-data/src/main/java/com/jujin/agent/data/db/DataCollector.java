@@ -3,9 +3,9 @@ package com.jujin.agent.data.db;
 import com.jujin.agent.data.DiagnosticContext;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.AgentEvent;
-import com.jujin.agent.data.MootdxClient;
-import com.jujin.agent.data.MootdxClient.KLineEntry;
+import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.ioc.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,31 +15,30 @@ import com.jujin.agent.data.WatchlistStore;
 
 import java.io.IOException;
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
 /**
- * Periodically collects K-line data and stores it in the local database.
- * Incremental: only fetches bars newer than the latest stored date.
+ * Periodically collects K-line data via {@link DataFeed} (multi-source failover).
+ * Incremental: only collects stocks whose latest stored bar is older than the cutoff.
  * Publishes progress events to EventBus when available.
  */
 public final class DataCollector {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
 
-    private final MootdxClient mootdx;
+    private final DataFeed dataFeed;
     private final KlineStore repo;
     private final WatchlistStore watchlistStore;
     private final EventBus eventBus;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public DataCollector(MootdxClient mootdx, KlineStore repo, WatchlistStore watchlistStore) {
-        this(mootdx, repo, watchlistStore, null);
+    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore) {
+        this(dataFeed, repo, watchlistStore, null);
     }
 
-    public DataCollector(MootdxClient mootdx, KlineStore repo, WatchlistStore watchlistStore, EventBus eventBus) {
-        this.mootdx = Objects.requireNonNull(mootdx, "mootdx");
+    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore, EventBus eventBus) {
+        this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
         this.eventBus = eventBus;
@@ -129,17 +128,21 @@ public final class DataCollector {
         }
     }
 
-    /** Fetch and store K-line for a single stock, only newer than stored. */
+    /**
+     * Fetch and store K-line for a single stock via {@link DataFeed} failover chain.
+     * All matching adapters (DbKLine→Sina→Yahoo→Mootdx) run in parallel;
+     * each adapter that fetches successfully also persists to KlineStore.
+     * Health tracker auto-disables failed adapters after 3 consecutive failures,
+     * re-enabling every 5 minutes for recovery probes.
+     */
     int collectIncremental(String code, int maxBars) throws IOException {
-        var latest = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
-        List<KLineEntry> bars = mootdx.kline(code, MootdxClient.Period.DAILY, maxBars);
-        if (latest.isPresent()) {
-            bars = bars.stream()
-                .filter(b -> b.date().isAfter(latest.get()))
-                .toList();
-        }
-        if (bars.isEmpty()) return 0;
-        return repo.upsert(bars, code);
+        Market market = Market.detect(code);
+        // DataFeed runs all matching K-line adapters in parallel (Db→Sina→Yahoo→Mootdx).
+        // Each adapter that fetches successfully persists to KlineStore internally.
+        // Health tracker auto-disables failed sources after 3 consecutive failures,
+        // re-enabling every 5 minutes for recovery probes.
+        var item = dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
+        return (item != null && item.content() != null && !item.content().isEmpty()) ? 1 : 0;
     }
 
     /**

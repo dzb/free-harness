@@ -220,7 +220,8 @@ public final class RecommendationService {
                 ndv(obj.getDouble("flowScore")),
                 ndv(obj.getDouble("valueScore")),
                 ndv(obj.getDouble("momentumScore")),
-                ndv(obj.getDouble("garpScore")));
+                ndv(obj.getDouble("garpScore")),
+                ndv(obj.getDouble("valuationScore")));
         } catch (Exception e) {
             return null;
         }
