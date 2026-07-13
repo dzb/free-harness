@@ -36,8 +36,9 @@ public final class FundFlowAdapter implements SourceAdapter {
         try {
             var ff = client.fetch(code);
             var nb = client.fetchNorthboundNet();
+            if (ff == null) return List.of();
             var text = FundFlowClient.format(ff, nb);
-            if (text == null || text.isBlank()) return List.of();
+            if (text == null || text.isBlank() || text.contains("暂不可用")) return List.of();
             if (flowCache != null) {
                 try { flowCache.append(code, text, LocalDate.now()); }
                 catch (Exception e) { /* best-effort persist */ }
