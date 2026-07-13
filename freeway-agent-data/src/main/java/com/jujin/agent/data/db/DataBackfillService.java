@@ -60,6 +60,25 @@ public final class DataBackfillService {
     /** If non-null, re-check all stocks for coverage back to this date. */
     private volatile LocalDate sinceDate;
 
+    // ── 数据源健康跟踪 ──────────────────────────────────
+    private static final int HEALTH_FAIL_THRESHOLD = 5;   // 连续失败 N 次 → 禁用
+    private static final long HEALTH_RECOVERY_MS = 300_000; // 5 分钟后探头恢复
+
+    private static final class SourceHealth {
+        int consecutiveFails;
+        long disabledAt;
+        boolean healthy() { return consecutiveFails < HEALTH_FAIL_THRESHOLD; }
+        void fail() {
+            consecutiveFails++;
+            if (consecutiveFails >= HEALTH_FAIL_THRESHOLD) disabledAt = System.currentTimeMillis();
+        }
+        void success() { consecutiveFails = 0; disabledAt = 0; }
+        boolean shouldProbe() {
+            return !healthy() && System.currentTimeMillis() - disabledAt > HEALTH_RECOVERY_MS;
+        }
+    }
+    private final SourceHealth mootdxHealth = new SourceHealth();
+
     @Inject
     public DataBackfillService(
             @Inject("appDir") Path appDir,
@@ -252,16 +271,21 @@ public final class DataBackfillService {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
-        // 先试 Mootdx (TCP), 失败时用 Baidu (HTTP) 兜底
+        // Mootdx(TCP)→Baidu(HTTP) 健康感知切换, 5次连续失败→禁用,5分钟后探头恢复
         boolean done = false;
-        try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.DAILY, 800);
-            if (bars != null && !bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
-                done = true;
+        if (mootdxHealth.healthy() || mootdxHealth.shouldProbe()) {
+            try {
+                var bars = mootdxClient.kline(code, MootdxClient.Period.DAILY, 800);
+                if (bars != null && !bars.isEmpty()) {
+                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                    mootdxHealth.success();
+                    done = true;
+                }
+            } catch (Exception e) {
+                mootdxHealth.fail();
+                LOG.debug("Mootdx failed for {} (fails={}), trying Baidu: {}",
+                    code, mootdxHealth.consecutiveFails, e.getMessage());
             }
-        } catch (Exception e) {
-            LOG.debug("Mootdx failed for {}, trying Baidu: {}", code, e.getMessage());
         }
         if (!done) {
             var bars = baiduKLineClient.fetch(code);
@@ -279,8 +303,17 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
-        // Mootdx TCP 在大量调用时频繁超时(10-40s/只)。周线/月线直接从日线推导,
-        // 日线已有 5534 只完整覆盖, 推导是瞬时且正确的。
+        // 健康感知: Mootdx 可用时用 Mootdx, 不可用时从日线推导
+        if (mootdxHealth.healthy() || mootdxHealth.shouldProbe()) {
+            try {
+                var bars = mootdxClient.kline(code, MootdxClient.Period.WEEKLY, 400);
+                if (bars != null && !bars.isEmpty()) {
+                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.WEEKLY);
+                    mootdxHealth.success();
+                    return;
+                }
+            } catch (Exception e) { mootdxHealth.fail(); }
+        }
         derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
     }
 
@@ -292,6 +325,16 @@ public final class DataBackfillService {
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
+        }
+        if (mootdxHealth.healthy() || mootdxHealth.shouldProbe()) {
+            try {
+                var bars = mootdxClient.kline(code, MootdxClient.Period.MONTHLY, 200);
+                if (bars != null && !bars.isEmpty()) {
+                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.MONTHLY);
+                    mootdxHealth.success();
+                    return;
+                }
+            } catch (Exception e) { mootdxHealth.fail(); }
         }
         derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
