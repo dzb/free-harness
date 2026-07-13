@@ -95,7 +95,7 @@ public final class BatchScoreEngine {
         return new StockScore(
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
-            round(valueScore), round(momentumScore), round(garpScore), round(valuationScore));
+            round(valueScore), round(momentumScore), round(garpScore), round(valuationScore), 10);
     }
 
     private static double mean(StockFactors f, Factor... fs) {

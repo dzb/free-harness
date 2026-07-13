@@ -55,10 +55,8 @@ public final class AnalysisCnDiagnosisHandlers {
                 }
             }
 
-            var qualityFlags = computeQualityFlags(code);
             var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, investStyle)
                 : graph.diagnose(code, Market.CN, null, investStyle);
-            if (!qualityFlags.isEmpty()) result.put("qualityFlags", qualityFlags);
             Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                 graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
             store.save(result, Market.CN, investStyle, fp.orElse(null));

@@ -221,7 +221,7 @@ public final class BatchDiagnosisService {
             // 旧 growthScore 也合并到 garp
             if (grs == 0) grs = ndv(obj.getDouble("growthScore"));
             double vals = ndv(obj.getDouble("valuationScore"));
-            return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, vals);
+            return new StockScore(code, name, industry, ts, fs, ss, fls, vs, ms, grs, vals, 10);
         } catch (Exception e) {
             return null;
         }
