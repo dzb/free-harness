@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -209,28 +210,42 @@ public final class FundamentalsClient {
         return map;
     }
 
-    /** 用资产负债表数据 fill BS 字段。返回新列表。 */
+    /** 用资产负债表数据 fill BS 字段。按最接近的报告期匹配（±120天）。 */
     private static List<FinIndicator> mergeBalanceSheet(List<FinIndicator> indicators,
                                                          Map<String, BsEntry> bs) {
+        // 预解析所有 BS 日期用于 closest-match
+        var bsDates = bs.keySet().stream()
+            .filter(k -> k.length() >= 10)
+            .map(k -> LocalDate.parse(k.substring(0, 10)))
+            .sorted()
+            .toList();
         return indicators.stream().map(ind -> {
             String date = ind.reportDate();
             if (date == null || date.length() < 10) return ind;
-            String key = date.substring(0, 10);
-            for (var e : bs.entrySet()) {
-                if (e.getKey().length() >= 10 && e.getKey().substring(0, 10).equals(key)) {
-                    BsEntry b = e.getValue();
-                    return new FinIndicator(
-                        ind.reportDate(), ind.reportType(),
-                        ind.revenue(), ind.revenueYoy(),
-                        ind.netProfit(), ind.netProfitYoy(),
-                        ind.grossMargin(), ind.netMargin(),
-                        ind.roe(), ind.roa(),
-                        ind.eps(), ind.bps(),
-                        b.debtRatio(), b.currentRatio(),
-                        ind.opCashFlowPerShare(),
-                        b.totalAssets(), b.totalEquity()
-                    );
-                }
+            LocalDate indDate = LocalDate.parse(date.substring(0, 10));
+            // 找最近的 BS 日期（优先精确匹配）
+            String bestKey = null;
+            long bestDiff = Long.MAX_VALUE;
+            for (String k : bs.keySet()) {
+                if (k.length() < 10) continue;
+                LocalDate bsDate = LocalDate.parse(k.substring(0, 10));
+                long diff = Math.abs(bsDate.toEpochDay() - indDate.toEpochDay());
+                if (diff < bestDiff) { bestDiff = diff; bestKey = k; }
+            }
+            // 只接受 ±120 天内的匹配
+            if (bestKey != null && bestDiff <= 120) {
+                BsEntry b = bs.get(bestKey);
+                return new FinIndicator(
+                    ind.reportDate(), ind.reportType(),
+                    ind.revenue(), ind.revenueYoy(),
+                    ind.netProfit(), ind.netProfitYoy(),
+                    ind.grossMargin(), ind.netMargin(),
+                    ind.roe(), ind.roa(),
+                    ind.eps(), ind.bps(),
+                    b.debtRatio(), b.currentRatio(),
+                    ind.opCashFlowPerShare(),
+                    b.totalAssets(), b.totalEquity()
+                );
             }
             return ind;
         }).toList();
