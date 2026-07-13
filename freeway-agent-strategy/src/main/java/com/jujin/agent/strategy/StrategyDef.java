@@ -141,7 +141,7 @@ public enum StrategyDef {
         w.put(Factor.VOL_PRICE_DIV, 0.05); // 量价背离=转机
         w.put(Factor.SENTIMENT, -0.03);
         w.put(Factor.SECTOR_HEAT, -0.03);
-        w.put(Factor.EPS_GROWTH, 0.0);
+        w.put(Factor.EPS_GROWTH, 0.0);   // 价值型不线性用增速(高增速=已贵vs负增速=变烂→qualityGateOk)
         w.put(Factor.REV_GROWTH, 0.0);
         w.put(Factor.FLOW, 0.0);
         // 艾古理论: 价值=逆向买入, 吸筹+反转信号加分, 主升浪=已贵→减分

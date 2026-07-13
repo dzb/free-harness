@@ -480,11 +480,21 @@ public final class FactorEngine {
     private static Fund parseFund(String json) {
         try {
             var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
-            return new Fund(
-                dbl(o, "roe"), dbl(o, "eps"), dbl(o, "bps"),
-                dbl(o, "grossMargin"), dbl(o, "netMargin"),
-                dbl(o, "debtRatio"), dbl(o, "currentRatio"),
-                dbl(o, "revenue"), dbl(o, "netProfit"));
+            Double roe = dbl(o, "roe");
+            Double eps = dbl(o, "eps");
+            Double bps = dbl(o, "bps");
+            Double grossMargin = dbl(o, "grossMargin");
+            Double netMargin = dbl(o, "netMargin");
+            Double debtRatio = dbl(o, "debtRatio");
+            Double currentRatio = dbl(o, "currentRatio");
+            Double revenue = dbl(o, "revenue");
+            Double netProfit = dbl(o, "netProfit");
+
+            // 旧回填数据缺 bps/grossMargin/netMargin/debtRatio/currentRatio。
+            // 不加推导 — 缺失=中性50，引入推导噪声比中性更危险。
+
+            return new Fund(roe, eps, bps, grossMargin, netMargin,
+                debtRatio, currentRatio, revenue, netProfit);
         } catch (Exception e) { return null; }
     }
 
