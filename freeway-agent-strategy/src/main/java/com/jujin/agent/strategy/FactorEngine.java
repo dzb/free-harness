@@ -123,6 +123,11 @@ public final class FactorEngine {
             f.put(Factor.SECTOR_HEAT, heat * 100);
         }
 
+        // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE) — 两高才算真盈利
+        if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
+            f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
+        }
+
         return StockFactors.of(f);
     }
 

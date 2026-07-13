@@ -153,61 +153,72 @@ public final class ScoringSignalProvider implements SignalProvider {
     }
 
     /**
-     * 基本面质量闸门：排除净利润崩塌 / ROE 持续为负的低质股票。
-     * <p>不依赖 debtRatio（旧回填数据中缺），只用 netProfit + ROE 两个核心字段。
+     * 基本面质量闸门 — 六维交叉验证, 三层拦截:
+     *   1. ROE 为负 / 连续负 → 不赚钱, 排除
+     *   2. 利润崩塌 (YoY -30%×2) → 在变烂, 排除
+     *   3. 现金质量 < 0.3 → 利润无现金支撑, 排除
+     *   4. 杠杆 > 10 倍 → 高杠杆赌博, 排除
      */
     private boolean qualityGateOk(String code, LocalDate asOf) {
         var lines = fundamentalsCache.queryHistory(code, asOf, 90, 8);
-        if (lines.size() < 2) return true; // 数据不足，放行
+        if (lines.size() < 2) return true;
         try {
-            // 解析为 (reportDate, netProfit, roe) 三元组，按日期升序
-            record Q(LocalDate d, double profit, double roe) {}
+            record Q(LocalDate d, double profit, double roe,
+                     double opcf, double eps, double ta, double te) {}
             var quarters = new ArrayList<Q>();
             for (String line : lines) {
                 var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
                 String ds = o.getString("reportDate");
                 if (ds == null) continue;
-                LocalDate d = LocalDate.parse(ds.substring(0, 10));
-                double profit = dbl(o, "netProfit");
-                double roe = dbl(o, "roe");
-                quarters.add(new Q(d, profit, roe));
+                quarters.add(new Q(
+                    LocalDate.parse(ds.substring(0, 10)),
+                    dbl(o, "netProfit"), dbl(o, "roe"),
+                    dbl(o, "opCashFlowPerShare"), dbl(o, "eps"),
+                    dbl(o, "totalAssets"), dbl(o, "totalEquity")
+                ));
             }
             if (quarters.size() < 2) return true;
             quarters.sort((a, b) -> a.d.compareTo(b.d));
+            var latest = quarters.get(quarters.size() - 1);
 
             // 1. ROE 最近一期为负 → 拒绝
-            var latest = quarters.get(quarters.size() - 1);
             if (latest.roe <= 0) return false;
 
             // 2. ROE 连续两期为负 → 拒绝
-            int negRoeStreak = 0;
+            int negStreak = 0;
             for (int i = quarters.size() - 1; i >= 0; i--) {
-                if (quarters.get(i).roe <= 0) negRoeStreak++;
-                else break;
+                if (quarters.get(i).roe <= 0) negStreak++; else break;
             }
-            if (negRoeStreak >= 2) return false;
+            if (negStreak >= 2) return false;
 
-            // 3. 净利润 YoY 同比跌幅 >30%（最近两个季度中有两个都达标则拒绝）
+            // 3. 净利润 YoY 同比跌幅 >30%×2 → 拒绝
             int bigDeclines = 0;
             for (int i = quarters.size() - 1; i >= 0; i--) {
                 var cur = quarters.get(i);
-                int yoyMMdd = cur.d.getMonthValue() * 100 + cur.d.getDayOfMonth();
-                // 找去年同期
+                int mmdd = cur.d.getMonthValue() * 100 + cur.d.getDayOfMonth();
                 for (int j = i - 1; j >= 0; j--) {
                     var prev = quarters.get(j);
-                    int prevMMdd = prev.d.getMonthValue() * 100 + prev.d.getDayOfMonth();
-                    if (prevMMdd == yoyMMdd && prev.profit > 0) {
-                        double decline = (cur.profit - prev.profit) / prev.profit;
-                        if (decline < -0.30) bigDeclines++;
+                    if (prev.d.getMonthValue() * 100 + prev.d.getDayOfMonth() == mmdd && prev.profit > 0) {
+                        if ((cur.profit - prev.profit) / prev.profit < -0.30) bigDeclines++;
                         break;
                     }
                 }
             }
             if (bigDeclines >= 2) return false;
 
+            // 4. 现金质量: opCFps/eps < 0.3 → 利润无现金支撑 (opcf=0 视为缺数据跳过)
+            if (latest.eps > 0 && latest.opcf != 0) {
+                if (latest.opcf / latest.eps < 0.3) return false;
+            }
+
+            // 5. 杠杆: totalAssets/totalEquity > 10 → 极高杠杆
+            if (latest.ta > 0 && latest.te > 0) {
+                if (latest.ta / latest.te > 10) return false;
+            }
+
             return true;
         } catch (Exception e) {
-            return true; // 解析失败放行
+            return true;
         }
     }
 

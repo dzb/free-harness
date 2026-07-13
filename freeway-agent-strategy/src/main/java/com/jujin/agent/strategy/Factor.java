@@ -54,7 +54,8 @@ public enum Factor {
     CASH_QUALITY,    // 现金质量 opCFps/eps 强度: 越高利润现金含量越高
     ASSET_TURNOVER,  // 资产周转率 revenue/totalAssets 强度: 越高运营越高效
     EQUITY_MULTIPLIER,// 权益乘数 totalAssets/totalEquity 强度: 越高杠杆越大
-    ROA;             // 总资产收益率 netProfit/totalAssets 强度: 越高越好(不被杠杆扭曲)
+    ROA,             // 总资产收益率 netProfit/totalAssets 强度: 越高越好(不被杠杆扭曲)
+    TRUE_PROFIT;     // 真实盈利: min(CASH_QUALITY, ROE) 强度: 两高才算高
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

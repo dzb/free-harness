@@ -129,7 +129,7 @@ public enum StrategyDef {
         w.put(Factor.PB, -0.10);
         w.put(Factor.PS, -0.05);
         w.put(Factor.DIVIDEND, 0.08);
-        w.put(Factor.ROE, 0.20);
+        w.put(Factor.ROE, 0.08);          // TRUE_PROFIT 分担盈利能力判断
         w.put(Factor.GROSS_MARGIN, 0.05);
         w.put(Factor.NET_MARGIN, 0.05);
         w.put(Factor.STABILITY, 0.05);
@@ -138,23 +138,24 @@ public enum StrategyDef {
         w.put(Factor.MOMENTUM, -0.08);
         w.put(Factor.PRICE52W, -0.08);
         w.put(Factor.VOLUME, 0.0);
-        w.put(Factor.VOL_PRICE_DIV, 0.05); // 量价背离=转机
+        w.put(Factor.VOL_PRICE_DIV, 0.05);
         w.put(Factor.SENTIMENT, -0.03);
         w.put(Factor.SECTOR_HEAT, -0.03);
-        w.put(Factor.EPS_GROWTH, 0.0);   // 价值型不线性用增速(高增速=已贵vs负增速=变烂→qualityGateOk)
+        w.put(Factor.EPS_GROWTH, 0.0);
         w.put(Factor.REV_GROWTH, 0.0);
         w.put(Factor.FLOW, 0.0);
-        // 艾古理论: 价值=逆向买入, 吸筹+反转信号加分, 主升浪=已贵→减分
+        // 艾古理论
         w.put(Factor.REVERSAL, 0.05);
         w.put(Factor.ACCUMULATION, 0.10);
         w.put(Factor.ROADMAP, -0.05);
-        // 规模因子: 大盘更稳, 远离小盘价值陷阱
+        // 规模
         w.put(Factor.REVENUE_SCALE, 0.02);
         w.put(Factor.ASSET_SCALE, 0.02);
-        // 深度质量因子: 待 BS 日期匹配修复 + 权重校准后启用
-        w.put(Factor.CASH_QUALITY, 0.0);
+        // 好公司六维: TRUE_PROFIT(交互印证) + CASH_QUALITY + 杠杆惩罚
+        w.put(Factor.TRUE_PROFIT, 0.15);       // min(CASH_QUALITY, ROE)
+        w.put(Factor.CASH_QUALITY, 0.05);
+        w.put(Factor.EQUITY_MULTIPLIER, -0.10); // 高杠杆=线性惩罚
         w.put(Factor.ROA, 0.0);
-        w.put(Factor.EQUITY_MULTIPLIER, 0.0);
         w.put(Factor.ASSET_TURNOVER, 0.0);
         return w;
     }
@@ -216,9 +217,10 @@ public enum StrategyDef {
         w.put(Factor.ROADMAP, 0.10);
         w.put(Factor.REVENUE_SCALE, 0.02);
         w.put(Factor.ASSET_SCALE, 0.02);
-        w.put(Factor.CASH_QUALITY, 0.0);
+        w.put(Factor.TRUE_PROFIT, 0.08);
+        w.put(Factor.CASH_QUALITY, 0.03);
+        w.put(Factor.EQUITY_MULTIPLIER, -0.05);
         w.put(Factor.ROA, 0.0);
-        w.put(Factor.EQUITY_MULTIPLIER, 0.0);
         w.put(Factor.ASSET_TURNOVER, 0.0);
         return w;
     }
