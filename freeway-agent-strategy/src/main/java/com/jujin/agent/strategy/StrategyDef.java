@@ -164,10 +164,10 @@ public enum StrategyDef {
     /** 动量型: 趋势为主。价格动量+量能+情绪+资金流全正权重, 估值/股息权重为0。 */
     private static Map<Factor, Double> momentumFactors() {
         var w = new EnumMap<Factor, Double>(Factor.class);
-        w.put(Factor.MOMENTUM, 0.28);
+        w.put(Factor.MOMENTUM, 0.20);
         w.put(Factor.PRICE52W, 0.14);
-        w.put(Factor.VOLUME, 0.07);
-        w.put(Factor.VOL_PRICE_DIV, -0.05); // 背离=趋势不纯, 扣分
+        w.put(Factor.VOLUME, 0.05);
+        w.put(Factor.VOL_PRICE_DIV, -0.05);
         w.put(Factor.SENTIMENT, 0.10);
         w.put(Factor.FLOW, 0.08);
         w.put(Factor.SECTOR_HEAT, 0.08);
@@ -175,6 +175,10 @@ public enum StrategyDef {
         w.put(Factor.REV_GROWTH, 0.03);
         w.put(Factor.ROE, 0.04);
         w.put(Factor.GROSS_MARGIN, 0.02);
+        // 动量增强
+        w.put(Factor.MOMENTUM_CONFIRMED, 0.08);  // 量价确认 ✅
+        w.put(Factor.MOMENTUM_ACCEL, 0.0);       // ❌ 信号噪声大
+        w.put(Factor.MOMENTUM_LEADERSHIP, 0.0);
         w.put(Factor.PE, 0.0);
         w.put(Factor.PB, 0.0);
         w.put(Factor.PS, 0.0);

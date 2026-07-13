@@ -123,9 +123,23 @@ public final class FactorEngine {
             f.put(Factor.SECTOR_HEAT, heat * 100);
         }
 
-        // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE) — 两高才算真盈利
+        // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
         if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
             f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
+        }
+        // 动量增强: 量价确认 + 加速度 + 板块领导力
+        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.VOLUME)) {
+            double confirmed = f.get(Factor.MOMENTUM) * (1 + (f.get(Factor.VOLUME) - 50) / 100);
+            f.put(Factor.MOMENTUM_CONFIRMED, clamp(confirmed));
+        }
+        if (bars != null && bars.size() >= 120) {
+            double m20 = momentumRaw20(bars);
+            double m60 = momentumRaw60(bars);
+            f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.2) / 0.4 * 100));
+        }
+        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.SECTOR_HEAT)) {
+            double ld = f.get(Factor.MOMENTUM) * f.get(Factor.SECTOR_HEAT) / 50;
+            f.put(Factor.MOMENTUM_LEADERSHIP, clamp(ld));
         }
 
         return StockFactors.of(f);
@@ -422,12 +436,28 @@ public final class FactorEngine {
     // 艾古理论因子
     // ═══════════════════════════════════════════════════
 
-    /** 原始动量(半年收益%), 供 momentumIntensity 和 reversalIntensity 复用。 */
+    /** 原始动量(约半年收益%)。 */
     private static double momentumRaw(List<? extends KLineBar> bars) {
         double now = bars.get(bars.size() - 1).close().doubleValue();
         double past = bars.get(bars.size() - 120).close().doubleValue();
         if (past <= 0) return 0;
         return now / past - 1;
+    }
+
+    /** 20日动量(短期趋势)。 */
+    private static double momentumRaw20(List<? extends KLineBar> bars) {
+        int n = bars.size();
+        double now = bars.get(n - 1).close().doubleValue();
+        double past = bars.get(Math.max(0, n - 20)).close().doubleValue();
+        return past > 0 ? now / past - 1 : 0;
+    }
+
+    /** 60日动量(中期趋势)。 */
+    private static double momentumRaw60(List<? extends KLineBar> bars) {
+        int n = bars.size();
+        double now = bars.get(n - 1).close().doubleValue();
+        double past = bars.get(Math.max(0, n - 60)).close().doubleValue();
+        return past > 0 ? now / past - 1 : 0;
     }
 
     /** 反者道之动: |动量| 越大, 趋势确认→反转概率越高。0=无反转信号, 100=极值待反转。 */

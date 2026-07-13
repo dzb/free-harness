@@ -64,6 +64,8 @@ public final class MomentumStrategy implements TradingStrategy {
 
     /** 旧式择时计算(阈值被 setThresholds 覆盖时启用)。 */
     private boolean _legacyTiming = false;
+    /** 记录入场时的动量分, 用于趋势衰减出场判断。 */
+    private final Map<String, Double> entryMomentum = new HashMap<>();
     private int timingTargetCount(double timingScore) {
         if (timingScore >= _t5) return 5;
         if (timingScore >= _t3) return 3;
@@ -119,6 +121,14 @@ public final class MomentumStrategy implements TradingStrategy {
                     orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
                         "排名坠落 " + rank));
                 }
+                // 5. 趋势衰减: 动量比入场时下降>30 → 趋势破了
+                else if (score.isPresent()) {
+                    double entry = entryMomentum.getOrDefault(pos.code(), 0.0);
+                    if (entry > 0 && entry - score.get().momentumScore() > 30) {
+                        orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                            String.format("趋势衰减 入场%.0f→当前%.0f", entry, score.get().momentumScore())));
+                    }
+                }
             }
         }
 
@@ -136,6 +146,8 @@ public final class MomentumStrategy implements TradingStrategy {
             double sectorBoost = getSectorBoost(s.code(), snapshot);
             double adjustedScore = s.momentumScore() + sectorBoost;
             if (adjustedScore < tp.entryGate()) continue;
+            // 极端反转保护: 动量>85 → 趋势已被共识确认, 即将反转
+            if (s.momentumScore() > 85) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
 
@@ -146,6 +158,7 @@ public final class MomentumStrategy implements TradingStrategy {
             orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
                 String.format("动量%.0f 择时%.0f",
                     s.momentumScore(), snapshot.timingScore())));
+            entryMomentum.put(s.code(), s.momentumScore());
             slots--;
         }
 
