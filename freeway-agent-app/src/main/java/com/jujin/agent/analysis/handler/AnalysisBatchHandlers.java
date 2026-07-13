@@ -1,6 +1,7 @@
 package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.strategy.BatchDiagnosisService;
+import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.RecommendationService;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.strategy.StrategyWeights;
@@ -16,10 +17,8 @@ import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.NewsCache;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -146,27 +145,24 @@ public final class AnalysisBatchHandlers {
         private final KlineMarketDataAccess marketData;
         private final BacktestSerializer serializer;
         private final StockInfoIndex stockInfoIndex;
+        private final FactorEngine factorEngine;
         private final KlineStore klineStore;
         private final FundamentalsCache fundamentalsCache;
-        private final NewsCache newsCache;
-        private final com.jujin.agent.strategy.SectorHeatService sectorHeatService;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject KlineMarketDataAccess marketData,
                            @Inject BacktestSerializer serializer,
                            @Inject StockInfoIndex stockInfoIndex,
+                           @Inject FactorEngine factorEngine,
                            @Inject KlineStore klineStore,
-                           @Inject FundamentalsCache fundamentalsCache,
-                           @Inject NewsCache newsCache,
-                           @Inject com.jujin.agent.strategy.SectorHeatService sectorHeatService) {
+                           @Inject FundamentalsCache fundamentalsCache) {
             this.engine = engine;
             this.marketData = marketData;
             this.serializer = serializer;
             this.stockInfoIndex = stockInfoIndex;
+            this.factorEngine = factorEngine;
             this.klineStore = klineStore;
             this.fundamentalsCache = fundamentalsCache;
-            this.newsCache = newsCache;
-            this.sectorHeatService = sectorHeatService;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -197,7 +193,7 @@ public final class AnalysisBatchHandlers {
                     def.benchmarkCode());  // 每种策略用自己的基准
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-                    klineStore, fundamentalsCache, newsCache, sectorHeatService);
+                    factorEngine, klineStore, fundamentalsCache);
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
                     StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0);

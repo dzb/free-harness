@@ -1,0 +1,46 @@
+package com.jujin.agent.strategy;
+
+/**
+ * 客观因子枚举 — 单一事实源,三种投资哲学共享、各自带符号读取。
+ *
+ * <p>每个因子都被 {@link FactorEngine} 归一化为 0-100 的"强度"(intensity):
+ * 强度越高 = 该因子本身越显著(如 PE 强度高=越贵、动量强度高=涨势越强、
+ * ROE 强度高=盈利越强)。因子的"好/坏"完全由哲学在读取时通过符号决定,
+ * 因子本身保持客观。
+ */
+public enum Factor {
+
+    // ── 估值 (value reads +; momentum reads 0) ──
+    PE,          // 市盈率(TTM) 强度: 越高越贵
+    PB,          // 市净率 强度: 越高越贵
+    PS,          // 市销率 强度: 越高越贵 (Infoway 才有)
+    DIVIDEND,    // 股息率 强度: 越高越好 (暂缺数据源)
+
+    // ── 质量 (value 轻+, garp +) ──
+    ROE,         // 净资产收益率 强度: 越高越好
+    GROSS_MARGIN,// 毛利率 强度
+    NET_MARGIN,  // 净利率 强度
+    STABILITY,   // 盈利稳定性 强度: 越高越稳
+
+    // ── 成长 (garp +; value 0) ──
+    EPS_GROWTH,  // 盈利增速 强度
+    REV_GROWTH,  // 营收增速 强度
+
+    // ── 财务健康 (value/garp +) ──
+    DEBT,        // 负债率 强度: 越高越杠杆(越差)
+    CURRENT_RATIO,// 流动比率 强度: 越高越安全
+
+    // ── 价格/交易行为 (momentum +; value −) ──
+    MOMENTUM,    // 价格动量(中期收益/趋势) 强度: 越高涨势越强
+    PRICE52W,    // 52周价位 强度: 越高越接近52周高
+    VOLUME,      // 量能趋势 强度: 越高越放量
+    VOL_PRICE_DIV,// 量价背离 强度: 越高价量越反向(价涨量缩=衰竭,价跌量增=吸筹)
+
+    // ── 情绪/资金/板块 (momentum/garp 轻+) ──
+    SENTIMENT,   // 新闻情绪 强度: 越高越正面
+    FLOW,        // 资金流 强度: 越高主力净流入越多 (数据待接通)
+    SECTOR_HEAT; // 板块热度 强度: 越高越热
+
+    /** 因子强度缺省值(无数据时视为中性)。 */
+    public static final double NEUTRAL = 50.0;
+}
