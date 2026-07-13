@@ -45,7 +45,8 @@ public final class FundamentalsClient {
         Double grossMargin, Double netMargin,
         Double roe, Double roa,
         Double eps, Double bps,
-        Double debtRatio, Double currentRatio
+        Double debtRatio, Double currentRatio,
+        Double opCashFlowPerShare  // 每股经营现金流 MGJYXJJE
     ) {}
 
     /**
@@ -221,7 +222,8 @@ public final class FundamentalsClient {
                         ind.roe(), ind.roa(),
                         ind.eps(), ind.bps(),
                         vals[0] > 0 ? vals[0] : null,
-                        vals[1] > 0 ? vals[1] : null
+                        vals[1] > 0 ? vals[1] : null,
+                        ind.opCashFlowPerShare()
                     );
                 }
             }
@@ -252,7 +254,8 @@ public final class FundamentalsClient {
                 dbl(r, "XSMLL"), netMargin,
                 dbl(r, "WEIGHTAVG_ROE"), null,
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
-                null, null
+                null, null,
+                dbl(r, "MGJYXJJE")  // 每股经营现金流
             ));
         }
         return items;
@@ -276,7 +279,8 @@ public final class FundamentalsClient {
                 dbl(r, "GROSS_PROFIT_RATIO"), dbl(r, "NET_PROFIT_RATIO"),
                 dbl(r, "ROE_AVG"), dbl(r, "ROA"),
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
-                dbl(r, "DEBT_ASSET_RATIO"), dbl(r, "CURRENT_RATIO")
+                dbl(r, "DEBT_ASSET_RATIO"), dbl(r, "CURRENT_RATIO"),
+                null  // US/HK 无 MGJYXJJE
             ));
         }
         return items;
