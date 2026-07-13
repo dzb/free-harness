@@ -61,7 +61,11 @@ public enum Factor {
     // ── 动量增强 (momentum +) ──
     MOMENTUM_CONFIRMED,// 量价确认动量: MOMENTUM × (1 + (VOLUME-50)/100) 强度: 越高趋势越可靠
     MOMENTUM_ACCEL,    // 动量加速度: 20日动量−60日动量 强度: 越高趋势越加速
-    MOMENTUM_LEADERSHIP;// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
+    MOMENTUM_LEADERSHIP,// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
+
+    // ── 艾古逆击信号 (momentum ++, garp +) ──
+    COUNTER_STRIKE,    // 逆击信号: 阻击型/突击型逆击检测 强度: 越高逆击越明确
+    SUPPLY_EXHAUST;    // 供应消耗: 缩量通过HVN(空头已消耗) 强度: 越高消耗越彻底
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

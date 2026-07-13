@@ -180,6 +180,9 @@ public enum StrategyDef {
         w.put(Factor.MOMENTUM_ACCEL, 0.0);
         w.put(Factor.MOMENTUM_LEADERSHIP, 0.0);
         w.put(Factor.SECTOR_EARNINGS, 0.10);     // 站在光里: 行业景气
+        // 艾古逆击信号: 逆击确认趋势延续, 供应消耗验证上涨基础
+        w.put(Factor.COUNTER_STRIKE, 0.06);
+        w.put(Factor.SUPPLY_EXHAUST, 0.04);
         w.put(Factor.PE, 0.0);
         w.put(Factor.PB, 0.0);
         w.put(Factor.PS, 0.0);
@@ -221,6 +224,9 @@ public enum StrategyDef {
         w.put(Factor.REVERSAL, 0.0);
         w.put(Factor.ACCUMULATION, 0.08);
         w.put(Factor.ROADMAP, 0.10);
+        // GARP 轻度参考逆击信号
+        w.put(Factor.COUNTER_STRIKE, 0.03);
+        w.put(Factor.SUPPLY_EXHAUST, 0.02);
         w.put(Factor.REVENUE_SCALE, 0.02);
         w.put(Factor.ASSET_SCALE, 0.02);
         w.put(Factor.TRUE_PROFIT, 0.08);
