@@ -32,6 +32,8 @@ public final class ValueStrategy implements TradingStrategy {
     private static final double VALUATION_FLOOR = 55;
     // 估值过高闸口: 持仓估值分过低(泡沫化)即离场
     private static final double OVERVALUATION_EXIT = 25;
+    // 越跌越买累计上限（防止无限次加仓导致的仓位膨胀）
+    private static final int MAX_ADD_COUNT = 3;
 
     /** 全参数构造。 */
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
@@ -89,7 +91,7 @@ public final class ValueStrategy implements TradingStrategy {
             // 2. 加仓: 浮亏但评分高 → 越跌越买
             for (Position pos : holdings) {
                 if (exited.contains(pos.code())) continue;
-                if (pos.returnPct() <= tp.addDrawdown()) {
+                if (pos.returnPct() <= tp.addDrawdown() && pos.addCount() < MAX_ADD_COUNT) {
                     var score = findScore(pos.code(), todayRanked);
                     if (score.isPresent() && score.get().valueScore() >= tp.addScoreMin()) {
                         orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, tp.addRatio(),

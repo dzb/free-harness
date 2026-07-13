@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 
 /**
  * 回测引擎 — 不关心信号来源，只管按交易日推进并记账。
@@ -69,6 +70,7 @@ public final class BacktestEngine {
             var snapshot = market.snapshot(d, Market.CN);
 
             // 2. 执行上交易日的待成交订单(次日开盘成交, 消除前视偏差)
+            List<Order> todayExecuted;
             if (!pendingOrders.isEmpty()) {
                 var fillPrices = new HashMap<String, Double>();
                 for (var o : pendingOrders) {
@@ -80,7 +82,10 @@ public final class BacktestEngine {
                     if (fp > 0) fillPrices.put(code, fp);
                 }
                 portfolio.apply(pendingOrders, snapshot, config, fillPrices);
+                todayExecuted = List.copyOf(portfolio.executedToday());
                 pendingOrders.clear();
+            } else {
+                todayExecuted = List.of();
             }
 
             // 3. 调策略: 今日收盘后决策
@@ -107,7 +112,7 @@ public final class BacktestEngine {
                 .mapToDouble(Position::marketValue).sum();
             records.add(new DailyRecord(d, portfolio.nav(), benchmarkNav,
                 portfolio.availableCash(), totalPositionValue,
-                portfolio.todayFees(), portfolio.positions(), portfolio.executedToday()));
+                portfolio.todayFees(), portfolio.positions(), todayExecuted));
 
             if (tradeDays % 50 == 0) {
                 LOG.info("  day {}: nav={}, bench={}, positions={}",

@@ -17,6 +17,7 @@ public final class Position {
     private double currentPrice;
     private boolean suspended;
     private double peakScore;                  // 入场时的策略综合分（最高记录）
+    private int addCount;                      // 越跌越买累计次数
 
     Position(String code, String name, String strategyId,
              double shares, double avgCost, LocalDate entryDate,
@@ -43,6 +44,12 @@ public final class Position {
     void updatePeakScore(double score) {
         if (score > this.peakScore) this.peakScore = score;
     }
+
+    /** 累加越跌越买次数。 */
+    void bumpAddCount() { this.addCount++; }
+
+    /** 越跌越买次数。 */
+    public int addCount() { return addCount; }
 
     // ── 只读访问 ───────────────────────────────
 

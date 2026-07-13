@@ -109,10 +109,10 @@ public final class ScoringSignalProvider implements SignalProvider {
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;
-                // ST过滤：仅当 asOf 在近期（60天内）才信任当前名称
-                // 历史回测中无法获知历史ST状态，交由质量闸门（factors.available >= 3）过滤
-                if (asOf.isAfter(LocalDate.now().minusDays(60))
-                    && UniverseFilter.isStStock(identity.name())) continue;
+                // 跳过 ST/*ST/退市（当前名称即最新状态，ST 股基本面不可靠）
+                if (UniverseFilter.isStStock(identity.name())) continue;
+                // 价值型：基本面质量闸门（利润崩塌 / ROE 为负的低质"假便宜"股）
+                if (def == StrategyDef.VALUE && !qualityGateOk(code, asOf)) continue;
                 var sid = identity;
                 StockFactors factors = factorEngine.compute(sid, asOf);
 
@@ -150,6 +150,71 @@ public final class ScoringSignalProvider implements SignalProvider {
         }
 
         return scored.stream().map(Map.Entry::getKey).toList();
+    }
+
+    /**
+     * 基本面质量闸门：排除净利润崩塌 / ROE 持续为负的低质股票。
+     * <p>不依赖 debtRatio（旧回填数据中缺），只用 netProfit + ROE 两个核心字段。
+     */
+    private boolean qualityGateOk(String code, LocalDate asOf) {
+        var lines = fundamentalsCache.queryHistory(code, asOf, 90, 8);
+        if (lines.size() < 2) return true; // 数据不足，放行
+        try {
+            // 解析为 (reportDate, netProfit, roe) 三元组，按日期升序
+            record Q(LocalDate d, double profit, double roe) {}
+            var quarters = new ArrayList<Q>();
+            for (String line : lines) {
+                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                String ds = o.getString("reportDate");
+                if (ds == null) continue;
+                LocalDate d = LocalDate.parse(ds.substring(0, 10));
+                double profit = dbl(o, "netProfit");
+                double roe = dbl(o, "roe");
+                quarters.add(new Q(d, profit, roe));
+            }
+            if (quarters.size() < 2) return true;
+            quarters.sort((a, b) -> a.d.compareTo(b.d));
+
+            // 1. ROE 最近一期为负 → 拒绝
+            var latest = quarters.get(quarters.size() - 1);
+            if (latest.roe <= 0) return false;
+
+            // 2. ROE 连续两期为负 → 拒绝
+            int negRoeStreak = 0;
+            for (int i = quarters.size() - 1; i >= 0; i--) {
+                if (quarters.get(i).roe <= 0) negRoeStreak++;
+                else break;
+            }
+            if (negRoeStreak >= 2) return false;
+
+            // 3. 净利润 YoY 同比跌幅 >30%（最近两个季度中有两个都达标则拒绝）
+            int bigDeclines = 0;
+            for (int i = quarters.size() - 1; i >= 0; i--) {
+                var cur = quarters.get(i);
+                int yoyMMdd = cur.d.getMonthValue() * 100 + cur.d.getDayOfMonth();
+                // 找去年同期
+                for (int j = i - 1; j >= 0; j--) {
+                    var prev = quarters.get(j);
+                    int prevMMdd = prev.d.getMonthValue() * 100 + prev.d.getDayOfMonth();
+                    if (prevMMdd == yoyMMdd && prev.profit > 0) {
+                        double decline = (cur.profit - prev.profit) / prev.profit;
+                        if (decline < -0.30) bigDeclines++;
+                        break;
+                    }
+                }
+            }
+            if (bigDeclines >= 2) return false;
+
+            return true;
+        } catch (Exception e) {
+            return true; // 解析失败放行
+        }
+    }
+
+    private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
+        Object v = o.get(k);
+        if (v == null) return 0;
+        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
     }
 
     private static double mean(StockFactors f, Factor... fs) {

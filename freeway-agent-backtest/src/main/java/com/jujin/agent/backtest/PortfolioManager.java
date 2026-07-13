@@ -171,6 +171,11 @@ public final class PortfolioManager {
 
     private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config,
                              Map<String, Double> fillPrices) {
+        // 防御：已有持仓的股票不能再买入（策略层应已过滤，这里兜底）
+        if (holdings.containsKey(e.code())) {
+            LOG.debug("  跳过买入 {}({}) — 已持仓", e.code(), e.name());
+            return;
+        }
         double price = priceFor(e.code(), snapshot, fillPrices);
         if (price <= 0 || snapshot.isSuspended(e.code())) {
             LOG.debug("  跳过买入 {}({}) — 停牌或无收盘价", e.code(), e.name());
@@ -252,6 +257,7 @@ public final class PortfolioManager {
             var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
                 pos.shares() + newShares, newAvgCost,
                 pos.entryDate(), pos.availableDate(), price);
+            updated.bumpAddCount();
             holdings.put(pos.code(), updated);
             cash -= (additionalInvest + fee);
             todayFees += fee;
