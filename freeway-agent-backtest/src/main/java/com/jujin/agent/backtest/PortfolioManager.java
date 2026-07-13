@@ -82,15 +82,19 @@ public final class PortfolioManager {
             }
         }
 
-        // Phase 2: 等额分配入场
+        // Phase 2: 按 EntryMode 权重分配入场资金
         int enterCount = 0;
-        for (Order o : orders) { if (o instanceof Order.Enter) enterCount++; }
-        if (enterCount > 0) {
-            pendingEnterCount = enterCount;
-            availableForEnters = Math.min(availableCash() / enterCount,
-                singleMaxPct < 1.0 ? singleMaxPct * nav() : Double.MAX_VALUE);
+        double totalWeight = 0;
+        for (Order o : orders) {
+            if (o instanceof Order.Enter e) { enterCount++; totalWeight += weight(e); }
+        }
+        if (enterCount > 0 && totalWeight > 0) {
+            double pool = Math.min(availableCash(),
+                singleMaxPct < 1.0 ? singleMaxPct * nav() * enterCount : Double.MAX_VALUE);
             for (Order o : orders) {
                 if (o instanceof Order.Enter e) {
+                    pendingEnterCount = enterCount;
+                    availableForEnters = pool * weight(e) / totalWeight;
                     applyEnter(e, snapshot, config, fillPrices);
                 }
             }
@@ -159,6 +163,16 @@ public final class PortfolioManager {
     // ═══════════════════════════════════════════════════════════════
     // 内部 — 订单执行
     // ═══════════════════════════════════════════════════════════════
+
+    /** EntryMode → 资金分配权重：FULL=1.0, HALF=0.5, QUARTER=0.25, SCALING=0.5。 */
+    private static double weight(Order.Enter e) {
+        return switch (e.mode()) {
+            case FULL    -> 1.0;
+            case HALF    -> 0.5;
+            case QUARTER -> 0.25;
+            case SCALING -> 0.5;
+        };
+    }
 
     /** 用匹配价格: 优先 fillPrices 覆盖, 否则用 snapshot.price(=收盘价)。 */
     private double priceFor(String code, MarketSnapshot snapshot, Map<String, Double> fillPrices) {
