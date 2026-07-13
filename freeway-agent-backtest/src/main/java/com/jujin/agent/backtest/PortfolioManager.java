@@ -28,6 +28,14 @@ public final class PortfolioManager {
     private final List<Order> todayOrders = new ArrayList<>();
     private double todayFees;
 
+    /** 本次 apply 批次的买入指令数 — 用于等额资金分配。 */
+    private transient int pendingEnterCount;
+    /** 处理完退出/调仓后、买入前的可用现金 — 等额分配基数。 */
+    private transient double availableForEnters;
+
+    /** 等额分配: 按 enterCount 等分现金，每只最高限额由 singleMaxPct 控制。 */
+    static final boolean EQUAL_WEIGHT_ENABLED = true;
+
     /** 无仓位上限(兼容旧调用方, 单票100%/无缓冲 = 现状行为)。 */
     public PortfolioManager(double initialCapital) {
         this(initialCapital, 1.0, 0.0);
@@ -53,7 +61,7 @@ public final class PortfolioManager {
     }
 
     /**
-     * 执行当日全部订单(支持填充价格覆盖)。
+     * 执行当日全部订单（两阶段: 先退出/调仓→再等额分配入场）。
      *
      * @param orders     订单列表
      * @param snapshot   市场快照(含收盘价)
@@ -65,13 +73,29 @@ public final class PortfolioManager {
         todayOrders.clear();
         todayFees = 0;
 
+        // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
             switch (o) {
-                case Enter e -> applyEnter(e, snapshot, config, fillPrices);
                 case Exit  x -> applyExit(x, snapshot, config, fillPrices);
                 case Adjust a -> applyAdjust(a, snapshot, config, fillPrices);
                 default -> {}
             }
+        }
+
+        // Phase 2: 等额分配入场
+        int enterCount = 0;
+        for (Order o : orders) { if (o instanceof Order.Enter) enterCount++; }
+        if (enterCount > 0) {
+            pendingEnterCount = enterCount;
+            availableForEnters = Math.min(availableCash() / enterCount,
+                singleMaxPct < 1.0 ? singleMaxPct * nav() : Double.MAX_VALUE);
+            for (Order o : orders) {
+                if (o instanceof Order.Enter e) {
+                    applyEnter(e, snapshot, config, fillPrices);
+                }
+            }
+            pendingEnterCount = 0;
+            availableForEnters = 0;
         }
     }
 
@@ -145,21 +169,6 @@ public final class PortfolioManager {
         return snapshot.price(code);
     }
 
-    /** 买入时计算单票上限+现金缓冲截断。返回最大可用投资额(含费用)。 */
-    private double enforceCaps(double desiredInvest, double price) {
-        double nav = nav();
-        // 单票上限: 该票持仓市值不得超过 singleMaxPct × NAV
-        double maxByPosition = singleMaxPct < 1.0 ? singleMaxPct * nav : Double.MAX_VALUE;
-        // 现金缓冲: 交易后现金不得低于 cashBufferPct × NAV
-        double maxByBuffer = cashBufferPct > 0 ? (availableCash() - cashBufferPct * nav) : Double.MAX_VALUE;
-        double capped = Math.min(desiredInvest, Math.min(maxByPosition, maxByBuffer));
-        if (capped < desiredInvest && capped > 0) {
-            LOG.info(String.format("  仓位截断: 投入%.2f→%.2f (上限%.0f%% 缓冲%.0f%%)",
-                desiredInvest, capped, singleMaxPct * 100, cashBufferPct * 100));
-        }
-        return Math.max(0, Math.min(capped, availableCash()));
-    }
-
     private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config,
                              Map<String, Double> fillPrices) {
         double price = priceFor(e.code(), snapshot, fillPrices);
@@ -172,42 +181,24 @@ public final class PortfolioManager {
             return;
         }
 
-        int newPicks = (int)(e.shares() / (e.price() > 0 ? 1.0 : price)) + 1;
-        double perStock = holdings.isEmpty() && newPicks > 0 ? availableCash() / newPicks : e.shares() * price;
+        // 等额分配: 每只买入占 availableForEnters / pendingEnterCount
+        double cashSlice = pendingEnterCount > 0
+            ? Math.max(0, Math.min(availableForEnters, availableCash()))
+            : e.shares() * price;
+        if (cashSlice <= 0) return;
 
-        if (e.shares() > 0) {
-            double invest = Math.min(e.shares() * price, enforceCaps(e.shares() * price, price));
-            if (invest <= 0) return;
-            double fee = invest * (config.commission() + config.slippage());
-            invest -= fee;
-            double shares = invest / price;
-            if (shares <= 0) return;
-            cash -= (invest + fee);
-            todayFees += fee;
-            cash += (e.shares() * price - invest - fee);
-            if (cash < 0) cash = 0;
-            var pos = new Position(e.code(), e.name(), "", shares, price,
-                snapshot.date(), snapshot.date().plusDays(1), price);
-            holdings.put(e.code(), pos);
-            todayOrders.add(e);
-            LOG.info(String.format("  买入 %s(%s) %.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
-                e.code(), e.name(), shares, price, invest, fee, cash, e.reason()));
-        } else {
-            double available = enforceCaps(availableCash(), price);
-            double investPer = available / Math.max(newPicks, 1);
-            double fee = investPer * (config.commission() + config.slippage());
-            double invest = investPer - fee;
-            if (invest <= 0) return;
-            double shares = invest / price;
-            cash -= investPer;
-            todayFees += fee;
-            var pos = new Position(e.code(), e.name(), "", shares, price,
-                snapshot.date(), snapshot.date().plusDays(1), price);
-            holdings.put(e.code(), pos);
-            todayOrders.add(e);
-            LOG.info(String.format("  买入 %s(%s) %.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
-                e.code(), e.name(), shares, price, invest, fee, cash, e.reason()));
-        }
+        double fee = cashSlice * (config.commission() + config.slippage());
+        double invest = cashSlice - fee;
+        if (invest <= 0) return;
+        double shares = invest / price;
+        cash -= cashSlice;
+        todayFees += fee;
+        var pos = new Position(e.code(), e.name(), "", shares, price,
+            snapshot.date(), snapshot.date().plusDays(1), price);
+        holdings.put(e.code(), pos);
+        todayOrders.add(e);
+        LOG.info(String.format("  买入 %s(%s) %.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
+            e.code(), e.name(), shares, price, invest, fee, cash, e.reason()));
     }
 
     private void applyExit(Exit x, MarketSnapshot snapshot, BacktestConfig config,

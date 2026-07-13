@@ -23,13 +23,13 @@ public interface FillModel {
      */
     double fillPrice(String code, LocalDate fillDate, Market mkt, MarketDataAccess market);
 
-    /** 次日开盘成交(默认, 消除前视偏差)。 */
+    /** 次日开盘成交(默认, 消除前视偏差)。无价格返回-1(不可成交)。 */
     static FillModel nextOpen() {
-        return (code, date, mkt, m) -> m.openPrice(code, mkt, date).orElse(0);
+        return (code, date, mkt, m) -> m.openPrice(code, mkt, date).orElse(-1);
     }
 
-    /** 当日收盘成交(有前视偏差, 仅用于改动前后对比)。 */
+    /** 当日收盘成交(有前视偏差, 仅用于改动前后对比)。无价格返回-1(不可成交)。 */
     static FillModel sameDayClose() {
-        return (code, date, mkt, m) -> m.closingPrice(code, mkt, date).orElse(0);
+        return (code, date, mkt, m) -> m.closingPrice(code, mkt, date).orElse(-1);
     }
 }

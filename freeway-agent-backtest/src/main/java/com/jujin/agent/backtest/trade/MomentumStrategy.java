@@ -152,15 +152,10 @@ public final class MomentumStrategy implements TradingStrategy {
         return orders;
     }
 
-    /** 行业轮动: 板块平均热度 → 动量补正 [sectorBoostMin, sectorBoostMax]。 */
+    /** 个股所属板块热度 → 动量补正 [sectorBoostMin, sectorBoostMax]。 */
     private double getSectorBoost(String code, MarketSnapshot snapshot) {
-        var heat = snapshot.sectorHeat();
-        if (heat == null || heat.isEmpty()) return 0;
-        double sum = 0; int count = 0;
-        for (double v : heat.values()) { sum += v; count++; }
-        if (count == 0) return 0;
-        double avg = sum / count;
-        return Math.max(tp.sectorBoostMin(), Math.min(tp.sectorBoostMax(), avg * 50));
+        double stockHeat = snapshot.sectorHeatFor(code);
+        return Math.max(tp.sectorBoostMin(), Math.min(tp.sectorBoostMax(), stockHeat * 50));
     }
 
     // ═══════════════════════════════════════════════════════════════
