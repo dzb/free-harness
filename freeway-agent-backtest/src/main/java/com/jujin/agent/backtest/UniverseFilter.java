@@ -16,6 +16,15 @@ public final class UniverseFilter {
 
     private UniverseFilter() {}
 
+    /** 快速判断: 股票名称是否 ST/*ST/退市（纯名称, 无 KlineStore 开销）。 */
+    public static boolean isStStock(String name) {
+        if (name == null || name.isBlank()) return true;
+        String u = name.toUpperCase().strip();
+        return u.startsWith("*ST") || u.startsWith("ST")
+            || u.startsWith("SST") || u.startsWith("S*ST")
+            || u.startsWith("NST") || u.contains("退");
+    }
+
     /** 股票是否可交易: 非ST、上市≥60天、未长期停牌。 */
     public static boolean isTradeable(String code, String name, LocalDate asOf,
                                        StockInfoIndex index, KlineStore store) {

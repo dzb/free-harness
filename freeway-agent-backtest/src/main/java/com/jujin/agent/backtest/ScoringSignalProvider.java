@@ -103,7 +103,9 @@ public final class ScoringSignalProvider implements SignalProvider {
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;
-                var sid = identity.code().isEmpty() ? identity : identity;
+                // 跳过 ST/*ST/退市
+                if (UniverseFilter.isStStock(identity.name())) continue;
+                var sid = identity;
                 StockFactors factors = factorEngine.compute(sid, asOf);
 
                 // 质量闸门
