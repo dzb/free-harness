@@ -491,6 +491,9 @@ public final class AnalyseGraph {
                     .append("\n");
             full.append("\n");
         }
+        String financials = ctx.<String>getAs(KEY.STRUCTURED_FINANCIALS);
+        if (financials != null && !financials.isBlank())
+            full.append(financials).append('\n');
         appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, ""));
         appendSection(full, "投资论点", ctx.<String>getAs(KEY.THESIS));
         if (memory != null) {

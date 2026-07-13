@@ -194,6 +194,8 @@ public final class KEY {
     public static final String AIGU_FACTOR_DATA = "aigu_factor_data";
     /** 质量闸门前置检查结果 */
     public static final String QUALITY_FLAGS = "quality_flags";
+    /** 结构化财务全景 — FundamentalsAnalyst 注入, Manager/PM 消费 */
+    public static final String STRUCTURED_FINANCIALS = "structured_financials";
 
     // ═══════════════════════════════════════════════════════
     // Dynamic key helpers — underscore separator

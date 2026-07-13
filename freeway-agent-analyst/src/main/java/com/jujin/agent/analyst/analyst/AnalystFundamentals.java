@@ -70,8 +70,12 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         if (qPb != null) context.append(" | PB: ").append(qPb);
         if (qPe != null || qPb != null) context.append("\n\n");
 
-        // 注入结构化财务全景（12字段缓存）
-        appendStructuredFinancials(context, code, ctx);
+        // 注入结构化财务全景（12字段缓存）— 给基本面LLM + 存FlowContext供Manager/PM
+        String structured = buildStructuredFinancials(code, ctx);
+        if (!structured.isBlank()) {
+            context.append(structured);
+            ctx.put(KEY.STRUCTURED_FINANCIALS, structured);
+        }
 
         var finItems = filterByCode(
             (session != null && store != null)
@@ -209,13 +213,13 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         };
     }
 
-    /** 从 12 字段基本面缓存生成结构化数据表，注入 LLM 上下文。 */
-    private void appendStructuredFinancials(StringBuilder ctx, String code, FlowContext flowCtx) {
+    /** 从 12 字段基本面缓存生成结构化数据表，返回文本（空=无数据）。 */
+    private String buildStructuredFinancials(String code, FlowContext flowCtx) {
         try {
             var lines = fundamentalsCache.queryHistory(code, LocalDate.now(), 90, 4);
-            if (lines.size() < 2) return;
-            var latest = JsonUtils.parseObject(lines.get(0)); // 降序,第一条最新
-            ctx.append("=== 财务全景(结构化) ===\n");
+            if (lines.size() < 2) return "";
+            var latest = JsonUtils.parseObject(lines.get(0));
+            var sb = new StringBuilder("=== 财务全景(结构化) ===\n");
 
             // 利润表
             double rev = dbl(latest, "revenue") / 1e8;
@@ -226,9 +230,9 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             double netM     = dbl(latest, "netMargin");
             double roe      = dbl(latest, "roe");
             double eps      = dbl(latest, "eps");
-            ctx.append(String.format("利润表: 营收%.0f亿(YoY%+.1f%%) 净利%.0f亿(YoY%+.1f%%)\n",
+            sb.append(String.format("利润表: 营收%.0f亿(YoY%+.1f%%) 净利%.0f亿(YoY%+.1f%%)\n",
                 rev, revYoy, np, npYoy));
-            ctx.append(String.format("        毛利率%.1f%% 净利率%.1f%% ROE %.1f%% EPS %.2f\n",
+            sb.append(String.format("        毛利率%.1f%% 净利率%.1f%% ROE %.1f%% EPS %.2f\n",
                 grossM, netM, roe, eps));
 
             // 资产负债表
@@ -237,7 +241,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             double dr = dbl(latest, "debtRatio");
             double cr = dbl(latest, "currentRatio");
             if (ta > 0) {
-                ctx.append(String.format("资产负债表: 总资产%.0f亿 净资产%.0f亿 负债率%.1f%% 流动比%.1fx\n",
+                sb.append(String.format("资产负债表: 总资产%.0f亿 净资产%.0f亿 负债率%.1f%% 流动比%.1fx\n",
                     ta, te, dr, cr));
             }
 
@@ -245,19 +249,19 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             double ocfs = dbl(latest, "opCashFlowPerShare");
             if (ocfs != 0 && eps > 0) {
                 double cashRatio = ocfs / eps * 100;
-                ctx.append(String.format("现金流: 每股经营现金流%.2f 现金利润比%.0f%%\n", ocfs, cashRatio));
+                sb.append(String.format("现金流: 每股经营现金流%.2f 现金利润比%.0f%%\n", ocfs, cashRatio));
             }
 
             // 质量信号
             if (ocfs != 0 && eps > 0 && ocfs / eps < 0.3)
-                ctx.append("⚠ 现金利润比<30%: 利润质量存疑\n");
+                sb.append("⚠ 现金利润比<30%: 利润质量存疑\n");
             if (ta > 0 && te > 0 && ta / te > 5)
-                ctx.append("⚠ 权益乘数>5x: 高杠杆风险\n");
+                sb.append("⚠ 权益乘数>5x: 高杠杆风险\n");
             if (roe <= 0)
-                ctx.append("⚠ ROE为负: 不盈利\n");
+                sb.append("⚠ ROE为负: 不盈利\n");
 
-            ctx.append("\n");
-        } catch (Exception ignored) {}
+            return sb.append('\n').toString();
+        } catch (Exception ignored) { return ""; }
     }
 
     private static double dbl(JsonObject o, String k) {
