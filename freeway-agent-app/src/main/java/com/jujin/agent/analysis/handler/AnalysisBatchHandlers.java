@@ -194,9 +194,11 @@ public final class AnalysisBatchHandlers {
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
                     factorEngine, klineStore, fundamentalsCache);
+                boolean contrarian = "value".equals(strategyId);
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
-                    StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0);
+                    StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,
+                    contrarian);
                 var result = engine.run(config, provider, marketData, portfolio);
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());

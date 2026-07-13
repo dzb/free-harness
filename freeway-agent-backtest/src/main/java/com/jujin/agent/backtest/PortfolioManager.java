@@ -24,6 +24,7 @@ public final class PortfolioManager {
     private double cash;
     private final double singleMaxPct;   // 单票上限(1.0=无限制)
     private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
+    private final boolean contrarian;    // true=价值逆向(恐慌时加仓)
     private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
     private final List<Order> todayOrders = new ArrayList<>();
     private double todayFees;
@@ -38,14 +39,21 @@ public final class PortfolioManager {
 
     /** 无仓位上限(兼容旧调用方, 单票100%/无缓冲 = 现状行为)。 */
     public PortfolioManager(double initialCapital) {
-        this(initialCapital, 1.0, 0.0);
+        this(initialCapital, 1.0, 0.0, false);
     }
 
     /** 带风控上限。 */
     public PortfolioManager(double initialCapital, double singleMaxPct, double cashBufferPct) {
+        this(initialCapital, singleMaxPct, cashBufferPct, false);
+    }
+
+    /** 全参数: 初始资金 + 风控 + 逆向模式(恐慌时加仓)。 */
+    public PortfolioManager(double initialCapital, double singleMaxPct,
+                             double cashBufferPct, boolean contrarian) {
         this.cash = initialCapital;
         this.singleMaxPct = singleMaxPct;
         this.cashBufferPct = cashBufferPct;
+        this.contrarian = contrarian;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -82,7 +90,7 @@ public final class PortfolioManager {
             }
         }
 
-        // Phase 2: 按 EntryMode 权重分配入场资金
+        // Phase 2: 按 EntryMode 权重分配入场资金 × 市场状态系数
         int enterCount = 0;
         double totalWeight = 0;
         for (Order o : orders) {
@@ -91,10 +99,11 @@ public final class PortfolioManager {
         if (enterCount > 0 && totalWeight > 0) {
             double pool = Math.min(availableCash(),
                 singleMaxPct < 1.0 ? singleMaxPct * nav() * enterCount : Double.MAX_VALUE);
+            double multiplier = contrarian ? deployMultiplier(snapshot) : 1.0;
             for (Order o : orders) {
                 if (o instanceof Order.Enter e) {
                     pendingEnterCount = enterCount;
-                    availableForEnters = pool * weight(e) / totalWeight;
+                    availableForEnters = pool * weight(e) / totalWeight * multiplier;
                     applyEnter(e, snapshot, config, fillPrices);
                 }
             }
@@ -163,6 +172,23 @@ public final class PortfolioManager {
     // ═══════════════════════════════════════════════════════════════
     // 内部 — 订单执行
     // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 市场状态 → 入场资金倍率。
+     * <p>U 形曲线: 正常=1.0, 弱市=0.75(储备弹药), 熊市=0.5(保命),
+     * 极端恐慌=1.5(血溅街头→别人恐惧我贪婪)。
+     */
+    static double deployMultiplier(MarketSnapshot snapshot) {
+        double score = snapshot.timingScore();
+        double dd = snapshot.benchmarkDrawdown60d();
+        // 极端恐慌: 择时崩溃 + 深度回撤 → 加倍仓位 (别人恐惧我贪婪)
+        if (score < 20 || dd > 0.25) return 1.5;
+        // 熊市: 轻仓保命
+        if (score < 40 || dd > 0.15) return 0.5;
+        // 弱市/回调: 留弹药
+        if (score < 60) return 0.75;
+        return 1.0;
+    }
 
     /** EntryMode → 资金分配权重：FULL=1.0, HALF=0.5, QUARTER=0.25, SCALING=0.5。 */
     private static double weight(Order.Enter e) {
