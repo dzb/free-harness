@@ -199,7 +199,7 @@ Routes in 3 modules — grep `Route.get/post/delete` for exact params:
 
 **AnalysisModule** — diagnosis CN/US/HK (all with `/stream`), `/latest`, `/history`, `/trend`, `/report`, `/rerun`, `/batch/{market}`, `/batch/status`, `/compare`, `/backtest`, `/portfolio/execute`, `/memory`, `/memory/{code}/reflect`, `/search`, `/sentiment`, `/pulse`, `/watchlist/overview`, `/dag`, `/analysis/health`, `/health/all`, `/datafeed` (supports `?detail=adapters`), `/analysis/stats`, `/analysis/latest`.
 
-Strategy backtest & calibration (new in v0.0.9):
+Strategy backtest & calibration (new in v0.0.10):
 - `POST /api/backtest/run?strategy=momentum&topN=5&start=...&end=...&timing5=75&timing3=60&timing1=45` — strategy backtest
 - `GET /api/backtest/latest` — latest backtest result
 - `POST /api/batch/calibrate?strategy=value&steps=2&trainStart=...&trainEnd=...&testStart=...&testEnd=...` — weight calibration
