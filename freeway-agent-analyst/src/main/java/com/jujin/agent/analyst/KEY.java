@@ -190,6 +190,11 @@ public final class KEY {
     public static final String CATALYST_EVENTS = "catalyst_events";
     public static final String CATALYST_NEAR_TERM_WATCH = "catalyst_near_term_watch";
 
+    /** 艾古量化因子数据 — 注入 Observer 的数值化信号 */
+    public static final String AIGU_FACTOR_DATA = "aigu_factor_data";
+    /** 质量闸门前置检查结果 */
+    public static final String QUALITY_FLAGS = "quality_flags";
+
     // ═══════════════════════════════════════════════════════
     // Dynamic key helpers — underscore separator
     // ═══════════════════════════════════════════════════════

@@ -6,15 +6,19 @@ import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.MarketLabels;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
 import com.jujin.agent.data.store.DataSession;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.data.indicator.TechnicalSummary;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import java.time.LocalDate;
 import java.util.List;
 
 public final class AnalystFundamentals extends AnalystPreSearch {
@@ -22,9 +26,13 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     public static final String ROLE = "role_fundamentals";
     public static final String LABEL = "基本面";
 
+    private final FundamentalsCache fundamentalsCache;
+
     @Inject
-    public AnalystFundamentals(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter) {
+    public AnalystFundamentals(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter,
+                                FundamentalsCache fundamentalsCache) {
         super(fastLlm, memory, searchRouter);
+        this.fundamentalsCache = fundamentalsCache;
     }
 
     @Override public String role() { return ROLE; }
@@ -61,6 +69,9 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         if (qPeTtm != null) context.append(" | PE(TTM): ").append(qPeTtm);
         if (qPb != null) context.append(" | PB: ").append(qPb);
         if (qPe != null || qPb != null) context.append("\n\n");
+
+        // 注入结构化财务全景（12字段缓存）
+        appendStructuredFinancials(context, code, ctx);
 
         var finItems = filterByCode(
             (session != null && store != null)
@@ -196,6 +207,63 @@ public final class AnalystFundamentals extends AnalystPreSearch {
                     "moatWidth":"加宽|稳定|收窄|不确定"}
             """.formatted(label, currency);
         };
+    }
+
+    /** 从 12 字段基本面缓存生成结构化数据表，注入 LLM 上下文。 */
+    private void appendStructuredFinancials(StringBuilder ctx, String code, FlowContext flowCtx) {
+        try {
+            var lines = fundamentalsCache.queryHistory(code, LocalDate.now(), 90, 4);
+            if (lines.size() < 2) return;
+            var latest = JsonUtils.parseObject(lines.get(0)); // 降序,第一条最新
+            ctx.append("=== 财务全景(结构化) ===\n");
+
+            // 利润表
+            double rev = dbl(latest, "revenue") / 1e8;
+            double np  = dbl(latest, "netProfit") / 1e8;
+            double revYoy   = dbl(latest, "revenueYoy");
+            double npYoy    = dbl(latest, "netProfitYoy");
+            double grossM   = dbl(latest, "grossMargin");
+            double netM     = dbl(latest, "netMargin");
+            double roe      = dbl(latest, "roe");
+            double eps      = dbl(latest, "eps");
+            ctx.append(String.format("利润表: 营收%.0f亿(YoY%+.1f%%) 净利%.0f亿(YoY%+.1f%%)\n",
+                rev, revYoy, np, npYoy));
+            ctx.append(String.format("        毛利率%.1f%% 净利率%.1f%% ROE %.1f%% EPS %.2f\n",
+                grossM, netM, roe, eps));
+
+            // 资产负债表
+            double ta = dbl(latest, "totalAssets") / 1e8;
+            double te = dbl(latest, "totalEquity") / 1e8;
+            double dr = dbl(latest, "debtRatio");
+            double cr = dbl(latest, "currentRatio");
+            if (ta > 0) {
+                ctx.append(String.format("资产负债表: 总资产%.0f亿 净资产%.0f亿 负债率%.1f%% 流动比%.1fx\n",
+                    ta, te, dr, cr));
+            }
+
+            // 现金流
+            double ocfs = dbl(latest, "opCashFlowPerShare");
+            if (ocfs != 0 && eps > 0) {
+                double cashRatio = ocfs / eps * 100;
+                ctx.append(String.format("现金流: 每股经营现金流%.2f 现金利润比%.0f%%\n", ocfs, cashRatio));
+            }
+
+            // 质量信号
+            if (ocfs != 0 && eps > 0 && ocfs / eps < 0.3)
+                ctx.append("⚠ 现金利润比<30%: 利润质量存疑\n");
+            if (ta > 0 && te > 0 && ta / te > 5)
+                ctx.append("⚠ 权益乘数>5x: 高杠杆风险\n");
+            if (roe <= 0)
+                ctx.append("⚠ ROE为负: 不盈利\n");
+
+            ctx.append("\n");
+        } catch (Exception ignored) {}
+    }
+
+    private static double dbl(JsonObject o, String k) {
+        Object v = o.get(k);
+        if (v == null) return 0;
+        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
     }
 
     @Override protected int maxAttempts() { return 3; }
