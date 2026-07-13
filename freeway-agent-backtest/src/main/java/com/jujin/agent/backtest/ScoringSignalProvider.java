@@ -10,6 +10,7 @@ import com.jujin.agent.backtest.trade.TradingStrategy;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
 import org.slf4j.Logger;
@@ -86,8 +87,13 @@ public final class ScoringSignalProvider implements SignalProvider {
     }
 
     private static int tradingDaysBetween(LocalDate from, LocalDate to) {
-        long days = java.time.temporal.ChronoUnit.DAYS.between(from, to);
-        return (int) (days * 0.7);
+        int count = 0;
+        LocalDate d = from;
+        while (!d.isAfter(to)) {
+            if (TradingCalendar.isTradingDay(d, Market.CN)) count++;
+            d = d.plusDays(1);
+        }
+        return count;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -103,8 +109,10 @@ public final class ScoringSignalProvider implements SignalProvider {
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;
-                // 跳过 ST/*ST/退市
-                if (UniverseFilter.isStStock(identity.name())) continue;
+                // ST过滤：仅当 asOf 在近期（60天内）才信任当前名称
+                // 历史回测中无法获知历史ST状态，交由质量闸门（factors.available >= 3）过滤
+                if (asOf.isAfter(LocalDate.now().minusDays(60))
+                    && UniverseFilter.isStStock(identity.name())) continue;
                 var sid = identity;
                 StockFactors factors = factorEngine.compute(sid, asOf);
 

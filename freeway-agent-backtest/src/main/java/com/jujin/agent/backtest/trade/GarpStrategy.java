@@ -7,6 +7,8 @@ import com.jujin.agent.backtest.StrategyParams.TradeParams;
 import com.jujin.agent.backtest.StrategyParams.TimingPolicy;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.TradingCalendar;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -67,16 +69,17 @@ public final class GarpStrategy implements TradingStrategy {
         for (Position pos : holdings) {
             if (orders.stream().anyMatch(o -> o instanceof Order.Exit e && e.code().equals(pos.code())))
                 continue;
-            int days = pos.holdingDays(date);
+            int calendarDays = pos.holdingDays(date);
+            int tradeDays = countTradingDays(pos.entryDate(), date);
 
             if (pos.returnPct() >= tp.takeProfit()) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
                     String.format("止盈 +%.0f%%", pos.returnPct() * 100)));
                 continue;
             }
-            if (days >= tp.maxHolding()) {
+            if (calendarDays >= tp.maxHolding()) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
-                    "持仓到期 " + days + "天"));
+                    "持仓到期 " + calendarDays + "天"));
                 continue;
             }
             var score = findScore(pos.code(), todayRanked);
@@ -85,8 +88,8 @@ public final class GarpStrategy implements TradingStrategy {
                     "GARP评分跌破 " + tp.scoreFloor()));
                 continue;
             }
-            // 月度审视换股
-            if (days >= tp.minHolding() && days % tp.reviewInterval() == 0) {
+            // 月度审视换股（按交易天数）
+            if (tradeDays >= tp.minHolding() && tradeDays % tp.reviewInterval() == 0) {
                 var better = findReplacement(pos, todayRanked, heldCodes);
                 if (better.isPresent()) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
@@ -140,5 +143,15 @@ public final class GarpStrategy implements TradingStrategy {
         var s = new HashSet<String>();
         holdings.forEach(p -> s.add(p.code()));
         return s;
+    }
+
+    private static int countTradingDays(LocalDate from, LocalDate to) {
+        int count = 0;
+        LocalDate d = from;
+        while (!d.isAfter(to)) {
+            if (TradingCalendar.isTradingDay(d, Market.CN)) count++;
+            d = d.plusDays(1);
+        }
+        return count;
     }
 }

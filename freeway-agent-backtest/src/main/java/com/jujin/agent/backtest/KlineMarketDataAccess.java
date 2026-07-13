@@ -43,14 +43,11 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         var cached = snapshotCache.get(date);
         if (cached != null) return cached;
 
-        // 不预加载全量价格 — 5000+ 只股票每只读文件太重。
-        // 只填基准涨跌和空壳 prices map，具体价格在 closingPrice() 中按需加载。
+        // 预加载候选池股票价格（策略通常从TopN中选股，1000只覆盖合理宽度）
         double benchChange = benchmarkChange(date, market);
-
-        // 只预加载自选股/常交易标的的价格（100 只左右，作为候选池）
         var prices = new HashMap<String, Double>();
         var suspensions = new HashMap<String, Boolean>();
-        var topCodes = stockInfoIndex.allCnCodes().stream().limit(200).toList();
+        var topCodes = stockInfoIndex.allCnCodes().stream().limit(1000).toList();
         for (String code : topCodes) {
             double price = getCachedClosePrice(code, market, date);
             if (price > 0) {
