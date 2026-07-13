@@ -46,7 +46,9 @@ public final class FundamentalsClient {
         Double roe, Double roa,
         Double eps, Double bps,
         Double debtRatio, Double currentRatio,
-        Double opCashFlowPerShare  // 每股经营现金流 MGJYXJJE
+        Double opCashFlowPerShare,  // 每股经营现金流 MGJYXJJE
+        Double totalAssets,         // 总资产 TOTAL_ASSETS
+        Double totalEquity          // 归母权益 TOTAL_EQUITY
     ) {}
 
     /**
@@ -163,8 +165,11 @@ public final class FundamentalsClient {
         return indicators;
     }
 
-    /** CN 资产负债表: RPT_DMSK_FN_BALANCE (debtRatio + currentRatio)。 */
-    private Map<String, double[]> fetchBalanceSheet(String code) {
+    /** 资产负债表条目: debtRatio, currentRatio, totalAssets, totalEquity。 */
+    private record BsEntry(Double debtRatio, Double currentRatio, Double totalAssets, Double totalEquity) {}
+
+    /** CN 资产负债表: RPT_DMSK_FN_BALANCE。 */
+    private Map<String, BsEntry> fetchBalanceSheet(String code) {
         try {
             String url = DATACENTER_URL + "?reportName=RPT_DMSK_FN_BALANCE&columns=ALL"
                 + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
@@ -182,8 +187,8 @@ public final class FundamentalsClient {
         }
     }
 
-    private Map<String, double[]> parseBalanceSheet(JsonObject root) {
-        var map = new LinkedHashMap<String, double[]>();
+    private Map<String, BsEntry> parseBalanceSheet(JsonObject root) {
+        var map = new LinkedHashMap<String, BsEntry>();
         if (root == null) return map;
         JsonObject result = root.getObject("result");
         if (result == null) return map;
@@ -194,26 +199,26 @@ public final class FundamentalsClient {
             if (r == null) continue;
             String date = r.getString("REPORT_DATE");
             if (date == null) continue;
-            Double debtRatio = dbl(r, "DEBT_ASSET_RATIO");
-            Double currentRatio = dbl(r, "CURRENT_RATIO");
-            map.put(date, new double[]{
-                debtRatio != null ? debtRatio : 0,
-                currentRatio != null ? currentRatio : 0
-            });
+            map.put(date, new BsEntry(
+                dbl(r, "DEBT_ASSET_RATIO"),
+                dbl(r, "CURRENT_RATIO"),
+                dbl(r, "TOTAL_ASSETS"),
+                dbl(r, "TOTAL_EQUITY")
+            ));
         }
         return map;
     }
 
-    /** 用资产负债表数据填充 debtRatio/currentRatio。返回新列表（不修改原列表）。 */
+    /** 用资产负债表数据 fill BS 字段。返回新列表。 */
     private static List<FinIndicator> mergeBalanceSheet(List<FinIndicator> indicators,
-                                                         Map<String, double[]> bs) {
+                                                         Map<String, BsEntry> bs) {
         return indicators.stream().map(ind -> {
             String date = ind.reportDate();
             if (date == null || date.length() < 10) return ind;
             String key = date.substring(0, 10);
             for (var e : bs.entrySet()) {
                 if (e.getKey().length() >= 10 && e.getKey().substring(0, 10).equals(key)) {
-                    double[] vals = e.getValue();
+                    BsEntry b = e.getValue();
                     return new FinIndicator(
                         ind.reportDate(), ind.reportType(),
                         ind.revenue(), ind.revenueYoy(),
@@ -221,9 +226,9 @@ public final class FundamentalsClient {
                         ind.grossMargin(), ind.netMargin(),
                         ind.roe(), ind.roa(),
                         ind.eps(), ind.bps(),
-                        vals[0] > 0 ? vals[0] : null,
-                        vals[1] > 0 ? vals[1] : null,
-                        ind.opCashFlowPerShare()
+                        b.debtRatio(), b.currentRatio(),
+                        ind.opCashFlowPerShare(),
+                        b.totalAssets(), b.totalEquity()
                     );
                 }
             }
@@ -255,7 +260,8 @@ public final class FundamentalsClient {
                 dbl(r, "WEIGHTAVG_ROE"), null,
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
                 null, null,
-                dbl(r, "MGJYXJJE")  // 每股经营现金流
+                dbl(r, "MGJYXJJE"), // 每股经营现金流
+                null, null          // totalAssets/totalEquity 由 BS API 合并
             ));
         }
         return items;
@@ -280,7 +286,8 @@ public final class FundamentalsClient {
                 dbl(r, "ROE_AVG"), dbl(r, "ROA"),
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
                 dbl(r, "DEBT_ASSET_RATIO"), dbl(r, "CURRENT_RATIO"),
-                null  // US/HK 无 MGJYXJJE
+                null,  // US/HK 无 MGJYXJJE
+                null, null  // totalAssets/totalEquity (US/HK API 另有 endpoint)
             ));
         }
         return items;
