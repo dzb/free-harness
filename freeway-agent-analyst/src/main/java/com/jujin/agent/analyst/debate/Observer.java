@@ -128,8 +128,8 @@ public final class Observer {
     /** 从上下文推导艾古量化因子快照 — 用行情数据算出反者道之动/庄影/路线图的数值。 */
     private static String buildFactorSnapshot(FlowContext ctx) {
         try {
-            var ts = ctx.<com.jujin.agent.data.indicator.TechnicalSummary>getAs("technical_summary");
             var bars = ctx.<List<com.jujin.agent.data.KLineBar>>getAs("bars");
+            var ts   = ctx.<com.jujin.agent.data.indicator.TechnicalSummary>getAs("technical_summary");
             if (ts == null && bars == null) return null;
             var sb = new StringBuilder();
 
@@ -137,32 +137,44 @@ public final class Observer {
             if (bars != null && bars.size() >= 20) {
                 int n = bars.size();
                 double pNow = bars.get(n-1).close().doubleValue();
-                double p20 = bars.get(n-20).close().doubleValue();
+                double p20  = bars.get(n-20).close().doubleValue();
                 double pChg = p20 > 0 ? (pNow-p20)/p20*100 : 0;
-                long vNow = 0, v20 = 0;
-                for (int i=n-5; i<n; i++) vNow += bars.get(i).volume();
-                for (int i=n-20; i<n; i++) v20 += bars.get(i).volume();
-                double vChg = v20 > 0 ? (vNow/5.0)/(v20/20.0) : 1;
-                sb.append(String.format("量价背离: 20日涨%.1f%% | 量比%.1fx | ", pChg, vChg));
-                if (pChg > 5 && vChg < 0.8) sb.append("⚠价涨量缩=衰竭\n");
-                else if (pChg < -5 && vChg > 1.2) sb.append("⚡价跌量增=吸筹\n");
+                long vol5 = 0, vol20 = 0;
+                for (int i=n-5; i<n; i++) vol5 += bars.get(i).volume();
+                for (int i=n-20; i<n; i++) vol20 += bars.get(i).volume();
+                double vRatio = vol20 > 0 ? (vol5/5.0)/(vol20/20.0) : 1;
+                sb.append(String.format("量价背离: 20日涨%.1f%% | 量比%.1fx | ", pChg, vRatio));
+                if (pChg > 5 && vRatio < 0.8) sb.append("⚠价涨量缩=衰竭\n");
+                else if (pChg < -5 && vRatio > 1.2) sb.append("⚡价跌量增=吸筹\n");
                 else sb.append("价量同向\n");
             }
 
-            // 52周位置 + 动量极值 → 反者道之动
-            if (ts != null) {
-                double pos52w = ts.high52w() > 0 ? (ts.latestClose()-ts.low52w())/(ts.high52w()-ts.low52w())*100 : 50;
-                sb.append(String.format("反者道之动: 52周位置%.0f%% | ", pos52w));
-                if (pos52w > 85) sb.append("⚠接近52周高-趋势确认→警惕反转\n");
-                else if (pos52w < 15) sb.append("⚡接近52周低-绝望中见底\n");
+            // 反者道之动: 从 bars 算 250 日位置
+            if (bars != null && bars.size() >= 250) {
+                int n = bars.size();
+                double close = bars.get(n-1).close().doubleValue();
+                double hi250 = 0, lo250 = Double.MAX_VALUE;
+                for (int i=Math.max(0,n-250); i<n; i++) {
+                    double h = bars.get(i).high().doubleValue();
+                    double l = bars.get(i).low().doubleValue();
+                    if (h > hi250) hi250 = h; if (l < lo250) lo250 = l;
+                }
+                double pos250 = hi250 > lo250 ? (close-lo250)/(hi250-lo250)*100 : 50;
+                sb.append(String.format("反者道之动: 250日位置%.0f%% | ", pos250));
+                if (pos250 > 85) sb.append("⚠高位-趋势确认→警惕反转\n");
+                else if (pos250 < 15) sb.append("⚡低位-绝望中见底\n");
                 else sb.append("中性区间\n");
+            }
 
-                // 路线图阶段近似: 52周位置 + 60日趋势
-                double chg60d = ts.latestClose() > 0 && ts.high60d() > 0
-                    ? (ts.latestClose() - ts.low60d()) / (ts.high60d() - ts.low60d()) * 100 : 50;
-                sb.append(String.format("路线图阶段: 60日位置%.0f%% | ", chg60d));
-                if (pos52w < 30 && chg60d < 40) sb.append("可能吸筹/洗盘\n");
-                else if (chg60d > 70) sb.append("可能主升/出货\n");
+            // 路线图阶段: 60日位置 + 趋势
+            if (ts != null) {
+                double close = ts.latestClose().doubleValue();
+                double hi60  = ts.high60d().doubleValue();
+                double lo60  = ts.low60d().doubleValue();
+                double chg60 = hi60 > lo60 ? (close-lo60)/(hi60-lo60)*100 : 50;
+                sb.append(String.format("路线图阶段: 60日位置%.0f%% | ", chg60));
+                if (chg60 < 30) sb.append("可能吸筹/洗盘\n");
+                else if (chg60 > 70) sb.append("可能主升/出货\n");
                 else sb.append("震荡过渡\n");
             }
             return sb.toString();
