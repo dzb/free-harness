@@ -158,7 +158,7 @@ public final class FundamentalsClient {
         var indicators = parseLicp(JsonUtils.parseObject(resp.body()));
         if (indicators.isEmpty()) return List.of();
         var bs = fetchBalanceSheet(apiCode);
-        if (!bs.isEmpty()) mergeBalanceSheet(indicators, bs);
+        if (!bs.isEmpty()) indicators = mergeBalanceSheet(indicators, bs);
         return indicators;
     }
 
@@ -203,30 +203,30 @@ public final class FundamentalsClient {
         return map;
     }
 
-    private static void mergeBalanceSheet(List<FinIndicator> indicators,
-                                           Map<String, double[]> bs) {
-        for (FinIndicator ind : indicators) {
+    /** 用资产负债表数据填充 debtRatio/currentRatio。返回新列表（不修改原列表）。 */
+    private static List<FinIndicator> mergeBalanceSheet(List<FinIndicator> indicators,
+                                                         Map<String, double[]> bs) {
+        return indicators.stream().map(ind -> {
             String date = ind.reportDate();
-            if (date == null) continue;
-            String key = date.length() >= 10 ? date.substring(0, 10) : date;
+            if (date == null || date.length() < 10) return ind;
+            String key = date.substring(0, 10);
             for (var e : bs.entrySet()) {
-                String bsKey = e.getKey().length() >= 10 ? e.getKey().substring(0, 10) : e.getKey();
-                if (bsKey.equals(key)) {
+                if (e.getKey().length() >= 10 && e.getKey().substring(0, 10).equals(key)) {
                     double[] vals = e.getValue();
-                    indicators.set(indicators.indexOf(ind), new FinIndicator(
+                    return new FinIndicator(
                         ind.reportDate(), ind.reportType(),
                         ind.revenue(), ind.revenueYoy(),
                         ind.netProfit(), ind.netProfitYoy(),
                         ind.grossMargin(), ind.netMargin(),
                         ind.roe(), ind.roa(),
                         ind.eps(), ind.bps(),
-                        vals[0] > 0 ? vals[0] : null,     // debtRatio
-                        vals[1] > 0 ? vals[1] : null      // currentRatio
-                    ));
-                    break;
+                        vals[0] > 0 ? vals[0] : null,
+                        vals[1] > 0 ? vals[1] : null
+                    );
                 }
             }
-        }
+            return ind;
+        }).toList();
     }
 
     /** Parse RPT_LICO_FN_CPD (CN stocks — new API). */

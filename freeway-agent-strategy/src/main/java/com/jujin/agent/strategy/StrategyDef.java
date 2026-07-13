@@ -148,6 +148,9 @@ public enum StrategyDef {
         w.put(Factor.REVERSAL, 0.05);
         w.put(Factor.ACCUMULATION, 0.10);
         w.put(Factor.ROADMAP, -0.05);
+        // 规模因子: 大盘更稳, 远离小盘价值陷阱
+        w.put(Factor.REVENUE_SCALE, 0.02);
+        w.put(Factor.ASSET_SCALE, 0.02);
         return w;
     }
 
@@ -206,6 +209,8 @@ public enum StrategyDef {
         w.put(Factor.REVERSAL, 0.0);
         w.put(Factor.ACCUMULATION, 0.08);
         w.put(Factor.ROADMAP, 0.10);
+        w.put(Factor.REVENUE_SCALE, 0.02);
+        w.put(Factor.ASSET_SCALE, 0.02);
         return w;
     }
 

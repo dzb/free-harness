@@ -177,6 +177,19 @@ public final class FactorEngine {
 
         // 稳定性: ROE 序列
         computeStability(sorted, f);
+
+        // 规模因子: 营收 + 净资产 (log10 归一化, 越大越好)
+        if (latest != null) {
+            if (latest.revenue != null && latest.revenue > 0) {
+                f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
+            }
+            if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
+                    && latest.netProfit != null && latest.netProfit > 0) {
+                double shares = latest.netProfit / latest.eps;
+                double totalEquity = shares * latest.bps;
+                f.put(Factor.ASSET_SCALE, scaleIntensity(totalEquity));
+            }
+        }
     }
 
     // ═══════════════════════════════════════════════════
@@ -502,6 +515,13 @@ public final class FactorEngine {
         Object v = o.get(k);
         if (v == null) return null;
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return null; }
+    }
+
+    /** 规模强度: log10 归一化, [10M=0, 1T=100]。 */
+    private static double scaleIntensity(double amount) {
+        // 10M=7, 100M=8, 1B=9, 10B=10, 100B=11, 1T=12
+        double log10 = Math.log10(Math.max(amount, 1e7));
+        return clamp((log10 - 7) / 5 * 100);
     }
 
     private static double clamp(double v) {
