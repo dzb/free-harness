@@ -60,25 +60,6 @@ public final class DataBackfillService {
     /** If non-null, re-check all stocks for coverage back to this date. */
     private volatile LocalDate sinceDate;
 
-    // ── 数据源健康跟踪 ──────────────────────────────────
-    private static final int HEALTH_FAIL_THRESHOLD = 5;   // 连续失败 N 次 → 禁用
-    private static final long HEALTH_RECOVERY_MS = 300_000; // 5 分钟后探头恢复
-
-    private static final class SourceHealth {
-        int consecutiveFails;
-        long disabledAt;
-        boolean healthy() { return consecutiveFails < HEALTH_FAIL_THRESHOLD; }
-        void fail() {
-            consecutiveFails++;
-            if (consecutiveFails >= HEALTH_FAIL_THRESHOLD) disabledAt = System.currentTimeMillis();
-        }
-        void success() { consecutiveFails = 0; disabledAt = 0; }
-        boolean shouldProbe() {
-            return !healthy() && System.currentTimeMillis() - disabledAt > HEALTH_RECOVERY_MS;
-        }
-    }
-    private final SourceHealth mootdxHealth = new SourceHealth();
-
     @Inject
     public DataBackfillService(
             @Inject("appDir") Path appDir,
@@ -271,23 +252,11 @@ public final class DataBackfillService {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
-        // Mootdx(TCP)→Baidu(HTTP) 健康感知切换, 5次连续失败→禁用,5分钟后探头恢复
-        boolean done = false;
-        if (mootdxHealth.healthy() || mootdxHealth.shouldProbe()) {
-            try {
-                var bars = mootdxClient.kline(code, MootdxClient.Period.DAILY, 800);
-                if (bars != null && !bars.isEmpty()) {
-                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
-                    mootdxHealth.success();
-                    done = true;
-                }
-            } catch (Exception e) {
-                mootdxHealth.fail();
-                LOG.debug("Mootdx failed for {} (fails={}), trying Baidu: {}",
-                    code, mootdxHealth.consecutiveFails, e.getMessage());
-            }
-        }
-        if (!done) {
+        // 走 DataFeed 的适配器优先级链 + 健康感知路由
+        // MootdxKLineAdapter(TCP) → SinaKLineAdapter(HTTP) → DbKLineAdapter(缓存)
+        var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN);
+        if (items.isEmpty()) {
+            // 全部适配器失败, Baidu HTTP 兜底
             var bars = baiduKLineClient.fetch(code);
             if (bars != null && !bars.isEmpty())
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
@@ -303,18 +272,8 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
-        // 健康感知: Mootdx 可用时用 Mootdx, 不可用时从日线推导
-        if (mootdxHealth.healthy() || mootdxHealth.shouldProbe()) {
-            try {
-                var bars = mootdxClient.kline(code, MootdxClient.Period.WEEKLY, 400);
-                if (bars != null && !bars.isEmpty()) {
-                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.WEEKLY);
-                    mootdxHealth.success();
-                    return;
-                }
-            } catch (Exception e) { mootdxHealth.fail(); }
-        }
-        derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
+        var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN);
+        if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
     }
 
     private void backfillKLineMonthly(String code) throws Exception {
@@ -326,17 +285,8 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
         }
-        if (mootdxHealth.healthy() || mootdxHealth.shouldProbe()) {
-            try {
-                var bars = mootdxClient.kline(code, MootdxClient.Period.MONTHLY, 200);
-                if (bars != null && !bars.isEmpty()) {
-                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.MONTHLY);
-                    mootdxHealth.success();
-                    return;
-                }
-            } catch (Exception e) { mootdxHealth.fail(); }
-        }
-        derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
+        var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN);
+        if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
 
     /** 从日线派生周线/月线（Baidu 只支持日线时的兜底）。 */
