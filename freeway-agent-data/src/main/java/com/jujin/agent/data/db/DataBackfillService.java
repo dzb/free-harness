@@ -279,14 +279,8 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
-        try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.WEEKLY, 400);
-            if (bars != null && !bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.WEEKLY);
-                return;
-            }
-        } catch (Exception ignored) {}
-        // Baidu only supports daily kline, so weekly/monthly from daily
+        // Mootdx TCP 在大量调用时频繁超时(10-40s/只)。周线/月线直接从日线推导,
+        // 日线已有 5534 只完整覆盖, 推导是瞬时且正确的。
         derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
     }
 
@@ -299,13 +293,6 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
         }
-        try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.MONTHLY, 200);
-            if (bars != null && !bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.MONTHLY);
-                return;
-            }
-        } catch (Exception ignored) {}
         derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
 
