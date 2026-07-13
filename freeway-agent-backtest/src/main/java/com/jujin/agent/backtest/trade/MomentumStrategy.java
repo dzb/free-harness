@@ -141,28 +141,52 @@ public final class MomentumStrategy implements TradingStrategy {
         for (StockScore s : todayRanked) {
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
+            if (shouldEnter(s, snapshot, orders)) {
+                slots--;
+            }
+        }
 
-            // 板块热度补正
-            double sectorBoost = getSectorBoost(s.code(), snapshot);
-            double adjustedScore = s.momentumScore() + sectorBoost;
-            if (adjustedScore < tp.entryGate()) continue;
-            // 极端反转保护: 动量>85 → 趋势已被共识确认, 即将反转
-            if (s.momentumScore() > 85) continue;
-            double price = snapshot.price(s.code());
-            if (price <= 0) continue;
-
-            // 分数梯度仓位: 越强越大
-            EntryMode mode = adjustedScore >= 70 ? EntryMode.FULL
-                : adjustedScore >= 60 ? EntryMode.HALF : EntryMode.QUARTER;
-
-            orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
-                String.format("动量%.0f 择时%.0f",
-                    s.momentumScore(), snapshot.timingScore())));
-            entryMomentum.put(s.code(), s.momentumScore());
-            slots--;
+        // 去弱留强: 满仓时用更强候选替换最弱持仓
+        if (slots <= 0 && !holdings.isEmpty()) {
+            var weakest = holdings.stream()
+                .filter(p -> !exited.contains(p.code()))
+                .min((a, b) -> Double.compare(
+                    findScore(a.code(), todayRanked).map(StockScore::momentumScore).orElse(0.0),
+                    findScore(b.code(), todayRanked).map(StockScore::momentumScore).orElse(0.0)));
+            if (weakest.isPresent()) {
+                double weakScore = findScore(weakest.get().code(), todayRanked)
+                    .map(StockScore::momentumScore).orElse(0.0);
+                for (StockScore s : todayRanked) {
+                    if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
+                    double adjustedScore = s.momentumScore() + getSectorBoost(s.code(), snapshot);
+                    if (adjustedScore < tp.entryGate() || s.momentumScore() > 85) continue;
+                    // 候选比最弱持仓强10分以上 → 去弱留强
+                    if (adjustedScore - weakScore > 10) {
+                        orders.add(new Order.Exit(weakest.get().code(), ExitReason.RANK_DECLINE,
+                            String.format("去弱留强 %.0f→%.0f", weakScore, s.momentumScore())));
+                        exited.add(weakest.get().code());
+                        if (shouldEnter(s, snapshot, orders)) break;
+                    }
+                }
+            }
         }
 
         return orders;
+    }
+
+    /** 入场封装: check price + create order + record momentum。 */
+    private boolean shouldEnter(StockScore s, MarketSnapshot snapshot, List<Order> orders) {
+        double adjustedScore = s.momentumScore() + getSectorBoost(s.code(), snapshot);
+        if (adjustedScore < tp.entryGate()) return false;
+        if (s.momentumScore() > 85) return false;
+        double price = snapshot.price(s.code());
+        if (price <= 0) return false;
+        EntryMode mode = adjustedScore >= 70 ? EntryMode.FULL
+            : adjustedScore >= 60 ? EntryMode.HALF : EntryMode.QUARTER;
+        orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
+            String.format("动量%.0f 择时%.0f", s.momentumScore(), snapshot.timingScore())));
+        entryMomentum.put(s.code(), s.momentumScore());
+        return true;
     }
 
     /** 个股所属板块热度 → 动量补正 [sectorBoostMin, sectorBoostMax]。 */
