@@ -81,8 +81,22 @@ public final class FactorEngine {
                 }
                 // 量价背离: 价涨量缩=衰竭, 价跌量增=吸筹
                 if (bars.size() >= 20) {
-                    double div = volPriceDivergence(bars);
-                    f.put(Factor.VOL_PRICE_DIV, div);
+                    f.put(Factor.VOL_PRICE_DIV, volPriceDivergence(bars));
+                }
+
+                // 艾古理论因子（复用同一批 bars）
+                // 反者道之动: 动量极值→反转概率（需≥120根bars=momentum已算）
+                if (bars.size() >= 120) {
+                    double mom = momentumRaw(bars); // 复用动量原始值
+                    f.put(Factor.REVERSAL, reversalIntensity(mom));
+                }
+                // 庄影吸筹: 缩量收敛后放量突破
+                if (bars.size() >= 60) {
+                    f.put(Factor.ACCUMULATION, accumulationIntensity(bars));
+                }
+                // 路线图阶段: 250日结构分析
+                if (bars.size() >= 250) {
+                    f.put(Factor.ROADMAP, roadmapStage(bars));
                 }
 
                 // 估值: TTM PE（复用 fundLines）
@@ -292,10 +306,7 @@ public final class FactorEngine {
 
     /** 动量强度: 约半年(120根日K)收益, [-30%,+50%] → 0-100。调用前已确认 bars≥120。 */
     private static double momentumIntensity(List<? extends KLineBar> bars) {
-        double now = bars.get(bars.size() - 1).close().doubleValue();
-        double past = bars.get(bars.size() - 120).close().doubleValue();
-        if (past <= 0) return Factor.NEUTRAL;
-        double ret = now / past - 1;
+        double ret = momentumRaw(bars);
         return clamp((ret + 0.3) / (0.5 + 0.3) * 100);
     }
 
@@ -347,6 +358,115 @@ public final class FactorEngine {
         // 背离 = 价变化率 − 量变化率; 同向→0, 反向→非零
         double div = pChg - vChg;
         return clamp(Math.abs(div) * 150);
+    }
+
+    // ═══════════════════════════════════════════════════
+    // 艾古理论因子
+    // ═══════════════════════════════════════════════════
+
+    /** 原始动量(半年收益%), 供 momentumIntensity 和 reversalIntensity 复用。 */
+    private static double momentumRaw(List<? extends KLineBar> bars) {
+        double now = bars.get(bars.size() - 1).close().doubleValue();
+        double past = bars.get(bars.size() - 120).close().doubleValue();
+        if (past <= 0) return 0;
+        return now / past - 1;
+    }
+
+    /** 反者道之动: |动量| 越大, 趋势确认→反转概率越高。0=无反转信号, 100=极值待反转。 */
+    private static double reversalIntensity(double momRaw) {
+        double absMom = Math.abs(momRaw);  // 0% ~ 50%+
+        // 涨幅绝对值越大→越极端→反转概率越高
+        return clamp(absMom / 0.50 * 100);
+    }
+
+    /**
+     * 庄影吸筹: 缩量窄幅整理 → 突然放量突破。
+     * <p>得分 = 振幅收敛分(40) + 量能突破分(40) + 方向分(20).
+     */
+    private static double accumulationIntensity(List<? extends KLineBar> bars) {
+        int n = bars.size();
+        double todayVol = bars.get(n - 1).volume();
+        double todayClose = bars.get(n - 1).close().doubleValue();
+        double yesterdayClose = bars.get(n - 2).close().doubleValue();
+
+        // 振幅收敛: 近5日振幅 / 近20日振幅
+        double range5 = 0, range20 = 0;
+        double hi5 = 0, lo5 = Double.MAX_VALUE, hi20 = 0, lo20 = Double.MAX_VALUE;
+        for (int i = n - 5; i < n; i++) {
+            double h = bars.get(i).high().doubleValue();
+            double l = bars.get(i).low().doubleValue();
+            if (h > hi5) hi5 = h; if (l < lo5) lo5 = l;
+        }
+        for (int i = n - 20; i < n; i++) {
+            double h = bars.get(i).high().doubleValue();
+            double l = bars.get(i).low().doubleValue();
+            if (h > hi20) hi20 = h; if (l < lo20) lo20 = l;
+        }
+        range5 = hi5 > 0 ? (hi5 - lo5) / lo5 : 1;
+        range20 = hi20 > 0 ? (hi20 - lo20) / lo20 : 1;
+        double contraction = range20 > 0 ? 1 - range5 / range20 : 0;
+
+        // 量能突破: 今日量 / 5日均量
+        double volSum5 = 0;
+        for (int i = n - 5; i < n; i++) volSum5 += bars.get(i).volume();
+        double avgVol5 = volSum5 / 5;
+        double volRatio = avgVol5 > 0 ? todayVol / avgVol5 : 1;
+
+        // 方向
+        double dir = yesterdayClose > 0 ? (todayClose - yesterdayClose) / yesterdayClose : 0;
+
+        double score = clamp(contraction * 40)       // 振幅收敛 (0-40)
+                     + clamp((volRatio - 1) * 20)     // 量能突破 (0-40)
+                     + (dir > 0 ? 20 : dir > -0.01 ? 10 : 0);  // 方向 (0-20)
+        return clamp(score);
+    }
+
+    /**
+     * 路线图阶段: 分类股票在庄运作五阶段中的位置。
+     * <p>返回阶段分数: 0=出货/混沌, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
+     */
+    private static double roadmapStage(List<? extends KLineBar> bars) {
+        int n = bars.size();
+        double close = bars.get(n - 1).close().doubleValue();
+        double close60d = bars.get(Math.max(0, n - 60)).close().doubleValue();
+
+        // 250日高低
+        double hi250 = 0, lo250 = Double.MAX_VALUE;
+        for (int i = Math.max(0, n - 250); i < n; i++) {
+            double h = bars.get(i).high().doubleValue();
+            double l = bars.get(i).low().doubleValue();
+            if (h > hi250) hi250 = h; if (l < lo250) lo250 = l;
+        }
+        double range250 = hi250 - lo250;
+        double position = range250 > 0 ? (close - lo250) / range250 : 0.5;
+
+        // 20日 vs 60日均量
+        double vol20 = 0, vol60 = 0;
+        for (int i = n - 20; i < n; i++) vol20 += bars.get(i).volume();
+        for (int i = Math.max(0, n - 60); i < n; i++) vol60 += bars.get(i).volume();
+        vol20 /= 20; vol60 /= Math.min(60, n);
+        double volRatio = vol60 > 0 ? vol20 / vol60 : 1;
+
+        // 60日涨跌
+        double trend60d = close60d > 0 ? (close - close60d) / close60d : 0;
+
+        // 分类
+        if (position > 0.85 && volRatio > 1.2 && trend60d > 0.1) {
+            return 80;  // 主升浪: 高位+放量+上涨
+        }
+        if (position > 0.70 && volRatio > 0.8 && trend60d < 0.05 && trend60d > -0.10) {
+            return 60;  // 洗盘回踩: 中高位+量不萎缩太多+不涨不跌
+        }
+        if (position > 0.30 && volRatio > 1.0 && trend60d > 0.05) {
+            return 40;  // 试盘拉升: 中位+放量+上涨
+        }
+        if (position < 0.30 && volRatio < 0.9) {
+            return 20;  // 吸筹: 低位+缩量
+        }
+        if (position > 0.90 && volRatio > 1.5) {
+            return 0;   // 出货: 极高位+巨量
+        }
+        return 10;  // 混沌/过渡
     }
 
     // ═══════════════════════════════════════════════════

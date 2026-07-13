@@ -39,7 +39,12 @@ public enum Factor {
     // ── 情绪/资金/板块 (momentum/garp 轻+) ──
     SENTIMENT,   // 新闻情绪 强度: 越高越正面
     FLOW,        // 资金流 强度: 越高主力净流入越多 (数据待接通)
-    SECTOR_HEAT; // 板块热度 强度: 越高越热
+    SECTOR_HEAT, // 板块热度 强度: 越高越热
+
+    // ── 艾古理论 (三种哲学均可+) ──
+    REVERSAL,    // 反者道之动: |动量−50| 极值 → 反转概率 强度: 越高越可能反转
+    ACCUMULATION,// 庄影吸筹: 缩量窄幅后放量突破 强度: 越高吸筹信号越强
+    ROADMAP;     // 路线图阶段: 0=出货, 20=吸筹, 40=试盘, 60=洗盘, 80=主升 强度: 越高阶段越有利
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

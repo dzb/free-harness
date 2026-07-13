@@ -144,6 +144,10 @@ public enum StrategyDef {
         w.put(Factor.EPS_GROWTH, 0.0);
         w.put(Factor.REV_GROWTH, 0.0);
         w.put(Factor.FLOW, 0.0);
+        // 艾古理论: 价值=逆向买入, 吸筹+反转信号加分, 主升浪=已贵→减分
+        w.put(Factor.REVERSAL, 0.05);
+        w.put(Factor.ACCUMULATION, 0.10);
+        w.put(Factor.ROADMAP, -0.05);
         return w;
     }
 
@@ -169,6 +173,10 @@ public enum StrategyDef {
         w.put(Factor.STABILITY, 0.0);
         w.put(Factor.CURRENT_RATIO, 0.0);
         w.put(Factor.DEBT, 0.0);
+        // 艾古理论: 动量跟趋势, 反转→减分, 主升→加分, 吸筹中性
+        w.put(Factor.REVERSAL, 0.0);
+        w.put(Factor.ACCUMULATION, 0.0);
+        w.put(Factor.ROADMAP, 0.0);
         return w;
     }
 
@@ -194,6 +202,10 @@ public enum StrategyDef {
         w.put(Factor.FLOW, 0.03);
         w.put(Factor.SECTOR_HEAT, 0.03);
         w.put(Factor.DEBT, -0.02);
+        // 艾古理论: GARP 平衡型, 吸筹+路线图中位确认加分, 反转中性
+        w.put(Factor.REVERSAL, 0.0);
+        w.put(Factor.ACCUMULATION, 0.08);
+        w.put(Factor.ROADMAP, 0.10);
         return w;
     }
 
