@@ -17,11 +17,27 @@ public final class Position {
     private double currentPrice;
     private boolean suspended;
     private double peakScore;                  // 入场时的策略综合分（最高记录）
-    private int addCount;                      // 越跌越买累计次数
+    private int addCount;                      // 加仓累计次数
+    private final double initialShares;        // 初始底仓(监测)股数, 加仓时不变
+    private final double monitoringCost;        // 初始底仓入场均价, 加仓时不变
 
     Position(String code, String name, String strategyId,
              double shares, double avgCost, LocalDate entryDate,
              LocalDate availableDate, double currentPrice) {
+        this(code, name, strategyId, shares, avgCost, entryDate, availableDate, currentPrice, shares, avgCost);
+    }
+
+    Position(String code, String name, String strategyId,
+             double shares, double avgCost, LocalDate entryDate,
+             LocalDate availableDate, double currentPrice,
+             double initialShares) {
+        this(code, name, strategyId, shares, avgCost, entryDate, availableDate, currentPrice, initialShares, avgCost);
+    }
+
+    Position(String code, String name, String strategyId,
+             double shares, double avgCost, LocalDate entryDate,
+             LocalDate availableDate, double currentPrice,
+             double initialShares, double monitoringCost) {
         this.code = code;
         this.name = name;
         this.strategyId = strategyId;
@@ -32,6 +48,8 @@ public final class Position {
         this.currentPrice = currentPrice;
         this.suspended = false;
         this.peakScore = 0;
+        this.initialShares = initialShares > 0 ? initialShares : shares;
+        this.monitoringCost = monitoringCost > 0 ? monitoringCost : avgCost;
     }
 
     /** 每日按市价重估调用 */
@@ -50,6 +68,12 @@ public final class Position {
 
     /** 越跌越买次数。 */
     public int addCount() { return addCount; }
+
+    /** 初始底仓(监测)股数。加仓时不变，用于三档加仓计算。 */
+    public double initialShares() { return initialShares; }
+
+    /** 初始底仓入场均价。加仓时不变，用于三档加仓计算。 */
+    public double monitoringCost() { return monitoringCost; }
 
     // ── 只读访问 ───────────────────────────────
 

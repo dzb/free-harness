@@ -61,7 +61,10 @@ public enum Factor {
     // ── 动量增强 (momentum +) ──
     MOMENTUM_CONFIRMED,// 量价确认动量: MOMENTUM × (1 + (VOLUME-50)/100) 强度: 越高趋势越可靠
     MOMENTUM_ACCEL,    // 动量加速度: 20日动量−60日动量 强度: 越高趋势越加速
-    MOMENTUM_LEADERSHIP;// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
+    MOMENTUM_LEADERSHIP,// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
+
+    // ── 板块 RS 加速度 (value +, 逆向择时) ──
+    SECTOR_RS_ACCEL;   // 板块RS加速度(二阶导): 60→10天RS斜率变化, 越高=板块从冷转暖
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

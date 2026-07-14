@@ -3,6 +3,7 @@ package com.jujin.agent.strategy;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
@@ -45,18 +46,21 @@ public final class FactorEngine {
     private final FundFlowCache fundFlowCache;
     private final NewsCache newsCache;
     private final SectorHeatService sectorHeatService;
+    private final SectorRSService sectorRSService;
 
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FundamentalsCache fundamentalsCache,
                         FundFlowCache fundFlowCache,
                         NewsCache newsCache,
-                        SectorHeatService sectorHeatService) {
+                        SectorHeatService sectorHeatService,
+                        SectorRSService sectorRSService) {
         this.klineStore = klineStore;
         this.fundamentalsCache = fundamentalsCache;
         this.fundFlowCache = fundFlowCache;
         this.newsCache = newsCache;
         this.sectorHeatService = sectorHeatService;
+        this.sectorRSService = sectorRSService;
     }
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
@@ -121,6 +125,12 @@ public final class FactorEngine {
         double heat = sectorHeatService.getStockSectorHeat(stock.code());
         if (heat > 0) {
             f.put(Factor.SECTOR_HEAT, heat * 100);
+        }
+
+        // 板块 RS 加速度 (60→10 天): 价值逆向择时信号
+        double rsAccel = sectorRSService.getStockRSAccel(stock.code(), asOf);
+        if (rsAccel != Factor.NEUTRAL) {
+            f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
         }
 
         // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)

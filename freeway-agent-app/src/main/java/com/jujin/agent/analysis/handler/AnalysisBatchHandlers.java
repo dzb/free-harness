@@ -16,6 +16,7 @@ import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
+import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.FundamentalsCache;
@@ -150,6 +151,7 @@ public final class AnalysisBatchHandlers {
         private final KlineStore klineStore;
         private final FundamentalsCache fundamentalsCache;
         private final SectorHeatService sectorHeatService;
+        private final SectorRSService sectorRSService;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject KlineMarketDataAccess marketData,
@@ -158,7 +160,8 @@ public final class AnalysisBatchHandlers {
                            @Inject FactorEngine factorEngine,
                            @Inject KlineStore klineStore,
                            @Inject FundamentalsCache fundamentalsCache,
-                           @Inject SectorHeatService sectorHeatService) {
+                           @Inject SectorHeatService sectorHeatService,
+                           @Inject SectorRSService sectorRSService) {
             this.engine = engine;
             this.marketData = marketData;
             this.serializer = serializer;
@@ -167,6 +170,7 @@ public final class AnalysisBatchHandlers {
             this.klineStore = klineStore;
             this.fundamentalsCache = fundamentalsCache;
             this.sectorHeatService = sectorHeatService;
+            this.sectorRSService = sectorRSService;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -182,7 +186,10 @@ public final class AnalysisBatchHandlers {
                 int timing1 = intParam(ctx, "timing1", 45);
 
                 var tradingStrategy = switch (strategyId.toLowerCase()) {
-                    case "value", "valuecontrarian" -> new ValueStrategy();
+                    case "value", "valuecontrarian" -> new ValueStrategy(
+                        StrategyParams.defaultsFor("value").trade(),
+                        StrategyParams.defaultsFor("value").timing(),
+                        sectorRSService);
                     case "garp", "growth" -> new GarpStrategy();
                     default -> new MomentumStrategy(timing5, timing3, timing1);
                 };
