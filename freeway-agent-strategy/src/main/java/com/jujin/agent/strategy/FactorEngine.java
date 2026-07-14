@@ -137,9 +137,12 @@ public final class FactorEngine {
             double m60 = momentumRaw60(bars);
             f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.2) / 0.4 * 100));
         }
-        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.SECTOR_HEAT)) {
-            double ld = f.get(Factor.MOMENTUM) * f.get(Factor.SECTOR_HEAT) / 50;
-            f.put(Factor.MOMENTUM_LEADERSHIP, clamp(ld));
+        // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
+        if (bars != null && bars.size() >= 20) {
+            double stockChg = momentumRaw20(bars);  // 个股近20日收益
+            double sectorChg = sectorHeatService.getStockSectorHeat(stock.code()); // 板块涨跌
+            double leadership = stockChg - sectorChg;
+            f.put(Factor.MOMENTUM_LEADERSHIP, clamp((leadership + 0.15) / 0.30 * 100));
         }
 
         return StockFactors.of(f);
