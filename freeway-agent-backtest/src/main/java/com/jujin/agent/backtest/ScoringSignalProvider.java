@@ -4,6 +4,7 @@ import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.StockFactors;
 import com.jujin.agent.strategy.Factor;
+import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.backtest.trade.TradingStrategy;
@@ -38,6 +39,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     private final FactorEngine factorEngine;
     private final KlineStore klineStore;
     private final FundamentalsCache fundamentalsCache;
+    private final SectorHeatService sectorHeatService;
 
     /** 评分刷新间隔（交易日），可配置。动量 5天/价值 20天/GARP 10天 */
     private int scoreRefreshInterval = 5;
@@ -49,12 +51,14 @@ public final class ScoringSignalProvider implements SignalProvider {
     public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
                                   FactorEngine factorEngine,
                                   KlineStore klineStore,
-                                  FundamentalsCache fundamentalsCache) {
+                                  FundamentalsCache fundamentalsCache,
+                                  SectorHeatService sectorHeatService) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
         this.fundamentalsCache = fundamentalsCache;
+        this.sectorHeatService = sectorHeatService;
     }
 
     public ScoringSignalProvider withRefreshInterval(int days) {
@@ -65,7 +69,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
     public ScoringSignalProvider freshCopy() {
         return new ScoringSignalProvider(strategy, stockInfoIndex,
-            factorEngine, klineStore, fundamentalsCache);
+            factorEngine, klineStore, fundamentalsCache, sectorHeatService);
     }
 
     /** 返回关联的策略定义。 */
@@ -109,8 +113,10 @@ public final class ScoringSignalProvider implements SignalProvider {
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;
-                // 跳过 ST/*ST/退市（当前名称即最新状态，ST 股基本面不可靠）
+                // 跳过 ST/*ST/退市
                 if (UniverseFilter.isStStock(identity.name())) continue;
+                // 流动性门槛: 日均成交额 <1000万 → 无法实盘交易
+                if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
                 // 价值型：基本面质量闸门（利润崩塌 / ROE 为负的低质"假便宜"股）
                 if (def == StrategyDef.VALUE && !qualityGateOk(code, asOf)) continue;
                 var sid = identity;
@@ -135,10 +141,14 @@ public final class ScoringSignalProvider implements SignalProvider {
                 double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
                 var ss = new StockScore(code, identity.name(),
                     "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap);
-                scored.add(new AbstractMap.SimpleImmutableEntry<>(ss, custom));
+                scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
             } catch (Exception e) { /* skip */ }
         }
 
+        // 跨行业标准化: 同行业内的PE/PB才有可比性
+        if (def == StrategyDef.VALUE) {
+            applyIndustryNormalization(scored);
+        }
         scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
 
         if (LOG.isInfoEnabled() && !scored.isEmpty()) {
@@ -227,6 +237,33 @@ public final class ScoringSignalProvider implements SignalProvider {
         Object v = o.get(k);
         if (v == null) return 0;
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
+    }
+
+    /** 价值型: 行业内PE/PB标准化 — 银行5x和芯片50x不可直接比较。 */
+    private void applyIndustryNormalization(ArrayList<Map.Entry<StockScore, Double>> scored) {
+        // 按概念标签分组, 计算每组中位数
+        Map<String, List<Double>> tagScores = new HashMap<>();
+        for (var e : scored) {
+            var tags = sectorHeatService.getConceptTags(e.getKey().code());
+            if (tags.isEmpty()) continue;
+            String primary = tags.get(0); // 第一个概念标签作为主行业
+            tagScores.computeIfAbsent(primary, k -> new ArrayList<>()).add(e.getValue());
+        }
+        // 组内标准化: 偏离中位数超过15%的部分打折
+        for (var e : scored) {
+            var tags = sectorHeatService.getConceptTags(e.getKey().code());
+            if (tags.isEmpty()) continue;
+            var values = tagScores.get(tags.get(0));
+            if (values == null || values.size() < 5) continue;
+            values.sort(Double::compareTo);
+            double median = values.get(values.size() / 2);
+            if (median <= 0) continue;
+            double deviation = (e.getValue() - median) / median;
+            if (deviation > 0.15) {
+                // 偏离行业中位数15%以上的高估值 → 打折
+                e.setValue(e.getValue() * (1 - (deviation - 0.15) * 0.5));
+            }
+        }
     }
 
     private static double mean(StockFactors f, Factor... fs) {

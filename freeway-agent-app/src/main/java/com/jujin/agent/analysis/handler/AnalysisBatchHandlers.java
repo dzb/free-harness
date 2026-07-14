@@ -3,6 +3,7 @@ package com.jujin.agent.analysis.handler;
 import com.jujin.agent.strategy.BatchDiagnosisService;
 import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.RecommendationService;
+import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.agent.backtest.BacktestEngine;
@@ -148,6 +149,7 @@ public final class AnalysisBatchHandlers {
         private final FactorEngine factorEngine;
         private final KlineStore klineStore;
         private final FundamentalsCache fundamentalsCache;
+        private final SectorHeatService sectorHeatService;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject KlineMarketDataAccess marketData,
@@ -155,7 +157,8 @@ public final class AnalysisBatchHandlers {
                            @Inject StockInfoIndex stockInfoIndex,
                            @Inject FactorEngine factorEngine,
                            @Inject KlineStore klineStore,
-                           @Inject FundamentalsCache fundamentalsCache) {
+                           @Inject FundamentalsCache fundamentalsCache,
+                           @Inject SectorHeatService sectorHeatService) {
             this.engine = engine;
             this.marketData = marketData;
             this.serializer = serializer;
@@ -163,6 +166,7 @@ public final class AnalysisBatchHandlers {
             this.factorEngine = factorEngine;
             this.klineStore = klineStore;
             this.fundamentalsCache = fundamentalsCache;
+            this.sectorHeatService = sectorHeatService;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -193,7 +197,7 @@ public final class AnalysisBatchHandlers {
                     def.benchmarkCode());  // 每种策略用自己的基准
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-                    factorEngine, klineStore, fundamentalsCache);
+                    factorEngine, klineStore, fundamentalsCache, sectorHeatService);
                 boolean contrarian = "value".equals(strategyId);
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,

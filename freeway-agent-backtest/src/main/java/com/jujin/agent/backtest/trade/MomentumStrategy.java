@@ -181,8 +181,9 @@ public final class MomentumStrategy implements TradingStrategy {
         if (s.momentumScore() > 85) return false;
         double price = snapshot.price(s.code());
         if (price <= 0) return false;
-        EntryMode mode = adjustedScore >= 70 ? EntryMode.FULL
-            : adjustedScore >= 60 ? EntryMode.HALF : EntryMode.QUARTER;
+        // 连续仓位: 信号越强仓位越大 (80+全仓, 65+半仓, 其余1/4仓)
+        EntryMode mode = adjustedScore >= 80 ? EntryMode.FULL
+            : adjustedScore >= 65 ? EntryMode.HALF : EntryMode.QUARTER;
         orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
             String.format("动量%.0f 择时%.0f", s.momentumScore(), snapshot.timingScore())));
         entryMomentum.put(s.code(), s.momentumScore());
