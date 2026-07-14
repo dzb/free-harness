@@ -127,10 +127,13 @@ public final class FactorEngine {
             f.put(Factor.SECTOR_HEAT, heat * 100);
         }
 
-        // 板块 RS 加速度 (60→10 天): 价值逆向择时信号
-        double rsAccel = sectorRSService.getStockRSAccel(stock.code(), asOf);
-        if (rsAccel != Factor.NEUTRAL) {
-            f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
+        // 板块 RS 加速度 (60→10 天): 价值逆向择时信号。静默失败，务必不阻塞选股管线。
+        try {
+            double rsAccel = sectorRSService.getStockRSAccel(stock.code(), asOf);
+            if (rsAccel != Factor.NEUTRAL) {
+                f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
+            }
+        } catch (Exception ignored) {
         }
 
         // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)

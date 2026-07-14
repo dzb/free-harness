@@ -271,7 +271,7 @@ public final class SectorRSService {
         return new DailyChangeData(allSectors, tradingDays, dailyChanges);
     }
 
-    /** 懒加载 Kline 推导的概念板块日回报时间序列（全量预计算一次）。 */
+    /** 懒加载 Kline 推导的概念板块日回报时间序列（增量扩展，避免回测重复计算）。 */
     private void ensureIndustryReturnCache(LocalDate from, LocalDate to) {
         if (industryReturnCache != null && klineCacheFrom != null
             && !from.isBefore(klineCacheFrom) && !to.isAfter(klineCacheTo)) {
@@ -282,6 +282,15 @@ public final class SectorRSService {
                 && !from.isBefore(klineCacheFrom) && !to.isAfter(klineCacheTo)) {
                 return;
             }
+
+            // 已有缓存 → 只扩展新时间段，不必全量重算
+            if (industryReturnCache != null && !industryReturnCache.isEmpty()
+                    && klineCacheFrom != null && klineCacheTo != null
+                    && !from.isBefore(klineCacheFrom)) {
+                extendIndustryReturnCache(to);
+                return;
+            }
+
             LOG.info("SectorRSService: pre-computing sector returns from K-lines [{}, {}]", from, to);
             long t0 = System.currentTimeMillis();
             ensureStockMaps();
@@ -305,7 +314,7 @@ public final class SectorRSService {
                 return;
             }
 
-            // 取最多 20 只成分股/组，仅保留 5≤组≤1000 的组
+            // 取最多 20 只成分股/组，仅保留 5≤组≤500 的组
             int totalStocksToQuery = 0;
             Map<String, List<String>> sampled = new LinkedHashMap<>();
             for (var e : groups.entrySet()) {
@@ -319,49 +328,107 @@ public final class SectorRSService {
             LOG.info("SectorRSService: {} groups, {} stocks to query",
                 sampled.size(), totalStocksToQuery);
 
-            // 查询 K-line，逐组聚合日回报
-            Map<String, NavigableMap<LocalDate, List<Double>>> raw = new LinkedHashMap<>();
-            for (var e : sampled.entrySet()) {
-                String group = e.getKey();
-                for (String code : e.getValue()) {
-                    try {
-                        var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, from, to);
-                        if (bars == null || bars.size() < 2) continue;
-                        for (int i = 1; i < bars.size(); i++) {
-                            double prev = bars.get(i - 1).close().doubleValue();
-                            double cur = bars.get(i).close().doubleValue();
-                            if (prev > 0) {
-                                double ret = (cur - prev) / prev;
-                                LocalDate d = bars.get(i).date();
-                                raw.computeIfAbsent(group, k -> new TreeMap<>())
-                                    .computeIfAbsent(d, k -> new ArrayList<>()).add(ret);
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-            }
-
-            // 取每日均值
-            Map<String, NavigableMap<LocalDate, Double>> result = new LinkedHashMap<>();
-            for (var e : raw.entrySet()) {
-                var avgReturns = new TreeMap<LocalDate, Double>();
-                for (var de : e.getValue().entrySet()) {
-                    double avg = de.getValue().stream()
-                        .mapToDouble(Double::doubleValue).average().orElse(0);
-                    avgReturns.put(de.getKey(), avg);
-                }
-                if (avgReturns.size() >= MIN_DAYS) {
-                    result.put(e.getKey(), avgReturns);
-                }
-            }
-
-            industryReturnCache = result.isEmpty() ? Map.of() : result;
+            industryReturnCache = computeGroupReturns(sampled, from, to);
             klineCacheFrom = from;
             klineCacheTo = to;
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("SectorRSService: K-line pre-compute done: {} groups, {}ms",
-                result.size(), elapsed);
+                industryReturnCache.size(), elapsed);
         }
+    }
+
+    /** 增量扩展：已有缓存时，只计算新时间段并合并。 */
+    private void extendIndustryReturnCache(LocalDate to) {
+        if (!to.isAfter(klineCacheTo)) return;
+        LocalDate extendFrom = klineCacheTo.plusDays(1);
+        LOG.info("SectorRSService: extending cache [{}, {}]", extendFrom, to);
+        long t0 = System.currentTimeMillis();
+
+        // 从已有缓存中提取采样组
+        var sampled = new LinkedHashMap<String, List<String>>();
+        for (var e : industryReturnCache.entrySet()) {
+            // 组名 → 需要从 stockConceptCache 反查（只在首次计算时记录采样）
+        }
+        // 简化：从 stockConceptCache 重建采样（缓存中存股票列表更高效，但这里直接重查）
+        // 限制每组的采样规模以保持扩展快速
+        var newData = computeGroupReturns(sampledFromConceptCache(20), extendFrom, to);
+        if (newData.isEmpty()) {
+            klineCacheTo = to; // 即使无新数据也更新边界（避免反复尝试）
+            return;
+        }
+
+        // 合并新数据到已有缓存
+        for (var e : newData.entrySet()) {
+            var existing = industryReturnCache.get(e.getKey());
+            if (existing != null) {
+                existing.putAll(e.getValue());
+            } else {
+                industryReturnCache.put(e.getKey(), e.getValue());
+            }
+        }
+        klineCacheTo = to;
+        long elapsed = System.currentTimeMillis() - t0;
+        LOG.info("SectorRSService: cache extension done: +{} days, {}ms",
+            java.time.temporal.ChronoUnit.DAYS.between(extendFrom, to), elapsed);
+    }
+
+    /** 从概念标签缓存中采样成分股。 */
+    private Map<String, List<String>> sampledFromConceptCache(int maxPerGroup) {
+        var sampled = new LinkedHashMap<String, List<String>>();
+        if (stockConceptCache == null || stockConceptCache.isEmpty()) return sampled;
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        for (var e : stockConceptCache.entrySet()) {
+            for (String tag : e.getValue()) {
+                if (tag != null && !tag.isBlank())
+                    groups.computeIfAbsent(tag, k -> new ArrayList<>()).add(e.getKey());
+            }
+        }
+        for (var e : groups.entrySet()) {
+            if (e.getValue().size() < 5 || e.getValue().size() > 500) continue;
+            Collections.sort(e.getValue());
+            sampled.put(e.getKey(), e.getValue().size() > maxPerGroup
+                ? new ArrayList<>(e.getValue().subList(0, maxPerGroup)) : new ArrayList<>(e.getValue()));
+        }
+        return sampled;
+    }
+
+    /** 对采样组查询 K-line，计算组内每日平均回报。 */
+    private Map<String, NavigableMap<LocalDate, Double>> computeGroupReturns(
+            Map<String, List<String>> sampled, LocalDate from, LocalDate to) {
+        Map<String, NavigableMap<LocalDate, List<Double>>> raw = new LinkedHashMap<>();
+        for (var e : sampled.entrySet()) {
+            String group = e.getKey();
+            for (String code : e.getValue()) {
+                try {
+                    var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, from, to);
+                    if (bars == null || bars.size() < 2) continue;
+                    for (int i = 1; i < bars.size(); i++) {
+                        double prev = bars.get(i - 1).close().doubleValue();
+                        double cur = bars.get(i).close().doubleValue();
+                        if (prev > 0) {
+                            double ret = (cur - prev) / prev;
+                            LocalDate d = bars.get(i).date();
+                            raw.computeIfAbsent(group, k -> new TreeMap<>())
+                                .computeIfAbsent(d, k -> new ArrayList<>()).add(ret);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        // 取每日均值
+        Map<String, NavigableMap<LocalDate, Double>> result = new LinkedHashMap<>();
+        for (var e : raw.entrySet()) {
+            var avgReturns = new TreeMap<LocalDate, Double>();
+            for (var de : e.getValue().entrySet()) {
+                double avg = de.getValue().stream()
+                    .mapToDouble(Double::doubleValue).average().orElse(0);
+                avgReturns.put(de.getKey(), avg);
+            }
+            if (avgReturns.size() >= MIN_DAYS) {
+                result.put(e.getKey(), avgReturns);
+            }
+        }
+        return result;
     }
 
     // ═══════════════════════════════════════════════════════════════════

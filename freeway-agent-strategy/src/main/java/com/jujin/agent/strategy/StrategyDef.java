@@ -178,10 +178,10 @@ public enum StrategyDef {
         w.put(Factor.GROSS_MARGIN, 0.02);
         // 动量增强
         w.put(Factor.MOMENTUM_CONFIRMED, 0.08);  // 量价确认
-        w.put(Factor.MOMENTUM_ACCEL, 0.05);      // 个股趋势加速度
+        w.put(Factor.MOMENTUM_ACCEL, 0.0);       // (无用-加速度检测拐点,动量要延续性)
         w.put(Factor.MOMENTUM_LEADERSHIP, 0.08); // 去弱留强: 个股超额
         w.put(Factor.SECTOR_EARNINGS, 0.10);     // 站在光里: 行业景气
-        w.put(Factor.SECTOR_RS_ACCEL, 0.10);     // 板块RS加速度: 站上行业风口
+        w.put(Factor.SECTOR_RS_ACCEL, 0.0);      // (无用-动量不关心板块拐点)
         w.put(Factor.PE, 0.0);
         w.put(Factor.PB, 0.0);
         w.put(Factor.PS, 0.0);
