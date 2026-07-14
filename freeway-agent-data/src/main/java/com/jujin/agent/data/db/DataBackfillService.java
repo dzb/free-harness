@@ -41,6 +41,8 @@ public final class DataBackfillService {
     private static final Logger LOG = LoggerFactory.getLogger(DataBackfillService.class);
 
     private static final long API_DELAY_MS = 200;
+    /** 因子引擎需要至少 120 根日 K（用于 MOMENTUM/PRICE52W）。 */
+    private static final int MIN_DAILY_BARS_FOR_FACTORS = 120;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
 
     private final StockInfoIndex stockInfoIndex;
@@ -177,6 +179,9 @@ public final class DataBackfillService {
         if (phases != null && !phases.isEmpty() && !phases.contains(phaseName)) return;
 
         var phase = progress.phases.computeIfAbsent(phaseName, k -> new PhaseProgress());
+        // 总是更新 total 为当前宇宙大小，避免因进度文件残留旧 total 导致显示偏差
+        phase.total = allCodes.size();
+
         if (sinceDate != null) {
             // 重置已完成阶段，让 runner 用 sinceDate 检查每只股的覆盖范围
             if (!"pending".equals(phase.status)) {
@@ -186,8 +191,17 @@ public final class DataBackfillService {
                 LOG.info("Phase [{}] reset to pending (sinceDate={})", phaseName, sinceDate);
             }
         } else if (!"pending".equals(phase.status)) {
-            LOG.info("Phase [{}] already done/skipped (status={}), skipping", phaseName, phase.status);
-            return;
+            // 已完成但 completed < total → 说明上次运行不完整，自动重做
+            if (phase.completed < phase.total) {
+                LOG.info("Phase [{}] was incomplete ({}/{}), re-running", phaseName, phase.completed, phase.total);
+                phase.status = "pending";
+                phase.completed = 0;
+                phase.errors.clear();
+            } else {
+                LOG.info("Phase [{}] already done/skipped (status={}, {}/{}), skipping",
+                    phaseName, phase.status, phase.completed, phase.total);
+                return;
+            }
         }
         runPhase(progress, phaseName, phase, allCodes, runner, label);
     }
@@ -246,8 +260,11 @@ public final class DataBackfillService {
         var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
         if (sinceDate != null) {
             var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))
-                && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+            var count = klineStore.recordCount(code, Market.CN, KlineStore.Period.DAILY);
+            // 检查新鲜度 + K线深度（因子引擎需要 ≥120 根且覆盖到 sinceDate）
+            boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
+            boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
+            if (fresh && deep && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
@@ -328,7 +345,21 @@ public final class DataBackfillService {
     private void backfillFundamentals(String code) throws Exception {
         if (sinceDate != null) {
             var earliest = fundamentalsCache.earliestDate(code);
-            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+            // 检查基本面深度：需要覆盖到 sinceDate 且至少有 2 年数据（YoY 增长需同比2期）
+            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) {
+                var lines = fundamentalsCache.queryHistory(code, LocalDate.now(), 90, 16);
+                if (lines.size() >= 2) {
+                    var years = new java.util.HashSet<String>();
+                    for (String line : lines) {
+                        try {
+                            var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                            String ds = obj.getString("reportDate");
+                            if (ds != null && ds.length() >= 4) years.add(ds.substring(0, 4));
+                        } catch (Exception ignored) {}
+                    }
+                    if (years.size() >= 2) return; // 有足够深度
+                }
+            }
         } else {
             if (!fundamentalsCache.query(code, LocalDate.now()).isBlank()) return;
         }

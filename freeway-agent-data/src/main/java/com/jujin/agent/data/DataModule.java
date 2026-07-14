@@ -5,6 +5,7 @@ import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.DataReadinessChecker;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
@@ -71,6 +72,7 @@ public final class DataModule implements ModuleEx {
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
+        b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
         b.bind(com.jujin.agent.data.MarketStockListService.class).to(com.jujin.agent.data.MarketStockListService.class);
         b.bind(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class).to(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class);
 
@@ -158,6 +160,9 @@ public final class DataModule implements ModuleEx {
         r.add(Route.post("/api/data/backfill", DataHandlers.BackfillStart.class));
         r.add(Route.get("/api/data/backfill/progress", DataHandlers.BackfillStatus.class));
         r.add(Route.delete("/api/data/backfill", DataHandlers.BackfillStop.class));
+
+        // Data Readiness
+        r.add(Route.get("/api/data/readiness", DataHandlers.ReadinessStatus.class));
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
