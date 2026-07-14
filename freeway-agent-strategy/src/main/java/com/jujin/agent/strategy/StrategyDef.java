@@ -135,8 +135,8 @@ public enum StrategyDef {
         w.put(Factor.STABILITY, 0.05);
         w.put(Factor.CURRENT_RATIO, 0.03);
         w.put(Factor.DEBT, -0.03);
-        w.put(Factor.MOMENTUM, -0.08);
-        w.put(Factor.PRICE52W, -0.08);
+        w.put(Factor.MOMENTUM, -0.04);    // 折半:价值逆向不用完全反趋势,允许轻度上涨
+        w.put(Factor.PRICE52W, -0.04);   // 折半:高位股也可入选(只要基本面够硬)
         w.put(Factor.VOLUME, 0.0);
         w.put(Factor.VOL_PRICE_DIV, 0.05);
         w.put(Factor.SENTIMENT, -0.03);
@@ -152,8 +152,8 @@ public enum StrategyDef {
         w.put(Factor.REVENUE_SCALE, 0.02);
         w.put(Factor.ASSET_SCALE, 0.02);
         // 好公司六维: TRUE_PROFIT(交互印证) + CASH_QUALITY + 杠杆惩罚
-        w.put(Factor.TRUE_PROFIT, 0.15);       // min(CASH_QUALITY, ROE)
-        w.put(Factor.CASH_QUALITY, 0.05);
+        w.put(Factor.TRUE_PROFIT, 0.20);       // min(CASH_QUALITY, ROE) — 提高:盈利质量是最重要的价值锚
+        w.put(Factor.CASH_QUALITY, 0.08);
         w.put(Factor.EQUITY_MULTIPLIER, -0.10); // 高杠杆=线性惩罚
         w.put(Factor.SECTOR_EARNINGS, 0.03);
         w.put(Factor.SECTOR_RS_ACCEL, 0.08);   // 板块RS加速度: 从冷转暖→加分

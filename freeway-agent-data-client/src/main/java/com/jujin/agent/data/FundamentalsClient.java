@@ -146,7 +146,7 @@ public final class FundamentalsClient {
         String url = DATACENTER_URL + "?reportName=" + reportName
             + "&columns=ALL"
             + "&filter=(" + filterField + "=%22" + URLEncoder.encode(apiCode, StandardCharsets.UTF_8) + "%22)"
-            + "&pageNumber=1&pageSize=4"
+            + "&pageNumber=1&pageSize=8"
             + (market == Market.CN ? "&source=HSF10&client=PC" : "&sortColumns=REPORT_DATE&sortTypes=-1&source=WEB&client=WEB");
 
         var req = HttpRequest.newBuilder().uri(URI.create(url))
