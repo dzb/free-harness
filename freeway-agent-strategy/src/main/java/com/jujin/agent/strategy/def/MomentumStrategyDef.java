@@ -27,27 +27,26 @@ public final class MomentumStrategyDef {
     /**
      * 因子权重 — 趋势跟随哲学:
      * <ul>
-     *   <li>趋势强度(52%): 价格动量+量价确认+52周位置
-     *   <li>板块风口(30%): 站在最热的板块里
-     *   <li>情绪+资金(30%): 众人拾柴火焰高
-     *   <li>小市值偏好(8%): 弹性大
+     *   <li>板块风口(35%): 站在光里 — 热板块+领涨股=动量核心
+     *   <li>趋势强度(44%): 价格趋势确认 — 方向对+量确认
+     *   <li>情绪+资金(15%): 众人拾柴 — 低权重辅助验证
      * </ul>
      */
     public static Map<Factor, Double> factorWeights() {
         var w = new EnumMap<Factor, Double>(Factor.class);
-        // 核心: 趋势强度 — 中长期趋势比日频信号稳定 (56%)
-        w.put(Factor.MOMENTUM, 0.24);
-        w.put(Factor.PRICE52W, 0.14);
-        w.put(Factor.MOMENTUM_CONFIRMED, 0.14);  // 量价双确认,比单维动量可靠
+        // 板块风口: 站在光里 (35%) — 动量最不该错过的alpha来源
+        w.put(Factor.SECTOR_HEAT, 0.15);
+        w.put(Factor.MOMENTUM_LEADERSHIP, 0.12);
+        w.put(Factor.SECTOR_EARNINGS, 0.08);
+        // 核心: 趋势强度 (44%)
+        w.put(Factor.MOMENTUM, 0.20);
+        w.put(Factor.PRICE52W, 0.12);
+        w.put(Factor.MOMENTUM_CONFIRMED, 0.12);
         w.put(Factor.MOMENTUM_ACCEL, 0.0);       // 加速度=导数,放大噪音,弃用
-        // 板块: 站在风口 (24%)
-        w.put(Factor.SECTOR_HEAT, 0.10);
-        w.put(Factor.MOMENTUM_LEADERSHIP, 0.10);
-        w.put(Factor.SECTOR_EARNINGS, 0.04);
-        // 情绪+资金: 日频信号折半降噪 (15%)
-        w.put(Factor.SENTIMENT, 0.06);           // 日频新闻情绪,易漂移
-        w.put(Factor.FLOW, 0.05);                // 日频资金流方向,易漂移
-        w.put(Factor.VOLUME, 0.04);              // 单日量比,噪音大
+        // 情绪+资金: 辅助验证 (15%)
+        w.put(Factor.SENTIMENT, 0.06);
+        w.put(Factor.FLOW, 0.05);
+        w.put(Factor.VOLUME, 0.04);
         // 量价背离(负相关:背离=风险) (5%)
         w.put(Factor.VOL_PRICE_DIV, -0.05);
         // 不参与 — 去掉小市值偏好,让趋势本身说话
