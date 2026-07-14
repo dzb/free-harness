@@ -44,19 +44,20 @@ public record StrategyParams(
     // 三风格默认参数 (数值镜像自 InvestStyleProfile.RiskProfile 与三策略 hardcode)
     // ═══════════════════════════════════════════════════════════════
 
-    /** 动量: 无固定期限 / +25%止盈 / 动量分<30信号反转 / 凯利仓位 / 板块热度 / 排名坠落>200。单票上限30%。 */
+    /** 动量: 高门槛+少交易,降低噪音敏感度。单票上限30%。 */
     public static StrategyParams momentum() {
         return new StrategyParams(
             "momentum",
-            new double[]{0.28, 0.20, 0.32, 0.20},   // 现状 StrategyDef.MOMENTUM 权重
-            FactorParams.builder().scoreRefreshInterval(5).build(),
+            new double[]{0.28, 0.20, 0.32, 0.20},
+            FactorParams.builder().scoreRefreshInterval(10).build(),  // 5→10:评分频率减半,减少噪音交易
             TradeParams.builder("momentum")
                 .topN(5).singleMaxPct(30).cashBufferPct(5)
                 .firstEntryRatio(0.5).scaleStep(0.5).rebalanceCalendar(false)
                 .forceFill(false)
                 .stopLoss(0.10).takeProfit(0.25)
                 .signalFloor(30).rankFloor(200)
-                .entryGate(50).kellyFilter(0.05).sectorBoost(-3, 5)
+                .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)  // 50→58:只进强趋势
+                .minHolding(5)  // 最短持5天,避免当日进出
                 .build(),
             TimingPolicy.directional()
         );

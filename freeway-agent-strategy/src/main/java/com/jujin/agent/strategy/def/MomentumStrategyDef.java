@@ -35,24 +35,24 @@ public final class MomentumStrategyDef {
      */
     public static Map<Factor, Double> factorWeights() {
         var w = new EnumMap<Factor, Double>(Factor.class);
-        // 核心: 趋势强度 (52%)
-        w.put(Factor.MOMENTUM, 0.20);
-        w.put(Factor.PRICE52W, 0.16);
-        w.put(Factor.MOMENTUM_CONFIRMED, 0.10);
-        w.put(Factor.MOMENTUM_ACCEL, 0.06);
-        // 板块: 站在风口 (30%)
-        w.put(Factor.SECTOR_HEAT, 0.12);
+        // 核心: 趋势强度 — 中长期趋势比日频信号稳定 (56%)
+        w.put(Factor.MOMENTUM, 0.24);
+        w.put(Factor.PRICE52W, 0.14);
+        w.put(Factor.MOMENTUM_CONFIRMED, 0.14);  // 量价双确认,比单维动量可靠
+        w.put(Factor.MOMENTUM_ACCEL, 0.0);       // 加速度=导数,放大噪音,弃用
+        // 板块: 站在风口 (24%)
+        w.put(Factor.SECTOR_HEAT, 0.10);
         w.put(Factor.MOMENTUM_LEADERSHIP, 0.10);
-        w.put(Factor.SECTOR_EARNINGS, 0.08);
-        // 情绪+资金: 众人拾柴 (30%)
-        w.put(Factor.SENTIMENT, 0.12);
-        w.put(Factor.FLOW, 0.10);
-        w.put(Factor.VOLUME, 0.08);
-        // 小市值偏好: 弹性大 (8%)
-        w.put(Factor.REVENUE_SCALE, -0.05);
-        w.put(Factor.ASSET_SCALE, -0.03);
+        w.put(Factor.SECTOR_EARNINGS, 0.04);
+        // 情绪+资金: 日频信号折半降噪 (15%)
+        w.put(Factor.SENTIMENT, 0.06);           // 日频新闻情绪,易漂移
+        w.put(Factor.FLOW, 0.05);                // 日频资金流方向,易漂移
+        w.put(Factor.VOLUME, 0.04);              // 单日量比,噪音大
         // 量价背离(负相关:背离=风险) (5%)
         w.put(Factor.VOL_PRICE_DIV, -0.05);
+        // 不参与 — 去掉小市值偏好,让趋势本身说话
+        w.put(Factor.REVENUE_SCALE, 0.0);
+        w.put(Factor.ASSET_SCALE, 0.0);
         // 不参与
         w.put(Factor.PE, 0.0);
         w.put(Factor.PB, 0.0);

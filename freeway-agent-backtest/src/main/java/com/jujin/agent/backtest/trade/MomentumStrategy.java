@@ -97,6 +97,10 @@ public final class MomentumStrategy implements TradingStrategy {
             }
         } else {
             for (Position pos : holdings) {
+                // 最短持有期: 未满5天不评估出场,降低噪音交易
+                if (tp.minHolding() > 0 && pos.holdingDays(date) < tp.minHolding()) {
+                    continue;
+                }
                 double ret = pos.returnPct();
                 int rank = findRank(pos.code(), todayRanked);
                 var score = findScore(pos.code(), todayRanked);

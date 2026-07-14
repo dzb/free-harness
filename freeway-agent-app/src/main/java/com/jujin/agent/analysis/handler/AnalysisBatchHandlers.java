@@ -181,17 +181,15 @@ public final class AnalysisBatchHandlers {
                 String endStr = queryParam(ctx, "end", LocalDate.now().toString());
                 double capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
 
-                int timing5 = intParam(ctx, "timing5", 75);
-                int timing3 = intParam(ctx, "timing3", 60);
-                int timing1 = intParam(ctx, "timing1", 45);
-
                 var tradingStrategy = switch (strategyId.toLowerCase()) {
                     case "value", "valuecontrarian" -> new ValueStrategy(
                         StrategyParams.defaultsFor("value").trade(),
                         StrategyParams.defaultsFor("value").timing(),
                         sectorRSService);
                     case "garp", "growth" -> new GarpStrategy();
-                    default -> new MomentumStrategy(timing5, timing3, timing1);
+                    default -> new MomentumStrategy(
+                        StrategyParams.momentum().trade(),
+                        StrategyParams.momentum().timing());
                 };
 
                 var def = tradingStrategy.definition();
