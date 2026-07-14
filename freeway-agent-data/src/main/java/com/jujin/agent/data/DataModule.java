@@ -88,6 +88,7 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorCollector.class).to(SectorCollector.class);
         b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
         b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
+        b.bind(SectorRSService.class).to(SectorRSService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
@@ -190,7 +191,7 @@ public final class DataModule implements ModuleEx {
                         LOG.debug("Sector warm-up skipped: {}", e.getMessage());
                     }
                     // Fallback: Derive sector data from component stock prices (no push2 dependency)
-                    if (sectorCount == 0) {
+                    if (sectorCount < 50) {
                         try {
                             int d = c.get(SectorDerivedService.class).deriveAndStore();
                             if (d > 0) LOG.info("Warm-up derived {} sector entries from stock prices", d);

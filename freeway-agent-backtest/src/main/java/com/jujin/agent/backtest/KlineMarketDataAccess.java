@@ -26,8 +26,9 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     // 回测生命周期缓存: date → snapshot (实例级，轻量)
     private final Map<LocalDate, MarketSnapshot> snapshotCache = new HashMap<>();
 
-    /** 基准指数的 K 线缓存（进程级共享）。 */
-    private static volatile List<KLineBar> benchmarkBars;
+    /** 基准指数的 K 线缓存（实例级，随 snapshot 日期刷新）。 */
+    private List<KLineBar> benchmarkBars;
+    private LocalDate benchmarkBarsDate;
 
     @Inject
     public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
@@ -42,14 +43,11 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         var cached = snapshotCache.get(date);
         if (cached != null) return cached;
 
-        // 不预加载全量价格 — 5000+ 只股票每只读文件太重。
-        // 只填基准涨跌和空壳 prices map，具体价格在 closingPrice() 中按需加载。
+        // 预加载候选池股票价格（策略通常从TopN中选股，1000只覆盖合理宽度）
         double benchChange = benchmarkChange(date, market);
-
-        // 只预加载自选股/常交易标的的价格（100 只左右，作为候选池）
         var prices = new HashMap<String, Double>();
         var suspensions = new HashMap<String, Boolean>();
-        var topCodes = stockInfoIndex.allCnCodes().stream().limit(200).toList();
+        var topCodes = stockInfoIndex.allCnCodes().stream().limit(1000).toList();
         for (String code : topCodes) {
             double price = getCachedClosePrice(code, market, date);
             if (price > 0) {
@@ -68,7 +66,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         Map<String, Double> sectorHeat = loadSectorHeat(date);
 
         var snapshot = new MarketSnapshot(date, market, prices,
-            sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, this);
+            sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, this,
+            sectorHeatService::getConceptTags);
         snapshotCache.put(date, snapshot);
         return snapshot;
     }
@@ -143,10 +142,8 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return (today > 0 && yesterday > 0) ? (today - yesterday) / yesterday : 0;
     }
 
-    /** 加载板块热度映射（惰性，缓存首次结果）。 */
-    private static volatile Map<String, Double> cachedSectorHeat;
+    /** 加载板块热度映射（实例级缓存，每次 snapshot 调用时刷新）。 */
     private Map<String, Double> loadSectorHeat(LocalDate date) {
-        if (cachedSectorHeat != null) return cachedSectorHeat;
         try {
             var heatMap = sectorHeatService.getHeatMap();
             @SuppressWarnings("unchecked")
@@ -157,7 +154,6 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
                     result.put((String) s.get("name"),
                         ((Number) s.getOrDefault("changePct", 0.0)).doubleValue());
                 }
-                cachedSectorHeat = result;
                 return result;
             }
         } catch (Exception e) { /* 忽略，返回空 */ }
@@ -184,11 +180,12 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return max60 > 0 ? (max60 - today) / max60 : 0;
     }
 
-    /** 截取基准 K 线到指定日期（惰性加载，进程级缓存）。 */
+    /** 截取基准 K 线到指定日期（实例级缓存，按日期重新加载）。 */
     private List<KLineBar> loadBenchmarkBars(LocalDate date, Market market) {
-        if (benchmarkBars == null) {
+        if (benchmarkBars == null || !date.equals(benchmarkBarsDate)) {
             benchmarkBars = klineStore.query("000905", market, KlineStore.Period.DAILY,
-                date.minusDays(365), date.plusDays(10));
+                date.minusDays(400), date.plusDays(10));
+            benchmarkBarsDate = date;
         }
         if (benchmarkBars == null || benchmarkBars.isEmpty()) return List.of();
         var slice = new ArrayList<KLineBar>();

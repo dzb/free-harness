@@ -9,6 +9,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,6 +75,15 @@ public final class Observer {
         String tradeText = ctx.<String>getAs(KEY.TRADER_PLAN);
         if (tradeText != null && !tradeText.isBlank()) input.append("\n=== 交易方案 ===\n").append(tradeText).append("\n");
 
+        // 注入量化因子数据 — 从行情和技术指标推导艾古五法的数值
+        String factorData = ctx.<String>getAs(KEY.AIGU_FACTOR_DATA);
+        if (factorData == null || factorData.isBlank()) {
+            factorData = buildFactorSnapshot(ctx);
+        }
+        if (factorData != null && !factorData.isBlank()) {
+            input.append("\n=== 艾古量化因子(数值) ===\n").append(factorData).append("\n");
+        }
+
         JsonObject r = null;
         try { r = deepLlm.chatStructured(aiguPrompt(market), input.toString()); }
         catch (Exception e) { LOG.error("Observer failed for {}: {}", code, e.getMessage(), e); }
@@ -113,6 +123,59 @@ public final class Observer {
         String advice = ctx.<String>getAs(KEY.OBSERVER_ADVICE);
         if (advice != null && !advice.isBlank()) sb.append("给 PM 的艾古忠告: ").append(advice).append("\n");
         return sb.toString();
+    }
+
+    /** 从上下文推导艾古量化因子快照 — 用行情数据算出反者道之动/庄影/路线图的数值。 */
+    private static String buildFactorSnapshot(FlowContext ctx) {
+        try {
+            var bars = ctx.<List<com.jujin.agent.data.KLineBar>>getAs("bars");
+            var ts   = ctx.<com.jujin.agent.data.indicator.TechnicalSummary>getAs("technical_summary");
+            if (ts == null && bars == null) return null;
+            var sb = new StringBuilder();
+
+            // 量价背离: 价格 vs 成交量趋势
+            if (bars != null && bars.size() >= 20) {
+                int n = bars.size();
+                double pNow = bars.get(n-1).close().doubleValue();
+                double p20  = bars.get(n-20).close().doubleValue();
+                double pChg = p20 > 0 ? (pNow-p20)/p20*100 : 0;
+                long vol5 = 0, vol20 = 0;
+                for (int i=n-5; i<n; i++) vol5 += bars.get(i).volume();
+                for (int i=n-20; i<n; i++) vol20 += bars.get(i).volume();
+                double vRatio = vol20 > 0 ? (vol5/5.0)/(vol20/20.0) : 1;
+                sb.append(String.format("量价背离: 20日涨%.1f%% | 量比%.1fx | ", pChg, vRatio));
+                if (pChg > 5 && vRatio < 0.8) sb.append("⚠价涨量缩=衰竭\n");
+                else if (pChg < -5 && vRatio > 1.2) sb.append("⚡价跌量增=吸筹\n");
+                else sb.append("价量同向\n");
+            }
+
+            // 反者道之动: 52周位置 (≈250日)
+            if (ts != null && ts.high52w() != null) {
+                double close  = ts.latestClose().doubleValue();
+                double hi52   = ts.high52w().doubleValue();
+                double lo52   = ts.low52w().doubleValue();
+                double pos52w = hi52 > lo52 ? (close-lo52)/(hi52-lo52)*100 : 50;
+                sb.append(String.format("反者道之动: 52周位置%.0f%% | ", pos52w));
+                if (pos52w > 85) sb.append("⚠高位-趋势确认→警惕反转\n");
+                else if (pos52w < 15) sb.append("⚡低位-绝望中见底\n");
+                else sb.append("中性区间\n");
+            }
+
+            // 路线图阶段: 52周+60日联合判断
+            if (ts != null) {
+                double close  = ts.latestClose().doubleValue();
+                double hi60   = ts.high60d().doubleValue();
+                double lo60   = ts.low60d().doubleValue();
+                double chg60  = hi60 > lo60 ? (close-lo60)/(hi60-lo60)*100 : 50;
+                double pos52w = ts.high52w() != null && ts.high52w().doubleValue() > ts.low52w().doubleValue()
+                    ? (close-ts.low52w().doubleValue())/(ts.high52w().doubleValue()-ts.low52w().doubleValue())*100 : 50;
+                sb.append(String.format("路线图: 60日%.0f%% 52周%.0f%% | ", chg60, pos52w));
+                if (pos52w < 30 && chg60 < 40) sb.append("可能吸筹/洗盘\n");
+                else if (pos52w > 70 && chg60 > 60) sb.append("可能主升/出货\n");
+                else sb.append("震荡过渡\n");
+            }
+            return sb.toString();
+        } catch (Exception e) { return null; }
     }
 
     private static String aiguPrompt(Market m) {

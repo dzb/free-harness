@@ -269,18 +269,11 @@ public final class DataBackfillService {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
-        // 先试 Mootdx (TCP), 失败时用 Baidu (HTTP) 兜底
-        boolean done = false;
-        try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.DAILY, 800);
-            if (bars != null && !bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
-                done = true;
-            }
-        } catch (Exception e) {
-            LOG.debug("Mootdx failed for {}, trying Baidu: {}", code, e.getMessage());
-        }
-        if (!done) {
+        // 走 DataFeed 的适配器优先级链 + 健康感知路由
+        // MootdxKLineAdapter(TCP) → SinaKLineAdapter(HTTP) → DbKLineAdapter(缓存)
+        var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN);
+        if (items.isEmpty()) {
+            // 全部适配器失败, Baidu HTTP 兜底
             var bars = baiduKLineClient.fetch(code);
             if (bars != null && !bars.isEmpty())
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
@@ -296,15 +289,8 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
-        try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.WEEKLY, 400);
-            if (bars != null && !bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.WEEKLY);
-                return;
-            }
-        } catch (Exception ignored) {}
-        // Baidu only supports daily kline, so weekly/monthly from daily
-        derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
+        var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN);
+        if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
     }
 
     private void backfillKLineMonthly(String code) throws Exception {
@@ -316,14 +302,8 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
         }
-        try {
-            var bars = mootdxClient.kline(code, MootdxClient.Period.MONTHLY, 200);
-            if (bars != null && !bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.MONTHLY);
-                return;
-            }
-        } catch (Exception ignored) {}
-        derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
+        var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN);
+        if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
 
     /** 从日线派生周线/月线（Baidu 只支持日线时的兜底）。 */
@@ -380,10 +360,7 @@ public final class DataBackfillService {
     }
 
     private void backfillFundFlow(String code) throws Exception {
-        if (sinceDate != null) {
-            var earliest = fundFlowCache.earliestDate(code);
-            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
-        }
+        // 资金流是每日快照，不跳过——每次采集都是当天的增量
         dataFeed.collect(DataTopic.FUND_FLOW, code, Market.CN);
     }
 

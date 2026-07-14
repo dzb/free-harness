@@ -6,3 +6,8 @@ logs/
 .soloncode/
 target/
 .DS_Store
+
+# frontend build artifacts (committed in remote, but generated locally)
+freeway-agent-web/dist/
+freeway-agent-web/node_modules/
+freeway-agent-web/.vite/

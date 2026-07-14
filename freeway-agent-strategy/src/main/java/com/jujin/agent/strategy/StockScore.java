@@ -19,7 +19,8 @@ public record StockScore(
         double valueScore,
         double momentumScore,
         double garpScore,
-        double valuationScore
+        double valuationScore,
+        double roadmapStage   // 路线图阶段 0-80
 ) {
     /** 按策略名获取对应的综合分。 */
     public double compositeFor(String strategy) {
@@ -44,6 +45,7 @@ public record StockScore(
         m.put("momentumScore", momentumScore);
         m.put("garpScore", garpScore);
         m.put("valuationScore", valuationScore);
+        m.put("roadmapStage", roadmapStage);
         return m;
     }
 }

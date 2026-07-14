@@ -3,6 +3,7 @@ package com.jujin.agent.strategy;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
@@ -45,18 +46,21 @@ public final class FactorEngine {
     private final FundFlowCache fundFlowCache;
     private final NewsCache newsCache;
     private final SectorHeatService sectorHeatService;
+    private final SectorRSService sectorRSService;
 
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FundamentalsCache fundamentalsCache,
                         FundFlowCache fundFlowCache,
                         NewsCache newsCache,
-                        SectorHeatService sectorHeatService) {
+                        SectorHeatService sectorHeatService,
+                        SectorRSService sectorRSService) {
         this.klineStore = klineStore;
         this.fundamentalsCache = fundamentalsCache;
         this.fundFlowCache = fundFlowCache;
         this.newsCache = newsCache;
         this.sectorHeatService = sectorHeatService;
+        this.sectorRSService = sectorRSService;
     }
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
@@ -81,8 +85,22 @@ public final class FactorEngine {
                 }
                 // 量价背离: 价涨量缩=衰竭, 价跌量增=吸筹
                 if (bars.size() >= 20) {
-                    double div = volPriceDivergence(bars);
-                    f.put(Factor.VOL_PRICE_DIV, div);
+                    f.put(Factor.VOL_PRICE_DIV, volPriceDivergence(bars));
+                }
+
+                // 艾古理论因子（复用同一批 bars）
+                // 反者道之动: 动量极值→反转概率（需≥120根bars=momentum已算）
+                if (bars.size() >= 120) {
+                    double mom = momentumRaw(bars); // 复用动量原始值
+                    f.put(Factor.REVERSAL, reversalIntensity(mom));
+                }
+                // 庄影吸筹: 缩量收敛后放量突破
+                if (bars.size() >= 60) {
+                    f.put(Factor.ACCUMULATION, accumulationIntensity(bars));
+                }
+                // 路线图阶段: 250日结构分析
+                if (bars.size() >= 250) {
+                    f.put(Factor.ROADMAP, roadmapStage(bars));
                 }
 
                 // 估值: TTM PE（复用 fundLines）
@@ -107,6 +125,37 @@ public final class FactorEngine {
         double heat = sectorHeatService.getStockSectorHeat(stock.code());
         if (heat > 0) {
             f.put(Factor.SECTOR_HEAT, heat * 100);
+        }
+
+        // 板块 RS 加速度 (60→10 天): 价值逆向择时信号。静默失败，务必不阻塞选股管线。
+        try {
+            double rsAccel = sectorRSService.getStockRSAccel(stock.code(), asOf);
+            if (rsAccel != Factor.NEUTRAL) {
+                f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
+            }
+        } catch (Exception ignored) {
+        }
+
+        // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
+        if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
+            f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
+        }
+        // 动量增强: 量价确认 + 加速度 + 板块领导力
+        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.VOLUME)) {
+            double confirmed = f.get(Factor.MOMENTUM) * (1 + (f.get(Factor.VOLUME) - 50) / 100);
+            f.put(Factor.MOMENTUM_CONFIRMED, clamp(confirmed));
+        }
+        if (bars != null && bars.size() >= 120) {
+            double m20 = momentumRaw20(bars);
+            double m60 = momentumRaw60(bars);
+            f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.2) / 0.4 * 100));
+        }
+        // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
+        if (bars != null && bars.size() >= 20) {
+            double stockChg = momentumRaw20(bars);  // 个股近20日收益
+            double sectorChg = sectorHeatService.getStockSectorHeat(stock.code()); // 板块涨跌
+            double leadership = stockChg - sectorChg;
+            f.put(Factor.MOMENTUM_LEADERSHIP, clamp((leadership + 0.15) / 0.30 * 100));
         }
 
         return StockFactors.of(f);
@@ -163,6 +212,59 @@ public final class FactorEngine {
 
         // 稳定性: ROE 序列
         computeStability(sorted, f);
+
+        // 规模因子 + 深度质量因子（12字段补全后新增）
+        if (latest != null) {
+            if (latest.revenue != null && latest.revenue > 0) {
+                f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
+            }
+            if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
+                    && latest.netProfit != null && latest.netProfit > 0) {
+                double shares = latest.netProfit / latest.eps;
+                double derivedEquity = shares * latest.bps;
+                f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
+            }
+            // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
+            String latestJson = sorted.get(sorted.size() - 1).getValue();
+            computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
+        }
+    }
+
+    /** 现金质量 / 资产周转率 / 权益乘数 / ROA（依赖 balance sheet + cash flow）。 */
+    private void computeDeepQuality(String json, Double revenue, Double netProfit,
+                                     Double eps, Map<Factor, Double> f) {
+        try {
+            var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
+            // 总资产 / 归母权益（优先 API 直接值，无则用 bps 推导）
+            Double ta = dbl(o, "totalAssets");
+            Double te = dbl(o, "totalEquity");
+            // 每股经营现金流
+            Double ocfs = dbl(o, "opCashFlowPerShare");
+
+            // ROA = netProfit / totalAssets
+            if (ta != null && ta > 0 && netProfit != null && netProfit > 0) {
+                double roa = netProfit / ta * 100; // %
+                f.put(Factor.ROA, pctIntensity(roa, 20));
+            }
+            // Asset turnover = revenue / totalAssets
+            if (ta != null && ta > 0 && revenue != null && revenue > 0) {
+                double turnover = revenue / ta;
+                f.put(Factor.ASSET_TURNOVER, clamp(turnover / 3.0 * 100));
+            }
+            // Equity multiplier = totalAssets / totalEquity  (higher = more leverage)
+            if (ta != null && ta > 0 && te != null && te > 0) {
+                double em = ta / te;
+                f.put(Factor.EQUITY_MULTIPLIER, clamp((em - 1) / 9.0 * 100));
+            }
+            // Cash quality = opCashFlowPerShare / eps
+            if (ocfs != null && eps != null && eps > 0) {
+                double cq = ocfs / eps;
+                f.put(Factor.CASH_QUALITY, clamp(cq * 100));
+            }
+            // 行业盈利增速: 个股 netProfitYoy 作代理 (后续升级按概念标签聚合)
+            Double npy = dbl(o, "netProfitYoy");
+            if (npy != null) f.put(Factor.SECTOR_EARNINGS, pctIntensity(Math.max(npy, 0), 50));
+        } catch (Exception ignored) {}
     }
 
     // ═══════════════════════════════════════════════════
@@ -292,10 +394,7 @@ public final class FactorEngine {
 
     /** 动量强度: 约半年(120根日K)收益, [-30%,+50%] → 0-100。调用前已确认 bars≥120。 */
     private static double momentumIntensity(List<? extends KLineBar> bars) {
-        double now = bars.get(bars.size() - 1).close().doubleValue();
-        double past = bars.get(bars.size() - 120).close().doubleValue();
-        if (past <= 0) return Factor.NEUTRAL;
-        double ret = now / past - 1;
+        double ret = momentumRaw(bars);
         return clamp((ret + 0.3) / (0.5 + 0.3) * 100);
     }
 
@@ -350,6 +449,131 @@ public final class FactorEngine {
     }
 
     // ═══════════════════════════════════════════════════
+    // 艾古理论因子
+    // ═══════════════════════════════════════════════════
+
+    /** 原始动量(约半年收益%)。 */
+    private static double momentumRaw(List<? extends KLineBar> bars) {
+        double now = bars.get(bars.size() - 1).close().doubleValue();
+        double past = bars.get(bars.size() - 120).close().doubleValue();
+        if (past <= 0) return 0;
+        return now / past - 1;
+    }
+
+    /** 20日动量(短期趋势)。 */
+    private static double momentumRaw20(List<? extends KLineBar> bars) {
+        int n = bars.size();
+        double now = bars.get(n - 1).close().doubleValue();
+        double past = bars.get(Math.max(0, n - 20)).close().doubleValue();
+        return past > 0 ? now / past - 1 : 0;
+    }
+
+    /** 60日动量(中期趋势)。 */
+    private static double momentumRaw60(List<? extends KLineBar> bars) {
+        int n = bars.size();
+        double now = bars.get(n - 1).close().doubleValue();
+        double past = bars.get(Math.max(0, n - 60)).close().doubleValue();
+        return past > 0 ? now / past - 1 : 0;
+    }
+
+    /** 反者道之动: |动量| 越大, 趋势确认→反转概率越高。0=无反转信号, 100=极值待反转。 */
+    private static double reversalIntensity(double momRaw) {
+        double absMom = Math.abs(momRaw);  // 0% ~ 50%+
+        // 涨幅绝对值越大→越极端→反转概率越高
+        return clamp(absMom / 0.50 * 100);
+    }
+
+    /**
+     * 庄影吸筹: 缩量窄幅整理 → 突然放量突破。
+     * <p>得分 = 振幅收敛分(40) + 量能突破分(40) + 方向分(20).
+     */
+    private static double accumulationIntensity(List<? extends KLineBar> bars) {
+        int n = bars.size();
+        double todayVol = bars.get(n - 1).volume();
+        double todayClose = bars.get(n - 1).close().doubleValue();
+        double yesterdayClose = bars.get(n - 2).close().doubleValue();
+
+        // 振幅收敛: 近5日振幅 / 近20日振幅
+        double range5 = 0, range20 = 0;
+        double hi5 = 0, lo5 = Double.MAX_VALUE, hi20 = 0, lo20 = Double.MAX_VALUE;
+        for (int i = n - 5; i < n; i++) {
+            double h = bars.get(i).high().doubleValue();
+            double l = bars.get(i).low().doubleValue();
+            if (h > hi5) hi5 = h; if (l < lo5) lo5 = l;
+        }
+        for (int i = n - 20; i < n; i++) {
+            double h = bars.get(i).high().doubleValue();
+            double l = bars.get(i).low().doubleValue();
+            if (h > hi20) hi20 = h; if (l < lo20) lo20 = l;
+        }
+        range5 = hi5 > 0 ? (hi5 - lo5) / lo5 : 1;
+        range20 = hi20 > 0 ? (hi20 - lo20) / lo20 : 1;
+        double contraction = range20 > 0 ? 1 - range5 / range20 : 0;
+
+        // 量能突破: 今日量 / 5日均量
+        double volSum5 = 0;
+        for (int i = n - 5; i < n; i++) volSum5 += bars.get(i).volume();
+        double avgVol5 = volSum5 / 5;
+        double volRatio = avgVol5 > 0 ? todayVol / avgVol5 : 1;
+
+        // 方向
+        double dir = yesterdayClose > 0 ? (todayClose - yesterdayClose) / yesterdayClose : 0;
+
+        double score = clamp(contraction * 40)       // 振幅收敛 (0-40)
+                     + clamp((volRatio - 1) * 20)     // 量能突破 (0-40)
+                     + (dir > 0 ? 20 : dir > -0.01 ? 10 : 0);  // 方向 (0-20)
+        return clamp(score);
+    }
+
+    /**
+     * 路线图阶段: 分类股票在庄运作五阶段中的位置。
+     * <p>返回阶段分数: 0=出货/混沌, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
+     */
+    private static double roadmapStage(List<? extends KLineBar> bars) {
+        int n = bars.size();
+        double close = bars.get(n - 1).close().doubleValue();
+        double close60d = bars.get(Math.max(0, n - 60)).close().doubleValue();
+
+        // 250日高低
+        double hi250 = 0, lo250 = Double.MAX_VALUE;
+        for (int i = Math.max(0, n - 250); i < n; i++) {
+            double h = bars.get(i).high().doubleValue();
+            double l = bars.get(i).low().doubleValue();
+            if (h > hi250) hi250 = h; if (l < lo250) lo250 = l;
+        }
+        double range250 = hi250 - lo250;
+        double position = range250 > 0 ? (close - lo250) / range250 : 0.5;
+
+        // 20日 vs 60日均量
+        double vol20 = 0, vol60 = 0;
+        for (int i = n - 20; i < n; i++) vol20 += bars.get(i).volume();
+        for (int i = Math.max(0, n - 60); i < n; i++) vol60 += bars.get(i).volume();
+        vol20 /= 20; vol60 /= Math.min(60, n);
+        double volRatio = vol60 > 0 ? vol20 / vol60 : 1;
+
+        // 60日涨跌
+        double trend60d = close60d > 0 ? (close - close60d) / close60d : 0;
+
+        // 分类
+        if (position > 0.85 && volRatio > 1.2 && trend60d > 0.1) {
+            return 80;  // 主升浪: 高位+放量+上涨
+        }
+        if (position > 0.70 && volRatio > 0.8 && trend60d < 0.05 && trend60d > -0.10) {
+            return 60;  // 洗盘回踩: 中高位+量不萎缩太多+不涨不跌
+        }
+        if (position > 0.30 && volRatio > 1.0 && trend60d > 0.05) {
+            return 40;  // 试盘拉升: 中位+放量+上涨
+        }
+        if (position < 0.30 && volRatio < 0.9) {
+            return 20;  // 吸筹: 低位+缩量
+        }
+        if (position > 0.90 && volRatio > 1.5) {
+            return 0;   // 出货: 极高位+巨量
+        }
+        return 10;  // 混沌/过渡
+    }
+
+    // ═══════════════════════════════════════════════════
     // 基础工具
     // ═══════════════════════════════════════════════════
 
@@ -360,11 +584,21 @@ public final class FactorEngine {
     private static Fund parseFund(String json) {
         try {
             var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(json);
-            return new Fund(
-                dbl(o, "roe"), dbl(o, "eps"), dbl(o, "bps"),
-                dbl(o, "grossMargin"), dbl(o, "netMargin"),
-                dbl(o, "debtRatio"), dbl(o, "currentRatio"),
-                dbl(o, "revenue"), dbl(o, "netProfit"));
+            Double roe = dbl(o, "roe");
+            Double eps = dbl(o, "eps");
+            Double bps = dbl(o, "bps");
+            Double grossMargin = dbl(o, "grossMargin");
+            Double netMargin = dbl(o, "netMargin");
+            Double debtRatio = dbl(o, "debtRatio");
+            Double currentRatio = dbl(o, "currentRatio");
+            Double revenue = dbl(o, "revenue");
+            Double netProfit = dbl(o, "netProfit");
+
+            // 旧回填数据缺 bps/grossMargin/netMargin/debtRatio/currentRatio。
+            // 不加推导 — 缺失=中性50，引入推导噪声比中性更危险。
+
+            return new Fund(roe, eps, bps, grossMargin, netMargin,
+                debtRatio, currentRatio, revenue, netProfit);
         } catch (Exception e) { return null; }
     }
 
@@ -372,6 +606,13 @@ public final class FactorEngine {
         Object v = o.get(k);
         if (v == null) return null;
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return null; }
+    }
+
+    /** 规模强度: log10 归一化, [10M=0, 1T=100]。 */
+    private static double scaleIntensity(double amount) {
+        // 10M=7, 100M=8, 1B=9, 10B=10, 100B=11, 1T=12
+        double log10 = Math.log10(Math.max(amount, 1e7));
+        return clamp((log10 - 7) / 5 * 100);
     }
 
     private static double clamp(double v) {

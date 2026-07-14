@@ -21,6 +21,9 @@ public final class FundFlowClient {
         "https://push2.eastmoney.com/api/qt/stock/fflow/daykline/get";
     private static final String NORTHBOUND_API =
         "https://push2.eastmoney.com/api/qt/kamt.kline/get";
+    // 新浪资金流: push2 CDN封锁备份 — 返回主力净流入/流出/占比/强度
+    private static final String SINA_FLOW_API =
+        "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_zjlrqs";
 
     private final HttpGateway http;
 
@@ -45,21 +48,59 @@ public final class FundFlowClient {
     /**
      * Fetch fund flow data for a CN stock code (e.g. "600519").
      */
-    public FundFlowData fetch(String code) throws IOException, InterruptedException {
-        String secid = secid(code);
-        // Use fflow/kline/get endpoint (push2.eastmoney.com/api/qt/stock/get is geo-blocked)
-        String url = FUND_FLOW_API + "?secid=" + secid +
-            "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57&lmt=1";
+    public FundFlowData fetch(String code) {
+        try {
+            String secid = secid(code);
+            String url = FUND_FLOW_API + "?secid=" + secid +
+                "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57&lmt=1";
+            var req = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(8))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://quote.eastmoney.com/")
+                .GET().build();
+            var resp = http.send(req);
+            if (resp.statusCode() == 200) {
+                var data = parseFundFlow(code, resp.body());
+                if (data != null) return data;
+            }
+        } catch (Exception ignored) {}
+        // push2 CDN 封锁 → 新浪备用
+        return fetchSina(code);
+    }
 
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(Duration.ofSeconds(8))
-            .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://quote.eastmoney.com/")
-            .GET().build();
-        var resp = http.send(req);   // gateway 内部重试传输失败
-        if (resp.statusCode() == 200) return parseFundFlow(code, resp.body());
-        return null;
+    /** 新浪资金流 API: push2 CDN 封锁时的备份。 */
+    private FundFlowData fetchSina(String code) {
+        try {
+            String prefix = code.startsWith("6") || code.startsWith("9") ? "sh" : "sz";
+            String url = SINA_FLOW_API + "?daima=" + prefix + code;
+            var req = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(8))
+                .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
+                .GET().build();
+            var resp = http.send(req);
+            if (resp.statusCode() != 200) return null;
+            return parseSinaFlow(code, resp.body());
+        } catch (Exception e) {
+            return null; // 新浪也挂了, 无数据
+        }
+    }
+
+    private FundFlowData parseSinaFlow(String code, String body) {
+        // 新浪返回 JSON 数组, 第一条最新
+        try {
+            var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(body);
+            if (arr == null || arr.size() == 0) return null;
+            var obj = arr.getObject(0);
+            if (obj == null) return null;
+            // r0_net: 主力净流入(元)
+            String r0 = obj.getString("r0_net");
+            BigDecimal mainFlow = r0 != null ? new BigDecimal(r0).divide(new BigDecimal("100000000"), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+            String direction = mainFlow.compareTo(BigDecimal.ZERO) > 0 ? "主力流入"
+                : mainFlow.compareTo(BigDecimal.ZERO) < 0 ? "主力流出" : "无明显信号";
+            return new FundFlowData(code, null, null, mainFlow, direction, null, null, null, null);
+        } catch (Exception e) { return null; }
     }
 
     private FundFlowData parseFundFlow(String code, String body) {

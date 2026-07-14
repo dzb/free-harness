@@ -39,6 +39,57 @@ public record DailyRecord(
         m.put("positionValue", Math.round(positionValue / b * 10000) / 10000.0);
         m.put("fees", Math.round(fees / b * 100000) / 100000.0);
         m.put("positionCount", positions.size());
+        if (!orders.isEmpty()) {
+            m.put("orders", orders.stream().map(this::orderToJson).toList());
+        }
+        if (!positions.isEmpty()) {
+            m.put("positions", positions.stream().map(this::posToJson).toList());
+        }
+        return m;
+    }
+
+    private Map<String, Object> orderToJson(Order o) {
+        var m = new LinkedHashMap<String, Object>();
+        switch (o) {
+            case Order.Enter e -> {
+                m.put("type", "ENTER");
+                m.put("code", e.code());
+                m.put("name", e.name());
+                // 从持仓中取实际执行股数（策略订单 shares 可能为 0，由 PM 计算）
+                double actualShares = positions.stream()
+                    .filter(p -> p.code().equals(e.code()))
+                    .findFirst().map(Position::shares).orElse(e.shares());
+                m.put("shares", Math.round(actualShares));
+                m.put("price", Math.round(e.price() * 100) / 100.0);
+                m.put("reason", e.reason());
+            }
+            case Order.Exit x -> {
+                m.put("type", "EXIT");
+                m.put("code", x.code());
+                m.put("reason", x.reason().name());
+                m.put("detail", x.detail());
+            }
+            case Order.Adjust a -> {
+                m.put("type", "ADJUST");
+                m.put("code", a.code());
+                m.put("delta", Math.round(a.deltaRatio() * 100) / 100.0);
+                m.put("direction", a.type().name());
+                m.put("reason", a.reason());
+            }
+            default -> {}
+        }
+        return m;
+    }
+
+    private Map<String, Object> posToJson(Position p) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", p.code());
+        m.put("name", p.name());
+        m.put("shares", Math.round(p.shares()));
+        m.put("avgCost", Math.round(p.avgCost() * 100) / 100.0);
+        m.put("currentPrice", Math.round(p.currentPrice() * 100) / 100.0);
+        m.put("returnPct", Math.round(p.returnPct() * 10000) / 10000.0);
+        m.put("days", p.holdingDays(date));
         return m;
     }
 }

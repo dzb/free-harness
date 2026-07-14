@@ -50,6 +50,11 @@ public final class FundamentalsCache extends JsonlCacheBase {
               .append(",\"netMargin\":").append(ind.netMargin() != null ? ind.netMargin() : 0)
               .append(",\"debtRatio\":").append(ind.debtRatio() != null ? ind.debtRatio() : 0)
               .append(",\"currentRatio\":").append(ind.currentRatio() != null ? ind.currentRatio() : 0)
+              .append(",\"revenueYoy\":").append(ind.revenueYoy() != null ? ind.revenueYoy() : 0)
+              .append(",\"netProfitYoy\":").append(ind.netProfitYoy() != null ? ind.netProfitYoy() : 0)
+              .append(",\"opCashFlowPerShare\":").append(ind.opCashFlowPerShare() != null ? ind.opCashFlowPerShare() : 0)
+              .append(",\"totalAssets\":").append(ind.totalAssets() != null ? DataUtils.escapeJson(ind.totalAssets().toString()) : "0")
+              .append(",\"totalEquity\":").append(ind.totalEquity() != null ? DataUtils.escapeJson(ind.totalEquity().toString()) : "0")
               .append("}\n");
         }
         appendAsync(file(code), sb.toString());

@@ -64,6 +64,8 @@ public final class MomentumStrategy implements TradingStrategy {
 
     /** 旧式择时计算(阈值被 setThresholds 覆盖时启用)。 */
     private boolean _legacyTiming = false;
+    /** 记录入场时的动量分, 用于趋势衰减出场判断。 */
+    private final Map<String, Double> entryMomentum = new HashMap<>();
     private int timingTargetCount(double timingScore) {
         if (timingScore >= _t5) return 5;
         if (timingScore >= _t3) return 3;
@@ -95,6 +97,10 @@ public final class MomentumStrategy implements TradingStrategy {
             }
         } else {
             for (Position pos : holdings) {
+                // 最短持有期: 未满5天不评估出场,降低噪音交易
+                if (tp.minHolding() > 0 && pos.holdingDays(date) < tp.minHolding()) {
+                    continue;
+                }
                 double ret = pos.returnPct();
                 int rank = findRank(pos.code(), todayRanked);
                 var score = findScore(pos.code(), todayRanked);
@@ -119,6 +125,14 @@ public final class MomentumStrategy implements TradingStrategy {
                     orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
                         "排名坠落 " + rank));
                 }
+                // 5. 趋势衰减: 动量比入场时下降>30 → 趋势破了
+                else if (score.isPresent()) {
+                    double entry = entryMomentum.getOrDefault(pos.code(), 0.0);
+                    if (entry > 0 && entry - score.get().momentumScore() > 30) {
+                        orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                            String.format("趋势衰减 入场%.0f→当前%.0f", entry, score.get().momentumScore())));
+                    }
+                }
             }
         }
 
@@ -131,36 +145,59 @@ public final class MomentumStrategy implements TradingStrategy {
         for (StockScore s : todayRanked) {
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
+            if (shouldEnter(s, snapshot, orders)) {
+                slots--;
+            }
+        }
 
-            // 板块热度补正
-            double sectorBoost = getSectorBoost(s.code(), snapshot);
-            double adjustedScore = s.momentumScore() + sectorBoost;
-            if (adjustedScore < tp.entryGate()) continue;
-            double price = snapshot.price(s.code());
-            if (price <= 0) continue;
-
-            // 分数梯度仓位: 越强越大
-            EntryMode mode = adjustedScore >= 70 ? EntryMode.FULL
-                : adjustedScore >= 60 ? EntryMode.HALF : EntryMode.QUARTER;
-
-            orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
-                String.format("动量%.0f 择时%.0f",
-                    s.momentumScore(), snapshot.timingScore())));
-            slots--;
+        // 去弱留强: 满仓时用更强候选替换最弱持仓
+        if (slots <= 0 && !holdings.isEmpty()) {
+            var weakest = holdings.stream()
+                .filter(p -> !exited.contains(p.code()))
+                .min((a, b) -> Double.compare(
+                    findScore(a.code(), todayRanked).map(StockScore::momentumScore).orElse(0.0),
+                    findScore(b.code(), todayRanked).map(StockScore::momentumScore).orElse(0.0)));
+            if (weakest.isPresent()) {
+                double weakScore = findScore(weakest.get().code(), todayRanked)
+                    .map(StockScore::momentumScore).orElse(0.0);
+                for (StockScore s : todayRanked) {
+                    if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
+                    double adjustedScore = s.momentumScore() + getSectorBoost(s.code(), snapshot);
+                    if (adjustedScore < tp.entryGate() || s.momentumScore() > 85) continue;
+                    // 候选比最弱持仓强10分以上 → 去弱留强
+                    if (adjustedScore - weakScore > 10) {
+                        orders.add(new Order.Exit(weakest.get().code(), ExitReason.RANK_DECLINE,
+                            String.format("去弱留强 %.0f→%.0f", weakScore, s.momentumScore())));
+                        exited.add(weakest.get().code());
+                        if (shouldEnter(s, snapshot, orders)) break;
+                    }
+                }
+            }
         }
 
         return orders;
     }
 
-    /** 行业轮动: 板块平均热度 → 动量补正 [sectorBoostMin, sectorBoostMax]。 */
+    /** 入场封装: check price + create order + record momentum。 */
+    private boolean shouldEnter(StockScore s, MarketSnapshot snapshot, List<Order> orders) {
+        double adjustedScore = s.momentumScore() + getSectorBoost(s.code(), snapshot);
+        if (adjustedScore < tp.entryGate()) return false;
+        if (s.momentumScore() > 85) return false;
+        double price = snapshot.price(s.code());
+        if (price <= 0) return false;
+        // 连续仓位: 信号越强仓位越大 (80+全仓, 65+半仓, 其余1/4仓)
+        EntryMode mode = adjustedScore >= 80 ? EntryMode.FULL
+            : adjustedScore >= 65 ? EntryMode.HALF : EntryMode.QUARTER;
+        orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
+            String.format("动量%.0f 择时%.0f", s.momentumScore(), snapshot.timingScore())));
+        entryMomentum.put(s.code(), s.momentumScore());
+        return true;
+    }
+
+    /** 个股所属板块热度 → 动量补正 [sectorBoostMin, sectorBoostMax]。 */
     private double getSectorBoost(String code, MarketSnapshot snapshot) {
-        var heat = snapshot.sectorHeat();
-        if (heat == null || heat.isEmpty()) return 0;
-        double sum = 0; int count = 0;
-        for (double v : heat.values()) { sum += v; count++; }
-        if (count == 0) return 0;
-        double avg = sum / count;
-        return Math.max(tp.sectorBoostMin(), Math.min(tp.sectorBoostMax(), avg * 50));
+        double stockHeat = snapshot.sectorHeatFor(code);
+        return Math.max(tp.sectorBoostMin(), Math.min(tp.sectorBoostMax(), stockHeat * 50));
     }
 
     // ═══════════════════════════════════════════════════════════════

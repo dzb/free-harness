@@ -65,6 +65,10 @@ public final class ResearchManager {
     private static String buildSynthesisInput(FlowContext ctx) {
         Integer failures = ctx.getAs(KEY.QUALITY_FAILURE_COUNT);
         var sb = new StringBuilder();
+        // 结构化财务全景 — 来自 FundamentalsAnalyst
+        String financials = ctx.<String>getAs(KEY.STRUCTURED_FINANCIALS);
+        if (financials != null && !financials.isBlank())
+            sb.append(financials).append('\n');
         if (failures != null && failures > 0)
             sb.append("⚠️ 数据质量: ").append(failures)
               .append(" 份分析师报告未通过质量检查, 请降低对应报告的权重\n\n");

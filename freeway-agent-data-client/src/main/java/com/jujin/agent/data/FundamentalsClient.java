@@ -13,9 +13,14 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Fetches key financial indicators from East Money datacenter.
@@ -23,6 +28,8 @@ import java.util.Map;
  * US/HK: RPT_USF10/HKF10_FN_GMAININDICATOR via SECUCODE.
  */
 public final class FundamentalsClient {
+
+    private static final Logger LOG = LoggerFactory.getLogger(FundamentalsClient.class);
 
     private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
@@ -39,7 +46,10 @@ public final class FundamentalsClient {
         Double grossMargin, Double netMargin,
         Double roe, Double roa,
         Double eps, Double bps,
-        Double debtRatio, Double currentRatio
+        Double debtRatio, Double currentRatio,
+        Double opCashFlowPerShare,  // 每股经营现金流 MGJYXJJE
+        Double totalAssets,         // 总资产 TOTAL_ASSETS
+        Double totalEquity          // 归母权益 TOTAL_EQUITY
     ) {}
 
     /**
@@ -136,7 +146,7 @@ public final class FundamentalsClient {
         String url = DATACENTER_URL + "?reportName=" + reportName
             + "&columns=ALL"
             + "&filter=(" + filterField + "=%22" + URLEncoder.encode(apiCode, StandardCharsets.UTF_8) + "%22)"
-            + "&pageNumber=1&pageSize=4"
+            + "&pageNumber=1&pageSize=8"
             + (market == Market.CN ? "&source=HSF10&client=PC" : "&sortColumns=REPORT_DATE&sortTypes=-1&source=WEB&client=WEB");
 
         var req = HttpRequest.newBuilder().uri(URI.create(url))
@@ -145,9 +155,100 @@ public final class FundamentalsClient {
             .header("Referer", "https://data.eastmoney.com/").GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
-        return market == Market.CN
-            ? parseLicp(JsonUtils.parseObject(resp.body()))
-            : parseGmain(JsonUtils.parseObject(resp.body()));
+        if (market != Market.CN)
+            return parseGmain(JsonUtils.parseObject(resp.body()));
+
+        // CN: 利润表 + 资产负债表合并
+        var indicators = parseLicp(JsonUtils.parseObject(resp.body()));
+        if (indicators.isEmpty()) return List.of();
+        var bs = fetchBalanceSheet(apiCode);
+        if (!bs.isEmpty()) indicators = mergeBalanceSheet(indicators, bs);
+        return indicators;
+    }
+
+    /** 资产负债表条目: debtRatio, currentRatio, totalAssets, totalEquity。 */
+    private record BsEntry(Double debtRatio, Double currentRatio, Double totalAssets, Double totalEquity) {}
+
+    /** CN 资产负债表: RPT_DMSK_FN_BALANCE。 */
+    private Map<String, BsEntry> fetchBalanceSheet(String code) {
+        try {
+            String url = DATACENTER_URL + "?reportName=RPT_DMSK_FN_BALANCE&columns=ALL"
+                + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
+                + "&pageNumber=1&pageSize=4&source=HSF10&client=PC";
+            var req = HttpRequest.newBuilder().uri(URI.create(url))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://data.eastmoney.com/").GET().build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) return Map.of();
+            return parseBalanceSheet(JsonUtils.parseObject(resp.body()));
+        } catch (Exception e) {
+            LOG.warn("Balance sheet fetch failed for {}: {}", code, e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private Map<String, BsEntry> parseBalanceSheet(JsonObject root) {
+        var map = new LinkedHashMap<String, BsEntry>();
+        if (root == null) return map;
+        JsonObject result = root.getObject("result");
+        if (result == null) return map;
+        JsonArray data = result.getArray("data");
+        if (data == null) return map;
+        for (int i = 0; i < data.size(); i++) {
+            JsonObject r = data.getObject(i);
+            if (r == null) continue;
+            String date = r.getString("REPORT_DATE");
+            if (date == null) continue;
+            map.put(date, new BsEntry(
+                dbl(r, "DEBT_ASSET_RATIO"),
+                dbl(r, "CURRENT_RATIO"),
+                dbl(r, "TOTAL_ASSETS"),
+                dbl(r, "TOTAL_EQUITY")
+            ));
+        }
+        return map;
+    }
+
+    /** 用资产负债表数据 fill BS 字段。按最接近的报告期匹配（±120天）。 */
+    private static List<FinIndicator> mergeBalanceSheet(List<FinIndicator> indicators,
+                                                         Map<String, BsEntry> bs) {
+        // 预解析所有 BS 日期用于 closest-match
+        var bsDates = bs.keySet().stream()
+            .filter(k -> k.length() >= 10)
+            .map(k -> LocalDate.parse(k.substring(0, 10)))
+            .sorted()
+            .toList();
+        return indicators.stream().map(ind -> {
+            String date = ind.reportDate();
+            if (date == null || date.length() < 10) return ind;
+            LocalDate indDate = LocalDate.parse(date.substring(0, 10));
+            // 找最近的 BS 日期（优先精确匹配）
+            String bestKey = null;
+            long bestDiff = Long.MAX_VALUE;
+            for (String k : bs.keySet()) {
+                if (k.length() < 10) continue;
+                LocalDate bsDate = LocalDate.parse(k.substring(0, 10));
+                long diff = Math.abs(bsDate.toEpochDay() - indDate.toEpochDay());
+                if (diff < bestDiff) { bestDiff = diff; bestKey = k; }
+            }
+            // 只接受 ±120 天内的匹配
+            if (bestKey != null && bestDiff <= 120) {
+                BsEntry b = bs.get(bestKey);
+                return new FinIndicator(
+                    ind.reportDate(), ind.reportType(),
+                    ind.revenue(), ind.revenueYoy(),
+                    ind.netProfit(), ind.netProfitYoy(),
+                    ind.grossMargin(), ind.netMargin(),
+                    ind.roe(), ind.roa(),
+                    ind.eps(), ind.bps(),
+                    b.debtRatio(), b.currentRatio(),
+                    ind.opCashFlowPerShare(),
+                    b.totalAssets(), b.totalEquity()
+                );
+            }
+            return ind;
+        }).toList();
     }
 
     /** Parse RPT_LICO_FN_CPD (CN stocks — new API). */
@@ -161,14 +262,21 @@ public final class FundamentalsClient {
         for (int i = 0; i < Math.min(data.size(), 4); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
+            Double rev = dbl(r, "TOTAL_OPERATE_INCOME");
+            Double np = dbl(r, "PARENT_NETPROFIT");
+            // RPT_LICO_FN_CPD 无 netMargin/debtRatio/currentRatio
+            // netMargin 可从 netProfit/revenue 可靠推导（不含 noise 问题）
+            Double netMargin = (rev != null && rev > 0 && np != null) ? np / rev * 100 : null;
             items.add(new FinIndicator(
                 r.getString("REPORTDATE"), "年报/季报",
-                dbl(r, "TOTAL_OPERATE_INCOME"), dbl(r, "YSTZ"),
-                dbl(r, "PARENT_NETPROFIT"), dbl(r, "SJLTZ"),
-                dbl(r, "XSMLL"), null,
+                rev, dbl(r, "YSTZ"),
+                np, dbl(r, "SJLTZ"),
+                dbl(r, "XSMLL"), netMargin,
                 dbl(r, "WEIGHTAVG_ROE"), null,
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
-                dbl(r, "YSHZ"), dbl(r, "SJLHZ")
+                null, null,
+                dbl(r, "MGJYXJJE"), // 每股经营现金流
+                null, null          // totalAssets/totalEquity 由 BS API 合并
             ));
         }
         return items;
@@ -192,7 +300,9 @@ public final class FundamentalsClient {
                 dbl(r, "GROSS_PROFIT_RATIO"), dbl(r, "NET_PROFIT_RATIO"),
                 dbl(r, "ROE_AVG"), dbl(r, "ROA"),
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
-                dbl(r, "DEBT_ASSET_RATIO"), dbl(r, "CURRENT_RATIO")
+                dbl(r, "DEBT_ASSET_RATIO"), dbl(r, "CURRENT_RATIO"),
+                null,  // US/HK 无 MGJYXJJE
+                null, null  // totalAssets/totalEquity (US/HK API 另有 endpoint)
             ));
         }
         return items;
