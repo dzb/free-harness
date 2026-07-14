@@ -329,10 +329,7 @@ public final class DataBackfillService {
     }
 
     private void backfillFundFlow(String code) throws Exception {
-        if (sinceDate != null) {
-            var earliest = fundFlowCache.earliestDate(code);
-            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
-        }
+        // 资金流是每日快照，不跳过——每次采集都是当天的增量
         dataFeed.collect(DataTopic.FUND_FLOW, code, Market.CN);
     }
 
