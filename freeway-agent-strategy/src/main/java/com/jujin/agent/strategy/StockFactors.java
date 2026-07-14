@@ -27,6 +27,11 @@ public final class StockFactors {
         return intensities.containsKey(f);
     }
 
+    /** 注入策略专有因子（回测时由 ScoringSignalProvider 补充逆击等信号）。 */
+    public void put(Factor f, double value) {
+        intensities.put(f, value);
+    }
+
     /**
      * 按策略权重读取并算分(0-100, 裁剪)。
      * 权重可正可负:正=该因子强度越高越加分,负=越高越减分。

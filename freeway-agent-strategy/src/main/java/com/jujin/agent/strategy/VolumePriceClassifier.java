@@ -124,7 +124,7 @@ public final class VolumePriceClassifier {
     // ── 内部 ───────────────────────────────────────
 
     /** 52周价格位置 0.0-1.0。 */
-    static double calcPricePos52w(List<? extends KLineBar> bars) {
+    public static double calcPricePos52w(List<? extends KLineBar> bars) {
         int n = Math.min(bars.size(), 250);
         double last = bars.get(bars.size() - 1).close().doubleValue();
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;

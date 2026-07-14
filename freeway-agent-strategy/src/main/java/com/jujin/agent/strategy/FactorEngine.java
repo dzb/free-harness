@@ -84,7 +84,7 @@ public final class FactorEngine {
                     f.put(Factor.PRICE52W, price52wIntensity(bars));
                 }
                 if (bars.size() >= 20) {
-                    f.put(Factor.VOLUME, volumeIntensity(bars, pricePos52w));
+                    f.put(Factor.VOLUME, volumeIntensity(bars));
                 }
                 // 量价背离: 价涨量缩=衰竭, 价跌量增=吸筹
                 if (bars.size() >= 20) {
@@ -128,20 +128,6 @@ public final class FactorEngine {
         double heat = sectorHeatService.getStockSectorHeat(stock.code());
         if (heat > 0) {
             f.put(Factor.SECTOR_HEAT, heat * 100);
-        }
-
-        // 逆击信号: 阻击型/突击型逆击检测
-        if (bars != null && bars.size() >= 60) {
-            var profile = new VolumeProfileEngine().build(bars);
-            var strikes = new CounterStrikeDetector().detect(bars, profile);
-            if (strikes.hasActiveSignal()) {
-                f.put(Factor.COUNTER_STRIKE, strikes.latestSignal().confidence());
-            }
-            // 供应消耗: 当前价附近有HVN且缩量通过
-            if (profile.isValid()) {
-                double supply = calcSupplyExhaust(bars, profile, pricePos52w);
-                if (supply > 0) f.put(Factor.SUPPLY_EXHAUST, supply);
-            }
         }
 
         // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
@@ -418,36 +404,17 @@ public final class FactorEngine {
 
     /**
      * 量能强度: 今日成交/20日均量, [0.5,2] → 0-100。
-     * <p>艾古堆量定律修正: 低位放量=抛压未尽(减分), 低位缩量=供应枯竭(加分);
-     * 高位堆量=充分换手(加分), 高位缩量=可能危险(减分)。
+     * <p>保持客观中性: 放量=高分, 缩量=低分。
+     * 策略通过自身权重决定如何解读（Momentum喜欢放量, VALUE通过逆击/供应消耗等因子实现位置感知）。
      */
-    private static double volumeIntensity(List<? extends KLineBar> bars, double pricePos52w) {
+    private static double volumeIntensity(List<? extends KLineBar> bars) {
         int n = bars.size();
         double today = bars.get(n - 1).volume();
         double sum = 0;
         for (int i = n - 20; i < n; i++) sum += bars.get(i).volume();
         double avg = sum / 20;
         if (avg <= 0) return Factor.NEUTRAL;
-        double ratio = today / avg; // 原始量比
-
-        // 堆量定律修正: 根据价格位置反转量比方向
-        boolean isLowPos = pricePos52w < 0.30;  // 低位
-        boolean isHighPos = pricePos52w > 0.70; // 高位
-
-        double corrected;
-        if (isLowPos) {
-            // 低位: 缩量好(供应枯竭), 放量差(抛压未尽)
-            // ratio 0.5→ +分, 2.0→ -分
-            corrected = (0.5 - ratio) / (2.0 - 0.5) * 100 + 100;
-        } else if (isHighPos) {
-            // 高位: 堆量不死(充分换手)
-            // ratio 0.5→ 低分, 2.0→ 高分
-            corrected = (ratio - 0.5) / (2.0 - 0.5) * 100;
-        } else {
-            // 中位: 原始逻辑
-            corrected = (ratio - 0.5) / (2.0 - 0.5) * 100;
-        }
-        return clamp(corrected);
+        return clamp((today / avg - 0.5) / (2 - 0.5) * 100);
     }
 
     /**
@@ -458,7 +425,7 @@ public final class FactorEngine {
      *
      * <p>艾古位置感知修正:
      * <ul>
-     *   <li>高位(>0.70)缩量上涨 = 兑卦(虚中之实), 抛压极轻→不视为负面背离</li>
+     *   <li>极端高位(>0.85)缩量上涨 = 兑卦(虚中之实), 抛压极轻→不视为负面背离</li>
      *   <li>低位(<0.30)价涨量缩 = 真正的衰竭背离</li>
      * </ul>
      */
@@ -480,8 +447,8 @@ public final class FactorEngine {
         // 背离 = 价变化率 − 量变化率; 同向→0, 反向→非零
         double div = pChg - vChg;
 
-        // 艾古修正: 高位缩量上涨 ≠ 背离(兑卦虚中之实), 降低背离强度
-        if (pricePos52w > 0.70 && pChg > 0 && vChg < 0) {
+        // 艾古修正: 极端高位缩量上涨 ≠ 背离(兑卦虚中之实), 降低背离强度
+        if (pricePos52w > 0.85 && pChg > 0 && vChg < 0) {
             // 高位+价涨+量缩: 兑卦, 抛压轻, 背离强度减半
             return clamp(Math.abs(div) * 75);
         }
@@ -627,9 +594,9 @@ public final class FactorEngine {
             double avgVol = 0;
             for (int i = checkStart; i < checkEnd; i++) avgVol += bars.get(i).volume();
             avgVol /= (checkEnd - checkStart);
-            // 检查是否有>1.5倍均量的阴线(放量下跌)
+            // 检查是否有>1.2倍均量的阴线(放量下跌,放宽阈值避免漏判底部)
             for (int i = checkStart; i < checkEnd; i++) {
-                if (bars.get(i).volume() > avgVol * 1.5
+                if (bars.get(i).volume() > avgVol * 1.2
                         && bars.get(i).close().compareTo(bars.get(i).open()) < 0) {
                     priorPanicSell = true;
                     break;
