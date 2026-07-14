@@ -128,11 +128,11 @@ public enum StrategyDef {
         w.put(Factor.PE, -0.20);
         w.put(Factor.PB, -0.10);
         w.put(Factor.PS, -0.05);
-        w.put(Factor.DIVIDEND, 0.08);
-        w.put(Factor.ROE, 0.08);          // TRUE_PROFIT 分担盈利能力判断
-        w.put(Factor.GROSS_MARGIN, 0.05);
-        w.put(Factor.NET_MARGIN, 0.05);
-        w.put(Factor.STABILITY, 0.05);
+        w.put(Factor.DIVIDEND, 0.12);     // 价值核心:分红回报,等得起
+        w.put(Factor.ROE, 0.03);          // 降权:TRUE_PROFIT已覆盖,避免高ROE小盘干扰
+        w.put(Factor.GROSS_MARGIN, 0.03); // 降权:高毛利≠价值
+        w.put(Factor.NET_MARGIN, 0.03);   // 降权:高净利≠价值
+        w.put(Factor.STABILITY, 0.10);    // 提权:盈利稳定是价值铁锚
         w.put(Factor.CURRENT_RATIO, 0.03);
         w.put(Factor.DEBT, -0.03);
         w.put(Factor.MOMENTUM, -0.04);    // 折半:价值逆向不用完全反趋势,允许轻度上涨
@@ -148,9 +148,9 @@ public enum StrategyDef {
         w.put(Factor.REVERSAL, 0.05);
         w.put(Factor.ACCUMULATION, 0.10);
         w.put(Factor.ROADMAP, -0.05);
-        // 规模
-        w.put(Factor.REVENUE_SCALE, 0.02);
-        w.put(Factor.ASSET_SCALE, 0.02);
+        // 规模: 大市值是价值底仓的前提
+        w.put(Factor.REVENUE_SCALE, 0.10); // 0.02→0.10: 营收规模=行业地位
+        w.put(Factor.ASSET_SCALE, 0.08);   // 0.02→0.08: 资产规模=抗风险能力
         // 好公司六维: TRUE_PROFIT(交互印证) + CASH_QUALITY + 杠杆惩罚
         w.put(Factor.TRUE_PROFIT, 0.20);       // min(CASH_QUALITY, ROE) — 提高:盈利质量是最重要的价值锚
         w.put(Factor.CASH_QUALITY, 0.08);

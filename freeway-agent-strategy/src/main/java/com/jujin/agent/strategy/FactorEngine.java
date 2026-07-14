@@ -136,9 +136,10 @@ public final class FactorEngine {
         } catch (Exception ignored) {
         }
 
-        // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
+        // 真实盈利质量: 70%现金流 + 30%ROE, 不过度惩罚低ROE稳健型企业
         if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
-            f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
+            f.put(Factor.TRUE_PROFIT,
+                f.get(Factor.CASH_QUALITY) * 0.70 + f.get(Factor.ROE) * 0.30);
         }
         // 动量增强: 量价确认 + 加速度 + 板块领导力
         if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.VOLUME)) {
