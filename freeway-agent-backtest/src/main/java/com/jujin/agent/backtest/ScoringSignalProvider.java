@@ -119,6 +119,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                 if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
                 // 价值型：基本面质量闸门（利润崩塌 / ROE 为负的低质"假便宜"股）
                 if (def == StrategyDef.VALUE && !qualityGateOk(code, asOf)) continue;
+                if (def == StrategyDef.MOMENTUM && !momentumGateOk(code, asOf)) continue;
                 var sid = identity;
                 StockFactors factors = factorEngine.compute(sid, asOf);
 
@@ -227,6 +228,30 @@ public final class ScoringSignalProvider implements SignalProvider {
                 if (latest.ta / latest.te > 10) return false;
             }
 
+            return true;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /**
+     * 动量策略轻量质量闸门 — 排除亏损股和高杠杆垃圾股，
+     * 但不做深度基本面审查(保持趋势跟随的敏捷性)。
+     */
+    private boolean momentumGateOk(String code, LocalDate asOf) {
+        var lines = fundamentalsCache.queryHistory(code, asOf, 90, 4);
+        if (lines.size() < 1) return true; // 无数据不拦截
+        try {
+            for (String line : lines.subList(0, Math.min(2, lines.size()))) {
+                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                if (o == null) continue;
+                Double roe = dbl(o, "roe");
+                Double debt = dbl(o, "debtRatio");
+                // ROE < -10% → 巨亏股,排除
+                if (roe != null && roe < -10) return false;
+                // 负债率 > 80% → 极高杠杆,排除
+                if (debt != null && debt > 80) return false;
+            }
             return true;
         } catch (Exception e) {
             return true;

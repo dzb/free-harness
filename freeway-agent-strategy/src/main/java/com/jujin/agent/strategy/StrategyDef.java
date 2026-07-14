@@ -1,54 +1,53 @@
 package com.jujin.agent.strategy;
 
+import com.jujin.agent.strategy.def.GarpStrategyDef;
+import com.jujin.agent.strategy.def.MomentumStrategyDef;
+import com.jujin.agent.strategy.def.ValueStrategyDef;
+
 import java.util.Arrays;
-import java.util.EnumMap;
 import java.util.Map;
-import java.util.Optional;
 
 /**
- * 策略定义枚举 — 评分权重、持仓周期、标签的单一事实来源。
+ * 策略定义枚举 — 三策略递进: 价值(保守)→GARP(平衡)→动量(激进)。
  *
- * <p>每个常量定义两套权重:
+ * <p>每个常量委托给独立的策略定义类({@code freeway-agent-strategy/def/}),
+ * 便于扩展新策略而不修改核心枚举逻辑。
+ *
+ * <p>新增策略只需:
  * <ol>
- *   <li><b>4 维权重</b> [tech, fund, sent, flow] — 旧评分路径 + 回测校准
- *   <li><b>因子权重</b> Map&lt;Factor, Double&gt; — 多因子引擎 {@link FactorEngine} 的客观因子,
- *       带符号读取, {@link #score(StockFactors)} 统一入口
+ *   <li>新建 XxxStrategyDef.java (因子权重+元数据)
+ *   <li>在下面加一个枚举常量
+ *   <li>BatchScoreEngine / StrategyBacktestService 自动生效
  * </ol>
- *
- * <p>新增策略只需加一个枚举常量，BatchScoreEngine 和 StrategyBacktestService
- * 自动生效，无需改其他代码。
  */
 public enum StrategyDef {
 
-    VALUE("value", "价值型",
-        "低估值+高ROE+稳定盈利",
-        new double[]{0.10, 0.60, 0.10, 0.20},
-        120, "000905",   // ~6个月 / 中证500 (000300 K线数据缺失)
-        "价值型: 技术面偏强，基本面优秀",
-        valueFactors()),
+    /** 价值逆向 — 大市值龙头,稳定分红,低估值,等风来。保守型。 */
+    VALUE(ValueStrategyDef.ID, ValueStrategyDef.LABEL, ValueStrategyDef.DESCRIPTION,
+        ValueStrategyDef.WEIGHTS_4D, ValueStrategyDef.SUGGESTED_DAYS,
+        ValueStrategyDef.BENCHMARK, "价值型: 大市值龙头,盈利稳定,分红可靠",
+        ValueStrategyDef.factorWeights()),
 
-    MOMENTUM("momentum", "动量型",
-        "趋势强度+量价关系",
-        new double[]{0.28, 0.20, 0.32, 0.20},
-        40, "000905",    // ~2个月 / 中证500
-        "动量型: 技术面强势，基本面稳健",
-        momentumFactors()),
+    /** 趋势动量 — 强势趋势,热点板块,放量突破。激进型,偏小市值。 */
+    MOMENTUM(MomentumStrategyDef.ID, MomentumStrategyDef.LABEL, MomentumStrategyDef.DESCRIPTION,
+        MomentumStrategyDef.WEIGHTS_4D, MomentumStrategyDef.SUGGESTED_DAYS,
+        MomentumStrategyDef.BENCHMARK, "动量型: 强势趋势,热门板块,放量突破",
+        MomentumStrategyDef.factorWeights()),
 
-    GARP("garp", "GARP",
-        "以合理价格买成长（成长与价值平衡）",
-        new double[]{0.30, 0.40, 0.15, 0.15},
-        80, "000906",    // ~4个月 / 中证800
-        "成长型: 技术面强势，基本面优秀",
-        garpFactors());
+    /** GARP — 以合理价格买成长。平衡型。 */
+    GARP(GarpStrategyDef.ID, GarpStrategyDef.LABEL, GarpStrategyDef.DESCRIPTION,
+        GarpStrategyDef.WEIGHTS_4D, GarpStrategyDef.SUGGESTED_DAYS,
+        GarpStrategyDef.BENCHMARK, "成长型: 高成长+合理估值+行业景气",
+        GarpStrategyDef.factorWeights());
 
     private final String id;
     private final String label;
     private final String description;
-    private final double[] weights;          // [tech, fund, sent, flow]
-    private final int suggestedDays;         // 建议调仓间隔（交易日）
-    private final String benchmarkCode;      // 对标基准指数代码
-    private final String reasonTemplate;     // 荐股理由模板片段
-    private final Map<Factor, Double> factorWeights; // 因子级权重（多因子引擎）
+    private final double[] weights;
+    private final int suggestedDays;
+    private final String benchmarkCode;
+    private final String reasonTemplate;
+    private final Map<Factor, Double> factorWeights;
 
     StrategyDef(String id, String label, String description,
                 double[] weights, int suggestedDays, String benchmarkCode,
@@ -72,19 +71,13 @@ public enum StrategyDef {
     public String reasonTemplate() { return reasonTemplate; }
     public Map<Factor, Double> factorWeights() { return factorWeights; }
 
-    /**
-     * 获取有效权重 — 优先使用校准结果，没有则用内置默认。
-     * @deprecated 4 维旧路径,被 {@link #score(StockFactors)} 取代。仅 {@link StrategyWeights} 内部使用。
-     */
+    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
     @Deprecated
     public double[] effectiveWeights() {
         return StrategyWeights.effective(this);
     }
 
-    /**
-     * 综合分 = weighted(tech, fund, sent, flow)，使用有效权重。
-     * @deprecated 被 {@link #score(StockFactors)} 取代。因子权重编码投资哲学,不再校准。
-     */
+    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
     @Deprecated
     public double composite(double tech, double fund, double sent, double flow) {
         double[] w = effectiveWeights();
@@ -92,18 +85,12 @@ public enum StrategyDef {
             tech * w[0] + fund * w[1] + sent * w[2] + flow * w[3]));
     }
 
-    /**
-     * 多因子引擎综合分 — 以本策略的带符号因子权重读取 {@link StockFactors}，
-     * 客观因子强度经哲学符号加权后归一化为 0-100。
-     *
-     * <p>这是评分的新入口,与 {@link #composite(double, double, double, double)}
-     * 并存;后者供回测校准等旧路径使用。
-     */
+    /** 多因子引擎综合分。 */
     public double score(StockFactors factors) {
         return factors.score(factorWeights);
     }
 
-    /** 根据 id 查找，支持别名。 */
+    /** 根据 id 查找,支持别名。 */
     public static StrategyDef fromId(String id) {
         if (id == null || id.isBlank()) return VALUE;
         var lower = id.toLowerCase().strip();
@@ -118,127 +105,7 @@ public enum StrategyDef {
         };
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // 因子权重定义（带符号: 正=因子强度越高越加分, 负=越高越减分）
-    // ═══════════════════════════════════════════════════════════════
-
-    /** 价值型: 逆向+便宜+质量。估值负权重(贵=不好), 动量负权重(逆向), 质量+股息正权重。 */
-    private static Map<Factor, Double> valueFactors() {
-        var w = new EnumMap<Factor, Double>(Factor.class);
-        w.put(Factor.PE, -0.20);
-        w.put(Factor.PB, -0.10);
-        w.put(Factor.PS, -0.05);
-        w.put(Factor.DIVIDEND, 0.12);     // 价值核心:分红回报,等得起
-        w.put(Factor.ROE, 0.03);          // 降权:TRUE_PROFIT已覆盖,避免高ROE小盘干扰
-        w.put(Factor.GROSS_MARGIN, 0.03); // 降权:高毛利≠价值
-        w.put(Factor.NET_MARGIN, 0.03);   // 降权:高净利≠价值
-        w.put(Factor.STABILITY, 0.10);    // 提权:盈利稳定是价值铁锚
-        w.put(Factor.CURRENT_RATIO, 0.03);
-        w.put(Factor.DEBT, -0.03);
-        w.put(Factor.MOMENTUM, -0.04);    // 折半:价值逆向不用完全反趋势,允许轻度上涨
-        w.put(Factor.PRICE52W, -0.04);   // 折半:高位股也可入选(只要基本面够硬)
-        w.put(Factor.VOLUME, 0.0);
-        w.put(Factor.VOL_PRICE_DIV, 0.05);
-        w.put(Factor.SENTIMENT, -0.03);
-        w.put(Factor.SECTOR_HEAT, -0.03);
-        w.put(Factor.EPS_GROWTH, 0.0);
-        w.put(Factor.REV_GROWTH, 0.0);
-        w.put(Factor.FLOW, 0.0);
-        // 艾古理论
-        w.put(Factor.REVERSAL, 0.05);
-        w.put(Factor.ACCUMULATION, 0.10);
-        w.put(Factor.ROADMAP, -0.05);
-        // 规模: 大市值是价值底仓的前提
-        w.put(Factor.REVENUE_SCALE, 0.10); // 0.02→0.10: 营收规模=行业地位
-        w.put(Factor.ASSET_SCALE, 0.08);   // 0.02→0.08: 资产规模=抗风险能力
-        // 好公司六维: TRUE_PROFIT(交互印证) + CASH_QUALITY + 杠杆惩罚
-        w.put(Factor.TRUE_PROFIT, 0.20);       // min(CASH_QUALITY, ROE) — 提高:盈利质量是最重要的价值锚
-        w.put(Factor.CASH_QUALITY, 0.08);
-        w.put(Factor.EQUITY_MULTIPLIER, -0.10); // 高杠杆=线性惩罚
-        w.put(Factor.SECTOR_EARNINGS, 0.03);
-        w.put(Factor.SECTOR_RS_ACCEL, 0.08);   // 板块RS加速度: 从冷转暖→加分
-        w.put(Factor.ROA, 0.0);
-        w.put(Factor.ASSET_TURNOVER, 0.0);
-        return w;
-    }
-
-    /** 动量型: 趋势为主。价格动量+量能+情绪+资金流全正权重, 估值/股息权重为0。 */
-    private static Map<Factor, Double> momentumFactors() {
-        var w = new EnumMap<Factor, Double>(Factor.class);
-        w.put(Factor.MOMENTUM, 0.20);
-        w.put(Factor.PRICE52W, 0.14);
-        w.put(Factor.VOLUME, 0.05);
-        w.put(Factor.VOL_PRICE_DIV, -0.05);
-        w.put(Factor.SENTIMENT, 0.10);
-        w.put(Factor.FLOW, 0.08);
-        w.put(Factor.SECTOR_HEAT, 0.08);
-        w.put(Factor.EPS_GROWTH, 0.05);
-        w.put(Factor.REV_GROWTH, 0.03);
-        w.put(Factor.ROE, 0.04);
-        w.put(Factor.GROSS_MARGIN, 0.02);
-        // 动量增强
-        w.put(Factor.MOMENTUM_CONFIRMED, 0.08);  // 量价确认
-        w.put(Factor.MOMENTUM_ACCEL, 0.0);       // (无用-加速度检测拐点,动量要延续性)
-        w.put(Factor.MOMENTUM_LEADERSHIP, 0.08); // 去弱留强: 个股超额
-        w.put(Factor.SECTOR_EARNINGS, 0.10);     // 站在光里: 行业景气
-        w.put(Factor.SECTOR_RS_ACCEL, 0.0);      // (无用-动量不关心板块拐点)
-        w.put(Factor.PE, 0.0);
-        w.put(Factor.PB, 0.0);
-        w.put(Factor.PS, 0.0);
-        w.put(Factor.DIVIDEND, 0.0);
-        w.put(Factor.NET_MARGIN, 0.0);
-        w.put(Factor.STABILITY, 0.0);
-        w.put(Factor.CURRENT_RATIO, 0.0);
-        w.put(Factor.DEBT, 0.0);
-        // 艾古理论: 动量跟趋势, 反转→减分, 主升→加分, 吸筹中性
-        w.put(Factor.REVERSAL, 0.0);
-        w.put(Factor.ACCUMULATION, 0.0);
-        w.put(Factor.ROADMAP, 0.0);
-        return w;
-    }
-
-    /** GARP: 以合理价格买成长。成长+质量正权重, 估值略负, 动量+资金流轻度正。 */
-    private static Map<Factor, Double> garpFactors() {
-        var w = new EnumMap<Factor, Double>(Factor.class);
-        w.put(Factor.EPS_GROWTH, 0.20);
-        w.put(Factor.REV_GROWTH, 0.10);
-        w.put(Factor.ROE, 0.15);
-        w.put(Factor.GROSS_MARGIN, 0.05);
-        w.put(Factor.NET_MARGIN, 0.05);
-        w.put(Factor.STABILITY, 0.03);
-        w.put(Factor.CURRENT_RATIO, 0.02);
-        w.put(Factor.PE, -0.08);
-        w.put(Factor.PB, -0.04);
-        w.put(Factor.PS, -0.03);
-        w.put(Factor.DIVIDEND, 0.03);
-        w.put(Factor.MOMENTUM, 0.08);
-        w.put(Factor.PRICE52W, 0.05);
-        w.put(Factor.VOLUME, 0.03);
-        w.put(Factor.VOL_PRICE_DIV, 0.0); // GARP 不关心量价背离
-        w.put(Factor.SENTIMENT, 0.03);
-        w.put(Factor.FLOW, 0.03);
-        w.put(Factor.SECTOR_HEAT, 0.03);
-        w.put(Factor.DEBT, -0.02);
-        // 艾古理论: GARP 平衡型, 吸筹+路线图中位确认加分, 反转中性
-        w.put(Factor.REVERSAL, 0.0);
-        w.put(Factor.ACCUMULATION, 0.08);
-        w.put(Factor.ROADMAP, 0.10);
-        w.put(Factor.REVENUE_SCALE, 0.02);
-        w.put(Factor.ASSET_SCALE, 0.02);
-        w.put(Factor.TRUE_PROFIT, 0.08);
-        w.put(Factor.CASH_QUALITY, 0.03);
-        w.put(Factor.EQUITY_MULTIPLIER, -0.05);
-        w.put(Factor.SECTOR_EARNINGS, 0.08);
-        w.put(Factor.ROA, 0.0);
-        w.put(Factor.ASSET_TURNOVER, 0.0);
-        return w;
-    }
-
-    /**
-     * 策略参数覆盖 — 用于权重校准期间覆盖默认权重。
-     * 保留原始 id/label/suggestedDays，只替换 weights。
-     * @deprecated 4 维校准路径, 被 {@link #score(StockFactors)} 取代。
-     */
+    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
     @Deprecated
     public static final class Override {
         private final StrategyDef base;
