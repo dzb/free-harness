@@ -184,7 +184,7 @@ public final class DataModule implements ModuleEx {
                         LOG.debug("Sector warm-up skipped: {}", e.getMessage());
                     }
                     // Fallback: Derive sector data from component stock prices (no push2 dependency)
-                    if (sectorCount == 0) {
+                    if (sectorCount < 50) {
                         try {
                             int d = c.get(SectorDerivedService.class).deriveAndStore();
                             if (d > 0) LOG.info("Warm-up derived {} sector entries from stock prices", d);
