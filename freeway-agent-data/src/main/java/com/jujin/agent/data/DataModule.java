@@ -109,6 +109,7 @@ public final class DataModule implements ModuleEx {
         a.add(GubaSentimentAdapter.class);
         a.add(EastMoneyFundamentalsAdapter.class);
         a.add(FundFlowAdapter.class);
+        a.add(VolumePriceFundFlowAdapter.class);  // 降级: K线价量推导（东财 push2 不可用时兜底）
         a.add(SignalDataAdapter.class);
         a.add(CninfoAnnouncementAdapter.class);
         a.add(InfowayFundamentalsAdapter.class);
