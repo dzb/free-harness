@@ -101,9 +101,13 @@ public final class MomentumStrategy implements TradingStrategy {
                 int rank = findRank(pos.code(), todayRanked);
                 var score = findScore(pos.code(), todayRanked);
 
-                // 1. 止损已移除 — 动量靠信号反转+排名坠落自然淘汰,不设硬止损
+                // 1. 硬止损
+                if (ret <= -tp.stopLoss()) {
+                    orders.add(new Order.Exit(pos.code(), ExitReason.STOP_LOSS,
+                        String.format("止损 %.0f%%", ret * 100)));
+                }
                 // 2. 止盈
-                if (ret >= tp.takeProfit()) {
+                else if (ret >= tp.takeProfit()) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
                         String.format("止盈 +%.0f%%", ret * 100)));
                 }
