@@ -200,9 +200,12 @@ public final class FundamentalsClient {
             if (r == null) continue;
             String date = r.getString("REPORT_DATE");
             if (date == null) continue;
+            // 过滤API返回的异常负值(东财资产负债表常有数据质量问题)
+            Double dr = dbl(r, "DEBT_ASSET_RATIO");
+            Double cr = dbl(r, "CURRENT_RATIO");
             map.put(date, new BsEntry(
-                dbl(r, "DEBT_ASSET_RATIO"),
-                dbl(r, "CURRENT_RATIO"),
+                dr != null && dr >= 0 ? dr : null,
+                cr != null && cr >= 0 ? cr : null,
                 dbl(r, "TOTAL_ASSETS"),
                 dbl(r, "TOTAL_EQUITY")
             ));
@@ -282,7 +285,7 @@ public final class FundamentalsClient {
         return items;
     }
 
-    /** Parse RPT_*F10_FN_GMAININDICATOR (US/HK stocks — old API). */
+    /** Parse RPT_*F10_FN_GMAININDICATOR (CN/US/HK stocks). */
     private List<FinIndicator> parseGmain(JsonObject root) {
         if (root == null) return List.of();
         JsonObject result = root.getObject("result");
@@ -293,11 +296,18 @@ public final class FundamentalsClient {
         for (int i = 0; i < Math.min(data.size(), 4); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
+            // 净利率: API返回0时用np/rev推算（东财数据源常缺此字段）
+            Double netMarginRaw = dbl(r, "NET_PROFIT_RATIO");
+            if (netMarginRaw == null || netMarginRaw == 0.0) {
+                Double rev = dbl(r, "OPERATE_INCOME");
+                Double np = dbl(r, "PARENT_HOLDER_NETPROFIT");
+                if (rev != null && rev > 0 && np != null) netMarginRaw = np / rev * 100;
+            }
             items.add(new FinIndicator(
                 r.getString("REPORT_DATE"), r.getString("REPORT_TYPE"),
                 dbl(r, "OPERATE_INCOME"), dbl(r, "OPERATE_INCOME_YOY"),
                 dbl(r, "PARENT_HOLDER_NETPROFIT"), dbl(r, "PARENT_HOLDER_NETPROFIT_YOY"),
-                dbl(r, "GROSS_PROFIT_RATIO"), dbl(r, "NET_PROFIT_RATIO"),
+                dbl(r, "GROSS_PROFIT_RATIO"), netMarginRaw,
                 dbl(r, "ROE_AVG"), dbl(r, "ROA"),
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
                 dbl(r, "DEBT_ASSET_RATIO"), dbl(r, "CURRENT_RATIO"),
