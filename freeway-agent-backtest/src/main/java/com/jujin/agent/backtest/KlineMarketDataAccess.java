@@ -65,8 +65,10 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         // 板块热度: 加载当前最新的板块涨跌数据
         Map<String, Double> sectorHeat = loadSectorHeat(date);
 
+        // 趋势研判: 基于200日均线的大周期方向 (MOMENTUM择时空仓用)
+        int regime = computeTrendRegime(date, market);
         var snapshot = new MarketSnapshot(date, market, prices,
-            sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, this,
+            sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, regime, this,
             sectorHeatService::getConceptTags);
         snapshotCache.put(date, snapshot);
         return snapshot;
@@ -178,6 +180,18 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             if (v > max60) max60 = v;
         }
         return max60 > 0 ? (max60 - today) / max60 : 0;
+    }
+
+    /** 趋势研判: 200MA方向 + 价格位置 → 2=BULL 1=CHOP 0=BEAR */
+    private int computeTrendRegime(LocalDate date, Market market) {
+        var bars = loadBenchmarkBars(date, market);
+        if (bars.isEmpty() || bars.size() < 200) return 1;
+        var regime = com.jujin.agent.strategy.TimingScoreUtil.regime(bars);
+        return switch (regime) {
+            case BULL -> 2;
+            case BEAR -> 0;
+            default  -> 1;
+        };
     }
 
     /** 截取基准 K 线到指定日期（实例级缓存，按日期重新加载）。 */

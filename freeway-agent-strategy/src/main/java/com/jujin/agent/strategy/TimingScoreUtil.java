@@ -137,4 +137,28 @@ public final class TimingScoreUtil {
     }
 
     private static double clamp(double v) { return Math.max(0, Math.min(100, v)); }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 趋势研判 — 大周期方向判断(用于MOMENTUM择时空仓决策)
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 趋势状态 */
+    public enum TrendRegime { BULL, CHOP, BEAR }
+
+    /**
+     * 研判当前市场趋势状态 — 200日均线是牛熊分界线。
+     * <ul>
+     *   <li>BULL: 价格>200MA → 可重仓
+     *   <li>BEAR: 价格<200MA → 减仓/空仓
+     * </ul>
+     */
+    public static TrendRegime regime(List<? extends KLineBar> bars) {
+        if (bars == null || bars.size() < 200) return TrendRegime.CHOP;
+
+        int n = bars.size();
+        double close = bars.get(n - 1).close().doubleValue();
+        double ma200 = ma(bars, n, 200);
+
+        return close > ma200 ? TrendRegime.BULL : TrendRegime.BEAR;
+    }
 }

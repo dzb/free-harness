@@ -83,10 +83,8 @@ public final class MomentumStrategy implements TradingStrategy {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
 
-        // 目标持仓数: 旧校准器用 setThresholds 覆盖时走旧式; 新代码走 TimingPolicy
-        int targetCount = _legacyTiming
-            ? timingTargetCount(snapshot.timingScore())
-            : timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
+        // 趋势研判: 200MA牛熊分界。牛市重仓10只,熊市空仓等待
+        int targetCount = snapshot.trendRegime() == 2 ? 10 : 0;
 
         // ══ 出场 ══
         if (targetCount == 0) {

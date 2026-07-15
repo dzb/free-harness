@@ -59,7 +59,7 @@ public record StrategyParams(
                 .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)  // 50→58:只进强趋势
                 .minHolding(5)  // 最短持5天,避免当日进出
                 .build(),
-            TimingPolicy.directional()
+            TimingPolicy.trendAware()
         );
     }
 
@@ -235,7 +235,7 @@ public record StrategyParams(
     // 择时哲学 (应对层, 按风格分化)
     // ═══════════════════════════════════════════════════════════════
 
-    public enum TimingMode { DIRECTIONAL, CONTRARIAN, NEUTRAL }
+    public enum TimingMode { DIRECTIONAL, CONTRARIAN, NEUTRAL, TREND_AWARE }
 
     public record TimingPolicy(
         TimingMode mode,
@@ -248,6 +248,11 @@ public record StrategyParams(
         public static TimingPolicy directional() {
             return new TimingPolicy(TimingMode.DIRECTIONAL,
                 new double[]{75, 60, 40, 1}, 0.25, 0.15, new int[]{3, 4, 5});
+        }
+        /** 动量趋势研判: 强势满仓,弱势空仓。65→5, 50→3, 40→1, else→0 */
+        public static TimingPolicy trendAware() {
+            return new TimingPolicy(TimingMode.TREND_AWARE,
+                new double[]{65, 50, 40, 0}, 0.25, 0.15, new int[]{3, 4, 5});
         }
         /** 价值: 逆向, 指数越弱/回撤越深→可部署越多. A股深熊窗口右移>25%。 */
         public static TimingPolicy contrarian() {
@@ -270,6 +275,14 @@ public record StrategyParams(
                         if (timingScore >= directionalBands[i]) yield targets[i];
                     }
                     yield 1; // 永不空仓
+                }
+                // TREND_AWARE: 趋势强势满仓,弱势可空仓。65→5, 50→3, 40→1, else→0
+                case TREND_AWARE -> {
+                    int[] targets = {5, 3, 1, 0};
+                    for (int i = 0; i < directionalBands.length && i < targets.length; i++) {
+                        if (timingScore >= directionalBands[i]) yield targets[i];
+                    }
+                    yield 0; // 弱趋势→空仓等待
                 }
                 case NEUTRAL     -> slotFor(timingScore, 75, 50, 30, 2, 1);
                 case CONTRARIAN  -> {
