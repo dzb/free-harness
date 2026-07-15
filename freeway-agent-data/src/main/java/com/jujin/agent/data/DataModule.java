@@ -5,6 +5,7 @@ import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.DataMigrator;
 import com.jujin.agent.data.db.DbStore;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FundamentalsCache;
@@ -50,6 +51,7 @@ public final class DataModule implements ModuleEx {
         b.bind(KlineStore.class).to(KlineStore.class);
         // DbStore bound for later injection (lazy init in warmup hook)
         b.bind(DbStore.class).to(DbStore.class);
+        b.bind(DataMigrator.class).to(DataMigrator.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
@@ -174,9 +176,16 @@ public final class DataModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();
                 c.get(StockInfoEnricher.class).warmup();
-                // Initialize DbStore (SQLite) — create tables
+                // Initialize DbStore + migrate JSONL → SQLite
                 try { c.get(DbStore.class); LOG.info("DbStore ready"); }
                 catch (Exception e) { LOG.warn("DbStore failed", e); }
+                try {
+                    var migrator = c.get(DataMigrator.class);
+                    int n = migrator.migrateFundamentals();
+                    LOG.info("DataMigrator: {} fundamentals rows migrated", n);
+                } catch (Exception e) {
+                    LOG.warn("DataMigration skipped: {}", e.toString());
+                }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     try {
                         c.get(DataCollector.class).collectIfStale(1);
