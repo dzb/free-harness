@@ -44,60 +44,61 @@ public record StrategyParams(
     // 三风格默认参数 (数值镜像自 InvestStyleProfile.RiskProfile 与三策略 hardcode)
     // ═══════════════════════════════════════════════════════════════
 
-    /** 动量: 高门槛+少交易,降低噪音敏感度。单票上限30%。 */
+    /** 动量: 选股池10→持仓≤5,去弱留强,确认期3天。单票上限25%。 */
     public static StrategyParams momentum() {
         return new StrategyParams(
             "momentum",
             new double[]{0.28, 0.20, 0.32, 0.20},
-            FactorParams.builder().scoreRefreshInterval(10).build(),  // 5→10:评分频率减半,减少噪音交易
+            FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("momentum")
-                .topN(10).singleMaxPct(30).cashBufferPct(5)
-                .firstEntryRatio(0.5).scaleStep(0.5).rebalanceCalendar(false)
+                .topN(10).holdCount(5).singleMaxPct(25).cashBufferPct(0)
+                .firstEntryRatio(0.5).confirmDays(3)
                 .forceFill(false)
                 .stopLoss(0.10).takeProfit(0.25)
                 .signalFloor(30).rankFloor(200)
-                .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)  // 50→58:只进强趋势
-                .minHolding(5)  // 最短持5天,避免当日进出
+                .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)
+                .minHolding(5)
+                .weakCutCount(2)  // 每轮砍掉最弱的2只
                 .build(),
             TimingPolicy.trendAware()
         );
     }
 
-    /** 价值: value≥55&fund≥40双门控 / +50%止盈 / 基本面<40恶化 / 越跌越买 / 无机械再平衡。单票上限15%, 缓冲15%。 */
+    /** 价值: 选股池10→持仓≤5,集中持有,确认期20天,越跌越买。单票上限20%,缓冲15%。 */
     public static StrategyParams value() {
         return new StrategyParams(
             "value",
-            new double[]{0.10, 0.60, 0.10, 0.20},   // 现状 StrategyDef.VALUE 权重
+            new double[]{0.10, 0.60, 0.10, 0.20},
             FactorParams.builder().scoreRefreshInterval(20).publishLagDays(90).build(),
             TradeParams.builder("value")
-                .topN(10).singleMaxPct(15).cashBufferPct(15)
-                .firstEntryRatio(0.5).scaleStep(0.5).rebalanceCalendar(false)
+                .topN(10).holdCount(5).singleMaxPct(20).cashBufferPct(15)
+                .firstEntryRatio(0.5).confirmDays(20)
                 .forceFill(false)
-                .stopLoss(0.10).takeProfit(0.50)
+                .noHardStop(true).takeProfit(0.50)
                 .scoreFloor(40)
                 .addDrawdown(-0.10).addScoreMin(65).addRatio(0.5)
                 .entryGateValue(55, 40)
                 .build(),
-            TimingPolicy.contrarian()   // 熊市逆向: 指数回撤>25%深熊开仓窗口
+            TimingPolicy.contrarian()
         );
     }
 
-    /** GARP: garp≥45 / +30%止盈 / 持仓>120天时间止损 / 月度审视换股 / 无硬止损 / 永不空仓。单票上限20%。 */
+    /** GARP: 选股池10→持仓≤8,分散持有,确认期10天,月度审视换股。单票上限15%。 */
     public static StrategyParams garp() {
         return new StrategyParams(
             "garp",
-            new double[]{0.30, 0.40, 0.15, 0.15},   // 现状 StrategyDef.GARP 权重
+            new double[]{0.30, 0.40, 0.15, 0.15},
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("garp")
-                .topN(10).singleMaxPct(20).cashBufferPct(5)
-                .firstEntryRatio(0.5).scaleStep(0.5).rebalanceCalendar(false)
+                .topN(10).holdCount(8).singleMaxPct(15).cashBufferPct(5)
+                .firstEntryRatio(0.5).confirmDays(10)
                 .forceFill(false)
                 .noHardStop(true).takeProfit(0.30)
                 .minHolding(30).maxHolding(120)
                 .scoreFloor(40).reviewInterval(30).replaceDelta(15)
                 .entryGate(45)
                 .build(),
-            TimingPolicy.neutral()      // 保底仓1只, 永不空仓
+            TimingPolicy.neutral()
         );
     }
 
@@ -157,11 +158,13 @@ public record StrategyParams(
 
     public record TradeParams(
         String  strategyId,
-        int     topN,                 // 目标最大持仓数
+        int     topN,                 // 选股池大小(展示给用户)
+        int     holdCount,            // 实际持仓数(≤ topN,独立于选股池)
         double  singleMaxPct,         // 单票目标上限% (镜像 RiskProfile.maxPositionPct)
         double  cashBufferPct,        // 账户级机动现金缓冲%
         double  firstEntryRatio,      // 首仓占目标比例 (买入慢)
         double  scaleStep,            // 确认加仓步进占目标比例
+        int     confirmDays,          // 进场确认期(交易日):首仓→观察→补满
         boolean rebalanceCalendar,    // false=固定周期只复盘不机械再平衡
         boolean forceFill,            // false=无好机会可空仓(动量)
         // —— 出场时机 (5类) ——
@@ -179,13 +182,14 @@ public record StrategyParams(
         int     minHolding, int maxHolding, int reviewInterval, double replaceDelta,
         // —— 动量特色 ——
         double  kellyFilter,          // 凯利过滤(正期望才进)
-        double  sectorBoostMin, double sectorBoostMax // 板块热度补正区间
+        double  sectorBoostMin, double sectorBoostMax, // 板块热度补正区间
+        int     weakCutCount          // 去弱留强:每轮砍掉最弱的几只
     ) {
         public static Builder builder(String strategyId) { return new Builder(strategyId); }
         public static class Builder {
             final String strategyId;
-            int topN = 5; double singleMaxPct = 100; double cashBufferPct = 0;
-            double firstEntryRatio = 1.0; double scaleStep = 1.0;
+            int topN = 10; int holdCount = 5; double singleMaxPct = 100; double cashBufferPct = 0;
+            double firstEntryRatio = 0.5; double scaleStep = 0.5; int confirmDays = 10;
             boolean rebalanceCalendar = false; boolean forceFill = true;
             boolean noHardStop = false; double stopLoss = 0.10; double takeProfit = 0.25;
             double signalFloor = 30; int rankFloor = 200; double scoreFloor = 40;
@@ -193,8 +197,11 @@ public record StrategyParams(
             int entryValueMin = 0; int entryFundMin = 0; double entryGate = 50;
             int minHolding = 0; int maxHolding = 0; int reviewInterval = 30; double replaceDelta = 15;
             double kellyFilter = 0.05; double sectorBoostMin = -3; double sectorBoostMax = 5;
+            int weakCutCount = 0;
             Builder(String strategyId) { this.strategyId = strategyId; }
             public Builder topN(int v){topN=v;return this;}
+            public Builder holdCount(int v){holdCount=v;return this;}
+            public Builder confirmDays(int v){confirmDays=v;return this;}
             public Builder singleMaxPct(double v){singleMaxPct=v;return this;}
             public Builder cashBufferPct(double v){cashBufferPct=v;return this;}
             public Builder firstEntryRatio(double v){firstEntryRatio=v;return this;}
@@ -220,13 +227,14 @@ public record StrategyParams(
             public Builder replaceDelta(double v){replaceDelta=v;return this;}
             public Builder kellyFilter(double v){kellyFilter=v;return this;}
             public Builder sectorBoost(double lo, double hi){sectorBoostMin=lo;sectorBoostMax=hi;return this;}
+            public Builder weakCutCount(int v){weakCutCount=v;return this;}
             public TradeParams build() {
-                return new TradeParams(strategyId, topN, singleMaxPct, cashBufferPct,
-                    firstEntryRatio, scaleStep, rebalanceCalendar, forceFill,
+                return new TradeParams(strategyId, topN, holdCount, singleMaxPct, cashBufferPct,
+                    firstEntryRatio, scaleStep, confirmDays, rebalanceCalendar, forceFill,
                     noHardStop, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
                     addDrawdown, addScoreMin, addRatio, entryValueMin, entryFundMin, entryGate,
                     minHolding, maxHolding, reviewInterval, replaceDelta,
-                    kellyFilter, sectorBoostMin, sectorBoostMax);
+                    kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount);
             }
         }
     }

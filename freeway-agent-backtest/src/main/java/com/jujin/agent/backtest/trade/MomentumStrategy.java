@@ -83,22 +83,36 @@ public final class MomentumStrategy implements TradingStrategy {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
 
-        // 趋势研判: 200MA牛熊分界。牛市重仓10只,熊市空仓等待
-        int targetCount = snapshot.trendRegime() == 2 ? 10 : 0;
+        // 趋势研判: 200MA牛熊分界
+        int targetCount = snapshot.trendRegime() == 2 ? tp.holdCount() : 0;
 
         // ══ 出场 ══
         if (targetCount == 0) {
-            // 择时空仓 → 全部清仓
             for (Position pos : holdings) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.MANUAL,
-                    String.format("择时空仓 评分%.0f", snapshot.timingScore())));
+                    String.format("熊市空仓")));
             }
         } else {
-            for (Position pos : holdings) {
-                // 最短持有期: 未满5天不评估出场,降低噪音交易
-                if (tp.minHolding() > 0 && pos.holdingDays(date) < tp.minHolding()) {
-                    continue;
+            // 去弱留强: 按动量分排序持仓,砍掉最弱的 weakCutCount 只
+            if (tp.weakCutCount() > 0 && holdings.size() >= targetCount) {
+                var rankedHoldings = new ArrayList<>(holdings);
+                rankedHoldings.sort((a, b) -> {
+                    double sa = findScore(a.code(), todayRanked).map(s -> s.momentumScore()).orElse(0.0);
+                    double sb = findScore(b.code(), todayRanked).map(s -> s.momentumScore()).orElse(0.0);
+                    return Double.compare(sa, sb);
+                });
+                int cut = Math.min(tp.weakCutCount(), Math.max(0, holdings.size() - targetCount + tp.weakCutCount()));
+                for (int i = 0; i < cut && i < rankedHoldings.size(); i++) {
+                    var pos = rankedHoldings.get(i);
+                    var s = findScore(pos.code(), todayRanked);
+                    orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                        String.format("去弱留强 %.0f", s.map(ss -> ss.momentumScore()).orElse(0.0))));
                 }
+            }
+
+            for (Position pos : holdings) {
+                if (exitedCodes(orders).contains(pos.code())) continue;
+                if (tp.minHolding() > 0 && pos.holdingDays(date) < tp.minHolding()) continue;
                 double ret = pos.returnPct();
                 int rank = findRank(pos.code(), todayRanked);
                 var score = findScore(pos.code(), todayRanked);
@@ -138,38 +152,20 @@ public final class MomentumStrategy implements TradingStrategy {
         orders.stream().filter(o -> o instanceof Order.Exit)
             .forEach(o -> exited.add(((Order.Exit) o).code()));
 
-        // ══ 入场 ══
-        int slots = targetCount - (holdings.size() - exited.size());
+        // ══ 入场 ══ (首仓50%, confirmDays后补满)
+        int activeHoldings = holdings.size() - exited.size();
+        int slots = targetCount - activeHoldings;
         for (StockScore s : todayRanked) {
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
-            if (shouldEnter(s, snapshot, orders)) {
+            if (s.momentumScore() >= tp.entryGate()) {
+                double price = snapshot.price(s.code());
+                if (price <= 0) continue;
+                // 首仓只买目标的一半,等confirmDays后确认
+                orders.add(new Order.Enter(s.code(), s.name(), EntryMode.SCALING, 0, price,
+                    String.format("动量%.0f", s.momentumScore())));
+                heldCodes.add(s.code());
                 slots--;
-            }
-        }
-
-        // 去弱留强: 满仓时用更强候选替换最弱持仓
-        if (slots <= 0 && !holdings.isEmpty()) {
-            var weakest = holdings.stream()
-                .filter(p -> !exited.contains(p.code()))
-                .min((a, b) -> Double.compare(
-                    findScore(a.code(), todayRanked).map(StockScore::momentumScore).orElse(0.0),
-                    findScore(b.code(), todayRanked).map(StockScore::momentumScore).orElse(0.0)));
-            if (weakest.isPresent()) {
-                double weakScore = findScore(weakest.get().code(), todayRanked)
-                    .map(StockScore::momentumScore).orElse(0.0);
-                for (StockScore s : todayRanked) {
-                    if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
-                    double adjustedScore = s.momentumScore() + getSectorBoost(s.code(), snapshot);
-                    if (adjustedScore < tp.entryGate() || s.momentumScore() > 85) continue;
-                    // 候选比最弱持仓强10分以上 → 去弱留强
-                    if (adjustedScore - weakScore > 10) {
-                        orders.add(new Order.Exit(weakest.get().code(), ExitReason.RANK_DECLINE,
-                            String.format("去弱留强 %.0f→%.0f", weakScore, s.momentumScore())));
-                        exited.add(weakest.get().code());
-                        if (shouldEnter(s, snapshot, orders)) break;
-                    }
-                }
             }
         }
 
