@@ -109,6 +109,7 @@ public final class DataModule implements ModuleEx {
         a.add(CailianPressNewsAdapter.class);
         a.add(NewsCacheAdapter.class);
         a.add(FundamentalsCacheAdapter.class);
+        a.add(TickFlowAdapter.class);
         a.add(EastMoneyNewsAdapter.class);
         a.add(GubaSentimentAdapter.class);
         a.add(EastMoneyFundamentalsAdapter.class);

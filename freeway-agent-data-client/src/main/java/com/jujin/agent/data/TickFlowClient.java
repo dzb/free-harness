@@ -38,6 +38,7 @@ public final class TickFlowClient {
     private final HttpClient http;
     private final String apiKey;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public TickFlowClient() {
         this(System.getenv("TICKFLOW_API_KEY"));
     }
@@ -92,6 +93,19 @@ public final class TickFlowClient {
                 lng(volumes, i)));
         }
         return bars;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 实时行情 (免费层可用)
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 获取实时行情。symbol = "600519.SH" */
+    public com.jujin.freeway.commons.json.JsonObject quote(String symbol) throws IOException {
+        var url = BASE + "/quotes?symbols=" + encode(symbol);
+        var json = get(url);
+        if (json == null) return null;
+        var data = json.getArray("data");
+        return data != null && data.size() > 0 ? data.getObject(0) : null;
     }
 
     // ═══════════════════════════════════════════════════════════════
