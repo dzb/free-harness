@@ -5,6 +5,7 @@ import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.DbStore;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
@@ -47,6 +48,8 @@ public final class DataModule implements ModuleEx {
         b.bind(Path.class).id("appDir").to(appDir);
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
         b.bind(KlineStore.class).to(KlineStore.class);
+        // DbStore bound for later injection (lazy init in warmup hook)
+        b.bind(DbStore.class).to(DbStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
@@ -55,6 +58,7 @@ public final class DataModule implements ModuleEx {
         b.bind(DataService.class).to(DataService.class);
         b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
+        b.bind(TickFlowClient.class).to(TickFlowClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
         b.bind(QuoteService.class).to(QuoteServiceImpl.class);
         b.bind(UsQuoteClient.class).to(UsQuoteClient.class);
@@ -170,6 +174,9 @@ public final class DataModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();
                 c.get(StockInfoEnricher.class).warmup();
+                // Initialize DbStore (SQLite) — create tables
+                try { c.get(DbStore.class); LOG.info("DbStore ready"); }
+                catch (Exception e) { LOG.warn("DbStore failed", e); }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     try {
                         c.get(DataCollector.class).collectIfStale(1);
