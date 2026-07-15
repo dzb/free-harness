@@ -93,20 +93,42 @@ public final class MomentumStrategy implements TradingStrategy {
                     String.format("熊市空仓")));
             }
         } else {
-            // 去弱留强: 按动量分排序持仓,砍掉最弱的 weakCutCount 只
-            if (tp.weakCutCount() > 0 && holdings.size() >= targetCount) {
-                var rankedHoldings = new ArrayList<>(holdings);
-                rankedHoldings.sort((a, b) -> {
-                    double sa = findScore(a.code(), todayRanked).map(s -> s.momentumScore()).orElse(0.0);
-                    double sb = findScore(b.code(), todayRanked).map(s -> s.momentumScore()).orElse(0.0);
-                    return Double.compare(sa, sb);
-                });
-                int cut = Math.min(tp.weakCutCount(), Math.max(0, holdings.size() - targetCount + tp.weakCutCount()));
-                for (int i = 0; i < cut && i < rankedHoldings.size(); i++) {
-                    var pos = rankedHoldings.get(i);
-                    var s = findScore(pos.code(), todayRanked);
-                    orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                        String.format("去弱留强 %.0f", s.map(ss -> ss.momentumScore()).orElse(0.0))));
+            // 0. 确认期满仓: 首仓买了一半,确认期过后补满
+            for (Position pos : holdings) {
+                if (tp.confirmDays() > 0 && pos.holdingDays(date) >= tp.confirmDays()
+                        && pos.addCount() == 0) {
+                    var score = findScore(pos.code(), todayRanked);
+                    if (score.isPresent() && score.get().momentumScore() >= tp.entryGate()) {
+                        orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, 1.0,
+                            String.format("确认期满仓 %d天", pos.holdingDays(date))));
+                    }
+                }
+            }
+
+            // 去弱留强: 仅针对已过确认期的持仓,砍掉动量分最低的
+            if (tp.weakCutCount() > 0) {
+                var matureHoldings = new ArrayList<Position>();
+                for (Position pos : holdings) {
+                    if (exitedCodes(orders).contains(pos.code())) continue;
+                    if (tp.minHolding() > 0 && pos.holdingDays(date) < tp.minHolding()) continue;
+                    if (tp.confirmDays() > 0 && pos.holdingDays(date) < tp.confirmDays()) continue;
+                    matureHoldings.add(pos);
+                }
+                if (matureHoldings.size() > tp.holdCount() / 2) {
+                    matureHoldings.sort((a, b) -> {
+                        double sa = findScore(a.code(), todayRanked).map(s -> s.momentumScore()).orElse(0.0);
+                        double sb = findScore(b.code(), todayRanked).map(s -> s.momentumScore()).orElse(0.0);
+                        return Double.compare(sa, sb);
+                    });
+                    int cut = Math.min(tp.weakCutCount(), matureHoldings.size());
+                    for (int i = 0; i < cut && i < matureHoldings.size(); i++) {
+                        var pos = matureHoldings.get(i);
+                        var s = findScore(pos.code(), todayRanked);
+                        if (s.isPresent() && s.get().momentumScore() < tp.signalFloor()) {
+                            orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                                String.format("去弱留强 %.0f", s.get().momentumScore())));
+                        }
+                    }
                 }
             }
 
@@ -207,6 +229,12 @@ public final class MomentumStrategy implements TradingStrategy {
 
     private static Optional<StockScore> findScore(String code, List<StockScore> ranked) {
         return ranked.stream().filter(s -> s.code().equals(code)).findFirst();
+    }
+
+    private static Set<String> exitedCodes(List<Order> orders) {
+        var s = new HashSet<String>();
+        for (Order o : orders) if (o instanceof Order.Exit x) s.add(x.code());
+        return s;
     }
 
     private static Set<String> holdingCodes(List<Position> holdings) {

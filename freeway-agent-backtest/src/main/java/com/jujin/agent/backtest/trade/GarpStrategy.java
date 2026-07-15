@@ -112,8 +112,10 @@ public final class GarpStrategy implements TradingStrategy {
         orders.stream().filter(o -> o instanceof Order.Exit)
             .forEach(o -> exited.add(((Order.Exit) o).code()));
 
-        // ══ 入场 ══
-        int slots = targetCount - (holdings.size() - exited.size());
+        // ══ 入场 ══ — 持仓上限取 holdCount 和 TimingPolicy 的较小值
+        int maxHold = Math.min(tp.holdCount(), targetCount);
+        int activeCount = holdings.size() - exited.size();
+        int slots = maxHold - activeCount;
         for (StockScore s : todayRanked) {
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
@@ -121,7 +123,7 @@ public final class GarpStrategy implements TradingStrategy {
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
             orders.add(new Order.Enter(s.code(), s.name(), EntryMode.FULL, 0, price,
-                String.format("GARP%.0f 择时%.0f", s.garpScore(), snapshot.timingScore())));
+                String.format("GARP%.0f", s.garpScore())));
             slots--;
         }
 

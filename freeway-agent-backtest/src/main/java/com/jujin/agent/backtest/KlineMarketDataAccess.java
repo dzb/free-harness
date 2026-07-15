@@ -29,13 +29,20 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     /** 基准指数的 K 线缓存（实例级，随 snapshot 日期刷新）。 */
     private List<KLineBar> benchmarkBars;
     private LocalDate benchmarkBarsDate;
+    private final String benchmarkCode;
 
     @Inject
     public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
                                   SectorHeatService sectorHeatService) {
+        this(klineStore, stockInfoIndex, sectorHeatService, "000905");
+    }
+
+    public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
+                                  SectorHeatService sectorHeatService, String benchmarkCode) {
         this.klineStore = klineStore;
         this.stockInfoIndex = stockInfoIndex;
         this.sectorHeatService = sectorHeatService;
+        this.benchmarkCode = benchmarkCode;
     }
 
     @Override
@@ -111,29 +118,35 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private double getCachedClosePrice(String code, Market market, LocalDate date) {
         var bars = KLineCacheManager.get(code);
+        // 基准指数预加载全量(10年), 避免增量加载的边界问题
+        int lookback = code.equals(benchmarkCode) ? 3650 : 500;
         if (bars == null) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10));
             if (bars == null) return 0;
             KLineCacheManager.put(code, bars);
         }
-        // 检查缓存的 bars 是否覆盖请求的日期
         KLineBar first = bars.isEmpty() ? null : bars.get(0);
         KLineBar last = bars.isEmpty() ? null : bars.get(bars.size() - 1);
         if (first != null && date.isBefore(first.date())) {
-            // 日期太前，重新加载更宽范围
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10));
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         } else if (last != null && date.isAfter(last.date())) {
-            // 日期超出缓存范围，重新加载
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10));
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         }
         if (bars == null) return 0;
         for (var b : bars) {
             if (b.date().equals(date)) return b.close().doubleValue();
+        }
+        // 非交易日向前回溯找最近收盘价
+        for (int i = 1; i <= 10; i++) {
+            LocalDate prev = date.minusDays(i);
+            for (var b : bars) {
+                if (b.date().equals(prev)) return b.close().doubleValue();
+            }
         }
         return 0;
     }

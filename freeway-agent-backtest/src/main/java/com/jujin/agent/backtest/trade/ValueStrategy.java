@@ -138,9 +138,10 @@ public final class ValueStrategy implements TradingStrategy {
                 }
             }
 
-            // 3. 入场（含 Sector RS 加速度择时）
-            int slots = targetCount - (int) holdings.stream()
-                .filter(p -> !exited.contains(p.code())).count();
+            // 3. 入场 — 持仓上限取 holdCount 和 TimingPolicy 的较小值
+            int maxHold = Math.min(tp.holdCount(), targetCount);
+            int activeCount = (int) holdings.stream().filter(p -> !exited.contains(p.code())).count();
+            int slots = maxHold - activeCount;
             for (StockScore s : todayRanked) {
                 if (slots <= 0) break;
                 if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;

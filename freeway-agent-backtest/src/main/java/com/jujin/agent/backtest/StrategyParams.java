@@ -58,7 +58,7 @@ public record StrategyParams(
                 .signalFloor(30).rankFloor(200)
                 .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
-                .weakCutCount(2)  // 每轮砍掉最弱的2只
+                .weakCutCount(0)  // 待调优:当前过于激进,先禁用
                 .build(),
             TimingPolicy.trendAware()
         );
