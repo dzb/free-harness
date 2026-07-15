@@ -60,17 +60,39 @@ public final class FundamentalsCache extends JsonlCacheBase {
         appendAsync(file(code), sb.toString());
     }
 
+    // 内存缓存: code → 原始行列表（启动后只读，不回填）
+    private final java.util.Map<String, List<String>> lineCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 预热缓存 — 读取所有文件到内存。可在后台线程调用。 */
+    public void preloadAll() {
+        try (var files = java.nio.file.Files.list(dir)) {
+            files.filter(f -> f.toString().endsWith(".jsonl")).forEach(f -> {
+                var code = f.getFileName().toString().replace(".jsonl", "");
+                try { lineCache.put(code, java.nio.file.Files.readAllLines(f)); }
+                catch (Exception e) { /* skip */ }
+            });
+        } catch (Exception e) {
+            LOG.warn("preloadAll failed: {}", e.getMessage());
+        }
+        LOG.info("Preloaded {} fundamentals files", lineCache.size());
+    }
+
     /**
      * 获取指定日期之前最近 N 条季报数据（最新的在前）。
      * 用于计算营收增长率、盈利增长率等 YoY 指标。
      */
     public List<String> queryHistory(String code, LocalDate asOf, int publishLagDays, int maxQuarters) {
         var results = new ArrayList<String>();
-        Path f = file(code);
-        if (!Files.exists(f)) return results;
-        try (var lines = Files.lines(f)) {
-            var entries = new ArrayList<String[]>();
-            var it = lines.iterator();
+        // 优先从内存缓存读取
+        List<String> allLines = lineCache.get(code);
+        if (allLines == null) {
+            Path f = file(code);
+            if (!Files.exists(f)) return results;
+            try { allLines = Files.readAllLines(f); lineCache.put(code, allLines); }
+            catch (IOException e) { return results; }
+        }
+        var entries = new ArrayList<String[]>();
+            var it = allLines.iterator();
             while (it.hasNext()) {
                 String line = it.next().strip();
                 if (line.isBlank()) continue;
@@ -89,9 +111,6 @@ public final class FundamentalsCache extends JsonlCacheBase {
             for (int i = 0; i < Math.min(maxQuarters, entries.size()); i++) {
                 results.add(entries.get(i)[1]);
             }
-        } catch (IOException e) {
-            LOG.warn("FundamentalsCache queryHistory failed: {}", e.getMessage());
-        }
         return results;
     }
 
