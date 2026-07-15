@@ -56,10 +56,9 @@ final class DbSchema {
             code           TEXT NOT NULL,
             market         TEXT NOT NULL DEFAULT 'CN',
             date           TEXT NOT NULL,
+            content        TEXT NOT NULL DEFAULT '',   -- "主力流入 1.2亿" 等原始文本
             main_inflow    REAL DEFAULT 0,
             main_outflow   REAL DEFAULT 0,
-            retail_inflow  REAL DEFAULT 0,
-            retail_outflow REAL DEFAULT 0,
             net_amount     REAL DEFAULT 0,
             updated_at     TEXT DEFAULT (datetime('now')),
             PRIMARY KEY (code, market, date)
@@ -71,8 +70,9 @@ final class DbSchema {
             code      TEXT NOT NULL,
             market    TEXT NOT NULL DEFAULT 'CN',
             date      TEXT NOT NULL,
-            title     TEXT,
-            sentiment INTEGER DEFAULT 0,
+            title     TEXT,                    -- 标题(最长可达数百字符)
+            body      TEXT DEFAULT '',         -- 正文(可能数KB)
+            sentiment INTEGER DEFAULT 0,       -- -1 负面 / 0 中性 / 1 正面
             source    TEXT,
             updated_at TEXT DEFAULT (datetime('now')),
             PRIMARY KEY (code, market, date, title)

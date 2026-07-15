@@ -186,12 +186,16 @@ public final class DataModule implements ModuleEx {
                 } catch (Exception e) {
                     LOG.warn("DataMigration skipped: {}", e.toString());
                 }
-                // DbStore → FundamentalsCache 桥接（SQLite 后端）
+                // 缓存 → SQLite 后端桥接
                 try {
-                    var cache = c.get(FundamentalsCache.class);
-                    cache.setDbStore(c.get(DbStore.class));
-                    cache.preloadAll();
-                } catch (Exception e) { LOG.warn("FundamentalsCache setup skipped: {}", e.toString()); }
+                    var db = c.get(DbStore.class);
+                    c.get(FundamentalsCache.class).setDbStore(db);
+                    c.get(FundamentalsCache.class).preloadAll();
+                    c.get(NewsCache.class).setDbStore(db);
+                    c.get(NewsCache.class).preloadAll();
+                    c.get(FundFlowCache.class).setDbStore(db);
+                    c.get(FundFlowCache.class).preloadAll();
+                } catch (Exception e) { LOG.warn("SQLite cache setup: {}", e.toString()); }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     try {
                         c.get(DataCollector.class).collectIfStale(1);

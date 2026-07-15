@@ -123,6 +123,54 @@ public final class DbStore {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 资金流
+    // ═══════════════════════════════════════════════════════════════
+
+    public List<String> queryFundFlow(String code, LocalDate asOf) {
+        return queryList("SELECT content FROM fund_flow WHERE code=? AND date<=? ORDER BY date DESC",
+            rs -> { try { return rs.getString("content"); } catch (Exception e) { return ""; } },
+            code, asOf.toString());
+    }
+
+    public int upsertFundFlow(String code, String date, String content) {
+        var sql = "INSERT OR REPLACE INTO fund_flow (code,market,date,content) VALUES (?,?,?,?)";
+        try (var c = conn(); var ps = c.prepareStatement(sql)) {
+            ps.setString(1, code); ps.setString(2, "CN");
+            ps.setString(3, date); ps.setString(4, content);
+            ps.executeUpdate();
+            return 1;
+        } catch (SQLException e) {
+            LOG.warn("Failed to upsert fund flow {}: {}", code, e.getMessage());
+            return 0;
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 新闻
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 返回格式: "title — body" */
+    public List<String> queryNews(String code, LocalDate asOf) {
+        return queryList("SELECT title,body FROM news WHERE code=? AND date<=? ORDER BY date DESC",
+            rs -> { try { var t = rs.getString("title"); var b = rs.getString("body"); return (t != null ? t : "") + " — " + (b != null ? b : ""); } catch (Exception e) { return ""; } },
+            code, asOf.toString());
+    }
+
+    public int upsertNews(String code, String date, String title, String body, String source) {
+        var sql = "INSERT OR REPLACE INTO news (code,market,date,title,body,source) VALUES (?,?,?,?,?,?)";
+        try (var c = conn(); var ps = c.prepareStatement(sql)) {
+            ps.setString(1, code); ps.setString(2, "CN");
+            ps.setString(3, date); ps.setString(4, title);
+            ps.setString(5, body != null ? body : ""); ps.setString(6, source != null ? source : "");
+            ps.executeUpdate();
+            return 1;
+        } catch (SQLException e) {
+            LOG.warn("Failed to upsert news for {}: {}", code, e.getMessage());
+            return 0;
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // Schema
     // ═══════════════════════════════════════════════════════════════
 
