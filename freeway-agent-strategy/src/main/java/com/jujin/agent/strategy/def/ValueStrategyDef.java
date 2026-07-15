@@ -41,12 +41,12 @@ public final class ValueStrategyDef {
         w.put(Factor.PE, -0.15);
         w.put(Factor.PB, -0.08);
         w.put(Factor.PS, -0.05);
-        // 分红+稳定: 价值投资的核心回报 (27%)
+        // 分红+稳定: 价值投资的核心回报 (30%)
         w.put(Factor.DIVIDEND, 0.15);
-        w.put(Factor.STABILITY, 0.12);
-        // 规模: 百亿营收才是价值底仓 (25%)
-        w.put(Factor.REVENUE_SCALE, 0.15);
-        w.put(Factor.ASSET_SCALE, 0.10);
+        w.put(Factor.STABILITY, 0.15);
+        // 规模: 百亿营收才是价值底仓 (32%)
+        w.put(Factor.REVENUE_SCALE, 0.20);
+        w.put(Factor.ASSET_SCALE, 0.12);
         // 质量: 现金流扎实,不过度高杠杆 (25%)
         w.put(Factor.TRUE_PROFIT, 0.15);
         w.put(Factor.CASH_QUALITY, 0.10);

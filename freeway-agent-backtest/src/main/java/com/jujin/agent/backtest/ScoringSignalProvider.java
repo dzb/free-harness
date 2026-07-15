@@ -119,6 +119,8 @@ public final class ScoringSignalProvider implements SignalProvider {
                 if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
                 // 价值型：基本面质量闸门（利润崩塌 / ROE 为负的低质"假便宜"股）
                 if (def == StrategyDef.VALUE && !qualityGateOk(code, asOf)) continue;
+                // 价值型：规模闸门 — 营收<50亿不是百亿龙头,排除
+                if (def == StrategyDef.VALUE && !scaleGateOk(code, asOf)) continue;
                 if (def == StrategyDef.MOMENTUM && !momentumGateOk(code, asOf)) continue;
                 var sid = identity;
                 StockFactors factors = factorEngine.compute(sid, asOf);
@@ -256,6 +258,34 @@ public final class ScoringSignalProvider implements SignalProvider {
         } catch (Exception e) {
             return true;
         }
+    }
+
+    /**
+     * 价值策略规模闸门 — 需连续两年营收>50亿,防止一次性暴利小微盘混入。
+     * 无数据时不拦截(回退到因子层面由SCALE权重判断)。
+     */
+    private boolean scaleGateOk(String code, LocalDate asOf) {
+        var lines = fundamentalsCache.queryHistory(code, asOf, 90, 8);
+        if (lines.size() < 2) return true;
+        try {
+            // 找最近两份年报的营收
+            var annualRevs = new ArrayList<Double>();
+            for (String line : lines) {
+                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                String ds = o.getString("reportDate");
+                if (ds == null) continue;
+                if (!ds.substring(5, 10).equals("12-31")) continue;
+                Double rev = dbl(o, "revenue");
+                if (rev != null && rev > 0) annualRevs.add(rev);
+            }
+            // 最近两份年报营收都必须>50亿
+            if (annualRevs.size() < 2) return true; // 数据不足不拦截
+            // 取最近两份(已按日期降序排列)
+            for (int i = 0; i < Math.min(2, annualRevs.size()); i++) {
+                if (annualRevs.get(i) < 5_000_000_000.0) return false;
+            }
+            return true;
+        } catch (Exception e) { return true; }
     }
 
     private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
