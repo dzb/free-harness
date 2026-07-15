@@ -26,8 +26,8 @@ public final class FundamentalsRefreshService {
     /** 最少需要的记录数。低于此值触发刷新。 */
     private static final int MIN_RECORDS = 6;
 
-    /** 单次批跑最大刷新数。 */
-    private static final int MAX_PER_BATCH = 200;
+    /** 单次批跑最大刷新数。回填期临时提高。 */
+    private static final int MAX_PER_BATCH = 500;
 
     /** 同一只股票两次刷新之间的最小间隔(秒)。 */
     private static final long COOLDOWN_SECONDS = 3600;
