@@ -278,11 +278,10 @@ public final class ScoringSignalProvider implements SignalProvider {
                 Double rev = dbl(o, "revenue");
                 if (rev != null && rev > 0) annualRevs.add(rev);
             }
-            // 最近两份年报营收都必须>50亿
-            if (annualRevs.size() < 2) return true; // 数据不足不拦截
-            // 取最近两份(已按日期降序排列)
+            // 最近两份年报营收都必须>100亿(百亿龙头是价值底仓底线)
+            if (annualRevs.size() < 2) return true;
             for (int i = 0; i < Math.min(2, annualRevs.size()); i++) {
-                if (annualRevs.get(i) < 5_000_000_000.0) return false;
+                if (annualRevs.get(i) < 10_000_000_000.0) return false;
             }
             return true;
         } catch (Exception e) { return true; }
