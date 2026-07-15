@@ -48,9 +48,9 @@ public final class GarpStrategyDef {
         w.put(Factor.CURRENT_RATIO, 0.02);
         w.put(Factor.DEBT, -0.02);
         w.put(Factor.DIVIDEND, 0.03);
-        // 估值: 不能太贵 (15%)
-        w.put(Factor.PE, -0.08);
-        w.put(Factor.PB, -0.04);
+        // 估值: "合理价格"是GARP核心 — 不能为成长付太高溢价
+        w.put(Factor.PE, -0.12);
+        w.put(Factor.PB, -0.06);
         w.put(Factor.PS, -0.03);
         // 动量: 顺势 (13%)
         w.put(Factor.MOMENTUM, 0.08);
@@ -66,9 +66,9 @@ public final class GarpStrategyDef {
         w.put(Factor.REVERSAL, 0.0);
         w.put(Factor.ACCUMULATION, 0.08);
         w.put(Factor.ROADMAP, 0.10);
-        // 规模: 轻量偏好
-        w.put(Factor.REVENUE_SCALE, 0.02);
-        w.put(Factor.ASSET_SCALE, 0.02);
+        // 规模: 偏好有一定体量的成长股(过滤纯概念小微盘)
+        w.put(Factor.REVENUE_SCALE, 0.05);
+        w.put(Factor.ASSET_SCALE, 0.03);
         // 其他质量
         w.put(Factor.EQUITY_MULTIPLIER, -0.05);
         w.put(Factor.CASH_QUALITY, 0.03);
