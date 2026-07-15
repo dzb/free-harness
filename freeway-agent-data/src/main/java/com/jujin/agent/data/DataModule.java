@@ -7,6 +7,7 @@ import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.DataMigrator;
 import com.jujin.agent.data.db.DbStore;
+import com.jujin.agent.data.db.TickFlowKlineBackfill;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.KlineStore;
