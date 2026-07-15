@@ -95,6 +95,15 @@ public final class FundamentalsCache extends JsonlCacheBase {
         return results;
     }
 
+    /** Count records in cache for a stock. Fast — only checks file existence and line count. */
+    public int count(String code) {
+        Path f = file(code);
+        if (!Files.exists(f)) return 0;
+        try {
+            return (int) Files.lines(f).count();
+        } catch (IOException e) { return 0; }
+    }
+
     /** Earliest report date. Empty if no cache file. */
     public Optional<LocalDate> earliestDate(String code) {
         Path f = file(code);

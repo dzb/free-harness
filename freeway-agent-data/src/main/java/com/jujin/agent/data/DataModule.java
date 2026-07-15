@@ -89,6 +89,7 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
         b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
         b.bind(SectorRSService.class).to(SectorRSService.class);
+        b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);

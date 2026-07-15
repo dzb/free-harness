@@ -3,6 +3,7 @@ package com.jujin.agent.strategy;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FundamentalsCache;
@@ -47,6 +48,7 @@ public final class FactorEngine {
     private final NewsCache newsCache;
     private final SectorHeatService sectorHeatService;
     private final SectorRSService sectorRSService;
+    private final FundamentalsRefreshService fundamentalsRefreshService;
 
     @Inject
     public FactorEngine(KlineStore klineStore,
@@ -54,13 +56,15 @@ public final class FactorEngine {
                         FundFlowCache fundFlowCache,
                         NewsCache newsCache,
                         SectorHeatService sectorHeatService,
-                        SectorRSService sectorRSService) {
+                        SectorRSService sectorRSService,
+                        FundamentalsRefreshService fundamentalsRefreshService) {
         this.klineStore = klineStore;
         this.fundamentalsCache = fundamentalsCache;
         this.fundFlowCache = fundFlowCache;
         this.newsCache = newsCache;
         this.sectorHeatService = sectorHeatService;
         this.sectorRSService = sectorRSService;
+        this.fundamentalsRefreshService = fundamentalsRefreshService;
     }
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
@@ -72,6 +76,8 @@ public final class FactorEngine {
 
         // 一次查询基本面数据（≥90天成熟, 最多16期确保覆盖年报+最新季报）
         var fundLines = fundamentalsCache.queryHistory(stock.code(), asOf, 90, 16);
+        // 异步刷新: 缓存不足6条时触发后台补采Q2/Q3
+        fundamentalsRefreshService.ensureFresh(stock.code());
 
         if (bars != null && !bars.isEmpty()) {
             double price = bars.get(bars.size() - 1).close().doubleValue();
