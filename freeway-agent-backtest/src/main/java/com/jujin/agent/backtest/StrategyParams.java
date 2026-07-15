@@ -51,7 +51,7 @@ public record StrategyParams(
             new double[]{0.28, 0.20, 0.32, 0.20},
             FactorParams.builder().scoreRefreshInterval(10).build(),  // 5→10:评分频率减半,减少噪音交易
             TradeParams.builder("momentum")
-                .topN(5).singleMaxPct(30).cashBufferPct(5)
+                .topN(10).singleMaxPct(30).cashBufferPct(5)
                 .firstEntryRatio(0.5).scaleStep(0.5).rebalanceCalendar(false)
                 .forceFill(false)
                 .stopLoss(0.10).takeProfit(0.25)
@@ -70,7 +70,7 @@ public record StrategyParams(
             new double[]{0.10, 0.60, 0.10, 0.20},   // 现状 StrategyDef.VALUE 权重
             FactorParams.builder().scoreRefreshInterval(20).publishLagDays(90).build(),
             TradeParams.builder("value")
-                .topN(5).singleMaxPct(15).cashBufferPct(15)
+                .topN(10).singleMaxPct(15).cashBufferPct(15)
                 .firstEntryRatio(0.5).scaleStep(0.5).rebalanceCalendar(false)
                 .forceFill(false)
                 .stopLoss(0.10).takeProfit(0.50)
@@ -89,7 +89,7 @@ public record StrategyParams(
             new double[]{0.30, 0.40, 0.15, 0.15},   // 现状 StrategyDef.GARP 权重
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("garp")
-                .topN(5).singleMaxPct(20).cashBufferPct(5)
+                .topN(10).singleMaxPct(20).cashBufferPct(5)
                 .firstEntryRatio(0.5).scaleStep(0.5).rebalanceCalendar(false)
                 .forceFill(false)
                 .noHardStop(true).takeProfit(0.30)
