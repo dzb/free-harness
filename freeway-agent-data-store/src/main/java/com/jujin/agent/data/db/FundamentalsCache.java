@@ -4,34 +4,43 @@ import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.FundamentalsClient.FinIndicator;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Date-keyed fundamentals cache for point-in-time backtest replay.
- * Captures FinIndicator records as they're fetched, keyed by report date.
+ * 基本面缓存 — 优先从 SQLite(通过 DbStore)读取，回退到 JSONL。
  *
- * <p>Writes are serialized via single-thread executor to prevent line interleaving.
+ * <p>API 兼容 {@link #queryHistory(String, LocalDate, int, int)} 返回 JSON 字符串，
+ * 调用方无需改动。写入始终写 JSONL（向后兼容），同时写入 SQLite。
  */
 public final class FundamentalsCache extends JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsCache.class);
 
     private final Path dir;
+    private DbStore db; // nullable, set via setDbStore
 
-    @com.jujin.freeway.ioc.annotation.Inject
-    public FundamentalsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
+    // 内存缓存: code → JSON 行列表（preloadAll 或懒加载）
+    private final Map<String, List<String>> lineCache = new ConcurrentHashMap<>();
+
+    @Inject
+    public FundamentalsCache(@Inject("appDir") Path baseDir) {
         this.dir = baseDir.resolve("market/fundamentals");
+        this.db = null;
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
+    }
+
+    /** 注入 DbStore 引用（可选 — 不设置则用 JSONL 回退）。 */
+    public void setDbStore(DbStore db) {
+        this.db = db;
     }
 
     public void append(String code, List<FinIndicator> indicators) {
@@ -41,7 +50,7 @@ public final class FundamentalsCache extends JsonlCacheBase {
         for (var ind : indicators) {
             if (ind.reportDate() == null) continue;
             sb.append("{\"reportDate\":\"").append(ind.reportDate())
-                    .append("\",\"revenue\":").append(DataUtils.escapeJson(ind.revenue() != null ? ind.revenue().toString() : "0"))
+              .append("\",\"revenue\":").append(DataUtils.escapeJson(ind.revenue() != null ? ind.revenue().toString() : "0"))
               .append(",\"netProfit\":").append(ind.netProfit() != null ? ind.netProfit() : 0)
               .append(",\"roe\":").append(ind.roe() != null ? ind.roe() : 0)
               .append(",\"eps\":").append(ind.eps() != null ? ind.eps() : 0)
@@ -57,71 +66,134 @@ public final class FundamentalsCache extends JsonlCacheBase {
               .append(",\"totalEquity\":").append(ind.totalEquity() != null ? DataUtils.escapeJson(ind.totalEquity().toString()) : "0")
               .append("}\n");
         }
-        appendAsync(file(code), sb.toString());
-    }
-
-    // 内存缓存: code → 原始行列表（启动后只读，不回填）
-    private final java.util.Map<String, List<String>> lineCache = new java.util.concurrent.ConcurrentHashMap<>();
-
-    /** 预热缓存 — 读取所有文件到内存。可在后台线程调用。 */
-    public void preloadAll() {
-        try (var files = java.nio.file.Files.list(dir)) {
-            files.filter(f -> f.toString().endsWith(".jsonl")).forEach(f -> {
-                var code = f.getFileName().toString().replace(".jsonl", "");
-                try { lineCache.put(code, java.nio.file.Files.readAllLines(f)); }
-                catch (Exception e) { /* skip */ }
-            });
-        } catch (Exception e) {
-            LOG.warn("preloadAll failed: {}", e.getMessage());
+        if (!sb.isEmpty()) {
+            appendAsync(file(code), sb.toString());
+            // 写入 SQLite
+            if (db != null) {
+                try {
+                    List<DbStore.FundRow> rows = new ArrayList<>();
+                    for (var ind : indicators) {
+                        rows.add(toFundRow(code, ind));
+                    }
+                    db.upsertFundamentals(rows);
+                } catch (Exception e) {
+                    LOG.warn("DbStore append failed for {}: {}", code, e.getMessage());
+                }
+            }
         }
-        LOG.info("Preloaded {} fundamentals files", lineCache.size());
     }
 
-    /**
-     * 获取指定日期之前最近 N 条季报数据（最新的在前）。
-     * 用于计算营收增长率、盈利增长率等 YoY 指标。
-     */
+    /** 预热缓存 — 从 SQLite 或 JSONL 全量加载到内存。 */
+    public void preloadAll() {
+        if (db != null) {
+            // 从 SQLite 加载
+            var allCodes = listStockCodes();
+            int count = 0;
+            for (String code : allCodes) {
+                var rows = db.queryFundamentals(code, 40);
+                if (!rows.isEmpty()) {
+                    lineCache.put(code, toJsonLines(rows));
+                    count++;
+                }
+            }
+            LOG.info("Fundamentals preloaded from SQLite: {} stocks", count);
+        } else {
+            // 回退到 JSONL
+            try (var files = Files.list(dir)) {
+                files.filter(f -> f.toString().endsWith(".jsonl")).forEach(f -> {
+                    var code = f.getFileName().toString().replace(".jsonl", "");
+                    try { lineCache.put(code, Files.readAllLines(f)); }
+                    catch (Exception e) { /* skip */ }
+                });
+            } catch (Exception e) {
+                LOG.warn("preloadAll JSONL failed: {}", e.getMessage());
+            }
+            LOG.info("Fundamentals preloaded from JSONL: {} stocks", lineCache.size());
+        }
+    }
+
     public List<String> queryHistory(String code, LocalDate asOf, int publishLagDays, int maxQuarters) {
         var results = new ArrayList<String>();
-        // 优先从内存缓存读取
         List<String> allLines = lineCache.get(code);
         if (allLines == null) {
-            Path f = file(code);
-            if (!Files.exists(f)) return results;
-            try { allLines = Files.readAllLines(f); lineCache.put(code, allLines); }
-            catch (IOException e) { return results; }
+            // 懒加载
+            if (db != null) {
+                var rows = db.queryFundamentals(code, 40);
+                if (!rows.isEmpty()) {
+                    allLines = toJsonLines(rows);
+                    lineCache.put(code, allLines);
+                }
+            }
+            if (allLines == null) {
+                Path f = file(code);
+                if (!Files.exists(f)) return results;
+                try { allLines = Files.readAllLines(f); lineCache.put(code, allLines); }
+                catch (IOException e) { return results; }
+            }
         }
         var entries = new ArrayList<String[]>();
-            var it = allLines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
+        for (String line : allLines) {
+            if (line.isBlank()) continue;
+            try {
+                JsonObject obj = JsonUtils.parseObject(line);
+                String ds = obj.getString("reportDate");
+                if (ds == null) continue;
+                LocalDate reportDate = LocalDate.parse(ds.substring(0, 10));
+                if (!reportDate.isAfter(asOf) && !reportDate.plusDays(publishLagDays).isAfter(asOf)) {
+                    entries.add(new String[]{reportDate.toString(), line});
+                }
+            } catch (Exception ignored) {}
+        }
+        entries.sort((a, b) -> b[0].compareTo(a[0]));
+        for (int i = 0; i < Math.min(maxQuarters, entries.size()); i++) {
+            results.add(entries.get(i)[1]);
+        }
+        return results;
+    }
+
+    /** 最新一期基本面文本摘要（API 兼容）。 */
+    public String query(String code, LocalDate asOf) { return query(code, asOf, 90); }
+
+    public String query(String code, LocalDate asOf, int publishLagDays) {
+        if (db != null) {
+            var opt = db.queryFundamentalAsOf(code, asOf);
+            if (opt.isPresent()) {
+                var r = opt.get();
+                return "营收:" + r.revenue() + "亿 净利:" + r.netProfit()
+                    + "亿 ROE:" + r.roe() + "% EPS:" + r.eps();
+            }
+        }
+        // JSONL 回退
+        Path f = file(code);
+        if (!Files.exists(f)) return "";
+        String best = ""; LocalDate bestDate = null;
+        try (var lines = Files.lines(f)) {
+            for (String line : lines.toList()) {
+                line = line.strip(); if (line.isBlank()) continue;
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     String ds = obj.getString("reportDate");
                     if (ds == null) continue;
-                    LocalDate reportDate = LocalDate.parse(ds.substring(0, 10));
-                    if (!reportDate.isAfter(asOf) && !reportDate.plusDays(publishLagDays).isAfter(asOf)) {
-                        entries.add(new String[]{reportDate.toString(), line});
+                    LocalDate rd = LocalDate.parse(ds.substring(0, 10));
+                    if (!rd.isAfter(asOf) && !rd.plusDays(publishLagDays).isAfter(asOf)) {
+                        if (bestDate == null || rd.isAfter(bestDate)) {
+                            bestDate = rd;
+                            best = "营收:" + obj.getBigDecimal("revenue") + "亿 净利:" + obj.getBigDecimal("netProfit")
+                                + "亿 ROE:" + obj.getBigDecimal("roe") + "% EPS:" + obj.getBigDecimal("eps");
+                        }
                     }
                 } catch (Exception ignored) {}
             }
-            // 按 reportDate 降序
-            entries.sort((a, b) -> b[0].compareTo(a[0]));
-            for (int i = 0; i < Math.min(maxQuarters, entries.size()); i++) {
-                results.add(entries.get(i)[1]);
-            }
-        return results;
+        } catch (IOException e) { LOG.warn("FundamentalsCache query failed: {}", e.getMessage()); }
+        return best;
     }
 
-    /** Earliest report date. Empty if no cache file. */
     public Optional<LocalDate> earliestDate(String code) {
         Path f = file(code);
         if (!Files.exists(f)) return Optional.empty();
         try {
             for (String line : Files.readAllLines(f)) {
-                line = line.strip();
-                if (line.isBlank()) continue;
+                line = line.strip(); if (line.isBlank()) continue;
                 JsonObject obj = JsonUtils.parseObject(line);
                 String ds = obj.getString("reportDate");
                 if (ds != null) return Optional.of(LocalDate.parse(ds.substring(0, 10)));
@@ -130,51 +202,48 @@ public final class FundamentalsCache extends JsonlCacheBase {
         return Optional.empty();
     }
 
-    /** Get the most recent fundamentals as of a date (default 90-day publication lag). */
-    public String query(String code, LocalDate asOf) {
-        return query(code, asOf, 90);
-    }
-
-    /**
-     * Get the most recent fundamentals as of a date, with publication lag.
-     *
-     * @param code         stock code
-     * @param asOf         query date (the "today" of the backtest)
-     * @param publishLagDays 报告从统计日到公告日的延迟天数。
-     *                       Q1(3/31→4/30)=30, Q2(6/30→8/31)=60,
-     *                       Q3(9/30→10/31)=30, 年报(12/31→4/30)=120。
-     *                       保守默认 90 天。
-     */
-    public String query(String code, LocalDate asOf, int publishLagDays) {
-        Path f = file(code);
-        if (!Files.exists(f)) return "";
-        String best = "";
-        LocalDate bestDate = null;
-        try (var lines = Files.lines(f)) {
-            var it = lines.iterator();
-            while (it.hasNext()) {
-                String line = it.next().strip();
-                if (line.isBlank()) continue;
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    String ds = obj.getString("reportDate");
-                    if (ds == null) continue;
-                    LocalDate reportDate = LocalDate.parse(ds.substring(0, 10));
-                    // 报告必须在 asOf 之前且已公开（reportDate + lag ≤ asOf）
-                    if (!reportDate.isAfter(asOf) && !reportDate.plusDays(publishLagDays).isAfter(asOf)) {
-                        if (bestDate == null || reportDate.isAfter(bestDate)) {
-                            bestDate = reportDate;
-                            best = "营收:" + obj.getBigDecimal("revenue") + "亿 净利:" + obj.getBigDecimal("netProfit")
-                                + "亿 ROE:" + obj.getBigDecimal("roe") + "% EPS:" + obj.getBigDecimal("eps");
-                        }
-                    }
-                } catch (Exception ignored) {}
-            }
-        } catch (IOException e) {
-            LOG.warn("FundamentalsCache query failed: {}", e.getMessage());
-        }
-        return best;
-    }
-
     private Path file(String code) { return dir.resolve(code + ".jsonl"); }
+
+    private static DbStore.FundRow toFundRow(String code, FinIndicator ind) {
+        return new DbStore.FundRow(code, "CN",
+            ind.reportDate() != null ? ind.reportDate().substring(0, 10) : "",
+            ind.revenue(), ind.netProfit(), ind.roe(), ind.eps(), ind.bps(),
+            ind.grossMargin(), ind.netMargin(), ind.debtRatio(), ind.currentRatio(),
+            ind.revenueYoy(), ind.netProfitYoy(), ind.opCashFlowPerShare(),
+            ind.totalAssets(), ind.totalEquity());
+    }
+
+    private static List<String> toJsonLines(List<DbStore.FundRow> rows) {
+        var result = new ArrayList<String>(rows.size());
+        for (var r : rows) {
+            result.add("{\"reportDate\":\"" + r.reportDate() + "\""
+                + ",\"revenue\":\"" + nvl(r.revenue()) + "\""
+                + ",\"netProfit\":\"" + nvl(r.netProfit()) + "\""
+                + ",\"roe\":\"" + nvl(r.roe()) + "\""
+                + ",\"eps\":\"" + nvl(r.eps()) + "\""
+                + ",\"bps\":\"" + nvl(r.bps()) + "\""
+                + ",\"grossMargin\":\"" + nvl(r.grossMargin()) + "\""
+                + ",\"netMargin\":\"" + nvl(r.netMargin()) + "\""
+                + ",\"debtRatio\":\"" + nvl(r.debtRatio()) + "\""
+                + ",\"currentRatio\":\"" + nvl(r.currentRatio()) + "\""
+                + ",\"revenueYoy\":\"" + nvl(r.revenueYoy()) + "\""
+                + ",\"netProfitYoy\":\"" + nvl(r.netProfitYoy()) + "\""
+                + ",\"opCashFlowPerShare\":\"" + nvl(r.opCfPerShare()) + "\""
+                + ",\"totalAssets\":\"" + nvl(r.totalAssets()) + "\""
+                + ",\"totalEquity\":\"" + nvl(r.totalEquity()) + "\"}");
+        }
+        return result;
+    }
+
+    private static String nvl(Double v) { return v != null ? v.toString() : "0"; }
+
+    private static List<String> listStockCodes() {
+        var codes = new ArrayList<String>();
+        var klineDir = Path.of(System.getProperty("user.home"), ".freeway-agent", "market", "kline", "CN");
+        try (var files = Files.list(klineDir)) {
+            files.filter(f -> f.toString().endsWith(".bin") && !f.toString().contains("_"))
+                .forEach(f -> codes.add(f.getFileName().toString().replace(".bin", "")));
+        } catch (Exception ignored) {}
+        return codes;
+    }
 }

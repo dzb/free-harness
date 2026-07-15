@@ -6,17 +6,20 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-        <module name="freeway-agent-cli" />
         <module name="freeway-agent-analyst" />
-        <module name="freeway-agent-data" />
         <module name="freeway-agent-backend" />
         <module name="freeway-agent-strategy" />
         <module name="freeway-agent-backtest" />
+        <module name="freeway-agent-data-client" />
+        <module name="freeway-agent-app" />
+        <module name="freeway-agent-cli" />
+        <module name="freeway-agent-data" />
+        <module name="freeway-agent-data-store" />
+        <module name="freeway-agent-data-model" />
       </profile>
     </annotationProcessing>
     <bytecodeTargetLevel>
       <module name="freeway-agent-analysis" target="25" />
-      <module name="freeway-agent-app" target="25" />
     </bytecodeTargetLevel>
   </component>
 </project>
