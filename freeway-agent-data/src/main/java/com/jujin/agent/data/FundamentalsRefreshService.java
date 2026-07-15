@@ -24,7 +24,7 @@ public final class FundamentalsRefreshService {
     private final FundamentalsCache cache;
 
     /** 最少需要的记录数。低于此值触发刷新。 */
-    private static final int MIN_RECORDS = 6;
+    private static final int MIN_RECORDS = 12;
 
     /** 单次批跑最大刷新数。回填期临时提高。 */
     private static final int MAX_PER_BATCH = 500;

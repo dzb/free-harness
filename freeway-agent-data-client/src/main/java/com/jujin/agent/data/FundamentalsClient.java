@@ -62,7 +62,7 @@ public final class FundamentalsClient {
             String url = DATACENTER_URL + "?reportName=RPT_LICO_FN_CPD"
                 + "&columns=REPORTDATE,BASIC_EPS"
                 + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
-                + "&pageNumber=1&pageSize=8&sortColumns=REPORTDATE&sortTypes=-1"
+                + "&pageNumber=1&pageSize=20&sortColumns=REPORTDATE&sortTypes=-1"
                 + "&source=HSF10&client=PC";
             var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .timeout(Duration.ofSeconds(10))
@@ -146,7 +146,7 @@ public final class FundamentalsClient {
         String url = DATACENTER_URL + "?reportName=" + reportName
             + "&columns=ALL"
             + "&filter=(" + filterField + "=%22" + URLEncoder.encode(apiCode, StandardCharsets.UTF_8) + "%22)"
-            + "&pageNumber=1&pageSize=8"
+            + "&pageNumber=1&pageSize=20"
             + (market == Market.CN ? "&source=HSF10&client=PC" : "&sortColumns=REPORT_DATE&sortTypes=-1&source=WEB&client=WEB");
 
         var req = HttpRequest.newBuilder().uri(URI.create(url))
@@ -174,7 +174,7 @@ public final class FundamentalsClient {
         try {
             String url = DATACENTER_URL + "?reportName=RPT_DMSK_FN_BALANCE&columns=ALL"
                 + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
-                + "&pageNumber=1&pageSize=8&source=HSF10&client=PC";
+                + "&pageNumber=1&pageSize=20&source=HSF10&client=PC";
             var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
@@ -259,7 +259,7 @@ public final class FundamentalsClient {
         JsonArray data = result.getArray("data");
         if (data == null) return List.of();
         List<FinIndicator> items = new ArrayList<>();
-        for (int i = 0; i < Math.min(data.size(), 8); i++) {
+        for (int i = 0; i < Math.min(data.size(), 20); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
             Double rev = dbl(r, "TOTAL_OPERATE_INCOME");
@@ -290,7 +290,7 @@ public final class FundamentalsClient {
         JsonArray data = result.getArray("data");
         if (data == null) return List.of();
         List<FinIndicator> items = new ArrayList<>();
-        for (int i = 0; i < Math.min(data.size(), 8); i++) {
+        for (int i = 0; i < Math.min(data.size(), 20); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
             items.add(new FinIndicator(
