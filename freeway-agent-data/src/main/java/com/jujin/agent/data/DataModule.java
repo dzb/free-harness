@@ -186,6 +186,9 @@ public final class DataModule implements ModuleEx {
                 } catch (Exception e) {
                     LOG.warn("DataMigration skipped: {}", e.toString());
                 }
+                // 预热基本面缓存到内存（避免回测时逐个读文件）
+                try { c.get(FundamentalsCache.class).preloadAll(); }
+                catch (Exception e) { LOG.warn("FundamentalsCache preload failed: {}", e.toString()); }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     try {
                         c.get(DataCollector.class).collectIfStale(1);

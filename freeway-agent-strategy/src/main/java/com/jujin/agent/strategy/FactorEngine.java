@@ -46,6 +46,7 @@ public final class FactorEngine {
     private final NewsCache newsCache;
     private final SectorHeatService sectorHeatService;
 
+
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FundamentalsCache fundamentalsCache,
