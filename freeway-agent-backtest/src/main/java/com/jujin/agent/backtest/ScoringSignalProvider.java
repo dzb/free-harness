@@ -278,10 +278,13 @@ public final class ScoringSignalProvider implements SignalProvider {
                 Double rev = dbl(o, "revenue");
                 if (rev != null && rev > 0) annualRevs.add(rev);
             }
-            // 最近两份年报营收都必须>100亿(百亿龙头是价值底仓底线)
-            if (annualRevs.size() < 2) return true;
-            for (int i = 0; i < Math.min(2, annualRevs.size()); i++) {
-                if (annualRevs.get(i) < 10_000_000_000.0) return false;
+            // 百亿营收是价值底仓底线
+            if (annualRevs.isEmpty()) return true;
+            // 仅1份年报时门槛提到200亿(防一次性暴利小微盘)
+            if (annualRevs.size() == 1) return annualRevs.get(0) >= 20_000_000_000.0;
+            // 多份年报:全部必须>100亿
+            for (double rev : annualRevs) {
+                if (rev < 10_000_000_000.0) return false;
             }
             return true;
         } catch (Exception e) { return true; }
