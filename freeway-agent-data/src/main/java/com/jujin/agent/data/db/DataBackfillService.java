@@ -52,7 +52,7 @@ public final class DataBackfillService {
     private final BaiduKLineClient baiduKLineClient;
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
-    private final FundamentalsCache fundamentalsCache;
+    private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
     private final AnnouncementsCache announcementsCache;
     private final Path progressFile;
@@ -72,7 +72,7 @@ public final class DataBackfillService {
             BaiduKLineClient baiduKLineClient,
             DataFeed dataFeed,
             NewsCache newsCache,
-            FundamentalsCache fundamentalsCache,
+            FinDataStore finDataStore,
             FundFlowCache fundFlowCache,
             AnnouncementsCache announcementsCache) {
         this.stockInfoIndex = stockInfoIndex;
@@ -82,7 +82,7 @@ public final class DataBackfillService {
         this.baiduKLineClient = baiduKLineClient;
         this.dataFeed = dataFeed;
         this.newsCache = newsCache;
-        this.fundamentalsCache = fundamentalsCache;
+        this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.announcementsCache = announcementsCache;
         this.progressFile = appDir.resolve("diagnosis/backfill/progress.json");
@@ -324,10 +324,10 @@ public final class DataBackfillService {
 
     private void backfillFundamentals(String code) throws Exception {
         if (sinceDate != null) {
-            var earliest = fundamentalsCache.earliestDate(code);
+            var earliest = finDataStore.earliestDate(code);
             // 检查基本面深度：需要覆盖到 sinceDate 且至少有 2 年数据（YoY 增长需同比2期）
             if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) {
-                var lines = fundamentalsCache.queryHistory(code, LocalDate.now(), 90, 16);
+                var lines = finDataStore.queryHistory(code, LocalDate.now(), 90, 16);
                 if (lines.size() >= 2) {
                     var years = new java.util.HashSet<String>();
                     for (String line : lines) {
@@ -341,7 +341,7 @@ public final class DataBackfillService {
                 }
             }
         } else {
-            if (!fundamentalsCache.query(code, LocalDate.now()).isBlank()) return;
+            if (!finDataStore.query(code, LocalDate.now()).isBlank()) return;
         }
         dataFeed.collect(DataTopic.FINANCIALS, code, Market.CN);
     }

@@ -25,6 +25,7 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-flow</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>
 
         <!-- Third-party -->
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>

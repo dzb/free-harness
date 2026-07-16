@@ -1,7 +1,7 @@
 package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -13,13 +13,13 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
-/** Adapter wrapping local FundamentalsCache — provides date-filtered cached fundamentals. */
+/** Adapter wrapping local FinDataStore — provides date-filtered cached fundamentals. */
 public final class FundamentalsCacheAdapter implements SourceAdapter {
 
-    private final FundamentalsCache cache;
+    private final FinDataStore cache;
 
     @Inject
-    public FundamentalsCacheAdapter(FundamentalsCache cache) { this.cache = cache; }
+    public FundamentalsCacheAdapter(FinDataStore cache) { this.cache = cache; }
 
     @Override public String name() { return "fundamentals-cache"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.FINANCIALS); }

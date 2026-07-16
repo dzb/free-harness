@@ -12,7 +12,7 @@ import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,7 +38,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
     private final KlineStore klineStore;
-    private final FundamentalsCache fundamentalsCache;
+    private final FinDataStore finDataStore;
     private final SectorHeatService sectorHeatService;
 
     /** 评分刷新间隔（交易日），可配置。动量 5天/价值 20天/GARP 10天 */
@@ -51,13 +51,13 @@ public final class ScoringSignalProvider implements SignalProvider {
     public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
                                   FactorEngine factorEngine,
                                   KlineStore klineStore,
-                                  FundamentalsCache fundamentalsCache,
+                                  FinDataStore finDataStore,
                                   SectorHeatService sectorHeatService) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
-        this.fundamentalsCache = fundamentalsCache;
+        this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
     }
 
@@ -69,7 +69,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
     public ScoringSignalProvider freshCopy() {
         return new ScoringSignalProvider(strategy, stockInfoIndex,
-            factorEngine, klineStore, fundamentalsCache, sectorHeatService);
+            factorEngine, klineStore, finDataStore, sectorHeatService);
     }
 
     /** 返回关联的策略定义。 */
@@ -174,7 +174,7 @@ public final class ScoringSignalProvider implements SignalProvider {
      *   4. 杠杆 > 10 倍 → 高杠杆赌博, 排除
      */
     private boolean qualityGateOk(String code, LocalDate asOf) {
-        var lines = fundamentalsCache.queryHistory(code, asOf, 90, 8);
+        var lines = finDataStore.queryHistory(code, asOf, 90, 8);
         if (lines.size() < 2) return true;
         try {
             record Q(LocalDate d, double profit, double roe,
@@ -241,7 +241,7 @@ public final class ScoringSignalProvider implements SignalProvider {
      * 但不做深度基本面审查(保持趋势跟随的敏捷性)。
      */
     private boolean momentumGateOk(String code, LocalDate asOf) {
-        var lines = fundamentalsCache.queryHistory(code, asOf, 90, 4);
+        var lines = finDataStore.queryHistory(code, asOf, 90, 4);
         if (lines.size() < 1) return true; // 无数据不拦截
         try {
             for (String line : lines.subList(0, Math.min(2, lines.size()))) {
@@ -265,7 +265,7 @@ public final class ScoringSignalProvider implements SignalProvider {
      * 无数据时不拦截(回退到因子层面由SCALE权重判断)。
      */
     private boolean scaleGateOk(String code, LocalDate asOf) {
-        var lines = fundamentalsCache.queryHistory(code, asOf, 90, 8);
+        var lines = finDataStore.queryHistory(code, asOf, 90, 8);
         if (lines.size() < 2) return true;
         try {
             // 找最近两份年报的营收

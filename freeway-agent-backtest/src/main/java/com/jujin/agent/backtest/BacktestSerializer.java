@@ -1,6 +1,7 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -17,7 +18,8 @@ public final class BacktestSerializer {
 
     private final Path outputDir;
 
-    public BacktestSerializer(Path appDir) {
+    @Inject
+    public BacktestSerializer(@Inject("appDir") Path appDir) {
         this.outputDir = appDir.resolve("diagnosis/backtest");
     }
 

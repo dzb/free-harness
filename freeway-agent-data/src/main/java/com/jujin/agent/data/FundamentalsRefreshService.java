@@ -1,6 +1,6 @@
 package com.jujin.agent.data;
 
-import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,7 +21,7 @@ public final class FundamentalsRefreshService {
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsRefreshService.class);
 
     private final FundamentalsClient client;
-    private final FundamentalsCache cache;
+    private final FinDataStore finDataStore;
 
     /** 最少需要的记录数。低于此值触发刷新。 */
     private static final int MIN_RECORDS = 12;
@@ -36,9 +36,9 @@ public final class FundamentalsRefreshService {
     private final ConcurrentHashMap<String, Instant> lastRefresh = new ConcurrentHashMap<>();
 
     @Inject
-    public FundamentalsRefreshService(FundamentalsClient client, FundamentalsCache cache) {
+    public FundamentalsRefreshService(FundamentalsClient client, FinDataStore finDataStore) {
         this.client = client;
-        this.cache = cache;
+        this.finDataStore = finDataStore;
     }
 
     /**
@@ -54,7 +54,7 @@ public final class FundamentalsRefreshService {
         }
 
         // 检查是否需要刷新
-        int recordCount = cache.count(code);
+        int recordCount = finDataStore.count(code);
         if (recordCount >= MIN_RECORDS) return;
         LOG.info("Refreshing fundamentals: {} ({} records → need {})", code, recordCount, MIN_RECORDS);
 
@@ -71,7 +71,7 @@ public final class FundamentalsRefreshService {
                 var stock = StockIdentity.of(code, Market.CN);
                 var indicators = client.fetch(stock);
                 if (!indicators.isEmpty()) {
-                    cache.append(code, indicators);
+                    finDataStore.append(code, indicators);
                     LOG.debug("Fundamentals refreshed: {} ({} records)", code, indicators.size());
                 }
             } catch (IOException | InterruptedException e) {

@@ -41,7 +41,7 @@ public final class DataReadinessChecker {
 
     private final StockInfoIndex stockInfoIndex;
     private final KlineStore klineStore;
-    private final FundamentalsCache fundamentalsCache;
+    private final FinDataStore finDataStore;
     private final NewsCache newsCache;
     private final FundFlowCache fundFlowCache;
     private final SectorCache sectorCache;
@@ -49,13 +49,13 @@ public final class DataReadinessChecker {
     @Inject
     public DataReadinessChecker(StockInfoIndex stockInfoIndex,
                                 KlineStore klineStore,
-                                FundamentalsCache fundamentalsCache,
+                                FinDataStore finDataStore,
                                 NewsCache newsCache,
                                 FundFlowCache fundFlowCache,
                                 SectorCache sectorCache) {
         this.stockInfoIndex = stockInfoIndex;
         this.klineStore = klineStore;
-        this.fundamentalsCache = fundamentalsCache;
+        this.finDataStore = finDataStore;
         this.newsCache = newsCache;
         this.fundFlowCache = fundFlowCache;
         this.sectorCache = sectorCache;
@@ -103,7 +103,7 @@ public final class DataReadinessChecker {
             }
 
             // ── 基本面检查 ──
-            var fundLines = fundamentalsCache.queryHistory(code, today, FUND_PUBLISH_LAG, 16);
+            var fundLines = finDataStore.queryHistory(code, today, FUND_PUBLISH_LAG, 16);
             if (!fundLines.isEmpty()) {
                 summary.fundHasData++;
 

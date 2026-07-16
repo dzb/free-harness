@@ -24,7 +24,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalTime;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,9 +51,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(FactorEngine.class).to(FactorEngine.class);
         b.bind(RecommendationService.class).to(RecommendationService.class);
         b.bind(SectorHeatService.class).to(SectorHeatService.class);
-        b.bind(BacktestEngine.class).to(BacktestEngine.create());
-        b.bind(BacktestSerializer.class).to(
-            new BacktestSerializer(Path.of(System.getProperty("user.home"), ".freeway-agent")));
+        b.bind(BacktestEngine.class).to(BacktestEngine.class);
+        b.bind(BacktestSerializer.class).to(BacktestSerializer.class);
         b.bind(com.jujin.agent.backtest.KlineMarketDataAccess.class).to(
             com.jujin.agent.backtest.KlineMarketDataAccess.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
@@ -156,7 +154,10 @@ public final class AnalysisModule implements ModuleEx {
         // TODO: Re-enable ChatMemory after chat module refactoring
         // b.bind(ChatMemory.class).to(ChatMemory.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
-        LlmClient.bindAll(b);
+        // LLM client bindings (fast / deep / thinking)
+        b.bind(LlmClient.class).id("fast").to(LlmClientDefault.FastLlmClient.class).primary();
+        b.bind(LlmClient.class).id("deep").to(LlmClientDefault.DeepLlmClient.class);
+        b.bind(LlmClient.class).id("thinking").to(LlmClientDefault.ThinkingLlmClient.class);
 
         // ═══════════════════════════════════════════════════════
         // LLM-dependent routes

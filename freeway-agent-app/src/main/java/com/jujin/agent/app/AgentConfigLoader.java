@@ -66,6 +66,13 @@ public final class AgentConfigLoader implements ConfigLoader {
             if (v != null && !v.isBlank()) merged.put(key, v);
         }
 
+        // ── H2 embedded DB defaults (only if not already configured) ──
+        Path dbPath = Path.of(System.getProperty("user.home"), ".freeway-agent/data/fundamentals");
+        merged.putIfAbsent("freeway.db.url",
+            "jdbc:h2:file:" + dbPath + ";AUTO_SERVER=TRUE;MODE=MySQL");
+        merged.putIfAbsent("freeway.db.username", "sa");
+        merged.putIfAbsent("freeway.db.password", "");
+
         List<String> profiles = standard.profiles();
         return new AppConfigDefault(Map.copyOf(merged), profiles);
     }

@@ -3,6 +3,7 @@ package com.jujin.agent.data.adapter;
 import com.jujin.agent.data.InfowayClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -19,8 +20,8 @@ import java.util.Set;
 /**
  * Infoway financial data adapter — valuation statistics + income statement.
  *
- * <p>Provides structured PE/PB/ROE/PS and revenue/profit data as a fallback
- * (credibility 7) alongside the East Money fundamentals (credibility 8).
+ * <p>Writes supplementary fundamentals (ROE, margins, etc.) to H2 fin_data,
+ * complementing EastMoney data. PE/PB/PS go to LLM as formatted text.
  * Requires {@code INFOWAY_API_KEY} env/sysprop; gracefully disables when unset.
  */
 public final class InfowayFundamentalsAdapter implements SourceAdapter {
@@ -28,10 +29,12 @@ public final class InfowayFundamentalsAdapter implements SourceAdapter {
     private static final Logger LOG = LoggerFactory.getLogger(InfowayFundamentalsAdapter.class);
 
     private final InfowayClient client;
+    private final FinDataStore finDataStore;
 
     @Inject
-    public InfowayFundamentalsAdapter(InfowayClient client) {
+    public InfowayFundamentalsAdapter(InfowayClient client, FinDataStore finDataStore) {
         this.client = client;
+        this.finDataStore = finDataStore;
     }
 
     @Override public String name() { return "infoway-fundamentals"; }
@@ -48,18 +51,26 @@ public final class InfowayFundamentalsAdapter implements SourceAdapter {
         var items = new ArrayList<DataItem>();
         var now = Instant.now();
 
-        // 1. Valuation statistics (PE, PB, ROE, etc.)
+        // 1. Valuation statistics → H2 + LLM
         try {
             var stats = client.fetchStatistics(StockIdentity.of(code, market));
             if (!stats.isEmpty()) {
                 items.add(new DataItem(DataCategory.FUNDAMENTALS, "valuation",
                     "infoway", 7, now, code, InfowayClient.formatStats(stats)));
+                // 写入 H2: 补充 EastMoney 可能缺失的 ROE/利润率等
+                var patch = new java.util.LinkedHashMap<String, Double>();
+                InfowayClient.statValue(stats, "roe").ifPresent(v -> patch.put("roe", v));
+                InfowayClient.statValue(stats, "gross_margin").ifPresent(v -> patch.put("gross_margin", v));
+                InfowayClient.statValue(stats, "net_margin").ifPresent(v -> patch.put("net_margin", v));
+                InfowayClient.statValue(stats, "debt_to_asset").ifPresent(v -> patch.put("debt_ratio", v));
+                InfowayClient.statValue(stats, "current_ratio").ifPresent(v -> patch.put("current_ratio", v));
+                if (!patch.isEmpty()) finDataStore.patchLatest(code, patch);
             }
         } catch (Exception e) {
             LOG.debug("Infoway statistics failed for {}: {}", code, e.getMessage());
         }
 
-        // 2. Income statement
+        // 2. Income statement → LLM
         try {
             var income = client.fetchIncomeStatement(StockIdentity.of(code, market));
             if (!income.isEmpty()) {

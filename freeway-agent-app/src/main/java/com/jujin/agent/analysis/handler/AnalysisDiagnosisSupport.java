@@ -11,8 +11,8 @@ import com.jujin.freeway.http.sse.SseEmitter;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import static com.jujin.agent.analysis.handler.AnalysisHandlers.Serialize.decode;
-import static com.jujin.agent.analysis.handler.AnalysisHandlers.Serialize.eventMap;
+import static com.jujin.agent.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.agent.analysis.handler.AnalysisSerialization.Serialize.eventMap;
 import static com.jujin.agent.data.DataUtils.pathVar;
 import static com.jujin.agent.data.DataUtils.queryParam;
 

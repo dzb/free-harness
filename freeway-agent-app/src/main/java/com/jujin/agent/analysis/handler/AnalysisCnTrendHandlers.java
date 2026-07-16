@@ -25,7 +25,7 @@ public final class AnalysisCnTrendHandlers {
             this.graph = graph; this.memory = memory;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");
             var result = graph.diagnose(code, market, null, investStyle);

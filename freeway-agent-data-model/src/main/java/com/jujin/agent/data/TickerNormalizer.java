@@ -86,6 +86,15 @@ public final class TickerNormalizer {
         return marketPrefix(code) + code;
     }
 
+    /** TickFlow symbol format: 600519.SH, AAPL.US, 00700.HK */
+    public static String toTickFlow(String code, Market market) {
+        return switch (market) {
+            case CN -> code + "." + marketPrefix(code).toUpperCase(Locale.ROOT);
+            case US -> code + ".US";
+            case HK -> code + ".HK";
+        };
+    }
+
     /** Yahoo Finance symbol for a given market. */
     public static String toYahoo(String code, Market market) {
         return switch (market) {

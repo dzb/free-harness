@@ -6,8 +6,9 @@ import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.DataReadinessChecker;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.FundFlowCache;
-import com.jujin.agent.data.db.FundamentalsCache;
+
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.SectorCache;
@@ -44,8 +45,12 @@ public final class DataModule implements ModuleEx {
     public void bind(Binder b) {
         var appDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
 
+        // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
+        // H2 默认配置在 AgentConfigLoader + AgentApp 中提供
+
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("appDir").to(appDir);
+        b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
         b.bind(KlineStore.class).to(KlineStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
@@ -63,6 +68,7 @@ public final class DataModule implements ModuleEx {
         b.bind(UsKLineClient.class).to(UsKLineClient.class);
         b.bind(HkKLineClient.class).to(HkKLineClient.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
+        b.bind(TickFlowClient.class).to(TickFlowClient.class);
 
         // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates)
         b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
@@ -78,7 +84,7 @@ public final class DataModule implements ModuleEx {
 
         // ── Cache/store bindings (shared singletons for adapters) ──
         b.bind(NewsCache.class).to(NewsCache.class);
-        b.bind(FundamentalsCache.class).to(FundamentalsCache.class);
+
         b.bind(FundFlowCache.class).to(FundFlowCache.class);
         b.bind(SectorCache.class).to(SectorCache.class);
         b.bind(AnnouncementsCache.class).to(AnnouncementsCache.class);
@@ -101,6 +107,7 @@ public final class DataModule implements ModuleEx {
         a.add(TencentQuoteAdapter.class);
         a.add(SinaQuoteAdapter.class);
         a.add(DbKLineAdapter.class);
+        a.add(TickFlowKLineAdapter.class);
         a.add(SinaKLineAdapter.class);
         a.add(YahooKLineAdapter.class);
         a.add(MootdxKLineAdapter.class);
@@ -204,6 +211,15 @@ public final class DataModule implements ModuleEx {
             }
         }).after("app.events");
 
+        // Infoway enrichment — fills missing ROE/margins after warmup
+        b.bind(InfowayDataEnricher.class).to(InfowayDataEnricher.class);
+        b.contribute(RuntimeHook.class).add("data.infoway-enrich", new RuntimeHook() {
+            @Override public void start(Container c) {
+                Thread.ofVirtual().name("infoway-enrich").start(() ->
+                    c.get(InfowayDataEnricher.class).enrich());
+            }
+        }).after("data.warmup");
+
         // Scheduled collect + alerts
         b.contribute(RuntimeHook.class).add("data.scheduler", new RuntimeHook() {
             private java.util.concurrent.ScheduledExecutorService exec;
@@ -249,7 +265,6 @@ public final class DataModule implements ModuleEx {
             @Override public void stop(Container c) {
                 closeCache(c, NewsCache.class);
                 closeCache(c, FundFlowCache.class);
-                closeCache(c, FundamentalsCache.class);
                 closeCache(c, SectorCache.class);
                 closeCache(c, AnnouncementsCache.class);
                 closeCache(c, ConsensusCache.class);

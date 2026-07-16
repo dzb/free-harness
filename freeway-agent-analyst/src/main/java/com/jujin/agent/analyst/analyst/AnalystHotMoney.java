@@ -5,7 +5,7 @@ import com.jujin.agent.analyst.KEY;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.SearchRouter;
+import com.jujin.agent.analyst.SearchRouter;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;

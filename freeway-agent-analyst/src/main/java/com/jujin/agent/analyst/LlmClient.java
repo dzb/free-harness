@@ -1,7 +1,6 @@
 package com.jujin.agent.analyst;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.ioc.Binder;
 
 import java.io.IOException;
 import java.util.List;
@@ -52,13 +51,4 @@ public interface LlmClient {
         String execute(String toolName, JsonObject args);
     }
 
-    /**
-     * 注册三种 LLM client 实现 (fast / deep / thinking)。
-     * 由 AnalysisModule 在 bind 时调用。
-     */
-    static void bindAll(Binder b) {
-        b.bind(LlmClient.class).id("fast").to(LlmClientDefault.FastLlmClient.class).primary();
-        b.bind(LlmClient.class).id("deep").to(LlmClientDefault.DeepLlmClient.class);
-        b.bind(LlmClient.class).id("thinking").to(LlmClientDefault.ThinkingLlmClient.class);
-    }
 }

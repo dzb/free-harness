@@ -83,7 +83,7 @@ public record StrategyParams(
         );
     }
 
-    /** GARP: 选股池10→持仓≤8,分散持有,确认期10天,月度审视换股。单票上限15%。 */
+    /** GARP: 选股池10→持仓≥3≤8, 确认期15天, 1.5月审视, 单票上限15%。 */
     public static StrategyParams garp() {
         return new StrategyParams(
             "garp",
@@ -91,12 +91,12 @@ public record StrategyParams(
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("garp")
                 .topN(10).holdCount(8).singleMaxPct(15).cashBufferPct(5)
-                .firstEntryRatio(0.5).confirmDays(10)
+                .firstEntryRatio(0.6).confirmDays(15)
                 .forceFill(false)
                 .noHardStop(true).takeProfit(0.30)
-                .minHolding(30).maxHolding(120)
-                .scoreFloor(40).reviewInterval(30).replaceDelta(15)
-                .entryGate(45)
+                .minHolding(45).maxHolding(150)
+                .scoreFloor(35).reviewInterval(45).replaceDelta(20)
+                .entryGate(35)
                 .build(),
             TimingPolicy.neutral()
         );
@@ -267,10 +267,10 @@ public record StrategyParams(
             return new TimingPolicy(TimingMode.CONTRARIAN,
                 new double[]{75, 60, 45, 0}, 0.25, 0.15, new int[]{3, 4, 5});
         }
-        /** GARP: 中性, 保底仓1只永不空仓 (现状 75/50/30→5/3/2/1)。 */
+        /** GARP: 中性, 保底3只分散, 强势5只 (65/35→5/3, floor=3)。 */
         public static TimingPolicy neutral() {
             return new TimingPolicy(TimingMode.NEUTRAL,
-                new double[]{75, 50, 30, 1}, 0.25, 0.15, new int[]{3, 4, 5});
+                new double[]{65, 35, 20, 3}, 0.25, 0.15, new int[]{3, 4, 5});
         }
 
         /** 由市场状态分 + 60日回撤深度 → 目标持仓数。 */
@@ -292,7 +292,7 @@ public record StrategyParams(
                     }
                     yield 0; // 弱趋势→空仓等待
                 }
-                case NEUTRAL     -> slotFor(timingScore, 75, 50, 30, 2, 1);
+                case NEUTRAL     -> slotFor(timingScore, 65, 35, 20, 3, 3);  // GARP: ≥3只分散
                 case CONTRARIAN  -> {
                     // 逆向: 回撤越深→越多; 常态不下于3
                     if (drawdownDepth > contrarianDeepBear) yield contrarianSlots[2]; // 深熊5
