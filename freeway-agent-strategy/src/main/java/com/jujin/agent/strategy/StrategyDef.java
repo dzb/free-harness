@@ -148,9 +148,9 @@ public enum StrategyDef {
         w.put(Factor.REVERSAL, 0.05);
         w.put(Factor.ACCUMULATION, 0.10);
         w.put(Factor.ROADMAP, -0.05);
-        // 规模
-        w.put(Factor.REVENUE_SCALE, 0.02);
-        w.put(Factor.ASSET_SCALE, 0.02);
+        // 规模: 大市值优先(流动性安全,价值股天然偏大)
+        w.put(Factor.REVENUE_SCALE, 0.10);
+        w.put(Factor.ASSET_SCALE, 0.08);
         // 好公司六维: TRUE_PROFIT(交互印证) + CASH_QUALITY + 杠杆惩罚
         w.put(Factor.TRUE_PROFIT, 0.15);       // min(CASH_QUALITY, ROE)
         w.put(Factor.CASH_QUALITY, 0.05);
@@ -227,8 +227,8 @@ public enum StrategyDef {
         // GARP 轻度参考逆击信号
         w.put(Factor.COUNTER_STRIKE, 0.03);
         w.put(Factor.SUPPLY_EXHAUST, 0.02);
-        w.put(Factor.REVENUE_SCALE, 0.02);
-        w.put(Factor.ASSET_SCALE, 0.02);
+        w.put(Factor.REVENUE_SCALE, -0.05);  // 中小市值偏好(成长股多在中小盘)
+        w.put(Factor.ASSET_SCALE, -0.03);
         w.put(Factor.TRUE_PROFIT, 0.08);
         w.put(Factor.CASH_QUALITY, 0.03);
         w.put(Factor.EQUITY_MULTIPLIER, -0.05);
