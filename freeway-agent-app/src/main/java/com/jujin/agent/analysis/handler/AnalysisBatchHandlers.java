@@ -126,21 +126,6 @@ public final class AnalysisBatchHandlers {
         }
     }
 
-    /**
-     * POST /api/batch/calibrate — 已废弃。
-     * 4 维权重校准被因子权重模型取代。因子权重编码投资哲学,非可自动调优参数。
-     */
-    @Deprecated
-    public static final class BatchCalibrate implements RouteHandler {
-        public BatchCalibrate() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
-            ctx.sendJson(400, Map.of(
-                "error", "calibration deprecated",
-                "reason", "4-dim weight calibration replaced by factor-weight model",
-                "migration", "factor weights encode investment philosophy and are not auto-tunable"));
-        }
-    }
-
     /** POST /api/backtest/run — 运行策略回测。 */
     public static final class BacktestRun implements RouteHandler {
         private final BacktestEngine engine;

@@ -71,18 +71,8 @@ public enum StrategyDef {
     public String reasonTemplate() { return reasonTemplate; }
     public Map<Factor, Double> factorWeights() { return factorWeights; }
 
-    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
-    @Deprecated
     public double[] effectiveWeights() {
         return StrategyWeights.effective(this);
-    }
-
-    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
-    @Deprecated
-    public double composite(double tech, double fund, double sent, double flow) {
-        double[] w = effectiveWeights();
-        return Math.max(0, Math.min(100,
-            tech * w[0] + fund * w[1] + sent * w[2] + flow * w[3]));
     }
 
     /** 多因子引擎综合分。 */
@@ -105,27 +95,4 @@ public enum StrategyDef {
         };
     }
 
-    /** @deprecated 被 {@link #score(StockFactors)} 取代 */
-    @Deprecated
-    public static final class Override {
-        private final StrategyDef base;
-        private final double[] weights;
-
-        public Override(StrategyDef base, double[] weights) {
-            this.base = base;
-            this.weights = weights;
-        }
-
-        public String id() { return base.id(); }
-        public String label() { return base.label(); }
-        public double[] weights() { return weights; }
-        public int suggestedDays() { return base.suggestedDays(); }
-        public String benchmarkCode() { return base.benchmarkCode(); }
-        public String reasonTemplate() { return base.reasonTemplate(); }
-
-        public double composite(double tech, double fund, double sent, double flow) {
-            return Math.max(0, Math.min(100,
-                tech * weights[0] + fund * weights[1] + sent * weights[2] + flow * weights[3]));
-        }
-    }
 }

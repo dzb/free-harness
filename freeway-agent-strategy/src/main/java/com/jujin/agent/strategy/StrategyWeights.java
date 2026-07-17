@@ -19,10 +19,9 @@ import java.util.*;
  *   calibrate → save(bestWeights) → effective() → 下次评分自动用校准权重
  * </pre>
  *
- * @deprecated 4 维权重 [tech,fund,sent,flow] 校准已被因子权重模型取代。
- *     因子权重编码投资哲学,非可自动调优参数。保留仅用于旧文件读取兼容和 CLI 显示。
+ * 因子权重持久化 — 存储/加载/重置校准后的权重配置。
+ * 用于 CLI 显示和策略诊断。
  */
-@Deprecated
 public final class StrategyWeights {
 
     private static final Path DIR = Path.of(
