@@ -44,21 +44,21 @@ public record StrategyParams(
     // 三风格默认参数 (数值镜像自 InvestStyleProfile.RiskProfile 与三策略 hardcode)
     // ═══════════════════════════════════════════════════════════════
 
-    /** 动量: 选股池10→持仓≤5,去弱留强,确认期3天。单票上限25%。 */
+    /** 动量: 选股池10→持仓≤5,不设单票上限,强票自然涨大,去弱留强。 */
     public static StrategyParams momentum() {
         return new StrategyParams(
             "momentum",
             new double[]{0.28, 0.20, 0.32, 0.20},
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("momentum")
-                .topN(10).holdCount(5).singleMaxPct(25).cashBufferPct(0)
+                .topN(10).holdCount(5).singleMaxPct(100).cashBufferPct(0)
                 .firstEntryRatio(0.5).confirmDays(3)
                 .forceFill(false)
                 .stopLoss(0.10).takeProfit(0.25)
-                .signalFloor(30).rankFloor(200)
+                .signalFloor(35).rankFloor(999)    // 绝对信号:止损前先砍弱票
                 .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)
                 .minHolding(5)
-                .weakCutCount(0)  // 待调优:当前过于激进,先禁用
+                .weakCutCount(1)
                 .build(),
             TimingPolicy.trendAware()
         );
@@ -83,14 +83,14 @@ public record StrategyParams(
         );
     }
 
-    /** GARP: 选股池10→持仓≥3≤8, 确认期15天, 1.5月审视, 单票上限15%。 */
+    /** GARP: 选股池10→持仓≤5, 确认期15天, 1.5月审视, 单票上限15%。 */
     public static StrategyParams garp() {
         return new StrategyParams(
             "garp",
             new double[]{0.30, 0.40, 0.15, 0.15},
             FactorParams.builder().scoreRefreshInterval(10).build(),
             TradeParams.builder("garp")
-                .topN(10).holdCount(8).singleMaxPct(15).cashBufferPct(5)
+                .topN(10).holdCount(5).singleMaxPct(15).cashBufferPct(5)
                 .firstEntryRatio(0.6).confirmDays(15)
                 .forceFill(false)
                 .noHardStop(true).takeProfit(0.30)
@@ -284,7 +284,7 @@ public record StrategyParams(
                     }
                     yield 1; // 永不空仓
                 }
-                // TREND_AWARE: 趋势强势满仓,弱势可空仓。65→5, 50→3, 40→1, else→0
+                // TREND_AWARE: 趋势强势满仓,弱势空仓。65→5, 50→3, 40→1, else→0
                 case TREND_AWARE -> {
                     int[] targets = {5, 3, 1, 0};
                     for (int i = 0; i < directionalBands.length && i < targets.length; i++) {

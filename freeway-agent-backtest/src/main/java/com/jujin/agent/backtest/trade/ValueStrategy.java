@@ -100,9 +100,18 @@ public final class ValueStrategy implements TradingStrategy {
                         "估值过高: " + Math.round(score.get().valuationScore())));
                     continue;
                 }
-                if (score.get().fundamentalScore() < tp.scoreFloor()) {
+                // 基本面恶化: scoreFloor(40) + 绝对底线(25) + 连续恶化
+                double fs = score.get().fundamentalScore();
+                if (fs < tp.scoreFloor()) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                        "基本面恶化: " + Math.round(score.get().fundamentalScore())));
+                        String.format("基本面恶化 %.0f<%.0f", fs, tp.scoreFloor())));
+                } else if (fs < 25) {
+                    orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                        String.format("基本面崩溃 %.0f", fs)));
+                } else if (pos.returnPct() < -0.20 && pos.holdingDays(date) > 90) {
+                    // 持有>90天 亏损>20% → 价值陷阱确认(无论基本面)
+                    orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
+                        String.format("价值陷阱 亏损%.0f%% %d天", pos.returnPct()*100, pos.holdingDays(date))));
                 }
             }
 
@@ -150,7 +159,6 @@ public final class ValueStrategy implements TradingStrategy {
                     double price = snapshot.price(s.code());
                     if (price <= 0) continue;
 
-                    // Sector RS 加速度择时: 加速度低 → 底仓监测, 加速度高 → 正常建仓
                     EntryMode entryMode;
                     String entryReason;
                     if (monitoringEnabled) {

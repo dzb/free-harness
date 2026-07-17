@@ -109,21 +109,28 @@ public final class ScoringSignalProvider implements SignalProvider {
         var def = strategy.definition();
         var scored = new ArrayList<Map.Entry<StockScore, Double>>();
 
+        // 单轮评分缓存: 避免门禁+FactorEngine重复查询同一份H2基本面
+        var fundCache = new HashMap<String, List<String>>();
+
         for (String code : codes) {
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;
-                // 跳过 ST/*ST/退市
                 if (UniverseFilter.isStStock(identity.name())) continue;
-                // 流动性门槛: 日均成交额 <1000万 → 无法实盘交易
                 if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
-                // 价值型：基本面质量闸门（利润崩塌 / ROE 为负的低质"假便宜"股）
-                if (def == StrategyDef.VALUE && !qualityGateOk(code, asOf)) continue;
-                // 价值型：规模闸门 — 营收<50亿不是百亿龙头,排除
-                if (def == StrategyDef.VALUE && !scaleGateOk(code, asOf)) continue;
-                if (def == StrategyDef.MOMENTUM && !momentumGateOk(code, asOf)) continue;
-                var sid = identity;
-                StockFactors factors = factorEngine.compute(sid, asOf);
+
+                // 预取基本面(全策略共用,门禁+因子计算各取所需)
+                List<String> fundLines = fundCache.computeIfAbsent(code,
+                    k -> finDataStore.queryHistory(k, asOf, 90, 16));
+
+                // 价值型门禁
+                if (def == StrategyDef.VALUE) {
+                    if (!qualityGateOk(fundLines)) continue;
+                    if (!scaleGateOk(fundLines)) continue;
+                }
+                if (def == StrategyDef.MOMENTUM && !momentumGateOk(fundLines)) continue;
+
+                StockFactors factors = factorEngine.compute(identity, asOf, fundLines);
 
                 // 质量闸门
                 if (factors.available() < 3) continue;
@@ -173,8 +180,7 @@ public final class ScoringSignalProvider implements SignalProvider {
      *   3. 现金质量 < 0.3 → 利润无现金支撑, 排除
      *   4. 杠杆 > 10 倍 → 高杠杆赌博, 排除
      */
-    private boolean qualityGateOk(String code, LocalDate asOf) {
-        var lines = finDataStore.queryHistory(code, asOf, 90, 8);
+    private boolean qualityGateOk(List<String> lines) {
         if (lines.size() < 2) return true;
         try {
             record Q(LocalDate d, double profit, double roe,
@@ -240,9 +246,8 @@ public final class ScoringSignalProvider implements SignalProvider {
      * 动量策略轻量质量闸门 — 排除亏损股和高杠杆垃圾股，
      * 但不做深度基本面审查(保持趋势跟随的敏捷性)。
      */
-    private boolean momentumGateOk(String code, LocalDate asOf) {
-        var lines = finDataStore.queryHistory(code, asOf, 90, 4);
-        if (lines.size() < 1) return true; // 无数据不拦截
+    private boolean momentumGateOk(List<String> lines) {
+        if (lines.size() < 1) return true;
         try {
             for (String line : lines.subList(0, Math.min(2, lines.size()))) {
                 var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
@@ -264,8 +269,7 @@ public final class ScoringSignalProvider implements SignalProvider {
      * 价值策略规模闸门 — 需连续两年营收>50亿,防止一次性暴利小微盘混入。
      * 无数据时不拦截(回退到因子层面由SCALE权重判断)。
      */
-    private boolean scaleGateOk(String code, LocalDate asOf) {
-        var lines = finDataStore.queryHistory(code, asOf, 90, 8);
+    private boolean scaleGateOk(List<String> lines) {
         if (lines.size() < 2) return true;
         try {
             // 找最近两份年报的营收

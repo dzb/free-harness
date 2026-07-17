@@ -69,15 +69,21 @@ public final class FactorEngine {
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
+        var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
+        fundamentalsRefreshService.ensureFresh(stock.code());
+        return computeWithData(stock, asOf, fundLines);
+    }
+
+    /** 使用预取的基本面数据（回测加速：避免门禁+因子计算重复查库）。 */
+    public StockFactors compute(StockIdentity stock, LocalDate asOf, List<String> preFetchedFundLines) {
+        return computeWithData(stock, asOf, preFetchedFundLines);
+    }
+
+    private StockFactors computeWithData(StockIdentity stock, LocalDate asOf, List<String> fundLines) {
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
 
         var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
             asOf.minusDays(400), asOf);
-
-        // 一次查询基本面数据（≥90天成熟, 最多16期确保覆盖年报+最新季报）
-        var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
-        // 异步刷新: 缓存不足6条时触发后台补采Q2/Q3
-        fundamentalsRefreshService.ensureFresh(stock.code());
 
         if (bars != null && !bars.isEmpty()) {
             double price = bars.get(bars.size() - 1).close().doubleValue();
@@ -110,8 +116,10 @@ public final class FactorEngine {
                 }
 
                 // 估值: TTM PE（复用 fundLines）
+                // 负利润闸门: 最新季报亏损时不计算PE, 避免TTM聚合掩盖当前亏损
+                boolean latestLossMaking = latestHasLoss(fundLines);
                 Double ttmEps = ValuationScoreUtil.ttmEpsFromCacheLines(fundLines);
-                if (ttmEps != null && ttmEps > 0) {
+                if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
                     f.put(Factor.PE, peIntensity(price / ttmEps));
                 }
 
@@ -180,18 +188,26 @@ public final class FactorEngine {
 
         // 最新一期基本面快照
         Fund latest = parseFund(sorted.get(sorted.size() - 1).getValue());
+        // 负净资产/微权益闸门: totalEquity<1亿 → ROE/PB等指标无意义
+        boolean insolvent = latest != null
+            && latest.totalEquity != null && latest.totalEquity < 1_0000_0000;
         if (latest != null) {
+
             if (latest.bps != null && latest.bps > 0) {
-                f.put(Factor.PB, pbIntensity(price / latest.bps));
+                f.put(Factor.PB, insolvent ? 0 : pbIntensity(price / latest.bps));
             }
-            if (latest.roe != null) f.put(Factor.ROE, pctIntensity(latest.roe, 40));
-            if (latest.grossMargin != null) f.put(Factor.GROSS_MARGIN, pctIntensity(latest.grossMargin, 60));
-            if (latest.netMargin != null) f.put(Factor.NET_MARGIN, pctIntensity(latest.netMargin, 40));
-            if (latest.debtRatio != null) f.put(Factor.DEBT, pctIntensity(latest.debtRatio, 100));
-            if (latest.currentRatio != null) f.put(Factor.CURRENT_RATIO, pctIntensity(latest.currentRatio, 3));
+            // ROE 可信度: netProfit≤0 时 API 数据可能异常(如亏损但报+1007% ROE)
+            boolean roeTrusted = !insolvent && latest.roe != null
+                && latest.netProfit != null && latest.netProfit > 0;
+            f.put(Factor.ROE, roeTrusted ? pctIntensity(latest.roe, 40) : 0.0);
+            if (latest.grossMargin != null) f.put(Factor.GROSS_MARGIN, insolvent ? 0 : pctIntensity(latest.grossMargin, 60));
+            if (latest.netMargin != null) f.put(Factor.NET_MARGIN, insolvent ? 0 : pctIntensity(latest.netMargin, 40));
+            if (latest.debtRatio != null) f.put(Factor.DEBT, insolvent ? 0 : pctIntensity(latest.debtRatio, 100));
+            if (latest.currentRatio != null) f.put(Factor.CURRENT_RATIO, insolvent ? 0 : pctIntensity(latest.currentRatio, 3));
 
             // PS 市销率: shares=netProfit/EPS → PS=price/(revenue/shares)
-            if (latest.revenue != null && latest.revenue > 0
+            if (!insolvent
+                    && latest.revenue != null && latest.revenue > 0
                     && latest.netProfit != null && latest.netProfit > 0
                     && latest.eps != null && latest.eps > 0) {
                 double shares = latest.netProfit / latest.eps;
@@ -214,26 +230,34 @@ public final class FactorEngine {
         }
 
         // 成长: 匹配同季 (mm-dd) 做 YoY
-        computeGrowth(sorted, f);
+        if (insolvent) zeroOut(f, Factor.EPS_GROWTH, Factor.REV_GROWTH, Factor.STABILITY,
+            Factor.REVENUE_SCALE, Factor.ASSET_SCALE,
+            Factor.TRUE_PROFIT, Factor.ROA, Factor.CASH_QUALITY,
+            Factor.ACCUMULATION, Factor.ROADMAP);
+        else {
+            computeGrowth(sorted, f);
+            computeStability(sorted, f);
 
-        // 稳定性: ROE 序列
-        computeStability(sorted, f);
-
-        // 规模因子 + 深度质量因子（12字段补全后新增）
-        if (latest != null) {
-            if (latest.revenue != null && latest.revenue > 0) {
-                f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
+            // 规模因子 + 深度质量因子（12字段补全后新增）
+            if (latest != null) {
+                if (latest.revenue != null && latest.revenue > 0) {
+                    f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
+                }
+                if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
+                        && latest.netProfit != null && latest.netProfit > 0) {
+                    double shares = latest.netProfit / latest.eps;
+                    double derivedEquity = shares * latest.bps;
+                    f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
+                }
+                // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
+                String latestJson = sorted.get(sorted.size() - 1).getValue();
+                computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
             }
-            if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
-                    && latest.netProfit != null && latest.netProfit > 0) {
-                double shares = latest.netProfit / latest.eps;
-                double derivedEquity = shares * latest.bps;
-                f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
-            }
-            // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
-            String latestJson = sorted.get(sorted.size() - 1).getValue();
-            computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
         }
+    }
+
+    private static void zeroOut(Map<Factor, Double> f, Factor... factors) {
+        for (var x : factors) f.put(x, 0.0);
     }
 
     /** 现金质量 / 资产周转率 / 权益乘数 / ROA（依赖 balance sheet + cash flow）。 */
@@ -367,6 +391,14 @@ public final class FactorEngine {
     // ═══════════════════════════════════════════════════
 
     /** PE 强度: [5,40] → 0-100。5 以下极便宜(0),40 以上极贵(100)。 */
+    /** 微权益/资不抵债: totalEquity<1亿 → PE 无意义。 */
+    private static boolean latestHasLoss(List<String> lines) {
+        if (lines == null || lines.isEmpty()) return false;
+        String last = lines.get(lines.size() - 1);
+        Fund f = parseFund(last);
+        return f != null && f.totalEquity != null && f.totalEquity < 1_0000_0000;
+    }
+
     private static double peIntensity(double pe) {
         return clamp((pe - 5) / (40 - 5) * 100);
     }
@@ -585,7 +617,7 @@ public final class FactorEngine {
 
     private record Fund(Double roe, Double eps, Double bps, Double grossMargin,
                          Double netMargin, Double debtRatio, Double currentRatio,
-                         Double revenue, Double netProfit) {}
+                         Double revenue, Double netProfit, Double totalEquity) {}
 
     private static Fund parseFund(String json) {
         try {
@@ -599,12 +631,13 @@ public final class FactorEngine {
             Double currentRatio = dbl(o, "currentRatio");
             Double revenue = dbl(o, "revenue");
             Double netProfit = dbl(o, "netProfit");
+            Double totalEquity = dbl(o, "totalEquity");
 
             // 旧回填数据缺 bps/grossMargin/netMargin/debtRatio/currentRatio。
             // 不加推导 — 缺失=中性50，引入推导噪声比中性更危险。
 
             return new Fund(roe, eps, bps, grossMargin, netMargin,
-                debtRatio, currentRatio, revenue, netProfit);
+                debtRatio, currentRatio, revenue, netProfit, totalEquity);
         } catch (Exception e) { return null; }
     }
 

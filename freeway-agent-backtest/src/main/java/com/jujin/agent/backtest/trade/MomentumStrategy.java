@@ -18,15 +18,14 @@ import java.util.*;
  * 默认值=现状 hardcode，回归保护。
  *
  * <pre>
- * 入场: 动量分 > entryGate → 按排名买入
+ * 入场: 动量分 > entryGate → 按动量分级建仓(85+全仓,70+半仓,其余1/4)
+ * 去弱留强: 每周期砍最弱的 weakCutCount 只, 留下的仓位自然增大
  * 出场:
- *   1. 止损: 从买入价跌超 stopLoss
- *   2. 止盈: 收益超 takeProfit (保护利润)
- *   3. 信号反转: 动量分跌破 signalFloor (趋势彻底破了)
- *   4. 排名坠落: 跌出排名前 rankFloor
- *   5. 择时空仓: 指数择时 = floor
- *
- * 仓位: TimingPolicy.targetCount (DIRECTIONAL)
+ *   1. 止损: -10%
+ *   2. 止盈: +25%
+ *   3. 信号反转: 动量跌破 signalFloor(30)
+ *   4. 趋势衰减: 动量比入场时下降>15→趋势破了
+ *   5. 择时空仓: trendRegime != 2
  * </pre>
  */
 public final class MomentumStrategy implements TradingStrategy {
@@ -83,7 +82,7 @@ public final class MomentumStrategy implements TradingStrategy {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
 
-        // 趋势研判: 200MA牛熊分界
+        // 趋势研判: 200MA牛熊分界。牛市满仓,熊市空仓(避损)
         int targetCount = snapshot.trendRegime() == 2 ? tp.holdCount() : 0;
 
         // ══ 出场 ══
@@ -136,7 +135,6 @@ public final class MomentumStrategy implements TradingStrategy {
                 if (exitedCodes(orders).contains(pos.code())) continue;
                 if (tp.minHolding() > 0 && pos.holdingDays(date) < tp.minHolding()) continue;
                 double ret = pos.returnPct();
-                int rank = findRank(pos.code(), todayRanked);
                 var score = findScore(pos.code(), todayRanked);
 
                 // 1. 硬止损
@@ -154,15 +152,10 @@ public final class MomentumStrategy implements TradingStrategy {
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                         String.format("动量信号反转 %.0f", score.get().momentumScore())));
                 }
-                // 4. 排名坠落
-                else if (rank > tp.rankFloor()) {
-                    orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
-                        "排名坠落 " + rank));
-                }
-                // 5. 趋势衰减: 动量比入场时下降>30 → 趋势破了
+                // 4. 趋势衰减: 动量比入场时下降>15 → 趋势破了(不再看排名)
                 else if (score.isPresent()) {
                     double entry = entryMomentum.getOrDefault(pos.code(), 0.0);
-                    if (entry > 0 && entry - score.get().momentumScore() > 30) {
+                    if (entry > 0 && entry - score.get().momentumScore() > 25) {
                         orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                             String.format("趋势衰减 入场%.0f→当前%.0f", entry, score.get().momentumScore())));
                     }
@@ -174,18 +167,23 @@ public final class MomentumStrategy implements TradingStrategy {
         orders.stream().filter(o -> o instanceof Order.Exit)
             .forEach(o -> exited.add(((Order.Exit) o).code()));
 
-        // ══ 入场 ══ (首仓50%, confirmDays后补满)
+        // ══ 入场: 动量分级建仓(越强仓位越大) ══
         int activeHoldings = holdings.size() - exited.size();
         int slots = targetCount - activeHoldings;
         for (StockScore s : todayRanked) {
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
+            if (targetCount > 0 && industryRatio(s.industry(), heldCodes, todayRanked) >= 0.40) continue;
             if (s.momentumScore() >= tp.entryGate()) {
                 double price = snapshot.price(s.code());
                 if (price <= 0) continue;
-                // 首仓只买目标的一半,等confirmDays后确认
-                orders.add(new Order.Enter(s.code(), s.name(), EntryMode.SCALING, 0, price,
+                // 动量分级: 80+全仓, 70+半仓, 其余1/4仓(小仓试错)
+                EntryMode mode = s.momentumScore() >= 80 ? EntryMode.FULL
+                    : s.momentumScore() >= 70 ? EntryMode.HALF
+                    : EntryMode.QUARTER;
+                orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
                     String.format("动量%.0f", s.momentumScore())));
+                entryMomentum.put(s.code(), s.momentumScore());
                 heldCodes.add(s.code());
                 slots--;
             }
@@ -208,6 +206,16 @@ public final class MomentumStrategy implements TradingStrategy {
             String.format("动量%.0f 择时%.0f", s.momentumScore(), snapshot.timingScore())));
         entryMomentum.put(s.code(), s.momentumScore());
         return true;
+    }
+
+    /** 行业集中度。 */
+    private static double industryRatio(String industry, Set<String> heldCodes,
+                                         List<StockScore> ranked) {
+        if (industry == null || industry.isEmpty() || heldCodes.isEmpty()) return 0;
+        long same = heldCodes.stream().filter(c ->
+            ranked.stream().anyMatch(s -> s.code().equals(c) && industry.equals(s.industry()))
+        ).count();
+        return (double) same / Math.max(1, heldCodes.size());
     }
 
     /** 个股所属板块热度 → 动量补正 [sectorBoostMin, sectorBoostMax]。 */

@@ -19,6 +19,7 @@ import java.util.Optional;
  *
  * <p>Uses Freeway {@link Database} (from DbModule) for all persistence.
  * The {@code fin_data} table is auto-created on first use.
+ * Queries use named parameters ({@code :param} + {@code .param()}) for readability.
  */
 public final class FinDataStore {
 
@@ -55,6 +56,22 @@ public final class FinDataStore {
             :gross_margin, :net_margin, :debt_ratio, :current_ratio,
             :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
 
+    private static final String HISTORY_SQL = """
+        SELECT report_date, revenue, net_profit, roe, eps, bps,
+               gross_margin, net_margin, debt_ratio, current_ratio,
+               revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
+        FROM fin_data
+        WHERE code = :code AND DATEADD('DAY', :lag, report_date) <= :as_of
+        ORDER BY report_date DESC
+        LIMIT :limit""";
+
+    private static final String QUERY_LATEST_SQL = """
+        SELECT revenue, net_profit, roe, eps
+        FROM fin_data
+        WHERE code = :code AND DATEADD('DAY', :lag, report_date) <= :as_of
+        ORDER BY report_date DESC
+        LIMIT 1""";
+
     private final Database db;
 
     @Inject
@@ -86,16 +103,24 @@ public final class FinDataStore {
         try {
             for (var ind : indicators) {
                 if (ind.reportDate() == null) continue;
-                db.execute(MERGE_SQL,
-                    "code", code, "report_date", ind.reportDate(),
-                    "revenue", ind.revenue(), "net_profit", ind.netProfit(),
-                    "roe", ind.roe(), "eps", ind.eps(), "bps", ind.bps(),
-                    "gross_margin", ind.grossMargin(), "net_margin", ind.netMargin(),
-                    "debt_ratio", ind.debtRatio(), "current_ratio", ind.currentRatio(),
-                    "revenue_yoy", ind.revenueYoy(), "profit_yoy", ind.netProfitYoy(),
-                    "op_cf_ps", ind.opCashFlowPerShare(),
-                    "total_assets", ind.totalAssets(), "total_equity", ind.totalEquity()
-                );
+                db.query(MERGE_SQL)
+                    .param("code", code)
+                    .param("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
+                    .param("revenue", ind.revenue())
+                    .param("net_profit", ind.netProfit())
+                    .param("roe", ind.roe())
+                    .param("eps", ind.eps())
+                    .param("bps", ind.bps())
+                    .param("gross_margin", ind.grossMargin())
+                    .param("net_margin", ind.netMargin())
+                    .param("debt_ratio", ind.debtRatio())
+                    .param("current_ratio", ind.currentRatio())
+                    .param("revenue_yoy", ind.revenueYoy())
+                    .param("profit_yoy", ind.netProfitYoy())
+                    .param("op_cf_ps", ind.opCashFlowPerShare())
+                    .param("total_assets", ind.totalAssets())
+                    .param("total_equity", ind.totalEquity())
+                    .execute();
             }
         } catch (Exception e) {
             LOG.warn("FinDataStore upsert failed for {}: {}", code, e.getMessage());
@@ -105,32 +130,30 @@ public final class FinDataStore {
     /**
      * Patch the latest fin_data row for a stock with supplementary values.
      * Only non-null fields are updated — existing data is preserved.
-     * Used by Infoway adapter to fill gaps in EastMoney data (e.g. ROE).
      */
     public void patchLatest(String code, java.util.Map<String, Double> fields) {
-        if (fields.isEmpty()) return;
         var clauses = new ArrayList<String>();
-        var values = new ArrayList<>();
         for (var e : fields.entrySet()) {
             if (e.getValue() == null) continue;
             switch (e.getKey()) {
-                case "roe"          -> { clauses.add("roe = :roe");               values.add("roe"); values.add(e.getValue()); }
-                case "gross_margin" -> { clauses.add("gross_margin = :gross_margin"); values.add("gross_margin"); values.add(e.getValue()); }
-                case "net_margin"   -> { clauses.add("net_margin = :net_margin");   values.add("net_margin"); values.add(e.getValue()); }
-                case "debt_ratio"   -> { clauses.add("debt_ratio = :debt_ratio");   values.add("debt_ratio"); values.add(e.getValue()); }
-                case "current_ratio"-> { clauses.add("current_ratio = :current_ratio"); values.add("current_ratio"); values.add(e.getValue()); }
+                case "roe"           -> clauses.add("roe = :roe");
+                case "gross_margin"  -> clauses.add("gross_margin = :gross_margin");
+                case "net_margin"    -> clauses.add("net_margin = :net_margin");
+                case "debt_ratio"    -> clauses.add("debt_ratio = :debt_ratio");
+                case "current_ratio" -> clauses.add("current_ratio = :current_ratio");
             }
         }
         if (clauses.isEmpty()) return;
-        values.add("code"); values.add(code);
-        values.add("code2"); values.add(code);
         String sql = "UPDATE fin_data SET " + String.join(", ", clauses)
-            + " WHERE code = :code AND report_date = (SELECT MAX(report_date) FROM fin_data WHERE code = :code2)";
-        try {
-            db.execute(sql, values.toArray());
-        } catch (Exception e) {
-            LOG.debug("FinDataStore patchLatest skipped for {}: {}", code, e.getMessage());
+            + " WHERE code = :code AND report_date ="
+            + " (SELECT MAX(report_date) FROM fin_data WHERE code = :code2)";
+        var q = db.query(sql);
+        for (var e : fields.entrySet()) {
+            if (e.getValue() != null) q.param(e.getKey(), e.getValue());
         }
+        q.param("code", code).param("code2", code);
+        try { q.execute(); }
+        catch (Exception ex) { LOG.debug("FinDataStore patchLatest skipped: {}", ex.getMessage()); }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -139,16 +162,11 @@ public final class FinDataStore {
 
     public List<String> queryHistory(String code, LocalDate asOf, int publishLagDays, int maxQuarters) {
         try {
-            return db.query("""
-                SELECT report_date, revenue, net_profit, roe, eps, bps,
-                       gross_margin, net_margin, debt_ratio, current_ratio,
-                       revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
-                FROM fin_data
-                WHERE code = :code AND DATEADD('DAY', :lag_days, report_date) <= :as_of
-                ORDER BY report_date DESC
-                LIMIT :limit""",
-                "code", code, "lag_days", publishLagDays,
-                "as_of", asOf.toString(), "limit", maxQuarters)
+            return db.query(HISTORY_SQL)
+                .param("code", code)
+                .param("lag", publishLagDays)
+                .param("as_of", asOf.toString())
+                .param("limit", maxQuarters)
                 .list(FinDataEntity.class).stream()
                 .map(FinDataStore::formatAsJsonl)
                 .toList();
@@ -164,13 +182,10 @@ public final class FinDataStore {
 
     public String query(String code, LocalDate asOf, int publishLagDays) {
         try {
-            return db.query("""
-                SELECT revenue, net_profit, roe, eps
-                FROM fin_data
-                WHERE code = :code AND DATEADD('DAY', :lag_days, report_date) <= :as_of
-                ORDER BY report_date DESC
-                LIMIT 1""",
-                "code", code, "lag_days", publishLagDays, "as_of", asOf.toString())
+            return db.query(QUERY_LATEST_SQL)
+                .param("code", code)
+                .param("lag", publishLagDays)
+                .param("as_of", asOf.toString())
                 .one(Row.class)
                 .map(r -> "营收:" + nd(r.decimal("revenue"))
                     + "亿 净利:" + nd(r.decimal("net_profit"))
@@ -185,19 +200,17 @@ public final class FinDataStore {
 
     public Optional<LocalDate> earliestDate(String code) {
         try {
-            return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = :code",
-                    "code", code)
+            return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = :code")
+                .param("code", code)
                 .one(Row.class)
                 .map(r -> r.date("d"));
-        } catch (Exception e) {
-            return Optional.empty();
-        }
+        } catch (Exception e) { return Optional.empty(); }
     }
 
     public int count(String code) {
         try {
-            return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code",
-                    "code", code)
+            return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")
+                .param("code", code)
                 .one(Row.class).map(r -> r.integer("c")).orElse(0);
         } catch (Exception e) { return 0; }
     }
@@ -209,7 +222,6 @@ public final class FinDataStore {
         } catch (Exception e) { return 0; }
     }
 
-    /** Stock codes with ROE=0 or null in their latest report — candidates for Infoway enrichment. */
     public List<String> codesWithMissingRoe() {
         try {
             return db.query("""
