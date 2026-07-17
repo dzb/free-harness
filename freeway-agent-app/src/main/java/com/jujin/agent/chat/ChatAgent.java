@@ -12,9 +12,10 @@ import com.jujin.agent.profile.StyleMatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.*;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ChatAgent v2 - 对话式Agent（重建版）
@@ -27,7 +28,7 @@ import java.util.List;
  *   <li>多轮对话上下文
  * </ul>
  */
-public class ChatAgent {
+public final class ChatAgent {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChatAgent.class);
 

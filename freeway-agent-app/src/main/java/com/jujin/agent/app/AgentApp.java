@@ -6,7 +6,7 @@ import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
 
-public class AgentApp {
+public final class AgentApp {
 
     public static void main(String[] args) throws Exception {
         // ── Embedded H2 defaults (only if not explicitly configured) ──

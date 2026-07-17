@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  *
  * <p>识别用户消息的意图并提取实体。
  */
-public class IntentClassifier {
+public final class IntentClassifier {
 
     private static final Logger LOG = LoggerFactory.getLogger(IntentClassifier.class);
 

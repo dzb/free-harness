@@ -1,14 +1,10 @@
 package com.jujin.agent.analysis;
 
+import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.analyst.debate.*;
+import com.jujin.agent.analyst.manager.ResearchManager;
 import com.jujin.agent.analysis.handler.*;
-import com.jujin.agent.analyst.*;
-import com.jujin.agent.analyst.manager.*;
-// TODO: Re-enable after chat module refactoring
-// import com.jujin.agent.chat.ChatAgent;
-// import com.jujin.agent.chat.ChatMemory;
-// import com.jujin.agent.chat.handler.ChatHandler;
 import com.jujin.agent.data.*;
 import com.jujin.agent.strategy.*;
 import com.jujin.agent.backtest.*;
@@ -151,8 +147,6 @@ public final class AnalysisModule implements ModuleEx {
 
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
         b.bind(SearchRouter.class).to(SearchRouter.class);
-        // TODO: Re-enable ChatMemory after chat module refactoring
-        // b.bind(ChatMemory.class).to(ChatMemory.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
         // LLM client bindings (fast / deep / thinking)
         b.bind(LlmClient.class).id("fast").to(LlmClientDefault.FastLlmClient.class).primary();

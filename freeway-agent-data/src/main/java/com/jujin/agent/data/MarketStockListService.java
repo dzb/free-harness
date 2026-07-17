@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
  *
  * <p>负责获取市场全部股票列表，补全到自选股池
  */
-public class MarketStockListService {
+public final class MarketStockListService {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarketStockListService.class);
 

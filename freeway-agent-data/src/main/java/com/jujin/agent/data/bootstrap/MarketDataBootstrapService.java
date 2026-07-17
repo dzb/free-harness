@@ -22,7 +22,7 @@ import java.util.Set;
  *   <li>资金流向数据
  * </ul>
  */
-public class MarketDataBootstrapService {
+public final class MarketDataBootstrapService {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarketDataBootstrapService.class);
 
