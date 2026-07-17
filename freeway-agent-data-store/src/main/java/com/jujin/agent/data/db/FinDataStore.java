@@ -51,7 +51,9 @@ public final class FinDataStore {
             gross_margin, net_margin, debt_ratio, current_ratio,
             revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
         KEY (code, report_date)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""";
+        VALUES (:code, :report_date, :revenue, :net_profit, :roe, :eps, :bps,
+            :gross_margin, :net_margin, :debt_ratio, :current_ratio,
+            :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
 
     private final Database db;
 
@@ -85,11 +87,14 @@ public final class FinDataStore {
             for (var ind : indicators) {
                 if (ind.reportDate() == null) continue;
                 db.execute(MERGE_SQL,
-                    code, ind.reportDate(),
-                    ind.revenue(), ind.netProfit(), ind.roe(), ind.eps(), ind.bps(),
-                    ind.grossMargin(), ind.netMargin(), ind.debtRatio(), ind.currentRatio(),
-                    ind.revenueYoy(), ind.netProfitYoy(),
-                    ind.opCashFlowPerShare(), ind.totalAssets(), ind.totalEquity()
+                    "code", code, "report_date", ind.reportDate(),
+                    "revenue", ind.revenue(), "net_profit", ind.netProfit(),
+                    "roe", ind.roe(), "eps", ind.eps(), "bps", ind.bps(),
+                    "gross_margin", ind.grossMargin(), "net_margin", ind.netMargin(),
+                    "debt_ratio", ind.debtRatio(), "current_ratio", ind.currentRatio(),
+                    "revenue_yoy", ind.revenueYoy(), "profit_yoy", ind.netProfitYoy(),
+                    "op_cf_ps", ind.opCashFlowPerShare(),
+                    "total_assets", ind.totalAssets(), "total_equity", ind.totalEquity()
                 );
             }
         } catch (Exception e) {
@@ -109,18 +114,18 @@ public final class FinDataStore {
         for (var e : fields.entrySet()) {
             if (e.getValue() == null) continue;
             switch (e.getKey()) {
-                case "roe"          -> { clauses.add("roe = ?");           values.add(e.getValue()); }
-                case "gross_margin" -> { clauses.add("gross_margin = ?");  values.add(e.getValue()); }
-                case "net_margin"   -> { clauses.add("net_margin = ?");    values.add(e.getValue()); }
-                case "debt_ratio"   -> { clauses.add("debt_ratio = ?");    values.add(e.getValue()); }
-                case "current_ratio"-> { clauses.add("current_ratio = ?"); values.add(e.getValue()); }
+                case "roe"          -> { clauses.add("roe = :roe");               values.add("roe"); values.add(e.getValue()); }
+                case "gross_margin" -> { clauses.add("gross_margin = :gross_margin"); values.add("gross_margin"); values.add(e.getValue()); }
+                case "net_margin"   -> { clauses.add("net_margin = :net_margin");   values.add("net_margin"); values.add(e.getValue()); }
+                case "debt_ratio"   -> { clauses.add("debt_ratio = :debt_ratio");   values.add("debt_ratio"); values.add(e.getValue()); }
+                case "current_ratio"-> { clauses.add("current_ratio = :current_ratio"); values.add("current_ratio"); values.add(e.getValue()); }
             }
         }
         if (clauses.isEmpty()) return;
-        values.add(code);
+        values.add("code"); values.add(code);
+        values.add("code2"); values.add(code);
         String sql = "UPDATE fin_data SET " + String.join(", ", clauses)
-            + " WHERE code = ? AND report_date = (SELECT MAX(report_date) FROM fin_data WHERE code = ?)";
-        values.add(code);
+            + " WHERE code = :code AND report_date = (SELECT MAX(report_date) FROM fin_data WHERE code = :code2)";
         try {
             db.execute(sql, values.toArray());
         } catch (Exception e) {
@@ -139,9 +144,11 @@ public final class FinDataStore {
                        gross_margin, net_margin, debt_ratio, current_ratio,
                        revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
                 FROM fin_data
-                WHERE code = ? AND DATEADD('DAY', ?, report_date) <= ?
+                WHERE code = :code AND DATEADD('DAY', :lag_days, report_date) <= :as_of
                 ORDER BY report_date DESC
-                LIMIT ?""", code, publishLagDays, asOf.toString(), maxQuarters)
+                LIMIT :limit""",
+                "code", code, "lag_days", publishLagDays,
+                "as_of", asOf.toString(), "limit", maxQuarters)
                 .list(FinDataEntity.class).stream()
                 .map(FinDataStore::formatAsJsonl)
                 .toList();
@@ -160,9 +167,10 @@ public final class FinDataStore {
             return db.query("""
                 SELECT revenue, net_profit, roe, eps
                 FROM fin_data
-                WHERE code = ? AND DATEADD('DAY', ?, report_date) <= ?
+                WHERE code = :code AND DATEADD('DAY', :lag_days, report_date) <= :as_of
                 ORDER BY report_date DESC
-                LIMIT 1""", code, publishLagDays, asOf.toString())
+                LIMIT 1""",
+                "code", code, "lag_days", publishLagDays, "as_of", asOf.toString())
                 .one(Row.class)
                 .map(r -> "营收:" + nd(r.decimal("revenue"))
                     + "亿 净利:" + nd(r.decimal("net_profit"))
@@ -177,7 +185,8 @@ public final class FinDataStore {
 
     public Optional<LocalDate> earliestDate(String code) {
         try {
-            return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = ?", code)
+            return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = :code",
+                    "code", code)
                 .one(Row.class)
                 .map(r -> r.date("d"));
         } catch (Exception e) {
@@ -187,7 +196,8 @@ public final class FinDataStore {
 
     public int count(String code) {
         try {
-            return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = ?", code)
+            return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code",
+                    "code", code)
                 .one(Row.class).map(r -> r.integer("c")).orElse(0);
         } catch (Exception e) { return 0; }
     }
