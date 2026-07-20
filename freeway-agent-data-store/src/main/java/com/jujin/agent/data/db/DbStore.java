@@ -171,6 +171,32 @@ public final class DbStore {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 通用执行 & 批量查询
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 执行带参数的 SQL（INSERT/UPDATE/DELETE），前 N 个参数来自 extraParams。 */
+    void execute(String sql, List<Object> extraParams, Object... params) {
+        try (var c = conn(); var ps = c.prepareStatement(sql)) {
+            int idx = 1;
+            for (var p : extraParams) ps.setObject(idx++, p);
+            for (var p : params) ps.setObject(idx++, p);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            LOG.warn("Execute failed: {}", e.getMessage());
+        }
+    }
+
+    /** 返回最新一期 ROE 为 0 或 null 的代码列表（用于 Infoway 补数）。 */
+    List<String> queryFundamentalsWithMissingRoe() {
+        var sql = """
+            SELECT DISTINCT code FROM fundamentals
+            WHERE (roe IS NULL OR roe = 0)
+            AND report_date = (SELECT MAX(report_date) FROM fundamentals f2 WHERE f2.code = fundamentals.code)
+            ORDER BY code""";
+        return queryList(sql, rs -> { try { return rs.getString("code"); } catch (Exception e) { return ""; } });
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // Schema
     // ═══════════════════════════════════════════════════════════════
 

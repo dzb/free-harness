@@ -15,7 +15,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 资金流缓存 — 优先从 SQLite(DbStore)读取，回退到 JSONL。
+ * 资金流缓存 — 优先从 SQLite(FinDataStore)读取，回退到 JSONL。
  * content 字段存储 "主力流入 1.2亿" 等原始文本(SQLite TEXT 安全)。
  */
 public final class FundFlowCache extends JsonlCacheBase {
@@ -23,7 +23,7 @@ public final class FundFlowCache extends JsonlCacheBase {
     private static final Logger LOG = LoggerFactory.getLogger(FundFlowCache.class);
 
     private final Path dir;
-    private DbStore db;
+    private FinDataStore db;
     private final Map<String, List<String>> lineCache = new ConcurrentHashMap<>();
 
     @Inject
@@ -32,7 +32,7 @@ public final class FundFlowCache extends JsonlCacheBase {
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
-    public void setDbStore(DbStore db) { this.db = db; }
+    public void setDbStore(FinDataStore db) { this.db = db; }
 
     public void append(String code, String content, LocalDate date) {
         if (content == null || content.isBlank()) return;

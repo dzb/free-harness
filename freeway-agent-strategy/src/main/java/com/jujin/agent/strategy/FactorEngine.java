@@ -86,9 +86,6 @@ public final class FactorEngine {
         var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
             asOf.minusDays(400), asOf);
 
-        // 一次查询基本面数据（≥90天成熟, 最多16期确保覆盖年报+最新季报）
-        var fundLines = fundamentalsCache.queryHistory(stock.code(), asOf, 90, 16);
-
         // 艾古位置感知: 52周价格位置 0.0-1.0, 用于修正量价因子方向（外部作用域）
         double pricePos52w = 0.5;
         if (bars != null && !bars.isEmpty()) {

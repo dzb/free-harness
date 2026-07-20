@@ -24,7 +24,7 @@ public final class NewsCache extends JsonlCacheBase {
     private static final Logger LOG = LoggerFactory.getLogger(NewsCache.class);
 
     private final Path dir;
-    private DbStore db; // nullable, set via setDbStore
+    private FinDataStore db; // nullable, set via setDbStore
     private final Map<String, List<String>> lineCache = new ConcurrentHashMap<>();
 
     @Inject
@@ -33,7 +33,7 @@ public final class NewsCache extends JsonlCacheBase {
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
-    public void setDbStore(DbStore db) { this.db = db; }
+    public void setDbStore(FinDataStore db) { this.db = db; }
 
     public void append(String code, List<NewsClient.NewsArticle> articles, LocalDate fetchDate) {
         if (articles.isEmpty()) return;

@@ -26,7 +26,7 @@ public final class FundamentalsCache extends JsonlCacheBase {
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsCache.class);
 
     private final Path dir;
-    private DbStore db; // nullable, set via setDbStore
+    private FinDataStore db; // nullable, set via setDbStore
 
     // 内存缓存: code → JSON 行列表（preloadAll 或懒加载）
     private final Map<String, List<String>> lineCache = new ConcurrentHashMap<>();
@@ -39,7 +39,7 @@ public final class FundamentalsCache extends JsonlCacheBase {
     }
 
     /** 注入 DbStore 引用（可选 — 不设置则用 JSONL 回退）。 */
-    public void setDbStore(DbStore db) {
+    public void setDbStore(FinDataStore db) {
         this.db = db;
     }
 
@@ -71,7 +71,7 @@ public final class FundamentalsCache extends JsonlCacheBase {
             // 写入 SQLite
             if (db != null) {
                 try {
-                    List<DbStore.FundRow> rows = new ArrayList<>();
+                    List<FinDataStore.FundRow> rows = new ArrayList<>();
                     for (var ind : indicators) {
                         rows.add(toFundRow(code, ind));
                     }
@@ -204,8 +204,8 @@ public final class FundamentalsCache extends JsonlCacheBase {
 
     private Path file(String code) { return dir.resolve(code + ".jsonl"); }
 
-    private static DbStore.FundRow toFundRow(String code, FinIndicator ind) {
-        return new DbStore.FundRow(code, "CN",
+    private static FinDataStore.FundRow toFundRow(String code, FinIndicator ind) {
+        return new FinDataStore.FundRow(code, "CN",
             ind.reportDate() != null ? ind.reportDate().substring(0, 10) : "",
             ind.revenue(), ind.netProfit(), ind.roe(), ind.eps(), ind.bps(),
             ind.grossMargin(), ind.netMargin(), ind.debtRatio(), ind.currentRatio(),
@@ -213,7 +213,7 @@ public final class FundamentalsCache extends JsonlCacheBase {
             ind.totalAssets(), ind.totalEquity());
     }
 
-    private static List<String> toJsonLines(List<DbStore.FundRow> rows) {
+    private static List<String> toJsonLines(List<FinDataStore.FundRow> rows) {
         var result = new ArrayList<String>(rows.size());
         for (var r : rows) {
             result.add("{\"reportDate\":\"" + r.reportDate() + "\""
