@@ -5,11 +5,8 @@ import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
-import com.jujin.agent.data.db.DataMigrator;
 import com.jujin.agent.data.db.DataReadinessChecker;
 import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.FundamentalsCache;
-import com.jujin.agent.data.db.TickFlowKlineBackfill;
 import com.jujin.agent.data.db.FundFlowCache;
 
 import com.jujin.agent.data.db.KlineStore;
@@ -56,7 +53,6 @@ public final class DataModule implements ModuleEx {
         b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
         b.bind(KlineStore.class).to(KlineStore.class);
-        b.bind(DataMigrator.class).to(DataMigrator.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
@@ -65,7 +61,6 @@ public final class DataModule implements ModuleEx {
         b.bind(DataService.class).to(DataService.class);
         b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
-        b.bind(TickFlowClient.class).to(TickFlowClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
         b.bind(QuoteService.class).to(QuoteServiceImpl.class);
         b.bind(UsQuoteClient.class).to(UsQuoteClient.class);
@@ -73,6 +68,7 @@ public final class DataModule implements ModuleEx {
         b.bind(UsKLineClient.class).to(UsKLineClient.class);
         b.bind(HkKLineClient.class).to(HkKLineClient.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
+        b.bind(TickFlowClient.class).to(TickFlowClient.class);
 
         // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates)
         b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
@@ -119,7 +115,6 @@ public final class DataModule implements ModuleEx {
         a.add(CailianPressNewsAdapter.class);
         a.add(NewsCacheAdapter.class);
         a.add(FundamentalsCacheAdapter.class);
-        a.add(TickFlowAdapter.class);
         a.add(EastMoneyNewsAdapter.class);
         a.add(GubaSentimentAdapter.class);
         a.add(EastMoneyFundamentalsAdapter.class);
@@ -191,26 +186,6 @@ public final class DataModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();
                 c.get(StockInfoEnricher.class).warmup();
-                // Initialize FinDataStore + migrate JSONL → SQLite
-                try { c.get(FinDataStore.class); LOG.info("FinDataStore ready"); }
-                catch (Exception e) { LOG.warn("FinDataStore failed", e); }
-                try {
-                    var migrator = c.get(DataMigrator.class);
-                    int n = migrator.migrateFundamentals();
-                    LOG.info("DataMigrator: {} fundamentals rows migrated", n);
-                } catch (Exception e) {
-                    LOG.warn("DataMigration skipped: {}", e.toString());
-                }
-                // 缓存 → SQLite 后端桥接
-                try {
-                    var db = c.get(FinDataStore.class);
-                    c.get(FundamentalsCache.class).setDbStore(db);
-                    c.get(FundamentalsCache.class).preloadAll();
-                    c.get(NewsCache.class).setDbStore(db);
-                    c.get(NewsCache.class).preloadAll();
-                    c.get(FundFlowCache.class).setDbStore(db);
-                    c.get(FundFlowCache.class).preloadAll();
-                } catch (Exception e) { LOG.warn("SQLite cache setup: {}", e.toString()); }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     try {
                         c.get(DataCollector.class).collectIfStale(1);
