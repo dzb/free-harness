@@ -115,6 +115,7 @@ public final class DataModule implements ModuleEx {
         a.add(SinaKLineAdapter.class);
         a.add(YahooKLineAdapter.class);
         a.add(MootdxKLineAdapter.class);
+        a.add(BaiduKLineAdapter.class);
         a.add(CailianPressNewsAdapter.class);
         a.add(NewsCacheAdapter.class);
         a.add(FundamentalsCacheAdapter.class);
