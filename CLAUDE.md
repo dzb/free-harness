@@ -218,7 +218,7 @@ Routes in 3 modules — grep `Route.get/post/delete` for exact params:
 - Memory: `GET /api/memory`, `GET /api/memory/{code}`, `DELETE /api/memory/{code}`, `POST /api/memory/{code}/reflect`
 - System: `GET /api/analysis/stats`, `/api/analysis/latest`, `/api/analysis/health`, `/api/health/all`, `/api/dag`, `/api/datafeed`, `/api/search`, `/api/sentiment/{market}`, `/api/pulse/{code}`, `/api/watchlist/overview/{market}`, `/api/portfolio`
 - Backtest (single): `GET /api/backtest/{code}`, batch: `GET /api/backtest/batch/{market}`, `/api/backtest/batch/{market}/csv`
-- **Strategy backtest & calibration (new in v0.0.10):**
+- **Strategy backtest & calibration (new in v0.0.11):**
   - `POST /api/backtest/run?strategy=momentum&topN=5&start=...&end=...&timing5=75&timing3=60&timing1=45`
   - `GET /api/backtest/latest` — latest backtest result
   - `POST /api/batch/calibrate?strategy=value&steps=2&trainStart=...&trainEnd=...&testStart=...&testEnd=...` — weight calibration
