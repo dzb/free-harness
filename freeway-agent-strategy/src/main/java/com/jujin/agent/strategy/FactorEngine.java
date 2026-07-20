@@ -50,7 +50,6 @@ public final class FactorEngine {
     private final SectorRSService sectorRSService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
 
-
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FinDataStore finDataStore,

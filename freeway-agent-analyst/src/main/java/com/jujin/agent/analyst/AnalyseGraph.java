@@ -177,7 +177,6 @@ public final class AnalyseGraph {
         }
     }
 
-
     /** Resolve all pending memory entries (for automated batch reflection). */
     public void resolveAllPending() {
         if (memory == null) return;
@@ -241,7 +240,6 @@ public final class AnalyseGraph {
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode) {
         return runGraph(code, market, graph, mode, null);
     }
-
 
     /** Register all DAG tasks as FlowMarker entries — engine resolves !markerName references. */
     private void ensureEngineReady() {
@@ -376,7 +374,6 @@ public final class AnalyseGraph {
         DiagnosisCheckpoint.clear(code, market);
         return buildResult(code, ctx, "full");
     }
-
 
     private String buildSynthesisContext(FlowContext ctx) {
         StringBuilder synth = new StringBuilder();
