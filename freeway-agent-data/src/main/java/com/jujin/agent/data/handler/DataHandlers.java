@@ -10,7 +10,7 @@ import com.jujin.agent.data.SectorAccelerationService;
 import com.jujin.agent.data.SectorDerivedService;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.indicator.IndicatorService;
-import com.jujin.agent.data.screener.MaGoldenCrossScreener;
+import com.jujin.agent.data.screener.StockScreener;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -81,9 +81,9 @@ public final class DataHandlers {
     public static final class Screen implements RouteHandler {
         private final QuoteService svc;
         private final WatchlistStore wl;
-        private final MaGoldenCrossScreener screener;
+        private final StockScreener screener;
         public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl,
-                      @Inject MaGoldenCrossScreener screener) {
+                      @Inject StockScreener screener) {
             this.svc = svc; this.wl = wl; this.screener = screener;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

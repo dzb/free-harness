@@ -16,6 +16,7 @@ import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
+import com.jujin.agent.data.screener.StockScreener;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
@@ -70,7 +71,7 @@ public final class DataModule implements ModuleEx {
         b.bind(HkKLineClient.class).to(HkKLineClient.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
         b.bind(TickFlowClient.class).to(TickFlowClient.class);
-        b.bind(MaGoldenCrossScreener.class).to(MaGoldenCrossScreener.class);
+        b.bind(StockScreener.class).to(MaGoldenCrossScreener.class);
 
         // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates)
         b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
