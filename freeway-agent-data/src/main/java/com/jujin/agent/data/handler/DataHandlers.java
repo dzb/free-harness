@@ -81,13 +81,13 @@ public final class DataHandlers {
     public static final class Screen implements RouteHandler {
         private final QuoteService svc;
         private final WatchlistStore wl;
-        private final BaiduKLineClient bkline;
-        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl, @Inject BaiduKLineClient bkline) {
-            this.svc = svc; this.wl = wl; this.bkline = bkline;
+        private final MaGoldenCrossScreener screener;
+        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl,
+                      @Inject MaGoldenCrossScreener screener) {
+            this.svc = svc; this.wl = wl; this.screener = screener;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             var quotes = svc.snapshotBatch(new ArrayList<>(wl.load(Market.CN)));
-            var screener = new MaGoldenCrossScreener(bkline);
             ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
         }
     }
