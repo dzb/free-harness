@@ -6,14 +6,19 @@ import com.jujin.agent.strategy.StockFactors;
 import com.jujin.agent.strategy.Factor;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.CounterStrikeDetector;
+import com.jujin.agent.strategy.VolumeProfileEngine;
+import com.jujin.agent.strategy.VolumePriceClassifier;
 import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.backtest.trade.TradingStrategy;
+import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.db.FundamentalsCache;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -81,6 +86,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         List<StockScore> ranked;
         if (scoreCacheDate == null || tradingDaysBetween(scoreCacheDate, date) >= scoreRefreshInterval) {
             ranked = computeScoresAsOf(date);
+            LOG.info("ScoringSignal: scored {} stocks for {}", ranked.size(), date);
             scoreCacheDate = date;
             scoreCache = ranked;
         } else {
@@ -112,12 +118,15 @@ public final class ScoringSignalProvider implements SignalProvider {
         // 单轮评分缓存: 避免门禁+FactorEngine重复查询同一份H2基本面
         var fundCache = new HashMap<String, List<String>>();
 
+        int total = 0, noId = 0, st = 0, illiquid = 0, gateFail = 0, factorFail = 0;
+
         for (String code : codes) {
             try {
+                total++;
                 var identity = stockInfoIndex.getIdentity(code);
-                if (identity == null) continue;
-                if (UniverseFilter.isStStock(identity.name())) continue;
-                if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
+                if (identity == null) { noId++; continue; }
+                if (UniverseFilter.isStStock(identity.name())) { st++; continue; }
+                if (!UniverseFilter.isLiquid(code, asOf, klineStore)) { illiquid++; continue; }
 
                 // 预取基本面(全策略共用,门禁+因子计算各取所需)
                 List<String> fundLines = fundCache.computeIfAbsent(code,
@@ -125,15 +134,20 @@ public final class ScoringSignalProvider implements SignalProvider {
 
                 // 价值型门禁
                 if (def == StrategyDef.VALUE) {
-                    if (!qualityGateOk(fundLines)) continue;
-                    if (!scaleGateOk(fundLines)) continue;
+                    if (!qualityGateOk(fundLines)) { gateFail++; continue; }
+                    if (!scaleGateOk(fundLines)) { gateFail++; continue; }
                 }
-                if (def == StrategyDef.MOMENTUM && !momentumGateOk(fundLines)) continue;
+                if (def == StrategyDef.MOMENTUM && !momentumGateOk(fundLines)) { gateFail++; continue; }
 
                 StockFactors factors = factorEngine.compute(identity, asOf, fundLines);
 
                 // 质量闸门
-                if (factors.available() < 3) continue;
+                if (factors.available() < 3) { factorFail++; continue; }
+
+                // 策略专有因子: VALUE/GARP 跑逆击+供应消耗, Momentum 不需要
+                if (def == StrategyDef.VALUE || def == StrategyDef.GARP) {
+                    addValueFactors(factors, identity, asOf);
+                }
 
                 double custom = def.score(factors);
 
@@ -160,6 +174,9 @@ public final class ScoringSignalProvider implements SignalProvider {
             applyIndustryNormalization(scored);
         }
         scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
+
+        LOG.info("ScoreFilter: total={} noId={} st={} illiquid={} gateFail={} factorFail={} scored={}",
+            total, noId, st, illiquid, gateFail, factorFail, scored.size());
 
         if (LOG.isInfoEnabled() && !scored.isEmpty()) {
             String top = scored.stream().limit(10)
@@ -339,5 +356,68 @@ public final class ScoringSignalProvider implements SignalProvider {
         if (f.has(Factor.PE)) { sum += 100 - f.get(Factor.PE); n++; }
         if (f.has(Factor.PB)) { sum += 100 - f.get(Factor.PB); n++; }
         return n == 0 ? 50 : sum / n;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 策略专有因子: VALUE (逆击+供应消耗)
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 为 VALUE 策略补充逆击+供应消耗因子(这些因子只对价值反转有意义)。 */
+    private void addValueFactors(StockFactors factors, StockIdentity stock, LocalDate asOf) {
+        try {
+            var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
+                asOf.minusDays(400), asOf);
+            if (bars == null || bars.size() < 60) return;
+
+            double pricePos52w = VolumePriceClassifier.calcPricePos52w(bars);
+            var profile = new VolumeProfileEngine().build(bars);
+            var strikes = new CounterStrikeDetector().detect(bars, profile);
+
+            if (strikes.hasActiveSignal()) {
+                factors.put(Factor.COUNTER_STRIKE, strikes.latestSignal().confidence());
+            }
+            if (profile.isValid()) {
+                double supply = calcSupplyExhaust(bars, profile, pricePos52w);
+                if (supply > 0) factors.put(Factor.SUPPLY_EXHAUST, supply);
+            }
+        } catch (Exception e) { /* best-effort, skip on failure */ }
+    }
+
+    /** 供应消耗强度: 当前价附近有HVN且缩量通过。 */
+    private static double calcSupplyExhaust(List<? extends KLineBar> bars,
+                                              VolumeProfileEngine.VolumeProfile profile,
+                                              double pricePos52w) {
+        if (profile == null || !profile.isValid()) return 0;
+        double currentPrice = profile.currentPrice();
+        if (currentPrice <= 0) return 0;
+
+        double nearestHvnAbove = 0, nearestHvnBelow = 0;
+        for (var lvl : profile.levels()) {
+            if (!lvl.isHVN()) continue;
+            double mid = (lvl.priceBottom() + lvl.priceTop()) / 2;
+            if (mid > currentPrice && (nearestHvnAbove == 0 || mid < nearestHvnAbove)) nearestHvnAbove = mid;
+            if (mid < currentPrice && mid > nearestHvnBelow) nearestHvnBelow = mid;
+        }
+
+        double score = 0;
+        if (nearestHvnAbove > 0 && pricePos52w > 0.50) {
+            double dist = (nearestHvnAbove - currentPrice) / currentPrice;
+            if (dist < 0.03) {
+                int n = bars.size();
+                double vol5 = 0;
+                for (int i = n - 5; i < n; i++) vol5 += bars.get(i).volume();
+                double vol20 = 0;
+                for (int i = n - 20; i < n; i++) vol20 += bars.get(i).volume();
+                double avgVol5 = vol5 / 5;
+                double avgVol20 = vol20 / 20;
+                double volRatio = avgVol20 > 0 ? avgVol5 / avgVol20 : 1;
+                if (volRatio < 0.8) score = Math.max(score, 70 + (1 - volRatio) * 30);
+            }
+        }
+        if (nearestHvnBelow > 0 && pricePos52w < 0.50) {
+            double dist = (currentPrice - nearestHvnBelow) / nearestHvnBelow;
+            if (Math.abs(dist) < 0.01) score = Math.max(score, 30);
+        }
+        return Math.max(0, Math.min(100, score));
     }
 }

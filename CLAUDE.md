@@ -38,19 +38,19 @@ DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 
 ## Architecture Overview
 
-Five Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.1`), with the data layer split into 4 sub-modules:
+Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.1`), with the data layer split into 4 sub-modules:
 
-| Module | Files | Role |
+| Module | Java LOC | Role |
 |---|---|---|
-| `freeway-agent-data-model` | 25 | POJO + SPI interfaces + utilities, **zero dependencies** |
-| `freeway-agent-data-store` | 15 | Storage layer, cache, collection services (depends on model) |
-| `freeway-agent-data-client` | 21 | HTTP clients + adapters (depends on model) |
-| `freeway-agent-data` (combined) | 37 | Orchestration, metrics, stock pickers, cross-layer coordination |
-| `freeway-agent-strategy` | 1,888 | Quantitative scoring: batch scoring, recommendations, strategy defs, factor utils |
-| `freeway-agent-analyst` | 7,235 | LLM diagnosis engine: AnalyseGraph, analysts, debates, memory |
-| `freeway-agent-backtest` | 2,379 | Portfolio backtesting: engine, 3 trading strategies, weight calibration |
-| `freeway-agent-app` (umbrella) | 5,648 | Agent app: HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
-| `freeway-agent-cli` | 1,350 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
+| `freeway-agent-data-model` | 1,887 | POJO + SPI interfaces + utilities, **zero dependencies** |
+| `freeway-agent-data-store` | 1,793 | Storage layer, cache, collection services |
+| `freeway-agent-data-client` | 2,968 | HTTP clients + adapters |
+| `freeway-agent-data` (combined) | 5,385 | Orchestration, metrics, stock pickers, cross-layer coordination |
+| `freeway-agent-strategy` | 2,875 | Quantitative scoring: BatchScoreEngine, FactorEngine, StrategyDef, recommendations |
+| `freeway-agent-analyst` | 7,486 | LLM diagnosis engine: AnalyseGraph, 8 analysts, debates, memory |
+| `freeway-agent-backtest` | 2,597 | Portfolio backtesting: engine, trading strategies, weight calibration |
+| `freeway-agent-app` (umbrella) | 6,535 | HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
+| `freeway-agent-cli` | 1,431 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
 **Dependency chain:** `model ←{store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
 
@@ -189,24 +189,47 @@ Vue 3 + TS + Vite 8. Dependencies: naive-ui ^2.44, lightweight-charts ^5.2, pini
 
 **App.vue** — lightweight shell: `NConfigProvider` wrapping `AppHeader` + `<router-view>` with `keep-alive` support.
 
-Dev server proxies `/api` → `:8080`.
+Dev server (`vite.config.ts`) proxies `/api` → `:8080`.
 
 ## API Endpoints Quick Reference
 
 Routes in 3 modules — grep `Route.get/post/delete` for exact params:
 
-**DataModule** — CN quotes/batch/kline/indicator/screen/collect/stats/freshness/sectors, US/HK quotes/batch/kline/indicator/watchlist, alerts CRUD, watchlist.
+**DataModule** — market data, all markets:
+- `GET /api/quote/{code}` — CN quote, `GET /api/quotes/batch` — CN batch
+- `GET /api/quote/{code}/kline` — CN K-line
+- `GET /api/cn/indicator/{code}/{name}` — CN technical indicator
+- `GET /api/screen` — stock screener
+- `POST /api/data/collect` — trigger data collection, `GET /api/data/stats` — stats, `GET /api/data/freshness` — freshness
+- `GET /api/sectors/trend`, `GET /api/sectors/acceleration` — sector analysis
+- `GET /api/alerts`, `POST /api/alerts`, `GET /api/alerts/remove` — alert CRUD
+- `GET /api/watchlist/{market}`, `POST /api/watchlist/{market}` — watchlist
+- `POST /api/data/backfill`, `GET /api/data/backfill/progress`, `DELETE /api/data/backfill` — backfill
+- US: `/api/us/quote/{ticker}`, `/api/us/quotes/batch`, `/api/us/kline/{ticker}`, `/api/us/indicator/{ticker}/{name}`, `/api/us/watchlist`
+- HK: `/api/hk/quote/{code}`, `/api/hk/quotes/batch`, `/api/hk/kline/{code}`, `/api/hk/indicator/{code}/{name}`, `/api/hk/watchlist`
 
-**AnalysisModule** — diagnosis CN/US/HK (all with `/stream`), `/latest`, `/history`, `/trend`, `/report`, `/rerun`, `/batch/{market}`, `/batch/status`, `/compare`, `/backtest`, `/portfolio/execute`, `/memory`, `/memory/{code}/reflect`, `/search`, `/sentiment`, `/pulse`, `/watchlist/overview`, `/dag`, `/analysis/health`, `/health/all`, `/datafeed` (supports `?detail=adapters`), `/analysis/stats`, `/analysis/latest`.
+**AnalysisModule** — diagnosis, strategy, backtest:
+- Diagnosis: `GET /api/analysis/{code}`, `/api/analysis/{code}/stream`, `/api/analysis/{code}/latest`, `/api/analysis/{code}/history`, `/api/analysis/{code}/trend`, `/api/analysis/{code}/report`, `POST /api/analysis/{code}/rerun`
+- US: `/api/us/analysis/{ticker}` (+ `/stream`)
+- HK: `/api/hk/analysis/{code}` (+ `/stream`)
+- Batch: `POST /api/batch/run`, `GET /api/batch/status`, `GET /api/batch/scores`, `GET /api/batch/recommendations`, `DELETE /api/batch`
+- Batch diagnosis: `GET /api/analysis/batch/{market}`, `POST /api/analysis/batch/status`
+- Compare: `GET /api/compare`
+- Memory: `GET /api/memory`, `GET /api/memory/{code}`, `DELETE /api/memory/{code}`, `POST /api/memory/{code}/reflect`
+- System: `GET /api/analysis/stats`, `/api/analysis/latest`, `/api/analysis/health`, `/api/health/all`, `/api/dag`, `/api/datafeed`, `/api/search`, `/api/sentiment/{market}`, `/api/pulse/{code}`, `/api/watchlist/overview/{market}`, `/api/portfolio`
+- Backtest (single): `GET /api/backtest/{code}`, batch: `GET /api/backtest/batch/{market}`, `/api/backtest/batch/{market}/csv`
+- **Strategy backtest & calibration (new in v0.0.10):**
+  - `POST /api/backtest/run?strategy=momentum&topN=5&start=...&end=...&timing5=75&timing3=60&timing1=45`
+  - `GET /api/backtest/latest` — latest backtest result
+  - `POST /api/batch/calibrate?strategy=value&steps=2&trainStart=...&trainEnd=...&testStart=...&testEnd=...` — weight calibration
+  - `GET /api/batch/weights` — current effective weights (builtin/calibrated/effective)
+  - `POST /api/batch/weights/reset?strategy=momentum` — reset to defaults
+- Portfolio: `POST /api/portfolio/execute`
 
-Strategy backtest & calibration (new in v0.0.10):
-- `POST /api/backtest/run?strategy=momentum&topN=5&start=...&end=...&timing5=75&timing3=60&timing1=45` — strategy backtest
-- `GET /api/backtest/latest` — latest backtest result
-- `POST /api/batch/calibrate?strategy=value&steps=2&trainStart=...&trainEnd=...&testStart=...&testEnd=...` — weight calibration
-- `GET /api/batch/weights` — current effective weights (builtin/calibrated/effective)
-- `POST /api/batch/weights/reset?strategy=momentum` — reset to defaults
-
-**AppModule** — `/api/profile`, `/api/profile/guidance/*`, `/api/chat`, `/api/chat/history`, `/api/chat/session`, `/api/metrics`, `/api/events/stream`.
+**AppModule** — user & chat:
+- `GET /api/profile`, `POST /api/profile/guidance/start`, `POST /api/profile/guidance/answer`, `POST /api/profile/guidance/confirm`
+- `POST /api/chat`, `GET /api/chat/history`, `DELETE /api/chat/session`
+- `GET /api/metrics`, `GET /api/events/stream` (SSE)
 
 Infrastructure: `GET /healthz`.
 

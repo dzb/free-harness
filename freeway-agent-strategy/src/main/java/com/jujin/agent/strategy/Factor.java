@@ -63,6 +63,10 @@ public enum Factor {
     MOMENTUM_ACCEL,    // 动量加速度: 20日动量−60日动量 强度: 越高趋势越加速
     MOMENTUM_LEADERSHIP,// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
 
+    // ── 艾古逆击信号 (momentum ++, garp +) ──
+    COUNTER_STRIKE,    // 逆击信号: 阻击型/突击型逆击检测 强度: 越高逆击越明确
+    SUPPLY_EXHAUST,    // 供应消耗: 缩量通过HVN(空头已消耗) 强度: 越高消耗越彻底
+
     // ── 板块 RS 加速度 (value +, 逆向择时) ──
     SECTOR_RS_ACCEL;   // 板块RS加速度(二阶导): 60→10天RS斜率变化, 越高=板块从冷转暖
 

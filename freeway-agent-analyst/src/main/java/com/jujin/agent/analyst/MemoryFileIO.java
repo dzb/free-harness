@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 诊断记忆文件 IO — 加载、保存、删除、反思持久化。
+ * 记忆文件的 IO 与迁移。
  */
 final class MemoryFileIO {
 
@@ -120,6 +120,7 @@ final class MemoryFileIO {
         }
     }
 
+    /** 一次性：从旧位置 market/memory 迁移到 diagnosis/memory。 */
 
     // ═══════════════════════════════════════════════════════════
     // 反思记忆副表
