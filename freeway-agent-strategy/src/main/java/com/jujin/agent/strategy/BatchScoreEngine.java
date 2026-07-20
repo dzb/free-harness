@@ -30,6 +30,9 @@ public final class BatchScoreEngine {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
+    // EMA smoothing: 40% weight on previous score → dampen daily noise
+    private final java.util.concurrent.ConcurrentHashMap<String, Double> prevScoreCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final double SMOOTH_FACTOR = 0.6;
 
     @Inject
     public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine) {
@@ -82,7 +85,13 @@ public final class BatchScoreEngine {
 
         double valueScore    = StrategyDef.VALUE.score(factors);
         double garpScore     = StrategyDef.GARP.score(factors);
-        double momentumScore = StrategyDef.MOMENTUM.score(factors);
+        double rawMomentum   = StrategyDef.MOMENTUM.score(factors);
+        // EMA smoothing: 60% current + 40% previous → reduce rank churn
+        Double prev = prevScoreCache.get(stock.code());
+        double momentumScore = prev != null
+            ? rawMomentum * (1 - SMOOTH_FACTOR) + prev * SMOOTH_FACTOR
+            : rawMomentum;
+        prevScoreCache.put(stock.code(), momentumScore);
 
         double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);

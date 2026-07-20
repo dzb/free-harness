@@ -43,7 +43,7 @@ public final class StockInfoIndex {
     private static final String EASTMONEY_URL =
         "https://push2.eastmoney.com/api/qt/clist/get"
         + "?pn=1&pz=6000&po=1&np=1&fltt=2&invt=2"
-        + "&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
+        + "&fid=f3&fs=m:0+t:6,m:0+t:80,m:0+t:81,m:1+t:2,m:1+t:23"
         + "&fields=f12,f14,f15";
 
     /** 内存索引 — 全量股票列表。 */
@@ -79,9 +79,11 @@ public final class StockInfoIndex {
         if (fetchAttempted) return; // API already failed this session, don't retry
         if (Files.exists(cacheFile)) {
             loadStocksJsonl();
-        } else {
-            fetchFromEastMoney();
+            if (!entries.isEmpty()) return; // loaded from cache
         }
+        // Cache miss — fetch from remote
+        fetchFromEastMoney();
+        if (entries.isEmpty()) fetchFromSina();   // CDN blocked → fallback
         if (!entries.isEmpty()) {
             for (var e : entries) {
                 TickerResolver.cache(e.name, e.code);
@@ -260,6 +262,9 @@ public final class StockInfoIndex {
         }
     }
 
+    /** Sina fallback nodes — sh_a/sz_a cover all (incl. GEM/STAR), hs_a adds BSE. */
+    private static final String[] SINA_NODES = {"sh_a", "sz_a", "hs_a"};
+
     private void fetchFromEastMoney() {
         try {
             int page = 1;
@@ -300,6 +305,58 @@ public final class StockInfoIndex {
 
         } catch (Exception e) {
             LOG.warn("Failed to fetch stock list from East Money: {}", e.getMessage());
+        }
+    }
+
+    /** Sina 兜底 — 当 East Money push2 被 CDN 屏蔽时使用。 */
+    private void fetchFromSina() {
+        LOG.info("Falling back to Sina for stock list...");
+        var seen = new java.util.HashSet<String>();
+        int total = 0;
+        for (String node : SINA_NODES) {
+            int page = 1;
+            while (true) {
+                try {
+                    String url = "https://vip.stock.finance.sina.com.cn/quotes_service"
+                        + "/api/json_v2.php/Market_Center.getHQNodeData"
+                        + "?page=" + page + "&num=100&sort=symbol&asc=1"
+                        + "&node=" + node + "&symbol=&_s_r_a=init";
+                    var req = HttpRequest.newBuilder().uri(URI.create(url))
+                        .timeout(Duration.ofSeconds(15))
+                        .header("User-Agent", DataUtils.UA)
+                        .header("Referer", "https://finance.sina.com.cn/")
+                        .GET().build();
+                    var resp = http.send(req);
+                    if (resp.statusCode() != 200) break;
+                    var root = com.jujin.freeway.commons.json.JsonUtils.parseArray(resp.body());
+                    if (root == null || root.isEmpty()) break;
+                    int added = 0;
+                    for (int i = 0; i < root.size(); i++) {
+                        var item = root.getObject(i);
+                        if (item == null) continue;
+                        String code = item.getString("code");
+                        String name = item.getString("name");
+                        if (code == null || name == null || code.isBlank() || name.isBlank()) continue;
+                        if (!seen.add(code)) continue; // dedup across nodes
+                        Market market = Market.detect(code);
+                        entries.add(new CoreEntry(code, name, market,
+                            Exchange.detect(code), Board.detect(code), ""));
+                        added++;
+                    }
+                    total += added;
+                    if (added < 100) break; // last page
+                    page++;
+                } catch (Exception e) {
+                    LOG.warn("Sina fetch failed for node={} page={}: {}", node, page, e.getMessage());
+                    break;
+                }
+            }
+        }
+        if (total > 0) {
+            LOG.info("Sina fallback loaded {} stocks", total);
+            persist();
+        } else {
+            LOG.warn("Sina fallback returned no stocks");
         }
     }
 

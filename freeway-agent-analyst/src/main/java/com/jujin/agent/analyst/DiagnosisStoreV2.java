@@ -351,29 +351,8 @@ public final class DiagnosisStoreV2 {
     // Query: by style (from index)
     // ═══════════════════════════════════════════════════════════════
 
-    /**
-     * Load recent diagnosis results by style (across all stocks).
-     * Used by StyleBasedStockPickerV2 for cross-stock recommendations.
-     */
-    public List<Map<String, Object>> loadByStyle(Market market, String investStyle, int limit) {
-        Path file = indexFile(market, investStyle);
-        var lines = readLines(file);
-        var results = new ArrayList<Map<String, Object>>();
-        // Newest first
-        for (int i = lines.size() - 1; i >= 0 && results.size() < limit; i--) {
-            String line = lines.get(i).strip();
-            if (line.isBlank()) continue;
-            try {
-                JsonObject obj = JsonUtils.parseObject(line);
-                if (obj != null) {
-                    results.add(parseEntry(obj));
-                }
-            } catch (Exception e) {
-                LOG.warn("Failed to parse line in {}: {}", file.getFileName(), e.getMessage());
-            }
-        }
-        return results;
-    }
+
+
 
     // ═══════════════════════════════════════════════════════════════
     // V1 compatibility — scan across all style indexes

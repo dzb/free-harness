@@ -2,7 +2,7 @@ package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
@@ -28,16 +28,16 @@ public final class AnalysisCnDiagnosisHandlers {
         private final AnalyseGraph graph;
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
-        private final FundamentalsCache fundamentalsCache;
+        private final FinDataStore finDataStore;
         public Diagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
                         @Inject DiagnosisFreshness freshness,
-                        @Inject FundamentalsCache fundamentalsCache) {
+                        @Inject FinDataStore finDataStore) {
             this.graph = graph; this.store = store; this.freshness = freshness;
-            this.fundamentalsCache = fundamentalsCache;
+            this.finDataStore = finDataStore;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String mode = queryParam(ctx, "mode");
-            String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String investStyle = queryParam(ctx, "investStyle");
             InvestStyleProfile style = InvestStyleProfile.of(investStyle);
 
@@ -66,7 +66,7 @@ public final class AnalysisCnDiagnosisHandlers {
         private List<String> computeQualityFlags(String code) {
             var flags = new ArrayList<String>();
             try {
-                var lines = fundamentalsCache.queryHistory(code, java.time.LocalDate.now(), 90, 1);
+                var lines = finDataStore.queryHistory(code, java.time.LocalDate.now(), 90, 1);
                 if (lines.isEmpty()) return flags;
                 var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(lines.get(0));
                 double eps  = dbl(o, "eps"), ocfs = dbl(o, "opCashFlowPerShare");
@@ -96,7 +96,7 @@ public final class AnalysisCnDiagnosisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String mode = queryParam(ctx, "mode");
             String investStyle = queryParam(ctx, "investStyle");
-            String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
 
             // ── Check for cached same-day result (before opening SSE) ──
             InvestStyleProfile style = InvestStyleProfile.of(investStyle);
@@ -125,7 +125,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 }, 15, 15, TimeUnit.SECONDS);
                 DiagnosisEvent.Listener listener = event -> {
                     synchronized (emitter) {
-                        try { emitter.send(JsonUtils.stringify(AnalysisHandlers.Serialize.eventMap(event))); } catch (Exception ignored) {}
+                        try { emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event))); } catch (Exception ignored) {}
                     }
                 };
                 DiagnosisResult result;
@@ -153,7 +153,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
 
             Optional<Map<String, Object>> diagnosis =
@@ -185,7 +185,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String code = AnalysisHandlers.Serialize.decode(pathVar(ctx, "code"));
+            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
             String limitStr = queryParam(ctx, "limit", "10");
             int limit = Integer.parseInt(limitStr);

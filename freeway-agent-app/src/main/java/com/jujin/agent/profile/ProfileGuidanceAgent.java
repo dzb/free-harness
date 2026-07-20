@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>确认并保存
  * </ol>
  */
-public class ProfileGuidanceAgent {
+public final class ProfileGuidanceAgent {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProfileGuidanceAgent.class);
 

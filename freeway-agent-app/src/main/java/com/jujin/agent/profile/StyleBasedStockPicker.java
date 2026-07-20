@@ -19,7 +19,7 @@ import java.util.stream.Collectors;
  *   <li>趋势：活跃题材、创业板/科创板、强动量领涨
  * </ul>
  */
-public class StyleBasedStockPicker {
+public final class StyleBasedStockPicker {
 
     private static final Logger LOG = LoggerFactory.getLogger(StyleBasedStockPicker.class);
 

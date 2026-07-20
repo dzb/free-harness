@@ -35,7 +35,7 @@ public final class AppModule implements ModuleEx {
         binder.bind(com.jujin.agent.profile.StyleMatcher.class).to(com.jujin.agent.profile.StyleMatcher.class);
         binder.bind(com.jujin.agent.profile.StyleBasedStockPicker.class)
             .to(com.jujin.agent.profile.StyleBasedStockPicker.class);
-        binder.bind(com.jujin.agent.profile.StyleBasedStockPickerV2.class).to(com.jujin.agent.profile.StyleBasedStockPickerV2.class);
+
 
         // ── Chat Agent v2 (conditional on LLM availability) ────
         boolean llmReady = ConfigBootstrap.resolveApiKey() != null;

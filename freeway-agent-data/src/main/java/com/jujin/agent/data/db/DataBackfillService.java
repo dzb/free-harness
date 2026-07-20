@@ -41,18 +41,22 @@ public final class DataBackfillService {
     private static final Logger LOG = LoggerFactory.getLogger(DataBackfillService.class);
 
     private static final long API_DELAY_MS = 200;
+    /** 因子引擎需要至少 120 根日 K（用于 MOMENTUM/PRICE52W）。 */
+    private static final int MIN_DAILY_BARS_FOR_FACTORS = 120;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
 
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
     private final KlineStore klineStore;
+    private final TickFlowClient tickFlow;
     private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
-    private final FundamentalsCache fundamentalsCache;
+    private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
     private final AnnouncementsCache announcementsCache;
+    private final CninfoClient cninfoClient;
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -66,23 +70,27 @@ public final class DataBackfillService {
             StockInfoIndex stockInfoIndex,
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,
+            TickFlowClient tickFlow,
             MootdxClient mootdxClient,
             BaiduKLineClient baiduKLineClient,
             DataFeed dataFeed,
             NewsCache newsCache,
-            FundamentalsCache fundamentalsCache,
+            FinDataStore finDataStore,
             FundFlowCache fundFlowCache,
-            AnnouncementsCache announcementsCache) {
+            AnnouncementsCache announcementsCache,
+            CninfoClient cninfoClient) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
+        this.tickFlow = tickFlow;
         this.mootdxClient = mootdxClient;
         this.baiduKLineClient = baiduKLineClient;
         this.dataFeed = dataFeed;
         this.newsCache = newsCache;
-        this.fundamentalsCache = fundamentalsCache;
+        this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.announcementsCache = announcementsCache;
+        this.cninfoClient = cninfoClient;
         this.progressFile = appDir.resolve("diagnosis/backfill/progress.json");
     }
 
@@ -177,6 +185,9 @@ public final class DataBackfillService {
         if (phases != null && !phases.isEmpty() && !phases.contains(phaseName)) return;
 
         var phase = progress.phases.computeIfAbsent(phaseName, k -> new PhaseProgress());
+        // 总是更新 total 为当前宇宙大小，避免因进度文件残留旧 total 导致显示偏差
+        phase.total = allCodes.size();
+
         if (sinceDate != null) {
             // 重置已完成阶段，让 runner 用 sinceDate 检查每只股的覆盖范围
             if (!"pending".equals(phase.status)) {
@@ -186,8 +197,17 @@ public final class DataBackfillService {
                 LOG.info("Phase [{}] reset to pending (sinceDate={})", phaseName, sinceDate);
             }
         } else if (!"pending".equals(phase.status)) {
-            LOG.info("Phase [{}] already done/skipped (status={}), skipping", phaseName, phase.status);
-            return;
+            // 已完成但 completed < total → 说明上次运行不完整，自动重做
+            if (phase.completed < phase.total) {
+                LOG.info("Phase [{}] was incomplete ({}/{}), re-running", phaseName, phase.completed, phase.total);
+                phase.status = "pending";
+                phase.completed = 0;
+                phase.errors.clear();
+            } else {
+                LOG.info("Phase [{}] already done/skipped (status={}, {}/{}), skipping",
+                    phaseName, phase.status, phase.completed, phase.total);
+                return;
+            }
         }
         runPhase(progress, phaseName, phase, allCodes, runner, label);
     }
@@ -246,21 +266,130 @@ public final class DataBackfillService {
         var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
         if (sinceDate != null) {
             var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))
-                && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+            var count = klineStore.recordCount(code, Market.CN, KlineStore.Period.DAILY);
+            // 检查新鲜度 + K线深度（因子引擎需要 ≥120 根且覆盖到 sinceDate）
+            boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
+            boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
+            if (fresh && deep && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
-        // 走 DataFeed 的适配器优先级链 + 健康感知路由
-        // MootdxKLineAdapter(TCP) → SinaKLineAdapter(HTTP) → DbKLineAdapter(缓存)
-        var items = dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN);
-        if (items.isEmpty()) {
-            // 全部适配器失败, Baidu HTTP 兜底
-            var bars = baiduKLineClient.fetch(code);
-            if (bars != null && !bars.isEmpty())
+        // Sina K 线优先 — 历史深（500根→2年+）
+        if (trySinaKLine(code)) return;
+        // 腾讯 K 线备选 — 快、无限流
+        if (tryTencentKLine(code)) return;
+
+        // TickFlow 备选
+        try {
+            String symbol = TickerNormalizer.toTickFlow(code, Market.CN);
+            var bars = tickFlow.klines(symbol, 250);
+            if (bars != null && !bars.isEmpty()) {
                 klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                return;
+            }
+        } catch (Exception e) {
+            LOG.debug("TickFlow K-line failed for {}: {}", code, e.getMessage());
         }
+
+        // 适配器链兜底
+        dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN);
+    }
+
+    /** Sina K 线 API — 历史深度 500 根，可覆盖到 2024 年中。 */
+    private boolean trySinaKLine(String code) {
+        try {
+            String baseCode = TickerNormalizer.stripSuffix(code);
+            String prefix = TickerNormalizer.marketPrefix(code);
+            String url = "https://money.finance.sina.com.cn/quotes_service"
+                + "/api/json_v2.php/CN_MarketData.getKLineData"
+                + "?symbol=" + prefix + baseCode + "&scale=240&ma=no&datalen=500";
+            var req = java.net.http.HttpRequest.newBuilder()
+                .uri(java.net.URI.create(url))
+                .timeout(java.time.Duration.ofSeconds(15))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://finance.sina.com.cn/")
+                .GET().build();
+            var resp = java.net.http.HttpClient.newHttpClient()
+                .send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return false;
+            var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(resp.body());
+            if (arr == null || arr.isEmpty()) return false;
+
+            var bars = new ArrayList<TickFlowClient.TickBar>();
+            for (int i = 0; i < arr.size(); i++) {
+                var row = arr.getObject(i);
+                if (row == null) continue;
+                String day = row.getString("day");
+                if (day == null || day.length() < 10) continue;
+                LocalDate date = LocalDate.parse(day.substring(0, 10));
+                bars.add(new TickFlowClient.TickBar(date,
+                    new java.math.BigDecimal(row.getString("open")),
+                    new java.math.BigDecimal(row.getString("high")),
+                    new java.math.BigDecimal(row.getString("low")),
+                    new java.math.BigDecimal(row.getString("close")),
+                    (long) Double.parseDouble(row.getString("volume"))));
+            }
+            if (!bars.isEmpty()) {
+                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                return true;
+            }
+        } catch (Exception e) {
+            LOG.debug("Sina K-line failed for {}: {}", code, e.getMessage());
+        }
+        return false;
+    }
+
+    /** 腾讯 K 线 API — HTTP 直连，无频率限制。 */
+    private boolean tryTencentKLine(String code) {
+        try {
+            // 通过 TickFlow 格式判断交易所: SH → sh, SZ → sz
+            String baseCode = TickerNormalizer.stripSuffix(code);
+            String prefix = TickerNormalizer.marketPrefix(code);
+            String url = "http://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+                + "?param=" + prefix + baseCode + ",day,,,250,qfq";
+            var req = java.net.http.HttpRequest.newBuilder()
+                .uri(java.net.URI.create(url))
+                .timeout(java.time.Duration.ofSeconds(8))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://gu.qq.com/")
+                .GET().build();
+            var resp = java.net.http.HttpClient.newHttpClient()
+                .send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return false;
+            var root = com.jujin.freeway.commons.json.JsonUtils.parseObject(resp.body());
+            if (root == null) return false;
+            var data = root.getObject("data");
+            if (data == null) return false;
+            String key = prefix + baseCode;
+            var stock = data.getObject(key);
+            if (stock == null) return false;
+            var days = stock.getArray("qfqday");
+            if (days == null || days.isEmpty())
+                days = stock.getArray("day");  // 指数不复权
+
+            var bars = new ArrayList<TickFlowClient.TickBar>();
+            for (int i = 0; i < days.size(); i++) {
+                var row = days.getArray(i);
+                if (row == null || row.size() < 6) continue;
+                String ds = row.getString(0);
+                if (ds == null || ds.length() < 10) continue;
+                LocalDate date = LocalDate.parse(ds.substring(0, 10));
+                bars.add(new TickFlowClient.TickBar(date,
+                    new java.math.BigDecimal(row.getString(1)),
+                    new java.math.BigDecimal(row.getString(3)),
+                    new java.math.BigDecimal(row.getString(4)),
+                    new java.math.BigDecimal(row.getString(2)),
+                    (long) Double.parseDouble(row.getString(5))));
+            }
+            if (!bars.isEmpty()) {
+                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                return true;
+            }
+        } catch (Exception e) {
+            LOG.debug("Tencent K-line failed for {}: {}", code, e.getMessage());
+        }
+        return false;
     }
 
     private void backfillKLineWeekly(String code) throws Exception {
@@ -272,8 +401,8 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
-        var items = dataFeed.fetch(DataTopic.KLINE_WEEKLY, code, Market.CN);
-        if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
+        // 周线直接从本地日线派生，不调外部 API
+        derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
     }
 
     private void backfillKLineMonthly(String code) throws Exception {
@@ -285,8 +414,8 @@ public final class DataBackfillService {
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
         }
-        var items = dataFeed.fetch(DataTopic.KLINE_MONTHLY, code, Market.CN);
-        if (items.isEmpty()) derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
+        // 月线直接从本地日线派生，不调外部 API
+        derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
 
     /** 从日线派生周线/月线（Baidu 只支持日线时的兜底）。 */
@@ -307,10 +436,24 @@ public final class DataBackfillService {
 
     private void backfillFundamentals(String code) throws Exception {
         if (sinceDate != null) {
-            var earliest = fundamentalsCache.earliestDate(code);
-            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+            var earliest = finDataStore.earliestDate(code);
+            // 检查基本面深度：需要覆盖到 sinceDate 且至少有 2 年数据（YoY 增长需同比2期）
+            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) {
+                var lines = finDataStore.queryHistory(code, LocalDate.now(), 90, 16);
+                if (lines.size() >= 2) {
+                    var years = new java.util.HashSet<String>();
+                    for (String line : lines) {
+                        try {
+                            var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                            String ds = obj.getString("reportDate");
+                            if (ds != null && ds.length() >= 4) years.add(ds.substring(0, 4));
+                        } catch (Exception ignored) {}
+                    }
+                    if (years.size() >= 2) return; // 有足够深度
+                }
+            }
         } else {
-            if (!fundamentalsCache.query(code, LocalDate.now()).isBlank()) return;
+            if (!finDataStore.query(code, LocalDate.now()).isBlank()) return;
         }
         dataFeed.collect(DataTopic.FINANCIALS, code, Market.CN);
     }
@@ -329,11 +472,31 @@ public final class DataBackfillService {
     }
 
     private void backfillFundFlow(String code) throws Exception {
-        if (sinceDate != null) {
-            var earliest = fundFlowCache.earliestDate(code);
-            if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
+        // 只用本地价量推导，跳过 East Money push2（被墙）
+        try {
+            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                LocalDate.now().minusDays(26), LocalDate.now());
+            if (bars == null || bars.size() < 2) return;
+            int n = bars.size();
+            var last = bars.get(n - 1);
+            var prev = bars.get(n - 2);
+            double close = last.close().doubleValue();
+            double prevClose = prev.close().doubleValue();
+            if (prevClose <= 0) return;
+            double chgPct = (close - prevClose) / prevClose;
+            double avgVol = 0;
+            int cnt = 0;
+            for (int i = Math.max(0, n - 21); i < n - 1; i++) { avgVol += bars.get(i).volume(); cnt++; }
+            avgVol = cnt > 0 ? avgVol / cnt : 1;
+            double volRatio = avgVol > 0 ? last.volume() / avgVol : 1;
+            String dir = Math.abs(chgPct) < 0.005 || volRatio < 1.3 ? "无明显信号"
+                : chgPct > 0 ? "主力流入" : "主力流出";
+            String text = String.format("个股资金流向（价量推导）:\n  股票: %s\n  主力方向: %s\n  涨跌: %.2f%% 量比: %.2f\n",
+                code, dir, chgPct * 100, volRatio);
+            fundFlowCache.append(code, text, LocalDate.now());
+        } catch (Exception e) {
+            LOG.debug("FundFlow derive failed for {}: {}", code, e.getMessage());
         }
-        dataFeed.collect(DataTopic.FUND_FLOW, code, Market.CN);
     }
 
     private void backfillAnnouncements(String code) throws Exception {
@@ -341,7 +504,13 @@ public final class DataBackfillService {
             var earliest = announcementsCache.earliestDate(code);
             if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         }
-        dataFeed.collect(DataTopic.POLICY, code, Market.CN);
+        try {
+            var list = cninfoClient.fetch(code, 10);
+            if (!list.isEmpty())
+                announcementsCache.append(code, list, LocalDate.now());
+        } catch (Exception e) {
+            LOG.debug("Cninfo fetch failed for {}: {}", code, e.getMessage());
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════

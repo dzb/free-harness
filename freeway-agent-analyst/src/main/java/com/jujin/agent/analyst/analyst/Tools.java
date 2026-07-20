@@ -1,7 +1,7 @@
 package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.SearchRouter;
+import com.jujin.agent.analyst.SearchRouter;
 import com.jujin.agent.data.store.LocalDataStore;
 
 /** Search-first model: pre-enrich context, then single chatStructured call. */

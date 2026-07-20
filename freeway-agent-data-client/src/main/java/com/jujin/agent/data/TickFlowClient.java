@@ -40,7 +40,14 @@ public final class TickFlowClient {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public TickFlowClient() {
-        this(System.getenv("TICKFLOW_API_KEY"));
+        this(key());
+    }
+
+    private static String key() {
+        String k = System.getenv("TICKFLOW_API_KEY");
+        if (k != null && !k.isBlank()) return k;
+        k = System.getProperty("TICKFLOW_API_KEY");
+        return (k != null && !k.isBlank()) ? k : null;
     }
 
     public TickFlowClient(String apiKey) {
@@ -141,6 +148,10 @@ public final class TickFlowClient {
     // ═══════════════════════════════════════════════════════════════
 
     private JsonObject get(String url) throws IOException {
+        return get(url, 2);
+    }
+
+    private JsonObject get(String url, int retries) throws IOException {
         try {
             var builder = HttpRequest.newBuilder()
                 .uri(URI.create(url))
@@ -149,6 +160,13 @@ public final class TickFlowClient {
             if (apiKey != null) builder.header("X-API-Key", apiKey);
             var resp = http.send(builder.GET().build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() == 429 && retries > 0) {
+                long waitMs = parseRetryAfter(resp.body());
+                LOG.debug("TickFlow rate limited, waiting {}ms (retries left: {})", waitMs, retries);
+                if (waitMs > 0) Thread.sleep(waitMs);
+                else Thread.sleep(6000); // default 6s
+                return get(url, retries - 1);
+            }
             if (resp.statusCode() != 200) {
                 LOG.warn("TickFlow API error {}: {}", resp.statusCode(), resp.body());
                 return null;
@@ -157,6 +175,20 @@ public final class TickFlowClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;
+        }
+    }
+
+    /** Parse retry-after milliseconds from 429 rate-limit response body. */
+    private static long parseRetryAfter(String body) {
+        try {
+            // "请求频率超限 (10/min)，请 13687ms 后重试"
+            int i = body.indexOf("请 ");
+            if (i < 0) return 0;
+            int j = body.indexOf("ms", i);
+            if (j < 0) return 0;
+            return Long.parseLong(body.substring(i + 2, j).trim());
+        } catch (Exception e) {
+            return 0;
         }
     }
 
@@ -180,5 +212,16 @@ public final class TickFlowClient {
 
     /** 单根 K 线。 */
     public record TickBar(LocalDate date, BigDecimal open, BigDecimal high,
-                          BigDecimal low, BigDecimal close, long volume) implements KLineBar {}
+                          BigDecimal low, BigDecimal close, long volume,
+                          BigDecimal amount) implements KLineBar {
+        public TickBar(LocalDate date, BigDecimal open, BigDecimal high,
+                        BigDecimal low, BigDecimal close, long volume) {
+            this(date, open, high, low, close, volume, BigDecimal.ZERO);
+        }
+
+        @Override public BigDecimal amount() {
+            return amount != null && amount.compareTo(BigDecimal.ZERO) > 0
+                ? amount : BigDecimal.valueOf(close.doubleValue() * volume);
+        }
+    }
 }

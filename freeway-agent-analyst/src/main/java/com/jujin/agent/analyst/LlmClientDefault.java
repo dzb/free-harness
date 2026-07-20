@@ -301,10 +301,10 @@ public class LlmClientDefault implements LlmClient {
     }
 
     // ═══════════════════════════════════════════════════════════
-    // IoC 注入子类（包内可见, 仅用于 bindAll 的 to() 参数）
+    // IoC 注入子类（包内可见，AnalysisModule 直接引用）
     // ═══════════════════════════════════════════════════════════
 
-    static final class FastLlmClient extends LlmClientDefault {
+    public static final class FastLlmClient extends LlmClientDefault {
 
         @Inject
         FastLlmClient(
@@ -323,7 +323,7 @@ public class LlmClientDefault implements LlmClient {
         }
     }
 
-    static final class DeepLlmClient extends LlmClientDefault {
+    public static final class DeepLlmClient extends LlmClientDefault {
 
         @Inject
         DeepLlmClient(
@@ -342,7 +342,7 @@ public class LlmClientDefault implements LlmClient {
         }
     }
 
-    static final class ThinkingLlmClient extends LlmClientDefault {
+    public static final class ThinkingLlmClient extends LlmClientDefault {
 
         @Inject
         ThinkingLlmClient(

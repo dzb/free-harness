@@ -62,7 +62,7 @@ public final class FundamentalsClient {
             String url = DATACENTER_URL + "?reportName=RPT_LICO_FN_CPD"
                 + "&columns=REPORTDATE,BASIC_EPS"
                 + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
-                + "&pageNumber=1&pageSize=8&sortColumns=REPORTDATE&sortTypes=-1"
+                + "&pageNumber=1&pageSize=20&sortColumns=REPORTDATE&sortTypes=-1"
                 + "&source=HSF10&client=PC";
             var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .timeout(Duration.ofSeconds(10))
@@ -293,7 +293,7 @@ public final class FundamentalsClient {
         JsonArray data = result.getArray("data");
         if (data == null) return List.of();
         List<FinIndicator> items = new ArrayList<>();
-        for (int i = 0; i < Math.min(data.size(), 4); i++) {
+        for (int i = 0; i < Math.min(data.size(), 20); i++) {
             JsonObject r = data.getObject(i);
             if (r == null) continue;
             // 净利率: API返回0时用np/rev推算（东财数据源常缺此字段）

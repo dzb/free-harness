@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
  *   <li>动态调整策略参数
  * </ul>
  */
-public class StyleMatcher {
+public final class StyleMatcher {
 
     private static final Logger LOG = LoggerFactory.getLogger(StyleMatcher.class);
 

@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static com.jujin.agent.analysis.handler.AnalysisHandlers.Serialize.decode;
+import static com.jujin.agent.analysis.handler.AnalysisSerialization.Serialize.decode;
 import static com.jujin.agent.data.DataUtils.pathVar;
 import static com.jujin.agent.data.DataUtils.queryParam;
 

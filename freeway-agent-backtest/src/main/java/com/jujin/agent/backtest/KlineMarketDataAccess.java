@@ -29,13 +29,20 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     /** 基准指数的 K 线缓存（实例级，随 snapshot 日期刷新）。 */
     private List<KLineBar> benchmarkBars;
     private LocalDate benchmarkBarsDate;
+    private final String benchmarkCode;
 
     @Inject
     public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
                                   SectorHeatService sectorHeatService) {
+        this(klineStore, stockInfoIndex, sectorHeatService, "000905");
+    }
+
+    public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
+                                  SectorHeatService sectorHeatService, String benchmarkCode) {
         this.klineStore = klineStore;
         this.stockInfoIndex = stockInfoIndex;
         this.sectorHeatService = sectorHeatService;
+        this.benchmarkCode = benchmarkCode;
     }
 
     @Override
@@ -65,8 +72,10 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         // 板块热度: 加载当前最新的板块涨跌数据
         Map<String, Double> sectorHeat = loadSectorHeat(date);
 
+        // 趋势研判: 基于200日均线的大周期方向 (MOMENTUM择时空仓用)
+        int regime = computeTrendRegime(date, market);
         var snapshot = new MarketSnapshot(date, market, prices,
-            sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, this,
+            sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, regime, this,
             sectorHeatService::getConceptTags);
         snapshotCache.put(date, snapshot);
         return snapshot;
@@ -109,29 +118,35 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private double getCachedClosePrice(String code, Market market, LocalDate date) {
         var bars = KLineCacheManager.get(code);
+        // 基准指数预加载全量(10年), 避免增量加载的边界问题
+        int lookback = code.equals(benchmarkCode) ? 3650 : 500;
         if (bars == null) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10));
             if (bars == null) return 0;
             KLineCacheManager.put(code, bars);
         }
-        // 检查缓存的 bars 是否覆盖请求的日期
         KLineBar first = bars.isEmpty() ? null : bars.get(0);
         KLineBar last = bars.isEmpty() ? null : bars.get(bars.size() - 1);
         if (first != null && date.isBefore(first.date())) {
-            // 日期太前，重新加载更宽范围
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10));
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         } else if (last != null && date.isAfter(last.date())) {
-            // 日期超出缓存范围，重新加载
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10));
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         }
         if (bars == null) return 0;
         for (var b : bars) {
             if (b.date().equals(date)) return b.close().doubleValue();
+        }
+        // 非交易日向前回溯找最近收盘价
+        for (int i = 1; i <= 10; i++) {
+            LocalDate prev = date.minusDays(i);
+            for (var b : bars) {
+                if (b.date().equals(prev)) return b.close().doubleValue();
+            }
         }
         return 0;
     }
@@ -178,6 +193,18 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             if (v > max60) max60 = v;
         }
         return max60 > 0 ? (max60 - today) / max60 : 0;
+    }
+
+    /** 趋势研判: 200MA方向 + 价格位置 → 2=BULL 1=CHOP 0=BEAR */
+    private int computeTrendRegime(LocalDate date, Market market) {
+        var bars = loadBenchmarkBars(date, market);
+        if (bars.isEmpty() || bars.size() < 200) return 1;
+        var regime = com.jujin.agent.strategy.TimingScoreUtil.regime(bars);
+        return switch (regime) {
+            case BULL -> 2;
+            case BEAR -> 0;
+            default  -> 1;
+        };
     }
 
     /** 截取基准 K 线到指定日期（实例级缓存，按日期重新加载）。 */

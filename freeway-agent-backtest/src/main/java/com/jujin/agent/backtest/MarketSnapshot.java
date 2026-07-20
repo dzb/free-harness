@@ -21,6 +21,7 @@ public record MarketSnapshot(
     double                benchmarkVolatility20d, // 基准20日波动率
     double                timingScore,        // 市场择时分 [0,100]
     double                benchmarkDrawdown60d, // 基准60日回撤深度 (用于 CONTRARIAN)
+    int                   trendRegime,       // 2=BULL(价>200MA+60MA↑) 1=CHOP 0=BEAR
     MarketDataAccess      fallback,           // 延迟加载fallback（null则无）
     Function<String, List<String>> tagResolver  // code→概念标签
 ) {

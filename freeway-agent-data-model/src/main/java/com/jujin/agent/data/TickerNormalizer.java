@@ -74,8 +74,21 @@ public final class TickerNormalizer {
 
     // ── Market prefix for external APIs ───────────────────────
 
+    /** Check if code already has an exchange suffix like .SH / .SZ / .BJ. */
+    public static boolean hasExchangeSuffix(String code) {
+        return code != null && (code.endsWith(".SH") || code.endsWith(".SZ") || code.endsWith(".BJ"));
+    }
+
+    /** Strip exchange suffix: "000906.SH" → "000906". */
+    public static String stripSuffix(String code) {
+        if (!hasExchangeSuffix(code)) return code;
+        return code.substring(0, code.length() - 3);
+    }
+
     /** Returns "sh" for Shanghai, "sz" for Shenzhen, "bj" for Beijing. */
     public static String marketPrefix(String code) {
+        if (hasExchangeSuffix(code))
+            return code.substring(code.length() - 2).toLowerCase(Locale.ROOT);
         if (code.startsWith("6") || code.startsWith("9")) return "sh";
         if (code.startsWith("8")) return "bj";
         return "sz";
@@ -83,7 +96,19 @@ public final class TickerNormalizer {
 
     /** Qualified CN code for Tencent (e.g. "sh600519"). */
     public static String qualified(String code) {
-        return marketPrefix(code) + code;
+        String base = stripSuffix(code);
+        return marketPrefix(code) + base;
+    }
+
+    /** TickFlow symbol format: 600519.SH, AAPL.US, 00700.HK.
+     *  If code already has exchange suffix, returns it as-is. */
+    public static String toTickFlow(String code, Market market) {
+        if (hasExchangeSuffix(code)) return code;
+        return switch (market) {
+            case CN -> code + "." + marketPrefix(code).toUpperCase(Locale.ROOT);
+            case US -> code + ".US";
+            case HK -> code + ".HK";
+        };
     }
 
     /** Yahoo Finance symbol for a given market. */

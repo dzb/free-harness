@@ -1,4 +1,6 @@
-package com.jujin.agent.data;
+package com.jujin.agent.analyst;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.NewsClient;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

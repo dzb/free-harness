@@ -6,7 +6,7 @@ import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
-import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -35,18 +35,18 @@ public final class DiagnosisReplayService {
     private final KlineStore klineStore;
     private final FundamentalsClient fundClient;
     private final NewsClient newsClient;
-    private final FundamentalsCache fundamentalsCache;
+    private final FinDataStore finDataStore;
     private final NewsCache newsCache;
 
     @Inject
     public DiagnosisReplayService(AnalyseGraph diagnosisGraph, KlineStore klineStore,
                            FundamentalsClient fundClient, NewsClient newsClient,
-                           FundamentalsCache fundamentalsCache, NewsCache newsCache) {
+                           FinDataStore finDataStore, NewsCache newsCache) {
         this.diagnosisGraph = diagnosisGraph;
         this.klineStore = klineStore;
         this.fundClient = fundClient;
         this.newsClient = newsClient;
-        this.fundamentalsCache = fundamentalsCache;
+        this.finDataStore = finDataStore;
         this.newsCache = newsCache;
     }
 
@@ -67,15 +67,9 @@ public final class DiagnosisReplayService {
     }
 
     public BacktestStats run(String code, Market market, LocalDate from, LocalDate to) {
-        // Use IoC-injected caches (set via constructor or lazy init)
-        // Caches are injected via constructor; fall back to direct creation for test compatibility
-        var fundCache = this.fundamentalsCache != null ? this.fundamentalsCache
-            : new FundamentalsCache(Path.of(System.getProperty("user.home"), ".freeway-agent"));
-        var newsCacher = this.newsCache != null ? this.newsCache
-            : new NewsCache(Path.of(System.getProperty("user.home"), ".freeway-agent"));
         try {
             var fi = fundClient.fetch(StockIdentity.of(code, market));
-            if (!fi.isEmpty()) fundCache.append(code, fi);
+            if (!fi.isEmpty()) finDataStore.append(code, fi);
         } catch (Exception e) {
             LOG.warn("Backtest fundamentals cache seed failed for {}: {}", code, e.getMessage());
         }
@@ -83,7 +77,7 @@ public final class DiagnosisReplayService {
         try {
             var articles = newsClient.fetch(code, "", market);
             if (!articles.isEmpty()) {
-                newsCacher.append(code, articles, to);
+                newsCache.append(code, articles, to);
                 LOG.info("Backtest: seeded {} news articles for {}", articles.size(), code);
             }
         } catch (Exception e) {

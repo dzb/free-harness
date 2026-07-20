@@ -34,11 +34,7 @@ public final class BacktestEngine {
 
     private static final Logger LOG = LoggerFactory.getLogger(BacktestEngine.class);
 
-    private BacktestEngine() {} // 通过无参构造使用
-
-    private static final BacktestEngine INSTANCE = new BacktestEngine();
-
-    public static BacktestEngine create() { return INSTANCE; }
+    public BacktestEngine() {}
 
     /**
      * 运行回测。
