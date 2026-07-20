@@ -83,7 +83,7 @@ public final class DataHandlers {
         private final WatchlistStore wl;
         private final StockScreener screener;
         public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl,
-                      @Inject StockScreener screener) {
+                      @Inject("maGoldenCross") StockScreener screener) {
             this.svc = svc; this.wl = wl; this.screener = screener;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

@@ -71,7 +71,7 @@ public final class DataModule implements ModuleEx {
         b.bind(HkKLineClient.class).to(HkKLineClient.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
         b.bind(TickFlowClient.class).to(TickFlowClient.class);
-        b.bind(StockScreener.class).to(MaGoldenCrossScreener.class);
+        b.bind(StockScreener.class).id("maGoldenCross").to(MaGoldenCrossScreener.class);
 
         // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates)
         b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
