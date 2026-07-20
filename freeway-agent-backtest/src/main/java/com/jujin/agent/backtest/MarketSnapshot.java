@@ -26,7 +26,6 @@ public record MarketSnapshot(
     Function<String, List<String>> tagResolver  // code→概念标签
 ) {
 
-
     /** 获取板块热度 — 用内置 tagResolver 匹配当前股票。 */
     public double sectorHeatFor(String code) {
         return sectorHeatFor(code, tagResolver);
