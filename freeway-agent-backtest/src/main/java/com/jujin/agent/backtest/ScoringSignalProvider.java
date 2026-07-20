@@ -18,7 +18,6 @@ import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.FundamentalsCache;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
