@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 记忆文件的 IO 与迁移。
+ * 诊断记忆文件 IO — 加载、保存、删除、反思持久化。
  */
 final class MemoryFileIO {
 
@@ -120,61 +120,6 @@ final class MemoryFileIO {
         }
     }
 
-    /** 一次性：从旧位置 market/memory 迁移到 diagnosis/memory。 */
-    void migrateFromOldLocation(Path appDir) {
-        Path oldDir = appDir.resolve("market/memory");
-        if (!Files.exists(oldDir)) return;
-        boolean hasNewData = false;
-        if (Files.exists(baseDir)) {
-            try (var files = Files.list(baseDir)) {
-                hasNewData = files.findAny().isPresent();
-            } catch (IOException ignored) {}
-        }
-        if (hasNewData) {
-            try (var files = Files.list(oldDir)) {
-                files.forEach(f -> { try { Files.delete(f); } catch (IOException ignored) {} });
-            } catch (IOException ignored) {}
-            try { Files.delete(oldDir); } catch (IOException ignored) {}
-            return;
-        }
-        try {
-            Files.createDirectories(baseDir.getParent());
-            try (var files = Files.list(oldDir)) {
-                for (Path f : (Iterable<Path>) files::iterator) {
-                    Files.move(f, baseDir.resolve(f.getFileName()));
-                }
-            }
-            Files.delete(oldDir);
-            LOG.info("Migrated memory: {} → {}", oldDir, baseDir);
-        } catch (IOException e) {
-            LOG.warn("Memory directory migration failed: {}", e.getMessage());
-        }
-    }
-
-    /** 一次性：遗留 {TICKER}.json → {TICKER}_value.json。 */
-    void migrateLegacyFiles() {
-        try (var files = Files.list(baseDir)) {
-            files.filter(f -> f.toString().endsWith(".json")).forEach(f -> {
-                String name = f.getFileName().toString().replace(".json", "");
-                int lastUnderscore = name.lastIndexOf('_');
-                if (lastUnderscore > 0 && KNOWN_INVEST_STYLES.contains(name.substring(lastUnderscore + 1)))
-                    return;
-                try {
-                    String json = Files.readString(f);
-                    JsonObject obj = JsonUtils.parseObject(json);
-                    if (obj != null && (obj.getString("investStyle") == null || obj.getString("investStyle").isBlank())) {
-                        obj.put("investStyle", "value");
-                        String newName = name + "_value.json";
-                        Files.writeString(baseDir.resolve(newName), JsonUtils.stringify(obj));
-                        Files.delete(f);
-                        LOG.info("Migrated legacy memory file: {} → {}", name + ".json", newName);
-                    }
-                } catch (Exception e) {
-                    LOG.warn("Failed to migrate legacy memory file {}: {}", name, e.getMessage());
-                }
-            });
-        } catch (IOException ignored) {}
-    }
 
     // ═══════════════════════════════════════════════════════════
     // 反思记忆副表

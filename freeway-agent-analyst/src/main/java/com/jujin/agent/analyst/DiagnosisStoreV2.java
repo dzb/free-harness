@@ -15,7 +15,12 @@ import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -426,123 +431,4 @@ public final class DiagnosisStoreV2 {
         return keep > 0 ? results.subList(0, keep) : List.of();
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Migration from V1 (analysis/history.jsonl) and old V2 (diagnosis/{M}_{S}.jsonl)
-    // ═══════════════════════════════════════════════════════════════
-
-    /**
-     * Migrate existing diagnosis data from old file layouts into the new per-stock structure.
-     * Reads from:
-     * <ul>
-     *   <li>Old V2: {@code diagnosis/{market}_{style}.jsonl} (per-market-per-style)</li>
-     *   <li>Old V1: {@code analysis/history.jsonl} (single file, all mixed)</li>
-     * </ul>
-     * Writes to {@code diagnosis/history/{market}_{code}.jsonl} + {@code diagnosis/index/{market}_{style}.jsonl}.
-     *
-     * <p>Idempotent: skips entries already present in history files (by dedup key).
-     */
-    public void migrateFromLegacy(Path appDir) {
-        Path oldV2Dir = appDir.resolve("diagnosis");
-        Path oldV1File = appDir.resolve("analysis").resolve("history.jsonl");
-        Path migratedFlag = baseDir.resolve(".migrated");
-        if (Files.exists(migratedFlag)) {
-            LOG.info("Legacy migration already completed, skipping");
-            return;
-        }
-
-        int count = 0;
-
-        // Migrate from old V2 per-market-per-style files
-        if (Files.exists(oldV2Dir)) {
-            try (var files = Files.list(oldV2Dir)) {
-                for (Path f : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".jsonl"))::iterator) {
-                    String name = f.getFileName().toString().replace(".jsonl", "");
-                    // Parse market_style from filename
-                    String[] parts = name.split("_", 2);
-                    if (parts.length < 2) continue;
-                    Market market;
-                    try { market = Market.valueOf(parts[0].toUpperCase()); }
-                    catch (IllegalArgumentException e) { continue; }
-                    String style = parts[1];
-
-                    var lines = readLines(f);
-                    for (String line : lines) {
-                        line = line.strip();
-                        if (line.isBlank()) continue;
-                        try {
-                            JsonObject obj = JsonUtils.parseObject(line);
-                            if (obj == null) continue;
-                            String code = obj.getString("code");
-                            if (code == null || code.isBlank()) continue;
-                            Map<String, Object> entry = rekeyEntry(obj, market, style);
-                            if (entry != null) {
-                                appendLine(historyFile(market, code), JsonUtils.stringify(entry));
-                                appendLine(indexFile(market, style), JsonUtils.stringify(entry));
-                                count++;
-                            }
-                        } catch (Exception ignored) {}
-                    }
-                }
-            } catch (IOException e) {
-                LOG.warn("Failed to migrate old V2 files: {}", e.getMessage());
-            }
-        }
-
-        // Migrate from V1 single file (analysis/history.jsonl)
-        if (Files.exists(oldV1File)) {
-            var lines = readLines(oldV1File);
-            for (String line : lines) {
-                line = line.strip();
-                if (line.isBlank()) continue;
-                try {
-                    JsonObject obj = JsonUtils.parseObject(line);
-                    if (obj == null) continue;
-                    String code = obj.getString("code");
-                    String marketStr = obj.getString("market");
-                    if (code == null || marketStr == null) continue;
-                    Market market;
-                    try { market = Market.valueOf(marketStr.toUpperCase()); }
-                    catch (IllegalArgumentException e) { continue; }
-                    // V1 has no investStyle — default to "value"
-                    Map<String, Object> entry = rekeyEntry(obj, market, "value");
-                    if (entry != null) {
-                        appendLine(historyFile(market, code), JsonUtils.stringify(entry));
-                        appendLine(indexFile(market, "value"), JsonUtils.stringify(entry));
-                        count++;
-                    }
-                } catch (Exception ignored) {}
-            }
-        }
-
-        // Mark migration complete
-        try {
-            Files.writeString(migratedFlag, "migrated at " + Instant.now());
-        } catch (IOException ignored) {}
-
-        LOG.info("Legacy migration complete: {} entries migrated", count);
-    }
-
-    /** Rekey old entry fields into new format. Returns null on parse failure. */
-    private Map<String, Object> rekeyEntry(JsonObject old, Market market, String investStyle) {
-        try {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("code", old.getString("code"));
-            m.put("name", old.getString("name") != null ? old.getString("name") : "");
-            m.put("date", old.getString("date"));
-            m.put("decision", old.getString("decision"));
-            Integer conf = old.getInt("confidence");
-            m.put("confidence", conf != null ? conf : 50);
-            Integer pos = old.getInt("position");
-            m.put("position", pos != null ? pos : 0);
-            String reasoning = old.getString("reasoning");
-            m.put("reasoning", reasoning != null ? reasoning : "");
-            m.put("investStyle", investStyle);
-            m.put("timestamp", old.getString("timestamp") != null ? old.getString("timestamp") : Instant.now().toString());
-            String fp = old.getString("_fingerprint");
-            if (fp != null) m.put("_fingerprint", fp);
-            return m;
-        } catch (Exception e) {
-            return null;
-        }
-    }
 }

@@ -51,8 +51,6 @@ public final class DiagnosisMemory {
         this.baseDir = baseDir.resolve("diagnosis/memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
         this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections);
-        io.migrateFromOldLocation(baseDir);
-        io.migrateLegacyFiles();
         io.loadAll();
         io.loadLastReflections();
     }

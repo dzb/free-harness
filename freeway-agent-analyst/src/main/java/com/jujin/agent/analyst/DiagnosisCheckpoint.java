@@ -27,35 +27,12 @@ final class DiagnosisCheckpoint {
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisCheckpoint.class);
     private static final Path DIR = Path.of(System.getProperty("user.home"),
         ".freeway-agent", "diagnosis", "checkpoint");
-    private static final Path OLD_DIR = Path.of(System.getProperty("user.home"),
-        ".freeway-agent", "market", "checkpoint");
 
     /** Max age for checkpoint files — older files are considered abandoned. */
     private static final Duration MAX_AGE = Duration.ofHours(24);
 
     static {
-        migrateFromOldLocation();
         cleanupStale();
-    }
-
-    /** One-time migration from old market/checkpoint to diagnosis/checkpoint. */
-    private static void migrateFromOldLocation() {
-        if (!Files.exists(OLD_DIR)) return;
-        if (Files.exists(DIR)) {
-            // New location already exists; old can be cleaned up
-            try (var files = Files.list(OLD_DIR)) {
-                files.forEach(f -> { try { Files.delete(f); } catch (IOException ignored) {} });
-            } catch (IOException ignored) {}
-            try { Files.delete(OLD_DIR); } catch (IOException ignored) {}
-            return;
-        }
-        try {
-            Files.createDirectories(DIR.getParent());
-            Files.move(OLD_DIR, DIR);
-            LOG.info("Migrated checkpoints: {} → {}", OLD_DIR, DIR);
-        } catch (IOException e) {
-            LOG.warn("Checkpoint migration failed: {}", e.getMessage());
-        }
     }
 
     private DiagnosisCheckpoint() {}
