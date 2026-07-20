@@ -23,7 +23,7 @@ public final class AnalysisReportHandlers {
         public Report(@Inject AnalyseGraph graph) { this.graph = graph; }
         @Override public void handle(HttpContext ctx) throws Exception {
             ctx.sendJson(200, Map.of("html",
-                ReportGenerator.toHtml(graph.diagnose(AnalysisHandlers.Serialize.decode(pathVar(ctx, "code")), Market.CN))));
+                ReportGenerator.toHtml(graph.diagnose(AnalysisSerialization.Serialize.decode(pathVar(ctx, "code")), Market.CN))));
         }
     }
 }

@@ -38,6 +38,25 @@ public final class UniverseFilter {
         return tradingDays >= MIN_TRADING_DAYS;
     }
 
+    /** 流动性门槛: 近20日均成交额 > 1000万 (回测可买,实盘进得去)。 */
+    public static boolean isLiquid(String code, LocalDate asOf, KlineStore store) {
+        try {
+            var bars = store.query(code, Market.CN, KlineStore.Period.DAILY,
+                asOf.minusDays(40), asOf);
+            if (bars == null || bars.size() < 20) return false;
+            double sum = 0; int n = 0;
+            for (int i = Math.max(0, bars.size()-20); i < bars.size(); i++) {
+                var b = bars.get(i);
+                if (b.date().isAfter(asOf)) break;
+                double amount = b.amount() != null && b.amount().doubleValue() > 0
+                    ? b.amount().doubleValue()
+                    : b.close().doubleValue() * b.volume();
+                if (amount > 0) { sum += amount; n++; }
+            }
+            return n >= 10 && sum / n > 10_000_000; // 日均 >1000万
+        } catch (Exception e) { return false; }
+    }
+
     private static int countTradingDays(String code, LocalDate asOf, KlineStore store) {
         try {
             var bars = store.query(code, Market.CN, KlineStore.Period.DAILY,

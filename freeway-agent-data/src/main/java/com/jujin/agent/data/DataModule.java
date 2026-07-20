@@ -6,10 +6,12 @@ import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.DataMigrator;
-import com.jujin.agent.data.db.DbStore;
+import com.jujin.agent.data.db.DataReadinessChecker;
+import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.FundamentalsCache;
 import com.jujin.agent.data.db.TickFlowKlineBackfill;
 import com.jujin.agent.data.db.FundFlowCache;
-import com.jujin.agent.data.db.FundamentalsCache;
+
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.SectorCache;
@@ -46,12 +48,14 @@ public final class DataModule implements ModuleEx {
     public void bind(Binder b) {
         var appDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
 
+        // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
+        // H2 默认配置在 AgentConfigLoader + AgentApp 中提供
+
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("appDir").to(appDir);
+        b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
         b.bind(KlineStore.class).to(KlineStore.class);
-        // DbStore bound for later injection (lazy init in warmup hook)
-        b.bind(DbStore.class).to(DbStore.class);
         b.bind(DataMigrator.class).to(DataMigrator.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
@@ -78,12 +82,13 @@ public final class DataModule implements ModuleEx {
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
+        b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
         b.bind(com.jujin.agent.data.MarketStockListService.class).to(com.jujin.agent.data.MarketStockListService.class);
         b.bind(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class).to(com.jujin.agent.data.bootstrap.MarketDataBootstrapService.class);
 
         // ── Cache/store bindings (shared singletons for adapters) ──
         b.bind(NewsCache.class).to(NewsCache.class);
-        b.bind(FundamentalsCache.class).to(FundamentalsCache.class);
+
         b.bind(FundFlowCache.class).to(FundFlowCache.class);
         b.bind(SectorCache.class).to(SectorCache.class);
         b.bind(AnnouncementsCache.class).to(AnnouncementsCache.class);
@@ -93,6 +98,8 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorCollector.class).to(SectorCollector.class);
         b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
         b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
+        b.bind(SectorRSService.class).to(SectorRSService.class);
+        b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(InfowayClient.class).to(InfowayClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
@@ -104,6 +111,7 @@ public final class DataModule implements ModuleEx {
         a.add(TencentQuoteAdapter.class);
         a.add(SinaQuoteAdapter.class);
         a.add(DbKLineAdapter.class);
+        a.add(TickFlowKLineAdapter.class);
         a.add(SinaKLineAdapter.class);
         a.add(YahooKLineAdapter.class);
         a.add(MootdxKLineAdapter.class);
@@ -115,6 +123,7 @@ public final class DataModule implements ModuleEx {
         a.add(GubaSentimentAdapter.class);
         a.add(EastMoneyFundamentalsAdapter.class);
         a.add(FundFlowAdapter.class);
+        a.add(VolumePriceFundFlowAdapter.class);  // 降级: K线价量推导（东财 push2 不可用时兜底）
         a.add(SignalDataAdapter.class);
         a.add(CninfoAnnouncementAdapter.class);
         a.add(InfowayFundamentalsAdapter.class);
@@ -167,6 +176,9 @@ public final class DataModule implements ModuleEx {
         r.add(Route.get("/api/data/backfill/progress", DataHandlers.BackfillStatus.class));
         r.add(Route.delete("/api/data/backfill", DataHandlers.BackfillStop.class));
 
+        // Data Readiness
+        r.add(Route.get("/api/data/readiness", DataHandlers.ReadinessStatus.class));
+
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
@@ -178,9 +190,9 @@ public final class DataModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();
                 c.get(StockInfoEnricher.class).warmup();
-                // Initialize DbStore + migrate JSONL → SQLite
-                try { c.get(DbStore.class); LOG.info("DbStore ready"); }
-                catch (Exception e) { LOG.warn("DbStore failed", e); }
+                // Initialize FinDataStore + migrate JSONL → SQLite
+                try { c.get(FinDataStore.class); LOG.info("FinDataStore ready"); }
+                catch (Exception e) { LOG.warn("FinDataStore failed", e); }
                 try {
                     var migrator = c.get(DataMigrator.class);
                     int n = migrator.migrateFundamentals();
@@ -190,7 +202,7 @@ public final class DataModule implements ModuleEx {
                 }
                 // 缓存 → SQLite 后端桥接
                 try {
-                    var db = c.get(DbStore.class);
+                    var db = c.get(FinDataStore.class);
                     c.get(FundamentalsCache.class).setDbStore(db);
                     c.get(FundamentalsCache.class).preloadAll();
                     c.get(NewsCache.class).setDbStore(db);
@@ -212,7 +224,7 @@ public final class DataModule implements ModuleEx {
                         LOG.debug("Sector warm-up skipped: {}", e.getMessage());
                     }
                     // Fallback: Derive sector data from component stock prices (no push2 dependency)
-                    if (sectorCount == 0) {
+                    if (sectorCount < 50) {
                         try {
                             int d = c.get(SectorDerivedService.class).deriveAndStore();
                             if (d > 0) LOG.info("Warm-up derived {} sector entries from stock prices", d);
@@ -223,6 +235,15 @@ public final class DataModule implements ModuleEx {
                 });
             }
         }).after("app.events");
+
+        // Infoway enrichment — fills missing ROE/margins after warmup
+        b.bind(InfowayDataEnricher.class).to(InfowayDataEnricher.class);
+        b.contribute(RuntimeHook.class).add("data.infoway-enrich", new RuntimeHook() {
+            @Override public void start(Container c) {
+                Thread.ofVirtual().name("infoway-enrich").start(() ->
+                    c.get(InfowayDataEnricher.class).enrich());
+            }
+        }).after("data.warmup");
 
         // Scheduled collect + alerts
         b.contribute(RuntimeHook.class).add("data.scheduler", new RuntimeHook() {
@@ -269,7 +290,6 @@ public final class DataModule implements ModuleEx {
             @Override public void stop(Container c) {
                 closeCache(c, NewsCache.class);
                 closeCache(c, FundFlowCache.class);
-                closeCache(c, FundamentalsCache.class);
                 closeCache(c, SectorCache.class);
                 closeCache(c, AnnouncementsCache.class);
                 closeCache(c, ConsensusCache.class);

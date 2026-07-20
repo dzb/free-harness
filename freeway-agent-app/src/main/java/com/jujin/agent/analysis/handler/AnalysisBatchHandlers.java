@@ -3,6 +3,7 @@ package com.jujin.agent.analysis.handler;
 import com.jujin.agent.strategy.BatchDiagnosisService;
 import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.RecommendationService;
+import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.agent.backtest.BacktestEngine;
@@ -15,9 +16,10 @@ import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
+import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -124,21 +126,6 @@ public final class AnalysisBatchHandlers {
         }
     }
 
-    /**
-     * POST /api/batch/calibrate — 已废弃。
-     * 4 维权重校准被因子权重模型取代。因子权重编码投资哲学,非可自动调优参数。
-     */
-    @Deprecated
-    public static final class BatchCalibrate implements RouteHandler {
-        public BatchCalibrate() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
-            ctx.sendJson(400, Map.of(
-                "error", "calibration deprecated",
-                "reason", "4-dim weight calibration replaced by factor-weight model",
-                "migration", "factor weights encode investment philosophy and are not auto-tunable"));
-        }
-    }
-
     /** POST /api/backtest/run — 运行策略回测。 */
     public static final class BacktestRun implements RouteHandler {
         private final BacktestEngine engine;
@@ -147,7 +134,9 @@ public final class AnalysisBatchHandlers {
         private final StockInfoIndex stockInfoIndex;
         private final FactorEngine factorEngine;
         private final KlineStore klineStore;
-        private final FundamentalsCache fundamentalsCache;
+        private final FinDataStore finDataStore;
+        private final SectorHeatService sectorHeatService;
+        private final SectorRSService sectorRSService;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject KlineMarketDataAccess marketData,
@@ -155,14 +144,18 @@ public final class AnalysisBatchHandlers {
                            @Inject StockInfoIndex stockInfoIndex,
                            @Inject FactorEngine factorEngine,
                            @Inject KlineStore klineStore,
-                           @Inject FundamentalsCache fundamentalsCache) {
+                           @Inject FinDataStore finDataStore,
+                           @Inject SectorHeatService sectorHeatService,
+                           @Inject SectorRSService sectorRSService) {
             this.engine = engine;
             this.marketData = marketData;
             this.serializer = serializer;
             this.stockInfoIndex = stockInfoIndex;
             this.factorEngine = factorEngine;
             this.klineStore = klineStore;
-            this.fundamentalsCache = fundamentalsCache;
+            this.finDataStore = finDataStore;
+            this.sectorHeatService = sectorHeatService;
+            this.sectorRSService = sectorRSService;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -173,14 +166,15 @@ public final class AnalysisBatchHandlers {
                 String endStr = queryParam(ctx, "end", LocalDate.now().toString());
                 double capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
 
-                int timing5 = intParam(ctx, "timing5", 75);
-                int timing3 = intParam(ctx, "timing3", 60);
-                int timing1 = intParam(ctx, "timing1", 45);
-
                 var tradingStrategy = switch (strategyId.toLowerCase()) {
-                    case "value", "valuecontrarian" -> new ValueStrategy();
+                    case "value", "valuecontrarian" -> new ValueStrategy(
+                        StrategyParams.defaultsFor("value").trade(),
+                        StrategyParams.defaultsFor("value").timing(),
+                        sectorRSService);
                     case "garp", "growth" -> new GarpStrategy();
-                    default -> new MomentumStrategy(timing5, timing3, timing1);
+                    default -> new MomentumStrategy(
+                        StrategyParams.momentum().trade(),
+                        StrategyParams.momentum().timing());
                 };
 
                 var def = tradingStrategy.definition();
@@ -193,7 +187,7 @@ public final class AnalysisBatchHandlers {
                     def.benchmarkCode());  // 每种策略用自己的基准
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-                    factorEngine, klineStore, fundamentalsCache);
+                    factorEngine, klineStore, finDataStore, sectorHeatService);
                 boolean contrarian = "value".equals(strategyId);
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,

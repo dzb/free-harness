@@ -3,8 +3,10 @@ package com.jujin.agent.strategy;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.FundamentalsRefreshService;
+import com.jujin.agent.data.SectorRSService;
 import com.jujin.agent.data.db.FundFlowCache;
-import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -41,27 +43,44 @@ import java.util.stream.Collectors;
 public final class FactorEngine {
 
     private final KlineStore klineStore;
-    private final FundamentalsCache fundamentalsCache;
+    private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
     private final NewsCache newsCache;
     private final SectorHeatService sectorHeatService;
+    private final SectorRSService sectorRSService;
+    private final FundamentalsRefreshService fundamentalsRefreshService;
 
 
     @Inject
     public FactorEngine(KlineStore klineStore,
-                        FundamentalsCache fundamentalsCache,
+                        FinDataStore finDataStore,
                         FundFlowCache fundFlowCache,
                         NewsCache newsCache,
-                        SectorHeatService sectorHeatService) {
+                        SectorHeatService sectorHeatService,
+                        SectorRSService sectorRSService,
+                        FundamentalsRefreshService fundamentalsRefreshService) {
         this.klineStore = klineStore;
-        this.fundamentalsCache = fundamentalsCache;
+        this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.newsCache = newsCache;
         this.sectorHeatService = sectorHeatService;
+        this.sectorRSService = sectorRSService;
+        this.fundamentalsRefreshService = fundamentalsRefreshService;
     }
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
+        var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
+        fundamentalsRefreshService.ensureFresh(stock.code());
+        return computeWithData(stock, asOf, fundLines);
+    }
+
+    /** 使用预取的基本面数据（回测加速：避免门禁+因子计算重复查库）。 */
+    public StockFactors compute(StockIdentity stock, LocalDate asOf, List<String> preFetchedFundLines) {
+        return computeWithData(stock, asOf, preFetchedFundLines);
+    }
+
+    private StockFactors computeWithData(StockIdentity stock, LocalDate asOf, List<String> fundLines) {
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
 
         var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
@@ -72,7 +91,6 @@ public final class FactorEngine {
 
         // 艾古位置感知: 52周价格位置 0.0-1.0, 用于修正量价因子方向（外部作用域）
         double pricePos52w = 0.5;
-
         if (bars != null && !bars.isEmpty()) {
             double price = bars.get(bars.size() - 1).close().doubleValue();
             if (price > 0) {
@@ -108,8 +126,10 @@ public final class FactorEngine {
                 }
 
                 // 估值: TTM PE（复用 fundLines）
+                // 负利润闸门: 最新季报亏损时不计算PE, 避免TTM聚合掩盖当前亏损
+                boolean latestLossMaking = latestHasLoss(fundLines);
                 Double ttmEps = ValuationScoreUtil.ttmEpsFromCacheLines(fundLines);
-                if (ttmEps != null && ttmEps > 0) {
+                if (!latestLossMaking && ttmEps != null && ttmEps > 0) {
                     f.put(Factor.PE, peIntensity(price / ttmEps));
                 }
 
@@ -131,6 +151,15 @@ public final class FactorEngine {
             f.put(Factor.SECTOR_HEAT, heat * 100);
         }
 
+        // 板块 RS 加速度 (60→10 天): 价值逆向择时信号。静默失败，务必不阻塞选股管线。
+        try {
+            double rsAccel = sectorRSService.getStockRSAccel(stock.code(), asOf);
+            if (rsAccel != Factor.NEUTRAL) {
+                f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
+            }
+        } catch (Exception ignored) {
+        }
+
         // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
         if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
             f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
@@ -145,9 +174,12 @@ public final class FactorEngine {
             double m60 = momentumRaw60(bars);
             f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.2) / 0.4 * 100));
         }
-        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.SECTOR_HEAT)) {
-            double ld = f.get(Factor.MOMENTUM) * f.get(Factor.SECTOR_HEAT) / 50;
-            f.put(Factor.MOMENTUM_LEADERSHIP, clamp(ld));
+        // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
+        if (bars != null && bars.size() >= 20) {
+            double stockChg = momentumRaw20(bars);  // 个股近20日收益
+            double sectorChg = sectorHeatService.getStockSectorHeat(stock.code()); // 板块涨跌
+            double leadership = stockChg - sectorChg;
+            f.put(Factor.MOMENTUM_LEADERSHIP, clamp((leadership + 0.15) / 0.30 * 100));
         }
 
         return StockFactors.of(f);
@@ -166,18 +198,26 @@ public final class FactorEngine {
 
         // 最新一期基本面快照
         Fund latest = parseFund(sorted.get(sorted.size() - 1).getValue());
+        // 负净资产/微权益闸门: totalEquity<1亿 → ROE/PB等指标无意义
+        boolean insolvent = latest != null
+            && latest.totalEquity != null && latest.totalEquity < 1_0000_0000;
         if (latest != null) {
+
             if (latest.bps != null && latest.bps > 0) {
-                f.put(Factor.PB, pbIntensity(price / latest.bps));
+                f.put(Factor.PB, insolvent ? 0 : pbIntensity(price / latest.bps));
             }
-            if (latest.roe != null) f.put(Factor.ROE, pctIntensity(latest.roe, 40));
-            if (latest.grossMargin != null) f.put(Factor.GROSS_MARGIN, pctIntensity(latest.grossMargin, 60));
-            if (latest.netMargin != null) f.put(Factor.NET_MARGIN, pctIntensity(latest.netMargin, 40));
-            if (latest.debtRatio != null) f.put(Factor.DEBT, pctIntensity(latest.debtRatio, 100));
-            if (latest.currentRatio != null) f.put(Factor.CURRENT_RATIO, pctIntensity(latest.currentRatio, 3));
+            // ROE 可信度: netProfit≤0 时 API 数据可能异常(如亏损但报+1007% ROE)
+            boolean roeTrusted = !insolvent && latest.roe != null
+                && latest.netProfit != null && latest.netProfit > 0;
+            f.put(Factor.ROE, roeTrusted ? pctIntensity(latest.roe, 40) : 0.0);
+            if (latest.grossMargin != null) f.put(Factor.GROSS_MARGIN, insolvent ? 0 : pctIntensity(latest.grossMargin, 60));
+            if (latest.netMargin != null) f.put(Factor.NET_MARGIN, insolvent ? 0 : pctIntensity(latest.netMargin, 40));
+            if (latest.debtRatio != null) f.put(Factor.DEBT, insolvent ? 0 : pctIntensity(latest.debtRatio, 100));
+            if (latest.currentRatio != null) f.put(Factor.CURRENT_RATIO, insolvent ? 0 : pctIntensity(latest.currentRatio, 3));
 
             // PS 市销率: shares=netProfit/EPS → PS=price/(revenue/shares)
-            if (latest.revenue != null && latest.revenue > 0
+            if (!insolvent
+                    && latest.revenue != null && latest.revenue > 0
                     && latest.netProfit != null && latest.netProfit > 0
                     && latest.eps != null && latest.eps > 0) {
                 double shares = latest.netProfit / latest.eps;
@@ -200,26 +240,34 @@ public final class FactorEngine {
         }
 
         // 成长: 匹配同季 (mm-dd) 做 YoY
-        computeGrowth(sorted, f);
+        if (insolvent) zeroOut(f, Factor.EPS_GROWTH, Factor.REV_GROWTH, Factor.STABILITY,
+            Factor.REVENUE_SCALE, Factor.ASSET_SCALE,
+            Factor.TRUE_PROFIT, Factor.ROA, Factor.CASH_QUALITY,
+            Factor.ACCUMULATION, Factor.ROADMAP);
+        else {
+            computeGrowth(sorted, f);
+            computeStability(sorted, f);
 
-        // 稳定性: ROE 序列
-        computeStability(sorted, f);
-
-        // 规模因子 + 深度质量因子（12字段补全后新增）
-        if (latest != null) {
-            if (latest.revenue != null && latest.revenue > 0) {
-                f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
+            // 规模因子 + 深度质量因子（12字段补全后新增）
+            if (latest != null) {
+                if (latest.revenue != null && latest.revenue > 0) {
+                    f.put(Factor.REVENUE_SCALE, scaleIntensity(latest.revenue));
+                }
+                if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
+                        && latest.netProfit != null && latest.netProfit > 0) {
+                    double shares = latest.netProfit / latest.eps;
+                    double derivedEquity = shares * latest.bps;
+                    f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
+                }
+                // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
+                String latestJson = sorted.get(sorted.size() - 1).getValue();
+                computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
             }
-            if (latest.bps != null && latest.bps > 0 && latest.eps != null && latest.eps > 0
-                    && latest.netProfit != null && latest.netProfit > 0) {
-                double shares = latest.netProfit / latest.eps;
-                double derivedEquity = shares * latest.bps;
-                f.put(Factor.ASSET_SCALE, scaleIntensity(derivedEquity));
-            }
-            // 深度质量: 从 JSON 提取 balance sheet + cash flow 字段
-            String latestJson = sorted.get(sorted.size() - 1).getValue();
-            computeDeepQuality(latestJson, latest.revenue, latest.netProfit, latest.eps, f);
         }
+    }
+
+    private static void zeroOut(Map<Factor, Double> f, Factor... factors) {
+        for (var x : factors) f.put(x, 0.0);
     }
 
     /** 现金质量 / 资产周转率 / 权益乘数 / ROA（依赖 balance sheet + cash flow）。 */
@@ -353,6 +401,14 @@ public final class FactorEngine {
     // ═══════════════════════════════════════════════════
 
     /** PE 强度: [5,40] → 0-100。5 以下极便宜(0),40 以上极贵(100)。 */
+    /** 微权益/资不抵债: totalEquity<1亿 → PE 无意义。 */
+    private static boolean latestHasLoss(List<String> lines) {
+        if (lines == null || lines.isEmpty()) return false;
+        String last = lines.get(lines.size() - 1);
+        Fund f = parseFund(last);
+        return f != null && f.totalEquity != null && f.totalEquity < 1_0000_0000;
+    }
+
     private static double peIntensity(double pe) {
         return clamp((pe - 5) / (40 - 5) * 100);
     }
@@ -635,7 +691,7 @@ public final class FactorEngine {
 
     private record Fund(Double roe, Double eps, Double bps, Double grossMargin,
                          Double netMargin, Double debtRatio, Double currentRatio,
-                         Double revenue, Double netProfit) {}
+                         Double revenue, Double netProfit, Double totalEquity) {}
 
     private static Fund parseFund(String json) {
         try {
@@ -649,12 +705,13 @@ public final class FactorEngine {
             Double currentRatio = dbl(o, "currentRatio");
             Double revenue = dbl(o, "revenue");
             Double netProfit = dbl(o, "netProfit");
+            Double totalEquity = dbl(o, "totalEquity");
 
             // 旧回填数据缺 bps/grossMargin/netMargin/debtRatio/currentRatio。
             // 不加推导 — 缺失=中性50，引入推导噪声比中性更危险。
 
             return new Fund(roe, eps, bps, grossMargin, netMargin,
-                debtRatio, currentRatio, revenue, netProfit);
+                debtRatio, currentRatio, revenue, netProfit, totalEquity);
         } catch (Exception e) { return null; }
     }
 

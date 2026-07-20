@@ -2,11 +2,12 @@ package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.data.*;
 import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.SearchRouter;
 import com.jujin.agent.analyst.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.MarketLabels;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.db.FundamentalsCache;
+import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
@@ -26,13 +27,13 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     public static final String ROLE = "role_fundamentals";
     public static final String LABEL = "基本面";
 
-    private final FundamentalsCache fundamentalsCache;
+    private final FinDataStore finDataStore;
 
     @Inject
     public AnalystFundamentals(LlmClient fastLlm, DiagnosisMemory memory, SearchRouter searchRouter,
-                                FundamentalsCache fundamentalsCache) {
+                                FinDataStore finDataStore) {
         super(fastLlm, memory, searchRouter);
-        this.fundamentalsCache = fundamentalsCache;
+        this.finDataStore = finDataStore;
     }
 
     @Override public String role() { return ROLE; }
@@ -216,7 +217,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     /** 从 12 字段基本面缓存生成结构化数据表，返回文本（空=无数据）。 */
     private String buildStructuredFinancials(String code, FlowContext flowCtx) {
         try {
-            var lines = fundamentalsCache.queryHistory(code, LocalDate.now(), 90, 4);
+            var lines = finDataStore.queryHistory(code, LocalDate.now(), 90, 4);
             if (lines.size() < 2) return "";
             var latest = JsonUtils.parseObject(lines.get(0));
             var sb = new StringBuilder("=== 财务全景(结构化) ===\n");

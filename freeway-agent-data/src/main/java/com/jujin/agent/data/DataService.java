@@ -32,17 +32,20 @@ public final class DataService {
     private final KlineStore klineStore;
     private final DataFeed dataFeed;
     private final TencentQuoteClient quoteClient;
+    private final MootdxClient mootdxClient;
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
 
     public DataService(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
+                       @Inject MootdxClient mootdxClient,
                        @Inject StockInfoIndex stockInfoIndex,
                        @Inject StockInfoEnricher stockInfoEnricher) {
         this.klineStore = klineStore;
         this.dataFeed = dataFeed;
         this.quoteClient = quoteClient;
+        this.mootdxClient = mootdxClient;
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
     }
@@ -153,8 +156,7 @@ public final class DataService {
     private int fetchAndStoreKLine(String code, Market market, KlineStore.Period period) {
         if (market == Market.CN && period == KlineStore.Period.DAILY) {
             try {
-                var mootdx = new MootdxClient();
-                var fetched = mootdx.kline(code, MootdxClient.Period.DAILY, 300);
+                var fetched = mootdxClient.kline(code, MootdxClient.Period.DAILY, 300);
                 if (fetched != null && !fetched.isEmpty()) {
                     return klineStore.upsert(fetched, code, market, period);
                 }

@@ -112,16 +112,20 @@ public final class GarpStrategy implements TradingStrategy {
         orders.stream().filter(o -> o instanceof Order.Exit)
             .forEach(o -> exited.add(((Order.Exit) o).code()));
 
-        // ══ 入场 ══
-        int slots = targetCount - (holdings.size() - exited.size());
+        // ══ 入场 ══ — 持仓上限取 holdCount 和 TimingPolicy 的较小值
+        int maxHold = Math.min(tp.holdCount(), targetCount);
+        int activeCount = holdings.size() - exited.size();
+        int slots = maxHold - activeCount;
         for (StockScore s : todayRanked) {
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
             if (s.garpScore() < tp.entryGate()) break;
+            if (s.valuationScore() <= 0) continue;  // 排除未盈利/估值为零的股票
+            if (maxHold > 0 && industryRatio(s.industry(), heldCodes, todayRanked) >= 0.40) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
             orders.add(new Order.Enter(s.code(), s.name(), EntryMode.FULL, 0, price,
-                String.format("GARP%.0f 择时%.0f", s.garpScore(), snapshot.timingScore())));
+                String.format("GARP%.0f", s.garpScore())));
             slots--;
         }
 
@@ -148,6 +152,16 @@ public final class GarpStrategy implements TradingStrategy {
         var s = new HashSet<String>();
         holdings.forEach(p -> s.add(p.code()));
         return s;
+    }
+
+    /** 行业集中度: heldCodes 中同行业占比 ≥ 40% 则拒绝新入场。 */
+    private static double industryRatio(String industry, Set<String> heldCodes,
+                                         List<StockScore> ranked) {
+        if (industry == null || industry.isEmpty() || heldCodes.isEmpty()) return 0;
+        long same = heldCodes.stream().filter(c ->
+            ranked.stream().anyMatch(s -> s.code().equals(c) && industry.equals(s.industry()))
+        ).count();
+        return (double) same / Math.max(1, heldCodes.size());
     }
 
     private static int countTradingDays(LocalDate from, LocalDate to) {

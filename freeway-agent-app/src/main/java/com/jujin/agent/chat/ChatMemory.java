@@ -4,7 +4,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.UUID;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -12,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>管理用户的对话会话和消息历史。
  */
-public class ChatMemory {
+public final class ChatMemory {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChatMemory.class);
 

@@ -231,6 +231,12 @@ public final class InfowayClient {
 
     // ── Formatting ───────────────────────────────────────────
 
+    /** Extract a single stat value as Optional, for H2 patch path. */
+    public static java.util.Optional<Double> statValue(Map<String, StatEntry> stats, String key) {
+        var e = stats.get(key);
+        return e != null && e.value() != null ? java.util.Optional.of(e.value()) : java.util.Optional.empty();
+    }
+
     /** Format statistics as LLM-friendly text. */
     public static String formatStats(Map<String, StatEntry> stats) {
         if (stats == null || stats.isEmpty()) return "";

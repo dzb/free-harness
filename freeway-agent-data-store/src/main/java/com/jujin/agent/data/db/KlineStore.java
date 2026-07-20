@@ -178,6 +178,18 @@ public final class KlineStore {
         } catch (IOException e) { return Optional.empty(); }
     }
 
+    /** 获取某股票 K 线记录数（仅读文件大小，不加载数据）。 */
+    public int recordCount(String code, Market market, Period period) {
+        Path file = filePath(code, market, period);
+        if (!Files.exists(file)) return 0;
+        try {
+            long size = Files.size(file);
+            int rs = detectRecordSize(size);
+            if (rs == 0) return 0;
+            return (int) (size / rs);
+        } catch (IOException e) { return 0; }
+    }
+
     /** Get earliest date for a stock (default period = DAILY). */
     public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
         Path file = filePath(code, market, period);

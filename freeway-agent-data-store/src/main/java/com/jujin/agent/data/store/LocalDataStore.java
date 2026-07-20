@@ -46,18 +46,18 @@ public final class LocalDataStore {
 
     private final KlineStore klineStore;
     private final NewsCache newsCache;
-    private final FundamentalsCache fundamentalsCache;
+    private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
     private final DataFeed dataFeed;
     private final EventBus eventBus;
 
     @Inject
     public LocalDataStore(KlineStore klineStore, NewsCache newsCache,
-                          FundamentalsCache fundamentalsCache, FundFlowCache fundFlowCache,
+                          FinDataStore finDataStore, FundFlowCache fundFlowCache,
                           DataFeed dataFeed, EventBus eventBus) {
         this.klineStore = klineStore;
         this.newsCache = newsCache;
-        this.fundamentalsCache = fundamentalsCache;
+        this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.dataFeed = dataFeed;
         this.eventBus = eventBus;
@@ -248,14 +248,14 @@ public final class LocalDataStore {
     private List<DataItem> loadFundamentals(DataSession session) {
         try {
             var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
-            var content = fundamentalsCache.query(session.code(), ref);
+            var content = finDataStore.query(session.code(), ref);
             if (content.isBlank()) return List.of();
             return List.of(new com.jujin.agent.data.model.DataItem(
                 com.jujin.agent.data.model.DataCategory.FUNDAMENTALS,
                 "financials", "local-fundamentals", 8,
                 Instant.now(), session.code(), content));
         } catch (Exception e) {
-            LOG.debug("FundamentalsCache load failed for {}: {}", session.code(), e.getMessage());
+            LOG.debug("FinDataStore load failed for {}: {}", session.code(), e.getMessage());
             return List.of();
         }
     }

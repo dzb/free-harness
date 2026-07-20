@@ -18,7 +18,7 @@ import java.util.Optional;
  *
  * <p>存储位置: ~/.freeway-agent/profiles/{userId}.json
  */
-public class UserProfileStore {
+public final class UserProfileStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(UserProfileStore.class);
     private final Path profilesDir;

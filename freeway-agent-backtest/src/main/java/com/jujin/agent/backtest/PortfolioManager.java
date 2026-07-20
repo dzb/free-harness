@@ -296,7 +296,8 @@ public final class PortfolioManager {
             double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares) / (pos.shares() + newShares);
             var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
                 pos.shares() + newShares, newAvgCost,
-                pos.entryDate(), pos.availableDate(), price);
+                pos.entryDate(), pos.availableDate(), price,
+                pos.initialShares(), pos.monitoringCost()); // 保留初始底仓数据
             updated.bumpAddCount();
             holdings.put(pos.code(), updated);
             cash -= (additionalInvest + fee);

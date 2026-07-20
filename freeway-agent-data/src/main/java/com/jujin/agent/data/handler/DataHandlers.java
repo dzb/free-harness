@@ -3,6 +3,7 @@ package com.jujin.agent.data.handler;
 import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.DataReadinessChecker;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.SectorAccelerationService;
@@ -473,6 +474,21 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             backfill.cancel();
             ctx.sendJson(200, Map.of("status", "cancelling"));
+        }
+    }
+
+    // ── Data Readiness ──────────────────────────────────────────
+
+    public static final class ReadinessStatus implements RouteHandler {
+        private final DataReadinessChecker checker;
+        public ReadinessStatus(@Inject DataReadinessChecker checker) { this.checker = checker; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                var report = checker.check();
+                ctx.sendJson(200, report.toJson());
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
         }
     }
 }

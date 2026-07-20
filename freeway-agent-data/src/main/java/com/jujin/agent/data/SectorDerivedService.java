@@ -1,5 +1,6 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.SectorCache.SectorEntry;
 import com.jujin.agent.data.StockIdentity;
@@ -34,13 +35,18 @@ public final class SectorDerivedService {
     private final WatchlistStore watchlistStore;
     private final SectorCache sectorCache;
     private final HttpGateway http;
+    private final StockInfoIndex stockInfoIndex;
+    private final KlineStore klineStore;
 
     public SectorDerivedService(StockInfoEnricher enricher, WatchlistStore watchlistStore,
-                                SectorCache sectorCache, HttpGateway http) {
+                                SectorCache sectorCache, HttpGateway http,
+                                StockInfoIndex stockInfoIndex, KlineStore klineStore) {
         this.enricher = enricher;
         this.watchlistStore = watchlistStore;
         this.sectorCache = sectorCache;
         this.http = http;
+        this.stockInfoIndex = stockInfoIndex;
+        this.klineStore = klineStore;
     }
 
     /**
@@ -48,53 +54,70 @@ public final class SectorDerivedService {
      * @return number of concept entries stored
      */
     public int deriveAndStore() {
+        int total = 0;
         try {
-            var result = derive();
-            if (!result.isEmpty()) {
-                sectorCache.append("derived", "concept", LocalDate.now(), result);
-                LOG.info("SectorDerivedService: stored {} derived concept sectors", result.size());
-                return result.size();
+            var concepts = derive("concept");
+            if (!concepts.isEmpty()) {
+                sectorCache.append("derived", "concept", LocalDate.now(), concepts);
+                total += concepts.size();
+                LOG.info("SectorDerivedService: stored {} derived concept sectors", concepts.size());
+            }
+            var industries = derive("industry");
+            if (!industries.isEmpty()) {
+                sectorCache.append("derived", "industry", LocalDate.now(), industries);
+                total += industries.size();
+                LOG.info("SectorDerivedService: stored {} derived industry sectors", industries.size());
             }
         } catch (Exception e) {
             LOG.warn("SectorDerivedService failed: {}", e.getMessage());
         }
-        return 0;
+        return total;
     }
 
     /**
      * Derive concept sector performance from available stock data.
      */
-    public List<SectorEntry> derive() {
-        // 1. Get stocks from watchlist (more may be enriched over time)
-        Set<String> stocks = new LinkedHashSet<>();
-        for (var market : new Market[]{Market.CN, Market.US, Market.HK}) {
-            stocks.addAll(watchlistStore.load(market));
-        }
-        if (stocks.isEmpty()) return List.of();
+    public List<SectorEntry> derive(String mode) {
+        // 1. 用全量 CN 股票
+        var allCodes = stockInfoIndex.allCnCodes();
+        if (allCodes.isEmpty()) return List.of();
 
-        // 2. Enrich any stocks not yet in cache
-        for (String code : stocks) {
-            try { enricher.enrich(StockIdentity.of(code, Market.detect(code))); }
-            catch (Exception e) { LOG.debug("Enrich skipped for {}: {}", code, e.getMessage()); }
-        }
-
-        // 3. Build concept → stocks mapping from enricher cache
-        Map<String, List<String>> conceptToStocks = new LinkedHashMap<>();
-        for (String code : stocks) {
+        // 2. Build sector → stocks mapping
+        Map<String, List<String>> sectorToStocks = new LinkedHashMap<>();
+        for (String code : allCodes) {
             var info = enricher.peekCache(code);
-            if (info == null || info.conceptTags().isEmpty()) continue;
-            for (String tag : info.conceptTags()) {
-                conceptToStocks.computeIfAbsent(tag, k -> new ArrayList<>()).add(code);
+            if (info == null) continue;
+            List<String> tags;
+            if ("industry".equals(mode)) {
+                String ind = info.industry();
+                tags = ind != null && !ind.isBlank() ? List.of(ind) : List.of();
+            } else {
+                tags = info.conceptTags();
+            }
+            if (tags.isEmpty()) continue;
+            for (String tag : tags) {
+                sectorToStocks.computeIfAbsent(tag, k -> new ArrayList<>()).add(code);
             }
         }
-        if (conceptToStocks.isEmpty()) return List.of();
+        if (sectorToStocks.isEmpty()) return List.of();
 
-        // 4. Get live prices for all stocks via Tencent
-        Map<String, Double> stockChanges = fetchTencentQuotes(new ArrayList<>(stocks));
+        // 3. 从 KlineStore 计算每只股票的当日涨跌幅 (本地瞬时,覆盖全量)
+        Map<String, Double> stockChanges = new HashMap<>();
+        for (String code : allCodes) {
+            try {
+                var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                    LocalDate.now().minusDays(5), LocalDate.now());
+                if (bars != null && bars.size() >= 2) {
+                    double today = bars.get(bars.size()-1).close().doubleValue();
+                    double yesterday = bars.get(bars.size()-2).close().doubleValue();
+                    if (yesterday > 0) stockChanges.put(code, (today - yesterday) / yesterday);
+                }
+            } catch (Exception ignored) {}
+        }
 
         // 5. Compute average change% per concept (at least 2 stocks per concept for reliability)
         var results = new ArrayList<SectorEntry>();
-        for (var entry : conceptToStocks.entrySet()) {
+        for (var entry : sectorToStocks.entrySet()) {
             String concept = entry.getKey();
             List<String> componentStocks = entry.getValue();
 

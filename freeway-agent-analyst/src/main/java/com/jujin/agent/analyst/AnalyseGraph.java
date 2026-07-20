@@ -92,9 +92,10 @@ public final class AnalyseGraph {
 
     public AnalyseGraph(@Inject("deep") LlmClient deepLlm,
                         @Inject("thinking") LlmClient thinkingLlm,
-                        DataFeed dataFeed,
-                        DiagnosisMemory memory, KlineStore klineRepo,
-                        EventBus eventBus,
+                        @Inject DataFeed dataFeed,
+                        @Inject DiagnosisMemory memory,
+                        @Inject KlineStore klineRepo,
+                        @Inject EventBus eventBus,
                         @Value("${AGENT_INVEST_STYLE:value}") String styleId) {
         this.deepLlm = deepLlm;
         this.thinkingLlm = thinkingLlm;
