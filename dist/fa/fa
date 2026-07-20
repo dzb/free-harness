@@ -1,3 +1,0 @@
-#!/bin/bash
-export FA_API_URL="${FA_API_URL:-http://localhost:8080/api}"
-java -Dfile.encoding=UTF-8 -jar "$(dirname "$0")/freeway-agent-cli-0.0.1.jar" "$@"
