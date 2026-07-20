@@ -3,123 +3,225 @@ package com.jujin.agent.data;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Fetches daily/weekly/monthly K-line from TickFlow API.
+ * TickFlow 行情数据客户端 — 统一数据源，替代分散的HTTP/TCP客户端。
  *
- * <p>Free tier ({@code free-api.tickflow.org}) requires no API key and provides
- * daily/weekly/monthly K-line + instrument info for CN/US/HK markets.
- * Paid tier ({@code api.tickflow.org}) adds intraday, depth, real-time quotes,
- * and financials — set {@code TICKFLOW_API_KEY} env var to enable.
+ * <p>支持 A 股、ETF、指数、美股、港股的 K 线、基本面、资金流、标的信息。
+ * 免费层无需 API Key (日K线+标的信息)，完整服务需配置 TICKFLOW_API_KEY。
+ *
+ * <p>API 文档: https://docs.tickflow.org
  */
 public final class TickFlowClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(TickFlowClient.class);
-    private static final ZoneId UTC = ZoneOffset.UTC;
+    private static final String BASE = "https://api.tickflow.org/v1";
+    private static final ZoneId CN_ZONE = ZoneId.of("Asia/Shanghai");
 
     private final HttpClient http;
-    private final String baseUrl;
     private final String apiKey;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public TickFlowClient() {
-        this.http = DataUtils.HTTP;
-        this.baseUrl = System.getenv().getOrDefault(
-            "TICKFLOW_BASE_URL", "https://free-api.tickflow.org");
-        this.apiKey = System.getenv("TICKFLOW_API_KEY");
+        this(key());
     }
 
-    /** A single K-line bar from TickFlow. */
-    public record TickFlowKLine(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
-                                BigDecimal close, long volume, BigDecimal amount) implements KLineBar {}
+    private static String key() {
+        String k = System.getenv("TICKFLOW_API_KEY");
+        if (k != null && !k.isBlank()) return k;
+        k = System.getProperty("TICKFLOW_API_KEY");
+        return (k != null && !k.isBlank()) ? k : null;
+    }
+
+    public TickFlowClient(String apiKey) {
+        this.http = DataUtils.HTTP;
+        this.apiKey = apiKey != null && !apiKey.isBlank() ? apiKey : null;
+    }
+
+    /** 是否有 API Key（免费层不需要 key 也能获取日K线） */
+    public boolean hasApiKey() { return apiKey != null; }
+
+    // ═══════════════════════════════════════════════════════════════
+    // K 线 (免费层可用)
+    // ═══════════════════════════════════════════════════════════════
 
     /**
-     * Fetch K-line data for a single symbol.
-     *
-     * @param code   canonical code (e.g. "600519", "AAPL", "00700")
-     * @param market target market
-     * @param period TickFlow period string: "1d", "1w", "1M"
-     * @param count  number of bars (max 10000)
+     * 获取日K线。
+     * @param symbol "000905.SH" (中证500), "600519.SH" (茅台)
+     * @param count 最多10000根
      */
-    public List<TickFlowKLine> fetch(String code, Market market, String period, int count)
-            throws IOException, InterruptedException {
-        String symbol = TickerNormalizer.toTickFlow(code, market);
-        String url = baseUrl + "/v1/klines?symbol=" + symbol
-            + "&period=" + period + "&count=" + Math.min(count, 10000);
-        var req = requestBuilder(url).GET().build();
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200) {
-            LOG.debug("TickFlow {} returned HTTP {}", symbol, resp.statusCode());
-            return List.of();
-        }
-        return parseKlineResponse(resp.body());
+    public List<TickBar> klines(String symbol, int count) throws IOException {
+        return klines(symbol, "1d", count);
     }
 
-    private HttpRequest.Builder requestBuilder(String url) {
-        var builder = HttpRequest.newBuilder()
-            .uri(URI.create(url))
-            .timeout(Duration.ofSeconds(12));
-        if (apiKey != null && !apiKey.isBlank()) {
-            builder.header("x-api-key", apiKey);
-        }
-        return builder;
+    public List<TickBar> klines(String symbol, String period, int count) throws IOException {
+        var url = BASE + "/klines?symbol=" + encode(symbol)
+            + "&period=" + period + "&count=" + count;
+        var json = get(url);
+        if (json == null) return List.of();
+        return parseKlines(json);
     }
 
-    /** Parse TickFlow columnar JSON into TickFlowKLine list. */
-    private List<TickFlowKLine> parseKlineResponse(String body) {
+    private List<TickBar> parseKlines(JsonObject root) {
+        JsonObject data = root.getObject("data");
+        if (data == null) return List.of();
+        JsonArray timestamps = data.getArray("timestamp");
+        JsonArray opens = data.getArray("open");
+        JsonArray highs = data.getArray("high");
+        JsonArray lows = data.getArray("low");
+        JsonArray closes = data.getArray("close");
+        JsonArray volumes = data.getArray("volume");
+        if (timestamps == null || timestamps.size() == 0) return List.of();
+
+        var bars = new ArrayList<TickBar>(timestamps.size());
+        for (int i = 0; i < timestamps.size(); i++) {
+            Long ts = timestamps.getLong(i);
+            if (ts == null) continue;
+            bars.add(new TickBar(
+                Instant.ofEpochMilli(ts).atZone(CN_ZONE).toLocalDate(),
+                bd(opens, i), bd(highs, i), bd(lows, i), bd(closes, i),
+                lng(volumes, i)));
+        }
+        return bars;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 实时行情 (免费层可用)
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 获取实时行情。symbol = "600519.SH" */
+    public com.jujin.freeway.commons.json.JsonObject quote(String symbol) throws IOException {
+        var url = BASE + "/quotes?symbols=" + encode(symbol);
+        var json = get(url);
+        if (json == null) return null;
+        var data = json.getArray("data");
+        return data != null && data.size() > 0 ? data.getObject(0) : null;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 标的信息 (免费层可用)
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 获取单只标的详情。symbol = "600519.SH" */
+    public JsonObject instrument(String symbol) throws IOException {
+        var url = BASE + "/instruments?symbol=" + encode(symbol);
+        var json = get(url);
+        if (json == null) return null;
+        JsonArray data = json.getArray("data");
+        return data != null && data.size() > 0 ? data.getObject(0) : null;
+    }
+
+    /** 批量获取标的信息。 */
+    public List<JsonObject> instruments(List<String> symbols) throws IOException {
+        var url = BASE + "/instruments?symbols=" + encode(String.join(",", symbols));
+        var json = get(url);
+        if (json == null) return List.of();
+        JsonArray data = json.getArray("data");
+        if (data == null) return List.of();
+        var result = new ArrayList<JsonObject>(data.size());
+        for (int i = 0; i < data.size(); i++) {
+            var obj = data.getObject(i);
+            if (obj != null) result.add(obj);
+        }
+        return result;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 内部
+    // ═══════════════════════════════════════════════════════════════
+
+    private JsonObject get(String url) throws IOException {
+        return get(url, 2);
+    }
+
+    private JsonObject get(String url, int retries) throws IOException {
         try {
-            JsonObject root = JsonUtils.parseObject(body);
-            if (root == null) return List.of();
-            JsonObject data = root.getObject("data");
-            if (data == null) return List.of();
-
-            JsonArray timestamps = data.getArray("timestamp");
-            JsonArray opens = data.getArray("open");
-            JsonArray highs = data.getArray("high");
-            JsonArray lows = data.getArray("low");
-            JsonArray closes = data.getArray("close");
-            JsonArray volumes = data.getArray("volume");
-            JsonArray amounts = data.getArray("amount");
-
-            if (timestamps == null || opens == null) return List.of();
-
-            int n = timestamps.size();
-            List<TickFlowKLine> bars = new ArrayList<>(n);
-            for (int i = 0; i < n; i++) {
-                long epochMs = timestamps.getLong(i);
-                LocalDate date = Instant.ofEpochMilli(epochMs).atZone(UTC).toLocalDate();
-                bars.add(new TickFlowKLine(
-                    date,
-                    bd(opens, i), bd(highs, i), bd(lows, i), bd(closes, i),
-                    volumes != null ? volumes.getLong(i) : 0L,
-                    amounts != null ? bd(amounts, i) : BigDecimal.ZERO
-                ));
+            var builder = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(12))
+                .header("User-Agent", DataUtils.UA);
+            if (apiKey != null) builder.header("X-API-Key", apiKey);
+            var resp = http.send(builder.GET().build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() == 429 && retries > 0) {
+                long waitMs = parseRetryAfter(resp.body());
+                LOG.debug("TickFlow rate limited, waiting {}ms (retries left: {})", waitMs, retries);
+                if (waitMs > 0) Thread.sleep(waitMs);
+                else Thread.sleep(6000); // default 6s
+                return get(url, retries - 1);
             }
-            return List.copyOf(bars);
-        } catch (Exception e) {
-            LOG.debug("TickFlow parse error: {}", e.getMessage());
-            return List.of();
+            if (resp.statusCode() != 200) {
+                LOG.warn("TickFlow API error {}: {}", resp.statusCode(), resp.body());
+                return null;
+            }
+            return JsonUtils.parseObject(resp.body());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
         }
+    }
+
+    /** Parse retry-after milliseconds from 429 rate-limit response body. */
+    private static long parseRetryAfter(String body) {
+        try {
+            // "请求频率超限 (10/min)，请 13687ms 后重试"
+            int i = body.indexOf("请 ");
+            if (i < 0) return 0;
+            int j = body.indexOf("ms", i);
+            if (j < 0) return 0;
+            return Long.parseLong(body.substring(i + 2, j).trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static String encode(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 
     private static BigDecimal bd(JsonArray arr, int i) {
         if (arr == null || i >= arr.size()) return BigDecimal.ZERO;
-        try { return arr.getBigDecimal(i); } catch (Exception e) { return BigDecimal.ZERO; }
+        Object v = arr.get(i);
+        if (v instanceof Number) return BigDecimal.valueOf(((Number) v).doubleValue());
+        return BigDecimal.ZERO;
+    }
+
+    private static long lng(JsonArray arr, int i) {
+        if (arr == null || i >= arr.size()) return 0L;
+        Object v = arr.get(i);
+        if (v instanceof Number) return ((Number) v).longValue();
+        return 0L;
+    }
+
+    /** 单根 K 线。 */
+    public record TickBar(LocalDate date, BigDecimal open, BigDecimal high,
+                          BigDecimal low, BigDecimal close, long volume,
+                          BigDecimal amount) implements KLineBar {
+        public TickBar(LocalDate date, BigDecimal open, BigDecimal high,
+                        BigDecimal low, BigDecimal close, long volume) {
+            this(date, open, high, low, close, volume, BigDecimal.ZERO);
+        }
+
+        @Override public BigDecimal amount() {
+            return amount != null && amount.compareTo(BigDecimal.ZERO) > 0
+                ? amount : BigDecimal.valueOf(close.doubleValue() * volume);
+        }
     }
 }

@@ -50,6 +50,7 @@ public final class FactorEngine {
     private final SectorRSService sectorRSService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
 
+
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FinDataStore finDataStore,
@@ -85,9 +86,15 @@ public final class FactorEngine {
         var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
             asOf.minusDays(400), asOf);
 
+        // 艾古位置感知: 52周价格位置 0.0-1.0, 用于修正量价因子方向（外部作用域）
+        double pricePos52w = 0.5;
         if (bars != null && !bars.isEmpty()) {
             double price = bars.get(bars.size() - 1).close().doubleValue();
             if (price > 0) {
+                if (bars.size() >= 20) {
+                    pricePos52w = VolumePriceClassifier.calcPricePos52w(bars);
+                }
+
                 if (bars.size() >= 120) {
                     f.put(Factor.MOMENTUM, momentumIntensity(bars));
                     f.put(Factor.PRICE52W, price52wIntensity(bars));
@@ -97,7 +104,7 @@ public final class FactorEngine {
                 }
                 // 量价背离: 价涨量缩=衰竭, 价跌量增=吸筹
                 if (bars.size() >= 20) {
-                    f.put(Factor.VOL_PRICE_DIV, volPriceDivergence(bars));
+                    f.put(Factor.VOL_PRICE_DIV, volPriceDivergence(bars, pricePos52w));
                 }
 
                 // 艾古理论因子（复用同一批 bars）
@@ -106,13 +113,13 @@ public final class FactorEngine {
                     double mom = momentumRaw(bars); // 复用动量原始值
                     f.put(Factor.REVERSAL, reversalIntensity(mom));
                 }
-                // 庄影吸筹: 缩量收敛后放量突破
+                // 庄影吸筹: 缩量收敛后放量突破（位置感知）
                 if (bars.size() >= 60) {
-                    f.put(Factor.ACCUMULATION, accumulationIntensity(bars));
+                    f.put(Factor.ACCUMULATION, accumulationIntensity(bars, pricePos52w));
                 }
-                // 路线图阶段: 250日结构分析
+                // 路线图阶段: 250日结构分析（含缩量底预检查）
                 if (bars.size() >= 250) {
-                    f.put(Factor.ROADMAP, roadmapStage(bars));
+                    f.put(Factor.ROADMAP, roadmapStage(bars, pricePos52w));
                 }
 
                 // 估值: TTM PE（复用 fundLines）
@@ -449,7 +456,11 @@ public final class FactorEngine {
         return clamp((last - lo) / (hi - lo) * 100);
     }
 
-    /** 量能强度: 今日成交/20日均量, [0.5,2] → 0-100。 */
+    /**
+     * 量能强度: 今日成交/20日均量, [0.5,2] → 0-100。
+     * <p>保持客观中性: 放量=高分, 缩量=低分。
+     * 策略通过自身权重决定如何解读（Momentum喜欢放量, VALUE通过逆击/供应消耗等因子实现位置感知）。
+     */
     private static double volumeIntensity(List<? extends KLineBar> bars) {
         int n = bars.size();
         double today = bars.get(n - 1).volume();
@@ -465,8 +476,14 @@ public final class FactorEngine {
      *
      * <p>20日价格变化率 vs 近5日/20日均量变化率之差 × 150, clamp [0,100]。
      * 价涨量缩 = 衰竭信号, 价跌量增 = 吸筹信号 — 都是高背离强度。
+     *
+     * <p>艾古位置感知修正:
+     * <ul>
+     *   <li>极端高位(>0.85)缩量上涨 = 兑卦(虚中之实), 抛压极轻→不视为负面背离</li>
+     *   <li>低位(<0.30)价涨量缩 = 真正的衰竭背离</li>
+     * </ul>
      */
-    private static double volPriceDivergence(List<? extends KLineBar> bars) {
+    private static double volPriceDivergence(List<? extends KLineBar> bars, double pricePos52w) {
         int n = bars.size();
         double pNow = bars.get(n - 1).close().doubleValue();
         double pPast = bars.get(n - 20).close().doubleValue();
@@ -483,6 +500,13 @@ public final class FactorEngine {
 
         // 背离 = 价变化率 − 量变化率; 同向→0, 反向→非零
         double div = pChg - vChg;
+
+        // 艾古修正: 极端高位缩量上涨 ≠ 背离(兑卦虚中之实), 降低背离强度
+        if (pricePos52w > 0.85 && pChg > 0 && vChg < 0) {
+            // 高位+价涨+量缩: 兑卦, 抛压轻, 背离强度减半
+            return clamp(Math.abs(div) * 75);
+        }
+
         return clamp(Math.abs(div) * 150);
     }
 
@@ -524,8 +548,14 @@ public final class FactorEngine {
     /**
      * 庄影吸筹: 缩量窄幅整理 → 突然放量突破。
      * <p>得分 = 振幅收敛分(40) + 量能突破分(40) + 方向分(20).
+     *
+     * <p>艾古位置感知修正:
+     * <ul>
+     *   <li>低位缩量盘整 = 筑底(加分)</li>
+     *   <li>高位缩量盘整 = 暗渡陈仓出货(减分)</li>
+     * </ul>
      */
-    private static double accumulationIntensity(List<? extends KLineBar> bars) {
+    private static double accumulationIntensity(List<? extends KLineBar> bars, double pricePos52w) {
         int n = bars.size();
         double todayVol = bars.get(n - 1).volume();
         double todayClose = bars.get(n - 1).close().doubleValue();
@@ -560,14 +590,31 @@ public final class FactorEngine {
         double score = clamp(contraction * 40)       // 振幅收敛 (0-40)
                      + clamp((volRatio - 1) * 20)     // 量能突破 (0-40)
                      + (dir > 0 ? 20 : dir > -0.01 ? 10 : 0);  // 方向 (0-20)
+
+        // 艾古位置修正: 缩量盘整场景
+        boolean isShrink = volRatio < 0.8;
+        if (isShrink) {
+            if (pricePos52w < 0.30) {
+                // 低位缩量盘整 = 筑底, 加分
+                score += 15;
+            } else if (pricePos52w > 0.70) {
+                // 高位缩量盘整 = 暗渡陈仓出货, 减分
+                score -= 20;
+            }
+        }
+
         return clamp(score);
     }
 
     /**
      * 路线图阶段: 分类股票在庄运作五阶段中的位置。
      * <p>返回阶段分数: 0=出货/混沌, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
+     *
+     * <p>艾古缩量底预检查修正:
+     * 低位缩量(吸筹)之前必须经过充分放量下跌(恐慌释放),
+     * 否则缩量可能是下跌中继而非筑底。
      */
-    private static double roadmapStage(List<? extends KLineBar> bars) {
+    private static double roadmapStage(List<? extends KLineBar> bars, double pricePos52w) {
         int n = bars.size();
         double close = bars.get(n - 1).close().doubleValue();
         double close60d = bars.get(Math.max(0, n - 60)).close().doubleValue();
@@ -592,6 +639,25 @@ public final class FactorEngine {
         // 60日涨跌
         double trend60d = close60d > 0 ? (close - close60d) / close60d : 0;
 
+        // 吸筹预检查: 缩量底之前是否有充分放量下跌?
+        boolean priorPanicSell = false;
+        int checkStart = Math.max(0, n - 80);
+        int checkEnd = Math.max(0, n - 20);
+        if (checkEnd > checkStart && position < 0.30) {
+            // 计算检查窗口(当前60日窗口之前)的日均量
+            double avgVol = 0;
+            for (int i = checkStart; i < checkEnd; i++) avgVol += bars.get(i).volume();
+            avgVol /= (checkEnd - checkStart);
+            // 检查是否有>1.2倍均量的阴线(放量下跌,放宽阈值避免漏判底部)
+            for (int i = checkStart; i < checkEnd; i++) {
+                if (bars.get(i).volume() > avgVol * 1.2
+                        && bars.get(i).close().compareTo(bars.get(i).open()) < 0) {
+                    priorPanicSell = true;
+                    break;
+                }
+            }
+        }
+
         // 分类
         if (position > 0.85 && volRatio > 1.2 && trend60d > 0.1) {
             return 80;  // 主升浪: 高位+放量+上涨
@@ -602,8 +668,13 @@ public final class FactorEngine {
         if (position > 0.30 && volRatio > 1.0 && trend60d > 0.05) {
             return 40;  // 试盘拉升: 中位+放量+上涨
         }
+        // 吸筹: 低位+缩量, 但需要验证缩量前经过充分放量下跌
         if (position < 0.30 && volRatio < 0.9) {
-            return 20;  // 吸筹: 低位+缩量
+            if (priorPanicSell) {
+                return 20;  // 真吸筹: 缩量前有恐慌释放
+            } else {
+                return 10;  // 可能是下跌中继: 缩量前无充分放量下跌
+            }
         }
         if (position > 0.90 && volRatio > 1.5) {
             return 0;   // 出货: 极高位+巨量
@@ -652,6 +723,72 @@ public final class FactorEngine {
         // 10M=7, 100M=8, 1B=9, 10B=10, 100B=11, 1T=12
         double log10 = Math.log10(Math.max(amount, 1e7));
         return clamp((log10 - 7) / 5 * 100);
+    }
+
+    /**
+     * 供应消耗强度: 当前价附近有HVN，且缩量通过 = 空头已被消耗。
+     * <p>对应艾古"阴消则阳现"——缩量通过历史高量区说明套牢盘/获利盘已被消化。
+     */
+    private static double calcSupplyExhaust(List<? extends KLineBar> bars,
+                                              VolumeProfileEngine.VolumeProfile profile,
+                                              double pricePos52w) {
+        if (profile == null || !profile.isValid()) return 0;
+        double currentPrice = profile.currentPrice();
+        if (currentPrice <= 0) return 0;
+
+        // 找当前价最近的上方HVN(套牢盘)和下方HVN(获利盘)
+        double nearestHvnAbove = 0, nearestHvnBelow = 0;
+        double hvnVolAbove = 0, hvnVolBelow = 0;
+
+        for (var lvl : profile.levels()) {
+            if (!lvl.isHVN()) continue;
+            double mid = (lvl.priceBottom() + lvl.priceTop()) / 2;
+            if (mid > currentPrice && (nearestHvnAbove == 0 || mid < nearestHvnAbove)) {
+                nearestHvnAbove = mid;
+                hvnVolAbove = lvl.volume();
+            }
+            if (mid < currentPrice && mid > nearestHvnBelow) {
+                nearestHvnBelow = mid;
+                hvnVolBelow = lvl.volume();
+            }
+        }
+
+        double score = 0;
+
+        // 检查是否已经缩量通过上方HVN(套牢盘耗尽)
+        if (nearestHvnAbove > 0 && pricePos52w > 0.50) {
+            double dist = (nearestHvnAbove - currentPrice) / currentPrice;
+            if (dist < 0.03) { // 当前价在HVN 3%以内
+                // 计算通过HVN时的量比
+                int n = bars.size();
+                double vol5 = 0;
+                int volCount = 0;
+                for (int i = n - 5; i < n; i++) {
+                    vol5 += bars.get(i).volume();
+                    volCount++;
+                }
+                double avgVol5 = volCount > 0 ? vol5 / volCount : 0;
+                double vol20 = 0;
+                for (int i = n - 20; i < n; i++) vol20 += bars.get(i).volume();
+                double avgVol20 = vol20 / 20;
+
+                double volRatio = avgVol20 > 0 ? avgVol5 / avgVol20 : 1;
+                if (volRatio < 0.8) {
+                    // 缩量通过HVN = 套牢盘已消耗
+                    score = Math.max(score, 70 + (1 - volRatio) * 30);
+                }
+            }
+        }
+
+        // 检查下方HVN(获利盘)：当前价在HVN上方且远离
+        if (nearestHvnBelow > 0 && pricePos52w < 0.50) {
+            double dist = (currentPrice - nearestHvnBelow) / nearestHvnBelow;
+            if (dist < 0.01 && dist > -0.01) { // 很近
+                score = Math.max(score, 30); // 正在试探获利盘区
+            }
+        }
+
+        return clamp(score);
     }
 
     private static double clamp(double v) {

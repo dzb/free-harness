@@ -48,7 +48,9 @@ public final class UniverseFilter {
             for (int i = Math.max(0, bars.size()-20); i < bars.size(); i++) {
                 var b = bars.get(i);
                 if (b.date().isAfter(asOf)) break;
-                double amount = b.amount() != null ? b.amount().doubleValue() : 0;
+                double amount = b.amount() != null && b.amount().doubleValue() > 0
+                    ? b.amount().doubleValue()
+                    : b.close().doubleValue() * b.volume();
                 if (amount > 0) { sum += amount; n++; }
             }
             return n >= 10 && sum / n > 10_000_000; // 日均 >1000万

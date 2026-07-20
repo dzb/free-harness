@@ -174,6 +174,46 @@ public final class Observer {
                 else if (pos52w > 70 && chg60 > 60) sb.append("可能主升/出货\n");
                 else sb.append("震荡过渡\n");
             }
+
+            // 量能分布: POC/VAH/VAL + 空头藏身之处
+            if (bars != null && bars.size() >= 60) {
+                try {
+                    var profile = new com.jujin.agent.strategy.VolumeProfileEngine().build(bars);
+                    if (profile.isValid()) {
+                        sb.append(String.format("量能分布: POC=%.2f VAH=%.2f VAL=%.2f | ",
+                            profile.poc(), profile.vah(), profile.val()));
+                        double cur = profile.currentPrice();
+                        // 当前价与价值区间的关系
+                        if (cur > profile.vah()) sb.append("当前价>VAH(溢价)\n");
+                        else if (cur < profile.val()) sb.append("当前价<VAL(折价)\n");
+                        else sb.append("当前价在价值区内\n");
+
+                        // 上方HVN = 套牢盘集结
+                        int hvnAbove = 0, hvnBelow = 0;
+                        for (var lvl : profile.levels()) {
+                            double mid = (lvl.priceBottom() + lvl.priceTop()) / 2;
+                            if (lvl.isHVN() && mid > cur) hvnAbove++;
+                            if (lvl.isHVN() && mid < cur) hvnBelow++;
+                        }
+                        sb.append(String.format("空头分布: 上方%d个HVN(套牢盘) 下方%d个HVN(获利盘)\n",
+                            hvnAbove, hvnBelow));
+                    }
+                } catch (Exception e) { /* skip */ }
+
+                // 逆击检测
+                try {
+                    var profile2 = new com.jujin.agent.strategy.VolumeProfileEngine().build(bars);
+                    var strikes = new com.jujin.agent.strategy.CounterStrikeDetector().detect(bars, profile2);
+                    if (strikes.hasActiveSignal()) {
+                        var s = strikes.latestSignal();
+                        sb.append("⚡逆击信号: ").append(s.description()).append("\n");
+                        sb.append(String.format("  置信度: %.0f/100 | 类型: %s\n",
+                            s.confidence(), s.type()));
+                    } else {
+                        sb.append("逆击信号: 无\n");
+                    }
+                } catch (Exception e) { /* skip */ }
+            }
             return sb.toString();
         } catch (Exception e) { return null; }
     }

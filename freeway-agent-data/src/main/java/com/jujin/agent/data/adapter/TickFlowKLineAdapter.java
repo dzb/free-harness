@@ -2,6 +2,7 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.TickerNormalizer;
 import com.jujin.agent.data.TickFlowClient;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;
@@ -49,7 +50,8 @@ public final class TickFlowKLineAdapter implements SourceAdapter {
             default             -> "1d";
         };
         int count = topic == DataTopic.KLINE_DAILY ? 250 : 120;
-        var bars = client.fetch(code, market, period, count);
+        String symbol = TickerNormalizer.toTickFlow(code, market);
+        var bars = client.klines(symbol, period, count);
         if (bars.isEmpty()) return List.of();
 
         // Persist to local K-line store
