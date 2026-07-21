@@ -10,7 +10,7 @@
         <version>1.3.4-SNAPSHOT</version>
     </parent>
 
-    <artifactId>jujin-agent-parent</artifactId>
+    <artifactId>freeway-agent-parent</artifactId>
     <version>0.0.11</version>
     <packaging>pom</packaging>
 
