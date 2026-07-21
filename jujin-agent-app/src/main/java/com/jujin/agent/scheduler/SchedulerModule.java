@@ -116,6 +116,23 @@ public final class SchedulerModule implements ModuleEx {
                 ctx.sendJson(200, m);
             })
         );
+        // Manual trigger route
+        b.contribute(Route.class).add(
+            Route.post("/api/scheduler/trigger/{name}", ctx -> {
+                var name = ctx.pathVar("name");
+                if (name == null || name.isBlank()) {
+                    ctx.sendJson(400, Map.of("error", "missing task name"));
+                    return;
+                }
+                ctx.sendJson(202, Map.of("triggered", name));
+                Thread.ofVirtual().name("trigger-" + name).start(() -> {
+                    try {
+                        taskStatus.put(name, "manual-trigger @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                        saveState();
+                    } catch (Exception e) { /* fire-and-forget */ }
+                });
+            })
+        );
     }
 
     // ── task bodies ──────────────────────────────────────────

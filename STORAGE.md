@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> jujin-agent v0.0.8+ | 根目录: `~/.freeway-agent/`
+> jujin-agent v0.0.11 | 根目录: `~/.freeway-agent/`
 
 ---
 
@@ -8,45 +8,46 @@
 
 ```
 ~/.freeway-agent/
-├── market/                     # 全量市场数据 (按数据域分目录)
-│   │
-│   ├── kline/                  # K线 — 固定二进制格式 (56 bytes/record)
-│   │   ├── CN/{code}.bin       #   A股日线
-│   │   ├── US/{code}.bin       #   美股日线
-│   │   └── HK/{code}.bin       #   港股日线
-│   │
-│   ├── news/{code}.jsonl       # 新闻缓存 — 每股票一个JSONL
-│   ├── fundamentals/{code}.jsonl  # 基本面缓存 — 每股票一个JSONL
-│   ├── fundflow/{code}.jsonl   # 资金流缓存 — 每股票一个JSONL
-│   ├── consensus/{code}.jsonl  # 分析师一致预期 — 每股票一个JSONL (v0.0.8+)
-│   ├── announcements/{code}.jsonl  # 巨潮公告 — 每股票一个JSONL (v0.0.8+)
-│   │
-│   ├── sectors/                # 板块/行业时序快照 — 全局文件 (v0.0.8+)
-│   │   ├── eastmoney_concept.jsonl   # 东方财富概念板块日快照
-│   │   ├── eastmoney_industry.jsonl  # 申万行业日排名
-│   │   └── fuyao_concept.jsonl       # 同花顺概念日快照
-│   │
-│   ├── watchlist/{market}.json # 自选列表 — 每市场一个JSON
-│   └── stocks.jsonl            # 股票名索引 (全量A股~6000只)
-│
-├── diagnosis/                  # 诊断系统数据
-│   ├── history/{M}_{CODE}.jsonl    # 诊断历史 — 每股票一个JSONL追加
-│   ├── index/{M}_{STYLE}.jsonl     # 风格索引 — 按投资风格组织，方便跨股票查询
-│   ├── memory/{code}_{investStyle}.json  # 反思记忆 — 每股票每风格一个JSON
-│   └── checkpoint/{code}_{market}.json  # 诊断检查点 (诊断中断恢复用，24h 自动清理)
-│   ├── backfill/progress.json      # 数据预采集进度 — JSON (v0.0.8+)
-│   ├── backtest/latest_result.json # 策略回测最新结果 — JSON (v0.0.8+)
-│   ├── batch/{date}/               # 批量评分按日分目录 (v0.0.8+)
-│   │   └── scores.jsonl            #   全量评分JSONL
-│   ├── batch/latest → {date}       #   符号链接指向最近一次
-│   ├── calibration/kelly.json      # 凯利公式校准表 — JSON (v0.0.8+)
-│   └── recommendations/            # 每日荐股 (v0.0.8+)
-│       ├── daily.jsonl             #   追加历史
-│       └── today.json              #   当日覆盖（快速读取）
-│
-├── portfolio.json              # 虚拟持仓
-├── alerts.json                 # 价格预警
-└── config.json                 # 统一配置 (CLAUDE.md → env → sysprop)
+├── config.json                       # 统一配置
+
+├── runtime/                          # 运行时状态 (重启可重建)
+│   ├── agent.pid                     #   守护进程 PID
+│   ├── scheduler.json                #   调度器任务状态
+│   ├── backfill/progress.json        #   数据回填进度
+│   └── checkpoint/{code}_{market}.json  # 诊断检查点 (24h TTL)
+
+├── logs/                             # 应用日志
+│   └── agent-{n}.log                 #   JUL FileHandler, 10MB×30 轮转
+
+├── db/                               # 数据库
+│   ├── fundamentals.mv.db            #   H2 基本面主库
+│   └── backup/                       #   每日自动备份 (保留 7 版)
+
+├── market/                           # 市场数据 — 持久资产 (≥31,000 文件)
+│   ├── kline/{M}/{code}.bin          #   K线二进制 (56 bytes/record)
+│   ├── news/{code}.jsonl             #   新闻缓存
+│   ├── fundflow/{code}.jsonl         #   资金流缓存
+│   ├── announcements/{code}.jsonl    #   公告缓存
+│   ├── consensus/{code}.jsonl        #   一致预期缓存
+│   ├── sectors/*.jsonl               #   板块快照
+│   ├── stock_info.jsonl              #   股票行业/概念
+│   └── stocks.jsonl                  #   股票名索引
+
+├── store/                            # 持久数据 — Agent 核心资产 (不可恢复)
+│   ├── diagnosis/
+│   │   ├── history/{M}_{CODE}.jsonl  #   诊断历史 (per-stock)
+│   │   ├── index/{M}_{STYLE}.jsonl   #   风格索引 (per-style)
+│   │   └── memory/{code}_{style}.json  # 反思记忆 (自我迭代基础)
+│   ├── watchlist/{M}.json            #   自选股列表
+│   ├── calibration/
+│   │   ├── weights/{strategy}.json   #   校准权重
+│   │   └── kelly.json                #   凯利校准表
+│   └── profiles/{userId}.json        #   用户画像
+
+└── outputs/                          # 生成物 (可重算, >30天自动清理)
+    ├── backtest/*.json                #   回测结果
+    ├── batch/{date}/scores.jsonl      #   批量评分
+    └── recommendations/*.json         #   每日荐股
 ```
 
 ---
