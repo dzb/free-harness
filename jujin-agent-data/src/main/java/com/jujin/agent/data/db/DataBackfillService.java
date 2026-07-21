@@ -91,7 +91,7 @@ public final class DataBackfillService {
         this.fundFlowCache = fundFlowCache;
         this.announcementsCache = announcementsCache;
         this.cninfoClient = cninfoClient;
-        this.progressFile = appDir.resolve("diagnosis/backfill/progress.json");
+        this.progressFile = appDir.resolve("runtime/backfill/progress.json");
     }
 
     // ═══════════════════════════════════════════════════════════════

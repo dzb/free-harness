@@ -231,7 +231,7 @@ public final class RecommendationService {
     /** 持久化荐股。 */
     private void persist(DailyRecommendation rec, List<StockScore> scores) {
         try {
-            var dir = appDir.resolve("diagnosis/recommendations");
+            var dir = appDir.resolve("outputs/recommendations");
             Files.createDirectories(dir);
             var json = JsonUtils.stringify(rec.toJson());
             Files.writeString(dir.resolve("daily.jsonl"),
