@@ -17,6 +17,12 @@ import com.jujin.freeway.ioc.RuntimeHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.jujin.freeway.commons.json.JsonUtils;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -40,8 +46,9 @@ public final class SchedulerModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(SchedulerModule.class);
 
-    /** Shared task status — visible to status route. */
+    /** Shared task status — visible to status route + persisted to disk. */
     static final Map<String, String> taskStatus = new ConcurrentHashMap<>();
+    private static Path stateFile;
 
     private static long minutesUntil(int h, int m) {
         var now = LocalTime.now();
@@ -58,6 +65,10 @@ public final class SchedulerModule implements ModuleEx {
             private ScheduledExecutorService exec;
 
             @Override public void start(Container c) {
+                stateFile = Path.of(System.getProperty("user.home"),
+                    ".freeway-agent/runtime/scheduler.json");
+                loadState();
+
                 exec = Executors.newSingleThreadScheduledExecutor(r -> {
                     var t = new Thread(r, "jujin-scheduler");
                     t.setDaemon(true);
@@ -69,9 +80,12 @@ public final class SchedulerModule implements ModuleEx {
                 schedule(c, "batch_score",   minutesUntil(20, 30), () -> batchScore(c));
                 schedule(c, "auto_reflect",   minutesUntil(6, 0),   () -> reflect(c));
                 schedule(c, "pre_market",    minutesUntil(9, 0),   () -> preMarket(c));
+                schedule(c, "cleanup",       minutesUntil(4, 0),   () -> { cleanupOldOutputs(); backupDatabase(); });
 
                 LOG.info("Scheduler started: 5 tasks registered");
                 taskStatus.put("_status", "running");
+                taskStatus.put("_since", Instant.now().toString());
+                saveState();
             }
 
             @Override public void stop(Container c) {
@@ -81,14 +95,16 @@ public final class SchedulerModule implements ModuleEx {
 
             private void schedule(Container c, String name, long delayMinutes, Runnable task) {
                 taskStatus.put(name, "scheduled in " + delayMinutes + " min");
+                saveState();
                 exec.scheduleAtFixedRate(() -> {
                     try {
                         task.run();
-                        taskStatus.put(name, "ok @" + java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                        taskStatus.put(name, "ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
                     } catch (Exception e) {
                         LOG.warn("[scheduler] {} failed: {}", name, e.getMessage());
                         taskStatus.put(name, "error: " + e.getMessage());
                     }
+                    saveState();
                 }, delayMinutes, 24 * 60, TimeUnit.MINUTES);
             }
         });
@@ -147,5 +163,88 @@ public final class SchedulerModule implements ModuleEx {
         var stocks = wl.load(Market.CN);
         for (String code : stocks) refresh.ensureFresh(code);
         LOG.info("Pre-market refresh: {} stocks", stocks.size());
+    }
+
+    static void backupDatabase() {
+        var dbFile = Path.of(System.getProperty("user.home"),
+            ".freeway-agent/db/fundamentals.mv.db");
+        var backupDir = Path.of(System.getProperty("user.home"),
+            ".freeway-agent/db/backup");
+        try {
+            if (!Files.exists(dbFile)) return;
+            Files.createDirectories(backupDir);
+            var ts = java.time.LocalDate.now().toString();
+            var backup = backupDir.resolve("fundamentals-" + ts + ".mv.db");
+            if (!Files.exists(backup)) {
+                Files.copy(dbFile, backup);
+                LOG.info("H2 backup: {}", backup.getFileName());
+                // Keep last 7 backups
+                try (var files = Files.list(backupDir)) {
+                    var sorted = files.sorted(java.util.Comparator.reverseOrder()).toList();
+                    for (int i = 7; i < sorted.size(); i++) {
+                        try { Files.delete(sorted.get(i)); } catch (IOException ignored) {}
+                    }
+                }
+            }
+        } catch (Exception e) { LOG.warn("H2 backup failed: {}", e.getMessage()); }
+    }
+
+    static void cleanupOldOutputs() {
+        var base = Path.of(System.getProperty("user.home"), ".freeway-agent", "outputs");
+        try {
+            if (!Files.exists(base)) return;
+            var cutoff = java.time.LocalDate.now().minusDays(30);
+            // Clean old backtest files
+            var btDir = base.resolve("backtest");
+            if (Files.exists(btDir)) {
+                try (var files = Files.list(btDir)) {
+                    files.forEach(f -> {
+                        try {
+                            if (Files.getLastModifiedTime(f).toInstant()
+                                    .isBefore(java.time.Instant.now().minus(java.time.Duration.ofDays(30)))) {
+                                Files.delete(f);
+                            }
+                        } catch (IOException ignored) {}
+                    });
+                }
+            }
+            // Clean old batch dirs
+            var batchDir = base.resolve("batch");
+            if (Files.exists(batchDir)) {
+                try (var files = Files.list(batchDir)) {
+                    for (var f : (Iterable<Path>) files::iterator) {
+                        try {
+                            var name = f.getFileName().toString();
+                            if (name.equals("latest")) continue;
+                            var date = java.time.LocalDate.parse(name);
+                            if (date.isBefore(cutoff)) {
+                                try (var inner = Files.list(f)) { inner.forEach(p -> { try { Files.delete(p); } catch (IOException ignored) {} }); }
+                                Files.delete(f);
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+            LOG.info("Output cleanup complete");
+        } catch (IOException e) { LOG.warn("Cleanup failed: {}", e.getMessage()); }
+    }
+
+    // ── state persistence ─────────────────────────────────
+
+    static void saveState() {
+        try {
+            Files.writeString(stateFile, JsonUtils.stringify(new LinkedHashMap<>(taskStatus)));
+        } catch (Exception e) { /* best-effort */ }
+    }
+
+    static void loadState() {
+        try {
+            if (Files.exists(stateFile)) {
+                var obj = JsonUtils.parseObject(Files.readString(stateFile));
+                if (obj != null) {
+                    for (String k : obj.keySet()) taskStatus.put(k, obj.getString(k));
+                }
+            }
+        } catch (IOException e) { /* fresh start */ }
     }
 }
