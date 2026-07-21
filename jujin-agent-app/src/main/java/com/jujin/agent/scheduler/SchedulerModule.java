@@ -82,7 +82,7 @@ public final class SchedulerModule implements ModuleEx {
                 schedule(c, "pre_market",    minutesUntil(9, 0),   () -> preMarket(c));
                 schedule(c, "cleanup",       minutesUntil(4, 0),   () -> { cleanupOldOutputs(); backupDatabase(); });
 
-                LOG.info("Scheduler started: 5 tasks registered");
+                LOG.info("Scheduler started: 6 tasks registered");
                 taskStatus.put("_status", "running");
                 taskStatus.put("_since", Instant.now().toString());
                 saveState();

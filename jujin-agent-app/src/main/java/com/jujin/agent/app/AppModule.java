@@ -23,6 +23,8 @@ public final class AppModule implements ModuleEx {
 
     private static final List<SseEmitter> CONNECTED =
         new CopyOnWriteArrayList<>();
+    private static final String STARTED_AT = java.time.Instant.now().toString();
+    private static final int PID = (int) ProcessHandle.current().pid();
 
     @Override
     public void bind(Binder binder) {
@@ -157,8 +159,8 @@ public final class AppModule implements ModuleEx {
         binder.contribute(HealthCheck.class).add("server", () -> {
             var m = new LinkedHashMap<String, Object>();
             m.put("status", "ok");
-            m.put("startedAt", java.time.Instant.now().toString());
-            m.put("pid", ProcessHandle.current().pid());
+            m.put("startedAt", STARTED_AT);
+            m.put("pid", PID);
             m.put("uptime", java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000 + "s");
             m.put("memory", Runtime.getRuntime().totalMemory() / 1024 / 1024 + " MB");
             return m;
