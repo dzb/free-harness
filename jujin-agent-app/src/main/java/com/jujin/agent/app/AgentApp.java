@@ -17,15 +17,15 @@ public final class AgentApp {
 
         // Ensure runtime directories
         Files.createDirectories(agentDir.resolve("logs"));
-        Files.createDirectories(agentDir.resolve("run"));
+        Files.createDirectories(agentDir.resolve("runtime"));
 
         // Write PID file
-        Files.writeString(agentDir.resolve("agent.pid"),
+        Files.writeString(agentDir.resolve("runtime/agent.pid"),
             String.valueOf(ProcessHandle.current().pid()));
 
         // Register shutdown hook to delete PID file
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try { Files.deleteIfExists(agentDir.resolve("agent.pid")); }
+            try { Files.deleteIfExists(agentDir.resolve("runtime/agent.pid")); }
             catch (Exception ignored) {}
         }));
 
