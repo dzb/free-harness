@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 /**
  * 每日荐股服务 — 基于批量评分结果，按策略输出荐股。
  *
- * <p>从 diagnosis/batch/latest/scores.jsonl 读取评分，
+ * <p>从 outputs/batch/latest/scores.jsonl 读取评分，
  * 按 value/momentum/garp 三种策略各选 Top N，
  * 生成推荐理由并持久化到 diagnosis/recommendations/。
  *
@@ -188,11 +188,11 @@ public final class RecommendationService {
 
     /** 从文件加载最新评分。 */
     private List<StockScore> loadLatestScores() {
-        var link = appDir.resolve("diagnosis/batch/latest");
+        var link = appDir.resolve("outputs/batch/latest");
         if (!Files.exists(link)) return List.of();
         try {
             var dateDir = Files.readSymbolicLink(link);
-            var scoresFile = appDir.resolve("diagnosis/batch").resolve(dateDir).resolve("scores.jsonl");
+            var scoresFile = appDir.resolve("outputs/batch").resolve(dateDir).resolve("scores.jsonl");
             if (!Files.exists(scoresFile)) return List.of();
             var all = Files.readAllLines(scoresFile);
             return all.stream()
