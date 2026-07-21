@@ -6,7 +6,6 @@ import picocli.CommandLine.Command;
 import java.io.PrintStream;
 import java.net.ConnectException;
 import java.net.URI;
-import com.jujin.agent.cli.dto.ApiResponses.*;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
