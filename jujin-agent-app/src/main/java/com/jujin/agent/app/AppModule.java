@@ -162,7 +162,9 @@ public final class AppModule implements ModuleEx {
             m.put("startedAt", STARTED_AT);
             m.put("pid", PID);
             m.put("uptime", java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000 + "s");
-            m.put("memory", Runtime.getRuntime().totalMemory() / 1024 / 1024 + " MB");
+            var rt = Runtime.getRuntime();
+            m.put("memory", (rt.totalMemory() - rt.freeMemory()) / 1024 / 1024 + " / "
+                + rt.maxMemory() / 1024 / 1024 + " MB");
             return m;
         });
 
