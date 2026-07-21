@@ -42,7 +42,11 @@ public class Fa implements Runnable {
     static String apiBase = System.getenv().getOrDefault("FA_API_URL", "http://localhost:8080/api");
 
     static final HttpClient HTTP = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(10)).build();
+        .connectTimeout(Duration.ofSeconds(10))
+        .build();
+
+    @CommandLine.Option(names = {"--json"}, description = "Output raw JSON instead of formatted text")
+    boolean jsonOutput;
     static final String BOLD = "\033[1m", GREEN = "\033[32m", YELLOW = "\033[33m";
     static final String RED = "\033[31m", CYAN = "\033[36m", RESET = "\033[0m";
 
