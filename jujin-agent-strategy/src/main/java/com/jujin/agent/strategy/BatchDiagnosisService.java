@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
  *   <li>可选：top N 进入完整 LLM 诊股（light mode）</li>
  * </ol>
  *
- * <p>结果保存到 {@code diagnosis/batch/{date}/} 目录，支持定时调度。
+ * <p>结果保存到 {@code outputs/batch/{date}/} 目录，支持定时调度。
  */
 public final class BatchDiagnosisService {
 
@@ -235,7 +235,7 @@ public final class BatchDiagnosisService {
     // ═══════════════════════════════════════════════════════════════
 
     private Path batchDir(LocalDate date) {
-        return appDir.resolve("diagnosis/batch/" + date);
+        return appDir.resolve("outputs/batch/" + date);
     }
 
     private Path scoresFile(LocalDate date) {
@@ -243,7 +243,7 @@ public final class BatchDiagnosisService {
     }
 
     private Path latestLink() {
-        return appDir.resolve("diagnosis/batch/latest");
+        return appDir.resolve("outputs/batch/latest");
     }
 
     private void updateLatest(LocalDate date) throws IOException {

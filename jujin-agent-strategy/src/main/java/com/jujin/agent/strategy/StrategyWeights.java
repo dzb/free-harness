@@ -12,7 +12,7 @@ import java.util.*;
 /**
  * 校准权重持久化 — 校准后自动保存，评分/回测自动读取。
  *
- * <p>文件位置: {@code ~/.freeway-agent/diagnosis/calibration/weights/{strategy}.json}
+ * <p>文件位置: {@code ~/.freeway-agent/store/calibration/weights/{strategy}.json}
  *
  * <h3>闭环流程</h3>
  * <pre>
@@ -26,7 +26,7 @@ public final class StrategyWeights {
 
     private static final Path DIR = Path.of(
         System.getProperty("user.home"), ".freeway-agent",
-        "diagnosis/calibration/weights");
+        "store/calibration/weights");
 
     private StrategyWeights() {}
 

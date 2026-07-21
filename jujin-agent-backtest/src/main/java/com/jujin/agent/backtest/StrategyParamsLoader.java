@@ -20,7 +20,7 @@ public final class StrategyParamsLoader {
 
     private static final Path DIR = Path.of(
         System.getProperty("user.home"), ".freeway-agent",
-        "diagnosis/calibration/params");
+        "store/calibration/params");
 
     private StrategyParamsLoader() {}
 

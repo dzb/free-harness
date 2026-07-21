@@ -120,7 +120,7 @@ final class MemoryFileIO {
         }
     }
 
-    /** 一次性：从旧位置 market/memory 迁移到 diagnosis/memory。 */
+    /** 一次性：从旧位置 store/diagnosis/memory 迁移到 store/diagnosis/memory。 */
 
     // ═══════════════════════════════════════════════════════════
     // 反思记忆副表
