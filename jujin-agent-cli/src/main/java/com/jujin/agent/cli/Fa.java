@@ -6,6 +6,7 @@ import picocli.CommandLine.Command;
 import java.io.PrintStream;
 import java.net.ConnectException;
 import java.net.URI;
+import com.jujin.agent.cli.dto.ApiResponses.*;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -327,16 +328,18 @@ public class Fa implements Runnable {
                 if (latest) {
                     String json = get("/backtest/latest");
                     if (json == null) return;
+                    var o = JsonUtils.parseObject(json);
+                    var m = o.getObject("metrics");
                     println(BOLD + "━━━ 最近策略回测 ━━━" + RESET);
-                    println("策略: " + extractStr(json, "strategyId"));
-                    println("总收益: " + pct(extractStr(json, "metrics.totalReturn")));
-                    println("基准:   " + pct(extractStr(json, "metrics.benchmarkReturn")));
-                    println("超额:   " + pct(extractStr(json, "metrics.alpha")));
-                    println("夏普:   " + extractStr(json, "metrics.sharpe"));
-                    println("Sortino:" + extractStr(json, "metrics.sortino"));
-                    println("最大回撤:" + pct(extractStr(json, "metrics.maxDrawdown")));
-                    println("胜率:   " + pct(extractStr(json, "metrics.winRate")));
-                    println("交易:   " + extractStr(json, "metrics.totalTrades"));
+                    println("策略: " + o.getString("strategyId"));
+                    println("总收益: " + pct(String.valueOf(m.getDouble("totalReturn"))));
+                    println("基准:   " + pct(String.valueOf(m.getDouble("benchmarkReturn"))));
+                    println("超额:   " + pct(String.valueOf(m.getDouble("alpha"))));
+                    println("夏普:   " + fmt(m.getDouble("sharpe")));
+                    println("Sortino:" + fmt(m.getDouble("sortino")));
+                    println("最大回撤:" + pct(String.valueOf(m.getDouble("maxDrawdown"))));
+                    println("胜率:   " + pct(String.valueOf(m.getDouble("winRate"))));
+                    println("交易:   " + m.getInt("totalTrades"));
                     return;
                 }
                 String q = "?strategy=" + strategy + "&topN=" + topN
@@ -346,12 +349,14 @@ public class Fa implements Runnable {
                 println("策略回测 " + strategy + " topN=" + topN + " ...");
                 String json = get("/backtest/run" + q, "POST");
                 if (json == null) return;
+                var o = JsonUtils.parseObject(json);
+                var m = o.getObject("metrics");
                 println(GREEN + "━━━ 回测完成 " + strategy + " ━━━" + RESET);
-                println("总收益: " + pct(extractStr(json, "metrics.totalReturn")) + "  基准: " + pct(extractStr(json, "metrics.benchmarkReturn")));
-                println("超额:   " + pct(extractStr(json, "metrics.alpha")) + "  夏普: " + extractStr(json, "metrics.sharpe"));
-                println("Sortino:" + extractStr(json, "metrics.sortino") + "  Calmar:" + extractStr(json, "metrics.calmar"));
-                println("最大回撤:" + pct(extractStr(json, "metrics.maxDrawdown")) + "  胜率: " + pct(extractStr(json, "metrics.winRate")));
-                println("交易:   " + extractStr(json, "metrics.totalTrades") + "  周期: " + extractStr(json, "metrics.totalPeriods"));
+                println("总收益: " + pct(String.valueOf(m.getDouble("totalReturn"))) + "  基准: " + pct(String.valueOf(m.getDouble("benchmarkReturn"))));
+                println("超额:   " + pct(String.valueOf(m.getDouble("alpha"))) + "  夏普: " + fmt(m.getDouble("sharpe")));
+                println("Sortino:" + fmt(m.getDouble("sortino")) + "  Calmar:" + fmt(m.getDouble("calmar")));
+                println("最大回撤:" + pct(String.valueOf(m.getDouble("maxDrawdown"))) + "  胜率: " + pct(String.valueOf(m.getDouble("winRate"))));
+                println("交易:   " + m.getInt("totalTrades") + "  周期: " + m.getInt("totalPeriods"));
                 return;
             }
             // ── 原有回测 ──
@@ -1290,6 +1295,12 @@ public class Fa implements Runnable {
 
     // ── Helpers ────────────────────────────────────────────
 
+    @SuppressWarnings("unchecked")
+    static <T> T parse(String json, Class<T> type) {
+        try { return JsonUtils.coerce(JsonUtils.parse(json), type); }
+        catch (Exception e) { return null; }
+    }
+
     static String attr(String json, String key) {
         if (json == null) return "";
         try {
@@ -1302,6 +1313,8 @@ public class Fa implements Runnable {
     }
 
     static String extractStr(String json, String key) { return attr(json, key); }
+    static String fmt(Double d) { return d != null ? String.format("%.2f", d) : "—"; }
+    static String pctVal(Double d) { return d != null ? String.format("%+.2f%%", d * 100) : "—"; }
     static String pct(String s) {
         if (s == null || s.isBlank()) return "—";
         try { return String.format("%+.2f%%", Double.parseDouble(s) * 100); }
