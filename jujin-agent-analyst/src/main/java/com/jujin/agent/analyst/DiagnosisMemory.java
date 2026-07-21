@@ -48,7 +48,7 @@ public final class DiagnosisMemory {
     public DiagnosisMemory(@Inject("appDir") Path baseDir,
                            @Value("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
-        this.baseDir = baseDir.resolve("diagnosis/memory");
+        this.baseDir = baseDir.resolve("store/diagnosis/memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
         this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections);
         io.loadAll();

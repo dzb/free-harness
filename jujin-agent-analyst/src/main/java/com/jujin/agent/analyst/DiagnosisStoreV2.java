@@ -56,7 +56,7 @@ public final class DiagnosisStoreV2 {
     private final Path indexDir;
 
     public DiagnosisStoreV2(@Inject("appDir") Path baseDir) {
-        this.baseDir = baseDir.resolve("diagnosis");
+        this.baseDir = baseDir.resolve("store/diagnosis");
         this.historyDir = this.baseDir.resolve("history");
         this.indexDir = this.baseDir.resolve("index");
         try {
