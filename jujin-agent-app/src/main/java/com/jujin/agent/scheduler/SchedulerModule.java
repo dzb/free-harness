@@ -119,8 +119,8 @@ public final class SchedulerModule implements ModuleEx {
         // Manual trigger route
         b.contribute(Route.class).add(
             Route.post("/api/scheduler/trigger/{name}", ctx -> {
-                var name = ctx.pathVar("name");
-                if (name == null || name.isBlank()) {
+                var name = ctx.pathVar("name").orElse("");
+                if (name.isBlank()) {
                     ctx.sendJson(400, Map.of("error", "missing task name"));
                     return;
                 }
