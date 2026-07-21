@@ -7,7 +7,8 @@ logs/
 target/
 .DS_Store
 
-# frontend build artifacts (committed in remote, but generated locally)
-freeway-agent-web/dist/
-freeway-agent-web/node_modules/
-freeway-agent-web/.vite/
+# frontend build artifacts
+jujin-agent-frontend/dist/
+jujin-agent-frontend/node_modules/
+jujin-agent-frontend/.vite/
+jujin-agent-cli/dependency-reduced-pom.xml
