@@ -6,6 +6,9 @@ import picocli.CommandLine.Command;
 import java.io.PrintStream;
 import java.net.ConnectException;
 import java.net.URI;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -1289,23 +1292,13 @@ public class Fa implements Runnable {
 
     static String attr(String json, String key) {
         if (json == null) return "";
-        String q = "\"" + key + "\":\"";
-        int i = json.indexOf(q);
-        if (i >= 0) {
-            i += q.length();
-            int end = json.indexOf('"', i);
-            return end > i ? json.substring(i, end) : "";
-        }
-        q = "\"" + key + "\":";
-        i = json.indexOf(q);
-        if (i >= 0) {
-            i += q.length();
-            String v = json.substring(i, Math.min(i + 20, json.length())).strip();
-            if (v.startsWith("null")) return "";
-            int end = indexOfToken(json, i);
-            return end > i ? json.substring(i, end).strip() : "";
-        }
-        return "";
+        try {
+            var val = JsonUtils.parseObject(json).get(key);
+            if (val == null) return "";
+            if (val instanceof String s) return s;
+            if (val instanceof Number || val instanceof Boolean) return String.valueOf(val);
+            return val.toString();
+        } catch (Exception e) { return ""; }
     }
 
     static String extractStr(String json, String key) { return attr(json, key); }
@@ -1315,58 +1308,46 @@ public class Fa implements Runnable {
         catch (NumberFormatException e) { return s; }
     }
 
-    static Map<String, String> extractFields(String json) {
-        var map = new LinkedHashMap<String, String>();
-        String s = json;
-        int idx = s.indexOf("\"date\"");
-        if (idx >= 0) s = s.substring(idx + 7);
-        idx = s.indexOf(",");
-        if (idx < 0) return map;
-        s = s.substring(idx + 1);
-        var m = java.util.regex.Pattern.compile("\"([a-zA-Z0-9_]+)\":([0-9.\\-eE]+)").matcher(s);
-        while (m.find()) map.put(m.group(1), m.group(2));
-        return map;
-    }
-
     static List<String> extractArray(String json, String key) {
         var list = new ArrayList<String>();
         if (json == null) return list;
-        int i = key != null ? json.indexOf("\"" + key + "\":[") : json.indexOf('[');
-        if (key != null && i < 0) i = json.indexOf("\"" + key + "\":["); // same
-        if (i < 0) {
-            i = json.indexOf('[');
-            if (i < 0 || json.charAt(0) != '[' && !json.substring(0, i).strip().isEmpty()) return list;
-        } else {
-            i = json.indexOf('[', i);
-        }
-        if (i < 0) return list;
-        i++;
-        int depth = 0, start = -1;
-        for (int j = i; j < json.length(); j++) {
-            char c = json.charAt(j);
-            if (c == '{') { if (depth == 0) start = j; depth++; }
-            else if (c == '}') { depth--; if (depth == 0 && start >= 0) { list.add(json.substring(start, j + 1)); start = -1; } }
-            else if (c == ']' && depth == 0) break;
-        }
+        try {
+            if (key != null) {
+                var arr = JsonUtils.parseObject(json).getArray(key);
+                if (arr != null) for (int i = 0; i < arr.size(); i++) list.add(arr.get(i).toString());
+            } else {
+                var arr = JsonUtils.parseArray(json);
+                for (int i = 0; i < arr.size(); i++) list.add(arr.get(i).toString());
+            }
+        } catch (Exception e) { /* return empty */ }
         return list;
+    }
+
+    static Map<String, String> extractFields(String json) {
+        var map = new LinkedHashMap<String, String>();
+        try {
+            var obj = JsonUtils.parseObject(json);
+            for (String k : obj.keySet()) {
+                var v = obj.get(k);
+                if (v instanceof String s) map.put(k, s);
+                else if (v instanceof Number) map.put(k, v.toString());
+            }
+        } catch (Exception e) { /* return empty */ }
+        return map;
     }
 
     static String extractArrayStr(String json, String key) {
         if (json == null) return "";
-        String k = "\"" + key + "\":[";
-        int i = json.indexOf(k);
-        if (i < 0) return "";
-        i += k.length();
-        int end = json.indexOf(']', i);
-        return end > i ? json.substring(i, end).replace("\"", "").strip() : "";
-    }
-
-    static int indexOfToken(String json, int start) {
-        for (int j = start; j < json.length(); j++) {
-            char c = json.charAt(j);
-            if (c == ',' || c == '}' || c == ']' || Character.isWhitespace(c)) return j;
-        }
-        return json.length();
+        try {
+            var arr = JsonUtils.parseObject(json).getArray(key);
+            if (arr == null) return "";
+            var sb = new StringBuilder();
+            for (int i = 0; i < arr.size(); i++) {
+                if (i > 0) sb.append(",");
+                sb.append(arr.getString(i));
+            }
+            return sb.toString();
+        } catch (Exception e) { return ""; }
     }
 
     static void printWrapped(String s, int width, String indent) {
