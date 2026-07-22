@@ -48,6 +48,7 @@ public final class SchedulerModule implements ModuleEx {
 
     /** Shared task status — visible to status route + persisted to disk. */
     static final Map<String, String> taskStatus = new ConcurrentHashMap<>();
+    static volatile Container container;
     private static Path stateFile;
 
     private static long minutesUntil(int h, int m) {
@@ -65,6 +66,7 @@ public final class SchedulerModule implements ModuleEx {
             private ScheduledExecutorService exec;
 
             @Override public void start(Container c) {
+                container = c;
                 stateFile = Path.of(System.getProperty("user.home"),
                     ".freeway-agent/runtime/scheduler.json");
                 loadState();
@@ -125,12 +127,26 @@ public final class SchedulerModule implements ModuleEx {
                     return;
                 }
                 ctx.sendJson(202, Map.of("triggered", name));
-                Thread.ofVirtual().name("trigger-" + name).start(() -> {
-                    try {
-                        taskStatus.put(name, "manual-trigger @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
-                        saveState();
-                    } catch (Exception e) { /* fire-and-forget */ }
-                });
+                var c = container;
+                if (c != null) {
+                    Thread.ofVirtual().name("trigger-" + name).start(() -> {
+                        try {
+                            switch (name) {
+                                case "data_collect" -> collect(c);
+                                case "auto_diag"    -> diagnose(c);
+                                case "batch_score"  -> batchScore(c);
+                                case "auto_reflect"  -> reflect(c);
+                                case "pre_market"   -> preMarket(c);
+                                case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); }
+                                default -> LOG.warn("Unknown task: {}", name);
+                            }
+                            taskStatus.put(name, "manual-ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                            saveState();
+                        } catch (Exception e) {
+                            taskStatus.put(name, "manual-error: " + e.getMessage());
+                        }
+                    });
+                }
             })
         );
     }
