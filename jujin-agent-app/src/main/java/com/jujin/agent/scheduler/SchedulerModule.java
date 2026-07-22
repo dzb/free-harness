@@ -127,26 +127,21 @@ public final class SchedulerModule implements ModuleEx {
                     return;
                 }
                 ctx.sendJson(202, Map.of("triggered", name));
-                var c = container;
-                if (c != null) {
-                    Thread.ofVirtual().name("trigger-" + name).start(() -> {
-                        try {
-                            switch (name) {
-                                case "data_collect" -> collect(c);
-                                case "auto_diag"    -> diagnose(c);
-                                case "batch_score"  -> batchScore(c);
-                                case "auto_reflect"  -> reflect(c);
-                                case "pre_market"   -> preMarket(c);
-                                case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); }
-                                default -> LOG.warn("Unknown task: {}", name);
-                            }
-                            taskStatus.put(name, "manual-ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
-                            saveState();
-                        } catch (Exception e) {
-                            taskStatus.put(name, "manual-error: " + e.getMessage());
-                        }
-                    });
+                LOG.info("Manual trigger requested: {} (container={})", name, container != null);
+                if (container == null) {
+                    taskStatus.put(name, "error: container not ready");
+                    return;
                 }
+                Thread.ofVirtual().name("trigger-" + name).start(() -> {
+                    try {
+                        runTask(name);
+                        taskStatus.put(name, "manual-ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                        saveState();
+                    } catch (Exception e) {
+                        taskStatus.put(name, "manual-error: " + e.getMessage());
+                        LOG.warn("Manual trigger {} failed: {}", name, e.getMessage());
+                    }
+                });
             })
         );
     }
@@ -263,6 +258,20 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     // ── state persistence ─────────────────────────────────
+
+    static void runTask(String name) {
+        var c = container;
+        if (c == null) throw new IllegalStateException("container not ready");
+        switch (name) {
+            case "data_collect" -> collect(c);
+            case "auto_diag"    -> diagnose(c);
+            case "batch_score"  -> batchScore(c);
+            case "auto_reflect" -> reflect(c);
+            case "pre_market"   -> preMarket(c);
+            case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); }
+            default -> throw new IllegalArgumentException("Unknown task: " + name);
+        }
+    }
 
     static void saveState() {
         try {
