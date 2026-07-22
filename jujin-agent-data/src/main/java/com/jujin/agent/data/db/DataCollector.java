@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.WatchlistStore;
 
 import java.io.IOException;
@@ -30,26 +31,34 @@ public final class DataCollector {
     private final DataFeed dataFeed;
     private final KlineStore repo;
     private final WatchlistStore watchlistStore;
+    private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
 
-    @com.jujin.freeway.ioc.annotation.Inject
-    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore) {
-        this(dataFeed, repo, watchlistStore, null);
+    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore,
+                         StockInfoIndex stockInfoIndex) {
+        this(dataFeed, repo, watchlistStore, stockInfoIndex, null);
     }
 
-    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore, EventBus eventBus) {
+    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore,
+                         StockInfoIndex stockInfoIndex, EventBus eventBus) {
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
+        this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
     }
 
-    /** Collect K-line for all watched stocks. Returns total bars upserted. */
-    public int collectAll() {
+    /** Collect K-line for all CN stocks. Only fetches if stale. */
+    public int collectAll() { return collectFromCodes(new java.util.HashSet<>(stockInfoIndex.allCnCodes())); }
+
+    /** Collect K-line for watchlist only. */
+    public int collectWatchlist() { return collectFromCodes(watchlist()); }
+
+    /** Collect K-line for a given set of stocks. Only fetches if stale (collectIncremental). */
+    private int collectFromCodes(Set<String> stocks) {
         DiagnosticContext.put("task", "data-collection");
         try {
             long startTime = System.currentTimeMillis();
-            Set<String> stocks = watchlist(); // always read latest from store
             if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
             int total = 0, i = 0;
             for (String code : stocks) {
