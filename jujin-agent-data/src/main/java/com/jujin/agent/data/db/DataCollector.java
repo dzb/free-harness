@@ -48,8 +48,11 @@ public final class DataCollector {
         this.eventBus = eventBus;
     }
 
-    /** Collect K-line for all CN stocks. Only fetches if stale. */
-    public int collectAll() { return collectFromCodes(new java.util.HashSet<>(stockInfoIndex.allCnCodes())); }
+    /** Collect K-line for all CN stocks — only fetches if stale (>3 days). */
+    public int collectAll() {
+        var stocks = new java.util.HashSet<>(stockInfoIndex.allCnCodes());
+        return collectIfStale(stocks, 3);
+    }
 
     /** Collect K-line for watchlist only. */
     public int collectWatchlist() { return collectFromCodes(watchlist()); }
@@ -98,10 +101,14 @@ public final class DataCollector {
      * @return total bars upserted
      */
     public int collectIfStale(int maxAgeDays) {
+        return collectIfStale(watchlist(), maxAgeDays);
+    }
+
+    /** Collect K-line only for stocks whose latest bar is older than maxAgeDays. */
+    public int collectIfStale(Set<String> stocks, int maxAgeDays) {
         DiagnosticContext.put("task", "data-collection-stale");
         try {
             long startTime = System.currentTimeMillis();
-            Set<String> stocks = watchlist();
             LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
             if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
             int total = 0, i = 0, skipped = 0;
