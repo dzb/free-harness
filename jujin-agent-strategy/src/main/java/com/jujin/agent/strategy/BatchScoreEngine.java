@@ -52,6 +52,7 @@ public final class BatchScoreEngine {
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;
+                if (isStStock(identity.name())) continue;
                 var score = scoreStock(identity);
                 if (score != null) results.add(score);
             } catch (Exception e) {
@@ -72,6 +73,14 @@ public final class BatchScoreEngine {
 
     public List<StockScore> scoreAll(int maxStocks) {
         return scoreAll(maxStocks, "value");
+    }
+
+    private static boolean isStStock(String name) {
+        if (name == null || name.isBlank()) return true;
+        var upper = name.toUpperCase().strip();
+        return upper.startsWith("*ST") || upper.startsWith("ST")
+            || upper.startsWith("SST") || upper.startsWith("S*ST")
+            || upper.startsWith("NST") || upper.contains("退");
     }
 
     /** 单只股票评分。返回 null 表示数据不足以评分。 */
