@@ -91,10 +91,14 @@ public final class BaiduKLineClient {
         return List.copyOf(lines);
     }
 
-    private static BigDecimal bd(String s) { return new BigDecimal(s); }
+    private static BigDecimal bd(String s) { return parseDecimal(s); }
     private static BigDecimal bdOrNull(String[] cols, int i) {
         if (i >= cols.length) return null;
-        String s = cols[i];
-        return s.isBlank() ? null : new BigDecimal(s);
+        return parseDecimal(cols[i]);
+    }
+    private static BigDecimal parseDecimal(String s) {
+        if (s == null || s.isBlank() || s.equals("--") || s.equals("N/A")) return BigDecimal.ZERO;
+        try { return new BigDecimal(s); }
+        catch (NumberFormatException e) { return BigDecimal.ZERO; }
     }
 }
