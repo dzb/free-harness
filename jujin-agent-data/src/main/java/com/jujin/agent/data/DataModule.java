@@ -110,7 +110,7 @@ public final class DataModule implements ModuleEx {
         a.add(TencentQuoteAdapter.class);
         a.add(SinaQuoteAdapter.class);
         a.add(DbKLineAdapter.class);
-        a.add(TickFlowKLineAdapter.class);
+        // a.add(TickFlowKLineAdapter.class); // requires API key
         a.add(SinaKLineAdapter.class);
         a.add(YahooKLineAdapter.class);
         a.add(MootdxKLineAdapter.class);

@@ -299,11 +299,10 @@ public final class DataBackfillService {
     /** Sina K 线 API — 历史深度 500 根，可覆盖到 2024 年中。 */
     private boolean trySinaKLine(String code) {
         try {
-            String baseCode = TickerNormalizer.stripSuffix(code);
             String prefix = TickerNormalizer.marketPrefix(code);
             String url = "https://money.finance.sina.com.cn/quotes_service"
                 + "/api/json_v2.php/CN_MarketData.getKLineData"
-                + "?symbol=" + prefix + baseCode + "&scale=240&ma=no&datalen=500";
+                + "?symbol=" + prefix + code + "&scale=240&ma=no&datalen=500";
             var req = java.net.http.HttpRequest.newBuilder()
                 .uri(java.net.URI.create(url))
                 .timeout(java.time.Duration.ofSeconds(15))
@@ -344,10 +343,9 @@ public final class DataBackfillService {
     private boolean tryTencentKLine(String code) {
         try {
             // 通过 TickFlow 格式判断交易所: SH → sh, SZ → sz
-            String baseCode = TickerNormalizer.stripSuffix(code);
             String prefix = TickerNormalizer.marketPrefix(code);
             String url = "http://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-                + "?param=" + prefix + baseCode + ",day,,,250,qfq";
+                + "?param=" + prefix + code + ",day,,,250,qfq";
             var req = java.net.http.HttpRequest.newBuilder()
                 .uri(java.net.URI.create(url))
                 .timeout(java.time.Duration.ofSeconds(8))
@@ -361,7 +359,7 @@ public final class DataBackfillService {
             if (root == null) return false;
             var data = root.getObject("data");
             if (data == null) return false;
-            String key = prefix + baseCode;
+            String key = prefix + code;
             var stock = data.getObject(key);
             if (stock == null) return false;
             var days = stock.getArray("qfqday");
