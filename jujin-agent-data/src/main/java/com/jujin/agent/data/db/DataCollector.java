@@ -64,6 +64,7 @@ public final class DataCollector {
             for (String code : stocks) {
                 try {
                     int n = collectIncremental(code, 300);
+                    if (n > 0 && stocks.size() > 100) Thread.sleep(50); // throttle full-market runs
                     total += n;
                     i++;
                     if (eventBus != null) eventBus.publish(
