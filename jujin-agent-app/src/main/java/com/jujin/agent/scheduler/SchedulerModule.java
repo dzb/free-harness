@@ -144,7 +144,7 @@ public final class SchedulerModule implements ModuleEx {
         var refresh = c.get(FundamentalsRefreshService.class);
         var wl = c.get(WatchlistStore.class);
 
-        int n = col.collectAll();
+        int n = col.collectAll(); // full market, incremental (only stale stocks)
         int s = sec.collectAll();
         if (s == 0) s = derived.deriveAndStore();
         var stocks = wl.load(Market.CN);

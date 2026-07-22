@@ -111,7 +111,7 @@ public final class DataHandlers {
                 ctx.sendJson(200, Map.of("collected", n, "code", code));
             } else {
                 fundamentalsRefresh.resetBatch();
-                int count = col.collectAll();
+                int count = col.collectWatchlist();
                 int fund = 0;
                 for (String c : col.watchlist()) { fundamentalsRefresh.ensureFresh(c); fund++; }
                 int sec = secCol.collectAll();
