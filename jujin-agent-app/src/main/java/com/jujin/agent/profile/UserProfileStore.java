@@ -16,7 +16,7 @@ import java.util.Optional;
 /**
  * 投资者画像存储 - 持久化用户画像到本地文件
  *
- * <p>存储位置: ~/.freeway-agent/profiles/{userId}.json
+ * <p>存储位置: ~/.freeway-agent/store/profiles/{userId}.json
  */
 public final class UserProfileStore {
 
@@ -24,7 +24,7 @@ public final class UserProfileStore {
     private final Path profilesDir;
 
     public UserProfileStore(@Inject("appDir") Path appDir) {
-        this.profilesDir = appDir.resolve("profiles");
+        this.profilesDir = appDir.resolve("store/profiles");
         try {
             Files.createDirectories(this.profilesDir);
         } catch (IOException e) {
