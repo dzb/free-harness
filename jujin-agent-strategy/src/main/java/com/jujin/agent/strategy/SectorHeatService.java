@@ -62,41 +62,47 @@ public final class SectorHeatService {
      * @return 板块热度系数 0.0~1.0（0 = 无数据/无板块，1 = 最热板块）
      */
     public double getStockSectorHeat(String code) {
-        var heat = getLatestHeat();
-        if (heat.isEmpty()) return 0;
-
-        var tags = loadConceptTags(code);
-        if (tags == null || tags.isEmpty()) return 0;
-
-        double bestChange = 0;
-        for (String tag : tags) {
-            var entry = findMatchingSector(heat, tag);
-            if (entry != null && entry.changePct > bestChange) {
-                bestChange = entry.changePct;
-            }
-        }
-        return bestChange;
+        return getStockSectorHeat(code, null);
     }
 
-    /**
-     * 获取某只股票的板块热度排名百分位 [0.0~1.0]。
-     * 0.0 = 最差板块，1.0 = 最好板块。
-     */
+    /** 回测安全版本：asOf 非 null 时只使用 ≤ asOf 的板块数据。 */
+    public double getStockSectorHeat(String code, java.time.LocalDate asOf) {
+        var heat = getHeatAsOf(asOf);
+        if (heat.isEmpty()) return 0;
+        return bestChangeForStock(code, heat);
+    }
+
     public double getStockSectorRank(String code) {
-        var heat = getLatestHeat();
+        return getStockSectorRank(code, null);
+    }
+
+    /** 回测安全版本。 */
+    public double getStockSectorRank(String code, java.time.LocalDate asOf) {
+        var heat = getHeatAsOf(asOf);
         if (heat.isEmpty()) return 0.5;
+        return bestRankForStock(code, heat);
+    }
 
+    private double bestChangeForStock(String code, Map<String, SectorEntry> heat) {
         var tags = loadConceptTags(code);
-        if (tags == null || tags.isEmpty()) return 0.5;
-
-        double bestRank = 0.5;
+        if (tags == null || tags.isEmpty()) return 0;
+        double best = 0;
         for (String tag : tags) {
             var entry = findMatchingSector(heat, tag);
-            if (entry != null && entry.rankPercentile > bestRank) {
-                bestRank = entry.rankPercentile;
-            }
+            if (entry != null && entry.changePct > best) best = entry.changePct;
         }
-        return bestRank;
+        return best;
+    }
+
+    private double bestRankForStock(String code, Map<String, SectorEntry> heat) {
+        var tags = loadConceptTags(code);
+        if (tags == null || tags.isEmpty()) return 0.5;
+        double best = 0.5;
+        for (String tag : tags) {
+            var entry = findMatchingSector(heat, tag);
+            if (entry != null && entry.rankPercentile > best) best = entry.rankPercentile;
+        }
+        return best;
     }
 
     /** 获取当前板块热力全景（用于外部查询和展示）。 */
@@ -122,6 +128,16 @@ public final class SectorHeatService {
     // ═══════════════════════════════════════════════════════════════
     // 内部
     // ═══════════════════════════════════════════════════════════════
+
+    private Map<String, SectorEntry> getHeatAsOf(java.time.LocalDate asOf) {
+        if (asOf == null) {
+            if (heatCache != null && heatDate != null && heatDate.equals(LocalDate.now()))
+                return heatCache;
+            return loadHeat();
+        }
+        // Backtest-safe: load sector data with date ≤ asOf
+        return loadHeatAsOf(asOf);
+    }
 
     private Map<String, SectorEntry> getLatestHeat() {
         if (heatCache != null && heatDate != null
@@ -275,6 +291,36 @@ public final class SectorHeatService {
     // ═══════════════════════════════════════════════════════════════
     // 数据模型
     // ═══════════════════════════════════════════════════════════════
+
+    /** 回测安全：加载 ≤ asOf 的最新板块数据。 */
+    private Map<String, SectorEntry> loadHeatAsOf(java.time.LocalDate asOf) {
+        Map<String, SectorEntry> best = Map.of();
+        java.time.LocalDate bestDate = null;
+        var dir = marketDir.toFile();
+        if (!dir.exists() || !dir.isDirectory()) return best;
+        var files = dir.listFiles((d, n) -> n.endsWith(".jsonl"));
+        if (files == null) return best;
+        for (var f : files) {
+            try {
+                var lines = Files.readAllLines(f.toPath());
+                for (int i = lines.size() - 1; i >= 0; i--) {
+                    var obj = JsonUtils.parseObject(lines.get(i).strip());
+                    var dateStr = obj.getString("date");
+                    if (dateStr == null) continue;
+                    var date = java.time.LocalDate.parse(dateStr);
+                    if (date.isAfter(asOf)) continue;
+                    var snapshot = obj.getArray("snapshot");
+                    if (snapshot == null || snapshot.isEmpty()) continue;
+                    var parsed = parseSnapshot(snapshot);
+                    if (bestDate == null || date.isAfter(bestDate)) {
+                        best = parsed; bestDate = date;
+                    }
+                    break;
+                }
+            } catch (Exception e) { /* skip */ }
+        }
+        return best;
+    }
 
     public record SectorEntry(String name, double changePct, double rankPercentile, String leader) {}
 }
