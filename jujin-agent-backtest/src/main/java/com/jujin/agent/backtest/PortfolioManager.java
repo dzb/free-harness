@@ -80,12 +80,14 @@ public final class PortfolioManager {
                        Map<String, Double> fillPrices) {
         todayOrders.clear();
         todayFees = 0;
+        LOG.info("Portfolio: applying {} orders, nav=%.2f, cash=%.2f, positions={}"
+            .formatted(orders.size(), nav(), availableCash(), positions().size()));
 
         // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
             switch (o) {
-                case Exit  x -> applyExit(x, snapshot, config, fillPrices);
-                case Adjust a -> applyAdjust(a, snapshot, config, fillPrices);
+                case Exit  x -> { applyExit(x, snapshot, config, fillPrices); LOG.info("  EXIT {} reason={}", x.code(), x.reason()); }
+                case Adjust a -> { applyAdjust(a, snapshot, config, fillPrices); LOG.info("  ADJUST {} type={} ratio={}", a.code(), a.type(), a.deltaRatio()); }
                 default -> {}
             }
         }
@@ -105,6 +107,7 @@ public final class PortfolioManager {
                     pendingEnterCount = enterCount;
                     availableForEnters = pool * weight(e) / totalWeight * multiplier;
                     applyEnter(e, snapshot, config, fillPrices);
+                    LOG.info("  ENTER {} {}@%.2f mode={}".formatted(e.code(), e.name(), e.price(), e.mode()));
                 }
             }
             pendingEnterCount = 0;
