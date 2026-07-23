@@ -52,6 +52,11 @@ public final class BacktestEngine {
         LOG.info("Backtest starting: {}-{}, initialCapital={}, benchmark={}",
             config.startDate(), config.endDate(), config.initialCapital(), config.benchmarkCode());
 
+        // Dedicated backtest trading log
+        String sid = provider instanceof ScoringSignalProvider sp ? sp.definition().id() : "custom";
+        BacktestLogger.init(sid, config.startDate());
+        BacktestLogger.start(sid, config.startDate(), config.endDate(), config.initialCapital());
+
         var records = new ArrayList<DailyRecord>();
         double benchmarkNav = 1.0;
 
@@ -91,6 +96,9 @@ public final class BacktestEngine {
             if (!orders.isEmpty()) {
                 LOG.info("── 交易日 {}: 策略产生 {} 笔指令 (持仓{}只, 可用现金{}) ──",
                     d, orders.size(), portfolio.positionCount(), round2(portfolio.availableCash()));
+                for (var o : orders) {
+                    BacktestLogger.order(d, orderCode(o), orderAction(o), orderPrice(o), orderShares(o), orderReason(o));
+                }
             }
 
             // 保存待成交(次日开盘再执行)
@@ -114,6 +122,9 @@ public final class BacktestEngine {
                 LOG.info("  day {}: nav={}, bench={}, positions={}",
                     d, round4(portfolio.nav()), round4(benchmarkNav), portfolio.positionCount());
             }
+            if (tradeDays % 5 == 0) {
+                BacktestLogger.daily(d, portfolio.nav(), benchmarkNav, portfolio.positionCount(), portfolio.availableCash());
+            }
 
             d = d.plusDays(1);
         }
@@ -122,11 +133,48 @@ public final class BacktestEngine {
         LOG.info("Backtest done: {} tradeDays, return={}%, sharpe={}",
             tradeDays, round2(metrics.totalReturn() * 100), round2(metrics.sharpe()));
 
-        // 确定 strategyId
         String strategyId = provider instanceof ScoringSignalProvider sp
             ? sp.definition().id() : "unknown";
 
+        BacktestLogger.end(strategyId, metrics.totalReturn(), metrics.sharpe(), metrics.maxDrawdown(), metrics.totalTrades());
+
         return new BacktestResult(config, strategyId, records, metrics);
+    }
+
+    // ── Order field helpers for logging ─────────────────────
+
+    private static String orderCode(Order o) {
+        return switch (o) {
+            case Order.Enter e -> e.code();
+            case Order.Exit x -> x.code();
+            case Order.Adjust a -> a.code();
+        };
+    }
+    private static String orderAction(Order o) {
+        return switch (o) {
+            case Order.Enter e -> "ENTER(" + e.mode() + ")";
+            case Order.Exit x -> "EXIT(" + x.reason() + ")";
+            case Order.Adjust a -> "ADJUST(" + a.type() + ")";
+        };
+    }
+    private static double orderPrice(Order o) {
+        return switch (o) {
+            case Order.Enter e -> e.price();
+            default -> 0;
+        };
+    }
+    private static int orderShares(Order o) {
+        return switch (o) {
+            case Order.Enter e -> (int) e.shares();
+            default -> 0;
+        };
+    }
+    private static String orderReason(Order o) {
+        return switch (o) {
+            case Order.Enter e -> e.reason() != null ? e.reason() : "";
+            case Order.Exit x -> x.detail();
+            case Order.Adjust a -> a.reason();
+        };
     }
 
     // ═══════════════════════════════════════════════════════════════
