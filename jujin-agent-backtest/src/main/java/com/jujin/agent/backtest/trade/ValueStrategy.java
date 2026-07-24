@@ -178,7 +178,7 @@ public final class ValueStrategy implements TradingStrategy {
                             s.valueScore(), snapshot.timingScore());
                     }
 
-                    orders.add(new Order.Enter(s.code(), s.name(), entryMode, 0, price, entryReason));
+                    orders.add(new Order.Enter(s.code(), s.name(), entryMode, 0, price, entryReason, (int)s.valueScore()));
                     heldCodes.add(s.code());
                     slots--;
                 }

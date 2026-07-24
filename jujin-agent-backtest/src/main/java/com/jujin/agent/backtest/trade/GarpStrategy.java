@@ -101,7 +101,8 @@ public final class GarpStrategy implements TradingStrategy {
                         "月度升级: " + better.get().code()));
                     orders.add(new Order.Enter(better.get().code(), better.get().name(),
                         EntryMode.FULL, 0, snapshot.price(better.get().code()),
-                        "GARP升级 " + Math.round(better.get().garpScore())));
+                        "GARP升级 " + Math.round(better.get().garpScore()),
+                        (int)Math.round(better.get().garpScore())));
                     heldCodes.remove(pos.code());
                     heldCodes.add(better.get().code());
                 }
@@ -125,7 +126,7 @@ public final class GarpStrategy implements TradingStrategy {
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
             orders.add(new Order.Enter(s.code(), s.name(), EntryMode.FULL, 0, price,
-                String.format("GARP%.0f", s.garpScore())));
+                String.format("GARP%.0f", s.garpScore()), (int)s.garpScore()));
             slots--;
         }
 
