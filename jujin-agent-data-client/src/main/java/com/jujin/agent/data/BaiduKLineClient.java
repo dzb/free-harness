@@ -47,7 +47,7 @@ public final class BaiduKLineClient {
             + "&code=" + code;
         var req = HttpRequest.newBuilder()
             .uri(URI.create(URL + "?" + qs))
-            .timeout(Duration.ofSeconds(10))
+            .timeout(Duration.ofSeconds(5))
             .header("Accept", "application/vnd.finance-web.v1+json")
             .header("Referer", "https://gushitong.baidu.com/")
             .GET().build();
