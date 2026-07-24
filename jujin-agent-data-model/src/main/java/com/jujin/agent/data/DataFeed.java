@@ -147,7 +147,7 @@ public final class DataFeed {
                 }));
             }
             for (var f : futures) {
-                try { allItems.addAll(f.get(30, TimeUnit.SECONDS)); }
+                try { allItems.addAll(f.get(5, TimeUnit.SECONDS)); }
                 catch (Exception e) { /* handled per-adapter above */ }
             }
         }
