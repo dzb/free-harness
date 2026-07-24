@@ -8,10 +8,14 @@ public sealed interface Order {
 
     /** 入场订单。 */
     record Enter(String code, String name, EntryMode mode, double shares,
-                 double price, String reason) implements Order {
+                 double price, String reason, int score) implements Order {
         /** 按 mode 比例和 totalCash 计算 shares */
         public static Enter create(String code, String name, EntryMode mode,
                                     double totalCash, double price, String reason) {
+            return create(code, name, mode, totalCash, price, reason, 50);
+        }
+        public static Enter create(String code, String name, EntryMode mode,
+                                    double totalCash, double price, String reason, int score) {
             if (price <= 0) return null;
             double ratio = switch (mode) {
                 case FULL    -> 1.0;
@@ -21,7 +25,7 @@ public sealed interface Order {
             };
             double invest = totalCash * ratio;
             double shares = invest / price;
-            return new Enter(code, name, mode, shares, price, reason);
+            return new Enter(code, name, mode, shares, price, reason, score);
         }
     }
 

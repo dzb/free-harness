@@ -5,9 +5,15 @@ import com.jujin.agent.backtest.trade.Order.Enter;
 import com.jujin.agent.backtest.trade.Order.Exit;
 import com.jujin.agent.backtest.trade.Order.Adjust;
 import com.jujin.agent.backtest.trade.AdjustType;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -33,6 +39,51 @@ public final class PortfolioManager {
     private transient int pendingEnterCount;
     /** 处理完退出/调仓后、买入前的可用现金 — 等额分配基数。 */
     private transient double availableForEnters;
+
+    /** 半凯利表: scoreBucket → kelly_fraction，加载自 kelly.json。 */
+    private static final Map<Integer, Double> KELLY = loadKelly();
+
+    @SuppressWarnings("unchecked")
+    private static Map<Integer, Double> loadKelly() {
+        try {
+            var path = Path.of(System.getProperty("user.home"),
+                ".freeway-agent", "store", "calibration", "kelly.json");
+            if (Files.exists(path)) {
+                var root = JsonUtils.parseObject(Files.readString(path));
+                var table = root.getObject("tables").getObject("20");
+                if (table != null) {
+                    var buckets = table.getArray("buckets");
+                    var map = new LinkedHashMap<Integer, Double>();
+                    for (int i = 0; i < buckets.size(); i++) {
+                        var o = buckets.getObject(i);
+                        var sb = o.getInt("scoreBucket");
+                        var kl = o.getDouble("kelly");
+                        if (sb != null && kl != null) {
+                            map.put(sb, kl);
+                        }
+                    }
+                    if (!map.isEmpty()) {
+                        LOG.info("Kelly table loaded: {} buckets", map.size());
+                        return Collections.unmodifiableMap(map);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG.warn("Failed to load kelly.json: {}", e.getMessage());
+        }
+        return Map.of();
+    }
+
+    /** 半凯利: kelly × 0.5，按 score 向下取最近分桶。找不到则返回 -1。 */
+    private static double halfKellyFactor(int score) {
+        if (KELLY.isEmpty()) return -1;
+        int best = -1;
+        for (int bucket : KELLY.keySet()) {
+            if (bucket <= score && bucket > best) best = bucket;
+        }
+        Double k = best >= 0 ? KELLY.get(best) : null;
+        return k != null ? k * 0.5 : -1;
+    }
 
     /** 等额分配: 按 enterCount 等分现金，每只最高限额由 singleMaxPct 控制。 */
     static final boolean EQUAL_WEIGHT_ENABLED = true;
@@ -193,8 +244,14 @@ public final class PortfolioManager {
         return 1.0;
     }
 
-    /** EntryMode → 资金分配权重：FULL=1.0, HALF=0.5, QUARTER=0.25, SCALING=0.5。 */
+    /**
+     * EntryMode → 资金分配权重。
+     * <p>优先使用半凯利（按 score 查 kelly.json × 0.5），
+     * 若无凯利表则回退到旧的硬编码权重：FULL=1.0, HALF=0.5, QUARTER=0.25, SCALING=0.5。
+     */
     private static double weight(Order.Enter e) {
+        double hk = halfKellyFactor(e.score());
+        if (hk > 0) return hk;
         return switch (e.mode()) {
             case FULL    -> 1.0;
             case HALF    -> 0.5;

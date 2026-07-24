@@ -182,7 +182,7 @@ public final class MomentumStrategy implements TradingStrategy {
                     : s.momentumScore() >= 70 ? EntryMode.HALF
                     : EntryMode.QUARTER;
                 orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
-                    String.format("动量%.0f", s.momentumScore())));
+                    String.format("动量%.0f", s.momentumScore()), (int)s.momentumScore()));
                 entryMomentum.put(s.code(), s.momentumScore());
                 heldCodes.add(s.code());
                 slots--;
@@ -203,7 +203,8 @@ public final class MomentumStrategy implements TradingStrategy {
         EntryMode mode = adjustedScore >= 80 ? EntryMode.FULL
             : adjustedScore >= 65 ? EntryMode.HALF : EntryMode.QUARTER;
         orders.add(new Order.Enter(s.code(), s.name(), mode, 0, price,
-            String.format("动量%.0f 择时%.0f", s.momentumScore(), snapshot.timingScore())));
+            String.format("动量%.0f 择时%.0f", s.momentumScore(), snapshot.timingScore()),
+            (int)adjustedScore));
         entryMomentum.put(s.code(), s.momentumScore());
         return true;
     }
