@@ -2,13 +2,27 @@ package com.jujin.agent.scheduler;
 
 import com.jujin.agent.analyst.AnalyseGraph;
 import com.jujin.agent.analyst.DiagnosisStoreV2;
+import com.jujin.agent.backtest.BacktestEngine;
+import com.jujin.agent.backtest.BacktestConfig;
+import com.jujin.agent.backtest.BacktestSerializer;
+import com.jujin.agent.backtest.KlineMarketDataAccess;
+import com.jujin.agent.backtest.PortfolioManager;
+import com.jujin.agent.backtest.ScoringSignalProvider;
+import com.jujin.agent.backtest.StrategyParams;
+import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.data.FundamentalsRefreshService;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.SectorDerivedService;
 import com.jujin.agent.data.WatchlistStore;
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.strategy.BatchDiagnosisService;
+import com.jujin.agent.strategy.FactorEngine;
+import com.jujin.agent.strategy.SectorHeatService;
+import com.jujin.agent.data.SectorRSService;
+import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -259,6 +273,43 @@ public final class SchedulerModule implements ModuleEx {
 
     // ── state persistence ─────────────────────────────────
 
+    /** 运行 MOMENTUM 全量回测（2025-01-01 → 2026-07-24）。 */
+    static void runBacktest(Container c) {
+        LOG.info("Scheduler backtest starting: 2025-01-01 → 2026-07-24");
+        var engine = c.get(BacktestEngine.class);
+        var marketData = c.get(KlineMarketDataAccess.class);
+        var serializer = c.get(BacktestSerializer.class);
+        var stockInfoIndex = c.get(StockInfoIndex.class);
+        var factorEngine = c.get(FactorEngine.class);
+        var klineStore = c.get(KlineStore.class);
+        var finDataStore = c.get(FinDataStore.class);
+        var sectorHeatService = c.get(SectorHeatService.class);
+        var sectorRSService = c.get(SectorRSService.class);
+
+        var tradingStrategy = new MomentumStrategy(
+            StrategyParams.momentum().trade(),
+            StrategyParams.momentum().timing());
+        var config = new BacktestConfig(
+            java.time.LocalDate.of(2025, 1, 1),
+            java.time.LocalDate.of(2026, 7, 24),
+            1_000_000,
+            BacktestConfig.DEFAULT_STAMP_TAX,
+            BacktestConfig.DEFAULT_COMMISSION,
+            BacktestConfig.DEFAULT_SLIPPAGE,
+            "000905.SH");
+        var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
+            factorEngine, klineStore, finDataStore, sectorHeatService);
+        var portfolio = new PortfolioManager(config.initialCapital(),
+            StrategyParams.defaultsFor("momentum").trade().singleMaxPct() / 100.0,
+            StrategyParams.defaultsFor("momentum").trade().cashBufferPct() / 100.0,
+            false);
+        var result = engine.run(config, provider, marketData, portfolio);
+        serializer.persist(result);
+        var m = result.metrics();
+        LOG.info("Scheduler backtest done: return={:.2f}% sharpe={:.2f} drawdown={:.2f}% trades={}",
+            m.totalReturn() * 100, m.sharpe(), m.maxDrawdown() * 100, m.totalTrades());
+    }
+
     static void runTask(String name) {
         var c = container;
         if (c == null) throw new IllegalStateException("container not ready");
@@ -269,6 +320,7 @@ public final class SchedulerModule implements ModuleEx {
             case "auto_reflect" -> reflect(c);
             case "pre_market"   -> preMarket(c);
             case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); }
+            case "run_backtest" -> runBacktest(c);
             default -> throw new IllegalArgumentException("Unknown task: " + name);
         }
     }

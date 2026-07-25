@@ -18,9 +18,14 @@ import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+
+import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -51,6 +56,10 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 评分缓存 — 避免每个交易日都重新评分全量 5000+ 股票 */
     private LocalDate scoreCacheDate;
     private List<StockScore> scoreCache;
+
+    /** 持久化分数缓存目录 — 按(策略,日期)分片, JSONL格式 */
+    private static final Path SCORE_CACHE_DIR = Path.of(
+        System.getProperty("user.home"), ".freeway-agent", "outputs", "score-cache");
 
     public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
                                   FactorEngine factorEngine,
@@ -110,8 +119,26 @@ public final class ScoringSignalProvider implements SignalProvider {
     // ═══════════════════════════════════════════════════════════════
 
     private List<StockScore> computeScoresAsOf(LocalDate asOf) {
-        var codes = stockInfoIndex.allCnCodes();
+        // 1. 持久化缓存: 按(strategy, date)分片, 旧日期永久有效
         var def = strategy.definition();
+        Path cacheFile = SCORE_CACHE_DIR.resolve(def.id() + "_" + asOf + ".jsonl");
+        if (Files.exists(cacheFile)) {
+            var cached = loadScoreCache(cacheFile);
+            if (!cached.isEmpty()) {
+                LOG.debug("Score cache hit: {} stocks for {}@{}", cached.size(), def.id(), asOf);
+                if (LOG.isInfoEnabled() && !cached.isEmpty()) {
+                    String top = cached.subList(0, Math.min(10, cached.size())).stream()
+                        .map(s -> String.format("%s(%s)=%.1f", s.code(), s.name(),
+                            s.compositeFor(def.id())))
+                        .collect(Collectors.joining(", "));
+                    LOG.info("选股@{} 策略[{}] 缓存命中 {}只, Top10: {}", asOf, def.id(), cached.size(), top);
+                }
+                return cached;
+            }
+        }
+
+        // 2. 缓存不存在 — 从 FactorEngine 实时计算
+        var codes = stockInfoIndex.allCnCodes();
         var scored = new ArrayList<Map.Entry<StockScore, Double>>();
 
         // 单轮评分缓存: 避免门禁+FactorEngine重复查询同一份H2基本面
@@ -186,7 +213,50 @@ public final class ScoringSignalProvider implements SignalProvider {
                 asOf, def.id(), scored.size(), top);
         }
 
-        return scored.stream().map(Map.Entry::getKey).toList();
+        var result = scored.stream().map(Map.Entry::getKey).toList();
+
+        // 3. 写入持久化缓存 — 旧日期永不变化, 后续回测直接复用
+        saveScoreCache(cacheFile, result);
+
+        return result;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 分数缓存 I/O
+    // ═══════════════════════════════════════════════════════════════
+
+    private static List<StockScore> loadScoreCache(Path file) {
+        try {
+            var scores = new ArrayList<StockScore>();
+            for (String line : Files.readAllLines(file)) {
+                if (line.isBlank()) continue;
+                var o = JsonUtils.parseObject(line);
+                if (o == null) continue;
+                scores.add(new StockScore(
+                    o.getString("code"), o.getString("name"), o.getString("industry"),
+                    dbl(o, "techScore"), dbl(o, "fundamentalScore"),
+                    dbl(o, "sentimentScore"), dbl(o, "flowScore"),
+                    dbl(o, "valueScore"), dbl(o, "momentumScore"), dbl(o, "garpScore"),
+                    dbl(o, "valuationScore"), dbl(o, "roadmapStage")));
+            }
+            return scores;
+        } catch (IOException e) {
+            LOG.warn("Failed to load score cache {}: {}", file, e.getMessage());
+            return List.of();
+        }
+    }
+
+    private static void saveScoreCache(Path file, List<StockScore> scores) {
+        try {
+            Files.createDirectories(file.getParent());
+            var sb = new StringBuilder();
+            for (var s : scores) {
+                sb.append(JsonUtils.stringify(s.toJson())).append('\n');
+            }
+            Files.writeString(file, sb.toString());
+        } catch (IOException e) {
+            LOG.warn("Failed to save score cache {}: {}", file, e.getMessage());
+        }
     }
 
     /**
