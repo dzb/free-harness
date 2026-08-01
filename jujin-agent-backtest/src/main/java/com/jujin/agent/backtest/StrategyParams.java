@@ -142,28 +142,29 @@ public record StrategyParams(
         // —— 动量特色 ——
         double  kellyFilter,          // 凯利过滤(正期望才进)
         double  sectorBoostMin, double sectorBoostMax, // 板块热度补正区间
-        int     weakCutCount          // 去弱留强:每轮砍掉最弱的几只
+        int     weakCutCount,         // 去弱留强:每轮砍掉最弱的几只
+        double  trailingDrawdown      // 盈利持仓峰值回撤阈值(双确认出场)
     ) {
         public static TradeParams momentum() {
             return new TradeParams("momentum", 10, 5, 100, 0, 0.5, 0.5, 3, false, false,
                 false, 0.10, 0.25, 35, 999, 40,
                 -0.10, 65, 0.5, 0, 0, 58,
                 0, 0, 30, 15,
-                0.05, -3, 5, 1);
+                0.05, -3, 5, 1, 0.15);
         }
         public static TradeParams value() {
             return new TradeParams("value", 10, 5, 20, 15, 0.5, 0.5, 20, false, false,
                 true, 0, 0.50, 0, 0, 40,
                 -0.10, 65, 0.5, 55, 40, 0,
                 0, 0, 30, 15,
-                0, 0, 0, 0);
+                0, 0, 0, 0, 0);
         }
         public static TradeParams garp() {
             return new TradeParams("garp", 10, 5, 15, 5, 0.6, 0.5, 15, false, false,
                 true, 0, 0.30, 0, 0, 35,
                 0, 0, 0, 0, 0, 35,
                 45, 150, 45, 20,
-                0, 0, 0, 0);
+                0, 0, 0, 0, 0);
         }
     }
 

@@ -26,14 +26,12 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 可组合的出场规则。 */
     private final List<ExitRule> exitRules;
 
-    /** 记录入场时的动量分, 用于趋势衰减出场判断。 */
-    private final Map<String, Double> entryMomentum = new HashMap<>();
-
     public MomentumStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
         this.tp = tradeParams;
         this.timing = timingPolicy;
         this.exitRules = List.of(
-            new ExitRule.SignalReversal(tp.signalFloor(), StockScore::momentumScore));
+            new ExitRule.SignalReversal(tp.signalFloor(), StockScore::momentumScore),
+            new ExitRule.TrailingStop(tp.trailingDrawdown(), tp.signalFloor(), StockScore::momentumScore));
     }
 
     public MomentumStrategy() {
@@ -89,14 +87,6 @@ public final class MomentumStrategy implements TradingStrategy {
                     var exit = rule.check(pos, score, snapshot, date);
                     if (exit.isPresent()) { orders.add(exit.get()); break; }
                 }
-                // 趋势衰减（动量特有，依赖 entryMomentum 状态）
-                if (!exitedCodes(orders).contains(pos.code()) && score.isPresent()) {
-                    double entry = entryMomentum.getOrDefault(pos.code(), 0.0);
-                    if (entry > 0 && entry - score.get().momentumScore() > 25) {
-                        orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                            String.format("趋势衰减 入场%.0f→当前%.0f", entry, score.get().momentumScore())));
-                    }
-                }
             }
         }
 
@@ -115,7 +105,6 @@ public final class MomentumStrategy implements TradingStrategy {
                 double intendedCash = price * 100;
                 orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price,
                     String.format("动量%.0f", s.momentumScore()), (int)s.momentumScore()));
-                entryMomentum.put(s.code(), s.momentumScore());
                 heldCodes.add(s.code());
                 slots--;
             }

@@ -2,6 +2,7 @@ package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.*;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
 import org.junit.jupiter.api.Test;
 
@@ -165,6 +166,22 @@ class PortfolioManagerTest {
         pm.revalue(crash);
         pm.apply(List.of(), crash, config, Map.of("000001", 90.0));
         assertEquals(0, pm.positionCount(), "重仓回撤25%应清仓");
+    }
+
+    @Test void testTrailingStopRequiresScoreConfirmation() {
+        var rule = new ExitRule.TrailingStop(0.15, 35, StockScore::momentumScore);
+        var pos = new Position("000001", "测试", "momentum", 100, 10.0,
+            T0, T0.plusDays(1), 12.0); // 峰值 12
+        var ddSnap = dummySnapshot(T0.plusDays(2), "000001", 10.2); // 回撤 15%
+        var strong = new StockScore("000001", "测试", "", 0, 0, 0, 0, 0, 60, 0, 0, 0);
+        assertTrue(rule.check(pos, Optional.of(strong), ddSnap, T0.plusDays(2)).isEmpty(),
+            "回撤15%但动量分强不应出场");
+        var weak = new StockScore("000001", "测试", "", 0, 0, 0, 0, 0, 30, 0, 0, 0);
+        assertTrue(rule.check(pos, Optional.of(weak), ddSnap, T0.plusDays(2)).isPresent(),
+            "回撤15%且动量分跌破应出场");
+        var smallDd = dummySnapshot(T0.plusDays(2), "000001", 11.1); // 回撤 7.5%
+        assertTrue(rule.check(pos, Optional.of(weak), smallDd, T0.plusDays(2)).isEmpty(),
+            "回撤不足15%即使动量弱也不出场");
     }
 
     @Test void testExitWithProfitTracking() {
