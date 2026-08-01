@@ -292,18 +292,14 @@ public final class SchedulerModule implements ModuleEx {
         var config = new BacktestConfig(
             java.time.LocalDate.of(2025, 1, 1),
             java.time.LocalDate.of(2026, 7, 24),
-            1_000_000,
-            BacktestConfig.DEFAULT_STAMP_TAX,
-            BacktestConfig.DEFAULT_COMMISSION,
-            BacktestConfig.DEFAULT_SLIPPAGE,
-            "000905.SH");
+            1_000_000, "000905.SH", 0);
         var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
             factorEngine, klineStore, finDataStore, sectorHeatService);
         var portfolio = new PortfolioManager(config.initialCapital(),
             StrategyParams.defaultsFor("momentum").trade().singleMaxPct() / 100.0,
             StrategyParams.defaultsFor("momentum").trade().cashBufferPct() / 100.0,
             false);
-        var result = engine.run(config, provider, marketData, portfolio);
+        var result = engine.runPipelined(config, provider, marketData, portfolio, null);
         serializer.persist(result);
         var m = result.metrics();
         LOG.info("Scheduler backtest done: return={:.2f}% sharpe={:.2f} drawdown={:.2f}% trades={}",

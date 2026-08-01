@@ -14,6 +14,7 @@ import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.SectorCollector;
+import com.jujin.agent.data.fin.SinaFundamentalsAdapter;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
 import com.jujin.agent.data.screener.StockScreener;
@@ -100,7 +101,7 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorRSService.class).to(SectorRSService.class);
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
-        b.bind(InfowayClient.class).to(InfowayClient.class);
+        b.bind(SinaFinancialClient.class).to(SinaFinancialClient.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
         b.bind(WebhookClient.class).to(WebhookClient.class);
 
@@ -123,11 +124,10 @@ public final class DataModule implements ModuleEx {
         a.add(EastMoneyFundamentalsAdapter.class);
         a.add(FundFlowAdapter.class);
         a.add(VolumePriceFundFlowAdapter.class);  // 降级: K线价量推导（东财 push2 不可用时兜底）
+        a.add(ConceptBlocksAdapter.class);    // 东财概念板块归属（替代已废 Fuyao）
         a.add(SignalDataAdapter.class);
         a.add(CninfoAnnouncementAdapter.class);
-        a.add(InfowayFundamentalsAdapter.class);
-        a.add(InfowayMarketSentimentAdapter.class);
-        a.add(FuyaoDataAdapter.class);
+        a.add(FuyaoDataAdapter.class);         // @Deprecated 已 404，保留兼容
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)
@@ -215,12 +215,11 @@ public final class DataModule implements ModuleEx {
             }
         }).after("app.events");
 
-        // Infoway enrichment — fills missing ROE/margins after warmup
-        b.bind(InfowayDataEnricher.class).to(InfowayDataEnricher.class);
-        b.contribute(RuntimeHook.class).add("data.infoway-enrich", new RuntimeHook() {
+        // Sina enrichment — fills missing ROE/margins after warmup
+        b.contribute(RuntimeHook.class).add("data.sina-enrich", new RuntimeHook() {
             @Override public void start(Container c) {
-                Thread.ofVirtual().name("infoway-enrich").start(() ->
-                    c.get(InfowayDataEnricher.class).enrich());
+                Thread.ofVirtual().name("sina-enrich").start(() ->
+                    c.get(SinaFundamentalsAdapter.class).patchIfNeeded("000001")); // 验证连接
             }
         }).after("data.warmup");
 

@@ -1,10 +1,12 @@
-package com.jujin.agent.backtest;
+package com.jujin.agent.data;
 
+import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.db.KlineStore;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 选股宇宙过滤器 — 剔除 ST/*ST/退市/次新/停牌, 回测与实盘共用。
@@ -16,7 +18,6 @@ public final class UniverseFilter {
 
     private UniverseFilter() {}
 
-    /** 快速判断: 股票名称是否 ST/*ST/退市（纯名称, 无 KlineStore 开销）。 */
     public static boolean isStStock(String name) {
         if (name == null || name.isBlank()) return true;
         String u = name.toUpperCase().strip();
@@ -25,7 +26,6 @@ public final class UniverseFilter {
             || u.startsWith("NST") || u.contains("退");
     }
 
-    /** 股票是否可交易: 非ST、上市≥60天、未长期停牌。 */
     public static boolean isTradeable(String code, String name, LocalDate asOf,
                                        StockInfoIndex index, KlineStore store) {
         if (name == null || name.isBlank()) return false;
@@ -33,12 +33,24 @@ public final class UniverseFilter {
         for (String p : ST_PREFIXES) {
             if (upper.startsWith(p)) return false;
         }
-        // 上市天数检查
         int tradingDays = countTradingDays(code, asOf, store);
         return tradingDays >= MIN_TRADING_DAYS;
     }
 
-    /** 流动性门槛: 近20日均成交额 > 1000万 (回测可买,实盘进得去)。 */
+    public static boolean isLiquid(String code, LocalDate asOf, List<KLineBar> preloadedBars) {
+        if (preloadedBars == null || preloadedBars.size() < 20) return false;
+        double sum = 0; int n = 0;
+        for (int i = Math.max(0, preloadedBars.size() - 20); i < preloadedBars.size(); i++) {
+            var b = preloadedBars.get(i);
+            if (b.date().isAfter(asOf)) break;
+            double amount = b.amount() != null && b.amount().doubleValue() > 0
+                ? b.amount().doubleValue()
+                : b.close().doubleValue() * b.volume();
+            if (amount > 0) { sum += amount; n++; }
+        }
+        return n >= 10 && sum / n > 10_000_000;
+    }
+
     public static boolean isLiquid(String code, LocalDate asOf, KlineStore store) {
         try {
             var bars = store.query(code, Market.CN, KlineStore.Period.DAILY,
@@ -53,7 +65,7 @@ public final class UniverseFilter {
                     : b.close().doubleValue() * b.volume();
                 if (amount > 0) { sum += amount; n++; }
             }
-            return n >= 10 && sum / n > 10_000_000; // 日均 >1000万
+            return n >= 10 && sum / n > 10_000_000;
         } catch (Exception e) { return false; }
     }
 

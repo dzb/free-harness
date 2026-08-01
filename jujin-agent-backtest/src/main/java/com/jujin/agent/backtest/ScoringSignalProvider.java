@@ -6,9 +6,12 @@ import com.jujin.agent.strategy.StockFactors;
 import com.jujin.agent.strategy.Factor;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.BatchFactorPipeline;
+import com.jujin.agent.strategy.GateService;
 import com.jujin.agent.strategy.CounterStrikeDetector;
 import com.jujin.agent.strategy.VolumeProfileEngine;
 import com.jujin.agent.strategy.VolumePriceClassifier;
+import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.backtest.trade.TradingStrategy;
 import com.jujin.agent.data.KLineBar;
@@ -17,6 +20,7 @@ import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.UniverseFilter;
 import com.jujin.agent.data.db.KlineStore;
 
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -50,8 +54,17 @@ public final class ScoringSignalProvider implements SignalProvider {
     private final FinDataStore finDataStore;
     private final SectorHeatService sectorHeatService;
 
-    /** 评分刷新间隔（交易日），可配置。动量 5天/价值 20天/GARP 10天 */
+    /** 批量因子管道 — 非空时启用批量 I/O 模式替代逐股票循环。 */
+    private final BatchFactorPipeline batchPipeline;
+
+    /** 评分刷新间隔（交易日），可配置。动量 10天/价值 20天/GARP 10天 */
     private int scoreRefreshInterval = 5;
+
+    /** 基本面出版延迟（天），取自 StrategyParams.FactorParams.publishLagDays。 */
+    private final int publishLagDays;
+
+    /** 权重校准覆盖 — 非空时用 override.composite() 排序而非 def.score()。 */
+    private StrategyDef.Override rankingOverride;
 
     /** 评分缓存 — 避免每个交易日都重新评分全量 5000+ 股票 */
     private LocalDate scoreCacheDate;
@@ -66,12 +79,30 @@ public final class ScoringSignalProvider implements SignalProvider {
                                   KlineStore klineStore,
                                   FinDataStore finDataStore,
                                   SectorHeatService sectorHeatService) {
+        this(strategy, stockInfoIndex, factorEngine, klineStore, finDataStore, sectorHeatService, null);
+    }
+
+    /** 全参构造，含批量管道。 */
+    public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
+                                  FactorEngine factorEngine,
+                                  KlineStore klineStore,
+                                  FinDataStore finDataStore,
+                                  SectorHeatService sectorHeatService,
+                                  BatchFactorPipeline batchPipeline) {
         this.strategy = strategy;
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.sectorHeatService = sectorHeatService;
+        this.batchPipeline = batchPipeline;
+        // 从策略参数中自动读取评分刷新间隔
+        var sid = strategy.definition().id();
+        this.scoreRefreshInterval = StrategyParams.defaultsFor(sid).factor().scoreRefreshInterval();
+        this.publishLagDays = StrategyParams.defaultsFor(sid).factor().publishLagDays();
+        // 校准闭环：存在已保存的校准权重时自动生效（composite 排序）
+        StrategyWeights.load(sid).ifPresent(cal ->
+            this.rankingOverride = new StrategyDef.Override(strategy.definition(), cal.weights()));
     }
 
     public ScoringSignalProvider withRefreshInterval(int days) {
@@ -79,10 +110,18 @@ public final class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+    /** 设置权重校准覆盖 — 使排序使用被覆写的 composite 分。 */
+    public ScoringSignalProvider withRankingOverride(StrategyDef.Override override) {
+        this.rankingOverride = override;
+        return this;
+    }
+
     /** 创建新实例同时继承数据依赖 — 供回测引擎多日期复用。 */
     public ScoringSignalProvider freshCopy() {
-        return new ScoringSignalProvider(strategy, stockInfoIndex,
-            factorEngine, klineStore, finDataStore, sectorHeatService);
+        var copy = new ScoringSignalProvider(strategy, stockInfoIndex,
+            factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline);
+        if (rankingOverride != null) copy.rankingOverride = this.rankingOverride;
+        return copy;
     }
 
     /** 返回关联的策略定义。 */
@@ -119,7 +158,22 @@ public final class ScoringSignalProvider implements SignalProvider {
     // ═══════════════════════════════════════════════════════════════
 
     private List<StockScore> computeScoresAsOf(LocalDate asOf) {
-        // 1. 持久化缓存: 按(strategy, date)分片, 旧日期永久有效
+        // 1. 批量管道快速路径（如果可用）
+        if (batchPipeline != null) {
+            var scored = batchPipeline.computeAsOf(asOf, strategy.definition(), publishLagDays);
+            if (scored.size() > 100) { // 至少 100 个有效结果才信任
+                LOG.info("BatchFactor: {} stocks scored via batch pipeline", scored.size());
+                var result = scored.stream().map(Map.Entry::getKey).toList();
+                // 持久化到磁盘缓存
+                var def = strategy.definition();
+                Path cacheFile = SCORE_CACHE_DIR.resolve(def.id() + "_" + asOf + ".jsonl");
+                saveScoreCache(cacheFile, result);
+                return result;
+            }
+            LOG.debug("BatchFactor: only {} results, falling back to sequential", scored.size());
+        }
+
+        // 2. 持久化缓存: 按(strategy, date)分片, 旧日期永久有效
         var def = strategy.definition();
         Path cacheFile = SCORE_CACHE_DIR.resolve(def.id() + "_" + asOf + ".jsonl");
         if (Files.exists(cacheFile)) {
@@ -156,14 +210,14 @@ public final class ScoringSignalProvider implements SignalProvider {
 
                 // 预取基本面(全策略共用,门禁+因子计算各取所需)
                 List<String> fundLines = fundCache.computeIfAbsent(code,
-                    k -> finDataStore.queryHistory(k, asOf, 90, 16));
+                    k -> finDataStore.queryHistory(k, asOf, publishLagDays, 16));
 
                 // 价值型门禁
                 if (def == StrategyDef.VALUE) {
-                    if (!qualityGateOk(fundLines)) { gateFail++; continue; }
-                    if (!scaleGateOk(fundLines)) { gateFail++; continue; }
+                    if (!GateService.valueQualityPass(fundLines)) { gateFail++; continue; }
+                    if (!GateService.valueScalePass(fundLines)) { gateFail++; continue; }
                 }
-                if (def == StrategyDef.MOMENTUM && !momentumGateOk(fundLines)) { gateFail++; continue; }
+                if (def == StrategyDef.MOMENTUM && !GateService.momentumQualityPass(fundLines)) { gateFail++; continue; }
 
                 StockFactors factors = factorEngine.compute(identity, asOf, fundLines);
 
@@ -177,21 +231,14 @@ public final class ScoringSignalProvider implements SignalProvider {
 
                 double custom = def.score(factors);
 
-                double tech = factors.get(Factor.MOMENTUM);
-                double fund = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
-                    Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
-                double sent = factors.get(Factor.SENTIMENT);
-                double flow = factors.get(Factor.FLOW);
+                var ss = StockScore.fromFactors(code, identity.name(), industryOf(identity), factors);
 
-                double vs = StrategyDef.VALUE.score(factors);
-                double ms = StrategyDef.MOMENTUM.score(factors);
-                double gs = StrategyDef.GARP.score(factors);
-                double valScore = cheapness(factors);
-
-                double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
-                var ss = new StockScore(code, identity.name(),
-                    "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap);
-                scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
+                // 校准模式：用 override 的 composite 分排序（无覆盖时用因子综合分）
+                double rankScore = rankingOverride != null
+                    ? rankingOverride.composite(ss.techScore(), ss.fundamentalScore(),
+                        ss.sentimentScore(), ss.flowScore())
+                    : custom;
+                scored.add(new AbstractMap.SimpleEntry<>(ss, rankScore));
             } catch (Exception e) { /* skip */ }
         }
 
@@ -259,127 +306,6 @@ public final class ScoringSignalProvider implements SignalProvider {
         }
     }
 
-    /**
-     * 基本面质量闸门 — 六维交叉验证, 三层拦截:
-     *   1. ROE 为负 / 连续负 → 不赚钱, 排除
-     *   2. 利润崩塌 (YoY -30%×2) → 在变烂, 排除
-     *   3. 现金质量 < 0.3 → 利润无现金支撑, 排除
-     *   4. 杠杆 > 10 倍 → 高杠杆赌博, 排除
-     */
-    private boolean qualityGateOk(List<String> lines) {
-        if (lines.size() < 2) return true;
-        try {
-            record Q(LocalDate d, double profit, double roe,
-                     double opcf, double eps, double ta, double te) {}
-            var quarters = new ArrayList<Q>();
-            for (String line : lines) {
-                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
-                String ds = o.getString("reportDate");
-                if (ds == null) continue;
-                quarters.add(new Q(
-                    LocalDate.parse(ds.substring(0, 10)),
-                    dbl(o, "netProfit"), dbl(o, "roe"),
-                    dbl(o, "opCashFlowPerShare"), dbl(o, "eps"),
-                    dbl(o, "totalAssets"), dbl(o, "totalEquity")
-                ));
-            }
-            if (quarters.size() < 2) return true;
-            quarters.sort((a, b) -> a.d.compareTo(b.d));
-            var latest = quarters.get(quarters.size() - 1);
-
-            // 1. ROE 最近一期为负 → 拒绝
-            if (latest.roe <= 0) return false;
-
-            // 2. ROE 连续两期为负 → 拒绝
-            int negStreak = 0;
-            for (int i = quarters.size() - 1; i >= 0; i--) {
-                if (quarters.get(i).roe <= 0) negStreak++; else break;
-            }
-            if (negStreak >= 2) return false;
-
-            // 3. 净利润 YoY 同比跌幅 >30%×2 → 拒绝
-            int bigDeclines = 0;
-            for (int i = quarters.size() - 1; i >= 0; i--) {
-                var cur = quarters.get(i);
-                int mmdd = cur.d.getMonthValue() * 100 + cur.d.getDayOfMonth();
-                for (int j = i - 1; j >= 0; j--) {
-                    var prev = quarters.get(j);
-                    if (prev.d.getMonthValue() * 100 + prev.d.getDayOfMonth() == mmdd && prev.profit > 0) {
-                        if ((cur.profit - prev.profit) / prev.profit < -0.30) bigDeclines++;
-                        break;
-                    }
-                }
-            }
-            if (bigDeclines >= 2) return false;
-
-            // 4. 现金质量: opCFps/eps < 0.3 → 利润无现金支撑 (opcf=0 视为缺数据跳过)
-            if (latest.eps > 0 && latest.opcf != 0) {
-                if (latest.opcf / latest.eps < 0.3) return false;
-            }
-
-            // 5. 杠杆: totalAssets/totalEquity > 10 → 极高杠杆
-            if (latest.ta > 0 && latest.te > 0) {
-                if (latest.ta / latest.te > 10) return false;
-            }
-
-            return true;
-        } catch (Exception e) {
-            return true;
-        }
-    }
-
-    /**
-     * 动量策略轻量质量闸门 — 排除亏损股和高杠杆垃圾股，
-     * 但不做深度基本面审查(保持趋势跟随的敏捷性)。
-     */
-    private boolean momentumGateOk(List<String> lines) {
-        if (lines.size() < 1) return true;
-        try {
-            for (String line : lines.subList(0, Math.min(2, lines.size()))) {
-                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
-                if (o == null) continue;
-                Double roe = dbl(o, "roe");
-                Double debt = dbl(o, "debtRatio");
-                // ROE < -10% → 巨亏股,排除
-                if (roe != null && roe < -10) return false;
-                // 负债率 > 80% → 极高杠杆,排除
-                if (debt != null && debt > 80) return false;
-            }
-            return true;
-        } catch (Exception e) {
-            return true;
-        }
-    }
-
-    /**
-     * 价值策略规模闸门 — 需连续两年营收>50亿,防止一次性暴利小微盘混入。
-     * 无数据时不拦截(回退到因子层面由SCALE权重判断)。
-     */
-    private boolean scaleGateOk(List<String> lines) {
-        if (lines.size() < 2) return true;
-        try {
-            // 找最近两份年报的营收
-            var annualRevs = new ArrayList<Double>();
-            for (String line : lines) {
-                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
-                String ds = o.getString("reportDate");
-                if (ds == null) continue;
-                if (!ds.substring(5, 10).equals("12-31")) continue;
-                Double rev = dbl(o, "revenue");
-                if (rev != null && rev > 0) annualRevs.add(rev);
-            }
-            // 百亿营收是价值底仓底线
-            if (annualRevs.isEmpty()) return true;
-            // 仅1份年报时门槛提到200亿(防一次性暴利小微盘)
-            if (annualRevs.size() == 1) return annualRevs.get(0) >= 20_000_000_000.0;
-            // 多份年报:全部必须>100亿
-            for (double rev : annualRevs) {
-                if (rev < 10_000_000_000.0) return false;
-            }
-            return true;
-        } catch (Exception e) { return true; }
-    }
-
     private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
         Object v = o.get(k);
         if (v == null) return 0;
@@ -411,6 +337,11 @@ public final class ScoringSignalProvider implements SignalProvider {
                 e.setValue(e.getValue() * (1 - (deviation - 0.15) * 0.5));
             }
         }
+    }
+
+    private String industryOf(StockIdentity id) {
+        try { return stockInfoIndex.getCore(id).industry(); }
+        catch (Exception e) { return ""; }
     }
 
     private static double mean(StockFactors f, Factor... fs) {

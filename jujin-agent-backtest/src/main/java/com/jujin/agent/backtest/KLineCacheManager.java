@@ -9,34 +9,63 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 进程级 K 线缓存管理器 — 由 KlineMarketDataAccess 和 ScoringSignalProvider 共享，
- * 避免并行回测/校准时同一数据被缓存两份。
+ * 进程级 K 线缓存管理器 — 由 KlineMarketDataAccess 和 ScoringSignalProvider 共享。
+ *
+ * <p>使用 {@link ConcurrentHashMap}，读操作为无锁 O(1)。
+ * 写入时检查容量上限（默认 5000 条 = 全 A 股），超限时清除最旧一半条目。
+ *
+ * <p>注意：自 BatchFactorPipeline 上线后，全量 K 线由批量查询一次加载，
+ * 本缓存仅用于逐日快照构建中的补查。工作集天然小于 2000 只，容量足够。
  */
 final class KLineCacheManager {
     private KLineCacheManager() {}
 
+    private static final int MAX_ENTRIES = 5000;
     private static final ConcurrentHashMap<String, List<KLineBar>> klineCache = new ConcurrentHashMap<>();
 
-    /** 获取或惰性加载 K 线数据。 */
     static List<KLineBar> getOrLoad(String code, KlineStore store, Market market,
                                     LocalDate from, LocalDate to) {
-        return klineCache.computeIfAbsent(code, k ->
-            store.query(code, market, KlineStore.Period.DAILY, from, to));
+        var bars = klineCache.get(code);
+        if (bars != null) return bars;
+
+        bars = store.query(code, market, KlineStore.Period.DAILY, from, to);
+        if (bars != null) {
+            maybeEvict();
+            klineCache.put(code, bars);
+        }
+        return bars;
     }
 
-    /** 以 asOf 为基准向后回溯 lookbackDays 天。 */
     static List<KLineBar> getOrLoad(String code, KlineStore store, Market market,
                                     LocalDate asOf, int lookbackDays) {
         return getOrLoad(code, store, market, asOf.minusDays(lookbackDays), asOf);
     }
 
-    /** 仅查询，不加载。供 KlineMarketDataAccess 的越界检测用。 */
     static List<KLineBar> get(String code) {
         return klineCache.get(code);
     }
 
-    /** 显式写入缓存（覆盖 / 强制刷新）。 */
     static void put(String code, List<KLineBar> bars) {
-        if (bars != null) klineCache.put(code, bars);
+        if (bars != null) {
+            maybeEvict();
+            klineCache.put(code, bars);
+        }
+    }
+
+    static int size() { return klineCache.size(); }
+
+    static void clear() { klineCache.clear(); }
+
+    private static void maybeEvict() {
+        if (klineCache.size() < MAX_ENTRIES) return;
+        // 清除最旧一半条目：迭代器按插入顺序，remove 前 N/2 个
+        int toRemove = klineCache.size() / 2;
+        int removed = 0;
+        var it = klineCache.keySet().iterator();
+        while (it.hasNext() && removed < toRemove) {
+            it.next();
+            it.remove();
+            removed++;
+        }
     }
 }

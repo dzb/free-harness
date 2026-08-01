@@ -58,6 +58,20 @@ public final class Position {
         this.suspended = isSuspended;
     }
 
+    /**
+     * 不可变快照 — 供 DailyRecord 保存当日状态。
+     * 回测引擎随后会继续重估原持仓实例，历史记录必须持有独立副本，
+     * 否则所有日期的持仓价格都会被最后一次重估覆盖。
+     */
+    Position snapshot() {
+        var p = new Position(code, name, strategyId, shares, avgCost,
+            entryDate, availableDate, currentPrice, initialShares, monitoringCost);
+        if (peakScore > 0) p.updatePeakScore(peakScore);
+        for (int i = 0; i < addCount; i++) p.bumpAddCount();
+        if (suspended) p.markPrice(currentPrice, true);
+        return p;
+    }
+
     /** 记录当前评分，用于评分反转判断 */
     void updatePeakScore(double score) {
         if (score > this.peakScore) this.peakScore = score;

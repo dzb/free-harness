@@ -6,6 +6,7 @@ import com.jujin.agent.strategy.RecommendationService;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.strategy.StrategyWeights;
+import com.jujin.agent.strategy.BatchFactorPipeline;
 import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestConfig;
 import com.jujin.agent.backtest.BacktestSerializer;
@@ -13,6 +14,7 @@ import com.jujin.agent.backtest.KlineMarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManager;
 import com.jujin.agent.backtest.ScoringSignalProvider;
 import com.jujin.agent.backtest.StrategyParams;
+import com.jujin.agent.backtest.WeightCalibrator;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
@@ -23,6 +25,7 @@ import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
@@ -137,16 +140,20 @@ public final class AnalysisBatchHandlers {
         private final FinDataStore finDataStore;
         private final SectorHeatService sectorHeatService;
         private final SectorRSService sectorRSService;
+        private final EventBus eventBus;
+        private final BatchFactorPipeline batchPipeline;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject KlineMarketDataAccess marketData,
+                           @Inject EventBus eventBus,
                            @Inject BacktestSerializer serializer,
                            @Inject StockInfoIndex stockInfoIndex,
                            @Inject FactorEngine factorEngine,
                            @Inject KlineStore klineStore,
                            @Inject FinDataStore finDataStore,
                            @Inject SectorHeatService sectorHeatService,
-                           @Inject SectorRSService sectorRSService) {
+                           @Inject SectorRSService sectorRSService,
+                           @Inject BatchFactorPipeline batchPipeline) {
             this.engine = engine;
             this.marketData = marketData;
             this.serializer = serializer;
@@ -156,6 +163,8 @@ public final class AnalysisBatchHandlers {
             this.finDataStore = finDataStore;
             this.sectorHeatService = sectorHeatService;
             this.sectorRSService = sectorRSService;
+            this.eventBus = eventBus;
+            this.batchPipeline = batchPipeline;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -177,22 +186,19 @@ public final class AnalysisBatchHandlers {
                 };
 
                 var def = tradingStrategy.definition();
+                int warmupDays = intParam(ctx, "warmupDays", 0);
                 var config = new BacktestConfig(
                     LocalDate.parse(startStr), LocalDate.parse(endStr),
-                    capital,
-                    BacktestConfig.DEFAULT_STAMP_TAX,
-                    BacktestConfig.DEFAULT_COMMISSION,
-                    BacktestConfig.DEFAULT_SLIPPAGE,
-                    def.benchmarkCode());  // 每种策略用自己的基准
+                    capital, def.benchmarkCode(), warmupDays);
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-                    factorEngine, klineStore, finDataStore, sectorHeatService);
+                    factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline);
                 boolean contrarian = "value".equals(strategyId);
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
                     StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,
                     contrarian);
-                var result = engine.run(config, provider, marketData, portfolio);
+                var result = engine.runPipelined(config, provider, marketData, portfolio, eventBus);
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());
             } catch (Exception e) {
@@ -256,6 +262,40 @@ public final class AnalysisBatchHandlers {
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
+        }
+    }
+
+    /** POST /api/batch/calibrate — 权重校准（网格搜索+训练/测试+自动保存）。 */
+    public static final class CalibrateWeights implements RouteHandler {
+        private final WeightCalibrator calibrator;
+
+        public CalibrateWeights(@Inject WeightCalibrator calibrator) {
+            this.calibrator = calibrator;
+        }
+
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                String strategyId = queryParam(ctx, "strategy", "momentum");
+                int steps = intParam(ctx, "steps", 1);
+                LocalDate trainStart = parseDate(queryParam(ctx, "trainStart",
+                    LocalDate.now().minusMonths(12).toString()));
+                LocalDate trainEnd = parseDate(queryParam(ctx, "trainEnd",
+                    LocalDate.now().minusMonths(3).toString()));
+                LocalDate testStart = parseDate(queryParam(ctx, "testStart",
+                    LocalDate.now().minusMonths(3).toString()));
+                LocalDate testEnd = parseDate(queryParam(ctx, "testEnd",
+                    LocalDate.now().toString()));
+
+                var result = calibrator.calibrate(strategyId, steps,
+                    trainStart, trainEnd, testStart, testEnd);
+                ctx.sendJson(200, result.toJson());
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", e.getMessage()));
+            }
+        }
+
+        private static LocalDate parseDate(String s) {
+            return s == null || s.isBlank() ? LocalDate.now() : LocalDate.parse(s);
         }
     }
 }

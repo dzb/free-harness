@@ -10,6 +10,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 默认市场数据实现 — 基于 KlineStore + SectorHeatService + TradingCalendar。
@@ -24,7 +25,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private final SectorHeatService sectorHeatService;
 
     // 回测生命周期缓存: date → snapshot (实例级，轻量)
-    private final Map<LocalDate, MarketSnapshot> snapshotCache = new HashMap<>();
+    private final Map<LocalDate, MarketSnapshot> snapshotCache = new ConcurrentHashMap<>();
 
     /** 基准指数的 K 线缓存（实例级，随 snapshot 日期刷新）。 */
     private List<KLineBar> benchmarkBars;
@@ -160,7 +161,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     /** 加载板块热度映射（实例级缓存，每次 snapshot 调用时刷新）。 */
     private Map<String, Double> loadSectorHeat(LocalDate date) {
         try {
-            var heatMap = sectorHeatService.getHeatMap();
+            var heatMap = sectorHeatService.getHeatMapAsOf(date);
             @SuppressWarnings("unchecked")
             var sectors = (List<Map<String, Object>>) heatMap.get("sectors");
             if (sectors != null) {

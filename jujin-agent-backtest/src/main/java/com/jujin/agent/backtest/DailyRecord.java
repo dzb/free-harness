@@ -58,7 +58,7 @@ public record DailyRecord(
                 // 从持仓中取实际执行股数（策略订单 shares 可能为 0，由 PM 计算）
                 double actualShares = positions.stream()
                     .filter(p -> p.code().equals(e.code()))
-                    .findFirst().map(Position::shares).orElse(e.shares());
+                    .findFirst().map(Position::shares).orElse(0.0);
                 m.put("shares", Math.round(actualShares));
                 m.put("price", Math.round(e.price() * 100) / 100.0);
                 m.put("reason", e.reason());

@@ -275,6 +275,20 @@ public final class DataBackfillService {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
+        // Mootdx 深度补充 — 分页拉取直到覆盖 sinceDate（2022 起）。优先执行：
+        // Sina 仅 500 根（2024 中起），达不到 sinceDate 深度要求。
+        if (sinceDate != null) {
+            try {
+                var history = mootdxClient.klineSince(code, MootdxClient.Period.DAILY, sinceDate);
+                if (!history.isEmpty()) {
+                    klineStore.upsert(history, code, Market.CN, KlineStore.Period.DAILY);
+                    return;
+                }
+            } catch (Exception e) {
+                LOG.debug("Mootdx deep backfill failed for {}: {}", code, e.getMessage());
+            }
+        }
+
         // Sina K 线优先 — 历史深（500根→2年+）
         if (trySinaKLine(code)) return;
         // 腾讯 K 线备选 — 快、无限流
