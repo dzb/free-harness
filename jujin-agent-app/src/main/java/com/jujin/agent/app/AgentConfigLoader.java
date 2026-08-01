@@ -3,7 +3,7 @@ package com.jujin.agent.app;
 import com.jujin.freeway.boot.AppConfig;
 import com.jujin.freeway.boot.AppConfigDefault;
 import com.jujin.freeway.boot.ConfigLoader;
-import com.jujin.freeway.boot.internal.BootConfigLoader;
+import com.jujin.freeway.boot.internal.ConfigLoaderDefault;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -16,7 +16,7 @@ import java.util.Map;
 
 /**
  * The application's sole config <em>provider</em>. Reads {@code ~/.freeway-agent/config.json}
- * (lowest priority), delegates to {@link BootConfigLoader} for the standard cascade
+ * (lowest priority), delegates to {@link ConfigLoaderDefault} for the standard cascade
  * (application.properties → profile files → FREEWAY_* env → CLI args), then <b>completes</b>
  * the resulting {@link AppConfig} so that {@code @Value}/{@code @Symbol} alone is sufficient
  * for every consumer in every layer — no layer needs to reach into a config utility.
@@ -49,7 +49,7 @@ public final class AgentConfigLoader implements ConfigLoader {
 
     @Override
     public AppConfig load(ClassLoader loader, String... args) {
-        AppConfig standard = new BootConfigLoader().load(loader, args);
+        AppConfig standard = new ConfigLoaderDefault().load(loader, args);
 
         Map<String, String> jsonConfig = loadJsonConfig();
 

@@ -137,7 +137,7 @@ public final class KlineStore {
                     r.decimal("high"),
                     r.decimal("low"),
                     r.decimal("close"),
-                    r.longVal("volume"),
+                    r.longValue("volume"),
                     r.decimal("amount")));
             }
             return result;
@@ -243,7 +243,7 @@ public final class KlineStore {
                     r.decimal("high"),
                     r.decimal("low"),
                     r.decimal("close"),
-                    r.longVal("volume"),
+                    r.longValue("volume"),
                     r.decimal("amount"));
                 byCode.computeIfAbsent(code, k -> new ArrayList<>()).add(bar);
             }
