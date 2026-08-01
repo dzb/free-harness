@@ -28,7 +28,6 @@ import java.util.List;
 public final class DiagnosisReplayService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisReplayService.class);
-    private static final int LOOKBACK_DAYS = 60;
     private static final int FORWARD_DAYS = 5;
 
     private final AnalyseGraph diagnosisGraph;

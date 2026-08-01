@@ -83,42 +83,6 @@ public final class BacktestEngine {
         return new BacktestResult(config, sid, records, metrics);
     }
 
-    // ── Order field helpers for logging ─────────────────────
-
-    private static String orderCode(Order o) {
-        return switch (o) {
-            case Order.Enter e -> e.code();
-            case Order.Exit x -> x.code();
-            case Order.Adjust a -> a.code();
-        };
-    }
-    private static String orderAction(Order o) {
-        return switch (o) {
-            case Order.Enter e -> "ENTER(score=" + e.score() + ")";
-            case Order.Exit x -> "EXIT(" + x.reason() + ")";
-            case Order.Adjust a -> "ADJUST(" + a.type() + ")";
-        };
-    }
-    private static double orderPrice(Order o) {
-        return switch (o) {
-            case Order.Enter e -> e.price();
-            default -> 0;
-        };
-    }
-    private static int orderShares(Order o) {
-        return switch (o) {
-            case Order.Enter e -> e.price() > 0 ? (int)(e.intendedCash() / e.price()) : 0;
-            default -> 0;
-        };
-    }
-    private static String orderReason(Order o) {
-        return switch (o) {
-            case Order.Enter e -> e.reason() != null ? e.reason() : "";
-            case Order.Exit x -> x.detail();
-            case Order.Adjust a -> a.reason();
-        };
-    }
-
     // ═══════════════════════════════════════════════════════════════
     // 绩效计算
     // ═══════════════════════════════════════════════════════════════
@@ -209,14 +173,5 @@ public final class BacktestEngine {
             trades);
     }
 
-    private double computeBenchmarkClosePrice(MarketDataAccess market, String code,
-                                               LocalDate date, Market mkt) {
-        var p1 = market.closingPrice(code, mkt, date.minusDays(1));
-        var p2 = market.closingPrice(code, mkt, date);
-        if (p1.isEmpty() || p2.isEmpty()) return 0;
-        return (p2.getAsDouble() - p1.getAsDouble()) / p1.getAsDouble();
-    }
-
-    private static double round4(double v) { return Math.round(v * 10000) / 10000.0; }
     private static double round2(double v) { return Math.round(v * 100) / 100.0; }
 }

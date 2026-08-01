@@ -21,8 +21,6 @@ import java.util.*;
  */
 public final class SinaFinancialClient {
 
-    private static final Logger LOG = LoggerFactory.getLogger(SinaFinancialClient.class);
-
     private static final String URL =
         "https://quotes.sina.cn/cn/api/openapi.php/CompanyFinanceService.getFinanceReport2022";
 

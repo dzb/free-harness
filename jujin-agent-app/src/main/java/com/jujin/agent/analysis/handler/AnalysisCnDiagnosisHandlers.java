@@ -63,26 +63,6 @@ public final class AnalysisCnDiagnosisHandlers {
             ctx.sendJson(200, result);
         }
 
-        private List<String> computeQualityFlags(String code) {
-            var flags = new ArrayList<String>();
-            try {
-                var lines = finDataStore.queryHistory(code, java.time.LocalDate.now(), 90, 1);
-                if (lines.isEmpty()) return flags;
-                var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(lines.get(0));
-                double eps  = dbl(o, "eps"), ocfs = dbl(o, "opCashFlowPerShare");
-                double roe  = dbl(o, "roe"), ta = dbl(o, "totalAssets"), te = dbl(o, "totalEquity");
-                double npy  = dbl(o, "netProfitYoy");
-                if (roe <= 0) flags.add("ROE为负 — 公司不盈利");
-                if (eps > 0 && ocfs != 0 && ocfs/eps < 0.3) flags.add("现金利润比<30% — 利润质量存疑");
-                if (ta > 0 && te > 0 && ta/te > 5) flags.add("权益乘数>5x — 高杠杆风险");
-                if (npy < -20) flags.add("净利增速<-20% — 业绩加速恶化");
-            } catch (Exception ignored) {}
-            return flags;
-        }
-        private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
-            Object v = o.get(k); if (v == null) return 0;
-            try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
-        }
     }
 
     public static final class DiagnoseStream implements RouteHandler {

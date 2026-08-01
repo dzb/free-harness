@@ -33,8 +33,6 @@ import java.util.Set;
  */
 public final class VolumePriceFundFlowAdapter implements SourceAdapter {
 
-    private static final Logger LOG = LoggerFactory.getLogger(VolumePriceFundFlowAdapter.class);
-
     private static final int VOL_LOOKBACK = 20;       // 均量计算窗口
     private static final double VOL_THRESHOLD = 1.3;   // 放量阈值（>均量1.3倍）
     private static final double PRICE_CHG_MIN = 0.005; // 最小涨跌幅（0.5%）

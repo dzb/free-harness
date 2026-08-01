@@ -44,10 +44,6 @@ public final class DiagnosisStoreV2 {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisStoreV2.class);
 
-    private static final List<String> INVEST_STYLES = List.of(
-        "value", "momentum", "garp", "quant"
-    );
-
     /** Counter for corrupted/unparseable JSONL lines, for observability. */
     private static final AtomicLong corruptedLines = new AtomicLong();
 

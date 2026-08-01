@@ -112,11 +112,6 @@ public final class SearchRouter {
         } catch (Exception e) { /* best-effort */ }
     }
 
-    private static LocalDate parseISODate(String s) {
-        if (s == null || s.isBlank()) return null;
-        try { return LocalDate.parse(s.substring(0, 10)); } catch (Exception e) { return null; }
-    }
-
     // ── dedup + freshness ────────────────────────────────────
 
     private static List<NewsClient.NewsArticle> deduplicate(

@@ -38,9 +38,6 @@ public final class VolumePriceClassifier {
     private static final double VOL_HIGH_THRESHOLD = 1.20; // 放量>1.2x
     private static final double VOL_LOW_THRESHOLD = 0.80;  // 缩量<0.8x
 
-    private static final PriceDir[] DIRS = PriceDir.values();
-    private static final VolState[] VOLS = VolState.values();
-
     /**
      * 分类最近 N 根K线的量价状态（默认用5日趋势判方向, 20日量比较判量能）。
      * 要求 bars.size() >= 20。
