@@ -309,7 +309,7 @@ public final class AnalyseGraph {
             dagJson = new String(getClass().getClassLoader()
                 .getResourceAsStream("graphs/stock-diagnosis.json").readAllBytes(),
                 java.nio.charset.StandardCharsets.UTF_8);
-            cachedGraph = com.jujin.freeway.flow.v2.GraphSpec2.fromText(dagJson).create();
+            cachedGraph = com.jujin.freeway.flow.GraphSpec.fromText(dagJson).create();
             return cachedGraph;
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Failed to load diagnosis graph", e);
