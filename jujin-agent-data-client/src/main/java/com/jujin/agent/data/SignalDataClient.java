@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -50,6 +51,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
+        EmRateLimiter.INSTANCE.acquire();
         var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseLhb(JsonUtils.parseObject(resp.body()));
@@ -93,6 +95,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
+        EmRateLimiter.INSTANCE.acquire();
         var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseConsensus(JsonUtils.parseObject(resp.body()));
@@ -136,6 +139,7 @@ public final class SignalDataClient {
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://quote.eastmoney.com/").GET().build();
+        EmRateLimiter.INSTANCE.acquire();
         var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseBlocks(JsonUtils.parseObject(resp.body()));
@@ -214,6 +218,7 @@ public final class SignalDataClient {
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
+            EmRateLimiter.INSTANCE.acquire();
         var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseIndustryRanking(JsonUtils.parseObject(resp.body()));
@@ -262,6 +267,7 @@ public final class SignalDataClient {
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
                 .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
+            EmRateLimiter.INSTANCE.acquire();
         var resp = http.send(req);
         if (resp.statusCode() != 200) return List.of();
         return parseHotStocks(JsonUtils.parseObject(resp.body()));
@@ -294,4 +300,156 @@ public final class SignalDataClient {
               .append(String.format("%+.2f%%", s.changePct())).append("\n");
         return sb.toString();
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 同花顺热点 — 全市场强势股+题材归因（zx.10jqka.com.cn, 零鉴权）
+    // ═══════════════════════════════════════════════════════════════
+
+    public record ThsHotStock(String code, String name, String reason,
+                               BigDecimal price, BigDecimal changePct,
+                               BigDecimal turnoverPct, BigDecimal ddeNetFlow) {}
+
+    /** 当日全市场强势股+题材归因。零鉴权，~125 只。 */
+    public List<ThsHotStock> fetchThsHotStocks() throws IOException, InterruptedException {
+        String date = LocalDate.now().toString();
+        String url = "http://zx.10jqka.com.cn/event/api/getharden/"
+            + "date/" + date + "/orderby/date/orderway/desc/charset/GBK/";
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/117.0.0.0 Safari/537.36")
+            .GET().build();
+        var resp = http.send(req);
+        if (resp.statusCode() != 200) return List.of();
+        return parseThsHot(JsonUtils.parseObject(resp.body()));
+    }
+
+    private List<ThsHotStock> parseThsHot(JsonObject root) {
+        if (root == null) return List.of();
+        var data = root.get("data");
+        if (data == null || !(data instanceof com.jujin.freeway.commons.json.JsonArray arr)) return List.of();
+        var stocks = new ArrayList<ThsHotStock>();
+        for (int i = 0; i < arr.size(); i++) {
+            var item = arr.getObject(i);
+            if (item == null) continue;
+            stocks.add(new ThsHotStock(
+                item.getString("code"), item.getString("name"), item.getString("reason"),
+                bd(item.getDouble("close")), bd(item.getDouble("zhangfu")),
+                bd(item.getDouble("huanshou")), bd(item.getDouble("ddejingliang"))));
+        }
+        return stocks;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 板块资金流向四档（push2 clist 补资金流字段）
+    // ═══════════════════════════════════════════════════════════════
+
+    public record BoardFundFlow(String name, BigDecimal changePct, BigDecimal mainFlow,
+                                 BigDecimal superLargeFlow, BigDecimal largeFlow,
+                                 BigDecimal mediumFlow, BigDecimal smallFlow) {}
+
+    /**
+     * 行业板块资金流向（按主力净流入降序）。
+     * fields f3=涨跌幅, f62=主力净流入, f184=主力净占比, f66=超大单净流入,
+     *       f69=大单净流入, f72=中单净流入, f75=小单净流入
+     */
+    public List<BoardFundFlow> fetchBoardFundFlow() throws IOException, InterruptedException {
+        String url = "https://push2.eastmoney.com/api/qt/clist/get"
+            + "?pn=1&pz=100&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:90+t:2"
+            + "&fields=f3,f14,f62,f184,f66,f69,f72,f75";
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://data.eastmoney.com/").GET().build();
+        EmRateLimiter.INSTANCE.acquire();
+        var resp = http.send(req);
+        if (resp.statusCode() != 200) return List.of();
+        return parseBoardFundFlow(JsonUtils.parseObject(resp.body()));
+    }
+
+    private List<BoardFundFlow> parseBoardFundFlow(JsonObject root) {
+        if (root == null) return List.of();
+        JsonObject data = root.getObject("data");
+        if (data == null) return List.of();
+        var diff = data.get("diff");
+        if (diff == null || !(diff instanceof com.jujin.freeway.commons.json.JsonArray arr)) return List.of();
+        var flows = new ArrayList<BoardFundFlow>();
+        for (int i = 0; i < arr.size(); i++) {
+            var item = arr.getObject(i);
+            if (item == null) continue;
+            flows.add(new BoardFundFlow(
+                item.getString("f14"),
+                bd(item.getDouble("f3")), bd(item.getDouble("f62")),
+                bd(item.getDouble("f66")), bd(item.getDouble("f69")),
+                bd(item.getDouble("f72")), bd(item.getDouble("f75"))));
+        }
+        return flows;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 打板四池（push2ex，走 em_get 限流）
+    // ═══════════════════════════════════════════════════════════════
+
+    public record LimitPoolEntry(String code, String name, BigDecimal price, BigDecimal changePct,
+                                  int limitUpDays, BigDecimal turnoverPct, String industry) {}
+
+    /** 涨停池 — 当日涨停股（按封板时间排序）。 */
+    public List<LimitPoolEntry> fetchZtPool() throws IOException, InterruptedException {
+        return fetchLimitPool("getTopicZTPool", "fbt:asc", "").stream()
+            .filter(e -> e.limitUpDays() > 0).toList();
+    }
+
+    /** 炸板池 — 涨停后开板的股票。 */
+    public List<LimitPoolEntry> fetchZbPool() throws IOException, InterruptedException {
+        return fetchLimitPool("getTopicZBPool", "open_time:asc", "");
+    }
+
+    /** 跌停池 — 当日跌停股。 */
+    public List<LimitPoolEntry> fetchDtPool() throws IOException, InterruptedException {
+        return fetchLimitPool("getTopicDTPool", "fbt:asc", "");
+    }
+
+    /** 昨涨停池 — 昨日涨停股今日表现（算晋级率/赚钱效应）。 */
+    public List<LimitPoolEntry> fetchYesterdayZtPool() throws IOException, InterruptedException {
+        String yesterday = java.time.LocalDate.now().minusDays(1).format(
+            java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
+        return fetchLimitPool("getYesterdayZTPool", "fbt:asc", "&Date=" + yesterday);
+    }
+
+    private List<LimitPoolEntry> fetchLimitPool(String endpoint, String sort, String extraParams)
+            throws IOException, InterruptedException {
+        String url = "https://push2ex.eastmoney.com/" + endpoint
+            + "?ut=7eea3edcaed734bece9c18e286b00ff4"
+            + "&UserIndex=0&page=1&pageSize=50&Sort=" + sort
+            + "&FBT=10&node=hs_a&_=" + System.currentTimeMillis()
+            + extraParams;
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://quote.eastmoney.com/").GET().build();
+        EmRateLimiter.INSTANCE.acquire();
+        var resp = http.send(req);
+        if (resp.statusCode() != 200) return List.of();
+        return parseLimitPool(JsonUtils.parseObject(resp.body()));
+    }
+
+    private List<LimitPoolEntry> parseLimitPool(JsonObject root) {
+        if (root == null) return List.of();
+        JsonObject data = root.getObject("Data");
+        if (data == null) return List.of();
+        var pool = data.get("pool");
+        if (pool == null || !(pool instanceof com.jujin.freeway.commons.json.JsonArray arr)) return List.of();
+        var entries = new ArrayList<LimitPoolEntry>();
+        for (int i = 0; i < arr.size(); i++) {
+            var item = arr.getObject(i);
+            if (item == null) continue;
+            entries.add(new LimitPoolEntry(
+                item.getString("c"), item.getString("n"),
+                bd(item.getDouble("p")), bd(item.getDouble("zdf") / 100),
+                item.getInt("lbc") != null ? item.getInt("lbc") : 0,
+                bd(item.getDouble("hs")), item.getString("hybk")));
+        }
+        return entries;
+    }
+
+    private static BigDecimal bd(Double v) { return v != null ? BigDecimal.valueOf(v) : BigDecimal.ZERO; }
 }

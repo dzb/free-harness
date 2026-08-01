@@ -6,14 +6,9 @@ import com.jujin.agent.backtest.trade.Order.Exit;
 import com.jujin.agent.backtest.trade.Order.Adjust;
 import com.jujin.agent.backtest.trade.AdjustType;
 
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -31,59 +26,33 @@ public final class PortfolioManager {
     private final double singleMaxPct;   // 单票上限(1.0=无限制)
     private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
     private final boolean contrarian;    // true=价值逆向(恐慌时加仓)
+    private final Broker broker;         // 可插拔执行规则（涨跌停/费率）
     private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
     private final List<Order> todayOrders = new ArrayList<>();
     private double todayFees;
+
+    /** 盈利交易计数（用于 tradeWinRate）。 */
+    private int winningTrades;
+    /** 总交易退出计数。 */
+    private int totalExits;
 
     /** 本次 apply 批次的买入指令数 — 用于等额资金分配。 */
     private transient int pendingEnterCount;
     /** 处理完退出/调仓后、买入前的可用现金 — 等额分配基数。 */
     private transient double availableForEnters;
 
-    /** 半凯利表: scoreBucket → kelly_fraction，加载自 kelly.json。 */
-    private static final Map<Integer, Double> KELLY = loadKelly();
-
-    @SuppressWarnings("unchecked")
-    private static Map<Integer, Double> loadKelly() {
-        try {
-            var path = Path.of(System.getProperty("user.home"),
-                ".freeway-agent", "store", "calibration", "kelly.json");
-            if (Files.exists(path)) {
-                var root = JsonUtils.parseObject(Files.readString(path));
-                var table = root.getObject("tables").getObject("20");
-                if (table != null) {
-                    var buckets = table.getArray("buckets");
-                    var map = new LinkedHashMap<Integer, Double>();
-                    for (int i = 0; i < buckets.size(); i++) {
-                        var o = buckets.getObject(i);
-                        var sb = o.getInt("scoreBucket");
-                        var kl = o.getDouble("kelly");
-                        if (sb != null && kl != null) {
-                            map.put(sb, kl);
-                        }
-                    }
-                    if (!map.isEmpty()) {
-                        LOG.info("Kelly table loaded: {} buckets", map.size());
-                        return Collections.unmodifiableMap(map);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            LOG.warn("Failed to load kelly.json: {}", e.getMessage());
-        }
-        return Map.of();
+    /** 全参数: 初始资金 + 风控 + 逆向模式 + 可插拔 Broker。 */
+    public PortfolioManager(double initialCapital, double singleMaxPct,
+                             double cashBufferPct, boolean contrarian,
+                             Broker broker) {
+        this.cash = initialCapital;
+        this.singleMaxPct = singleMaxPct;
+        this.cashBufferPct = cashBufferPct;
+        this.contrarian = contrarian;
+        this.broker = broker != null ? broker : DefaultBroker.standard();
     }
 
-    /** 半凯利: kelly × 0.5，按 score 向下取最近分桶。找不到则返回 -1。 */
-    private static double halfKellyFactor(int score) {
-        if (KELLY.isEmpty()) return -1;
-        int best = -1;
-        for (int bucket : KELLY.keySet()) {
-            if (bucket <= score && bucket > best) best = bucket;
-        }
-        Double k = best >= 0 ? KELLY.get(best) : null;
-        return k != null ? k * 0.5 : -1;
-    }
+    // Kelly table and halfKellyFactor removed — sizing now via Sizer interface
 
     /** 等额分配: 按 enterCount 等分现金，每只最高限额由 singleMaxPct 控制。 */
     static final boolean EQUAL_WEIGHT_ENABLED = true;
@@ -101,10 +70,7 @@ public final class PortfolioManager {
     /** 全参数: 初始资金 + 风控 + 逆向模式(恐慌时加仓)。 */
     public PortfolioManager(double initialCapital, double singleMaxPct,
                              double cashBufferPct, boolean contrarian) {
-        this.cash = initialCapital;
-        this.singleMaxPct = singleMaxPct;
-        this.cashBufferPct = cashBufferPct;
-        this.contrarian = contrarian;
+        this(initialCapital, singleMaxPct, cashBufferPct, contrarian, null);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -131,8 +97,8 @@ public final class PortfolioManager {
                        Map<String, Double> fillPrices) {
         todayOrders.clear();
         todayFees = 0;
-        LOG.info("Portfolio: applying {} orders, nav=%.2f, cash=%.2f, positions={}"
-            .formatted(orders.size(), nav(), availableCash(), positions().size()));
+        LOG.info("Portfolio: applying {} orders, nav={}, cash={}, positions={}",
+            orders.size(), round2(nav()), round2(availableCash()), positions().size());
 
         // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
@@ -143,22 +109,26 @@ public final class PortfolioManager {
             }
         }
 
-        // Phase 2: 按 EntryMode 权重分配入场资金 × 市场状态系数
+        // Phase 2: 按 Sizer 计算结果权重分配入场资金
         int enterCount = 0;
-        double totalWeight = 0;
+        double totalIntended = 0;
         for (Order o : orders) {
-            if (o instanceof Order.Enter e) { enterCount++; totalWeight += weight(e); }
+            if (o instanceof Order.Enter e) { enterCount++; totalIntended += e.intendedCash(); }
         }
-        if (enterCount > 0 && totalWeight > 0) {
-            double pool = Math.min(availableCash(),
+        if (enterCount > 0) {
+            double reserve = cashBufferPct > 0 ? cashBufferPct * nav() : 0;
+            double pool = Math.min(Math.max(0, availableCash() - reserve),
                 singleMaxPct < 1.0 ? singleMaxPct * nav() * enterCount : Double.MAX_VALUE);
-            double multiplier = contrarian ? deployMultiplier(snapshot) : 1.0;
             for (Order o : orders) {
                 if (o instanceof Order.Enter e) {
                     pendingEnterCount = enterCount;
-                    availableForEnters = pool * weight(e) / totalWeight * multiplier;
+                    // 有 intendedCash → 按比例分配；全为 0 → 等额分配
+                    availableForEnters = totalIntended > 0
+                        ? pool * e.intendedCash() / totalIntended
+                        : pool / enterCount;
                     applyEnter(e, snapshot, config, fillPrices);
-                    LOG.info("  ENTER {} {}@%.2f mode={}".formatted(e.code(), e.name(), e.price(), e.mode()));
+                    LOG.info("  ENTER {} {} @{} intendedCash={}",
+                        e.code(), e.name(), round2(e.price()), round2(e.intendedCash()));
                 }
             }
             pendingEnterCount = 0;
@@ -201,64 +171,14 @@ public final class PortfolioManager {
 
     public int positionCount() { return holdings.size(); }
 
-    // ═══════════════════════════════════════════════════════════════
-    // 涨跌停检测
-    // ═══════════════════════════════════════════════════════════════
-
-    /** 涨停 (±10% for A股主版, 近似) */
-    private boolean isLimitUp(String code, double price, MarketSnapshot snapshot) {
-        if (snapshot.fallback() == null) return false;
-        var prev = snapshot.fallback().closingPrice(code, snapshot.market(), snapshot.date().minusDays(1));
-        if (prev.isEmpty() || prev.getAsDouble() <= 0) return false;
-        double limitPrice = Math.round(prev.getAsDouble() * 1.10 * 100) / 100.0;
-        return price >= limitPrice - 0.001;
-    }
-
-    /** 跌停 */
-    private boolean isLimitDown(String code, double price, MarketSnapshot snapshot) {
-        if (snapshot.fallback() == null) return false;
-        var prev = snapshot.fallback().closingPrice(code, snapshot.market(), snapshot.date().minusDays(1));
-        if (prev.isEmpty() || prev.getAsDouble() <= 0) return false;
-        double limitPrice = Math.round(prev.getAsDouble() * 0.90 * 100) / 100.0;
-        return price <= limitPrice + 0.001;
-    }
+    /** 盈利退出次数。 */
+    public int winningTrades() { return winningTrades; }
+    /** 总退出次数。 */
+    public int totalExits() { return totalExits; }
 
     // ═══════════════════════════════════════════════════════════════
     // 内部 — 订单执行
     // ═══════════════════════════════════════════════════════════════
-
-    /**
-     * 市场状态 → 入场资金倍率。
-     * <p>U 形曲线: 正常=1.0, 弱市=0.75(储备弹药), 熊市=0.5(保命),
-     * 极端恐慌=1.5(血溅街头→别人恐惧我贪婪)。
-     */
-    static double deployMultiplier(MarketSnapshot snapshot) {
-        double score = snapshot.timingScore();
-        double dd = snapshot.benchmarkDrawdown60d();
-        // 极端恐慌: 择时崩溃 + 深度回撤 → 加倍仓位 (别人恐惧我贪婪)
-        if (score < 20 || dd > 0.25) return 1.5;
-        // 熊市: 轻仓保命
-        if (score < 40 || dd > 0.15) return 0.5;
-        // 弱市/回调: 留弹药
-        if (score < 60) return 0.75;
-        return 1.0;
-    }
-
-    /**
-     * EntryMode → 资金分配权重。
-     * <p>优先使用半凯利（按 score 查 kelly.json × 0.5），
-     * 若无凯利表则回退到旧的硬编码权重：FULL=1.0, HALF=0.5, QUARTER=0.25, SCALING=0.5。
-     */
-    private static double weight(Order.Enter e) {
-        double hk = halfKellyFactor(e.score());
-        if (hk > 0) return hk;
-        return switch (e.mode()) {
-            case FULL    -> 1.0;
-            case HALF    -> 0.5;
-            case QUARTER -> 0.25;
-            case SCALING -> 0.5;
-        };
-    }
 
     /** 用匹配价格: 优先 fillPrices 覆盖, 否则用 snapshot.price(=收盘价)。 */
     private double priceFor(String code, MarketSnapshot snapshot, Map<String, Double> fillPrices) {
@@ -271,28 +191,24 @@ public final class PortfolioManager {
 
     private void applyEnter(Enter e, MarketSnapshot snapshot, BacktestConfig config,
                              Map<String, Double> fillPrices) {
-        // 防御：已有持仓的股票不能再买入（策略层应已过滤，这里兜底）
         if (holdings.containsKey(e.code())) {
             LOG.debug("  跳过买入 {}({}) — 已持仓", e.code(), e.name());
             return;
         }
+
         double price = priceFor(e.code(), snapshot, fillPrices);
-        if (price <= 0 || snapshot.isSuspended(e.code())) {
-            LOG.debug("  跳过买入 {}({}) — 停牌或无收盘价", e.code(), e.name());
-            return;
-        }
-        if (isLimitUp(e.code(), price, snapshot)) {
-            LOG.debug("  跳过买入 {}({}) — 涨停无法买入", e.code(), e.name());
+        if (!broker.isBuyableAt(e.code(), price, snapshot)) {
+            LOG.debug("  跳过买入 {}({}) — 不可买入 @{}", e.code(), e.name(), round2(price));
             return;
         }
 
         // 等额分配: 每只买入占 availableForEnters / pendingEnterCount
         double cashSlice = pendingEnterCount > 0
             ? Math.max(0, Math.min(availableForEnters, availableCash()))
-            : e.shares() * price;
+            : Math.max(0, Math.min(e.intendedCash() > 0 ? e.intendedCash() : availableCash(), availableCash()));
         if (cashSlice <= 0) return;
 
-        double fee = cashSlice * (config.commission() + config.slippage());
+        double fee = broker.buyFee(cashSlice);
         double invest = cashSlice - fee;
         if (invest <= 0) return;
         double shares = invest / price;
@@ -311,29 +227,21 @@ public final class PortfolioManager {
         var pos = holdings.get(x.code());
         if (pos == null) return;
 
-        // T+1 检查
-        if (snapshot.date().isBefore(pos.availableDate())) {
-            LOG.debug("  跳过卖出 {} — T+1未到 (可卖日 {})", x.code(), pos.availableDate());
-            return;
-        }
-
         double price = priceFor(x.code(), snapshot, fillPrices);
-        if (price <= 0) {
-            LOG.debug("  跳过卖出 {} — 停牌或无收盘价", x.code());
-            return;
-        }
-        if (isLimitDown(x.code(), price, snapshot)) {
-            LOG.debug("  跳过卖出 {} — 跌停无法卖出", x.code());
+        if (!broker.isSellableAt(pos, price, snapshot)) {
+            LOG.debug("  跳过卖出 {} — 不可卖出 @{}", x.code(), round2(price));
             return;
         }
 
         double proceeds = pos.shares() * price;
-        double fee = proceeds * (config.stampTax() + config.commission() + config.slippage());
+        double fee = broker.sellFee(proceeds);
         double realizedRet = pos.avgCost() > 0 ? (price - pos.avgCost()) / pos.avgCost() : 0;
         cash += proceeds - fee;
         todayFees += fee;
         holdings.remove(x.code());
         todayOrders.add(x);
+        totalExits++;
+        if (realizedRet > 0) winningTrades++;
         LOG.info(String.format("  卖出 %s(%s) %.0f股 @%.2f 得%.2f 费%.2f 收益%.1f%% 剩现金%.2f [%s]",
             x.code(), pos.name(), pos.shares(), price, proceeds, fee, realizedRet * 100, cash, x.detail()));
     }
@@ -348,7 +256,7 @@ public final class PortfolioManager {
 
         if (a.type() == AdjustType.ADD) {
             double additionalInvest = pos.marketValue() * a.deltaRatio();
-            double fee = additionalInvest * (config.commission() + config.slippage());
+            double fee = broker.buyFee(additionalInvest);
             additionalInvest -= fee;
             if (additionalInvest > availableCash()) additionalInvest = availableCash();
             if (additionalInvest <= 0) return;
@@ -369,7 +277,7 @@ public final class PortfolioManager {
             double reduceShares = pos.shares() * a.deltaRatio();
             if (reduceShares <= 0) return;
             double proceeds = reduceShares * price;
-            double fee = proceeds * (config.stampTax() + config.commission() + config.slippage());
+            double fee = broker.sellFee(proceeds);
             cash += proceeds - fee;
             todayFees += fee;
             if (pos.shares() - reduceShares <= 0) {
@@ -385,4 +293,6 @@ public final class PortfolioManager {
                 pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
         }
     }
+
+    private static double round2(double v) { return Math.round(v * 100) / 100.0; }
 }

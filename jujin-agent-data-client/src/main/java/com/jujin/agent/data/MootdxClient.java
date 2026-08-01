@@ -26,7 +26,7 @@ public final class MootdxClient {
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
     private static final String[][] SERVERS = {
-        {"119.97.185.59"}, {"124.70.133.119"}, {"116.205.183.150"},
+        {"115.238.90.165"}, {"218.75.126.9"}, {"116.205.183.150"},
         {"123.60.73.44"},  {"116.205.163.254"}, {"121.36.225.169"},
         {"123.60.70.228"}, {"124.71.9.153"},    {"110.41.147.114"},
         {"124.71.187.122"},
@@ -48,6 +48,48 @@ public final class MootdxClient {
 
     public List<KLineEntry> kline(String code, Period period, int count) throws IOException {
         return kline(List.of(code), period, count).getOrDefault(code, List.of());
+    }
+
+    /** TDX 单页最大根数（parseBars 上限 800）。 */
+    private static final int MAX_PAGE = 800;
+
+    /**
+     * 分页拉取 K 线直到覆盖 {@code sinceDate}（含）。
+     *
+     * <p>TDX 协议支持 start 偏移：start 越大越旧。页面内正序（旧→新），
+     * 逐页前推直到页内最早日期早于 sinceDate 或服务器返回空页。
+     * 返回按日期升序去重后的完整序列，单次连接完成。
+     */
+    public List<KLineEntry> klineSince(String code, Period period, LocalDate sinceDate) throws IOException {
+        var addr = findServer();
+        try (var sock = new Socket()) {
+            sock.setSoTimeout((int) READ_TIMEOUT.toMillis());
+            sock.connect(addr, (int) CONNECT_TIMEOUT.toMillis());
+            var out = sock.getOutputStream();
+            var in = sock.getInputStream();
+
+            out.write(SETUP1); out.flush(); drain(in);
+            out.write(SETUP2); out.flush(); drain(in);
+            out.write(SETUP3); out.flush(); drain(in);
+
+            var byDate = new LinkedHashMap<LocalDate, KLineEntry>();
+            for (int start = 0; start < 100_000; start += MAX_PAGE) {
+                out.write(buildRequest(code, period.code, start, MAX_PAGE));
+                out.flush();
+                var page = readBars(in, period);
+                if (page.isEmpty()) break;
+                for (var b : page) byDate.putIfAbsent(b.date(), b);
+                // 页内正序（旧→新），page.get(0) 为页内最早
+                if (page.get(0).date().isBefore(sinceDate)) break;
+                try { Thread.sleep(50); } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted during paginated fetch", e);
+                }
+            }
+            var sorted = new ArrayList<>(byDate.values());
+            sorted.sort(Comparator.comparing(KLineEntry::date));
+            return List.copyOf(sorted);
+        }
     }
 
     public Map<String, List<KLineEntry>> kline(List<String> codes, Period period, int count)
@@ -129,7 +171,7 @@ public final class MootdxClient {
         List<KLineEntry> entries = new ArrayList<>(Math.min(count, 800));
         int preDiffBase = 0;
 
-        for (int i = 0; i < count && buf.remaining() >= 20; i++) {
+        for (int i = 0; i < count; i++) {
             try {
                 // Date: 4 bytes, YYYYMMDD integer (daily/weekly/monthly K-line)
                 int zipDay = buf.getInt();
@@ -204,14 +246,59 @@ public final class MootdxClient {
         return b;
     }
 
+    /** 服务器验证结果缓存 — 避免每只股票都重复 TCP+取数验证。 */
+    private static final long SERVER_TTL_MS = 300_000;
+    private volatile InetSocketAddress cachedAddr;
+    private volatile long cachedAt;
+
     private InetSocketAddress findServer() throws IOException {
-        List<IOException> es = new ArrayList<>();
-        for (String[] s : SERVERS) {
-            try { var a = new InetSocketAddress(s[0], PORT);
-                  try (var sk = new Socket()) { sk.connect(a, (int) CONNECT_TIMEOUT.toMillis()); }
-                  return a; }
-            catch (IOException e) { es.add(e); }
+        long now = System.currentTimeMillis();
+        var cached = cachedAddr;
+        if (cached != null && now - cachedAt < SERVER_TTL_MS) {
+            return cached;
         }
-        throw new IOException("All mootdx servers unreachable: " + es);
+        List<String> errors = new ArrayList<>();
+        for (String[] s : SERVERS) {
+            var addr = new InetSocketAddress(s[0], PORT);
+            try {
+                // 1. TCP 握手
+                try (var sk = new Socket()) { sk.connect(addr, (int) CONNECT_TIMEOUT.toMillis()); }
+                // 2. 真实取数验证：拉一根 K 线确认 server 可用
+                validateServer(addr);
+                cachedAddr = addr;
+                cachedAt = now;
+                return addr;
+            } catch (IOException e) {
+                errors.add(s[0] + ": " + e.getMessage());
+                cachedAddr = null; // 失效缓存，下次重新探测
+            }
+        }
+        throw new IOException("All mootdx servers unreachable: " + errors);
+    }
+
+    /** 真实取数验证 — 拉 000001 最近 1 根 K 线确认 server 可用。 */
+    private void validateServer(InetSocketAddress addr) throws IOException {
+        try (var sock = new Socket()) {
+            sock.setSoTimeout((int) READ_TIMEOUT.toMillis());
+            sock.connect(addr, (int) CONNECT_TIMEOUT.toMillis());
+            var out = sock.getOutputStream();
+            var in = sock.getInputStream();
+
+            // 握手
+            out.write(SETUP1); out.flush(); drain(in);
+            out.write(SETUP2); out.flush(); drain(in);
+            out.write(SETUP3); out.flush(); drain(in);
+
+            // 请求 000001 最近 1 根日线（category=9=DAILY）
+            out.write(buildRequest("000001", 9, 0, 1));
+            out.flush();
+
+            // 读取并验证
+            var bars = readBars(in, Period.DAILY);
+            if (bars.isEmpty()) {
+                throw new IOException("server returned 0 K-line bars");
+            }
+            LOG.debug("Mootdx validated {}: {} bars, latest={}", addr, bars.size(), bars.get(bars.size()-1).date());
+        }
     }
 }

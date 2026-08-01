@@ -107,7 +107,12 @@ public final class SectorHeatService {
 
     /** 获取当前板块热力全景（用于外部查询和展示）。 */
     public Map<String, Object> getHeatMap() {
-        var heat = getLatestHeat();
+        return getHeatMapAsOf(null);
+    }
+
+    /** 回测安全版本：asOf 非 null 时只使用 ≤ asOf 的板块数据。 */
+    public Map<String, Object> getHeatMapAsOf(java.time.LocalDate asOf) {
+        var heat = getHeatAsOf(asOf);
         var result = new LinkedHashMap<String, Object>();
         result.put("date", heatDate != null ? heatDate.toString() : "");
         List<Map<String, Object>> list = new ArrayList<>();

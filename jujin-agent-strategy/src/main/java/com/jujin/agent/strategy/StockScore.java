@@ -48,4 +48,39 @@ public record StockScore(
         m.put("roadmapStage", roadmapStage);
         return m;
     }
+
+    /** 从 StockFactors 一次性构造全维度评分。消除 ScoringSignalProvider/BatchFactorPipeline/BatchScoreEngine 三处重复。 */
+    public static StockScore fromFactors(String code, String name, StockFactors factors) {
+        return fromFactors(code, name, "", factors);
+    }
+
+    /** 从 StockFactors 一次性构造全维度评分（industry 用于行业集中度风控）。 */
+    public static StockScore fromFactors(String code, String name, String industry,
+                                         StockFactors factors) {
+        double tech = factors.get(Factor.MOMENTUM);
+        double fund = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
+            Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
+        double sent = factors.get(Factor.SENTIMENT);
+        double flow = factors.get(Factor.FLOW);
+        double vs = StrategyDef.VALUE.score(factors);
+        double ms = StrategyDef.MOMENTUM.score(factors);
+        double gs = StrategyDef.GARP.score(factors);
+        double valScore = cheapness(factors);
+        double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
+        return new StockScore(code, name,
+            industry != null ? industry : "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap);
+    }
+
+    private static double mean(StockFactors f, Factor... fs) {
+        double s = 0;
+        for (var x : fs) s += f.get(x);
+        return s / fs.length;
+    }
+
+    private static double cheapness(StockFactors f) {
+        double sum = 0; int n = 0;
+        if (f.has(Factor.PE)) { sum += 100 - f.get(Factor.PE); n++; }
+        if (f.has(Factor.PB)) { sum += 100 - f.get(Factor.PB); n++; }
+        return n == 0 ? 50 : sum / n;
+    }
 }

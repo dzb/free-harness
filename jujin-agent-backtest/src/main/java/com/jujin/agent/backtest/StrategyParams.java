@@ -49,17 +49,8 @@ public record StrategyParams(
         return new StrategyParams(
             "momentum",
             new double[]{0.28, 0.20, 0.32, 0.20},
-            FactorParams.builder().scoreRefreshInterval(10).build(),
-            TradeParams.builder("momentum")
-                .topN(10).holdCount(5).singleMaxPct(100).cashBufferPct(0)
-                .firstEntryRatio(0.5).confirmDays(3)
-                .forceFill(false)
-                .stopLoss(0.10).takeProfit(0.25)
-                .signalFloor(35).rankFloor(999)    // 绝对信号:止损前先砍弱票
-                .entryGate(58).kellyFilter(0.05).sectorBoost(-3, 5)
-                .minHolding(5)
-                .weakCutCount(1)
-                .build(),
+            FactorParams.momentum(),
+            TradeParams.momentum(),
             TimingPolicy.trendAware()
         );
     }
@@ -69,16 +60,8 @@ public record StrategyParams(
         return new StrategyParams(
             "value",
             new double[]{0.10, 0.60, 0.10, 0.20},
-            FactorParams.builder().scoreRefreshInterval(20).publishLagDays(90).build(),
-            TradeParams.builder("value")
-                .topN(10).holdCount(5).singleMaxPct(20).cashBufferPct(15)
-                .firstEntryRatio(0.5).confirmDays(20)
-                .forceFill(false)
-                .noHardStop(true).takeProfit(0.50)
-                .scoreFloor(40)
-                .addDrawdown(-0.10).addScoreMin(65).addRatio(0.5)
-                .entryGateValue(55, 40)
-                .build(),
+            FactorParams.value(),
+            TradeParams.value(),
             TimingPolicy.contrarian()
         );
     }
@@ -88,16 +71,8 @@ public record StrategyParams(
         return new StrategyParams(
             "garp",
             new double[]{0.30, 0.40, 0.15, 0.15},
-            FactorParams.builder().scoreRefreshInterval(10).build(),
-            TradeParams.builder("garp")
-                .topN(10).holdCount(5).singleMaxPct(15).cashBufferPct(5)
-                .firstEntryRatio(0.6).confirmDays(15)
-                .forceFill(false)
-                .noHardStop(true).takeProfit(0.30)
-                .minHolding(45).maxHolding(150)
-                .scoreFloor(35).reviewInterval(45).replaceDelta(20)
-                .entryGate(35)
-                .build(),
+            FactorParams.garp(),
+            TradeParams.garp(),
             TimingPolicy.neutral()
         );
     }
@@ -114,25 +89,9 @@ public record StrategyParams(
         int    publishLagDays,        // 基本面出版延迟(仅价值): 报告日+此天才视为公布 默认0
         TimingParams timingParams     // 择时客观层(指数趋势/回撤/波动率) 形状阈值
     ) {
-        public static Builder builder() { return new Builder(); }
-        public static class Builder {
-            double rsiOverbought = 70;
-            double momentumLookbackStrong = 5;
-            double liquidityFloor = 0;
-            int    scoreRefreshInterval = 5;
-            int    publishLagDays = 0;
-            TimingParams timingParams = TimingParams.DEFAULT;
-            public Builder rsiOverbought(double v) { this.rsiOverbought = v; return this; }
-            public Builder momentumLookbackStrong(double v) { this.momentumLookbackStrong = v; return this; }
-            public Builder liquidityFloor(double v) { this.liquidityFloor = v; return this; }
-            public Builder scoreRefreshInterval(int v) { this.scoreRefreshInterval = v; return this; }
-            public Builder publishLagDays(int v) { this.publishLagDays = v; return this; }
-            public Builder timingParams(TimingParams v) { this.timingParams = v; return this; }
-            public FactorParams build() {
-                return new FactorParams(rsiOverbought, momentumLookbackStrong,
-                    liquidityFloor, scoreRefreshInterval, publishLagDays, timingParams);
-            }
-        }
+        public static FactorParams momentum() { return new FactorParams(70, 5, 0, 10, 0, TimingParams.DEFAULT); }
+        public static FactorParams value()   { return new FactorParams(70, 5, 0, 20, 90, TimingParams.DEFAULT); }
+        public static FactorParams garp()    { return new FactorParams(70, 5, 0, 10, 0, TimingParams.DEFAULT); }
     }
 
     /** 择时客观层: 指数趋势/回撤/波动率的评估阈值(三风格共用同一客观评估)。 */
@@ -185,57 +144,26 @@ public record StrategyParams(
         double  sectorBoostMin, double sectorBoostMax, // 板块热度补正区间
         int     weakCutCount          // 去弱留强:每轮砍掉最弱的几只
     ) {
-        public static Builder builder(String strategyId) { return new Builder(strategyId); }
-        public static class Builder {
-            final String strategyId;
-            int topN = 10; int holdCount = 5; double singleMaxPct = 100; double cashBufferPct = 0;
-            double firstEntryRatio = 0.5; double scaleStep = 0.5; int confirmDays = 10;
-            boolean rebalanceCalendar = false; boolean forceFill = true;
-            boolean noHardStop = false; double stopLoss = 0.10; double takeProfit = 0.25;
-            double signalFloor = 30; int rankFloor = 200; double scoreFloor = 40;
-            double addDrawdown = -0.10; double addScoreMin = 65; double addRatio = 0.5;
-            int entryValueMin = 0; int entryFundMin = 0; double entryGate = 50;
-            int minHolding = 0; int maxHolding = 0; int reviewInterval = 30; double replaceDelta = 15;
-            double kellyFilter = 0.05; double sectorBoostMin = -3; double sectorBoostMax = 5;
-            int weakCutCount = 0;
-            Builder(String strategyId) { this.strategyId = strategyId; }
-            public Builder topN(int v){topN=v;return this;}
-            public Builder holdCount(int v){holdCount=v;return this;}
-            public Builder confirmDays(int v){confirmDays=v;return this;}
-            public Builder singleMaxPct(double v){singleMaxPct=v;return this;}
-            public Builder cashBufferPct(double v){cashBufferPct=v;return this;}
-            public Builder firstEntryRatio(double v){firstEntryRatio=v;return this;}
-            public Builder scaleStep(double v){scaleStep=v;return this;}
-            public Builder rebalanceCalendar(boolean v){rebalanceCalendar=v;return this;}
-            public Builder forceFill(boolean v){forceFill=v;return this;}
-            public Builder noHardStop(boolean v){noHardStop=v;return this;}
-            public Builder stopLoss(double v){stopLoss=v;return this;}
-            public Builder takeProfit(double v){takeProfit=v;return this;}
-            public Builder signalFloor(double v){signalFloor=v;return this;}
-            public Builder rankFloor(int v){rankFloor=v;return this;}
-            public Builder scoreFloor(double v){scoreFloor=v;return this;}
-            public Builder addDrawdown(double v){addDrawdown=v;return this;}
-            public Builder addScoreMin(double v){addScoreMin=v;return this;}
-            public Builder addRatio(double v){addRatio=v;return this;}
-            public Builder entryValueMin(int v){entryValueMin=v;return this;}
-            public Builder entryFundMin(int v){entryFundMin=v;return this;}
-            public Builder entryGateValue(int v, int f){entryValueMin=v;entryFundMin=f;return this;}
-            public Builder entryGate(double v){entryGate=v;return this;}
-            public Builder minHolding(int v){minHolding=v;return this;}
-            public Builder maxHolding(int v){maxHolding=v;return this;}
-            public Builder reviewInterval(int v){reviewInterval=v;return this;}
-            public Builder replaceDelta(double v){replaceDelta=v;return this;}
-            public Builder kellyFilter(double v){kellyFilter=v;return this;}
-            public Builder sectorBoost(double lo, double hi){sectorBoostMin=lo;sectorBoostMax=hi;return this;}
-            public Builder weakCutCount(int v){weakCutCount=v;return this;}
-            public TradeParams build() {
-                return new TradeParams(strategyId, topN, holdCount, singleMaxPct, cashBufferPct,
-                    firstEntryRatio, scaleStep, confirmDays, rebalanceCalendar, forceFill,
-                    noHardStop, stopLoss, takeProfit, signalFloor, rankFloor, scoreFloor,
-                    addDrawdown, addScoreMin, addRatio, entryValueMin, entryFundMin, entryGate,
-                    minHolding, maxHolding, reviewInterval, replaceDelta,
-                    kellyFilter, sectorBoostMin, sectorBoostMax, weakCutCount);
-            }
+        public static TradeParams momentum() {
+            return new TradeParams("momentum", 10, 5, 100, 0, 0.5, 0.5, 3, false, false,
+                false, 0.10, 0.25, 35, 999, 40,
+                -0.10, 65, 0.5, 0, 0, 58,
+                0, 0, 30, 15,
+                0.05, -3, 5, 1);
+        }
+        public static TradeParams value() {
+            return new TradeParams("value", 10, 5, 20, 15, 0.5, 0.5, 20, false, false,
+                true, 0, 0.50, 0, 0, 40,
+                -0.10, 65, 0.5, 55, 40, 0,
+                0, 0, 30, 15,
+                0, 0, 0, 0);
+        }
+        public static TradeParams garp() {
+            return new TradeParams("garp", 10, 5, 15, 5, 0.6, 0.5, 15, false, false,
+                true, 0, 0.30, 0, 0, 35,
+                0, 0, 0, 0, 0, 35,
+                45, 150, 45, 20,
+                0, 0, 0, 0);
         }
     }
 

@@ -5,6 +5,12 @@ import java.util.Map;
 
 /**
  * 回测绩效指标。
+ *
+ * <p>两个维度的胜率：
+ * <ul>
+ *   <li>{@code winRate} — 正收益交易日占比（原定义，保留兼容）</li>
+ *   <li>{@code tradeWinRate} — 盈利交易占比（按次，行业标准）</li>
+ * </ul>
  */
 public record BacktestMetrics(
     double totalReturn,         // 累计收益
@@ -15,7 +21,8 @@ public record BacktestMetrics(
     double sortino,             // Sortino 比率（下行风险调整）
     double maxDrawdown,         // 最大回撤
     double calmar,              // Calmar 比率 = 年化/最大回撤
-    double winRate,             // 胜率（正收益期数/总期数）
+    double winRate,             // 胜率（正收益日占比）
+    double tradeWinRate,        // 胜率（盈利交易占比，行业标准）
     int    totalPeriods,        // 总期数
     int    totalTrades          // 总交易次数
 ) {
@@ -30,6 +37,7 @@ public record BacktestMetrics(
         m.put("maxDrawdown", round4(maxDrawdown));
         m.put("calmar", round2(calmar));
         m.put("winRate", round3(winRate));
+        m.put("tradeWinRate", round3(tradeWinRate));
         m.put("totalPeriods", totalPeriods);
         m.put("totalTrades", totalTrades);
         return m;
@@ -39,5 +47,5 @@ public record BacktestMetrics(
     private static double round3(double v) { return Math.round(v * 1000) / 1000.0; }
     private static double round2(double v) { return Math.round(v * 100) / 100.0; }
 
-    static final BacktestMetrics EMPTY = new BacktestMetrics(0,0,0,0,0,0,0,0,0,0,0);
+    static final BacktestMetrics EMPTY = new BacktestMetrics(0,0,0,0,0,0,0,0,0,0,0,0);
 }

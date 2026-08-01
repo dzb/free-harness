@@ -14,7 +14,11 @@ import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
+import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.ModuleEx;
+import com.jujin.freeway.ioc.RuntimeHook;
+import com.jujin.agent.backtest.BacktestEvent;
+import com.jujin.agent.backtest.BacktestLogger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -38,6 +42,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
         b.bind(FactorEngine.class).to(FactorEngine.class);
+        b.bind(BatchFactorPipeline.class).to(BatchFactorPipeline.class);
+        b.bind(WeightCalibrator.class).to(WeightCalibrator.class);
         b.bind(RecommendationService.class).to(RecommendationService.class);
         b.bind(SectorHeatService.class).to(SectorHeatService.class);
         b.bind(BacktestEngine.class).to(BacktestEngine.class);
@@ -88,6 +94,19 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.post("/api/batch/weights/reset", AnalysisBatchHandlers.WeightsReset.class));
         routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
         routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
+        routes.add(Route.post("/api/batch/calibrate", AnalysisBatchHandlers.CalibrateWeights.class));
+
+        // EventBus 订阅：回测事件 → BacktestLogger
+        b.contribute(RuntimeHook.class).add(
+            new RuntimeHook() {
+                @Override public void start(Container c) {
+                    c.get(EventBus.class).subscribe(BacktestEvent.DailyClosed.class, event -> {
+                        BacktestLogger.daily(event.date(), event.record().nav(),
+                            event.benchmarkNav(), event.record().positions().size(),
+                            event.record().cash());
+                    });
+                }
+            });
 
         if (!ready) {
             var help = Map.of("error", "LLM not configured",

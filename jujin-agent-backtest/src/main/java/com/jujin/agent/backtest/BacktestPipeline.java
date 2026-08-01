@@ -1,0 +1,181 @@
+package com.jujin.agent.backtest;
+
+import com.jujin.agent.backtest.trade.Order;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.TradingCalendar;
+import com.jujin.freeway.ioc.EventBus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 管道式回测引擎 — 每个交易日推进 5 个阶段，通过 EventBus 发布事件。
+ *
+ * <pre>
+ * 阶段流程（一日）:
+ *  ① MarketDataPhase  → publish MarketDataReady
+ *  ② PendingOrderPhase → publish PendingOrdersFilled（上日信号今日执行）
+ *  ③ SignalPhase      → publish SignalsEvaluated（今日信号明日执行）
+ *  ④ ValuationPhase   → revalue portfolio (不发布事件)
+ *  ⑤ DailyClosePhase  → publish DailyClosed
+ * </pre>
+ */
+public final class BacktestPipeline {
+
+    private static final Logger LOG = LoggerFactory.getLogger(BacktestPipeline.class);
+
+    private final EventBus eventBus;
+    private final MarketDataAccess marketDataAccess;
+    private final ArrayList<Order> pendingOrders = new ArrayList<>();
+
+    /** 基准累计净值。 */
+    private double benchmarkNav = 1.0;
+
+    /** 逐日记录。 */
+    private final ArrayList<DailyRecord> records = new ArrayList<>();
+
+    /** 基准代码（用于记录/日志）。 */
+    private String benchmarkCode = "000905";
+
+    /** 预热剩余交易日数。-1 = 未初始化。 */
+    private int warmupRemaining = -1;
+
+    /** 实时指标收集器。 */
+    private RealTimeMetrics metrics;
+
+    /** 本回测运行的唯一标识（并行候选隔离用）。 */
+    private final String runId;
+
+    public BacktestPipeline(EventBus eventBus, MarketDataAccess marketDataAccess) {
+        this.eventBus = eventBus;
+        this.marketDataAccess = marketDataAccess;
+        this.runId = UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /**
+     * 运行一个交易日的完整管道。
+     */
+    public void runDay(LocalDate d, BacktestConfig config,
+                        SignalProvider provider,
+                        PortfolioManager portfolio) {
+        benchmarkCode = config.benchmarkCode();
+
+        // 首次运行：挂载实时指标 + 回撤守护
+        if (metrics == null && eventBus != null) {
+            metrics = RealTimeMetrics.attach(eventBus, config.initialCapital(), runId);
+            DrawdownGuard.attach(eventBus, metrics, 0.50, runId); // 默认50%回撤上限
+        } else if (metrics == null) {
+            metrics = RealTimeMetrics.detached(config.initialCapital());
+        }
+        if (metrics.isStopped()) return; // 已被风控停止
+
+        // 预热期初始化（只触发一次）
+        if (warmupRemaining < 0 && config.warmupDays() > 0) {
+            warmupRemaining = config.warmupDays();
+            LOG.info("Warmup starting: {} days", warmupRemaining);
+        }
+        boolean warmingUp = warmupRemaining > 0;
+        if (warmingUp) warmupRemaining--;
+
+        // ══ ① 市场数据 ══
+        var snapshot = marketDataAccess.snapshot(d, Market.CN);
+        publish(new BacktestEvent.MarketDataReady(d, snapshot));
+
+        // ══ ② 执行待成交订单 ══
+        List<Order> todayFilled = List.of();
+        if (!pendingOrders.isEmpty()) {
+            var fillPrices = new java.util.HashMap<String, Double>();
+            var fill = FillModel.nextOpen();
+            for (var o : pendingOrders) {
+                String code = orderCode(o);
+                if (code.isEmpty()) continue;
+                double fp = fill.fillPrice(code, d, Market.CN, marketDataAccess);
+                if (fp > 0) fillPrices.put(code, fp);
+            }
+            // 无成交价（数据缺失）的订单直接作废，绝不回落收盘价幽灵成交
+            var fillable = pendingOrders.stream()
+                .filter(o -> fillPrices.containsKey(orderCode(o)))
+                .toList();
+            if (fillable.size() < pendingOrders.size()) {
+                LOG.warn("Backtest {}: {} orders skipped (no fill price on {})",
+                    runId, pendingOrders.size() - fillable.size(), d);
+            }
+            portfolio.apply(fillable, snapshot, config, fillPrices);
+            todayFilled = List.copyOf(portfolio.executedToday());
+            pendingOrders.clear();
+        }
+        publish(new BacktestEvent.PendingOrdersFilled(d, todayFilled, portfolio, snapshot));
+
+        // ══ ③ 策略信号 ══
+        var orders = provider.evaluate(d, snapshot,
+            portfolio.positions(), portfolio.availableCash());
+        pendingOrders.addAll(orders);
+        publish(new BacktestEvent.SignalsEvaluated(d, orders, null, 0));
+
+        // ══ ④ 估值 ══
+        portfolio.revalue(snapshot);
+
+        // ══ ⑤ 基准累积（每日一次） ══
+        double benchChange = computeBenchmarkChange(marketDataAccess, config.benchmarkCode(), d);
+        benchmarkNav *= (1 + benchChange);
+
+        // 预热结束：重置基准 NAV
+        if (!warmingUp && warmupRemaining <= 0 && config.warmupDays() > 0 && records.isEmpty()) {
+            benchmarkNav = 1.0;
+            metrics.resetBaseline(portfolio.nav());
+            LOG.info("Warmup complete at {}, benchmark NAV + metrics baseline reset", d);
+        }
+
+        // 预热期间跳过记录（但订单/信号/估值已执行）
+        if (warmingUp) return;
+
+        // ══ ⑥ 日终记录 ══
+        double totalPositionValue = portfolio.positions().stream()
+            .mapToDouble(Position::marketValue).sum();
+        var record = new DailyRecord(d, portfolio.nav(), benchmarkNav,
+            portfolio.availableCash(), totalPositionValue,
+            portfolio.todayFees(),
+            portfolio.positions().stream().map(Position::snapshot).toList(),
+            todayFilled);
+        records.add(record);
+        publish(new BacktestEvent.DailyClosed(d, record, benchmarkNav, runId));
+
+        if (records.size() % 50 == 0) {
+            LOG.info("  day {}: nav={}, bench={}, positions={}",
+                d, round4(portfolio.nav()), round4(benchmarkNav), portfolio.positionCount());
+        }
+    }
+
+    /** 收集所有已产生的记录。 */
+    public List<DailyRecord> records() { return List.copyOf(records); }
+    public double benchmarkNav() { return benchmarkNav; }
+    public RealTimeMetrics metrics() { return metrics; }
+    public void reset() { pendingOrders.clear(); benchmarkNav = 1.0; records.clear(); warmupRemaining = -1; metrics = null; }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 内部
+    // ═══════════════════════════════════════════════════════════════
+
+    private static String orderCode(Order o) {
+        return switch (o) {
+            case Order.Enter e -> e.code();
+            case Order.Exit x -> x.code();
+            case Order.Adjust a -> a.code();
+        };
+    }
+
+    private double computeBenchmarkChange(MarketDataAccess market, String code, LocalDate d) {
+        var p1 = market.closingPrice(code, Market.CN, d.minusDays(1));
+        var p2 = market.closingPrice(code, Market.CN, d);
+        if (p1.isEmpty() || p2.isEmpty()) return 0;
+        return (p2.getAsDouble() - p1.getAsDouble()) / p1.getAsDouble();
+    }
+
+    private void publish(Object event) { if (eventBus != null) eventBus.publish(event); }
+
+    private static double round4(double v) { return Math.round(v * 10000) / 10000.0; }
+}

@@ -321,6 +321,8 @@ public class Fa implements Runnable {
         int timing3 = 60;
         @CommandLine.Option(names = {"--timing1"}, description = "择时谨慎阈值 (默认 45)")
         int timing1 = 45;
+        @CommandLine.Option(names = {"--warmup"}, description = "预热天数 (默认 0)")
+        int warmupDays = 0;
         @Override public void run() {
             // ── 策略回测 ──
             if (strategy != null || latest) {
@@ -342,7 +344,8 @@ public class Fa implements Runnable {
                     return;
                 }
                 String q = "?strategy=" + strategy + "&topN=" + topN
-                    + "&timing5=" + timing5 + "&timing3=" + timing3 + "&timing1=" + timing1;
+                    + "&timing5=" + timing5 + "&timing3=" + timing3 + "&timing1=" + timing1
+                    + "&warmupDays=" + warmupDays;
                 if (from != null) q += "&start=" + from;
                 if (to != null) q += "&end=" + to;
                 println("策略回测 " + strategy + " topN=" + topN + " ...");

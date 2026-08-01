@@ -33,6 +33,12 @@ public final class FundamentalsClient {
 
     private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
+    /** 分页拉取页数上限: 2 页 × 20 期 = 40 期, 足够覆盖 2020-01 起（≈27 期）。 */
+    private static final int MAX_PAGES = 2;
+
+    /** 历史保留起点: 2020-01-01 之前的最近报告期。早于此的期丢弃, 不超拉。 */
+    private static final LocalDate COVER_SINCE = LocalDate.of(2019, 12, 31);
+
     private final HttpClient http;
 
     public FundamentalsClient() {
@@ -158,34 +164,68 @@ public final class FundamentalsClient {
         if (market != Market.CN)
             return parseGmain(JsonUtils.parseObject(resp.body()));
 
-        // CN: 利润表 + 资产负债表合并
-        var indicators = parseLicp(JsonUtils.parseObject(resp.body()));
+        // CN: 利润表 + 资产负债表合并（均分页拉取以覆盖 2020-01 起历史）
+        var indicators = fetchLicpPages(apiCode);
         if (indicators.isEmpty()) return List.of();
-        var bs = fetchBalanceSheet(apiCode);
+        var bs = fetchBalanceSheetPages(apiCode);
         if (!bs.isEmpty()) indicators = mergeBalanceSheet(indicators, bs);
         return indicators;
     }
 
-    /** 资产负债表条目: debtRatio, currentRatio, totalAssets, totalEquity。 */
-    private record BsEntry(Double debtRatio, Double currentRatio, Double totalAssets, Double totalEquity) {}
-
-    /** CN 资产负债表: RPT_DMSK_FN_BALANCE。 */
-    private Map<String, BsEntry> fetchBalanceSheet(String code) {
-        try {
-            String url = DATACENTER_URL + "?reportName=RPT_DMSK_FN_BALANCE&columns=ALL"
+    /** 分页拉取 CN 利润表指标（RPT_LICO_FN_CPD），按 reportDate 去重、最新页优先。 */
+    private List<FinIndicator> fetchLicpPages(String code) throws IOException, InterruptedException {
+        var byDate = new LinkedHashMap<String, FinIndicator>();
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            String url = DATACENTER_URL + "?reportName=RPT_LICO_FN_CPD&columns=ALL"
                 + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
-                + "&pageNumber=1&pageSize=20&source=HSF10&client=PC";
+                + "&pageNumber=" + page + "&pageSize=20&source=HSF10&client=PC";
             var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() != 200) return Map.of();
-            return parseBalanceSheet(JsonUtils.parseObject(resp.body()));
+            if (resp.statusCode() != 200) break;
+            var items = parseLicp(JsonUtils.parseObject(resp.body()));
+            if (items.isEmpty()) break;          // 无更多页
+            for (var it : items) byDate.putIfAbsent(it.reportDate(), it);
+            if (items.size() < 20) break;        // 不足一页 = 最后一页
+        }
+        // 只保留 2020-01 起的报告期（丢弃更早的, 不超拉历史）
+        return byDate.values().stream()
+            .filter(it -> it.reportDate() != null && it.reportDate().length() >= 10
+                && !LocalDate.parse(it.reportDate().substring(0, 10)).isBefore(COVER_SINCE))
+            .toList();
+    }
+
+    /** 资产负债表条目: debtRatio, currentRatio, totalAssets, totalEquity。 */
+    private record BsEntry(Double debtRatio, Double currentRatio, Double totalAssets, Double totalEquity) {}
+
+    /** CN 资产负债表: RPT_DMSK_FN_BALANCE（分页拉取，覆盖 2020 起历史）。 */
+    private Map<String, BsEntry> fetchBalanceSheetPages(String code) {
+        var merged = new LinkedHashMap<String, BsEntry>();
+        try {
+            for (int page = 1; page <= MAX_PAGES; page++) {
+                String url = DATACENTER_URL + "?reportName=RPT_DMSK_FN_BALANCE&columns=ALL"
+                    + "&filter=(SECURITY_CODE=%22" + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)"
+                    + "&pageNumber=" + page + "&pageSize=20&source=HSF10&client=PC";
+                var req = HttpRequest.newBuilder().uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("User-Agent", DataUtils.UA)
+                    .header("Referer", "https://data.eastmoney.com/").GET().build();
+                var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() != 200) break;
+                var pageMap = parseBalanceSheet(JsonUtils.parseObject(resp.body()));
+                if (pageMap.isEmpty()) break;
+                for (var e : pageMap.entrySet()) merged.putIfAbsent(e.getKey(), e.getValue());
+                if (pageMap.size() < 20) break;
+            }
+            // 只保留 2020-01 起的报告期（丢弃更早的, 不超拉历史）
+            merged.entrySet().removeIf(e -> e.getKey() == null || e.getKey().length() < 10
+                || LocalDate.parse(e.getKey().substring(0, 10)).isBefore(COVER_SINCE));
         } catch (Exception e) {
             LOG.warn("Balance sheet fetch failed for {}: {}", code, e.getMessage());
-            return Map.of();
         }
+        return merged;
     }
 
     private Map<String, BsEntry> parseBalanceSheet(JsonObject root) {
