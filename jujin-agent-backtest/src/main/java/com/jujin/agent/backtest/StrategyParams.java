@@ -150,7 +150,7 @@ public record StrategyParams(
                 false, 0.10, 0.25, 35, 999, 40,
                 -0.10, 65, 0.5, 0, 0, 58,
                 0, 0, 30, 15,
-                0.05, -3, 5, 1, 0.15);
+                0.05, -3, 5, 1, 0.20);
         }
         public static TradeParams value() {
             return new TradeParams("value", 10, 5, 20, 15, 0.5, 0.5, 20, false, false,

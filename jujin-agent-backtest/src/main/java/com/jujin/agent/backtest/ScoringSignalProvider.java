@@ -72,8 +72,11 @@ public final class ScoringSignalProvider implements SignalProvider {
     private boolean weeklyTrendConfirm = true;
 
     private static final CounterStrikeDetector COUNTER_STRIKE = new CounterStrikeDetector();
-    /** 日线回撤预警阈值 — 与双确认出场阈值一致(15%)。 */
-    private static final double TRAILING_DRAWDOWN = 0.15;
+    /** 日线回撤预警阈值 — 与双确认/减半阈值一致(20%)。 */
+    private static final double TRAILING_DRAWDOWN = 0.20;
+
+    /** 持仓股每日实时评分开关 — 关闭后双确认使用每周全市场缓存分。 */
+    private boolean heldDailyScoring = true;
 
     /** 权重校准覆盖 — 非空时用 override.composite() 排序而非 def.score()。 */
     private StrategyDef.Override rankingOverride;
@@ -134,6 +137,12 @@ public final class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+    /** 开关持仓股每日实时评分(默认开启)。 */
+    public ScoringSignalProvider withHeldDailyScoring(boolean enabled) {
+        this.heldDailyScoring = enabled;
+        return this;
+    }
+
     /** 设置权重校准覆盖 — 使排序使用被覆写的 composite 分。 */
     public ScoringSignalProvider withRankingOverride(StrategyDef.Override override) {
         this.rankingOverride = override;
@@ -166,7 +175,7 @@ public final class ScoringSignalProvider implements SignalProvider {
 
         // 每日: 持仓股实时评分 — 全市场每周刷新之间, 用当日因子重算持仓分数,
         // 让双确认出场(峰值回撤+动量分)使用最新趋势信号而非缓存旧值。
-        if (scoreCacheDate != null && !holdings.isEmpty()) {
+        if (heldDailyScoring && scoreCacheDate != null && !holdings.isEmpty()) {
             ranked = refreshHeldScores(ranked, holdings, date);
         }
 
