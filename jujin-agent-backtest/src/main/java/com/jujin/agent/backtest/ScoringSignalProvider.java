@@ -14,6 +14,8 @@ import com.jujin.agent.strategy.VolumePriceClassifier;
 import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.backtest.trade.TradingStrategy;
+import com.jujin.agent.backtest.trade.AdjustType;
+import com.jujin.agent.backtest.trade.ExitReason;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
@@ -63,6 +65,16 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 基本面出版延迟（天），取自 StrategyParams.FactorParams.publishLagDays。 */
     private final int publishLagDays;
 
+    /** 逆击回补开关 — 减半观察仓出现多头逆击信号时买回减掉仓位。 */
+    private boolean counterStrikeBuyBack = true;
+
+    /** 周K趋势确认开关 — 减半观察仓周K跌破5周均线时清剩余, 逆击回补需周K收复。 */
+    private boolean weeklyTrendConfirm = true;
+
+    private static final CounterStrikeDetector COUNTER_STRIKE = new CounterStrikeDetector();
+    /** 日线回撤预警阈值 — 与双确认出场阈值一致(15%)。 */
+    private static final double TRAILING_DRAWDOWN = 0.15;
+
     /** 权重校准覆盖 — 非空时用 override.composite() 排序而非 def.score()。 */
     private StrategyDef.Override rankingOverride;
 
@@ -110,6 +122,18 @@ public final class ScoringSignalProvider implements SignalProvider {
         return this;
     }
 
+    /** 开关逆击回补(默认开启)。 */
+    public ScoringSignalProvider withCounterStrikeBuyBack(boolean enabled) {
+        this.counterStrikeBuyBack = enabled;
+        return this;
+    }
+
+    /** 开关周K趋势确认(默认开启)。 */
+    public ScoringSignalProvider withWeeklyTrendConfirm(boolean enabled) {
+        this.weeklyTrendConfirm = enabled;
+        return this;
+    }
+
     /** 设置权重校准覆盖 — 使排序使用被覆写的 composite 分。 */
     public ScoringSignalProvider withRankingOverride(StrategyDef.Override override) {
         this.rankingOverride = override;
@@ -146,7 +170,103 @@ public final class ScoringSignalProvider implements SignalProvider {
             ranked = refreshHeldScores(ranked, holdings, date);
         }
 
-        return strategy.evaluate(date, snapshot, holdings, availableCash, ranked);
+        var orders = strategy.evaluate(date, snapshot, holdings, availableCash, ranked);
+        if (counterStrikeBuyBack && !holdings.isEmpty()) {
+            orders = concat(orders, detectCounterStrikeBuyBacks(holdings, date, orders));
+        }
+        if (weeklyTrendConfirm && !holdings.isEmpty()) {
+            orders = concat(orders, detectWeeklyTrendBreak(orders, holdings, snapshot, date));
+        }
+        return orders;
+    }
+
+    /** 减半观察仓的多头逆击回补信号 — 最近20根K线内出现阻击/突击型逆击即回补。 */
+    private List<Order> detectCounterStrikeBuyBacks(List<Position> holdings, LocalDate asOf,
+                                                    List<Order> existing) {
+        var orders = new ArrayList<Order>();
+        for (var pos : holdings) {
+            if (pos.trailingReducedShares() <= 0) continue; // 仅减半观察仓
+            if (hasExitFor(existing, pos.code())) continue;
+            try {
+                var bars = klineStore.query(pos.code(), Market.CN,
+                    asOf.minusDays(150), asOf);
+                if (bars.size() < 60) continue;
+                var result = COUNTER_STRIKE.detect(bars);
+                if (result.hasActiveSignal()
+                        && result.latestSignal().type() != CounterStrikeDetector.StrikeType.BEARISH
+                        && weeklyTrendRestored(weeklyBars(pos.code(), asOf))) {
+                    orders.add(new Order.Adjust(pos.code(), AdjustType.BUY_BACK, 0,
+                        String.format("逆击回补 %s", result.latestSignal().description())));
+                }
+            } catch (Exception ignored) { /* 单股检测失败不阻塞 */ }
+        }
+        return orders;
+    }
+
+    /**
+     * 周K趋势确认清仓 — 减半观察仓日线回撤≥15%且周K收盘跌破5周均线(周线趋势破坏)时清剩余。
+     * 波动大=股性活, 日线回撤只减半, 只有周线级别破坏才认定趋势结束。
+     */
+    private List<Order> detectWeeklyTrendBreak(List<Order> existing, List<Position> holdings,
+                                                MarketSnapshot snapshot, LocalDate asOf) {
+        var orders = new ArrayList<Order>();
+        for (var pos : holdings) {
+            if (pos.trailingReducedShares() <= 0) continue; // 仅减半观察仓
+            if (hasExitFor(existing, pos.code())) continue;
+            try {
+                double price = snapshot.price(pos.code());
+                if (price <= 0 || pos.peakPrice() <= 0) continue;
+                double dd = price / pos.peakPrice() - 1;
+                if (dd > -TRAILING_DRAWDOWN) continue; // 日线回撤未到预警
+                var weekly = weeklyBars(pos.code(), asOf);
+                if (weeklyTrendBroken(weekly)) {
+                    double ma5 = weeklyMa5(weekly);
+                    orders.add(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
+                        String.format("周K破位 收%.2f<MA5%.2f",
+                            weekly.get(weekly.size() - 1).close().doubleValue(),
+                            ma5)));
+                }
+            } catch (Exception ignored) { /* 单股检测失败不阻塞 */ }
+        }
+        return orders;
+    }
+
+    private List<KLineBar> weeklyBars(String code, LocalDate asOf) {
+        return klineStore.query(code, Market.CN, KlineStore.Period.WEEKLY,
+            asOf.minusDays(250), asOf);
+    }
+
+    /** 周K趋势破坏: 最新周收盘 < 5周均线(需至少6根周K)。 */
+    static boolean weeklyTrendBroken(List<KLineBar> weekly) {
+        if (weekly == null || weekly.size() < 6) return false;
+        return weekly.get(weekly.size() - 1).close().doubleValue() < weeklyMa5(weekly);
+    }
+
+    /** 周K趋势恢复: 最新周收盘 > 5周均线(需至少6根周K)。 */
+    static boolean weeklyTrendRestored(List<KLineBar> weekly) {
+        if (weekly == null || weekly.size() < 6) return false;
+        return weekly.get(weekly.size() - 1).close().doubleValue() > weeklyMa5(weekly);
+    }
+
+    private static double weeklyMa5(List<KLineBar> weekly) {
+        var closes = weekly.subList(weekly.size() - 5, weekly.size());
+        double sum = 0;
+        for (var b : closes) sum += b.close().doubleValue();
+        return sum / 5;
+    }
+
+    private static boolean hasExitFor(List<Order> orders, String code) {
+        for (var o : orders) {
+            if (o instanceof Order.Exit e && e.code().equals(code)) return true;
+        }
+        return false;
+    }
+
+    private static <T> List<T> concat(List<T> a, List<T> b) {
+        var out = new ArrayList<T>(a.size() + b.size());
+        out.addAll(a);
+        out.addAll(b);
+        return out;
     }
 
     /** 持仓股每日实时评分 — 只重算当前持仓并替换全市场缓存中的旧分。 */

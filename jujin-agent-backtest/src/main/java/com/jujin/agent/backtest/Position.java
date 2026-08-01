@@ -21,6 +21,7 @@ public final class Position {
     private final double initialShares;        // 初始底仓(监测)股数, 加仓时不变
     private final double monitoringCost;        // 初始底仓入场均价, 加仓时不变
     private double peakPrice;                   // 持仓期最高收盘价(移动止盈基准)
+    private double trailingReducedShares;       // 回撤减半累计卖出的股数(逆击回补基准)
 
     Position(String code, String name, String strategyId,
              double shares, double avgCost, LocalDate entryDate,
@@ -79,6 +80,7 @@ public final class Position {
             entryDate, availableDate, currentPrice, initialShares, monitoringCost, peakPrice);
         if (peakScore > 0) p.updatePeakScore(peakScore);
         for (int i = 0; i < addCount; i++) p.bumpAddCount();
+        if (trailingReducedShares > 0) p.recordReduced(trailingReducedShares);
         if (suspended) p.markPrice(currentPrice, true);
         return p;
     }
@@ -91,8 +93,17 @@ public final class Position {
     /** 累加越跌越买次数。 */
     void bumpAddCount() { this.addCount++; }
 
+    /** 记录回撤减半卖出的股数(用于逆击回补)。 */
+    void recordReduced(double shares) { this.trailingReducedShares += shares; }
+
+    /** 逆击回补完成后清零。 */
+    void clearReduced() { this.trailingReducedShares = 0; }
+
     /** 越跌越买次数。 */
     public int addCount() { return addCount; }
+
+    /** 回撤减半累计卖出股数 — 逆击回补基准。 */
+    public double trailingReducedShares() { return trailingReducedShares; }
 
     /** 初始底仓(监测)股数。加仓时不变，用于三档加仓计算。 */
     public double initialShares() { return initialShares; }
