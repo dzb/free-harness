@@ -344,20 +344,6 @@ public final class ScoringSignalProvider implements SignalProvider {
         catch (Exception e) { return ""; }
     }
 
-    private static double mean(StockFactors f, Factor... fs) {
-        double s = 0;
-        for (var x : fs) s += f.get(x);
-        return s / fs.length;
-    }
-
-    private static double cheapness(StockFactors f) {
-        double sum = 0;
-        int n = 0;
-        if (f.has(Factor.PE)) { sum += 100 - f.get(Factor.PE); n++; }
-        if (f.has(Factor.PB)) { sum += 100 - f.get(Factor.PB); n++; }
-        return n == 0 ? 50 : sum / n;
-    }
-
     // ═══════════════════════════════════════════════════════════════
     // 策略专有因子: VALUE (逆击+供应消耗)
     // ═══════════════════════════════════════════════════════════════

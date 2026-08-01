@@ -27,8 +27,6 @@ import java.util.Set;
  */
 public final class TickFlowKLineAdapter implements SourceAdapter {
 
-    private static final Logger LOG = LoggerFactory.getLogger(TickFlowKLineAdapter.class);
-
     private final TickFlowClient client;
     private final KlineStore klineStore;
 

@@ -21,7 +21,7 @@ import java.util.Map;
  *
  * <h3>Metadata resolution</h3>
  * Labels and progress values are read from {@code Node.title} and
- * {@code Node.meta} when available (set via v2 GraphSpec2). Static maps
+ * {@code Node.meta} when available (set via {@code GraphSpec}). Static maps
  * provide fallbacks for dynamic nodes (debate/risk rounds) and backward
  * compatibility.
  */

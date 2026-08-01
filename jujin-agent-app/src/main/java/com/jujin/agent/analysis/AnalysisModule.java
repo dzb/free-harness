@@ -28,8 +28,6 @@ import java.util.Map;
 
 public final class AnalysisModule implements ModuleEx {
 
-    private static final Logger LOG = LoggerFactory.getLogger(AnalysisModule.class);
-
     @Override
     public void bind(Binder b) {
         // Check API key via app config provider (sysprop → env → config.json, with DEEPSEEK fallback)

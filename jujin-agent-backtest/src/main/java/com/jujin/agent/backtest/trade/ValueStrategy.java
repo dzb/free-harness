@@ -30,7 +30,6 @@ public final class ValueStrategy implements TradingStrategy {
 
     private static final double OVERVALUATION_EXIT = 25;
     private static final int MAX_ADD_COUNT = 3;
-    private static final double SECTOR_ACCEL_THRESHOLD = 45;
     private static final double[] DRAWDOWN_TIERS = {-0.10, -0.20, -0.30};
     private static final double[] DRAWDOWN_MULTIPLIERS = {2.0, 3.0, 5.0};
 

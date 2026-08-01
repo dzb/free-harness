@@ -20,7 +20,6 @@ public final class ChatMemory {
     private static final Logger LOG = LoggerFactory.getLogger(ChatMemory.class);
 
     private static final int MAX_MESSAGES_PER_SESSION = 100;
-    private static final int MAX_SESSIONS = 1000;
 
     // userId -> sessionId
     private final Map<String, String> userSessions = new ConcurrentHashMap<>();

@@ -144,14 +144,6 @@ public final class SectorHeatService {
         return loadHeatAsOf(asOf);
     }
 
-    private Map<String, SectorEntry> getLatestHeat() {
-        if (heatCache != null && heatDate != null
-            && heatDate.equals(LocalDate.now())) {
-            return heatCache;
-        }
-        return loadHeat();
-    }
-
     private synchronized Map<String, SectorEntry> loadHeat() {
         Map<String, SectorEntry> best = Map.of();
         LocalDate bestDate = null;

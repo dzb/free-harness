@@ -16,8 +16,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class RealTimeMetrics {
 
-    private static final Logger LOG = LoggerFactory.getLogger(RealTimeMetrics.class);
-
     private double initialCapital;
     private double peakNav;
     private double prevNav;
