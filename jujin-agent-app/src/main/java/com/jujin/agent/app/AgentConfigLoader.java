@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 
 /**
  * The application's sole config <em>provider</em>. Reads {@code ~/.freeway-agent/config.json}
@@ -58,6 +60,11 @@ public final class AgentConfigLoader implements ConfigLoader {
         merged.putAll(jsonConfig);
         merged.putAll(standard.asMap());
 
+        // Restore the app-documented cascade (sysprop → FREEWAY_sysprop → env → files → config.json).
+        // freeway 1.3.6's ConfigLoaderDefault only folds env/files/CLI args, so JVM -D values
+        // (AgentApp.setDefault defaults, operator overrides) must be overlaid explicitly.
+        overlaySystemProperties(merged);
+
         // Complete api keys via the full cascade so @Value covers FREEWAY_/DEEPSEEK variants too.
         for (String key : API_KEYS) {
             String v = "LLM_API_KEY".equals(key)
@@ -68,6 +75,26 @@ public final class AgentConfigLoader implements ConfigLoader {
 
         List<String> profiles = standard.profiles();
         return new AppConfigDefault(Map.copyOf(merged), profiles);
+    }
+
+    /**
+     * Fold JVM system properties into the merged map at the top of the cascade:
+     * {@code FREEWAY_*} first (converted like env vars), then plain dotted
+     * {@code freeway.*} and app-level (no-dot) keys, so the plain form wins.
+     */
+    private static void overlaySystemProperties(Map<String, String> merged) {
+        Properties props = System.getProperties();
+        for (String key : props.stringPropertyNames()) {
+            if (key.startsWith("FREEWAY_")) {
+                merged.put("freeway." + key.substring("FREEWAY_".length())
+                    .toLowerCase(Locale.ROOT).replace('_', '.'), props.getProperty(key));
+            }
+        }
+        for (String key : props.stringPropertyNames()) {
+            if (key.startsWith("freeway.") || key.indexOf('.') < 0) {
+                merged.put(key, props.getProperty(key));
+            }
+        }
     }
 
     /** Load config.json into a flat map: nested objects flattened with dotted keys + UPPER_SNAKE aliases. */
