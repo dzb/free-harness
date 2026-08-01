@@ -20,6 +20,7 @@ public final class Position {
     private int addCount;                      // 加仓累计次数
     private final double initialShares;        // 初始底仓(监测)股数, 加仓时不变
     private final double monitoringCost;        // 初始底仓入场均价, 加仓时不变
+    private double peakPrice;                   // 持仓期最高收盘价(移动止盈基准)
 
     Position(String code, String name, String strategyId,
              double shares, double avgCost, LocalDate entryDate,
@@ -38,6 +39,14 @@ public final class Position {
              double shares, double avgCost, LocalDate entryDate,
              LocalDate availableDate, double currentPrice,
              double initialShares, double monitoringCost) {
+        this(code, name, strategyId, shares, avgCost, entryDate, availableDate,
+            currentPrice, initialShares, monitoringCost, currentPrice);
+    }
+
+    Position(String code, String name, String strategyId,
+             double shares, double avgCost, LocalDate entryDate,
+             LocalDate availableDate, double currentPrice,
+             double initialShares, double monitoringCost, double peakPrice) {
         this.code = code;
         this.name = name;
         this.strategyId = strategyId;
@@ -50,12 +59,14 @@ public final class Position {
         this.peakScore = 0;
         this.initialShares = initialShares > 0 ? initialShares : shares;
         this.monitoringCost = monitoringCost > 0 ? monitoringCost : avgCost;
+        this.peakPrice = peakPrice > 0 ? peakPrice : currentPrice;
     }
 
     /** 每日按市价重估调用 */
     void markPrice(double price, boolean isSuspended) {
         this.currentPrice = price;
         this.suspended = isSuspended;
+        if (price > this.peakPrice) this.peakPrice = price;
     }
 
     /**
@@ -65,7 +76,7 @@ public final class Position {
      */
     Position snapshot() {
         var p = new Position(code, name, strategyId, shares, avgCost,
-            entryDate, availableDate, currentPrice, initialShares, monitoringCost);
+            entryDate, availableDate, currentPrice, initialShares, monitoringCost, peakPrice);
         if (peakScore > 0) p.updatePeakScore(peakScore);
         for (int i = 0; i < addCount; i++) p.bumpAddCount();
         if (suspended) p.markPrice(currentPrice, true);
@@ -101,6 +112,8 @@ public final class Position {
     public double currentPrice() { return currentPrice; }
     public boolean isSuspended() { return suspended; }
     public double peakScore() { return peakScore; }
+    /** 持仓期最高收盘价 — 移动止盈基准。 */
+    public double peakPrice() { return peakPrice; }
 
     /** 持仓天数 */
     public int holdingDays(LocalDate now) {

@@ -18,23 +18,19 @@ import java.util.*;
  *
  * <p>出场通过 {@link ExitRule} 列表组合（止盈/时间止损/信号反转）。
  * 路线图阶段离场 + 月度换股审视保留为策略特有逻辑。
- * 入场规模由 {@link ScoreTieredSizer#garp} 计算。
+ * 入场为最小手数底仓, 加仓/止损/移动止盈由 PortfolioManager 统一管理。
  */
 public final class GarpStrategy implements TradingStrategy {
 
     private final TradeParams tp;
     private final TimingPolicy timing;
     private final List<ExitRule> exitRules;
-    private final Sizer sizer;
-
     public GarpStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
         this.tp = tradeParams;
         this.timing = timingPolicy;
         this.exitRules = List.of(
-            new ExitRule.TakeProfit(tp.takeProfit()),
             new ExitRule.TimeStop(tp.maxHolding()),
             new ExitRule.SignalReversal(tp.scoreFloor(), StockScore::garpScore));
-        this.sizer = ScoreTieredSizer.garp();
     }
 
     public GarpStrategy() {
@@ -92,8 +88,7 @@ public final class GarpStrategy implements TradingStrategy {
                         "月度升级: " + better.get().code()));
                     double price = snapshot.price(better.get().code());
                     if (price > 0) {
-                        double cash = sizer.size(better.get(), snapshot, availableCash,
-                            nav(holdings, availableCash), holdings.size());
+                        double cash = price * 100; // 最小手数底仓
                         orders.add(new Order.Enter(better.get().code(), better.get().name(), cash, price,
                             "GARP升级 " + Math.round(better.get().garpScore()), (int)Math.round(better.get().garpScore())));
                     }
@@ -118,8 +113,7 @@ public final class GarpStrategy implements TradingStrategy {
             if (maxHold > 0 && industryRatio(s.industry(), heldCodes, todayRanked) >= 0.40) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
-            double cash = sizer.size(s, snapshot, availableCash,
-                nav(holdings, availableCash), holdings.size());
+            double cash = price * 100; // 最小手数底仓
             orders.add(new Order.Enter(s.code(), s.name(), cash, price,
                 String.format("GARP%.0f", s.garpScore()), (int)s.garpScore()));
             slots--;
