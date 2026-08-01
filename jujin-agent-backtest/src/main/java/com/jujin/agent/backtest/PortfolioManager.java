@@ -208,11 +208,14 @@ public final class PortfolioManager {
             : Math.max(0, Math.min(e.intendedCash() > 0 ? e.intendedCash() : availableCash(), availableCash()));
         if (cashSlice <= 0) return;
 
-        double fee = broker.buyFee(cashSlice);
-        double invest = cashSlice - fee;
-        if (invest <= 0) return;
-        double shares = invest / price;
-        cash -= cashSlice;
+        // A股整手交易: 买入按 100 股整数倍, 不足 1 手跳过
+        double estInvest = cashSlice - broker.buyFee(cashSlice);
+        long lots = (long) Math.floor(estInvest / price / 100);
+        if (lots <= 0) return;
+        double shares = lots * 100;
+        double invest = shares * price;
+        double fee = broker.buyFee(invest);
+        cash -= (invest + fee);
         todayFees += fee;
         var pos = new Position(e.code(), e.name(), "", shares, price,
             snapshot.date(), snapshot.date().plusDays(1), price);
@@ -233,7 +236,10 @@ public final class PortfolioManager {
             return;
         }
 
-        double proceeds = pos.shares() * price;
+        // A股整手交易: 按 100 股整数倍卖出; 持仓不足 1 手(零股)时一次性全部卖出
+        long lots = (long) Math.floor(pos.shares() / 100);
+        double sellShares = lots > 0 ? lots * 100 : pos.shares();
+        double proceeds = sellShares * price;
         double fee = broker.sellFee(proceeds);
         double realizedRet = pos.avgCost() > 0 ? (price - pos.avgCost()) / pos.avgCost() : 0;
         cash += proceeds - fee;
@@ -243,7 +249,7 @@ public final class PortfolioManager {
         totalExits++;
         if (realizedRet > 0) winningTrades++;
         LOG.info(String.format("  卖出 %s(%s) %.0f股 @%.2f 得%.2f 费%.2f 收益%.1f%% 剩现金%.2f [%s]",
-            x.code(), pos.name(), pos.shares(), price, proceeds, fee, realizedRet * 100, cash, x.detail()));
+            x.code(), pos.name(), sellShares, price, proceeds, fee, realizedRet * 100, cash, x.detail()));
     }
 
     private void applyAdjust(Adjust a, MarketSnapshot snapshot, BacktestConfig config,
@@ -256,11 +262,14 @@ public final class PortfolioManager {
 
         if (a.type() == AdjustType.ADD) {
             double additionalInvest = pos.marketValue() * a.deltaRatio();
-            double fee = broker.buyFee(additionalInvest);
-            additionalInvest -= fee;
             if (additionalInvest > availableCash()) additionalInvest = availableCash();
             if (additionalInvest <= 0) return;
-            double newShares = additionalInvest / price;
+            double estInvest = additionalInvest - broker.buyFee(additionalInvest);
+            long lots = (long) Math.floor(estInvest / price / 100);
+            if (lots <= 0) return;
+            double newShares = lots * 100;
+            double invest = newShares * price;
+            double fee = broker.buyFee(invest);
             double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares) / (pos.shares() + newShares);
             var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
                 pos.shares() + newShares, newAvgCost,
@@ -268,7 +277,7 @@ public final class PortfolioManager {
                 pos.initialShares(), pos.monitoringCost()); // 保留初始底仓数据
             updated.bumpAddCount();
             holdings.put(pos.code(), updated);
-            cash -= (additionalInvest + fee);
+            cash -= (invest + fee);
             todayFees += fee;
             todayOrders.add(a);
             LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s]",
@@ -276,6 +285,10 @@ public final class PortfolioManager {
         } else if (a.type() == AdjustType.REDUCE) {
             double reduceShares = pos.shares() * a.deltaRatio();
             if (reduceShares <= 0) return;
+            // A股整手交易: 减仓按 100 股整数倍; 不足 1 手不减, 清仓时全卖
+            long lots = (long) Math.floor(reduceShares / 100);
+            if (lots <= 0) return;
+            reduceShares = Math.min(lots * 100, pos.shares());
             double proceeds = reduceShares * price;
             double fee = broker.sellFee(proceeds);
             cash += proceeds - fee;

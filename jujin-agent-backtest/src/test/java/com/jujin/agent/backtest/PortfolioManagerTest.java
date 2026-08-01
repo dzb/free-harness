@@ -28,6 +28,28 @@ class PortfolioManagerTest {
         var enter = new Order.Enter("000001", "平安银行", 0, 10.0, "测试买入", 80);
         pm.apply(List.of(enter), snapshot, BacktestConfig.standard(T0, T0));
         assertEquals(1, pm.positionCount());
+        var pos = pm.positions().get(0);
+        assertEquals(0, pos.shares() % 100, "A股买入必须为 100 股整数倍");
+    }
+
+    @Test void testSellInBoardLots() {
+        var pm = new PortfolioManager(CAPITAL);
+        var day1 = dummySnapshot(T0, "000001", 10.0);
+        var day2 = dummySnapshot(T0.plusDays(2), "000001", 12.0);
+        var config = BacktestConfig.standard(T0, T0.plusDays(2));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 70)), day1, config);
+        pm.apply(List.of(new Order.Exit("000001", ExitReason.TAKE_PROFIT, "止盈")), day2, config, Map.of("000001", 12.0));
+        assertTrue(pm.positions().isEmpty(), "整手清仓后不应残留持仓");
+        assertTrue(pm.availableCash() > 0);
+    }
+
+    @Test void testBuySkippedWhenLessThanOneLot() {
+        var pm = new PortfolioManager(CAPITAL);
+        // 200 万/股, 100 万预算买不起 1 手 → 应跳过
+        var snapshot = dummySnapshot(T0, "000001", 2_000_000.0);
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 2_000_000.0, "买入", 80)), snapshot,
+            BacktestConfig.standard(T0, T0));
+        assertEquals(0, pm.positionCount(), "不足 1 手不应买入");
     }
 
     @Test void testExitWithProfitTracking() {
