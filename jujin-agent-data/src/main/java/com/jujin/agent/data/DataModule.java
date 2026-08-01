@@ -102,6 +102,7 @@ public final class DataModule implements ModuleEx {
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(SinaFinancialClient.class).to(SinaFinancialClient.class);
+        b.bind(SinaFundamentalsAdapter.class).to(SinaFundamentalsAdapter.class);
         b.bind(FuyaoClient.class).to(FuyaoClient.class);
         b.bind(WebhookClient.class).to(WebhookClient.class);
 
