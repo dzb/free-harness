@@ -140,7 +140,39 @@ public final class ScoringSignalProvider implements SignalProvider {
             ranked = scoreCache;
         }
 
+        // 每日: 持仓股实时评分 — 全市场每周刷新之间, 用当日因子重算持仓分数,
+        // 让双确认出场(峰值回撤+动量分)使用最新趋势信号而非缓存旧值。
+        if (scoreCacheDate != null && !holdings.isEmpty()) {
+            ranked = refreshHeldScores(ranked, holdings, date);
+        }
+
         return strategy.evaluate(date, snapshot, holdings, availableCash, ranked);
+    }
+
+    /** 持仓股每日实时评分 — 只重算当前持仓并替换全市场缓存中的旧分。 */
+    private List<StockScore> refreshHeldScores(List<StockScore> ranked,
+                                                List<Position> holdings, LocalDate asOf) {
+        var def = strategy.definition();
+        var out = new ArrayList<>(ranked);
+        for (var pos : holdings) {
+            try {
+                var identity = stockInfoIndex.getIdentity(pos.code());
+                if (identity == null) continue;
+                var factors = factorEngine.compute(identity, asOf);
+                if (factors.available() < 3) continue;
+                if (def == StrategyDef.VALUE || def == StrategyDef.GARP) {
+                    addValueFactors(factors, identity, asOf);
+                }
+                var ss = StockScore.fromFactors(pos.code(), identity.name(), industryOf(identity), factors);
+                for (int i = 0; i < out.size(); i++) {
+                    if (out.get(i).code().equals(pos.code())) {
+                        out.set(i, ss);
+                        break;
+                    }
+                }
+            } catch (Exception ignored) { /* 单股评分失败不阻塞 */ }
+        }
+        return out;
     }
 
     private static int tradingDaysBetween(LocalDate from, LocalDate to) {

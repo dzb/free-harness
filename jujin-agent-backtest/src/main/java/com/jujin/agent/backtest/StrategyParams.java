@@ -85,13 +85,13 @@ public record StrategyParams(
         double rsiOverbought,         // RSI 超买阈值 (>此值扣过热) 默认70
         double momentumLookbackStrong,// chg5d 强势阈值 默认5
         double liquidityFloor,        // 流动性/换手地板 (scoreLiquidity 用) 默认0
-        int    scoreRefreshInterval,  // 评分刷新间隔(交易日) 动量5/价值20/GARP10
+        int    scoreRefreshInterval,  // 评分刷新间隔(交易日) 动量5/GARP5(每周刷新)/价值20(基本面低频)
         int    publishLagDays,        // 基本面出版延迟(仅价值): 报告日+此天才视为公布 默认0
         TimingParams timingParams     // 择时客观层(指数趋势/回撤/波动率) 形状阈值
     ) {
-        public static FactorParams momentum() { return new FactorParams(70, 5, 0, 10, 0, TimingParams.DEFAULT); }
+        public static FactorParams momentum() { return new FactorParams(70, 5, 0, 5, 0, TimingParams.DEFAULT); }
         public static FactorParams value()   { return new FactorParams(70, 5, 0, 20, 90, TimingParams.DEFAULT); }
-        public static FactorParams garp()    { return new FactorParams(70, 5, 0, 10, 0, TimingParams.DEFAULT); }
+        public static FactorParams garp()    { return new FactorParams(70, 5, 0, 5, 0, TimingParams.DEFAULT); }
     }
 
     /** 择时客观层: 指数趋势/回撤/波动率的评估阈值(三风格共用同一客观评估)。 */
