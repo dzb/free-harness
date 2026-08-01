@@ -3,12 +3,17 @@ package com.jujin.agent.backtest;
 import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
+import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.strategy.StrategyDef;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,6 +46,31 @@ class StrategyTest {
         var ms = new MomentumStrategy(StrategyParams.momentum().trade(),
             StrategyParams.momentum().timing());
         assertEquals(StrategyDef.MOMENTUM, ms.definition());
+    }
+
+    @Test
+    void testWeeklyTrendBrokenAndRestored() {
+        var base = LocalDate.of(2025, 1, 6);
+        List<KLineBar> weekly = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            weekly.add(new KlineStore.Bar(base.plusWeeks(i),
+                BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, 1000, BigDecimal.ZERO));
+        }
+        // 最新周收盘 8 < 5周均线(10) → 趋势破坏
+        weekly.add(new KlineStore.Bar(base.plusWeeks(9),
+            BigDecimal.valueOf(8), BigDecimal.valueOf(8), BigDecimal.valueOf(8),
+            BigDecimal.valueOf(8), 1000, BigDecimal.ZERO));
+        assertTrue(ScoringSignalProvider.weeklyTrendBroken(weekly), "周K跌破5周线应判定趋势破坏");
+        assertFalse(ScoringSignalProvider.weeklyTrendRestored(weekly));
+        // 最新周收盘 12 > 5周均线 → 趋势恢复
+        weekly.set(9, new KlineStore.Bar(base.plusWeeks(9),
+            BigDecimal.valueOf(12), BigDecimal.valueOf(12), BigDecimal.valueOf(12),
+            BigDecimal.valueOf(12), 1000, BigDecimal.ZERO));
+        assertTrue(ScoringSignalProvider.weeklyTrendRestored(weekly), "周K收复5周线应判定趋势恢复");
+        assertFalse(ScoringSignalProvider.weeklyTrendBroken(weekly));
+        // 数据不足 6 根 → 不判定
+        assertFalse(ScoringSignalProvider.weeklyTrendBroken(List.of()));
+        assertFalse(ScoringSignalProvider.weeklyTrendRestored(List.of()));
     }
 
     @Test

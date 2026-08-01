@@ -184,6 +184,33 @@ class PortfolioManagerTest {
             "回撤不足15%即使动量弱也不出场");
     }
 
+    @Test void testBuyBackAfterTrailingReduce() {
+        var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
+            new PortfolioManager.PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.15, 0.25, 0.03));
+        var config = BacktestConfig.standard(T0, T0.plusDays(10));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 100.0, "买入", 80)),
+            dummySnapshot(T0, "000001", 100.0), config);
+        var up = dummySnapshot(T0.plusDays(2), "000001", 110.0);
+        pm.revalue(up);
+        pm.apply(List.of(), up, config);
+        var up2 = dummySnapshot(T0.plusDays(3), "000001", 120.0);
+        pm.revalue(up2);
+        pm.apply(List.of(), up2, config);
+        // 回撤 15% → 重仓减半: 400 → 200 股, 记录待回补 200 股
+        var down = dummySnapshot(T0.plusDays(4), "000001", 102.0);
+        pm.revalue(down);
+        pm.apply(List.of(), down, config, Map.of("000001", 102.0));
+        var pos = pm.positions().get(0);
+        assertEquals(200, pos.shares(), 0.001, "减半后应剩 200 股");
+        assertEquals(200, pos.trailingReducedShares(), 0.001, "应记录待回补股数");
+        // 逆击回补 → 恢复 400 股, 待回补清零
+        pm.apply(List.of(new Order.Adjust("000001", AdjustType.BUY_BACK, 0, "逆击回补")),
+            up2, config, Map.of("000001", 120.0));
+        var after = pm.positions().get(0);
+        assertEquals(400, after.shares(), 0.001, "回补后应恢复减半前仓位");
+        assertEquals(0, after.trailingReducedShares(), 0.001, "回补后待回补清零");
+    }
+
     @Test void testExitWithProfitTracking() {
         var pm = new PortfolioManager(CAPITAL);
         var day1 = dummySnapshot(T0, "000001", 10.0);

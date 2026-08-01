@@ -382,12 +382,53 @@ public final class PortfolioManager {
                     pos.shares() - reduceShares, pos.avgCost(),
                     pos.entryDate(), pos.availableDate(), price,
                     pos.initialShares(), pos.monitoringCost(), pos.peakPrice());
+                updated.recordReduced(pos.trailingReducedShares() + reduceShares);
                 holdings.put(pos.code(), updated);
             }
             todayOrders.add(a);
             LOG.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
                 pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
+        } else if (a.type() == AdjustType.BUY_BACK) {
+            buyBack(pos, snapshot, config, fillPrices, a.reason());
         }
+    }
+
+    /** 逆击回补 — 买回回撤减半时卖出的股数(整手, 受现金/单票上限约束)。 */
+    private void buyBack(Position pos, MarketSnapshot snapshot, BacktestConfig config,
+                         Map<String, Double> fillPrices, String reason) {
+        double reduced = pos.trailingReducedShares();
+        if (reduced <= 0) return;
+        double price = priceFor(pos.code(), snapshot, fillPrices);
+        if (price <= 0) return;
+        long lots = (long) Math.floor(reduced / 100);
+        if (lots <= 0) return;
+        double maxValue = nav() * singleMaxPct;
+        lots = Math.min(lots, (long) Math.floor((maxValue - pos.marketValue()) / price / 100));
+        if (lots <= 0) return;
+        double invest = lots * 100.0 * price;
+        double fee = broker.buyFee(invest);
+        if (invest + fee > availableCash()) {
+            long cashLots = (long) Math.floor((availableCash() - fee) / price / 100);
+            if (cashLots <= 0) return;
+            lots = cashLots;
+            invest = lots * 100.0 * price;
+            fee = broker.buyFee(invest);
+        }
+        double newShares = lots * 100.0;
+        double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares)
+            / (pos.shares() + newShares);
+        var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
+            pos.shares() + newShares, newAvgCost,
+            pos.entryDate(), pos.availableDate(), price,
+            pos.initialShares(), pos.monitoringCost(), pos.peakPrice());
+        double remain = reduced - newShares;
+        if (remain > 0) updated.recordReduced(remain);
+        holdings.put(pos.code(), updated);
+        cash -= (invest + fee);
+        todayFees += fee;
+        todayOrders.add(new Adjust(pos.code(), AdjustType.BUY_BACK, 0, reason));
+        LOG.info(String.format("  回补 %s(%s) +%.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
+            pos.code(), pos.name(), newShares, price, invest, fee, cash, reason));
     }
 
     /** 金字塔加仓 — 按手数买入并摊薄成本, 保留峰值价格用于移动止盈。 */
