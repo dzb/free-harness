@@ -17,7 +17,7 @@ import java.util.*;
  *
  * <p>出场通过 {@link ExitRule} 列表组合。
  * 三档浮亏加仓为策略特有逻辑，保留内联。
- * 入场规模由 {@link ScoreTieredSizer#valueScaling} 计算。
+ * 入场为最小手数底仓, 加仓/止损/移动止盈由 PortfolioManager 统一管理。
  */
 public final class ValueStrategy implements TradingStrategy {
 
@@ -26,12 +26,7 @@ public final class ValueStrategy implements TradingStrategy {
     private final SectorRSService sectorRSService;
     private final boolean monitoringEnabled;
     private final List<ExitRule> exitRules;
-    private final Sizer sizer;
-
     private static final double OVERVALUATION_EXIT = 25;
-    private static final int MAX_ADD_COUNT = 3;
-    private static final double[] DRAWDOWN_TIERS = {-0.10, -0.20, -0.30};
-    private static final double[] DRAWDOWN_MULTIPLIERS = {2.0, 3.0, 5.0};
 
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
                          SectorRSService sectorRSService) {
@@ -40,9 +35,7 @@ public final class ValueStrategy implements TradingStrategy {
         this.sectorRSService = sectorRSService;
         this.monitoringEnabled = sectorRSService != null;
         this.exitRules = List.of(
-            new ExitRule.TakeProfit(tp.takeProfit()),
             new ExitRule.SignalReversal(tp.scoreFloor(), StockScore::valueScore));
-        this.sizer = ScoreTieredSizer.valueScaling();
     }
 
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
@@ -104,24 +97,6 @@ public final class ValueStrategy implements TradingStrategy {
 
             var exited = exitedCodes(orders);
 
-            // 三档浮亏加仓
-            for (Position pos : holdings) {
-                if (exited.contains(pos.code())) continue;
-                if (pos.addCount() >= MAX_ADD_COUNT) continue;
-                int tier = pos.addCount();
-                if (pos.returnPct() <= DRAWDOWN_TIERS[tier]) {
-                    var score = findScore(pos.code(), todayRanked);
-                    if (score.isPresent() && score.get().valueScore() >= tp.addScoreMin()) {
-                        double monitoringInvestment = pos.initialShares() * pos.monitoringCost();
-                        double targetAdd = monitoringInvestment * DRAWDOWN_MULTIPLIERS[tier];
-                        double deltaRatio = pos.marketValue() > 0 ? targetAdd / pos.marketValue() : 1.0;
-                        deltaRatio = Math.min(deltaRatio, 10.0);
-                        orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, deltaRatio,
-                            String.format("三档加仓[%d/3] 浮亏%.0f%%", tier+1, pos.returnPct()*100)));
-                    }
-                }
-            }
-
             // 入场
             int maxHold = Math.min(tp.holdCount(), targetCount);
             int slots = maxHold - (int) holdings.stream().filter(p -> !exited.contains(p.code())).count();
@@ -136,8 +111,8 @@ public final class ValueStrategy implements TradingStrategy {
                         ? String.format("价值%.0f RS加速%.0f", s.valueScore(),
                             sectorRSService.getStockRSAccel(s.code(), date))
                         : String.format("价值%.0f 择时%.0f", s.valueScore(), snapshot.timingScore());
-                    double intendedCash = sizer.size(s, snapshot, availableCash,
-                        nav(holdings, availableCash), holdings.size());
+                    // 最小手数底仓: 100 股, 后续由 PortfolioManager 盈利加仓
+                    double intendedCash = price * 100;
                     orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price, reason, (int)s.valueScore()));
                     heldCodes.add(s.code());
                     slots--;

@@ -52,6 +52,93 @@ class PortfolioManagerTest {
         assertEquals(0, pm.positionCount(), "不足 1 手不应买入");
     }
 
+    @Test void testPyramidBaseLotEntry() {
+        var pm = new PortfolioManager(CAPITAL);
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+            dummySnapshot(T0, "000001", 10.0), BacktestConfig.standard(T0, T0));
+        assertEquals(1, pm.positionCount());
+        assertEquals(100, pm.positions().get(0).shares(), 0.001, "底仓应为 1 手(100股)");
+        assertEquals(0, pm.positions().get(0).addCount());
+    }
+
+    @Test void testPyramidAddOnlyWhenProfitable() {
+        // 显式严格参数: 8% 加仓阈值 + 3 日间隔, 不受默认参数变化影响
+        var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
+            new PortfolioManager.PyramidParams(1, 0.08, 3, 3, 0.20, 0.15));
+        var config = BacktestConfig.standard(T0, T0.plusDays(10));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+            dummySnapshot(T0, "000001", 10.0), config);
+
+        // +5% 未达加仓阈值(8%) → 不加仓
+        var d2 = dummySnapshot(T0.plusDays(1), "000001", 10.5);
+        pm.revalue(d2);
+        pm.apply(List.of(), d2, config);
+        assertEquals(100, pm.positions().get(0).shares(), 0.001, "不获利不加仓");
+
+        // +10% 触发第 1 次加仓(1 手)
+        var d3 = dummySnapshot(T0.plusDays(2), "000001", 11.0);
+        pm.revalue(d3);
+        pm.apply(List.of(), d3, config);
+        var pos = pm.positions().get(0);
+        assertEquals(200, pos.shares(), 0.001, "盈利后应加仓 1 手");
+        assertEquals(1, pos.addCount());
+
+        // 同日再次评估 → 间隔不足, 不再加仓
+        pm.apply(List.of(), d3, config);
+        assertEquals(200, pm.positions().get(0).shares(), 0.001, "加仓应有最小间隔");
+    }
+
+    @Test void testPyramidStopLossAt20Percent() {
+        var pm = new PortfolioManager(CAPITAL);
+        var config = BacktestConfig.standard(T0, T0.plusDays(10));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+            dummySnapshot(T0, "000001", 10.0), config);
+        var down = dummySnapshot(T0.plusDays(1), "000001", 7.9);
+        pm.revalue(down);
+        pm.apply(List.of(), down, config, Map.of("000001", 7.9));
+        assertEquals(0, pm.positionCount(), "亏损超 20% 应清仓止损");
+        assertEquals(1, pm.totalExits());
+        assertTrue(pm.executedToday().stream().anyMatch(o ->
+            o instanceof Order.Exit && ((Order.Exit) o).reason() == ExitReason.STOP_LOSS));
+    }
+
+    @Test void testTrailingStopSellsOn15PercentPullback() {
+        // addMax=0: 关闭盈利加仓, 只验证移动止盈路径
+        var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
+            new PortfolioManager.PyramidParams(1, 0.08, 3, 0, 0.20, 0.15));
+        var config = BacktestConfig.standard(T0, T0.plusDays(10));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+            dummySnapshot(T0, "000001", 10.0), config);
+
+        // 涨到 12 → 峰值 12, 不触发止盈
+        var up = dummySnapshot(T0.plusDays(2), "000001", 12.0);
+        pm.revalue(up);
+        pm.apply(List.of(), up, config, Map.of("000001", 12.0));
+        assertEquals(1, pm.positionCount(), "创新高不应卖出");
+
+        // 回撤 15% (12 → 10.2) → 全部止盈
+        var down = dummySnapshot(T0.plusDays(3), "000001", 10.2);
+        pm.revalue(down);
+        pm.apply(List.of(), down, config, Map.of("000001", 10.2));
+        assertEquals(0, pm.positionCount(), "盈利回撤 15% 应全部卖出");
+        assertTrue(pm.executedToday().stream().anyMatch(o ->
+            o instanceof Order.Exit && ((Order.Exit) o).reason() == ExitReason.TAKE_PROFIT));
+    }
+
+    @Test void testPeakPreservedAfterPyramidAdd() {
+        var pm = new PortfolioManager(CAPITAL);
+        var config = BacktestConfig.standard(T0, T0.plusDays(10));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+            dummySnapshot(T0, "000001", 10.0), config);
+        var up = dummySnapshot(T0.plusDays(2), "000001", 12.0);
+        pm.revalue(up);
+        pm.apply(List.of(), up, config);
+        var d3 = dummySnapshot(T0.plusDays(3), "000001", 11.0);
+        pm.revalue(d3);
+        pm.apply(List.of(), d3, config);
+        assertEquals(12.0, pm.positions().get(0).peakPrice(), 0.001, "加仓后峰值应保留");
+    }
+
     @Test void testExitWithProfitTracking() {
         var pm = new PortfolioManager(CAPITAL);
         var day1 = dummySnapshot(T0, "000001", 10.0);

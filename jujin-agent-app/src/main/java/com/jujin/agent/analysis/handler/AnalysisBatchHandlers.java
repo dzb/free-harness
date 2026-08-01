@@ -194,16 +194,31 @@ public final class AnalysisBatchHandlers {
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
                     factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline);
                 boolean contrarian = "value".equals(strategyId);
+                var pyramid = new PortfolioManager.PyramidParams(
+                    intParam(ctx, "baseLots", 1),
+                    dblParam(ctx, "addProfit", 0.08),
+                    intParam(ctx, "addInterval", 3),
+                    intParam(ctx, "addMax", 3),
+                    dblParam(ctx, "stopLoss", 0.20),
+                    dblParam(ctx, "trailing", 0.15));
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
                     StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,
-                    contrarian);
+                    contrarian, null, pyramid);
                 var result = engine.runPipelined(config, provider, marketData, portfolio, eventBus);
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
+        }
+    }
+
+    private static double dblParam(HttpContext ctx, String name, double def) {
+        try {
+            return Double.parseDouble(queryParam(ctx, name, String.valueOf(def)));
+        } catch (NumberFormatException e) {
+            return def;
         }
     }
 

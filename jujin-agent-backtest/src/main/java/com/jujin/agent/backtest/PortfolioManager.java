@@ -5,6 +5,7 @@ import com.jujin.agent.backtest.trade.Order.Enter;
 import com.jujin.agent.backtest.trade.Order.Exit;
 import com.jujin.agent.backtest.trade.Order.Adjust;
 import com.jujin.agent.backtest.trade.AdjustType;
+import com.jujin.agent.backtest.trade.ExitReason;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,12 +23,30 @@ public final class PortfolioManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioManager.class);
 
+    /**
+     * 金字塔仓位管理参数 — 小底仓试错, 盈利加仓, 亏损止损, 盈利回撤止盈。
+     */
+    public record PyramidParams(
+        int baseLots,          // 底仓手数 (1 手 = 100 股)
+        double addProfitPct,   // 浮盈达到该比例才加仓 (不获利不加仓)
+        int addIntervalDays,   // 两次加仓最小间隔(交易日)
+        int addMax,            // 最大加仓次数 (手数按 1/2/4 递增)
+        double stopLossPct,    // 持仓亏损超过该比例全部止损
+        double trailingPct     // 盈利持仓从峰值回撤该比例全部止盈
+    ) {
+        /** 推荐参数: 5% 浮盈加仓/间隔1日/最多4次(1-2-4-8手)/-20%止损/峰值回撤20%止盈。 */
+        public static final PyramidParams DEFAULT =
+            new PyramidParams(1, 0.05, 1, 4, 0.20, 0.20);
+    }
+
     private double cash;
     private final double singleMaxPct;   // 单票上限(1.0=无限制)
     private final double cashBufferPct;  // 现金缓冲(0.0=无缓冲)
     private final boolean contrarian;    // true=价值逆向(恐慌时加仓)
     private final Broker broker;         // 可插拔执行规则（涨跌停/费率）
+    private final PyramidParams pyramid; // 金字塔仓位管理参数
     private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
+    private final Map<String, LocalDate> lastAddDate = new HashMap<>();
     private final List<Order> todayOrders = new ArrayList<>();
     private double todayFees;
 
@@ -45,11 +64,19 @@ public final class PortfolioManager {
     public PortfolioManager(double initialCapital, double singleMaxPct,
                              double cashBufferPct, boolean contrarian,
                              Broker broker) {
+        this(initialCapital, singleMaxPct, cashBufferPct, contrarian, broker, PyramidParams.DEFAULT);
+    }
+
+    /** 全参数: 初始资金 + 风控 + 逆向模式 + 可插拔 Broker + 金字塔仓位参数。 */
+    public PortfolioManager(double initialCapital, double singleMaxPct,
+                             double cashBufferPct, boolean contrarian,
+                             Broker broker, PyramidParams pyramid) {
         this.cash = initialCapital;
         this.singleMaxPct = singleMaxPct;
         this.cashBufferPct = cashBufferPct;
         this.contrarian = contrarian;
         this.broker = broker != null ? broker : DefaultBroker.standard();
+        this.pyramid = pyramid != null ? pyramid : PyramidParams.DEFAULT;
     }
 
     // Kelly table and halfKellyFactor removed — sizing now via Sizer interface
@@ -100,6 +127,24 @@ public final class PortfolioManager {
         LOG.info("Portfolio: applying {} orders, nav={}, cash={}, positions={}",
             orders.size(), round2(nav()), round2(availableCash()), positions().size());
 
+        // Phase 0: 统一仓位风控 — 亏损止损 + 盈利回撤止盈（先于一切订单）
+        for (var pos : List.copyOf(holdings.values())) {
+            double price = priceFor(pos.code(), snapshot, fillPrices);
+            if (price <= 0) continue;
+            if (pos.returnPct() <= -pyramid.stopLossPct()) {
+                applyExit(new Exit(pos.code(), ExitReason.STOP_LOSS,
+                    String.format("止损 %.0f%%", pos.returnPct() * 100)),
+                    snapshot, config, fillPrices);
+                LOG.info("  EXIT {} reason=STOP_LOSS", pos.code());
+            } else if (pos.peakPrice() > pos.avgCost()
+                    && price <= pos.peakPrice() * (1 - pyramid.trailingPct())) {
+                applyExit(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
+                    String.format("回撤止盈 %.0f%%", (price / pos.peakPrice() - 1) * 100)),
+                    snapshot, config, fillPrices);
+                LOG.info("  EXIT {} reason=TAKE_PROFIT", pos.code());
+            }
+        }
+
         // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
             switch (o) {
@@ -133,6 +178,18 @@ public final class PortfolioManager {
             }
             pendingEnterCount = 0;
             availableForEnters = 0;
+        }
+
+        // Phase 3: 金字塔加仓 — 浮盈达标 + 间隔满足, 手数按 1/2/4 递增
+        for (var pos : List.copyOf(holdings.values())) {
+            if (pos.addCount() >= pyramid.addMax()) continue;
+            var last = lastAddDate.get(pos.code());
+            if (last != null && !snapshot.date().isAfter(last.plusDays(pyramid.addIntervalDays()))) {
+                continue;
+            }
+            if (pos.returnPct() < pyramid.addProfitPct()) continue; // 不获利不加仓
+            int lots = pyramid.baseLots() * (1 << pos.addCount());
+            pyramidAdd(pos, lots, snapshot, config, fillPrices);
         }
     }
 
@@ -202,19 +259,11 @@ public final class PortfolioManager {
             return;
         }
 
-        // 等额分配: 每只买入占 availableForEnters / pendingEnterCount
-        double cashSlice = pendingEnterCount > 0
-            ? Math.max(0, Math.min(availableForEnters, availableCash()))
-            : Math.max(0, Math.min(e.intendedCash() > 0 ? e.intendedCash() : availableCash(), availableCash()));
-        if (cashSlice <= 0) return;
-
-        // A股整手交易: 买入按 100 股整数倍, 不足 1 手跳过
-        double estInvest = cashSlice - broker.buyFee(cashSlice);
-        long lots = (long) Math.floor(estInvest / price / 100);
-        if (lots <= 0) return;
-        double shares = lots * 100;
+        // 金字塔底仓: 固定最小手数进场, 现金不足 1 手则跳过
+        double shares = pyramid.baseLots() * 100;
         double invest = shares * price;
         double fee = broker.buyFee(invest);
+        if (invest + fee > availableCash()) return;
         cash -= (invest + fee);
         todayFees += fee;
         var pos = new Position(e.code(), e.name(), "", shares, price,
@@ -305,6 +354,34 @@ public final class PortfolioManager {
             LOG.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
                 pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
         }
+    }
+
+    /** 金字塔加仓 — 按手数买入并摊薄成本, 保留峰值价格用于移动止盈。 */
+    private void pyramidAdd(Position pos, int lots, MarketSnapshot snapshot,
+                             BacktestConfig config, Map<String, Double> fillPrices) {
+        double price = priceFor(pos.code(), snapshot, fillPrices);
+        if (price <= 0) return;
+        double invest = lots * 100.0 * price;
+        double fee = broker.buyFee(invest);
+        if (invest + fee > availableCash()) return;
+
+        double newShares = lots * 100.0;
+        double newAvgCost = (pos.avgCost() * pos.shares() + price * newShares)
+            / (pos.shares() + newShares);
+        var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
+            pos.shares() + newShares, newAvgCost,
+            pos.entryDate(), pos.availableDate(), price,
+            pos.initialShares(), pos.monitoringCost(), pos.peakPrice());
+        updated.bumpAddCount();
+        holdings.put(pos.code(), updated);
+        cash -= (invest + fee);
+        todayFees += fee;
+        lastAddDate.put(pos.code(), snapshot.date());
+        todayOrders.add(new Adjust(pos.code(), AdjustType.ADD, 1.0,
+            String.format("盈利加仓 +%d手", lots)));
+        LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [盈利加仓 %d/%d]",
+            pos.code(), pos.name(), newShares, price, invest, fee, cash,
+            updated.addCount(), pyramid.addMax()));
     }
 
     private static double round2(double v) { return Math.round(v * 100) / 100.0; }

@@ -16,7 +16,7 @@ import java.util.*;
  *
  * <p>出场规则通过 {@link ExitRule} 列表组合（止损/止盈/信号反转）。
  * 趋势衰减和去弱留强为动量策略特有逻辑，保留内联。
- * 入场规模由 {@link ScoreTieredSizer} 计算。
+ * 入场为最小手数底仓, 加仓/止损/移动止盈由 PortfolioManager 统一管理。
  */
 public final class MomentumStrategy implements TradingStrategy {
 
@@ -26,9 +26,6 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 可组合的出场规则。 */
     private final List<ExitRule> exitRules;
 
-    /** 入场规模器。 */
-    private final Sizer sizer;
-
     /** 记录入场时的动量分, 用于趋势衰减出场判断。 */
     private final Map<String, Double> entryMomentum = new HashMap<>();
 
@@ -36,10 +33,7 @@ public final class MomentumStrategy implements TradingStrategy {
         this.tp = tradeParams;
         this.timing = timingPolicy;
         this.exitRules = List.of(
-            new ExitRule.StopLoss(tp.stopLoss()),
-            new ExitRule.TakeProfit(tp.takeProfit()),
             new ExitRule.SignalReversal(tp.signalFloor(), StockScore::momentumScore));
-        this.sizer = ScoreTieredSizer.momentum();
     }
 
     public MomentumStrategy() {
@@ -62,18 +56,6 @@ public final class MomentumStrategy implements TradingStrategy {
             for (Position pos : holdings)
                 orders.add(new Order.Exit(pos.code(), ExitReason.MANUAL, "熊市空仓"));
         } else {
-            // 确认期满仓
-            for (Position pos : holdings) {
-                if (tp.confirmDays() > 0 && pos.holdingDays(date) >= tp.confirmDays()
-                        && pos.addCount() == 0) {
-                    var score = findScore(pos.code(), todayRanked);
-                    if (score.isPresent() && score.get().momentumScore() >= tp.entryGate()) {
-                        orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, 1.0,
-                            String.format("确认期满仓 %d天", pos.holdingDays(date))));
-                    }
-                }
-            }
-
             // 去弱留强：砍掉动量最低的
             if (tp.weakCutCount() > 0) {
                 var mature = new ArrayList<Position>();
@@ -129,7 +111,8 @@ public final class MomentumStrategy implements TradingStrategy {
             if (s.momentumScore() >= tp.entryGate()) {
                 double price = snapshot.price(s.code());
                 if (price <= 0) continue;
-                double intendedCash = sizer.size(s, snapshot, availableCash, nav(holdings, availableCash), holdings.size());
+                // 最小手数底仓: 100 股, 后续由 PortfolioManager 盈利加仓
+                double intendedCash = price * 100;
                 orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price,
                     String.format("动量%.0f", s.momentumScore()), (int)s.momentumScore()));
                 entryMomentum.put(s.code(), s.momentumScore());
