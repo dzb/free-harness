@@ -31,12 +31,15 @@ public final class PortfolioManager {
         double addProfitPct,   // 浮盈达到该比例才加仓 (不获利不加仓)
         int addIntervalDays,   // 两次加仓最小间隔(交易日)
         int addMax,            // 最大加仓次数 (手数按 1/2/4 递增)
+        double firstAddPct,    // 首次加仓目标金额 = 组合净值 × 该比例
         double stopLossPct,    // 持仓亏损超过该比例全部止损
-        double trailingPct     // 盈利持仓从峰值回撤该比例全部止盈
+        double trailingPct,    // 盈利持仓从峰值回撤该比例 → 重仓减半/轻仓清仓
+        double trailingExitPct,// 盈利持仓从峰值继续回撤到该比例 → 全部清仓
+        double trailingFullExitBelowPct // 持仓市值低于组合该比例时, 回撤直接全清
     ) {
-        /** 推荐参数: 5% 浮盈加仓/间隔1日/最多4次(1-2-4-8手)/-20%止损/峰值回撤20%止盈。 */
+        /** 推荐参数: 5%浮盈加仓/首次10%组合/1-2-4手递增/-20%止损/峰值回撤15%减半25%清仓。 */
         public static final PyramidParams DEFAULT =
-            new PyramidParams(1, 0.05, 1, 4, 0.20, 0.20);
+            new PyramidParams(1, 0.05, 1, 4, 0.10, 0.20, 0.15, 0.25, 0.10);
     }
 
     private double cash;
@@ -47,6 +50,7 @@ public final class PortfolioManager {
     private final PyramidParams pyramid; // 金字塔仓位管理参数
     private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
     private final Map<String, LocalDate> lastAddDate = new HashMap<>();
+    private final Map<String, Integer> lastAddLots = new HashMap<>();
     private final List<Order> todayOrders = new ArrayList<>();
     private double todayFees;
 
@@ -131,17 +135,37 @@ public final class PortfolioManager {
         for (var pos : List.copyOf(holdings.values())) {
             double price = priceFor(pos.code(), snapshot, fillPrices);
             if (price <= 0) continue;
+            if (!broker.isSellableAt(pos, price, snapshot)) continue;
+            double dd = pos.peakPrice() > 0 ? price / pos.peakPrice() - 1 : 0;
             if (pos.returnPct() <= -pyramid.stopLossPct()) {
                 applyExit(new Exit(pos.code(), ExitReason.STOP_LOSS,
                     String.format("止损 %.0f%%", pos.returnPct() * 100)),
                     snapshot, config, fillPrices);
                 LOG.info("  EXIT {} reason=STOP_LOSS", pos.code());
             } else if (pos.peakPrice() > pos.avgCost()
-                    && price <= pos.peakPrice() * (1 - pyramid.trailingPct())) {
+                    && dd <= -pyramid.trailingExitPct()) {
                 applyExit(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
-                    String.format("回撤止盈 %.0f%%", (price / pos.peakPrice() - 1) * 100)),
+                    String.format("回撤清仓 %.0f%%", dd * 100)),
                     snapshot, config, fillPrices);
                 LOG.info("  EXIT {} reason=TAKE_PROFIT", pos.code());
+            } else if (pos.peakPrice() > pos.avgCost()
+                    && dd <= -pyramid.trailingPct()) {
+                // 重仓(>组合比例)先减半锁利; 轻仓或减半不成则直接清仓
+                boolean heavy = pos.marketValue() > nav() * pyramid.trailingFullExitBelowPct();
+                boolean reduced = false;
+                if (heavy) {
+                    applyAdjust(new Adjust(pos.code(), AdjustType.REDUCE, 0.5,
+                        String.format("回撤减半 %.0f%%", dd * 100)),
+                        snapshot, config, fillPrices);
+                    var cur = holdings.get(pos.code());
+                    reduced = cur != null && cur.shares() < pos.shares();
+                }
+                if (!reduced) {
+                    applyExit(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
+                        String.format("回撤止盈 %.0f%%", dd * 100)),
+                        snapshot, config, fillPrices);
+                    LOG.info("  EXIT {} reason=TAKE_PROFIT", pos.code());
+                }
             }
         }
 
@@ -184,11 +208,17 @@ public final class PortfolioManager {
         for (var pos : List.copyOf(holdings.values())) {
             if (pos.addCount() >= pyramid.addMax()) continue;
             var last = lastAddDate.get(pos.code());
-            if (last != null && !snapshot.date().isAfter(last.plusDays(pyramid.addIntervalDays()))) {
+            if (last != null && snapshot.date().isBefore(last.plusDays(pyramid.addIntervalDays()))) {
                 continue;
             }
             if (pos.returnPct() < pyramid.addProfitPct()) continue; // 不获利不加仓
-            int lots = pyramid.baseLots() * (1 << pos.addCount());
+            int lots;
+            if (pos.addCount() == 0) {
+                // 首次加仓: 组合净值 × firstAddPct, 至少 1 手
+                lots = (int) Math.max(1, Math.floor(nav() * pyramid.firstAddPct() / priceFor(pos.code(), snapshot, fillPrices) / 100));
+            } else {
+                lots = lastAddLots.getOrDefault(pos.code(), pyramid.baseLots()) * 2;
+            }
             pyramidAdd(pos, lots, snapshot, config, fillPrices);
         }
     }
@@ -347,7 +377,8 @@ public final class PortfolioManager {
             } else {
                 var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
                     pos.shares() - reduceShares, pos.avgCost(),
-                    pos.entryDate(), pos.availableDate(), price);
+                    pos.entryDate(), pos.availableDate(), price,
+                    pos.initialShares(), pos.monitoringCost(), pos.peakPrice());
                 holdings.put(pos.code(), updated);
             }
             todayOrders.add(a);
@@ -361,6 +392,11 @@ public final class PortfolioManager {
                              BacktestConfig config, Map<String, Double> fillPrices) {
         double price = priceFor(pos.code(), snapshot, fillPrices);
         if (price <= 0) return;
+        // 单票上限约束: 加仓后市值不超过 singleMaxPct × 组合净值
+        double maxValue = nav() * singleMaxPct;
+        int maxLots = (int) Math.floor((maxValue - pos.marketValue()) / price / 100);
+        lots = Math.min(lots, maxLots);
+        if (lots <= 0) return;
         double invest = lots * 100.0 * price;
         double fee = broker.buyFee(invest);
         if (invest + fee > availableCash()) return;
@@ -377,6 +413,7 @@ public final class PortfolioManager {
         cash -= (invest + fee);
         todayFees += fee;
         lastAddDate.put(pos.code(), snapshot.date());
+        lastAddLots.put(pos.code(), lots);
         todayOrders.add(new Adjust(pos.code(), AdjustType.ADD, 1.0,
             String.format("盈利加仓 +%d手", lots)));
         LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [盈利加仓 %d/%d]",
