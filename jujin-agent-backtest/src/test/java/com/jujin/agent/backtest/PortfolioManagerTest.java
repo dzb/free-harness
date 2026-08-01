@@ -62,9 +62,9 @@ class PortfolioManagerTest {
     }
 
     @Test void testPyramidAddOnlyWhenProfitable() {
-        // 显式严格参数: 8% 加仓阈值 + 3 日间隔, 不受默认参数变化影响
+        // 显式参数: 8% 加仓阈值 + 3 日间隔 + 极小首次加仓比例(1手), 不受默认参数变化影响
         var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
-            new PortfolioManager.PyramidParams(1, 0.08, 3, 3, 0.20, 0.15));
+            new PortfolioManager.PyramidParams(1, 0.08, 3, 3, 0.0001, 0.20, 0.15, 0.25, 0.10));
         var config = BacktestConfig.standard(T0, T0.plusDays(10));
         pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
             dummySnapshot(T0, "000001", 10.0), config);
@@ -105,7 +105,7 @@ class PortfolioManagerTest {
     @Test void testTrailingStopSellsOn15PercentPullback() {
         // addMax=0: 关闭盈利加仓, 只验证移动止盈路径
         var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
-            new PortfolioManager.PyramidParams(1, 0.08, 3, 0, 0.20, 0.15));
+            new PortfolioManager.PyramidParams(1, 0.08, 3, 0, 0.10, 0.20, 0.15, 0.25, 0.10));
         var config = BacktestConfig.standard(T0, T0.plusDays(10));
         pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
             dummySnapshot(T0, "000001", 10.0), config);
@@ -126,7 +126,8 @@ class PortfolioManagerTest {
     }
 
     @Test void testPeakPreservedAfterPyramidAdd() {
-        var pm = new PortfolioManager(CAPITAL);
+        var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
+            new PortfolioManager.PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.15, 0.25, 0.10));
         var config = BacktestConfig.standard(T0, T0.plusDays(10));
         pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
             dummySnapshot(T0, "000001", 10.0), config);
@@ -137,6 +138,33 @@ class PortfolioManagerTest {
         pm.revalue(d3);
         pm.apply(List.of(), d3, config);
         assertEquals(12.0, pm.positions().get(0).peakPrice(), 0.001, "加仓后峰值应保留");
+    }
+
+    @Test void testTrailingReducesHeavyPositionThenExits() {
+        // 重仓阈值 3%: 400 股@120=4.8万 > 100万×3% → 走减半路径
+        var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
+            new PortfolioManager.PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.15, 0.25, 0.03));
+        var config = BacktestConfig.standard(T0, T0.plusDays(10));
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 100.0, "买入", 80)),
+            dummySnapshot(T0, "000001", 100.0), config);
+        // 110 → 120: 两次加仓后 400 股, 峰值 120
+        var up = dummySnapshot(T0.plusDays(2), "000001", 110.0);
+        pm.revalue(up);
+        pm.apply(List.of(), up, config);
+        var up2 = dummySnapshot(T0.plusDays(3), "000001", 120.0);
+        pm.revalue(up2);
+        pm.apply(List.of(), up2, config);
+        assertEquals(400, pm.positions().get(0).shares(), 0.001);
+        // 回撤 15%: 120→102, 重仓减半 → 剩 200 股
+        var down = dummySnapshot(T0.plusDays(4), "000001", 102.0);
+        pm.revalue(down);
+        pm.apply(List.of(), down, config, Map.of("000001", 102.0));
+        assertEquals(200, pm.positions().get(0).shares(), 0.001, "重仓回撤15%应减半");
+        // 继续回撤到 25%: 120→90, 全部清仓
+        var crash = dummySnapshot(T0.plusDays(5), "000001", 90.0);
+        pm.revalue(crash);
+        pm.apply(List.of(), crash, config, Map.of("000001", 90.0));
+        assertEquals(0, pm.positionCount(), "重仓回撤25%应清仓");
     }
 
     @Test void testExitWithProfitTracking() {

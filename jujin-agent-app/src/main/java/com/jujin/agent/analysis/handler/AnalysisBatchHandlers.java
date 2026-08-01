@@ -199,8 +199,11 @@ public final class AnalysisBatchHandlers {
                     dblParam(ctx, "addProfit", 0.08),
                     intParam(ctx, "addInterval", 3),
                     intParam(ctx, "addMax", 3),
+                    dblParam(ctx, "firstAddPct", 0.10),
                     dblParam(ctx, "stopLoss", 0.20),
-                    dblParam(ctx, "trailing", 0.15));
+                    dblParam(ctx, "trailing", 0.15),
+                    dblParam(ctx, "trailingExit", 0.25),
+                    dblParam(ctx, "fullExitBelow", 0.10));
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
                     StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,
