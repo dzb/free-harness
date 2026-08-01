@@ -196,13 +196,13 @@ public final class AnalysisBatchHandlers {
                 boolean contrarian = "value".equals(strategyId);
                 var pyramid = new PortfolioManager.PyramidParams(
                     intParam(ctx, "baseLots", 1),
-                    dblParam(ctx, "addProfit", 0.08),
-                    intParam(ctx, "addInterval", 3),
-                    intParam(ctx, "addMax", 3),
-                    dblParam(ctx, "firstAddPct", 0.10),
+                    dblParam(ctx, "addProfit", 0.05),
+                    intParam(ctx, "addInterval", 1),
+                    intParam(ctx, "addMax", 4),
+                    dblParam(ctx, "firstAddPct", 0.001),
                     dblParam(ctx, "stopLoss", 0.20),
-                    dblParam(ctx, "trailing", 0.15),
-                    dblParam(ctx, "trailingExit", 0.25),
+                    dblParam(ctx, "trailing", 0.20),
+                    dblParam(ctx, "trailingExit", 0.20),
                     dblParam(ctx, "fullExitBelow", 0.10));
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,

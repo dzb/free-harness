@@ -37,9 +37,12 @@ public final class PortfolioManager {
         double trailingExitPct,// 盈利持仓从峰值继续回撤到该比例 → 全部清仓
         double trailingFullExitBelowPct // 持仓市值低于组合该比例时, 回撤直接全清
     ) {
-        /** 推荐参数: 5%浮盈加仓/首次10%组合/1-2-4手递增/-20%止损/峰值回撤15%减半25%清仓。 */
+        /**
+         * A 兜底参数(复现 v1 验证结果): 5%浮盈加仓/首加约1手/1-2-4递增/
+         * -20%止损/峰值回撤20%直接清仓。B 探索配置(15%回撤+评分双确认)由调用方显式传入。
+         */
         public static final PyramidParams DEFAULT =
-            new PyramidParams(1, 0.05, 1, 4, 0.10, 0.20, 0.15, 0.25, 0.10);
+            new PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.20, 0.20, 0.10);
     }
 
     private double cash;

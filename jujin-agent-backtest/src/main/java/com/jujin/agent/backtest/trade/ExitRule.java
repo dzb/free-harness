@@ -55,6 +55,32 @@ public interface ExitRule {
     }
 
     /**
+     * 双确认回撤止盈 — 盈利持仓从峰值回撤超过阈值 <em>且</em> 策略评分跌破底线才离场。
+     * 只有价格信号(回撤)而没有评分确认时不动作, 避免主升浪洗盘被误杀。
+     */
+    record TrailingStop(double drawdownPct, double scoreFloor,
+                        Function<StockScore, Double> scoreFn) implements ExitRule {
+        public TrailingStop(double drawdownPct, double scoreFloor) {
+            this(drawdownPct, scoreFloor, s -> Math.max(Math.max(s.momentumScore(), s.valueScore()), s.garpScore()));
+        }
+
+        public Optional<Order.Exit> check(Position pos, Optional<StockScore> score,
+                                           MarketSnapshot snapshot, LocalDate date) {
+            if (score.isEmpty()) return Optional.empty();
+            if (pos.peakPrice() <= pos.avgCost()) return Optional.empty(); // 仅盈利盘
+            double price = snapshot.price(pos.code());
+            if (price <= 0) return Optional.empty();
+            double dd = price / pos.peakPrice() - 1;
+            double s = scoreFn.apply(score.get());
+            if (dd <= -drawdownPct && s < scoreFloor) {
+                return Optional.of(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
+                    String.format("回撤%.0f%%+动量%.0f<%.0f", dd * 100, s, scoreFloor)));
+            }
+            return Optional.empty();
+        }
+    }
+
+    /**
      * 信号反转规则 — 本策略评分跌破底线即离场。
      * 必须使用策略自己的评分口径（动量分/价值分/GARP分），
      * 否则其他风格的高分会错误地阻止出场。
