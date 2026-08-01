@@ -44,7 +44,7 @@ public final class AgentApp {
             new FlowModule(),
             new HttpModule()
         )
-            .configLoader(new AgentConfigLoader())
+            .config(new AgentConfigLoader())
             .start();
 
         System.out.println("Freeway Agent started on http://localhost:8080");
