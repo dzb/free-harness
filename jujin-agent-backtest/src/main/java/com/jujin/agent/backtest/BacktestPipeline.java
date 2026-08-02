@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -86,7 +87,6 @@ public final class BacktestPipeline {
         publish(new BacktestEvent.MarketDataReady(d, snapshot));
 
         // ══ ② 执行待成交订单 ══
-        List<Order> todayFilled = List.of();
         if (!pendingOrders.isEmpty()) {
             var fillPrices = new java.util.HashMap<String, Double>();
             var fill = FillModel.nextOpen();
@@ -105,9 +105,13 @@ public final class BacktestPipeline {
                     runId, pendingOrders.size() - fillable.size(), d);
             }
             portfolio.apply(fillable, snapshot, config, fillPrices);
-            todayFilled = List.copyOf(portfolio.executedToday());
             pendingOrders.clear();
+        } else {
+            // 无信号日也要执行每日风控(止损/止盈)与金字塔加仓 —
+            // 否则持仓稳定时加仓/止损会因没有订单而长期失效。
+            portfolio.apply(List.of(), snapshot, config, Map.of());
         }
+        List<Order> todayFilled = List.copyOf(portfolio.executedToday());
         publish(new BacktestEvent.PendingOrdersFilled(d, todayFilled, portfolio, snapshot));
 
         // ══ ③ 策略信号 ══
