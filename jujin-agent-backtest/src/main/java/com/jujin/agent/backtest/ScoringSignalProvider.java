@@ -72,9 +72,6 @@ public final class ScoringSignalProvider implements SignalProvider {
     private boolean weeklyTrendConfirm = true;
 
     private static final CounterStrikeDetector COUNTER_STRIKE = new CounterStrikeDetector();
-    /** 日线回撤预警阈值 — 与双确认/减半阈值一致(20%)。 */
-    private static final double TRAILING_DRAWDOWN = 0.20;
-
     /** 持仓股每日实时评分开关 — 关闭后双确认使用每周全市场缓存分。 */
     private boolean heldDailyScoring = true;
 
@@ -184,7 +181,7 @@ public final class ScoringSignalProvider implements SignalProvider {
             orders = concat(orders, detectCounterStrikeBuyBacks(holdings, date, orders));
         }
         if (weeklyTrendConfirm && !holdings.isEmpty()) {
-            orders = concat(orders, detectWeeklyTrendBreak(orders, holdings, snapshot, date));
+            orders = concat(orders, detectWeeklyTrendBreak(orders, holdings, date));
         }
         return orders;
     }
@@ -213,20 +210,16 @@ public final class ScoringSignalProvider implements SignalProvider {
     }
 
     /**
-     * 周K趋势确认清仓 — 减半观察仓日线回撤≥15%且周K收盘跌破5周均线(周线趋势破坏)时清剩余。
-     * 波动大=股性活, 日线回撤只减半, 只有周线级别破坏才认定趋势结束。
+     * 周K趋势清仓 — 盈利持仓周K收盘跌破5周均线(周线趋势破坏)即全部清仓。
+     * 用周K判断"趋势还在", 过滤日线噪音; 可替代纯价格回撤清仓。
      */
     private List<Order> detectWeeklyTrendBreak(List<Order> existing, List<Position> holdings,
-                                                MarketSnapshot snapshot, LocalDate asOf) {
+                                                LocalDate asOf) {
         var orders = new ArrayList<Order>();
         for (var pos : holdings) {
-            if (pos.trailingReducedShares() <= 0) continue; // 仅减半观察仓
+            if (pos.peakPrice() <= pos.avgCost()) continue; // 仅盈利持仓
             if (hasExitFor(existing, pos.code())) continue;
             try {
-                double price = snapshot.price(pos.code());
-                if (price <= 0 || pos.peakPrice() <= 0) continue;
-                double dd = price / pos.peakPrice() - 1;
-                if (dd > -TRAILING_DRAWDOWN) continue; // 日线回撤未到预警
                 var weekly = weeklyBars(pos.code(), asOf);
                 if (weeklyTrendBroken(weekly)) {
                     double ma5 = weeklyMa5(weekly);

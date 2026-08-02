@@ -182,7 +182,8 @@ public final class AnalysisBatchHandlers {
                     case "garp", "growth" -> new GarpStrategy();
                     default -> new MomentumStrategy(
                         StrategyParams.momentum().trade(),
-                        StrategyParams.momentum().timing());
+                        StrategyParams.momentum().timing())
+                        .withTrailingStop(intParam(ctx, "trailingStop", 1) != 0);
                 };
 
                 var def = tradingStrategy.definition();
