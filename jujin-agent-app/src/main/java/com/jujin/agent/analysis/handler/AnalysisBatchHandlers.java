@@ -194,7 +194,8 @@ public final class AnalysisBatchHandlers {
 
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
                     factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline)
-                    .withHeldDailyScoring(intParam(ctx, "heldDailyScoring", 1) != 0);
+                    .withHeldDailyScoring(intParam(ctx, "heldDailyScoring", 1) != 0)
+                    .withWeeklyTrendConfirm(intParam(ctx, "weeklyTrendConfirm", 1) != 0);
                 boolean contrarian = "value".equals(strategyId);
                 var pyramid = new PortfolioManager.PyramidParams(
                     intParam(ctx, "baseLots", 1),
