@@ -24,14 +24,32 @@ public final class MomentumStrategy implements TradingStrategy {
     private final TimingPolicy timing;
 
     /** 可组合的出场规则。 */
-    private final List<ExitRule> exitRules;
+    private List<ExitRule> exitRules;
+
+    /** 双确认(回撤+动量分)出场开关 — A+周K 探索时关闭, 由周K清仓接管。 */
+    private boolean trailingStopEnabled = true;
 
     public MomentumStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
         this.tp = tradeParams;
         this.timing = timingPolicy;
-        this.exitRules = List.of(
-            new ExitRule.SignalReversal(tp.signalFloor(), StockScore::momentumScore),
-            new ExitRule.TrailingStop(tp.trailingDrawdown(), tp.signalFloor(), StockScore::momentumScore));
+        this.exitRules = buildRules();
+    }
+
+    /** 开关双确认出场(默认开启)。 */
+    public MomentumStrategy withTrailingStop(boolean enabled) {
+        this.trailingStopEnabled = enabled;
+        this.exitRules = buildRules();
+        return this;
+    }
+
+    private List<ExitRule> buildRules() {
+        var rules = new ArrayList<ExitRule>();
+        rules.add(new ExitRule.SignalReversal(tp.signalFloor(), StockScore::momentumScore));
+        if (trailingStopEnabled) {
+            rules.add(new ExitRule.TrailingStop(tp.trailingDrawdown(), tp.signalFloor(),
+                StockScore::momentumScore));
+        }
+        return List.copyOf(rules);
     }
 
     public MomentumStrategy() {
