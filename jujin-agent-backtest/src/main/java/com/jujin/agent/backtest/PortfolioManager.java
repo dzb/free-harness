@@ -134,44 +134,6 @@ public final class PortfolioManager {
         LOG.info("Portfolio: applying {} orders, nav={}, cash={}, positions={}",
             orders.size(), round2(nav()), round2(availableCash()), positions().size());
 
-        // Phase 0: 统一仓位风控 — 亏损止损 + 盈利回撤止盈（先于一切订单）
-        for (var pos : List.copyOf(holdings.values())) {
-            double price = priceFor(pos.code(), snapshot, fillPrices);
-            if (price <= 0) continue;
-            if (!broker.isSellableAt(pos, price, snapshot)) continue;
-            double dd = pos.peakPrice() > 0 ? price / pos.peakPrice() - 1 : 0;
-            if (pos.returnPct() <= -pyramid.stopLossPct()) {
-                applyExit(new Exit(pos.code(), ExitReason.STOP_LOSS,
-                    String.format("止损 %.0f%%", pos.returnPct() * 100)),
-                    snapshot, config, fillPrices);
-                LOG.info("  EXIT {} reason=STOP_LOSS", pos.code());
-            } else if (pos.peakPrice() > pos.avgCost()
-                    && dd <= -pyramid.trailingExitPct()) {
-                applyExit(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
-                    String.format("回撤清仓 %.0f%%", dd * 100)),
-                    snapshot, config, fillPrices);
-                LOG.info("  EXIT {} reason=TAKE_PROFIT", pos.code());
-            } else if (pos.peakPrice() > pos.avgCost()
-                    && dd <= -pyramid.trailingPct()) {
-                // 重仓(>组合比例)先减半锁利; 轻仓或减半不成则直接清仓
-                boolean heavy = pos.marketValue() > nav() * pyramid.trailingFullExitBelowPct();
-                boolean reduced = false;
-                if (heavy) {
-                    applyAdjust(new Adjust(pos.code(), AdjustType.REDUCE, 0.5,
-                        String.format("回撤减半 %.0f%%", dd * 100)),
-                        snapshot, config, fillPrices);
-                    var cur = holdings.get(pos.code());
-                    reduced = cur != null && cur.shares() < pos.shares();
-                }
-                if (!reduced) {
-                    applyExit(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
-                        String.format("回撤止盈 %.0f%%", dd * 100)),
-                        snapshot, config, fillPrices);
-                    LOG.info("  EXIT {} reason=TAKE_PROFIT", pos.code());
-                }
-            }
-        }
-
         // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
             switch (o) {
@@ -207,23 +169,57 @@ public final class PortfolioManager {
             availableForEnters = 0;
         }
 
-        // Phase 3: 金字塔加仓 — 浮盈达标 + 间隔满足, 手数按 1/2/4 递增
+    }
+
+    /**
+     * 每日风控与金字塔加仓评估 — 基于当日收盘(重估后)生成订单, 次日开盘由 Pipeline 执行。
+     * 与策略订单同一条 T+1 成交路径, 消除当日快照价成交的前视偏差。
+     */
+    public List<Order> generateRiskOrders(MarketSnapshot snapshot, LocalDate date) {
+        var orders = new ArrayList<Order>();
+
+        // 风控: 亏损止损 + 盈利回撤止盈/减半
+        for (var pos : List.copyOf(holdings.values())) {
+            double price = snapshot.price(pos.code());
+            if (price <= 0 || !broker.isSellableAt(pos, price, snapshot)) continue;
+            double dd = pos.peakPrice() > 0 ? price / pos.peakPrice() - 1 : 0;
+            if (pos.returnPct() <= -pyramid.stopLossPct()) {
+                orders.add(new Exit(pos.code(), ExitReason.STOP_LOSS,
+                    String.format("止损 %.0f%%", pos.returnPct() * 100)));
+            } else if (pos.peakPrice() > pos.avgCost() && dd <= -pyramid.trailingExitPct()) {
+                orders.add(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
+                    String.format("回撤清仓 %.0f%%", dd * 100)));
+            } else if (pos.peakPrice() > pos.avgCost() && dd <= -pyramid.trailingPct()) {
+                boolean heavy = pos.marketValue() > nav() * pyramid.trailingFullExitBelowPct();
+                if (heavy) {
+                    orders.add(new Adjust(pos.code(), AdjustType.REDUCE, 0.5,
+                        String.format("回撤减半 %.0f%%", dd * 100)));
+                } else {
+                    orders.add(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
+                        String.format("回撤止盈 %.0f%%", dd * 100)));
+                }
+            }
+        }
+
+        // 金字塔加仓: 浮盈达标 + 间隔满足, 手数按 1/2/4 递增
         for (var pos : List.copyOf(holdings.values())) {
             if (pos.addCount() >= pyramid.addMax()) continue;
             var last = lastAddDate.get(pos.code());
-            if (last != null && snapshot.date().isBefore(last.plusDays(pyramid.addIntervalDays()))) {
+            if (last != null && date.isBefore(last.plusDays(pyramid.addIntervalDays()))) {
                 continue;
             }
             if (pos.returnPct() < pyramid.addProfitPct()) continue; // 不获利不加仓
             int lots;
             if (pos.addCount() == 0) {
-                // 首次加仓: 组合净值 × firstAddPct, 至少 1 手
-                lots = (int) Math.max(1, Math.floor(nav() * pyramid.firstAddPct() / priceFor(pos.code(), snapshot, fillPrices) / 100));
+                lots = (int) Math.max(1,
+                    Math.floor(nav() * pyramid.firstAddPct() / snapshot.price(pos.code()) / 100));
             } else {
                 lots = lastAddLots.getOrDefault(pos.code(), pyramid.baseLots()) * 2;
             }
-            pyramidAdd(pos, lots, snapshot, config, fillPrices);
+            orders.add(new Adjust(pos.code(), AdjustType.ADD, 0,
+                String.format("盈利加仓 +%d手", lots), lots));
         }
+        return orders;
     }
 
     /** 按当日收盘价重估全部持仓。 */
@@ -343,6 +339,10 @@ public final class PortfolioManager {
         if (price <= 0) return;
 
         if (a.type() == AdjustType.ADD) {
+            if (a.lots() > 0) {
+                pyramidAdd(pos, a.lots(), snapshot, config, fillPrices);
+                return;
+            }
             double additionalInvest = pos.marketValue() * a.deltaRatio();
             if (additionalInvest > availableCash()) additionalInvest = availableCash();
             if (additionalInvest <= 0) return;
@@ -356,7 +356,7 @@ public final class PortfolioManager {
             var updated = new Position(pos.code(), pos.name(), pos.strategyId(),
                 pos.shares() + newShares, newAvgCost,
                 pos.entryDate(), pos.availableDate(), price,
-                pos.initialShares(), pos.monitoringCost()); // 保留初始底仓数据
+                pos.initialShares(), pos.monitoringCost(), pos.peakPrice()); // 保留峰值
             updated.bumpAddCount();
             holdings.put(pos.code(), updated);
             cash -= (invest + fee);
