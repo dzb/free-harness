@@ -13,6 +13,13 @@ public sealed interface Order {
     /** 出场订单。 */
     record Exit(String code, ExitReason reason, String detail) implements Order {}
 
-    /** 加减仓订单。 */
-    record Adjust(String code, AdjustType type, double deltaRatio, String reason) implements Order {}
+    /**
+     * 加减仓订单。deltaRatio=比例(旧语义); lots>0 时表示金字塔按手数加仓。
+     */
+    record Adjust(String code, AdjustType type, double deltaRatio, String reason,
+                  int lots) implements Order {
+        public Adjust(String code, AdjustType type, double deltaRatio, String reason) {
+            this(code, type, deltaRatio, reason, 0);
+        }
+    }
 }

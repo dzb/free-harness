@@ -106,10 +106,6 @@ public final class BacktestPipeline {
             }
             portfolio.apply(fillable, snapshot, config, fillPrices);
             pendingOrders.clear();
-        } else {
-            // 无信号日也要执行每日风控(止损/止盈)与金字塔加仓 —
-            // 否则持仓稳定时加仓/止损会因没有订单而长期失效。
-            portfolio.apply(List.of(), snapshot, config, Map.of());
         }
         List<Order> todayFilled = List.copyOf(portfolio.executedToday());
         publish(new BacktestEvent.PendingOrdersFilled(d, todayFilled, portfolio, snapshot));
@@ -117,11 +113,13 @@ public final class BacktestPipeline {
         // ══ ③ 策略信号 ══
         var orders = provider.evaluate(d, snapshot,
             portfolio.positions(), portfolio.availableCash());
-        pendingOrders.addAll(orders);
+        pendingOrders.addAll(dedupePending(orders, pendingOrders));
         publish(new BacktestEvent.SignalsEvaluated(d, orders, null, 0));
 
         // ══ ④ 估值 ══
         portfolio.revalue(snapshot);
+        // 每日风控/金字塔加仓: 基于当日收盘评估, 生成订单次日开盘成交(T+1, 无前视)
+        pendingOrders.addAll(dedupePending(portfolio.generateRiskOrders(snapshot, d), pendingOrders));
 
         // ══ ⑤ 基准累积（每日一次） ══
         double benchChange = computeBenchmarkChange(marketDataAccess, config.benchmarkCode(), d);
@@ -170,6 +168,28 @@ public final class BacktestPipeline {
             case Order.Exit x -> x.code();
             case Order.Adjust a -> a.code();
         };
+    }
+
+    /**
+     * T+1 订单去重: 待执行订单尚未成交期间, 策略每天都会对同一持仓重复发单
+     * (尤其熊市空仓/信号反转), 导致重复订单与虚高费用。已计划退出的 code 不再接受
+     * 任何新订单; 已计划买入的 code 不再重复买入。
+     */
+    private static List<Order> dedupePending(List<Order> fresh, List<Order> pending) {
+        var exiting = new java.util.HashSet<String>();
+        var entering = new java.util.HashSet<String>();
+        for (var o : pending) {
+            if (o instanceof Order.Exit x) exiting.add(x.code());
+            if (o instanceof Order.Enter e) entering.add(e.code());
+        }
+        var out = new ArrayList<Order>();
+        for (var o : fresh) {
+            String code = orderCode(o);
+            if (exiting.contains(code)) continue;      // 已计划退出, 一切订单作废
+            if (o instanceof Order.Enter && entering.contains(code)) continue;
+            out.add(o);
+        }
+        return out;
     }
 
     private double computeBenchmarkChange(MarketDataAccess market, String code, LocalDate d) {

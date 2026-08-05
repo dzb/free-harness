@@ -73,19 +73,19 @@ class PortfolioManagerTest {
         // +5% 未达加仓阈值(8%) → 不加仓
         var d2 = dummySnapshot(T0.plusDays(1), "000001", 10.5);
         pm.revalue(d2);
-        pm.apply(List.of(), d2, config);
+        pm.apply(pm.generateRiskOrders(d2, d2.date()), d2, config);
         assertEquals(100, pm.positions().get(0).shares(), 0.001, "不获利不加仓");
 
         // +10% 触发第 1 次加仓(1 手)
         var d3 = dummySnapshot(T0.plusDays(2), "000001", 11.0);
         pm.revalue(d3);
-        pm.apply(List.of(), d3, config);
+        pm.apply(pm.generateRiskOrders(d3, d3.date()), d3, config);
         var pos = pm.positions().get(0);
         assertEquals(200, pos.shares(), 0.001, "盈利后应加仓 1 手");
         assertEquals(1, pos.addCount());
 
         // 同日再次评估 → 间隔不足, 不再加仓
-        pm.apply(List.of(), d3, config);
+        pm.apply(pm.generateRiskOrders(d3, d3.date()), d3, config);
         assertEquals(200, pm.positions().get(0).shares(), 0.001, "加仓应有最小间隔");
     }
 
@@ -96,7 +96,7 @@ class PortfolioManagerTest {
             dummySnapshot(T0, "000001", 10.0), config);
         var down = dummySnapshot(T0.plusDays(1), "000001", 7.9);
         pm.revalue(down);
-        pm.apply(List.of(), down, config, Map.of("000001", 7.9));
+        pm.apply(pm.generateRiskOrders(down, down.date()), down, config, Map.of("000001", 7.9));
         assertEquals(0, pm.positionCount(), "亏损超 20% 应清仓止损");
         assertEquals(1, pm.totalExits());
         assertTrue(pm.executedToday().stream().anyMatch(o ->
@@ -114,13 +114,13 @@ class PortfolioManagerTest {
         // 涨到 12 → 峰值 12, 不触发止盈
         var up = dummySnapshot(T0.plusDays(2), "000001", 12.0);
         pm.revalue(up);
-        pm.apply(List.of(), up, config, Map.of("000001", 12.0));
+        pm.apply(pm.generateRiskOrders(up, up.date()), up, config, Map.of("000001", 12.0));
         assertEquals(1, pm.positionCount(), "创新高不应卖出");
 
         // 回撤 15% (12 → 10.2) → 全部止盈
         var down = dummySnapshot(T0.plusDays(3), "000001", 10.2);
         pm.revalue(down);
-        pm.apply(List.of(), down, config, Map.of("000001", 10.2));
+        pm.apply(pm.generateRiskOrders(down, down.date()), down, config, Map.of("000001", 10.2));
         assertEquals(0, pm.positionCount(), "盈利回撤 15% 应全部卖出");
         assertTrue(pm.executedToday().stream().anyMatch(o ->
             o instanceof Order.Exit && ((Order.Exit) o).reason() == ExitReason.TAKE_PROFIT));
@@ -134,10 +134,10 @@ class PortfolioManagerTest {
             dummySnapshot(T0, "000001", 10.0), config);
         var up = dummySnapshot(T0.plusDays(2), "000001", 12.0);
         pm.revalue(up);
-        pm.apply(List.of(), up, config);
+        pm.apply(pm.generateRiskOrders(up, up.date()), up, config);
         var d3 = dummySnapshot(T0.plusDays(3), "000001", 11.0);
         pm.revalue(d3);
-        pm.apply(List.of(), d3, config);
+        pm.apply(pm.generateRiskOrders(d3, d3.date()), d3, config);
         assertEquals(12.0, pm.positions().get(0).peakPrice(), 0.001, "加仓后峰值应保留");
     }
 
@@ -151,20 +151,20 @@ class PortfolioManagerTest {
         // 110 → 120: 两次加仓后 400 股, 峰值 120
         var up = dummySnapshot(T0.plusDays(2), "000001", 110.0);
         pm.revalue(up);
-        pm.apply(List.of(), up, config);
+        pm.apply(pm.generateRiskOrders(up, up.date()), up, config);
         var up2 = dummySnapshot(T0.plusDays(3), "000001", 120.0);
         pm.revalue(up2);
-        pm.apply(List.of(), up2, config);
+        pm.apply(pm.generateRiskOrders(up2, up2.date()), up2, config);
         assertEquals(400, pm.positions().get(0).shares(), 0.001);
         // 回撤 15%: 120→102, 重仓减半 → 剩 200 股
         var down = dummySnapshot(T0.plusDays(4), "000001", 102.0);
         pm.revalue(down);
-        pm.apply(List.of(), down, config, Map.of("000001", 102.0));
+        pm.apply(pm.generateRiskOrders(down, down.date()), down, config, Map.of("000001", 102.0));
         assertEquals(200, pm.positions().get(0).shares(), 0.001, "重仓回撤15%应减半");
         // 继续回撤到 25%: 120→90, 全部清仓
         var crash = dummySnapshot(T0.plusDays(5), "000001", 90.0);
         pm.revalue(crash);
-        pm.apply(List.of(), crash, config, Map.of("000001", 90.0));
+        pm.apply(pm.generateRiskOrders(crash, crash.date()), crash, config, Map.of("000001", 90.0));
         assertEquals(0, pm.positionCount(), "重仓回撤25%应清仓");
     }
 
@@ -192,14 +192,14 @@ class PortfolioManagerTest {
             dummySnapshot(T0, "000001", 100.0), config);
         var up = dummySnapshot(T0.plusDays(2), "000001", 110.0);
         pm.revalue(up);
-        pm.apply(List.of(), up, config);
+        pm.apply(pm.generateRiskOrders(up, up.date()), up, config);
         var up2 = dummySnapshot(T0.plusDays(3), "000001", 120.0);
         pm.revalue(up2);
-        pm.apply(List.of(), up2, config);
+        pm.apply(pm.generateRiskOrders(up2, up2.date()), up2, config);
         // 回撤 15% → 重仓减半: 400 → 200 股, 记录待回补 200 股
         var down = dummySnapshot(T0.plusDays(4), "000001", 102.0);
         pm.revalue(down);
-        pm.apply(List.of(), down, config, Map.of("000001", 102.0));
+        pm.apply(pm.generateRiskOrders(down, down.date()), down, config, Map.of("000001", 102.0));
         var pos = pm.positions().get(0);
         assertEquals(200, pos.shares(), 0.001, "减半后应剩 200 股");
         assertEquals(200, pos.trailingReducedShares(), 0.001, "应记录待回补股数");
