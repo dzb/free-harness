@@ -312,24 +312,10 @@ public final class ScoringSignalProvider implements SignalProvider {
     // ═══════════════════════════════════════════════════════════════
 
     private List<StockScore> computeScoresAsOf(LocalDate asOf) {
-        // 1. 批量管道快速路径（如果可用）
-        if (batchPipeline != null) {
-            var scored = batchPipeline.computeAsOf(asOf, strategy.definition(), publishLagDays);
-            if (scored.size() > 100) { // 至少 100 个有效结果才信任
-                LOG.info("BatchFactor: {} stocks scored via batch pipeline", scored.size());
-                var result = scored.stream().map(Map.Entry::getKey).toList();
-                // 持久化到磁盘缓存
-                var def = strategy.definition();
-                Path cacheFile = SCORE_CACHE_DIR.resolve(def.id() + "_" + asOf + ".jsonl");
-                saveScoreCache(cacheFile, result);
-                return result;
-            }
-            LOG.debug("BatchFactor: only {} results, falling back to sequential", scored.size());
-        }
-
-        // 2. 持久化缓存: 按(strategy, date)分片, 旧日期永久有效
         var def = strategy.definition();
         Path cacheFile = SCORE_CACHE_DIR.resolve(def.id() + "_" + asOf + ".jsonl");
+
+        // 1. 持久化缓存优先: 历史日期评分永不变化, 直接复用避免全市场重算
         if (Files.exists(cacheFile)) {
             var cached = loadScoreCache(cacheFile);
             if (!cached.isEmpty()) {
@@ -345,7 +331,20 @@ public final class ScoringSignalProvider implements SignalProvider {
             }
         }
 
-        // 2. 缓存不存在 — 从 FactorEngine 实时计算
+        // 2. 批量管道快速路径（如果可用）
+        if (batchPipeline != null) {
+            var scored = batchPipeline.computeAsOf(asOf, strategy.definition(), publishLagDays);
+            if (scored.size() > 100) { // 至少 100 个有效结果才信任
+                LOG.info("BatchFactor: {} stocks scored via batch pipeline", scored.size());
+                var result = scored.stream().map(Map.Entry::getKey).toList();
+                // 持久化到磁盘缓存
+                saveScoreCache(cacheFile, result);
+                return result;
+            }
+            LOG.debug("BatchFactor: only {} results, falling back to sequential", scored.size());
+        }
+
+        // 3. 缓存与批量管道均不可用 — 从 FactorEngine 实时计算
         var codes = stockInfoIndex.allCnCodes();
         var scored = new ArrayList<Map.Entry<StockScore, Double>>();
 
@@ -416,7 +415,7 @@ public final class ScoringSignalProvider implements SignalProvider {
 
         var result = scored.stream().map(Map.Entry::getKey).toList();
 
-        // 3. 写入持久化缓存 — 旧日期永不变化, 后续回测直接复用
+        // 4. 写入持久化缓存 — 旧日期永不变化, 后续回测直接复用
         saveScoreCache(cacheFile, result);
 
         return result;
