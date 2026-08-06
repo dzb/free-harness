@@ -2,10 +2,13 @@ package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
+import com.jujin.agent.backtest.trade.Order;
+import com.jujin.agent.backtest.trade.ExitReason;
 import com.jujin.agent.backtest.trade.ValueStrategy;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
 import org.junit.jupiter.api.Test;
 
@@ -14,6 +17,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -46,6 +50,56 @@ class StrategyTest {
         var ms = new MomentumStrategy(StrategyParams.momentum().trade(),
             StrategyParams.momentum().timing());
         assertEquals(StrategyDef.MOMENTUM, ms.definition());
+    }
+
+    @Test
+    void testBearExitConfirmCountsConsecutiveWeakDays() {
+        var ms = new MomentumStrategy(StrategyParams.momentum().trade(),
+            StrategyParams.momentum().timing()).withBearExitConfirm(3);
+        var pos = new Position("000001", "测试股", StrategyDef.MOMENTUM.id(),
+            100, 10, LocalDate.of(2025, 1, 2),
+            LocalDate.of(2025, 1, 2), 10);
+        var d = LocalDate.of(2025, 3, 3);
+
+        // 连续弱势第1、2天: 不批量清仓
+        for (int i = 0; i < 2; i++) {
+            var orders = ms.evaluate(d.plusDays(i), snapshot(d.plusDays(i), 0),
+                List.of(pos), 1_000_000, List.of());
+            assertTrue(orders.stream().noneMatch(o ->
+                o instanceof Order.Exit x && x.reason() == ExitReason.MANUAL),
+                "连续弱势第" + (i + 1) + "天不应熊市空仓");
+        }
+        // 连续弱势第3天: 才触发熊市空仓
+        var orders3 = ms.evaluate(d.plusDays(2), snapshot(d.plusDays(2), 0),
+            List.of(pos), 1_000_000, List.of());
+        assertTrue(orders3.stream().anyMatch(o ->
+            o instanceof Order.Exit x && x.reason() == ExitReason.MANUAL),
+            "连续弱势第3天应熊市空仓");
+    }
+
+    @Test
+    void testReentryConfirmWaitsForStrongStreak() {
+        var ms = new MomentumStrategy(StrategyParams.momentum().trade(),
+            StrategyParams.momentum().timing()).withReentryConfirm(2);
+        var score = new StockScore("000001", "测试股", "测试",
+            80, 80, 80, 80, 80, 80, 80, 80, 80);
+        var d = LocalDate.of(2025, 3, 3);
+
+        // 强势第1天: 空仓不得入场
+        var day1 = ms.evaluate(d, snapshot(d, 2), List.of(), 1_000_000, List.of(score));
+        assertTrue(day1.stream().noneMatch(o -> o instanceof Order.Enter),
+            "强势第1天空仓不应入场");
+        // 强势第2天: 允许入场
+        var day2 = ms.evaluate(d.plusDays(1), snapshot(d.plusDays(1), 2),
+            List.of(), 1_000_000, List.of(score));
+        assertTrue(day2.stream().anyMatch(o -> o instanceof Order.Enter),
+            "连续强势第2天应允许入场");
+    }
+
+    private static MarketSnapshot snapshot(LocalDate date, int regime) {
+        return new MarketSnapshot(date, Market.CN,
+            Map.of("000001", 10.0), Map.of(), Map.of("000001", false),
+            0, 0, 60, 0, regime, null, c -> List.of("测试"));
     }
 
     @Test

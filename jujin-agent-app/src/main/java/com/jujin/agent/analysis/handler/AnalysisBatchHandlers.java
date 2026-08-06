@@ -183,7 +183,9 @@ public final class AnalysisBatchHandlers {
                     default -> new MomentumStrategy(
                         StrategyParams.momentum().trade(),
                         StrategyParams.momentum().timing())
-                        .withTrailingStop(intParam(ctx, "trailingStop", 1) != 0);
+                        .withTrailingStop(intParam(ctx, "trailingStop", 1) != 0)
+                        .withReentryConfirm(intParam(ctx, "reentryConfirmDays", 0))
+                        .withBearExitConfirm(intParam(ctx, "bearExitConfirmDays", 3));
                 };
 
                 var def = tradingStrategy.definition();

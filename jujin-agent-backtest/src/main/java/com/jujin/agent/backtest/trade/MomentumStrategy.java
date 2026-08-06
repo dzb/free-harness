@@ -29,6 +29,25 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 双确认(回撤+动量分)出场开关 — A+周K 探索时关闭, 由周K清仓接管。 */
     private boolean trailingStopEnabled = true;
 
+    /**
+     * 空仓后重新入场需连续 N 个交易日趋势强势(regime=2)确认。
+     * 0 = 关闭(regime 转强当日即可入场, 旧行为); 默认关闭, 开启后过滤 200MA 附近反复横跳。
+     */
+    private int reentryConfirmDays = 0;
+
+    /** 连续强势(regime=2)交易日计数。 */
+    private int strongRegimeStreak;
+
+    /**
+     * 熊市空仓确认天数: 趋势连续 N 个交易日非强势(regime!=2)才全部清仓。
+     * 0 = 关闭(regime 转弱当日即清仓, 旧行为); 默认 3 天, 过滤 200MA 附近单日假破位,
+     * 回测验证: 3日确认收益/夏普最优且不增加最大回撤。
+     */
+    private int bearExitConfirmDays = 3;
+
+    /** 连续弱势(regime!=2)交易日计数。 */
+    private int weakRegimeStreak;
+
     public MomentumStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
         this.tp = tradeParams;
         this.timing = timingPolicy;
@@ -39,6 +58,18 @@ public final class MomentumStrategy implements TradingStrategy {
     public MomentumStrategy withTrailingStop(boolean enabled) {
         this.trailingStopEnabled = enabled;
         this.exitRules = buildRules();
+        return this;
+    }
+
+    /** 设置空仓后重新入场确认天数(默认 0=关闭)。 */
+    public MomentumStrategy withReentryConfirm(int days) {
+        this.reentryConfirmDays = Math.max(0, days);
+        return this;
+    }
+
+    /** 设置熊市空仓确认天数(默认 3)。 */
+    public MomentumStrategy withBearExitConfirm(int days) {
+        this.bearExitConfirmDays = Math.max(0, days);
         return this;
     }
 
@@ -65,13 +96,22 @@ public final class MomentumStrategy implements TradingStrategy {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
 
+        // 连续强势计数: regime=2 累加, 其余清零
+        strongRegimeStreak = snapshot.trendRegime() == 2 ? strongRegimeStreak + 1 : 0;
+        // 连续弱势计数: regime!=2 累加, 强势清零
+        weakRegimeStreak = snapshot.trendRegime() == 2 ? 0 : weakRegimeStreak + 1;
+        // 空仓后需连续 N 日强势才重新入场; 持仓中不受限
+        boolean reentryConfirmed = !holdings.isEmpty()
+            || strongRegimeStreak >= reentryConfirmDays;
+
         int targetCount = snapshot.trendRegime() == 2 ? tp.holdCount() : 0;
 
         // ══ 出场 ══
-        if (targetCount == 0) {
+        if (targetCount == 0 && weakRegimeStreak >= bearExitConfirmDays) {
             for (Position pos : holdings)
                 orders.add(new Order.Exit(pos.code(), ExitReason.MANUAL, "熊市空仓"));
-        } else {
+        } else if (targetCount > 0 || weakRegimeStreak < bearExitConfirmDays) {
+            // 弱势确认期内仍按持仓处理: 个股信号反转/双确认照常生效, 只是不因大盘假破位批量清仓
             // 去弱留强：砍掉动量最低的
             if (tp.weakCutCount() > 0) {
                 var mature = new ArrayList<Position>();
@@ -113,6 +153,7 @@ public final class MomentumStrategy implements TradingStrategy {
         // ══ 入场 ══
         int slots = targetCount - (int) holdings.stream().filter(p -> !exited.contains(p.code())).count();
         for (StockScore s : todayRanked) {
+            if (!reentryConfirmed) break;
             if (slots <= 0) break;
             if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
             if (targetCount > 0 && industryRatio(s.industry(), heldCodes, todayRanked) >= 0.40) continue;
