@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * The application's sole config <em>provider</em>. Reads {@code ~/.freeway-agent/config.json}
+ * The application's sole config <em>provider</em>. Reads {@code ~/.free-agent/config.json}
  * (lowest priority), delegates to {@link ConfigLoaderDefault} for the standard cascade
  * (application.properties → profile files → FREEWAY_* env → CLI args), then <b>completes</b>
  * the resulting {@link AppConfig} so that {@code @Value}/{@code @Symbol} alone is sufficient
@@ -39,9 +39,9 @@ import java.util.Properties;
  */
 public final class AgentConfigLoader implements ConfigLoader {
 
-    /** {@code ~/.freeway-agent/config.json} — resolved per call so tests can redirect user.home. */
+    /** {@code ~/.free-agent/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
-        return Path.of(System.getProperty("user.home"), ".freeway-agent", "config.json");
+        return Path.of(System.getProperty("user.home"), ".free-agent", "config.json");
     }
 
     /** Keys whose value must reflect the full cascade (FREEWAY_ prefix + DEEPSEEK fallback). */

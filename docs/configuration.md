@@ -112,7 +112,7 @@ com.jujin.agent.backtest.level = FINE
 提供渠道(优先级 **低 → 高**):
 
 ```
-~/.freeway-agent/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
+~/.free-agent/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
 ```
 
 此外:
@@ -134,7 +134,7 @@ export DIAGNOSIS_DEBATE_ROUNDS=3
 export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx
 ```
 
-### `~/.freeway-agent/config.json` 示例
+### `~/.free-agent/config.json` 示例
 
 ```json
 {

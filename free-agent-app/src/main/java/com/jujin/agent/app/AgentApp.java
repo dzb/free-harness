@@ -13,7 +13,7 @@ import java.nio.file.Path;
 public final class AgentApp {
 
     public static void main(String[] args) throws Exception {
-        var agentDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
+        var agentDir = Path.of(System.getProperty("user.home"), ".free-agent");
 
         // Ensure runtime directories
         Files.createDirectories(agentDir.resolve("logs"));

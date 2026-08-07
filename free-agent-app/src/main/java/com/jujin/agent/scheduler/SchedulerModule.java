@@ -82,7 +82,7 @@ public final class SchedulerModule implements ModuleEx {
             @Override public void start(Container c) {
                 container = c;
                 stateFile = Path.of(System.getProperty("user.home"),
-                    ".freeway-agent/runtime/scheduler.json");
+                    ".free-agent/runtime/scheduler.json");
                 loadState();
 
                 exec = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -209,9 +209,9 @@ public final class SchedulerModule implements ModuleEx {
 
     static void backupDatabase() {
         var dbFile = Path.of(System.getProperty("user.home"),
-            ".freeway-agent/db/fundamentals.mv.db");
+            ".free-agent/db/fundamentals.mv.db");
         var backupDir = Path.of(System.getProperty("user.home"),
-            ".freeway-agent/db/backup");
+            ".free-agent/db/backup");
         try {
             if (!Files.exists(dbFile)) return;
             Files.createDirectories(backupDir);
@@ -232,7 +232,7 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void cleanupOldOutputs() {
-        var base = Path.of(System.getProperty("user.home"), ".freeway-agent", "outputs");
+        var base = Path.of(System.getProperty("user.home"), ".free-agent", "outputs");
         try {
             if (!Files.exists(base)) return;
             var cutoff = java.time.LocalDate.now().minusDays(30);

@@ -24,9 +24,9 @@ public final class ConfigBootstrap {
 
     private ConfigBootstrap() {}
 
-    /** {@code ~/.freeway-agent/config.json} — resolved per call so tests can redirect user.home. */
+    /** {@code ~/.free-agent/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
-        return Path.of(System.getProperty("user.home"), ".freeway-agent", "config.json");
+        return Path.of(System.getProperty("user.home"), ".free-agent", "config.json");
     }
 
     /** Read a top-level value from config.json, or null if absent/unreadable. */

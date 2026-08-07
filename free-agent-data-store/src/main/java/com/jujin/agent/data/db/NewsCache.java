@@ -18,7 +18,7 @@ import java.util.Optional;
 
 /**
  * Date-keyed news cache for point-in-time backtest replay.
- * Files: {@code ~/.freeway-agent/market/news/{code}.jsonl}
+ * Files: {@code ~/.free-agent/market/news/{code}.jsonl}
  * Each line: {"date":"2026-06-25","title":"...","text":"..."}
  *
  * <p>Writes are serialized via single-thread executor to prevent line interleaving.

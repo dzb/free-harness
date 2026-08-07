@@ -46,7 +46,7 @@ public final class DataModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        var appDir = Path.of(System.getProperty("user.home"), ".freeway-agent");
+        var appDir = Path.of(System.getProperty("user.home"), ".free-agent");
 
         // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
         // H2 默认配置在 AgentConfigLoader + AgentApp 中提供

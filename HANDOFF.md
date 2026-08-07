@@ -13,16 +13,16 @@
 | Maven parent | `freeway-agent-parent` |
 | 子模块 | `free-agent-*` |
 | Java package | `com.jujin.agent` |
-| 数据目录 | `~/.freeway-agent` |
+| 数据目录 | `~/.free-agent` |
 
 ## 已完成的主要工作
 
 ### 架构改造
 - **数据目录重分类**：`runtime/` `logs/` `db/` `store/` `outputs/` `market/` 六层
 - **统一调度器**：`SchedulerModule`，6 个 cron-like 每日任务，`/api/scheduler/status` 查看，`/api/scheduler/trigger/{name}` 手动触发
-- **日志双写**：JUL FileHandler，`~/.freeway-agent/logs/agent-*.log`，10MB×30 轮转
+- **日志双写**：JUL FileHandler，`~/.free-agent/logs/agent-*.log`，10MB×30 轮转
 - **守护进程**：`runtime/agent.pid` + shutdown hook 自动清理
-- **回测独立日志**：`BacktestLogger` → `~/.freeway-agent/logs/backtest-{strategy}-{date}.log`，含每笔订单/NVA
+- **回测独立日志**：`BacktestLogger` → `~/.free-agent/logs/backtest-{strategy}-{date}.log`，含每笔订单/NVA
 
 ### 代码清理
 - 删除死代码：`DiagnosisStore.java`、`StyleBasedStockPickerV2`、`FundamentalsCache`

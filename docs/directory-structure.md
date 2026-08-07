@@ -344,10 +344,10 @@ free-agent-frontend/
 │       └── BacktestNavChart.vue     回测导航图
 ```
 
-## 四、运行数据目录（`~/.freeway-agent/`）
+## 四、运行数据目录（`~/.free-agent/`）
 
 ```
-~/.freeway-agent/
+~/.free-agent/
 ├── config.json                  配置文件（待建，应用级覆盖）
 │
 ├── store/                       永久层 ── 唯一需要备份的目录

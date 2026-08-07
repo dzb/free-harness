@@ -1,13 +1,13 @@
 # 本地存储命名规范
 
-> free-agent v0.0.11 | 根目录: `~/.freeway-agent/`
+> free-agent v0.0.11 | 根目录: `~/.free-agent/`
 
 ---
 
 ## 目录结构
 
 ```
-~/.freeway-agent/
+~/.free-agent/
 ├── config.json                       # 统一配置
 
 ├── runtime/                          # 运行时状态 (重启可重建)

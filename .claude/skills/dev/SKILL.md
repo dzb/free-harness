@@ -22,7 +22,7 @@ for port in 8080 3000 3001 3002; do fuser -k ${port}/tcp 2>/dev/null; done
 sleep 2
 ```
 
-> 无需清理数据库锁：本项目**不用 H2/JDBC**（`AgentApp` 只装 App/Data/Analysis/Flow/Http 模块，无 `DbModule`）。持久化全是文件存储——`~/.freeway-agent/` 下的二进制 `.bin` K线、JSONL 缓存、JSON。不存在 `stockdb.*.db`。
+> 无需清理数据库锁：本项目**不用 H2/JDBC**（`AgentApp` 只装 App/Data/Analysis/Flow/Http 模块，无 `DbModule`）。持久化全是文件存储——`~/.free-agent/` 下的二进制 `.bin` K线、JSONL 缓存、JSON。不存在 `stockdb.*.db`。
 
 ### 2. 确保 Freeway 依赖最新(可选)
 
@@ -77,6 +77,6 @@ for port in 8080 3000 3001 3002; do fuser -k ${port}/tcp 2>/dev/null; done
 
 ## 注意事项
 
-- **LLM key**：设 `DEEPSEEK_API_KEY` 或 `LLM_API_KEY`（env / `-D` / `~/.freeway-agent/config.json`）以启用诊断/聊天；未设时 banner 显示 `LLM: disabled`，chat/diagnosis 返回 503。完整配置项见 `docs/configuration.md`。
+- **LLM key**：设 `DEEPSEEK_API_KEY` 或 `LLM_API_KEY`（env / `-D` / `~/.free-agent/config.json`）以启用诊断/聊天；未设时 banner 显示 `LLM: disabled`，chat/diagnosis 返回 503。完整配置项见 `docs/configuration.md`。
 - `~/.m2/settings.xml` 已配置 Sonatype snapshots 仓库，`-U` 可自动拉取框架最新 snapshot。
 - 数据源(东财 push2.* / mootdx)偶发抓取失败,warmup 日志会有 WARN(BufferUnderflow / header parser 等),不影响启动——属已知的外部数据源抖动。

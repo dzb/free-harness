@@ -22,7 +22,7 @@ import java.util.Optional;
  * <p>Stores daily snapshots of sector performance (change %, stock count, leaders)
  * enabling heat and continuity analysis across time.
  *
- * <p>Files: {@code ~/.freeway-agent/market/sectors/{source}_{type}.jsonl}
+ * <p>Files: {@code ~/.free-agent/market/sectors/{source}_{type}.jsonl}
  * <br>Examples:
  * <ul>
  *   <li>{@code market/sectors/eastmoney_concept.jsonl} — East Money concept blocks</li>
