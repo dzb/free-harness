@@ -120,6 +120,15 @@ public final class PortfolioManager {
     }
 
     /**
+     * 开始新交易日 — 清空昨日遗留的订单/费用记录。
+     * 必须在每日撮合前调用: 无成交日也必须清空, 否则昨日订单会被重复记入今日记录。
+     */
+    public void beginDay() {
+        todayOrders.clear();
+        todayFees = 0;
+    }
+
+    /**
      * 执行当日全部订单（两阶段: 先退出/调仓→再等额分配入场）。
      *
      * @param orders     订单列表
@@ -216,6 +225,14 @@ public final class PortfolioManager {
             } else {
                 lots = lastAddLots.getOrDefault(pos.code(), pyramid.baseLots()) * 2;
             }
+            // 单票上限保护: 加仓后市值不得超过 singleMaxPct×净值 (价值20%/GARP15%, 动量无上限)
+            if (singleMaxPct < 1.0) {
+                double price = snapshot.price(pos.code());
+                double capLots = Math.floor(
+                    (singleMaxPct * nav() - pos.marketValue()) / price / 100);
+                lots = (int) Math.min(lots, Math.max(0, capLots));
+                if (lots <= 0) continue;
+            }
             orders.add(new Adjust(pos.code(), AdjustType.ADD, 0,
                 String.format("盈利加仓 +%d手", lots), lots));
         }
@@ -288,8 +305,14 @@ public final class PortfolioManager {
             return;
         }
 
-        // 金字塔底仓: 固定最小手数进场, 现金不足 1 手则跳过
-        double shares = pyramid.baseLots() * 100;
+        // 建仓手数: 策略显式指定 targetLots 时按目标手数(价值首仓), 否则沿用最小手数底仓
+        double shares = e.targetLots() > 0 ? e.targetLots() * 100 : pyramid.baseLots() * 100;
+        // 单票上限保护: 目标手数超过单票上限时截断
+        if (singleMaxPct < 1.0) {
+            double capShares = Math.floor(singleMaxPct * nav() / price / 100) * 100;
+            shares = Math.min(shares, Math.max(0, capShares));
+        }
+        if (shares <= 0) return;
         double invest = shares * price;
         double fee = broker.buyFee(invest);
         if (invest + fee > availableCash()) return;

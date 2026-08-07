@@ -87,6 +87,7 @@ public final class BacktestPipeline {
         publish(new BacktestEvent.MarketDataReady(d, snapshot));
 
         // ══ ② 执行待成交订单 ══
+        portfolio.beginDay();
         if (!pendingOrders.isEmpty()) {
             var fillPrices = new java.util.HashMap<String, Double>();
             var fill = FillModel.nextOpen();

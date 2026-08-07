@@ -6,9 +6,17 @@ package com.jujin.agent.backtest.trade;
  */
 public sealed interface Order {
 
-    /** 入场订单 — intendedCash=0 表示"用组合默认分配策略"。 */
+    /**
+     * 入场订单 — intendedCash=0 表示"用组合默认分配策略";
+     * targetLots>0 表示按目标手数建仓(价值策略首仓=目标仓位×首仓比例), 0=沿用最小手数底仓。
+     */
     record Enter(String code, String name, double intendedCash,
-                 double price, String reason, int score) implements Order {}
+                 double price, String reason, int score, int targetLots) implements Order {
+        public Enter(String code, String name, double intendedCash,
+                     double price, String reason, int score) {
+            this(code, name, intendedCash, price, reason, score, 0);
+        }
+    }
 
     /** 出场订单。 */
     record Exit(String code, ExitReason reason, String detail) implements Order {}

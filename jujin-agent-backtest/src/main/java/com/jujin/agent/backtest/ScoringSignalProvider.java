@@ -216,6 +216,8 @@ public final class ScoringSignalProvider implements SignalProvider {
     private List<Order> detectWeeklyTrendBreak(List<Order> existing, List<Position> holdings,
                                                 LocalDate asOf) {
         var orders = new ArrayList<Order>();
+        // 周K趋势确认对动量/GARP 有效(趋势跟涨型); 价值为基本面回归, 周线噪音只会造成微利反复进出
+        if (strategy.definition() == StrategyDef.VALUE) return orders;
         for (var pos : holdings) {
             if (pos.peakPrice() <= pos.avgCost()) continue; // 仅盈利持仓
             if (hasExitFor(existing, pos.code())) continue;

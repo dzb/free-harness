@@ -87,6 +87,43 @@ class BacktestPipelineTest {
         assertFalse(anyHolding, "开盘价缺失的订单应作废，不得按收盘价幽灵成交");
     }
 
+    @Test
+    void daysWithoutFillsDoNotRepeatPreviousOrders() {
+        var start = LocalDate.of(2026, 1, 5);
+        var end = LocalDate.of(2026, 1, 8);
+        var config = new BacktestConfig(start, end, 1_000_000, "000905", 0);
+        var engine = new BacktestEngine();
+        // 全程平盘: 入场后无浮盈, 不触发盈利加仓, 成交日后应当没有任何订单
+        var market = new ScriptedMarket(10.0, 10.0, 10.0, 10.0, 10.0);
+        var portfolio = new PortfolioManager(config.initialCapital());
+
+        var provider = new SignalProvider() {
+            @Override
+            public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
+                                        List<Position> holdings, double availableCash) {
+                if (holdings.isEmpty() && availableCash > 10_000) {
+                    return List.of(new Order.Enter("000001", "测试股", 0,
+                        snapshot.price("000001"), "测试", 75));
+                }
+                return List.of();
+            }
+        };
+
+        var result = engine.runPipelined(config, provider, market, portfolio, null);
+
+        // 找到首个有订单的记录(成交日), 之后无成交的日子订单与费用必须为空
+        int fillIdx = -1;
+        for (int i = 0; i < result.records().size(); i++) {
+            if (!result.records().get(i).orders().isEmpty()) { fillIdx = i; break; }
+        }
+        assertTrue(fillIdx >= 0, "应有成交日");
+        for (int i = fillIdx + 1; i < result.records().size(); i++) {
+            var r = result.records().get(i);
+            assertTrue(r.orders().isEmpty(), r.date() + " 无成交日不应重复前一日订单");
+            assertEquals(0.0, r.fees(), r.date() + " 无成交日费用应为0");
+        }
+    }
+
     /** 固定脚本行情：day1 close, day2 open/close, day3 open/close。 */
     private static class ScriptedMarket implements MarketDataAccess {
         private final double[] closeByIndex = new double[3];
