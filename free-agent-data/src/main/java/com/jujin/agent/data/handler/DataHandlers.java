@@ -128,7 +128,7 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code", "600519");
             ctx.sendJson(200, Map.of("code", code, "bars", repo.count(StockIdentity.of(code, Market.detect(code))),
-                "storePath", Path.of(System.getProperty("user.home"), ".freeway-agent", "kline").toString()));
+                "storePath", Path.of(System.getProperty("user.home"), ".free-agent", "kline").toString()));
         }
     }
 

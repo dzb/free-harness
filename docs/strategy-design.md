@@ -180,7 +180,7 @@ CalibrationScorer.score = sharpe×0.4 + sortino×0.2 + calmar×0.2 + (超额收�
 ### 权重存储
 
 ```
-~/.freeway-agent/diagnosis/calibration/weights/{strategy}.json
+~/.free-agent/diagnosis/calibration/weights/{strategy}.json
 ```
 
 `StrategyDef.effectiveWeights()` 优先读校准权重，无则用内置默认。

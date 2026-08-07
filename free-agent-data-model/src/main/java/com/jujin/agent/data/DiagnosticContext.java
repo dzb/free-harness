@@ -28,7 +28,7 @@ import java.util.UUID;
  * 15:30:45.123 INFO  [code=600519 market=CN diagId=abc-123] AnalyseGraph - Starting diagnosis
  * </pre>
  *
- * <p><b>File logging</b>: Enable with {@code -Dfreeway.log.file=~/.freeway-agent/logs/agent.log}
+ * <p><b>File logging</b>: Enable with {@code -Dfreeway.log.file=~/.free-agent/logs/agent.log}
  */
 public final class DiagnosticContext {
 

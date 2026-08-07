@@ -78,7 +78,7 @@ class ConfigBootstrapTest {
 
     private void redirectHome(Path home, String configJson) throws Exception {
         originalUserHome = System.getProperty("user.home");
-        Path dir = home.resolve(".freeway-agent");
+        Path dir = home.resolve(".free-agent");
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("config.json"), configJson);
         System.setProperty("user.home", home.toString());

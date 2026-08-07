@@ -12,7 +12,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Dedicated backtest trading log — rotates to ~/.freeway-agent/logs/backtest-{strategy}-{date}.log.
+ * Dedicated backtest trading log — rotates to ~/.free-agent/logs/backtest-{strategy}-{date}.log.
  * Captures every position open/close, order execution, and daily portfolio state.
  */
 public final class BacktestLogger {
@@ -20,7 +20,7 @@ public final class BacktestLogger {
     private static final Logger LOG = LoggerFactory.getLogger(BacktestLogger.class);
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Path LOG_FILE = Path.of(System.getProperty("user.home"),
-        ".freeway-agent", "logs", "backtest.log");
+        ".free-agent", "logs", "backtest.log");
 
     private static Path currentFile = LOG_FILE;
     private static String strategyId = "unknown";
@@ -31,7 +31,7 @@ public final class BacktestLogger {
     public static synchronized void init(String strategy, LocalDate startDate) {
         strategyId = strategy;
         currentFile = Path.of(System.getProperty("user.home"),
-            ".freeway-agent", "logs",
+            ".free-agent", "logs",
             "backtest-" + strategy + "-" + startDate + ".log");
         try { Files.createDirectories(currentFile.getParent()); }
         catch (IOException e) { LOG.warn("Cannot create backtest log dir: {}", e.getMessage()); }

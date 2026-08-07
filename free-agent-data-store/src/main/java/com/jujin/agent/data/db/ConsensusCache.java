@@ -20,7 +20,7 @@ import java.util.List;
  * <p>Stores EPS/PE/PEG consensus estimates from analysts, stamped with
  * fetch date for tracking how expectations change over time.
  *
- * <p>Files: {@code ~/.freeway-agent/market/consensus/{code}.jsonl}
+ * <p>Files: {@code ~/.free-agent/market/consensus/{code}.jsonl}
  * <br>Each line: {"date":"2026-07-05","fiscalYear":"2026","analystCount":12,"eps":2.5,"pe":20.0,"peg":1.2}
  */
 public final class ConsensusCache extends JsonlCacheBase {

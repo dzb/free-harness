@@ -1,5 +1,5 @@
 {
-  "_comment": "Freeway Agent 统一配置文件 - ~/.freeway-agent/config.json",
+  "_comment": "Freeway Agent 统一配置文件 - ~/.free-agent/config.json",
   "_priority": "config.json < application.properties < env < CLI args",
 
   "llm.apiKey": "",

@@ -84,7 +84,7 @@ public final class ScoringSignalProvider implements SignalProvider {
 
     /** 持久化分数缓存目录 — 按(策略,日期)分片, JSONL格式 */
     private static final Path SCORE_CACHE_DIR = Path.of(
-        System.getProperty("user.home"), ".freeway-agent", "outputs", "score-cache");
+        System.getProperty("user.home"), ".free-agent", "outputs", "score-cache");
 
     public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
                                   FactorEngine factorEngine,

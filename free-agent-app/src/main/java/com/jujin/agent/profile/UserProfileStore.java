@@ -16,7 +16,7 @@ import java.util.Optional;
 /**
  * 投资者画像存储 - 持久化用户画像到本地文件
  *
- * <p>存储位置: ~/.freeway-agent/store/profiles/{userId}.json
+ * <p>存储位置: ~/.free-agent/store/profiles/{userId}.json
  */
 public final class UserProfileStore {
 
