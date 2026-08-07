@@ -10,23 +10,23 @@
         <version>0.0.11</version>
     </parent>
 
-    <artifactId>jujin-agent-app</artifactId>
+    <artifactId>free-agent-app</artifactId>
     <name>Freeway :: Agent :: App (Umbrella)</name>
     <description>AI agent umbrella — HTTP handlers, chat, profile, app bootstrap. Depends on data/strategy/core/backtest.</description>
 
     <dependencies>
         <!-- Internal modules -->
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-model</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data-model</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data-store</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data-store</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-data</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-strategy</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-strategy</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-analyst</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-analyst</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>jujin-agent-backtest</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-backtest</artifactId>
             <version>${project.version}</version></dependency>
 
         <!-- Freeway framework -->
@@ -65,7 +65,7 @@
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                             </transformers>
                             <createDependencyReducedPom>false</createDependencyReducedPom>
-                            <finalName>jujin-agent</finalName>
+                            <finalName>free-agent</finalName>
                         </configuration>
                     </execution>
                 </executions>

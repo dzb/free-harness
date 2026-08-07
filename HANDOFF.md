@@ -11,7 +11,7 @@
 | 层级 | 名称 |
 |------|------|
 | Maven parent | `freeway-agent-parent` |
-| 子模块 | `jujin-agent-*` |
+| 子模块 | `free-agent-*` |
 | Java package | `com.jujin.agent` |
 | 数据目录 | `~/.freeway-agent` |
 
@@ -59,7 +59,7 @@
 ### 2. `mvn exec:java` 类路径问题
 - `exec:java` 使用 Maven 本地仓库的 jar，不是 `target/classes`
 - 代码改动后必须 `mvn install` 才能让 `exec:java` 生效
-- **推荐**：用 `java -jar jujin-agent-app/target/jujin-agent.jar` 启动，先 `mvn install`
+- **推荐**：用 `java -jar free-agent-app/target/free-agent.jar` 启动，先 `mvn install`
 
 ### 3. 两个预存编译错误（已修复）
 - `TickFlowKLineAdapter` — `klines()` 方法签名不匹配，已注释掉
@@ -78,5 +78,5 @@
 1. **K 线采集可靠性** —— 排查为什么 Baidu 返回数据但 `upsert` 不生效（看 `KlineStore.upsert` 的 merge 逻辑，或者文件权限/锁问题）
 2. **K 线指标存储** —— 让 `TechScoreUtil` 需要的 MA/MACD/RSI 指标在采集时就计算好存起来，避免评分时才算
 3. **GARP/MOMENTUM 门禁** —— 当前回测中 GARP 无任何门禁，Batch评分中三策略都无门禁
-4. **测试补充** —— `jujin-agent-data` (0 test)、`jujin-agent-backtest` (0 test)、`jujin-agent-data-store` (0 test)
+4. **测试补充** —— `free-agent-data` (0 test)、`free-agent-backtest` (0 test)、`free-agent-data-store` (0 test)
 5. **CLI `--json` 输出** —— 标志已加但各命令未实现 JSON 输出逻辑

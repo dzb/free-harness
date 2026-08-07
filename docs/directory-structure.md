@@ -24,7 +24,7 @@ freeway-agent/
 依赖链：`model ← {store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
 
 ```
-jujin-agent-data-model/         ───── 纯 POJO + SPI 接口层
+free-agent-data-model/         ───── 纯 POJO + SPI 接口层
 ├── src/main/java/com/jujin/agent/data/
 │   ├── model/                  数据枚举：DataCategory(7类)、DataTopic(11个主题)、DataItem
 │   ├── spi/                    SPI 接口：SourceAdapter（数据源适配器契约）
@@ -48,7 +48,7 @@ jujin-agent-data-model/         ───── 纯 POJO + SPI 接口层
 │   ├── DataUtils.java          通用工具
 │   └── TimeUtils.java          时间工具
 
-jujin-agent-data-store/         ───── 持久化存储层
+free-agent-data-store/         ───── 持久化存储层
 ├── src/main/java/com/jujin/agent/data/
 │   ├── store/                  抽象存储层
 │   │   ├── DataSession.java    数据会话（事务单元）
@@ -68,7 +68,7 @@ jujin-agent-data-store/         ───── 持久化存储层
 │   │   └── FundamentalsCacheAdapter.java 基本面缓存适配器
 │   └── WatchlistStore.java     自选股存储
 
-jujin-agent-data-client/       ───── HTTP 客户端层（18个数据源）
+free-agent-data-client/       ───── HTTP 客户端层（18个数据源）
 ├── src/main/java/com/jujin/agent/data/
 │   ├── TencentQuoteClient.java      腾讯行情（主行情源）
 │   ├── BaiduKLineClient.java        百度股市通 K 线（替代 TDX）
@@ -91,7 +91,7 @@ jujin-agent-data-client/       ───── HTTP 客户端层（18个数据�
 │   ├── TickFlowClient.java          Tick 流客户端
 │   └── NewsClient.java              通用新闻客户端
 
-jujin-agent-data/              ───── 数据编排层（跨层协调）
+free-agent-data/              ───── 数据编排层（跨层协调）
 ├── src/main/java/com/jujin/agent/data/
 │   ├── DataModule.java              Freeway IoC 模块（注册所有数据服务+路由）
 │   ├── DataService.java             数据服务入口
@@ -148,7 +148,7 @@ jujin-agent-data/              ───── 数据编排层（跨层协调）
 │   └── bootstrap/                   启动引导
 │       └── MarketDataBootstrapService.java 市场数据启动预热
 
-jujin-agent-strategy/          ───── 量化评分层
+free-agent-strategy/          ───── 量化评分层
 ├── src/main/java/com/jujin/agent/strategy/
 │   ├── BatchScoreEngine.java        批量评分引擎（全市场扫描）
 │   ├── FactorEngine.java            因子引擎
@@ -171,7 +171,7 @@ jujin-agent-strategy/          ───── 量化评分层
 │   ├── GarpStrategyDef.java         GARP 策略
 │   └── MomentumStrategyDef.java     动量策略
 
-jujin-agent-analyst/           ───── LLM 诊断引擎层
+free-agent-analyst/           ───── LLM 诊断引擎层
 ├── src/main/java/com/jujin/agent/analyst/
 │   ├── AnalyseGraph.java            DAG 诊断图执行器（30节点）
 │   ├── DagNode.java                 节点定义
@@ -223,7 +223,7 @@ jujin-agent-analyst/           ───── LLM 诊断引擎层
 │   └── manager/
 │       └── ResearchManager.java     研究员（证据综合→决策建议）
 
-jujin-agent-backtest/          ───── 回测层
+free-agent-backtest/          ───── 回测层
 ├── src/main/java/com/jujin/agent/backtest/
 │   ├── BacktestEngine.java          回测引擎
 │   ├── BacktestConfig.java          回测配置
@@ -252,7 +252,7 @@ jujin-agent-backtest/          ───── 回测层
 │       ├── ExitReason.java          离场原因
 │       └── AdjustType.java          调仓类型
 
-jujin-agent-app/               ───── 聚合层（含 HTTP、聊天、配置、调度）
+free-agent-app/               ───── 聚合层（含 HTTP、聊天、配置、调度）
 ├── src/main/java/com/jujin/agent/
 │   ├── app/                         应用入口+基础设施
 │   │   ├── AgentApp.java            @main 入口
@@ -309,7 +309,7 @@ jujin-agent-app/               ───── 聚合层（含 HTTP、聊天、�
 │   └── graphs/
 │       └── stock-diagnosis.json     DAG 定义（30节点，三种模式）
 
-jujin-agent-cli/               ───── picocli 命令行界面
+free-agent-cli/               ───── picocli 命令行界面
 └── src/main/java/com/jujin/agent/cli/
     └── Fa.java                      CLI 入口（30+子命令，通过 HTTP 调用后端）
 ```
@@ -317,7 +317,7 @@ jujin-agent-cli/               ───── picocli 命令行界面
 ## 三、前端（Vue 3 + TS）
 
 ```
-jujin-agent-frontend/
+free-agent-frontend/
 ├── src/
 │   ├── App.vue                      壳组件（NConfigProvider + AppHeader + router-view）
 │   ├── main.ts                      入口

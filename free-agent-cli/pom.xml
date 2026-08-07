@@ -8,10 +8,10 @@
         <artifactId>freeway-agent-parent</artifactId>
         <version>0.0.11</version>
     </parent>
-    <artifactId>jujin-agent-cli</artifactId>
+    <artifactId>free-agent-cli</artifactId>
     <version>0.0.11</version>
     <name>Freeway :: Agent :: CLI</name>
-    <description>CLI for jujin-agent — terminal stock analysis tool</description>
+    <description>CLI for free-agent — terminal stock analysis tool</description>
 
     <dependencies>
         <dependency>

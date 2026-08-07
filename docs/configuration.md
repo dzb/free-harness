@@ -1,4 +1,4 @@
-# jujin-agent 配置说明
+# free-agent 配置说明
 
 > 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`config-default.json`、CLI 与框架 HttpModule)。
 > 配置架构见文末「配置提供机制」。
@@ -11,7 +11,7 @@
 
 ```bash
 export DEEPSEEK_API_KEY=sk-xxxx      # 或 LLM_API_KEY，二选一
-mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
+mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 ```
 
 启动 banner 打印 `LLM: enabled` 即表示 key 已被识别。其余配置项均有默认值,按需覆盖。
@@ -71,7 +71,7 @@ mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 ### 5. 日志
 
-**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `jujin-agent-app/src/main/resources/logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
+**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `free-agent-app/src/main/resources/logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
 
 **默认级别**(`logging.properties`,按包):
 
@@ -97,7 +97,7 @@ com.jujin.agent.backtest.level = FINE
 
 **格式**:`-Dfreeway.log.format=simple`(或 env `FREEWAY_LOG_FORMAT=simple`)→ 用 JUL 默认 SimpleFormatter 取代 Freeway 自带格式;其它值忽略并告警。
 
-### 6. CLI(仅 `jujin-agent-cli`)
+### 6. CLI(仅 `free-agent-cli`)
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
@@ -158,7 +158,7 @@ export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x
 
 ## 配置提供机制(架构)
 
-jujin-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
+free-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
 
 - `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,产出**完整的** `AppConfig`:
   合并 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名)+ 框架级联(application.* → profiles → `FREEWAY_*` env → CLI)

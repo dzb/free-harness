@@ -21,7 +21,7 @@
 ### 1.1 当前架构概览
 
 ```
-jujin-agent-frontend/src/
+free-agent-frontend/src/
 ├── App.vue                ← 1134行单体：模板(352行) + 脚本(606行) + 样式(172行)
 ├── main.ts                ← 仅 createApp + createPinia
 ├── stores/
@@ -73,7 +73,7 @@ jujin-agent-frontend/src/
 ### 2.2 安装依赖
 
 ```bash
-cd jujin-agent-frontend
+cd free-agent-frontend
 npm install vue-router@4
 ```
 

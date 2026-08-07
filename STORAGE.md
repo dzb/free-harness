@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> jujin-agent v0.0.11 | 根目录: `~/.freeway-agent/`
+> free-agent v0.0.11 | 根目录: `~/.freeway-agent/`
 
 ---
 

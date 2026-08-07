@@ -1,16 +1,16 @@
 ---
 name: dev
-description: Start the full jujin-agent dev environment (backend + frontend) with cleanup
+description: Start the full free-agent dev environment (backend + frontend) with cleanup
 ---
 
-# Dev: 启动 jujin-agent 前后端联调
+# Dev: 启动 free-agent 前后端联调
 
 ## 前置条件
 
 - JDK 25+
 - Maven 3.8+
 - Node.js (npm)
-- 工作目录(仓库根): `/home/bob/Projects/jujin-agent`（所有命令从根目录执行,不要 cd 进子目录，前端命令除外）
+- 工作目录(仓库根): `/home/bob/Projects/freeway-agent`（所有命令从根目录执行,不要 cd 进子目录，前端命令除外）
 
 ## 步骤
 
@@ -28,7 +28,7 @@ sleep 2
 
 ```bash
 # 拉取 Freeway 框架最新 snapshot（-U 用 settings.xml 里的 Sonatype snapshots 仓库）
-mvn -U dependency:resolve -pl jujin-agent-app -q
+mvn -U dependency:resolve -pl free-agent-app -q
 ```
 
 ### 3. 编译
@@ -42,11 +42,11 @@ mvn -T 1C -DskipTests install -q
 
 ```bash
 # exec:java 方式（开发常用）
-nohup mvn -pl jujin-agent-app exec:java \
+nohup mvn -pl free-agent-app exec:java \
   -Dexec.mainClass=com.jujin.agent.app.AgentApp > /tmp/fa-backend.log 2>&1 &
 
-# 或用 shaded uber-jar：mvn -pl jujin-agent-app package -DskipTests 后
-# nohup java -jar jujin-agent-app/target/jujin-agent.jar > /tmp/fa-backend.log 2>&1 &
+# 或用 shaded uber-jar：mvn -pl free-agent-app package -DskipTests 后
+# nohup java -jar free-agent-app/target/free-agent.jar > /tmp/fa-backend.log 2>&1 &
 ```
 
 后端监听 `http://localhost:8080`。启动含数据热身(采集/衍生板块),**约 30–40s** 才就绪；看到日志 `Freeway Agent started on http://localhost:8080` 即可。
@@ -55,7 +55,7 @@ banner 里 `LLM: enabled/disabled` 表示是否检测到 LLM key。
 ### 5. 启动前端(后台 + 日志)
 
 ```bash
-cd jujin-agent-frontend && npm install --no-fund --no-audit \
+cd free-agent-frontend && npm install --no-fund --no-audit \
   && nohup npm run dev > /tmp/fa-frontend.log 2>&1 &
 ```
 
