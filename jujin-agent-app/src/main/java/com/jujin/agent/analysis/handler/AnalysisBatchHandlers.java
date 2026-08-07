@@ -197,8 +197,12 @@ public final class AnalysisBatchHandlers {
                 var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
                     factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline)
                     .withHeldDailyScoring(intParam(ctx, "heldDailyScoring", 1) != 0)
-                    .withWeeklyTrendConfirm(intParam(ctx, "weeklyTrendConfirm", 1) != 0);
+                    // 动量/价值默认关闭周K(动量用峰值回撤, 价值回归基本面); GARP 保留周K趋势确认
+                    .withWeeklyTrendConfirm(intParam(ctx, "weeklyTrendConfirm",
+                        "garp".equals(strategyId) ? 1 : 0) != 0);
                 boolean contrarian = "value".equals(strategyId);
+                // 价值策略默认更早的峰值回撤止盈(15%), 动量/GARP 维持 20%
+                double trailingDefault = "value".equals(strategyId) ? 0.15 : 0.20;
                 var pyramid = new PortfolioManager.PyramidParams(
                     intParam(ctx, "baseLots", 1),
                     dblParam(ctx, "addProfit", 0.05),
@@ -206,8 +210,8 @@ public final class AnalysisBatchHandlers {
                     intParam(ctx, "addMax", 4),
                     dblParam(ctx, "firstAddPct", 0.001),
                     dblParam(ctx, "stopLoss", 0.20),
-                    dblParam(ctx, "trailing", 0.20),
-                    dblParam(ctx, "trailingExit", 0.20),
+                    dblParam(ctx, "trailing", trailingDefault),
+                    dblParam(ctx, "trailingExit", trailingDefault),
                     dblParam(ctx, "fullExitBelow", 0.10));
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,

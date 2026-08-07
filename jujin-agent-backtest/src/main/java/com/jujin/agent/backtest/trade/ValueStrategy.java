@@ -111,9 +111,14 @@ public final class ValueStrategy implements TradingStrategy {
                         ? String.format("价值%.0f RS加速%.0f", s.valueScore(),
                             sectorRSService.getStockRSAccel(s.code(), date))
                         : String.format("价值%.0f 择时%.0f", s.valueScore(), snapshot.timingScore());
-                    // 最小手数底仓: 100 股, 后续由 PortfolioManager 盈利加仓
-                    double intendedCash = price * 100;
-                    orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price, reason, (int)s.valueScore()));
+                    // 价值策略按目标仓位建仓: 首仓 = 单票上限 × 首仓比例 (默认 20%×50%=10%净值),
+                    // 之后由 PortfolioManager 盈利加仓; targetLots=0 的策略仍走最小手数底仓
+                    double nav = nav(holdings, availableCash);
+                    double targetValue = nav * (tp.singleMaxPct() / 100.0) * tp.firstEntryRatio();
+                    int targetLots = (int) Math.max(1, Math.floor(targetValue / price / 100));
+                    double intendedCash = targetLots * price * 100;
+                    orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price, reason,
+                        (int)s.valueScore(), targetLots));
                     heldCodes.add(s.code());
                     slots--;
                 }
