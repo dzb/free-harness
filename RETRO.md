@@ -24,4 +24,4 @@
 
 如果下次会话开头你说这几句话，我能避开 80% 的问题：
 
-> 当前 main 分支是 H2 数据库。aigu 分支是独立的新评分策略实验，不要碰。工程命名三层：产品名 freeway-agent、Maven artifact jujin-agent-*、package com.jujin.agent。数据目录 ~/.freeway-agent 不动。market/ 是付费持久资产。IoC 绑定走接口+id。用 java -jar 启动不要用 exec:java。先查日志再定位问题。大文件不拆。改完编译+install 再重启验证。
+> 当前 main 分支是 H2 数据库。aigu 分支是独立的新评分策略实验，不要碰。工程命名三层：产品名 freeway-agent、Maven artifact free-agent-*（2026-08 起由 jujin-agent-* 改名）、package com.jujin.agent。数据目录 ~/.freeway-agent 不动。market/ 是付费持久资产。IoC 绑定走接口+id。用 java -jar 启动不要用 exec:java。先查日志再定位问题。大文件不拆。改完编译+install 再重启验证。

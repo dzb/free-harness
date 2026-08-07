@@ -16,12 +16,12 @@
 
     <name>Freeway :: Agent</name>
     <description>AI-powered A-share financial agent platform built on Freeway</description>
-    <url>https://github.com/dzb/jujin-agent</url>
+    <url>https://github.com/dzb/freeway-agent</url>
 
     <scm>
-        <connection>scm:git:https://github.com/dzb/jujin-agent.git</connection>
-        <developerConnection>scm:git:https://github.com/dzb/jujin-agent.git</developerConnection>
-        <url>https://github.com/dzb/jujin-agent</url>
+        <connection>scm:git:https://github.com/dzb/freeway-agent.git</connection>
+        <developerConnection>scm:git:https://github.com/dzb/freeway-agent.git</developerConnection>
+        <url>https://github.com/dzb/freeway-agent</url>
     </scm>
 
     <properties>
@@ -69,14 +69,14 @@
     </dependencyManagement>
 
     <modules>
-        <module>jujin-agent-data-model</module>
-        <module>jujin-agent-data-store</module>
-        <module>jujin-agent-data-client</module>
-        <module>jujin-agent-data</module>
-        <module>jujin-agent-strategy</module>
-        <module>jujin-agent-analyst</module>
-        <module>jujin-agent-backtest</module>
-        <module>jujin-agent-app</module>
-        <module>jujin-agent-cli</module>
+        <module>free-agent-data-model</module>
+        <module>free-agent-data-store</module>
+        <module>free-agent-data-client</module>
+        <module>free-agent-data</module>
+        <module>free-agent-strategy</module>
+        <module>free-agent-analyst</module>
+        <module>free-agent-backtest</module>
+        <module>free-agent-app</module>
+        <module>free-agent-cli</module>
     </modules>
 </project>

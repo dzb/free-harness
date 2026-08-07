@@ -5,18 +5,18 @@ Guidance for working with this repo.
 ## Build & Run
 
 ```bash
-mvn -pl jujin-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # start backend
-mvn -pl jujin-agent-app package -DskipTests && java -jar target/jujin-agent.jar  # uber-jar
-mvn -pl jujin-agent-cli package -DskipTests
-java -jar jujin-agent-cli/target/jujin-agent-cli-*.jar diagnose 600519  # CLI
-cd jujin-agent-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
+mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # start backend
+mvn -pl free-agent-app package -DskipTests && java -jar target/free-agent.jar  # uber-jar
+mvn -pl free-agent-cli package -DskipTests
+java -jar free-agent-cli/target/free-agent-cli-*.jar diagnose 600519  # CLI
+cd free-agent-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
 mvn test                                           # all tests
-mvn -pl jujin-agent-app test -Dtest=XxxTest  # single test
+mvn -pl free-agent-app test -Dtest=XxxTest  # single test
 ```
 
 **Tests:** Real integration tests (live APIs, no mocks/stubs). Located in `src/test/java/com/jujin/agent/{data,app,profile}/`.
 
-**Logging:** SLF4J → JUL (java.util.logging), configured by `jujin-agent-app/src/main/resources/logging.properties` (root INFO; `com.jujin.freeway`=WARNING; `com.jujin.agent`=INFO). Levels come from that file (or a custom one via `-Djava.util.logging.config.file`), using JUL names — DEBUG=FINE. Enable file logging (with rotation) via `-Dfreeway.log.file=...`. See `docs/configuration.md` for the full logging surface.
+**Logging:** SLF4J → JUL (java.util.logging), configured by `free-agent-app/src/main/resources/logging.properties` (root INFO; `com.jujin.freeway`=WARNING; `com.jujin.agent`=INFO). Levels come from that file (or a custom one via `-Djava.util.logging.config.file`), using JUL names — DEBUG=FINE. Enable file logging (with rotation) via `-Dfreeway.log.file=...`. See `docs/configuration.md` for the full logging surface.
 
 ## Required Config
 
@@ -42,15 +42,15 @@ Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-par
 
 | Module | Java LOC | Role |
 |---|---|---|
-| `jujin-agent-data-model` | 1,887 | POJO + SPI interfaces + utilities, **zero dependencies** |
-| `jujin-agent-data-store` | 1,793 | Storage layer, cache, collection services |
-| `jujin-agent-data-client` | 2,968 | HTTP clients + adapters |
-| `jujin-agent-data` (combined) | 5,385 | Orchestration, metrics, stock pickers, cross-layer coordination |
-| `jujin-agent-strategy` | 2,875 | Quantitative scoring: BatchScoreEngine, FactorEngine, StrategyDef, recommendations |
-| `jujin-agent-analyst` | 7,486 | LLM diagnosis engine: AnalyseGraph, 8 analysts, debates, memory |
-| `jujin-agent-backtest` | 2,597 | Portfolio backtesting: engine, trading strategies, weight calibration |
-| `jujin-agent-app` (umbrella) | 6,535 | HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
-| `jujin-agent-cli` | 1,431 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
+| `free-agent-data-model` | 1,887 | POJO + SPI interfaces + utilities, **zero dependencies** |
+| `free-agent-data-store` | 1,793 | Storage layer, cache, collection services |
+| `free-agent-data-client` | 2,968 | HTTP clients + adapters |
+| `free-agent-data` (combined) | 5,385 | Orchestration, metrics, stock pickers, cross-layer coordination |
+| `free-agent-strategy` | 2,875 | Quantitative scoring: BatchScoreEngine, FactorEngine, StrategyDef, recommendations |
+| `free-agent-analyst` | 7,486 | LLM diagnosis engine: AnalyseGraph, 8 analysts, debates, memory |
+| `free-agent-backtest` | 2,597 | Portfolio backtesting: engine, trading strategies, weight calibration |
+| `free-agent-app` (umbrella) | 6,535 | HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
+| `free-agent-cli` | 1,431 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
 **Dependency chain:** `model ←{store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
 
@@ -59,11 +59,11 @@ Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-par
 ### Working in a sub-module
 
 ```bash
-mvn -pl jujin-agent-data-model compile     # POJO layer only
-mvn -pl jujin-agent-data-store compile     # storage layer
-mvn -pl jujin-agent-data compile           # combined data module
-mvn -pl jujin-agent-strategy test          # scoring tests only
-mvn -pl jujin-agent-app test               # full integration tests
+mvn -pl free-agent-data-model compile     # POJO layer only
+mvn -pl free-agent-data-store compile     # storage layer
+mvn -pl free-agent-data compile           # combined data module
+mvn -pl free-agent-strategy test          # scoring tests only
+mvn -pl free-agent-app test               # full integration tests
 mvn install -DskipTests                      # build everything
 ```
 
