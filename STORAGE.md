@@ -19,16 +19,14 @@
 ├── logs/                             # 应用日志
 │   └── agent-{n}.log                 #   JUL FileHandler, 10MB×30 轮转
 
-├── db/                               # 数据库
-│   ├── fundamentals.mv.db            #   H2 基本面主库
-│   └── backup/                       #   每日自动备份 (保留 7 版)
+├── store/h2/                         # H2 数据库
+│   └── fundamentals.mv.db            #   H2 主库: kline_daily/weekly/monthly + fin_data
 
-├── market/                           # 市场数据 — 持久资产 (≥31,000 文件)
-│   ├── kline/{M}/{code}.bin          #   K线二进制 (56 bytes/record)
-│   ├── news/{code}.jsonl             #   新闻缓存
-│   ├── fundflow/{code}.jsonl         #   资金流缓存
+├── market/                           # 市场数据 — JSONL 缓存
+│   ├── news/{code}.jsonl             #   新闻缓存（滚动，每代码 ≤200 行 ≈2 周）
+│   ├── fundflow/{code}.jsonl         #   资金流缓存（滚动，每代码 ≤200 行）
 │   ├── announcements/{code}.jsonl    #   公告缓存
-│   ├── consensus/{code}.jsonl        #   一致预期缓存
+│   ├── consensus/{code}.jsonl        #   一致预期缓存（当前无数据）
 │   ├── sectors/*.jsonl               #   板块快照
 │   ├── stock_info.jsonl              #   股票行业/概念
 │   └── stocks.jsonl                  #   股票名索引
@@ -56,15 +54,15 @@
 
 | 规则 | 模式 | 示例 |
 |---|---|---|
-| **行情/K线** | `market/kline/{MARKET}/{TICKER}.bin` | `market/kline/CN/600519.bin` |
+| **行情/K线** | H2 `kline_{daily,weekly,monthly}`，主键 `(market, code, trade_date)` | — |
 | **反思记忆** | `diagnosis/memory/{TICKER}_{INVESTSTYLE}.json` | `diagnosis/memory/600519_value.json` |
 | **新闻缓存** | `market/news/{TICKER}.jsonl` | `market/news/600519.jsonl` |
 | **资金流缓存** | `market/fundflow/{TICKER}.jsonl` | `market/fundflow/600519.jsonl` |
-| **基本面缓存** | `market/fundamentals/{TICKER}.jsonl` | `market/fundamentals/600519.jsonl` |
+| **财务数据** | H2 `fin_data`，主键 `(code, report_date)` | — |
 | **分析师预期** | `market/consensus/{TICKER}.jsonl` | `market/consensus/600519.jsonl` |
 | **公告缓存** | `market/announcements/{TICKER}.jsonl` | `market/announcements/600519.jsonl` |
 | **板块时序** | `market/sectors/{source}_{type}.jsonl` | `market/sectors/eastmoney_concept.jsonl` |
-| **自选列表** | `market/watchlist/{market_lower}.json` | `market/watchlist/cn.json` |
+| **自选列表** | `store/watchlist/{market_lower}.json` | `store/watchlist/cn.json` |
 | **股票名索引** | `market/stocks.jsonl` | `StockInfoIndex` 管理。全量A股(~6000只)，JSONL缓存，首次自动拉取 |
 | **诊断检查点** | `diagnosis/checkpoint/{code}_{market}.json` | 诊断中断后可从此恢复，24h 自动清理 |
 | **诊断历史** | `diagnosis/history/{MARKET}_{CODE}.jsonl` | `diagnosis/history/CN_600519.jsonl` — 每股票独立文件，按时间追加 |
@@ -86,7 +84,7 @@
 
 | 数据类型 | 加载时机 | 缓存策略 | 查找复杂度 |
 |---|---|---|---|
-| K-line `.bin` | 首次查询时 `ByteBuffer.allocate()` + `FileChannel.read()` | 用后即弃（OS page cache 自动缓存；避免 Windows `MappedByteBuffer` 文件锁） | 二分搜索 O(log n) |
+| K线 (H2) | `KlineStore` 查询 `kline_{period}` 表 | H2 常驻磁盘 | SQL 索引 `(market, code, trade_date)` |
 | 记忆 `diagnosis/memory/*.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
 | 自选 `.json` | `WatchlistStore` 构造时加载 | 内存常驻 | O(1) |
 | 诊断历史 `diagnosis/history/` | 按股票查询时 `Files.readAllLines()` | 用后即弃（单文件通常 <100行） | O(n) 扫描单文件 |
@@ -344,43 +342,27 @@ K 线下方增加「反思历史」卡片：
 
 ## 索引策略
 
-- **K-line**：文件名即索引。给定 `(market, ticker)` 直接定位文件，无需目录遍历。文件内部按日期排序，heap buffer 读取后用二分搜索定位日期范围。
+- **K-line**：H2 `kline_{daily,weekly,monthly}` 表，主键 `(market, code, trade_date)` 即索引，`BETWEEN` 范围查询。
 - **诊断历史**：单文件，按时间自然追加。查询时线性扫描即可（年增长 ~7000 行，全量扫 <5ms）。
 - **记忆/自选/配置**：启动时全量加载到内存 Map，运行时 O(1) 访问。写操作同步落盘。
 
 ---
 
-## K-line 二进制格式
+## K-line 存储（H2）
 
-### V2 (当前版本，56 bytes/record)
+K 线统一存于 H2 主库 `store/h2/fundamentals.mv.db`（原 per-stock 二进制 `.bin` 格式已废弃，见 `KlineStore.filePath()` 的 `@Deprecated` 桩）。
 
-```
-每个 record 56 bytes，固定宽度，big-endian（Java ByteBuffer 默认）：
-
-Offset  Size   Type     Field
-0       4      int32    trade_date (epoch days since 1970-01-01)
-4       8      float64  open
-12      8      float64  high
-20      8      float64  low
-28      8      float64  close
-36      8      int64    volume
-44      8      float64  amount (成交额，元)
-52      4      float32  _reserved (保留)
-```
-
-文件内 records 按 `trade_date` 升序排列。
-
-### V1 (历史版本，44 bytes/record — 透明兼容)
-
-旧格式无 amount 字段。读取时自动检测：若 `fileSize % 44 == 0 && fileSize % 56 != 0`，
-则按 V1 格式读取，amount 默认填 0。无需显式迁移——`upsert()` 写入时自动升级为 V2 格式。
-
-### Period 后缀约定
-
-| 周期 | 文件命名 | 示例 |
+| 表 | 内容 | 主键 |
 |---|---|---|
-| 日线 | `{TICKER}.bin` | `600519.bin` |
-| 周线 | `{TICKER}_W.bin` | `600519_W.bin` |
-| 月线 | `{TICKER}_M.bin` | `600519_M.bin` |
+| `kline_daily` | 日线 (OHLCV + amount) | `(market, code, trade_date)` |
+| `kline_weekly` | 周线 — 回填时由日线派生 | `(market, code, trade_date)` |
+| `kline_monthly` | 月线 — 同上 | `(market, code, trade_date)` |
 
-后缀通过 `KlineStore.Period` 枚举控制，`Period.DAILY` 为默认（无后缀）。
+- 价格 `DECIMAL(12,4)`、成交额 `DECIMAL(20,4)`、成交量 `BIGINT`；写入为幂等 `MERGE`。
+- **复权口径显式建模**：三表均有 `adjust` 列（`NONE`=不复权 / `QFQ`=前复权 / `HFQ`=后复权）。CN 日线自 2026-08 起为 **`QFQ`（腾讯 fqkline 前复权）**，窗口 2019-12-01 起；成交额从存量合并保留（腾讯 qfq 无 amount）。
+  - qfq 为动态口径：以最新价为锚，新除权后历史整体滚动——每次采集全量重拉即自动跟随。
+  - qfq 负价警告：长期高分红股（如茅台）前复权历史早于 ~2017 年即被摊薄为负价，腾讯服务端不返回——故窗口截断于 2019-12；**全历史分析需后复权（HFQ）源**。
+  - 北交所 920 代码段腾讯源无数据，保持 `NONE` 旧数据（见重采报告失败清单）。
+- CN 日线唯一写入方 = `DataCollector`/`DataService` 经 `TencentKLineClient`（qfq 分段直写）；Baidu/Mootdx 仅作 DataFeed 文本兜底源（不落库）。周/月线 100% 由日线派生（`PeriodKlineDeriver`：`DataCollector` 增量 400 日窗口 + `DataBackfillService` 全量），单一真源 = 日线。
+- 深度：CN 日线 2019-12 起（qfq 正价窗口）；周/月线随日线派生至同期；US/HK 无历史落库（按需实时拉取）。
+- 重采工具：`com.jujin.agent.tools.ReindexQfqRunner`（幂等重跑，失败代码保留原数据并报告）。

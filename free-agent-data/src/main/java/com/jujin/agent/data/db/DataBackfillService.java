@@ -430,20 +430,11 @@ public final class DataBackfillService {
         derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
     }
 
-    /** 从日线派生周线/月线（Baidu 只支持日线时的兜底）。 */
+    /** 从日线派生周线/月线（单一真源 = 日线，见 {@link PeriodKlineDeriver}）。覆盖该股全部日线历史。 */
     private void derivePeriodFromDaily(String code, KlineStore.Period period) throws Exception {
-        var daily = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-            LocalDate.now().minusDays(1000), LocalDate.now());
-        if (daily == null || daily.size() < 20) return;
-        if (period == KlineStore.Period.WEEKLY) {
-            var w = com.jujin.agent.data.indicator.TechnicalSummary.computeWeekly(daily);
-            if (w != null && !w.bars().isEmpty())
-                klineStore.upsert(w.bars(), code, Market.CN, period);
-        } else {
-            var m = com.jujin.agent.data.indicator.TechnicalSummary.computeMonthly(daily);
-            if (m != null && !m.bars().isEmpty())
-                klineStore.upsert(m.bars(), code, Market.CN, period);
-        }
+        var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
+        if (earliest.isEmpty()) return;
+        PeriodKlineDeriver.derive(klineStore, code, earliest.get(), LocalDate.now());
     }
 
     private void backfillFundamentals(String code) throws Exception {

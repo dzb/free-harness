@@ -29,26 +29,29 @@ public final class NewsCache extends JsonlCacheBase {
 
     private final Path dir;
 
+    /** 每代码新闻缓存行数上限 — 约 2 周滚动窗口（单次抓取 50 条 × 数次诊断）。 */
+    private static final int MAX_NEWS_LINES = 200;
+
     @com.jujin.freeway.ioc.annotation.Inject
     public NewsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
         this.dir = baseDir.resolve("market/news");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
-    /** Append articles for a stock. Filters to only the fetch date. */
+    /** Append articles for a stock. 滚动保留最新 {@value #MAX_NEWS_LINES} 行（快照语义上限）。 */
     public void append(String code, List<NewsClient.NewsArticle> articles, LocalDate fetchDate) {
         if (articles.isEmpty()) return;
 
-        var sb = new StringBuilder();
+        var newLines = new ArrayList<String>();
         for (var a : articles) {
             if (a.date() == null) continue;
-            sb.append("{\"date\":\"").append(escape(a.date().toString()))
-              .append("\",\"title\":\"").append(escape(a.title()))
-              .append("\",\"text\":\"").append(escape(a.summary()))
-              .append("\"}\n");
+            newLines.add("{\"date\":\"" + escape(a.date().toString())
+                + "\",\"title\":\"" + escape(a.title())
+                + "\",\"text\":\"" + escape(a.summary())
+                + "\"}");
         }
-        if (!sb.isEmpty()) {
-            appendAsync(file(code), sb.toString());
+        if (!newLines.isEmpty()) {
+            appendRollingAsync(file(code), newLines, MAX_NEWS_LINES);
         }
     }
 

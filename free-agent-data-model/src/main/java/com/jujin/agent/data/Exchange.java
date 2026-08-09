@@ -45,8 +45,10 @@ public enum Exchange {
     }
 
     private static Exchange detectCn(String code) {
+        // 北交所 920 代码段（2024-10 启用，新上市+存量迁移）— 需在 9 前缀判断之前
+        if (code.startsWith("920")) return BSE;
         char first = code.charAt(0);
-        if (first == '6' || first == '9') return SSE;
+        if (first == '6' || first == '9') return SSE; // 9 = 900 B 股（上交所）
         if (first == '8' || first == '4') return BSE;
         return SZSE; // 0, 2, 3
     }

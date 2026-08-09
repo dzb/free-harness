@@ -10,12 +10,17 @@ import com.jujin.freeway.ioc.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.TencentKLineClient;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.WatchlistStore;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -28,21 +33,27 @@ public final class DataCollector {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
 
+    /** CN 日线历史起点（qfq 前复权有效窗口）— 与存量深度一致，且避开
+     *  长期高分红股前复权历史被摊薄为负价的区间。 */
+    public static final LocalDate KLINE_HISTORY_SINCE = LocalDate.of(2019, 12, 1);
+
     private final DataFeed dataFeed;
     private final KlineStore repo;
+    private final TencentKLineClient tencentKLineClient;
     private final WatchlistStore watchlistStore;
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
 
-    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore,
-                         StockInfoIndex stockInfoIndex) {
-        this(dataFeed, repo, watchlistStore, stockInfoIndex, null);
+    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+                         WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex) {
+        this(dataFeed, repo, tencentKLineClient, watchlistStore, stockInfoIndex, null);
     }
 
-    public DataCollector(DataFeed dataFeed, KlineStore repo, WatchlistStore watchlistStore,
-                         StockInfoIndex stockInfoIndex, EventBus eventBus) {
+    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+                         WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex, EventBus eventBus) {
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
+        this.tencentKLineClient = Objects.requireNonNull(tencentKLineClient, "tencentKLineClient");
         this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
         this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
@@ -66,7 +77,7 @@ public final class DataCollector {
             int total = 0, i = 0;
             for (String code : stocks) {
                 try {
-                    int n = collectIncremental(code, 300);
+                    int n = collectIncremental(code);
                     if (n > 0 && stocks.size() > 100) Thread.sleep(50); // throttle full-market runs
                     total += n;
                     i++;
@@ -120,7 +131,7 @@ public final class DataCollector {
                         i++;
                         continue; // fresh enough, skip
                     }
-                    int n = collectIncremental(code, 300);
+                    int n = collectIncremental(code);
                     total += n;
                     i++;
                     if (eventBus != null) eventBus.publish(
@@ -146,27 +157,51 @@ public final class DataCollector {
     }
 
     /**
-     * Fetch and store K-line for a single stock via {@link DataFeed} failover chain.
-     * All matching adapters (DbKLine→Sina→Yahoo→Mootdx) run in parallel;
-     * each adapter that fetches successfully also persists to KlineStore.
-     * Health tracker auto-disables failed adapters after 3 consecutive failures,
-     * re-enabling every 5 minutes for recovery probes.
+     * Fetch and store K-line for a single stock.
+     *
+     * <p>窗口与写入契约（CN 日线）：唯一写入方 = {@link TencentKLineClient}
+     * 前复权（qfq）全量分段直写，口径 QFQ；qfq 无成交额字段，
+     * 写入前与存量 amount 合并保留。随后增量派生周/月线。
+     * US/HK 走 DataFeed 适配器实时拉取（无历史落库）。
      */
-    int collectIncremental(String code, int maxBars) throws IOException {
+    int collectIncremental(String code) throws IOException {
         Market market = Market.detect(code);
-        // DataFeed runs all matching K-line adapters in parallel (Db→Sina→Yahoo→Mootdx).
-        // Each adapter that fetches successfully persists to KlineStore internally.
-        // Health tracker auto-disables failed sources after 3 consecutive failures,
-        // re-enabling every 5 minutes for recovery probes.
+        if (market == Market.CN) {
+            // fetchQfq 内部捕获网络异常，不抛受检异常
+            var bars = tencentKLineClient.fetchQfq(code, KLINE_HISTORY_SINCE, LocalDate.now());
+            if (bars == null || bars.isEmpty()) return 0;
+            var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+            var merged = mergeAmounts(bars, amounts);
+            int n = repo.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+            PeriodKlineDeriver.derive(repo, code,
+                LocalDate.now().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), LocalDate.now());
+            return n;
+        }
+        // US/HK — 按需实时拉取
         var item = dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
         return (item != null && item.content() != null && !item.content().isEmpty()) ? 1 : 0;
+    }
+
+    /** 腾讯 qfq 无成交额 — 用存量 amount 补齐（同日期），新日期 amount=0。 */
+    private static List<KLineBar> mergeAmounts(List<? extends KLineBar> bars,
+                                               java.util.Map<LocalDate, BigDecimal> amounts) {
+        var out = new ArrayList<KLineBar>(bars.size());
+        for (var b : bars) {
+            var old = amounts.get(b.date());
+            if (old != null && old.signum() > 0) {
+                out.add(new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(), old));
+            } else {
+                out.add(b);
+            }
+        }
+        return out;
     }
 
     /**
      * Collect K-line for a single stock. Returns bars upserted.
      */
     public int collectOne(String code) throws IOException {
-        return collectIncremental(code, 300);
+        return collectIncremental(code);
     }
 
     public void watch(String code) {

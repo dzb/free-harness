@@ -16,18 +16,16 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
-/** Fetches CN daily K-line from Baidu Finance (股市通). Persists to KlineStore. */
+/** Fetches CN daily K-line from Baidu Finance (股市通). 只读数据源 — 不落库。 */
 public final class BaiduKLineAdapter implements SourceAdapter {
 
     private static final Logger LOG = LoggerFactory.getLogger(BaiduKLineAdapter.class);
 
     private final BaiduKLineClient client;
-    private final KlineStore klineStore;
 
     @Inject
-    public BaiduKLineAdapter(BaiduKLineClient client, KlineStore klineStore) {
+    public BaiduKLineAdapter(BaiduKLineClient client) {
         this.client = client;
-        this.klineStore = klineStore;
     }
 
     @Override public String name() { return "baidu-kline"; }
@@ -38,9 +36,8 @@ public final class BaiduKLineAdapter implements SourceAdapter {
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
         var bars = client.fetch(code);
         if (bars.isEmpty()) return List.of();
-        // Persist to local store for backtest replay & indicator computation
-        try { klineStore.upsert(bars, code, Market.CN); }
-        catch (Exception e) { LOG.warn("Baidu K-line persist failed for {}: {}", code, e.getMessage()); }
+        // 不落库：CN 日线唯一写入方为 DataCollector/DataService 经 BaiduKLineClient 的结构化直写
+        // （同一数据源，避免适配器内部与采集路径并发 MERGE 竞争）。
         var content = DataUtils.formatKlineBars(bars, "日K线", "Baidu Finance", 60);
         return List.of(new DataItem(DataCategory.MARKET, "kline", "baidu", 7,
             Instant.now(), code, content));
