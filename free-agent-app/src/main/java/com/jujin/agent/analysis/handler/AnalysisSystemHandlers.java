@@ -75,7 +75,7 @@ public final class AnalysisSystemHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             var g = graph.buildGraph();
             String puml = g.toPlantuml();
-            ctx.headerSet("Content-Type", "text/plain;charset=utf-8");
+            ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
             ctx.send(200, puml);
         }
     }

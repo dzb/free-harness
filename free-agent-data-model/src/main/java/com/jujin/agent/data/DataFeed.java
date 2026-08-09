@@ -35,6 +35,12 @@ public final class DataFeed {
     /** How often to re-enable disabled adapters for a recovery probe. */
     private static final Duration RECOVERY_INTERVAL = Duration.ofMinutes(5);
 
+    /**
+     * Health probe stock code — 全市场流动性最好的标的之一。
+     * 仅用于验证「至少一个适配器活着」，不依赖其价格数据正确性。
+     */
+    private static final String HEALTH_PROBE_CODE = "600519";
+
     private final List<SourceAdapter> adapters;
     /** Adapter names disabled by health tracker. */
     private final Set<String> disabled = ConcurrentHashMap.newKeySet();
@@ -226,7 +232,7 @@ public final class DataFeed {
             }
 
             try {
-                var items = fetch(topic, "600519", Market.CN);
+                var items = fetch(topic, HEALTH_PROBE_CODE, Market.CN);
                 if (!items.isEmpty()) {
                     result.put(t, Map.of("registered", true, "available", true));
                 } else {

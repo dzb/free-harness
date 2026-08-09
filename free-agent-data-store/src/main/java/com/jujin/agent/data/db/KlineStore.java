@@ -51,8 +51,22 @@ public final class KlineStore {
         + "    close       DECIMAL(12,4),\n"
         + "    volume      BIGINT,\n"
         + "    amount      DECIMAL(20,4),\n"
+        + "    adjust      VARCHAR(4)    NOT NULL DEFAULT 'NONE',\n"
         + "    PRIMARY KEY (market, code, trade_date)\n"
         + ")";
+
+    /**
+     * 复权口径（表级属性，所有行同口径）：
+     * <ul>
+     *   <li>{@code NONE} — 不复权（当前存量数据；Baidu all=1 全量接口口径）</li>
+     *   <li>{@code QFQ} — 前复权（腾讯 fqkline 接口已验证可用，切换后标注）</li>
+     *   <li>{@code HFQ} — 后复权（预留）</li>
+     * </ul>
+     * 口径显式建模：消费方（指标/回测）必须先确认口径再计算，
+     * 未复权数据在除权日存在隔夜跳空（实测 2022 以来 5,830 行 >15%，含送转级）。
+     */
+    public static final String ADJUST_NONE = "NONE";
+    public static final String ADJUST_QFQ = "QFQ";
 
     public record Bar(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
                       BigDecimal close, long volume, BigDecimal amount) implements KLineBar {
@@ -83,6 +97,9 @@ public final class KlineStore {
             db.execute(ddl);
             migrateColumnType(p.table, "code", "CHAR(6)");
             migrateColumnType(p.table, "market", "CHAR(2)");
+            // 口径列：存量表迁移（H2 支持 ADD COLUMN IF NOT EXISTS，幂等）
+            db.execute("ALTER TABLE " + p.table + " ADD COLUMN IF NOT EXISTS"
+                + " adjust VARCHAR(4) NOT NULL DEFAULT 'NONE'");
             db.execute("CREATE INDEX IF NOT EXISTS idx_" + p.table + "_code ON " + p.table + "(code)");
             db.execute("CREATE INDEX IF NOT EXISTS idx_" + p.table + "_date ON " + p.table + "(trade_date)");
         }
@@ -271,10 +288,20 @@ public final class KlineStore {
     }
 
     public int upsert(List<? extends KLineBar> bars, String code, Market market, Period period) {
+        return upsert(bars, code, market, period, ADJUST_NONE);
+    }
+
+    /**
+     * 以指定复权口径写入。口径是表级属性：同一 (market, code) 的存量行
+     * 必须整体切换（重采），禁止与旧口径混存。
+     */
+    public int upsert(List<? extends KLineBar> bars, String code, Market market, Period period, String adjust) {
         if (bars.isEmpty()) return 0;
         var sql = "MERGE INTO " + period.table
-                + " (market, code, trade_date, open, high, low, close, volume, amount) KEY (market, code, trade_date)"
-                + " VALUES (:market, :code, :date, :open, :high, :low, :close, :volume, :amount)";
+                + " (market, code, trade_date, open, high, low, close, volume, amount, adjust)"
+                + " KEY (market, code, trade_date)"
+                + " VALUES (:market, :code, :date, :open, :high, :low, :close, :volume, :amount, '"
+                + adjust + "')";
         int count = 0;
         for (var b : bars) {
             try {
@@ -293,8 +320,10 @@ public final class KlineStore {
     public int batchUpsert(List<? extends KLineBar> bars, String code, Market market, Period period) {
         if (bars.isEmpty()) return 0;
         var sql = "MERGE INTO " + period.table
-                + " (market, code, trade_date, open, high, low, close, volume, amount) KEY (market, code, trade_date)"
-                + " VALUES (:market, :code, :date, :open, :high, :low, :close, :volume, :amount)";
+                + " (market, code, trade_date, open, high, low, close, volume, amount, adjust)"
+                + " KEY (market, code, trade_date)"
+                + " VALUES (:market, :code, :date, :open, :high, :low, :close, :volume, :amount, '"
+                + ADJUST_NONE + "')";
         int count = 0;
         for (var b : bars) {
             try {
@@ -308,6 +337,26 @@ public final class KlineStore {
             }
         }
         return count;
+    }
+
+    /**
+     * 该股全部日期的成交额映射（date → amount）。用于腾讯 qfq 源（无 amount）
+     * 写入前与存量 amount 合并，避免覆盖丢失。
+     */
+    public Map<LocalDate, BigDecimal> amountMap(String code, Market market, Period period) {
+        var sql = "SELECT trade_date, amount FROM " + period.table
+                + " WHERE market = :market AND code = :code";
+        var result = new LinkedHashMap<LocalDate, BigDecimal>();
+        try {
+            for (var r : db.query(sql, market.name(), code).list(Row.class)) {
+                var d = r.date("trade_date");
+                var a = r.decimal("amount");
+                if (d != null && a != null) result.put(d, a);
+            }
+        } catch (Exception e) {
+            LOG.warn("KlineStore amountMap failed for {}: {}", code, e.getMessage());
+        }
+        return result;
     }
 
     // ═══════════════════════════════════════════════════════════════

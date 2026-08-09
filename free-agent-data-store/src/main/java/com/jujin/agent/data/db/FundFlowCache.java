@@ -29,19 +29,22 @@ public final class FundFlowCache extends JsonlCacheBase {
 
     private final Path dir;
 
+    /** 每代码资金流缓存行数上限 — 快照语义，约 8 个月滚动窗口。 */
+    private static final int MAX_FUNDFLOW_LINES = 200;
+
     @com.jujin.freeway.ioc.annotation.Inject
     public FundFlowCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
         this.dir = baseDir.resolve("market/fundflow");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
-    /** Append fund flow data for a stock on a specific date. */
+    /** Append fund flow data for a stock on a specific date. 滚动保留最新 {@value #MAX_FUNDFLOW_LINES} 行。 */
     public void append(String code, String content, LocalDate date) {
         if (content == null || content.isBlank()) return;
 
         String line = "{\"date\":\"" + date + "\",\"content\":\""
-            + DataUtils.escapeJson(content) + "\"}\n";
-        appendAsync(file(code), line);
+            + DataUtils.escapeJson(content) + "\"}";
+        appendRollingAsync(file(code), List.of(line), MAX_FUNDFLOW_LINES);
     }
 
     /** Earliest fund flow date. Empty if no cache file. */

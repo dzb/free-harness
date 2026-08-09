@@ -19,36 +19,67 @@ public final class TradingCalendar {
 
     private static final Logger LOG = LoggerFactory.getLogger(TradingCalendar.class);
 
-    // CN major holidays (2024-2027) — 春节/国庆/五一/清明/端午/中秋/元旦
+    // CN major holidays (2022-2027) — 2022-2026 按交易所实际休市核验
+    // （与 kline_daily 实际交易日一致），2027 为预估待核验。
+    // 只列工作日；周末恒休由下方 weekend 检查兜底。
     private static final Set<LocalDate> CN_HOLIDAYS = Set.of(
+        // 2022
+        LocalDate.of(2022, 1, 3),   // 元旦
+        LocalDate.of(2022, 1, 31), LocalDate.of(2022, 2, 1), LocalDate.of(2022, 2, 2), // 春节
+        LocalDate.of(2022, 2, 3), LocalDate.of(2022, 2, 4),
+        LocalDate.of(2022, 4, 4), LocalDate.of(2022, 4, 5),     // 清明
+        LocalDate.of(2022, 5, 2), LocalDate.of(2022, 5, 3), LocalDate.of(2022, 5, 4), // 五一
+        LocalDate.of(2022, 6, 3),   // 端午
+        LocalDate.of(2022, 9, 12),  // 中秋
+        LocalDate.of(2022, 10, 3), LocalDate.of(2022, 10, 4), LocalDate.of(2022, 10, 5), // 国庆
+        LocalDate.of(2022, 10, 6), LocalDate.of(2022, 10, 7),
+
+        // 2023
+        LocalDate.of(2023, 1, 2),   // 元旦
+        LocalDate.of(2023, 1, 23), LocalDate.of(2023, 1, 24), LocalDate.of(2023, 1, 25), // 春节
+        LocalDate.of(2023, 1, 26), LocalDate.of(2023, 1, 27),
+        LocalDate.of(2023, 4, 5),   // 清明
+        LocalDate.of(2023, 5, 1), LocalDate.of(2023, 5, 2), LocalDate.of(2023, 5, 3),   // 五一
+        LocalDate.of(2023, 6, 22), LocalDate.of(2023, 6, 23),   // 端午
+        LocalDate.of(2023, 9, 29),  // 中秋
+        LocalDate.of(2023, 10, 2), LocalDate.of(2023, 10, 3), LocalDate.of(2023, 10, 4), // 国庆
+        LocalDate.of(2023, 10, 5), LocalDate.of(2023, 10, 6),
+
         // 2024
         LocalDate.of(2024, 1, 1),   // 元旦
+        LocalDate.of(2024, 2, 9),   // 春节除夕
         LocalDate.of(2024, 2, 10), LocalDate.of(2024, 2, 11), LocalDate.of(2024, 2, 12), // 春节
         LocalDate.of(2024, 2, 13), LocalDate.of(2024, 2, 14), LocalDate.of(2024, 2, 15),
+        LocalDate.of(2024, 2, 16),
         LocalDate.of(2024, 4, 4), LocalDate.of(2024, 4, 5), LocalDate.of(2024, 4, 6),     // 清明
         LocalDate.of(2024, 5, 1), LocalDate.of(2024, 5, 2), LocalDate.of(2024, 5, 3),     // 五一
         LocalDate.of(2024, 6, 10),  // 端午
         LocalDate.of(2024, 9, 15), LocalDate.of(2024, 9, 16), LocalDate.of(2024, 9, 17),  // 中秋
         LocalDate.of(2024, 10, 1), LocalDate.of(2024, 10, 2), LocalDate.of(2024, 10, 3), // 国庆
         LocalDate.of(2024, 10, 4), LocalDate.of(2024, 10, 5), LocalDate.of(2024, 10, 6),
+        LocalDate.of(2024, 10, 7),
 
         // 2025
         LocalDate.of(2025, 1, 1),   // 元旦
         LocalDate.of(2025, 1, 28), LocalDate.of(2025, 1, 29), LocalDate.of(2025, 1, 30), // 春节
         LocalDate.of(2025, 1, 31), LocalDate.of(2025, 2, 1), LocalDate.of(2025, 2, 2),
+        LocalDate.of(2025, 2, 3), LocalDate.of(2025, 2, 4),
         LocalDate.of(2025, 4, 4), LocalDate.of(2025, 4, 5), LocalDate.of(2025, 4, 6),     // 清明
         LocalDate.of(2025, 5, 1), LocalDate.of(2025, 5, 2), LocalDate.of(2025, 5, 3),     // 五一
+        LocalDate.of(2025, 5, 5),
         LocalDate.of(2025, 5, 31), LocalDate.of(2025, 6, 1), LocalDate.of(2025, 6, 2),    // 端午
         LocalDate.of(2025, 10, 1), LocalDate.of(2025, 10, 2), LocalDate.of(2025, 10, 3), // 国庆
         LocalDate.of(2025, 10, 4), LocalDate.of(2025, 10, 5), LocalDate.of(2025, 10, 6),
+        LocalDate.of(2025, 10, 7), LocalDate.of(2025, 10, 8),
 
         // 2026
         LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 2), LocalDate.of(2026, 1, 3),   // 元旦
         LocalDate.of(2026, 2, 16), LocalDate.of(2026, 2, 17), LocalDate.of(2026, 2, 18), // 春节
         LocalDate.of(2026, 2, 19), LocalDate.of(2026, 2, 20), LocalDate.of(2026, 2, 21),
-        LocalDate.of(2026, 4, 5), LocalDate.of(2026, 4, 6), LocalDate.of(2026, 4, 7),     // 清明
-        LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 2), LocalDate.of(2026, 5, 3),     // 五一
-        LocalDate.of(2026, 6, 19), LocalDate.of(2026, 6, 20), LocalDate.of(2026, 6, 21),  // 端午
+        LocalDate.of(2026, 2, 23),
+        LocalDate.of(2026, 4, 6),   // 清明 (2026-04-07 为交易日)
+        LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 4), LocalDate.of(2026, 5, 5),     // 五一
+        LocalDate.of(2026, 6, 19),  // 端午
         LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 2), LocalDate.of(2026, 10, 3), // 国庆
         LocalDate.of(2026, 10, 4), LocalDate.of(2026, 10, 5), LocalDate.of(2026, 10, 6),
 

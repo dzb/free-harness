@@ -32,20 +32,20 @@ public final class DataService {
     private final KlineStore klineStore;
     private final DataFeed dataFeed;
     private final TencentQuoteClient quoteClient;
-    private final MootdxClient mootdxClient;
+    private final TencentKLineClient tencentKLineClient;
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
 
     public DataService(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
-                       @Inject MootdxClient mootdxClient,
+                       @Inject TencentKLineClient tencentKLineClient,
                        @Inject StockInfoIndex stockInfoIndex,
                        @Inject StockInfoEnricher stockInfoEnricher) {
         this.klineStore = klineStore;
         this.dataFeed = dataFeed;
         this.quoteClient = quoteClient;
-        this.mootdxClient = mootdxClient;
+        this.tencentKLineClient = tencentKLineClient;
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
     }
@@ -156,12 +156,23 @@ public final class DataService {
     private int fetchAndStoreKLine(String code, Market market, KlineStore.Period period) {
         if (market == Market.CN && period == KlineStore.Period.DAILY) {
             try {
-                var fetched = mootdxClient.kline(code, MootdxClient.Period.DAILY, 300);
+                // CN 日线唯一写入方：腾讯 qfq 全量分段直写（与 DataCollector 同源同口径），
+                // amount 由存量合并保留
+                var fetched = tencentKLineClient.fetchQfq(code,
+                    com.jujin.agent.data.db.DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
                 if (fetched != null && !fetched.isEmpty()) {
-                    return klineStore.upsert(fetched, code, market, period);
+                    var amounts = klineStore.amountMap(code, market, period);
+                    var merged = new java.util.ArrayList<com.jujin.agent.data.KLineBar>(fetched.size());
+                    for (var b : fetched) {
+                        var old = amounts.get(b.date());
+                        merged.add(old != null && old.signum() > 0
+                            ? new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(), old)
+                            : b);
+                    }
+                    return klineStore.upsert(merged, code, market, period, KlineStore.ADJUST_QFQ);
                 }
             } catch (Exception e) {
-                LOG.warn("Mootdx K-line fetch failed for {}: {}", code, e.getMessage());
+                LOG.warn("Tencent qfq fetch failed for {}: {}", code, e.getMessage());
             }
         }
         // US/HK → DataFeed 适配器

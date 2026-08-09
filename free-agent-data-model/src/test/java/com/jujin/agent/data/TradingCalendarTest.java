@@ -94,4 +94,74 @@ class TradingCalendarTest {
         assertNull(TradingCalendar.adjustToLastTradingDay(null, Market.CN));
         assertNull(TradingCalendar.adjustToNextTradingDay(null, Market.US));
     }
+
+    /**
+     * 2022-2026 CN 实际休市工作日 — 与 kline_daily 实际交易日核验一致
+     * （数据驱动：当日无任何 K 线记录的周一至周五）。
+     * 守护静态节假日表不被回归破坏。
+     */
+    @Test
+    void testCNHolidays_2022To2026_verifiedAgainstMarketData() {
+        var closed = java.util.List.of(
+            // 2022
+            LocalDate.of(2022, 1, 3),
+            LocalDate.of(2022, 1, 31), LocalDate.of(2022, 2, 1), LocalDate.of(2022, 2, 2),
+            LocalDate.of(2022, 2, 3), LocalDate.of(2022, 2, 4),
+            LocalDate.of(2022, 4, 4), LocalDate.of(2022, 4, 5),
+            LocalDate.of(2022, 5, 2), LocalDate.of(2022, 5, 3), LocalDate.of(2022, 5, 4),
+            LocalDate.of(2022, 6, 3),
+            LocalDate.of(2022, 9, 12),
+            LocalDate.of(2022, 10, 3), LocalDate.of(2022, 10, 4), LocalDate.of(2022, 10, 5),
+            LocalDate.of(2022, 10, 6), LocalDate.of(2022, 10, 7),
+            // 2023
+            LocalDate.of(2023, 1, 2),
+            LocalDate.of(2023, 1, 23), LocalDate.of(2023, 1, 24), LocalDate.of(2023, 1, 25),
+            LocalDate.of(2023, 1, 26), LocalDate.of(2023, 1, 27),
+            LocalDate.of(2023, 4, 5),
+            LocalDate.of(2023, 5, 1), LocalDate.of(2023, 5, 2), LocalDate.of(2023, 5, 3),
+            LocalDate.of(2023, 6, 22), LocalDate.of(2023, 6, 23),
+            LocalDate.of(2023, 9, 29),
+            LocalDate.of(2023, 10, 2), LocalDate.of(2023, 10, 3), LocalDate.of(2023, 10, 4),
+            LocalDate.of(2023, 10, 5), LocalDate.of(2023, 10, 6),
+            // 2024
+            LocalDate.of(2024, 1, 1),
+            LocalDate.of(2024, 2, 9), LocalDate.of(2024, 2, 12), LocalDate.of(2024, 2, 13),
+            LocalDate.of(2024, 2, 14), LocalDate.of(2024, 2, 15), LocalDate.of(2024, 2, 16),
+            LocalDate.of(2024, 4, 4), LocalDate.of(2024, 4, 5),
+            LocalDate.of(2024, 5, 1), LocalDate.of(2024, 5, 2), LocalDate.of(2024, 5, 3),
+            LocalDate.of(2024, 6, 10),
+            LocalDate.of(2024, 9, 16), LocalDate.of(2024, 9, 17),
+            LocalDate.of(2024, 10, 1), LocalDate.of(2024, 10, 2), LocalDate.of(2024, 10, 3),
+            LocalDate.of(2024, 10, 4), LocalDate.of(2024, 10, 7),
+            // 2025
+            LocalDate.of(2025, 1, 1),
+            LocalDate.of(2025, 1, 28), LocalDate.of(2025, 1, 29), LocalDate.of(2025, 1, 30),
+            LocalDate.of(2025, 1, 31), LocalDate.of(2025, 2, 3), LocalDate.of(2025, 2, 4),
+            LocalDate.of(2025, 4, 4),
+            LocalDate.of(2025, 5, 1), LocalDate.of(2025, 5, 2), LocalDate.of(2025, 5, 5),
+            LocalDate.of(2025, 6, 2),
+            LocalDate.of(2025, 10, 1), LocalDate.of(2025, 10, 2), LocalDate.of(2025, 10, 3),
+            LocalDate.of(2025, 10, 6), LocalDate.of(2025, 10, 7), LocalDate.of(2025, 10, 8),
+            // 2026 (至 08-07 已核验)
+            LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 2),
+            LocalDate.of(2026, 2, 16), LocalDate.of(2026, 2, 17), LocalDate.of(2026, 2, 18),
+            LocalDate.of(2026, 2, 19), LocalDate.of(2026, 2, 20), LocalDate.of(2026, 2, 23),
+            LocalDate.of(2026, 4, 6),
+            LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 4), LocalDate.of(2026, 5, 5),
+            LocalDate.of(2026, 6, 19)
+        );
+        for (var d : closed) {
+            assertFalse(TradingCalendar.isTradingDay(d, Market.CN), "休市日被误判为交易日: " + d);
+        }
+        // 回归: 曾被错误标记为休市的交易日
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2026, 4, 7), Market.CN), "2026-04-07 实际为交易日");
+        // 各长假后首个交易日
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2022, 2, 7), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2023, 1, 30), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2023, 10, 9), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2024, 2, 19), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2025, 2, 5), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2025, 10, 9), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2026, 2, 24), Market.CN));
+    }
 }

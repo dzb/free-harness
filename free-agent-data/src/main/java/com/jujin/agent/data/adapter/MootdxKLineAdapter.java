@@ -14,15 +14,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
-/** Fetches daily/weekly/monthly K-line via TDX protocol (mootdx TCP). CN only. */
+/** Fetches daily/weekly/monthly K-line via TDX protocol (mootdx TCP). CN only. 只读数据源 — 不落库。 */
 public final class MootdxKLineAdapter implements SourceAdapter {
 
-    private final KlineStore klineStore;
     private final MootdxClient client;
 
     @Inject
-    public MootdxKLineAdapter(KlineStore klineStore, MootdxClient client) {
-        this.klineStore = klineStore;
+    public MootdxKLineAdapter(MootdxClient client) {
         this.client = client;
     }
 
@@ -37,19 +35,11 @@ public final class MootdxKLineAdapter implements SourceAdapter {
             case KLINE_MONTHLY -> MootdxClient.Period.MONTHLY;
             default -> MootdxClient.Period.DAILY;
         };
-        int count = topic == DataTopic.KLINE_DAILY ? 120 : 120;
-        var bars = client.kline(code, period, count);
+        // mootdx 日线仅 120 根（约 6 个月），作为 Baidu 全量日线的兜底数据源。
+        // 不落库：CN 日线唯一写入方为 BaiduKLineClient 结构化直写；
+        // 周/月线统一由日线派生（PeriodKlineDeriver），单一真源 = 日线。
+        var bars = client.kline(code, period, 120);
         if (bars.isEmpty()) return List.of();
-        // Persist to KlineStore for downstream indicator computation
-        if (klineStore != null) {
-            KlineStore.Period kp = switch (topic) {
-                case KLINE_WEEKLY -> KlineStore.Period.WEEKLY;
-                case KLINE_MONTHLY -> KlineStore.Period.MONTHLY;
-                default -> KlineStore.Period.DAILY;
-            };
-            try { klineStore.upsert(bars, code, market, kp); }
-            catch (Exception e) { /* best-effort persist */ }
-        }
         String label = topic == DataTopic.KLINE_DAILY ? "日K线" : topic == DataTopic.KLINE_WEEKLY ? "周线" : "月线";
         var subCat = topic == DataTopic.KLINE_DAILY ? "kline" : topic == DataTopic.KLINE_WEEKLY ? "weekly-kline" : "monthly-kline";
         var content = DataUtils.formatKlineBars(bars, label, "TDX/mootdx", 60);

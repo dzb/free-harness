@@ -64,6 +64,7 @@ public final class DataModule implements ModuleEx {
         b.bind(DataService.class).to(DataService.class);
         b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
+        b.bind(TencentKLineClient.class).to(TencentKLineClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
         b.bind(QuoteService.class).to(QuoteServiceImpl.class);
         b.bind(UsQuoteClient.class).to(UsQuoteClient.class);

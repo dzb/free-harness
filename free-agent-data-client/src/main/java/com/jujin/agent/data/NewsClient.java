@@ -37,6 +37,12 @@ public final class NewsClient {
     /** JSONP callback wrapper: jQuery123456...({...}) */
     private static final Pattern JSONP = Pattern.compile("\\w+\\((.+)\\)", Pattern.DOTALL);
 
+    /**
+     * 单次抓取的新闻条数上限。过去 10 条仅覆盖 ~3 天，无法满足 NEWS_CYCLE（7 天）
+     * 新鲜度回溯；50 条约覆盖 2 周，供 news 缓存与诊断上下文使用。
+     */
+    private static final int MAX_ARTICLES = 50;
+
     private static final Logger LOG = LoggerFactory.getLogger(NewsClient.class);
 
     private final HttpClient http = DataUtils.HTTP;
@@ -249,7 +255,7 @@ public final class NewsClient {
         List<NewsArticle> results = new ArrayList<>();
         // Parse <item> elements from RSS
         int pos = 0;
-        while ((pos = xml.indexOf("<item>", pos)) >= 0 && results.size() < 10) {
+        while ((pos = xml.indexOf("<item>", pos)) >= 0 && results.size() < MAX_ARTICLES) {
             int end = xml.indexOf("</item>", pos);
             if (end < 0) break;
             String item = xml.substring(pos + 6, end);
@@ -290,7 +296,7 @@ public final class NewsClient {
             "\"client\":\"web\",\"clientType\":\"web\",\"page\":1,\"pageSize\":50%s}",
             query, dateFilter);
         var all = parseEastMoneyResult(fetchEastMoneyJson(param));
-        return all.size() > 10 ? all.subList(0, 10) : all;
+        return all.size() > MAX_ARTICLES ? all.subList(0, MAX_ARTICLES) : all;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -389,7 +395,7 @@ public final class NewsClient {
         String query = (name != null && !name.isBlank()) ? name : code;
         String param = String.format(
             "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"guba\"],\"client\":\"web\"," +
-            "\"clientType\":\"web\",\"page\":1,\"pageSize\":10}", query);
+            "\"clientType\":\"web\",\"page\":1,\"pageSize\":%d}", query, MAX_ARTICLES);
         String url = GUBA_URL + "?cb=jQuery&param=" +
             URLEncoder.encode(param, StandardCharsets.UTF_8);
 
@@ -411,7 +417,7 @@ public final class NewsClient {
         if (articles == null || articles.size() == 0) return List.of();
 
         List<NewsArticle> results = new ArrayList<>();
-        int n = Math.min(articles.size(), 10);
+        int n = Math.min(articles.size(), MAX_ARTICLES);
         for (int i = 0; i < n; i++) {
             JsonObject a = articles.getObject(i);
             if (a == null) continue;
