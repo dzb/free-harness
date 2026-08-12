@@ -9,13 +9,10 @@ import java.util.Objects;
 public final class QuoteServiceImpl implements QuoteService {
 
     private final TencentQuoteClient tencent;
-    private final MootdxClient mootdx;
     private final FundamentalsClient fundamentals;
 
-    public QuoteServiceImpl(TencentQuoteClient tencent, MootdxClient mootdx,
-                            FundamentalsClient fundamentals) {
+    public QuoteServiceImpl(TencentQuoteClient tencent, FundamentalsClient fundamentals) {
         this.tencent = Objects.requireNonNull(tencent, "tencent");
-        this.mootdx = Objects.requireNonNull(mootdx, "mootdx");
         this.fundamentals = Objects.requireNonNull(fundamentals, "fundamentals");
     }
 
@@ -48,16 +45,5 @@ public final class QuoteServiceImpl implements QuoteService {
             .turnover(q.turnover()).highLimit(q.highLimit()).lowLimit(q.lowLimit())
             .changePct(q.changePct()).timestamp(q.timestamp()).source(q.source())
             .build();
-    }
-
-    @Override
-    public List<MootdxClient.KLineEntry> kline(String code, MootdxClient.Period period, int count) throws IOException {
-        return mootdx.kline(code, period, count);
-    }
-
-    @Override
-    public List<BigDecimal> closes(String code, MootdxClient.Period period, int count) throws IOException {
-        return mootdx.kline(code, period, count).stream()
-            .map(MootdxClient.KLineEntry::close).toList();
     }
 }

@@ -1,5 +1,6 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.FundamentalsClient;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -9,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -204,6 +206,18 @@ public final class FinDataStore {
                 .param("code", code)
                 .one(Row.class)
                 .map(r -> r.date("d"));
+        } catch (Exception e) { return Optional.empty(); }
+    }
+
+    /** 最近一次基本面抓取时间（fetched_at）— 用于持久缓存新鲜度判断。 */
+    public Optional<Instant> latestFetchedAt(String code) {
+        try {
+            var row = db.query("SELECT MAX(fetched_at) AS fetched_at FROM fin_data WHERE code = :code")
+                .param("code", code)
+                .one(Row.class)
+                .orElse(null);
+            if (row == null) return Optional.empty();
+            return DataUtils.toInstant(row.raw("fetched_at"));
         } catch (Exception e) { return Optional.empty(); }
     }
 

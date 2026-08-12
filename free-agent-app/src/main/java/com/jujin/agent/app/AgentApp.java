@@ -33,7 +33,6 @@ public final class AgentApp {
             "jdbc:h2:file:" + agentDir + "/store/h2/fundamentals;AUTO_SERVER=TRUE;MODE=MySQL");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
-        setDefault("INFOWAY_API_KEY", "8e5fd53c453a4038af815b5cadbc2cec-infoway");
 
         var app = FreewayApp.of(
             new AppModule(),

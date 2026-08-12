@@ -15,7 +15,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Fetches CN K-line from local binary store.
+ * Fetches CN K-line from the local H2 store (KlineStore).
+ * Cache-only adapter — aligns with {@code LocalDataStore.loadKline}: last trading day
+ * reference + 250-bar window (US/HK are not persisted, so CN-only is correct).
  */
 public final class DbKLineAdapter implements SourceAdapter {
 
@@ -33,9 +35,10 @@ public final class DbKLineAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
-        var bars = repo.query(code, LocalDate.now().minusDays(60), LocalDate.now());
+        var ref = com.jujin.agent.data.TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
+        var bars = repo.query(code, ref.minusDays(250), ref);
         if (bars.isEmpty()) return List.of();
-        var content = DataUtils.formatKlineBars(bars, "日K线", "本地存储", 60);
+        var content = DataUtils.formatKlineBars(bars, "日K线", "本地存储", 250);
         return List.of(new DataItem(DataCategory.MARKET, "kline", "db-kline", 8,
             Instant.now(), code, content));
     }

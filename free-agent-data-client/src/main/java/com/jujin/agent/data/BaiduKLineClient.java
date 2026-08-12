@@ -42,6 +42,7 @@ public final class BaiduKLineClient {
                              BigDecimal ma5, BigDecimal ma10, BigDecimal ma20) implements KLineBar {}
 
     public List<BaiduKLine> fetch(String code) throws IOException, InterruptedException {
+        rateLimit();
         String qs = "all=1&isStock=true&newFormat=1"
             + "&group=quotation_kline_ab&finClientType=pc&ktype=1"
             + "&code=" + code;
@@ -53,6 +54,17 @@ public final class BaiduKLineClient {
             .GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         return parse(resp.body());
+    }
+
+    /** 备用源限流 — 相邻请求最小间隔（全局，跨线程/实例）。 */
+    private static final long MIN_REQUEST_INTERVAL_MS = 500;
+    private static volatile long lastRequestAt = 0L;
+
+    private static synchronized void rateLimit() throws InterruptedException {
+        long now = System.currentTimeMillis();
+        long wait = MIN_REQUEST_INTERVAL_MS - (now - lastRequestAt);
+        if (wait > 0) Thread.sleep(wait);
+        lastRequestAt = System.currentTimeMillis();
     }
 
     public List<BaiduKLine> fetchRecent(String code, int count) throws IOException, InterruptedException {

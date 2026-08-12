@@ -181,6 +181,36 @@ public final class KlineStore {
         }
     }
 
+    /** 该 (code, market, period) 是否已存在指定复权口径的行 — 用于回退决策（避免混口径）。 */
+    public boolean hasAdjust(String code, Market market, Period period, String adjust) {
+        var sql = "SELECT 1 FROM " + period.table
+                + " WHERE market = :market AND code = :code AND adjust = :adjust LIMIT 1";
+        try {
+            return db.query(sql, market.name(), code, adjust).one(Row.class).isPresent();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 一次性取回该市场所有代码的最新交易日（仅统计 {@code from} 之后的日期）。
+     * 用于批量陈旧判断，避免全市场 N+1 次 {@link #latestDate} 小查询。
+     */
+    public Map<String, LocalDate> latestDatesByCode(Market market, Period period, LocalDate from) {
+        var sql = "SELECT code, MAX(trade_date) AS d FROM " + period.table
+                + " WHERE market = :market AND trade_date >= :from GROUP BY code";
+        var result = new LinkedHashMap<String, LocalDate>();
+        try {
+            for (var r : db.query(sql, market.name(), from).list(Row.class)) {
+                var d = r.date("d");
+                if (d != null) result.put(r.string("code"), d);
+            }
+        } catch (Exception e) {
+            LOG.warn("KlineStore latestDatesByCode failed for {}: {}", market, e.getMessage());
+        }
+        return result;
+    }
+
     public Optional<LocalDate> earliestDate(String code, Market market, Period period) {
         var sql = "SELECT MIN(trade_date) AS d FROM " + period.table
                 + " WHERE market = :market AND code = :code";
@@ -294,46 +324,39 @@ public final class KlineStore {
     /**
      * 以指定复权口径写入。口径是表级属性：同一 (market, code) 的存量行
      * 必须整体切换（重采），禁止与旧口径混存。
+     *
+     * <p>批量路径走 {@code db.batch()}（一次往返），失败时回退逐行写入
+     * 容忍单行失败。MERGE 幂等，回退重放安全。
      */
     public int upsert(List<? extends KLineBar> bars, String code, Market market, Period period, String adjust) {
         if (bars.isEmpty()) return 0;
         var sql = "MERGE INTO " + period.table
                 + " (market, code, trade_date, open, high, low, close, volume, amount, adjust)"
                 + " KEY (market, code, trade_date)"
-                + " VALUES (:market, :code, :date, :open, :high, :low, :close, :volume, :amount, '"
-                + adjust + "')";
-        int count = 0;
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '" + adjust + "')";
+        var rows = new ArrayList<Object[]>(bars.size());
         for (var b : bars) {
-            try {
-                db.execute(sql,
-                    market.name(), code, b.date(),
-                    b.open(), b.high(), b.low(), b.close(),
-                    b.volume(), b.amount());
-                count++;
-            } catch (Exception e) {
-                LOG.warn("KlineStore upsert failed for {} {}: {}", code, b.date(), e.getMessage());
-            }
+            rows.add(new Object[]{market.name(), code, b.date(),
+                b.open(), b.high(), b.low(), b.close(), b.volume(), b.amount()});
         }
-        return count;
+        try {
+            db.batch(sql).rows(rows).execute();
+            return rows.size();
+        } catch (Exception e) {
+            LOG.warn("KlineStore batch upsert failed for {} ({} rows): {}", code, rows.size(), e.getMessage());
+            return upsertRowByRow(sql, rows);
+        }
     }
 
-    public int batchUpsert(List<? extends KLineBar> bars, String code, Market market, Period period) {
-        if (bars.isEmpty()) return 0;
-        var sql = "MERGE INTO " + period.table
-                + " (market, code, trade_date, open, high, low, close, volume, amount, adjust)"
-                + " KEY (market, code, trade_date)"
-                + " VALUES (:market, :code, :date, :open, :high, :low, :close, :volume, :amount, '"
-                + ADJUST_NONE + "')";
+    /** 逐行兜底 — 容忍单行失败，返回成功行数。 */
+    private int upsertRowByRow(String sql, List<Object[]> rows) {
         int count = 0;
-        for (var b : bars) {
+        for (var row : rows) {
             try {
-                db.execute(sql,
-                    market.name(), code, b.date(),
-                    b.open(), b.high(), b.low(), b.close(),
-                    b.volume(), b.amount());
+                db.execute(sql, row);
                 count++;
             } catch (Exception e) {
-                LOG.warn("KlineStore batchUpsert failed for {} {}: {}", code, b.date(), e.getMessage());
+                LOG.warn("KlineStore row upsert failed: {}", e.getMessage());
             }
         }
         return count;
@@ -357,14 +380,5 @@ public final class KlineStore {
             LOG.warn("KlineStore amountMap failed for {}: {}", code, e.getMessage());
         }
         return result;
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // 保留的兼容方法
-    // ═══════════════════════════════════════════════════════════════
-
-    @Deprecated
-    public java.nio.file.Path filePath(String code, Market market, Period period) {
-        return java.nio.file.Path.of("");
     }
 }

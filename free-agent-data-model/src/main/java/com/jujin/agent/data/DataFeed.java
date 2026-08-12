@@ -231,17 +231,25 @@ public final class DataFeed {
                 continue;
             }
 
-            try {
-                var items = fetch(topic, HEALTH_PROBE_CODE, Market.CN);
-                if (!items.isEmpty()) {
-                    result.put(t, Map.of("registered", true, "available", true));
-                } else {
-                    result.put(t, Map.of("registered", true, "available", false));
+            // Probe the markets this topic's enabled adapters actually support
+            // (avoids false negatives for US/HK-only topics probed against CN).
+            var probeMarkets = adapters.stream()
+                .filter(a -> !disabled.contains(a.name()) && a.topics().contains(topic))
+                .flatMap(a -> a.markets().stream())
+                .distinct()
+                .toList();
+            boolean available = false;
+            for (var m : probeMarkets) {
+                try {
+                    var items = fetch(topic, HEALTH_PROBE_CODE, m);
+                    if (!items.isEmpty()) { available = true; break; }
+                } catch (Exception e) {
+                    LOG.debug("Health probe failed for {}@{}: {}", topic, m, e.getMessage());
                 }
-            } catch (Exception e) {
-                LOG.warn("Health probe failed for {}: {}", t, e.getMessage());
-                result.put(t, Map.of("registered", true, "available", false, "error", e.getMessage()));
             }
+            result.put(t, available
+                ? Map.of("registered", true, "available", true)
+                : Map.of("registered", true, "available", false));
         }
         return result;
     }

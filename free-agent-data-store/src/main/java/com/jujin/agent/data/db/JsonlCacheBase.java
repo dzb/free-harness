@@ -13,7 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * Base class for JSONL caches with serialized write access.
@@ -48,10 +50,13 @@ public abstract class JsonlCacheBase {
         if (content == null || content.isBlank()) return;
 
         writeExecutor.submit(() -> {
-            try (var ch = FileChannel.open(file,
-                    StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
-                ch.write(StandardCharsets.UTF_8.encode(content));
-                ch.force(true);
+            try {
+                ensureParent(file);
+                try (var ch = FileChannel.open(file,
+                        StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+                    ch.write(StandardCharsets.UTF_8.encode(content));
+                    ch.force(true);
+                }
             } catch (IOException e) {
                 LOG.warn("{} append failed for {}: {}",
                     getClass().getSimpleName(), file.getFileName(), e.getMessage());
@@ -73,6 +78,7 @@ public abstract class JsonlCacheBase {
 
         writeExecutor.submit(() -> {
             try {
+                ensureParent(file);
                 var all = new ArrayList<String>();
                 if (Files.exists(file)) {
                     for (String line : Files.readAllLines(file)) {
@@ -96,6 +102,45 @@ public abstract class JsonlCacheBase {
                     getClass().getSimpleName(), file.getFileName(), e.getMessage());
             }
         });
+    }
+
+    /** 确保目标文件父目录存在（分片缓存桶目录首次写入时创建）。 */
+    private static void ensureParent(Path file) throws IOException {
+        Path parent = file.getParent();
+        if (parent != null) Files.createDirectories(parent);
+    }
+
+    /**
+     * 在串行化写入线程内执行读操作。
+     *
+     * <p>{@link #appendRollingAsync} 采用「读-改-写 + TRUNCATE_EXISTING」整体重写，
+     * 若读取方直接并发读文件，会在截断间隙观察到空/半截文件。
+     * 把读也提交到同一单线程 executor，读写完全串行，杜绝撕裂读。
+     * executor 关闭后返回 null（调用方应视为空数据）。
+     */
+    protected <T> T readSerialized(Supplier<T> read) {
+        Future<T> future = writeExecutor.submit(() -> read.get());
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            LOG.warn("{} serialized read failed: {}", getClass().getSimpleName(), e.getMessage());
+            return null;
+        }
+    }
+
+    /** 在串行化写入线程内执行一次性迁移等写操作，阻塞等待完成。 */
+    protected void runSerialized(Runnable action) {
+        Future<?> future = writeExecutor.submit(action);
+        try {
+            future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            LOG.warn("{} serialized task failed: {}", getClass().getSimpleName(), e.getMessage());
+        }
     }
 
     /**

@@ -62,6 +62,7 @@ public final class DataModule implements ModuleEx {
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(DataFeed.class).to(DataFeed.class);
         b.bind(DataService.class).to(DataService.class);
+        b.bind(com.jujin.agent.data.store.LocalDataStore.class).to(com.jujin.agent.data.store.LocalDataStore.class);
         b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(TencentKLineClient.class).to(TencentKLineClient.class);
@@ -129,7 +130,6 @@ public final class DataModule implements ModuleEx {
         a.add(ConceptBlocksAdapter.class);    // 东财概念板块归属（替代已废 Fuyao）
         a.add(SignalDataAdapter.class);
         a.add(CninfoAnnouncementAdapter.class);
-        a.add(FuyaoDataAdapter.class);         // @Deprecated 已 404，保留兼容
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)
@@ -184,6 +184,10 @@ public final class DataModule implements ModuleEx {
         // Runtime Hooks
         // ═══════════════════════════════════════════════════════
 
+        // 启动即应用 config.json 的 ratelimit.* 参数到全局限流器（在 warmup 采集之前）。
+        // class 式 contribution → 容器自动构造 RateLimitApplier 并注入 @Value 参数。
+        b.contribute(RuntimeHook.class).add(RateLimitApplier.class).after("app.events");
+
         // Warm-up — stock name index is fast, keep synchronous (needed by search API immediately).
         // Data collection is deferred to a virtual thread so the HTTP server can start serving
         // without waiting for mootdx TCP connections. Only checks stocks stale >1 day.
@@ -233,7 +237,7 @@ public final class DataModule implements ModuleEx {
                 exec = Executors.newSingleThreadScheduledExecutor();
                 exec.scheduleAtFixedRate(() -> {
                     try {
-                        int n = c.get(DataCollector.class).collectAll();
+                        int n = c.get(DataCollector.class).collectAllMarkets();
                         LOG.info("Auto-collected {} K-line bars", n);
                         // Collect sector performance snapshots (daily)
                         try {

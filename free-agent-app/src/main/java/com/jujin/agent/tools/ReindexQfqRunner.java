@@ -66,13 +66,13 @@ public final class ReindexQfqRunner {
         ExecutorService executor = Executors.newFixedThreadPool(threads);
         try {
             // 分批 + 冷却 + 批次前探活：腾讯风控阈值 ~每解封窗口 1000 请求，
-            // 风控期批次全部失败只会浪费请求 — 每批前等待源可用
+            // 风控期批次全部失败只会浪费请求 — 每批前等待源可用（派生模式无需网络，跳过）。
             final int BATCH = 250;
             for (int i = 0; i < codes.size(); i += BATCH) {
-                waitForSource();
+                if (!deriveOnly) waitForSource();
                 var chunk = codes.subList(i, Math.min(i + BATCH, codes.size()));
                 runBatch(executor, chunk, deriveOnly, writer, failed, ok);
-                if (i + BATCH < codes.size()) {
+                if (!deriveOnly && i + BATCH < codes.size()) {
                     System.out.println("批次完成 " + Math.min(i + BATCH, codes.size())
                         + "/" + codes.size() + ", 冷却 120s...");
                     Thread.sleep(120_000);
@@ -98,9 +98,11 @@ public final class ReindexQfqRunner {
         System.exit(failed.isEmpty() ? 0 : 1);
     }
 
-    /** 数据源探活 — 风控封禁时等待（60s 轮询）直至恢复，再开始重采。 */
+    /** 数据源探活 — 腾讯风控时最多等 3 轮（约 3 分钟），仍不可用则放行进入
+     *  备用源回退模式（reindexOne 内对每只代码回退 Baidu raw/NONE），不死等。 */
     private static void waitForSource() throws Exception {
         var probe = new TencentKLineClient();
+        int attempts = 0;
         System.out.println("数据源探活中...");
         while (true) {
             try {
@@ -111,6 +113,11 @@ public final class ReindexQfqRunner {
                 }
             } catch (Exception ignored) {
                 // 继续等待
+            }
+            attempts++;
+            if (attempts >= 3) {
+                System.out.println("腾讯 qfq 连续不可用（风控/封禁）— 进入备用源回退模式（Baidu raw/NONE）");
+                return;
             }
             System.out.println("数据源不可用（风控），60s 后重试...");
             Thread.sleep(60_000);
@@ -138,24 +145,36 @@ public final class ReindexQfqRunner {
         for (Future<?> f : futures) f.get();
     }
 
-    /** 重采单只：qfq 日线（锁外网络）+ 写库（共享连接串行）。 */
+    /** 重采单只：qfq 日线（锁外网络）+ 写库（共享连接串行）。
+     *  腾讯 qfq 不可用（风控/无数据）时回退 Baidu raw（NONE），保证该代码口径自洽。 */
     private static void reindexOne(TencentKLineClient client, SharedWriter writer, String code)
             throws Exception {
-        List<KLineBar> daily = client.fetchQfq(code, SINCE, LocalDate.now());
-        if (daily == null || daily.isEmpty()) throw new IllegalStateException("qfq 无数据");
+        List<KLineBar> daily = null;
+        if (!TencentKLineClient.isBlocked()) {
+            daily = client.fetchQfq(code, SINCE, LocalDate.now());
+        }
+        if (daily == null || daily.isEmpty()) {
+            var baidu = new com.jujin.agent.data.BaiduKLineClient().fetch(code);
+            if (baidu == null || baidu.isEmpty())
+                throw new IllegalStateException("qfq 无数据，且 Baidu 备用源也无数据");
+            writer.mergeDailyRaw(code, baidu);
+            System.out.println("  回退 Baidu(raw/NONE): " + code + " " + baidu.size() + " 根");
+            return;
+        }
         writer.rewriteDaily(code, daily);
     }
 
-    /** 派生单只：从日线重算周/月线。 */
+    /** 派生单只：从日线重算周/月线，口径跟随该股日线基准。 */
     private static void deriveOne(SharedWriter writer, String code) throws Exception {
         List<KLineBar> daily = writer.queryDaily(code, SINCE, LocalDate.now());
         if (daily == null || daily.size() < 20) return;
+        String adjust = writer.dailyBasis(code);
         var w = TechnicalSummary.computeWeekly(daily);
         if (w != null && !w.bars().isEmpty())
-            writer.mergePeriod(code, "kline_weekly", w.bars());
+            writer.mergePeriod(code, "kline_weekly", w.bars(), adjust);
         var m = TechnicalSummary.computeMonthly(daily);
         if (m != null && !m.bars().isEmpty())
-            writer.mergePeriod(code, "kline_monthly", m.bars());
+            writer.mergePeriod(code, "kline_monthly", m.bars(), adjust);
     }
 
     /** 单连接池 — 每线程独立连接（写锁竞争靠 LOCK_TIMEOUT 缓解），DDL 走专用连接。 */
@@ -230,19 +249,49 @@ public final class ReindexQfqRunner {
             conn.commit();
         }
 
-        void mergePeriod(String code, String table, List<? extends KLineBar> bars) throws Exception {
+        void mergePeriod(String code, String table, List<? extends KLineBar> bars, String adjust) throws Exception {
             var conn = conn();
             try (var ps = conn.prepareStatement("""
                 MERGE INTO %s (market, code, trade_date, open, high, low, close, volume, amount, adjust)
                 KEY (market, code, trade_date)
-                VALUES ('CN', ?, ?, ?, ?, ?, ?, ?, ?, 'QFQ')""".formatted(table))) {
+                VALUES ('CN', ?, ?, ?, ?, ?, ?, ?, ?, ?)""".formatted(table))) {
                 for (var b : bars) {
                     bindBar(ps, code, b, BigDecimal.ZERO);
+                    ps.setString(9, adjust);
                     ps.addBatch();
                 }
                 ps.executeBatch();
             }
             conn.commit();
+        }
+
+        /** 备用源回退：腾讯 qfq 不可用时以 Baidu raw 数据 MERGE（NONE），保留存量 amount。 */
+        void mergeDailyRaw(String code, List<? extends KLineBar> bars) throws Exception {
+            var conn = conn();
+            try (var ps = conn.prepareStatement("""
+                MERGE INTO kline_daily (market, code, trade_date, open, high, low, close, volume, amount, adjust)
+                KEY (market, code, trade_date)
+                VALUES ('CN', ?, ?, ?, ?, ?, ?, ?, ?, 'NONE')""")) {
+                for (var b : bars) {
+                    bindBar(ps, code, b, b.amount());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            conn.commit();
+        }
+
+        /** 该股日线口径（QFQ/NONE）— 派生周/月线时跟随，避免混标。 */
+        String dailyBasis(String code) throws Exception {
+            var conn = conn();
+            try (var ps = conn.prepareStatement(
+                    "SELECT adjust FROM kline_daily WHERE market='CN' AND code=? LIMIT 1")) {
+                ps.setString(1, code);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) return rs.getString(1);
+                }
+            }
+            return "NONE";
         }
 
         List<KLineBar> queryDaily(String code, LocalDate from, LocalDate to) throws Exception {

@@ -1,7 +1,6 @@
 package com.jujin.agent.data;
 
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -9,7 +8,6 @@ import org.slf4j.LoggerFactory;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -125,16 +123,6 @@ public final class DataService {
         } catch (Exception e) {
             LOG.warn("Quote fetch failed for {}: {}", stock.code(), e.getMessage());
             return null;
-        }
-    }
-
-    /** 获取数据项（基本面、新闻、情绪等）。 */
-    public DataItem getData(DataTopic topic, StockIdentity stock) {
-        try {
-            return dataFeed.collect(topic, stock.code(), stock.market());
-        } catch (Exception e) {
-            LOG.warn("Data fetch failed for {} topic={}: {}", stock.code(), topic, e.getMessage());
-            return TopicNormalizer.normalize(topic, Collections.emptyList());
         }
     }
 

@@ -9,7 +9,6 @@ import com.jujin.agent.data.*;
 import com.jujin.agent.strategy.*;
 import com.jujin.agent.backtest.*;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
@@ -49,7 +48,6 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(com.jujin.agent.backtest.KlineMarketDataAccess.class).to(
             com.jujin.agent.backtest.KlineMarketDataAccess.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
-        b.bind(LocalDataStore.class).to(LocalDataStore.class);
 
         // ═══════════════════════════════════════════════════════
         // Routes — always available (no LLM dependency)
