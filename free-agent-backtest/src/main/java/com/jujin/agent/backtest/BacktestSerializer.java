@@ -33,15 +33,10 @@ public final class BacktestSerializer {
             var now = LocalDateTime.now().format(TS_FMT);
             var metrics = result.metrics();
 
-            // 1. 最新结果（覆盖）
-            Files.writeString(outputDir.resolve("latest_result.json"), json);
+            // 1. 带时间戳的结果文件（每次运行一份，天然保留历史，无需覆盖"latest"固定名）
+            Files.writeString(outputDir.resolve("result_" + now + ".json"), json);
 
-            // 2. 带时间戳的版本快照
-            var verName = String.format("%s_%s_%s_%s.json",
-                result.strategyId(), cfg.startDate(), cfg.endDate(), now);
-            Files.writeString(outputDir.resolve(verName), json);
-
-            // 3. 运行日志（追加摘要）
+            // 2. 运行日志（追加摘要）
             var logLine = String.format(
                 "{\"strategy\":\"%s\",\"start\":\"%s\",\"end\":\"%s\"," +
                 "\"totalReturn\":%.4f,\"annReturn\":%.4f,\"sharpe\":%.2f," +

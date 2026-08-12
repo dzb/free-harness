@@ -277,15 +277,28 @@ public final class AnalysisBatchHandlers {
         public BacktestLatest() {}
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
-                var f = java.nio.file.Path.of(
-                    System.getProperty("user.home"), ".free-agent",
-                    "diagnosis/backtest/latest_result.json");
-                if (!java.nio.file.Files.exists(f)) {
+                // BacktestSerializer 每次写一份 result_<时间戳>.json — 取目录中最新一份（排除 log.jsonl）
+                var dir = java.nio.file.Path.of(
+                    System.getProperty("user.home"), ".free-agent", "outputs/backtest");
+                if (!java.nio.file.Files.isDirectory(dir)) {
                     ctx.sendJson(404, Map.of("error", "no backtest result"));
                     return;
                 }
-                var json = java.nio.file.Files.readString(f);
-                ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
+                try (var stream = java.nio.file.Files.list(dir)) {
+                    var latest = stream
+                        .filter(p -> p.getFileName().toString().endsWith(".json")
+                            && !p.getFileName().toString().equals("log.jsonl"))
+                        .max(java.util.Comparator.comparingLong(p -> {
+                            try { return java.nio.file.Files.getLastModifiedTime(p).toMillis(); }
+                            catch (Exception e) { return 0L; }
+                        }));
+                    if (latest.isEmpty()) {
+                        ctx.sendJson(404, Map.of("error", "no backtest result"));
+                        return;
+                    }
+                    var json = java.nio.file.Files.readString(latest.get());
+                    ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
+                }
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }

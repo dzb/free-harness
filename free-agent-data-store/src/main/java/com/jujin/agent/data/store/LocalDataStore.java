@@ -2,6 +2,7 @@ package com.jujin.agent.data.store;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Expiry;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.Market;
@@ -16,6 +17,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 /**
  * Local-first data access layer — cache-or-fetch semantics.
@@ -67,9 +69,25 @@ public final class LocalDataStore {
     // Search cache (TTL varies by investment style, cross-diagnosis)
     // ═══════════════════════════════════════════════════════════════
 
-    private final Cache<String, String> searchCache = Caffeine.newBuilder()
+    /** Cached search result with its own expiry — per-key TTL honored. */
+    private record Cached(String text, int ttlMinutes) {}
+
+    /** Per-entry TTL: expires after the entry's own ttlMinutes (not a global constant). */
+    private static final class SearchExpiry implements Expiry<String, Cached> {
+        @Override public long expireAfterCreate(String key, Cached value, long currentTime) {
+            return Duration.ofMinutes(Math.max(1, value.ttlMinutes())).toNanos();
+        }
+        @Override public long expireAfterUpdate(String key, Cached value, long currentTime, long currentDuration) {
+            return currentDuration;
+        }
+        @Override public long expireAfterRead(String key, Cached value, long currentTime, long currentDuration) {
+            return currentDuration;
+        }
+    }
+
+    private final Cache<String, Cached> searchCache = Caffeine.newBuilder()
         .maximumSize(10_000)
-        .expireAfterWrite(Duration.ofMinutes(30))
+        .expireAfter(new SearchExpiry())
         .recordStats()
         .build();
 
@@ -83,23 +101,20 @@ public final class LocalDataStore {
         var result = searchCache.getIfPresent(key);
         if (result != null) {
             eventBus.publish(new MetricEvent.CacheHit("search", key));
-        } else {
-            eventBus.publish(new MetricEvent.CacheMiss("search", key));
+            return result.text();
         }
-        return result;
+        eventBus.publish(new MetricEvent.CacheMiss("search", key));
+        return null;
     }
 
     /**
      * Store a search result in cache with a style-specific TTL.
-     * @param ttlMinutes TTL in minutes — currently ignored; all entries use 30min default.
-     *                   To support per-style TTL, migrate to multiple caches or custom expiry.
+     * @param ttlMinutes TTL in minutes — each entry expires on its own TTL.
      */
     public void putSearchCache(String code, String investStyle, String role,
                                String query, Market market, String result, int ttlMinutes) {
         var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
-        searchCache.put(key, result);
-        // Note: Caffeine's expireAfterWrite applies globally. For per-key TTL,
-        // would need expireAfter(Expiry) with custom policy.
+        searchCache.put(key, new Cached(result, ttlMinutes));
     }
 
     /**
@@ -132,6 +147,10 @@ public final class LocalDataStore {
      * freshness and minItems requirements.
      */
     public List<DataItem> query(DataSession session, DataSpec spec) {
+        // Backtest/replay mode — persistent cache is authoritative:
+        // never freshness-check against "now" nor live-fetch (would leak future data).
+        boolean replay = session.asOfDate() != null;
+
         // 1. Session cache hit?
         var cached = session.getResolved(spec.topic());
         if (cached != null) {
@@ -141,7 +160,7 @@ public final class LocalDataStore {
 
         // 2. Try persistent cache
         var local = loadFromCache(session, spec.topic());
-        if (!local.isEmpty() && isFreshEnough(session, spec, local)) {
+        if (!local.isEmpty() && (replay || isFreshEnough(session, spec, local))) {
             eventBus.publish(new MetricEvent.CacheHit("persistent", spec.topic().name()));
             session.recordResolved(spec.topic(), local);
             return local;
@@ -150,7 +169,7 @@ public final class LocalDataStore {
         eventBus.publish(new MetricEvent.CacheMiss("persistent", spec.topic().name()));
 
         // 3. Not fresh or missing — fetch live if allowed
-        if (spec.allowFetch()) {
+        if (spec.allowFetch() && !replay) {
             try {
                 DataItem fetched = dataFeed.collect(spec.topic(), session.code(),
                     session.market(), session.asOfDate());
@@ -173,14 +192,28 @@ public final class LocalDataStore {
 
     /**
      * Batch-resolve multiple specs — deduplicates topics and
-     * parallel-fetches independent topics. Used for pre-fetch optimization.
+     * parallel-fetches independent topics (virtual threads).
      */
     public Map<DataTopic, List<DataItem>> resolveAll(DataSession session, List<DataSpec> specs) {
-        var results = new LinkedHashMap<DataTopic, List<DataItem>>();
-        for (var spec : specs) {
-            results.put(spec.topic(), query(session, spec));
+        var byTopic = new LinkedHashMap<DataTopic, DataSpec>();
+        for (var spec : specs) byTopic.putIfAbsent(spec.topic(), spec);
+
+        var results = new ConcurrentHashMap<DataTopic, List<DataItem>>();
+        try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures = new ArrayList<Future<?>>();
+            for (var e : byTopic.entrySet()) {
+                var topic = e.getKey();
+                var spec = e.getValue();
+                futures.add(exec.submit(() -> results.put(topic, query(session, spec))));
+            }
+            for (var f : futures) {
+                try { f.get(10, TimeUnit.SECONDS); } catch (Exception ignored) {}
+            }
         }
-        return results;
+        var ordered = new LinkedHashMap<DataTopic, List<DataItem>>();
+        for (var topic : byTopic.keySet())
+            ordered.put(topic, results.getOrDefault(topic, List.of()));
+        return ordered;
     }
 
     // ── Cache loading ────────────────────────────────────────
@@ -218,10 +251,13 @@ public final class LocalDataStore {
                 sb.append(b.date()).append(" O:").append(b.open())
                   .append(" H:").append(b.high()).append(" L:").append(b.low())
                   .append(" C:").append(b.close()).append(" V:").append(b.volume()).append("\n");
+            // 新鲜度参考 = 末根K线日期（业务数据日期）——与 DataCollector 的 latestDate 判据一致
+            var ts = bars.get(bars.size() - 1).date()
+                .atStartOfDay(ZoneId.systemDefault()).toInstant();
             return List.of(new com.jujin.agent.data.model.DataItem(
                 com.jujin.agent.data.model.DataCategory.MARKET,
                 topic.name().toLowerCase(), "local-kline", 8,
-                Instant.now(), session.code(), sb.toString()));
+                ts, session.code(), sb.toString()));
         } catch (Exception e) {
             LOG.debug("KlineStore load failed for {}: {}", session.code(), e.getMessage());
             return List.of();
@@ -238,7 +274,7 @@ public final class LocalDataStore {
             return List.of(new com.jujin.agent.data.model.DataItem(
                 com.jujin.agent.data.model.DataCategory.NEWS,
                 "news", "local-news", 7,
-                Instant.now(), session.code(), sb.toString()));
+                newsCache.latestTs(session.code()).orElse(Instant.now()), session.code(), sb.toString()));
         } catch (Exception e) {
             LOG.debug("NewsCache load failed for {}: {}", session.code(), e.getMessage());
             return List.of();
@@ -253,7 +289,7 @@ public final class LocalDataStore {
             return List.of(new com.jujin.agent.data.model.DataItem(
                 com.jujin.agent.data.model.DataCategory.FUNDAMENTALS,
                 "financials", "local-fundamentals", 8,
-                Instant.now(), session.code(), content));
+                finDataStore.latestFetchedAt(session.code()).orElse(Instant.now()), session.code(), content));
         } catch (Exception e) {
             LOG.debug("FinDataStore load failed for {}: {}", session.code(), e.getMessage());
             return List.of();
@@ -270,7 +306,7 @@ public final class LocalDataStore {
             return List.of(new com.jujin.agent.data.model.DataItem(
                 com.jujin.agent.data.model.DataCategory.FLOW,
                 "fund-flow", "local-fundflow", 7,
-                Instant.now(), session.code(), sb.toString()));
+                fundFlowCache.latestTs(session.code()).orElse(Instant.now()), session.code(), sb.toString()));
         } catch (Exception e) {
             LOG.debug("FundFlowCache load failed for {}: {}", session.code(), e.getMessage());
             return List.of();

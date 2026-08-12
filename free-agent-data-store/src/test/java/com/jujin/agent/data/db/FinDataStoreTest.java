@@ -1,0 +1,72 @@
+package com.jujin.agent.data.db;
+
+import com.jujin.agent.data.FundamentalsClient;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.DatabaseBuilder;
+import com.jujin.freeway.db.PoolConfig;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * FinDataStore 真实 H2 集成测试 — upsert、as-of 查询、抓取时戳。
+ */
+class FinDataStoreTest {
+
+    private static Database db;
+    private static FinDataStore store;
+
+    private static FundamentalsClient.FinIndicator ind(String reportDate, double roe) {
+        return new FundamentalsClient.FinIndicator(reportDate, "年报",
+            100.0, 10.0, 10.0, 12.0, 30.0, 15.0, roe, 3.0,
+            1.0, 6.0, 40.0, 1.5, 2.0, 500.0, 300.0);
+    }
+
+    @BeforeAll
+    static void setUp() {
+        String url = "jdbc:h2:mem:fin_test" + System.nanoTime() + ";MODE=MySQL;DB_CLOSE_DELAY=-1";
+        db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
+        store = new FinDataStore(db);
+    }
+
+    @AfterAll
+    static void tearDown() {
+        db.close();
+    }
+
+    @Test
+    void upsertAndQueryRespectPublishLag() {
+        store.upsert("600519", List.of(
+            ind("2024-06-30", 12.0), ind("2024-09-30", 13.0)));
+
+        // as-of = 报表日 + 90 天出版滞后
+        String latest = store.query("600519", LocalDate.of(2024, 12, 30));
+        assertTrue(latest.contains("13.0"), "应返回最新一期 ROE=13: " + latest);
+
+        // as-of 早于出版滞后 → 该期不可见
+        String early = store.query("600519", LocalDate.of(2024, 10, 1));
+        assertFalse(early.contains("13.0"), "出版滞后期内不应看到 09-30 报表");
+        assertTrue(early.contains("12.0"));
+    }
+
+    @Test
+    void latestFetchedAtTracksWrites() {
+        assertTrue(store.latestFetchedAt("000001").isEmpty(), "未写入前应为空");
+        store.upsert("000001", List.of(ind("2024-06-30", 5.0)));
+        assertTrue(store.latestFetchedAt("000001").isPresent(), "写入后应有抓取时戳");
+        assertEquals(1, store.count("000001"));
+    }
+
+    @Test
+    void queryHistoryReturnsJsonlFormattedRows() {
+        store.upsert("600000", List.of(ind("2024-06-30", 8.0), ind("2024-09-30", 9.0)));
+        var history = store.queryHistory("600000", LocalDate.of(2024, 12, 30), 90, 5);
+        assertEquals(2, history.size());
+        assertTrue(history.get(0).startsWith("{"));
+    }
+}

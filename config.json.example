@@ -25,6 +25,11 @@
   "data.watchlistMaxSize": "50",
   "data.klineDays": "250",
 
+  "ratelimit.emMinIntervalMs": "1000",
+  "ratelimit.emMaxJitterMs": "200",
+  "ratelimit.mootdxMinIntervalMs": "500",
+  "ratelimit.mootdxMaxJitterMs": "200",
+
   "infoway.apiKey": "",
   "infoway.enabled": "false",
 

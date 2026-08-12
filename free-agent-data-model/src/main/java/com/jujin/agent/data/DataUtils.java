@@ -5,8 +5,14 @@ import com.jujin.freeway.http.HttpContext;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.nio.charset.Charset;
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** Shared constants and helpers used across data-layer clients and modules. */
@@ -94,6 +100,35 @@ public final class DataUtils {
         if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"")
                 .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    /**
+     * Robustly coerce a JDBC/mapped value into an {@link Instant}.
+     * Handles the raw types different stores return for TIMESTAMP columns
+     * ({@link Timestamp}, {@link LocalDateTime}, {@link OffsetDateTime},
+     * {@link Instant}) plus ISO-8601 / JDBC-style strings. Empty on unknown.
+     */
+    public static Optional<Instant> toInstant(Object raw) {
+        if (raw == null) return Optional.empty();
+        if (raw instanceof Timestamp ts) return Optional.of(ts.toInstant());
+        if (raw instanceof Instant i) return Optional.of(i);
+        if (raw instanceof OffsetDateTime odt) return Optional.of(odt.toInstant());
+        if (raw instanceof LocalDateTime ldt) return Optional.of(ldt.atZone(ZoneId.systemDefault()).toInstant());
+        if (raw instanceof java.time.LocalDate ld) return Optional.of(ld.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        try {
+            String s = String.valueOf(raw).strip();
+            if (s.isEmpty()) return Optional.empty();
+            if (s.indexOf(' ') == 10 && s.length() >= 19) {
+                s = s.substring(0, 10) + "T" + s.substring(11);
+            }
+            try {
+                return Optional.of(Instant.parse(s));
+            } catch (Exception ignored) {
+                return Optional.of(LocalDateTime.parse(s).atZone(ZoneId.systemDefault()).toInstant());
+            }
+        } catch (Exception e) {
+            return Optional.empty();
+        }
     }
 
 }

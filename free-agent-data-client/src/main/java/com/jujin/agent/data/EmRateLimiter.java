@@ -15,9 +15,12 @@ public final class EmRateLimiter {
 
     private static final Logger LOG = LoggerFactory.getLogger(EmRateLimiter.class);
 
-    /** 最小请求间隔（毫秒）。默认 1000ms + 0~200ms 随机抖动 = 1000~1200ms。 */
-    private static final long MIN_INTERVAL_MS = 1000;
-    private static final long MAX_JITTER_MS = 200;
+    /** 默认最小请求间隔（毫秒）。默认 1000ms + 0~200ms 随机抖动 = 1000~1200ms。 */
+    private static final long DEFAULT_MIN_INTERVAL_MS = 1000;
+    private static final long DEFAULT_MAX_JITTER_MS = 200;
+
+    private volatile long minIntervalMs = DEFAULT_MIN_INTERVAL_MS;
+    private volatile long maxJitterMs = DEFAULT_MAX_JITTER_MS;
 
     private long lastRequestTime;
     private int requestCount;
@@ -28,13 +31,22 @@ public final class EmRateLimiter {
     private EmRateLimiter() {}
 
     /**
+     * 启动时按配置覆盖限流参数（来自 config.json 的 {@code ratelimit.emMinIntervalMs} 等）。
+     */
+    public void configure(long minIntervalMs, long maxJitterMs) {
+        this.minIntervalMs = Math.max(0, minIntervalMs);
+        this.maxJitterMs = Math.max(0, maxJitterMs);
+        LOG.info("EmRateLimiter configured: {}ms + jitter {}ms", this.minIntervalMs, this.maxJitterMs);
+    }
+
+    /**
      * 获取发送许可。阻塞直到满足最小间隔。
      * 调用后即可发送东财 HTTP 请求。
      */
     public synchronized void acquire() {
         long now = System.currentTimeMillis();
         long elapsed = now - lastRequestTime;
-        long minWait = MIN_INTERVAL_MS + (long) (Math.random() * MAX_JITTER_MS);
+        long minWait = minIntervalMs + (long) (Math.random() * maxJitterMs);
         if (elapsed < minWait) {
             try {
                 Thread.sleep(minWait - elapsed);

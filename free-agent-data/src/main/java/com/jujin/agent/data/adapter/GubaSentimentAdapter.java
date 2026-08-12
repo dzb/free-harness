@@ -2,7 +2,6 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.NewsClient;
-import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
@@ -15,12 +14,11 @@ import java.util.Set;
 
 public final class GubaSentimentAdapter implements SourceAdapter {
 
-    private final NewsCache newsCache;
     private final NewsClient client;
 
     @Inject
-    public GubaSentimentAdapter(NewsClient client, NewsCache newsCache) {
-        this.client = client; this.newsCache = newsCache;
+    public GubaSentimentAdapter(NewsClient client) {
+        this.client = client;
     }
 
     @Override public String name() { return "guba-sentiment"; }

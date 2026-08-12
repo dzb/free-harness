@@ -323,8 +323,7 @@ public final class DataBackfillService {
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://finance.sina.com.cn/")
                 .GET().build();
-            var resp = java.net.http.HttpClient.newHttpClient()
-                .send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            var resp = DataUtils.HTTP.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() != 200) return false;
             var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(resp.body());
             if (arr == null || arr.isEmpty()) return false;
@@ -366,8 +365,7 @@ public final class DataBackfillService {
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://gu.qq.com/")
                 .GET().build();
-            var resp = java.net.http.HttpClient.newHttpClient()
-                .send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            var resp = DataUtils.HTTP.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() != 200) return false;
             var root = com.jujin.freeway.commons.json.JsonUtils.parseObject(resp.body());
             if (root == null) return false;
@@ -395,7 +393,9 @@ public final class DataBackfillService {
                     (long) Double.parseDouble(row.getString(5))));
             }
             if (!bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                // 腾讯 fqkline 接口 param=...,qfq — 前复权数据，须与 DataCollector/DataService 一致标 QFQ，
+                // 否则同表混存 NONE 口径，消费方按 adjust 判断会算错。
+                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
                 return true;
             }
         } catch (Exception e) {

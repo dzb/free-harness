@@ -38,7 +38,7 @@ public final class MootdxClient {
         "0c031899000120002000db0fd5d0c9ccd6a4a8af0000008fc22540130000d500c9ccbdf0d7ea00000002");
 
     public enum Period {
-        DAILY(9), WEEKLY(5), MONTHLY(6);
+        DAILY(9);
         final int code; Period(int c) { this.code = c; }
     }
 
@@ -61,6 +61,7 @@ public final class MootdxClient {
      * 返回按日期升序去重后的完整序列，单次连接完成。
      */
     public List<KLineEntry> klineSince(String code, Period period, LocalDate sinceDate) throws IOException {
+        MootdxRateLimiter.INSTANCE.acquire();
         var addr = findServer();
         try (var sock = new Socket()) {
             sock.setSoTimeout((int) READ_TIMEOUT.toMillis());
@@ -94,6 +95,7 @@ public final class MootdxClient {
 
     public Map<String, List<KLineEntry>> kline(List<String> codes, Period period, int count)
             throws IOException {
+        MootdxRateLimiter.INSTANCE.acquire();
         var addr = findServer();
         Map<String, List<KLineEntry>> results = new LinkedHashMap<>();
         try (var sock = new Socket()) {
@@ -278,6 +280,7 @@ public final class MootdxClient {
 
     /** 真实取数验证 — 拉 000001 最近 1 根 K 线确认 server 可用。 */
     private void validateServer(InetSocketAddress addr) throws IOException {
+        MootdxRateLimiter.INSTANCE.acquire();
         try (var sock = new Socket()) {
             sock.setSoTimeout((int) READ_TIMEOUT.toMillis());
             sock.connect(addr, (int) CONNECT_TIMEOUT.toMillis());
