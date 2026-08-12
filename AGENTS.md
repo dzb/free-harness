@@ -31,7 +31,7 @@ mvn -pl free-agent-data-model compile       # build a sub-module alone
 | `free-agent-data-model` | POJOs + SPI interfaces, **zero dependencies** |
 | `free-agent-data-store` | Storage layer, cache (kline binary, JSONL, checkpoint) |
 | `free-agent-data-client` | HTTP clients (Tencent, Sina, EastMoney, Yahoo, Mootdx + CN/HK/US) |
-| `free-agent-data` | DataFeed orchestration, market data aggregation, 19 adapters |
+| `free-agent-data` | DataFeed orchestration, market data aggregation, 18 adapters |
 | `free-agent-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, StrategyDef) |
 | `free-agent-analyst` | LLM diagnosis engine: 7 role analysts, debates, DAG (39 nodes) |
 | `free-agent-backtest` | Portfolio backtesting, trading strategies, weight calibration |
@@ -40,7 +40,7 @@ mvn -pl free-agent-data-model compile       # build a sub-module alone
 
 **Dependency chain:** `model ←{store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app`
 
-**Data layer:** 2 patterns — (a) legacy direct clients (own HTTP/TCP), (b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing. 19 adapters registered in `DataModule` (`FuyaoDataAdapter` deprecated — source 404; `TickFlowKLineAdapter` commented out, needs API key).
+**Data layer:** 2 patterns — (a) legacy direct clients (own HTTP/TCP), (b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing. 18 adapters registered in `DataModule` (`TickFlowKLineAdapter` commented out, needs API key; `FuyaoDataAdapter` removed — source 404). CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`），**腾讯封禁时对无 QFQ 基准代码回退 Baidu raw/NONE**；周/月线 100% 由日线派生（单一真源 = 日线）。全部源限流：腾讯 400ms+熔断、Baidu 500ms、Mootdx 500ms、东财 1s，`ratelimit.*` 可配置。
 
 **Diagnosis:** DAG from `stock-diagnosis.json` (39 nodes, mode-gated). 3 modes: light (21 nodes, no debate), medium (26, 2 debate rounds), full (39, 3 debate rounds + neutral debate + 2 risk rounds). 7 role analysts (`AnalystRegistry`) + `DebateBullBear` + `DebateNeutral` + `DebateRisk` + `CatalystHunter` + `Observer`.
 
