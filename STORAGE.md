@@ -17,14 +17,14 @@
 │   └── checkpoint/{code}_{market}.json  # 诊断检查点 (24h TTL)
 
 ├── logs/                             # 应用日志
-│   └── agent-{n}.log                 #   JUL FileHandler, 10MB×30 轮转
+│   └── agent.log / freeway.log       #   freeway 文件日志（freeway.log.file 控制，日轮转 gz）
 
 ├── store/h2/                         # H2 数据库
 │   └── fundamentals.mv.db            #   H2 主库: kline_daily/weekly/monthly + fin_data
 
-├── market/                           # 市场数据 — JSONL 缓存
-│   ├── news/{code}.jsonl             #   新闻缓存（滚动，每代码 ≤200 行 ≈2 周）
-│   ├── fundflow/{code}.jsonl         #   资金流缓存（滚动，每代码 ≤200 行）
+├── market/                           # 市场数据 — JSONL 缓存（News/FundFlow 按 code 哈希分 256 桶）
+│   ├── news/{bucket}/{code}.jsonl    #   新闻缓存（滚动，每代码 ≤200 行 ≈2 周；旧平面文件首写自动迁移）
+│   ├── fundflow/{bucket}/{code}.jsonl#   资金流缓存（滚动，每代码 ≤200 行）
 │   ├── announcements/{code}.jsonl    #   公告缓存
 │   ├── consensus/{code}.jsonl        #   一致预期缓存（当前无数据）
 │   ├── sectors/*.jsonl               #   板块快照
@@ -43,7 +43,7 @@
 │   └── profiles/{userId}.json        #   用户画像
 
 └── outputs/                          # 生成物 (可重算, >30天自动清理)
-    ├── backtest/*.json                #   回测结果
+    ├── backtest/result_<ts>.json     #   回测结果（每次运行一份，时间戳命名；log.jsonl 摘要）
     ├── batch/{date}/scores.jsonl      #   批量评分
     └── recommendations/*.json         #   每日荐股
 ```
@@ -350,7 +350,7 @@ K 线下方增加「反思历史」卡片：
 
 ## K-line 存储（H2）
 
-K 线统一存于 H2 主库 `store/h2/fundamentals.mv.db`（原 per-stock 二进制 `.bin` 格式已废弃，见 `KlineStore.filePath()` 的 `@Deprecated` 桩）。
+K 线统一存于 H2 主库 `store/h2/fundamentals.mv.db`（原 per-stock 二进制 `.bin` 格式已废弃移除）。
 
 | 表 | 内容 | 主键 |
 |---|---|---|
@@ -363,6 +363,7 @@ K 线统一存于 H2 主库 `store/h2/fundamentals.mv.db`（原 per-stock 二进
   - qfq 为动态口径：以最新价为锚，新除权后历史整体滚动——每次采集全量重拉即自动跟随。
   - qfq 负价警告：长期高分红股（如茅台）前复权历史早于 ~2017 年即被摊薄为负价，腾讯服务端不返回——故窗口截断于 2019-12；**全历史分析需后复权（HFQ）源**。
   - 北交所 920 代码段腾讯源无数据，保持 `NONE` 旧数据（见重采报告失败清单）。
-- CN 日线唯一写入方 = `DataCollector`/`DataService` 经 `TencentKLineClient`（qfq 分段直写）；Baidu/Mootdx 仅作 DataFeed 文本兜底源（不落库）。周/月线 100% 由日线派生（`PeriodKlineDeriver`：`DataCollector` 增量 400 日窗口 + `DataBackfillService` 全量），单一真源 = 日线。
-- 深度：CN 日线 2019-12 起（qfq 正价窗口）；周/月线随日线派生至同期；US/HK 无历史落库（按需实时拉取）。
-- 重采工具：`com.jujin.agent.tools.ReindexQfqRunner`（幂等重跑，失败代码保留原数据并报告）。
+- CN 日线首选写入方 = `DataCollector`/`DataService` 经 `TencentKLineClient`（qfq 分段直写）；**腾讯封禁/无数据时，对无 QFQ 基准的代码回退 `BaiduKLineClient`（raw, NONE）保证数据连续**，QFQ 基准代码宁可留待源恢复（避免混口径）。周/月线 100% 由日线派生（`PeriodKlineDeriver`），单一真源 = 日线。
+- 限流与熔断：腾讯 400ms 间隔 + 风控熔断（检测到 302/501 全局冷却 30s，`isBlocked()` 供调用方跳源）；Baidu/Mootdx 各 500ms；东财 1s。`ratelimit.*` 可经 config.json 覆盖。
+- 深度：CN 日线 2019-12 起（qfq 正价窗口）；周/月线随日线派生至同期；US/HK 在诊断时经 sina/yahoo 适配器按需落库（NONE），无定时全量维护。
+- 重采工具：`com.jujin.agent.tools.ReindexQfqRunner`（幂等重跑；qfq 失败自动回退 Baidu；派生模式按日线基准标注周/月线口径）。清理后三表均无混合口径（QFQ 与 NONE 不再同码混存）。

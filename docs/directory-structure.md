@@ -96,7 +96,7 @@ free-agent-data/              ───── 数据编排层（跨层协调）
 │   ├── DataModule.java              Freeway IoC 模块（注册所有数据服务+路由）
 │   ├── DataService.java             数据服务入口
 │   ├── QuoteService.java / QuoteServiceImpl.java 行情服务
-│   ├── DataCollector.java           数据采集器（collectAll / collectWatchlist）
+│   ├── DataCollector.java           数据采集器（collectAll / collectAllMarkets，含腾讯/Baidu 回退）
 │   ├── DataBackfillService.java     全量数据回填
 │   ├── SectorCollector.java         板块数据采集
 │   ├── SectorDerivedService.java    板块推导（腾讯行情后备方案）
@@ -107,28 +107,24 @@ free-agent-data/              ───── 数据编排层（跨层协调）
 │   ├── MarketStockListService.java  全市场股票列表维护
 │   ├── AlertService.java            预警管理
 │   ├── FundamentalsRefreshService.java 基本面刷新
-│   ├── InfowayDataEnricher.java     InfoWay 数据增强
-│   ├── InfowayClient.java           InfoWay 客户端封装
+│   ├── RateLimitApplier.java        限流参数应用（ratelimit.* → 全局限流器）
 │   ├── WebhookClient.java           企业微信通知
 │   ├── DefaultHttpGateway.java      HTTP 网关默认实现
-│   ├── adapter/                     数据适配器（注册到 DataFeed 的多源实现）
+│   ├── adapter/                     数据适配器（注册到 DataFeed 的多源实现，18 个已注册）
 │   │   ├── BaiduKLineAdapter.java
-│   │   ├── SinaKLineAdapter.java
-│   │   ├── YahooKLineAdapter.java
+│   │   ├── SinaKLineAdapter.java    （US）
+│   │   ├── YahooKLineAdapter.java   （HK）
 │   │   ├── MootdxKLineAdapter.java
-│   │   ├── TickFlowKLineAdapter.java
-│   │   ├── TencentQuoteAdapter.java
-│   │   ├── VolumePriceFundFlowAdapter.java
-│   │   ├── FundFlowAdapter.java
-│   │   ├── SignalDataAdapter.java
-│   │   ├── GubaSentimentAdapter.java
+│   │   ├── TickFlowKLineAdapter.java（未注册，需 API key）
 │   │   ├── EastMoneyNewsAdapter.java
 │   │   ├── EastMoneyFundamentalsAdapter.java
-│   │   ├── InfowayFundamentalsAdapter.java
-│   │   ├── InfowayMarketSentimentAdapter.java
 │   │   ├── CailianPressNewsAdapter.java
 │   │   ├── CninfoAnnouncementAdapter.java
-│   │   └── FuyaoDataAdapter.java
+│   │   ├── GubaSentimentAdapter.java
+│   │   ├── SignalDataAdapter.java
+│   │   ├── FundFlowAdapter.java
+│   │   ├── VolumePriceFundFlowAdapter.java
+│   │   └── ...（另有 data-client 的 TencentQuote/SinaQuote/ConceptBlocks，data-store 的 DbKLine/FundamentalsCache/NewsCache 适配器）
 │   ├── db/                         DB 交互
 │   │   ├── DataCollector.java       采集器
 │   │   ├── SectorCollector.java     板块采集
@@ -364,15 +360,17 @@ free-agent-frontend/
 │       └── kelly.json           凯利最优权重
 │
 ├── market/                      缓存层 ── 可重建（数据源重拉即可）
-│   ├── kline/{M}/{code}.bin     K 线二进制（56 字节/条，日/周/月）
-│   ├── news/{code}.jsonl        新闻缓存
-│   ├── fundflow/{code}.jsonl    资金流缓存
+│   ├── news/{bucket}/{code}.jsonl   新闻缓存（分 256 桶）
+│   ├── fundflow/{bucket}/{code}.jsonl  资金流缓存（分 256 桶）
 │   ├── consensus/{code}.jsonl   一致预期缓存
 │   ├── announcements/{code}.jsonl  公告缓存
 │   └── sectors/{source}_{type}.jsonl  板块快照
 │
+├── store/h2/                    H2 主库（kline_daily/weekly/monthly + fin_data）
+│   └── fundamentals.mv.db       K 线（原 market/kline/*.bin 二进制已废弃移除）
+│
 ├── outputs/                     产物层 ── 可重建（重跑回测/评分即可）
-│   ├── backtest/                回测结果 JSON（含 latest_result.json）
+│   ├── backtest/result_<ts>.json   回测结果（时间戳命名，每次一份）+ log.jsonl
 │   ├── batch/{date}/            批量评分 JSONL（按日分目录）
 │   └── recommendations/         推荐输出（today.json + daily.jsonl）
 │
