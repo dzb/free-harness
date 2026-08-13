@@ -41,18 +41,6 @@ public final class TencentKLineClient {
     /** 分段安全上限，防接口异常导致死循环。 */
     private static final int MAX_PAGES = 12;
 
-    /** 全局限速 — 相邻请求最小间隔（所有实例共享。实测持续 ~10 req/s 约 20 分钟
-     *  即触发风控 501；5 req/s + 批次冷却更稳）。此处取 400ms（≤2.5 req/s 串行）。 */
-    private static final long MIN_REQUEST_INTERVAL_MS = 400;
-
-    /** 触发风控后的全局熔断冷却时长 — 避免 8 线程重采等场景把源打爆。 */
-    private static final long BLOCK_COOLDOWN_MS = 30_000;
-
-    private static volatile long lastRequestAt = 0L;
-
-    /** 风控熔断截止时间戳 — 全局生效，期间所有请求先冷却。 */
-    private static volatile long blockedUntilMs = 0L;
-
     private final HttpClient http;
 
     public TencentKLineClient() {
@@ -104,7 +92,7 @@ public final class TencentKLineClient {
             throws IOException, InterruptedException {
         for (int attempt = 0; attempt < 3; attempt++) {
             if (attempt > 0) Thread.sleep(2000L * attempt); // 退避 2s/4s
-            rateLimit();
+            TencentRateLimiter.INSTANCE.acquire();
             String param = start == null
                 ? marketPrefix(code) + code + ",day,,," + PAGE_SIZE + ",qfq"
                 : marketPrefix(code) + code + ",day," + start + "," + end + "," + PAGE_SIZE + ",qfq";
@@ -116,40 +104,20 @@ public final class TencentKLineClient {
                 .GET().build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() != 200) {
-                noteBlock(); // 风控/限流 → 触发全局熔断冷却，再重试
+                TencentRateLimiter.INSTANCE.noteBlock(); // 风控/限流 → 触发逐级退避，再重试
                 continue;
             }
             var bars = parsePage(resp.body(), code);
             if (bars == null) continue; // 解析失败（疑似验证页）→ 重试
-            return bars; // 正常响应（含"真无数据"的空列表）
+            TencentRateLimiter.INSTANCE.noteSuccess(); // 正常响应（含"真无数据"的空列表）
+            return bars;
         }
         return List.of();
     }
 
-    /** 全局限速：保证相邻请求 ≥ {@value #MIN_REQUEST_INTERVAL_MS}ms（跨线程/实例），
-     *  且在风控熔断期内先冷却。 */
-    private static synchronized void rateLimit() throws InterruptedException {
-        long now = System.currentTimeMillis();
-        long target = Math.max(lastRequestAt + MIN_REQUEST_INTERVAL_MS, blockedUntilMs);
-        if (target > now) Thread.sleep(target - now);
-        lastRequestAt = System.currentTimeMillis();
-    }
-
-    /** 检测到风控/限流 → 设置全局熔断截止（只延长不缩短，多线程安全）。 */
-    private static void noteBlock() {
-        synchronized (TencentKLineClient.class) {
-            long until = System.currentTimeMillis() + BLOCK_COOLDOWN_MS;
-            if (until > blockedUntilMs) {
-                blockedUntilMs = until;
-                LOG.warn("Tencent qfq rate-limit detected — cooling down {}s",
-                    BLOCK_COOLDOWN_MS / 1000);
-            }
-        }
-    }
-
-    /** 熔断是否开启 — 调用方可据此跳过腾讯直接走备用源（避免每个请求都等 30s 冷却）。 */
+    /** 熔断是否开启 — 调用方可据此跳过腾讯直接走备用源。 */
     public static boolean isBlocked() {
-        return blockedUntilMs > System.currentTimeMillis();
+        return TencentRateLimiter.INSTANCE.isBlocked();
     }
 
     /** 解析响应；响应非正常 JSON（风控页等）返回 null 表示应重试。 */

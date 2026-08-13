@@ -29,6 +29,8 @@
   "ratelimit.emMaxJitterMs": "200",
   "ratelimit.mootdxMinIntervalMs": "500",
   "ratelimit.mootdxMaxJitterMs": "200",
+  "ratelimit.tencentMinIntervalMs": "500",
+  "ratelimit.tencentMaxJitterMs": "100",
 
   "infoway.apiKey": "",
   "infoway.enabled": "false",
