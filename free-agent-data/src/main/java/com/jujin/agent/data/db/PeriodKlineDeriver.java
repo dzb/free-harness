@@ -25,6 +25,9 @@ public final class PeriodKlineDeriver {
     /**
      * 从日线派生并写入周线/月线（幂等 MERGE）。
      *
+     * <p>口径跟随该股日线基准（QFQ/NONE），与 {@code ReindexQfqRunner.deriveOne} 一致：
+     * 周/月线派生自日线，日线是 QFQ 则周/月线同为 QFQ，避免标签与实际口径不符。
+     *
      * @return 成功写入的周期数（0-2）；日线不足 20 根或失败返回 0
      */
     public static int derive(KlineStore store, String code, LocalDate from, LocalDate to) {
@@ -32,14 +35,16 @@ public final class PeriodKlineDeriver {
         try {
             var daily = store.query(code, Market.CN, KlineStore.Period.DAILY, from, to);
             if (daily == null || daily.size() < 20) return 0;
+            String adjust = store.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)
+                ? KlineStore.ADJUST_QFQ : KlineStore.ADJUST_NONE;
             var w = TechnicalSummary.computeWeekly(daily);
             if (w != null && !w.bars().isEmpty()) {
-                store.upsert(w.bars(), code, Market.CN, KlineStore.Period.WEEKLY);
+                store.upsert(w.bars(), code, Market.CN, KlineStore.Period.WEEKLY, adjust);
                 written++;
             }
             var m = TechnicalSummary.computeMonthly(daily);
             if (m != null && !m.bars().isEmpty()) {
-                store.upsert(m.bars(), code, Market.CN, KlineStore.Period.MONTHLY);
+                store.upsert(m.bars(), code, Market.CN, KlineStore.Period.MONTHLY, adjust);
                 written++;
             }
         } catch (Exception ignored) {
