@@ -86,23 +86,23 @@ public final class SectorCollector {
         return 0;
     }
 
-    private List<SectorEntry> fetchHotConcepts() throws IOException {
+    private List<SectorEntry> fetchHotConcepts() throws IOException, InterruptedException {
         String url = "https://push2.eastmoney.com/api/qt/clist/get"
             + "?pn=1&pz=30&po=1&np=1&fltt=2&invt=2&fid=f3"
             + "&fs=m:90+t:3&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
-        var conn = (java.net.HttpURLConnection) java.net.URI.create(url).toURL().openConnection();
-        conn.setConnectTimeout(8000);
-        conn.setReadTimeout(8000);
-        conn.setRequestProperty("User-Agent", DataUtils.UA);
-        conn.setRequestProperty("Referer", "https://quote.eastmoney.com/");
-        try {
-            int code = conn.getResponseCode();
-            if (code != 200) return List.of();
-            var body = new String(conn.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            return parseConceptList(JsonUtils.parseObject(body));
-        } finally {
-            conn.disconnect();
-        }
+        var req = java.net.http.HttpRequest.newBuilder()
+            .uri(java.net.URI.create(url))
+            .timeout(Duration.ofSeconds(10))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://quote.eastmoney.com/")
+            .header("Accept", "application/json, text/plain, */*")
+            .GET().build();
+        // 与全项目一致的共享 HttpClient — 替代裸 HttpURLConnection（其 keep-alive/协议处理
+        // 与服务器握手异常，实测持续 "Unexpected end of file from server"）
+        var resp = DataUtils.HTTP.send(req,
+            java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+        if (resp.statusCode() != 200) return List.of();
+        return parseConceptList(JsonUtils.parseObject(resp.body()));
     }
 
     private List<SectorEntry> parseConceptList(JsonObject root) {

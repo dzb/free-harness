@@ -30,7 +30,7 @@ public final class AgentApp {
         }));
 
         setDefault("freeway.db.url",
-            "jdbc:h2:file:" + agentDir + "/store/h2/fundamentals;AUTO_SERVER=TRUE;MODE=MySQL");
+            "jdbc:h2:file:" + agentDir + "/store/h2/fundamentals;AUTO_SERVER=TRUE;MODE=MySQL;LOCK_TIMEOUT=60000");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
 
