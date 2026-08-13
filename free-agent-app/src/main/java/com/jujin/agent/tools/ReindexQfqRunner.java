@@ -49,7 +49,8 @@ public final class ReindexQfqRunner {
     public static void main(String[] args) throws Exception {
         boolean deriveOnly = hasFlag(args, "--derive");
         List<String> codes = parseCodes(args);
-        int threads = parseThreads(args, 8);
+        // 批量重采默认 4 线程 — 腾讯 qfq 限流器全局兜底 ≤2 req/s，线程数只是并行取数
+        int threads = parseThreads(args, 4);
         Integer limit = parseLimit(args);
 
         if (codes == null) codes = loadAllCnCodes();
@@ -375,7 +376,6 @@ public final class ReindexQfqRunner {
         }
         return dft;
     }
-
     private static Integer parseLimit(String[] args) {
         for (int i = 0; i < args.length - 1; i++) {
             if ("--limit".equals(args[i])) return Integer.parseInt(args[i + 1]);

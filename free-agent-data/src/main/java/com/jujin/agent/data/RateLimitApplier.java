@@ -22,24 +22,32 @@ public final class RateLimitApplier implements RuntimeHook {
     private final long emMaxJitterMs;
     private final long mootdxMinIntervalMs;
     private final long mootdxMaxJitterMs;
+    private final long tencentMinIntervalMs;
+    private final long tencentMaxJitterMs;
 
     @Inject
     public RateLimitApplier(
             @Value("${ratelimit.emMinIntervalMs:1000}") long emMinIntervalMs,
             @Value("${ratelimit.emMaxJitterMs:200}") long emMaxJitterMs,
             @Value("${ratelimit.mootdxMinIntervalMs:500}") long mootdxMinIntervalMs,
-            @Value("${ratelimit.mootdxMaxJitterMs:200}") long mootdxMaxJitterMs) {
+            @Value("${ratelimit.mootdxMaxJitterMs:200}") long mootdxMaxJitterMs,
+            @Value("${ratelimit.tencentMinIntervalMs:500}") long tencentMinIntervalMs,
+            @Value("${ratelimit.tencentMaxJitterMs:100}") long tencentMaxJitterMs) {
         this.emMinIntervalMs = emMinIntervalMs;
         this.emMaxJitterMs = emMaxJitterMs;
         this.mootdxMinIntervalMs = mootdxMinIntervalMs;
         this.mootdxMaxJitterMs = mootdxMaxJitterMs;
+        this.tencentMinIntervalMs = tencentMinIntervalMs;
+        this.tencentMaxJitterMs = tencentMaxJitterMs;
     }
 
     @Override
     public void start(Container container) {
         EmRateLimiter.INSTANCE.configure(emMinIntervalMs, emMaxJitterMs);
         MootdxRateLimiter.INSTANCE.configure(mootdxMinIntervalMs, mootdxMaxJitterMs);
-        LOG.info("Rate limits applied: em={}ms+jitter{}, mootdx={}ms+jitter{}",
-            emMinIntervalMs, emMaxJitterMs, mootdxMinIntervalMs, mootdxMaxJitterMs);
+        TencentRateLimiter.INSTANCE.configure(tencentMinIntervalMs, tencentMaxJitterMs);
+        LOG.info("Rate limits applied: em={}ms+jitter{}, mootdx={}ms+jitter{}, tencent={}ms+jitter{}",
+            emMinIntervalMs, emMaxJitterMs, mootdxMinIntervalMs, mootdxMaxJitterMs,
+            tencentMinIntervalMs, tencentMaxJitterMs);
     }
 }
