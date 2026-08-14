@@ -255,7 +255,7 @@ public final class AnalyseGraph {
 
     /** Fail-fast: verify every !markerName in the graph has a registered handler. */
     private static void validateGraphMarkers(Graph graph, FlowEngine engine) {
-        var known = engine.markerIndex().knownMarkers();
+        var known = engine.markerIndex().markers();  // 框架 1.3.8: knownMarkers → markers()（快照语义）
         var graphMarkers = new java.util.HashSet<String>();
         for (var node : graph.getNodes().values()) {
             var task = node.getTask();
