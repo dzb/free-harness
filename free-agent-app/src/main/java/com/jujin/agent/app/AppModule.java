@@ -4,7 +4,8 @@ import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.data.WebhookClient;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
 import com.jujin.agent.profile.ProfileHandlers;
-import com.jujin.freeway.http.filter.ExceptionMapper;
+import com.jujin.freeway.http.filter.ErrorHandler;
+import com.jujin.freeway.http.filter.ErrorHandlers;
 import com.jujin.freeway.http.filter.HealthCheck;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
@@ -20,6 +21,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * SSE event bridge, static file serving, global health checks, config initialization.
  */
 public final class AppModule implements ModuleEx {
+
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(AppModule.class);
 
     private static final List<SseEmitter> CONNECTED =
         new CopyOnWriteArrayList<>();
@@ -147,13 +151,15 @@ public final class AppModule implements ModuleEx {
             }
         ).before("data.warmup");
 
-        // ── Unified error handling ──────────────────────────
-        binder.contribute(ExceptionMapper.class).add((ctx, ex) -> {
-            var msg = Map.of("error",
-                ex.getMessage() != null ? ex.getMessage() : "internal error");
-            ctx.sendJson(500, msg);
-            return true;
-        });
+        // ── Unified error handling (freeway 1.3.8: ErrorHandler 替代 ExceptionMapper) ──
+        // 响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志
+        binder.contribute(ErrorHandler.class)
+            .add(ErrorHandlers.defaultHandler())
+            .add((resp, ex) -> {
+                LOG.error("Unhandled error in HTTP handler", ex);
+                resp.sendJson(500, Map.of("error", "internal error"));
+                return true;
+            });
 
         // ── Health checks (aggregated at /health by HealthFilter) ──
         binder.contribute(HealthCheck.class).add("server", () -> {
