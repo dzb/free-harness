@@ -61,12 +61,15 @@ public final class PortfolioManager {
             String id = trade.strategyId();
             boolean value = "value".equals(id);
             boolean garp = "garp".equals(id);
-            double addProfit = value ? 0.10 : 0.05;
+            // VALUE 关闭浮盈加仓(1.0=永不触发) — 改为 ValueStrategy 自发的"越跌越买"浮亏加仓;
+            // 动量/GARP 保持浮盈金字塔(5%)
+            double addProfit = value ? 1.0 : 0.05;
             int addInterval = value ? 5 : 1;
-            // 回撤阈值: 策略级止盈优先触发 (GARP takeProfit=30% → 回撤阈值 35%)
+            // 回撤阈值: 策略级止盈优先触发 (GARP takeProfit=30% → 回撤阈值 35%);
+            // VALUE 放宽至 30% — 让估值回归/基本面恶化的价值语义退出先触发, 而非回调洗出
             double trailing = garp
                 ? Math.max(0.20, trade.takeProfit() + 0.05)
-                : value ? 0.15 : 0.20;
+                : value ? 0.30 : 0.20;
             // 硬止损: noHardStop=true → 禁用（传 1.0=-100%，0 会被解释为"亏损即止损"）
             double stopLoss = trade.noHardStop() ? 1.0 : trade.stopLoss();
             return new PyramidParams(1, addProfit, addInterval, 4, 0.001,
@@ -392,7 +395,7 @@ public final class PortfolioManager {
 
         if (a.type() == AdjustType.ADD) {
             if (a.lots() > 0) {
-                pyramidAdd(pos, a.lots(), snapshot, config, fillPrices);
+                pyramidAdd(pos, a.lots(), snapshot, config, fillPrices, a.reason());
                 return;
             }
             double additionalInvest = pos.marketValue() * a.deltaRatio();
@@ -485,7 +488,8 @@ public final class PortfolioManager {
 
     /** 金字塔加仓 — 按手数买入并摊薄成本, 保留峰值价格用于移动止盈。 */
     private void pyramidAdd(Position pos, int lots, MarketSnapshot snapshot,
-                             BacktestConfig config, Map<String, Double> fillPrices) {
+                             BacktestConfig config, Map<String, Double> fillPrices,
+                             String reason) {
         double price = priceFor(pos.code(), snapshot, fillPrices);
         if (price <= 0) return;
         // 单票上限约束: 加仓后市值不超过 singleMaxPct × 组合净值
@@ -510,10 +514,12 @@ public final class PortfolioManager {
         todayFees += fee;
         lastAddDate.put(pos.code(), snapshot.date());
         lastAddLots.put(pos.code(), lots);
+        // 保留原始 reason（越跌越买/盈利加仓），不覆盖策略语义
         todayOrders.add(new Adjust(pos.code(), AdjustType.ADD, 1.0,
-            String.format("盈利加仓 +%d手", lots)));
-        LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [盈利加仓 %d/%d]",
+            reason != null && !reason.isBlank() ? reason : String.format("盈利加仓 +%d手", lots)));
+        LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s %d/%d]",
             pos.code(), pos.name(), newShares, price, invest, fee, cash,
+            reason != null ? reason : "加仓",
             updated.addCount(), pyramid.addMax()));
     }
 
