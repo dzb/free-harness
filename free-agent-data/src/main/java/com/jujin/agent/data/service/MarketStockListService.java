@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Collectors;
+import com.jujin.agent.data.Market;
 
 /**
  * 市场股票列表服务

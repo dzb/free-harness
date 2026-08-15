@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -20,6 +20,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import com.jujin.agent.data.Board;
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.Exchange;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StockInfo;
+import com.jujin.agent.data.TickerResolver;
+import com.jujin.agent.data.http.HttpRequester;
 
 /**
  * 股票目录索引 — 回答"有哪些股票"和"怎么找到它们"。

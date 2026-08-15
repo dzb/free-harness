@@ -11,8 +11,8 @@ import com.jujin.agent.data.Board;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfo;
-import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.service.StockInfoIndex;
+import com.jujin.agent.data.service.WatchlistStore;
 
 /**
  * 基于风格的股票推荐器 — 使用 StockInfo 真实分类数据替代代码前缀启发式。

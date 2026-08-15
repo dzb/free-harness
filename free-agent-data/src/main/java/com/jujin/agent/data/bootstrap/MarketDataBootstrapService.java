@@ -10,8 +10,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.MarketStockListService;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.service.MarketStockListService;
+import com.jujin.agent.data.service.WatchlistStore;
 import com.jujin.agent.data.bootstrap.MarketDataBootstrapService;
 
 /**

@@ -1,4 +1,5 @@
 package com.jujin.agent.data;
+import com.jujin.agent.data.service.StockInfoIndex;
 
 /**
  * 轻量级股票管线标识 — 取代 {@code (String code, Market market)} 参数对。

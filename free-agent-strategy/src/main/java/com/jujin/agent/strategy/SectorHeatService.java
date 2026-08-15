@@ -1,8 +1,8 @@
 package com.jujin.agent.strategy;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.StockInfoEnricher;
+import com.jujin.agent.data.service.StockInfoIndex;
+import com.jujin.agent.data.service.StockInfoEnricher;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;

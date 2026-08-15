@@ -1,6 +1,8 @@
 package com.jujin.agent.data;
 
 import java.util.List;
+import com.jujin.agent.data.service.DataService;
+import com.jujin.agent.data.service.StockInfoEnricher;
 
 /**
  * 股票完整参考数据 — 身份标识 + 分类元数据。

@@ -14,7 +14,7 @@ import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 import com.jujin.agent.analyst.AnalyseGraph;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.service.WatchlistStore;
 
 /**
  * Batch diagnosis and rerun routes.

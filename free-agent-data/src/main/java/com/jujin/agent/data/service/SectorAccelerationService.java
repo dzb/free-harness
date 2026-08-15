@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.SectorCache.SectorDay;

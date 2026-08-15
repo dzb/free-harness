@@ -63,7 +63,7 @@ import com.jujin.agent.analyst.analyst.AssumptionExtractor;
 import com.jujin.agent.analyst.analyst.CatalystHunter;
 import com.jujin.agent.data.AgentEvent;
 import com.jujin.agent.data.DataFeed;
-import com.jujin.agent.data.DataService;
+import com.jujin.agent.data.service.DataService;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;

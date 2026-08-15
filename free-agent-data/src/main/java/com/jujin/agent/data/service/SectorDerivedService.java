@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCache;
@@ -15,6 +15,8 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.http.HttpRequester;
 
 /**
  * Derives sector/industry performance from component stock price changes.

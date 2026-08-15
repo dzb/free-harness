@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -16,6 +16,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import com.jujin.agent.data.adapter.ConceptBlocksAdapter;
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.StockIdentity;
 
 /**
  * 股票富化引擎 — 行业和概念标签的缓存与持久化层。

@@ -1,7 +1,7 @@
 package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.analyst.LlmClient;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
