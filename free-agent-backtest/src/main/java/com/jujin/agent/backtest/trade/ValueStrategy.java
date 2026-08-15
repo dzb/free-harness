@@ -57,6 +57,8 @@ public final class ValueStrategy implements TradingStrategy {
     private final Set<String> halved = new HashSet<>();
     /** 已执行"回撤20%错杀再减半"的代码（只减一次）。 */
     private final Set<String> halvedTwice = new HashSet<>();
+    /** 已执行"回撤15%评分恶化减半"的代码（只减一次）。 */
+    private final Set<String> halved15 = new HashSet<>();
     /** 最近卖出价 — 重进需差价条件（卖出价跌20% 或 峰值跌30%），防止原价追回。 */
     private final Map<String, Double> exitPrice = new HashMap<>();
     /** 清仓日期 — 快速买回（7日内收复清仓价+评分达标）判定。 */
@@ -71,6 +73,9 @@ public final class ValueStrategy implements TradingStrategy {
 
     /** 评分双确认: 峰值回撤20%时, valueScore ≥ 此值视为错杀(减半不清仓)。 */
     private static final double PULLBACK_MISTAKE_SCORE = 50.0;
+
+    /** 回撤15%评分门控: valueScore ≥ 此值视为洗盘(不减半, 满仓吃涨幅)。 */
+    private static final double WASHOUT_SCORE = 60.0;
 
     /** 快速买回: 清仓后此天数内(自然日)收复清仓价且评分达标 → 直接买回。 */
     private static final int QUICK_REBUY_DAYS = 7;
@@ -108,6 +113,7 @@ public final class ValueStrategy implements TradingStrategy {
         addedRight.removeIf(c -> !heldCodes.contains(c));
         halved.removeIf(c -> !heldCodes.contains(c));
         halvedTwice.removeIf(c -> !heldCodes.contains(c));
+        halved15.removeIf(c -> !heldCodes.contains(c));
         int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
 
         if (targetCount == 0) {
@@ -134,6 +140,24 @@ public final class ValueStrategy implements TradingStrategy {
                     exitPrice.put(pos.code(), px);
                     exitDate.put(pos.code(), date);
                     if (pos.peakPrice() > 0) exitPeak.put(pos.code(), pos.peakPrice());
+                }
+
+                // 峰值回撤 15% 评分门控 (组合级 15% 减半已移交本层, 组合级仅 30% 兜底):
+                // valueScore ≥60 → 洗盘(价值未变) → 不减半, 满仓吃涨幅;
+                // valueScore <60 → 评分恶化 → 减半落袋; 评分缺失 → 不减半(保守)
+                if (pos.peakPrice() > 0) {
+                    double dd = px > 0 ? px / pos.peakPrice() - 1 : 0;
+                    if (dd <= -0.15 && dd > -0.20 && score.isPresent()
+                            && !halved15.contains(pos.code())) {
+                        double vs = score.get().valueScore();
+                        if (vs < WASHOUT_SCORE) {
+                            orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
+                                String.format("回撤15%%评分%.0f<60 减半", vs)));
+                            halved15.add(pos.code());
+                            continue;
+                        }
+                        // vs >= 60: 洗盘, 不减半 — 满仓穿越, 吃满后续涨幅
+                    }
                 }
 
                 // 峰值回撤 20% 评分双确认 (组合级 20% 清仓已移交本层, 组合级仅 35% 兜底):
