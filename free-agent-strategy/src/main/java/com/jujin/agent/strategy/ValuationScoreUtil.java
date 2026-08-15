@@ -52,19 +52,19 @@ public final class ValuationScoreUtil {
             parts.add((1 - priceRank52w) * 100);
         }
         if (dividendYield != null && dividendYield > 0) {
-            parts.add(clamp(dividendYield / DIV_YIELD_REF * 100));
+            parts.add(ScoreUtils.clamp(dividendYield / DIV_YIELD_REF * 100));
         }
 
         if (parts.isEmpty()) return 50;
         double sum = 0;
         for (double p : parts) sum += p;
-        return clamp(sum / parts.size());
+        return ScoreUtils.clamp(sum / parts.size());
     }
 
     /** 把某指标按 [cheap, expensive] 线性映射为 100→0 的便宜度分。 */
     private static double scale(double v, double cheap, double expensive) {
         double t = (expensive - v) / (expensive - cheap);
-        return clamp(t * 100);
+        return ScoreUtils.clamp(t * 100);
     }
 
     /**
@@ -74,13 +74,10 @@ public final class ValuationScoreUtil {
      * 因此已持久化的校准结果继续有效。估值权重建议：价值型 0.35 / GARP 0.20 / 动量 0。
      */
     public static double blendStyle(double baseStyleScore, double valuationScore, double valuationWeight) {
-        if (valuationWeight <= 0) return clamp(baseStyleScore);
-        return clamp(baseStyleScore * (1 - valuationWeight) + valuationScore * valuationWeight);
+        if (valuationWeight <= 0) return ScoreUtils.clamp(baseStyleScore);
+        return ScoreUtils.clamp(baseStyleScore * (1 - valuationWeight) + valuationScore * valuationWeight);
     }
 
-    private static double clamp(double v) {
-        return Math.max(0, Math.min(100, v));
-    }
 
     // ═══════════════════════════════════════════════════
     // 由本地数据解析估值输入（point-in-time）

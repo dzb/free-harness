@@ -50,12 +50,9 @@ public final class StockFactors {
             wsum += Math.abs(w);
         }
         if (wsum == 0) return Factor.NEUTRAL;
-        return clamp(Factor.NEUTRAL + sum / wsum);
+        return ScoreUtils.clamp(Factor.NEUTRAL + sum / wsum);
     }
 
-    private static double clamp(double v) {
-        return Math.max(0, Math.min(100, v));
-    }
 
     /** 有多少个因子有真实数据（非缺省填充）。 */
     public int available() { return intensities.size(); }

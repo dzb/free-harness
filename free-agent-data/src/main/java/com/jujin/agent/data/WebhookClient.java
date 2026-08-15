@@ -36,7 +36,7 @@ public final class WebhookClient {
         try {
             // 企业微信机器人 JSON 格式
             String body = "{\"msgtype\":\"text\",\"text\":{\"content\":\""
-                + escape(message) + "\"}}";
+                + DataUtils.escapeJson(message) + "\"}}";
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(8))
@@ -52,10 +52,4 @@ public final class WebhookClient {
         }
     }
 
-    private static String escape(String s) {
-        return s.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r");
-    }
 }

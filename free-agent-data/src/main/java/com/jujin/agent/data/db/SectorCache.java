@@ -69,10 +69,10 @@ public final class SectorCache extends JsonlCacheBase {
         for (int i = 0; i < sectors.size(); i++) {
             var s = sectors.get(i);
             if (i > 0) sb.append(",");
-            sb.append("{\"name\":\"").append(escape(s.name()))
+            sb.append("{\"name\":\"").append(DataUtils.escapeJson(s.name()))
               .append("\",\"changePct\":").append(s.changePct())
               .append(",\"stockCount\":").append(s.stockCount())
-              .append(",\"leader\":\"").append(escape(s.leader() != null ? s.leader() : "")).append("\"}");
+              .append(",\"leader\":\"").append(DataUtils.escapeJson(s.leader() != null ? s.leader() : "")).append("\"}");
         }
         sb.append("]}");
         upsertByDateAsync(file(source, type), date.toString(), sb.toString());
@@ -162,11 +162,6 @@ public final class SectorCache extends JsonlCacheBase {
         return dir.resolve(source + "_" + type + ".jsonl");
     }
 
-    private static String escape(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r");
-    }
 
     // ── Convenience formatter for LLM/API consumption ──────────
 

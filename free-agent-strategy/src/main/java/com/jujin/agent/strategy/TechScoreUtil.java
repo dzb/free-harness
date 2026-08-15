@@ -116,10 +116,7 @@ public final class TechScoreUtil {
         if (ts.chg5d() != null && ts.chg5d().doubleValue() > momentumLookbackStrong) hotSignals++;
         if (hotSignals >= 3) score -= 10;
 
-        return clamp(score);
+        return ScoreUtils.clamp(score);
     }
 
-    private static double clamp(double v) {
-        return Math.max(0, Math.min(100, v));
-    }
 }

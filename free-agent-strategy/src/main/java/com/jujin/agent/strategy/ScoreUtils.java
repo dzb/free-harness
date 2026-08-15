@@ -159,7 +159,7 @@ public final class ScoreUtils {
         return count > 0 ? sum / count : 0;
     }
 
-    static double clamp(double v) {
+    public static double clamp(double v) {
         return Math.max(0, Math.min(100, v));
     }
 }

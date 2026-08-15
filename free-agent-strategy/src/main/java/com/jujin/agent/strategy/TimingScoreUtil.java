@@ -91,7 +91,7 @@ public final class TimingScoreUtil {
         else if (volRatio > p.vrNorm) score += p.vrNormScore;
         else if (volRatio < p.vrLow) score += p.vrLowPenalty;
 
-        return clamp(score);
+        return ScoreUtils.clamp(score);
     }
 
     // ── 低层辅助 ──
@@ -136,7 +136,6 @@ public final class TimingScoreUtil {
         return count > 0 ? sum / count : 0;
     }
 
-    private static double clamp(double v) { return Math.max(0, Math.min(100, v)); }
 
     // ═══════════════════════════════════════════════════════════════
     // 趋势研判 — 大周期方向判断(用于MOMENTUM择时空仓决策)
