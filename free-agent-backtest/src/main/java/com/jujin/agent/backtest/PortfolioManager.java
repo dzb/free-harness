@@ -66,10 +66,10 @@ public final class PortfolioManager {
             double addProfit = value ? 1.0 : 0.05;
             int addInterval = value ? 5 : 1;
             // 回撤阈值: 策略级止盈优先触发 (GARP takeProfit=30% → 回撤阈值 35%);
-            // VALUE 放宽至 30% — 让估值回归/基本面恶化的价值语义退出先触发, 而非回调洗出
+            // VALUE 从峰值回撤 20% 清仓 (用户定义)
             double trailing = garp
                 ? Math.max(0.20, trade.takeProfit() + 0.05)
-                : value ? 0.30 : 0.20;
+                : value ? 0.20 : 0.20;
             // 硬止损: noHardStop=true → 禁用（传 1.0=-100%，0 会被解释为"亏损即止损"）
             double stopLoss = trade.noHardStop() ? 1.0 : trade.stopLoss();
             return new PyramidParams(1, addProfit, addInterval, 4, 0.001,
