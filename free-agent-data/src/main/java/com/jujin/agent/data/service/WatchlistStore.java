@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import com.jujin.agent.data.Market;
 
 /** Persistent watchlist store — reads/writes JSON files per market. */
 public final class WatchlistStore {

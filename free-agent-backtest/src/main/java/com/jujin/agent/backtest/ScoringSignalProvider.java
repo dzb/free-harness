@@ -19,10 +19,10 @@ import com.jujin.agent.backtest.trade.ExitReason;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.UniverseFilter;
+import com.jujin.agent.data.service.UniverseFilter;
 import com.jujin.agent.data.db.KlineStore;
 
 import com.jujin.freeway.commons.json.JsonUtils;

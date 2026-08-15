@@ -26,8 +26,8 @@ import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockInfoEnricher;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.service.StockInfoEnricher;
+import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.TickerNormalizer;
 import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.DataBackfillService;
@@ -38,6 +38,7 @@ import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.PeriodKlineDeriver;
 import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.service.DataService;
 
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。

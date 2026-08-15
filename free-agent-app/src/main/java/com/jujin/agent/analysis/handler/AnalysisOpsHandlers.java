@@ -22,7 +22,7 @@ import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.service.WatchlistStore;
 
 /**
  * Operational routes for analysis-related monitoring and portfolio control.

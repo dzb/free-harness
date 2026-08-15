@@ -2,7 +2,7 @@ package com.jujin.agent.backtest;
 
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.strategy.TimingScoreUtil;
 import com.jujin.agent.strategy.SectorHeatService;

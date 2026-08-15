@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.agent.data.model.DataCategory;
@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Set;
 import com.jujin.agent.data.client.EmRateLimiter;
 import com.jujin.agent.data.client.SignalDataClient;
+import com.jujin.agent.data.Market;
 
 /**
  * 个股概念板块归属适配器 — 东财 slist 端点。

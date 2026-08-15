@@ -2,7 +2,7 @@ package com.jujin.agent.data.client;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.jujin.agent.data.QuoteService;
+import com.jujin.agent.data.service.QuoteService;
 import com.jujin.agent.data.client.MootdxClient;
 
 /**

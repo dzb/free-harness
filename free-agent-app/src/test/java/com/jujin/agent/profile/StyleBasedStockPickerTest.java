@@ -1,7 +1,7 @@
 package com.jujin.agent.profile;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.service.WatchlistStore;
 import com.jujin.agent.profile.InvestorProfile.*;
 import com.jujin.agent.profile.StyleBasedStockPicker.StockRecommendation;
 import com.jujin.freeway.ioc.Freeway;

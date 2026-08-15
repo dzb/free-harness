@@ -74,21 +74,40 @@ mvn install -DskipTests                      # build everything
 ### Package Map
 
 ```text
-backend/src/main/java/com/jujin/agent/
-├── app/          AgentApp, Config, MetricsCollector, DiagnosticContext, MetricEvent,
-│                 ApiVersioning, ProfileHandlers
-├── analysis/     Diagnosis engine (AnalyseGraph, LlmClient×3, DiagnosisMemory,
-│                 DiagnosisStoreV2, InvestStyleProfile, BacktestService,
-│                 PortfolioService, KEY, NodeOutput, CompletenessGate...)
-│   ├── analyst/  8 analysts (Market, Fundamentals, Sentiment, News, Policy, Lockup,
-│   │              HotMoney + PreSearch, CatalystHunter, AssumptionExtractor, Tools)
-│   ├── debate/   BullBearDebate, NeutralDebate, Observer, RiskDebate, DebateSummarizer
-│   ├── manager/  ResearchManager
-│   └── handler/  ~12 route handler groups
-├── chat/         ChatAgent, IntentClassifier, ChatMemory, ChatMessage, ChatHandlers
-├── profile/      InvestorProfile, ProfileGuidanceAgent, ProfileStore, StyleMatcher,
-│                 StyleBasedStockPicker(V2)
-└── data/         Market data layer (see below)
+free-agent-data/src/main/java/com/jujin/agent/data/
+├── *.java        POJO/值类型门面 (Market, StockIdentity, KLineBar, GlobalQuote, DataUtils…)
+│                  + 编排 (DataModule, DataFeed, RateLimitApplier) + WebhookClient
+├── model/        DataTopic/DataItem/DataCategory
+├── spi/          SourceAdapter/DataSpec
+├── client/       19 个数据源客户端 + 限流器 (Tencent/Sina/Baidu/EastMoney/Mootdx/TickFlow…)
+├── http/         统一 HTTP 门面 (HttpRequester/AgentHttpClient)
+├── adapter/      19 个 SourceAdapter (fallback 优先级注册)
+├── service/      业务服务 (DataService, StockInfoIndex, QuoteService, SectorRSService…)
+├── db/           采集/回填/派生 (DataCollector, DataBackfillService, PeriodKlineDeriver) + KlineStore/JSONL 缓存
+├── indicator/    技术指标工具 (TechnicalSummary, VolumeProfileEngine, CounterStrikeDetector…)
+├── store/        LocalDataStore/DataSession
+├── screener/     StockScreener 实现
+├── handler/      DataHandlers (HTTP 路由)
+├── bootstrap/    MarketDataBootstrapService
+└── fin/          SinaFundamentalsAdapter
+
+free-agent-analyst/src/main/java/com/jujin/agent/analyst/
+├── *.java        引擎门面 (AnalyseGraph, DiagnosisResult, AnalystRegistry, LlmClient…)
+├── dag/          DAG 内部 (DagNode, NodeOutput, KEY, CompletenessGate, DiagnosisInterceptor)
+├── store/        DiagnosisStoreV2, DiagnosisCheckpoint
+├── memory/       DiagnosisMemory, MemoryFileIO
+├── prompt/       DiagnosisPrompts, ReportGenerator, MarketLabels, SearchRouter, TokenCounter
+├── analyst/      8 分析师 + CatalystHunter/AssumptionExtractor/Tools
+├── debate/       BullBearDebate, NeutralDebate, Observer, RiskDebate, DebateSummarizer
+└── manager/      ResearchManager
+
+free-agent-app/src/main/java/com/jujin/agent/
+├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, ApiVersioning, MetricsCollector
+├── analysis/     AnalysisModule + BatchDiagnosisService + PortfolioService + ~14 handler 组
+├── chat/         ChatAgent, IntentClassifier, ChatMemory, ChatHandlers
+├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
+├── scheduler/    SchedulerModule (6 cron-like 任务)
+└── tools/        ReindexQfqRunner (运维工具)
 ```
 
 ### Data Layer

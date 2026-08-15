@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.TradingCalendar;
 
 /**
  * Fetches CN K-line from the local H2 store (KlineStore).

@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -7,6 +7,9 @@ import java.util.Map;
 import java.util.Objects;
 import com.jujin.agent.data.client.FundamentalsClient;
 import com.jujin.agent.data.client.TencentQuoteClient;
+import com.jujin.agent.data.GlobalQuote;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 
 public final class QuoteServiceImpl implements QuoteService {
 

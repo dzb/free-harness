@@ -1,4 +1,4 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import com.jujin.agent.data.client.TencentQuoteClient;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 
 /**
  * Simple price alert system. Alerts are checked during scheduled data collection.

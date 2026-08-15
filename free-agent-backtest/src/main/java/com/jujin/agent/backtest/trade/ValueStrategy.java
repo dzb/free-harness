@@ -5,7 +5,7 @@ import com.jujin.agent.backtest.Position;
 import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.StrategyParams.TradeParams;
 import com.jujin.agent.backtest.StrategyParams.TimingPolicy;
-import com.jujin.agent.data.SectorRSService;
+import com.jujin.agent.data.service.SectorRSService;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
 

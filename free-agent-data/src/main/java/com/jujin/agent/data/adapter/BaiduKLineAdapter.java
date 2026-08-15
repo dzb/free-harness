@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.service.DataService;
 
 /** Fetches CN daily K-line from Baidu Finance (股市通). 只读数据源 — 不落库。 */
 public final class BaiduKLineAdapter implements SourceAdapter {

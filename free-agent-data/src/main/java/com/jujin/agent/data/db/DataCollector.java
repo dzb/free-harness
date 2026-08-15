@@ -14,8 +14,8 @@ import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.client.TencentKLineClient;
-import com.jujin.agent.data.StockInfoIndex;
-import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.service.StockInfoIndex;
+import com.jujin.agent.data.service.WatchlistStore;
 
 import java.io.IOException;
 import java.math.BigDecimal;

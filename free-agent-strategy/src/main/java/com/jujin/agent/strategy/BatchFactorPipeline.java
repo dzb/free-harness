@@ -2,12 +2,12 @@ package com.jujin.agent.strategy;
 
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.UniverseFilter;
+import com.jujin.agent.data.service.UniverseFilter;
 import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

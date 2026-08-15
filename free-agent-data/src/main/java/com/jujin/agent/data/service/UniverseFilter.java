@@ -1,8 +1,8 @@
-package com.jujin.agent.data;
+package com.jujin.agent.data.service;
 
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockInfoIndex;
+import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.db.KlineStore;
 
 import java.time.LocalDate;
