@@ -66,11 +66,11 @@ public final class PortfolioManager {
             double addProfit = value ? 1.0 : 0.05;
             int addInterval = value ? 5 : 1;
             // 回撤出场: 策略级止盈优先触发 (GARP takeProfit=30% → 回撤阈值 35%);
-            // VALUE: 组合级 15% 减半; 20% 清仓决策移交 ValueStrategy 评分双确认,
-            // 组合级 35% 仅作兜底 (防止错杀被一刀切清仓)
+            // VALUE: 15%/20% 减半与清仓决策全部移交 ValueStrategy 评分门控,
+            // 组合级 30% 减半 / 35% 清仓仅作兜底 (洗盘不误杀, 满仓吃涨幅)
             double trailing = garp
                 ? Math.max(0.20, trade.takeProfit() + 0.05)
-                : value ? 0.15 : 0.20;
+                : value ? 0.30 : 0.20;
             double trailingExit = value ? 0.35 : trailing;
             // 硬止损: noHardStop=true → 禁用（传 1.0=-100%，0 会被解释为"亏损即止损"）
             double stopLoss = trade.noHardStop() ? 1.0 : trade.stopLoss();
