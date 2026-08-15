@@ -1,40 +1,39 @@
 package com.jujin.agent.analysis.handler;
 
 import com.jujin.agent.analysis.BatchDiagnosisService;
-import com.jujin.agent.strategy.FactorEngine;
-import com.jujin.agent.strategy.RecommendationService;
-import com.jujin.agent.strategy.SectorHeatService;
-import com.jujin.agent.strategy.StrategyDef;
-import com.jujin.agent.strategy.StrategyWeights;
-import com.jujin.agent.strategy.BatchFactorPipeline;
-import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestConfig;
+import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestSerializer;
 import com.jujin.agent.backtest.KlineMarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManager;
 import com.jujin.agent.backtest.ScoringSignalProvider;
 import com.jujin.agent.backtest.StrategyParams;
-import com.jujin.agent.backtest.WeightCalibrator;
-import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.GarpStrategy;
+import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
-import com.jujin.agent.data.service.SectorRSService;
-import com.jujin.agent.data.service.StockInfoIndex;
-import com.jujin.agent.data.Market;
+import com.jujin.agent.backtest.WeightCalibrator;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.service.SectorRSService;
+import com.jujin.agent.data.service.StockInfoIndex;
+import com.jujin.agent.strategy.BatchFactorPipeline;
+import com.jujin.agent.strategy.FactorEngine;
+import com.jujin.agent.strategy.RecommendationService;
+import com.jujin.agent.strategy.SectorHeatService;
+import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
-import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
-
+import com.jujin.freeway.ioc.EventBus;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
 import static com.jujin.agent.data.DataUtils.intParam;
 import static com.jujin.agent.data.DataUtils.queryParam;
+
 
 /**
  * Batch diagnosis route handlers — scoring, status, and query.

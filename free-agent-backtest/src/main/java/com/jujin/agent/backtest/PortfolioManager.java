@@ -1,17 +1,16 @@
 package com.jujin.agent.backtest;
 
-import com.jujin.agent.backtest.trade.Order;
-import com.jujin.agent.backtest.trade.Order.Enter;
-import com.jujin.agent.backtest.trade.Order.Exit;
-import com.jujin.agent.backtest.trade.Order.Adjust;
 import com.jujin.agent.backtest.trade.AdjustType;
 import com.jujin.agent.backtest.trade.ExitReason;
-
+import com.jujin.agent.backtest.trade.Order.Adjust;
+import com.jujin.agent.backtest.trade.Order.Enter;
+import com.jujin.agent.backtest.trade.Order.Exit;
+import com.jujin.agent.backtest.trade.Order;
+import java.time.LocalDate;
+import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.time.LocalDate;
-import java.util.*;
 
 /**
  * 组合管理器 — 持仓状态机。

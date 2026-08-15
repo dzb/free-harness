@@ -1,9 +1,6 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.client.NewsClient;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,8 +8,10 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * NewsCache 测试 — ts 时戳往返、滚动上限、分片路径、旧行 mtime 回退。

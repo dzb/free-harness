@@ -1,22 +1,21 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.Board;
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.http.HttpRequester;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.URI;
 import java.net.http.HttpRequest;
+import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import com.jujin.agent.data.client.EmRateLimiter;
-import com.jujin.agent.data.Board;
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.http.HttpRequester;
+
 
 /**
  * A-stock signal data: Dragon Tiger Board, consensus EPS, concept blocks.

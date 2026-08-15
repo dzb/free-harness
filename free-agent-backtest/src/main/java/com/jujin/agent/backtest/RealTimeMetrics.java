@@ -1,12 +1,12 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.freeway.ioc.EventBus;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 实时指标收集器 — EventBus 订阅 DailyClosed，增量计算 Sharpe/回撤/收益。

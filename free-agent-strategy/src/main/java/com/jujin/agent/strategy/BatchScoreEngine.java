@@ -1,15 +1,15 @@
 package com.jujin.agent.strategy;
 
-import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.service.StockInfoIndex;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 全量A股量化评分引擎 — 无 LLM，基于多因子引擎 {@link FactorEngine} 对每只股票打分。

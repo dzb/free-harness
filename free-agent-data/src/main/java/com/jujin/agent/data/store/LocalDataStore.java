@@ -3,29 +3,27 @@ package com.jujin.agent.data.store;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Expiry;
-import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.DataFeed;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.model.DataItem;
-import com.jujin.agent.data.model.DataTopic;
-import com.jujin.agent.data.spi.DataSpec;
-import com.jujin.freeway.ioc.EventBus;
-import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import java.time.*;
-import java.util.*;
-import java.util.concurrent.*;
-import com.jujin.agent.data.Freshness;
-import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.data.Freshness;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.MetricEvent;
 import com.jujin.agent.data.model.DataCategory;
-import com.jujin.agent.data.store.DataSession;
-import com.jujin.agent.data.store.LocalDataStore;
+import com.jujin.agent.data.model.DataItem;
+import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.TradingCalendar;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.EventBus;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * Local-first data access layer — cache-or-fetch semantics.
@@ -264,7 +262,7 @@ public final class LocalDataStore {
             // 新鲜度参考 = 末根K线日期（业务数据日期）——与 DataCollector 的 latestDate 判据一致
             var ts = bars.get(bars.size() - 1).date()
                 .atStartOfDay(ZoneId.systemDefault()).toInstant();
-            return List.of(new com.jujin.agent.data.model.DataItem(
+            return List.of(new DataItem(
                 com.jujin.agent.data.model.DataCategory.MARKET,
                 topic.name().toLowerCase(), "local-kline", 8,
                 ts, session.code(), sb.toString()));
@@ -281,7 +279,7 @@ public final class LocalDataStore {
             if (lines.isEmpty()) return List.of();
             var sb = new StringBuilder();
             for (var line : lines) sb.append(line).append("\n");
-            return List.of(new com.jujin.agent.data.model.DataItem(
+            return List.of(new DataItem(
                 com.jujin.agent.data.model.DataCategory.NEWS,
                 "news", "local-news", 7,
                 newsCache.latestTs(session.code()).orElse(Instant.now()), session.code(), sb.toString()));
@@ -296,7 +294,7 @@ public final class LocalDataStore {
             var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
             var content = finDataStore.query(session.code(), ref);
             if (content.isBlank()) return List.of();
-            return List.of(new com.jujin.agent.data.model.DataItem(
+            return List.of(new DataItem(
                 com.jujin.agent.data.model.DataCategory.FUNDAMENTALS,
                 "financials", "local-fundamentals", 8,
                 finDataStore.latestFetchedAt(session.code()).orElse(Instant.now()), session.code(), content));
@@ -313,7 +311,7 @@ public final class LocalDataStore {
             if (lines.isEmpty()) return List.of();
             var sb = new StringBuilder();
             for (var line : lines) sb.append(line).append("\n");
-            return List.of(new com.jujin.agent.data.model.DataItem(
+            return List.of(new DataItem(
                 com.jujin.agent.data.model.DataCategory.FLOW,
                 "fund-flow", "local-fundflow", 7,
                 fundFlowCache.latestTs(session.code()).orElse(Instant.now()), session.code(), sb.toString()));

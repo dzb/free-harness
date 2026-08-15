@@ -1,20 +1,21 @@
 package com.jujin.agent.strategy;
 
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.indicator.VolumePriceClassifier;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.service.FundamentalsRefreshService;
-import com.jujin.agent.data.service.SectorRSService;
-import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.data.indicator.CounterStrikeDetector;
+import com.jujin.agent.data.indicator.VolumePriceClassifier;
+import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.service.FundamentalsRefreshService;
+import com.jujin.agent.data.service.SectorRSService;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
-
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+
 
 /**
  * 客观因子引擎 — 从本地缓存一次性算出 {@link StockFactors}(各因子 0-100 强度)。
@@ -52,8 +53,7 @@ public final class FactorEngine {
     private final FundamentalsRefreshService fundamentalsRefreshService;
 
     /** 逆击检测器 — 无状态纯算法，实例字段复用。 */
-    private final com.jujin.agent.data.indicator.CounterStrikeDetector counterStrikeDetector =
-        new com.jujin.agent.data.indicator.CounterStrikeDetector();
+    private final CounterStrikeDetector counterStrikeDetector = new CounterStrikeDetector();
 
     @Inject
     public FactorEngine(KlineStore klineStore,
@@ -121,23 +121,8 @@ public final class FactorEngine {
                 if (bars.size() >= 60) {
                     f.put(Factor.ACCUMULATION, accumulationIntensity(bars, pricePos52w));
                 }
-                // 艾古逆击信号: 阻击/突击=正信号, 空头逆击(放量不涨)=负信号 (≥60根)
-                if (bars.size() >= 60) {
-                    var strikes = counterStrikeDetector.detect(bars);
-                    if (strikes.hasActiveSignal()) {
-                        var sig = strikes.latestSignal();
-                        if (sig.type() == com.jujin.agent.data.indicator.CounterStrikeDetector.StrikeType.BEARISH) {
-                            // 空头逆击: 多头陷阱 → 强度反向
-                            f.put(Factor.COUNTER_STRIKE, 100 - sig.confidence());
-                        } else {
-                            f.put(Factor.COUNTER_STRIKE, sig.confidence());
-                        }
-                        // 供应消耗: 突击型(放量突破HVN)最接近"缩量通过HVN空头已消耗"
-                        if (sig.type() == com.jujin.agent.data.indicator.CounterStrikeDetector.StrikeType.ASSAULTING) {
-                            f.put(Factor.SUPPLY_EXHAUST, sig.confidence());
-                        }
-                    }
-                }
+                // 艾古逆击: 阻击/突击=正信号, 空头逆击(放量不涨)=负信号 (≥60根)
+                computeCounterStrike(bars, f);
                 // 路线图阶段: 250日结构分析（含缩量底预检查）
                 if (bars.size() >= 250) {
                     f.put(Factor.ROADMAP, roadmapStage(bars, pricePos52w));
@@ -196,6 +181,30 @@ public final class FactorEngine {
         }
 
         return StockFactors.of(f);
+    }
+
+    /**
+     * 艾古逆击因子: 阻击/突击型逆击 → COUNTER_STRIKE 正信号;
+     * 空头逆击(放量不涨的多头陷阱) → 强度反向。突击型(放量突破HVN)
+     * 近似 SUPPLY_EXHAUST"缩量通过HVN空头已消耗"。
+     */
+    private void computeCounterStrike(List<? extends KLineBar> bars, Map<Factor, Double> f) {
+        if (bars.size() < 60) return;
+        try {
+            var strikes = counterStrikeDetector.detect(bars);
+            if (!strikes.hasActiveSignal()) return;
+            var sig = strikes.latestSignal();
+            if (sig.type() == CounterStrikeDetector.StrikeType.BEARISH) {
+                f.put(Factor.COUNTER_STRIKE, 100 - sig.confidence()); // 多头陷阱 → 反向
+            } else {
+                f.put(Factor.COUNTER_STRIKE, sig.confidence());
+            }
+            if (sig.type() == CounterStrikeDetector.StrikeType.ASSAULTING) {
+                f.put(Factor.SUPPLY_EXHAUST, sig.confidence());
+            }
+        } catch (Exception ignored) {
+            // 逆击检测是辅助信号，失败不阻塞评分
+        }
     }
 
     // ═══════════════════════════════════════════════════

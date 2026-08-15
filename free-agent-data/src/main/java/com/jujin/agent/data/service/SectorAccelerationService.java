@@ -1,15 +1,15 @@
 package com.jujin.agent.data.service;
 
-import com.jujin.agent.data.db.SectorCache;
-import com.jujin.agent.data.db.SectorCache.SectorDay;
 import com.jujin.agent.data.db.SectorCache.HeatScore;
+import com.jujin.agent.data.db.SectorCache.SectorDay;
+import com.jujin.agent.data.db.SectorCache;
 import com.jujin.freeway.ioc.annotation.Inject;
-
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
 
 /**
  * Detects sector capital-flow anomalies using heat acceleration.

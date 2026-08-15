@@ -5,16 +5,15 @@ import com.jujin.agent.data.Market;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.PoolConfig;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * KlineStore 真实 H2 集成测试 — 表创建/迁移、批量写、查询、批量陈旧判断。

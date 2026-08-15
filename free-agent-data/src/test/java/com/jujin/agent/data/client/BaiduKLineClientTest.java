@@ -2,7 +2,6 @@ package com.jujin.agent.data.client;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.data.client.BaiduKLineClient;
 
 class BaiduKLineClientTest {
 

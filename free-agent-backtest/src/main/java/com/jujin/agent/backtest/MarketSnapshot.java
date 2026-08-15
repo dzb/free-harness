@@ -1,11 +1,11 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.data.Market;
-
 import java.time.LocalDate;
+import java.util.function.Function;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
+
 
 /**
  * 某一交易日的市场全貌 — 策略信号层的唯一数据输入。

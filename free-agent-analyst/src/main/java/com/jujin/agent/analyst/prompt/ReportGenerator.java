@@ -1,8 +1,5 @@
 package com.jujin.agent.analyst.prompt;
 
-import com.jujin.agent.analyst.DiagnosisResult;
-import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;
-import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.analyst.analyst.AnalystFundamentals;
 import com.jujin.agent.analyst.analyst.AnalystHotMoney;
 import com.jujin.agent.analyst.analyst.AnalystLockup;
@@ -10,7 +7,10 @@ import com.jujin.agent.analyst.analyst.AnalystMarket;
 import com.jujin.agent.analyst.analyst.AnalystNews;
 import com.jujin.agent.analyst.analyst.AnalystPolicy;
 import com.jujin.agent.analyst.analyst.AnalystSentiment;
-import com.jujin.agent.analyst.prompt.ReportGenerator;
+import com.jujin.agent.analyst.DiagnosisResult.AnalystReport;
+import com.jujin.agent.analyst.DiagnosisResult.Decision;
+import com.jujin.agent.analyst.DiagnosisResult;
+
 
 /**
  * Generates a self-contained HTML report from a DiagnosisResult.

@@ -1,20 +1,19 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.client.FundamentalsClient;
+import com.jujin.agent.data.DataUtils;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * H2-backed fundamental data store — replaces the per-stock JSONL cache.

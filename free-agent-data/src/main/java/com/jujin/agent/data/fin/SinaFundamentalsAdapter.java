@@ -3,11 +3,11 @@ package com.jujin.agent.data.fin;
 import com.jujin.agent.data.client.SinaFinancialClient;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.freeway.ioc.annotation.Inject;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * 新浪财报备份适配器 — 从 quotes.sina.cn 补填 ROE/利润率等字段。

@@ -3,10 +3,10 @@ package com.jujin.agent.backtest.trade;
 import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
 import com.jujin.agent.strategy.StockScore;
-
 import java.time.LocalDate;
-import java.util.Optional;
 import java.util.function.Function;
+import java.util.Optional;
+
 
 /**
  * 出场规则 — 策略持有规则列表，每日对每个持仓逐条评估。

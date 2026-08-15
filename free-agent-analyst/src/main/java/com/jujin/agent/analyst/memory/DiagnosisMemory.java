@@ -1,22 +1,21 @@
 package com.jujin.agent.analyst.memory;
 
+import com.jujin.agent.analyst.analyst.Analyst;
+import com.jujin.agent.analyst.DiagnosisResult;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import com.jujin.agent.analyst.analyst.Analyst;
-import com.jujin.agent.analyst.DiagnosisResult;
-import com.jujin.agent.analyst.memory.MemoryFileIO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * File-based diagnosis memory with Phase B deferred reflection.

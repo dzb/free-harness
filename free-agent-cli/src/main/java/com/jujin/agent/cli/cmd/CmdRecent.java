@@ -1,18 +1,14 @@
 package com.jujin.agent.cli.cmd;
 
 import com.jujin.agent.cli.CliSupport;
-import picocli.CommandLine;
-import picocli.CommandLine.Command;
-
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-
 import java.net.ConnectException;
-import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -20,21 +16,24 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-    @Command(name = "recent", description = "最近诊断记录")
+import picocli.CommandLine.Command;
+import picocli.CommandLine;
+
+@Command(name = "recent", description = "最近诊断记录")
 public final class CmdRecent extends CliSupport implements Runnable {
-        @CommandLine.Option(names = {"-l", "--limit"}, description = "条数 (默认 10)")
-        int limit = 10;
-        @Override public void run() {
-            String json = get("/analysis/latest?limit=" + limit);
-            if (json == null) return;
-            var entries = extractArray(json, null);
-            if (entries.isEmpty()) { println(YELLOW + "无诊断记录" + RESET); return; }
-            println(CYAN + BOLD + "━━━ 最近诊断 (" + entries.size() + ") ━━━" + RESET);
-            for (String e : entries) {
-                String c = extractStr(e, "code"), d = extractStr(e, "date");
-                String dec = extractStr(e, "decision"), conf = extractStr(e, "confidence");
-                String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
-                println("  " + c + "  " + d + "  " + color + dec + RESET + "  " + conf + "%");
-            }
+    @CommandLine.Option(names = {"-l", "--limit"}, description = "条数 (默认 10)")
+    int limit = 10;
+    @Override public void run() {
+        String json = get("/analysis/latest?limit=" + limit);
+        if (json == null) return;
+        var entries = extractArray(json, null);
+        if (entries.isEmpty()) { println(YELLOW + "无诊断记录" + RESET); return; }
+        println(CYAN + BOLD + "━━━ 最近诊断 (" + entries.size() + ") ━━━" + RESET);
+        for (String e : entries) {
+            String c = extractStr(e, "code"), d = extractStr(e, "date");
+            String dec = extractStr(e, "decision"), conf = extractStr(e, "confidence");
+            String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+            println("  " + c + "  " + d + "  " + color + dec + RESET + "  " + conf + "%");
         }
     }
+}

@@ -3,12 +3,12 @@ package com.jujin.agent.data;
 import com.jujin.agent.data.http.HttpRequester;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
-
-import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+
 
 /**
  * Sends plain-text messages to a WebHook URL (企业微信机器人等).

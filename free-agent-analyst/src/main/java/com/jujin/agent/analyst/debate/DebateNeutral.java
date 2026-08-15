@@ -1,16 +1,17 @@
 package com.jujin.agent.analyst.debate;
 
-import com.jujin.agent.analyst.memory.DiagnosisMemory;
 import com.jujin.agent.analyst.dag.KEY;
-import com.jujin.agent.analyst.LlmClient;
-import com.jujin.agent.analyst.prompt.MarketLabels;
 import com.jujin.agent.analyst.dag.NodeOutput;
+import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
+import com.jujin.agent.analyst.prompt.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 
 /**
  * Neutral debate referee — runs once after all bull_bear rounds complete.

@@ -4,14 +4,13 @@ import com.jujin.agent.data.client.FundamentalsClient;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.PoolConfig;
+import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-
-import java.time.LocalDate;
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * FinDataStore 真实 H2 集成测试 — upsert、as-of 查询、抓取时戳。

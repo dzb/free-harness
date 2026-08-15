@@ -1,7 +1,6 @@
 package com.jujin.agent.analyst.prompt;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.analyst.prompt.MarketLabels;
 
 /**
  * Prompt templates for the plan, trader, and PM stages of the diagnosis DAG.

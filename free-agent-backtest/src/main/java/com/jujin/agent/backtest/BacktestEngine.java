@@ -1,18 +1,16 @@
 package com.jujin.agent.backtest;
 
+import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import com.jujin.agent.backtest.trade.Order;
-
 import com.jujin.freeway.ioc.EventBus;
-
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 回测引擎 — 不关心信号来源，只管按交易日推进并记账。

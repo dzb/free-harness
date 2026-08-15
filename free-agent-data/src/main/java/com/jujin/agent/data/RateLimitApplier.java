@@ -1,14 +1,15 @@
 package com.jujin.agent.data;
 
-import com.jujin.freeway.ioc.Container;
-import com.jujin.freeway.ioc.RuntimeHook;
-import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import com.jujin.agent.data.client.EmRateLimiter;
 import com.jujin.agent.data.client.MootdxRateLimiter;
 import com.jujin.agent.data.client.TencentRateLimiter;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.Container;
+import com.jujin.freeway.ioc.RuntimeHook;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 启动时把 config.json 的 {@code ratelimit.*} 参数应用到全局限流单例。

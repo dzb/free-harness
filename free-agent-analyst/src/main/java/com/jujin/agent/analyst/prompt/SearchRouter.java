@@ -1,13 +1,12 @@
 package com.jujin.agent.analyst.prompt;
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.client.NewsClient;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
+import com.jujin.agent.data.Market;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * Routes searches to optimal sources per analyst role, deduplicates

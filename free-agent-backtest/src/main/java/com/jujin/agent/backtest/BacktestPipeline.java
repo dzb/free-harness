@@ -4,14 +4,14 @@ import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.freeway.ioc.EventBus;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 管道式回测引擎 — 每个交易日推进 5 个阶段，通过 EventBus 发布事件。

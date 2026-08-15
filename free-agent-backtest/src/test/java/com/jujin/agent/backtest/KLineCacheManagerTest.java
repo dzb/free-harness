@@ -1,13 +1,12 @@
 package com.jujin.agent.backtest;
 
-import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.db.KlineStore;
-import org.junit.jupiter.api.Test;
-
+import com.jujin.agent.data.KLineBar;
 import java.time.LocalDate;
 import java.util.List;
-
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 class KLineCacheManagerTest {
 

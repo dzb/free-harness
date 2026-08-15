@@ -2,20 +2,20 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
+import com.jujin.agent.data.service.DataService;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import com.jujin.agent.data.service.DataService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /** Fetches CN daily K-line from Baidu Finance (股市通). 只读数据源 — 不落库。 */
 public final class BaiduKLineAdapter implements SourceAdapter {

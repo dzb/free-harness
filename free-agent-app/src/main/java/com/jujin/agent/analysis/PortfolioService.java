@@ -1,15 +1,12 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analyst.DiagnosisResult;
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
+import com.jujin.agent.analyst.DiagnosisResult;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -19,6 +16,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * Virtual portfolio with A-share transaction cost model.

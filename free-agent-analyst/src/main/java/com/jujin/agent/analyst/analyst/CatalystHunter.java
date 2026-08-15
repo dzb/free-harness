@@ -1,24 +1,24 @@
 package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.analyst.dag.KEY;
-import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.dag.NodeOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;
+import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.client.NewsClient;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.StockInfo;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StockInfo;
 import com.jujin.agent.data.store.DataSession;
 import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.List;
 
 /**
  * Catalysts hunter — scans all analyst reports for hidden catalysts and

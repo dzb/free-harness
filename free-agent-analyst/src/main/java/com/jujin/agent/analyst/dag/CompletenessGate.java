@@ -1,17 +1,15 @@
 package com.jujin.agent.analyst.dag;
 
+import com.jujin.agent.analyst.store.DiagnosisCheckpoint;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Node;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import com.jujin.agent.analyst.store.DiagnosisCheckpoint;
-import com.jujin.agent.analyst.dag.KEY;
-import com.jujin.agent.analyst.dag.NodeOutput;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * Pre-PM completeness gate — verifies all expected pipeline outputs

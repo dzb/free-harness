@@ -1,10 +1,12 @@
 package com.jujin.agent.analyst.debate;
 
-import com.jujin.agent.analyst.memory.DiagnosisMemory;
 import com.jujin.agent.analyst.dag.KEY;
-import com.jujin.agent.analyst.LlmClient;
-import com.jujin.agent.analyst.prompt.MarketLabels;
 import com.jujin.agent.analyst.dag.NodeOutput;
+import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
+import com.jujin.agent.analyst.prompt.MarketLabels;
+import com.jujin.agent.data.indicator.CounterStrikeDetector;
+import com.jujin.agent.data.indicator.VolumeProfileEngine;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -12,6 +14,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 
 /**
  * 艾古理论观察员 — 用量价背离、反趋势、庄影识别的框架审视全部诊断结果。
@@ -178,7 +181,7 @@ public final class Observer {
             // 量能分布: POC/VAH/VAL + 空头藏身之处
             if (bars != null && bars.size() >= 60) {
                 try {
-                    var profile = new com.jujin.agent.data.indicator.VolumeProfileEngine().build(bars);
+                    var profile = new VolumeProfileEngine().build(bars);
                     if (profile.isValid()) {
                         sb.append(String.format("量能分布: POC=%.2f VAH=%.2f VAL=%.2f | ",
                             profile.poc(), profile.vah(), profile.val()));
@@ -202,8 +205,8 @@ public final class Observer {
 
                 // 逆击检测
                 try {
-                    var profile2 = new com.jujin.agent.data.indicator.VolumeProfileEngine().build(bars);
-                    var strikes = new com.jujin.agent.data.indicator.CounterStrikeDetector().detect(bars, profile2);
+                    var profile2 = new VolumeProfileEngine().build(bars);
+                    var strikes = new CounterStrikeDetector().detect(bars, profile2);
                     if (strikes.hasActiveSignal()) {
                         var s = strikes.latestSignal();
                         sb.append("⚡逆击信号: ").append(s.description()).append("\n");

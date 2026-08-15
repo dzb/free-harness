@@ -1,19 +1,19 @@
 package com.jujin.agent.cli;
 
 import com.jujin.freeway.commons.json.JsonUtils;
-
 import java.net.ConnectException;
-import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
 
 /**
  * CLI 共享工具基类 — 所有子命令继承，提供 HTTP/JSON/打印/路径等公共能力。

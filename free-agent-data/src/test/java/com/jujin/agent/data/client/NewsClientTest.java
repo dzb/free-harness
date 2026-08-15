@@ -1,13 +1,11 @@
 package com.jujin.agent.data.client;
 
-import org.junit.jupiter.api.Test;
-
+import com.jujin.agent.data.Market;
 import java.util.List;
-
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import com.jujin.agent.data.client.NewsClient;
-import com.jujin.agent.data.Market;
+
 
 class NewsClientTest {
 

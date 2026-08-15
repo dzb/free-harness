@@ -1,21 +1,21 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.http.HttpRequester;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
 import java.time.Duration;
+import java.time.format.DateTimeFormatter;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.http.HttpRequester;
+
 
 /**
  * Fetches global financial news from Cailian Press (财联社 cls.cn).
