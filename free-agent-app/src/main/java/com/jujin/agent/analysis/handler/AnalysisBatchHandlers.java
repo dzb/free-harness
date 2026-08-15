@@ -200,18 +200,19 @@ public final class AnalysisBatchHandlers {
                     .withWeeklyTrendConfirm(intParam(ctx, "weeklyTrendConfirm",
                         "garp".equals(strategyId) ? 1 : 0) != 0);
                 boolean contrarian = "value".equals(strategyId);
-                // 价值策略默认更早的峰值回撤止盈(15%), 动量/GARP 维持 20%
-                double trailingDefault = "value".equals(strategyId) ? 0.15 : 0.20;
+                // 组合级风控参数从策略定义派生（策略意图优先），query 参数可覆盖
+                var trade = StrategyParams.defaultsFor(strategyId).trade();
+                var base = PortfolioManager.PyramidParams.forStrategy(trade);
                 var pyramid = new PortfolioManager.PyramidParams(
-                    intParam(ctx, "baseLots", 1),
-                    dblParam(ctx, "addProfit", 0.05),
-                    intParam(ctx, "addInterval", 1),
-                    intParam(ctx, "addMax", 4),
-                    dblParam(ctx, "firstAddPct", 0.001),
-                    dblParam(ctx, "stopLoss", 0.20),
-                    dblParam(ctx, "trailing", trailingDefault),
-                    dblParam(ctx, "trailingExit", trailingDefault),
-                    dblParam(ctx, "fullExitBelow", 0.10));
+                    intParam(ctx, "baseLots", base.baseLots()),
+                    dblParam(ctx, "addProfit", base.addProfitPct()),
+                    intParam(ctx, "addInterval", base.addIntervalDays()),
+                    intParam(ctx, "addMax", base.addMax()),
+                    dblParam(ctx, "firstAddPct", base.firstAddPct()),
+                    dblParam(ctx, "stopLoss", base.stopLossPct()),
+                    dblParam(ctx, "trailing", base.trailingPct()),
+                    dblParam(ctx, "trailingExit", base.trailingExitPct()),
+                    dblParam(ctx, "fullExitBelow", base.trailingFullExitBelowPct()));
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
                     StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,

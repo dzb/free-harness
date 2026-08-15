@@ -42,6 +42,36 @@ public final class PortfolioManager {
          */
         public static final PyramidParams DEFAULT =
             new PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.20, 0.20, 0.10);
+
+        /**
+         * 按策略派生组合级风控参数 — 消除全局 DEFAULT 覆盖策略定义的问题。
+         *
+         * <p>策略定义（{@link StrategyParams.TradeParams}）里的出场意图此前被
+         * 组合级 DEFAULT 统一覆盖：GARP 声明 noHardStop=true + 无组合回撤出场，
+         * 却仍被 20% 回撤清仓 → 清仓后评分仍高立即重进 → 高频进出循环。
+         *
+         * <p>派生规则：
+         * <ul>
+         *   <li>硬止损：策略 noHardStop=true → 关闭（0）</li>
+         *   <li>回撤出场：阈值须高于策略级止盈（takeProfit）才能让策略止盈先触发</li>
+         *   <li>金字塔加仓：价值型放宽（浮盈 10% + 间隔 5 日），动量/GARP 保持灵敏</li>
+         * </ul>
+         */
+        public static PyramidParams forStrategy(StrategyParams.TradeParams trade) {
+            String id = trade.strategyId();
+            boolean value = "value".equals(id);
+            boolean garp = "garp".equals(id);
+            double addProfit = value ? 0.10 : 0.05;
+            int addInterval = value ? 5 : 1;
+            // 回撤阈值: 策略级止盈优先触发 (GARP takeProfit=30% → 回撤阈值 35%)
+            double trailing = garp
+                ? Math.max(0.20, trade.takeProfit() + 0.05)
+                : value ? 0.15 : 0.20;
+            // 硬止损: noHardStop=true → 禁用（传 1.0=-100%，0 会被解释为"亏损即止损"）
+            double stopLoss = trade.noHardStop() ? 1.0 : trade.stopLoss();
+            return new PyramidParams(1, addProfit, addInterval, 4, 0.001,
+                stopLoss, trailing, trailing, 0.10);
+        }
     }
 
     private double cash;

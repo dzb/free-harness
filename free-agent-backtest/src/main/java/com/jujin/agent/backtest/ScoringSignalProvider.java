@@ -211,12 +211,14 @@ public final class ScoringSignalProvider implements SignalProvider {
     /**
      * 周K趋势清仓 — 盈利持仓周K收盘跌破5周均线(周线趋势破坏)即全部清仓。
      * 用周K判断"趋势还在", 过滤日线噪音; 可替代纯价格回撤清仓。
+     *
+     * <p>仅对动量策略生效 — 动量依赖周线趋势确认; 价值/GRAP 为基本面/成长
+     * 回归, 周线噪音会造成微利反复进出(实测 GARP 85 次"周K破位→重进"循环)。
      */
     private List<Order> detectWeeklyTrendBreak(List<Order> existing, List<Position> holdings,
                                                 LocalDate asOf) {
         var orders = new ArrayList<Order>();
-        // 周K趋势确认对动量/GARP 有效(趋势跟涨型); 价值为基本面回归, 周线噪音只会造成微利反复进出
-        if (strategy.definition() == StrategyDef.VALUE) return orders;
+        if (strategy.definition() != StrategyDef.MOMENTUM) return orders;
         for (var pos : holdings) {
             if (pos.peakPrice() <= pos.avgCost()) continue; // 仅盈利持仓
             if (hasExitFor(existing, pos.code())) continue;
