@@ -34,12 +34,12 @@ public final class SectorDerivedService {
     private final StockInfoEnricher enricher;
     private final WatchlistStore watchlistStore;
     private final SectorCache sectorCache;
-    private final HttpGateway http;
+    private final com.jujin.agent.data.http.HttpRequester http;
     private final StockInfoIndex stockInfoIndex;
     private final KlineStore klineStore;
 
     public SectorDerivedService(StockInfoEnricher enricher, WatchlistStore watchlistStore,
-                                SectorCache sectorCache, HttpGateway http,
+                                SectorCache sectorCache, com.jujin.agent.data.http.HttpRequester http,
                                 StockInfoIndex stockInfoIndex, KlineStore klineStore) {
         this.enricher = enricher;
         this.watchlistStore = watchlistStore;

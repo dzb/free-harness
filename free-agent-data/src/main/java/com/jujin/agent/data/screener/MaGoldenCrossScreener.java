@@ -18,6 +18,9 @@ import java.util.Optional;
  */
 public final class MaGoldenCrossScreener implements StockScreener {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(MaGoldenCrossScreener.class);
+
     private final BaiduKLineClient baidu;
 
     public MaGoldenCrossScreener(BaiduKLineClient baidu) {
@@ -41,6 +44,10 @@ public final class MaGoldenCrossScreener implements StockScreener {
                 checkCross("MA10↑MA20", bars, b -> b.ma10(), b -> b.ma20(), q.code())
                     .ifPresent(results::add);
             } catch (IOException | InterruptedException ignored) {}
+            catch (RuntimeException e) {
+                // Baidu 解析畸形 HTML 抛 IllegalArgumentException（非受检）— 不能让它逃逸到 HTTP handler 造成 500
+                LOG.warn("MA golden cross screening failed for {}: {}", q.code(), e.getMessage());
+            }
         }
         return results;
     }

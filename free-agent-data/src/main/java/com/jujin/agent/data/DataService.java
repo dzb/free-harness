@@ -81,7 +81,7 @@ public final class DataService {
 
     /**
      * 获取富化后的 StockInfo（含行业和概念标签）。
-     * 触发 FuyaoClient API 调用（如缓存未命中）。结果持久化并缓存。
+     * 读取缓存/持久化数据；在线来源已废（Fuyao 404），未命中返回核心字段。
      */
     public StockInfo enrichStockInfo(StockIdentity stock) {
         var core = stockInfoIndex.getCore(stock);
@@ -143,6 +143,8 @@ public final class DataService {
     /** 从外部采集 K 线并持久化，返回新增条数。 */
     private int fetchAndStoreKLine(String code, Market market, KlineStore.Period period) {
         if (market == Market.CN && period == KlineStore.Period.DAILY) {
+            // 腾讯熔断开启 → 跳过（避免 acquire 空等冷却），返回 0 走存量陈旧数据
+            if (TencentKLineClient.isBlocked()) return 0;
             try {
                 // CN 日线唯一写入方：腾讯 qfq 全量分段直写（与 DataCollector 同源同口径），
                 // amount 由存量合并保留
@@ -154,7 +156,8 @@ public final class DataService {
                     for (var b : fetched) {
                         var old = amounts.get(b.date());
                         merged.add(old != null && old.signum() > 0
-                            ? new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(), old)
+                            ? new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(),
+                                old, b.adjust())
                             : b);
                     }
                     return klineStore.upsert(merged, code, market, period, KlineStore.ADJUST_QFQ);

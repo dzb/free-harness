@@ -32,36 +32,31 @@ DIAGNOSIS_DEBATE_ROUNDS=3        # bull/bear rounds
 DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 ```
 
-**Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.free-agent/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` (data-store) and `Config` (app) have been removed.
+**Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.free-agent/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` and `Config` (app) have been removed.
 
 **JDK 25+**
 
 ## Architecture Overview
 
-Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.1`), with the data layer split into 4 sub-modules:
+Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.8-SNAPSHOT`), data layer is a single unified module:
 
 | Module | Java LOC | Role |
 |---|---|---|
-| `free-agent-data-model` | 1,887 | POJO + SPI interfaces + utilities, **zero dependencies** |
-| `free-agent-data-store` | 1,793 | Storage layer, cache, collection services |
-| `free-agent-data-client` | 2,968 | HTTP clients + adapters |
-| `free-agent-data` (combined) | 5,385 | Orchestration, metrics, stock pickers, cross-layer coordination |
+| `free-agent-data` | 5,385 | Unified data layer (四合一: POJO/SPI + HTTP clients + storage + adapters + orchestration) |
 | `free-agent-strategy` | 2,875 | Quantitative scoring: BatchScoreEngine, FactorEngine, StrategyDef, recommendations |
 | `free-agent-analyst` | 7,486 | LLM diagnosis engine: AnalyseGraph, 8 analysts, debates, memory |
 | `free-agent-backtest` | 2,597 | Portfolio backtesting: engine, trading strategies, weight calibration |
 | `free-agent-app` (umbrella) | 6,535 | HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
 | `free-agent-cli` | 1,431 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
-**Dependency chain:** `model ←{store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
+**Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
 
 **Module wiring** (`AgentApp.main()`): `AppModule` + `DataModule` + `AnalysisModule` + `FlowModule` + `HttpModule`.
 
 ### Working in a sub-module
 
 ```bash
-mvn -pl free-agent-data-model compile     # POJO layer only
-mvn -pl free-agent-data-store compile     # storage layer
-mvn -pl free-agent-data compile           # combined data module
+mvn -pl free-agent-data compile           # data module alone
 mvn -pl free-agent-strategy test          # scoring tests only
 mvn -pl free-agent-app test               # full integration tests
 mvn install -DskipTests                      # build everything
@@ -98,7 +93,9 @@ backend/src/main/java/com/jujin/agent/
 
 ### Data Layer
 
-**Two patterns:** (a) legacy direct clients — own HTTP/TCP per class; (b) `SourceAdapter` SPI → `DataFeed` → `TopicNormalizer` dedup by credibility.
+**Unified HTTP facade:** all clients go through `com.jujin.agent.data.http.HttpRequester` → `AgentHttpClient` (single shared `HttpClient`, retry only on IOException, charset per-request, read-timeout on `HttpRequest`, rate-limiters invoked by clients). `MootdxClient` (native TCP) and `WebhookClient` (POST notify) are the only non-facade transports.
+
+**Two fetch patterns:** (a) direct clients; (b) `SourceAdapter` SPI → `DataFeed` → `TopicNormalizer` dedup by credibility.
 
 DataFeed features:
 - **Parallel collect**: runs ALL matching adapters concurrently, merges by credibility
@@ -109,27 +106,30 @@ DataFeed features:
 Key types: `DataCategory` (7), `DataTopic` (11), `DataItem` (credibility 1-10).
 
 **18 adapters** (fallback priority, registered in `DataModule`):
-`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `SignalDataAdapter` → `CninfoAnnouncementAdapter` → `InfowayFundamentalsAdapter` → `InfowayMarketSentimentAdapter` → `FuyaoDataAdapter`
+`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → (`TickFlowKLineAdapter` commented out — needs API key) → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `BaiduKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `ConceptBlocksAdapter` (东财概念板块, 替代已废 Fuyao) → `SignalDataAdapter` → `CninfoAnnouncementAdapter`
 
-Note: `XueqiuSentimentAdapter` removed (Xueqiu public API permanently closed, 404 on all endpoints).
+Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`FuyaoClient` (source 403/404), `Infoway*` (replaced by Sina/EastMoney).
 
-**Direct clients:** `TencentQuoteClient`, `MootdxClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `InfowayClient`, `FuyaoClient`.
+**Direct clients:** `TencentQuoteClient`, `TencentKLineClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `SinaFinancialClient`, `TickFlowClient`, `MootdxClient` (TCP).
+
+**Rate limiting (per-source, `ratelimit.*` configurable):** Tencent 500ms + jitter + circuit breaker (302/501 → 30s/120s/600s staged cooldown, `isBlocked()` lets callers skip), Baidu 500ms, Mootdx 500ms, EastMoney 1s. TencentQuoteClient also honors the Tencent breaker.
 
 **Persistence:**
-- **KLineStore**: binary, `~/.free-agent/market/kline/{M}/{code}.bin`, 56 bytes/record
+- **KLineStore**: H2 database (`~/.free-agent/store/h2/fundamentals.mv.db`), tables `kline_daily/weekly/monthly`, PK `(market, code, trade_date)`, `adjust` column (NONE/QFQ). CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`/`DataBackfillService`），熔断时对无 QFQ 基准代码回退 Baidu raw；周/月线 100% 由日线派生（含 US/HK）。**Query 携带 adjust 列，混口径会告警**；MERGE 幂等；`(market, trade_date)` 复合索引。
 - **Diagnosis history**: `diagnosis/history/{market}_{code}.jsonl` (per-stock, append-only)
 - **Diagnosis index**: `diagnosis/index/{market}_{style}.jsonl` (per-style, cross-stock queries)
 - **Memory/Reflection**: `diagnosis/memory/{code}_{style}.json`
 - **Checkpoint**: `diagnosis/checkpoint/{code}_{market}.json` (24h TTL auto-cleanup)
-- **JSONL caches**: `market/{news,fundamentals,fundflow,consensus,announcements}/{code}.jsonl`
-- **Sector snapshots**: `market/sectors/{source}_{type}.jsonl`
+- **JSONL caches**: `market/{news,fundflow,consensus,announcements}/{code}.jsonl` (serialized writes, atomic rewrite via tmp+rename, dedup append)
+- **Sector snapshots**: `market/sectors/{source}_{type}.jsonl` (date-keyed upsert, one line per date)
+- **Watchlist**: `store/watchlist/{market}.json` (atomic write)
 - All caches filterable by `asOfDate`. See `STORAGE.md`.
 
-**HTTP client note:** East Money `push2.*` subdomain is intermittently blocked by CDN. SignalDataClient, SectorCollector, and FundFlowClient each use their own `HttpClient` with 3× retry. For sector collection, `SectorDerivedService` uses the reliable Tencent quote API (`qt.gtimg.cn`) as a fallback to derive sector performance from component stock prices.
+**HTTP client note:** East Money `push2.*` subdomain is intermittently blocked by CDN — all EastMoney clients (FundFlowClient, FundamentalsClient, NewsClient, SignalDataClient) go through `EmRateLimiter` (1s). For sector collection, `SectorDerivedService` uses the reliable Tencent quote API (`qt.gtimg.cn`) as a fallback to derive sector performance from component stock prices.
 
 ### Stock Identity Model
 
-`StockIdentity(code, name, market)` → canonical pointer. `StockInfo` adds `Exchange`, `Board`, `area`, `industry`, `conceptTags`. `StockInfoIndex` (~6000 CN stocks, 5-phase search). `StockInfoEnricher` (lazy via FuyaoClient). `DataService` assembly point. `TickerNormalizer` canonizes codes across CN/US/HK. `GlobalQuote` (builder).
+`StockIdentity(code, name, market)` → canonical pointer. `StockInfo` adds `Exchange`, `Board`, `area`, `industry`, `conceptTags`. `StockInfoIndex` (~6000 CN stocks, 5-phase search). `StockInfoEnricher` (cache/persist layer; online source 已废, concepts 由东财 `ConceptBlocksAdapter` 提供). `DataService` assembly point. `TickerNormalizer` canonizes codes across CN/US/HK. `GlobalQuote` (builder).
 
 ### Diagnosis Engine
 
@@ -235,6 +235,6 @@ Infrastructure: `GET /healthz`.
 
 ## Supplemental Documentation
 
-`STORAGE.md` — full data model: directory layout, K-line binary format, cache JSONL formats, file lifecycle.
+`STORAGE.md` — full data model: directory layout, H2 kline schema, cache JSONL formats, file lifecycle.
 `docs/strategy-design.md` — strategy & backtest architecture: three strategies, factor system, calibration flow.
 `docs/configuration.md` — full config reference: every config key (LLM/diagnosis/HTTP/CLI), defaults, and how the app-as-provider resolution works.

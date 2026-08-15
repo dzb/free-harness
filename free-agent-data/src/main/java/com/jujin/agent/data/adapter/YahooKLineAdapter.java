@@ -39,8 +39,14 @@ public final class YahooKLineAdapter implements SourceAdapter {
         if (bars.isEmpty()) return List.of();
         // Persist daily K-line to local store
         if (klineStore != null) {
-            try { klineStore.upsert(bars, code, Market.HK); }
-            catch (Exception e) { LOG.warn("Failed to persist HK K-line for {}: {}", code, e.getMessage()); }
+            try {
+                klineStore.upsert(bars, code, Market.HK);
+                // 周/月线由日线推算（单一真源 = 日线）
+                com.jujin.agent.data.db.PeriodKlineDeriver.derive(klineStore, code, Market.HK,
+                    java.time.LocalDate.now().minusDays(
+                        com.jujin.agent.data.db.PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS),
+                    java.time.LocalDate.now());
+            } catch (Exception e) { LOG.warn("Failed to persist HK K-line for {}: {}", code, e.getMessage()); }
         }
         var content = DataUtils.formatKlineBars(bars, "日K线", "Yahoo Finance", bars.size());
         return List.of(new DataItem(DataCategory.MARKET, "kline", "yahoo", 6,

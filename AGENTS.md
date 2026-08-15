@@ -21,26 +21,23 @@ mvn -pl free-agent-app package -DskipTests && java -jar target/free-agent.jar
 mvn -pl free-agent-cli package -DskipTests
 java -jar free-agent-cli/target/free-agent-cli-*.jar diagnose 600519  # CLI diagnosis
 cd free-agent-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
-mvn -pl free-agent-data-model compile       # build a sub-module alone
+mvn -pl free-agent-data compile       # build the data module alone
 ```
 
 ## Architecture
 
 | Module | Role |
 |---|---|
-| `free-agent-data-model` | POJOs + SPI interfaces, **zero dependencies** |
-| `free-agent-data-store` | Storage layer, cache (kline binary, JSONL, checkpoint) |
-| `free-agent-data-client` | HTTP clients (Tencent, Sina, EastMoney, Yahoo, Mootdx + CN/HK/US) |
-| `free-agent-data` | DataFeed orchestration, market data aggregation, 18 adapters |
+| `free-agent-data` | Unified data layer (四合一: POJO/SPI + HTTP clients + storage + adapters + orchestration) |
 | `free-agent-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, StrategyDef) |
 | `free-agent-analyst` | LLM diagnosis engine: 7 role analysts, debates, DAG (39 nodes) |
 | `free-agent-backtest` | Portfolio backtesting, trading strategies, weight calibration |
 | `free-agent-app` | HTTP handlers + AgentApp.main() — umbrella module |
 | `free-agent-cli` | Picocli CLI, 34 subcommands, pure JDK HttpClient |
 
-**Dependency chain:** `model ←{store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app`
+**Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app`
 
-**Data layer:** 2 patterns — (a) legacy direct clients (own HTTP/TCP), (b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing. 18 adapters registered in `DataModule` (`TickFlowKLineAdapter` commented out, needs API key; `FuyaoDataAdapter` removed — source 404). CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`），**腾讯封禁时对无 QFQ 基准代码回退 Baidu raw/NONE**；周/月线 100% 由日线派生（单一真源 = 日线）。全部源限流：腾讯 400ms+熔断、Baidu 500ms、Mootdx 500ms、东财 1s，`ratelimit.*` 可配置。
+**Data layer:** 统一 HTTP 门面 = `com.jujin.agent.data.http.HttpRequester`（AgentHttpClient 实现；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。18 adapters registered in `DataModule`（`TickFlowKLineAdapter` commented out, needs API key; `FuyaoClient` removed — source 403/404, concepts 由东财 `ConceptBlocksAdapter` 接管）。CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`/`DataBackfillService`），**腾讯封禁时对无 QFQ 基准代码回退 Baidu raw/NONE**；周/月线 100% 由日线派生（单一真源 = 日线，含 US/HK）。全部源限流：腾讯 500ms+熔断、Baidu 500ms、Mootdx 500ms、东财 1s，`ratelimit.*` 可配置。
 
 **Diagnosis:** DAG from `stock-diagnosis.json` (39 nodes, mode-gated). 3 modes: light (21 nodes, no debate), medium (26, 2 debate rounds), full (39, 3 debate rounds + neutral debate + 2 risk rounds). 7 role analysts (`AnalystRegistry`) + `DebateBullBear` + `DebateNeutral` + `DebateRisk` + `CatalystHunter` + `Observer`.
 
@@ -50,7 +47,7 @@ mvn -pl free-agent-data-model compile       # build a sub-module alone
 
 - **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`, `b.contribute(Route.class).add(Route.get(...))`, `b.contribute(RuntimeHook.class).add(...)`. `@Inject` constructors, `.to(Xxx.class)` only (no lambdas).
 - **Logging:** SLF4F → JUL (java.util.logging). Config file at `free-agent-app/src/main/resources/logging.properties`. Root INFO; `com.jujin.freeway`=WARNING; `com.jujin.agent`=INFO. DEBUG ↔ FINE.
-- **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-agent-app` (`app/`, `profile/`), `free-agent-analyst`, `free-agent-backtest`, `free-agent-strategy`, `free-agent-data-client`, `free-agent-data-model`.
+- **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-agent-app` (`app/`, `profile/`), `free-agent-analyst`, `free-agent-backtest`, `free-agent-strategy`, `free-agent-data`.
 - **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags). `TickerNormalizer` canonizes CN/US/HK codes.
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.
 - **LLM clients:** `FastLlmClient` (analysts, 4K tokens), `DeepLlmClient` (plan, 8K), `ThinkingLlmClient` (PM final, 8K + reasoning). Configurable via `LLM_API_KEY` (fallback `DEEPSEEK_API_KEY`), `LLM_BASE_URL`, `LLM_FAST_MODEL`, `LLM_DEEP_MODEL`.
