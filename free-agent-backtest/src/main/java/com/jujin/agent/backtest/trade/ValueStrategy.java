@@ -55,8 +55,12 @@ public final class ValueStrategy implements TradingStrategy {
     private final Set<String> addedRight = new HashSet<>();
     /** 已执行"上涨50%减半"的代码（只减一次）。 */
     private final Set<String> halved = new HashSet<>();
+    /** 已执行"回撤20%错杀再减半"的代码（只减一次）。 */
+    private final Set<String> halvedTwice = new HashSet<>();
     /** 最近卖出价 — 重进需差价条件（卖出价跌20% 或 峰值跌30%），防止原价追回。 */
     private final Map<String, Double> exitPrice = new HashMap<>();
+    /** 清仓日期 — 快速买回（7日内收复清仓价+评分达标）判定。 */
+    private final Map<String, LocalDate> exitDate = new HashMap<>();
     /** 清仓时持仓峰值 — 峰值深回撤(≥30%)重建的基准。 */
     private final Map<String, Double> exitPeak = new HashMap<>();
     /** 重进最小差价: 现价 ≤ 卖出价 × (1−0.20)。 */
@@ -64,6 +68,12 @@ public final class ValueStrategy implements TradingStrategy {
 
     /** 峰值深回撤重建: 清仓后从持仓峰值下跌 ≥30% 视为超跌错杀，重新建仓。 */
     private static final double PEAK_CRASH_RATIO = 0.70;
+
+    /** 评分双确认: 峰值回撤20%时, valueScore ≥ 此值视为错杀(减半不清仓)。 */
+    private static final double PULLBACK_MISTAKE_SCORE = 50.0;
+
+    /** 快速买回: 清仓后此天数内(自然日)收复清仓价且评分达标 → 直接买回。 */
+    private static final int QUICK_REBUY_DAYS = 7;
 
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
                          SectorRSService sectorRSService) {
@@ -97,6 +107,7 @@ public final class ValueStrategy implements TradingStrategy {
         addedLeft.removeIf(c -> !heldCodes.contains(c));
         addedRight.removeIf(c -> !heldCodes.contains(c));
         halved.removeIf(c -> !heldCodes.contains(c));
+        halvedTwice.removeIf(c -> !heldCodes.contains(c));
         int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
 
         if (targetCount == 0) {
@@ -117,11 +128,34 @@ public final class ValueStrategy implements TradingStrategy {
                     continue;
                 }
 
-                // 记录卖出价与持仓峰值 — 供"差价重进"判定 (峰值 -30% 重建)
+                // 记录卖出价/持仓峰值/清仓日 — 供"差价重进"与"快速买回"判定
                 double px = snapshot.price(pos.code());
                 if (px > 0) {
                     exitPrice.put(pos.code(), px);
+                    exitDate.put(pos.code(), date);
                     if (pos.peakPrice() > 0) exitPeak.put(pos.code(), pos.peakPrice());
+                }
+
+                // 峰值回撤 20% 评分双确认 (组合级 20% 清仓已移交本层, 组合级仅 35% 兜底):
+                // valueScore ≥50 → 错杀(洗盘) → 再减半留底仓, 不清仓;
+                // valueScore <50 → 真跌 → 清仓;
+                // 评分缺失(不在选股池) → 不确认, 不清仓 (留给组合级 35% 兜底)
+                if (pos.peakPrice() > 0) {
+                    double dd = px > 0 ? px / pos.peakPrice() - 1 : 0;
+                    if (dd <= -0.20 && dd > -0.35 && score.isPresent()) {
+                        double vs = score.get().valueScore();
+                        if (vs >= PULLBACK_MISTAKE_SCORE && !halvedTwice.contains(pos.code())) {
+                            orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
+                                String.format("回撤20%%错杀 价值%.0f 再减半", vs)));
+                            halvedTwice.add(pos.code());
+                            continue;
+                        }
+                        if (vs < PULLBACK_MISTAKE_SCORE) {
+                            orders.add(new Order.Exit(pos.code(), ExitReason.TAKE_PROFIT,
+                                String.format("回撤清仓 价值%.0f<50 真跌", vs)));
+                            continue;
+                        }
+                    }
                 }
 
                 // 通用出场规则
@@ -203,15 +237,21 @@ public final class ValueStrategy implements TradingStrategy {
                         && s.valuationScore() >= OVERVALUATION_EXIT + 30) {
                     double price = snapshot.price(s.code());
                     if (price <= 0) continue;
-                    // 卖出过的股票重进需差价条件:
-                    // 现价 ≤ 卖出价×80% (卖出价跌20%差价) 或 ≤ 持仓峰值×70% (峰值跌30%超跌重建)
+                    // 卖出过的股票重进判定:
+                    // 1. 快速买回: 清仓后7日内收复清仓价且评分≥65 (承认误杀, 不坚持等差价)
+                    // 2. 差价条件: 现价 ≤ 卖出价×80% 或 ≤ 持仓峰值×70%
                     Double prevExit = exitPrice.get(s.code());
                     Double prevPeak = exitPeak.get(s.code());
+                    LocalDate prevExitDate = exitDate.get(s.code());
                     if (prevExit != null || prevPeak != null) {
+                        boolean quickRebuy = prevExit != null && prevExitDate != null
+                            && !prevExitDate.plusDays(QUICK_REBUY_DAYS).isBefore(date)
+                            && price >= prevExit
+                            && s.valueScore() >= tp.addScoreMin();
                         boolean discounted = prevExit != null && price <= prevExit * REENTRY_DISCOUNT;
                         boolean peakCrash = prevPeak != null && prevPeak > 0
                             && price <= prevPeak * PEAK_CRASH_RATIO;
-                        if (!discounted && !peakCrash) continue;
+                        if (!quickRebuy && !discounted && !peakCrash) continue;
                     }
                     String reason = monitoringEnabled
                         ? String.format("价值%.0f RS加速%.0f", s.valueScore(),
@@ -225,7 +265,8 @@ public final class ValueStrategy implements TradingStrategy {
                     double intendedCash = targetLots * price * 100;
                     orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price, reason,
                         (int)s.valueScore(), targetLots));
-                    exitPrice.remove(s.code()); exitPeak.remove(s.code()); // 已重进，差价约束解除
+                    exitPrice.remove(s.code()); exitPeak.remove(s.code());
+                    exitDate.remove(s.code()); // 已重进，差价约束解除
                     heldCodes.add(s.code());
                     slots--;
                 }
