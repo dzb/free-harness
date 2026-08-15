@@ -297,7 +297,9 @@ public final class SchedulerModule implements ModuleEx {
         var portfolio = new PortfolioManager(config.initialCapital(),
             StrategyParams.defaultsFor("momentum").trade().singleMaxPct() / 100.0,
             StrategyParams.defaultsFor("momentum").trade().cashBufferPct() / 100.0,
-            false);
+            false, null,
+            PortfolioManager.PyramidParams.forStrategy(
+                StrategyParams.defaultsFor("momentum").trade()));
         var result = engine.runPipelined(config, provider, marketData, portfolio, null);
         serializer.persist(result);
         var m = result.metrics();
