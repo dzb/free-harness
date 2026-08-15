@@ -1,7 +1,7 @@
 package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.HkKLineClient;
+import com.jujin.agent.data.client.HkKLineClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;

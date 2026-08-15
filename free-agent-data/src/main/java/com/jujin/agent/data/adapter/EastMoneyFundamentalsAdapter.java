@@ -1,6 +1,6 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.FundamentalsClient;
+import com.jujin.agent.data.client.FundamentalsClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.db.FinDataStore;

@@ -1,6 +1,6 @@
 package com.jujin.agent.analyst.analyst;
 
-import com.jujin.agent.analyst.DagNode;
+import com.jujin.agent.analyst.dag.DagNode;
 import com.jujin.freeway.flow.FlowContext;
 
 /** A single node in the diagnosis DAG. Reads from FlowContext, writes results back. */

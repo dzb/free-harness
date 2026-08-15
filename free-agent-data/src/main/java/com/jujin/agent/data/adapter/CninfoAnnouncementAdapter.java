@@ -1,6 +1,6 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.CninfoClient;
+import com.jujin.agent.data.client.CninfoClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.model.DataCategory;

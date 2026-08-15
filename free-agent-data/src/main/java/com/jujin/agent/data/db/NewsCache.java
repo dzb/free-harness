@@ -1,7 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.slf4j.Logger;

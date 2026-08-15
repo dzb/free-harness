@@ -1,6 +1,5 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.analyst.*;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -16,6 +15,13 @@ import java.util.concurrent.TimeUnit;
 
 import static com.jujin.agent.data.DataUtils.pathVar;
 import static com.jujin.agent.data.DataUtils.queryParam;
+import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.DiagnosisEvent;
+import com.jujin.agent.analyst.DiagnosisFreshness;
+import com.jujin.agent.analyst.DiagnosisResult;
+import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.data.DataUtils;
 
 /**
  * CN diagnosis routes.

@@ -1,7 +1,14 @@
 package com.jujin.agent.analyst;
 
-import com.jujin.agent.analyst.analyst.*;
 import java.util.*;
+import com.jujin.agent.analyst.InvestStyleProfile;
+import com.jujin.agent.analyst.analyst.AnalystFundamentals;
+import com.jujin.agent.analyst.analyst.AnalystHotMoney;
+import com.jujin.agent.analyst.analyst.AnalystLockup;
+import com.jujin.agent.analyst.analyst.AnalystMarket;
+import com.jujin.agent.analyst.analyst.AnalystNews;
+import com.jujin.agent.analyst.analyst.AnalystPolicy;
+import com.jujin.agent.analyst.analyst.AnalystSentiment;
 
 /**
  * Investment style profile — the agent's "soul".

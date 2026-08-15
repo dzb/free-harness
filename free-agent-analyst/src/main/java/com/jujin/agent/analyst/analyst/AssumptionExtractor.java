@@ -1,8 +1,8 @@
 package com.jujin.agent.analyst.analyst;
 
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.dag.KEY;
 import com.jujin.agent.analyst.LlmClient;
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.dag.NodeOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;

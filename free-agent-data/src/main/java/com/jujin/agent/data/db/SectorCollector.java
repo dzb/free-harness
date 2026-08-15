@@ -3,7 +3,7 @@ package com.jujin.agent.data.db;
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.SignalDataClient;
+import com.jujin.agent.data.client.SignalDataClient;
 import com.jujin.agent.data.db.SectorCache.SectorEntry;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonArray;

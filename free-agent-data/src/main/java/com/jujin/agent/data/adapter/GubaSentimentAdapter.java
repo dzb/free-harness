@@ -1,7 +1,7 @@
 package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;

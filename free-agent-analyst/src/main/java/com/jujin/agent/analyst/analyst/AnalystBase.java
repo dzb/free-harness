@@ -1,8 +1,8 @@
 package com.jujin.agent.analyst.analyst;
 
-import com.jujin.agent.analyst.KEY;
-import com.jujin.agent.analyst.NodeOutput;
-import com.jujin.agent.analyst.DiagnosisMemory;
+import com.jujin.agent.analyst.dag.KEY;
+import com.jujin.agent.analyst.dag.NodeOutput;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
@@ -14,6 +14,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.jujin.agent.analyst.analyst.Analyst;
 
 /**
  * Template-method base for analyst implementations.

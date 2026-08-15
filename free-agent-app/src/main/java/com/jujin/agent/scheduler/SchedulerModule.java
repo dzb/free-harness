@@ -1,7 +1,7 @@
 package com.jujin.agent.scheduler;
 
 import com.jujin.agent.analyst.AnalyseGraph;
-import com.jujin.agent.analyst.DiagnosisStoreV2;
+import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestConfig;
 import com.jujin.agent.backtest.BacktestSerializer;

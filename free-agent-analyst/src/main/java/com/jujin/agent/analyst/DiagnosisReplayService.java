@@ -1,11 +1,11 @@
 package com.jujin.agent.analyst;
 
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
-import com.jujin.agent.data.FundamentalsClient;
+import com.jujin.agent.data.client.FundamentalsClient;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
