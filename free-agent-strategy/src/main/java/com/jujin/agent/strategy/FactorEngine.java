@@ -1,6 +1,7 @@
 package com.jujin.agent.strategy;
 
 import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.indicator.VolumePriceClassifier;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.FundamentalsRefreshService;
@@ -91,7 +92,7 @@ public final class FactorEngine {
             double price = bars.get(bars.size() - 1).close().doubleValue();
             if (price > 0) {
                 if (bars.size() >= 20) {
-                    pricePos52w = VolumePriceClassifier.calcPricePos52w(bars);
+                    pricePos52w = com.jujin.agent.data.indicator.VolumePriceClassifier.calcPricePos52w(bars);
                 }
 
                 if (bars.size() >= 120) {
