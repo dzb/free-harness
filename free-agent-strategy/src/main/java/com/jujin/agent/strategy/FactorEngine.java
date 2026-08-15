@@ -51,6 +51,10 @@ public final class FactorEngine {
     private final SectorRSService sectorRSService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
 
+    /** 逆击检测器 — 无状态纯算法，实例字段复用。 */
+    private final com.jujin.agent.data.indicator.CounterStrikeDetector counterStrikeDetector =
+        new com.jujin.agent.data.indicator.CounterStrikeDetector();
+
     @Inject
     public FactorEngine(KlineStore klineStore,
                         FinDataStore finDataStore,
@@ -117,6 +121,23 @@ public final class FactorEngine {
                 if (bars.size() >= 60) {
                     f.put(Factor.ACCUMULATION, accumulationIntensity(bars, pricePos52w));
                 }
+                // 艾古逆击信号: 阻击/突击=正信号, 空头逆击(放量不涨)=负信号 (≥60根)
+                if (bars.size() >= 60) {
+                    var strikes = counterStrikeDetector.detect(bars);
+                    if (strikes.hasActiveSignal()) {
+                        var sig = strikes.latestSignal();
+                        if (sig.type() == com.jujin.agent.data.indicator.CounterStrikeDetector.StrikeType.BEARISH) {
+                            // 空头逆击: 多头陷阱 → 强度反向
+                            f.put(Factor.COUNTER_STRIKE, 100 - sig.confidence());
+                        } else {
+                            f.put(Factor.COUNTER_STRIKE, sig.confidence());
+                        }
+                        // 供应消耗: 突击型(放量突破HVN)最接近"缩量通过HVN空头已消耗"
+                        if (sig.type() == com.jujin.agent.data.indicator.CounterStrikeDetector.StrikeType.ASSAULTING) {
+                            f.put(Factor.SUPPLY_EXHAUST, sig.confidence());
+                        }
+                    }
+                }
                 // 路线图阶段: 250日结构分析（含缩量底预检查）
                 if (bars.size() >= 250) {
                     f.put(Factor.ROADMAP, roadmapStage(bars, pricePos52w));
@@ -165,11 +186,6 @@ public final class FactorEngine {
         if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.VOLUME)) {
             double confirmed = f.get(Factor.MOMENTUM) * (1 + (f.get(Factor.VOLUME) - 50) / 100);
             f.put(Factor.MOMENTUM_CONFIRMED, clamp(confirmed));
-        }
-        if (bars != null && bars.size() >= 120) {
-            double m20 = momentumRaw20(bars);
-            double m60 = momentumRaw60(bars);
-            f.put(Factor.MOMENTUM_ACCEL, clamp((m20 - m60 + 0.2) / 0.4 * 100));
         }
         // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
         if (bars != null && bars.size() >= 20) {
@@ -239,7 +255,7 @@ public final class FactorEngine {
         // 成长: 匹配同季 (mm-dd) 做 YoY
         if (insolvent) zeroOut(f, Factor.EPS_GROWTH, Factor.REV_GROWTH, Factor.STABILITY,
             Factor.REVENUE_SCALE, Factor.ASSET_SCALE,
-            Factor.TRUE_PROFIT, Factor.ROA, Factor.CASH_QUALITY,
+            Factor.TRUE_PROFIT, Factor.CASH_QUALITY,
             Factor.ACCUMULATION, Factor.ROADMAP);
         else {
             computeGrowth(sorted, f);
@@ -278,16 +294,6 @@ public final class FactorEngine {
             // 每股经营现金流
             Double ocfs = dbl(o, "opCashFlowPerShare");
 
-            // ROA = netProfit / totalAssets
-            if (ta != null && ta > 0 && netProfit != null && netProfit > 0) {
-                double roa = netProfit / ta * 100; // %
-                f.put(Factor.ROA, pctIntensity(roa, 20));
-            }
-            // Asset turnover = revenue / totalAssets
-            if (ta != null && ta > 0 && revenue != null && revenue > 0) {
-                double turnover = revenue / ta;
-                f.put(Factor.ASSET_TURNOVER, clamp(turnover / 3.0 * 100));
-            }
             // Equity multiplier = totalAssets / totalEquity  (higher = more leverage)
             if (ta != null && ta > 0 && te != null && te > 0) {
                 double em = ta / te;

@@ -52,15 +52,12 @@ public enum Factor {
 
     // ── 深度质量 (12字段补全后新增) ──
     CASH_QUALITY,    // 现金质量 opCFps/eps 强度: 越高利润现金含量越高
-    ASSET_TURNOVER,  // 资产周转率 revenue/totalAssets 强度: 越高运营越高效
     EQUITY_MULTIPLIER,// 权益乘数 totalAssets/totalEquity 强度: 越高杠杆越大
-    ROA,             // 总资产收益率 netProfit/totalAssets 强度: 越高越好(不被杠杆扭曲)
     TRUE_PROFIT,     // 真实盈利: min(CASH_QUALITY, ROE) 强度: 两高才算高
     SECTOR_EARNINGS, // 行业盈利增速: 个股revenueYoy作代理 强度: 越高行业越景俏
 
     // ── 动量增强 (momentum +) ──
     MOMENTUM_CONFIRMED,// 量价确认动量: MOMENTUM × (1 + (VOLUME-50)/100) 强度: 越高趋势越可靠
-    MOMENTUM_ACCEL,    // 动量加速度: 20日动量−60日动量 强度: 越高趋势越加速
     MOMENTUM_LEADERSHIP,// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
 
     // ── 艾古逆击信号 (momentum ++, garp +) ──
