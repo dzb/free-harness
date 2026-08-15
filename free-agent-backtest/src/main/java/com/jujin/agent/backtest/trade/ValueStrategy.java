@@ -18,16 +18,22 @@ import java.util.*;
  * <p><b>逆向</b>：不入场即不追高，入场估值门槛 55 分（便宜才买），
  * 首仓 = 单票上限 × 首仓比例（默认 20%×50% = 一成净值）。
  *
- * <p><b>加仓两触发放置</b>（越跌越买 + 翻转确认）：
+ * <p><b>加仓两触发放置</b>（越跌越买 + 翻转确认），前提是<b>公司无恶化</b>
+ * （fundamentalScore ≥ scoreFloor，与退出语义对称）：
  * <ol>
- *   <li><b>左侧</b>：从建仓位置下跌 ≥ {@code addDrawdown}（默认 30%）—
+ *   <li><b>左侧</b>：从建仓位置下跌 ≥ {@code addDrawdown}（默认 20%）—
  *       经营无碍只因情绪错杀，越跌越买</li>
  *   <li><b>右侧</b>：从持仓期最低价反弹 ≥ {@value #REVERSAL_BOUNCE}（10%）—
  *       趋势翻转确认后加仓</li>
  * </ol>
  * 两档各自最多加一次，且需 valueScore ≥ {@code addScoreMin}(65) 确认价值仍在。
  *
- * <p>出场：信号破位 / 估值回归完成(50%止盈) / 估值过高 / 基本面恶化 / 价值陷阱。
+ * <p>出场与仓位管理：
+ * <ul>
+ *   <li>上涨 ≥ {@code takeProfit}(50%) → <b>仓位减半</b>（不追高落袋一半，剩余持有）</li>
+ *   <li>从峰值回撤 ≥20% → 清仓（组合级，{@code PortfolioManager.PyramidParams}）</li>
+ *   <li>信号破位 / 估值过高 / 基本面恶化 / 价值陷阱 → 退出</li>
+ * </ul>
  */
 public final class ValueStrategy implements TradingStrategy {
 
@@ -43,10 +49,12 @@ public final class ValueStrategy implements TradingStrategy {
 
     /** 持仓期最低价跟踪（翻转确认用，随每日价格更新）。 */
     private final Map<String, Double> lowSinceEntry = new HashMap<>();
-    /** 左侧档（浮亏 ≥30%）已加仓的代码。 */
+    /** 左侧档（浮亏 ≥20%）已加仓的代码。 */
     private final Set<String> addedLeft = new HashSet<>();
     /** 右侧档（翻转确认）已加仓的代码。 */
     private final Set<String> addedRight = new HashSet<>();
+    /** 已执行"上涨50%减半"的代码（只减一次）。 */
+    private final Set<String> halved = new HashSet<>();
 
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
                          SectorRSService sectorRSService) {
@@ -56,9 +64,6 @@ public final class ValueStrategy implements TradingStrategy {
         this.monitoringEnabled = sectorRSService != null;
         var rules = new ArrayList<ExitRule>();
         rules.add(new ExitRule.SignalReversal(tp.scoreFloor(), StockScore::valueScore));
-        if (tp.takeProfit() > 0) {
-            rules.add(new ExitRule.TakeProfit(tp.takeProfit())); // 估值回归完成落袋
-        }
         this.exitRules = List.copyOf(rules);
     }
 
@@ -78,10 +83,11 @@ public final class ValueStrategy implements TradingStrategy {
                                  List<StockScore> todayRanked) {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
-        // 清理已退出持仓的跟踪状态（持仓期低点/加仓标记）
+        // 清理已退出持仓的跟踪状态（持仓期低点/加仓标记/减半标记）
         lowSinceEntry.keySet().removeIf(c -> !heldCodes.contains(c));
         addedLeft.removeIf(c -> !heldCodes.contains(c));
         addedRight.removeIf(c -> !heldCodes.contains(c));
+        halved.removeIf(c -> !heldCodes.contains(c));
         int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
 
         if (targetCount == 0) {
@@ -92,6 +98,15 @@ public final class ValueStrategy implements TradingStrategy {
             // 出场：ExitRule 列表 + 价值特有逻辑
             for (Position pos : holdings) {
                 var score = findScore(pos.code(), todayRanked);
+
+                // 上涨 ≥50% 仓位减半（不追高落袋一半，剩余持有等估值回归）
+                if (!halved.contains(pos.code())
+                        && tp.takeProfit() > 0 && pos.returnPct() >= tp.takeProfit()) {
+                    orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
+                        String.format("上涨%.0f%%减半", pos.returnPct() * 100)));
+                    halved.add(pos.code());
+                    continue;
+                }
 
                 // 通用出场规则
                 boolean ruleExited = false;
@@ -125,10 +140,10 @@ public final class ValueStrategy implements TradingStrategy {
 
             var exited = exitedCodes(orders);
 
-            // 加仓两触发放置 — 与逆向+价值语义一致:
-            // 左侧: 从建仓位置下跌 ≥30% (经营无碍只因错杀, 越跌越买)
+            // 加仓两触发放置 — 与逆向+价值语义一致, 前提是公司无恶化:
+            // 左侧: 从建仓位置下跌 ≥20% (经营无碍只因错杀, 越跌越买)
             // 右侧: 从持仓期最低价反弹 ≥10% (趋势翻转确认后加仓)
-            // 两档各自最多加一次, 需 valueScore ≥ addScoreMin 确认价值仍在
+            // 两档各自最多加一次; 需 valueScore ≥ addScoreMin 且 fundamentalScore ≥ scoreFloor (无恶化)
             if (tp.addDrawdown() < 0) {
                 double nav = nav(holdings, availableCash);
                 for (Position pos : holdings) {
@@ -139,13 +154,16 @@ public final class ValueStrategy implements TradingStrategy {
                     lowSinceEntry.merge(pos.code(), price, Math::min);
                     double dd = pos.returnPct();
                     double low = lowSinceEntry.getOrDefault(pos.code(), price);
-                    boolean leftSide = dd <= tp.addDrawdown();                       // 左侧: 建仓位跌 ≥30%
+                    boolean leftSide = dd <= tp.addDrawdown();                       // 左侧: 建仓位跌 ≥20%
                     boolean rightSide = price >= low * (1 + REVERSAL_BOUNCE);        // 右侧: 低点反弹 ≥10%
                     if ((!leftSide && !rightSide)
                         || (leftSide && addedLeft.contains(pos.code()))
                         || (rightSide && addedRight.contains(pos.code()))) continue;
                     var score = findScore(pos.code(), todayRanked);
-                    if (score.isEmpty() || score.get().valueScore() < tp.addScoreMin()) continue;
+                    // 公司无恶化 + 价值仍在: 基本面分未破位且价值分达标
+                    if (score.isEmpty()
+                        || score.get().valueScore() < tp.addScoreMin()
+                        || score.get().fundamentalScore() < tp.scoreFloor()) continue;
                     // 补仓量 = 单票目标上限 × addRatio (默认 20%×50%=10%净值/档)
                     int lots = (int) Math.max(1,
                         Math.floor(nav * (tp.singleMaxPct() / 100.0) * tp.addRatio() / price / 100));

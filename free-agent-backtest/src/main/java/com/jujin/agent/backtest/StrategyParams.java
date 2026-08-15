@@ -155,7 +155,7 @@ public record StrategyParams(
         public static TradeParams value() {
             return new TradeParams("value", 10, 5, 20, 15, 0.5, 0.5, 20, false, false,
                 true, 0, 0.50, 0, 0, 40,
-                -0.30, 65, 0.5, 55, 40, 0,
+                -0.20, 65, 0.5, 55, 40, 0,
                 0, 0, 30, 15,
                 0, 0, 0, 0, 0);
         }
