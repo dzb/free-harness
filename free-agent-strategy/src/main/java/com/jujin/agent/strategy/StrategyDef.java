@@ -156,8 +156,6 @@ public enum StrategyDef {
         w.put(Factor.CASH_QUALITY, 0.05);
         w.put(Factor.EQUITY_MULTIPLIER, -0.10); // 高杠杆=线性惩罚
         w.put(Factor.SECTOR_EARNINGS, 0.03);
-        w.put(Factor.ROA, 0.0);
-        w.put(Factor.ASSET_TURNOVER, 0.0);
         return w;
     }
 
@@ -177,7 +175,6 @@ public enum StrategyDef {
         w.put(Factor.GROSS_MARGIN, 0.02);
         // 动量增强
         w.put(Factor.MOMENTUM_CONFIRMED, 0.08);  // 量价确认
-        w.put(Factor.MOMENTUM_ACCEL, 0.0);
         w.put(Factor.MOMENTUM_LEADERSHIP, 0.0);
         w.put(Factor.SECTOR_EARNINGS, 0.10);     // 站在光里: 行业景气
         // 艾古逆击信号: 逆击确认趋势延续, 供应消耗验证上涨基础
@@ -233,8 +230,6 @@ public enum StrategyDef {
         w.put(Factor.CASH_QUALITY, 0.03);
         w.put(Factor.EQUITY_MULTIPLIER, -0.05);
         w.put(Factor.SECTOR_EARNINGS, 0.08);
-        w.put(Factor.ROA, 0.0);
-        w.put(Factor.ASSET_TURNOVER, 0.0);
         return w;
     }
 
