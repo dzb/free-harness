@@ -59,10 +59,10 @@ public final class ValueStrategy implements TradingStrategy {
     private final Set<String> halvedTwice = new HashSet<>();
     /** 已执行"回撤15%评分恶化减半"的代码（只减一次）。 */
     private final Set<String> halved15 = new HashSet<>();
+    /** 已执行"估值过高减半"的代码（只减一次）。 */
+    private final Set<String> halvedOval = new HashSet<>();
     /** 最近卖出价 — 重进需差价条件（卖出价跌20% 或 峰值跌30%），防止原价追回。 */
     private final Map<String, Double> exitPrice = new HashMap<>();
-    /** 清仓日期 — 快速买回（7日内收复清仓价+评分达标）判定。 */
-    private final Map<String, LocalDate> exitDate = new HashMap<>();
     /** 清仓时持仓峰值 — 峰值深回撤(≥30%)重建的基准。 */
     private final Map<String, Double> exitPeak = new HashMap<>();
     /** 重进最小差价: 现价 ≤ 卖出价 × (1−0.20)。 */
@@ -77,8 +77,6 @@ public final class ValueStrategy implements TradingStrategy {
     /** 回撤15%评分门控: valueScore ≥ 此值视为洗盘(不减半, 满仓吃涨幅)。 */
     private static final double WASHOUT_SCORE = 60.0;
 
-    /** 快速买回: 清仓后此天数内(自然日)收复清仓价且评分达标 → 直接买回。 */
-    private static final int QUICK_REBUY_DAYS = 7;
 
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
                          SectorRSService sectorRSService) {
@@ -114,6 +112,7 @@ public final class ValueStrategy implements TradingStrategy {
         halved.removeIf(c -> !heldCodes.contains(c));
         halvedTwice.removeIf(c -> !heldCodes.contains(c));
         halved15.removeIf(c -> !heldCodes.contains(c));
+        halvedOval.removeIf(c -> !heldCodes.contains(c));
         int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
 
         if (targetCount == 0) {
@@ -134,11 +133,10 @@ public final class ValueStrategy implements TradingStrategy {
                     continue;
                 }
 
-                // 记录卖出价/持仓峰值/清仓日 — 供"差价重进"与"快速买回"判定
+                // 记录卖出价/持仓峰值 — 供"低吸差价重进"判定
                 double px = snapshot.price(pos.code());
                 if (px > 0) {
                     exitPrice.put(pos.code(), px);
-                    exitDate.put(pos.code(), date);
                     if (pos.peakPrice() > 0) exitPeak.put(pos.code(), pos.peakPrice());
                 }
 
@@ -191,10 +189,19 @@ public final class ValueStrategy implements TradingStrategy {
                 if (ruleExited) continue;
                 if (score.isEmpty()) continue;
 
-                // 估值过高
-                if (score.get().valuationScore() < OVERVALUATION_EXIT) {
+                // 估值过高: 估值回归完成是主升浪中段 —
+                // <25 → 减半落袋一次(保留一半吃估值泡沫段涨幅, 与收益50%减半一致);
+                // <10 → 极度泡沫, 清仓
+                if (score.get().valuationScore() < 10) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                        "估值过高: " + Math.round(score.get().valuationScore())));
+                        "估值极度泡沫: " + Math.round(score.get().valuationScore())));
+                    continue;
+                }
+                if (score.get().valuationScore() < OVERVALUATION_EXIT
+                        && !halvedOval.contains(pos.code())) {
+                    orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
+                        String.format("估值过高%.0f减半", score.get().valuationScore())));
+                    halvedOval.add(pos.code());
                     continue;
                 }
 
@@ -206,9 +213,12 @@ public final class ValueStrategy implements TradingStrategy {
                 } else if (fs < 25) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                         String.format("基本面崩溃 %.0f", fs)));
-                } else if (pos.returnPct() < -0.20 && pos.holdingDays(date) > 90) {
+                } else if (pos.returnPct() < -0.25
+                        && (pos.holdingDays(date) > 150 || fs < 30)) {
+                    // 价值陷阱双确认: 亏损>25% 且 (持有超150天 或 基本面分<30) — 避免90天误杀慢回归错杀股
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                        String.format("价值陷阱 亏损%.0f%% %d天", pos.returnPct()*100, pos.holdingDays(date))));
+                        String.format("价值陷阱 亏损%.0f%% %d天 基本%.0f",
+                            pos.returnPct()*100, pos.holdingDays(date), fs)));
                 }
             }
 
@@ -261,21 +271,15 @@ public final class ValueStrategy implements TradingStrategy {
                         && s.valuationScore() >= OVERVALUATION_EXIT + 30) {
                     double price = snapshot.price(s.code());
                     if (price <= 0) continue;
-                    // 卖出过的股票重进判定:
-                    // 1. 快速买回: 清仓后7日内收复清仓价且评分≥65 (承认误杀, 不坚持等差价)
-                    // 2. 差价条件: 现价 ≤ 卖出价×80% 或 ≤ 持仓峰值×70%
+                    // 卖出过的股票重进判定 — 仅低吸差价条件 (不追高):
+                    // 现价 ≤ 卖出价×80% 或 ≤ 持仓峰值×70%
                     Double prevExit = exitPrice.get(s.code());
                     Double prevPeak = exitPeak.get(s.code());
-                    LocalDate prevExitDate = exitDate.get(s.code());
                     if (prevExit != null || prevPeak != null) {
-                        boolean quickRebuy = prevExit != null && prevExitDate != null
-                            && !prevExitDate.plusDays(QUICK_REBUY_DAYS).isBefore(date)
-                            && price >= prevExit
-                            && s.valueScore() >= tp.addScoreMin();
                         boolean discounted = prevExit != null && price <= prevExit * REENTRY_DISCOUNT;
                         boolean peakCrash = prevPeak != null && prevPeak > 0
                             && price <= prevPeak * PEAK_CRASH_RATIO;
-                        if (!quickRebuy && !discounted && !peakCrash) continue;
+                        if (!discounted && !peakCrash) continue;
                     }
                     String reason = monitoringEnabled
                         ? String.format("价值%.0f RS加速%.0f", s.valueScore(),
@@ -289,8 +293,7 @@ public final class ValueStrategy implements TradingStrategy {
                     double intendedCash = targetLots * price * 100;
                     orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price, reason,
                         (int)s.valueScore(), targetLots));
-                    exitPrice.remove(s.code()); exitPeak.remove(s.code());
-                    exitDate.remove(s.code()); // 已重进，差价约束解除
+                    exitPrice.remove(s.code()); exitPeak.remove(s.code()); // 已重进，差价约束解除
                     heldCodes.add(s.code());
                     slots--;
                 }
