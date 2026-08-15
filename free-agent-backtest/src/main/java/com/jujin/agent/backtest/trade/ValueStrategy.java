@@ -55,6 +55,15 @@ public final class ValueStrategy implements TradingStrategy {
     private final Set<String> addedRight = new HashSet<>();
     /** 已执行"上涨50%减半"的代码（只减一次）。 */
     private final Set<String> halved = new HashSet<>();
+    /** 最近卖出价 — 重进需差价条件（卖出价跌20% 或 峰值跌30%），防止原价追回。 */
+    private final Map<String, Double> exitPrice = new HashMap<>();
+    /** 清仓时持仓峰值 — 峰值深回撤(≥30%)重建的基准。 */
+    private final Map<String, Double> exitPeak = new HashMap<>();
+    /** 重进最小差价: 现价 ≤ 卖出价 × (1−0.20)。 */
+    private static final double REENTRY_DISCOUNT = 0.80;
+
+    /** 峰值深回撤重建: 清仓后从持仓峰值下跌 ≥30% 视为超跌错杀，重新建仓。 */
+    private static final double PEAK_CRASH_RATIO = 0.70;
 
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy,
                          SectorRSService sectorRSService) {
@@ -108,6 +117,13 @@ public final class ValueStrategy implements TradingStrategy {
                     continue;
                 }
 
+                // 记录卖出价与持仓峰值 — 供"差价重进"判定 (峰值 -30% 重建)
+                double px = snapshot.price(pos.code());
+                if (px > 0) {
+                    exitPrice.put(pos.code(), px);
+                    if (pos.peakPrice() > 0) exitPeak.put(pos.code(), pos.peakPrice());
+                }
+
                 // 通用出场规则
                 boolean ruleExited = false;
                 for (var rule : exitRules) {
@@ -154,7 +170,8 @@ public final class ValueStrategy implements TradingStrategy {
                     lowSinceEntry.merge(pos.code(), price, Math::min);
                     double dd = pos.returnPct();
                     double low = lowSinceEntry.getOrDefault(pos.code(), price);
-                    boolean leftSide = dd <= tp.addDrawdown();                       // 左侧: 建仓位跌 ≥20%
+                    // 左侧触发: 建仓位置跌 ≥20% (经营无碍只因错杀, 越跌越买)
+                    boolean leftSide = dd <= tp.addDrawdown();
                     boolean rightSide = price >= low * (1 + REVERSAL_BOUNCE);        // 右侧: 低点反弹 ≥10%
                     if ((!leftSide && !rightSide)
                         || (leftSide && addedLeft.contains(pos.code()))
@@ -168,7 +185,7 @@ public final class ValueStrategy implements TradingStrategy {
                     int lots = (int) Math.max(1,
                         Math.floor(nav * (tp.singleMaxPct() / 100.0) * tp.addRatio() / price / 100));
                     String trigger = leftSide
-                        ? String.format("左侧加仓 建仓位跌%.0f%%", dd * 100)
+                        ? String.format("左侧加仓 建仓位跌%.0f%%%s", dd * 100, pos.peakPrice() > 0 && price <= pos.peakPrice() * PEAK_CRASH_RATIO && dd > tp.addDrawdown() ? " 峰值-30%重建" : "")
                         : String.format("右侧翻转加仓 低点反弹%.0f%%", (price / low - 1) * 100);
                     orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, 0, trigger, lots));
                     if (leftSide) addedLeft.add(pos.code()); else addedRight.add(pos.code());
@@ -180,11 +197,22 @@ public final class ValueStrategy implements TradingStrategy {
             int slots = maxHold - (int) holdings.stream().filter(p -> !exited.contains(p.code())).count();
             for (StockScore s : todayRanked) {
                 if (slots <= 0) break;
-                if (heldCodes.contains(s.code()) || exited.contains(s.code())) continue;
+                // 已持有不重复买
+                if (heldCodes.contains(s.code())) continue;
                 if (s.valueScore() >= tp.entryValueMin() && s.fundamentalScore() >= tp.entryFundMin()
                         && s.valuationScore() >= OVERVALUATION_EXIT + 30) {
                     double price = snapshot.price(s.code());
                     if (price <= 0) continue;
+                    // 卖出过的股票重进需差价条件:
+                    // 现价 ≤ 卖出价×80% (卖出价跌20%差价) 或 ≤ 持仓峰值×70% (峰值跌30%超跌重建)
+                    Double prevExit = exitPrice.get(s.code());
+                    Double prevPeak = exitPeak.get(s.code());
+                    if (prevExit != null || prevPeak != null) {
+                        boolean discounted = prevExit != null && price <= prevExit * REENTRY_DISCOUNT;
+                        boolean peakCrash = prevPeak != null && prevPeak > 0
+                            && price <= prevPeak * PEAK_CRASH_RATIO;
+                        if (!discounted && !peakCrash) continue;
+                    }
                     String reason = monitoringEnabled
                         ? String.format("价值%.0f RS加速%.0f", s.valueScore(),
                             sectorRSService.getStockRSAccel(s.code(), date))
@@ -197,6 +225,7 @@ public final class ValueStrategy implements TradingStrategy {
                     double intendedCash = targetLots * price * 100;
                     orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price, reason,
                         (int)s.valueScore(), targetLots));
+                    exitPrice.remove(s.code()); exitPeak.remove(s.code()); // 已重进，差价约束解除
                     heldCodes.add(s.code());
                     slots--;
                 }

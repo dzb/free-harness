@@ -91,7 +91,7 @@ class PortfolioManagerTest {
     @Test void testPyramidStopLossAt20Percent() {
         var pm = new PortfolioManager(CAPITAL);
         var config = BacktestConfig.standard(T0, T0.plusDays(10));
-        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80, 50)),
             dummySnapshot(T0, "000001", 10.0), config);
         var down = dummySnapshot(T0.plusDays(1), "000001", 7.9);
         pm.revalue(down);
@@ -105,9 +105,9 @@ class PortfolioManagerTest {
     @Test void testTrailingStopSellsOn15PercentPullback() {
         // addMax=0: 关闭盈利加仓, 只验证移动止盈路径
         var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
-            new PortfolioManager.PyramidParams(1, 0.08, 3, 0, 0.10, 0.20, 0.15, 0.25, 0.10));
+            new PortfolioManager.PyramidParams(1, 0.08, 3, 0, 0.10, 0.20, 0.15, 0.20, 0.10));
         var config = BacktestConfig.standard(T0, T0.plusDays(10));
-        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80, 50)),
             dummySnapshot(T0, "000001", 10.0), config);
 
         // 涨到 12 → 峰值 12, 不触发止盈
@@ -116,11 +116,19 @@ class PortfolioManagerTest {
         pm.apply(pm.generateRiskOrders(up, up.date()), up, config, Map.of("000001", 12.0));
         assertEquals(1, pm.positionCount(), "创新高不应卖出");
 
-        // 回撤 15% (12 → 10.2) → 全部止盈
+        // 回撤 15% (12 → 10.2) → 减半一次(新语义: 15%减半, 20%才清仓)
         var down = dummySnapshot(T0.plusDays(3), "000001", 10.2);
         pm.revalue(down);
         pm.apply(pm.generateRiskOrders(down, down.date()), down, config, Map.of("000001", 10.2));
-        assertEquals(0, pm.positionCount(), "盈利回撤 15% 应全部卖出");
+        assertEquals(1, pm.positionCount(), "盈利回撤 15% 应减半持有而非清仓");
+        assertTrue(pm.executedToday().stream().anyMatch(o ->
+            o instanceof Order.Adjust && ((Order.Adjust) o).type() == AdjustType.REDUCE));
+
+        // 继续回撤到 20% (12 → 9.6) → 清仓
+        var deeper = dummySnapshot(T0.plusDays(4), "000001", 9.6);
+        pm.revalue(deeper);
+        pm.apply(pm.generateRiskOrders(deeper, deeper.date()), deeper, config, Map.of("000001", 9.6));
+        assertEquals(0, pm.positionCount(), "盈利回撤 20% 应清仓");
         assertTrue(pm.executedToday().stream().anyMatch(o ->
             o instanceof Order.Exit && ((Order.Exit) o).reason() == ExitReason.TAKE_PROFIT));
     }
@@ -129,7 +137,7 @@ class PortfolioManagerTest {
         var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
             new PortfolioManager.PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.15, 0.25, 0.10));
         var config = BacktestConfig.standard(T0, T0.plusDays(10));
-        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80, 50)),
             dummySnapshot(T0, "000001", 10.0), config);
         var up = dummySnapshot(T0.plusDays(2), "000001", 12.0);
         pm.revalue(up);

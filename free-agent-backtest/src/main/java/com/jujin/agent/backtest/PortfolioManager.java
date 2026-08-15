@@ -65,15 +65,18 @@ public final class PortfolioManager {
             // 动量/GARP 保持浮盈金字塔(5%)
             double addProfit = value ? 1.0 : 0.05;
             int addInterval = value ? 5 : 1;
-            // 回撤阈值: 策略级止盈优先触发 (GARP takeProfit=30% → 回撤阈值 35%);
-            // VALUE 从峰值回撤 20% 清仓 (用户定义)
+            // 回撤出场: 策略级止盈优先触发 (GARP takeProfit=30% → 回撤阈值 35%);
+            // VALUE 仓位阶梯: 峰值回撤15%减半 / 20%清仓 (用户定义)
             double trailing = garp
                 ? Math.max(0.20, trade.takeProfit() + 0.05)
-                : value ? 0.20 : 0.20;
+                : value ? 0.15 : 0.20;
+            double trailingExit = value ? 0.20 : trailing;
             // 硬止损: noHardStop=true → 禁用（传 1.0=-100%，0 会被解释为"亏损即止损"）
             double stopLoss = trade.noHardStop() ? 1.0 : trade.stopLoss();
+            // VALUE: 峰值回撤15%恒减半(不因轻仓直接清仓), 20%才清仓 — fullExitBelow=0 使 heavy 判定恒真
+            double fullExitBelow = value ? 0.0 : 0.10;
             return new PyramidParams(1, addProfit, addInterval, 4, 0.001,
-                stopLoss, trailing, trailing, 0.10);
+                stopLoss, trailing, trailingExit, fullExitBelow);
         }
     }
 
@@ -86,6 +89,8 @@ public final class PortfolioManager {
     private final LinkedHashMap<String, Position> holdings = new LinkedHashMap<>();
     private final Map<String, LocalDate> lastAddDate = new HashMap<>();
     private final Map<String, Integer> lastAddLots = new HashMap<>();
+    /** 已执行"回撤减半"的持仓 — 每只只减半一次。 */
+    private final Set<String> reducedHalf = new HashSet<>();
     private final List<Order> todayOrders = new ArrayList<>();
     private double todayFees;
 
@@ -231,13 +236,11 @@ public final class PortfolioManager {
                 orders.add(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
                     String.format("回撤清仓 %.0f%%", dd * 100)));
             } else if (pos.peakPrice() > pos.avgCost() && dd <= -pyramid.trailingPct()) {
-                boolean heavy = pos.marketValue() > nav() * pyramid.trailingFullExitBelowPct();
-                if (heavy) {
+                // 峰值回撤 15%: 每只只减半一次(防止反复减半蚕食仓位); 已减半则持有等 -20% 清仓
+                if (!reducedHalf.contains(pos.code())) {
                     orders.add(new Adjust(pos.code(), AdjustType.REDUCE, 0.5,
                         String.format("回撤减半 %.0f%%", dd * 100)));
-                } else {
-                    orders.add(new Exit(pos.code(), ExitReason.TAKE_PROFIT,
-                        String.format("回撤止盈 %.0f%%", dd * 100)));
+                    reducedHalf.add(pos.code());
                 }
             }
         }
