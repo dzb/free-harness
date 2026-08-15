@@ -12,3 +12,5 @@ free-agent-frontend/dist/
 free-agent-frontend/node_modules/
 free-agent-frontend/.vite/
 free-agent-cli/dependency-reduced-pom.xml
+.reasonix/
+reasonix.toml

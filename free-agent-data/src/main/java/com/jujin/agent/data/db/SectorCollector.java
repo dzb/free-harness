@@ -33,12 +33,15 @@ public final class SectorCollector {
     private final SectorCache cache;
     private final DataFeed dataFeed;
     private final SignalDataClient signalClient;
+    private final com.jujin.agent.data.http.HttpRequester httpRequester;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public SectorCollector(SectorCache cache, DataFeed dataFeed, SignalDataClient signalClient) {
+    public SectorCollector(SectorCache cache, DataFeed dataFeed, SignalDataClient signalClient,
+                           com.jujin.agent.data.http.HttpRequester httpRequester) {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.signalClient = Objects.requireNonNull(signalClient, "signalClient");
+        this.httpRequester = Objects.requireNonNull(httpRequester, "httpRequester");
     }
 
     /** Collect today's sector data from all available sources. */
@@ -99,7 +102,7 @@ public final class SectorCollector {
             .GET().build();
         // 与全项目一致的共享 HttpClient — 替代裸 HttpURLConnection（其 keep-alive/协议处理
         // 与服务器握手异常，实测持续 "Unexpected end of file from server"）
-        var resp = DataUtils.HTTP.send(req,
+        var resp = httpRequester.send(req,
             java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
         return parseConceptList(JsonUtils.parseObject(resp.body()));

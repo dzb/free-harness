@@ -39,8 +39,14 @@ public final class SinaKLineAdapter implements SourceAdapter {
         if (daily.isEmpty()) return List.of();
         // Persist daily K-line to local store
         if (klineStore != null) {
-            try { klineStore.upsert(daily, code, Market.US); }
-            catch (Exception e) { LOG.warn("Failed to persist US K-line for {}: {}", code, e.getMessage()); }
+            try {
+                klineStore.upsert(daily, code, Market.US);
+                // 周/月线由日线推算（单一真源 = 日线）
+                com.jujin.agent.data.db.PeriodKlineDeriver.derive(klineStore, code, Market.US,
+                    java.time.LocalDate.now().minusDays(
+                        com.jujin.agent.data.db.PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS),
+                    java.time.LocalDate.now());
+            } catch (Exception e) { LOG.warn("Failed to persist US K-line for {}: {}", code, e.getMessage()); }
         }
         var content = DataUtils.formatKlineBars(daily, "日K线", "Sina Finance", 60);
         return List.of(new DataItem(DataCategory.MARKET, "kline", "sina", 6,

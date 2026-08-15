@@ -18,41 +18,34 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 股票富化引擎 — 按需加载行业和概念标签，管理富化数据缓存与持久化。
- *
- * <h3>单一职责</h3>
- * StockInfoEnricher 只管一件事：给一只已知的股票补全行业和概念标签。
- * 不对股票是否存在做出判断——那是 {@link StockInfoIndex} 的工作。
+ * 股票富化引擎 — 行业和概念标签的缓存与持久化层。
  *
  * <h3>数据流</h3>
  * <pre>
  * enrich(code)
  *   ├─ 查内存缓存 (ConcurrentHashMap, TTL 5min)
- *   ├─ 查 stock_info.jsonl
- *   └─ 调用 FuyaoClient → 回写缓存 + 持久化
+ *   └─ 查 stock_info.jsonl → 回写内存缓存
  * </pre>
  *
- * <h3>缓存共享</h3>
- * 通过 {@link #peekCache} / {@link #putCache} 与 {@code FuyaoDataAdapter}
- * 共享 enrich 缓存，避免同一诊断中重复调用 Fuyao API。
+ * <p>行业/概念标签的在线来源已切换为东财（{@code ConceptBlocksAdapter}）；
+ * 同花顺 Fuyao API 已废（404），本类仅负责缓存与持久化既有数据。
  *
- * <h3>依赖</h3>
- * 仅依赖 FuyaoClient 和文件系统。不依赖 StockInfoIndex。
+ * <h3>缓存共享</h3>
+ * 通过 {@link #peekCache} / {@link #putCache} 与其他组件共享 enrich 缓存，
+ * 避免同一诊断中重复查询。
  */
 public final class StockInfoEnricher {
 
     private static final Logger LOG = LoggerFactory.getLogger(StockInfoEnricher.class);
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
 
-    private final FuyaoClient fuyaoClient;
     private final Path infoFile;
 
     /** 富化缓存 — code → (industry, conceptTags, createdAt)。 */
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     @Inject
-    public StockInfoEnricher(@Inject("appDir") Path baseDir, @Inject FuyaoClient fuyaoClient) {
-        this.fuyaoClient = fuyaoClient;
+    public StockInfoEnricher(@Inject("appDir") Path baseDir) {
         this.infoFile = baseDir.resolve("market").resolve("stock_info.jsonl");
     }
 
@@ -62,7 +55,6 @@ public final class StockInfoEnricher {
 
     /**
      * 富化缓存条目 — 行业名称 + 概念标签列表 + 创建时间。
-     * 公开类型，供 FuyaoDataAdapter 共享缓存。
      */
     public record CacheEntry(String industry, List<String> conceptTags, Instant createdAt) {
         boolean isExpired() {
@@ -71,43 +63,17 @@ public final class StockInfoEnricher {
     }
 
     /**
-     * 富化一只股票 — 懒加载行业和概念标签。
+     * 富化一只股票 — 查内存缓存 + stock_info.jsonl。
      *
-     * <p>查询顺序：内存缓存 → stock_info.jsonl → FuyaoClient API。
-     * CN 市场之外的股票直接返回空结果。
+     * <p>在线富化来源已废（Fuyao 404），标签由东财 ConceptBlocksAdapter 提供；
+     * 本方法仅回读已持久化的富化数据，未命中返回空条目。
      */
     public CacheEntry enrich(StockIdentity stock) {
         String code = stock.code();
         // 1. 内存缓存
         var cached = cache.get(code);
         if (cached != null && !cached.isExpired()) return cached;
-
-        // 2. FuyaoClient（仅 CN）
-        if (stock.market() == Market.CN) {
-            try {
-                String industry = "";
-                List<String> conceptTags = List.of();
-
-                var ind = fuyaoClient.fetchIndustry(code);
-                if (ind != null) industry = ind.name();
-
-                var concepts = fuyaoClient.fetchConcepts(code);
-                if (!concepts.isEmpty()) {
-                    conceptTags = concepts.stream()
-                        .map(FuyaoClient.ConceptTag::name).toList();
-                }
-
-                var entry = new CacheEntry(industry, conceptTags, Instant.now());
-                cache.put(code, entry);
-                persist(code, entry);
-                return entry;
-
-            } catch (Exception e) {
-                LOG.debug("Enrich failed for {}: {}", code, e.getMessage());
-            }
-        }
-
-        // 3. 非 CN 或无数据
+        // 2. 非 CN 或无在线源 — 返回空条目并缓存
         var empty = new CacheEntry("", List.of(), Instant.now());
         cache.put(code, empty);
         return empty;
@@ -125,7 +91,7 @@ public final class StockInfoEnricher {
     }
 
     /**
-     * 回填富化缓存 — 供 FuyaoDataAdapter 共享其 API 调用结果。
+     * 回填富化缓存 — 供其他组件共享其查询结果。
      * 已有未过期缓存时跳过写入。
      */
     public void putCache(String code, String industry, List<String> conceptTags) {

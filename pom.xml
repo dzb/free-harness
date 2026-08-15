@@ -69,9 +69,6 @@
     </dependencyManagement>
 
     <modules>
-        <module>free-agent-data-model</module>
-        <module>free-agent-data-store</module>
-        <module>free-agent-data-client</module>
         <module>free-agent-data</module>
         <module>free-agent-strategy</module>
         <module>free-agent-analyst</module>

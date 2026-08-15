@@ -274,7 +274,8 @@ public final class DataCollector {
         for (var b : bars) {
             var old = amounts.get(b.date());
             if (old != null && old.signum() > 0) {
-                out.add(new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(), old));
+                out.add(new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(),
+                    old, b.adjust()));
             } else {
                 out.add(b);
             }

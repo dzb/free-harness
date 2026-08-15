@@ -1,0 +1,157 @@
+package com.jujin.agent.data.db;
+
+import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.Market;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.DatabaseBuilder;
+import com.jujin.freeway.db.PoolConfig;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * KlineStore 真实 H2 集成测试 — 表创建/迁移、批量写、查询、批量陈旧判断。
+ */
+class KlineStoreTest {
+
+    private static Database db;
+    private static KlineStore store;
+
+    @BeforeAll
+    static void setUp() {
+        String url = "jdbc:h2:mem:kline_test" + System.nanoTime() + ";MODE=MySQL;DB_CLOSE_DELAY=-1";
+        db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
+        store = new KlineStore(db);
+    }
+
+    @AfterAll
+    static void tearDown() {
+        db.close();
+    }
+
+    private static KlineStore.Bar bar(LocalDate d) {
+        return new KlineStore.Bar(d, new BigDecimal("10"), new BigDecimal("11"),
+            new BigDecimal("9.5"), new BigDecimal("10.5"), 1000L, new BigDecimal("1e4"));
+    }
+
+    @Test
+    void batchUpsertIsIdempotentAndCounts() {
+        var bars = new ArrayList<KLineBar>();
+        for (int i = 0; i < 500; i++) {
+            bars.add(bar(LocalDate.of(2024, 1, 1).plusDays(i)));
+        }
+        // 含重复日期 → 验证 MERGE 幂等
+        bars.add(bar(LocalDate.of(2024, 1, 1)));
+        int n = store.upsert(bars, "600519", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        assertEquals(bars.size(), n, "batch upsert 返回尝试写入行数");
+        assertEquals(500, store.count("600519", Market.CN, KlineStore.Period.DAILY),
+            "重复日期被 MERGE 合并");
+
+        // 重放同一批 → 行数不变
+        store.upsert(bars, "600519", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        assertEquals(500, store.count("600519", Market.CN, KlineStore.Period.DAILY));
+    }
+
+    @Test
+    void queryRangeReturnsOrderedBars() {
+        store.upsert(List.of(bar(LocalDate.of(2024, 1, 1)), bar(LocalDate.of(2024, 1, 2))),
+            "600000", Market.CN, KlineStore.Period.DAILY);
+        var bars = store.query("600000", Market.CN, LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 2));
+        assertEquals(2, bars.size());
+        assertEquals(LocalDate.of(2024, 1, 1), bars.get(0).date());
+        assertEquals(LocalDate.of(2024, 1, 2), bars.get(1).date());
+    }
+
+    @Test
+    void latestDateAndLatestDatesByCode() {
+        store.upsert(List.of(
+            bar(LocalDate.of(2024, 6, 1)), bar(LocalDate.of(2024, 6, 2))),
+            "000001", Market.CN, KlineStore.Period.DAILY);
+        store.upsert(List.of(bar(LocalDate.of(2024, 6, 10))),
+            "000002", Market.CN, KlineStore.Period.DAILY);
+
+        assertEquals(LocalDate.of(2024, 6, 2),
+            store.latestDate("000001", Market.CN, KlineStore.Period.DAILY).orElseThrow());
+
+        // 批量陈旧判断：只返回 from 之后有数据的代码
+        var map = store.latestDatesByCode(Market.CN, KlineStore.Period.DAILY, LocalDate.of(2024, 6, 1));
+        assertTrue(map.containsKey("000001"));
+        assertTrue(map.containsKey("000002"));
+        assertEquals(LocalDate.of(2024, 6, 2), map.get("000001"));
+        assertNull(map.get("no-such-code"));
+    }
+
+    @Test
+    void amountMapCollectsExistingAmounts() {
+        store.upsert(List.of(bar(LocalDate.of(2024, 3, 1))), "300001", Market.CN, KlineStore.Period.DAILY);
+        var amounts = store.amountMap("300001", Market.CN, KlineStore.Period.DAILY);
+        assertEquals(1, amounts.size());
+        assertEquals(0, new BigDecimal("1e4").compareTo(amounts.get(LocalDate.of(2024, 3, 1))));
+    }
+
+    @Test
+    void weeklyAndMonthlyTablesAreDerivable() {
+        // 直接写周/月线表（派生由 PeriodKlineDeriver 负责，此处验证表结构可用）
+        var w = bar(LocalDate.of(2024, 1, 5));
+        store.upsert(List.of(w), "600519", Market.CN, KlineStore.Period.WEEKLY);
+        store.upsert(List.of(w), "600519", Market.CN, KlineStore.Period.MONTHLY);
+        assertEquals(1, store.count("600519", Market.CN, KlineStore.Period.WEEKLY));
+        assertEquals(1, store.count("600519", Market.CN, KlineStore.Period.MONTHLY));
+    }
+
+    @Test
+    void queryReturnsAdjustColumn() {
+        store.upsert(List.of(bar(LocalDate.of(2024, 2, 1))),
+            "000006", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        var bars = store.query("000006", Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 2, 1), LocalDate.of(2024, 2, 2));
+        assertEquals(1, bars.size());
+        assertEquals(KlineStore.ADJUST_QFQ, bars.get(0).adjust(), "query 应携带复权口径");
+    }
+
+    @Test
+    void upsertOverwriteTracksAdjust() {
+        // 默认 NONE
+        store.upsert(List.of(bar(LocalDate.of(2024, 2, 10))),
+            "000007", Market.CN, KlineStore.Period.DAILY);
+        // 同 (market, code, date) 换 QFQ 覆盖 → adjust 随 MERGE 更新为 QFQ
+        store.upsert(List.of(bar(LocalDate.of(2024, 2, 10))),
+            "000007", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        var bars = store.query("000007", Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 2, 10), LocalDate.of(2024, 2, 10));
+        assertEquals(KlineStore.ADJUST_QFQ, bars.get(0).adjust());
+    }
+
+    @Test
+    void adjustIsBoundParameterNotInterpolated() {
+        // 恶意 adjust 只能作为字面量存储，不能注入 SQL（参数化绑定）。
+        // adjust 列 VARCHAR(4)，用恰好的 4 字符注入串：若字符串内插会变成 'QFQ''）语法错误
+        String evil = "QFQ'";
+        store.upsert(List.of(bar(LocalDate.of(2024, 2, 20))),
+            "000005", Market.CN, KlineStore.Period.DAILY, evil);
+        var bars = store.query("000005", Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 2, 20), LocalDate.of(2024, 2, 20));
+        assertEquals(1, bars.size(), "表应仍存在且行可读");
+        assertEquals(evil, bars.get(0).adjust(), "注入串按字面量存取");
+        // 复合索引未破坏既有读写
+        assertEquals(1, store.count("000005", Market.CN, KlineStore.Period.DAILY));
+    }
+
+    @Test
+    void batchQueryCarriesAdjust() {
+        store.upsert(List.of(bar(LocalDate.of(2024, 3, 5))),
+            "000004", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        var batch = store.batchQuery(Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 3, 1), LocalDate.of(2024, 3, 10));
+        var bars = batch.forCode("000004");
+        assertEquals(1, bars.size());
+        assertEquals(KlineStore.ADJUST_QFQ, bars.get(0).adjust());
+    }
+}

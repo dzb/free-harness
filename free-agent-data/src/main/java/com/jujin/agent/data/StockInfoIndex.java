@@ -54,9 +54,9 @@ public final class StockInfoIndex {
     private volatile boolean fetchAttempted;
 
     private final Path cacheFile;
-    private final HttpGateway http;
+    private final com.jujin.agent.data.http.HttpRequester http;
 
-    public StockInfoIndex(@Inject("appDir") Path baseDir, HttpGateway http) {
+    public StockInfoIndex(@Inject("appDir") Path baseDir, com.jujin.agent.data.http.HttpRequester http) {
         this.cacheFile = baseDir.resolve("market").resolve("stocks.jsonl");
         this.http = http;
     }
@@ -275,7 +275,7 @@ public final class StockInfoIndex {
                     .header("User-Agent", DataUtils.UA)
                     .header("Referer", "https://quote.eastmoney.com/")
                     .GET().build();
-                var resp = http.send(req);
+                var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
                 JsonObject root = JsonUtils.parseObject(resp.body());
                 if (root == null) break;
                 JsonObject data = root.getObject("data");
@@ -326,7 +326,7 @@ public final class StockInfoIndex {
                         .header("User-Agent", DataUtils.UA)
                         .header("Referer", "https://finance.sina.com.cn/")
                         .GET().build();
-                    var resp = http.send(req);
+                    var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
                     if (resp.statusCode() != 200) break;
                     var root = com.jujin.freeway.commons.json.JsonUtils.parseArray(resp.body());
                     if (root == null || root.isEmpty()) break;

@@ -51,12 +51,14 @@ public final class DataBackfillService {
     private final TickFlowClient tickFlow;
     private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
+    private final TencentKLineClient tencentKLineClient;
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
     private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
     private final AnnouncementsCache announcementsCache;
     private final CninfoClient cninfoClient;
+    private final com.jujin.agent.data.http.HttpRequester httpRequester;
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -73,24 +75,28 @@ public final class DataBackfillService {
             TickFlowClient tickFlow,
             MootdxClient mootdxClient,
             BaiduKLineClient baiduKLineClient,
+            TencentKLineClient tencentKLineClient,
             DataFeed dataFeed,
             NewsCache newsCache,
             FinDataStore finDataStore,
             FundFlowCache fundFlowCache,
             AnnouncementsCache announcementsCache,
-            CninfoClient cninfoClient) {
+            CninfoClient cninfoClient,
+            com.jujin.agent.data.http.HttpRequester httpRequester) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
         this.tickFlow = tickFlow;
         this.mootdxClient = mootdxClient;
         this.baiduKLineClient = baiduKLineClient;
+        this.tencentKLineClient = tencentKLineClient;
         this.dataFeed = dataFeed;
         this.newsCache = newsCache;
         this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.announcementsCache = announcementsCache;
         this.cninfoClient = cninfoClient;
+        this.httpRequester = httpRequester;
         this.progressFile = appDir.resolve("runtime/backfill/progress.json");
     }
 
@@ -194,15 +200,24 @@ public final class DataBackfillService {
                 phase.status = "pending";
                 phase.completed = 0;
                 phase.errors.clear();
+                phase.doneCodes.clear();
                 LOG.info("Phase [{}] reset to pending (sinceDate={})", phaseName, sinceDate);
             }
         } else if (!"pending".equals(phase.status)) {
-            // 已完成但 completed < total → 说明上次运行不完整，自动重做
+            // 已完成但 completed < total → 上次运行不完整；doneCodes 存在则断点续跑（跳过已完成代码）
             if (phase.completed < phase.total) {
-                LOG.info("Phase [{}] was incomplete ({}/{}), re-running", phaseName, phase.completed, phase.total);
-                phase.status = "pending";
-                phase.completed = 0;
-                phase.errors.clear();
+                if (!phase.doneCodes.isEmpty()) {
+                    // 断点续跑 — 跳过已完成代码；completed 与 doneCodes 重新对齐
+                    phase.completed = phase.doneCodes.size();
+                    LOG.info("Phase [{}] was incomplete ({}/{}), resuming with {} done codes skipped",
+                        phaseName, phase.completed, phase.total, phase.doneCodes.size());
+                    phase.status = "running";
+                } else {
+                    LOG.info("Phase [{}] was incomplete ({}/{}), re-running", phaseName, phase.completed, phase.total);
+                    phase.status = "pending";
+                    phase.completed = 0;
+                    phase.errors.clear();
+                }
             } else {
                 LOG.info("Phase [{}] already done/skipped (status={}, {}/{}), skipping",
                     phaseName, phase.status, phase.completed, phase.total);
@@ -224,9 +239,13 @@ public final class DataBackfillService {
 
         for (String code : allCodes) {
             if (cancelled) { phase.status = "cancelled"; saveProgress(progress); return; }
+            if (phase.doneCodes.contains(code)) {
+                continue; // 断点续跑 — 跳过已完成代码，completed 已在断点计数
+            }
             try {
                 runner.run(code);
                 phase.completed++;
+                phase.doneCodes.add(code);
                 consecutiveErrors = 0;
             } catch (Exception e) {
                 String err = code + ": " + e.getMessage();
@@ -262,6 +281,15 @@ public final class DataBackfillService {
         stockInfoEnricher.enrich(identity);
     }
 
+    /**
+     * 该代码是否已有 QFQ 基准行 — 有则禁止写 raw(NONE) 数据，
+     * 与 {@code DataCollector.fallbackToBaidu} 的混口径守卫保持一致：
+     * QFQ 基准代码宁可留待腾讯源恢复，也不与 raw 拼接。
+     */
+    private boolean hasQfqBasis(String code) {
+        return klineStore.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+    }
+
     private void backfillKLineDaily(String code) throws Exception {
         var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
         if (sinceDate != null) {
@@ -277,7 +305,8 @@ public final class DataBackfillService {
 
         // Mootdx 深度补充 — 分页拉取直到覆盖 sinceDate（2022 起）。优先执行：
         // Sina 仅 500 根（2024 中起），达不到 sinceDate 深度要求。
-        if (sinceDate != null) {
+        // raw(NONE) 路径对已有 QFQ 基准的代码跳过，避免混口径拼接。
+        if (sinceDate != null && !hasQfqBasis(code)) {
             try {
                 var history = mootdxClient.klineSince(code, MootdxClient.Period.DAILY, sinceDate);
                 if (!history.isEmpty()) {
@@ -289,21 +318,23 @@ public final class DataBackfillService {
             }
         }
 
-        // Sina K 线优先 — 历史深（500根→2年+）
-        if (trySinaKLine(code)) return;
-        // 腾讯 K 线备选 — 快、无限流
+        // Sina K 线优先 — 历史深（500根→2年+）；raw 口径，QFQ 基准代码跳过
+        if (!hasQfqBasis(code) && trySinaKLine(code)) return;
+        // 腾讯 K 线备选 — QFQ 口径，快；对 QFQ 基准代码这是唯一允许的写源
         if (tryTencentKLine(code)) return;
 
-        // TickFlow 备选
-        try {
-            String symbol = TickerNormalizer.toTickFlow(code, Market.CN);
-            var bars = tickFlow.klines(symbol, 250);
-            if (bars != null && !bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
-                return;
+        // TickFlow 备选 — raw 口径，QFQ 基准代码跳过
+        if (!hasQfqBasis(code)) {
+            try {
+                String symbol = TickerNormalizer.toTickFlow(code, Market.CN);
+                var bars = tickFlow.klines(symbol, 250);
+                if (bars != null && !bars.isEmpty()) {
+                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                    return;
+                }
+            } catch (Exception e) {
+                LOG.debug("TickFlow K-line failed for {}: {}", code, e.getMessage());
             }
-        } catch (Exception e) {
-            LOG.debug("TickFlow K-line failed for {}: {}", code, e.getMessage());
         }
 
         // 适配器链兜底
@@ -323,7 +354,7 @@ public final class DataBackfillService {
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://finance.sina.com.cn/")
                 .GET().build();
-            var resp = DataUtils.HTTP.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            var resp = httpRequester.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() != 200) return false;
             var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(resp.body());
             if (arr == null || arr.isEmpty()) return false;
@@ -352,52 +383,26 @@ public final class DataBackfillService {
         return false;
     }
 
-    /** 腾讯 K 线 API — HTTP 直连，无频率限制。 */
+    /**
+     * 腾讯 K 线 — 复用 {@link TencentKLineClient}（走 TencentRateLimiter 限流与熔断，
+     * 与 DataCollector/DataService 同源同口径）。qfq 无成交额，写入前与存量 amount 合并。
+     */
     private boolean tryTencentKLine(String code) {
+        if (TencentKLineClient.isBlocked()) return false;
         try {
-            // 通过 TickFlow 格式判断交易所: SH → sh, SZ → sz
-            String prefix = TickerNormalizer.marketPrefix(code);
-            String url = "http://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-                + "?param=" + prefix + code + ",day,,,250,qfq";
-            var req = java.net.http.HttpRequest.newBuilder()
-                .uri(java.net.URI.create(url))
-                .timeout(java.time.Duration.ofSeconds(8))
-                .header("User-Agent", DataUtils.UA)
-                .header("Referer", "https://gu.qq.com/")
-                .GET().build();
-            var resp = DataUtils.HTTP.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() != 200) return false;
-            var root = com.jujin.freeway.commons.json.JsonUtils.parseObject(resp.body());
-            if (root == null) return false;
-            var data = root.getObject("data");
-            if (data == null) return false;
-            String key = prefix + code;
-            var stock = data.getObject(key);
-            if (stock == null) return false;
-            var days = stock.getArray("qfqday");
-            if (days == null || days.isEmpty())
-                days = stock.getArray("day");  // 指数不复权
-
-            var bars = new ArrayList<TickFlowClient.TickBar>();
-            for (int i = 0; i < days.size(); i++) {
-                var row = days.getArray(i);
-                if (row == null || row.size() < 6) continue;
-                String ds = row.getString(0);
-                if (ds == null || ds.length() < 10) continue;
-                LocalDate date = LocalDate.parse(ds.substring(0, 10));
-                bars.add(new TickFlowClient.TickBar(date,
-                    new java.math.BigDecimal(row.getString(1)),
-                    new java.math.BigDecimal(row.getString(3)),
-                    new java.math.BigDecimal(row.getString(4)),
-                    new java.math.BigDecimal(row.getString(2)),
-                    (long) Double.parseDouble(row.getString(5))));
+            var bars = tencentKLineClient.fetchQfq(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+            if (bars == null || bars.isEmpty()) return false;
+            var amounts = klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+            var merged = new ArrayList<com.jujin.agent.data.KLineBar>(bars.size());
+            for (var b : bars) {
+                var old = amounts.get(b.date());
+                merged.add(old != null && old.signum() > 0
+                    ? new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(),
+                        old, b.adjust())
+                    : b);
             }
-            if (!bars.isEmpty()) {
-                // 腾讯 fqkline 接口 param=...,qfq — 前复权数据，须与 DataCollector/DataService 一致标 QFQ，
-                // 否则同表混存 NONE 口径，消费方按 adjust 判断会算错。
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
-                return true;
-            }
+            klineStore.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+            return true;
         } catch (Exception e) {
             LOG.debug("Tencent K-line failed for {}: {}", code, e.getMessage());
         }
@@ -582,6 +587,8 @@ public final class DataBackfillService {
         public int completed;
         public int total;
         public List<String> errors = new ArrayList<>();
+        /** 已完成代码集合 — 断点续跑时跳过，避免阶段内崩溃后整阶段重跑。 */
+        public Set<String> doneCodes = new LinkedHashSet<>();
 
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
@@ -589,6 +596,7 @@ public final class DataBackfillService {
             m.put("completed", completed);
             m.put("total", total);
             m.put("errors", List.copyOf(errors));
+            m.put("doneCodes", List.copyOf(doneCodes));
             return m;
         }
 
@@ -604,6 +612,13 @@ public final class DataBackfillService {
             if (errArr != null) {
                 for (int i = 0; i < errArr.size(); i++)
                     p.errors.add(errArr.getString(i));
+            }
+            var doneArr = obj.getArray("doneCodes");
+            if (doneArr != null) {
+                for (int i = 0; i < doneArr.size(); i++) {
+                    var c = doneArr.getString(i);
+                    if (c != null) p.doneCodes.add(c);
+                }
             }
             return p;
         }

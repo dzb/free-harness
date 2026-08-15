@@ -1,44 +1,49 @@
-# 交接文档 — 2026-07-22
+# 交接文档 — 2026-08-15
 
 ## 当前版本
 
 - Agent: `0.0.11`
-- Freeway: `1.3.5-SNAPSHOT`
-- 数据库: H2（通过 `com.jujin.freeway.db.Database`）
+- Freeway: `1.3.8-SNAPSHOT`
+- 数据库: H2（通过 `com.jujin.freeway.db.Database`），K线已迁入 H2（`~/.free-agent/store/h2/fundamentals.mv.db`）
 
 ## 工程命名
 
 | 层级 | 名称 |
 |------|------|
 | Maven parent | `freeway-agent-parent` |
-| 子模块 | `free-agent-*` |
-| Java package | `com.jujin.agent` |
+| 子模块 | `free-agent-{data,strategy,analyst,backtest,app,cli}`（数据层已四合为一） |
+| Java package | `com.jujin.agent`（数据层包名不变：`com.jujin.agent.data.*`） |
 | 数据目录 | `~/.free-agent` |
+
+## 架构现状
+
+- **数据层单模块**：`free-agent-data` 四合一（POJO/SPI + HTTP 客户端 + 存储 + 适配器 + 编排），旧 `data-model/client/store` 已删除
+- **统一 HTTP 门面**：`com.jujin.agent.data.http.HttpRequester` → `AgentHttpClient`（重试仅 IOException、charset per-request、读超时挂 HttpRequest、限流由客户端调用）；`MootdxClient`(TCP)/`WebhookClient`(POST) 除外
+- **K线口径**：CN 日线唯一写入方 = 腾讯 qfq（QFQ），熔断时对无 QFQ 基准代码回退 Baidu raw(NONE)；周/月线 100% 由日线派生（含 US/HK）；`adjust` 列显式建模，query 携带、混口径告警
+- **限流**：腾讯 500ms+阶梯熔断(30s/120s/600s)、Baidu 500ms、Mootdx 500ms、东财 1s，`ratelimit.*` 可配置
+- **JSONL 缓存**：串行写 + temp/rename 原子重写 + 幂等去重；SectorCache 按日期 upsert
 
 ## 已完成的主要工作
 
 ### 架构改造
 - **数据目录重分类**：`runtime/` `logs/` `db/` `store/` `outputs/` `market/` 六层
-- **统一调度器**：`SchedulerModule`，6 个 cron-like 每日任务，`/api/scheduler/status` 查看，`/api/scheduler/trigger/{name}` 手动触发
-- **日志双写**：JUL FileHandler，`~/.free-agent/logs/agent-*.log`，10MB×30 轮转
-- **守护进程**：`runtime/agent.pid` + shutdown hook 自动清理
-- **回测独立日志**：`BacktestLogger` → `~/.free-agent/logs/backtest-{strategy}-{date}.log`，含每笔订单/NVA
+- **统一调度器**：`SchedulerModule`，6 个 cron-like 每日任务
+- **日志双写**：JUL FileHandler，10MB×30 轮转
+- **守护进程**：`runtime/agent.pid` + shutdown hook
+- **回测独立日志**：`BacktestLogger`
 
-### 代码清理
-- 删除死代码：`DiagnosisStore.java`、`StyleBasedStockPickerV2`、`FundamentalsCache`
-- 清理 aigu 分支 SQLite 残留（4 个文件），恢复 H2
-- 删除 68 个 AI 任务日志/陈旧设计文档 + 6 个过时目录
-- 240 个文件 CRLF → LF
-- CLI JSON 解析从手动 `indexOf`/正则 → `JsonUtils`
-
-### 功能增强
-- `BaiduKLineAdapter` — 百度股市通 K 线 HTTP 适配器，填补 TDX 失效
-- `BaiduKLineClient` 解析 `--`/`N/A` → `BigDecimal.ZERO` 防炸
-- `BatchScoreEngine` 增加 ST 股票过滤
-- `DataCollector.collectAll()` 改为全市场采集（增量只拉陈旧），`collectWatchlist()` 给"采集"按钮
-- `SectorHeatService` 消除 lookahead bias——添加 `asOf` 参数
-- `MaGoldenCrossScreener` 接入 IoC：`StockScreener` 接口 + `id("maGoldenCross")`
-- 基本面采集接入"采集"按钮 (`FundamentalsRefreshService`)
+### 2026-08 数据层重构（本交接周期）
+- **模块合并**：data-model/client/store 四合一 → `free-agent-data`，根 pom 6 模块；JPMS split package 消除
+- **HTTP 双栈统一**：`DataUtils.HTTP` + `HttpGateway` → 单一 `HttpRequester`/`AgentHttpClient`，15 个客户端迁移
+- **数据口径治理**：`KLineBar.adjust()` 全链路（query/batchQuery 返回 adjust）；backfill 三条 NONE 路径加 QFQ 基准守卫；`DataBackfillService` 复用 `TencentKLineClient`（不再内联裸 HTTP）
+- **限流纪律**：东财三客户端（FundFlow/Fundamentals/News）接入 `EmRateLimiter`；`TencentQuoteClient` 接入腾讯熔断
+- **坏值治理**：Baidu/Tencent K线解析坏价行跳过（不再转 0 落库）
+- **存储加固**：JSONL 滚动重写改原子替换；SectorCache 去重；Consensus/Announcements 幂等；WatchlistStore 原子写；`KlineStore` SQL 参数化 + `(market, trade_date)` 复合索引
+- **并发修复**：`DataSession.computeResolved` 原子合并（消除重复 live fetch）；`DataFeed.collect` 超时真实生效；JSONL executor submit 防护
+- **死代码删除**：`FuyaoClient`（源 403/404，概念由东财 `ConceptBlocksAdapter` 接管）、`SignalDataClient` 6 个死方法、`EmRateLimiter.slowdown`
+- **HK/US 周月线**：`PeriodKlineDeriver` 支持任意市场，Sina/Yahoo adapter 落库后自动派生
+- **回填断点续跑**：`PhaseProgress.doneCodes` 按代码记录，崩溃后跳过已完成
+- **测试**：新增 12 个（SectorCache 去重/原子重写、Consensus/Announcements 幂等、KlineStore adjust 参数化/注入安全等），data 模块 100 个测试全过
 
 ### 回测结果（2025-01-01 → 2026-07-22，H2 数据库）
 
@@ -48,35 +53,19 @@
 | GARP | +53.76% | 1.57 | 13.09% | 45 |
 | MOMENTUM | +149.94% | 1.71 | 25.92% | 153 |
 
-## 当前卡住的问题
-
-### 1. 全市场 K 线采集不稳定
-- **现象**：`DataCollector.collectAll()` 处理 5534 只，2494 只被跳过（显示为 fresh），2788 根新 K 线入库。但部分股票（002582、688121、600019）文件未更新
-- **根因**：尚未完全定位。Baidu API 对部分股票返回有效数据（2001 行），`klineStore.upsert()` 被调用但文件未修改
-- **影响**：`techScore=0` 的股票较多（缺技术指标数据）
-- **绕过**：可先用已有的 K 线文件跑（601600、688317 等已更新）
-
-### 2. `mvn exec:java` 类路径问题
-- `exec:java` 使用 Maven 本地仓库的 jar，不是 `target/classes`
-- 代码改动后必须 `mvn install` 才能让 `exec:java` 生效
-- **推荐**：用 `java -jar free-agent-app/target/free-agent.jar` 启动，先 `mvn install`
-
-### 3. 两个预存编译错误（已修复）
-- `TickFlowKLineAdapter` — `klines()` 方法签名不匹配，已注释掉
-- `DataBackfillService` — `stripSuffix()` 方法不存在，`baseCode` 改为直接用 `code`
-
 ## 踩过的坑——绝对不要再踩
 
-1. **不要用 sed 批量改路径后不编译验证**——上次漏了 5 个文件（`BatchDiagnosisService`、`StrategyWeights` 等），路径后缀不匹配导致 sed 静默跳过
-2. **不要从 aigu 分支合并代码**——那是独立的选股评分策略实验分支，SQLite + 新因子，和 main 的 H2 体系不兼容。上次合并造成大量冲突
-3. **CLI 不要直接引用 `backtest` 模块**——`BatchScoreEngine` 想用 `UniverseFilter.isStStock()` 但跨模块依赖阻断，只能内联
-4. **`Collector.collectAll()` 不要改返回值语义**——原来是自选股采集，改成全市场后要保留 `collectWatchlist()` 给前端按钮用
-5. **不要相信 `mvn exec:java` 能用最新代码**——必须 `mvn install` 后再 `java -jar`
+1. **不要用 sed 批量改路径后不编译验证**——上次漏了 5 个文件，路径后缀不匹配导致 sed 静默跳过
+2. **不要从 aigu 分支合并代码**——那是独立的选股评分策略实验分支，SQLite + 新因子，和 main 的 H2 体系不兼容
+3. **CLI 不要直接引用 `backtest` 模块**——跨模块依赖阻断，只能内联
+4. **不要相信 `mvn exec:java` 能用最新代码**——必须 `mvn install` 后再 `java -jar`
+5. **模块合并时不要用 `git mv` + `rm` 组合**——rename 后 rm 会丢未提交改动；先 `git status` 确认，恢复用 `git checkout HEAD -- <路径>` 精确恢复
+6. **freeway-db 的 H2 是 test scope**——合并进新模块后要在 pom 显式补 h2 test 依赖，否则"无合适驱动"
 
 ## 下一步建议
 
-1. **K 线采集可靠性** —— 排查为什么 Baidu 返回数据但 `upsert` 不生效（看 `KlineStore.upsert` 的 merge 逻辑，或者文件权限/锁问题）
-2. **K 线指标存储** —— 让 `TechScoreUtil` 需要的 MA/MACD/RSI 指标在采集时就计算好存起来，避免评分时才算
-3. **GARP/MOMENTUM 门禁** —— 当前回测中 GARP 无任何门禁，Batch评分中三策略都无门禁
-4. **测试补充** —— `free-agent-data` (0 test)、`free-agent-backtest` (0 test)、`free-agent-data-store` (0 test)
-5. **CLI `--json` 输出** —— 标志已加但各命令未实现 JSON 输出逻辑
+1. **DataReadinessChecker 接入诊断** —— 目前仅 `/api/data/readiness` 报表，诊断不消费；若要做需先定门禁策略（阻塞 vs 降级），当前多级软降级已兜底
+2. **派生周/月 amount 聚合** —— 目前周/月线 amount 恒 0（日线新数据腾讯无 amount 也是 0），依赖金额因子失真
+3. **新鲜度感知交易日历** —— 长假后全市场误判陈旧全量重采；静态表只到 2027
+4. **K 线采集可靠性** —— 腾讯 qfq 全量重采正确但慢；如源恢复稳定可考虑增量尾部+定期全量
+5. **测试补充** —— `free-agent-backtest` 测试仍偏少；CLI 无测试

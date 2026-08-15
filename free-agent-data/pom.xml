@@ -11,20 +11,16 @@
     </parent>
 
     <artifactId>free-agent-data</artifactId>
-    <name>Freeway :: Agent :: Data Service</name>
-    <description>Market data layer — core services, indicators, screeners, and cross-layer adapters</description>
+    <name>Freeway :: Agent :: Data</name>
+    <description>Unified market data layer — model (POJO/SPI), HTTP clients, storage, adapters, core services, indicators, screeners (四合一: model/client/store/data)</description>
 
     <dependencies>
-        <!-- Data sub-modules -->
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data-model</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data-store</artifactId><version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data-client</artifactId><version>${project.version}</version></dependency>
-
         <!-- Freeway framework -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-flow</artifactId></dependency>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>
         <!-- Third-party -->
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
         <dependency><groupId>com.belerweb</groupId><artifactId>pinyin4j</artifactId></dependency>
@@ -32,5 +28,6 @@
 
         <!-- Test -->
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+        <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><version>2.4.240</version><scope>test</scope></dependency>
     </dependencies>
 </project>

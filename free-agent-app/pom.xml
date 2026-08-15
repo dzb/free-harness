@@ -16,10 +16,6 @@
 
     <dependencies>
         <!-- Internal modules -->
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data-model</artifactId>
-            <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data-store</artifactId>
-            <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-data</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-agent-strategy</artifactId>

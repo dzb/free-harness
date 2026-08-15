@@ -54,7 +54,7 @@ public final class DataModule implements ModuleEx {
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("appDir").to(appDir);
         b.bind(FinDataStore.class).to(FinDataStore.class);
-        b.bind(HttpGateway.class).to(DefaultHttpGateway.class);   // 共享 HTTP 传输(单例、无状态)
+        b.bind(com.jujin.agent.data.http.HttpRequester.class).to(com.jujin.agent.data.http.AgentHttpClient.class);   // 统一 HTTP 门面（单例、无状态）
         b.bind(KlineStore.class).to(KlineStore.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
@@ -105,7 +105,6 @@ public final class DataModule implements ModuleEx {
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(SinaFinancialClient.class).to(SinaFinancialClient.class);
         b.bind(SinaFundamentalsAdapter.class).to(SinaFundamentalsAdapter.class);
-        b.bind(FuyaoClient.class).to(FuyaoClient.class);
         b.bind(WebhookClient.class).to(WebhookClient.class);
 
         // ── Adapters — contribute order = fallback priority ──
