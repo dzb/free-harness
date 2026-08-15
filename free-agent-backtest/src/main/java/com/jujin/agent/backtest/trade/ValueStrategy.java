@@ -15,9 +15,9 @@ import java.util.*;
 /**
  * 价值型策略 — 等价值回归，越跌越买。
  *
- * <p>出场通过 {@link ExitRule} 列表组合。
- * 三档浮亏加仓为策略特有逻辑，保留内联。
- * 入场为最小手数底仓, 加仓/止损/移动止盈由 PortfolioManager 统一管理。
+ * <p>出场通过 {@link ExitRule} 列表组合（信号破位/估值过高/基本面恶化/50%止盈）。
+ * 加仓为策略特有逻辑：<b>越跌越买</b>（浮亏达到 addDrawdown 时按 addRatio 补仓），
+ * 与因子层的逆向/估值权重一致；入场为最小手数底仓，不追涨。
  */
 public final class ValueStrategy implements TradingStrategy {
 
@@ -34,8 +34,12 @@ public final class ValueStrategy implements TradingStrategy {
         this.timing = timingPolicy;
         this.sectorRSService = sectorRSService;
         this.monitoringEnabled = sectorRSService != null;
-        this.exitRules = List.of(
-            new ExitRule.SignalReversal(tp.scoreFloor(), StockScore::valueScore));
+        var rules = new ArrayList<ExitRule>();
+        rules.add(new ExitRule.SignalReversal(tp.scoreFloor(), StockScore::valueScore));
+        if (tp.takeProfit() > 0) {
+            rules.add(new ExitRule.TakeProfit(tp.takeProfit())); // 估值回归完成落袋
+        }
+        this.exitRules = List.copyOf(rules);
     }
 
     public ValueStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
@@ -97,6 +101,27 @@ public final class ValueStrategy implements TradingStrategy {
 
             var exited = exitedCodes(orders);
 
+            // 越跌越买: 持仓浮亏 ≥ addDrawdown(10%) 时按 addRatio 补仓 —
+            // 与因子层逆向/估值权重一致, 替代 PortfolioManager 的浮盈加仓(已对 VALUE 关闭)
+            if (tp.addDrawdown() < 0) {
+                double nav = nav(holdings, availableCash);
+                for (Position pos : holdings) {
+                    if (exited.contains(pos.code())) continue;
+                    double dd = pos.returnPct();
+                    if (dd > tp.addDrawdown() || dd <= tp.addDrawdown() - 0.10) continue; // 仅当前档
+                    var score = findScore(pos.code(), todayRanked);
+                    if (score.isEmpty() || score.get().valueScore() < tp.addScoreMin()) continue; // 评分门控
+                    double price = snapshot.price(pos.code());
+                    if (price <= 0) continue;
+                    // 补仓量 = 单票目标上限 × addRatio (默认 20%×50%=10%净值/档)
+                    int lots = (int) Math.max(1,
+                        Math.floor(nav * (tp.singleMaxPct() / 100.0) * tp.addRatio() / price / 100));
+                    orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, 0,
+                        String.format("越跌越买 回撤%.0f%% 档%d",
+                            dd * 100, pos.addCount() + 1), lots));
+                }
+            }
+
             // 入场
             int maxHold = Math.min(tp.holdCount(), targetCount);
             int slots = maxHold - (int) holdings.stream().filter(p -> !exited.contains(p.code())).count();
@@ -112,7 +137,7 @@ public final class ValueStrategy implements TradingStrategy {
                             sectorRSService.getStockRSAccel(s.code(), date))
                         : String.format("价值%.0f 择时%.0f", s.valueScore(), snapshot.timingScore());
                     // 价值策略按目标仓位建仓: 首仓 = 单票上限 × 首仓比例 (默认 20%×50%=10%净值),
-                    // 之后由 PortfolioManager 盈利加仓; targetLots=0 的策略仍走最小手数底仓
+                    // 之后由本策略"越跌越买"补仓 (PortfolioManager 浮盈加仓已对 VALUE 关闭)
                     double nav = nav(holdings, availableCash);
                     double targetValue = nav * (tp.singleMaxPct() / 100.0) * tp.firstEntryRatio();
                     int targetLots = (int) Math.max(1, Math.floor(targetValue / price / 100));
