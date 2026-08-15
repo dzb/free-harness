@@ -57,7 +57,7 @@ import com.jujin.agent.data.service.DataService;
 import com.jujin.agent.data.service.FundamentalsRefreshService;
 import com.jujin.agent.data.service.MarketStockListService;
 import com.jujin.agent.data.service.QuoteService;
-import com.jujin.agent.data.service.QuoteServiceImpl;
+import com.jujin.agent.data.service.QuoteService;
 import com.jujin.agent.data.RateLimitApplier;
 import com.jujin.agent.data.service.SectorAccelerationService;
 import com.jujin.agent.data.service.SectorDerivedService;
@@ -122,7 +122,7 @@ public final class DataModule implements ModuleEx {
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(TencentKLineClient.class).to(TencentKLineClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
-        b.bind(QuoteService.class).to(QuoteServiceImpl.class);
+        b.bind(QuoteService.class).to(QuoteService.class);
         b.bind(UsQuoteClient.class).to(UsQuoteClient.class);
         b.bind(HkQuoteClient.class).to(HkQuoteClient.class);
         b.bind(UsKLineClient.class).to(UsKLineClient.class);
@@ -314,7 +314,7 @@ public final class DataModule implements ModuleEx {
                     } catch (Exception e) {
                         LOG.warn("Scheduled task failed: {}", e.getMessage());
                     }
-                }, delayTo(COLLECT_TIME), 60, TimeUnit.MINUTES);
+                }, TimeUtils.minutesUntil(COLLECT_TIME), 60, TimeUnit.MINUTES);
             }
 
             @Override public void stop(Container c) {
