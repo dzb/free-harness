@@ -50,10 +50,10 @@ public final class NewsCache extends JsonlCacheBase {
         String ts = Instant.now().toString();
         for (var a : articles) {
             if (a.date() == null) continue;
-            newLines.add("{\"date\":\"" + escape(a.date().toString())
+            newLines.add("{\"date\":\"" + DataUtils.escapeJson(a.date().toString())
                 + "\",\"ts\":\"" + ts
-                + "\",\"title\":\"" + escape(a.title())
-                + "\",\"text\":\"" + escape(a.summary())
+                + "\",\"title\":\"" + DataUtils.escapeJson(a.title())
+                + "\",\"text\":\"" + DataUtils.escapeJson(a.summary())
                 + "\"}");
         }
         if (!newLines.isEmpty()) {
@@ -213,5 +213,4 @@ public final class NewsCache extends JsonlCacheBase {
         return String.format("%02x", (code.hashCode() & 0x7fffffff) % 256);
     }
 
-    private static String escape(String s) { return DataUtils.escapeJson(s); }
 }

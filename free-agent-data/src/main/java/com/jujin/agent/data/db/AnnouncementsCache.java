@@ -43,9 +43,9 @@ public final class AnnouncementsCache extends JsonlCacheBase {
         var lines = new ArrayList<String>(announcements.size());
         for (var a : announcements) {
             lines.add("{\"date\":\"" + fetchDate
-              + "\",\"title\":\"" + escape(a.title())
-              + "\",\"type\":\"" + escape(a.typeName())
-              + "\",\"pdf\":\"" + escape(a.pdfUrl() != null ? a.pdfUrl() : "") + "\"}");
+              + "\",\"title\":\"" + DataUtils.escapeJson(a.title())
+              + "\",\"type\":\"" + DataUtils.escapeJson(a.typeName())
+              + "\",\"pdf\":\"" + DataUtils.escapeJson(a.pdfUrl() != null ? a.pdfUrl() : "") + "\"}");
         }
         dedupAppendAsync(file(code), lines);
     }
@@ -121,5 +121,4 @@ public final class AnnouncementsCache extends JsonlCacheBase {
     }
 
     private Path file(String code) { return dir.resolve(code + ".jsonl"); }
-    private static String escape(String s) { return DataUtils.escapeJson(s); }
 }

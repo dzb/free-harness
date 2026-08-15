@@ -170,14 +170,14 @@ public final class FactorEngine {
         // 动量增强: 量价确认 + 加速度 + 板块领导力
         if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.VOLUME)) {
             double confirmed = f.get(Factor.MOMENTUM) * (1 + (f.get(Factor.VOLUME) - 50) / 100);
-            f.put(Factor.MOMENTUM_CONFIRMED, clamp(confirmed));
+            f.put(Factor.MOMENTUM_CONFIRMED, ScoreUtils.clamp(confirmed));
         }
         // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
         if (bars != null && bars.size() >= 20) {
             double stockChg = momentumRaw20(bars);  // 个股近20日收益
             double sectorChg = sectorHeatService.getStockSectorHeat(stock.code(), asOf); // 板块涨跌
             double leadership = stockChg - sectorChg;
-            f.put(Factor.MOMENTUM_LEADERSHIP, clamp((leadership + 0.15) / 0.30 * 100));
+            f.put(Factor.MOMENTUM_LEADERSHIP, ScoreUtils.clamp((leadership + 0.15) / 0.30 * 100));
         }
 
         return StockFactors.of(f);
@@ -306,12 +306,12 @@ public final class FactorEngine {
             // Equity multiplier = totalAssets / totalEquity  (higher = more leverage)
             if (ta != null && ta > 0 && te != null && te > 0) {
                 double em = ta / te;
-                f.put(Factor.EQUITY_MULTIPLIER, clamp((em - 1) / 9.0 * 100));
+                f.put(Factor.EQUITY_MULTIPLIER, ScoreUtils.clamp((em - 1) / 9.0 * 100));
             }
             // Cash quality = opCashFlowPerShare / eps
             if (ocfs != null && eps != null && eps > 0) {
                 double cq = ocfs / eps;
-                f.put(Factor.CASH_QUALITY, clamp(cq * 100));
+                f.put(Factor.CASH_QUALITY, ScoreUtils.clamp(cq * 100));
             }
             // 行业盈利增速: 个股 netProfitYoy 作代理 (后续升级按概念标签聚合)
             Double npy = dbl(o, "netProfitYoy");
@@ -340,7 +340,7 @@ public final class FactorEngine {
 
         // 全流入=100, 全流出=0, 中性=50
         double score = 50 + (inflow - outflow) * 50.0 / total;
-        f.put(Factor.FLOW, clamp(score));
+        f.put(Factor.FLOW, ScoreUtils.clamp(score));
     }
 
     // ═══════════════════════════════════════════════════
@@ -404,7 +404,7 @@ public final class FactorEngine {
             double mean = roes.stream().mapToDouble(Double::doubleValue).average().orElse(0);
             double var = roes.stream().mapToDouble(r -> (r - mean) * (r - mean)).average().orElse(0);
             double std = Math.sqrt(var);
-            f.put(Factor.STABILITY, clamp((20 - std) / 20 * 100));
+            f.put(Factor.STABILITY, ScoreUtils.clamp((20 - std) / 20 * 100));
         }
     }
 
@@ -422,17 +422,17 @@ public final class FactorEngine {
     }
 
     private static double peIntensity(double pe) {
-        return clamp((pe - 5) / (40 - 5) * 100);
+        return ScoreUtils.clamp((pe - 5) / (40 - 5) * 100);
     }
 
     /** PB 强度: [0.5,5] → 0-100。0.5 以下破净(0),5 以上极贵(100)。 */
     private static double pbIntensity(double pb) {
-        return clamp((pb - 0.5) / (5 - 0.5) * 100);
+        return ScoreUtils.clamp((pb - 0.5) / (5 - 0.5) * 100);
     }
 
     /** PS 强度: [0.3,5] → 0-100。0.3 以下极便宜,5 以上极贵。 */
     private static double psIntensity(double ps) {
-        return clamp((ps - 0.3) / (5 - 0.3) * 100);
+        return ScoreUtils.clamp((ps - 0.3) / (5 - 0.3) * 100);
     }
 
     /**
@@ -449,13 +449,13 @@ public final class FactorEngine {
      */
     private static double pctIntensity(Double pct, double full) {
         if (pct == null) return Factor.NEUTRAL;
-        return clamp(pct / full * 100);
+        return ScoreUtils.clamp(pct / full * 100);
     }
 
     /** 动量强度: 约半年(120根日K)收益, [-30%,+50%] → 0-100。调用前已确认 bars≥120。 */
     private static double momentumIntensity(List<? extends KLineBar> bars) {
         double ret = momentumRaw(bars);
-        return clamp((ret + 0.3) / (0.5 + 0.3) * 100);
+        return ScoreUtils.clamp((ret + 0.3) / (0.5 + 0.3) * 100);
     }
 
     /** 52周价位强度: 0=52周最低,100=52周最高。 */
@@ -468,7 +468,7 @@ public final class FactorEngine {
             if (c > 0) { lo = Math.min(lo, c); hi = Math.max(hi, c); }
         }
         if (hi <= lo) return 50;
-        return clamp((last - lo) / (hi - lo) * 100);
+        return ScoreUtils.clamp((last - lo) / (hi - lo) * 100);
     }
 
     /**
@@ -483,7 +483,7 @@ public final class FactorEngine {
         for (int i = n - 20; i < n; i++) sum += bars.get(i).volume();
         double avg = sum / 20;
         if (avg <= 0) return Factor.NEUTRAL;
-        return clamp((today / avg - 0.5) / (2 - 0.5) * 100);
+        return ScoreUtils.clamp((today / avg - 0.5) / (2 - 0.5) * 100);
     }
 
     /**
@@ -519,10 +519,10 @@ public final class FactorEngine {
         // 艾古修正: 极端高位缩量上涨 ≠ 背离(兑卦虚中之实), 降低背离强度
         if (pricePos52w > 0.85 && pChg > 0 && vChg < 0) {
             // 高位+价涨+量缩: 兑卦, 抛压轻, 背离强度减半
-            return clamp(Math.abs(div) * 75);
+            return ScoreUtils.clamp(Math.abs(div) * 75);
         }
 
-        return clamp(Math.abs(div) * 150);
+        return ScoreUtils.clamp(Math.abs(div) * 150);
     }
 
     // ═══════════════════════════════════════════════════
@@ -557,7 +557,7 @@ public final class FactorEngine {
     private static double reversalIntensity(double momRaw) {
         double absMom = Math.abs(momRaw);  // 0% ~ 50%+
         // 涨幅绝对值越大→越极端→反转概率越高
-        return clamp(absMom / 0.50 * 100);
+        return ScoreUtils.clamp(absMom / 0.50 * 100);
     }
 
     /**
@@ -602,8 +602,8 @@ public final class FactorEngine {
         // 方向
         double dir = yesterdayClose > 0 ? (todayClose - yesterdayClose) / yesterdayClose : 0;
 
-        double score = clamp(contraction * 40)       // 振幅收敛 (0-40)
-                     + clamp((volRatio - 1) * 20)     // 量能突破 (0-40)
+        double score = ScoreUtils.clamp(contraction * 40)       // 振幅收敛 (0-40)
+                     + ScoreUtils.clamp((volRatio - 1) * 20)     // 量能突破 (0-40)
                      + (dir > 0 ? 20 : dir > -0.01 ? 10 : 0);  // 方向 (0-20)
 
         // 艾古位置修正: 缩量盘整场景
@@ -618,7 +618,7 @@ public final class FactorEngine {
             }
         }
 
-        return clamp(score);
+        return ScoreUtils.clamp(score);
     }
 
     /**
@@ -737,10 +737,7 @@ public final class FactorEngine {
     private static double scaleIntensity(double amount) {
         // 10M=7, 100M=8, 1B=9, 10B=10, 100B=11, 1T=12
         double log10 = Math.log10(Math.max(amount, 1e7));
-        return clamp((log10 - 7) / 5 * 100);
+        return ScoreUtils.clamp((log10 - 7) / 5 * 100);
     }
 
-    private static double clamp(double v) {
-        return Math.max(0, Math.min(100, v));
-    }
 }

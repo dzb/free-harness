@@ -40,7 +40,7 @@ public final class ConsensusCache extends JsonlCacheBase {
         var lines = new ArrayList<String>(records.size());
         for (var r : records) {
             lines.add("{\"date\":\"" + fetchDate
-              + "\",\"fiscalYear\":\"" + escape(r.fiscalYear())
+              + "\",\"fiscalYear\":\"" + DataUtils.escapeJson(r.fiscalYear())
               + "\",\"analystCount\":" + r.analystCount()
               + ",\"eps\":" + (r.eps() != null ? r.eps() : "null")
               + ",\"pe\":" + (r.pe() != null ? r.pe() : "null")
@@ -95,7 +95,6 @@ public final class ConsensusCache extends JsonlCacheBase {
     }
 
     private Path file(String code) { return dir.resolve(code + ".jsonl"); }
-    private static String escape(String s) { return DataUtils.escapeJson(s); }
 
     /** Consensus estimate record. */
     public record ConsensusRecord(String fiscalYear, int analystCount,
