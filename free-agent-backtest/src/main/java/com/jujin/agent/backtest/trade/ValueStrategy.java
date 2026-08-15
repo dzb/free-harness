@@ -30,7 +30,7 @@ import java.util.*;
  *
  * <p>出场与仓位管理：
  * <ul>
- *   <li>上涨 ≥ {@code takeProfit}(50%) → <b>仓位减半</b>（不追高落袋一半，剩余持有）</li>
+ *   <li>个股整体收益(相对成本) ≥ {@code takeProfit}(50%) → <b>减半落袋</b>（锁定利润一次，剩余持有吃后续涨幅）</li>
  *   <li>从峰值回撤 ≥20% → 清仓（组合级，{@code PortfolioManager.PyramidParams}）</li>
  *   <li>信号破位 / 估值过高 / 基本面恶化 / 价值陷阱 → 退出</li>
  * </ul>
@@ -53,7 +53,7 @@ public final class ValueStrategy implements TradingStrategy {
     private final Set<String> addedLeft = new HashSet<>();
     /** 右侧档（翻转确认）已加仓的代码。 */
     private final Set<String> addedRight = new HashSet<>();
-    /** 已执行"上涨50%减半"的代码（只减一次）。 */
+    /** 已执行"收益50%减半"的代码（只减一次）。 */
     private final Set<String> halved = new HashSet<>();
     /** 已执行"回撤20%错杀再减半"的代码（只减一次）。 */
     private final Set<String> halvedTwice = new HashSet<>();
@@ -125,11 +125,11 @@ public final class ValueStrategy implements TradingStrategy {
             for (Position pos : holdings) {
                 var score = findScore(pos.code(), todayRanked);
 
-                // 上涨 ≥50% 仓位减半（不追高落袋一半，剩余持有等估值回归）
+                // 个股整体收益(相对成本) ≥50% → 减半落袋（锁定利润一次，剩余持有吃后续涨幅）
                 if (!halved.contains(pos.code())
                         && tp.takeProfit() > 0 && pos.returnPct() >= tp.takeProfit()) {
                     orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
-                        String.format("上涨%.0f%%减半", pos.returnPct() * 100)));
+                        String.format("收益%.0f%%减半", pos.returnPct() * 100)));
                     halved.add(pos.code());
                     continue;
                 }
