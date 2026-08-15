@@ -35,7 +35,7 @@ mvn -pl free-agent-data compile       # build the data module alone
 | `free-agent-app` | HTTP handlers + AgentApp.main() — umbrella module |
 | `free-agent-cli` | Picocli CLI, 34 subcommands, pure JDK HttpClient |
 
-**Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app`
+**Dependency chain:** `data ← strategy` · `data ← analyst`（技术指标工具在 `data.indicator`，analyst 不依赖 strategy） · `data+strategy ← backtest` · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/analysis）
 
 **Data layer:** 统一 HTTP 门面 = `com.jujin.agent.data.http.HttpRequester`（AgentHttpClient 实现；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。18 adapters registered in `DataModule`（`TickFlowKLineAdapter` commented out, needs API key; `FuyaoClient` removed — source 403/404, concepts 由东财 `ConceptBlocksAdapter` 接管）。CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`/`DataBackfillService`），**腾讯封禁时对无 QFQ 基准代码回退 Baidu raw/NONE**；周/月线 100% 由日线派生（单一真源 = 日线，含 US/HK）。全部源限流：腾讯 500ms+熔断、Baidu 500ms、Mootdx 500ms、东财 1s，`ratelimit.*` 可配置。
 

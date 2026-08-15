@@ -1,4 +1,4 @@
-package com.jujin.agent.strategy;
+package com.jujin.agent.data.indicator;
 
 import com.jujin.agent.data.KLineBar;
 import java.util.List;

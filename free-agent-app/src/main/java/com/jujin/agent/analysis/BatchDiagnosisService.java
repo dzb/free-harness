@@ -1,5 +1,8 @@
-package com.jujin.agent.strategy;
+package com.jujin.agent.analysis;
 
+import com.jujin.agent.strategy.BatchScoreEngine;
+import com.jujin.agent.strategy.RecommendationService;
+import com.jujin.agent.strategy.StockScore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;

@@ -178,7 +178,7 @@ public final class Observer {
             // 量能分布: POC/VAH/VAL + 空头藏身之处
             if (bars != null && bars.size() >= 60) {
                 try {
-                    var profile = new com.jujin.agent.strategy.VolumeProfileEngine().build(bars);
+                    var profile = new com.jujin.agent.data.indicator.VolumeProfileEngine().build(bars);
                     if (profile.isValid()) {
                         sb.append(String.format("量能分布: POC=%.2f VAH=%.2f VAL=%.2f | ",
                             profile.poc(), profile.vah(), profile.val()));
@@ -202,8 +202,8 @@ public final class Observer {
 
                 // 逆击检测
                 try {
-                    var profile2 = new com.jujin.agent.strategy.VolumeProfileEngine().build(bars);
-                    var strikes = new com.jujin.agent.strategy.CounterStrikeDetector().detect(bars, profile2);
+                    var profile2 = new com.jujin.agent.data.indicator.VolumeProfileEngine().build(bars);
+                    var strikes = new com.jujin.agent.data.indicator.CounterStrikeDetector().detect(bars, profile2);
                     if (strikes.hasActiveSignal()) {
                         var s = strikes.latestSignal();
                         sb.append("⚡逆击信号: ").append(s.description()).append("\n");

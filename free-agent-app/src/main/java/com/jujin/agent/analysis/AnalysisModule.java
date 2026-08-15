@@ -6,6 +6,7 @@ import com.jujin.agent.analyst.debate.*;
 import com.jujin.agent.analyst.manager.ResearchManager;
 import com.jujin.agent.analysis.handler.*;
 import com.jujin.agent.data.*;
+import com.jujin.agent.analysis.BatchDiagnosisService;
 import com.jujin.agent.strategy.*;
 import com.jujin.agent.backtest.*;
 import com.jujin.agent.data.db.KlineStore;

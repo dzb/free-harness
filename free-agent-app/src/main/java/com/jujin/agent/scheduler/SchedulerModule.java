@@ -18,7 +18,7 @@ import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCollector;
-import com.jujin.agent.strategy.BatchDiagnosisService;
+import com.jujin.agent.analysis.BatchDiagnosisService;
 import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.data.SectorRSService;

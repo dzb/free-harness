@@ -1,6 +1,6 @@
 package com.jujin.agent.analysis.handler;
 
-import com.jujin.agent.strategy.BatchDiagnosisService;
+import com.jujin.agent.analysis.BatchDiagnosisService;
 import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.RecommendationService;
 import com.jujin.agent.strategy.SectorHeatService;

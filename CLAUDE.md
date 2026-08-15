@@ -49,7 +49,7 @@ Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-par
 | `free-agent-app` (umbrella) | 6,535 | HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
 | `free-agent-cli` | 1,431 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
-**Dependency chain:** `data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
+**Dependency chain:** `data ← strategy` · `data ← analyst` (量价工具在 `data.indicator`，analyst 不依赖 strategy) · `data+strategy ← backtest` · `all ← app(umbrella)`
 
 **Module wiring** (`AgentApp.main()`): `AppModule` + `DataModule` + `AnalysisModule` + `FlowModule` + `HttpModule`.
 
