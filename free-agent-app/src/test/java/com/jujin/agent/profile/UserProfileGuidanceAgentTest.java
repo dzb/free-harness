@@ -3,14 +3,13 @@ package com.jujin.agent.profile;
 import com.jujin.agent.profile.InvestorProfile.*;
 import com.jujin.agent.profile.ProfileGuidanceAgent.GuidanceResponse;
 import com.jujin.freeway.ioc.Freeway;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.math.BigDecimal;
 import java.nio.file.Path;
-
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * ProfileGuidanceAgent单元测试

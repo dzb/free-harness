@@ -1,9 +1,11 @@
 package com.jujin.agent.tools;
 
-import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.analyst.dag.KEY;
+import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.client.TencentKLineClient;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.indicator.TechnicalSummary;
-
+import com.jujin.agent.data.KLineBar;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
@@ -12,17 +14,16 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
-import com.jujin.agent.analyst.dag.KEY;
-import com.jujin.agent.data.client.BaiduKLineClient;
+
 
 /**
  * 一次性运维工具：CN 日线全量重采为腾讯前复权（qfq）口径。
@@ -157,7 +158,7 @@ public final class ReindexQfqRunner {
             daily = client.fetchQfq(code, SINCE, LocalDate.now());
         }
         if (daily == null || daily.isEmpty()) {
-            var baidu = new com.jujin.agent.data.client.BaiduKLineClient().fetch(code);
+            var baidu = new BaiduKLineClient().fetch(code);
             if (baidu == null || baidu.isEmpty())
                 throw new IllegalStateException("qfq 无数据，且 Baidu 备用源也无数据");
             writer.mergeDailyRaw(code, baidu);
@@ -310,7 +311,7 @@ public final class ReindexQfqRunner {
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         var d = rs.getDate(1).toLocalDate();
-                        bars.add(new com.jujin.agent.data.db.KlineStore.Bar(d,
+                        bars.add(new KlineStore.Bar(d,
                             rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
                             rs.getBigDecimal(5), rs.getLong(6), BigDecimal.ZERO));
                     }

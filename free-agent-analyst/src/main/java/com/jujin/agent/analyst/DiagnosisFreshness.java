@@ -1,17 +1,17 @@
 package com.jujin.agent.analyst;
 
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.AnnouncementsCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.data.Market;
 import com.jujin.freeway.ioc.annotation.Inject;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.Optional;
+
 
 /**
  * Computes a change fingerprint for diagnosis caching.

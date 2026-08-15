@@ -1,49 +1,48 @@
 package com.jujin.agent.scheduler;
 
+import com.jujin.agent.analysis.BatchDiagnosisService;
 import com.jujin.agent.analyst.AnalyseGraph;
 import com.jujin.agent.analyst.store.DiagnosisStoreV2;
-import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestConfig;
+import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestSerializer;
 import com.jujin.agent.backtest.KlineMarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManager;
 import com.jujin.agent.backtest.ScoringSignalProvider;
 import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
-import com.jujin.agent.data.service.FundamentalsRefreshService;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.service.SectorDerivedService;
-import com.jujin.agent.data.service.WatchlistStore;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCollector;
-import com.jujin.agent.analysis.BatchDiagnosisService;
-import com.jujin.agent.strategy.FactorEngine;
-import com.jujin.agent.strategy.SectorHeatService;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.service.FundamentalsRefreshService;
+import com.jujin.agent.data.service.SectorDerivedService;
 import com.jujin.agent.data.service.SectorRSService;
 import com.jujin.agent.data.service.StockInfoIndex;
+import com.jujin.agent.data.service.WatchlistStore;
+import com.jujin.agent.strategy.FactorEngine;
+import com.jujin.agent.strategy.SectorHeatService;
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import com.jujin.freeway.commons.json.JsonUtils;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalTime;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * Unified scheduler — single daemon thread, 5 daily cron-like tasks.

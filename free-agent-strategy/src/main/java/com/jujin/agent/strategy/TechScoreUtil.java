@@ -1,9 +1,9 @@
 package com.jujin.agent.strategy;
 
-import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.indicator.TechnicalSummary;
-
+import com.jujin.agent.data.KLineBar;
 import java.util.List;
+
 
 /**
  * 技术评分共享工具 — 三处统一入口，确保回测/批量评分/凯利校准使用相同评分逻辑。

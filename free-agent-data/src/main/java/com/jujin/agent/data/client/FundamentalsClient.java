@@ -1,29 +1,28 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-
 import java.io.IOException;
-import java.net.URI;
-import java.net.URLEncoder;
+import java.math.BigDecimal;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.http.HttpRequester;
+
 
 /**
  * Fetches key financial indicators from East Money datacenter.

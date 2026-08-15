@@ -1,19 +1,18 @@
 package com.jujin.agent.analysis.handler;
 
+import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.Market;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
-
 import static com.jujin.agent.analysis.handler.AnalysisSerialization.Serialize.decode;
 import static com.jujin.agent.data.DataUtils.pathVar;
 import static com.jujin.agent.data.DataUtils.queryParam;
-import com.jujin.agent.analyst.memory.DiagnosisMemory;
-import com.jujin.agent.analyst.AnalyseGraph;
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.Market;
+
 
 /**
  * Memory management routes.

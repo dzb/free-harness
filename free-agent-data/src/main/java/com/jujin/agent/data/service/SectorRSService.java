@@ -1,20 +1,20 @@
 package com.jujin.agent.data.service;
 
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.SectorCache.SectorDay;
+import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import com.jujin.agent.data.Market;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 板块 RS 加速度计算服务 — 从行业板块历史快照计算 60→10 天相对强弱加速度。

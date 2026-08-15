@@ -2,17 +2,14 @@ package com.jujin.agent.analyst;
 
 import com.jujin.agent.analyst.DiagnosisResult.Decision;
 import com.jujin.agent.data.client.FundamentalsClient;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.Path;
@@ -20,6 +17,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * Runs diagnosis as-of each historical date, using only data available

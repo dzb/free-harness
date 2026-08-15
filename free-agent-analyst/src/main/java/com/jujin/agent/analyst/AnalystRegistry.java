@@ -1,8 +1,6 @@
 package com.jujin.agent.analyst;
 
 
-import java.util.List;
-import com.jujin.agent.analyst.AnalystRegistry;
 import com.jujin.agent.analyst.analyst.AnalystFundamentals;
 import com.jujin.agent.analyst.analyst.AnalystHotMoney;
 import com.jujin.agent.analyst.analyst.AnalystLockup;
@@ -10,6 +8,8 @@ import com.jujin.agent.analyst.analyst.AnalystMarket;
 import com.jujin.agent.analyst.analyst.AnalystNews;
 import com.jujin.agent.analyst.analyst.AnalystPolicy;
 import com.jujin.agent.analyst.analyst.AnalystSentiment;
+import java.util.List;
+
 
 /**
  * Canonical analyst role registry — each analyst class owns its own role/label.

@@ -1,13 +1,15 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.GlobalQuote;
+import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
 import java.nio.charset.Charset;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -15,14 +17,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import static com.jujin.agent.data.DataUtils.*;
-import com.jujin.agent.data.client.TencentQuoteClient;
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.GlobalQuote;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.http.HttpRequester;
+
 
 /**
  * Fetches US stock quotes — Sina Finance primary, Tencent fallback.

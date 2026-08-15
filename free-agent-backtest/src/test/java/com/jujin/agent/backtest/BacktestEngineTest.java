@@ -4,12 +4,11 @@ import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
-import org.junit.jupiter.api.Test;
-
 import java.time.LocalDate;
 import java.util.*;
-
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * BacktestEngine 行为测试 — 验证主循环、记录生成、指标计算。

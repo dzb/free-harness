@@ -1,14 +1,13 @@
 package com.jujin.agent.app;
 
 import com.jujin.freeway.boot.AppConfig;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
-
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * Tests that {@link AgentConfigLoader} completes {@link AppConfig} so that {@code @Value}

@@ -1,24 +1,23 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.KLineBar;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import com.jujin.agent.data.client.TencentRateLimiter;
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.http.HttpRequester;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 腾讯行情 K 线客户端 — 前复权（qfq）全量历史拉取。

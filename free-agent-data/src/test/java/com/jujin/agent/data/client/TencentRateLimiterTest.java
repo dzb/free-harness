@@ -3,7 +3,6 @@ package com.jujin.agent.data.client;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.data.client.TencentRateLimiter;
 
 /**
  * TencentRateLimiter 自适应防封逻辑 — 基础间隔、封禁逐级退避、解封缓慢恢复。

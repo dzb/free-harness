@@ -1,18 +1,14 @@
 package com.jujin.agent.cli.cmd;
 
 import com.jujin.agent.cli.CliSupport;
-import picocli.CommandLine;
-import picocli.CommandLine.Command;
-
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-
 import java.net.ConnectException;
-import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -20,10 +16,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import picocli.CommandLine.Command;
+import picocli.CommandLine;
+
     @Command(name = "sector", description = "板块/行业数据",
              subcommands = {CmdSectorTrend.class, CmdSectorAcceleration.class})
 public final class CmdSector extends CliSupport implements Runnable {
-        @Override public void run() { CommandLine.usage(this, System.out); }
+    @Override public void run() { CommandLine.usage(this, System.out); }
 
 
-    }
+}

@@ -6,16 +6,16 @@ import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.profile.InvestorProfile;
 import com.jujin.agent.profile.ProfileGuidanceAgent;
-import com.jujin.agent.profile.UserProfileStore;
 import com.jujin.agent.profile.StyleBasedStockPicker;
 import com.jujin.agent.profile.StyleMatcher;
+import com.jujin.agent.profile.UserProfileStore;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
-import java.util.Optional;
-import java.util.List;
-import java.util.Map;
 
 /**
  * ChatAgent v2 - 对话式Agent（重建版）

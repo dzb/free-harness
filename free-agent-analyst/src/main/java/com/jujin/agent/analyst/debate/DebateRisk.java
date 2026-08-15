@@ -1,10 +1,10 @@
 package com.jujin.agent.analyst.debate;
 
-import com.jujin.agent.analyst.memory.DiagnosisMemory;
 import com.jujin.agent.analyst.dag.KEY;
-import com.jujin.agent.analyst.LlmClient;
-import com.jujin.agent.analyst.prompt.MarketLabels;
 import com.jujin.agent.analyst.dag.NodeOutput;
+import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
+import com.jujin.agent.analyst.prompt.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
@@ -12,6 +12,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 
 /**
  * Three-way risk debate (aggressive / conservative / neutral) over the investment plan.

@@ -1,12 +1,12 @@
 package com.jujin.agent.backtest.trade;
 
-import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
+import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
-
 import java.time.LocalDate;
 import java.util.List;
+
 
 /**
  * 交易策略接口 — 各投资风格实现自己的入场/出场/加减仓逻辑。

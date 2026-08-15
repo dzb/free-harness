@@ -1,16 +1,16 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.http.HttpRequester;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
+import java.io.IOException;
+import java.net.http.HttpRequest;
+import java.net.URI;
+import java.time.Duration;
+import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpRequest;
-import java.time.Duration;
-import java.util.*;
-import com.jujin.agent.data.http.HttpRequester;
 
 /**
  * 新浪财报三表 — 资产负债表/利润表/现金流量表。

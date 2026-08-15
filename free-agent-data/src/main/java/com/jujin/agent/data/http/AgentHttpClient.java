@@ -2,14 +2,14 @@ package com.jujin.agent.data.http;
 
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
-
 import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
 import java.nio.charset.Charset;
 import java.time.Duration;
+
 
 /**
  * {@link HttpRequester} 默认实现 — 单例、无状态、线程安全。

@@ -1,8 +1,8 @@
 package com.jujin.agent.data;
 
+import java.util.UUID;
 import org.slf4j.MDC;
 
-import java.util.UUID;
 
 /**
  * Diagnostic context — manages MDC (Mapped Diagnostic Context) for structured logging.

@@ -1,12 +1,10 @@
 package com.jujin.agent.data.service;
 
+import com.jujin.agent.data.Market;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,7 +12,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import com.jujin.agent.data.Market;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /** Persistent watchlist store — reads/writes JSON files per market. */
 public final class WatchlistStore {

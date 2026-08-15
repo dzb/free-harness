@@ -1,12 +1,12 @@
 package com.jujin.agent.data;
 
+import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
-import com.jujin.agent.data.model.DataCategory;
-
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
+
 
 /**
  * Normalizes raw DataItems from multiple adapters into a single

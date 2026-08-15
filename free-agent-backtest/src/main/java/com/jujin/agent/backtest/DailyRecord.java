@@ -1,11 +1,11 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.Order;
-
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.LinkedHashMap;
+
 
 /**
  * 回测每日记录 — 一天的持仓、净值、订单完整快照。

@@ -1,8 +1,9 @@
 package com.jujin.agent.analyst.prompt;
 
-import com.jujin.agent.data.Market;
 import com.jujin.agent.analyst.AnalyseGraph;
 import com.jujin.agent.analyst.analyst.Analyst;
+import com.jujin.agent.data.Market;
+
 
 /**
  * Shared prompt helpers used across multiple nodes.

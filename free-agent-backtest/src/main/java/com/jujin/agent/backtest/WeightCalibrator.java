@@ -4,23 +4,23 @@ import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.TradingStrategy;
 import com.jujin.agent.backtest.trade.ValueStrategy;
-import com.jujin.agent.data.service.SectorRSService;
-import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.service.SectorRSService;
+import com.jujin.agent.data.service.StockInfoIndex;
+import com.jujin.agent.strategy.BatchFactorPipeline;
 import com.jujin.agent.strategy.FactorEngine;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
 import com.jujin.agent.strategy.StrategyWeights;
-import com.jujin.agent.strategy.BatchFactorPipeline;
-import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
+import com.jujin.freeway.ioc.EventBus;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 权重校准器 — 4 维权重网格搜索 + 训练/测试验证 + 过拟合检测 + 自动保存。

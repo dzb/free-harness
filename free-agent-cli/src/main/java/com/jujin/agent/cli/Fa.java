@@ -1,10 +1,10 @@
 package com.jujin.agent.cli;
 
 import com.jujin.agent.cli.cmd.*;
-import picocli.CommandLine;
-import picocli.CommandLine.Command;
-
 import java.io.PrintStream;
+import picocli.CommandLine.Command;
+import picocli.CommandLine;
+
 
 /**
  * Freeway Agent CLI 根命令 — 子命令模块化拆分到 {@code cmd/} 子包，

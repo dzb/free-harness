@@ -1,8 +1,9 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.KLineBar;
 import java.io.EOFException;
-import java.io.IOException;
 import java.io.InputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -16,8 +17,7 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.jujin.agent.data.client.MootdxRateLimiter;
-import com.jujin.agent.data.KLineBar;
+
 
 public final class MootdxClient {
 

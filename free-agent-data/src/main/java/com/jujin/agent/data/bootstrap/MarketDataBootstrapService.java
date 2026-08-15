@@ -1,18 +1,17 @@
 package com.jujin.agent.data.bootstrap;
 
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.service.MarketStockListService;
+import com.jujin.agent.data.service.WatchlistStore;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.service.MarketStockListService;
-import com.jujin.agent.data.service.WatchlistStore;
-import com.jujin.agent.data.bootstrap.MarketDataBootstrapService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 市场数据自动补全服务

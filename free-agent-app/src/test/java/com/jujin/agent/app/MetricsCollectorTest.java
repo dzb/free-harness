@@ -3,11 +3,10 @@ package com.jujin.agent.app;
 import com.jujin.agent.data.MetricEvent;
 import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.Freeway;
-import org.junit.jupiter.api.Test;
-
 import java.util.Map;
-
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * Test MetricsCollector event handling and report generation.

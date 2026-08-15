@@ -1,17 +1,17 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.KLineBar;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,9 +19,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
-import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.http.HttpRequester;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * TickFlow 行情数据客户端 — 统一数据源，替代分散的HTTP/TCP客户端。

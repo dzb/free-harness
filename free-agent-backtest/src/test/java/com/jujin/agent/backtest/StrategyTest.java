@@ -1,25 +1,24 @@
 package com.jujin.agent.backtest;
 
+import com.jujin.agent.backtest.trade.ExitReason;
 import com.jujin.agent.backtest.trade.GarpStrategy;
 import com.jujin.agent.backtest.trade.MomentumStrategy;
 import com.jujin.agent.backtest.trade.Order;
-import com.jujin.agent.backtest.trade.ExitReason;
 import com.jujin.agent.backtest.trade.ValueStrategy;
-import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
-import org.junit.jupiter.api.Test;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * 策略定义、权重、校准生成器单元测试。

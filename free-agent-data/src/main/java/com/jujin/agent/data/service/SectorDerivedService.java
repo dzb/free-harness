@@ -1,22 +1,22 @@
 package com.jujin.agent.data.service;
 
 import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.SectorCache.SectorEntry;
+import com.jujin.agent.data.db.SectorCache;
+import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.math.BigDecimal;
-import java.net.URI;
 import java.net.http.HttpRequest;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.http.HttpRequester;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * Derives sector/industry performance from component stock price changes.

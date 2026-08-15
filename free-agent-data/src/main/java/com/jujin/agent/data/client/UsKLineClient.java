@@ -1,26 +1,26 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.TickerNormalizer;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.URI;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.jujin.agent.data.KLineBar;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.TickerNormalizer;
-import com.jujin.agent.data.http.HttpRequester;
+
 
 /**
  * Fetches US stock daily K-line from Sina Finance.

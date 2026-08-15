@@ -1,9 +1,8 @@
 package com.jujin.agent.data.screener;
 
-import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.client.BaiduKLineClient.BaiduKLine;
+import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.GlobalQuote;
-
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -11,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+
 
 /**
  * Screener that detects MA golden cross (short MA crosses above long MA).

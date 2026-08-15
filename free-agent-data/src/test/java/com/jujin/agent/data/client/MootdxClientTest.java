@@ -1,12 +1,10 @@
 package com.jujin.agent.data.client;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-
 import java.io.IOException;
-
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.data.client.MootdxClient;
+
 
 /**
  * Mootdx K-line integration test — depends on free public TDX servers.

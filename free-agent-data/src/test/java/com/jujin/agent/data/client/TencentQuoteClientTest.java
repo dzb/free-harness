@@ -1,13 +1,11 @@
 package com.jujin.agent.data.client;
 
-import org.junit.jupiter.api.Test;
-
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.*;
-import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
 
 class TencentQuoteClientTest {
 

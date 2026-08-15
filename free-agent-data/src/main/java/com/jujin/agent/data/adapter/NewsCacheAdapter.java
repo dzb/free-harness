@@ -1,17 +1,17 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.NewsCache;
+import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+
 
 /** Adapter wrapping local NewsCache — provides date-filtered cached news. */
 public final class NewsCacheAdapter implements SourceAdapter {

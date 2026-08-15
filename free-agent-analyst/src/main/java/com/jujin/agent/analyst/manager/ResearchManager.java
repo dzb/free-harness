@@ -1,16 +1,17 @@
 package com.jujin.agent.analyst.manager;
 
+import com.jujin.agent.analyst.analyst.Analyst;
 import com.jujin.agent.analyst.AnalystRegistry;
 import com.jujin.agent.analyst.dag.KEY;
 import com.jujin.agent.analyst.dag.NodeOutput;
-import com.jujin.agent.analyst.memory.DiagnosisMemory;
-import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.LlmClient.Tool;
+import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
 import com.jujin.agent.analyst.prompt.MarketLabels;
-
 import com.jujin.agent.data.client.FundFlowClient;
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.client.NewsClient;
+import com.jujin.agent.data.Freshness;
+import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
@@ -19,15 +20,12 @@ import com.jujin.agent.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import com.jujin.agent.analyst.analyst.Analyst;
-import com.jujin.agent.analyst.manager.ResearchManager;
-import com.jujin.agent.data.Freshness;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 public final class ResearchManager {
 

@@ -3,12 +3,11 @@ package com.jujin.agent.data;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
-import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
-
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
 
 /**
  * TopicNormalizer 多源合并/去重/credibility 择优逻辑。

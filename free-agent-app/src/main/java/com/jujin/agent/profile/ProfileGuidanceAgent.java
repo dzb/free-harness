@@ -1,14 +1,14 @@
 package com.jujin.agent.profile;
 
 import com.jujin.agent.profile.InvestorProfile.*;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 画像引导Agent - 通过多轮对话收集用户投资偏好

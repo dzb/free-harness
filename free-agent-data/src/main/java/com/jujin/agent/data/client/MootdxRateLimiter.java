@@ -1,9 +1,9 @@
 package com.jujin.agent.data.client;
 
+import com.jujin.agent.data.service.QuoteService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.jujin.agent.data.service.QuoteService;
-import com.jujin.agent.data.client.MootdxClient;
+
 
 /**
  * Mootdx (TDX 协议) 统一限流器 — 防封。

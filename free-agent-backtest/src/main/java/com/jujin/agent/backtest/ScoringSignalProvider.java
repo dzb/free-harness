@@ -1,40 +1,39 @@
 package com.jujin.agent.backtest;
 
-import com.jujin.agent.strategy.StockScore;
-import com.jujin.agent.strategy.FactorEngine;
-import com.jujin.agent.strategy.StockFactors;
-import com.jujin.agent.strategy.Factor;
-import com.jujin.agent.strategy.SectorHeatService;
-import com.jujin.agent.strategy.StrategyDef;
-import com.jujin.agent.strategy.BatchFactorPipeline;
-import com.jujin.agent.strategy.GateService;
-import com.jujin.agent.data.indicator.CounterStrikeDetector;
-import com.jujin.agent.data.indicator.VolumeProfileEngine;
-import com.jujin.agent.data.indicator.VolumePriceClassifier;
-import com.jujin.agent.strategy.StrategyWeights;
-import com.jujin.agent.backtest.trade.Order;
-import com.jujin.agent.backtest.trade.TradingStrategy;
 import com.jujin.agent.backtest.trade.AdjustType;
 import com.jujin.agent.backtest.trade.ExitReason;
+import com.jujin.agent.backtest.trade.Order;
+import com.jujin.agent.backtest.trade.TradingStrategy;
+import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.indicator.CounterStrikeDetector;
+import com.jujin.agent.data.indicator.VolumePriceClassifier;
+import com.jujin.agent.data.indicator.VolumeProfileEngine;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.service.StockInfoIndex;
-import com.jujin.agent.data.TradingCalendar;
-import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.service.UniverseFilter;
-import com.jujin.agent.data.db.KlineStore;
-
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.strategy.BatchFactorPipeline;
+import com.jujin.agent.strategy.Factor;
+import com.jujin.agent.strategy.FactorEngine;
+import com.jujin.agent.strategy.GateService;
+import com.jujin.agent.strategy.SectorHeatService;
+import com.jujin.agent.strategy.StockFactors;
+import com.jujin.agent.strategy.StockScore;
+import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.freeway.commons.json.JsonUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 评分驱动信号源 — 基于 {@link FactorEngine} 多因子模型生成选股信号。

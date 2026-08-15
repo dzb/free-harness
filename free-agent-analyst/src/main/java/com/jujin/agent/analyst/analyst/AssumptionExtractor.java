@@ -1,14 +1,15 @@
 package com.jujin.agent.analyst.analyst;
 
 import com.jujin.agent.analyst.dag.KEY;
-import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.dag.NodeOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;
+import com.jujin.agent.analyst.LlmClient;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 
 /**
  * Extracts and evaluates all implicit assumptions from analyst reports.

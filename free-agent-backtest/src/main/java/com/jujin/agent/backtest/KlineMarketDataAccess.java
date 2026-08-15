@@ -1,16 +1,16 @@
 package com.jujin.agent.backtest;
 
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.service.StockInfoIndex;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.strategy.TimingScoreUtil;
 import com.jujin.agent.strategy.SectorHeatService;
+import com.jujin.agent.strategy.TimingScoreUtil;
 import com.jujin.freeway.ioc.annotation.Inject;
-
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+
 
 /**
  * 默认市场数据实现 — 基于 KlineStore + SectorHeatService + TradingCalendar。

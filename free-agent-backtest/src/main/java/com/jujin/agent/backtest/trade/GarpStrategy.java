@@ -2,16 +2,16 @@ package com.jujin.agent.backtest.trade;
 
 import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
-import com.jujin.agent.backtest.StrategyParams;
-import com.jujin.agent.backtest.StrategyParams.TradeParams;
 import com.jujin.agent.backtest.StrategyParams.TimingPolicy;
+import com.jujin.agent.backtest.StrategyParams.TradeParams;
+import com.jujin.agent.backtest.StrategyParams;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
-
 import java.time.LocalDate;
 import java.util.*;
+
 
 /**
  * GARP 策略 — 成长+估值平衡。

@@ -1,20 +1,20 @@
 package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.client.CninfoClient;
-import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.AnnouncementsCache;
+import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 
 /**
  * 巨潮资讯 (cninfo.com.cn) — CSRC-designated listed-company disclosure platform.
