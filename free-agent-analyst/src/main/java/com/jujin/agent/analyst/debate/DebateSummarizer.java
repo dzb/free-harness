@@ -1,6 +1,6 @@
 package com.jujin.agent.analyst.debate;
 
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.dag.KEY;
 import com.jujin.freeway.flow.FlowContext;
 
 /**

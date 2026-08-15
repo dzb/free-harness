@@ -1,17 +1,16 @@
 package com.jujin.agent.analyst.manager;
 
 import com.jujin.agent.analyst.AnalystRegistry;
-import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.KEY;
-import com.jujin.agent.analyst.NodeOutput;
-import com.jujin.agent.analyst.DiagnosisMemory;
+import com.jujin.agent.analyst.dag.KEY;
+import com.jujin.agent.analyst.dag.NodeOutput;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
 import com.jujin.agent.analyst.LlmClient.Tool;
-import com.jujin.agent.analyst.MarketLabels;
+import com.jujin.agent.analyst.prompt.MarketLabels;
 
-import com.jujin.agent.data.FundFlowClient;
+import com.jujin.agent.data.client.FundFlowClient;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.spi.DataSpec;
@@ -26,6 +25,9 @@ import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import com.jujin.agent.analyst.analyst.Analyst;
+import com.jujin.agent.analyst.manager.ResearchManager;
+import com.jujin.agent.data.Freshness;
 
 public final class ResearchManager {
 

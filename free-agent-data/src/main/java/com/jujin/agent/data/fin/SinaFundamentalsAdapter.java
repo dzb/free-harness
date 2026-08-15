@@ -1,6 +1,6 @@
 package com.jujin.agent.data.fin;
 
-import com.jujin.agent.data.SinaFinancialClient;
+import com.jujin.agent.data.client.SinaFinancialClient;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;

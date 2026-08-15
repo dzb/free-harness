@@ -1,6 +1,6 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.BaiduKLineClient;
+import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.KlineStore;

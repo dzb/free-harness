@@ -1,6 +1,6 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.data.CninfoClient.Announcement;
+import com.jujin.agent.data.client.CninfoClient.Announcement;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import com.jujin.agent.data.client.CninfoClient;
 
 /**
  * Date-keyed announcement cache for 巨潮资讯 (cninfo.com.cn).

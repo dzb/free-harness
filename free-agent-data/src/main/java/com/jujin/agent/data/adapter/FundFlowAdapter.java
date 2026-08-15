@@ -1,6 +1,6 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.FundFlowClient;
+import com.jujin.agent.data.client.FundFlowClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.model.DataCategory;

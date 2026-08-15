@@ -1,6 +1,6 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

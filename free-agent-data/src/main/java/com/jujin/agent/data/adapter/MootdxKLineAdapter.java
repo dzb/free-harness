@@ -2,7 +2,6 @@ package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.MootdxClient;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
@@ -13,6 +12,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.client.BaiduKLineClient;
+import com.jujin.agent.data.client.MootdxClient;
 
 /** Fetches daily K-line via TDX protocol (mootdx TCP). CN only. 只读数据源 — 不落库。 */
 public final class MootdxKLineAdapter implements SourceAdapter {

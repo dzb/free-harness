@@ -1,7 +1,7 @@
 package com.jujin.agent.data.adapter;
 
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.SignalDataClient;
+import com.jujin.agent.data.client.SignalDataClient;
 import com.jujin.agent.data.db.ConsensusCache;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;

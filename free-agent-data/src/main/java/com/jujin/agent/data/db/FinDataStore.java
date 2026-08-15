@@ -1,7 +1,7 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.FundamentalsClient;
+import com.jujin.agent.data.client.FundamentalsClient;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;

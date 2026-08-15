@@ -2,6 +2,7 @@ package com.jujin.agent.analyst;
 
 import com.jujin.freeway.flow.FlowContext;
 import java.util.List;
+import com.jujin.agent.analyst.dag.NodeOutput;
 
 /**
  * Hard quality gates on analyst reports — checks minimum length and

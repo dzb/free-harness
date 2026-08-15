@@ -9,6 +9,8 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import com.jujin.agent.data.client.TencentKLineClient;
+import com.jujin.agent.data.client.TencentQuoteClient;
 
 /**
  * 统一数据服务 — 消费端只需声明需要什么数据，数据层负责本地检索、过期判断、自动补充和持久化。

@@ -1,10 +1,10 @@
 package com.jujin.agent.analyst.analyst;
 
-import com.jujin.agent.analyst.KEY;
+import com.jujin.agent.analyst.dag.KEY;
 import com.jujin.agent.analyst.LlmClient;
-import com.jujin.agent.analyst.NodeOutput;
+import com.jujin.agent.analyst.dag.NodeOutput;
 import com.jujin.agent.analyst.debate.DebateBullBear;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfo;
 import com.jujin.agent.data.model.DataItem;

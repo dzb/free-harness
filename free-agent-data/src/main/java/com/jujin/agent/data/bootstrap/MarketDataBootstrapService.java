@@ -1,6 +1,5 @@
 package com.jujin.agent.data.bootstrap;
 
-import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
@@ -10,6 +9,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.MarketStockListService;
+import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.bootstrap.MarketDataBootstrapService;
 
 /**
  * 市场数据自动补全服务

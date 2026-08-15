@@ -1,6 +1,6 @@
 package com.jujin.agent.data.db;
 
-import com.jujin.agent.data.CninfoClient.Announcement;
+import com.jujin.agent.data.client.CninfoClient.Announcement;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.agent.data.client.CninfoClient;
 
 /**
  * ConsensusCache / AnnouncementsCache 测试 — 精确行去重（重复回填不产生重复行）。

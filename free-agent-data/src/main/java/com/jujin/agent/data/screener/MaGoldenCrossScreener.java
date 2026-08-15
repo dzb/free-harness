@@ -1,7 +1,7 @@
 package com.jujin.agent.data.screener;
 
-import com.jujin.agent.data.BaiduKLineClient;
-import com.jujin.agent.data.BaiduKLineClient.BaiduKLine;
+import com.jujin.agent.data.client.BaiduKLineClient;
+import com.jujin.agent.data.client.BaiduKLineClient.BaiduKLine;
 import com.jujin.agent.data.GlobalQuote;
 
 import java.io.IOException;

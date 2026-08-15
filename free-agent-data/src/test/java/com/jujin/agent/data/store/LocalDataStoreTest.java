@@ -2,7 +2,7 @@ package com.jujin.agent.data.store;
 
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.NewsClient;
+import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.KlineStore;

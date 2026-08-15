@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import com.jujin.agent.data.client.TencentQuoteClient;
 
 /**
  * Simple price alert system. Alerts are checked during scheduled data collection.

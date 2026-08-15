@@ -1,11 +1,9 @@
 package com.jujin.agent.analysis;
 
-import com.jujin.agent.analyst.*;
 import com.jujin.agent.analyst.analyst.*;
 import com.jujin.agent.analyst.debate.*;
 import com.jujin.agent.analyst.manager.ResearchManager;
 import com.jujin.agent.analysis.handler.*;
-import com.jujin.agent.data.*;
 import com.jujin.agent.analysis.BatchDiagnosisService;
 import com.jujin.agent.strategy.*;
 import com.jujin.agent.backtest.*;
@@ -25,6 +23,29 @@ import org.slf4j.LoggerFactory;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.jujin.agent.analyst.dag.CompletenessGate;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
+import com.jujin.agent.analyst.prompt.SearchRouter;
+import com.jujin.agent.analyst.store.DiagnosisStoreV2;
+import com.jujin.agent.analyst.AnalyseGraph;
+import com.jujin.agent.analyst.DiagnosisFreshness;
+import com.jujin.agent.analyst.DiagnosisReplayService;
+import com.jujin.agent.analyst.LlmClient;
+import com.jujin.agent.analyst.LlmClientDefault;
+import com.jujin.agent.analyst.QualityGateService;
+import com.jujin.agent.analyst.analyst.AnalystFundamentals;
+import com.jujin.agent.analyst.analyst.AnalystHotMoney;
+import com.jujin.agent.analyst.analyst.AnalystLockup;
+import com.jujin.agent.analyst.analyst.AnalystMarket;
+import com.jujin.agent.analyst.analyst.AnalystNews;
+import com.jujin.agent.analyst.analyst.AnalystPolicy;
+import com.jujin.agent.analyst.analyst.AnalystSentiment;
+import com.jujin.agent.analyst.analyst.AssumptionExtractor;
+import com.jujin.agent.analyst.analyst.CatalystHunter;
+import com.jujin.agent.analyst.debate.DebateBullBear;
+import com.jujin.agent.analyst.debate.DebateNeutral;
+import com.jujin.agent.analyst.debate.DebateRisk;
+import com.jujin.agent.analyst.debate.Observer;
 
 public final class AnalysisModule implements ModuleEx {
 

@@ -1,11 +1,10 @@
 package com.jujin.agent.analyst.analyst;
 
-import com.jujin.agent.data.*;
-import com.jujin.agent.analyst.KEY;
-import com.jujin.agent.analyst.SearchRouter;
-import com.jujin.agent.analyst.DiagnosisMemory;
+import com.jujin.agent.analyst.dag.KEY;
+import com.jujin.agent.analyst.prompt.SearchRouter;
+import com.jujin.agent.analyst.memory.DiagnosisMemory;
 import com.jujin.agent.analyst.LlmClient;
-import com.jujin.agent.analyst.MarketLabels;
+import com.jujin.agent.analyst.prompt.MarketLabels;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.model.DataItem;
@@ -21,6 +20,11 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.time.LocalDate;
 import java.util.List;
+import com.jujin.agent.analyst.analyst.AnalystFundamentals;
+import com.jujin.agent.analyst.analyst.AnalystPreSearch;
+import com.jujin.agent.data.Freshness;
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.StockInfo;
 
 public final class AnalystFundamentals extends AnalystPreSearch {
 

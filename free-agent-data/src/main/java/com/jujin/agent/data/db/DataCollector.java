@@ -10,10 +10,10 @@ import com.jujin.freeway.ioc.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.jujin.agent.data.BaiduKLineClient;
+import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
-import com.jujin.agent.data.TencentKLineClient;
+import com.jujin.agent.data.client.TencentKLineClient;
 import com.jujin.agent.data.StockInfoIndex;
 import com.jujin.agent.data.WatchlistStore;
 

@@ -1,6 +1,6 @@
 package com.jujin.agent.data.adapter;
 
-import com.jujin.agent.data.CailianPressClient;
+import com.jujin.agent.data.client.CailianPressClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.model.DataCategory;

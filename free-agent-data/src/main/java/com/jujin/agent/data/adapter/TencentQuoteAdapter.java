@@ -3,7 +3,7 @@ package com.jujin.agent.data.adapter;
 import com.jujin.agent.data.GlobalQuote;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
-import com.jujin.agent.data.TencentQuoteClient;
+import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.model.DataCategory;
 import com.jujin.agent.data.model.DataItem;
 import com.jujin.agent.data.model.DataTopic;

@@ -1,6 +1,5 @@
 package com.jujin.agent.data.handler;
 
-import com.jujin.agent.data.*;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.DataReadinessChecker;
@@ -23,6 +22,20 @@ import java.util.*;
 import static com.jujin.agent.data.DataUtils.intParam;
 import static com.jujin.agent.data.DataUtils.pathVar;
 import static com.jujin.agent.data.DataUtils.queryParam;
+import com.jujin.agent.data.client.HkKLineClient;
+import com.jujin.agent.data.client.HkQuoteClient;
+import com.jujin.agent.data.client.UsKLineClient;
+import com.jujin.agent.data.client.UsQuoteClient;
+import com.jujin.agent.data.AlertService;
+import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.FundamentalsRefreshService;
+import com.jujin.agent.data.GlobalQuote;
+import com.jujin.agent.data.KLineBar;
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.QuoteService;
+import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.WatchlistStore;
+import com.jujin.agent.data.handler.DataHandlers;
 
 /**
  * Route handlers for DataModule. Each handler is a RouteHandler inner class
