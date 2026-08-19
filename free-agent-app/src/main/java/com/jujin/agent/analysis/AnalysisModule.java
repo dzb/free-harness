@@ -29,8 +29,8 @@ import com.jujin.agent.analyst.QualityGateService;
 import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 import com.jujin.agent.app.ConfigBootstrap;
 import com.jujin.agent.backtest.*;
-import com.jujin.agent.backtest.BacktestEvent;
-import com.jujin.agent.backtest.BacktestLogger;
+import com.jujin.agent.strategy.BuiltinStrategyModule;
+import com.jujin.agent.strategy.runtime.KlineMarketDataAccess;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.strategy.*;
 import com.jujin.freeway.http.route.Route;
@@ -50,6 +50,7 @@ public final class AnalysisModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
+        b.install(new BuiltinStrategyModule());
         // Check API key via app config provider (sysprop → env → config.json, with DEEPSEEK fallback)
         boolean ready = ConfigBootstrap.resolveApiKey() != null;
 
@@ -61,13 +62,12 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
         b.bind(FactorEngine.class).to(FactorEngine.class);
         b.bind(BatchFactorPipeline.class).to(BatchFactorPipeline.class);
-        b.bind(WeightCalibrator.class).to(WeightCalibrator.class);
         b.bind(RecommendationService.class).to(RecommendationService.class);
         b.bind(SectorHeatService.class).to(SectorHeatService.class);
         b.bind(BacktestEngine.class).to(BacktestEngine.class);
+        b.bind(StrategyPluginRegistry.class).to(StrategyPluginRegistry.class);
         b.bind(BacktestSerializer.class).to(BacktestSerializer.class);
-        b.bind(com.jujin.agent.backtest.KlineMarketDataAccess.class).to(
-            com.jujin.agent.backtest.KlineMarketDataAccess.class);
+        b.bind(KlineMarketDataAccess.class).to(KlineMarketDataAccess.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
 
         // ═══════════════════════════════════════════════════════
@@ -107,11 +107,8 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/batch/scores", AnalysisBatchHandlers.BatchScores.class));
         routes.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
         routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
-        routes.add(Route.get("/api/batch/weights", AnalysisBatchHandlers.WeightsStatus.class));
-        routes.add(Route.post("/api/batch/weights/reset", AnalysisBatchHandlers.WeightsReset.class));
         routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
         routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
-        routes.add(Route.post("/api/batch/calibrate", AnalysisBatchHandlers.CalibrateWeights.class));
 
         // EventBus 订阅：回测事件 → BacktestLogger
         b.contribute(RuntimeHook.class).add(

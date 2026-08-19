@@ -4,20 +4,22 @@
 
 ## 架构总览
 
-### 五模块拆分
+### 六模块拆分
 
 ```
-data (11.6K行) ← strategy (1.9K行) ← backtest (2.4K行)
-data ← analyst (7.2K行)
+data (11.6K行) ← strategy (1.9K行 + 内置策略插件 + 回测桥接)
+data ← backtest (纯基座)
+data + backtest ← strategy (backtest 不依赖 strategy)
+data + analyst ← backend (7.2K行)
 全部 ← backend (5.6K行, 伞模块)
 ```
 
 | 模块 | 职责 | 关键类型 |
 |------|------|----------|
 | **data** | 行情接入、存储、模型 | KlineStore, DataFeed, FundamentalsCache, 18 adapters |
-| **strategy** | 评分引擎、荐股、因子定义 | BatchScoreEngine, StrategyDef, ScoreUtils, TimingScoreUtil, GrowthScoreUtil |
+| **strategy** | 评分引擎、荐股、因子定义 + 内置策略插件(自包含) + 策略无关回测适配 | BatchScoreEngine, StrategyDef, ScoreUtils, TimingScoreUtil, GrowthScoreUtil, momentum/value/garp 插件(StrategyPlugin+StrategyDescriptor), 每策略 params record, ScoringSignalProvider, TradingStrategy+能力位, BacktestPlans, ExitRule, KlineMarketDataAccess |
 | **analyst** | LLM诊股 | AnalyseGraph, 7 analysts, 5 debate, DiagnosisMemory |
-| **backtest** | 回测引擎、交易策略、校准 | BacktestEngine, PortfolioManager, 3 TradingStrategies, WeightCalibrator |
+| **backtest** | 回测引擎、插件宿主 (纯基座, 零策略知识) | BacktestEngine, PortfolioManager, StrategyPlugin, StrategyPluginRegistry, BacktestPlan |
 | **backend** | HTTP handler、chat、profile、app | AnalysisModule, handlers, AgentApp |
 
 ### 依赖方向
@@ -25,8 +27,8 @@ data ← analyst (7.2K行)
 ```
 data ← strategy (评分用数据层)
 data ← analyst (诊股用数据层)
-data + strategy ← backtest (回测用评分引擎)
-data + strategy + analyst + backtest ← backend (IoC组装)
+data + backtest ← strategy (backtest 不依赖 strategy, 策略经 contribute 注册)
+data + analyst + strategy ← backend (IoC组装)
 ```
 
 ---
@@ -156,34 +158,12 @@ interface TradingStrategy {
 
 ---
 
-## 权重校准
+## 权重校准 (已移除 2026-08)
 
-### 闭环流程
+4 维复合权重校准路径（`WeightCalibrator` / `StrategyWeights` / `StrategyDef.Override` / `fa cal` / `fa weights` / `/api/batch/calibrate`）已移除：
 
-```
-POST /api/batch/calibrate
-  → WeightCalibrator.calibrate()
-    → Phase 1: 训练集 权重×阈值 网格搜索 (并行)
-    → Phase 2: 测试集 topK 验证
-    → Phase 3: 过拟合检测 (训练夏普/测试夏普 差 >30% → 警告)
-    → Phase 4: 通过验证的 → StrategyWeights.save() → 即刻生效
-```
-
-### 复合校准评分
-
-```
-CalibrationScorer.score = sharpe×0.4 + sortino×0.2 + calmar×0.2 + (超额收益/回撤)×0.2
-
-硬淘汰: maxDrawdown > 30% 或 winRate < 35%
-```
-
-### 权重存储
-
-```
-~/.free-agent/diagnosis/calibration/weights/{strategy}.json
-```
-
-`StrategyDef.effectiveWeights()` 优先读校准权重，无则用内置默认。
+- 评分唯一入口是 `StrategyDef.score(StockFactors)`（因子级带符号权重），因子权重编码投资哲学，不做外部校准。
+- 校准旧路径只调 4 维复合权重、产生第二条排名口径，与策略自身门禁脱节，且本地零使用（无持久化权重文件、前端无入口）。
 
 ---
 
@@ -209,6 +189,3 @@ CalibrationScorer.score = sharpe×0.4 + sortino×0.2 + calmar×0.2 + (超额收�
 |------|------|
 | `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` | 策略回测 |
 | `fa b --latest` | 查看最近结果 |
-| `fa cal --strategy value --steps 2` | 权重校准 |
-| `fa weights` | 查看当前权重 |
-| `fa weights --reset momentum` | 重置权重 |

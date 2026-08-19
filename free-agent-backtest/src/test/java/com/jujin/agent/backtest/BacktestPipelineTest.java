@@ -89,7 +89,7 @@ class BacktestPipelineTest {
     @Test
     void daysWithoutFillsDoNotRepeatPreviousOrders() {
         var start = LocalDate.of(2026, 1, 5);
-        var end = LocalDate.of(2026, 1, 8);
+        var end = LocalDate.of(2026, 1, 7);
         var config = new BacktestConfig(start, end, 1_000_000, "000905", 0);
         var engine = new BacktestEngine();
         // 全程平盘: 入场后无浮盈, 不触发盈利加仓, 成交日后应当没有任何订单
@@ -121,6 +121,31 @@ class BacktestPipelineTest {
             assertTrue(r.orders().isEmpty(), r.date() + " 无成交日不应重复前一日订单");
             assertEquals(0.0, r.fees(), r.date() + " 无成交日费用应为0");
         }
+    }
+
+    @Test
+    void warmupDoesNotCreatePositionsBeforeFormalPeriod() {
+        var start = LocalDate.of(2026, 1, 5);
+        var end = LocalDate.of(2026, 1, 8);
+        var config = new BacktestConfig(start, end, 1_000_000, "000905", 2);
+        var engine = new BacktestEngine();
+        var market = new ScriptedMarket(10.0, 10.0, 12.0, 12.0, 15.0);
+        var portfolio = new PortfolioManager(config.initialCapital());
+        var provider = new SignalProvider() {
+            @Override
+            public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
+                                        List<Position> holdings, double availableCash) {
+                return holdings.isEmpty()
+                    ? List.of(new Order.Enter("000001", "测试股", 0,
+                        snapshot.price("000001"), "测试", 75))
+                    : List.of();
+            }
+        };
+
+        var result = engine.runPipelined(config, provider, market, portfolio, null);
+        assertEquals(LocalDate.of(2026, 1, 7), result.records().get(0).date());
+        assertTrue(result.records().get(0).positions().isEmpty(),
+            "预热期间生成的信号不能带入正式区间持仓");
     }
 
     /** 固定脚本行情：day1 close, day2 open/close, day3 open/close。 */
@@ -167,6 +192,11 @@ class BacktestPipelineTest {
         public OptionalDouble lastAvailablePrice(String code, Market market,
                                                  LocalDate date, int maxLookback) {
             return closingPrice(code, market, date);
+        }
+
+        @Override
+        public OptionalDouble benchmarkClose(String prefixedCode, LocalDate date) {
+            return OptionalDouble.of(1.0);
         }
     }
 }

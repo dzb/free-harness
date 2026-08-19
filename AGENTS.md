@@ -6,7 +6,7 @@
 
 - **Owner:** `com.jujin8.freeway:freeway-agent-parent:0.0.11` (Maven multi-module)
 - **Backend entry:** `free-agent-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule` + `SchedulerModule` + `FlowModule` + `HttpModule`
-- **CLI entry:** `free-agent-cli/.../Fa.java` (picocli, 34 subcommands, talks to backend via HTTP)
+- **CLI entry:** `free-agent-cli/.../Fa.java` (picocli, 32 subcommands, talks to backend via HTTP)
 - **Frontend entry:** `free-agent-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
 - **Config:** `~/.free-agent/config.json` (loaded by `AgentConfigLoader`)
 
@@ -29,13 +29,13 @@ mvn -pl free-agent-data compile       # build the data module alone
 | Module | Role |
 |---|---|
 | `free-agent-data` | Unified data layer (四合一: POJO/SPI + HTTP clients + storage + adapters + orchestration) |
-| `free-agent-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, StrategyDef) |
+| `free-agent-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, StrategyDef) + built-in strategy plugins (momentum/value/garp, self-contained params per strategy) + strategy-agnostic runtime (`ScoringSignalProvider`, `TradingStrategy`+capabilities, `StrategyDescriptor`, `BacktestPlans`, `ExitRule`, `KlineMarketDataAccess`) |
 | `free-agent-analyst` | LLM diagnosis engine: 7 role analysts, debates, DAG (39 nodes) |
-| `free-agent-backtest` | Portfolio backtesting, trading strategies, weight calibration |
+| `free-agent-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestPlan`) |
 | `free-agent-app` | HTTP handlers + AgentApp.main() — umbrella module |
-| `free-agent-cli` | Picocli CLI, 34 subcommands, pure JDK HttpClient |
+| `free-agent-cli` | Picocli CLI, 32 subcommands, pure JDK HttpClient |
 
-**Dependency chain:** `data ← strategy` · `data ← analyst`（技术指标工具在 `data.indicator`，analyst 不依赖 strategy） · `data+strategy ← backtest` · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/analysis）
+**Dependency chain:** `data ← strategy` · `data ← analyst`（技术指标工具在 `data.indicator`，analyst 不依赖 strategy） · `data+backtest ← strategy`（内置插件驻留 strategy 模块，backtest 不依赖 strategy） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/analysis）。策略插件经 `b.contribute(StrategyPlugin.class)` 注册，`BuiltinStrategyModule`（strategy 内）由 `AnalysisModule` install。
 
 **Data layer:** 统一 HTTP 门面 = `com.jujin.agent.data.http.HttpRequester`（AgentHttpClient 实现；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。18 adapters registered in `DataModule`（`TickFlowKLineAdapter` commented out, needs API key; `FuyaoClient` removed — source 403/404, concepts 由东财 `ConceptBlocksAdapter` 接管）。CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`/`DataBackfillService`），**腾讯封禁时对无 QFQ 基准代码回退 Baidu raw/NONE**；周/月线 100% 由日线派生（单一真源 = 日线，含 US/HK）。全部源限流：腾讯 500ms+熔断、Baidu 500ms、Mootdx 500ms、东财 1s，`ratelimit.*` 可配置。
 

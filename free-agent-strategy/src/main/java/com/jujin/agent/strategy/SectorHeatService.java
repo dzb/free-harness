@@ -72,6 +72,16 @@ public final class SectorHeatService {
         return bestChangeForStock(code, heat);
     }
 
+    /**
+     * 返回股票实际匹配到的板块涨跌幅。空值表示没有板块快照或没有标签匹配，
+     * 与板块实际下跌（负数）区分开。
+     */
+    public OptionalDouble getStockSectorHeatValue(String code, java.time.LocalDate asOf) {
+        var heat = getHeatAsOf(asOf);
+        if (heat.isEmpty()) return OptionalDouble.empty();
+        return bestChangeForStockValue(code, heat);
+    }
+
     public double getStockSectorRank(String code) {
         return getStockSectorRank(code, null);
     }
@@ -84,14 +94,22 @@ public final class SectorHeatService {
     }
 
     private double bestChangeForStock(String code, Map<String, SectorEntry> heat) {
+        return bestChangeForStockValue(code, heat).orElse(0.0);
+    }
+
+    private OptionalDouble bestChangeForStockValue(String code, Map<String, SectorEntry> heat) {
         var tags = loadConceptTags(code);
-        if (tags == null || tags.isEmpty()) return 0;
-        double best = 0;
+        if (tags == null || tags.isEmpty()) return OptionalDouble.empty();
+        double best = Double.NEGATIVE_INFINITY;
+        boolean matched = false;
         for (String tag : tags) {
             var entry = findMatchingSector(heat, tag);
-            if (entry != null && entry.changePct > best) best = entry.changePct;
+            if (entry != null && entry.changePct > best) {
+                best = entry.changePct;
+                matched = true;
+            }
         }
-        return best;
+        return matched ? OptionalDouble.of(best) : OptionalDouble.empty();
     }
 
     private double bestRankForStock(String code, Map<String, SectorEntry> heat) {

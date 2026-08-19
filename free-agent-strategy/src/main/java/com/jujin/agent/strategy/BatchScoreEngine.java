@@ -1,6 +1,9 @@
 package com.jujin.agent.strategy;
 
+import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.service.StockInfoIndex;
+import com.jujin.agent.data.service.UniverseFilter;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
@@ -30,18 +33,24 @@ public final class BatchScoreEngine {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
+    private final KlineStore klineStore;
+    private final FinDataStore finDataStore;
     // EMA smoothing: 40% weight on previous score → dampen daily noise
     private final java.util.concurrent.ConcurrentHashMap<String, Double> prevScoreCache = new java.util.concurrent.ConcurrentHashMap<>();
     private static final double SMOOTH_FACTOR = 0.6;
 
     @Inject
-    public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine) {
+    public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
+                            KlineStore klineStore, FinDataStore finDataStore) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
+        this.klineStore = klineStore;
+        this.finDataStore = finDataStore;
     }
 
     public List<StockScore> scoreAll(int maxStocks, String strategy) {
         var all = stockInfoIndex.allCnCodes();
+        var def = StrategyDef.fromId(strategy);
         LOG.info("Scoring {} CN stocks, strategy={}...", all.size(), strategy);
 
         long start = System.currentTimeMillis();
@@ -52,8 +61,14 @@ public final class BatchScoreEngine {
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;
+                if (def == StrategyDef.VALUE
+                        && UniverseFilter.isBseCode(code)) continue;
                 if (isStStock(identity.name())) continue;
-                var score = scoreStock(identity);
+                var asOf = LocalDate.now();
+                if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
+                var fundLines = finDataStore.queryHistory(code, asOf, 90, 16);
+                if (!qualityGateOk(def, fundLines)) continue;
+                var score = scoreStock(identity, fundLines);
                 if (score != null) results.add(score);
             } catch (Exception e) {
                 failed++;
@@ -85,10 +100,16 @@ public final class BatchScoreEngine {
 
     /** 单只股票评分。返回 null 表示数据不足以评分。 */
     public StockScore scoreStock(StockIdentity stock) {
+        return scoreStock(stock, null);
+    }
+
+    private StockScore scoreStock(StockIdentity stock, List<String> fundLines) {
         var info = stockInfoIndex.getCore(stock);
         String industry = info != null ? info.area() : "";
 
-        StockFactors factors = factorEngine.compute(stock, LocalDate.now());
+        StockFactors factors = fundLines != null
+            ? factorEngine.compute(stock, LocalDate.now(), fundLines)
+            : factorEngine.compute(stock, LocalDate.now());
 
         if (factors.available() < 3) return null;
 
@@ -114,6 +135,15 @@ public final class BatchScoreEngine {
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
             round(valueScore), round(momentumScore), round(garpScore), round(valuationScore), 10);
+    }
+
+    private static boolean qualityGateOk(StrategyDef def, List<String> fundLines) {
+        if (def == StrategyDef.VALUE) {
+            return GateService.valueQualityPass(fundLines)
+                && GateService.valueScalePass(fundLines);
+        }
+        if (def == StrategyDef.MOMENTUM) return GateService.momentumQualityPass(fundLines);
+        return GateService.valueQualityPass(fundLines);
     }
 
     private static double mean(StockFactors f, Factor... fs) {

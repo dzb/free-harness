@@ -4,6 +4,7 @@ import com.jujin.agent.backtest.trade.*;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.runtime.ExitRule;
 import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -243,6 +244,34 @@ class PortfolioManagerTest {
         var day2 = new MarketSnapshot(T0.plusDays(2), Market.CN, Map.of("000001", 9.0), Map.of(), Map.of("000001", false), 0, 0, 50, 0, 1, createFallback("000001", 10.0), c -> List.of());
         pm.apply(List.of(new Order.Exit("000001", ExitReason.STOP_LOSS, "止损")), day2, BacktestConfig.standard(T0, T0), Map.of("000001", 9.0));
         assertTrue(pm.positions().stream().anyMatch(p -> p.code().equals("000001")), "跌停价不应卖出");
+    }
+
+    @Test void testPartialReduceRespectsT1() {
+        var pm = new PortfolioManager(CAPITAL);
+        var day = dummySnapshot(T0, "000001", 10.0);
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 70)),
+            day, BacktestConfig.standard(T0, T0));
+
+        pm.apply(List.of(new Order.Adjust("000001", AdjustType.REDUCE, 1.0, "T+1测试")),
+            day, BacktestConfig.standard(T0, T0));
+        assertEquals(100, pm.positions().get(0).shares(), 0.001,
+            "部分减仓不能绕过 A 股 T+1");
+    }
+
+    @Test void testPyramidAddRespectsLimitUp() {
+        var pm = new PortfolioManager(CAPITAL, 1.0, 0.0, false, null,
+            new PortfolioManager.PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.15, 0.25, 0.03));
+        var day1 = dummySnapshot(T0, "000001", 10.0);
+        pm.apply(List.of(new Order.Enter("000001", "测试", 0, 10.0, "买入", 80)),
+            day1, BacktestConfig.standard(T0, T0));
+
+        var limitUp = new MarketSnapshot(T0.plusDays(1), Market.CN,
+            Map.of("000001", 11.0), Map.of(), Map.of("000001", false),
+            0, 0, 50, 0, 1, createFallback("000001", 10.0), c -> List.of());
+        pm.apply(List.of(new Order.Adjust("000001", AdjustType.ADD, 1.0, "涨停加仓")),
+            limitUp, BacktestConfig.standard(T0, T0.plusDays(1)), Map.of("000001", 11.0));
+        assertEquals(100, pm.positions().get(0).shares(), 0.001,
+            "涨停价不能通过调仓加仓");
     }
 
     @Test void testFeeDeduction() {

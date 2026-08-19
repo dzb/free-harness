@@ -54,7 +54,7 @@ public final class BacktestEngine {
         LOG.info("BacktestPipeline starting: {}-{}, initialCapital={}, benchmark={}",
             config.startDate(), config.endDate(), config.initialCapital(), config.benchmarkCode());
 
-        String sid = provider instanceof ScoringSignalProvider sp ? sp.definition().id() : "custom";
+        String sid = provider.strategyId();
         BacktestLogger.init(sid, config.startDate());
         BacktestLogger.start(sid, config.startDate(), config.endDate(), config.initialCapital());
 
@@ -68,6 +68,11 @@ public final class BacktestEngine {
             pipeline.runDay(d, config, provider, portfolio);
             if (pipeline.metrics() != null && pipeline.metrics().isStopped()) break;
             d = d.plusDays(1);
+        }
+
+        if (!pipeline.benchmarkDataComplete()) {
+            throw new IllegalStateException("Benchmark data unavailable for " + config.benchmarkCode()
+                + "; refusing to calculate zero benchmark returns");
         }
 
         var records = pipeline.records();
@@ -144,7 +149,7 @@ public final class BacktestEngine {
         long winDays = Arrays.stream(returns).filter(r -> r > 0).count();
         double winRate = returns.length > 0 ? (double) winDays / returns.length : 0;
 
-        // Alpha (beta=0.8 假设)
+        // CAPM-style alpha（当前 beta=0.8 为显式假设；同时输出 activeReturn 供直接比较）
         double benchAnnReturn = Math.pow(1 + benchReturn, 1 / years) - 1;
         double alpha = annReturn - (riskFree + (benchAnnReturn - riskFree) * 0.8);
 

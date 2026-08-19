@@ -1,5 +1,10 @@
-package com.jujin.agent.backtest;
+package com.jujin.agent.strategy.runtime;
 
+import com.jujin.agent.backtest.KLineCacheManager;
+import com.jujin.agent.backtest.MarketDataAccess;
+import com.jujin.agent.backtest.MarketSnapshot;
+import com.jujin.agent.data.IndexCode;
+import com.jujin.agent.data.db.IndexKlineStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
@@ -17,10 +22,14 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>每次 snapshot() 调用会读取 K 线文件获取当日收盘价，结果缓存在
  * 回测生命周期内以避免重复读取。
+ *
+ * <p>基准指数走独立 {@link IndexKlineStore}（带前缀的指数命名空间），
+ * 与个股 K 线彻底隔离。
  */
 public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private final KlineStore klineStore;
+    private final IndexKlineStore indexStore;
     private final StockInfoIndex stockInfoIndex;
     private final SectorHeatService sectorHeatService;
 
@@ -33,17 +42,20 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     private final String benchmarkCode;
 
     @Inject
-    public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
+    public KlineMarketDataAccess(KlineStore klineStore, IndexKlineStore indexStore,
+                                  StockInfoIndex stockInfoIndex,
                                   SectorHeatService sectorHeatService) {
-        this(klineStore, stockInfoIndex, sectorHeatService, "000905");
+        this(klineStore, indexStore, stockInfoIndex, sectorHeatService, IndexCode.DEFAULT_BENCHMARK);
     }
 
-    public KlineMarketDataAccess(KlineStore klineStore, StockInfoIndex stockInfoIndex,
+    public KlineMarketDataAccess(KlineStore klineStore, IndexKlineStore indexStore,
+                                  StockInfoIndex stockInfoIndex,
                                   SectorHeatService sectorHeatService, String benchmarkCode) {
         this.klineStore = klineStore;
+        this.indexStore = indexStore;
         this.stockInfoIndex = stockInfoIndex;
         this.sectorHeatService = sectorHeatService;
-        this.benchmarkCode = benchmarkCode;
+        this.benchmarkCode = IndexCode.normalize(benchmarkCode);
     }
 
     @Override
@@ -75,9 +87,10 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
         // 趋势研判: 基于200日均线的大周期方向 (MOMENTUM择时空仓用)
         int regime = computeTrendRegime(date, market);
+        int monthlyPhase = computeMonthlyPhase(date, market);
         var snapshot = new MarketSnapshot(date, market, prices,
             sectorHeat, suspensions, benchChange, 0.0, timingScore, drawdown60d, regime, this,
-            sectorHeatService::getConceptTags);
+            sectorHeatService::getConceptTags, monthlyPhase);
         snapshotCache.put(date, snapshot);
         return snapshot;
     }
@@ -119,8 +132,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     private double getCachedClosePrice(String code, Market market, LocalDate date) {
         var bars = KLineCacheManager.get(code);
-        // 基准指数预加载全量(10年), 避免增量加载的边界问题
-        int lookback = code.equals(benchmarkCode) ? 3650 : 500;
+        int lookback = 500;
         if (bars == null) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
                 date.minusDays(lookback), date.plusDays(10));
@@ -153,9 +165,27 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     }
 
     private double benchmarkChange(LocalDate date, Market market) {
-        double today = getCachedClosePrice("000905", market, date);
-        double yesterday = getCachedClosePrice("000905", market, date.minusDays(1));
+        double today = benchmarkClose(benchmarkCode, date).orElse(0);
+        double yesterday = benchmarkClose(benchmarkCode, date.minusDays(1)).orElse(0);
         return (today > 0 && yesterday > 0) ? (today - yesterday) / yesterday : 0;
+    }
+
+    @Override
+    public OptionalDouble benchmarkClose(String prefixedCode, LocalDate date) {
+        var bars = indexStore.query(prefixedCode,
+            date.minusDays(400), date.plusDays(10));
+        if (bars.isEmpty()) return OptionalDouble.empty();
+        for (var b : bars) {
+            if (b.date().equals(date)) return OptionalDouble.of(b.close().doubleValue());
+        }
+        // 非交易日向前回溯找最近收盘价
+        for (int i = 1; i <= 10 && i < bars.size(); i++) {
+            LocalDate prev = date.minusDays(i);
+            for (var b : bars) {
+                if (b.date().equals(prev)) return OptionalDouble.of(b.close().doubleValue());
+            }
+        }
+        return OptionalDouble.empty();
     }
 
     /** 加载板块热度映射（实例级缓存，每次 snapshot 调用时刷新）。 */
@@ -208,10 +238,46 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         };
     }
 
-    /** 截取基准 K 线到指定日期（实例级缓存，按日期重新加载）。 */
+    /**
+     * 月K大趋势研判 — 底部区域三态状态机 (VALUE 逆向建仓的宏观闸门):
+     * <ul>
+     *   <li>{@link MarketSnapshot#PHASE_WAIT} 0: 月K收盘 &lt; 5月均线 且 5月均线下行 → 只观察等拐头</li>
+     *   <li>{@link MarketSnapshot#PHASE_PROBE} 1: 5月均线走平/拐头向上 → 底仓试探区</li>
+     *   <li>{@link MarketSnapshot#PHASE_FULL} 2: 月K站上5月均线 且 均线向上 → 正常建仓/补仓</li>
+     * </ul>
+     * 需至少 12 根月K(一年), 数据不足返回 FULL(不限制)。
+     */
+    private int computeMonthlyPhase(LocalDate date, Market market) {
+        var bars = loadBenchmarkBars(date, market);
+        if (bars.size() < 12 * 21) return MarketSnapshot.PHASE_FULL;
+        // 聚合为月K收盘序列 (一行一月, 只取每月最后一个收盘)
+        var closes = new ArrayList<Double>();
+        java.time.YearMonth cur = null;
+        double close = 0;
+        for (var b : bars) {
+            var ym = java.time.YearMonth.from(b.date());
+            if (cur != null && !ym.equals(cur)) closes.add(close);
+            close = b.close().doubleValue();
+            cur = ym;
+        }
+        if (cur != null) closes.add(close);
+        int n = closes.size();
+        if (n < 12) return MarketSnapshot.PHASE_FULL;
+        double ma5 = 0, ma5Prev = 0;
+        for (int i = n - 5; i < n; i++) ma5 += closes.get(i);
+        ma5 /= 5;
+        for (int i = n - 6; i < n - 1; i++) ma5Prev += closes.get(i);
+        ma5Prev /= 5;
+        double latest = closes.get(n - 1);
+        if (latest >= ma5 && ma5 >= ma5Prev) return MarketSnapshot.PHASE_FULL;
+        if (latest < ma5 && ma5 < ma5Prev) return MarketSnapshot.PHASE_WAIT;
+        return MarketSnapshot.PHASE_PROBE;
+    }
+
+    /** 截取基准 K 线到指定日期（实例级缓存，按日期重新加载）— 独立指数命名空间。 */
     private List<KLineBar> loadBenchmarkBars(LocalDate date, Market market) {
         if (benchmarkBars == null || !date.equals(benchmarkBarsDate)) {
-            benchmarkBars = klineStore.query("000905", market, KlineStore.Period.DAILY,
+            benchmarkBars = indexStore.query(benchmarkCode,
                 date.minusDays(400), date.plusDays(10));
             benchmarkBarsDate = date;
         }

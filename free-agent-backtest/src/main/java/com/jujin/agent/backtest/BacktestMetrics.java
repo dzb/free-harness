@@ -16,13 +16,13 @@ public record BacktestMetrics(
     double totalReturn,         // 累计收益
     double annualizedReturn,    // 年化收益
     double benchmarkReturn,     // 基准累计收益
-    double alpha,               // 超额收益
+    double alpha,               // CAPM-style alpha（当前实现假设 beta=0.8）
     double sharpe,              // 夏普比率
     double sortino,             // Sortino 比率（下行风险调整）
     double maxDrawdown,         // 最大回撤
     double calmar,              // Calmar 比率 = 年化/最大回撤
-    double winRate,             // 胜率（正收益日占比）
-    double tradeWinRate,        // 胜率（盈利交易占比，行业标准）
+    double winRate,             // 日胜率（正收益日占比）
+    double tradeWinRate,        // 完整清仓胜率（盈利完整退出占比，不含部分调仓）
     int    totalPeriods,        // 总期数
     int    totalTrades          // 总交易次数
 ) {
@@ -38,6 +38,10 @@ public record BacktestMetrics(
         m.put("calmar", round2(calmar));
         m.put("winRate", round3(winRate));
         m.put("tradeWinRate", round3(tradeWinRate));
+        // 显式命名，避免把日胜率/完整清仓胜率误读成组合总胜率。
+        m.put("dailyWinRate", round3(winRate));
+        m.put("fullExitWinRate", round3(tradeWinRate));
+        m.put("activeReturn", round4(totalReturn - benchmarkReturn));
         m.put("totalPeriods", totalPeriods);
         m.put("totalTrades", totalTrades);
         return m;

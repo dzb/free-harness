@@ -4,25 +4,13 @@ import com.jujin.agent.analysis.BatchDiagnosisService;
 import com.jujin.agent.backtest.BacktestConfig;
 import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestSerializer;
-import com.jujin.agent.backtest.KlineMarketDataAccess;
+import com.jujin.agent.strategy.runtime.KlineMarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManager;
-import com.jujin.agent.backtest.ScoringSignalProvider;
-import com.jujin.agent.backtest.StrategyParams;
-import com.jujin.agent.backtest.trade.GarpStrategy;
-import com.jujin.agent.backtest.trade.MomentumStrategy;
-import com.jujin.agent.backtest.trade.ValueStrategy;
-import com.jujin.agent.backtest.WeightCalibrator;
-import com.jujin.agent.data.db.FinDataStore;
-import com.jujin.agent.data.db.KlineStore;
-import com.jujin.agent.data.Market;
-import com.jujin.agent.data.service.SectorRSService;
-import com.jujin.agent.data.service.StockInfoIndex;
-import com.jujin.agent.strategy.BatchFactorPipeline;
-import com.jujin.agent.strategy.FactorEngine;
+import com.jujin.agent.backtest.StrategyPluginRegistry;
+import com.jujin.agent.strategy.momentum.MomentumStrategy;
+import com.jujin.agent.strategy.runtime.StrategyDescriptor;
 import com.jujin.agent.strategy.RecommendationService;
-import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.StrategyDef;
-import com.jujin.agent.strategy.StrategyWeights;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -133,76 +121,55 @@ public final class AnalysisBatchHandlers {
         private final BacktestEngine engine;
         private final KlineMarketDataAccess marketData;
         private final BacktestSerializer serializer;
-        private final StockInfoIndex stockInfoIndex;
-        private final FactorEngine factorEngine;
-        private final KlineStore klineStore;
-        private final FinDataStore finDataStore;
-        private final SectorHeatService sectorHeatService;
-        private final SectorRSService sectorRSService;
         private final EventBus eventBus;
-        private final BatchFactorPipeline batchPipeline;
+        private final StrategyPluginRegistry registry;
 
         public BacktestRun(@Inject BacktestEngine engine,
                            @Inject KlineMarketDataAccess marketData,
                            @Inject EventBus eventBus,
                            @Inject BacktestSerializer serializer,
-                           @Inject StockInfoIndex stockInfoIndex,
-                           @Inject FactorEngine factorEngine,
-                           @Inject KlineStore klineStore,
-                           @Inject FinDataStore finDataStore,
-                           @Inject SectorHeatService sectorHeatService,
-                           @Inject SectorRSService sectorRSService,
-                           @Inject BatchFactorPipeline batchPipeline) {
+                           @Inject StrategyPluginRegistry registry) {
             this.engine = engine;
             this.marketData = marketData;
             this.serializer = serializer;
-            this.stockInfoIndex = stockInfoIndex;
-            this.factorEngine = factorEngine;
-            this.klineStore = klineStore;
-            this.finDataStore = finDataStore;
-            this.sectorHeatService = sectorHeatService;
-            this.sectorRSService = sectorRSService;
             this.eventBus = eventBus;
-            this.batchPipeline = batchPipeline;
+            this.registry = registry;
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
             try {
                 String strategyId = queryParam(ctx, "strategy", "momentum");
+                String canonical = StrategyDef.fromId(strategyId).id();
+                boolean valueStrategy = "value".equals(canonical);
                 String startStr = queryParam(ctx, "start", "2025-01-01");
                 String endStr = queryParam(ctx, "end", LocalDate.now().toString());
                 double capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
 
-                var tradingStrategy = switch (strategyId.toLowerCase()) {
-                    case "value", "valuecontrarian" -> new ValueStrategy(
-                        StrategyParams.defaultsFor("value").trade(),
-                        StrategyParams.defaultsFor("value").timing(),
-                        sectorRSService);
-                    case "garp", "growth" -> new GarpStrategy();
-                    default -> new MomentumStrategy(
-                        StrategyParams.momentum().trade(),
-                        StrategyParams.momentum().timing())
-                        .withTrailingStop(intParam(ctx, "trailingStop", 1) != 0)
+                // 策略构造收敛到插件: 宿主只按规范 id 取插件, 不直接 new 具体策略
+                var descriptor = (StrategyDescriptor) registry.require(canonical);
+                var tradingStrategy = descriptor.createStrategy();
+                // 动量专属探索参数仍可由 query 覆盖 (类型收窄到实现类)
+                if (tradingStrategy instanceof MomentumStrategy ms) {
+                    ms.withTrailingStop(intParam(ctx, "trailingStop", 1) != 0)
                         .withReentryConfirm(intParam(ctx, "reentryConfirmDays", 0))
                         .withBearExitConfirm(intParam(ctx, "bearExitConfirmDays", 3));
-                };
+                }
 
-                var def = tradingStrategy.definition();
                 int warmupDays = intParam(ctx, "warmupDays", 0);
                 var config = new BacktestConfig(
                     LocalDate.parse(startStr), LocalDate.parse(endStr),
-                    capital, def.benchmarkCode(), warmupDays);
+                    capital, descriptor.benchmarkCode(), warmupDays);
 
-                var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
-                    factorEngine, klineStore, finDataStore, sectorHeatService, batchPipeline)
-                    .withHeldDailyScoring(intParam(ctx, "heldDailyScoring", 1) != 0)
+                var provider = descriptor.createScoringProvider(tradingStrategy)
+                    // VALUE 基本面低频，默认不按日重算持仓分，避免一日评分噪音触发换股；可显式传 1 覆盖
+                    .withHeldDailyScoring(intParam(ctx, "heldDailyScoring", valueStrategy ? 0 : 1) != 0)
+                    // 价值策略暂不做逆击回补：此前 4 次回补属于高频调仓，先隔离该执行变量
+                    .withCounterStrikeBuyBack(!valueStrategy)
                     // 动量/价值默认关闭周K(动量用峰值回撤, 价值回归基本面); GARP 保留周K趋势确认
                     .withWeeklyTrendConfirm(intParam(ctx, "weeklyTrendConfirm",
-                        "garp".equals(strategyId) ? 1 : 0) != 0);
-                boolean contrarian = "value".equals(strategyId);
-                // 组合级风控参数从策略定义派生（策略意图优先），query 参数可覆盖
-                var trade = StrategyParams.defaultsFor(strategyId).trade();
-                var base = PortfolioManager.PyramidParams.forStrategy(trade);
+                        "garp".equals(canonical) ? 1 : 0) != 0);
+                // 组合级风控参数从策略描述派生（策略意图优先），query 参数可覆盖
+                var base = descriptor.pyramid();
                 var pyramid = new PortfolioManager.PyramidParams(
                     intParam(ctx, "baseLots", base.baseLots()),
                     dblParam(ctx, "addProfit", base.addProfitPct()),
@@ -214,9 +181,9 @@ public final class AnalysisBatchHandlers {
                     dblParam(ctx, "trailingExit", base.trailingExitPct()),
                     dblParam(ctx, "fullExitBelow", base.trailingFullExitBelowPct()));
                 var portfolio = new PortfolioManager(config.initialCapital(),
-                    StrategyParams.defaultsFor(strategyId).trade().singleMaxPct() / 100.0,
-                    StrategyParams.defaultsFor(strategyId).trade().cashBufferPct() / 100.0,
-                    contrarian, null, pyramid);
+                    descriptor.singleMaxPct() / 100.0,
+                    descriptor.cashBufferPct() / 100.0,
+                    valueStrategy, null, pyramid);
                 var result = engine.runPipelined(config, provider, marketData, portfolio, eventBus);
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());
@@ -231,44 +198,6 @@ public final class AnalysisBatchHandlers {
             return Double.parseDouble(queryParam(ctx, name, String.valueOf(def)));
         } catch (NumberFormatException e) {
             return def;
-        }
-    }
-
-    /** GET /api/batch/weights — 查看当前有效权重。 */
-    public static final class WeightsStatus implements RouteHandler {
-        public WeightsStatus() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
-            var resp = new LinkedHashMap<String, Object>();
-            for (var def : StrategyDef.values()) {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("builtin", java.util.Arrays.toString(def.weights()));
-                var cal = StrategyWeights.load(def.id());
-                if (cal.isPresent()) {
-                    m.put("calibrated", java.util.Arrays.toString(cal.get().weights()));
-                    m.put("calibratedSharpe", cal.get().sharpe());
-                    m.put("calibratedAt", cal.get().calibratedAt().toString());
-                    m.put("candidates", cal.get().candidates());
-                } else {
-                    m.put("calibrated", "none");
-                }
-                m.put("effective", java.util.Arrays.toString(def.effectiveWeights()));
-                resp.put(def.id(), m);
-            }
-            ctx.sendJson(200, resp);
-        }
-    }
-
-    /** POST /api/batch/weights/reset — 重置某策略权重到内置默认值。 */
-    public static final class WeightsReset implements RouteHandler {
-        public WeightsReset() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
-            String strategy = queryParam(ctx, "strategy", "");
-            if (strategy.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "strategy parameter required"));
-                return;
-            }
-            StrategyWeights.reset(StrategyDef.fromId(strategy).id());
-            ctx.sendJson(200, Map.of("status", "reset", "strategy", strategy));
         }
     }
 
@@ -302,40 +231,6 @@ public final class AnalysisBatchHandlers {
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
-        }
-    }
-
-    /** POST /api/batch/calibrate — 权重校准（网格搜索+训练/测试+自动保存）。 */
-    public static final class CalibrateWeights implements RouteHandler {
-        private final WeightCalibrator calibrator;
-
-        public CalibrateWeights(@Inject WeightCalibrator calibrator) {
-            this.calibrator = calibrator;
-        }
-
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String strategyId = queryParam(ctx, "strategy", "momentum");
-                int steps = intParam(ctx, "steps", 1);
-                LocalDate trainStart = parseDate(queryParam(ctx, "trainStart",
-                    LocalDate.now().minusMonths(12).toString()));
-                LocalDate trainEnd = parseDate(queryParam(ctx, "trainEnd",
-                    LocalDate.now().minusMonths(3).toString()));
-                LocalDate testStart = parseDate(queryParam(ctx, "testStart",
-                    LocalDate.now().minusMonths(3).toString()));
-                LocalDate testEnd = parseDate(queryParam(ctx, "testEnd",
-                    LocalDate.now().toString()));
-
-                var result = calibrator.calibrate(strategyId, steps,
-                    trainStart, trainEnd, testStart, testEnd);
-                ctx.sendJson(200, result.toJson());
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
-            }
-        }
-
-        private static LocalDate parseDate(String s) {
-            return s == null || s.isBlank() ? LocalDate.now() : LocalDate.parse(s);
         }
     }
 }

@@ -102,10 +102,14 @@ public final class BatchFactorPipeline {
 
         // ══ Phase 2: 过滤（内存中，零 DB） ══
         var filtered = new ArrayList<String>(allCodes.size());
-        int st = 0, illiquid = 0, gateFail = 0;
+        int st = 0, illiquid = 0, gateFail = 0, bseExcluded = 0;
         for (String code : allCodes) {
             var id = stockInfoIndex.getIdentity(code);
             if (id == null) continue;
+            if (def == StrategyDef.VALUE && UniverseFilter.isBseCode(code)) {
+                bseExcluded++;
+                continue;
+            }
             // ST 过滤（纯名称检查，零 IO）
             if (UniverseFilter.isStStock(id.name())) { st++; continue; }
             // 流动性过滤（使用批量 K 线数据）
@@ -115,8 +119,8 @@ public final class BatchFactorPipeline {
             filtered.add(code);
         }
 
-        LOG.info("BatchFactor: filter {}→{} (st={} illiquid={} gateFail={})",
-            allCodes.size(), filtered.size(), st, illiquid, gateFail);
+        LOG.info("BatchFactor: filter {}→{} (st={} bseExcluded={} illiquid={} gateFail={})",
+            allCodes.size(), filtered.size(), st, bseExcluded, illiquid, gateFail);
 
         // ══ Phase 3: 并行计算因子 ══
         var scored = computeFactorsParallel(filtered, klineBatch, asOf, def, publishLagDays);
@@ -152,7 +156,7 @@ public final class BatchFactorPipeline {
                         if (identity == null) return;
 
                         // 检查缓存
-                        var cached = FACTOR_CACHE.get(code, asOf);
+                        var cached = FACTOR_CACHE.get(code, asOf, publishLagDays);
                         StockFactors factors;
                         if (cached.isPresent()) {
                             factors = cached.get();
@@ -164,8 +168,8 @@ public final class BatchFactorPipeline {
                             var fundLines = fundCache.computeIfAbsent(code,
                                 k -> finDataStore.queryHistory(k, asOf, publishLagDays, 16));
 
-                            factors = factorEngine.compute(identity, asOf, fundLines);
-                            FACTOR_CACHE.put(code, asOf, factors);
+                            factors = factorEngine.compute(identity, asOf, bars, fundLines);
+                            FACTOR_CACHE.put(code, asOf, publishLagDays, factors);
                         }
                         if (factors.available() < 3) return;
 
@@ -195,7 +199,8 @@ public final class BatchFactorPipeline {
                                    int publishLagDays) {
         if (def == StrategyDef.VALUE || def == StrategyDef.GARP) {
             var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 16);
-            return GateService.valueQualityPass(fundLines);
+            return GateService.valueQualityPass(fundLines)
+                && (def != StrategyDef.VALUE || GateService.valueScalePass(fundLines));
         }
         if (def == StrategyDef.MOMENTUM) {
             var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 2);

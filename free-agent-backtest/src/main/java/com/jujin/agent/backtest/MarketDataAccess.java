@@ -23,4 +23,13 @@ public interface MarketDataAccess {
 
     /** 向前回溯最近的有效价格（停牌时用） */
     OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback);
+
+    /**
+     * 基准指数收盘价（独立指数命名空间）— 指数不随个股 K 线存储。
+     * @param prefixedCode 带前缀的指数代码（如 "SH000905"）
+     */
+    default OptionalDouble benchmarkClose(String prefixedCode, LocalDate date) {
+        return OptionalDouble.empty();
+    }
+
 }

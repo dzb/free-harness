@@ -24,7 +24,6 @@ import picocli.CommandLine;
              CmdBatch.class, CmdLatest.class, CmdHealthAll.class,
              CmdAnalysisStats.class, CmdRecent.class,
              CmdProfile.class, CmdData.class,
-             CmdCalibrate.class, CmdWeights.class,
              CommandLine.HelpCommand.class
          },
          mixinStandardHelpOptions = true)

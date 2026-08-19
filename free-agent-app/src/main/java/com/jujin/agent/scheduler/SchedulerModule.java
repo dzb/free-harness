@@ -6,19 +6,19 @@ import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 import com.jujin.agent.backtest.BacktestConfig;
 import com.jujin.agent.backtest.BacktestEngine;
 import com.jujin.agent.backtest.BacktestSerializer;
-import com.jujin.agent.backtest.KlineMarketDataAccess;
+import com.jujin.agent.strategy.runtime.KlineMarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManager;
-import com.jujin.agent.backtest.ScoringSignalProvider;
-import com.jujin.agent.backtest.StrategyParams;
-import com.jujin.agent.backtest.trade.MomentumStrategy;
+import com.jujin.agent.backtest.StrategyPluginRegistry;
+import com.jujin.agent.strategy.runtime.ScoringSignalProvider;
+import com.jujin.agent.strategy.runtime.StrategyDescriptor;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.IndexKLineCollector;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.service.FundamentalsRefreshService;
 import com.jujin.agent.data.service.SectorDerivedService;
-import com.jujin.agent.data.service.SectorRSService;
 import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.service.WatchlistStore;
 import com.jujin.agent.strategy.FactorEngine;
@@ -168,13 +168,25 @@ public final class SchedulerModule implements ModuleEx {
         var refresh = c.get(FundamentalsRefreshService.class);
         var wl = c.get(WatchlistStore.class);
 
+        // Benchmark index K-lines — 独立虚拟线程先行拉取（指数仅几只，
+        // 不该被全市场采集串行拖死）；失败不影响主采集
+        var ix = new java.util.concurrent.atomic.AtomicInteger();
+        Thread.ofVirtual().name("index-collect").start(() -> {
+            try {
+                ix.set(c.get(IndexKLineCollector.class).collectAll());
+            } catch (Exception e) {
+                LOG.warn("Index collect failed: {}", e.getMessage());
+            }
+        });
+
         int n = col.collectAll(); // full market, incremental (only stale stocks)
         int s = sec.collectAll();
         if (s == 0) s = derived.deriveAndStore();
         var stocks = wl.load(Market.CN);
         refresh.resetBatch();
         for (String code : stocks) refresh.ensureFresh(code);
-        LOG.info("Daily collect: {} K-line + {} sectors + {} fundamentals", n, s, stocks.size());
+        LOG.info("Daily collect: {} K-line + {} sectors + {} fundamentals + {} index bars",
+            n, s, stocks.size(), ix.get());
     }
 
     static void diagnose(Container c) {
@@ -283,23 +295,23 @@ public final class SchedulerModule implements ModuleEx {
         var klineStore = c.get(KlineStore.class);
         var finDataStore = c.get(FinDataStore.class);
         var sectorHeatService = c.get(SectorHeatService.class);
-        var sectorRSService = c.get(SectorRSService.class);
+        var registry = c.get(StrategyPluginRegistry.class);
 
-        var tradingStrategy = new MomentumStrategy(
-            StrategyParams.momentum().trade(),
-            StrategyParams.momentum().timing());
+        // 策略构造/默认参数收敛到插件; 宿主只依赖 StrategyDescriptor
+        var descriptor = (StrategyDescriptor) registry.require("momentum");
+        var tradingStrategy = descriptor.createStrategy();
         var config = new BacktestConfig(
             java.time.LocalDate.of(2025, 1, 1),
             java.time.LocalDate.of(2026, 7, 24),
-            1_000_000, "000905.SH", 0);
+            1_000_000, descriptor.benchmarkCode(), 0);
+        // 定时任务保持原行为: 顺序评分路径(无批量管道)
         var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
             factorEngine, klineStore, finDataStore, sectorHeatService);
         var portfolio = new PortfolioManager(config.initialCapital(),
-            StrategyParams.defaultsFor("momentum").trade().singleMaxPct() / 100.0,
-            StrategyParams.defaultsFor("momentum").trade().cashBufferPct() / 100.0,
+            descriptor.singleMaxPct() / 100.0,
+            descriptor.cashBufferPct() / 100.0,
             false, null,
-            PortfolioManager.PyramidParams.forStrategy(
-                StrategyParams.defaultsFor("momentum").trade()));
+            descriptor.pyramid());
         var result = engine.runPipelined(config, provider, marketData, portfolio, null);
         serializer.persist(result);
         var m = result.metrics();

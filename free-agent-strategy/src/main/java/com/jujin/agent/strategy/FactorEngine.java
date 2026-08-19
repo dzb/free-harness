@@ -5,6 +5,7 @@ import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.indicator.CounterStrikeDetector;
+import com.jujin.agent.data.indicator.VolumeProfileEngine;
 import com.jujin.agent.data.indicator.VolumePriceClassifier;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
@@ -54,6 +55,8 @@ public final class FactorEngine {
 
     /** 逆击检测器 — 无状态纯算法，实例字段复用。 */
     private final CounterStrikeDetector counterStrikeDetector = new CounterStrikeDetector();
+    /** 量能分布检测器 — 使突击型逆击在核心因子管道中可用。 */
+    private final VolumeProfileEngine volumeProfileEngine = new VolumeProfileEngine();
 
     @Inject
     public FactorEngine(KlineStore klineStore,
@@ -74,21 +77,32 @@ public final class FactorEngine {
 
     /** 算某股票在 asOf 时点的全部客观因子强度。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf) {
-        var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
         fundamentalsRefreshService.ensureFresh(stock.code());
-        return computeWithData(stock, asOf, fundLines);
+        var fundLines = finDataStore.queryHistory(stock.code(), asOf, 90, 16);
+        return computeWithData(stock, asOf, null, fundLines);
     }
 
     /** 使用预取的基本面数据（回测加速：避免门禁+因子计算重复查库）。 */
     public StockFactors compute(StockIdentity stock, LocalDate asOf, List<String> preFetchedFundLines) {
-        return computeWithData(stock, asOf, preFetchedFundLines);
+        return computeWithData(stock, asOf, null, preFetchedFundLines);
     }
 
-    private StockFactors computeWithData(StockIdentity stock, LocalDate asOf, List<String> fundLines) {
+    /** 使用预取的 K 线和基本面数据，批量管道与顺序管道共用同一计算逻辑。 */
+    public StockFactors compute(StockIdentity stock, LocalDate asOf,
+                                List<? extends KLineBar> preFetchedBars,
+                                List<String> preFetchedFundLines) {
+        return computeWithData(stock, asOf, preFetchedBars, preFetchedFundLines);
+    }
+
+    private StockFactors computeWithData(StockIdentity stock, LocalDate asOf,
+                                         List<? extends KLineBar> preFetchedBars,
+                                         List<String> fundLines) {
         Map<Factor, Double> f = new EnumMap<>(Factor.class);
 
-        var bars = klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
-            asOf.minusDays(400), asOf);
+        List<? extends KLineBar> bars = preFetchedBars != null
+            ? preFetchedBars
+            : klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
+                asOf.minusDays(400), asOf);
 
         // 艾古位置感知: 52周价格位置 0.0-1.0, 用于修正量价因子方向（外部作用域）
         double pricePos52w = 0.5;
@@ -149,9 +163,11 @@ public final class FactorEngine {
         computeFlow(stock.code(), asOf, f);
 
         // 板块热度
-        double heat = sectorHeatService.getStockSectorHeat(stock.code(), asOf);
-        if (heat > 0) {
-            f.put(Factor.SECTOR_HEAT, heat * 100);
+        var sectorHeat = sectorHeatService.getStockSectorHeatValue(stock.code(), asOf);
+        if (sectorHeat.isPresent()) {
+            // 以 50 为中性，保留板块下跌的负向信息，避免下跌板块退化为缺失值。
+            f.put(Factor.SECTOR_HEAT,
+                ScoreUtils.clamp(50 + sectorHeat.getAsDouble() * 100));
         }
 
         // 板块 RS 加速度 (60→10 天): 价值逆向择时信号。静默失败，务必不阻塞选股管线。
@@ -173,9 +189,9 @@ public final class FactorEngine {
             f.put(Factor.MOMENTUM_CONFIRMED, ScoreUtils.clamp(confirmed));
         }
         // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
-        if (bars != null && bars.size() >= 20) {
+        if (bars != null && bars.size() >= 20 && sectorHeat.isPresent()) {
             double stockChg = momentumRaw20(bars);  // 个股近20日收益
-            double sectorChg = sectorHeatService.getStockSectorHeat(stock.code(), asOf); // 板块涨跌
+            double sectorChg = sectorHeat.getAsDouble(); // 板块涨跌
             double leadership = stockChg - sectorChg;
             f.put(Factor.MOMENTUM_LEADERSHIP, ScoreUtils.clamp((leadership + 0.15) / 0.30 * 100));
         }
@@ -191,7 +207,8 @@ public final class FactorEngine {
     private void computeCounterStrike(List<? extends KLineBar> bars, Map<Factor, Double> f) {
         if (bars.size() < 60) return;
         try {
-            var strikes = counterStrikeDetector.detect(bars);
+            var profile = volumeProfileEngine.build(bars);
+            var strikes = counterStrikeDetector.detect(bars, profile);
             if (!strikes.hasActiveSignal()) return;
             var sig = strikes.latestSignal();
             if (sig.type() == CounterStrikeDetector.StrikeType.BEARISH) {
@@ -313,9 +330,12 @@ public final class FactorEngine {
                 double cq = ocfs / eps;
                 f.put(Factor.CASH_QUALITY, ScoreUtils.clamp(cq * 100));
             }
-            // 行业盈利增速: 个股 netProfitYoy 作代理 (后续升级按概念标签聚合)
-            Double npy = dbl(o, "netProfitYoy");
-            if (npy != null) f.put(Factor.SECTOR_EARNINGS, pctIntensity(Math.max(npy, 0), 50));
+            // 当前仍是个股营收同比代理，避免把净利润增速误标成行业景气。
+            Double revenueYoy = dbl(o, "revenueYoy");
+            if (revenueYoy != null) {
+                f.put(Factor.SECTOR_EARNINGS,
+                    pctIntensity(Math.max(revenueYoy, 0), 50));
+            }
         } catch (Exception ignored) {}
     }
 
@@ -414,11 +434,12 @@ public final class FactorEngine {
 
     /** PE 强度: [5,40] → 0-100。5 以下极便宜(0),40 以上极贵(100)。 */
     /** 微权益/资不抵债: totalEquity<1亿 → PE 无意义。 */
-    private static boolean latestHasLoss(List<String> lines) {
+    static boolean latestHasLoss(List<String> lines) {
         if (lines == null || lines.isEmpty()) return false;
-        String last = lines.get(lines.size() - 1);
-        Fund f = parseFund(last);
-        return f != null && f.totalEquity != null && f.totalEquity < 1_0000_0000;
+        var sorted = dedupAndSort(lines);
+        if (sorted.isEmpty()) return false;
+        Fund f = parseFund(sorted.get(sorted.size() - 1).getValue());
+        return f != null && f.netProfit != null && f.netProfit < 0;
     }
 
     private static double peIntensity(double pe) {

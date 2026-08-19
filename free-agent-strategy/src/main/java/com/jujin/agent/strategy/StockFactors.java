@@ -38,13 +38,14 @@ public final class StockFactors {
      * 缺数据因子按中性 50 参与(不惩罚也无加成)。
      *
      * <p>以 50 为中心做增量: {@code 50 + Σ wᵢ·(fᵢ−50) / Σ|wᵢ|}。
-     * 中性数据(fᵢ=50)不产生偏差,确保正负权重不平衡时基准仍为 50。
+     * 缺失因子不进入分子和分母，避免不同股票因数据缺失导致有效因子被稀释。
      */
     public double score(Map<Factor, Double> weights) {
         double sum = 0, wsum = 0;
         for (var e : weights.entrySet()) {
             double w = e.getValue();
             if (w == 0) continue;
+            if (!has(e.getKey())) continue;
             // 以 50 为中心: 因子偏离中性多少,权重决定加分/扣分
             sum += w * (get(e.getKey()) - Factor.NEUTRAL);
             wsum += Math.abs(w);
