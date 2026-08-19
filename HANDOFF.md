@@ -2,8 +2,8 @@
 
 ## 当前版本
 
-- Agent: `0.0.11`
-- Freeway: `1.3.8-SNAPSHOT`
+- Agent: `0.0.15`
+- Freeway: `1.3.8`
 - 数据库: H2（通过 `com.jujin.freeway.db.Database`），K线已迁入 H2（`~/.free-agent/store/h2/fundamentals.mv.db`）
 
 ## 工程命名

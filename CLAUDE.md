@@ -38,7 +38,7 @@ DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 
 ## Architecture Overview
 
-Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.8-SNAPSHOT`), data layer is a single unified module:
+Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.8`), data layer is a single unified module:
 
 | Module | Java LOC | Role |
 |---|---|---|

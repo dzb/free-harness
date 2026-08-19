@@ -4,7 +4,7 @@
 
 ## Project
 
-- **Owner:** `com.jujin8.freeway:freeway-agent-parent:0.0.11` (Maven multi-module)
+- **Owner:** `com.jujin8.freeway:freeway-agent-parent:0.0.15` (Maven multi-module)
 - **Backend entry:** `free-agent-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule` + `SchedulerModule` + `FlowModule` + `HttpModule`
 - **CLI entry:** `free-agent-cli/.../Fa.java` (picocli, 32 subcommands, talks to backend via HTTP)
 - **Frontend entry:** `free-agent-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router

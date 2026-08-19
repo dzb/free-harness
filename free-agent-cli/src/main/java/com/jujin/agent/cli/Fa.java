@@ -10,7 +10,7 @@ import picocli.CommandLine;
  * Freeway Agent CLI 根命令 — 子命令模块化拆分到 {@code cmd/} 子包，
  * 共享工具在 {@link CliSupport}。
  */
-@Command(name = "fa", version = "0.0.11",
+@Command(name = "fa", version = "0.0.15",
          description = "Freeway Agent CLI — multi-market stock analysis",
          subcommands = {
              CmdDiagnose.class, CmdQuote.class, CmdKLine.class,
