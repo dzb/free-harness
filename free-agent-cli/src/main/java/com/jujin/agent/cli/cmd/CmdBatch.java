@@ -11,10 +11,6 @@ public final class CmdBatch extends CliSupport implements Runnable {
     @CommandLine.Parameters(paramLabel = "MARKET", arity = "0..1") String market;
     @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
     String mode;
-    @CommandLine.Option(names = {"--status"}, description = "查询批量诊股状态（需要 --batch-id）")
-    String batchId;
-    @CommandLine.Option(names = {"--id"}, description = "任务 ID（与 --status 配合）")
-    String taskId;
     // ── 量化评分选项 ──
     @CommandLine.Option(names = {"--score"}, description = "启动全量量化评分（无 LLM）")
     boolean score;
@@ -81,17 +77,6 @@ public final class CmdBatch extends CliSupport implements Runnable {
         // ── 传统 LLM 批量诊股 ──
         if (market == null) {
             println(RED + "需要指定市场 (CN/US/HK) 或使用 --score/--scores" + RESET);
-            return;
-        }
-        if (batchId != null) {
-            String q = "?batchId=" + encode(batchId);
-            if (taskId != null) q += "&taskId=" + taskId;
-            String json = get("/analysis/batch/status" + q, "POST");
-            if (json == null) return;
-            println(BOLD + "━━━ 批量诊股状态 ━━━" + RESET);
-            println("任务 ID:  " + extractStr(json, "batchId"));
-            println("状态:     " + extractStr(json, "status"));
-            println("完成:     " + extractStr(json, "completed") + "/" + extractStr(json, "total"));
             return;
         }
         String q = mode != null ? "?mode=" + mode : "";

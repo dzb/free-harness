@@ -1,11 +1,6 @@
 package com.jujin.agent.strategy.value;
 
-import com.jujin.agent.backtest.BacktestConfig;
-import com.jujin.agent.backtest.BacktestPlan;
-import com.jujin.agent.backtest.MarketDataAccess;
 import com.jujin.agent.backtest.PortfolioManager;
-import com.jujin.agent.backtest.StrategyPlugin;
-import com.jujin.agent.strategy.runtime.BacktestPlans;
 import com.jujin.agent.strategy.runtime.ScoringSignalProvider;
 import com.jujin.agent.strategy.runtime.StrategyDescriptor;
 import com.jujin.agent.strategy.runtime.TradingStrategy;
@@ -19,7 +14,7 @@ import com.jujin.agent.data.service.SectorRSService;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 /** Built-in value strategy contribution. */
-public final class ValuePlugin implements StrategyPlugin, StrategyDescriptor {
+public final class ValuePlugin implements StrategyDescriptor {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
@@ -49,7 +44,6 @@ public final class ValuePlugin implements StrategyPlugin, StrategyDescriptor {
     @Override public String name() { return "价值型"; }
     @Override public String benchmarkCode() { return "SH000906"; }
 
-    @Override public String strategyId() { return id(); }
     @Override public TradingStrategy createStrategy() {
         return new ValueStrategy(params, sectorRSService);
     }
@@ -64,10 +58,5 @@ public final class ValuePlugin implements StrategyPlugin, StrategyDescriptor {
         return new ScoringSignalProvider(strategy, stockInfoIndex, factorEngine,
             klineStore, finDataStore, sectorHeatService, batchPipeline)
             .withHeldDailyScoring(false);
-    }
-
-    @Override
-    public BacktestPlan create(BacktestConfig config, MarketDataAccess marketData) {
-        return BacktestPlans.scored(config, this);
     }
 }
