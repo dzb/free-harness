@@ -10,7 +10,6 @@ import com.jujin.agent.strategy.runtime.TimingPolicy.TimingMode;
  * 单票上限20%, 缓冲15%。默认值严格等于现状 hardcode 值。
  */
 public record ValueParams(
-    double[] factorWeights,   // [tech, fund, sent, flow]
     FactorParams factor,
     ValueTradeParams trade,
     TimingPolicy timing
@@ -19,7 +18,6 @@ public record ValueParams(
     /** 价值默认参数: 逆向, 指数越弱/回撤越深→可部署越多, 深熊窗口右移>25%。 */
     public static ValueParams defaults() {
         return new ValueParams(
-            new double[]{0.10, 0.60, 0.10, 0.20},
             new FactorParams(70, 5, 0, 20, 90, TimingParams.DEFAULT),
             ValueTradeParams.defaults(),
             new TimingPolicy(TimingMode.CONTRARIAN,

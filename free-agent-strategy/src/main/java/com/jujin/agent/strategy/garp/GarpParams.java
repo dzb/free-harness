@@ -10,7 +10,6 @@ import com.jujin.agent.strategy.runtime.TimingPolicy.TimingMode;
  * 默认值严格等于现状 hardcode 值。
  */
 public record GarpParams(
-    double[] factorWeights,   // [tech, fund, sent, flow]
     FactorParams factor,
     GarpTradeParams trade,
     TimingPolicy timing
@@ -19,7 +18,6 @@ public record GarpParams(
     /** GARP 默认参数: 中性, 保底3只分散, 强势5只 (65/35→5/3, floor=3)。 */
     public static GarpParams defaults() {
         return new GarpParams(
-            new double[]{0.30, 0.40, 0.15, 0.15},
             new FactorParams(70, 5, 0, 5, 90, TimingParams.DEFAULT),
             GarpTradeParams.defaults(),
             new TimingPolicy(TimingMode.NEUTRAL,

@@ -12,7 +12,6 @@ import com.jujin.agent.strategy.runtime.TimingPolicy.TimingMode;
  * 风格参数数值镜像自 {@code InvestStyleProfile.RiskProfile} 教义。
  */
 public record MomentumParams(
-    double[] factorWeights,   // [tech, fund, sent, flow]
     FactorParams factor,
     MomentumTradeParams trade,
     TimingPolicy timing
@@ -21,7 +20,6 @@ public record MomentumParams(
     /** 动量默认参数: 趋势研判(弱势空仓), 65→5, 50→3, 40→1, else→0。 */
     public static MomentumParams defaults() {
         return new MomentumParams(
-            new double[]{0.28, 0.20, 0.32, 0.20},
             new FactorParams(70, 5, 0, 5, 90, TimingParams.DEFAULT),
             MomentumTradeParams.defaults(),
             new TimingPolicy(TimingMode.TREND_AWARE,

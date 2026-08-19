@@ -29,29 +29,21 @@ import org.slf4j.LoggerFactory;
 public class LlmClientDefault implements LlmClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(LlmClientDefault.class);
-    private final String apiKey, baseUrl, backupUrl, model;
+    private final String apiKey, baseUrl, model;
     private final int maxTokens;
     private final boolean thinking;
     private final HttpClient http;
 
     public LlmClientDefault(String apiKey, String baseUrl, String model, int maxTokens) {
-        this(apiKey, baseUrl, null, model, maxTokens, false);
-    }
-
-    public LlmClientDefault(
-        String apiKey, String baseUrl, String backupUrl,
-        String model, int maxTokens
-    ) {
-        this(apiKey, baseUrl, backupUrl, model, maxTokens, false);
+        this(apiKey, baseUrl, model, maxTokens, false);
     }
 
     LlmClientDefault(
-        String apiKey, String baseUrl, String backupUrl,
+        String apiKey, String baseUrl,
         String model, int maxTokens, boolean thinking
     ) {
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
-        this.backupUrl = backupUrl;
         this.model = model;
         this.maxTokens = maxTokens;
         this.thinking = thinking;
@@ -309,13 +301,11 @@ public class LlmClientDefault implements LlmClient {
         FastLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
-            @Value("${LLM_BACKUP_URL:}") String backupUrl
+            @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model
         ) {
             super(
                 apiKey,
                 !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
-                backupUrl,
                 !model.isBlank() ? model : "deepseek-v4-flash",
                 4096
             );
@@ -328,13 +318,11 @@ public class LlmClientDefault implements LlmClient {
         DeepLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
-            @Value("${LLM_BACKUP_URL:}") String backupUrl
+            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model
         ) {
             super(
                 apiKey,
                 !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
-                backupUrl,
                 !model.isBlank() ? model : "deepseek-v4-pro",
                 8192
             );
@@ -347,13 +335,11 @@ public class LlmClientDefault implements LlmClient {
         ThinkingLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
-            @Value("${LLM_BACKUP_URL:}") String backupUrl
+            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model
         ) {
             super(
                 apiKey,
                 !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
-                backupUrl,
                 !model.isBlank() ? model : "deepseek-v4-pro",
                 8192,
                 true
