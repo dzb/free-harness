@@ -23,10 +23,9 @@ import org.slf4j.LoggerFactory;
  *   <li>{@link PortfolioManager} — 组合状态机</li>
  * </ol>
  *
- * <h3>两类信号源</h3>
+ * <h3>信号源</h3>
  * <ul>
- *   <li>{@code ScoringSignalProvider} — 评分驱动（组合回测）</li>
- *   <li>{@code DiagnosisSignalProvider} — LLM 诊断驱动（单股回测，analyst 模块）</li>
+ *   <li>{@code ScoringSignalProvider} — 评分驱动（组合回测，strategy 模块）</li>
  * </ul>
  */
 public final class BacktestEngine {

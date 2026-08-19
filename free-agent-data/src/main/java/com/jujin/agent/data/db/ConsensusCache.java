@@ -1,16 +1,12 @@
 package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.Map;
+import java.util.Optional;
 
 
 /**
@@ -22,16 +18,11 @@ import org.slf4j.LoggerFactory;
  * <p>Files: {@code ~/.free-agent/market/consensus/{code}.jsonl}
  * <br>Each line: {"date":"2026-07-05","fiscalYear":"2026","analystCount":12,"eps":2.5,"pe":20.0,"peg":1.2}
  */
-public final class ConsensusCache extends JsonlCacheBase {
-
-    private static final Logger LOG = LoggerFactory.getLogger(ConsensusCache.class);
-
-    private final Path dir;
+public final class ConsensusCache extends DateCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ConsensusCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        this.dir = baseDir.resolve("market/consensus");
-        try { Files.createDirectories(dir); } catch (IOException ignored) {}
+        super(baseDir, "market/consensus");
     }
 
     /** 追加一致预期记录 — 精确行去重，重复回填不产生重复行。 */
@@ -51,38 +42,16 @@ public final class ConsensusCache extends JsonlCacheBase {
 
     /** Query consensus history as-of a date. Returns formatted strings. */
     public List<String> query(String code, LocalDate asOf) {
-        // 走串行读，与追加写互斥，避免读到半行
-        var result = readSerialized(() -> {
-            var results = new ArrayList<String>();
-            Path f = file(code);
-            if (!Files.exists(f)) return results;
-            try (var lines = Files.lines(f)) {
-                var it = lines.iterator();
-                while (it.hasNext()) {
-                    String line = it.next().strip();
-                    if (line.isBlank()) continue;
-                    try {
-                        JsonObject obj = JsonUtils.parseObject(line);
-                        if (obj == null) continue;
-                        String ds = obj.getString("date");
-                        if (ds != null && !LocalDate.parse(ds).isAfter(asOf)) {
-                            String fy = obj.getString("fiscalYear");
-                            Integer cnt = obj.getInt("analystCount");
-                            var eps = obj.getBigDecimal("eps");
-                            var pe = obj.getBigDecimal("pe");
-                            results.add(String.format("FY%s %d家 EPS:%.2f PE:%.1f",
-                                fy != null ? fy : "?", cnt != null ? cnt : 0,
-                                eps != null ? eps.doubleValue() : 0,
-                                pe != null ? pe.doubleValue() : 0));
-                        }
-                    } catch (Exception ignored) {}
-                }
-            } catch (IOException e) {
-                LOG.warn("ConsensusCache query failed for {}: {}", code, e.getMessage());
-            }
-            return results;
-        });
-        return result != null ? result : List.of();
+        return datedEntries(code, asOf, obj -> {
+            String fy = obj.getString("fiscalYear");
+            Integer cnt = obj.getInt("analystCount");
+            var eps = obj.getBigDecimal("eps");
+            var pe = obj.getBigDecimal("pe");
+            return String.format("FY%s %d家 EPS:%.2f PE:%.1f",
+                fy != null ? fy : "?", cnt != null ? cnt : 0,
+                eps != null ? eps.doubleValue() : 0,
+                pe != null ? pe.doubleValue() : 0);
+        }).stream().map(Map.Entry::getValue).toList();
     }
 
     /**
@@ -94,7 +63,15 @@ public final class ConsensusCache extends JsonlCacheBase {
         return all.isEmpty() ? "" : all.get(all.size() - 1);
     }
 
-    private Path file(String code) { return dir.resolve(code + ".jsonl"); }
+    /** Earliest consensus date. Empty if no cache file. */
+    public Optional<LocalDate> earliestDate(String code) {
+        return scanDates(code, (a, b) -> a);
+    }
+
+    /** Latest consensus date for freshness detection. Empty if no cache file. */
+    public Optional<LocalDate> latestDate(String code) {
+        return scanDates(code, (a, b) -> b);
+    }
 
     /** Consensus estimate record. */
     public record ConsensusRecord(String fiscalYear, int analystCount,
