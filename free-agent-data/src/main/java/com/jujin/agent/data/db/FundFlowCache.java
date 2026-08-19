@@ -59,16 +59,45 @@ public final class FundFlowCache extends JsonlCacheBase {
     private Optional<LocalDate> earliestDateUnsafe(String code) {
         Path f = effectiveFile(code);
         if (!Files.exists(f)) return Optional.empty();
+        LocalDate earliest = null;
         try {
             for (String line : Files.readAllLines(f)) {
                 line = line.strip();
                 if (line.isBlank()) continue;
                 JsonObject obj = JsonUtils.parseObject(line);
                 String ds = obj.getString("date");
-                if (ds != null) return Optional.of(LocalDate.parse(ds));
+                if (ds != null) {
+                    var date = LocalDate.parse(ds);
+                    if (earliest == null || date.isBefore(earliest)) earliest = date;
+                }
             }
         } catch (Exception ignored) {}
-        return Optional.empty();
+        return earliest != null ? Optional.of(earliest) : Optional.empty();
+    }
+
+    /** Latest stored fund-flow date. */
+    public Optional<LocalDate> latestDate(String code) {
+        Optional<LocalDate> r = readSerialized(() -> latestDateUnsafe(code));
+        return r != null ? r : Optional.empty();
+    }
+
+    private Optional<LocalDate> latestDateUnsafe(String code) {
+        Path f = effectiveFile(code);
+        if (!Files.exists(f)) return Optional.empty();
+        LocalDate latest = null;
+        try {
+            for (String line : Files.readAllLines(f)) {
+                line = line.strip();
+                if (line.isBlank()) continue;
+                JsonObject obj = JsonUtils.parseObject(line);
+                String ds = obj.getString("date");
+                if (ds != null) {
+                    var date = LocalDate.parse(ds);
+                    if (latest == null || date.isAfter(latest)) latest = date;
+                }
+            }
+        } catch (Exception ignored) {}
+        return latest != null ? Optional.of(latest) : Optional.empty();
     }
 
     /** Query fund flow data as-of a specific date. */
@@ -78,9 +107,9 @@ public final class FundFlowCache extends JsonlCacheBase {
     }
 
     private List<String> queryUnsafe(String code, LocalDate asOf) {
-        var results = new ArrayList<String>();
+        var dated = new ArrayList<java.util.Map.Entry<LocalDate, String>>();
         Path f = effectiveFile(code);
-        if (!Files.exists(f)) return results;
+        if (!Files.exists(f)) return List.of();
         try (var lines = Files.lines(f)) {
             var it = lines.iterator();
             while (it.hasNext()) {
@@ -89,14 +118,18 @@ public final class FundFlowCache extends JsonlCacheBase {
                 try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     String ds = obj.getString("date");
-                    if (ds != null && !LocalDate.parse(ds).isAfter(asOf))
-                        results.add(obj.getString("content"));
+                    if (ds != null) {
+                        var date = LocalDate.parse(ds);
+                        if (!date.isAfter(asOf))
+                            dated.add(java.util.Map.entry(date, obj.getString("content")));
+                    }
                 } catch (Exception ignored) {}
             }
         } catch (IOException e) {
             LOG.warn("FundFlowCache query failed for {}: {}", code, e.getMessage());
         }
-        return results;
+        dated.sort(java.util.Map.Entry.comparingByKey());
+        return dated.stream().map(java.util.Map.Entry::getValue).toList();
     }
 
     /**

@@ -21,8 +21,14 @@ class FinDataStoreTest {
     private static FinDataStore store;
 
     private static FundamentalsClient.FinIndicator ind(String reportDate, double roe) {
-        return new FundamentalsClient.FinIndicator(reportDate, "年报",
+        return new FundamentalsClient.FinIndicator(reportDate, null, "年报",
             100.0, 10.0, 10.0, 12.0, 30.0, 15.0, roe, 3.0,
+            1.0, 6.0, 40.0, 1.5, 2.0, 500.0, 300.0);
+    }
+
+    private static FundamentalsClient.FinIndicator indPublished(String reportDate, String publishDate) {
+        return new FundamentalsClient.FinIndicator(reportDate, publishDate, "季报",
+            100.0, 10.0, 10.0, 12.0, 30.0, 15.0, 10.0, 3.0,
             1.0, 6.0, 40.0, 1.5, 2.0, 500.0, 300.0);
     }
 
@@ -67,5 +73,32 @@ class FinDataStoreTest {
         var history = store.queryHistory("600000", LocalDate.of(2024, 12, 30), 90, 5);
         assertEquals(2, history.size());
         assertTrue(history.get(0).startsWith("{"));
+    }
+
+    @Test
+    void queryHistoryPreservesNullFields() {
+        store.upsert("600001", List.of(new FundamentalsClient.FinIndicator(
+            "2024-06-30", null, "季报",
+            100.0, null, 10.0, null,
+            null, null, null, null,
+            null, null, null, null, null, null, null)));
+
+        var history = store.queryHistory("600001", LocalDate.of(2024, 10, 1), 90, 5);
+        assertEquals(1, history.size());
+        assertTrue(history.get(0).contains("\"grossMargin\":null"));
+        assertTrue(history.get(0).contains("\"eps\":null"));
+        assertFalse(history.get(0).contains("\"grossMargin\":0"));
+    }
+
+    @Test
+    void queryHistoryUsesActualPublishDateWhenAvailable() {
+        store.upsert("600002", List.of(indPublished("2024-09-30", "2024-10-15")));
+        assertTrue(store.latestHasPublishDate("600002"));
+
+        assertTrue(store.queryHistory("600002", LocalDate.of(2024, 10, 14), 90, 5).isEmpty(),
+            "公告日前不应看到财务数据");
+        var visible = store.queryHistory("600002", LocalDate.of(2024, 10, 15), 90, 5);
+        assertEquals(1, visible.size());
+        assertTrue(visible.get(0).contains("\"publishDate\":\"2024-10-15\""));
     }
 }

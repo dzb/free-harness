@@ -153,4 +153,26 @@ class KlineStoreTest {
         assertEquals(1, bars.size());
         assertEquals(KlineStore.ADJUST_QFQ, bars.get(0).adjust());
     }
+
+    @Test
+    void invalidOhlcBarsAreRejected() {
+        var invalid = new KlineStore.Bar(LocalDate.of(2024, 4, 1),
+            new BigDecimal("10"), new BigDecimal("9"), new BigDecimal("10"),
+            new BigDecimal("10.5"), 1000L, new BigDecimal("1e4"));
+        assertFalse(KlineStore.isValidBar(invalid));
+        assertEquals(0, store.upsert(List.of(invalid), "000003", Market.CN,
+            KlineStore.Period.DAILY));
+        assertTrue(store.query("000003", Market.CN, LocalDate.of(2024, 4, 1),
+            LocalDate.of(2024, 4, 1)).isEmpty());
+    }
+
+    @Test
+    void mixedAdjustRowsAreExcludedFromConsumers() {
+        store.upsert(List.of(bar(LocalDate.of(2024, 5, 1))), "000008", Market.CN,
+            KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        store.upsert(List.of(bar(LocalDate.of(2024, 5, 2))), "000008", Market.CN,
+            KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        assertTrue(store.query("000008", Market.CN, KlineStore.Period.DAILY,
+            LocalDate.of(2024, 5, 1), LocalDate.of(2024, 5, 2)).isEmpty());
+    }
 }

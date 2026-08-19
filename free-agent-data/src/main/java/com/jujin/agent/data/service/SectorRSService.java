@@ -1,5 +1,7 @@
 package com.jujin.agent.data.service;
 
+import com.jujin.agent.data.IndexCode;
+import com.jujin.agent.data.db.IndexKlineStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCache.SectorDay;
 import com.jujin.agent.data.db.SectorCache;
@@ -20,11 +22,13 @@ import org.slf4j.LoggerFactory;
  * 板块 RS 加速度计算服务 — 从行业板块历史快照计算 60→10 天相对强弱加速度。
  *
  * <p>加速度 = 最近 10 天平均 RS − 前 50 天平均 RS。
- * RS = 行业板块日涨跌幅 − 基准指数(000905)日涨跌幅。
+ * RS = 行业板块日涨跌幅 − 基准指数(中证500)日涨跌幅。
  *
  * <p>正值 = 板块在走强（从冷转暖），负值 = 板块仍在走弱。
  *
  * <p>数据源优先级: eastmoney_industry → derived_industry → eastmoney_concept
+ *
+ * <p>基准指数独立存储（{@link IndexKlineStore}），不再查个股 K 线表。
  */
 public final class SectorRSService {
 
@@ -32,19 +36,21 @@ public final class SectorRSService {
 
     private final SectorCache sectorCache;
     private final KlineStore klineStore;
+    private final IndexKlineStore indexStore;
     private final Path baseDir;
 
     /** 缓存 per asOf: sectorName → RS_accel 0-100 */
     private volatile LocalDate cacheDate;
     private volatile Map<String, Double> sectorAccelCache;
     private volatile boolean cacheFailed;
+    private volatile LocalDate failedDate;
 
     /** 股票 → 行业 映射（懒加载） */
     private volatile Map<String, String> stockIndustryCache;
     /** 股票 → 概念标签 映射（懒加载） */
     private volatile Map<String, List<String>> stockConceptCache;
 
-    private static final String BENCHMARK = "000905";
+    private static final String BENCHMARK = IndexCode.CSI500;
     private static final int LOOKBACK_DAYS = 100;
     private static final int RECENT_WINDOW = 10;
     private static final int MIN_DAYS = 10;
@@ -54,9 +60,11 @@ public final class SectorRSService {
 
     @Inject
     public SectorRSService(SectorCache sectorCache, KlineStore klineStore,
+                           IndexKlineStore indexStore,
                            @Inject("appDir") Path baseDir) {
         this.sectorCache = sectorCache;
         this.klineStore = klineStore;
+        this.indexStore = indexStore;
         this.baseDir = baseDir;
     }
 
@@ -139,24 +147,27 @@ public final class SectorRSService {
 
     private void ensureCache(LocalDate asOf) {
         if (cacheDate != null && cacheDate.equals(asOf)) return;
-        if (cacheFailed) return; // 避免重复失败
+        if (cacheFailed && asOf.equals(failedDate)) return; // 同一日期避免重复失败
         synchronized (this) {
             if (cacheDate != null && cacheDate.equals(asOf)) return;
-            if (cacheFailed) return;
+            if (cacheFailed && asOf.equals(failedDate)) return;
             try {
                 var computed = computeSectorAccel(asOf);
                 if (!computed.isEmpty()) {
                     sectorAccelCache = Collections.unmodifiableMap(computed);
                     cacheDate = asOf;
                     cacheFailed = false;
+                    failedDate = null;
                     LOG.info("SectorRSService: computed {} sector accels for {}",
                         computed.size(), asOf);
                 } else {
                     cacheFailed = true;
+                    failedDate = asOf;
                     LOG.warn("SectorRSService: no sector data for {}, returning neutral", asOf);
                 }
             } catch (Exception e) {
                 cacheFailed = true;
+                failedDate = asOf;
                 LOG.warn("SectorRSService failed for {}: {}", asOf, e.getMessage());
             }
         }
@@ -493,7 +504,7 @@ public final class SectorRSService {
 
     /** 构建基准指数日涨跌幅映射。返回 null = 数据不足。 */
     private Map<LocalDate, Double> buildBenchmarkChanges(LocalDate from, LocalDate to) {
-        var benchBars = klineStore.query(BENCHMARK, Market.CN, KlineStore.Period.DAILY, from, to);
+        var benchBars = indexStore.query(BENCHMARK, from, to);
         if (benchBars == null || benchBars.size() < MIN_DAYS) return null;
         Map<LocalDate, Double> changes = new HashMap<>();
         for (int i = 1; i < benchBars.size(); i++) {

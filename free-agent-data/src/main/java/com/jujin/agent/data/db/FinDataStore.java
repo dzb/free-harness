@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,6 +31,7 @@ public final class FinDataStore {
         CREATE TABLE IF NOT EXISTS fin_data (
             code            VARCHAR(6)    NOT NULL,
             report_date     DATE          NOT NULL,
+            publish_date    DATE,
             revenue         DECIMAL(20,4),
             net_profit      DECIMAL(20,4),
             roe             DECIMAL(10,4),
@@ -49,27 +51,31 @@ public final class FinDataStore {
         )""";
 
     private static final String MERGE_SQL = """
-        MERGE INTO fin_data (code, report_date, revenue, net_profit, roe, eps, bps,
+        MERGE INTO fin_data (code, report_date, publish_date, revenue, net_profit, roe, eps, bps,
             gross_margin, net_margin, debt_ratio, current_ratio,
             revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
         KEY (code, report_date)
-        VALUES (:code, :report_date, :revenue, :net_profit, :roe, :eps, :bps,
+        VALUES (:code, :report_date, :publish_date, :revenue, :net_profit, :roe, :eps, :bps,
             :gross_margin, :net_margin, :debt_ratio, :current_ratio,
             :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
 
     private static final String HISTORY_SQL = """
-        SELECT report_date, revenue, net_profit, roe, eps, bps,
+        SELECT report_date, publish_date, revenue, net_profit, roe, eps, bps,
                gross_margin, net_margin, debt_ratio, current_ratio,
                revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity
         FROM fin_data
-        WHERE code = :code AND DATEADD('DAY', :lag, report_date) <= :as_of
+        WHERE code = :code AND
+              ((publish_date IS NOT NULL AND publish_date <= :as_of)
+               OR (publish_date IS NULL AND DATEADD('DAY', :lag, report_date) <= :as_of))
         ORDER BY report_date DESC
         LIMIT :limit""";
 
     private static final String QUERY_LATEST_SQL = """
         SELECT revenue, net_profit, roe, eps
         FROM fin_data
-        WHERE code = :code AND DATEADD('DAY', :lag, report_date) <= :as_of
+        WHERE code = :code AND
+              ((publish_date IS NOT NULL AND publish_date <= :as_of)
+               OR (publish_date IS NULL AND DATEADD('DAY', :lag, report_date) <= :as_of))
         ORDER BY report_date DESC
         LIMIT 1""";
 
@@ -87,8 +93,10 @@ public final class FinDataStore {
 
     private void ensureTable() {
         db.execute(DDL);
+        db.execute("ALTER TABLE fin_data ADD COLUMN IF NOT EXISTS publish_date DATE");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_code ON fin_data(code)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
+        db.execute("CREATE INDEX IF NOT EXISTS idx_fin_publish_date ON fin_data(publish_date)");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -107,6 +115,7 @@ public final class FinDataStore {
                 db.query(MERGE_SQL)
                     .param("code", code)
                     .param("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
+                    .param("publish_date", parseDate(ind.publishDate()))
                     .param("revenue", ind.revenue())
                     .param("net_profit", ind.netProfit())
                     .param("roe", ind.roe())
@@ -220,6 +229,53 @@ public final class FinDataStore {
         } catch (Exception e) { return Optional.empty(); }
     }
 
+    /** 最新报告期是否已经记录实际公告日期。 */
+    public boolean latestHasPublishDate(String code) {
+        try {
+            return db.query("SELECT publish_date FROM fin_data WHERE code = :code"
+                    + " ORDER BY report_date DESC LIMIT 1")
+                .param("code", code)
+                .one(Row.class)
+                .map(r -> r.date("publish_date") != null)
+                .orElse(false);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 当前股票还有多少财务行未记录公告日期。 */
+    public int missingPublishDateCount(String code) {
+        try {
+            return db.query("SELECT COUNT(*) AS c FROM fin_data"
+                    + " WHERE code = :code AND publish_date IS NULL")
+                .param("code", code)
+                .one(Row.class)
+                .map(r -> r.integer("c"))
+                .orElse(0);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** 将公告日期补写到已有报告期行，不改动任何财务指标。 */
+    public int patchPublishDates(String code, Map<LocalDate, LocalDate> dates) {
+        if (dates == null || dates.isEmpty()) return 0;
+        int patched = 0;
+        try {
+            for (var e : dates.entrySet()) {
+                patched += db.query("UPDATE fin_data SET publish_date = :publish_date"
+                        + " WHERE code = :code AND report_date = :report_date")
+                    .param("publish_date", e.getValue())
+                    .param("code", code)
+                    .param("report_date", e.getKey())
+                    .execute().rows();
+            }
+        } catch (Exception ex) {
+            LOG.warn("FinDataStore publish-date patch failed for {}: {}", code, ex.getMessage());
+        }
+        return patched;
+    }
+
     public int count(String code) {
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")
@@ -252,6 +308,9 @@ public final class FinDataStore {
     private static String formatAsJsonl(FinDataEntity e) {
         var sb = new StringBuilder(256);
         sb.append("{\"reportDate\":\"").append(e.reportDate()).append("\"");
+        sb.append(",\"publishDate\":");
+        if (e.publishDate() != null) sb.append("\"").append(e.publishDate()).append("\"");
+        else sb.append("null");
         append(sb, "revenue", e.revenue());
         append(sb, "netProfit", e.netProfit());
         append(sb, "roe", e.roe());
@@ -270,9 +329,16 @@ public final class FinDataStore {
         return sb.toString();
     }
 
+    private static LocalDate parseDate(String value) {
+        if (value == null || value.isBlank()) return null;
+        try { return LocalDate.parse(value.substring(0, 10)); }
+        catch (RuntimeException e) { return null; }
+    }
+
     private static void append(StringBuilder sb, String name, BigDecimal val) {
         sb.append(",\"").append(name).append("\":");
-        sb.append(val != null ? val.toPlainString() : "0");
+        // 保留 null 语义；0 是真实财务值，不能代替“数据缺失”。
+        sb.append(val != null ? val.toPlainString() : "null");
     }
 
     private static String nd(BigDecimal v) { return v != null ? v.toPlainString() : "0"; }

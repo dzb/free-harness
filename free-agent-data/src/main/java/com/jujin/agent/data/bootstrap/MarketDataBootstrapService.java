@@ -1,12 +1,16 @@
 package com.jujin.agent.data.bootstrap;
 
 import com.jujin.agent.data.db.DataCollector;
+import com.jujin.agent.data.db.FinDataStore;
+import com.jujin.agent.data.db.FundFlowCache;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.service.MarketStockListService;
 import com.jujin.agent.data.service.WatchlistStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -31,15 +35,24 @@ public final class MarketDataBootstrapService {
     private final MarketStockListService stockListService;
     private final DataCollector dataCollector;
     private final WatchlistStore watchlistStore;
+    private final KlineStore klineStore;
+    private final FinDataStore finDataStore;
+    private final FundFlowCache fundFlowCache;
 
     public MarketDataBootstrapService(
         @Inject MarketStockListService stockListService,
         @Inject DataCollector dataCollector,
-        @Inject WatchlistStore watchlistStore
+        @Inject WatchlistStore watchlistStore,
+        @Inject KlineStore klineStore,
+        @Inject FinDataStore finDataStore,
+        @Inject FundFlowCache fundFlowCache
     ) {
         this.stockListService = stockListService;
         this.dataCollector = dataCollector;
         this.watchlistStore = watchlistStore;
+        this.klineStore = klineStore;
+        this.finDataStore = finDataStore;
+        this.fundFlowCache = fundFlowCache;
     }
 
     /**
@@ -114,15 +127,25 @@ public final class MarketDataBootstrapService {
     public BootstrapStatus getStatus(Market market) {
         Set<String> stocks = watchlistStore.load(market);
 
-        // 检查K线数据完整性（简化版）
-        // TODO: 实现精确检查
-        int klineCount = stocks.size(); // 假设已收集
+        if (stocks.isEmpty()) return new BootstrapStatus(0, 0, 0, 0);
+        LocalDate today = LocalDate.now();
+        int klineCount = 0;
+        int fundamentalsCount = 0;
+        int fundFlowCount = 0;
+        for (String code : stocks) {
+            var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+                today.minusDays(400), today);
+            if (bars.size() >= 120) klineCount++;
+            if (finDataStore.queryHistory(code, today, 90, 16).size() >= 3
+                    && finDataStore.latestHasPublishDate(code)) fundamentalsCount++;
+            if (fundFlowCache.latestDate(code).isPresent()) fundFlowCount++;
+        }
 
         return new BootstrapStatus(
             stocks.size(),
             klineCount,
-            0,  // fundamentals - 待实现
-            0   // fundFlow - 待实现
+            fundamentalsCount,
+            fundFlowCount
         );
     }
 
@@ -169,10 +192,9 @@ public final class MarketDataBootstrapService {
         }
 
         public boolean isComplete() {
-            return klineReady == totalStocks;
-            // TODO: 添加其他数据检查
-            // && fundamentalsReady == totalStocks
-            // && fundFlowReady == totalStocks;
+            return klineReady == totalStocks
+                && fundamentalsReady == totalStocks
+                && fundFlowReady == totalStocks;
         }
     }
 }

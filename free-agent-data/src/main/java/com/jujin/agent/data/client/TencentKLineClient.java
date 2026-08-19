@@ -162,6 +162,101 @@ public final class TencentKLineClient {
         return (first == '6' || first == '9') ? "sh" : "sz";
     }
 
+    // ═══════════════════════════════════════════════════════════════
+    // 指数日线（独立命名空间，与个股 K 线彻底隔离）
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 腾讯指数日线 — 不区分前缀大小写。
+     *
+     * <p>指数走相同 fqkline 接口但参数不带复权后缀，响应键为 {@code day}
+     * （个股 qfq 为 {@code qfqday}），行顺序同为 [date, open, close, high, low, volume]。
+     * 指数无复权概念，直接落库。
+     *
+     * @param prefixedCode 带市场前缀的指数代码（如 {@code sh000906} / {@code SH000906}）
+     * @return 升序日线；接口异常/无数据返回空列表（不抛）
+     */
+    public List<KLineBar> fetchIndex(String prefixedCode, LocalDate from, LocalDate to) {
+        String code = prefixedCode.toLowerCase();
+        var result = new ArrayList<KLineBar>();
+        LocalDate cursorEnd = to;
+        LocalDate prevFirst = null;
+        for (int page = 0; page < MAX_PAGES; page++) {
+            List<TencentBar> bars;
+            try {
+                bars = fetchIndexPage(code, page == 0 ? null : from, cursorEnd);
+            } catch (Exception e) {
+                LOG.warn("Tencent index fetch failed for {} (page {}): {}", code, page, e.getMessage());
+                break;
+            }
+            if (bars.isEmpty()) break;
+            LocalDate first = bars.get(0).date();
+            if (page > 0 && first.equals(prevFirst)) break; // 服务端无进展，防死循环
+            result.addAll(0, bars);
+            if (bars.size() < PAGE_SIZE || !first.isAfter(from)) break; // 已覆盖到起点
+            prevFirst = first;
+            cursorEnd = first.minusDays(1);
+        }
+        return result;
+    }
+
+    /** 拉取一段指数日线（{@code end} 为 null 取最近 {@value #PAGE_SIZE} 根）。 */
+    private List<TencentBar> fetchIndexPage(String coded, LocalDate start, LocalDate end)
+            throws IOException, InterruptedException {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (attempt > 0) Thread.sleep(2000L * attempt); // 退避 2s/4s
+            TencentRateLimiter.INSTANCE.acquire();
+            // 指数无复权，但腾讯接口必须带复权后缀（否则 bad params）；
+            // 指数响应键仍为 day（比 qfqday 多出 prec/version 字段）
+            String param = start == null
+                ? coded + ",day,,," + PAGE_SIZE + ",qfq"
+                : coded + ",day," + start + "," + end + "," + PAGE_SIZE + ",qfq";
+            var req = HttpRequest.newBuilder()
+                .uri(URI.create(FQKLINE_URL + "?param=" + param))
+                .timeout(Duration.ofSeconds(10))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://gu.qq.com/")
+                .GET().build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) {
+                TencentRateLimiter.INSTANCE.noteBlock(); // 风控/限流 → 触发逐级退避，再重试
+                continue;
+            }
+            var bars = parseIndexPage(resp.body(), coded);
+            if (bars == null) continue; // 解析失败 → 重试
+            TencentRateLimiter.INSTANCE.noteSuccess();
+            return bars;
+        }
+        return List.of();
+    }
+
+    /** 解析指数响应 — 键名 {@code day}，行格式同 qfqday（volume 可能带小数）。 */
+    private static List<TencentBar> parseIndexPage(String body, String coded) {
+        JsonObject root = JsonUtils.parseObject(body);
+        if (root == null) return null;
+        JsonObject data = root.getObject("data");
+        if (data == null) return null;
+        JsonObject stock = data.getObject(coded);
+        if (stock == null) return List.of();
+        var arr = stock.getArray("day");
+        if (arr == null || arr.size() == 0) return List.of();
+
+        var bars = new ArrayList<TencentBar>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            var row = arr.getArray(i);
+            if (row == null || row.size() < 6) continue;
+            try {
+                bars.add(new TencentBar(
+                    LocalDate.parse(row.getString(0)),
+                    bd(row.getString(1)), bd(row.getString(3)), bd(row.getString(4)), bd(row.getString(2)),
+                    (long) Math.floor(bd(row.getString(5)).doubleValue())));
+            } catch (Exception ignored) {
+                // 跳过坏行
+            }
+        }
+        return bars;
+    }
+
     private static BigDecimal bd(String s) {
         try {
             return new BigDecimal(s.trim());

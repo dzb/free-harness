@@ -219,7 +219,9 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     /** 从 12 字段基本面缓存生成结构化数据表，返回文本（空=无数据）。 */
     private String buildStructuredFinancials(String code, FlowContext flowCtx) {
         try {
-            var lines = finDataStore.queryHistory(code, LocalDate.now(), 90, 4);
+            LocalDate asOf = flowCtx.getAs(KEY.BACKTEST_DATE);
+            if (asOf == null) asOf = LocalDate.now();
+            var lines = finDataStore.queryHistory(code, asOf, 90, 4);
             if (lines.size() < 2) return "";
             var latest = JsonUtils.parseObject(lines.get(0));
             var sb = new StringBuilder("=== 财务全景(结构化) ===\n");

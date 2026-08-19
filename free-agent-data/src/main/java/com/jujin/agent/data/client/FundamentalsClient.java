@@ -53,7 +53,7 @@ public final class FundamentalsClient {
     }
 
     public record FinIndicator(
-        String reportDate, String reportType,
+        String reportDate, String publishDate, String reportType,
         Double revenue, Double revenueYoy,
         Double netProfit, Double netProfitYoy,
         Double grossMargin, Double netMargin,
@@ -138,6 +138,46 @@ public final class FundamentalsClient {
         } catch (Exception e) {
             return null; // graceful degradation — TTM PE is optional
         }
+    }
+
+    /**
+     * 只拉取报告期与公告日期，用于给已有财务缓存补齐点时字段。
+     * 不重复请求利润表、资产负债表，避免公告日期迁移触发全量财务重采。
+     */
+    public Map<LocalDate, LocalDate> fetchPublishDates(String code)
+            throws IOException, InterruptedException {
+        String filter = "(SECURITY_CODE=%22"
+            + URLEncoder.encode(code, StandardCharsets.UTF_8) + "%22)";
+        String url = DATACENTER_URL
+            + "?reportName=RPT_LICO_FN_CPD&columns=REPORTDATE,NOTICE_DATE"
+            + "&filter=" + filter
+            + "&pageNumber=1&pageSize=100&sortColumns=REPORTDATE&sortTypes=-1"
+            + "&source=HSF10&client=PC";
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(10))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://data.eastmoney.com/").GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (resp.statusCode() != 200) return Map.of();
+
+        var result = JsonUtils.parseObject(resp.body());
+        if (result == null) return Map.of();
+        var data = result.getObject("result");
+        if (data == null) return Map.of();
+        var rows = data.getArray("data");
+        if (rows == null) return Map.of();
+
+        var dates = new LinkedHashMap<LocalDate, LocalDate>();
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.getObject(i);
+            if (row == null) continue;
+            var reportDate = parseDate(row.getString("REPORTDATE"));
+            var publishDate = parseDate(row.getString("NOTICE_DATE"));
+            if (reportDate != null && publishDate != null && !reportDate.isBefore(COVER_SINCE)) {
+                dates.put(reportDate, publishDate);
+            }
+        }
+        return dates;
     }
 
     /** 获取基本面财务指标。 */
@@ -286,7 +326,7 @@ public final class FundamentalsClient {
             if (bestKey != null && bestDiff <= 120) {
                 BsEntry b = bs.get(bestKey);
                 return new FinIndicator(
-                    ind.reportDate(), ind.reportType(),
+                    ind.reportDate(), ind.publishDate(), ind.reportType(),
                     ind.revenue(), ind.revenueYoy(),
                     ind.netProfit(), ind.netProfitYoy(),
                     ind.grossMargin(), ind.netMargin(),
@@ -318,7 +358,7 @@ public final class FundamentalsClient {
             // netMargin 可从 netProfit/revenue 可靠推导（不含 noise 问题）
             Double netMargin = (rev != null && rev > 0 && np != null) ? np / rev * 100 : null;
             items.add(new FinIndicator(
-                r.getString("REPORTDATE"), "年报/季报",
+                r.getString("REPORTDATE"), r.getString("NOTICE_DATE"), "年报/季报",
                 rev, dbl(r, "YSTZ"),
                 np, dbl(r, "SJLTZ"),
                 dbl(r, "XSMLL"), netMargin,
@@ -351,7 +391,7 @@ public final class FundamentalsClient {
                 if (rev != null && rev > 0 && np != null) netMarginRaw = np / rev * 100;
             }
             items.add(new FinIndicator(
-                r.getString("REPORT_DATE"), r.getString("REPORT_TYPE"),
+                r.getString("REPORT_DATE"), r.getString("NOTICE_DATE"), r.getString("REPORT_TYPE"),
                 dbl(r, "OPERATE_INCOME"), dbl(r, "OPERATE_INCOME_YOY"),
                 dbl(r, "PARENT_HOLDER_NETPROFIT"), dbl(r, "PARENT_HOLDER_NETPROFIT_YOY"),
                 dbl(r, "GROSS_PROFIT_RATIO"), netMarginRaw,
@@ -368,11 +408,11 @@ public final class FundamentalsClient {
     public static String format(List<FinIndicator> indicators) {
         if (indicators.isEmpty()) return "暂无财务指标数据。";
         StringBuilder sb = new StringBuilder("关键财务指标 (最近4期):\n");
-        sb.append("报告期 | 营收(亿) | 营收YoY% | 净利(亿) | 净利YoY% | 毛利率% | ROE% | EPS | 资产负债率% | 流动比率\n");
+        sb.append("报告期 | 公告日 | 营收(亿) | 营收YoY% | 净利(亿) | 净利YoY% | 毛利率% | ROE% | EPS | 资产负债率% | 流动比率\n");
         for (var ind : indicators) {
             Double rev = ind.revenue() != null ? ind.revenue() / 1e8 : null;
             Double np = ind.netProfit() != null ? ind.netProfit() / 1e8 : null;
-            sb.append(ind.reportDate()).append(" | ")
+            sb.append(ind.reportDate()).append(" | ").append(ind.publishDate()).append(" | ")
               .append(fmt(rev)).append(" | ").append(fmtPct(ind.revenueYoy())).append(" | ")
               .append(fmt(np)).append(" | ").append(fmtPct(ind.netProfitYoy())).append(" | ")
               .append(fmtPct(ind.grossMargin())).append(" | ")
@@ -395,6 +435,11 @@ public final class FundamentalsClient {
         Object v = obj.get(key);
         if (v == null) return null;
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return null; }
+    }
+    private static LocalDate parseDate(String value) {
+        if (value == null || value.length() < 10) return null;
+        try { return LocalDate.parse(value.substring(0, 10)); }
+        catch (RuntimeException e) { return null; }
     }
     private static String fmt(Double v) { return v != null ? String.format("%.2f", v) : "-"; }
     private static String fmtPct(Double v) { return v != null ? String.format("%.1f%%", v) : "-"; }

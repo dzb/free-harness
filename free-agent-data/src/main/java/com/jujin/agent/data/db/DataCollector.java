@@ -226,6 +226,8 @@ public final class DataCollector {
     int collectIncremental(String code) throws IOException {
         Market market = Market.detect(code);
         if (market == Market.CN) {
+            // 只清理该代码的坏历史行；不需要为少数脏代码重采全市场。
+            repo.deleteInvalidBars(code, Market.CN, KlineStore.Period.DAILY);
             // 腾讯熔断开启（风控/封禁）→ 直接走备用源，避免每个请求空等冷却
             if (TencentKLineClient.isBlocked()) return fallbackToBaidu(code);
             // fetchQfq 内部捕获网络异常，不抛受检异常

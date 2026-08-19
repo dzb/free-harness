@@ -42,6 +42,8 @@ import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.DataReadinessChecker;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.FundFlowCache;
+import com.jujin.agent.data.db.IndexKLineCollector;
+import com.jujin.agent.data.db.IndexKlineStore;
 import com.jujin.agent.data.db.JsonlCacheBase;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
@@ -106,6 +108,8 @@ public final class DataModule implements ModuleEx {
         b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(HttpRequester.class).to(AgentHttpClient.class);   // 统一 HTTP 门面（单例、无状态）
         b.bind(KlineStore.class).to(KlineStore.class);
+        b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
+        b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
@@ -244,7 +248,18 @@ public final class DataModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();
                 c.get(StockInfoEnricher.class).warmup();
+                if (Boolean.getBoolean("freeway.data.warmup.skip")) {
+                    LOG.info("Data warm-up collection skipped by freeway.data.warmup.skip");
+                    return;
+                }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
+                    // Benchmark index K-lines first — 只有几只，先行拉取，
+                    // 避免被全市场采集的限流队列饿死
+                    try {
+                        c.get(IndexKLineCollector.class).collectAll();
+                    } catch (Exception e) {
+                        LOG.debug("Index warm-up skipped: {}", e.getMessage());
+                    }
                     try {
                         c.get(DataCollector.class).collectIfStale(1);
                     } catch (Exception e) {
@@ -294,6 +309,13 @@ public final class DataModule implements ModuleEx {
                             LOG.info("Auto-collected {} sector entries", s);
                         } catch (Exception e) {
                             LOG.warn("Sector collection failed: {}", e.getMessage());
+                        }
+                        // Maintain benchmark index K-lines (incremental, daily)
+                        try {
+                            int ix = c.get(IndexKLineCollector.class).collectAll();
+                            if (ix > 0) LOG.info("Auto-collected {} index bars", ix);
+                        } catch (Exception e) {
+                            LOG.warn("Index collection failed: {}", e.getMessage());
                         }
                         var triggered = c.get(AlertService.class)
                             .check(c.get(TencentQuoteClient.class));

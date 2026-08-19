@@ -66,6 +66,11 @@ public final class DataReadinessChecker {
      * 全量审计：扫描所有 CN 股票，返回就绪报告。
      */
     public ReadinessReport check() {
+        return check(LocalDate.now());
+    }
+
+    /** 使用指定日期审计，便于回放和确定性测试。 */
+    public ReadinessReport check(LocalDate today) {
         stockInfoIndex.ensureLoaded();
         var allCodes = stockInfoIndex.allCnCodes();
         LOG.info("Readiness check starting for {} CN stocks", allCodes.size());
@@ -73,27 +78,40 @@ public final class DataReadinessChecker {
         var summary = new SummaryBuilder(allCodes.size());
         var gaps = new GapListBuilder();
 
-        LocalDate today = LocalDate.now();
+        Path infoFile = Path.of(
+            System.getProperty("user.home"), ".free-agent/market/stock_info.jsonl");
+        var sectorCodes = loadConceptCodes(infoFile);
+        Path sectorDir = infoFile.getParent().resolve("sectors");
+        boolean hasSectorSnapshot = hasJsonlFile(sectorDir);
+        var latestConcept = sectorCache.latestDate("eastmoney", "concept");
+        var latestIndustry = sectorCache.latestDate("eastmoney", "industry");
+        var latestSector = latestConcept.isPresent() && latestIndustry.isPresent()
+            ? (latestConcept.get().isAfter(latestIndustry.get()) ? latestConcept : latestIndustry)
+            : latestConcept.isPresent() ? latestConcept : latestIndustry;
+        boolean sectorFresh = latestSector.isPresent()
+            && !latestSector.get().isAfter(today)
+            && today.toEpochDay() - latestSector.get().toEpochDay() <= KLINE_FRESH_DAYS;
 
         for (String code : allCodes) {
+            boolean klineReady = false;
+            boolean klineFresh = false;
             // ── K 线深度检查 ──
             var dailyBars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
                 today.minusDays(KLINE_LOOKBACK_DAYS), today);
             if (dailyBars != null && !dailyBars.isEmpty()) {
                 summary.klineHasData++;
                 int n = dailyBars.size();
-                if (n >= MIN_BARS_MOMENTUM) {
-                    summary.klineEnough120++;
-                } else if (n >= MIN_BARS_VOLUME) {
-                    summary.klineEnough20++;
-                }
+                if (n >= MIN_BARS_MOMENTUM) summary.klineEnough120++;
+                if (n >= MIN_BARS_VOLUME) summary.klineEnough20++;
+                klineReady = n >= MIN_BARS_MOMENTUM;
 
                 // 新鲜度
                 LocalDate lastKlineDate = dailyBars.get(dailyBars.size() - 1).date();
                 if (lastKlineDate != null) {
                     long staleDays = today.toEpochDay() - lastKlineDate.toEpochDay();
-                    if (staleDays <= KLINE_FRESH_DAYS) {
+                    if (staleDays >= 0 && staleDays <= KLINE_FRESH_DAYS) {
                         summary.klineFresh++;
+                        klineFresh = true;
                     }
                     if (n < MIN_BARS_MOMENTUM) {
                         gaps.insufficientBars.add(code);
@@ -104,9 +122,16 @@ public final class DataReadinessChecker {
             }
 
             // ── 基本面检查 ──
+            boolean fundReady = false;
             var fundLines = finDataStore.queryHistory(code, today, FUND_PUBLISH_LAG, 16);
             if (!fundLines.isEmpty()) {
                 summary.fundHasData++;
+                boolean hasPublishDate = false;
+                try {
+                    var latest = com.jujin.freeway.commons.json.JsonUtils.parseObject(fundLines.get(0));
+                    hasPublishDate = latest.getString("publishDate") != null;
+                } catch (Exception ignored) {}
+                if (hasPublishDate) summary.fundPublishDateReady++;
 
                 // 检查是否有 ≥2 年的数据覆盖（用于 YoY）
                 var years = new HashSet<String>();
@@ -127,56 +152,66 @@ public final class DataReadinessChecker {
                 if (fundLines.size() >= 3) {
                     summary.fundEnoughStability++;
                 }
+                fundReady = years.size() >= MIN_FUND_YEARS
+                    && fundLines.size() >= 3 && hasPublishDate;
             } else {
                 gaps.noFundamentals.add(code);
             }
 
             // ── 新闻检查 ──
+            boolean newsReady = false;
+            boolean newsFresh = false;
             var latestNews = newsCache.latestDate(code);
             if (latestNews.isPresent()) {
                 summary.newsHasData++;
+                newsReady = true;
                 long staleDays = today.toEpochDay() - latestNews.get().toEpochDay();
-                if (staleDays <= NEWS_FRESH_DAYS) {
+                if (staleDays >= 0 && staleDays <= NEWS_FRESH_DAYS) {
                     summary.newsFresh++;
+                    newsFresh = true;
                 }
             } else {
                 gaps.noNews.add(code);
             }
 
             // ── 资金流检查 ──
-            var earliestFlow = fundFlowCache.earliestDate(code);
-            if (earliestFlow.isPresent()) {
+            boolean flowReady = false;
+            boolean flowFresh = false;
+            var latestFlow = fundFlowCache.latestDate(code);
+            if (latestFlow.isPresent()) {
                 summary.flowHasData++;
-                long staleDays = today.toEpochDay() - earliestFlow.get().toEpochDay();
-                if (staleDays <= NEWS_FRESH_DAYS) {
+                flowReady = true;
+                long staleDays = today.toEpochDay() - latestFlow.get().toEpochDay();
+                if (staleDays >= 0 && staleDays <= NEWS_FRESH_DAYS) {
                     summary.flowFresh++;
+                    flowFresh = true;
                 }
             } else {
                 gaps.noFundFlow.add(code);
             }
 
             // ── 板块/概念标签 ──
-            // 概念标签由 StockInfoEnricher 缓存到 stock_info.jsonl，
-            // 在 SectorHeatService 中懒加载。这里通过检查文件是否存在
-            // 及 sector JSONL 是否有数据来间接评估。
-            // 由于 stock_info.jsonl 已有 5534 条且有 conceptTags 字段，
-            // 此处假设概念标签全覆盖。
-            Path infoFile = Path.of(
-                System.getProperty("user.home"),
-                ".free-agent/market/stock_info.jsonl");
-            if (Files.exists(infoFile)) {
-                summary.sectorHeatReady = allCodes.size(); // 全部覆盖
+            boolean sectorReady = hasSectorSnapshot && sectorCodes.contains(code);
+            if (sectorReady) summary.sectorHeatReady++;
+
+            // “全量就绪”按因子核心输入逐只交叉统计，不能用各缺口数量相减，
+            // 因为同一只股票可能同时出现在多个缺口集合中。
+            if (klineReady && fundReady && newsReady && flowReady && sectorReady) {
+                summary.allFiveReady++;
+            }
+            if (klineFresh && newsFresh && flowFresh && sectorFresh) {
+                summary.allFiveFresh++;
             }
         }
 
         // 板块快照检查
         summary.sectorSnapshots = new HashMap<>();
-        var sectorDir = Path.of(
+        var snapshotDir = Path.of(
             System.getProperty("user.home"),
             ".free-agent/market/sectors");
-        if (Files.exists(sectorDir)) {
+        if (Files.exists(snapshotDir)) {
             try {
-                var files = sectorDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));
+                var files = snapshotDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));
                 if (files != null) {
                     for (var f : files) {
                         try (var lines = Files.lines(f.toPath())) {
@@ -190,19 +225,36 @@ public final class DataReadinessChecker {
             }
         }
 
-        summary.allFiveReady = allCodes.size()
-            - gaps.noFundamentals.size()
-            - gaps.noFundFlow.size()
-            - gaps.noNews.size()
-            - gaps.noKline.size();
-
-        summary.allFiveFresh = 0; // 全类型新鲜度需要逐只交叉统计，留待后续优化
-
         LOG.info("Readiness check done: {} stocks, fund={}, flow={}, news={}, kline≥120={}",
             allCodes.size(), summary.fundHasData, summary.flowHasData,
             summary.newsHasData, summary.klineEnough120);
 
         return new ReadinessReport(summary.build(), gaps.build(), today);
+    }
+
+    private static Set<String> loadConceptCodes(Path infoFile) {
+        if (!Files.exists(infoFile)) return Set.of();
+        var codes = new HashSet<String>();
+        try (var lines = Files.lines(infoFile)) {
+            lines.forEach(line -> {
+                try {
+                    var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(line);
+                    String code = obj.getString("code");
+                    var tags = obj.getArray("conceptTags");
+                    if (code != null && tags != null && !tags.isEmpty()) codes.add(code);
+                } catch (Exception ignored) {}
+            });
+        } catch (Exception ignored) {}
+        return codes;
+    }
+
+    private static boolean hasJsonlFile(Path dir) {
+        if (!Files.isDirectory(dir)) return false;
+        try (var files = Files.list(dir)) {
+            return files.anyMatch(p -> p.getFileName().toString().endsWith(".jsonl"));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -232,6 +284,7 @@ public final class DataReadinessChecker {
         int klineEnough20,
         int klineFresh,
         int fundHasData,
+        int fundPublishDateReady,
         int fundEnoughYoy,
         int fundEnoughStability,
         int newsHasData,
@@ -251,6 +304,7 @@ public final class DataReadinessChecker {
             m.put("klineEnough20", klineEnough20);
             m.put("klineFresh", klineFresh);
             m.put("fundHasData", fundHasData);
+            m.put("fundPublishDateReady", fundPublishDateReady);
             m.put("fundEnoughYoy", fundEnoughYoy);
             m.put("fundEnoughStability", fundEnoughStability);
             m.put("newsHasData", newsHasData);
@@ -267,6 +321,7 @@ public final class DataReadinessChecker {
                     "kline", Math.round(1000.0 * klineHasData / totalStocks) / 10.0,
                     "klineEnough120", Math.round(1000.0 * klineEnough120 / totalStocks) / 10.0,
                     "fundamentals", Math.round(1000.0 * fundHasData / totalStocks) / 10.0,
+                    "fundPublishDate", Math.round(1000.0 * fundPublishDateReady / totalStocks) / 10.0,
                     "news", Math.round(1000.0 * newsHasData / totalStocks) / 10.0,
                     "fundFlow", Math.round(1000.0 * flowHasData / totalStocks) / 10.0
                 ));
@@ -278,7 +333,7 @@ public final class DataReadinessChecker {
     private static class SummaryBuilder {
         int totalStocks;
         int klineHasData, klineEnough120, klineEnough20, klineFresh;
-        int fundHasData, fundEnoughYoy, fundEnoughStability;
+        int fundHasData, fundPublishDateReady, fundEnoughYoy, fundEnoughStability;
         int newsHasData, newsFresh;
         int flowHasData, flowFresh;
         int sectorHeatReady;
@@ -289,7 +344,7 @@ public final class DataReadinessChecker {
 
         Summary build() {
             return new Summary(totalStocks, klineHasData, klineEnough120, klineEnough20,
-                klineFresh, fundHasData, fundEnoughYoy, fundEnoughStability,
+                klineFresh, fundHasData, fundPublishDateReady, fundEnoughYoy, fundEnoughStability,
                 newsHasData, newsFresh, flowHasData, flowFresh,
                 sectorHeatReady, allFiveReady, allFiveFresh, sectorSnapshots);
         }

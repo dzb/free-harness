@@ -1,6 +1,7 @@
 package com.jujin.agent.data.service;
 
 import com.jujin.agent.data.db.KlineStore;
+import com.jujin.agent.data.Board;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import java.time.LocalDate;
@@ -23,6 +24,11 @@ public final class UniverseFilter {
         return u.startsWith("*ST") || u.startsWith("ST")
             || u.startsWith("SST") || u.startsWith("S*ST")
             || u.startsWith("NST") || u.contains("退");
+    }
+
+    /** 北交所代码独立于沪深股票交易规则，VALUE 不纳入同一排名宇宙。 */
+    public static boolean isBseCode(String code) {
+        return Board.detect(code) == Board.BSE_BOARD;
     }
 
     public static boolean isTradeable(String code, String name, LocalDate asOf,

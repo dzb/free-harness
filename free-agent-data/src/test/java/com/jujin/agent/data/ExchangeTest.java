@@ -32,6 +32,7 @@ class ExchangeTest {
         assertEquals(Exchange.BSE, Exchange.detect("920019"));
         assertEquals(Exchange.BSE, Exchange.detect("832566"));
         assertEquals(Exchange.BSE, Exchange.detect("430047"));
+        assertEquals(Board.BSE_BOARD, Board.detect("920002"));
     }
 
     @Test

@@ -58,7 +58,9 @@ public final class FundamentalsRefreshService {
 
         // 检查是否需要刷新
         int recordCount = finDataStore.count(code);
-        if (recordCount >= MIN_RECORDS) return;
+        boolean needsPublishDates = recordCount >= MIN_RECORDS
+            && finDataStore.missingPublishDateCount(code) > 0;
+        if (recordCount >= MIN_RECORDS && !needsPublishDates) return;
         LOG.info("Refreshing fundamentals: {} ({} records → need {})", code, recordCount, MIN_RECORDS);
 
         // 异步执行
@@ -71,6 +73,11 @@ public final class FundamentalsRefreshService {
 
         Thread.ofVirtual().name("fund-refresh-" + code).start(() -> {
             try {
+                if (needsPublishDates) {
+                    var dates = client.fetchPublishDates(code);
+                    finDataStore.patchPublishDates(code, dates);
+                    return;
+                }
                 var stock = StockIdentity.of(code, Market.CN);
                 var indicators = client.fetch(stock);
                 if (!indicators.isEmpty()) {

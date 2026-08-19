@@ -160,8 +160,7 @@ public final class KlineStore {
             var seenAdjust = new LinkedHashSet<String>();
             for (var r : rows) {
                 var adj = r.string("adjust");
-                seenAdjust.add(adj != null ? adj : ADJUST_NONE);
-                result.add(new Bar(
+                var bar = new Bar(
                     r.date("trade_date"),
                     r.decimal("open"),
                     r.decimal("high"),
@@ -169,11 +168,20 @@ public final class KlineStore {
                     r.decimal("close"),
                     r.longValue("volume"),
                     r.decimal("amount"),
-                    adj));
+                    adj);
+                if (!isValidBar(bar)) {
+                    LOG.debug("KlineStore ignored invalid bar for {}:{}/{} on {}",
+                        market, code, period, bar.date());
+                    continue;
+                }
+                seenAdjust.add(adj != null ? adj : ADJUST_NONE);
+                result.add(bar);
             }
-            if (seenAdjust.size() > 1)
+            if (seenAdjust.size() > 1) {
                 LOG.warn("KlineStore mixed adjust {} for {}:{}/{} — 混口径数据，消费方需警惕",
                     seenAdjust, market, code, period);
+                return List.of();
+            }
             return result;
         } catch (Exception e) {
             LOG.warn("KlineStore query failed for {}: {}", code, e.getMessage());
@@ -254,6 +262,22 @@ public final class KlineStore {
         }
     }
 
+    /** 删除已落库但不满足 OHLCV 契约的历史行，供定向重采前清理使用。 */
+    public int deleteInvalidBars(String code, Market market, Period period) {
+        String sql = "DELETE FROM " + period.table
+            + " WHERE market = :market AND code = :code AND ("
+            + "open IS NULL OR high IS NULL OR low IS NULL OR close IS NULL"
+            + " OR volume IS NULL OR open <= 0 OR high <= 0 OR low <= 0 OR close <= 0"
+            + " OR volume < 0 OR high < low OR high < open OR high < close"
+            + " OR low > open OR low > close)";
+        try {
+            return db.query(sql).param("market", market.name()).param("code", code).execute().rows();
+        } catch (Exception e) {
+            LOG.warn("KlineStore invalid-bar cleanup failed for {}:{}: {}", market, code, e.getMessage());
+            return 0;
+        }
+    }
+
     public long count(StockIdentity stock) {
         return recordCount(stock.code(), stock.market(), Period.DAILY);
     }
@@ -285,7 +309,9 @@ public final class KlineStore {
 
     public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to) {
         var sql = "SELECT code, trade_date, open, high, low, close, volume, amount, adjust FROM " + period.table
-                + " WHERE market = :market AND trade_date BETWEEN :from AND :to ORDER BY code, trade_date";
+                // 复合索引是 (market, trade_date)；先按日期读取避免全量结果再按 code 排序超时。
+                // BatchResult 会按 code 分组，组内仍保持 trade_date 升序。
+                + " WHERE market = :market AND trade_date BETWEEN :from AND :to ORDER BY trade_date, code";
         try {
             var rows = db.query(sql, market.name(), from, to).list(Row.class);
             return new BatchResult(rows);
@@ -299,6 +325,7 @@ public final class KlineStore {
         private final LinkedHashMap<String, List<KLineBar>> byCode = new LinkedHashMap<>();
 
         BatchResult(List<Row> rows) {
+            var adjustByCode = new HashMap<String, Set<String>>();
             for (var r : rows) {
                 var code = r.string("code");
                 var adj = r.string("adjust");
@@ -311,8 +338,21 @@ public final class KlineStore {
                     r.longValue("volume"),
                     r.decimal("amount"),
                     adj);
-                byCode.computeIfAbsent(code, k -> new ArrayList<>()).add(bar);
+                if (isValidBar(bar)) {
+                    byCode.computeIfAbsent(code, k -> new ArrayList<>()).add(bar);
+                    adjustByCode.computeIfAbsent(code, k -> new HashSet<>())
+                        .add(adj != null ? adj : ADJUST_NONE);
+                }
             }
+            byCode.entrySet().removeIf(e -> {
+                var adjusts = adjustByCode.getOrDefault(e.getKey(), Set.of());
+                if (adjusts.size() > 1) {
+                    LOG.warn("KlineStore mixed adjust {} for batch code {} — excluded",
+                        adjusts, e.getKey());
+                    return true;
+                }
+                return false;
+            });
         }
 
         public List<KLineBar> forCode(String code) {
@@ -356,6 +396,11 @@ public final class KlineStore {
         String adj = (adjust == null || adjust.isBlank()) ? ADJUST_NONE : adjust;
         var rows = new ArrayList<Object[]>(bars.size());
         for (var b : bars) {
+            if (!isValidBar(b)) {
+                LOG.debug("KlineStore ignored invalid bar for {}:{}/{} on {}",
+                    market, code, period, b != null ? b.date() : null);
+                continue;
+            }
             rows.add(new Object[]{market.name(), code, b.date(),
                 b.open(), b.high(), b.low(), b.close(), b.volume(), b.amount(), adj});
         }
@@ -380,6 +425,24 @@ public final class KlineStore {
             }
         }
         return count;
+    }
+
+    /**
+     * K线最小质量契约。坏行不应进入指标、流动性筛选或回测执行价格。
+     * 复权字符串保留由调用方管理，避免破坏已有数据迁移；这里只校验价格和交易量。
+     */
+    public static boolean isValidBar(KLineBar bar) {
+        if (bar == null || bar.date() == null
+                || bar.open() == null || bar.high() == null
+                || bar.low() == null || bar.close() == null) return false;
+        if (bar.open().signum() <= 0 || bar.high().signum() <= 0
+                || bar.low().signum() <= 0 || bar.close().signum() <= 0
+                || bar.volume() < 0) return false;
+        return bar.high().compareTo(bar.low()) >= 0
+            && bar.high().compareTo(bar.open()) >= 0
+            && bar.high().compareTo(bar.close()) >= 0
+            && bar.low().compareTo(bar.open()) <= 0
+            && bar.low().compareTo(bar.close()) <= 0;
     }
 
     /**
