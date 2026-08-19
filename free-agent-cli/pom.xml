@@ -5,11 +5,11 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.jujin8.freeway</groupId>
-        <artifactId>freeway-agent-parent</artifactId>
-        <version>0.0.11</version>
+        <artifactId>free-agent-parent</artifactId>
+        <version>0.0.15</version>
     </parent>
     <artifactId>free-agent-cli</artifactId>
-    <version>0.0.11</version>
+    <version>0.0.15</version>
     <name>Freeway :: Agent :: CLI</name>
     <description>CLI for free-agent — terminal stock analysis tool</description>
 

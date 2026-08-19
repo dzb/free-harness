@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> free-agent v0.0.11 | 根目录: `~/.free-agent/`
+> free-agent v0.0.15 | 根目录: `~/.free-agent/`
 
 ---
 
