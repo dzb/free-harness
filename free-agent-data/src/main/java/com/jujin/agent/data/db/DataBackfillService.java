@@ -2,6 +2,7 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.client.CninfoClient;
+import com.jujin.agent.data.client.FundamentalsClient;
 import com.jujin.agent.data.client.MootdxClient;
 import com.jujin.agent.data.client.TencentKLineClient;
 import com.jujin.agent.data.client.TencentRateLimiter;
@@ -27,6 +28,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +59,9 @@ public final class DataBackfillService {
     private static final Logger LOG = LoggerFactory.getLogger(DataBackfillService.class);
 
     private static final long API_DELAY_MS = 200;
+    /** 公告日期轻量查询不拉取指标，使用更短间隔；其他阶段仍使用 API_DELAY_MS。 */
+    private static final long PUBLISH_DATE_DELAY_MS = 50;
+    private static final int PUBLISH_DATE_CONCURRENCY = 4;
     /** 因子引擎需要至少 120 根日 K（用于 MOMENTUM/PRICE52W）。 */
     private static final int MIN_DAILY_BARS_FOR_FACTORS = 120;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
@@ -69,6 +76,7 @@ public final class DataBackfillService {
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
     private final FinDataStore finDataStore;
+    private final FundamentalsClient fundamentalsClient;
     private final FundFlowCache fundFlowCache;
     private final AnnouncementsCache announcementsCache;
     private final CninfoClient cninfoClient;
@@ -93,6 +101,7 @@ public final class DataBackfillService {
             DataFeed dataFeed,
             NewsCache newsCache,
             FinDataStore finDataStore,
+            FundamentalsClient fundamentalsClient,
             FundFlowCache fundFlowCache,
             AnnouncementsCache announcementsCache,
             CninfoClient cninfoClient,
@@ -107,6 +116,7 @@ public final class DataBackfillService {
         this.dataFeed = dataFeed;
         this.newsCache = newsCache;
         this.finDataStore = finDataStore;
+        this.fundamentalsClient = fundamentalsClient;
         this.fundFlowCache = fundFlowCache;
         this.announcementsCache = announcementsCache;
         this.cninfoClient = cninfoClient;
@@ -244,6 +254,10 @@ public final class DataBackfillService {
     private void runPhase(BackfillProgress progress, String phaseName,
                           PhaseProgress phase, List<String> allCodes,
                           PhaseRunner runner, String label) {
+        if ("fundamentals".equals(phaseName)) {
+            runPublishDatePhase(progress, phase, allCodes, runner, label);
+            return;
+        }
         phase.status = "running";
         phase.total = allCodes.size();
         saveProgress(progress);
@@ -276,12 +290,60 @@ public final class DataBackfillService {
                 saveProgress(progress);
                 LOG.info("  [{}] {}/{}", label, phase.completed, allCodes.size());
             }
-            sleep(API_DELAY_MS);
+            sleep("fundamentals".equals(phaseName) ? PUBLISH_DATE_DELAY_MS : API_DELAY_MS);
         }
         phase.status = cancelled ? "cancelled" : "done";
         saveProgress(progress);
         LOG.info("=== Phase {} done: {}/{} (errors: {}) ===",
             label, phase.completed, allCodes.size(), phase.errors.size());
+    }
+
+    /** 公告日期迁移只更新已有行，使用有限并发避免无意义地串行等待网络。 */
+    private void runPublishDatePhase(BackfillProgress progress, PhaseProgress phase,
+                                     List<String> allCodes, PhaseRunner runner, String label) {
+        phase.status = "running";
+        phase.total = allCodes.size();
+        saveProgress(progress);
+        var permits = new Semaphore(PUBLISH_DATE_CONCURRENCY);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures = new ArrayList<Future<?>>();
+            for (String code : allCodes) {
+                if (phase.doneCodes.contains(code)) continue;
+                futures.add(executor.submit(() -> {
+                    if (cancelled) return;
+                    try {
+                        permits.acquire();
+                        try {
+                            runner.run(code);
+                        } finally {
+                            permits.release();
+                        }
+                        synchronized (phase) {
+                            phase.completed++;
+                            phase.doneCodes.add(code);
+                            if (phase.completed % 100 == 0) {
+                                saveProgress(progress);
+                                LOG.info("  [{}] {}/{}", label, phase.completed, phase.total);
+                            }
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    } catch (Exception e) {
+                        synchronized (phase) {
+                            phase.errors.add(code + ": " + e.getMessage());
+                        }
+                    }
+                }));
+            }
+            for (var future : futures) {
+                try { future.get(); }
+                catch (Exception ignored) {}
+            }
+        }
+        phase.status = cancelled ? "cancelled" : "done";
+        saveProgress(progress);
+        LOG.info("=== Phase {} done: {}/{} (errors: {}) ===",
+            label, phase.completed, phase.total, phase.errors.size());
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -305,6 +367,9 @@ public final class DataBackfillService {
     }
 
     private void backfillKLineDaily(String code) throws Exception {
+        // 定向回填时先清掉该代码的坏行，避免源端不返回某个坏日期时脏数据永久残留。
+        boolean hadInvalidBars = klineStore.deleteInvalidBars(
+            code, Market.CN, KlineStore.Period.DAILY) > 0;
         var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
         if (sinceDate != null) {
             var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
@@ -312,9 +377,10 @@ public final class DataBackfillService {
             // 检查新鲜度 + K线深度（因子引擎需要 ≥120 根且覆盖到 sinceDate）
             boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
             boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
-            if (fresh && deep && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
+            if (!hadInvalidBars && fresh && deep && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
         } else {
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
+            if (!hadInvalidBars && latest.isPresent()
+                    && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
         // Mootdx 深度补充 — 分页拉取直到覆盖 sinceDate（2022 起）。优先执行：
@@ -471,13 +537,24 @@ public final class DataBackfillService {
                             if (ds != null && ds.length() >= 4) years.add(ds.substring(0, 4));
                         } catch (Exception ignored) {}
                     }
-                    if (years.size() >= 2) return; // 有足够深度
+                    if (years.size() >= 2) {
+                        patchPublishDates(code);
+                        if (finDataStore.missingPublishDateCount(code) == 0) return;
+                    }
                 }
             }
         } else {
-            if (!finDataStore.query(code, LocalDate.now()).isBlank()) return;
+            if (!finDataStore.query(code, LocalDate.now()).isBlank()) {
+                patchPublishDates(code);
+                if (finDataStore.missingPublishDateCount(code) == 0) return;
+            }
         }
         dataFeed.collect(DataTopic.FINANCIALS, code, Market.CN);
+    }
+
+    private void patchPublishDates(String code) throws IOException, InterruptedException {
+        var dates = fundamentalsClient.fetchPublishDates(code);
+        if (!dates.isEmpty()) finDataStore.patchPublishDates(code, dates);
     }
 
     private void backfillNews(String code) throws Exception {

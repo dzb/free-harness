@@ -10,6 +10,7 @@ import java.time.LocalDate;
 public record FinDataEntity(
     String code,
     LocalDate reportDate,
+    LocalDate publishDate,
     BigDecimal revenue,
     BigDecimal netProfit,
     BigDecimal roe,

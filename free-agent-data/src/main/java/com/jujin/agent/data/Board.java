@@ -47,7 +47,7 @@ public enum Board {
     private static Board detectCn(String code) {
         if (code.startsWith("688") || code.startsWith("689")) return STAR;
         if (code.startsWith("300") || code.startsWith("301")) return GEM;
-        if (code.startsWith("8") || code.startsWith("4")) return BSE_BOARD;
+        if (code.startsWith("920") || code.startsWith("8") || code.startsWith("4")) return BSE_BOARD;
         return MAIN; // 600, 601, 603, 000, 001, 002, 003
     }
 }
