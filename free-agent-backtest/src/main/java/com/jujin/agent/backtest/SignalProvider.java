@@ -17,6 +17,11 @@ import java.util.List;
 public interface SignalProvider {
 
     /**
+     * 策略标识 — 用于日志/runId 隔离；默认实现为 custom。
+     */
+    default String strategyId() { return "custom"; }
+
+    /**
      * 每个交易日调用一次，返回当日操作指令。
      *
      * @param date          当天日期

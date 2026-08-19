@@ -35,6 +35,8 @@ public final class BacktestPipeline {
 
     /** 基准累计净值。 */
     private double benchmarkNav = 1.0;
+    /** 基准数据是否在整个回测期间可用。 */
+    private boolean benchmarkMissing;
 
     /** 逐日记录。 */
     private final ArrayList<DailyRecord> records = new ArrayList<>();
@@ -86,6 +88,20 @@ public final class BacktestPipeline {
         var snapshot = marketDataAccess.snapshot(d, Market.CN);
         publish(new BacktestEvent.MarketDataReady(d, snapshot));
 
+        // 预热只允许加载/计算数据，不允许订单、风险调仓或现金变化进入正式区间。
+        // 仍调用一次信号源以预热评分缓存，但丢弃所有订单。
+        if (warmingUp) {
+            portfolio.beginDay();
+            try {
+                provider.evaluate(d, snapshot, portfolio.positions(), portfolio.availableCash());
+            } catch (Exception e) {
+                LOG.debug("Backtest {}: warmup signal evaluation failed on {}: {}",
+                    runId, d, e.getMessage());
+            }
+            pendingOrders.clear();
+            return;
+        }
+
         // ══ ② 执行待成交订单 ══
         portfolio.beginDay();
         if (!pendingOrders.isEmpty()) {
@@ -115,7 +131,7 @@ public final class BacktestPipeline {
         var orders = provider.evaluate(d, snapshot,
             portfolio.positions(), portfolio.availableCash());
         pendingOrders.addAll(dedupePending(orders, pendingOrders));
-        publish(new BacktestEvent.SignalsEvaluated(d, orders, null, 0));
+        publish(new BacktestEvent.SignalsEvaluated(d, orders, 0));
 
         // ══ ④ 估值 ══
         portfolio.revalue(snapshot);
@@ -156,8 +172,12 @@ public final class BacktestPipeline {
     /** 收集所有已产生的记录。 */
     public List<DailyRecord> records() { return List.copyOf(records); }
     public double benchmarkNav() { return benchmarkNav; }
+    public boolean benchmarkDataComplete() { return !benchmarkMissing; }
     public RealTimeMetrics metrics() { return metrics; }
-    public void reset() { pendingOrders.clear(); benchmarkNav = 1.0; records.clear(); warmupRemaining = -1; metrics = null; }
+    public void reset() {
+        pendingOrders.clear(); benchmarkNav = 1.0; benchmarkMissing = false;
+        records.clear(); warmupRemaining = -1; metrics = null;
+    }
 
     // ═══════════════════════════════════════════════════════════════
     // 内部
@@ -194,9 +214,13 @@ public final class BacktestPipeline {
     }
 
     private double computeBenchmarkChange(MarketDataAccess market, String code, LocalDate d) {
-        var p1 = market.closingPrice(code, Market.CN, d.minusDays(1));
-        var p2 = market.closingPrice(code, Market.CN, d);
-        if (p1.isEmpty() || p2.isEmpty()) return 0;
+        // 基准走独立指数命名空间（KlineMarketDataAccess.benchmarkClose），不再混用个股 K 线
+        var p1 = market.benchmarkClose(code, d.minusDays(1));
+        var p2 = market.benchmarkClose(code, d);
+        if (p1.isEmpty() || p2.isEmpty()) {
+            benchmarkMissing = true;
+            return 0;
+        }
         return (p2.getAsDouble() - p1.getAsDouble()) / p1.getAsDouble();
     }
 

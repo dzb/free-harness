@@ -23,8 +23,28 @@ public record MarketSnapshot(
     double                benchmarkDrawdown60d, // 基准60日回撤深度 (用于 CONTRARIAN)
     int                   trendRegime,       // 2=BULL(价>200MA+60MA↑) 1=CHOP 0=BEAR
     MarketDataAccess      fallback,           // 延迟加载fallback（null则无）
-    Function<String, List<String>> tagResolver  // code→概念标签
+    Function<String, List<String>> tagResolver, // code→概念标签
+    int                   benchmarkMonthlyPhase // 基准月K大趋势: 0=WAIT(月K<5月均线且5月均线下行) 1=PROBE(拐头企稳) 2=FULL(站上5月均线且均线上行)
 ) {
+
+    /** 月K大趋势 — 空仓态: 底部区域未确认，只观察等拐头。 */
+    public static final int PHASE_WAIT = 0;
+    /** 月K大趋势 — 试探态: 5月均线走平/拐头，底仓试探。 */
+    public static final int PHASE_PROBE = 1;
+    /** 月K大趋势 — 确认态: 站上5月均线且向上，正常建仓/补仓。 */
+    public static final int PHASE_FULL = 2;
+
+    /** 兼容 11 参构造 — 未提供月K数据时默认确认态(不限制)。 */
+    public MarketSnapshot(LocalDate date, Market market, Map<String, Double> prices,
+                          Map<String, Double> sectorHeat, Map<String, Boolean> suspensions,
+                          double benchmarkChange, double benchmarkVolatility20d,
+                          double timingScore, double benchmarkDrawdown60d, int trendRegime,
+                          MarketDataAccess fallback,
+                          Function<String, List<String>> tagResolver) {
+        this(date, market, prices, sectorHeat, suspensions, benchmarkChange,
+            benchmarkVolatility20d, timingScore, benchmarkDrawdown60d, trendRegime,
+            fallback, tagResolver, PHASE_FULL);
+    }
 
     /** 获取板块热度 — 用内置 tagResolver 匹配当前股票。 */
     public double sectorHeatFor(String code) {

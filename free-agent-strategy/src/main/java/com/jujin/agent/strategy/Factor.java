@@ -14,7 +14,7 @@ public enum Factor {
     PE,          // 市盈率(TTM) 强度: 越高越贵
     PB,          // 市净率 强度: 越高越贵
     PS,          // 市销率 强度: 越高越贵 (Infoway 才有)
-    DIVIDEND,    // 股息率 强度: 越高越好 (暂缺数据源)
+    DIVIDEND,    // 估算股息率强度(EPS×30%代理): 越高越好
 
     // ── 质量 (value 轻+, garp +) ──
     ROE,         // 净资产收益率 强度: 越高越好
@@ -38,7 +38,7 @@ public enum Factor {
 
     // ── 情绪/资金/板块 (momentum/garp 轻+) ──
     SENTIMENT,   // 新闻情绪 强度: 越高越正面
-    FLOW,        // 资金流 强度: 越高主力净流入越多 (数据待接通)
+    FLOW,        // 资金流方向强度: 越高主力流入越多
     SECTOR_HEAT, // 板块热度 强度: 越高越热
 
     // ── 艾古理论 (三种哲学均可+) ──
@@ -58,7 +58,7 @@ public enum Factor {
 
     // ── 动量增强 (momentum +) ──
     MOMENTUM_CONFIRMED,// 量价确认动量: MOMENTUM × (1 + (VOLUME-50)/100) 强度: 越高趋势越可靠
-    MOMENTUM_LEADERSHIP,// 板块领导: MOMENTUM × SECTOR_HEAT/50 强度: 越高越是板块龙头
+    MOMENTUM_LEADERSHIP,// 板块领导: 个股相对所属板块的20日超额收益
 
     // ── 艾古逆击信号 (momentum ++, garp +) ──
     COUNTER_STRIKE,    // 逆击信号: 阻击型/突击型逆击检测 强度: 越高逆击越明确

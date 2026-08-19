@@ -6,7 +6,7 @@ import java.util.*;
 /**
  * 跨策略共享因子缓存 — 同一日期的因子只算一次，多策略重用。
  *
- * <p>Key: (date, code)，Value: StockFactors。
+ * <p>Key: (date, code, publishLagDays)，Value: StockFactors。
  * LRU 淘汰策略：最大 5000×3 = 15000 条目（约 3 个日期的完整因子）。
  * 命中选择性地比重新计算快 ~100 倍（跳过 K 线加载 + 全因子计算）。
  *
@@ -33,27 +33,29 @@ public final class FactorCache {
         };
     }
 
-    private static String key(String code, LocalDate asOf) {
-        return code + "|" + asOf;
+    private static String key(String code, LocalDate asOf, int publishLagDays) {
+        return code + "|" + asOf + "|lag=" + publishLagDays;
     }
 
-    public synchronized Optional<StockFactors> get(String code, LocalDate asOf) {
-        var factors = cache.get(key(code, asOf));
+    public synchronized Optional<StockFactors> get(String code, LocalDate asOf, int publishLagDays) {
+        var factors = cache.get(key(code, asOf, publishLagDays));
         return factors != null ? Optional.of(factors) : Optional.empty();
     }
 
-    public synchronized void put(String code, LocalDate asOf, StockFactors factors) {
-        cache.put(key(code, asOf), factors);
+    public synchronized void put(String code, LocalDate asOf, int publishLagDays,
+                                  StockFactors factors) {
+        cache.put(key(code, asOf, publishLagDays), factors);
     }
 
-    public synchronized void putAll(Map<String, StockFactors> byCode, LocalDate asOf) {
+    public synchronized void putAll(Map<String, StockFactors> byCode, LocalDate asOf,
+                                     int publishLagDays) {
         for (var e : byCode.entrySet()) {
-            cache.put(key(e.getKey(), asOf), e.getValue());
+            cache.put(key(e.getKey(), asOf, publishLagDays), e.getValue());
         }
     }
 
-    public synchronized void evict(LocalDate asOf) {
-        String suffix = "|" + asOf;
+    public synchronized void evict(LocalDate asOf, int publishLagDays) {
+        String suffix = "|" + asOf + "|lag=" + publishLagDays;
         cache.keySet().removeIf(k -> k.endsWith(suffix));
     }
 

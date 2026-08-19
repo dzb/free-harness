@@ -1,0 +1,38 @@
+package com.jujin.agent.backtest;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+
+class StrategyPluginRegistryTest {
+
+    @Test
+    void registryIndexesContributedPluginsById() {
+        var plugin = new TestPlugin("example.test");
+        var registry = new StrategyPluginRegistry(List.of(plugin));
+        assertEquals(plugin, registry.require("example.test"));
+        assertEquals(1, registry.all().size());
+    }
+
+    @Test
+    void duplicatePluginIdsAreRejected() {
+        assertThrows(IllegalArgumentException.class,
+            () -> new StrategyPluginRegistry(List.of(
+                new TestPlugin("duplicate"), new TestPlugin("duplicate"))));
+    }
+
+    private static final class TestPlugin implements StrategyPlugin {
+        private final String id;
+
+        private TestPlugin(String id) { this.id = id; }
+
+        @Override public String id() { return id; }
+        @Override public String name() { return id; }
+        @Override public String benchmarkCode() { return "SH000905"; }
+        @Override public BacktestPlan create(BacktestConfig config, MarketDataAccess marketData) {
+            throw new UnsupportedOperationException();
+        }
+    }
+}

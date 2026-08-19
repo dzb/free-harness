@@ -1,19 +1,22 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.ExitReason;
-import com.jujin.agent.backtest.trade.GarpStrategy;
-import com.jujin.agent.backtest.trade.MomentumStrategy;
+import com.jujin.agent.strategy.garp.GarpParams;
+import com.jujin.agent.strategy.garp.GarpStrategy;
+import com.jujin.agent.strategy.momentum.MomentumParams;
+import com.jujin.agent.strategy.momentum.MomentumStrategy;
 import com.jujin.agent.backtest.trade.Order;
-import com.jujin.agent.backtest.trade.ValueStrategy;
+import com.jujin.agent.strategy.value.ValueParams;
+import com.jujin.agent.strategy.value.ValueStrategy;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.runtime.ScoringSignalProvider;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -36,25 +39,14 @@ class StrategyTest {
     }
 
     @Test
-    void testDefaultWeightsSumToOne() {
-        for (var def : StrategyDef.values()) {
-            double sum = 0;
-            for (double w : def.weights()) sum += w;
-            assertEquals(1.0, sum, 0.001, def.id() + " weights should sum to 1");
-        }
-    }
-
-    @Test
     void testMomentumStrategyConstruct() {
-        var ms = new MomentumStrategy(StrategyParams.momentum().trade(),
-            StrategyParams.momentum().timing());
-        assertEquals(StrategyDef.MOMENTUM, ms.definition());
+        var ms = new MomentumStrategy(MomentumParams.defaults());
+        assertEquals("momentum", ms.strategyId());
     }
 
     @Test
     void testBearExitConfirmCountsConsecutiveWeakDays() {
-        var ms = new MomentumStrategy(StrategyParams.momentum().trade(),
-            StrategyParams.momentum().timing()).withBearExitConfirm(3);
+        var ms = new MomentumStrategy(MomentumParams.defaults()).withBearExitConfirm(3);
         var pos = new Position("000001", "测试股", StrategyDef.MOMENTUM.id(),
             100, 10, LocalDate.of(2025, 1, 2),
             LocalDate.of(2025, 1, 2), 10);
@@ -78,8 +70,7 @@ class StrategyTest {
 
     @Test
     void testReentryConfirmWaitsForStrongStreak() {
-        var ms = new MomentumStrategy(StrategyParams.momentum().trade(),
-            StrategyParams.momentum().timing()).withReentryConfirm(2);
+        var ms = new MomentumStrategy(MomentumParams.defaults()).withReentryConfirm(2);
         var score = new StockScore("000001", "测试股", "测试",
             80, 80, 80, 80, 80, 80, 80, 80, 80);
         var d = LocalDate.of(2025, 3, 3);
@@ -128,56 +119,14 @@ class StrategyTest {
 
     @Test
     void testValueStrategyConstruct() {
-        var vs = new ValueStrategy(StrategyParams.value().trade(),
-            StrategyParams.value().timing());
-        assertEquals(StrategyDef.VALUE, vs.definition());
+        var vs = new ValueStrategy(ValueParams.defaults());
+        assertEquals("value", vs.strategyId());
     }
 
     @Test
     void testGarpStrategyConstruct() {
-        var gs = new GarpStrategy(StrategyParams.garp().trade(),
-            StrategyParams.garp().timing());
-        assertEquals(StrategyDef.GARP, gs.definition());
-    }
-
-    @Test
-    void testWeightCalibratorCandidates() {
-        double[] base = {0.28, 0.20, 0.32, 0.20};
-
-        // steps=1 → ±5pp
-        var candidates1 = WeightCalibrator.generateCandidates(base, 1);
-        assertTrue(candidates1.size() >= 5, "steps=1 should generate ≥5 candidates, got " + candidates1.size());
-        assertTrue(candidates1.size() <= 15, "steps=1 should generate ≤15 candidates, got " + candidates1.size());
-
-        // base included
-        assertTrue(candidates1.stream().anyMatch(w -> Arrays.equals(w, base)));
-
-        // 验证所有候选权重归一化
-        for (double[] w : candidates1) {
-            double sum = 0;
-            for (double v : w) sum += v;
-            assertEquals(1.0, sum, 0.01, "weights should sum to ~1.0 (sum=" + sum + ")");
-            for (double v : w) {
-                assertTrue(v >= 0 && v <= 1, "weight " + v + " out of [0,1]");
-            }
-        }
-
-        // steps=2 → ±2.5pp, 更多候选
-        var candidates2 = WeightCalibrator.generateCandidates(base, 2);
-        assertTrue(candidates2.size() >= candidates1.size(),
-            "steps=2 should generate at least as many as steps=1");
-    }
-
-    @Test
-    void testCalibrationScore() {
-        var m = new BacktestMetrics(0.1, 0.05, 0.08, -0.02,
-            1.5, 1.2, 0.15, 0.33, 0.55, 0.60, 100, 20);
-        double score = WeightCalibrator.calibrationScore(m);
-        assertTrue(score > 0, "positive metrics should give positive score");
-        // sharpe=1.5, sortino=1.2, calmar=0.33
-        // 统一累计口径: excessRet = 0.10-0.08 = 0.02, excessRiskRatio = 0.02/0.15 = 0.1333
-        // score = 1.5*0.4 + 1.2*0.2 + 0.33*0.2 + 0.1333*0.2 = 0.6+0.24+0.066+0.0267 = 0.9327
-        assertEquals(0.9327, score, 0.01);
+        var gs = new GarpStrategy(GarpParams.defaults());
+        assertEquals("garp", gs.strategyId());
     }
 
     @Test

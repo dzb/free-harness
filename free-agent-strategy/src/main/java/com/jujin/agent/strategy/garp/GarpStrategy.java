@@ -1,14 +1,17 @@
-package com.jujin.agent.backtest.trade;
+package com.jujin.agent.strategy.garp;
 
 import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
-import com.jujin.agent.backtest.StrategyParams.TimingPolicy;
-import com.jujin.agent.backtest.StrategyParams.TradeParams;
-import com.jujin.agent.backtest.StrategyParams;
+import com.jujin.agent.backtest.trade.ExitReason;
+import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TradingCalendar;
+import com.jujin.agent.strategy.StockFactors;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
+import com.jujin.agent.strategy.runtime.ExitRule;
+import com.jujin.agent.strategy.runtime.TimingPolicy;
+import com.jujin.agent.strategy.runtime.TradingStrategy;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -22,22 +25,28 @@ import java.util.*;
  */
 public final class GarpStrategy implements TradingStrategy {
 
-    private final TradeParams tp;
+    private final GarpTradeParams tp;
     private final TimingPolicy timing;
     private final List<ExitRule> exitRules;
-    public GarpStrategy(TradeParams tradeParams, TimingPolicy timingPolicy) {
-        this.tp = tradeParams;
-        this.timing = timingPolicy;
+
+    /** 策略定义 (评分入口 score + 规范 id)。 */
+    private final StrategyDef def = StrategyDef.GARP;
+
+    public GarpStrategy(GarpParams params) {
+        this.tp = params.trade();
+        this.timing = params.timing();
         this.exitRules = List.of(
             new ExitRule.TimeStop(tp.maxHolding()),
             new ExitRule.SignalReversal(tp.scoreFloor(), StockScore::garpScore));
     }
 
     public GarpStrategy() {
-        this(StrategyParams.garp().trade(), StrategyParams.garp().timing());
+        this(GarpParams.defaults());
     }
 
-    @Override public StrategyDef definition() { return StrategyDef.GARP; }
+    @Override public String strategyId() { return def.id(); }
+
+    @Override public double score(StockFactors factors) { return def.score(factors); }
 
     @Override
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,

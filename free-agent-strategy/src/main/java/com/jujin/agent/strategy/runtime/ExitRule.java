@@ -1,7 +1,9 @@
-package com.jujin.agent.backtest.trade;
+package com.jujin.agent.strategy.runtime;
 
 import com.jujin.agent.backtest.MarketSnapshot;
 import com.jujin.agent.backtest.Position;
+import com.jujin.agent.backtest.trade.ExitReason;
+import com.jujin.agent.backtest.trade.Order;
 import com.jujin.agent.strategy.StockScore;
 import java.time.LocalDate;
 import java.util.function.Function;

@@ -1,0 +1,172 @@
+# Strategy Plugin
+
+## Scope
+
+Strategy plugins are trusted, startup-time extensions. A plugin owns strategy
+construction and defaults; the backtest engine owns the clock, execution,
+portfolio accounting and metrics.
+
+The host never constructs concrete strategies: handlers, scheduler and
+`BacktestPlans` dispatch through `StrategyPluginRegistry` →
+`StrategyDescriptor`. Built-in plugins live in the `free-agent-strategy`
+module; third-party plugins ship their own jar with a `ModuleEx`.
+
+## Public Contract
+
+The common contract is:
+
+```text
+com.jujin.agent.backtest.StrategyPlugin
+```
+
+The plugin returns a fresh `BacktestPlan` for every run:
+
+```text
+StrategyPlugin
+  id()
+  name()
+  version()
+  benchmarkCode()
+  create(BacktestConfig, MarketDataAccess)
+    -> BacktestPlan(SignalProvider, PortfolioManager)
+```
+
+`StrategyDef` is not part of the plugin contract. Plugin IDs are strings and
+must be globally unique, for example `com.example.mean-reversion`.
+
+## Package Layout
+
+Every strategy stays in one package:
+
+```text
+com.example.freeagent.strategy.meanreversion
+├── MeanReversionPlugin.java
+├── MeanReversionStrategy.java
+├── MeanReversionFactors.java
+├── MeanReversionConfig.java
+└── MeanReversionModule.java
+```
+
+Only the plugin entry and its Freeway module need to be public. Other classes
+should be package-private where possible.
+
+Built-in strategies live in the `free-agent-strategy` module and use:
+
+```text
+com.jujin.agent.strategy.momentum
+├── MomentumPlugin.java          # StrategyPlugin + StrategyDescriptor
+├── MomentumStrategy.java        # TradingStrategy + 能力位
+├── MomentumParams.java          # 策略自包含参数 (factorWeights/factor/trade/timing)
+└── MomentumTradeParams.java     # 交易参数 + pyramid()
+
+com.jujin.agent.strategy.value
+├── ValuePlugin.java
+├── ValueStrategy.java
+├── ValueParams.java
+└── ValueTradeParams.java
+
+com.jujin.agent.strategy.garp
+├── GarpPlugin.java
+├── GarpStrategy.java
+├── GarpParams.java
+└── GarpTradeParams.java
+
+com.jujin.agent.strategy.runtime  # 策略无关共享层
+├── ScoringSignalProvider       # 评分信号源 (能力位驱动差异)
+├── TradingStrategy             # 策略接口 + 能力位默认值
+├── StrategyDescriptor          # 插件向宿主暴露的完整运行要素
+├── BacktestPlans               # scored() 一键装配标准回测
+├── FactorParams / TimingPolicy # 共享形状参数
+├── ExitRule / KlineMarketDataAccess
+
+com.jujin.agent.strategy.BuiltinStrategyModule  # 经 b.contribute(StrategyPlugin.class) 注册三个插件
+```
+
+Each strategy is fully self-contained: its params record holds every default,
+its plugin implements `StrategyDescriptor` (createStrategy / singleMaxPct /
+cashBufferPct / contrarian / pyramid / createScoringProvider).
+Behavior differences (BSE 排除 / 行业标准化 / 周K确认 / 逆击回补 / 门禁) are
+declared as `TradingStrategy` 能力位 with default = 动量行为.
+
+## Descriptor & Registry Dispatch
+
+Built-in plugin IDs are canonical: `momentum` / `value` / `garp`. Aliases
+(`trend`, `valuecontrarian`, `growth`) are normalized in the app layer via
+`StrategyDef.fromId(id).id()` before `StrategyPluginRegistry.require(canonical)`.
+
+The host never `new`s concrete strategies and never switches over strategy
+classes:
+
+```text
+App handler / Scheduler
+  -> StrategyPluginRegistry.require(canonical)
+  -> StrategyDescriptor (strategyId/benchmarkCode/createStrategy/singleMaxPct/
+     cashBufferPct/contrarian/pyramid/createScoringProvider)
+  -> BacktestPlans.scored(config, descriptor)  # 标准评分回测
+```
+
+Momentum-only exploration toggles (`trailingStop`, `reentryConfirmDays`,
+`bearExitConfirmDays`) are applied via `instanceof MomentumStrategy` type
+narrowing in the handler — the single accepted concrete-class dependency.
+
+(权重校准已移除: 评分唯一入口 `StrategyDef.score(StockFactors)`, 因子权重编码
+投资哲学, 不做外部校准。)
+
+## Freeway Contribution
+
+The plugin module contributes the implementation class. Do not manually create
+plugin objects in the module.
+
+```java
+public final class MeanReversionModule implements ModuleEx {
+    @Override
+    public void bind(Binder b) {
+        b.contribute(StrategyPlugin.class).add(MeanReversionPlugin.class);
+    }
+}
+```
+
+The host binds `StrategyPluginRegistry`, which receives the contributed
+`List<StrategyPlugin>` and rejects blank or duplicate IDs.
+
+External plugin jars must expose their `ModuleEx` through the normal Freeway
+module discovery mechanism or be installed by the host plugin module before
+the container starts. Runtime hot loading is not supported.
+
+## Dependencies
+
+Plugins may use public classes from the existing host modules as `provided`
+dependencies:
+
+```text
+free-agent-backtest
+free-agent-strategy
+free-agent-data
+freeway-ioc
+slf4j-api
+```
+
+Built-in plugins live in the `free-agent-strategy` module, which depends on the
+same host modules plus `freeway-commons`.
+
+The plugin must not package these host classes. Private third-party libraries
+may be shaded, but host classes must remain supplied by the application.
+
+Do not depend on `free-agent-app`, `free-agent-cli`, `free-agent-analyst`,
+H2, frontend code, or internal database/client implementation packages.
+
+## Rules
+
+- Use a namespaced, globally unique plugin ID (built-ins: `momentum`/`value`/`garp`).
+- Return a fresh run-scoped `BacktestPlan` from every `create` call.
+- Do not keep portfolio or run state in static fields.
+- Use the supplied `asOf` date for historical data; do not use `LocalDate.now()` in replay.
+- Do not make network calls during a backtest.
+- Do not modify `PortfolioManager` state directly from the plugin.
+- Put default parameters and parameter validation inside the plugin package
+  (per-strategy params record; no shared parameter monolith).
+- Keep plugin construction deterministic for the same data, config and seed.
+- `StrategyDef` stays out of the plugin contract (strategies may hold it
+  privately for scoring); canonical ids route through `fromId` in the app layer.
+- Keep plugin construction deterministic for the same data, config and seed.
+- Add tests for descriptor metadata, duplicate ID rejection, point-in-time data and order output.

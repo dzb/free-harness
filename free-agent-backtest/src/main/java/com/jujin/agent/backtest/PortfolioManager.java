@@ -43,42 +43,6 @@ public final class PortfolioManager {
         public static final PyramidParams DEFAULT =
             new PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.20, 0.20, 0.10);
 
-        /**
-         * 按策略派生组合级风控参数 — 消除全局 DEFAULT 覆盖策略定义的问题。
-         *
-         * <p>策略定义（{@link StrategyParams.TradeParams}）里的出场意图此前被
-         * 组合级 DEFAULT 统一覆盖：GARP 声明 noHardStop=true + 无组合回撤出场，
-         * 却仍被 20% 回撤清仓 → 清仓后评分仍高立即重进 → 高频进出循环。
-         *
-         * <p>派生规则：
-         * <ul>
-         *   <li>硬止损：策略 noHardStop=true → 关闭（0）</li>
-         *   <li>回撤出场：阈值须高于策略级止盈（takeProfit）才能让策略止盈先触发</li>
-         *   <li>金字塔加仓：价值型放宽（浮盈 10% + 间隔 5 日），动量/GARP 保持灵敏</li>
-         * </ul>
-         */
-        public static PyramidParams forStrategy(StrategyParams.TradeParams trade) {
-            String id = trade.strategyId();
-            boolean value = "value".equals(id);
-            boolean garp = "garp".equals(id);
-            // VALUE 关闭浮盈加仓(1.0=永不触发) — 改为 ValueStrategy 自发的"越跌越买"浮亏加仓;
-            // 动量/GARP 保持浮盈金字塔(5%)
-            double addProfit = value ? 1.0 : 0.05;
-            int addInterval = value ? 5 : 1;
-            // 回撤出场: 策略级止盈优先触发 (GARP takeProfit=30% → 回撤阈值 35%);
-            // VALUE: 15%/20% 减半与清仓决策全部移交 ValueStrategy 评分门控,
-            // 组合级 30% 减半 / 35% 清仓仅作兜底 (洗盘不误杀, 满仓吃涨幅)
-            double trailing = garp
-                ? Math.max(0.20, trade.takeProfit() + 0.05)
-                : value ? 0.30 : 0.20;
-            double trailingExit = value ? 0.35 : trailing;
-            // 硬止损: noHardStop=true → 禁用（传 1.0=-100%，0 会被解释为"亏损即止损"）
-            double stopLoss = trade.noHardStop() ? 1.0 : trade.stopLoss();
-            // VALUE: 峰值回撤15%恒减半(不因轻仓直接清仓), 20%才清仓 — fullExitBelow=0 使 heavy 判定恒真
-            double fullExitBelow = value ? 0.0 : 0.10;
-            return new PyramidParams(1, addProfit, addInterval, 4, 0.001,
-                stopLoss, trailing, trailingExit, fullExitBelow);
-        }
     }
 
     private double cash;
@@ -398,6 +362,7 @@ public final class PortfolioManager {
         if (price <= 0) return;
 
         if (a.type() == AdjustType.ADD) {
+            if (!broker.isBuyableAt(a.code(), price, snapshot)) return;
             if (a.lots() > 0) {
                 pyramidAdd(pos, a.lots(), snapshot, config, fillPrices, a.reason());
                 return;
@@ -424,6 +389,7 @@ public final class PortfolioManager {
             LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s]",
                 pos.code(), pos.name(), newShares, price, additionalInvest, fee, cash, a.reason()));
         } else if (a.type() == AdjustType.REDUCE) {
+            if (!broker.isSellableAt(pos, price, snapshot)) return;
             double reduceShares = pos.shares() * a.deltaRatio();
             if (reduceShares <= 0) return;
             // A股整手交易: 减仓按 100 股整数倍; 不足 1 手不减, 清仓时全卖
@@ -448,6 +414,7 @@ public final class PortfolioManager {
             LOG.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
                 pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
         } else if (a.type() == AdjustType.BUY_BACK) {
+            if (!broker.isBuyableAt(a.code(), price, snapshot)) return;
             buyBack(pos, snapshot, config, fillPrices, a.reason());
         }
     }
@@ -459,6 +426,7 @@ public final class PortfolioManager {
         if (reduced <= 0) return;
         double price = priceFor(pos.code(), snapshot, fillPrices);
         if (price <= 0) return;
+        if (!broker.isBuyableAt(pos.code(), price, snapshot)) return;
         long lots = (long) Math.floor(reduced / 100);
         if (lots <= 0) return;
         double maxValue = nav() * singleMaxPct;
@@ -496,6 +464,7 @@ public final class PortfolioManager {
                              String reason) {
         double price = priceFor(pos.code(), snapshot, fillPrices);
         if (price <= 0) return;
+        if (!broker.isBuyableAt(pos.code(), price, snapshot)) return;
         // 单票上限约束: 加仓后市值不超过 singleMaxPct × 组合净值
         double maxValue = nav() * singleMaxPct;
         int maxLots = (int) Math.floor((maxValue - pos.marketValue()) / price / 100);

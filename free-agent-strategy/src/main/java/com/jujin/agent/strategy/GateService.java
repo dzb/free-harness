@@ -27,10 +27,10 @@ public final class GateService {
      * </ol>
      */
     public static boolean valueQualityPass(List<String> fundLines) {
-        if (fundLines.size() < 2) return true;
+        if (fundLines == null || fundLines.size() < 2) return false;
         try {
-            record Q(LocalDate d, double profit, double roe,
-                     double opcf, double eps, double ta, double te) {}
+            record Q(LocalDate d, Double profit, Double roe,
+                     Double opcf, Double eps, Double ta, Double te) {}
             var quarters = new ArrayList<Q>();
             for (String line : fundLines) {
                 if (line.isBlank()) continue;
@@ -44,17 +44,18 @@ public final class GateService {
                     dbl(o, "opCashFlowPerShare"), dbl(o, "eps"),
                     dbl(o, "totalAssets"), dbl(o, "totalEquity")));
             }
-            if (quarters.size() < 2) return true;
+            if (quarters.size() < 2) return false;
             quarters.sort((a, b) -> a.d.compareTo(b.d));
             var latest = quarters.get(quarters.size() - 1);
 
             // 1. ROE 最近一期为负 → 拒绝
+            if (latest.roe == null) return false;
             if (latest.roe <= 0) return false;
 
             // 2. ROE 连续两期为负 → 拒绝
             int negStreak = 0;
             for (int i = quarters.size() - 1; i >= 0; i--) {
-                if (quarters.get(i).roe <= 0) negStreak++; else break;
+                if (quarters.get(i).roe != null && quarters.get(i).roe <= 0) negStreak++; else break;
             }
             if (negStreak >= 2) return false;
 
@@ -65,7 +66,9 @@ public final class GateService {
                 int mmdd = cur.d.getMonthValue() * 100 + cur.d.getDayOfMonth();
                 for (int j = i - 1; j >= 0; j--) {
                     var prev = quarters.get(j);
-                    if (prev.d.getMonthValue() * 100 + prev.d.getDayOfMonth() == mmdd && prev.profit > 0) {
+                    if (prev.d.getMonthValue() * 100 + prev.d.getDayOfMonth() == mmdd
+                            && prev.profit != null && prev.profit > 0
+                            && cur.profit != null) {
                         if ((cur.profit - prev.profit) / prev.profit < -0.30) bigDeclines++;
                         break;
                     }
@@ -74,18 +77,20 @@ public final class GateService {
             if (bigDeclines >= 2) return false;
 
             // 4. 现金质量: opCFps/eps < 0.3 → 利润无现金支撑 (opcf=0 视为缺数据跳过)
-            if (latest.eps > 0 && latest.opcf != 0) {
+            if (latest.eps != null && latest.opcf != null
+                    && latest.eps > 0 && latest.opcf != 0) {
                 if (latest.opcf / latest.eps < 0.3) return false;
             }
 
             // 5. 杠杆: totalAssets/totalEquity > 10 → 极高杠杆
-            if (latest.ta > 0 && latest.te > 0) {
+            if (latest.ta != null && latest.te != null
+                    && latest.ta > 0 && latest.te > 0) {
                 if (latest.ta / latest.te > 10) return false;
             }
 
             return true;
         } catch (Exception e) {
-            return true; // 数据异常时放行
+            return false; // 数据异常不得绕过质量门禁
         }
     }
 
@@ -94,7 +99,7 @@ public final class GateService {
      * 无数据时不拦截。
      */
     public static boolean valueScalePass(List<String> fundLines) {
-        if (fundLines.size() < 2) return true;
+        if (fundLines == null || fundLines.size() < 2) return false;
         try {
             var annualRevs = new ArrayList<Double>();
             for (String line : fundLines) {
@@ -106,13 +111,13 @@ public final class GateService {
                 Double rev = dbl(o, "revenue");
                 if (rev != null && rev > 0) annualRevs.add(rev);
             }
-            if (annualRevs.isEmpty()) return true;
+            if (annualRevs.isEmpty()) return false;
             if (annualRevs.size() == 1) return annualRevs.get(0) >= 20_000_000_000.0;
             for (double rev : annualRevs) {
                 if (rev < 10_000_000_000.0) return false;
             }
             return true;
-        } catch (Exception e) { return true; }
+        } catch (Exception e) { return false; }
     }
 
     /**
@@ -120,7 +125,7 @@ public final class GateService {
      * 只看最近两期数据。
      */
     public static boolean momentumQualityPass(List<String> fundLines) {
-        if (fundLines.isEmpty()) return true;
+        if (fundLines == null || fundLines.isEmpty()) return false;
         try {
             for (String line : fundLines.subList(0, Math.min(2, fundLines.size()))) {
                 if (line.isBlank()) continue;
@@ -132,12 +137,12 @@ public final class GateService {
                 if (debt != null && debt > 80) return false;
             }
             return true;
-        } catch (Exception e) { return true; }
+        } catch (Exception e) { return false; }
     }
 
-    private static double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
+    private static Double dbl(com.jujin.freeway.commons.json.JsonObject o, String k) {
         Object v = o.get(k);
-        if (v == null) return 0;
-        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
+        if (v == null) return null;
+        try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return null; }
     }
 }

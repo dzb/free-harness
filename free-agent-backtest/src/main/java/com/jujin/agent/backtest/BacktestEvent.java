@@ -1,7 +1,6 @@
 package com.jujin.agent.backtest;
 
 import com.jujin.agent.backtest.trade.Order;
-import com.jujin.agent.strategy.StockScore;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -38,7 +37,6 @@ public sealed interface BacktestEvent {
     record SignalsEvaluated(
         LocalDate        date,
         List<Order>      orders,           // 策略输出的原始指令（明日执行）
-        List<StockScore> todayRanked,      // 当日全量排名（供日志/调试）
         int              targetCount       // 择时目标持仓数
     ) implements BacktestEvent {}
 

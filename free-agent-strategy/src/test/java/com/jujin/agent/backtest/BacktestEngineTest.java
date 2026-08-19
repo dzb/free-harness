@@ -1,6 +1,6 @@
 package com.jujin.agent.backtest;
 
-import com.jujin.agent.backtest.trade.MomentumStrategy;
+import com.jujin.agent.strategy.momentum.MomentumStrategy;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.strategy.StockScore;
 import com.jujin.agent.strategy.StrategyDef;
@@ -128,6 +128,14 @@ class BacktestEngineTest {
         @Override
         public OptionalDouble lastAvailablePrice(String code, Market market, LocalDate date, int maxLookback) {
             return closingPrice(code, market, date);
+        }
+
+        @Override
+        public OptionalDouble benchmarkClose(String prefixedCode, LocalDate date) {
+            if (prefixedCode.equals("SH000905") || prefixedCode.equals("000905")) {
+                return OptionalDouble.of(benchPrices.getOrDefault(date, 5000.0));
+            }
+            return OptionalDouble.empty();
         }
     }
 }
