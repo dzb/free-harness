@@ -10,8 +10,7 @@ import java.util.List;
  *
  * <h3>实现：</h3>
  * <ul>
- *   <li>{@code ScoringSignalProvider} — 评分驱动（组合回测）</li>
- *   <li>{@code DiagnosisSignalProvider} — LLM 诊断驱动（单股回测，在 analyst 模块）</li>
+ *   <li>{@code ScoringSignalProvider} — 评分驱动（组合回测，strategy 模块）</li>
  * </ul>
  */
 public interface SignalProvider {
