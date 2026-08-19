@@ -15,7 +15,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,9 +44,6 @@ import org.slf4j.LoggerFactory;
 public final class DiagnosisStoreV2 {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisStoreV2.class);
-
-    /** Counter for corrupted/unparseable JSONL lines, for observability. */
-    private static final AtomicLong corruptedLines = new AtomicLong();
 
     private final Path baseDir;
     private final Path historyDir;
@@ -232,7 +228,6 @@ public final class DiagnosisStoreV2 {
                 String line = lines.get(i).strip();
                 if (line.isBlank()) continue;
                 if (!line.startsWith("{")) {
-                    corruptedLines.incrementAndGet();
                     if (!warned) {
                         LOG.warn("Corrupted JSONL entry at {} line {}: does not start with '{{'",
                             file.getFileName(), i + 1);
@@ -249,11 +244,6 @@ public final class DiagnosisStoreV2 {
             LOG.warn("Failed to read {}: {}", file.getFileName(), e.getMessage());
             return List.of();
         }
-    }
-
-    /** Expose corrupted line count for health/metrics endpoints. */
-    public static long getCorruptedLineCount() {
-        return corruptedLines.get();
     }
 
     // ═══════════════════════════════════════════════════════════════

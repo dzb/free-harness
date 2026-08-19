@@ -188,11 +188,6 @@ public final class MomentumStrategy implements TradingStrategy {
         return orders;
     }
 
-    private static double nav(List<Position> holdings, double cash) {
-        double mv = holdings.stream().mapToDouble(Position::marketValue).sum();
-        return cash + mv;
-    }
-
     private static double industryRatio(String industry, Set<String> heldCodes, List<StockScore> ranked) {
         if (industry == null || industry.isEmpty() || heldCodes.isEmpty()) return 0;
         long same = heldCodes.stream().filter(c ->

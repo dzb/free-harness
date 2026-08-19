@@ -29,9 +29,6 @@ import picocli.CommandLine;
          mixinStandardHelpOptions = true)
 public final class Fa implements Runnable {
 
-    @CommandLine.Option(names = {"--json"}, description = "Output raw JSON instead of formatted text")
-    boolean jsonOutput;
-
     @Override public void run() { CommandLine.usage(this, System.out); }
 
     public static void main(String[] args) {

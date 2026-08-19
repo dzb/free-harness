@@ -9,19 +9,8 @@ import org.slf4j.LoggerFactory;
 
 
 /**
- * Routes searches to optimal sources per analyst role, deduplicates
- * across sources, filters by freshness, and returns ranked results.
- *
- * <p>Source routing logic:
- * <ul>
- *   <li>Sentiment → East Money (retail sentiment)</li>
- *   <li>News → Cailian Press (fastest) + East Money</li>
- *   <li>Policy → East Money (broad coverage)</li>
- *   <li>Lockup → East Money</li>
- *   <li>HotMoney → East Money</li>
- *   <li>Fundamentals → Cailian + East Money</li>
- *   <li>Manager → all sources</li>
- * </ul>
+ * Fetches news for an analyst search via East Money, deduplicates across
+ * sources, filters by freshness, and returns ranked results.
  */
 public final class SearchRouter {
 
@@ -34,33 +23,11 @@ public final class SearchRouter {
     }
 
     /**
-     * Route a search to the right source mix based on the analyst role,
-     * then filter by freshness (default 7 days) and deduplicate.
+     * Fetch search results, then filter by freshness (default 7 days) and deduplicate.
      */
     public SearchResult search(String query, String role, Market market, int maxDays) {
         List<NewsClient.NewsArticle> allArticles = new ArrayList<>();
-
-        switch (role) {
-            case "sentiment" -> {
-                fetchEastMoney(query, market, allArticles);
-            }
-            case "news" -> {
-                // News: East Money
-                fetchEastMoney(query, market, allArticles);
-            }
-            case "policy", "lockup", "hotMoney" -> {
-                // A-share specific: East Money has best coverage
-                fetchEastMoney(query, market, allArticles);
-            }
-            case "fundamentals" -> {
-                // Broad: East Money
-                fetchEastMoney(query, market, allArticles);
-            }
-            default -> {
-                // Manager / others: all sources
-                fetchEastMoney(query, market, allArticles);
-            }
-        }
+        fetchEastMoney(query, market, allArticles);
 
         // Deduplicate by title similarity
         List<NewsClient.NewsArticle> deduped = deduplicate(allArticles);
