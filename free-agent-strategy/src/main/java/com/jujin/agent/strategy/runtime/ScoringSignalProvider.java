@@ -82,6 +82,57 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
     private static final String SCORE_CACHE_VERSION = "v6";
 
+    /**
+     * 清理已被当前版本淘汰的缓存文件（版本 < SCORE_CACHE_VERSION 且不在 legacy 迁移白名单）。
+     * 旧版本文件永不再被读取 — 版本号内嵌文件名，读取侧只认当前版本；
+     * legacy 前缀是仅有的合法降级读取路径（见 {@link #computeScoresAsOf}）。
+     *
+     * <p>由调度器每日 cleanup 调用；幂等，可安全重复执行。
+     *
+     * @return 删除的文件数
+     */
+    public static int cleanupStaleScoreCaches() {
+        int deleted = 0;
+        try {
+            if (!Files.exists(SCORE_CACHE_DIR)) return 0;
+            try (var files = Files.list(SCORE_CACHE_DIR)) {
+                for (var f : (Iterable<Path>) files::iterator) {
+                    String name = f.getFileName().toString();
+                    if (!name.endsWith(".jsonl")) continue;
+                    int us = name.indexOf('_');
+                    if (us <= 0) continue;
+                    String sid = name.substring(0, us);
+                    String version = name.substring(us + 1);
+                    int us2 = version.indexOf('_');
+                    if (us2 > 0) version = version.substring(0, us2);
+                    if (version.startsWith("v")) {
+                        // 当前版本保留；旧版本仅在 legacy 迁移白名单内保留（v6 缺失时经迁移路径复用）
+                        if (version.equals(SCORE_CACHE_VERSION)) continue;
+                        if (version.compareTo(SCORE_CACHE_VERSION) < 0 && isLegacyPrefix(sid)) continue;
+                    } else {
+                        // 无版本号旧命名（{sid}_{date}.jsonl）— 读取侧只认 legacy 白名单前缀
+                        if (isLegacyPrefix(sid)) continue;
+                    }
+                    try {
+                        Files.deleteIfExists(f);
+                        deleted++;
+                    } catch (IOException ignored) {}
+                }
+            }
+        } catch (IOException e) {
+            LOG.warn("Score-cache cleanup failed: {}", e.getMessage());
+        }
+        return deleted;
+    }
+
+    /** legacy 迁移白名单 — 命中前缀的旧版本文件保留（v6 缺失时迁移复用）。 */
+    private static boolean isLegacyPrefix(String sid) {
+        return switch (sid) {
+            case "value" -> true;
+            default -> false;
+        };
+    }
+
     public ScoringSignalProvider(TradingStrategy strategy, StockInfoIndex stockInfoIndex,
                                   FactorEngine factorEngine,
                                   KlineStore klineStore,
