@@ -43,6 +43,8 @@ public final class SectorCache extends JsonlCacheBase {
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
+    @Override protected String cacheId() { return "sector"; }
+
     /**
      * A single sector entry in a daily snapshot.
      */
@@ -94,36 +96,47 @@ public final class SectorCache extends JsonlCacheBase {
             Path f = file(source, type);
             if (!Files.exists(f)) return results;
             try (var stream = Files.lines(f)) {
-                stream.map(String::strip)
-                    .filter(line -> !line.isBlank())
-                    .forEach(line -> {
-                        try {
-                            JsonObject obj = JsonUtils.parseObject(line);
-                            if (obj == null) return;
-                            String ds = obj.getString("date");
-                            if (ds == null) return;
-                            LocalDate d = LocalDate.parse(ds);
-                            if ((from != null && d.isBefore(from)) || (to != null && d.isAfter(to)))
-                                return;
-                            var snapshot = new ArrayList<SectorEntry>();
-                            JsonArray arr = obj.getArray("snapshot");
-                            if (arr != null) {
-                                for (int i = 0; i < arr.size(); i++) {
-                                    JsonObject s = arr.getObject(i);
-                                    if (s == null) continue;
-                                    snapshot.add(new SectorEntry(
-                                        s.getString("name"),
-                                        s.getDouble("changePct") != null ? s.getDouble("changePct") : 0.0,
-                                        s.getInt("stockCount") != null ? s.getInt("stockCount") : 0,
-                                        s.getString("leader")
-                                    ));
-                                }
-                            }
-                            results.add(new SectorDay(d, snapshot));
-                        } catch (Exception e) {
-                            LOG.debug("Skipping unparseable sector entry: {}", e.getMessage());
+                var it = stream.iterator();
+                boolean sawHeader = false;
+                while (it.hasNext()) {
+                    String line = it.next().strip();
+                    if (line.isBlank()) continue;
+                    if (!sawHeader && line.startsWith(SCHEMA_HEADER_PREFIX)) {
+                        if (!line.equals(schemaHeader())) {
+                            LOG.warn("{} schema 不匹配: {} 缓存作废（视为无数据）",
+                                getClass().getSimpleName(), f.getFileName());
+                            return results;
                         }
-                    });
+                        sawHeader = true;
+                        continue;
+                    }
+                    try {
+                        JsonObject obj = JsonUtils.parseObject(line);
+                        if (obj == null) continue;
+                        String ds = obj.getString("date");
+                        if (ds == null) continue;
+                        LocalDate d = LocalDate.parse(ds);
+                        if ((from != null && d.isBefore(from)) || (to != null && d.isAfter(to)))
+                            continue;
+                        var snapshot = new ArrayList<SectorEntry>();
+                        JsonArray arr = obj.getArray("snapshot");
+                        if (arr != null) {
+                            for (int i = 0; i < arr.size(); i++) {
+                                JsonObject s = arr.getObject(i);
+                                if (s == null) continue;
+                                snapshot.add(new SectorEntry(
+                                    s.getString("name"),
+                                    s.getDouble("changePct") != null ? s.getDouble("changePct") : 0.0,
+                                    s.getInt("stockCount") != null ? s.getInt("stockCount") : 0,
+                                    s.getString("leader")
+                                ));
+                            }
+                        }
+                        results.add(new SectorDay(d, snapshot));
+                    } catch (Exception e) {
+                        LOG.debug("Skipping unparseable sector entry: {}", e.getMessage());
+                    }
+                }
             } catch (IOException e) {
                 LOG.warn("SectorCache query failed for {}_{}: {}", source, type, e.getMessage());
             }
