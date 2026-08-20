@@ -220,7 +220,7 @@ public final class SchedulerModule implements ModuleEx {
 
     static void backupDatabase() {
         var dbFile = Path.of(System.getProperty("user.home"),
-            ".free-agent/db/fundamentals.mv.db");
+            ".free-agent/store/h2/fundamentals.mv.db");
         var backupDir = Path.of(System.getProperty("user.home"),
             ".free-agent/db/backup");
         try {
@@ -276,6 +276,25 @@ public final class SchedulerModule implements ModuleEx {
                             }
                         } catch (Exception ignored) {}
                     }
+                }
+            }
+            // 评分缓存：仅按当前版本淘汰（历史分数是回测资产，不做时间清理）
+            try {
+                int n = ScoringSignalProvider.cleanupStaleScoreCaches();
+                if (n > 0) LOG.info("Score-cache cleanup: removed {} stale files", n);
+            } catch (Exception ignored) {}
+            // 每日荐股：可重算，30 天自然过期
+            var recDir = base.resolve("recommendations");
+            if (Files.exists(recDir)) {
+                try (var files = Files.list(recDir)) {
+                    files.forEach(f -> {
+                        try {
+                            if (Files.getLastModifiedTime(f).toInstant()
+                                    .isBefore(java.time.Instant.now().minus(java.time.Duration.ofDays(30)))) {
+                                Files.delete(f);
+                            }
+                        } catch (IOException ignored) {}
+                    });
                 }
             }
             LOG.info("Output cleanup complete");

@@ -22,9 +22,12 @@
 ├── store/h2/                         # H2 数据库
 │   └── fundamentals.mv.db            #   H2 主库: kline_daily/weekly/monthly + fin_data
 
-├── market/                           # 市场数据 — JSONL 缓存（News/FundFlow 按 code 哈希分 256 桶）
-│   ├── news/{bucket}/{code}.jsonl    #   新闻缓存（滚动，每代码 ≤200 行 ≈2 周；旧平面文件首写自动迁移）
-│   ├── fundflow/{bucket}/{code}.jsonl#   资金流缓存（滚动，每代码 ≤200 行）
+├── db/backup/                        # H2 备份（每日 cleanup 任务，保留 7 份）
+│   └── fundamentals-<date>.mv.db
+
+├── market/                           # 市场数据 — JSONL 缓存（News/FundFlow 按 code 平铺单文件）
+│   ├── news/{code}.jsonl             #   新闻缓存（滚动，每代码 ≤200 行）
+│   ├── fundflow/{code}.jsonl         #   资金流缓存（滚动，每代码 ≤200 行）
 │   ├── announcements/{code}.jsonl    #   公告缓存
 │   ├── consensus/{code}.jsonl        #   一致预期缓存（当前无数据）
 │   ├── sectors/*.jsonl               #   板块快照
@@ -42,10 +45,11 @@
 │   │   └── kelly.json                #   凯利校准表
 │   └── profiles/{userId}.json        #   用户画像
 
-└── outputs/                          # 生成物 (可重算, >30天自动清理)
-    ├── backtest/result_<ts>.json     #   回测结果（每次运行一份，时间戳命名；log.jsonl 摘要）
-    ├── batch/{date}/scores.jsonl      #   批量评分
-    └── recommendations/*.json         #   每日荐股
+└── outputs/                          # 生成物 (可重算; 每日 04:00 cleanup 自动清理)
+    ├── score-cache/{sid}_{ver}_{date}.jsonl  # 策略评分缓存 — 版本化，仅按版本淘汰（v6 当前；value_v2/无版本 value 为 legacy 迁移源）
+    ├── backtest/result_<ts>.json     #   回测结果（每次运行一份，时间戳命名；>30 天清理；log.jsonl 摘要）
+    ├── batch/{date}/scores.jsonl      #   批量评分（日期目录 >30 天清理）
+    └── recommendations/*.json         #   每日荐股（>30 天清理）
 ```
 
 ---
@@ -359,6 +363,7 @@ K 线统一存于 H2 主库 `store/h2/fundamentals.mv.db`（原 per-stock 二进
 | `kline_monthly` | 月线 — 同上 | `(market, code, trade_date)` |
 
 - 价格 `DECIMAL(12,4)`、成交额 `DECIMAL(20,4)`、成交量 `BIGINT`；写入为幂等 `MERGE`。
+- **索引策略**：仅 `(market, trade_date)` 复合索引（全市场区间扫描/统计用）。按 code 的查询由主键 `(market, code, trade_date)` 前缀覆盖；`(code)`/`(trade_date)` 单列索引已废弃（7.7M 行写放大数百 MB，启动时幂等 DROP）。
 - **复权口径显式建模**：三表均有 `adjust` 列（`NONE`=不复权 / `QFQ`=前复权 / `HFQ`=后复权）。CN 日线自 2026-08 起为 **`QFQ`（腾讯 fqkline 前复权）**，窗口 2019-12-01 起；成交额从存量合并保留（腾讯 qfq 无 amount）。
   - qfq 为动态口径：以最新价为锚，新除权后历史整体滚动——每次采集全量重拉即自动跟随。
   - qfq 负价警告：长期高分红股（如茅台）前复权历史早于 ~2017 年即被摊薄为负价，腾讯服务端不返回——故窗口截断于 2019-12；**全历史分析需后复权（HFQ）源**。
@@ -367,3 +372,14 @@ K 线统一存于 H2 主库 `store/h2/fundamentals.mv.db`（原 per-stock 二进
 - 限流与熔断：腾讯 500ms 间隔 + 随机抖动 + 风控熔断（302/501 逐级冷却 30s/120s/600s，`isBlocked()` 供调用方跳源，状态落盘重启保持）；Baidu 各 500ms；Mootdx 500ms；东财 1s。`ratelimit.*` 可经 config.json 覆盖。
 - 深度：CN 日线 2019-12 起（qfq 正价窗口）；周/月线随日线派生至同期；US/HK 在诊断时经 sina/yahoo 适配器按需落库（NONE），无定时全量维护。
 - 重采工具：`com.jujin.agent.tools.ReindexQfqRunner`（幂等重跑；qfq 失败自动回退 Baidu；派生模式按日线基准标注周/月线口径）。清理后三表均无混合口径（QFQ 与 NONE 不再同码混存）。
+
+## 运行期维护（每日 04:00 cleanup 任务）
+
+| 项目 | 规则 |
+|---|---|
+| H2 冗余索引 | 启动时幂等 DROP（`idx_*_code`/`idx_*_date`），仅留 `(market, trade_date)` |
+| H2 备份 | 每日复制 `store/h2/fundamentals.mv.db` → `db/backup/fundamentals-<date>.mv.db`，保留 7 份 |
+| score-cache | 按版本淘汰：删除 `< 当前版本` 或旧无版本命名，且不在 legacy 白名单（`value`/`value_v2`）的文件 |
+| backtest/ | >30 天删除 |
+| batch/ | 日期目录 < 30 天删除 |
+| recommendations/ | >30 天删除 |

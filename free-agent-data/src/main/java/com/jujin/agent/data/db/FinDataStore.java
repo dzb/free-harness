@@ -94,7 +94,8 @@ public final class FinDataStore {
     private void ensureTable() {
         db.execute(DDL);
         db.execute("ALTER TABLE fin_data ADD COLUMN IF NOT EXISTS publish_date DATE");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_fin_code ON fin_data(code)");
+        // 主键 (code, report_date) 前缀已覆盖按 code 的查询，单列 code 索引冗余
+        db.execute("DROP INDEX IF EXISTS idx_fin_code");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_publish_date ON fin_data(publish_date)");
     }

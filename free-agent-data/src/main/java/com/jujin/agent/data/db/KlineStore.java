@@ -107,11 +107,14 @@ public final class KlineStore {
             // 口径列：存量表迁移（H2 支持 ADD COLUMN IF NOT EXISTS，幂等）
             db.execute("ALTER TABLE " + p.table + " ADD COLUMN IF NOT EXISTS"
                 + " adjust VARCHAR(4) NOT NULL DEFAULT 'NONE'");
-            db.execute("CREATE INDEX IF NOT EXISTS idx_" + p.table + "_code ON " + p.table + "(code)");
-            db.execute("CREATE INDEX IF NOT EXISTS idx_" + p.table + "_date ON " + p.table + "(trade_date)");
-            // 全市场区间扫描/统计（batchQuery、latestDatesByCode GROUP BY）走复合索引，避免 1.5GB 表全扫
+            // 全市场区间扫描/统计（batchQuery、latestDatesByCode GROUP BY）走复合索引，避免大表全扫。
+            // 注意：不再建 (code)/(trade_date) 单列索引 — 所有查询路径都带 market 过滤，
+            // 主键 (market, code, trade_date) 前缀即覆盖，单列索引纯属写放大（7.7M 行 × ~40B ≈ 数百 MB）。
             db.execute("CREATE INDEX IF NOT EXISTS idx_" + p.table + "_market_date"
                 + " ON " + p.table + "(market, trade_date)");
+            // 旧版本曾建过冗余单列索引 — 幂等清理
+            db.execute("DROP INDEX IF EXISTS idx_" + p.table + "_code");
+            db.execute("DROP INDEX IF EXISTS idx_" + p.table + "_date");
         }
         LOG.info("KlineStore: tables initialized");
     }
