@@ -30,6 +30,8 @@ public final class NewsCache extends DateCacheBase {
 
     @Override protected boolean sharded() { return true; }
 
+    @Override protected String cacheId() { return "news"; }
+
     /** Append articles for a stock. 滚动保留最新 {@value #MAX_NEWS_LINES} 行（快照语义上限）。 */
     public void append(String code, List<NewsClient.NewsArticle> articles, LocalDate fetchDate) {
         if (articles.isEmpty()) return;

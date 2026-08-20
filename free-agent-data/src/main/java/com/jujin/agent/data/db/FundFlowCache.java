@@ -28,6 +28,8 @@ public final class FundFlowCache extends DateCacheBase {
 
     @Override protected boolean sharded() { return true; }
 
+    @Override protected String cacheId() { return "fundflow"; }
+
     /** Append fund flow data for a stock on a specific date. 滚动保留最新 {@value #MAX_FUNDFLOW_LINES} 行。 */
     public void append(String code, String content, LocalDate date) {
         if (content == null || content.isBlank()) return;

@@ -26,6 +26,8 @@ public final class AnnouncementsCache extends DateCacheBase {
         super(baseDir, "market/announcements");
     }
 
+    @Override protected String cacheId() { return "announcements"; }
+
     /** 追加公告记录 — 精确行去重，重复回填不产生重复行。 */
     public void append(String code, List<Announcement> announcements, LocalDate fetchDate) {
         if (announcements == null || announcements.isEmpty()) return;

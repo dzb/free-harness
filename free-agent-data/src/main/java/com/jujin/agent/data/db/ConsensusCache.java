@@ -25,6 +25,8 @@ public final class ConsensusCache extends DateCacheBase {
         super(baseDir, "market/consensus");
     }
 
+    @Override protected String cacheId() { return "consensus"; }
+
     /** 追加一致预期记录 — 精确行去重，重复回填不产生重复行。 */
     public void append(String code, LocalDate fetchDate, List<ConsensusRecord> records) {
         if (records == null || records.isEmpty()) return;

@@ -84,6 +84,21 @@
 
 ---
 
+## Schema 版本标识
+
+> 带数据格式/结构约束的持久存储必须有版本标识 — 格式变更时可检测旧数据，
+> 避免「旧格式误读」与「新代码读旧文件」两类损坏。
+
+| 存储 | 版本标识机制 | 版本变更行为 |
+|---|---|---|
+| JSONL 缓存（news/fundflow/consensus/announcements/sector） | 文件首行 header `{"__schema":"<cacheId>.v<n>"}`（`JsonlCacheBase` 统一读写） | 版本不匹配 → 缓存作废、下次写入整体重建（可重抓，无需迁移）；无 header 存量文件 = v1 兼容读，首写自动补 header |
+| score-cache | 文件名内嵌 `{sid}_{ver}_{date}.jsonl`（`SCORE_CACHE_VERSION`） | 旧版本文件不读；legacy 白名单（value/value_v2）作为唯一迁移路径，其余按版本淘汰 |
+| H2 三表 + fin_data | DDL 幂等迁移（`ADD COLUMN IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`） | 启动时自动收敛 schema |
+| 其余单文件（stocks/stock_info/watchlist/runtime） | 无 — 整体重写型或运行时可重建 | 格式变更时整文件随代码重写 |
+
+**何时递增 schemaVersion()：** 行内字段改名、字段语义变更（如日期格式）、结构不兼容。
+**何时不需要：** 追加新字段（旧行缺字段 → 读取侧默认值兼容）、整体可再生数据（outputs/runtime/logs）。
+
 ## 文件加载机制
 
 | 数据类型 | 加载时机 | 缓存策略 | 查找复杂度 |

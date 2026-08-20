@@ -32,11 +32,80 @@ public abstract class JsonlCacheBase {
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonlCacheBase.class);
 
+    /** Schema header 前缀 — 数据行格式标识，首行保留，永不参与滚动淘汰。 */
+    protected static final String SCHEMA_HEADER_PREFIX = "{\"__schema\"";
+
     private final ExecutorService writeExecutor = Executors.newSingleThreadExecutor(r -> {
         var t = new Thread(r, getClass().getSimpleName() + "-writer");
         t.setDaemon(true);  // Don't block JVM shutdown
         return t;
     });
+
+    // ═══════════════════════════════════════════════════════════════
+    // Schema 版本标识
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 缓存标识 — 用于 schema header（如 {@code {"__schema":"news.v1"}}）。 */
+    protected abstract String cacheId();
+
+    /**
+     * 数据行格式/结构版本。变更行内字段语义（改名/改日期格式等）时必须递增；
+     * 版本不匹配的文件视为过期缓存，读取返回空、下次写入整体重建（缓存可重抓，无需迁移）。
+     *
+     * <p>版本 1 特例：无 header 的存量文件视为 v1 数据（兼容读取），首次写入自动补 header。
+     */
+    protected int schemaVersion() { return 1; }
+
+    /** 当前 schema header 行。 */
+    protected final String schemaHeader() {
+        return "{\"__schema\":\"" + cacheId() + ".v" + schemaVersion() + "\"}";
+    }
+
+    /**
+     * 校验并确保文件带当前 schema header，返回数据行（不含 header）。
+     *
+     * <p>规则（须在串行化写入线程内调用）：
+     * <ul>
+     *   <li>文件不存在 → 写入 header 新建</li>
+     *   <li>无 header 存量文件（旧格式 v1）→ 兼容，补写 header 保留数据</li>
+     *   <li>header 与当前版本不一致 → 缓存作废，数据清空重建（不可混读）</li>
+     * </ul>
+     */
+    protected List<String> ensureSchemaHeader(Path file) throws IOException {
+        var data = new ArrayList<String>();
+        String header = null;
+        if (Files.exists(file)) {
+            for (String l : Files.readAllLines(file)) {
+                String s = l.strip();
+                if (s.isBlank()) continue;
+                if (header == null && s.startsWith(SCHEMA_HEADER_PREFIX)) header = s;
+                else data.add(s);
+            }
+        }
+        if (header == null) {
+            if (schemaVersion() > 1) {
+                // 新版本读取无 header 存量（= v1 数据）→ 视为不兼容
+                LOG.warn("{} schema v1 存量文件 {} 与 v{} 不兼容 — 缓存作废重建",
+                    cacheId(), file.getFileName(), schemaVersion());
+                data.clear();
+            }
+            header = schemaHeader();
+        } else if (!header.equals(schemaHeader())) {
+            LOG.warn("{} schema {} → {}: {} 缓存作废重建（读取将视为无数据）",
+                cacheId(), header, schemaHeader(), file.getFileName());
+            data.clear();
+        }
+        writeWithHeader(file, data);
+        return data;
+    }
+
+    /** 原子整体重写：header + 数据行（header 恒为首行）。 */
+    protected final void writeWithHeader(Path file, List<String> dataLines) throws IOException {
+        var lines = new ArrayList<String>(dataLines.size() + 1);
+        lines.add(schemaHeader());
+        lines.addAll(dataLines);
+        writeAtomic(file, lines);
+    }
 
     /**
      * Append content to a file asynchronously in a serialized manner.
@@ -52,11 +121,9 @@ public abstract class JsonlCacheBase {
         submitWrite(() -> {
             try {
                 ensureParent(file);
-                try (var ch = FileChannel.open(file,
-                        StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
-                    ch.write(StandardCharsets.UTF_8.encode(content));
-                    ch.force(true);
-                }
+                var data = ensureSchemaHeader(file);
+                data.add(content.strip());
+                writeWithHeader(file, data);
             } catch (IOException e) {
                 LOG.warn("{} append failed for {}: {}",
                     getClass().getSimpleName(), file.getFileName(), e.getMessage());
@@ -79,20 +146,14 @@ public abstract class JsonlCacheBase {
         submitWrite(() -> {
             try {
                 ensureParent(file);
-                var all = new ArrayList<String>();
-                if (Files.exists(file)) {
-                    for (String line : Files.readAllLines(file)) {
-                        line = line.strip();
-                        if (!line.isBlank()) all.add(line);
-                    }
-                }
+                var data = ensureSchemaHeader(file);
                 for (String line : newLines) {
                     String l = line.strip();
-                    if (!l.isBlank()) all.add(l);
+                    if (!l.isBlank()) data.add(l);
                 }
-                int from = Math.max(0, all.size() - maxLines);
+                int from = Math.max(0, data.size() - maxLines);
                 // 原子替换：写临时文件 + force + rename，崩溃/断电不会落在截断间隙丢整文件
-                writeAtomic(file, all.subList(from, all.size()));
+                writeWithHeader(file, data.subList(from, data.size()));
             } catch (IOException e) {
                 LOG.warn("{} rolling append failed for {}: {}",
                     getClass().getSimpleName(), file.getFileName(), e.getMessage());
@@ -117,16 +178,10 @@ public abstract class JsonlCacheBase {
         submitWrite(() -> {
             try {
                 ensureParent(file);
-                var all = new ArrayList<String>();
-                if (Files.exists(file)) {
-                    for (String l : Files.readAllLines(file)) {
-                        String s = l.strip();
-                        if (s.isBlank() || s.contains(key)) continue; // 同日旧快照被替换
-                        all.add(s);
-                    }
-                }
-                all.add(line.strip());
-                writeAtomic(file, all);
+                var data = ensureSchemaHeader(file);
+                data.removeIf(s -> s.contains(key)); // 同日旧快照被替换
+                data.add(line.strip());
+                writeWithHeader(file, data);
             } catch (IOException e) {
                 LOG.warn("{} upsert-by-date failed for {}: {}",
                     getClass().getSimpleName(), file.getFileName(), e.getMessage());
@@ -146,13 +201,7 @@ public abstract class JsonlCacheBase {
         submitWrite(() -> {
             try {
                 ensureParent(file);
-                var existing = new java.util.HashSet<String>();
-                if (Files.exists(file)) {
-                    for (String l : Files.readAllLines(file)) {
-                        String s = l.strip();
-                        if (!s.isBlank()) existing.add(s);
-                    }
-                }
+                var existing = new java.util.HashSet<String>(ensureSchemaHeader(file));
                 var pending = new StringBuilder();
                 for (String l : newLines) {
                     String s = l.strip();

@@ -84,6 +84,35 @@ public abstract class DateCacheBase extends JsonlCacheBase {
     }
 
     /**
+     * 读取数据行（跳过 schema header 行）。header 版本与当前不一致时返回 {@code null}
+     * （调用方视为无数据 → 触发重新抓取）；无 header 的存量文件视为 v1 数据，
+     * 当前 schemaVersion &gt; 1 时同样返回 {@code null}。须在串行化 executor 内调用。
+     */
+    protected List<String> dataLines(Path f) {
+        if (!Files.exists(f)) return List.of();
+        try {
+            var lines = Files.readAllLines(f);
+            var out = new ArrayList<String>(lines.size());
+            boolean sawHeader = false;
+            for (String raw : lines) {
+                String s = raw.strip();
+                if (s.isBlank()) continue;
+                if (!sawHeader && s.startsWith(SCHEMA_HEADER_PREFIX)) {
+                    if (!s.equals(schemaHeader())) return null; // 版本不匹配 → 缓存过期
+                    sawHeader = true;
+                    continue;
+                }
+                out.add(s);
+            }
+            // 无 header 存量文件 = v1 数据；当前版本 >1 时视为不兼容
+            if (!sawHeader && schemaVersion() > 1) return null;
+            return out;
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    /**
      * 查询 as-of 前（含当日）的行 — 提取字段后按行序返回 {@code (date, value)} 对，
      * 排序语义由子类决定（行序本身、或按日期重排）。
      */
@@ -92,27 +121,21 @@ public abstract class DateCacheBase extends JsonlCacheBase {
         var result = readSerialized(() -> {
             var entries = new ArrayList<Map.Entry<LocalDate, String>>();
             Path f = effectiveFile(code);
-            if (!Files.exists(f)) return entries;
-            try (var lines = Files.lines(f)) {
-                var it = lines.iterator();
-                while (it.hasNext()) {
-                    String line = it.next().strip();
-                    if (line.isBlank()) continue;
-                    try {
-                        JsonObject obj = JsonUtils.parseObject(line);
-                        if (obj == null) continue;
-                        String ds = obj.getString("date");
-                        if (ds != null) {
-                            var date = LocalDate.parse(ds);
-                            if (!date.isAfter(asOf)) {
-                                String v = extract.apply(obj);
-                                if (v != null) entries.add(new AbstractMap.SimpleEntry<>(date, v));
-                            }
+            List<String> lines = dataLines(f);
+            if (lines == null) return entries; // 缓存 schema 过期 → 视为无数据
+            for (String line : lines) {
+                try {
+                    JsonObject obj = JsonUtils.parseObject(line);
+                    if (obj == null) continue;
+                    String ds = obj.getString("date");
+                    if (ds != null) {
+                        var date = LocalDate.parse(ds);
+                        if (!date.isAfter(asOf)) {
+                            String v = extract.apply(obj);
+                            if (v != null) entries.add(new AbstractMap.SimpleEntry<>(date, v));
                         }
-                    } catch (Exception ignored) {}
-                }
-            } catch (IOException e) {
-                LOG.warn("{} query failed for {}: {}", getClass().getSimpleName(), code, e.getMessage());
+                    }
+                } catch (Exception ignored) {}
             }
             return entries;
         });
@@ -127,12 +150,11 @@ public abstract class DateCacheBase extends JsonlCacheBase {
     protected Optional<LocalDate> scanDates(String code, BinaryOperator<LocalDate> reducer) {
         Optional<LocalDate> r = readSerialized(() -> {
             Path f = effectiveFile(code);
-            if (!Files.exists(f)) return Optional.<LocalDate>empty();
+            List<String> lines = dataLines(f);
+            if (lines == null) return Optional.<LocalDate>empty(); // 缓存 schema 过期 → 视为无数据
             LocalDate best = null;
-            try {
-                for (String line : Files.readAllLines(f)) {
-                    line = line.strip();
-                    if (line.isBlank()) continue;
+            for (String line : lines) {
+                try {
                     JsonObject obj = JsonUtils.parseObject(line);
                     if (obj == null) continue;
                     String ds = obj.getString("date");
@@ -140,8 +162,8 @@ public abstract class DateCacheBase extends JsonlCacheBase {
                         var d = LocalDate.parse(ds);
                         best = best == null ? d : reducer.apply(best, d);
                     }
-                }
-            } catch (Exception ignored) {}
+                } catch (Exception ignored) {}
+            }
             return best != null ? Optional.of(best) : Optional.empty();
         });
         return r != null ? r : Optional.empty();
@@ -154,23 +176,19 @@ public abstract class DateCacheBase extends JsonlCacheBase {
     public Optional<Instant> latestTs(String code) {
         Optional<Instant> r = readSerialized(() -> {
             Path f = effectiveFile(code);
-            if (!Files.exists(f)) return Optional.<Instant>empty();
-            try (var lines = Files.lines(f)) {
-                String last = null;
-                var it = lines.iterator();
-                while (it.hasNext()) {
-                    String line = it.next().strip();
-                    if (!line.isBlank()) last = line;
-                }
-                if (last != null) {
+            List<String> lines = dataLines(f);
+            if (lines == null) return Optional.<Instant>empty();
+            if (!lines.isEmpty()) {
+                String last = lines.get(lines.size() - 1);
+                try {
                     JsonObject obj = JsonUtils.parseObject(last);
                     String ts = obj.getString("ts");
                     if (ts != null && !ts.isBlank()) {
                         var parsed = DataUtils.toInstant(ts);
                         if (parsed.isPresent()) return parsed;
                     }
-                }
-            } catch (Exception ignored) {}
+                } catch (Exception ignored) {}
+            }
             try {
                 return Optional.of(Files.getLastModifiedTime(f).toInstant());
             } catch (IOException e) {
