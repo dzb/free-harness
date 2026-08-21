@@ -84,6 +84,17 @@ public final class CmdCollect extends CliSupport implements Runnable {
         String q = code != null ? "?code=" + code : "";
         String json = get("/data/collect" + q, "POST");
         if (json == null) return;
-        println(GREEN + "采集完成: " + extractStr(json, "collected") + " 条" + RESET);
+        String status = extractStr(json, "status");
+        String collected = extractStr(json, "collected");
+        if ("started".equals(status)) {
+            println(GREEN + "采集已后台启动" + RESET + " (自选 " + extractStr(json, "watchlist") + " 只，"
+                + extractStr(json, "message") + ")");
+        } else if ("in_progress".equals(status)) {
+            println(YELLOW + extractStr(json, "message") + RESET);
+        } else if (!collected.isEmpty()) {
+            println(GREEN + "采集完成: " + collected + " 条" + RESET);
+        } else {
+            println(extractStr(json, "message"));
+        }
     }
 }

@@ -56,14 +56,16 @@ public final class KlineStore {
         + ")";
 
     /**
-     * 复权口径（表级属性，所有行同口径）：
+     * 复权口径（表级属性，同一代码全行同口径）：
      * <ul>
-     *   <li>{@code NONE} — 不复权（当前存量数据；Baidu all=1 全量接口口径）</li>
-     *   <li>{@code QFQ} — 前复权（腾讯 fqkline 接口已验证可用，切换后标注）</li>
+     *   <li>{@code NONE} — 不复权（预留；CN 当前无写入方）</li>
+     *   <li>{@code QFQ} — 前复权（腾讯 fqkline 与 Baidu getstockquotation 均为前复权，
+     *       统一标记 QFQ；腾讯封禁时百度兜底数据同样标注 QFQ，腾讯恢复后全量覆盖）</li>
      *   <li>{@code HFQ} — 后复权（预留）</li>
      * </ul>
-     * 口径显式建模：消费方（指标/回测）必须先确认口径再计算，
-     * 未复权数据在除权日存在隔夜跳空（实测 2022 以来 5,830 行 >15%，含送转级）。
+     * 口径显式建模：消费方（指标/回测）必须先确认口径再计算。
+     * <p>复权因子可自算：任意两锚点 qfq 间为常数标量比（同股），
+     * 因子 = qfq(t)/raw(t) 分段台阶，配合不复权即可任锚点推导 — 需求精确绝对价时启用。
      */
     public static final String ADJUST_NONE = "NONE";
     public static final String ADJUST_QFQ = "QFQ";
@@ -92,6 +94,14 @@ public final class KlineStore {
 
     private final Database db;
 
+    /**
+     * 串行化写入：H2 单写锁，并发 batch MERGE 会互相阻塞等待写锁，
+     * 等待期间各自占用连接池连接 → 并发采集时连接池耗尽。此处先在用户态排队，
+     * 拿到锁后才取连接执行，等待线程不占连接。
+     */
+    private final java.util.concurrent.locks.ReentrantLock writeLock =
+        new java.util.concurrent.locks.ReentrantLock();
+
     @Inject
     public KlineStore(Database db) {
         this.db = db;
@@ -107,6 +117,10 @@ public final class KlineStore {
             // 口径列：存量表迁移（H2 支持 ADD COLUMN IF NOT EXISTS，幂等）
             db.execute("ALTER TABLE " + p.table + " ADD COLUMN IF NOT EXISTS"
                 + " adjust VARCHAR(4) NOT NULL DEFAULT 'NONE'");
+            // 历史口径更正：存量 Baidu 兜底行此前误标 NONE，实测 Baidu getstockquotation
+            // 返回的就是前复权，统一更正为 QFQ。已停机经 H2 shell 一次性执行
+            // （UPDATE ... WHERE adjust='NONE' 全表扫描超 15s 语句超时，不适宜启动时执行）；
+            // 代码侧已不再为 CN 写 NONE（回退路径同标 QFQ），新库无 NONE 行。
             // 全市场区间扫描/统计（batchQuery、latestDatesByCode GROUP BY）走复合索引，避免大表全扫。
             // 注意：不再建 (code)/(trade_date) 单列索引 — 所有查询路径都带 market 过滤，
             // 主键 (market, code, trade_date) 前缀即覆盖，单列索引纯属写放大（7.7M 行 × ~40B ≈ 数百 MB）。
@@ -265,6 +279,34 @@ public final class KlineStore {
         }
     }
 
+    /** 全市场最新交易日 — 走 (market, trade_date) 复合索引，毫秒级。 */
+    public Optional<LocalDate> maxTradeDate(Market market, Period period) {
+        var sql = "SELECT MAX(trade_date) AS d FROM " + period.table
+                + " WHERE market = :market";
+        try {
+            var row = db.query(sql, market.name()).one(Row.class);
+            if (row.isEmpty()) return Optional.empty();
+            var d = row.get().date("d");
+            return d != null ? Optional.of(d) : Optional.empty();
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 窗口期内有数据的股票数（活跃口径） — 有界范围扫描，秒级返回。 */
+    public int countDistinctCodes(Market market, Period period, LocalDate from) {
+        var sql = "SELECT COUNT(DISTINCT code) AS c FROM " + period.table
+                + " WHERE market = :market AND trade_date >= :from";
+        try {
+            var row = db.query(sql, market.name(), from).one(Row.class);
+            if (row.isEmpty()) return 0;
+            var c = row.get().integer("c");
+            return c != null ? c : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     /** 删除已落库但不满足 OHLCV 契约的历史行，供定向重采前清理使用。 */
     public int deleteInvalidBars(String code, Market market, Period period) {
         String sql = "DELETE FROM " + period.table
@@ -273,11 +315,14 @@ public final class KlineStore {
             + " OR volume IS NULL OR open <= 0 OR high <= 0 OR low <= 0 OR close <= 0"
             + " OR volume < 0 OR high < low OR high < open OR high < close"
             + " OR low > open OR low > close)";
+        writeLock.lock();
         try {
             return db.query(sql).param("market", market.name()).param("code", code).execute().rows();
         } catch (Exception e) {
             LOG.warn("KlineStore invalid-bar cleanup failed for {}:{}: {}", market, code, e.getMessage());
             return 0;
+        } finally {
+            writeLock.unlock();
         }
     }
 
@@ -407,12 +452,17 @@ public final class KlineStore {
             rows.add(new Object[]{market.name(), code, b.date(),
                 b.open(), b.high(), b.low(), b.close(), b.volume(), b.amount(), adj});
         }
+        writeLock.lock();
         try {
-            db.batch(sql).rows(rows).execute();
-            return rows.size();
-        } catch (Exception e) {
-            LOG.warn("KlineStore batch upsert failed for {} ({} rows): {}", code, rows.size(), e.getMessage());
-            return upsertRowByRow(sql, rows);
+            try {
+                db.batch(sql).rows(rows).execute();
+                return rows.size();
+            } catch (Exception e) {
+                LOG.warn("KlineStore batch upsert failed for {} ({} rows): {}", code, rows.size(), e.getMessage());
+                return upsertRowByRow(sql, rows);
+            }
+        } finally {
+            writeLock.unlock();
         }
     }
 

@@ -91,6 +91,17 @@ public final class DataCollector {
     private static final int PARALLELISM = 8;
 
     /**
+     * single-flight 守卫：采集期间再次触发直接拒绝（返回 -1），
+     * 避免启动 stale-collect 与手动 collect / 调度任务双重采集互相拖慢。
+     * 并发场景下两次采集会共享受限流器 + 写锁，全部变慢且 HTTP 长阻塞。
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean collecting =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** 是否正在采集中（供路由/日志展示）。 */
+    public boolean isCollecting() { return collecting.get(); }
+
+    /**
      * 限并发并行执行每个 code 的采集任务：虚拟线程 + 信号量。
      * 并发上限 {@value #PARALLELISM}，避免全市场几千只股票串行采集耗时过长。
      * 各数据源自身的限流器（mootdx）仍生效，天然二次节流。
@@ -115,8 +126,13 @@ public final class DataCollector {
 
     /** Collect K-line for a given set of stocks. Only fetches if stale (collectIncremental). */
     private int collectFromCodes(Set<String> stocks) {
-        DiagnosticContext.put("task", "data-collection");
+        if (!collecting.compareAndSet(false, true)) {
+            LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
+            return -1;
+        }
         try {
+            DiagnosticContext.put("task", "data-collection");
+            try {
             long startTime = System.currentTimeMillis();
             if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
             var total = new AtomicInteger();
@@ -149,6 +165,9 @@ public final class DataCollector {
         } finally {
             DiagnosticContext.remove("task");
         }
+        } finally {
+            collecting.set(false);
+        }
     }
 
     /**
@@ -166,8 +185,13 @@ public final class DataCollector {
 
     /** Collect K-line only for stocks whose latest bar is older than maxAgeDays. */
     public int collectIfStale(Market market, Set<String> stocks, int maxAgeDays) {
-        DiagnosticContext.put("task", "data-collection-stale");
+        if (!collecting.compareAndSet(false, true)) {
+            LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
+            return -1;
+        }
         try {
+            DiagnosticContext.put("task", "data-collection-stale");
+            try {
             long startTime = System.currentTimeMillis();
             LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
             if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
@@ -212,6 +236,9 @@ public final class DataCollector {
         } finally {
             DiagnosticContext.remove("task");
         }
+        } finally {
+            collecting.set(false);
+        }
     }
 
     /**
@@ -219,8 +246,8 @@ public final class DataCollector {
      *
      * <p>窗口与写入契约（CN 日线）：首选 {@link TencentKLineClient} 前复权（qfq）全量直写，
      * 口径 QFQ；qfq 无成交额，写入前与存量 amount 合并保留。随后增量派生周/月线。
-     * 腾讯被风控/无数据时，对无 QFQ 基准的代码回退 {@link BaiduKLineClient}（raw, NONE），
-     * 保证数据连续（QFQ 基准代码宁可留待源恢复，避免混口径）。
+     * 腾讯被风控/无数据时，对无腾讯 QFQ 基准的代码回退 {@link BaiduKLineClient}（同为前复权，
+     * 统一标记 QFQ），保证数据连续（腾讯 QFQ 基准代码宁可留待源恢复，避免混锚点）。
      * US/HK 走 DataFeed 适配器实时拉取（无历史落库）。
      */
     int collectIncremental(String code) throws IOException {
@@ -246,8 +273,9 @@ public final class DataCollector {
     }
 
     /**
-     * 腾讯 qfq 不可用时的备用源回退：仅对「无 QFQ 基准」的代码写 Baidu raw（NONE），
-     * 保持该代码口径自洽；QFQ 基准代码跳过，等腾讯恢复由下次 qfq 全量覆盖。
+     * 腾讯 qfq 不可用时的备用源回退：对无腾讯 QFQ 基准的代码写 Baidu 前复权，
+     * 统一标记 QFQ（实测 Baidu getstockquotation 返回即前复权，与腾讯口径一致）。
+     * 腾讯恢复后由下次 qfq 全量覆盖；对腾讯 QFQ 基准代码跳过，避免临时混锚点。
      */
     private int fallbackToBaidu(String code) {
         try {
@@ -257,10 +285,10 @@ public final class DataCollector {
             }
             var bars = baiduKLineClient.fetch(code);
             if (bars == null || bars.isEmpty()) return 0;
-            int n = repo.upsert(bars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+            int n = repo.upsert(bars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
             PeriodKlineDeriver.derive(repo, code,
                 LocalDate.now().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), LocalDate.now());
-            LOG.info("Tencent qfq unavailable for {} — 回退 Baidu {} 根 (NONE)", code, n);
+            LOG.info("Tencent qfq unavailable for {} — 回退 Baidu {} 根 (QFQ)", code, n);
             return n;
         } catch (Exception e) {
             LOG.debug("Baidu fallback failed for {}: {}", code, e.getMessage());

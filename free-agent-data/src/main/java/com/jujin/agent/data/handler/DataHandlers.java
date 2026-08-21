@@ -21,8 +21,10 @@ import com.jujin.agent.data.service.FundamentalsRefreshService;
 import com.jujin.agent.data.service.QuoteService;
 import com.jujin.agent.data.service.SectorAccelerationService;
 import com.jujin.agent.data.service.SectorDerivedService;
+import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.service.WatchlistStore;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.TickerNormalizer;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -104,6 +106,8 @@ public final class DataHandlers {
     }
 
     public static final class DataCollect implements RouteHandler {
+        private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(DataCollect.class);
         private final DataCollector col;
         private final SectorCollector secCol;
         private final SectorDerivedService derivedService;
@@ -121,39 +125,80 @@ public final class DataHandlers {
                 fundamentalsRefresh.ensureFresh(code);
                 ctx.sendJson(200, Map.of("collected", n, "code", code));
             } else {
-                fundamentalsRefresh.resetBatch();
-                int count = col.collectWatchlist();
-                int fund = 0;
-                for (String c : col.watchlist()) { fundamentalsRefresh.ensureFresh(c); fund++; }
-                int sec = secCol.collectAll();
-                if (sec == 0) sec = derivedService.deriveAndStore();
-                ctx.sendJson(200, Map.of("collected", count, "fundamentals", fund,
-                    "watchlist", col.watchlist().size(), "sectors", sec));
+                if (col.isCollecting()) {
+                    ctx.sendJson(200, Map.of("status", "in_progress",
+                        "message", "采集已在运行中，本次触发已忽略"));
+                    return;
+                }
+                int watchlistSize = col.watchlist().size();
+                // 异步采集 — 采集是分钟级长任务，同步处理会挂起 HTTP 直到客户端超时。
+                // single-flight 守卫保证不会双重采集；结果可经 /data/stats 观察。
+                Thread.ofVirtual().name("data-collect-manual").start(() -> {
+                    try {
+                        fundamentalsRefresh.resetBatch();
+                        col.collectWatchlist();
+                        int fund = 0;
+                        for (String c : col.watchlist()) { fundamentalsRefresh.ensureFresh(c); fund++; }
+                        int sec = secCol.collectAll();
+                        if (sec == 0) sec = derivedService.deriveAndStore();
+                        LOG.info("Manual collect done: {} watchlist, {} fundamentals, {} sectors",
+                            watchlistSize, fund, sec);
+                    } catch (Exception e) {
+                        LOG.warn("Manual collect failed: {}", e.getMessage());
+                    }
+                });
+                ctx.sendJson(200, Map.of("status", "started", "watchlist", watchlistSize,
+                    "message", "采集已后台启动，进度见 /data/stats"));
             }
         }
     }
 
     public static final class DataStats implements RouteHandler {
         private final KlineStore repo;
-        public DataStats(@Inject KlineStore repo) { this.repo = repo; }
+        private final StockInfoIndex index;
+        public DataStats(@Inject KlineStore repo, @Inject StockInfoIndex index) {
+            this.repo = repo; this.index = index;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = queryParam(ctx, "code", "600519");
-            ctx.sendJson(200, Map.of("code", code, "bars", repo.count(StockIdentity.of(code, Market.detect(code))),
-                "storePath", Path.of(System.getProperty("user.home"), ".free-agent", "kline").toString()));
+            String code = queryParam(ctx, "code");
+            if (code != null && !code.isBlank()) {
+                ctx.sendJson(200, Map.of("code", code, "bars", repo.count(StockIdentity.of(code, Market.detect(code))),
+                    "storePath", Path.of(System.getProperty("user.home"), ".free-agent", "kline").toString()));
+                return;
+            }
+            var latestDate = repo.maxTradeDate(Market.CN, KlineStore.Period.DAILY);
+            int collected = repo.countDistinctCodes(Market.CN, KlineStore.Period.DAILY,
+                LocalDate.now().minusDays(180));
+            ctx.sendJson(200, Map.of(
+                "totalStocks", index.allCnCodes().size(),
+                "collected", collected,
+                "latestDate", latestDate.map(LocalDate::toString).orElse("none")));
         }
     }
 
     public static final class DataFreshness implements RouteHandler {
         private final KlineStore repo;
-        public DataFreshness(@Inject KlineStore repo) { this.repo = repo; }
+        private final WatchlistStore watchlist;
+        private final StockInfoIndex index;
+        public DataFreshness(@Inject KlineStore repo, @Inject WatchlistStore watchlist,
+                             @Inject StockInfoIndex index) {
+            this.repo = repo; this.watchlist = watchlist; this.index = index;
+        }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String code = queryParam(ctx, "code", "600519");
-            var lastDate = repo.latestDate(StockIdentity.of(code, Market.detect(code)));
-            boolean fresh = lastDate.map(d ->
-                !d.isBefore(LocalDate.now().minusDays(1))).orElse(false);
-            ctx.sendJson(200, Map.of("code", code, "fresh", fresh,
-                "latestKLine", lastDate.map(LocalDate::toString).orElse("none"),
-                "today", LocalDate.now().toString()));
+            String code = queryParam(ctx, "code");
+            var codes = code != null && !code.isBlank()
+                ? List.of(TickerNormalizer.normalize(code))
+                : new ArrayList<>(watchlist.load(Market.CN));
+            var list = new ArrayList<Map<String, Object>>();
+            for (String c : codes) {
+                var lastDate = repo.latestDate(StockIdentity.of(c, Market.CN));
+                String name = index.getIdentity(c) != null ? index.getIdentity(c).name() : "";
+                String status = lastDate.map(d ->
+                    d.isBefore(LocalDate.now().minusDays(1)) ? "stale" : "fresh").orElse("none");
+                list.add(Map.of("code", c, "name", name,
+                    "latestDate", lastDate.map(LocalDate::toString).orElse("none"), "status", status));
+            }
+            ctx.sendJson(200, list);
         }
     }
 

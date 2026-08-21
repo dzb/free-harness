@@ -23,6 +23,41 @@ import java.util.List;
  */
 public final class SignalDataClient {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(SignalDataClient.class);
+
+    /** 东财 push2 接口可用 host 轮换表 — push2 网络不通时回退 push2delay（同接口延迟行情）。 */
+    private static final String[] EASTMONEY_HOSTS = {
+        "https://push2.eastmoney.com",
+        "https://push2delay.eastmoney.com",
+    };
+
+    private record EmResponse(int status, String body) {}
+
+    /**
+     * 东财 push2 接口统一访问：按 host 轮换，首个成功响应即返回。
+     * 全部失败抛出最后一个 IOException（上层重试）。
+     */
+    private EmResponse emGet(String pathAndQuery, String referer) throws IOException, InterruptedException {
+        IOException last = null;
+        for (String host : EASTMONEY_HOSTS) {
+            try {
+                EmRateLimiter.INSTANCE.acquire();
+                var req = HttpRequest.newBuilder().uri(URI.create(host + pathAndQuery))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("User-Agent", DataUtils.UA)
+                    .header("Referer", referer)
+                    .GET().build();
+                var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+                return new EmResponse(resp.statusCode(), resp.body());
+            } catch (IOException e) {
+                last = e;
+                LOG.debug("SignalDataClient: host {} failed: {}", host, e.getMessage());
+            }
+        }
+        throw last;
+    }
+
     private final com.jujin.agent.data.http.HttpRequester http;
 
     @Inject
@@ -45,18 +80,13 @@ public final class SignalDataClient {
     public List<LhbEntry> fetchDragonTigerBoard(String code, int lookBackDays)
         throws IOException, InterruptedException {
         String secid = code.startsWith("6") ? "1." + code : "0." + code;
-        String url = "https://push2.eastmoney.com/api/qt/stock/lhb/his/get"
+        var resp = emGet("/api/qt/stock/lhb/his/get"
             + "?secid=" + secid
             + "&fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
             + "&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65,f66,f67"
-            + "&page=1&pagesize=" + Math.min(lookBackDays, 60);
-        var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(8))
-                .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://data.eastmoney.com/").GET().build();
-        EmRateLimiter.INSTANCE.acquire();
-        var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200) return List.of();
+            + "&page=1&pagesize=" + Math.min(lookBackDays, 60),
+            "https://data.eastmoney.com/");
+        if (resp.status() != 200) return List.of();
         return parseLhb(JsonUtils.parseObject(resp.body()));
     }
 
@@ -134,17 +164,12 @@ public final class SignalDataClient {
 
     public List<ConceptBlock> fetchConceptBlocks(String code) throws IOException, InterruptedException {
         String secid = code.startsWith("6") ? "1." + code : "0." + code;
-        String url = "https://push2.eastmoney.com/api/qt/slist/get"
+        var resp = emGet("/api/qt/slist/get"
             + "?secid=" + secid
             + "&spt=1&fltt=2&invt=2"
-            + "&fields=f12,f14,f3,f104,f128";
-        var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(8))
-                .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://quote.eastmoney.com/").GET().build();
-        EmRateLimiter.INSTANCE.acquire();
-        var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200) return List.of();
+            + "&fields=f12,f14,f3,f104,f128",
+            "https://quote.eastmoney.com/");
+        if (resp.status() != 200) return List.of();
         return parseBlocks(JsonUtils.parseObject(resp.body()));
     }
 
@@ -215,15 +240,11 @@ public final class SignalDataClient {
     public record IndustryRank(String name, BigDecimal changePct, int stockCount, String leadingStock) {}
 
     public List<IndustryRank> fetchIndustryRanking() throws IOException, InterruptedException {
-        String url = "https://push2.eastmoney.com/api/qt/clist/get"
+        var resp = emGet("/api/qt/clist/get"
             + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:2"
-            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
-        var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(8))
-                .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
-            EmRateLimiter.INSTANCE.acquire();
-        var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200) return List.of();
+            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128",
+            "https://quote.eastmoney.com/");
+        if (resp.status() != 200) return List.of();
         return parseIndustryRanking(JsonUtils.parseObject(resp.body()));
     }
 
@@ -264,15 +285,11 @@ public final class SignalDataClient {
 
     /** Fetch today's top gainers with reason tags. A-stock only. */
     public List<HotStock> fetchHotStocks() throws IOException, InterruptedException {
-        String url = "https://push2.eastmoney.com/api/qt/clist/get"
+        var resp = emGet("/api/qt/clist/get"
             + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
-            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f18";
-        var req = HttpRequest.newBuilder().uri(URI.create(url))
-            .timeout(Duration.ofSeconds(8))
-                .header("User-Agent", DataUtils.UA).header("Referer", "https://quote.eastmoney.com/").GET().build();
-            EmRateLimiter.INSTANCE.acquire();
-        var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200) return List.of();
+            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f18",
+            "https://quote.eastmoney.com/");
+        if (resp.status() != 200) return List.of();
         return parseHotStocks(JsonUtils.parseObject(resp.body()));
     }
 
