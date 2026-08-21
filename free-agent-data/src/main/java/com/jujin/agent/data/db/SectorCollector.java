@@ -30,6 +30,12 @@ public final class SectorCollector {
 
     private static final Logger LOG = LoggerFactory.getLogger(SectorCollector.class);
 
+    /** 概念板块接口可用 host 轮换表 — push2 网络不通时回退 push2delay（同接口延迟行情）。 */
+    private static final String[] CONCEPT_HOSTS = {
+        "https://push2.eastmoney.com",
+        "https://push2delay.eastmoney.com",
+    };
+
     private final SectorCache cache;
     private final DataFeed dataFeed;
     private final SignalDataClient signalClient;
@@ -90,22 +96,33 @@ public final class SectorCollector {
     }
 
     private List<SectorEntry> fetchHotConcepts() throws IOException, InterruptedException {
-        String url = "https://push2.eastmoney.com/api/qt/clist/get"
-            + "?pn=1&pz=30&po=1&np=1&fltt=2&invt=2&fid=f3"
-            + "&fs=m:90+t:3&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
-        var req = java.net.http.HttpRequest.newBuilder()
-            .uri(java.net.URI.create(url))
-            .timeout(Duration.ofSeconds(10))
-            .header("User-Agent", DataUtils.UA)
-            .header("Referer", "https://quote.eastmoney.com/")
-            .header("Accept", "application/json, text/plain, */*")
-            .GET().build();
-        // 与全项目一致的共享 HttpClient — 替代裸 HttpURLConnection（其 keep-alive/协议处理
-        // 与服务器握手异常，实测持续 "Unexpected end of file from server"）
-        var resp = httpRequester.send(req,
-            java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
-        if (resp.statusCode() != 200) return List.of();
-        return parseConceptList(JsonUtils.parseObject(resp.body()));
+        // push2.eastmoney.com 有时整段网络不通（连接建立后 TLS 中断/无字节），
+        // push2delay 为同接口延迟行情 — 按序轮换兜底。
+        IOException last = null;
+        for (String host : CONCEPT_HOSTS) {
+            try {
+                String url = host + "/api/qt/clist/get"
+                    + "?pn=1&pz=30&po=1&np=1&fltt=2&invt=2&fid=f3"
+                    + "&fs=m:90+t:3&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
+                var req = java.net.http.HttpRequest.newBuilder()
+                    .uri(java.net.URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("User-Agent", DataUtils.UA)
+                    .header("Referer", "https://quote.eastmoney.com/")
+                    .header("Accept", "application/json, text/plain, */*")
+                    .GET().build();
+                var resp = httpRequester.send(req,
+                    java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+                if (resp.statusCode() == 200) {
+                    var list = parseConceptList(JsonUtils.parseObject(resp.body()));
+                    if (!list.isEmpty()) return list;
+                }
+            } catch (IOException e) {
+                last = e;
+                LOG.debug("SectorCollector: concept host {} failed: {}", host, e.getMessage());
+            }
+        }
+        throw last != null ? last : new IOException("no concept host responded");
     }
 
     private List<SectorEntry> parseConceptList(JsonObject root) {
