@@ -31,7 +31,6 @@ import com.jujin.agent.data.client.HkQuoteClient;
 import com.jujin.agent.data.client.MootdxClient;
 import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.client.SignalDataClient;
-import com.jujin.agent.data.client.SinaFinancialClient;
 import com.jujin.agent.data.client.TencentKLineClient;
 import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.client.TickFlowClient;
@@ -51,7 +50,6 @@ import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.NewsCache;
 import com.jujin.agent.data.db.SectorCache;
 import com.jujin.agent.data.db.SectorCollector;
-import com.jujin.agent.data.fin.SinaFundamentalsAdapter;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
@@ -154,9 +152,7 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorRSService.class).to(SectorRSService.class);
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
-        b.bind(SinaFinancialClient.class).to(SinaFinancialClient.class);
         b.bind(HiThinkClient.class).to(HiThinkClient.class);
-        b.bind(SinaFundamentalsAdapter.class).to(SinaFundamentalsAdapter.class);
         b.bind(WebhookClient.class).to(WebhookClient.class);
 
         // ── Adapters — contribute order = fallback priority ──
@@ -284,14 +280,6 @@ public final class DataModule implements ModuleEx {
                 });
             }
         }).after("app.events");
-
-        // Sina enrichment — fills missing ROE/margins after warmup
-        b.contribute(RuntimeHook.class).add("data.sina-enrich", new RuntimeHook() {
-            @Override public void start(Container c) {
-                Thread.ofVirtual().name("sina-enrich").start(() ->
-                    c.get(SinaFundamentalsAdapter.class).patchIfNeeded("000001")); // 验证连接
-            }
-        }).after("data.warmup");
 
         // Scheduled collect + alerts
         b.contribute(RuntimeHook.class).add("data.scheduler", new RuntimeHook() {

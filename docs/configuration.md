@@ -29,7 +29,6 @@ mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `LLM_BASE_URL` | LLM 网关地址 | `https://api.deepseek.com/v1` | 可选 |
 | `LLM_FAST_MODEL` | 分析师用快模型 | `deepseek-v4-flash` | 可选 |
 | `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
-| `LLM_BACKUP_URL` | 故障转移网关 | 空 | 可选 |
 
 ### 2. 诊断行为(全可选,有默认)
 
@@ -58,11 +57,9 @@ mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 | `freeway.http.server.port` | 监听端口 | `8080` |
 | `freeway.http.server.host` | 监听地址 | `127.0.0.1` |
 
-> 兼容旧前缀 `freeway.web.server.port`。
+### 4.1 数据层 HTTP 传输(统一门面,可选)
 
-### 4.1 数据层 HTTP 传输(HttpGateway,可选)
-
-数据抓取客户端共享一个单例 `HttpGateway`(`DefaultHttpGateway`),连接超时与重试统一配置:
+数据抓取客户端共享单例 `AgentHttpClient`(`com.jujin.agent.data.http`),连接超时与重试统一配置:
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
@@ -122,7 +119,7 @@ com.jujin.agent.backtest.level = FINE
 
 - **裸环境变量 / `-D` 系统属性** 对上表所有 `UPPER_SNAKE` 键直接生效
   (如 `export LLM_API_KEY=sk-xxx` 或 `-DLLM_API_KEY=sk-xxx`)。
-- **API key 类**(`LLM_API_KEY` / `INFOWAY_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
+- **API key 类**(`LLM_API_KEY` / `HITHINK_FINANCE_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
   且 `LLM_API_KEY` 缺省时自动回退到 `DEEPSEEK_API_KEY`。
   完整级联:`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`。
 - **`config.json`** 支持嵌套对象:会被递归扁平化并生成 `UPPER_SNAKE` 别名
