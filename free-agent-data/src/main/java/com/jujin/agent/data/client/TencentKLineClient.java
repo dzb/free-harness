@@ -59,13 +59,26 @@ public final class TencentKLineClient {
                              BigDecimal low, BigDecimal close, long volume) implements KLineBar {}
 
     /**
-     * 拉取前复权日线，从 {@code from}（含）到 {@code to}（含）。
+     * 拉取前复权日线（qfq），从 {@code from}（含）到 {@code to}（含）。
      * 分段翻页：第一段取最近 {@value #PAGE_SIZE} 根，随后按区间向前翻，
      * 直到覆盖 {@code from} 或取完。返回升序。
      *
      * @return 升序 K 线；接口异常/无数据返回空列表（不抛）
      */
     public List<KLineBar> fetchQfq(String code, LocalDate from, LocalDate to) {
+        return fetchPaged(code, from, to, true);
+    }
+
+    /**
+     * 拉取原始日线（raw，不复权）— V2 raw+复权因子方案的数据源
+     * （见 {@code docs/data-layer-v2.md} §4）。同 fqkline 接口，
+     * param 不带 {@code qfq} 后缀，响应键为 {@code day}。
+     */
+    public List<KLineBar> fetchDay(String code, LocalDate from, LocalDate to) {
+        return fetchPaged(code, from, to, false);
+    }
+
+    private List<KLineBar> fetchPaged(String code, LocalDate from, LocalDate to, boolean qfq) {
         var result = new ArrayList<KLineBar>();
         LocalDate cursorEnd = to;
         LocalDate prevFirst = null;
@@ -73,10 +86,11 @@ public final class TencentKLineClient {
             List<TencentBar> bars;
             try {
                 bars = page == 0
-                    ? fetchPage(code, null, cursorEnd)
-                    : fetchPage(code, from, cursorEnd);
+                    ? fetchPage(code, null, cursorEnd, qfq)
+                    : fetchPage(code, from, cursorEnd, qfq);
             } catch (Exception e) {
-                LOG.warn("Tencent qfq fetch failed for {} (page {}): {}", code, page, e.getMessage());
+                LOG.warn("Tencent {} fetch failed for {} (page {}): {}",
+                    qfq ? "qfq" : "day", code, page, e.getMessage());
                 break;
             }
             if (bars.isEmpty()) break;
@@ -91,18 +105,19 @@ public final class TencentKLineClient {
     }
 
     /**
-     * 拉取一段 qfq 日线。{@code end} 为 null 时取最近 {@value #PAGE_SIZE} 根；
+     * 拉取一段日线（qfq 或 raw）。{@code end} 为 null 时取最近 {@value #PAGE_SIZE} 根；
      * 否则取 ({@code start}, {@code end}] 区间内最新 {@value #PAGE_SIZE} 根。
      * 失败（网络/风控 501/解析失败）重试 3 次，退避 2s/4s。
      */
-    private List<TencentBar> fetchPage(String code, LocalDate start, LocalDate end)
+    private List<TencentBar> fetchPage(String code, LocalDate start, LocalDate end, boolean qfq)
             throws IOException, InterruptedException {
         for (int attempt = 0; attempt < 3; attempt++) {
             if (attempt > 0) Thread.sleep(2000L * attempt); // 退避 2s/4s
             TencentRateLimiter.INSTANCE.acquire();
+            String suffix = qfq ? ",qfq" : ","; // raw 模式需尾逗号（腾讯 bad params 校验）
             String param = start == null
-                ? marketPrefix(code) + code + ",day,,," + PAGE_SIZE + ",qfq"
-                : marketPrefix(code) + code + ",day," + start + "," + end + "," + PAGE_SIZE + ",qfq";
+                ? marketPrefix(code) + code + ",day,,," + PAGE_SIZE + suffix
+                : marketPrefix(code) + code + ",day," + start + "," + end + "," + PAGE_SIZE + suffix;
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(FQKLINE_URL + "?param=" + param))
                 .timeout(Duration.ofSeconds(10))
@@ -110,11 +125,12 @@ public final class TencentKLineClient {
                 .header("Referer", "https://gu.qq.com/")
                 .GET().build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
             if (resp.statusCode() != 200) {
                 TencentRateLimiter.INSTANCE.noteBlock(); // 风控/限流 → 触发逐级退避，再重试
                 continue;
             }
-            var bars = parsePage(resp.body(), code);
+            var bars = parsePage(resp.body(), code, qfq ? "qfqday" : "day");
             if (bars == null) continue; // 解析失败（疑似验证页）→ 重试
             TencentRateLimiter.INSTANCE.noteSuccess(); // 正常响应（含"真无数据"的空列表）
             return bars;
@@ -128,19 +144,19 @@ public final class TencentKLineClient {
     }
 
     /** 解析响应；响应非正常 JSON（风控页等）返回 null 表示应重试。 */
-    private static List<TencentBar> parsePage(String body, String code) {
+    private static List<TencentBar> parsePage(String body, String code, String key) {
         JsonObject root = JsonUtils.parseObject(body);
         if (root == null) return null;
         JsonObject data = root.getObject("data");
         if (data == null) return null;
         JsonObject stock = data.getObject(marketPrefix(code) + code);
         if (stock == null) return List.of();
-        var arr = stock.getArray("qfqday");
+        var arr = stock.getArray(key);
         if (arr == null || arr.size() == 0) return List.of();
 
         var bars = new ArrayList<TencentBar>(arr.size());
         for (int i = 0; i < arr.size(); i++) {
-            // qfqday 每行是嵌套数组: [date, open, close, high, low, volume]
+            // 每行是嵌套数组: [date, open, close, high, low, volume]
             var row = arr.getArray(i);
             if (row == null || row.size() < 6) continue;
             try {

@@ -1,0 +1,74 @@
+package com.jujin.agent.data.db;
+
+import com.jujin.agent.data.Market;
+import com.jujin.agent.data.client.TencentKLineClient;
+import com.jujin.freeway.ioc.annotation.Inject;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+/**
+ * 复权因子同步服务 — 标准前复权/原始价比值生成每日因子 → adjustment_factors 表。
+ *
+ * <p>V2 raw+复权因子方案的关键环节（见 {@code docs/data-layer-v2.md} §4.2）：
+ * 日线存原始价，本服务在口径切换时用 {@code factor(t) = qfq(t)/raw(t)} 生成
+ * 每日因子（与腾讯 qfqday / 同花顺官方 forward 实测一致，均标准算法），
+ * 之后读取侧本地计算复权价，不再依赖任何源的复权行为。
+ *
+ * <p>后续（V2-E）hithink 全市场复权因子 dump（含配股）可直接灌入同一张表
+ * 替换因子源 — 因子与行情源彻底解耦。
+ *
+ * <p>调用时机：数据采集/回填写库后调用 {@link #syncFromRatioIfMissing}（幂等，
+ * 已有因子则跳过）。失败只告警不阻塞写库（因子缺失时读取侧降级返回 raw）。
+ */
+public final class AdjustmentFactorSyncService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AdjustmentFactorSyncService.class);
+
+    private final TencentKLineClient tencent;
+    private final AdjustmentFactorStore factorStore;
+    /** 防抖：同一股票 24h 内只同步一次（避免采集高频触发）。 */
+    private final ConcurrentHashMap<String, Long> lastSyncedAt = new ConcurrentHashMap<>();
+    private static final long SYNC_MIN_INTERVAL_MS = 24 * 3600_000L;
+
+    @Inject
+    public AdjustmentFactorSyncService(TencentKLineClient tencent, AdjustmentFactorStore factorStore) {
+        this.tencent = tencent;
+        this.factorStore = factorStore;
+    }
+
+    /** 直接写入因子（口径切换时用存量 qfq 生成，零额外请求）。 */
+    public int upsertFactors(String code, Market market, List<AdjustmentFactorStore.Factor> factors) {
+        return factorStore.upsertFactors(code, market, factors);
+    }
+
+    /**
+     * 按需同步单股每日因子 — 因子已存在或 24h 内同步过则跳过。
+     *
+     * @return 本次写入的因子行数（0 = 跳过/失败）
+     */
+    public int syncFromRatioIfMissing(String code) {
+        if (factorStore.hasFactors(code, Market.CN)) return 0;
+        Long last = lastSyncedAt.get(code);
+        if (last != null && System.currentTimeMillis() - last < SYNC_MIN_INTERVAL_MS) return 0;
+        lastSyncedAt.put(code, System.currentTimeMillis());
+        try {
+            if (TencentKLineClient.isBlocked()) return 0;
+            var qfq = tencent.fetchQfq(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+            var raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+            if (qfq.isEmpty() || raw.isEmpty()) return 0;
+            List<AdjustmentFactorStore.Factor> factors =
+                AdjustmentFactorStore.factorsFromRatio(qfq, raw);
+            if (factors.isEmpty()) return 0;
+            int n = factorStore.upsertFactors(code, Market.CN, factors);
+            LOG.info("Factor sync {}: {} daily factors (qfq/raw ratio)", code, n);
+            return n;
+        } catch (Exception e) {
+            LOG.warn("Factor sync failed for {}: {}", code, e.getMessage());
+            return 0;
+        }
+    }
+}

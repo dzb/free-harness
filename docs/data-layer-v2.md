@@ -105,12 +105,20 @@ CREATE TABLE IF NOT EXISTS adjustment_factors (
 
 存量 QFQ 数据保留（腾讯 qfq 历史），新写入一律 raw + 因子；`hasAdjust` + 混口径告警机制继续兜底双轨。
 
-### 4.2 因子来源（主：hithink 官方事件流）
+### 4.2 因子来源（实测修正：每日因子比值法）
 
-- 主：`HiThinkClient.corporateActions(code)`（`/api/a-share/corporate-actions/adjustment-factors`，逐股事件流）
-  → `AdjustmentFactorSyncService` 每日/按需同步写 `adjustment_factors` 表
-- 全量：`adjustment-factors` Parquet dump（Phase 2，一次全市场）
-- 兜底：腾讯 qfq/raw 比值推导（任意两锚点 qfq 间为常数标量比，因子 = qfq(t)/raw(t) 分段台阶）
+> **实测发现（2026-08-22）**：hithink `corporate-actions` 事件流**不完整**
+> （600183 于 2025-09-25 实际除权跳空 1.01 元/股 ≈ 每股 1.0 分红，事件流只返回
+> 0.4；契约明确不返回配股）→ 事件流不可作为唯一因子源。
+> 同花顺官方 forward 与腾讯 qfqday 逐日对比**完全一致**（18.16/18.00 等），
+> 确认两者均为标准算法。
+
+- **主源：每日因子比值法** — `factor(t) = qfq(t)/raw(t)`（切换时用存量 qfq 与
+  新拉 raw 生成，零额外请求），分段台阶自动涵盖分红/送转/配股全部事件，
+  与腾讯 qfq / 同花顺官方 forward 实测 100% 一致（640/640 日，价差 0）。
+- 全量：hithink `adjustment-factors` Parquet dump（含配股，Phase 2/V2-E）
+  可直接灌入同一张每日因子表，因子源与行情源解耦。
+- `corporateActions()` 保留为观测/校准工具，不作为写入源。
 
 ### 4.3 复权计算（读取侧）
 
