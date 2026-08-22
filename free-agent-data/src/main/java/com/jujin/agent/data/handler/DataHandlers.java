@@ -589,7 +589,7 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = pathVar(ctx, "code");
             if ("POST".equalsIgnoreCase(ctx.method())) {
-                String mode = queryParam(ctx, "mode").orElse("");
+                String mode = queryParam(ctx, "mode");
                 if ("ratio".equalsIgnoreCase(mode)) {
                     // 强制比值法重算（无视事件表）— 恢复完整因子的重算入口
                     int factors = factorSync.forceSyncFromRatio(code);
