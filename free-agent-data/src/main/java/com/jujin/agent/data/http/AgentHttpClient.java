@@ -26,7 +26,7 @@ import java.time.Duration;
  *   <li><b>编码</b>：per-request 指定（腾讯/新浪 GBK、其余 UTF-8），见 {@link RequestOptions#charset}。</li>
  *   <li><b>超时</b>：连接超时按 {@code http.connectTimeoutSec} 配置；读超时挂
  *       {@link HttpRequest#timeout()}（调用方按源设置）。</li>
- *   <li><b>限流</b>：不内置 — 各源限流器（腾讯/东财/Mootdx/HiThink）语义差异大，由客户端在发送前调用。</li>
+ *   <li><b>限流</b>：不内置 — 各源限流器（腾讯/东财/HiThink）语义差异大，由客户端在发送前调用。</li>
  * </ul>
  */
 public final class AgentHttpClient {

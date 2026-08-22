@@ -2,7 +2,6 @@ package com.jujin.agent.data;
 
 import com.jujin.agent.data.client.EmRateLimiter;
 import com.jujin.agent.data.client.HiThinkRateLimiter;
-import com.jujin.agent.data.client.MootdxRateLimiter;
 import com.jujin.agent.data.client.TencentRateLimiter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Value;
@@ -25,8 +24,6 @@ public final class RateLimitApplier implements RuntimeHook {
 
     private final long emMinIntervalMs;
     private final long emMaxJitterMs;
-    private final long mootdxMinIntervalMs;
-    private final long mootdxMaxJitterMs;
     private final long tencentMinIntervalMs;
     private final long tencentMaxJitterMs;
     private final long hithinkMinIntervalMs;
@@ -36,16 +33,12 @@ public final class RateLimitApplier implements RuntimeHook {
     public RateLimitApplier(
             @Value("${ratelimit.emMinIntervalMs:1000}") long emMinIntervalMs,
             @Value("${ratelimit.emMaxJitterMs:200}") long emMaxJitterMs,
-            @Value("${ratelimit.mootdxMinIntervalMs:500}") long mootdxMinIntervalMs,
-            @Value("${ratelimit.mootdxMaxJitterMs:200}") long mootdxMaxJitterMs,
             @Value("${ratelimit.tencentMinIntervalMs:500}") long tencentMinIntervalMs,
             @Value("${ratelimit.tencentMaxJitterMs:100}") long tencentMaxJitterMs,
             @Value("${ratelimit.hithinkMinIntervalMs:2000}") long hithinkMinIntervalMs,
             @Value("${ratelimit.hithinkMaxJitterMs:300}") long hithinkMaxJitterMs) {
         this.emMinIntervalMs = emMinIntervalMs;
         this.emMaxJitterMs = emMaxJitterMs;
-        this.mootdxMinIntervalMs = mootdxMinIntervalMs;
-        this.mootdxMaxJitterMs = mootdxMaxJitterMs;
         this.tencentMinIntervalMs = tencentMinIntervalMs;
         this.tencentMaxJitterMs = tencentMaxJitterMs;
         this.hithinkMinIntervalMs = hithinkMinIntervalMs;
@@ -55,11 +48,10 @@ public final class RateLimitApplier implements RuntimeHook {
     @Override
     public void start(Container container) {
         EmRateLimiter.INSTANCE.configure(emMinIntervalMs, emMaxJitterMs);
-        MootdxRateLimiter.INSTANCE.configure(mootdxMinIntervalMs, mootdxMaxJitterMs);
         TencentRateLimiter.INSTANCE.configure(tencentMinIntervalMs, tencentMaxJitterMs);
         HiThinkRateLimiter.INSTANCE.configure(hithinkMinIntervalMs, hithinkMaxJitterMs);
-        LOG.info("Rate limits applied: em={}ms+jitter{}, mootdx={}ms+jitter{}, tencent={}ms+jitter{}, hithink={}ms+jitter{}",
-            emMinIntervalMs, emMaxJitterMs, mootdxMinIntervalMs, mootdxMaxJitterMs,
+        LOG.info("Rate limits applied: em={}ms+jitter{}, tencent={}ms+jitter{}, hithink={}ms+jitter{}",
+            emMinIntervalMs, emMaxJitterMs,
             tencentMinIntervalMs, tencentMaxJitterMs, hithinkMinIntervalMs, hithinkMaxJitterMs);
     }
 }

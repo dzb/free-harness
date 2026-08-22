@@ -121,10 +121,10 @@ DataFeed features:
 
 Key types: `DataCategory` (7), `DataTopic` (11), `DataItem` (credibility 1-10).
 
-**19 adapters** (fallback priority, registered in `DataModule`):
-`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → (`TickFlowKLineAdapter` commented out — needs API key) → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `BaiduKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `ConceptBlocksAdapter` (东财概念板块, 替代已废 Fuyao) → `SignalDataAdapter` → `HiThinkSignalAdapter` (同花顺官方龙虎榜+异动, cred 8) → `CninfoAnnouncementAdapter`
+**20 adapters** (fallback priority, registered in `DataModule`):
+`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → (`TickFlowKLineAdapter` commented out — needs API key) → `SinaKLineAdapter` → `YahooKLineAdapter` → `BaiduKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `ConceptBlocksAdapter` (东财概念板块, 替代已废 Fuyao) → `SignalDataAdapter` → `HiThinkSignalAdapter` (同花顺官方龙虎榜+异动, cred 8) → `HiThinkQuoteAdapter` (CN 行情替补) → `HiThinkKLineAdapter` (CN 日线读取替补) → `CninfoAnnouncementAdapter`
 
-Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`FuyaoClient` (source 403/404), `Infoway*` (replaced by EastMoney), `SinaFinancialClient`/`fin.SinaFundamentalsAdapter` (未接线死代码 — 仅启动自检 000001，从未进入真实数据路径).
+Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`FuyaoClient` (source 403/404), `Infoway*` (replaced by EastMoney), `SinaFinancialClient`/`fin.SinaFundamentalsAdapter` (未接线死代码), `MootdxClient`/`MootdxKLineAdapter` (TDX public servers 半废空返回).
 
 **Direct clients:** `TencentQuoteClient`, `TencentKLineClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `HiThinkClient` (同花顺官方, 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`), `CninfoClient`, `TickFlowClient`, `MootdxClient` (TCP).
 

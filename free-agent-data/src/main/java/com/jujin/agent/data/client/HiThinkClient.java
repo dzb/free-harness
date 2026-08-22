@@ -216,6 +216,70 @@ public final class HiThinkClient {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 行情快照 / 历史 K 线（CN 替补源）
+    // ═══════════════════════════════════════════════════════════════
+
+    public record PriceSnapshot(String thscode, String ticker, Double lastPrice,
+                                Double changePct, Double openPrice, Double highPrice,
+                                Double lowPrice, Double prevPrice, Double volume,
+                                Double turnover) {}
+
+    /** 单只/多只 A 股最新行情快照（CN QUOTE 替补源）。 */
+    public List<PriceSnapshot> pricesSnapshot(List<String> codes)
+            throws IOException, InterruptedException {
+        if (codes == null || codes.isEmpty()) return List.of();
+        String joined = String.join(",", codes.stream().map(HiThinkClient::thsCode).toList());
+        JsonObject root = getJson("/api/a-share/prices/snapshot?thscodes=" + joined);
+        JsonObject data = root != null ? root.getObject("data") : null;
+        JsonArray items = data != null ? data.getArray("item") : null;
+        if (items == null) return List.of();
+        List<PriceSnapshot> out = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            JsonObject it = items.getObject(i);
+            if (it == null) continue;
+            out.add(new PriceSnapshot(it.getString("thscode"), it.getString("ticker"),
+                it.getDouble("last_price"), it.getDouble("price_change_ratio_pct"),
+                it.getDouble("open_price"), it.getDouble("high_price"),
+                it.getDouble("low_price"), it.getDouble("prev_price"),
+                it.getDouble("volume"), it.getDouble("turnover")));
+        }
+        return out;
+    }
+
+    public record HistoricalBar(LocalDate date, Double open, Double high, Double low,
+                                Double close, Double volume, Double turnover) {}
+
+    /**
+     * 单只 A 股历史日 K（官方前复权/后复权/不复权，窗口 ≤10 年）。
+     * V2 CN KLINE 读取替补源 — 腾讯封禁/本地库缺数据时兜底。
+     */
+    public List<HistoricalBar> historical(String code, LocalDate from, LocalDate to,
+                                          String adjust) throws IOException, InterruptedException {
+        long startMs = from.atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();
+        long endMs = to.atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();
+        String adj = adjust == null || adjust.isBlank() ? "forward" : adjust;
+        JsonObject root = getJson("/api/a-share/prices/historical?thscode=" + thsCode(code)
+            + "&interval=1d&start=" + startMs + "&end=" + endMs + "&adjust=" + adj);
+        JsonObject data = root != null ? root.getObject("data") : null;
+        JsonArray items = data != null ? data.getArray("item") : null;
+        if (items == null) return List.of();
+        ZoneId sh = ZoneId.of("Asia/Shanghai");
+        List<HistoricalBar> out = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            JsonObject it = items.getObject(i);
+            if (it == null) continue;
+            Long ms = it.getLong("date_ms");
+            if (ms == null) continue;
+            out.add(new HistoricalBar(
+                Instant.ofEpochMilli(ms).atZone(sh).toLocalDate(),
+                it.getDouble("open_price"), it.getDouble("high_price"),
+                it.getDouble("low_price"), it.getDouble("close_price"),
+                it.getDouble("volume"), it.getDouble("turnover")));
+        }
+        return out;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 涨停 / 跌停 / 炸板池
     // ═══════════════════════════════════════════════════════════════
 

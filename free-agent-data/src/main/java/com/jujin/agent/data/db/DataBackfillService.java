@@ -3,7 +3,6 @@ package com.jujin.agent.data.db;
 import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.client.CninfoClient;
 import com.jujin.agent.data.client.FundamentalsClient;
-import com.jujin.agent.data.client.MootdxClient;
 import com.jujin.agent.data.client.TencentKLineClient;
 import com.jujin.agent.data.client.TencentRateLimiter;
 import com.jujin.agent.data.client.TickFlowClient;
@@ -70,7 +69,6 @@ public final class DataBackfillService {
     private final StockInfoEnricher stockInfoEnricher;
     private final KlineStore klineStore;
     private final TickFlowClient tickFlow;
-    private final MootdxClient mootdxClient;
     private final BaiduKLineClient baiduKLineClient;
     private final TencentKLineClient tencentKLineClient;
     private final DataFeed dataFeed;
@@ -96,7 +94,6 @@ public final class DataBackfillService {
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,
             TickFlowClient tickFlow,
-            MootdxClient mootdxClient,
             BaiduKLineClient baiduKLineClient,
             TencentKLineClient tencentKLineClient,
             DataFeed dataFeed,
@@ -112,7 +109,6 @@ public final class DataBackfillService {
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
         this.tickFlow = tickFlow;
-        this.mootdxClient = mootdxClient;
         this.baiduKLineClient = baiduKLineClient;
         this.tencentKLineClient = tencentKLineClient;
         this.dataFeed = dataFeed;
@@ -384,21 +380,6 @@ public final class DataBackfillService {
         } else {
             if (!hadInvalidBars && latest.isPresent()
                     && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
-        }
-
-        // Mootdx 深度补充 — 分页拉取直到覆盖 sinceDate（2022 起）。优先执行：
-        // Sina 仅 500 根（2024 中起），达不到 sinceDate 深度要求。
-        // raw(NONE) 路径对已有 QFQ 基准的代码跳过，避免混口径拼接。
-        if (sinceDate != null && !hasQfqBasis(code)) {
-            try {
-                var history = mootdxClient.klineSince(code, MootdxClient.Period.DAILY, sinceDate);
-                if (!history.isEmpty()) {
-                    klineStore.upsert(history, code, Market.CN, KlineStore.Period.DAILY);
-                    return;
-                }
-            } catch (Exception e) {
-                LOG.debug("Mootdx deep backfill failed for {}: {}", code, e.getMessage());
-            }
         }
 
         // Sina K 线优先 — 历史深（500根→2年+）；raw 口径，QFQ 基准代码跳过
