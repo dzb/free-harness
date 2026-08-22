@@ -184,4 +184,32 @@ class AdjustmentFactorStoreTest {
         factorStore.upsertFactors(code, CN, factors);
         assertEquals(10, factorStore.count(code, CN));
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 表结构迁移（V2-B 早期事件流表 → 每日因子表）
+    // ═══════════════════════════════════════════════════════════════
+
+    @Test
+    void migrateLegacyEventTable_rebuildsDailyFactorSchema() {
+        String code = "600004";
+        // 模拟 V2-B 早期版本的事件流表结构
+        db.execute("DROP TABLE IF EXISTS adjustment_factors");
+        db.execute("CREATE TABLE adjustment_factors ("
+            + " market CHAR(2), code CHAR(6), ex_date DATE,"
+            + " dividend_per_share DECIMAL(12,4), per_share_bonus DECIMAL(12,4),"
+            + " PRIMARY KEY (market, code, ex_date))");
+        db.execute("INSERT INTO adjustment_factors VALUES ('CN','600004','2026-01-06',0.5,0.1)");
+
+        // 新实例构造 → 检测旧结构 → DROP 重建
+        var rebuilt = new AdjustmentFactorStore(db);
+        assertEquals(0, rebuilt.count(code, CN)); // 旧数据已清
+        // 新结构可正常写入
+        var factors = AdjustmentFactorStore.factorsFromRatio(qfqBars(), rawBars());
+        int n = rebuilt.upsertFactors(code, CN, factors);
+        assertEquals(10, n);
+        assertEquals(10, rebuilt.count(code, CN));
+        // 幂等：再次构造不重复 DROP（新结构保留数据）
+        var again = new AdjustmentFactorStore(db);
+        assertEquals(10, again.count(code, CN));
+    }
 }

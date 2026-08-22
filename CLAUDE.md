@@ -77,9 +77,9 @@ free-agent-data/src/main/java/com/jujin/agent/data/
 │                  + 编排 (DataModule, DataFeed, RateLimitApplier) + WebhookClient
 ├── model/        DataTopic/DataItem/DataCategory
 ├── spi/          SourceAdapter/DataSpec
-├── client/       16 个数据源客户端 + 5 限流器 (Tencent/Sina/Baidu/EastMoney/Mootdx/TickFlow/HiThink…)
+├── client/       15 个数据源客户端 + 4 限流器 (Tencent/Sina/Baidu/EastMoney/TickFlow/HiThink…)
 ├── http/         统一 HTTP 门面 (AgentHttpClient + RequestOptions)
-├── adapter/      19 个 SourceAdapter (fallback 优先级注册)
+├── adapter/      20 个 SourceAdapter (fallback 优先级注册)
 ├── service/      业务服务 (DataService, StockInfoIndex, QuoteService, SectorRSService…)
 ├── db/           采集/回填/派生 (DataCollector, DataBackfillService, PeriodKlineDeriver) + KlineStore/JSONL 缓存
 ├── indicator/    技术指标工具 (TechnicalSummary, VolumeProfileEngine, CounterStrikeDetector…)
@@ -109,7 +109,7 @@ free-agent-app/src/main/java/com/jujin/agent/
 
 ### Data Layer
 
-**Unified HTTP facade:** all clients go through the concrete `com.jujin.agent.data.http.AgentHttpClient` (single shared `HttpClient`, retry only on IOException, charset per-request via `RequestOptions`, read-timeout on `HttpRequest`, rate-limiters invoked by clients). `MootdxClient` (native TCP) and `WebhookClient` (POST notify) are the only non-facade transports.
+**Unified HTTP facade:** all clients go through the concrete `com.jujin.agent.data.http.AgentHttpClient` (single shared `HttpClient`, retry only on IOException, charset per-request via `RequestOptions`, read-timeout on `HttpRequest`, rate-limiters invoked by clients). `WebhookClient` (POST notify) is the only non-facade transport.
 
 **Two fetch patterns:** (a) direct clients; (b) `SourceAdapter` SPI → `DataFeed` → `TopicNormalizer` dedup by credibility.
 
@@ -126,9 +126,9 @@ Key types: `DataCategory` (7), `DataTopic` (11), `DataItem` (credibility 1-10).
 
 Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`FuyaoClient` (source 403/404), `Infoway*` (replaced by EastMoney), `SinaFinancialClient`/`fin.SinaFundamentalsAdapter` (未接线死代码), `MootdxClient`/`MootdxKLineAdapter` (TDX public servers 半废空返回).
 
-**Direct clients:** `TencentQuoteClient`, `TencentKLineClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `HiThinkClient` (同花顺官方, 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`), `CninfoClient`, `TickFlowClient`, `MootdxClient` (TCP).
+**Direct clients:** `TencentQuoteClient`, `TencentKLineClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `HiThinkClient` (同花顺官方, 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`), `CninfoClient`, `TickFlowClient`.
 
-**Rate limiting (per-source, `ratelimit.*` configurable):** Tencent 500ms + jitter + circuit breaker (302/501 → 30s/120s/600s staged cooldown, `isBlocked()` lets callers skip), Baidu 500ms, Mootdx 500ms, EastMoney 1s, HiThink 2s (官方配额对突发敏感). TencentQuoteClient also honors the Tencent breaker. `HiThinkCalendarSync` 启动时同步官方交易日历到 `TradingCalendar` CN 覆盖层。
+**Rate limiting (per-source, `ratelimit.*` configurable):** Tencent 500ms + jitter + circuit breaker (302/501 → 30s/120s/600s staged cooldown, `isBlocked()` lets callers skip), Baidu 500ms, EastMoney 1s, HiThink 2s (官方配额对突发敏感). TencentQuoteClient also honors the Tencent breaker. `HiThinkCalendarSync` 启动时同步官方交易日历到 `TradingCalendar` CN 覆盖层。
 
 **Persistence:**
 - **KLineStore**: H2 database (`~/.free-agent/store/h2/fundamentals.mv.db`), tables `kline_daily/weekly/monthly`, PK `(market, code, trade_date)`, `adjust` column (NONE/QFQ). CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`/`DataBackfillService`），熔断时对无 QFQ 基准代码回退 Baidu raw；周/月线 100% 由日线派生（含 US/HK）。**Query 携带 adjust 列，混口径会告警**；MERGE 幂等；`(market, trade_date)` 复合索引。
