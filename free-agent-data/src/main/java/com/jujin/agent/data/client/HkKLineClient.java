@@ -1,7 +1,7 @@
 package com.jujin.agent.data.client;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.TickerNormalizer;
@@ -33,14 +33,14 @@ public final class HkKLineClient {
     private static final String URL = "https://query2.finance.yahoo.com/v8/finance/chart/";
     private static final ZoneId HK_ZONE = ZoneId.of("Asia/Hong_Kong");
 
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
 
     public HkKLineClient() {
         this(com.jujin.agent.data.http.AgentHttpClient.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public HkKLineClient(com.jujin.agent.data.http.HttpRequester http) {
+    public HkKLineClient(com.jujin.agent.data.http.AgentHttpClient http) {
         this.http = http;
     }
 

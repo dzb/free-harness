@@ -1,7 +1,7 @@
 package com.jujin.agent.data.client;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.commons.json.JsonArray;
@@ -41,14 +41,14 @@ public final class FundamentalsClient {
     /** 历史保留起点: 2020-01-01 之前的最近报告期。早于此的期丢弃, 不超拉。 */
     private static final LocalDate COVER_SINCE = LocalDate.of(2019, 12, 31);
 
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
 
     public FundamentalsClient() {
         this(com.jujin.agent.data.http.AgentHttpClient.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public FundamentalsClient(com.jujin.agent.data.http.HttpRequester http) {
+    public FundamentalsClient(com.jujin.agent.data.http.AgentHttpClient http) {
         this.http = http;
     }
 

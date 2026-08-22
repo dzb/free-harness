@@ -3,7 +3,7 @@ package com.jujin.agent.data.service;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.db.SectorCache.SectorEntry;
 import com.jujin.agent.data.db.SectorCache;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import java.math.BigDecimal;
@@ -36,12 +36,12 @@ public final class SectorDerivedService {
     private final StockInfoEnricher enricher;
     private final WatchlistStore watchlistStore;
     private final SectorCache sectorCache;
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
     private final StockInfoIndex stockInfoIndex;
     private final KlineStore klineStore;
 
     public SectorDerivedService(StockInfoEnricher enricher, WatchlistStore watchlistStore,
-                                SectorCache sectorCache, com.jujin.agent.data.http.HttpRequester http,
+                                SectorCache sectorCache, com.jujin.agent.data.http.AgentHttpClient http,
                                 StockInfoIndex stockInfoIndex, KlineStore klineStore) {
         this.enricher = enricher;
         this.watchlistStore = watchlistStore;

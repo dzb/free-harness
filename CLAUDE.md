@@ -80,7 +80,7 @@ free-agent-data/src/main/java/com/jujin/agent/data/
 ├── model/        DataTopic/DataItem/DataCategory
 ├── spi/          SourceAdapter/DataSpec
 ├── client/       19 个数据源客户端 + 限流器 (Tencent/Sina/Baidu/EastMoney/Mootdx/TickFlow…)
-├── http/         统一 HTTP 门面 (HttpRequester/AgentHttpClient)
+├── http/         统一 HTTP 门面 (AgentHttpClient + RequestOptions)
 ├── adapter/      19 个 SourceAdapter (fallback 优先级注册)
 ├── service/      业务服务 (DataService, StockInfoIndex, QuoteService, SectorRSService…)
 ├── db/           采集/回填/派生 (DataCollector, DataBackfillService, PeriodKlineDeriver) + KlineStore/JSONL 缓存
@@ -112,7 +112,7 @@ free-agent-app/src/main/java/com/jujin/agent/
 
 ### Data Layer
 
-**Unified HTTP facade:** all clients go through `com.jujin.agent.data.http.HttpRequester` → `AgentHttpClient` (single shared `HttpClient`, retry only on IOException, charset per-request, read-timeout on `HttpRequest`, rate-limiters invoked by clients). `MootdxClient` (native TCP) and `WebhookClient` (POST notify) are the only non-facade transports.
+**Unified HTTP facade:** all clients go through the concrete `com.jujin.agent.data.http.AgentHttpClient` (single shared `HttpClient`, retry only on IOException, charset per-request via `RequestOptions`, read-timeout on `HttpRequest`, rate-limiters invoked by clients). `MootdxClient` (native TCP) and `WebhookClient` (POST notify) are the only non-facade transports.
 
 **Two fetch patterns:** (a) direct clients; (b) `SourceAdapter` SPI → `DataFeed` → `TopicNormalizer` dedup by credibility.
 
