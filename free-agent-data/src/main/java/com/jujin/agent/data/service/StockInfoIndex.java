@@ -3,7 +3,7 @@ package com.jujin.agent.data.service;
 import com.jujin.agent.data.Board;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.Exchange;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.agent.data.StockInfo;
@@ -62,9 +62,9 @@ public final class StockInfoIndex {
     private volatile boolean fetchAttempted;
 
     private final Path cacheFile;
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
 
-    public StockInfoIndex(@Inject("appDir") Path baseDir, com.jujin.agent.data.http.HttpRequester http) {
+    public StockInfoIndex(@Inject("appDir") Path baseDir, com.jujin.agent.data.http.AgentHttpClient http) {
         this.cacheFile = baseDir.resolve("market").resolve("stocks.jsonl");
         this.http = http;
     }

@@ -1,7 +1,7 @@
 package com.jujin.agent.data.client;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -37,7 +37,7 @@ public final class TickFlowClient {
     private static final String BASE = "https://api.tickflow.org/v1";
     private static final ZoneId CN_ZONE = ZoneId.of("Asia/Shanghai");
 
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
     private final String apiKey;
 
     @com.jujin.freeway.ioc.annotation.Inject
@@ -56,7 +56,7 @@ public final class TickFlowClient {
         this(apiKey, com.jujin.agent.data.http.AgentHttpClient.defaultInstance());
     }
 
-    public TickFlowClient(String apiKey, com.jujin.agent.data.http.HttpRequester http) {
+    public TickFlowClient(String apiKey, com.jujin.agent.data.http.AgentHttpClient http) {
         this.http = http;
         this.apiKey = apiKey != null && !apiKey.isBlank() ? apiKey : null;
     }

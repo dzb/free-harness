@@ -2,7 +2,7 @@ package com.jujin.agent.data.client;
 
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.GlobalQuote;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -32,7 +32,7 @@ public final class UsQuoteClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(UsQuoteClient.class);
 
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
     private final TencentQuoteClient tencent;
 
     public UsQuoteClient(TencentQuoteClient tencent) {
@@ -40,7 +40,7 @@ public final class UsQuoteClient {
     }
 
     @Inject
-    public UsQuoteClient(TencentQuoteClient tencent, com.jujin.agent.data.http.HttpRequester http) {
+    public UsQuoteClient(TencentQuoteClient tencent, com.jujin.agent.data.http.AgentHttpClient http) {
         this.tencent = tencent;
         this.http = http;
     }

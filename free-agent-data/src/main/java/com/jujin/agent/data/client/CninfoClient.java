@@ -1,7 +1,7 @@
 package com.jujin.agent.data.client;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -36,14 +36,14 @@ public final class CninfoClient {
     private static final Logger LOG = LoggerFactory.getLogger(CninfoClient.class);
     private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
 
     public CninfoClient() {
         this(com.jujin.agent.data.http.AgentHttpClient.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public CninfoClient(com.jujin.agent.data.http.HttpRequester http) {
+    public CninfoClient(com.jujin.agent.data.http.AgentHttpClient http) {
         this.http = http;
     }
 

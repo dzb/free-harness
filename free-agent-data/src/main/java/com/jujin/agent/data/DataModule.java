@@ -54,7 +54,6 @@ import com.jujin.agent.data.db.SectorCollector;
 import com.jujin.agent.data.fin.SinaFundamentalsAdapter;
 import com.jujin.agent.data.handler.DataHandlers;
 import com.jujin.agent.data.http.AgentHttpClient;
-import com.jujin.agent.data.http.HttpRequester;
 import com.jujin.agent.data.screener.MaGoldenCrossScreener;
 import com.jujin.agent.data.screener.StockScreener;
 import com.jujin.agent.data.service.AlertService;
@@ -104,7 +103,7 @@ public final class DataModule implements ModuleEx {
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("appDir").to(appDir);
         b.bind(FinDataStore.class).to(FinDataStore.class);
-        b.bind(HttpRequester.class).to(AgentHttpClient.class);   // 统一 HTTP 门面（单例、无状态）
+        b.bind(AgentHttpClient.class).to(AgentHttpClient.class);   // 统一 HTTP 门面（单例、无状态）
         b.bind(KlineStore.class).to(KlineStore.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);

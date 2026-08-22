@@ -39,11 +39,11 @@ public final class SectorCollector {
     private final SectorCache cache;
     private final DataFeed dataFeed;
     private final SignalDataClient signalClient;
-    private final com.jujin.agent.data.http.HttpRequester httpRequester;
+    private final com.jujin.agent.data.http.AgentHttpClient httpRequester;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public SectorCollector(SectorCache cache, DataFeed dataFeed, SignalDataClient signalClient,
-                           com.jujin.agent.data.http.HttpRequester httpRequester) {
+                           com.jujin.agent.data.http.AgentHttpClient httpRequester) {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.signalClient = Objects.requireNonNull(signalClient, "signalClient");

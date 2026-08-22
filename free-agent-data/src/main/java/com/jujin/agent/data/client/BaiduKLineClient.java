@@ -1,6 +1,6 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -31,14 +31,14 @@ public final class BaiduKLineClient {
         "https://finance.pae.baidu.com/selfselect/getstockquotation";
     private static final Logger LOG = LoggerFactory.getLogger(BaiduKLineClient.class);
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
 
     public BaiduKLineClient() {
         this(com.jujin.agent.data.http.AgentHttpClient.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public BaiduKLineClient(com.jujin.agent.data.http.HttpRequester http) {
+    public BaiduKLineClient(com.jujin.agent.data.http.AgentHttpClient http) {
         this.http = http;
     }
 

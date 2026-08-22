@@ -1,7 +1,7 @@
 package com.jujin.agent.data.client;
 
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -43,14 +43,14 @@ public final class TencentKLineClient {
     /** 分段安全上限，防接口异常导致死循环。 */
     private static final int MAX_PAGES = 12;
 
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
 
     public TencentKLineClient() {
         this(com.jujin.agent.data.http.AgentHttpClient.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public TencentKLineClient(com.jujin.agent.data.http.HttpRequester http) {
+    public TencentKLineClient(com.jujin.agent.data.http.AgentHttpClient http) {
         this.http = http;
     }
 

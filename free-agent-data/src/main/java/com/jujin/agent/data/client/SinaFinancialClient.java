@@ -1,6 +1,6 @@
 package com.jujin.agent.data.client;
 
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import java.io.IOException;
@@ -25,10 +25,10 @@ public final class SinaFinancialClient {
     private static final String URL =
         "https://quotes.sina.cn/cn/api/openapi.php/CompanyFinanceService.getFinanceReport2022";
 
-    private final com.jujin.agent.data.http.HttpRequester http;
+    private final com.jujin.agent.data.http.AgentHttpClient http;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public SinaFinancialClient(com.jujin.agent.data.http.HttpRequester http) {
+    public SinaFinancialClient(com.jujin.agent.data.http.AgentHttpClient http) {
         this.http = http;
     }
 

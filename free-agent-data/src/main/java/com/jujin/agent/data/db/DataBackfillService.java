@@ -9,7 +9,7 @@ import com.jujin.agent.data.client.TencentRateLimiter;
 import com.jujin.agent.data.client.TickFlowClient;
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.DataUtils;
-import com.jujin.agent.data.http.HttpRequester;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.model.DataTopic;
@@ -80,7 +80,7 @@ public final class DataBackfillService {
     private final FundFlowCache fundFlowCache;
     private final AnnouncementsCache announcementsCache;
     private final CninfoClient cninfoClient;
-    private final com.jujin.agent.data.http.HttpRequester httpRequester;
+    private final com.jujin.agent.data.http.AgentHttpClient httpRequester;
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -105,7 +105,7 @@ public final class DataBackfillService {
             FundFlowCache fundFlowCache,
             AnnouncementsCache announcementsCache,
             CninfoClient cninfoClient,
-            com.jujin.agent.data.http.HttpRequester httpRequester) {
+            com.jujin.agent.data.http.AgentHttpClient httpRequester) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
