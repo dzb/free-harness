@@ -10,8 +10,9 @@ import com.jujin.agent.data.adapter.EastMoneyNewsAdapter;
 import com.jujin.agent.data.adapter.FundamentalsCacheAdapter;
 import com.jujin.agent.data.adapter.FundFlowAdapter;
 import com.jujin.agent.data.adapter.GubaSentimentAdapter;
+import com.jujin.agent.data.adapter.HiThinkKLineAdapter;
+import com.jujin.agent.data.adapter.HiThinkQuoteAdapter;
 import com.jujin.agent.data.adapter.HiThinkSignalAdapter;
-import com.jujin.agent.data.adapter.MootdxKLineAdapter;
 import com.jujin.agent.data.adapter.NewsCacheAdapter;
 import com.jujin.agent.data.adapter.SignalDataAdapter;
 import com.jujin.agent.data.adapter.SinaKLineAdapter;
@@ -28,7 +29,6 @@ import com.jujin.agent.data.client.FundFlowClient;
 import com.jujin.agent.data.client.HiThinkClient;
 import com.jujin.agent.data.client.HkKLineClient;
 import com.jujin.agent.data.client.HkQuoteClient;
-import com.jujin.agent.data.client.MootdxClient;
 import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.client.SignalDataClient;
 import com.jujin.agent.data.client.TencentKLineClient;
@@ -114,7 +114,6 @@ public final class DataModule implements ModuleEx {
         b.bind(DataFeed.class).to(DataFeed.class);
         b.bind(DataService.class).to(DataService.class);
         b.bind(LocalDataStore.class).to(LocalDataStore.class);
-        b.bind(MootdxClient.class).to(MootdxClient.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(TencentKLineClient.class).to(TencentKLineClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
@@ -166,7 +165,6 @@ public final class DataModule implements ModuleEx {
         // a.add(TickFlowKLineAdapter.class); // requires API key
         a.add(SinaKLineAdapter.class);
         a.add(YahooKLineAdapter.class);
-        a.add(MootdxKLineAdapter.class);
         a.add(BaiduKLineAdapter.class);
         a.add(CailianPressNewsAdapter.class);
         a.add(NewsCacheAdapter.class);
@@ -179,6 +177,8 @@ public final class DataModule implements ModuleEx {
         a.add(ConceptBlocksAdapter.class);    // 东财概念板块归属（替代已废 Fuyao）
         a.add(SignalDataAdapter.class);
         a.add(HiThinkSignalAdapter.class);    // 同花顺官方龙虎榜+异动（cred 8，正常时压过东财）
+        a.add(HiThinkQuoteAdapter.class);     // CN 行情替补（腾讯挂时兜底，cred 8）
+        a.add(HiThinkKLineAdapter.class);     // CN 日线读取替补（本地库缺数据/腾讯封禁兜底）
         a.add(CninfoAnnouncementAdapter.class);
 
         // ═══════════════════════════════════════════════════════

@@ -4,7 +4,6 @@ import com.jujin.agent.analysis.PortfolioService;
 import com.jujin.agent.analyst.AnalyseGraph;
 import com.jujin.agent.analyst.store.DiagnosisStoreV2;
 import com.jujin.agent.data.client.FundamentalsClient;
-import com.jujin.agent.data.client.MootdxClient;
 import com.jujin.agent.data.client.TencentQuoteClient;
 import com.jujin.agent.data.DataFeed;
 import com.jujin.agent.data.DataUtils;
