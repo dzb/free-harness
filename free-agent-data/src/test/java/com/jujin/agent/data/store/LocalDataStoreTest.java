@@ -2,6 +2,7 @@ package com.jujin.agent.data.store;
 
 import com.jujin.agent.data.client.NewsClient;
 import com.jujin.agent.data.DataFeed;
+import com.jujin.agent.data.db.AdjustmentFactorStore;
 import com.jujin.agent.data.db.FinDataStore;
 import com.jujin.agent.data.db.FundFlowCache;
 import com.jujin.agent.data.db.KlineStore;
@@ -70,6 +71,7 @@ class LocalDataStoreTest {
             b.bind(Path.class).id("appDir").to(appDir);
             b.bind(Database.class).to(db);
             b.bind(KlineStore.class).to(KlineStore.class);
+            b.bind(AdjustmentFactorStore.class).to(AdjustmentFactorStore.class);
             b.bind(FinDataStore.class).to(FinDataStore.class);
             b.bind(NewsCache.class).to(NewsCache.class);
             b.bind(FundFlowCache.class).to(FundFlowCache.class);

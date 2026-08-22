@@ -103,6 +103,7 @@ public final class DataModule implements ModuleEx {
         b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(AgentHttpClient.class).to(AgentHttpClient.class);   // 统一 HTTP 门面（单例、无状态）
         b.bind(KlineStore.class).to(KlineStore.class);
+        b.bind(com.jujin.agent.data.db.AdjustmentFactorStore.class).to(com.jujin.agent.data.db.AdjustmentFactorStore.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
