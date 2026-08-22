@@ -102,7 +102,7 @@ public final class FactorEngine {
         List<? extends KLineBar> bars = preFetchedBars != null
             ? preFetchedBars
             : klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
-                asOf.minusDays(400), asOf);
+                asOf.minusDays(400), asOf, KlineStore.ADJUST_QFQ); // V2: 显式前复权口径
 
         // 艾古位置感知: 52周价格位置 0.0-1.0, 用于修正量价因子方向（外部作用域）
         double pricePos52w = 0.5;

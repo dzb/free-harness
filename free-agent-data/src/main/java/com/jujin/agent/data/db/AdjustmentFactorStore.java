@@ -47,7 +47,34 @@ public final class AdjustmentFactorStore {
 
     public AdjustmentFactorStore(Database db) {
         this.db = db;
+        migrateLegacyTable();
         db.execute(DDL);
+    }
+
+    /**
+     * 迁移：V2-B 早期版本曾以事件流结构（ex_date/dividend_per_share/...）建表，
+     * 与每日因子结构（trade_date/factor）冲突 — 检测到旧结构则 DROP 重建
+     * （因子数据可随时重新生成，无损失）。
+     */
+    private void migrateLegacyTable() {
+        try {
+            var rows = db.query(
+                "SELECT column_name FROM information_schema.columns"
+                + " WHERE UPPER(table_name) = 'ADJUSTMENT_FACTORS'").list(Row.class);
+            boolean hasFactorCol = false;
+            boolean hasLegacyCol = false;
+            for (var r : rows) {
+                String col = r.string("column_name");
+                if ("FACTOR".equalsIgnoreCase(col)) hasFactorCol = true;
+                if ("EX_DATE".equalsIgnoreCase(col)) hasLegacyCol = true;
+            }
+            if (hasLegacyCol && !hasFactorCol) {
+                db.execute("DROP TABLE IF EXISTS " + TABLE);
+                LOG.warn("AdjustmentFactorStore: dropped legacy event-table schema, rebuilding");
+            }
+        } catch (Exception e) {
+            LOG.warn("AdjustmentFactorStore: schema check skipped: {}", e.getMessage());
+        }
     }
 
     /** 单日因子。 */

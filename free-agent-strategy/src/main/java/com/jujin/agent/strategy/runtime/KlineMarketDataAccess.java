@@ -108,7 +108,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         if (bars == null || bars.isEmpty() || date.isBefore(bars.get(0).date())
             || date.isAfter(bars.get(bars.size() - 1).date())) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(100), date.plusDays(10));
+                date.minusDays(100), date.plusDays(10), KlineStore.ADJUST_QFQ); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         }
         if (bars != null) {
@@ -135,7 +135,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         int lookback = 500;
         if (bars == null) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10), KlineStore.ADJUST_QFQ); // V2
             if (bars == null) return 0;
             KLineCacheManager.put(code, bars);
         }
@@ -143,11 +143,11 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         KLineBar last = bars.isEmpty() ? null : bars.get(bars.size() - 1);
         if (first != null && date.isBefore(first.date())) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10), KlineStore.ADJUST_QFQ); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         } else if (last != null && date.isAfter(last.date())) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10));
+                date.minusDays(lookback), date.plusDays(10), KlineStore.ADJUST_QFQ); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         }
         if (bars == null) return 0;

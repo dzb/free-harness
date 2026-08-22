@@ -252,7 +252,7 @@ public final class LocalDataStore {
             var ref = com.jujin.agent.data.TradingCalendar.adjustToLastTradingDay(rawRef, session.market());
 
             var bars = klineStore.query(session.code(), session.market(), period,
-                ref.minusDays(days), ref);
+                ref.minusDays(days), ref, KlineStore.ADJUST_QFQ); // V2 显式前复权口径
             if (bars.isEmpty()) return List.of();
             var sb = new StringBuilder();
             for (var b : bars)
