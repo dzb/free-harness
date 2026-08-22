@@ -2,7 +2,9 @@ package com.jujin.agent.data;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -11,7 +13,9 @@ import org.slf4j.LoggerFactory;
  * Trading calendar — adjusts dates to last trading day.
  *
  * <p>Handles weekends and common holidays for CN/US/HK markets.
- * For CN market, holidays are statically defined (major holidays only).
+ * For CN market, holidays are statically defined (major holidays only),
+ * plus a runtime overlay synced from the official A-share trading calendar
+ * (同花顺 hithink) via {@link #syncCnTradingDays}.
  * For US/HK, weekends are excluded; full holiday calendar TBD.
  */
 public final class TradingCalendar {
@@ -93,6 +97,12 @@ public final class TradingCalendar {
         LocalDate.of(2027, 10, 4), LocalDate.of(2027, 10, 5), LocalDate.of(2027, 10, 6)
     );
 
+    // CN runtime overlay — 官方交易日历同步结果（hithink trading-days，窗口近一年）。
+    // 静态表覆盖 2022-2027；官方列表在窗口内全权：列表中的日期一律为交易日（含周末补班），
+    // 列表外的工作日一律为休市日。两集合互斥，由 syncCnTradingDays 维护。
+    private static final Set<LocalDate> CN_SYNCED_TRADING_DAYS = ConcurrentHashMap.newKeySet();
+    private static final Set<LocalDate> CN_SYNCED_HOLIDAYS = ConcurrentHashMap.newKeySet();
+
     // US major holidays (NYSE) — static for common ones
     private static final Set<LocalDate> US_HOLIDAYS = Set.of(
         // 2024
@@ -150,21 +160,72 @@ public final class TradingCalendar {
     private TradingCalendar() {}
 
     /**
+     * 用官方交易日序列同步 CN 覆盖层。
+     *
+     * <p>窗口 {@code [from, to]} 内按官方列表全权覆盖：
+     * 列表中的日期记为交易日（含周末补班日，纠正静态表的周末恒休假设），
+     * 列表外的工作日记为休市日（覆盖静态表未列出的节假日/临时休市）。
+     * 静态表在窗口外继续兜底。幂等；失败由调用方决定是否告警。
+     *
+     * @param tradingDays 官方交易日序列（升序）
+     * @param from        窗口起点（含）
+     * @param to          窗口终点（含）
+     * @return 本次新增/变更的覆盖条目数
+     */
+    public static int syncCnTradingDays(Collection<LocalDate> tradingDays,
+                                        LocalDate from, LocalDate to) {
+        if (tradingDays == null || from == null || to == null || from.isAfter(to)) return 0;
+        Set<LocalDate> official = Set.copyOf(tradingDays);
+        int added = 0;
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            if (official.contains(d)) {
+                CN_SYNCED_TRADING_DAYS.add(d);
+                if (CN_SYNCED_HOLIDAYS.remove(d)) added++;
+            } else {
+                DayOfWeek dow = d.getDayOfWeek();
+                if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) continue;
+                if (CN_SYNCED_HOLIDAYS.add(d)) added++;
+            }
+        }
+        if (added > 0) {
+            LOG.info("TradingCalendar: synced CN overlay from official calendar ({}..{}): {} changes",
+                from, to, added);
+        }
+        return added;
+    }
+
+    /** 官方日历同步出的 CN 额外休市日数量（观测/测试用）。 */
+    public static int syncedHolidayCount() {
+        return CN_SYNCED_HOLIDAYS.size();
+    }
+
+    /** 官方日历同步出的 CN 交易日数量（含补班，观测/测试用）。 */
+    public static int syncedTradingDayCount() {
+        return CN_SYNCED_TRADING_DAYS.size();
+    }
+
+    /**
      * Check if the given date is a trading day.
      * @return true if weekend or holiday
      */
     public static boolean isTradingDay(LocalDate date, Market market) {
         if (date == null) return false;
 
-        // Weekend check
         DayOfWeek dow = date.getDayOfWeek();
+
+        // 官方日历窗口内全权：明确为交易日的日期（含周末补班）直接判定为交易日
+        if (market == Market.CN && CN_SYNCED_TRADING_DAYS.contains(date)) {
+            return true;
+        }
+
+        // Weekend check
         if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
             return false;
         }
 
         // Holiday check
         return switch (market) {
-            case CN -> !CN_HOLIDAYS.contains(date);
+            case CN -> !CN_HOLIDAYS.contains(date) && !CN_SYNCED_HOLIDAYS.contains(date);
             case US -> !US_HOLIDAYS.contains(date);
             case HK -> !HK_HOLIDAYS.contains(date);
         };

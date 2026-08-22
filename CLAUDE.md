@@ -124,14 +124,14 @@ DataFeed features:
 
 Key types: `DataCategory` (7), `DataTopic` (11), `DataItem` (credibility 1-10).
 
-**18 adapters** (fallback priority, registered in `DataModule`):
-`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → (`TickFlowKLineAdapter` commented out — needs API key) → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `BaiduKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `ConceptBlocksAdapter` (东财概念板块, 替代已废 Fuyao) → `SignalDataAdapter` → `CninfoAnnouncementAdapter`
+**19 adapters** (fallback priority, registered in `DataModule`):
+`TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → (`TickFlowKLineAdapter` commented out — needs API key) → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `BaiduKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `ConceptBlocksAdapter` (东财概念板块, 替代已废 Fuyao) → `SignalDataAdapter` → `HiThinkSignalAdapter` (同花顺官方龙虎榜+异动, cred 8) → `CninfoAnnouncementAdapter`
 
 Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`FuyaoClient` (source 403/404), `Infoway*` (replaced by Sina/EastMoney).
 
-**Direct clients:** `TencentQuoteClient`, `TencentKLineClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `CninfoClient`, `SinaFinancialClient`, `TickFlowClient`, `MootdxClient` (TCP).
+**Direct clients:** `TencentQuoteClient`, `TencentKLineClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `HiThinkClient` (同花顺官方, 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`), `CninfoClient`, `SinaFinancialClient`, `TickFlowClient`, `MootdxClient` (TCP).
 
-**Rate limiting (per-source, `ratelimit.*` configurable):** Tencent 500ms + jitter + circuit breaker (302/501 → 30s/120s/600s staged cooldown, `isBlocked()` lets callers skip), Baidu 500ms, Mootdx 500ms, EastMoney 1s. TencentQuoteClient also honors the Tencent breaker.
+**Rate limiting (per-source, `ratelimit.*` configurable):** Tencent 500ms + jitter + circuit breaker (302/501 → 30s/120s/600s staged cooldown, `isBlocked()` lets callers skip), Baidu 500ms, Mootdx 500ms, EastMoney 1s, HiThink 2s (官方配额对突发敏感). TencentQuoteClient also honors the Tencent breaker. `HiThinkCalendarSync` 启动时同步官方交易日历到 `TradingCalendar` CN 覆盖层。
 
 **Persistence:**
 - **KLineStore**: H2 database (`~/.free-agent/store/h2/fundamentals.mv.db`), tables `kline_daily/weekly/monthly`, PK `(market, code, trade_date)`, `adjust` column (NONE/QFQ). CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`/`DataBackfillService`），熔断时对无 QFQ 基准代码回退 Baidu raw；周/月线 100% 由日线派生（含 US/HK）。**Query 携带 adjust 列，混口径会告警**；MERGE 幂等；`(market, trade_date)` 复合索引。

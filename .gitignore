@@ -14,3 +14,6 @@ free-agent-frontend/.vite/
 free-agent-cli/dependency-reduced-pom.xml
 .reasonix/
 reasonix.toml
+
+# 外部仓库调研/参考副本（HiThink Financial-API 等）
+.scratch/

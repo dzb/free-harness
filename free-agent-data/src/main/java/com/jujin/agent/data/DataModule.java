@@ -10,6 +10,7 @@ import com.jujin.agent.data.adapter.EastMoneyNewsAdapter;
 import com.jujin.agent.data.adapter.FundamentalsCacheAdapter;
 import com.jujin.agent.data.adapter.FundFlowAdapter;
 import com.jujin.agent.data.adapter.GubaSentimentAdapter;
+import com.jujin.agent.data.adapter.HiThinkSignalAdapter;
 import com.jujin.agent.data.adapter.MootdxKLineAdapter;
 import com.jujin.agent.data.adapter.NewsCacheAdapter;
 import com.jujin.agent.data.adapter.SignalDataAdapter;
@@ -24,6 +25,7 @@ import com.jujin.agent.data.client.CailianPressClient;
 import com.jujin.agent.data.client.CninfoClient;
 import com.jujin.agent.data.client.FundamentalsClient;
 import com.jujin.agent.data.client.FundFlowClient;
+import com.jujin.agent.data.client.HiThinkClient;
 import com.jujin.agent.data.client.HkKLineClient;
 import com.jujin.agent.data.client.HkQuoteClient;
 import com.jujin.agent.data.client.MootdxClient;
@@ -154,6 +156,7 @@ public final class DataModule implements ModuleEx {
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(SinaFinancialClient.class).to(SinaFinancialClient.class);
+        b.bind(HiThinkClient.class).to(HiThinkClient.class);
         b.bind(SinaFundamentalsAdapter.class).to(SinaFundamentalsAdapter.class);
         b.bind(WebhookClient.class).to(WebhookClient.class);
 
@@ -178,6 +181,7 @@ public final class DataModule implements ModuleEx {
         a.add(VolumePriceFundFlowAdapter.class);  // 降级: K线价量推导（东财 push2 不可用时兜底）
         a.add(ConceptBlocksAdapter.class);    // 东财概念板块归属（替代已废 Fuyao）
         a.add(SignalDataAdapter.class);
+        a.add(HiThinkSignalAdapter.class);    // 同花顺官方龙虎榜+异动（cred 8，正常时压过东财）
         a.add(CninfoAnnouncementAdapter.class);
 
         // ═══════════════════════════════════════════════════════
@@ -236,6 +240,7 @@ public final class DataModule implements ModuleEx {
         // 启动即应用 config.json 的 ratelimit.* 参数到全局限流器（在 warmup 采集之前）。
         // class 式 contribution → 容器自动构造 RateLimitApplier 并注入 @Value 参数。
         b.contribute(RuntimeHook.class).add(RateLimitApplier.class).after("app.events");
+        b.contribute(RuntimeHook.class).add(HiThinkCalendarSync.class);
 
         // Warm-up — stock name index is fast, keep synchronous (needed by search API immediately).
         // Data collection is deferred to a virtual thread so the HTTP server can start serving

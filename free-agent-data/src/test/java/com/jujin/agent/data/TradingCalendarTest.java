@@ -165,4 +165,34 @@ class TradingCalendarTest {
         assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2025, 10, 9), Market.CN));
         assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2026, 2, 24), Market.CN));
     }
+
+    @Test
+    void testOfficialCalendarSyncOverlay() {
+        // 合成官方日历（2030-01 窗口，避开既有静态断言日期）：
+        // - 01-09 为官方休市的工作日
+        // - 01-12(周六) 为调休补班交易日
+        var from = LocalDate.of(2030, 1, 1);
+        var to = LocalDate.of(2030, 1, 31);
+        var official = new java.util.ArrayList<LocalDate>();
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            if (d.equals(LocalDate.of(2030, 1, 9))) continue;                        // 官方休市
+            if (d.equals(LocalDate.of(2030, 1, 12))) { official.add(d); continue; }  // 补班
+            if (d.getDayOfWeek() == java.time.DayOfWeek.SATURDAY
+                || d.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) continue;
+            official.add(d);
+        }
+
+        int added = TradingCalendar.syncCnTradingDays(official, from, to);
+        assertTrue(added >= 1, "官方日历应产生覆盖条目");
+        // 官方休市的工作日生效
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2030, 1, 9), Market.CN));
+        // 补班日生效（周末恒休被官方列表纠正）
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2030, 1, 12), Market.CN),
+            "官方列表中的周末补班日应为交易日");
+        // 普通工作日不受影响
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2030, 1, 10), Market.CN));
+        // 幂等：重复同步不重复计数
+        int added2 = TradingCalendar.syncCnTradingDays(official, from, to);
+        assertEquals(0, added2);
+    }
 }
