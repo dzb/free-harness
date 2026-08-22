@@ -105,6 +105,7 @@ public final class DataModule implements ModuleEx {
         b.bind(KlineStore.class).to(KlineStore.class);
         b.bind(com.jujin.agent.data.db.AdjustmentFactorStore.class).to(com.jujin.agent.data.db.AdjustmentFactorStore.class);
         b.bind(com.jujin.agent.data.db.AdjustmentFactorSyncService.class).to(com.jujin.agent.data.db.AdjustmentFactorSyncService.class);
+        b.bind(com.jujin.agent.data.db.CorporateEventStore.class).to(com.jujin.agent.data.db.CorporateEventStore.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
@@ -193,6 +194,8 @@ public final class DataModule implements ModuleEx {
         r.add(Route.get("/api/quote/{code}/kline", DataHandlers.CnKLine.class));
         r.add(Route.get("/api/screen", DataHandlers.Screen.class));
         r.add(Route.post("/api/data/collect", DataHandlers.DataCollect.class));
+        r.add(Route.get("/api/data/factors/{code}", DataHandlers.FactorEvents.class));
+        r.add(Route.post("/api/data/factors/{code}", DataHandlers.FactorEvents.class));
         r.add(Route.get("/api/data/stats", DataHandlers.DataStats.class));
         r.add(Route.get("/api/data/freshness", DataHandlers.DataFreshness.class));
         r.add(Route.get("/api/sectors/trend", DataHandlers.SectorTrend.class));

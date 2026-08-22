@@ -146,6 +146,30 @@ List<KLineBar> query(code, market, period, from, to, adjust)   // NONE 直读 / 
 2. **口径自控**：前/后复权任意切换，不再依赖源的前复权行为（Baidu raw 标 QFQ 的妥协消失）
 3. **回测更严谨**：历史回放可用当时真实分红事件（因子按 ex_date 生效），避免前复权"未来信息泄漏"
 
+### 4.4 开放复权因子事件机制（V2-F）
+
+复权因子事件的来源**可插拔**，任何来源可写事件表、即可完成某只股票的复权：
+
+```
+事件来源（任意）                   事件表              因子表              读取
+├─ hithink corporate-actions  ──▶  corporate_events ──▶ adjustment_factors ──▶ 复权价
+├─ hithink dump Parquet(含配股) ──▶  (开放 upsert)     (每日因子)           (raw × factor)
+└─ 手动 POST /api/data/factors/{code} ──▶ 事件参数
+```
+
+- `CorporateEventStore`：事件表（market/code/ex_date/分红/送转/配股/来源/时间），
+  幂等覆盖，可审计
+- `AdjustmentFactorStore.generateFactorsFromEvents(raw, events)`：事件 + raw(P_prev)
+  → 每日因子（除权参考价法，factor(t) = ∏_{ex_date > t} adj；除权日当天不含
+  当天事件，与腾讯 qfq / 比值法语义一致）
+- `AdjustmentFactorSyncService.syncFromEvents(code)`：事件表 → 因子表链路
+- HTTP：`GET/POST /api/data/factors/{code}` — 查询事件 / 传事件参数立即复权
+  （POST body: `[{"exDate":"2026-06-05","dividendPerShare":0.8,...}]`）
+
+> 事件法（理论台阶，独立可解释）与比值法（逐日复现腾讯，默认精确路径）
+> 互为独立推导路径，可交叉校验；差异通常 <0.0001（除权日当天腾讯内部
+> 复权算法的舍入除外）。
+
 ## 5. 实施阶段
 
 | 阶段 | 内容 | 验收 |

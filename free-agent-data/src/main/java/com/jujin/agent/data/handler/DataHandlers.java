@@ -5,6 +5,9 @@ import com.jujin.agent.data.client.HkQuoteClient;
 import com.jujin.agent.data.client.UsKLineClient;
 import com.jujin.agent.data.client.UsQuoteClient;
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.db.AdjustmentFactorStore;
+import com.jujin.agent.data.db.AdjustmentFactorSyncService;
+import com.jujin.agent.data.db.CorporateEventStore;
 import com.jujin.agent.data.db.DataBackfillService;
 import com.jujin.agent.data.db.DataCollector;
 import com.jujin.agent.data.db.DataReadinessChecker;
@@ -556,6 +559,78 @@ public final class DataHandlers {
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
+        }
+    }
+
+    /**
+     * GET/POST /api/data/factors/{code} — 开放复权因子事件机制。
+     *
+     * <p>GET：查询该股已录入的除权除息事件与因子状态。
+     * POST：body 传事件数组（任意来源/手动），写入事件表并立即生成
+     * 每日因子 — 传事件参数即可完成某只股票的复权。
+     *
+     * <pre>
+     * POST /api/data/factors/600183
+     * [{"exDate":"2026-06-05","dividendPerShare":0.8,"perShareBonus":0,
+     *   "allotmentRatio":0,"allotmentPrice":0}]
+     * </pre>
+     */
+    public static final class FactorEvents implements RouteHandler {
+        private final CorporateEventStore eventStore;
+        private final AdjustmentFactorSyncService factorSync;
+        private final AdjustmentFactorStore factorStore;
+        public FactorEvents(@Inject CorporateEventStore eventStore,
+                            @Inject AdjustmentFactorSyncService factorSync,
+                            @Inject AdjustmentFactorStore factorStore) {
+            this.eventStore = eventStore;
+            this.factorSync = factorSync;
+            this.factorStore = factorStore;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = pathVar(ctx, "code");
+            if ("POST".equalsIgnoreCase(ctx.method())) {
+                String body = ctx.bodyText();
+                if (body == null || body.isBlank()) {
+                    ctx.sendJson(400, Map.of("error", "body 为空 — 传事件 JSON 数组"));
+                    return;
+                }
+                var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(body);
+                if (arr == null || arr.isEmpty()) {
+                    ctx.sendJson(400, Map.of("error", "事件数组为空"));
+                    return;
+                }
+                var events = new java.util.ArrayList<CorporateEventStore.CorporateEvent>();
+                for (int i = 0; i < arr.size(); i++) {
+                    var it = arr.getObject(i);
+                    if (it == null) continue;
+                    events.add(new CorporateEventStore.CorporateEvent(
+                        java.time.LocalDate.parse(it.getString("exDate")),
+                        it.getBigDecimal("dividendPerShare"),
+                        it.getBigDecimal("perShareBonus"),
+                        it.getBigDecimal("allotmentRatio"),
+                        it.getBigDecimal("allotmentPrice"),
+                        "manual"));
+                }
+                int written = eventStore.upsertEvents(code, Market.CN, events);
+                int factors = factorSync.syncFromEvents(code);
+                ctx.sendJson(200, Map.of("code", code, "eventsWritten", written,
+                    "factorsGenerated", factors));
+                return;
+            }
+            // GET — 事件 + 因子状态
+            var events = eventStore.events(code, Market.CN);
+            var out = new java.util.ArrayList<java.util.Map<String, Object>>();
+            for (var e : events) {
+                out.add(java.util.Map.of("exDate", e.exDate().toString(),
+                    "dividendPerShare", e.dividendPerShare(),
+                    "perShareBonus", e.perShareBonus(),
+                    "allotmentRatio", e.allotmentRatio(),
+                    "allotmentPrice", e.allotmentPrice(),
+                    "source", e.source()));
+            }
+            ctx.sendJson(200, java.util.Map.of("code", code,
+                "events", out,
+                "factorCount", factorStore.count(code, Market.CN)));
         }
     }
 }

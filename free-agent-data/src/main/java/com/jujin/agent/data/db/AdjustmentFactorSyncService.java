@@ -1,7 +1,9 @@
 package com.jujin.agent.data.db;
 
+import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
 import com.jujin.agent.data.client.TencentKLineClient;
+import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.List;
@@ -30,14 +32,50 @@ public final class AdjustmentFactorSyncService {
 
     private final TencentKLineClient tencent;
     private final AdjustmentFactorStore factorStore;
+    private final CorporateEventStore eventStore;
+    private final KlineStore klineStore;
     /** 防抖：同一股票 24h 内只同步一次（避免采集高频触发）。 */
     private final ConcurrentHashMap<String, Long> lastSyncedAt = new ConcurrentHashMap<>();
     private static final long SYNC_MIN_INTERVAL_MS = 24 * 3600_000L;
 
     @Inject
-    public AdjustmentFactorSyncService(TencentKLineClient tencent, AdjustmentFactorStore factorStore) {
+    public AdjustmentFactorSyncService(TencentKLineClient tencent, AdjustmentFactorStore factorStore,
+                                      CorporateEventStore eventStore, KlineStore klineStore) {
         this.tencent = tencent;
         this.factorStore = factorStore;
+        this.eventStore = eventStore;
+        this.klineStore = klineStore;
+    }
+
+    /**
+     * 开放事件链路：事件表 → 每日因子（手动/任意源触发复权）。
+     *
+     * <p>读取该股全部事件 + 本地 raw 日线 → {@link AdjustmentFactorStore#generateFactorsFromEvents}
+     * 生成每日因子 → 写入因子表。raw 缺失时用腾讯拉取补齐。
+     *
+     * @return 生成的因子行数（0 = 无事件/数据不足）
+     */
+    public int syncFromEvents(String code) {
+        var events = eventStore.events(code, Market.CN);
+        if (events.isEmpty()) return 0;
+        try {
+            var raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+            if (raw.isEmpty() && !TencentKLineClient.isBlocked()) {
+                raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+            }
+            if (raw.isEmpty()) return 0;
+            List<AdjustmentFactorStore.Factor> factors =
+                AdjustmentFactorStore.generateFactorsFromEvents(raw, events);
+            if (factors.isEmpty()) return 0;
+            int n = factorStore.upsertFactors(code, Market.CN, factors);
+            LOG.info("Factor sync {}: {} daily factors from {} events (source={})", code, n,
+                events.size(), events.get(0).source());
+            return n;
+        } catch (Exception e) {
+            LOG.warn("Event-based factor sync failed for {}: {}", code, e.getMessage());
+            return 0;
+        }
     }
 
     /** 直接写入因子（口径切换时用存量 qfq 生成，零额外请求）。 */
