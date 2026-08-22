@@ -78,6 +78,18 @@ public final class AdjustmentFactorSyncService {
         }
     }
 
+    /**
+     * 强制比值法重算（开放机制的重算入口）— 无视已有因子，删除后重新
+     * 用腾讯 qfq/raw 比值生成每日因子。用于手动事件测试后恢复完整因子。
+     *
+     * @return 生成的因子行数
+     */
+    public int forceSyncFromRatio(String code) {
+        factorStore.deleteFactors(code, Market.CN);
+        lastSyncedAt.remove(code);
+        return syncFromRatioIfMissing(code);
+    }
+
     /** 直接写入因子（口径切换时用存量 qfq 生成，零额外请求）。 */
     public int upsertFactors(String code, Market market, List<AdjustmentFactorStore.Factor> factors) {
         return factorStore.upsertFactors(code, market, factors);

@@ -589,6 +589,14 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = pathVar(ctx, "code");
             if ("POST".equalsIgnoreCase(ctx.method())) {
+                String mode = queryParam(ctx, "mode").orElse("");
+                if ("ratio".equalsIgnoreCase(mode)) {
+                    // 强制比值法重算（无视事件表）— 恢复完整因子的重算入口
+                    int factors = factorSync.forceSyncFromRatio(code);
+                    ctx.sendJson(200, Map.of("code", code, "mode", "ratio",
+                        "factorsGenerated", factors));
+                    return;
+                }
                 String body = ctx.bodyText();
                 if (body == null || body.isBlank()) {
                     ctx.sendJson(400, Map.of("error", "body 为空 — 传事件 JSON 数组"));

@@ -114,6 +114,12 @@ public final class AdjustmentFactorStore {
         return !factors(code, market).isEmpty();
     }
 
+    /** 删除单股全部因子（重算/清理用）。 */
+    public int deleteFactors(String code, Market market) {
+        return db.query("DELETE FROM " + TABLE + " WHERE market = :m AND code = :c",
+            market.name(), code).execute().rows();
+    }
+
     /** 单股因子数（观测用）。 */
     public int count(String code, Market market) {
         var row = db.query("SELECT COUNT(*) c FROM " + TABLE

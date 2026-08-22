@@ -159,4 +159,33 @@ class CorporateEventStoreTest {
         assertEquals(scale(new BigDecimal("10").multiply(expected)), qfq.get(0).close());
         assertEquals(scale(rawBars().get(5).close()), qfq.get(5).close());
     }
+
+    @Test
+    void deleteFactors_andForceRatioRecalc() {
+        String code = "600012";
+        // raw 入库 + 事件法生成因子
+        klineStore.upsert(rawBars(), code, CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        eventStore.upsertEvents(code, CN, List.of(exEvent()));
+        var eventFactors = AdjustmentFactorStore.generateFactorsFromEvents(
+            klineStore.query(code, CN, KlineStore.Period.DAILY,
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KlineStore.ADJUST_NONE),
+            eventStore.events(code, CN));
+        factorStore.upsertFactors(code, CN, eventFactors);
+        assertEquals(10, factorStore.count(code, CN));
+        // 删除因子（重算准备）
+        assertEquals(10, factorStore.deleteFactors(code, CN));
+        assertEquals(0, factorStore.count(code, CN));
+        // 重新生成（模拟 forceSyncFromRatio 的删除+比值路径）
+        var ratioFactors = AdjustmentFactorStore.factorsFromRatio(
+            AdjustmentFactorStore.applyFactors(rawBars(), eventFactors, KlineStore.ADJUST_QFQ),
+            rawBars());
+        factorStore.upsertFactors(code, CN, ratioFactors);
+        assertEquals(10, factorStore.count(code, CN));
+        // 复权查询仍正确
+        var qfq = klineStore.query(code, CN, KlineStore.Period.DAILY,
+            LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KlineStore.ADJUST_QFQ);
+        BigDecimal adj = new BigDecimal("13.5").divide(new BigDecimal("15.4"),
+            8, RoundingMode.HALF_UP);
+        assertEquals(scale(new BigDecimal("10").multiply(adj)), qfq.get(0).close());
+    }
 }
