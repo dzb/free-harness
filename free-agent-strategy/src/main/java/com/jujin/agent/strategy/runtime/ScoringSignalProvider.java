@@ -219,7 +219,7 @@ public final class ScoringSignalProvider implements SignalProvider {
             if (hasExitFor(existing, pos.code())) continue;
             try {
                 var bars = klineStore.query(pos.code(), Market.CN,
-                    asOf.minusDays(150), asOf);
+                    asOf.minusDays(150), asOf, KlineStore.ADJUST_QFQ); // V2 显式口径
                 if (bars.size() < 60) continue;
                 var result = COUNTER_STRIKE.detect(bars);
                 if (result.hasActiveSignal()
@@ -262,7 +262,7 @@ public final class ScoringSignalProvider implements SignalProvider {
 
     private List<KLineBar> weeklyBars(String code, LocalDate asOf) {
         return klineStore.query(code, Market.CN, KlineStore.Period.WEEKLY,
-            asOf.minusDays(250), asOf);
+            asOf.minusDays(250), asOf, KlineStore.ADJUST_QFQ); // V2 显式口径
     }
 
     /** 周K趋势破坏: 最新周收盘 < 5周均线(需至少6根周K)。 */

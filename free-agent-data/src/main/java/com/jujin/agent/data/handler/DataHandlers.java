@@ -73,8 +73,10 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = pathVar(ctx, "code");
             int bars = intParam(ctx, "bars", 250);
+            String adj = queryParam(ctx, "adjust");
             ctx.sendJson(200, repo.query(code,
-                LocalDate.now().minusDays(bars), LocalDate.now()));
+                LocalDate.now().minusDays(bars), LocalDate.now(),
+                adj != null && !adj.isBlank() ? adj : KlineStore.ADJUST_QFQ)); // V2 默认前复权
         }
     }
 
@@ -84,7 +86,8 @@ public final class DataHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = pathVar(ctx, "code");
             int days = intParam(ctx, "days", 120);
-            var bars = repo.query(code, LocalDate.now().minusDays(days), LocalDate.now());
+            var bars = repo.query(code, LocalDate.now().minusDays(days), LocalDate.now(),
+                KlineStore.ADJUST_QFQ); // V2
             ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), bars));
         }
     }

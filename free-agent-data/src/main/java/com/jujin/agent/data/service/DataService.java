@@ -111,14 +111,14 @@ public final class DataService {
         LocalDate to = LocalDate.now();
         LocalDate from = to.minusDays(minBars + 10L);
         var code = stock.code(); var market = stock.market();
-        var bars = klineStore.query(code, market, period, from, to);
+        var bars = klineStore.query(code, market, period, from, to, KlineStore.ADJUST_QFQ); // V2
 
         if (isFreshEnough(bars, freshness)) return bars;
 
         try {
             int fetched = fetchAndStoreKLine(code, market, period);
             if (fetched > 0)
-                bars = klineStore.query(code, market, period, from, to);
+                bars = klineStore.query(code, market, period, from, to, KlineStore.ADJUST_QFQ); // V2
         } catch (Exception e) {
             LOG.warn("Failed to refresh K-line for {}: {}", code, e.getMessage());
         }

@@ -169,6 +169,17 @@ public final class KlineStore {
         return query(code, market, Period.DAILY, from, to);
     }
 
+    /** 日线口径参数查询（V2，默认 DAILY）。 */
+    public List<KLineBar> query(String code, Market market, LocalDate from, LocalDate to,
+                                String adjust) {
+        return query(code, market, Period.DAILY, from, to, adjust);
+    }
+
+    /** 默认 CN 市场 + DAILY 的口径参数查询（V2，图表/工具路径）。 */
+    public List<KLineBar> query(String code, LocalDate from, LocalDate to, String adjust) {
+        return query(code, Market.CN, Period.DAILY, from, to, adjust);
+    }
+
     public List<KLineBar> query(String code, Market market, Period period,
                                 LocalDate from, LocalDate to) {
         return query(code, market, period, from, to, null);

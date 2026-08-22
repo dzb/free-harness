@@ -84,7 +84,8 @@ public final class DiagnosisReplayService {
         }
 
         // Get all available K-line trading days in range + buffer
-        var allBars = klineStore.query(code, market, from, to.plusDays(FORWARD_DAYS));
+        var allBars = klineStore.query(code, market, from, to.plusDays(FORWARD_DAYS),
+            com.jujin.agent.data.db.KlineStore.ADJUST_QFQ); // V2 显式口径
         if (allBars.isEmpty()) {
             LOG.warn("No K-line data for {} in range {}-{}", code, from, to);
             return new BacktestStats(0, 0, 0, 0, 0, 0, 0, List.of());
