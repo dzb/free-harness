@@ -122,6 +122,76 @@ public final class AdjustmentFactorStore {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 因子生成（事件法：开放事件 → 每日因子）
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 从除权除息事件 + 原始日线生成每日因子（开放事件机制的因子推导路径）。
+     *
+     * <p>除权参考价法：事件在除权日当天生效（与腾讯/同花顺标准一致），
+     * factor(t) = ∏_{ex_date ≥ t} adj_i，其中
+     * adj_i = (P_prev − div + 配股比例×配股价) / ((1 + 送转 + 配股比例) × P_prev)，
+     * P_prev = 除权日前一交易日 raw 收盘（数据缺失的事件跳过并告警）。
+     *
+     * <p>纯函数：不读写存储。与比值法（{@link #factorsFromRatio}）互为
+     * 独立推导路径 — 事件完整时两者应一致（可用作交叉校验）。
+     *
+     * @param rawBars 原始日线（升序）
+     * @param events  事件流（升序，开放来源）；null/空返回空
+     * @return 每日因子（升序，与 rawBars 对齐）
+     */
+    public static List<Factor> generateFactorsFromEvents(List<? extends KLineBar> rawBars,
+                                                         List<CorporateEventStore.CorporateEvent> events) {
+        if (rawBars == null || rawBars.isEmpty() || events == null || events.isEmpty()) {
+            return List.of();
+        }
+        // 1) 每个事件系数 adj_i（需要除权日前一交易日 raw 收盘）
+        var adjByExDate = new java.util.LinkedHashMap<LocalDate, BigDecimal>();
+        for (var e : events) {
+            BigDecimal prevClose = prevCloseBefore(rawBars, e.exDate());
+            if (prevClose == null || prevClose.signum() <= 0) {
+                LOG.debug("Event {} skipped: no raw close before ex_date", e.exDate());
+                continue;
+            }
+            adjByExDate.put(e.exDate(), eventCoefficient(e, prevClose));
+        }
+        if (adjByExDate.isEmpty()) return List.of();
+
+        // 2) 后缀累积：factor(t) = ∏_{ex_date > t} adj — 除权日当天不含当天事件
+        //    （除权日 raw 已是除权后价格；与腾讯 qfq/比值法语义一致）
+        var exDates = new ArrayList<>(adjByExDate.keySet()); // 升序
+        var out = new ArrayList<Factor>(rawBars.size());
+        BigDecimal cumulative = BigDecimal.ONE;
+        int idx = exDates.size() - 1;
+        for (int i = rawBars.size() - 1; i >= 0; i--) {
+            var b = rawBars.get(i);
+            while (idx >= 0 && exDates.get(idx).isAfter(b.date())) {
+                cumulative = cumulative.multiply(adjByExDate.get(exDates.get(idx)));
+                idx--;
+            }
+            out.add(0, new Factor(b.date(), cumulative));
+        }
+        return out;
+    }
+
+    /** 事件系数：adj = (P_prev − div + 配股比例×配股价) / ((1 + 送转 + 配股比例) × P_prev)。 */
+    private static BigDecimal eventCoefficient(CorporateEventStore.CorporateEvent e, BigDecimal prevClose) {
+        BigDecimal numerator = prevClose.subtract(e.dividendPerShare())
+            .add(e.allotmentRatio().multiply(e.allotmentPrice()));
+        BigDecimal denominator = prevClose.multiply(
+            BigDecimal.ONE.add(e.perShareBonus()).add(e.allotmentRatio()));
+        return numerator.divide(denominator, 8, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal prevCloseBefore(List<? extends KLineBar> bars, LocalDate exDate) {
+        for (int i = bars.size() - 1; i >= 0; i--) {
+            var b = bars.get(i);
+            if (b.date().isBefore(exDate)) return b.close();
+        }
+        return null;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 因子生成（标准前复权比值法）
     // ═══════════════════════════════════════════════════════════════
 
