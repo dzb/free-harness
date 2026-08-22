@@ -145,8 +145,13 @@ public final class DataFeed {
                         recordSuccess(a);
                         return items;
                     } catch (Exception e) {
-                        recordFailure(a);
-                        LOG.warn("{} failed for {}@{}: {}", a.name(), code, market, e.getMessage());
+                        // 限流（429 等）是暂时信号，不计入熔断计数 — 退避后通常可恢复
+                        if (e instanceof com.jujin.agent.data.spi.RateLimitedException) {
+                            LOG.debug("{} rate-limited for {}@{}: {}", a.name(), code, market, e.getMessage());
+                        } else {
+                            recordFailure(a);
+                            LOG.warn("{} failed for {}@{}: {}", a.name(), code, market, e.getMessage());
+                        }
                         return List.<DataItem>of();
                     }
                 }));
@@ -176,7 +181,12 @@ public final class DataFeed {
                     return items;
                 }
             } catch (Exception e) {
-                recordFailure(a);
+                // 限流是暂时信号，不计入熔断计数（退避重试后仍限流才算"本趟失败"）
+                if (e instanceof com.jujin.agent.data.spi.RateLimitedException) {
+                    LOG.debug("{} rate-limited for {}@{}: {}", a.name(), code, market, e.getMessage());
+                } else {
+                    recordFailure(a);
+                }
                 errors.add(a.name() + ": " + e.getMessage());
                 LOG.warn("{} failed for {}@{}: {}", a.name(), code, market, e.getMessage());
             }

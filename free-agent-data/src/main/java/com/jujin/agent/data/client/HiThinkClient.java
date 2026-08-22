@@ -1,6 +1,7 @@
 package com.jujin.agent.data.client;
 
 import com.jujin.agent.data.http.AgentHttpClient;
+import com.jujin.agent.data.spi.RateLimitedException;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -28,9 +29,10 @@ import org.slf4j.LoggerFactory;
  * config.json {@code hithink.apiKey}。无 Key 时 {@link #enabled()} 为 false，
  * 上层适配器直接跳过（与 DataFeed 健康路由兼容）。
  *
- * <p>服务端限流时返回 HTTP 429 / body {@code code=429}，本客户端抛出
- * {@link IOException} — DataFeed 连续失败 3 次自动熔断该源 5 分钟，
- * 避免拖垮诊断链路。
+ * <p><b>429 感知</b>：服务端限流（HTTP 429 / body {@code code=429|4001}）时
+ * 限流器间隔自适应翻倍 + 指数退避重试（2s/4s/8s，最多 3 次，官方方针），
+ * 重试仍限流抛 {@link RateLimitedException} — DataFeed 据此不将其计入熔断计数，
+ * 避免概率性限流误熔断 hithink；真正的源故障（5xx/网络错）才触发熔断降级东财。
  *
  * <p>契约来源：{@code docs/api/}（上游 https://fuyao.aicubes.cn/llms-full.txt）。
  */
@@ -39,6 +41,10 @@ public final class HiThinkClient {
     private static final Logger LOG = LoggerFactory.getLogger(HiThinkClient.class);
 
     public static final String BASE_URL = "https://fuyao.aicubes.cn";
+
+    /** 429 指数退避基数 — 2s/4s/8s 三次重试（官方方针：限流指数退避最多重试 3 次）。 */
+    private static final long RATE_LIMIT_BACKOFF_MS = 2_000;
+    private static final int RATE_LIMIT_MAX_RETRIES = 3;
 
     private final AgentHttpClient http;
     private final String apiKey;
@@ -72,31 +78,65 @@ public final class HiThinkClient {
     // 统一请求入口
     // ═══════════════════════════════════════════════════════════════
 
+    /**
+     * 统一 GET 入口 — 429 感知。
+     *
+     * <p>服务端限流（HTTP 429 或 body {@code code=429/4001}）时：
+     * 限流器间隔翻倍（{@link HiThinkRateLimiter#onRateLimited()}）+
+     * 指数退避重试（2s/4s/8s，最多 3 次，官方方针）；重试仍限流抛出
+     * {@link RateLimitedException} — 上层 DataFeed 据此不把它计入熔断计数，
+     * 避免概率性限流误熔断。非限流错误（HTTP 状态/业务 code）直接抛出
+     * {@link IOException}（计入熔断）。
+     */
     private JsonObject getJson(String pathAndQuery) throws IOException, InterruptedException {
         if (apiKey == null) {
             throw new IOException("hithink: API key not configured (hithink.apiKey / HITHINK_FINANCE_API_KEY)");
         }
-        HiThinkRateLimiter.INSTANCE.acquire();
-        var req = HttpRequest.newBuilder()
-            .uri(URI.create(BASE_URL + pathAndQuery))
-            .timeout(Duration.ofSeconds(15))
-            .header("X-api-key", apiKey)
-            .GET().build();
-        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        int status = resp.statusCode();
-        if (status == 429) {
-            throw new IOException("hithink: request limit exceeded (429), backing off");
+        for (int attempt = 0; ; attempt++) {
+            HiThinkRateLimiter.INSTANCE.acquire();
+            var req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE_URL + pathAndQuery))
+                .timeout(Duration.ofSeconds(15))
+                .header("X-api-key", apiKey)
+                .GET().build();
+            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            int status = resp.statusCode();
+            if (status == 429 || isRateLimitedBody(resp.body())) {
+                HiThinkRateLimiter.INSTANCE.onRateLimited();
+                if (attempt >= RATE_LIMIT_MAX_RETRIES) {
+                    throw new RateLimitedException("hithink: request limit exceeded after "
+                        + (RATE_LIMIT_MAX_RETRIES + 1) + " attempts: " + pathAndQuery);
+                }
+                long backoff = RATE_LIMIT_BACKOFF_MS * (1L << attempt);
+                LOG.debug("hithink 429 (attempt {}/{}), backing off {}ms: {}",
+                    attempt + 1, RATE_LIMIT_MAX_RETRIES + 1, backoff, pathAndQuery);
+                Thread.sleep(backoff);
+                continue;
+            }
+            HiThinkRateLimiter.INSTANCE.onSuccess();
+            if (status != 200) {
+                throw new IOException("hithink: HTTP " + status + " for " + pathAndQuery);
+            }
+            JsonObject root = JsonUtils.parseObject(resp.body());
+            int code = root != null && root.getInt("code") != null ? root.getInt("code") : -1;
+            if (code != 0) {
+                String msg = root != null ? root.getString("message") : null;
+                throw new IOException("hithink: code=" + code + " msg=" + msg + " for " + pathAndQuery);
+            }
+            return root;
         }
-        if (status != 200) {
-            throw new IOException("hithink: HTTP " + status + " for " + pathAndQuery);
+    }
+
+    /** body 层限流判定：HTTP 200 但业务 code=429/4001（服务端频率超限）。 */
+    private static boolean isRateLimitedBody(String body) {
+        if (body == null || body.isBlank()) return false;
+        try {
+            JsonObject root = JsonUtils.parseObject(body);
+            Integer code = root != null ? root.getInt("code") : null;
+            return code != null && (code == 429 || code == 4001);
+        } catch (Exception e) {
+            return false;
         }
-        JsonObject root = JsonUtils.parseObject(resp.body());
-        int code = root != null && root.getInt("code") != null ? root.getInt("code") : -1;
-        if (code != 0) {
-            String msg = root != null ? root.getString("message") : null;
-            throw new IOException("hithink: code=" + code + " msg=" + msg + " for " + pathAndQuery);
-        }
-        return root;
     }
 
     private static String thsCode(String code) {
