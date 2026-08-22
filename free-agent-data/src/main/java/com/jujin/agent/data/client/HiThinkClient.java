@@ -181,6 +181,41 @@ public final class HiThinkClient {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 公司行动 / 复权因子事件流
+    // ═══════════════════════════════════════════════════════════════
+
+    /** 复权因子事件（现金分红 / 送股；配股字段官方当前不返回）。 */
+    public record CorporateAction(LocalDate exDate, Double dividendPerShare,
+                                  Double perShareBonus) {}
+
+    /**
+     * 单股复权因子事件流（官方 corporate-actions，ex_date 降序返回）。
+     *
+     * <p>V2 复权因子主源（见 {@code docs/data-layer-v2.md} §4）：事件流入库后，
+     * 配合原始日线本地计算前复权/后复权，不再依赖源的前复权行为。
+     */
+    public List<CorporateAction> corporateActions(String code)
+            throws IOException, InterruptedException {
+        JsonObject root = getJson("/api/a-share/corporate-actions/adjustment-factors?thscode=" + thsCode(code));
+        JsonObject data = root != null ? root.getObject("data") : null;
+        JsonArray items = data != null ? data.getArray("item") : null;
+        if (items == null) return List.of();
+        List<CorporateAction> out = new ArrayList<>(items.size());
+        ZoneId sh = ZoneId.of("Asia/Shanghai");
+        for (int i = 0; i < items.size(); i++) {
+            JsonObject it = items.getObject(i);
+            if (it == null) continue;
+            Long ms = it.getLong("ex_date_ms");
+            if (ms == null) continue;
+            out.add(new CorporateAction(
+                Instant.ofEpochMilli(ms).atZone(sh).toLocalDate(),
+                it.getDouble("dividend_per_share"),
+                it.getDouble("per_share_bonus")));
+        }
+        return out;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 涨停 / 跌停 / 炸板池
     // ═══════════════════════════════════════════════════════════════
 

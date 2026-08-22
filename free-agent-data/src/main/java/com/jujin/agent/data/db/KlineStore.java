@@ -69,6 +69,7 @@ public final class KlineStore {
      */
     public static final String ADJUST_NONE = "NONE";
     public static final String ADJUST_QFQ = "QFQ";
+    public static final String ADJUST_HFQ = "HFQ";
 
     public record Bar(LocalDate date, BigDecimal open, BigDecimal high, BigDecimal low,
                       BigDecimal close, long volume, BigDecimal amount, String adjust) implements KLineBar {
@@ -93,6 +94,7 @@ public final class KlineStore {
     }
 
     private final Database db;
+    private final AdjustmentFactorStore factorStore;
 
     /**
      * 串行化写入：H2 单写锁，并发 batch MERGE 会互相阻塞等待写锁，
@@ -103,8 +105,9 @@ public final class KlineStore {
         new java.util.concurrent.locks.ReentrantLock();
 
     @Inject
-    public KlineStore(Database db) {
+    public KlineStore(Database db, AdjustmentFactorStore factorStore) {
         this.db = db;
+        this.factorStore = factorStore;
         ensureTables();
     }
 
@@ -168,6 +171,43 @@ public final class KlineStore {
 
     public List<KLineBar> query(String code, Market market, Period period,
                                 LocalDate from, LocalDate to) {
+        return query(code, market, period, from, to, null);
+    }
+
+    /**
+     * 口径参数查询（V2，见 {@code docs/data-layer-v2.md} §4）。
+     *
+     * <p>双轨兼容：
+     * <ul>
+     *   <li>{@code adjust=null|NONE} — 直读存储原口径（现状行为）</li>
+     *   <li>{@code adjust=QFQ|HFQ} 且该股存储为 NONE — 读 raw bars + {@code adjustment_factors}
+     *       事件流，本地计算前复权/后复权（口径自控，不再依赖源的前复权行为）</li>
+     *   <li>{@code adjust=QFQ|HFQ} 且该股存储已是同口径（存量腾讯 qfq）— 直读（双轨过渡期）</li>
+     * </ul>
+     */
+    public List<KLineBar> query(String code, Market market, Period period,
+                                LocalDate from, LocalDate to, String adjust) {
+        List<KLineBar> bars = queryRaw(code, market, period, from, to);
+        if (bars.isEmpty() || adjust == null || ADJUST_NONE.equals(adjust)) return bars;
+        String stored = bars.get(0).adjust();
+        if (ADJUST_QFQ.equals(stored) || ADJUST_HFQ.equals(stored)) {
+            return bars; // 存量已是复权口径 — 直读（双轨过渡期）
+        }
+        // 存储为 raw — 用因子表本地计算
+        try {
+            var events = factorStore.events(code, market);
+            return switch (adjust) {
+                case ADJUST_HFQ -> AdjustmentFactorStore.toBackwardAdjusted(bars, events);
+                default -> AdjustmentFactorStore.toForwardAdjusted(bars, events);
+            };
+        } catch (Exception e) {
+            LOG.warn("KlineStore adjusted query failed for {}:{}: {}", market, code, e.getMessage());
+            return bars; // 降级返回 raw
+        }
+    }
+
+    private List<KLineBar> queryRaw(String code, Market market, Period period,
+                                    LocalDate from, LocalDate to) {
         var sql = "SELECT trade_date, open, high, low, close, volume, amount, adjust FROM " + period.table
                 + " WHERE market = :market AND code = :code"
                 + " AND trade_date BETWEEN :from AND :to ORDER BY trade_date";

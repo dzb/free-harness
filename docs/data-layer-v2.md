@@ -1,0 +1,149 @@
+# 数据层 V2 设计：通用数据模型 × 源收敛 × 复权因子
+
+> 状态: 设计定稿 | 日期: 2026-08-22 | 关联: docs/configuration.md, STORAGE.md
+
+## 1. 数据需求矩阵（回测 / 评分 / 诊断）
+
+| 数据类 | 回测 | 评分 | 诊断 | 口径/时效要求 |
+|---|---|---|---|---|
+| 日线 OHLCV | ✓ 必须 | ✓ 动量/52周/量能 | ✓ | **复权价（前复权为主）+ raw 并存** |
+| 周/月线 | ✓ | ✓ | ✓ | 100% 由日线派生（口径跟随日线） |
+| **复权因子**（分红/送转/配股事件） | ✓ 计算复权价 | 间接 | — | 事件流（ex_date 粒度） |
+| 行情快照 | — | — | ✓ | 实时，≤15s 新鲜度 |
+| 财报（利润表/ROE/增速） | — | ✓ 核心因子 | ✓ | 报告期序列 ≥16 期 |
+| 估值（PE/PB/PS/PCF） | — | ✓ | ✓ | 快照（TTM/MRQ） |
+| 资金流 | — | ✓ FLOW 因子 | ✓ | 日级 |
+| 情绪 | — | ✓ SENTIMENT | ✓ | 文本/分数 |
+| 信号（龙虎榜/涨停池/异动/热榜） | — | — | ✓ 游资分析师 | 日级/当日快照 |
+| 行业/概念归属 | — | ✓ industry 字段 | ✓ | 慢变（日同步足够） |
+| 新闻/公告 | — | — | ✓ | 当日文本 |
+| 交易日历 | ✓ | ✓ | ✓ | 官方（已接 hithink 同步） |
+
+## 2. 通用数据结构：多源填充的字段级模型
+
+### 2.1 模型（延续现有 SourceAdapter/DataFeed 管道，明确字段粒度）
+
+```java
+/** 一个数据字段（如 "kline.daily"、"valuation.pe_ttm"）的多源填充结果。 */
+public record MarketDataField<T>(
+    String fieldId,            // "kline.daily.cn" / "valuation.pe_ttm" …
+    String stockCode,
+    T value,                   // 生效值：主源成功=主源值，主源失败=替补源值
+    String source,             // 生效源标识（"tencent"/"hithink"/"eastmoney"…）
+    int credibility,           // 生效源可信度 1-10
+    Instant timestamp,         // 数据时间
+    List<SourceCandidate<T>> candidates  // 全部源候选（含失败原因，可观测）
+);
+
+/** 单源候选：成功或失败都保留，供健康度观测与降级决策。 */
+public record SourceCandidate<T>(String source, int credibility, T value,
+                                 boolean ok, String error, long latencyMs);
+```
+
+### 2.2 填充语义（主源优先 + 替补兜底）
+
+```
+填充字段 fieldId:
+  1. 按源注册序（主源 → 替补源 → 本地缓存兜底）并行采集
+  2. 主源成功 → value = 主源值（credibility 最高者胜出，延续 TopicNormalizer 语义）
+  3. 主源失败（限流/故障）→ 替补源自动顶上，消费方无感
+  4. 所有候选保留在 candidates 中（/api/datafeed 健康观测用）
+```
+
+### 2.3 与现状的映射
+
+| 现状 | V2 |
+|---|---|
+| `SourceAdapter`（19 个） | 不变（声明 topics/markets） |
+| `DataFeed.collect()`（并行+credibility 合并） | 不变（已是"多源→单字段"管道） |
+| `DataItem`（单源条目） | 保留；新增 `MarketDataField` 聚合视图（candidates 保留失败源） |
+| 隐式 credibility 排序 | **显式主备配置**：`DataModule` 注册序 = 主→备（已隐含，文档化 + 收敛冗余源） |
+
+## 3. 源收敛矩阵（主源 + 替补源，移除多余源）
+
+| 数据类 | 主源 | 替补源 | 移除 |
+|---|---|---|---|
+| CN 行情 | 腾讯 tencent-quote | **hithink prices/snapshot（新增 HiThinkQuoteAdapter, cred 8）** | — |
+| US 行情 | 腾讯（tencent-quote 已含 US） | 新浪 sina-quote | — |
+| HK 行情 | 腾讯 | —（hithink 无 HK，接受单点） | — |
+| CN 日线（读取） | 本地 db-kline | **hithink historical（新增 HiThinkKLineAdapter）** + Baidu | **Mootdx（半废，移除）** |
+| US 日线 | 新浪 UsKLineClient | SinaKLineAdapter（同为新浪系，去重后留一） | SinaKLineAdapter 移除（与 UsKLineClient 同源重复） |
+| HK 日线 | Yahoo yahoo-kline | —（接受单点） | — |
+| 新闻 | 财联社 cailian-news | 东财 eastmoney-news | news-cache 保留（缓存层非源） |
+| 财报 | 东财 eastmoney-fundamentals | fundamentals-cache（本地缓存） | — |
+| 资金流 | 东财 eastmoney-fundflow | volume-price-fundflow（价量推导） | — |
+| 情绪 | 东财 guba | —（无免费替代，接受） | — |
+| 信号 | **hithink-signals（cred 8）** | eastmoney-signals | — |
+| 概念归属 | 东财 concept-blocks | — | — |
+| 行业归属 | 东财 f127（StockInfoEnricher） | — | — |
+| 公告 | 巨潮 cninfo | —（官方权威，接受） | — |
+| **复权因子** | **hithink corporate-actions** | 腾讯 qfq/raw 比值推导（自算 fallback） | — |
+| 交易日历 | hithink trading-days | 静态节假日表 | — |
+
+**移除清单**：`MootdxClient`/`MootdxKLineAdapter`（TDX 公共服务器实测空返回，测试全 skip）、`SinaKLineAdapter`（与 UsKLineClient 同源重复）、`TickFlow*`（免费层实测空返回；完整服务需 key，保留文件不注册）。19 → 16 适配器。
+
+## 4. 日线：原始数据 + 复权因子
+
+### 4.1 存储（双轨过渡）
+
+```sql
+-- ① 日线存 raw（adjust=NONE），腾讯 day 接口（已验证可用）
+kline_daily (market, code, trade_date, open, high, low, close, volume, amount, adjust=NONE)
+
+-- ② 新增复权因子事件表（新）
+CREATE TABLE IF NOT EXISTS adjustment_factors (
+    market           CHAR(2)       NOT NULL,
+    code             CHAR(6)       NOT NULL,
+    ex_date          DATE          NOT NULL,   -- 除权除息日
+    dividend_per_share DECIMAL(12,4),          -- 每股现金分红（税前）
+    per_share_bonus  DECIMAL(12,4),            -- 每股送转比例
+    allotment_ratio  DECIMAL(12,4),            -- 配股比例
+    allotment_price  DECIMAL(12,4),            -- 配股价
+    PRIMARY KEY (market, code, ex_date)
+)
+```
+
+存量 QFQ 数据保留（腾讯 qfq 历史），新写入一律 raw + 因子；`hasAdjust` + 混口径告警机制继续兜底双轨。
+
+### 4.2 因子来源（主：hithink 官方事件流）
+
+- 主：`HiThinkClient.corporateActions(code)`（`/api/a-share/corporate-actions/adjustment-factors`，逐股事件流）
+  → `AdjustmentFactorSyncService` 每日/按需同步写 `adjustment_factors` 表
+- 全量：`adjustment-factors` Parquet dump（Phase 2，一次全市场）
+- 兜底：腾讯 qfq/raw 比值推导（任意两锚点 qfq 间为常数标量比，因子 = qfq(t)/raw(t) 分段台阶）
+
+### 4.3 复权计算（读取侧）
+
+```java
+// KlineStore 新增口径参数查询：读 raw bars + 因子 → 本地计算前复权/后复权
+List<KLineBar> query(code, market, period, from, to, adjust)   // NONE 直读 / QFQ 前复权 / HFQ 后复权
+
+// 前复权（QFQ）：以最新交易日为锚，历史价 × 累计因子
+// 后复权（HFQ）：以最早数据为锚
+// 周/月线：仍由日线派生（deriver 跟随日线口径，天然兼容）
+```
+
+### 4.4 消费方改造
+
+| 消费方 | 改动 |
+|---|---|
+| `FactorEngine` / `ScoringSignalProvider` | query 显式传 `ADJUST_QFQ`（动量/52周计算必须复权价） |
+| `KlineMarketDataAccess`（回测） | 显式传口径；回测口径策略可配置（默认 QFQ） |
+| `DiagnosisReplayService` / `DataHandlers`（图表） | 图表默认 QFQ（与现状一致） |
+| `PeriodKlineDeriver` | 无改动（跟随日线口径） |
+
+### 4.5 收益
+
+1. **解除"腾讯 qfq 唯一写入源"单点**：任何能提供 raw 的源（腾讯 day / hithink / Baidu raw）+ 官方因子即可重建复权价
+2. **口径自控**：前/后复权任意切换，不再依赖源的前复权行为（Baidu raw 标 QFQ 的妥协消失）
+3. **回测更严谨**：历史回放可用当时真实分红事件（因子按 ex_date 生效），避免前复权"未来信息泄漏"
+
+## 5. 实施阶段
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| **V2-A（本次）** | 设计文档 + `adjustment_factors` 表 + `KlineStore.query(adjust)` 复权计算 + `HiThinkClient.corporateActions()` | 编译 + 117 测试绿 |
+| **V2-B** | 因子同步服务 + 腾讯 day(raw) 写入改造（DataCollector/DataBackfillService） | 新数据 NONE 入库 + 因子表有数据 |
+| **V2-C** | 消费方显式口径（评分/回测/图表） | 评分/回测结果与 QFQ 存量一致 |
+| **V2-D** | 源收敛：移除 Mootdx/SinaKLineAdapter、新增 HiThinkQuoteAdapter/HiThinkKLineAdapter | 16 适配器、健康检查全绿 |
+| **V2-E** | 全市场因子回填（hithink dump Parquet）| 5000+ 股因子齐全 |
