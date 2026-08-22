@@ -154,4 +154,6 @@ List<KLineBar> query(code, market, period, from, to, adjust)   // NONE 直读 / 
 | **V2-B** | 因子同步服务 + 腾讯 day(raw) 写入改造（DataCollector/DataBackfillService） | 新数据 NONE 入库 + 因子表有数据 |
 | **V2-C** | 消费方显式口径（评分/回测/图表） | 评分/回测结果与 QFQ 存量一致 |
 | **V2-D** | 源收敛：移除 Mootdx/SinaKLineAdapter、新增 HiThinkQuoteAdapter/HiThinkKLineAdapter | 16 适配器、健康检查全绿 |
-| **V2-E** | 全市场因子回填（hithink dump Parquet）| 5000+ 股因子齐全 |
+| **V2-E** | 全市场因子回填 — **由日常采集自然完成**（V2-B switchToRaw 逐只切换时
+  自动生成因子，5000 只 ≈ 2h 后台任务）；hithink dump Parquet 降级为可选
+  （官方事件含配股，未来可灌入同一每日因子表替换比值源）| 全市场 NONE+因子 |
