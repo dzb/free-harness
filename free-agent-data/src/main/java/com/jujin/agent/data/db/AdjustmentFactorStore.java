@@ -14,19 +14,19 @@ import org.slf4j.LoggerFactory;
 
 
 /**
- * 复权因子事件存储 — 分红/送转/配股事件流 + 本地复权价计算。
+ * 复权因子存储 — 每日复权因子 + 本地复权价计算（V2 raw+因子方案）。
  *
- * <p><b>口径自控</b>：日线存原始价（adjust=NONE），本表保存除权除息事件
- * （主源 = hithink corporate-actions 官方事件流），读取时按需计算前复权/后复权，
- * 不再依赖源的 qfq 行为。详见 {@code docs/data-layer-v2.md} §4。
+ * <p><b>设计</b>（见 {@code docs/data-layer-v2.md} §4）：日线存原始价（adjust=NONE），
+ * 本表保存每日复权因子，读取时 {@code 复权价 = raw × factor}，口径自控。
  *
- * <p>复权算法（标准除权参考价法，无配股时退化为现金分红+送转）：
- * <pre>
- *   除权参考价 P' = (P_prev − 每股现金分红 + 配股比例 × 配股价) / (1 + 送转比例 + 配股比例)
- *   事件系数 adj_i = P' / P_prev          (P_prev = 除权日前一交易日收盘)
- *   前复权 qfq(t)  = raw(t) × ∏_{ex_date_i > t} adj_i     (以最新价为锚)
- *   后复权 hfq(t)  = raw(t) / ∏_{ex_date_i ≤ t} adj_i     (以上市首日为锚)
- * </pre>
+ * <p><b>因子来源</b>：
+ * <ol>
+ *   <li>主：切换期用标准前复权与原始价比值生成 {@code factor(t) = qfq(t)/raw(t)}
+ *       （腾讯 qfqday / 同花顺官方 forward 实测一致，均为标准算法），
+ *       分段台阶自动涵盖分红/送转/配股全部事件，与现成 qfq 完全一致。</li>
+ *   <li>后续（V2-E）：hithink 全市场复权因子 Parquet dump（含配股）可直接灌入本表，
+ *       因子源与行情源解耦，不再依赖任何单一源的复权行为。</li>
+ * </ol>
  */
 public final class AdjustmentFactorStore {
 
@@ -36,14 +36,11 @@ public final class AdjustmentFactorStore {
 
     private static final String DDL =
         "CREATE TABLE IF NOT EXISTS " + TABLE + " (\n"
-        + "    market             CHAR(2)       NOT NULL,\n"
-        + "    code               CHAR(6)       NOT NULL,\n"
-        + "    ex_date            DATE          NOT NULL,\n"
-        + "    dividend_per_share DECIMAL(12,4),  -- 每股现金分红（税前，原始货币）\n"
-        + "    per_share_bonus    DECIMAL(12,4),  -- 每股送转比例（0.1 = 10 送 1）\n"
-        + "    allotment_ratio    DECIMAL(12,4),  -- 配股比例\n"
-        + "    allotment_price    DECIMAL(12,4),  -- 配股价（原始货币）\n"
-        + "    PRIMARY KEY (market, code, ex_date)\n"
+        + "    market     CHAR(2)       NOT NULL,\n"
+        + "    code       CHAR(6)       NOT NULL,\n"
+        + "    trade_date DATE          NOT NULL,\n"
+        + "    factor     DECIMAL(12,8) NOT NULL,  -- 复权因子：qfq(t)/raw(t)\n"
+        + "    PRIMARY KEY (market, code, trade_date)\n"
         + ")";
 
     private final Database db;
@@ -53,55 +50,44 @@ public final class AdjustmentFactorStore {
         db.execute(DDL);
     }
 
-    /** 单条除权除息事件。 */
-    public record FactorEvent(LocalDate exDate, BigDecimal dividendPerShare,
-                              BigDecimal perShareBonus, BigDecimal allotmentRatio,
-                              BigDecimal allotmentPrice) {}
+    /** 单日因子。 */
+    public record Factor(LocalDate tradeDate, BigDecimal factor) {}
 
     /**
-     * 同步单股事件流（幂等 MERGE，主源 hithink corporate-actions）。
+     * 批量写入每日因子（幂等 MERGE）。
      *
-     * @return 本次写入/更新的行数
+     * @return 写入行数
      */
-    public int upsert(String code, Market market, List<FactorEvent> events) {
-        if (events == null || events.isEmpty()) return 0;
+    public int upsertFactors(String code, Market market, List<Factor> factors) {
+        if (factors == null || factors.isEmpty()) return 0;
         int n = 0;
-        for (var e : events) {
+        for (var f : factors) {
             db.execute("MERGE INTO " + TABLE
-                + " (market, code, ex_date, dividend_per_share, per_share_bonus,"
-                + "  allotment_ratio, allotment_price)"
-                + " KEY (market, code, ex_date)"
-                + " VALUES (:m, :c, :d, :div, :bonus, :allo, :ap)",
-                market.name(), code, e.exDate(),
-                e.dividendPerShare() != null ? e.dividendPerShare() : BigDecimal.ZERO,
-                e.perShareBonus() != null ? e.perShareBonus() : BigDecimal.ZERO,
-                e.allotmentRatio() != null ? e.allotmentRatio() : BigDecimal.ZERO,
-                e.allotmentPrice() != null ? e.allotmentPrice() : BigDecimal.ZERO);
+                + " (market, code, trade_date, factor) KEY (market, code, trade_date)"
+                + " VALUES (:m, :c, :d, :f)",
+                market.name(), code, f.tradeDate(), f.factor());
             n++;
         }
         return n;
     }
 
-    /** 查询单股事件（ex_date 升序）。 */
-    public List<FactorEvent> events(String code, Market market) {
-        var rows = db.query("SELECT ex_date, dividend_per_share, per_share_bonus,"
-                + " allotment_ratio, allotment_price FROM " + TABLE
-                + " WHERE market = :m AND code = :c ORDER BY ex_date",
+    /** 查询单股因子（trade_date 升序）。 */
+    public List<Factor> factors(String code, Market market) {
+        var rows = db.query("SELECT trade_date, factor FROM " + TABLE
+            + " WHERE market = :m AND code = :c ORDER BY trade_date",
             market.name(), code).list(Row.class);
-        var out = new ArrayList<FactorEvent>(rows.size());
+        var out = new ArrayList<Factor>(rows.size());
         for (var r : rows) {
-            out.add(new FactorEvent(r.date("ex_date"), r.decimal("dividend_per_share"),
-                r.decimal("per_share_bonus"), r.decimal("allotment_ratio"),
-                r.decimal("allotment_price")));
+            out.add(new Factor(r.date("trade_date"), r.decimal("factor")));
         }
         return out;
     }
 
-    public boolean hasEvents(String code, Market market) {
-        return !events(code, market).isEmpty();
+    public boolean hasFactors(String code, Market market) {
+        return !factors(code, market).isEmpty();
     }
 
-    /** 单股事件数（观测用）。 */
+    /** 单股因子数（观测用）。 */
     public int count(String code, Market market) {
         var row = db.query("SELECT COUNT(*) c FROM " + TABLE
             + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
@@ -109,113 +95,69 @@ public final class AdjustmentFactorStore {
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // 因子生成（标准前复权比值法）
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 从标准前复权序列与原始序列生成每日因子：factor(t) = qfq(t)/raw(t)。
+     *
+     * <p>分段台阶自动涵盖分红/送转/配股全部事件；输入需按日期对齐。
+     * 纯函数，不读写存储。
+     *
+     * @param qfqBars 标准前复权日线（升序）
+     * @param rawBars 原始日线（升序，与 qfq 日期对齐）
+     * @return 每日因子（升序）；未对齐的日期跳过
+     */
+    public static List<Factor> factorsFromRatio(List<? extends KLineBar> qfqBars,
+                                                List<? extends KLineBar> rawBars) {
+        if (qfqBars == null || rawBars == null || qfqBars.isEmpty()) return List.of();
+        var rawByDate = new java.util.HashMap<LocalDate, KLineBar>(rawBars.size());
+        for (var b : rawBars) rawByDate.put(b.date(), b);
+        var out = new ArrayList<Factor>(qfqBars.size());
+        for (var q : qfqBars) {
+            var r = rawByDate.get(q.date());
+            if (r == null || r.close().signum() <= 0) continue;
+            if (q.close().signum() <= 0) continue;
+            out.add(new Factor(q.date(),
+                q.close().divide(r.close(), 8, RoundingMode.HALF_UP)));
+        }
+        return out;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // 复权计算
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 原始日线 + 事件流 → 前复权（QFQ，以最新交易日为锚）。
+     * 原始日线 + 每日因子 → 复权价（OHLC 全乘 factor）。
      *
-     * <p>纯函数：不读写存储，输入 raw bars（升序）+ 事件（升序）。
-     * qfq(t) = raw(t) × ∏_{ex_date_i > t} adj_i — 除权日之前的历史价压缩，
-     * 使除权跳空被抹平（d5 复权价 = d6 raw 价），最新交易日价格不变。
+     * <p>纯函数：raw × factor，日期按因子表对齐；无因子日期的 bar 原样返回
+     * （降级），调用方注意混口径告警。
      *
-     * @param rawBars 原始日线（升序，调整字段可为 NONE）
-     * @param events  事件流（升序）；null/空返回原 bars
+     * @param rawBars 原始日线（升序）
+     * @param factors 每日因子（升序）
+     * @param adjust  目标口径（QFQ/HFQ 标记用）
      * @return 复权后的新 bar 列表（原列表不变）
      */
-    public static List<KLineBar> toForwardAdjusted(List<? extends KLineBar> rawBars,
-                                                   List<FactorEvent> events) {
+    public static List<KLineBar> applyFactors(List<? extends KLineBar> rawBars,
+                                              List<Factor> factors, String adjust) {
         if (rawBars == null || rawBars.isEmpty()) return List.copyOf(rawBars);
-        if (events == null || events.isEmpty()) return List.copyOf(rawBars);
-        var adjByExDate = computeCoefficients(rawBars, events);
-        if (adjByExDate.isEmpty()) return List.copyOf(rawBars);
-
-        // 后缀累积：从最新 bar 往回，把 ex_date 晚于 bar.date 的事件系数乘进去
-        var exDates = new ArrayList<>(adjByExDate.keySet()); // 升序
+        if (factors == null || factors.isEmpty()) return List.copyOf(rawBars);
+        var factorByDate = new java.util.HashMap<LocalDate, BigDecimal>(factors.size());
+        for (var f : factors) factorByDate.put(f.tradeDate(), f.factor());
         var out = new ArrayList<KLineBar>(rawBars.size());
-        BigDecimal cumulative = BigDecimal.ONE;
-        int idx = exDates.size() - 1;
-        for (int i = rawBars.size() - 1; i >= 0; i--) {
-            var b = rawBars.get(i);
-            while (idx >= 0 && exDates.get(idx).isAfter(b.date())) {
-                cumulative = cumulative.multiply(adjByExDate.get(exDates.get(idx)));
-                idx--;
-            }
-            out.add(0, adjustedBar(b, cumulative, KlineStore.ADJUST_QFQ));
-        }
-        return out;
-    }
-
-    /**
-     * 原始日线 + 事件流 → 后复权（HFQ，以上市首日为锚）。
-     *
-     * <p>hfq(t) = raw(t) / ∏_{ex_date_i ≤ t} adj_i — 除权日及之后的价格放大，
-     * 使除权跳空被补回（hfq 除权日 = 除权前价格），首日价格不变。
-     * 当前无消费方，作为对称能力提供。
-     */
-    public static List<KLineBar> toBackwardAdjusted(List<? extends KLineBar> rawBars,
-                                                    List<FactorEvent> events) {
-        if (rawBars == null || rawBars.isEmpty()) return List.copyOf(rawBars);
-        if (events == null || events.isEmpty()) return List.copyOf(rawBars);
-        var adjByExDate = computeCoefficients(rawBars, events);
-        if (adjByExDate.isEmpty()) return List.copyOf(rawBars);
-
-        // 前缀累积：从最早 bar 往后，把 ex_date ≤ bar.date 的事件系数除进去
-        var exDates = new ArrayList<>(adjByExDate.keySet()); // 升序
-        var out = new ArrayList<KLineBar>(rawBars.size());
-        BigDecimal cumulative = BigDecimal.ONE;
-        int idx = 0;
         for (var b : rawBars) {
-            while (idx < exDates.size() && !exDates.get(idx).isAfter(b.date())) {
-                cumulative = cumulative.divide(adjByExDate.get(exDates.get(idx)),
-                    8, RoundingMode.HALF_UP);
-                idx++;
-            }
-            out.add(adjustedBar(b, cumulative, KlineStore.ADJUST_HFQ));
-        }
-        return out;
-    }
-
-    /** 计算每个事件的系数：adj = (P_prev − div + 配股比例×配股价) / ((1 + bonus + 配股比例) × P_prev)。 */
-    private static java.util.Map<LocalDate, BigDecimal> computeCoefficients(
-            List<? extends KLineBar> rawBars, List<FactorEvent> events) {
-        var adjByExDate = new java.util.LinkedHashMap<LocalDate, BigDecimal>();
-        for (var e : events) {
-            BigDecimal prevClose = prevCloseBefore(rawBars, e.exDate());
-            if (prevClose == null || prevClose.signum() <= 0) {
-                LOG.debug("Factor event {} skipped: no raw close before ex_date", e.exDate());
+            BigDecimal f = factorByDate.get(b.date());
+            if (f == null) {
+                out.add(b); // 无因子降级原样
                 continue;
             }
-            adjByExDate.put(e.exDate(), eventCoefficient(e, prevClose));
+            out.add(new KlineStore.Bar(b.date(),
+                scale(b.open().multiply(f)), scale(b.high().multiply(f)),
+                scale(b.low().multiply(f)), scale(b.close().multiply(f)),
+                b.volume(), b.amount(), adjust));
         }
-        return adjByExDate;
-    }
-
-    /** 事件系数：adj = (P_prev − div + 配股比例×配股价) / ((1 + bonus + 配股比例) × P_prev)。 */
-    private static BigDecimal eventCoefficient(FactorEvent e, BigDecimal prevClose) {
-        BigDecimal div = e.dividendPerShare() != null ? e.dividendPerShare() : BigDecimal.ZERO;
-        BigDecimal bonus = e.perShareBonus() != null ? e.perShareBonus() : BigDecimal.ZERO;
-        BigDecimal alloRatio = e.allotmentRatio() != null ? e.allotmentRatio() : BigDecimal.ZERO;
-        BigDecimal alloPrice = e.allotmentPrice() != null ? e.allotmentPrice() : BigDecimal.ZERO;
-        BigDecimal numerator = prevClose.subtract(div).add(alloRatio.multiply(alloPrice));
-        BigDecimal denominator = prevClose.multiply(
-            BigDecimal.ONE.add(bonus).add(alloRatio));
-        return numerator.divide(denominator, 8, RoundingMode.HALF_UP);
-    }
-
-    private static BigDecimal prevCloseBefore(List<? extends KLineBar> bars, LocalDate exDate) {
-        for (int i = bars.size() - 1; i >= 0; i--) {
-            var b = bars.get(i);
-            if (b.date().isBefore(exDate)) return b.close();
-        }
-        return null;
-    }
-
-    private static KLineBar adjustedBar(KLineBar b, BigDecimal factor, String adjust) {
-        return new KlineStore.Bar(b.date(),
-            scale(b.open().multiply(factor)), scale(b.high().multiply(factor)),
-            scale(b.low().multiply(factor)), scale(b.close().multiply(factor)),
-            b.volume(), b.amount(), adjust);
+        return out;
     }
 
     private static BigDecimal scale(BigDecimal v) {

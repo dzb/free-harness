@@ -81,6 +81,7 @@ public final class DataBackfillService {
     private final AnnouncementsCache announcementsCache;
     private final CninfoClient cninfoClient;
     private final com.jujin.agent.data.http.AgentHttpClient httpRequester;
+    private final AdjustmentFactorSyncService factorSyncService;
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -105,7 +106,8 @@ public final class DataBackfillService {
             FundFlowCache fundFlowCache,
             AnnouncementsCache announcementsCache,
             CninfoClient cninfoClient,
-            com.jujin.agent.data.http.AgentHttpClient httpRequester) {
+            com.jujin.agent.data.http.AgentHttpClient httpRequester,
+            AdjustmentFactorSyncService factorSyncService) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
         this.klineStore = klineStore;
@@ -121,6 +123,7 @@ public final class DataBackfillService {
         this.announcementsCache = announcementsCache;
         this.cninfoClient = cninfoClient;
         this.httpRequester = httpRequester;
+        this.factorSyncService = factorSyncService;
         this.progressFile = appDir.resolve("runtime/backfill/progress.json");
     }
 
@@ -470,7 +473,8 @@ public final class DataBackfillService {
     private boolean tryTencentKLine(String code) {
         if (TencentKLineClient.isBlocked()) return false;
         try {
-            var bars = tencentKLineClient.fetchQfq(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+            // V2: 腾讯 day(raw) + 复权因子表（与 DataCollector 同源同口径）
+            var bars = tencentKLineClient.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
             if (bars == null || bars.isEmpty()) return false;
             var amounts = klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY);
             var merged = new ArrayList<com.jujin.agent.data.KLineBar>(bars.size());
@@ -481,7 +485,17 @@ public final class DataBackfillService {
                         old, b.adjust())
                     : b);
             }
-            klineStore.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+            // 整股口径切换：存量 QFQ 三周期删除 → raw 写入
+            if (klineStore.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)) {
+                for (var p : KlineStore.Period.values()) {
+                    klineStore.deleteCode(code, Market.CN, p);
+                }
+            }
+            klineStore.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+            if (factorSyncService != null) {
+                Thread.ofVirtual().name("factor-sync-" + code).start(
+                    () -> factorSyncService.syncFromRatioIfMissing(code));
+            }
             return true;
         } catch (Exception e) {
             LOG.debug("Tencent K-line failed for {}: {}", code, e.getMessage());

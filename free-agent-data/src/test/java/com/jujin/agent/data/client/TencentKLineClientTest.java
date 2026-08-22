@@ -36,6 +36,22 @@ class TencentKLineClientTest {
     }
 
     @Test
+    void testFetchDay_rawDiffersFromQfq() {
+        var raw = client.fetchDay("600183", LocalDate.of(2024, 1, 1), LocalDate.now());
+        assertFalse(raw.isEmpty(), "600183 raw 日线应有数据");
+        var qfq = client.fetchQfq("600183", LocalDate.of(2024, 1, 1), LocalDate.now());
+        assertFalse(qfq.isEmpty(), "600183 qfq 应有数据");
+        // 同一日期：raw ≠ qfq（历史分红使 qfq 压缩），最新日相同（qfq 锚点）
+        assertEquals(raw.get(raw.size() - 1).date(), qfq.get(qfq.size() - 1).date());
+        assertEquals(0, raw.get(raw.size() - 1).close().compareTo(qfq.get(qfq.size() - 1).close()),
+            "最新日 raw 与 qfq 应相等（锚点）");
+        assertTrue(raw.get(0).close().compareTo(qfq.get(0).close()) > 0,
+            "历史日 raw 应高于 qfq（分红压缩）: raw=" + raw.get(0).close() + " qfq=" + qfq.get(0).close());
+        // 量不因复权改变
+        assertEquals(raw.get(0).volume(), qfq.get(0).volume());
+    }
+
+    @Test
     void testFetchQfq_newStock() {
         // 688306 均普智能 2022-03 上市 — 起点早于上市日也应返回上市后数据
         var bars = client.fetchQfq("688306", LocalDate.of(2019, 12, 1), LocalDate.now());

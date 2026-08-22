@@ -47,16 +47,24 @@ public final class DataCollector {
     private final WatchlistStore watchlistStore;
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
+    private final AdjustmentFactorSyncService factorSyncService;
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
                          StockInfoIndex stockInfoIndex) {
-        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, watchlistStore, stockInfoIndex, null);
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, watchlistStore, stockInfoIndex, null, null);
     }
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus) {
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, watchlistStore, stockInfoIndex, eventBus, null);
+    }
+
+    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+                         BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
+                         StockInfoIndex stockInfoIndex, EventBus eventBus,
+                         AdjustmentFactorSyncService factorSyncService) {
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.tencentKLineClient = Objects.requireNonNull(tencentKLineClient, "tencentKLineClient");
@@ -64,6 +72,7 @@ public final class DataCollector {
         this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
         this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
+        this.factorSyncService = factorSyncService;
     }
 
     /** Collect K-line for all CN stocks — only fetches if stale (>3 days). */
@@ -257,12 +266,12 @@ public final class DataCollector {
             repo.deleteInvalidBars(code, Market.CN, KlineStore.Period.DAILY);
             // 腾讯熔断开启（风控/封禁）→ 直接走备用源，避免每个请求空等冷却
             if (TencentKLineClient.isBlocked()) return fallbackToBaidu(code);
-            // fetchQfq 内部捕获网络异常，不抛受检异常
-            var bars = tencentKLineClient.fetchQfq(code, KLINE_HISTORY_SINCE, LocalDate.now());
+            // V2: 腾讯 day(raw) 写入 + 复权因子表，本地计算复权价（口径自控）
+            var bars = tencentKLineClient.fetchDay(code, KLINE_HISTORY_SINCE, LocalDate.now());
             if (bars == null || bars.isEmpty()) return fallbackToBaidu(code);
             var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
             var merged = mergeAmounts(bars, amounts);
-            int n = repo.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+            int n = switchToRaw(code, merged);
             PeriodKlineDeriver.derive(repo, code,
                 LocalDate.now().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), LocalDate.now());
             return n;
@@ -279,8 +288,10 @@ public final class DataCollector {
      */
     private int fallbackToBaidu(String code) {
         try {
-            if (repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)) {
-                LOG.warn("Tencent qfq unavailable for {} (QFQ-basis) — 留待源恢复", code);
+            // V2: 已切 raw（NONE）的股票同样留待腾讯恢复 — Baidu 前复权写入会与 raw 混口径
+            if (repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)
+                    || repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE)) {
+                LOG.warn("Tencent unavailable for {} (existing basis) — 留待源恢复", code);
                 return 0;
             }
             var bars = baiduKLineClient.fetch(code);
@@ -310,6 +321,47 @@ public final class DataCollector {
             }
         }
         return out;
+    }
+
+    /**
+     * V2 raw 写入 + 整股口径切换。
+     *
+     * <p>口径是表级属性：存量 QFQ（腾讯 qfq 历史）切 raw 时，先用存量 qfq 与
+     * 新拉 raw 的比值生成每日因子（factor = qfq/raw，标准算法，零额外请求），
+     * 再删三周期旧行（防混口径），raw 全量写入后全量重派生周/月。
+     * 新股票（无存量）由因子同步服务异步拉 qfq+raw 生成因子。
+     */
+    private int switchToRaw(String code, List<KLineBar> rawBars) {
+        boolean hasQfq = repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        if (hasQfq) {
+            // 1. 存量 qfq → 每日因子（与 raw 同窗口，日期对齐）
+            try {
+                var qfqBars = repo.query(code, Market.CN, KlineStore.Period.DAILY,
+                    KLINE_HISTORY_SINCE, LocalDate.now());
+                var factors = AdjustmentFactorStore.factorsFromRatio(qfqBars, rawBars);
+                if (!factors.isEmpty()) {
+                    LOG.info("KlineStore {}: generated {} daily factors from existing qfq", code, factors.size());
+                    factorSyncService.upsertFactors(code, Market.CN, factors);
+                }
+            } catch (Exception e) {
+                LOG.warn("Factor generation failed for {}: {}", code, e.getMessage());
+            }
+            // 2. 删存量三周期（防混口径）
+            LOG.info("KlineStore switching {} from QFQ to raw (V2) — 删除存量三周期", code);
+            for (var p : KlineStore.Period.values()) {
+                repo.deleteCode(code, Market.CN, p);
+            }
+        }
+        int n = repo.upsert(rawBars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        if (hasQfq) {
+            // 存量周/月被删 — 全量重派生
+            PeriodKlineDeriver.derive(repo, code, KLINE_HISTORY_SINCE, LocalDate.now());
+        } else if (factorSyncService != null) {
+            // 新股票 — 异步拉 qfq+raw 生成因子（不阻塞采集）
+            Thread.ofVirtual().name("factor-sync-" + code).start(
+                () -> factorSyncService.syncFromRatioIfMissing(code));
+        }
+        return n;
     }
 
     /**

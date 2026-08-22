@@ -193,13 +193,10 @@ public final class KlineStore {
         if (ADJUST_QFQ.equals(stored) || ADJUST_HFQ.equals(stored)) {
             return bars; // 存量已是复权口径 — 直读（双轨过渡期）
         }
-        // 存储为 raw — 用因子表本地计算
+        // 存储为 raw — 用因子表本地计算（复权价 = raw × factor）
         try {
-            var events = factorStore.events(code, market);
-            return switch (adjust) {
-                case ADJUST_HFQ -> AdjustmentFactorStore.toBackwardAdjusted(bars, events);
-                default -> AdjustmentFactorStore.toForwardAdjusted(bars, events);
-            };
+            var factors = factorStore.factors(code, market);
+            return AdjustmentFactorStore.applyFactors(bars, factors, adjust);
         } catch (Exception e) {
             LOG.warn("KlineStore adjusted query failed for {}:{}: {}", market, code, e.getMessage());
             return bars; // 降级返回 raw
@@ -349,8 +346,7 @@ public final class KlineStore {
 
     /** 删除已落库但不满足 OHLCV 契约的历史行，供定向重采前清理使用。 */
     public int deleteInvalidBars(String code, Market market, Period period) {
-        String sql = "DELETE FROM " + period.table
-            + " WHERE market = :market AND code = :code AND ("
+        String sql = "DELETE FROM " + period.table            + " WHERE market = :market AND code = :code AND ("
             + "open IS NULL OR high IS NULL OR low IS NULL OR close IS NULL"
             + " OR volume IS NULL OR open <= 0 OR high <= 0 OR low <= 0 OR close <= 0"
             + " OR volume < 0 OR high < low OR high < open OR high < close"
@@ -360,6 +356,28 @@ public final class KlineStore {
             return db.query(sql).param("market", market.name()).param("code", code).execute().rows();
         } catch (Exception e) {
             LOG.warn("KlineStore invalid-bar cleanup failed for {}:{}: {}", market, code, e.getMessage());
+            return 0;
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /**
+     * 整股删除（V2 口径切换用）— 删除某标的某周期全部行。
+     * 口径是表级属性：切换写入口径前必须先删旧口径行，避免混口径告警。
+     */
+    public int deleteCode(String code, Market market, Period period) {
+        writeLock.lock();
+        try {
+            int n = db.query("DELETE FROM " + period.table
+                + " WHERE market = :market AND code = :code",
+                market.name(), code).execute().rows();
+            if (n > 0) {
+                LOG.info("KlineStore deleted {} rows for {}:{}/{}", n, market, code, period);
+            }
+            return n;
+        } catch (Exception e) {
+            LOG.warn("KlineStore delete failed for {}:{}: {}", market, code, e.getMessage());
             return 0;
         } finally {
             writeLock.unlock();
