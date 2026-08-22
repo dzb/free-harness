@@ -35,6 +35,12 @@ public abstract class IntervalRateLimiter {
         LOG.info("{} configured: {}ms + jitter {}ms", name, this.minIntervalMs, this.maxJitterMs);
     }
 
+    /** 当前最小间隔（子类自适应调速读取）。 */
+    protected long minIntervalMs() { return minIntervalMs; }
+
+    /** 当前抖动上限（子类自适应调速读取）。 */
+    protected long maxJitterMs() { return maxJitterMs; }
+
     /**
      * 获取发送许可。阻塞直到满足最小间隔 + 随机抖动。
      * 调用后即可发起请求。
