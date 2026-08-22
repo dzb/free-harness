@@ -45,8 +45,11 @@ mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `INFOWAY_API_KEY` | Infoway 增强数据(缺省则该 adapter 优雅降级) | 空 |
+| `HITHINK_FINANCE_API_KEY` | 同花顺金融数据服务 Key(缺省则 hithink 源禁用,诊断自动回退东财) | 空 |
 | `NOTIFY_WEBHOOK_URL` | 企业微信机器人通知 URL | 空 |
+| `hithink.apiKey` | 同上,config.json 内嵌写法 | 空 |
+| `ratelimit.hithinkMinIntervalMs` | hithink 最小请求间隔(官方配额对突发敏感,默认偏保守) | `2000` |
+| `ratelimit.hithinkMaxJitterMs` | hithink 抖动上限 | `300` |
 
 ### 4. HTTP 服务(框架,可选)
 
@@ -144,7 +147,12 @@ export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x
   "LLM_DEEP_MODEL": "deepseek-v4-pro",
   "AGENT_INVEST_STYLE": "value",
   "MEMORY_MAX_ENTRIES": 50,
-  "INFOWAY_API_KEY": "",
+  "hithink": {
+    "apiKey": "sk-fuyao-xxxx"
+  },
+  "ratelimit": {
+    "hithinkMinIntervalMs": 2000
+  },
   "NOTIFY_WEBHOOK_URL": "",
   "diagnosis": {
     "debateRounds": 3,
