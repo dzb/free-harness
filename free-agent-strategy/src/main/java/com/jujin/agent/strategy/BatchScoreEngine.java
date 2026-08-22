@@ -35,17 +35,20 @@ public final class BatchScoreEngine {
     private final FactorEngine factorEngine;
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
+    private final com.jujin.agent.data.service.StockInfoEnricher stockInfoEnricher;
     // EMA smoothing: 40% weight on previous score → dampen daily noise
     private final java.util.concurrent.ConcurrentHashMap<String, Double> prevScoreCache = new java.util.concurrent.ConcurrentHashMap<>();
     private static final double SMOOTH_FACTOR = 0.6;
 
     @Inject
     public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
-                            KlineStore klineStore, FinDataStore finDataStore) {
+                            KlineStore klineStore, FinDataStore finDataStore,
+                            com.jujin.agent.data.service.StockInfoEnricher stockInfoEnricher) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
+        this.stockInfoEnricher = stockInfoEnricher;
     }
 
     public List<StockScore> scoreAll(int maxStocks, String strategy) {
@@ -104,8 +107,15 @@ public final class BatchScoreEngine {
     }
 
     private StockScore scoreStock(StockIdentity stock, List<String> fundLines) {
-        var info = stockInfoIndex.getCore(stock);
-        String industry = info != null ? info.area() : "";
+        // 行业 = 东财 f127 富化值（scoreAll 已批量预热，此处零 API）；取不到时降级为地区
+        var entry = stockInfoEnricher.peekCache(stock.code());
+        String industry = entry != null && !entry.industry().isBlank()
+            ? entry.industry()
+            : (stockInfoEnricher.enrich(stock).industry());
+        if (industry == null || industry.isBlank()) {
+            var info = stockInfoIndex.getCore(stock);
+            industry = info != null && info.area() != null ? info.area() : "";
+        }
 
         StockFactors factors = fundLines != null
             ? factorEngine.compute(stock, LocalDate.now(), fundLines)

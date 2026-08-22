@@ -1,21 +1,28 @@
 package com.jujin.agent.data.service;
 
-import com.jujin.agent.data.adapter.ConceptBlocksAdapter;
 import com.jujin.agent.data.DataUtils;
+import com.jujin.agent.data.Market;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.client.EmRateLimiter;
+import com.jujin.agent.data.http.AgentHttpClient;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,11 +34,13 @@ import org.slf4j.LoggerFactory;
  * <pre>
  * enrich(code)
  *   ├─ 查内存缓存 (ConcurrentHashMap, TTL 5min)
- *   └─ 查 stock_info.jsonl → 回写内存缓存
+ *   ├─ 查 stock_info.jsonl → 回写内存缓存
+ *   └─ 在线补查东财 f127（行业）→ 写缓存 + 落盘
  * </pre>
  *
- * <p>行业/概念标签的在线来源已切换为东财（{@code ConceptBlocksAdapter}）；
- * 同花顺 Fuyao API 已废（404），本类仅负责缓存与持久化既有数据。
+ * <p>行业在线来源 = 东财 push2 {@code qt/stock/get} 的 f127 字段（零鉴权，单只查询），
+ * 概念标签由 {@code ConceptBlocksAdapter} 提供；本类负责行业归属的缓存与持久化。
+ * 逐只查询带 5 分钟 TTL 内存缓存 + stock_info.jsonl 落盘，重复查询零 API。
  *
  * <h3>缓存共享</h3>
  * 通过 {@link #peekCache} / {@link #putCache} 与其他组件共享 enrich 缓存，
@@ -42,14 +51,22 @@ public final class StockInfoEnricher {
     private static final Logger LOG = LoggerFactory.getLogger(StockInfoEnricher.class);
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
 
+    /** 东财 push2 可用 host 轮换表 — push2 网络不通时回退 push2delay。 */
+    private static final String[] EASTMONEY_HOSTS = {
+        "https://push2.eastmoney.com",
+        "https://push2delay.eastmoney.com",
+    };
+
     private final Path infoFile;
+    private final AgentHttpClient http;
 
     /** 富化缓存 — code → (industry, conceptTags, createdAt)。 */
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     @Inject
-    public StockInfoEnricher(@Inject("appDir") Path baseDir) {
+    public StockInfoEnricher(@Inject("appDir") Path baseDir, AgentHttpClient http) {
         this.infoFile = baseDir.resolve("market").resolve("stock_info.jsonl");
+        this.http = http;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -66,17 +83,26 @@ public final class StockInfoEnricher {
     }
 
     /**
-     * 富化一只股票 — 查内存缓存 + stock_info.jsonl。
+     * 富化一只股票 — 内存缓存 → stock_info.jsonl → 在线补查东财 f127。
      *
-     * <p>在线富化来源已废（Fuyao 404），标签由东财 ConceptBlocksAdapter 提供；
-     * 本方法仅回读已持久化的富化数据，未命中返回空条目。
+     * <p>行业在线源 = 东财 push2（零鉴权，走 {@code EmRateLimiter} 1s 限流）。
+     * 查询失败返回空条目（不抛异常），上层按空行业降级。
      */
     public CacheEntry enrich(StockIdentity stock) {
+        if (stock == null || stock.market() != Market.CN) {
+            return new CacheEntry("", List.of(), Instant.now());
+        }
         String code = stock.code();
-        // 1. 内存缓存
         var cached = cache.get(code);
         if (cached != null && !cached.isExpired()) return cached;
-        // 2. 非 CN 或无在线源 — 返回空条目并缓存
+
+        CacheEntry entry = fetchIndustryOnline(code);
+        if (entry != null) {
+            cache.put(code, entry);
+            persist(code, entry);
+            return entry;
+        }
+        // 在线查询失败 — 缓存空条目防抖（TTL 内不再重试）
         var empty = new CacheEntry("", List.of(), Instant.now());
         cache.put(code, empty);
         return empty;
@@ -148,10 +174,55 @@ public final class StockInfoEnricher {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 内部 — 持久化
+    // 内部 — 在线查询与持久化
     // ═══════════════════════════════════════════════════════════════
 
+    /** 单只股票在线补查行业（东财 f127）。失败返回 null。 */
+    private CacheEntry fetchIndustryOnline(String code) {
+        String secid = code.startsWith("6") ? "1." + code : "0." + code;
+        try {
+            JsonObject root = emGet("/api/qt/stock/get?secid=" + secid + "&fields=f57,f58,f127");
+            JsonObject data = root != null ? root.getObject("data") : null;
+            String industry = data != null ? data.getString("f127") : null;
+            if (industry == null || industry.isBlank()) return null;
+            return new CacheEntry(industry, List.of(), Instant.now());
+        } catch (Exception e) {
+            LOG.debug("Industry fetch failed for {}: {}", code, e.getMessage());
+            return null;
+        }
+    }
+
+    /** 东财 push2 统一访问 — host 轮换 + EmRateLimiter 1s 限流。 */
+    private JsonObject emGet(String pathAndQuery) throws IOException, InterruptedException {
+        IOException last = null;
+        for (String host : EASTMONEY_HOSTS) {
+            try {
+                EmRateLimiter.INSTANCE.acquire();
+                var req = HttpRequest.newBuilder().uri(URI.create(host + pathAndQuery))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("User-Agent", DataUtils.UA)
+                    .header("Referer", "https://quote.eastmoney.com/")
+                    .GET().build();
+                var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() != 200) {
+                    last = new IOException("HTTP " + resp.statusCode());
+                    continue;
+                }
+                return JsonUtils.parseObject(resp.body());
+            } catch (IOException e) {
+                last = e;
+                LOG.debug("eastmoney {} failed: {}", host, e.getMessage());
+            }
+        }
+        throw last;
+    }
+
     private void persist(String code, CacheEntry entry) {
+        persistAll(Map.of(code, entry));
+    }
+
+    /** 批量落盘 — 一次性重写整个 jsonl（单条写入复用）。 */
+    private void persistAll(Map<String, CacheEntry> entries) {
         try {
             var all = new LinkedHashMap<String, String>();
             if (Files.exists(infoFile)) {
@@ -165,22 +236,26 @@ public final class StockInfoEnricher {
                     } catch (Exception ignored) {}
                 }
             }
-            var tags = new StringBuilder("[");
-            for (int i = 0; i < entry.conceptTags.size(); i++) {
-                if (i > 0) tags.append(",");
-                tags.append("\"").append(DataUtils.escapeJson(entry.conceptTags.get(i))).append("\"");
+            for (var e : entries.entrySet()) {
+                all.put(e.getKey(), lineFor(e.getKey(), e.getValue()));
             }
-            tags.append("]");
-            String newLine = "{\"code\":\"" + code
-                + "\",\"industry\":\"" + DataUtils.escapeJson(entry.industry)
-                + "\",\"conceptTags\":" + tags
-                + ",\"enrichedAt\":\"" + entry.createdAt + "\"}";
-            all.put(code, newLine);
-
             Files.createDirectories(infoFile.getParent());
             Files.writeString(infoFile, String.join("\n", all.values()) + "\n");
         } catch (IOException e) {
-            LOG.debug("Failed to persist enrich entry for {}: {}", code, e.getMessage());
+            LOG.debug("Failed to persist enrich entries ({}): {}", entries.size(), e.getMessage());
         }
+    }
+
+    private static String lineFor(String code, CacheEntry entry) {
+        var tags = new StringBuilder("[");
+        for (int i = 0; i < entry.conceptTags.size(); i++) {
+            if (i > 0) tags.append(",");
+            tags.append("\"").append(DataUtils.escapeJson(entry.conceptTags.get(i))).append("\"");
+        }
+        tags.append("]");
+        return "{\"code\":\"" + code
+            + "\",\"industry\":\"" + DataUtils.escapeJson(entry.industry)
+            + "\",\"conceptTags\":" + tags
+            + ",\"enrichedAt\":\"" + entry.createdAt + "\"}";
     }
 }
