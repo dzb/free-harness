@@ -13,7 +13,7 @@ public enum Factor {
     // ── 估值 (value reads +; momentum reads 0) ──
     PE,          // 市盈率(TTM) 强度: 越高越贵
     PB,          // 市净率 强度: 越高越贵
-    PS,          // 市销率 强度: 越高越贵 (Infoway 才有)
+    PS,          // 市销率 强度: 越高越贵
     DIVIDEND,    // 估算股息率强度(EPS×30%代理): 越高越好
 
     // ── 质量 (value 轻+, garp +) ──

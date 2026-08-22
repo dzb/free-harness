@@ -25,9 +25,7 @@ mvn -pl free-agent-app test -Dtest=XxxTest  # single test
 LLM_API_KEY | DEEPSEEK_API_KEY  # required for diagnosis
 LLM_BASE_URL                     # default https://api.deepseek.com/v1
 LLM_FAST_MODEL | LLM_DEEP_MODEL  # default deepseek-v4-flash / deepseek-v4-pro
-LLM_BACKUP_URL                   # optional failover gateway
 NOTIFY_WEBHOOK_URL               # 企业微信通知
-INFOWAY_API_KEY                  # optional enhanced data
 DIAGNOSIS_DEBATE_ROUNDS=3        # bull/bear rounds
 DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 ```
@@ -79,7 +77,7 @@ free-agent-data/src/main/java/com/jujin/agent/data/
 │                  + 编排 (DataModule, DataFeed, RateLimitApplier) + WebhookClient
 ├── model/        DataTopic/DataItem/DataCategory
 ├── spi/          SourceAdapter/DataSpec
-├── client/       19 个数据源客户端 + 限流器 (Tencent/Sina/Baidu/EastMoney/Mootdx/TickFlow…)
+├── client/       16 个数据源客户端 + 5 限流器 (Tencent/Sina/Baidu/EastMoney/Mootdx/TickFlow/HiThink…)
 ├── http/         统一 HTTP 门面 (AgentHttpClient + RequestOptions)
 ├── adapter/      19 个 SourceAdapter (fallback 优先级注册)
 ├── service/      业务服务 (DataService, StockInfoIndex, QuoteService, SectorRSService…)
@@ -88,8 +86,7 @@ free-agent-data/src/main/java/com/jujin/agent/data/
 ├── store/        LocalDataStore/DataSession
 ├── screener/     StockScreener 实现
 ├── handler/      DataHandlers (HTTP 路由)
-├── bootstrap/    MarketDataBootstrapService
-└── fin/          SinaFundamentalsAdapter
+└── bootstrap/    MarketDataBootstrapService
 
 free-agent-analyst/src/main/java/com/jujin/agent/analyst/
 ├── *.java        引擎门面 (AnalyseGraph, DiagnosisResult, AnalystRegistry, LlmClient…)
@@ -127,9 +124,9 @@ Key types: `DataCategory` (7), `DataTopic` (11), `DataItem` (credibility 1-10).
 **19 adapters** (fallback priority, registered in `DataModule`):
 `TencentQuoteAdapter` → `SinaQuoteAdapter` → `DbKLineAdapter` → (`TickFlowKLineAdapter` commented out — needs API key) → `SinaKLineAdapter` → `YahooKLineAdapter` → `MootdxKLineAdapter` → `BaiduKLineAdapter` → `CailianPressNewsAdapter` → `NewsCacheAdapter` → `FundamentalsCacheAdapter` → `EastMoneyNewsAdapter` → `GubaSentimentAdapter` → `EastMoneyFundamentalsAdapter` → `FundFlowAdapter` → `VolumePriceFundFlowAdapter` → `ConceptBlocksAdapter` (东财概念板块, 替代已废 Fuyao) → `SignalDataAdapter` → `HiThinkSignalAdapter` (同花顺官方龙虎榜+异动, cred 8) → `CninfoAnnouncementAdapter`
 
-Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`FuyaoClient` (source 403/404), `Infoway*` (replaced by Sina/EastMoney).
+Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`FuyaoClient` (source 403/404), `Infoway*` (replaced by EastMoney), `SinaFinancialClient`/`fin.SinaFundamentalsAdapter` (未接线死代码 — 仅启动自检 000001，从未进入真实数据路径).
 
-**Direct clients:** `TencentQuoteClient`, `TencentKLineClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `HiThinkClient` (同花顺官方, 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`), `CninfoClient`, `SinaFinancialClient`, `TickFlowClient`, `MootdxClient` (TCP).
+**Direct clients:** `TencentQuoteClient`, `TencentKLineClient`, `BaiduKLineClient`, `UsQuoteClient`, `UsKLineClient`, `HkQuoteClient`, `HkKLineClient`, `NewsClient`, `FundFlowClient`, `FundamentalsClient`, `CailianPressClient`, `SignalDataClient`, `HiThinkClient` (同花顺官方, 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`), `CninfoClient`, `TickFlowClient`, `MootdxClient` (TCP).
 
 **Rate limiting (per-source, `ratelimit.*` configurable):** Tencent 500ms + jitter + circuit breaker (302/501 → 30s/120s/600s staged cooldown, `isBlocked()` lets callers skip), Baidu 500ms, Mootdx 500ms, EastMoney 1s, HiThink 2s (官方配额对突发敏感). TencentQuoteClient also honors the Tencent breaker. `HiThinkCalendarSync` 启动时同步官方交易日历到 `TradingCalendar` CN 覆盖层。
 
