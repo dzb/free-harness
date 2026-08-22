@@ -131,7 +131,7 @@ Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`
 **Rate limiting (per-source, `ratelimit.*` configurable):** Tencent 500ms + jitter + circuit breaker (302/501 → 30s/120s/600s staged cooldown, `isBlocked()` lets callers skip), Baidu 500ms, EastMoney 1s, HiThink 2s (官方配额对突发敏感). TencentQuoteClient also honors the Tencent breaker. `HiThinkCalendarSync` 启动时同步官方交易日历到 `TradingCalendar` CN 覆盖层。
 
 **Persistence:**
-- **KLineStore**: H2 database (`~/.free-agent/store/h2/fundamentals.mv.db`), tables `kline_daily/weekly/monthly`, PK `(market, code, trade_date)`, `adjust` column (NONE/QFQ). CN 日线唯一写入方 = 腾讯 qfq（`DataCollector`/`DataService`/`DataBackfillService`），熔断时对无 QFQ 基准代码回退 Baidu raw；周/月线 100% 由日线派生（含 US/HK）。**Query 携带 adjust 列，混口径会告警**；MERGE 幂等；`(market, trade_date)` 复合索引。
+- **KLineStore**: H2 database (`~/.free-agent/store/h2/fundamentals.mv.db`), tables `kline_daily/weekly/monthly`, PK `(market, code, trade_date)`, `adjust` column (NONE/QFQ). **V2: CN 日线 = raw 原始价 + 复权因子表**（`adjustment_factors` 每日因子 `factor=qfq/raw`，与腾讯/同花顺官方 forward 实测 100% 一致；`corporate_events` 开放事件表 + `/api/data/factors/{code}` 手动触发事件法生成因子）。`DataCollector`/`DataBackfillService` 用腾讯 day(raw) 写 NONE，切换时存量 qfq 比值生成因子；`KlineStore.query(..., adjust)` 本地计算复权价（双轨：存量 QFQ 直读）；消费方显式 QFQ。腾讯熔断回退 Baidu（前复权标 QFQ）；周/月线 100% 由日线派生（含 US/HK）。**混口径会告警**；MERGE 幂等；`(market, trade_date)` 复合索引。
 - **Diagnosis history**: `diagnosis/history/{market}_{code}.jsonl` (per-stock, append-only)
 - **Diagnosis index**: `diagnosis/index/{market}_{style}.jsonl` (per-style, cross-stock queries)
 - **Memory/Reflection**: `diagnosis/memory/{code}_{style}.json`
