@@ -21,6 +21,7 @@ mvn -pl free-agent-app package -DskipTests && java -jar target/free-agent.jar
 mvn -pl free-agent-cli package -DskipTests
 java -jar free-agent-cli/target/free-agent-cli-*.jar diagnose 600519  # CLI diagnosis
 cd free-agent-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
+./scripts/build-frontend.sh                # 一键构建前后端一体 free-agent.jar
 mvn -pl free-agent-data compile       # build the data module alone
 ```
 
