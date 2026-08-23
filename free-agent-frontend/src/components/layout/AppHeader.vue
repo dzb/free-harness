@@ -55,14 +55,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { NLayoutHeader, NTabs, NTab, NSpace, NInput, NSelect, NButton } from 'naive-ui'
 import { useMarketStore } from '../../stores/market'
 import { useDiagnosisStore } from '../../stores/diagnosis'
 import { useNotificationStore } from '../../stores/notification'
 import { useUiStore } from '../../stores/ui'
 
-const router = useRouter()
 const marketStore = useMarketStore()
 const diagStore = useDiagnosisStore()
 const notifStore = useNotificationStore()
