@@ -81,21 +81,39 @@ public final class AdjustmentFactorStore {
     public record Factor(LocalDate tradeDate, BigDecimal factor) {}
 
     /**
-     * 批量写入每日因子（幂等 MERGE）。
+     * 批量写入每日因子（幂等 MERGE，db.batch 一次往返）。
      *
-     * @return 写入行数
+     * <p>因子表与 KLINE 同库，逐行 MERGE 在 1GB+ 库上会经索引逐行回读、
+     * 单码上千行时病态地慢；批量后快一个量级。失败回退逐行（容忍单行失败）。
+     *
+     * @return 成功写入行数
      */
     public int upsertFactors(String code, Market market, List<Factor> factors) {
         if (factors == null || factors.isEmpty()) return 0;
-        int n = 0;
+        var sql = "MERGE INTO " + TABLE
+            + " (market, code, trade_date, factor) KEY (market, code, trade_date)"
+            + " VALUES (?, ?, ?, ?)";
+        var rows = new ArrayList<Object[]>(factors.size());
         for (var f : factors) {
-            db.execute("MERGE INTO " + TABLE
-                + " (market, code, trade_date, factor) KEY (market, code, trade_date)"
-                + " VALUES (:m, :c, :d, :f)",
-                market.name(), code, f.tradeDate(), f.factor());
-            n++;
+            rows.add(new Object[]{market.name(), code, f.tradeDate(), f.factor()});
         }
-        return n;
+        try {
+            db.batch(sql).rows(rows).execute();
+            return rows.size();
+        } catch (Exception e) {
+            LOG.warn("Factor batch upsert failed for {} ({} rows): {}",
+                code, rows.size(), e.getMessage());
+            int n = 0;
+            for (var f : factors) {
+                try {
+                    db.execute(sql, market.name(), code, f.tradeDate(), f.factor());
+                    n++;
+                } catch (Exception ex) {
+                    LOG.warn("Factor row upsert failed for {}: {}", code, ex.getMessage());
+                }
+            }
+            return n;
+        }
     }
 
     /** 查询单股因子（trade_date 升序）。 */
