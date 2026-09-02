@@ -17,7 +17,9 @@ public enum StrategyDef {
 
     MOMENTUM("momentum", momentumFactors()),
 
-    GARP("garp", garpFactors());
+    GARP("garp", garpFactors()),
+
+    AIGU("aigu", aiguFactors());
 
     private final String id;
     private final Map<Factor, Double> factorWeights;
@@ -45,6 +47,7 @@ public enum StrategyDef {
             case "trend", "momentum" -> MOMENTUM;
             case "growth", "garp"   -> GARP;
             case "valuecontrarian", "value" -> VALUE;
+            case "艾古", "aigutech" -> AIGU;
             default -> java.util.Arrays.stream(values())
                 .filter(s -> s.id.equals(lower))
                 .findFirst()
@@ -165,6 +168,31 @@ public enum StrategyDef {
         w.put(Factor.CASH_QUALITY, 0.03);
         w.put(Factor.EQUITY_MULTIPLIER, -0.05);
         w.put(Factor.SECTOR_EARNINGS, 0.08);
+        return w;
+    }
+
+    /** AIGU: 形态事件驱动。候选排序仅作预筛(逆击/吸筹/路线图/量价健康优先),
+     * 实际入场由 AiguSignalDetector 的 R 规则触发, 不依赖综合分高低。 */
+    private static Map<Factor, Double> aiguFactors() {
+        var w = new EnumMap<Factor, Double>(Factor.class);
+        w.put(Factor.MOMENTUM, 0.05);
+        w.put(Factor.VOLUME, 0.10);
+        w.put(Factor.VOL_PRICE_DIV, 0.12);      // 量价背离是核心基元
+        w.put(Factor.REVERSAL, 0.12);           // 逆击形态
+        w.put(Factor.ACCUMULATION, 0.12);       // 吸筹
+        w.put(Factor.ROADMAP, 0.08);
+        w.put(Factor.COUNTER_STRIKE, 0.15);     // 有效逆击一票通过
+        w.put(Factor.SUPPLY_EXHAUST, 0.08);     // 空头健康释放
+        w.put(Factor.PRICE52W, 0.03);
+        w.put(Factor.SENTIMENT, 0.02);
+        w.put(Factor.FLOW, 0.03);
+        w.put(Factor.SECTOR_HEAT, 0.02);
+        // 基本面弱相关(公理四: 机构=散户, 同一法则)但排除垃圾股
+        w.put(Factor.ROE, 0.03);
+        w.put(Factor.TRUE_PROFIT, 0.05);
+        w.put(Factor.STABILITY, 0.02);
+        w.put(Factor.DEBT, -0.02);
+        w.put(Factor.REVENUE_SCALE, 0.02);
         return w;
     }
 }
