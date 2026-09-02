@@ -29,8 +29,10 @@ public final class AgentApp {
             catch (Exception ignored) {}
         }));
 
+        // CACHE_SIZE=256MB — 默认 16MB 对 600MB+ 的库会让 MERGE 逐行回读磁盘冷页(实测单股 upsert 分钟级)
         setDefault("freeway.db.url",
-            "jdbc:h2:file:" + agentDir + "/store/h2/fundamentals;AUTO_SERVER=TRUE;MODE=MySQL;LOCK_TIMEOUT=60000");
+            "jdbc:h2:file:" + agentDir + "/store/h2/fundamentals"
+                + ";AUTO_SERVER=TRUE;MODE=MySQL;LOCK_TIMEOUT=60000;CACHE_SIZE=262144");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
 

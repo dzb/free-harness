@@ -550,6 +550,70 @@ public final class KlineStore {
     }
 
     /**
+     * 整段替换（delete + 批量 INSERT）— 供整代码重写路径使用。
+     *
+     * <p>对 1GB+ 的库，MERGE 的逐行存在性检查会经 secondary index 随机回读
+     * PK 页，单码上千行时病态地慢（实测分钟级）。整段重写用不上 MERGE 的
+     * 幂等，delete 后纯 INSERT 批量写入快一个量级。失败时逐行兜底，重放安全。
+     *
+     * @return 成功写入的行数
+     */
+    public int replace(List<? extends KLineBar> bars, String code, Market market, Period period, String adjust) {
+        if (bars.isEmpty()) return 0;
+        String adj = (adjust == null || adjust.isBlank()) ? ADJUST_NONE : adjust;
+        var rows = new ArrayList<Object[]>(bars.size());
+        for (var b : bars) {
+            if (!isValidBar(b)) {
+                LOG.debug("KlineStore ignored invalid bar for {}:{}/{} on {}",
+                    market, code, period, b != null ? b.date() : null);
+                continue;
+            }
+            rows.add(new Object[]{market.name(), code, b.date(),
+                b.open(), b.high(), b.low(), b.close(), b.volume(), b.amount(), adj});
+        }
+        if (rows.isEmpty()) return 0;
+        var insertSql = "INSERT INTO " + period.table
+            + " (market, code, trade_date, open, high, low, close, volume, amount, adjust)"
+            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        writeLock.lock();
+        try {
+            deleteCodeLocked(code, market, period);
+            try {
+                db.batch(insertSql).rows(rows).execute();
+                return rows.size();
+            } catch (Exception e) {
+                LOG.warn("KlineStore replace batch insert failed for {} ({} rows): {}", code, rows.size(), e.getMessage());
+                return insertRowByRow(insertSql, rows);
+            }
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    private void deleteCodeLocked(String code, Market market, Period period) {
+        try {
+            db.query("DELETE FROM " + period.table + " WHERE market = :market AND code = :code",
+                market.name(), code).execute();
+        } catch (Exception e) {
+            LOG.warn("KlineStore replace delete failed for {}:{}: {}", market, code, e.getMessage());
+        }
+    }
+
+    /** 逐行 INSERT 兜底 — 容忍单行失败，返回成功行数。 */
+    private int insertRowByRow(String sql, List<Object[]> rows) {
+        int count = 0;
+        for (var row : rows) {
+            try {
+                db.execute(sql, row);
+                count++;
+            } catch (Exception e) {
+                LOG.warn("KlineStore row insert failed: {}", e.getMessage());
+            }
+        }
+        return count;
+    }
+
+    /**
      * K线最小质量契约。坏行不应进入指标、流动性筛选或回测执行价格。
      * 复权字符串保留由调用方管理，避免破坏已有数据迁移；这里只校验价格和交易量。
      */

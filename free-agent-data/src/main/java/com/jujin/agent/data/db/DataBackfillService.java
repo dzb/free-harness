@@ -3,6 +3,7 @@ package com.jujin.agent.data.db;
 import com.jujin.agent.data.client.BaiduKLineClient;
 import com.jujin.agent.data.client.CninfoClient;
 import com.jujin.agent.data.client.FundamentalsClient;
+import com.jujin.agent.data.client.HiThinkClient;
 import com.jujin.agent.data.client.TencentKLineClient;
 import com.jujin.agent.data.client.TencentRateLimiter;
 import com.jujin.agent.data.client.TickFlowClient;
@@ -21,6 +22,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -71,6 +73,7 @@ public final class DataBackfillService {
     private final TickFlowClient tickFlow;
     private final BaiduKLineClient baiduKLineClient;
     private final TencentKLineClient tencentKLineClient;
+    private final HiThinkClient hiThink;
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
     private final FinDataStore finDataStore;
@@ -96,6 +99,7 @@ public final class DataBackfillService {
             TickFlowClient tickFlow,
             BaiduKLineClient baiduKLineClient,
             TencentKLineClient tencentKLineClient,
+            HiThinkClient hiThink,
             DataFeed dataFeed,
             NewsCache newsCache,
             FinDataStore finDataStore,
@@ -111,6 +115,7 @@ public final class DataBackfillService {
         this.tickFlow = tickFlow;
         this.baiduKLineClient = baiduKLineClient;
         this.tencentKLineClient = tencentKLineClient;
+        this.hiThink = hiThink;
         this.dataFeed = dataFeed;
         this.newsCache = newsCache;
         this.finDataStore = finDataStore;
@@ -218,14 +223,21 @@ public final class DataBackfillService {
         phase.total = allCodes.size();
 
         if (sinceDate != null) {
-            // 重置已完成阶段，让 runner 用 sinceDate 检查每只股的覆盖范围
-            if (!"pending".equals(phase.status)) {
+            // 深度重填：换 sinceDate 才清空重跑；同一 sinceDate 重启 = 断点续跑(保留 doneCodes)
+            boolean sameTask = progress.sinceDate != null && progress.sinceDate.equals(sinceDate.toString());
+            if (!"pending".equals(phase.status) && !sameTask) {
                 phase.status = "pending";
                 phase.completed = 0;
                 phase.errors.clear();
                 phase.doneCodes.clear();
-                LOG.info("Phase [{}] reset to pending (sinceDate={})", phaseName, sinceDate);
+                LOG.info("Phase [{}] reset to pending (sinceDate={} changed)", phaseName, sinceDate);
+            } else if (!"pending".equals(phase.status)) {
+                phase.status = "running";
+                phase.completed = phase.doneCodes.size();
+                LOG.info("Phase [{}] resuming {} done codes (same sinceDate={})",
+                    phaseName, phase.doneCodes.size(), sinceDate);
             }
+            progress.sinceDate = sinceDate.toString();
         } else if (!"pending".equals(phase.status)) {
             // 已完成但 completed < total → 上次运行不完整；doneCodes 存在则断点续跑（跳过已完成代码）
             if (phase.completed < phase.total) {
@@ -370,6 +382,7 @@ public final class DataBackfillService {
         boolean hadInvalidBars = klineStore.deleteInvalidBars(
             code, Market.CN, KlineStore.Period.DAILY) > 0;
         var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+        boolean needsDeepen = false;
         if (sinceDate != null) {
             var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
             var count = klineStore.recordCount(code, Market.CN, KlineStore.Period.DAILY);
@@ -377,15 +390,26 @@ public final class DataBackfillService {
             boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
             boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
             if (!hadInvalidBars && fresh && deep && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
+            // 深度不足 → 需要深源。Sina 仅 500 根(~2年), 若先行写入会"假成功"
+            // 短路掉更深的腾讯源 — 这正是全市场日线止步 2024-07 的根因。
+            needsDeepen = !deep;
         } else {
             if (!hadInvalidBars && latest.isPresent()
                     && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
         }
 
-        // Sina K 线优先 — 历史深（500根→2年+）；raw 口径，QFQ 基准代码跳过
-        if (!hasQfqBasis(code) && trySinaKLine(code)) return;
-        // 腾讯 K 线备选 — QFQ 口径，快；对 QFQ 基准代码这是唯一允许的写源
+        // 深度不足时腾讯优先(V2 主源: raw 至 2019-12 + 异步补复权因子)。
+        // 非深源(Sina/TickFlow/适配器)只允许给已深代码保新鲜度 — 深度不足的
+        // 股票若落浅源会"假完成"短路掉腾讯补深, 且腾讯熔断期批量走浅源会重复触发
+        // 慢 MERGE。腾讯失败/熔断时依次走 hithink(同花顺官方, 10年深源)补深,
+        // 两者都不可用时抛错 → 该码不入 doneCodes, 源恢复后由续跑补深。
+        if (!needsDeepen && !hasQfqBasis(code) && trySinaKLine(code)) return;
         if (tryTencentKLine(code)) return;
+        if (needsDeepen && tryHiThinkKLine(code)) return;
+        if (needsDeepen) {
+            throw new IllegalStateException(code + " deepen blocked: no deep source available"
+                + (TencentKLineClient.isBlocked() ? " (Tencent rate-limited)" : " (Tencent down)"));
+        }
 
         // TickFlow 备选 — raw 口径，QFQ 基准代码跳过
         if (!hasQfqBasis(code)) {
@@ -401,8 +425,53 @@ public final class DataBackfillService {
             }
         }
 
+        // Sina 兜底(腾讯失败/熔断时保新鲜度) — 仅已深代码可达
+        if (!hasQfqBasis(code) && trySinaKLine(code)) return;
+
         // 适配器链兜底
         dataFeed.fetch(DataTopic.KLINE_DAILY, code, Market.CN);
+    }
+
+    /**
+     * hithink(同花顺官方) 深历史补写 — 腾讯 WAF/封禁时的 V2 替补主源。
+     *
+     * <p>官方不复权日 K(10 年窗口, 覆盖 2019-12→now) → 整段 replace 写 NONE,
+     * 异步用官方 forward(前复权)/raw 比值补复权因子。与腾讯路径产物同构。
+     */
+    private boolean tryHiThinkKLine(String code) {
+        if (!hiThink.enabled()) return false;
+        try {
+            var bars = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE,
+                LocalDate.now(), "none");
+            if (bars == null || bars.isEmpty()) return false;
+            var amounts = klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+            var merged = new ArrayList<KLineBar>(bars.size());
+            for (var b : bars) {
+                if (b.date() == null || b.open() == null || b.close() == null) continue;
+                var amount = b.turnover() != null && b.turnover() > 0
+                    ? BigDecimal.valueOf(b.turnover())
+                    : BigDecimal.ZERO;
+                var old = amounts.get(b.date());
+                if (old != null && old.signum() > 0) amount = old;
+                merged.add(new KlineStore.Bar(b.date(),
+                    BigDecimal.valueOf(b.open()), BigDecimal.valueOf(b.high()),
+                    BigDecimal.valueOf(b.low()), BigDecimal.valueOf(b.close()),
+                    b.volume() != null ? b.volume().longValue() : 0L,
+                    amount, KlineStore.ADJUST_NONE));
+            }
+            if (merged.isEmpty()) return false;
+            klineStore.replace(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+            LOG.info("hithink deepened {}: {} raw bars", code, merged.size());
+            if (factorSyncService != null) {
+                List<KLineBar> rawForFactors = merged;
+                Thread.ofVirtual().name("factor-sync-hithink-" + code).start(
+                    () -> factorSyncService.syncFromHithinkRatio(code, rawForFactors));
+            }
+            return true;
+        } catch (Exception e) {
+            LOG.debug("hithink K-line deepen failed for {}: {}", code, e.getMessage());
+            return false;
+        }
     }
 
     /** Sina K 线 API — 历史深度 500 根，可覆盖到 2024 年中。 */
@@ -472,10 +541,13 @@ public final class DataBackfillService {
                     klineStore.deleteCode(code, Market.CN, p);
                 }
             }
-            klineStore.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+            // 整段替换(delete+批量INSERT)而非 MERGE — 1GB+ 库上 MERGE 逐行
+            // 存在性检查经 secondary index 随机回读，单码上千行病态地慢(分钟级)
+            klineStore.replace(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
             if (factorSyncService != null) {
+                List<KLineBar> rawForFactors = merged;
                 Thread.ofVirtual().name("factor-sync-" + code).start(
-                    () -> factorSyncService.syncFromRatioIfMissing(code));
+                    () -> factorSyncService.syncFromRatioIfMissing(code, rawForFactors));
             }
             return true;
         } catch (Exception e) {
@@ -635,6 +707,8 @@ public final class DataBackfillService {
         public String status = "idle";
         public String startedAt;
         public String completedAt;
+        /** 触发本轮的 sinceDate — 重启时与请求比较，区分"换口径重跑"与"同任务断点续跑"。 */
+        public String sinceDate;
         public Map<String, PhaseProgress> phases = new LinkedHashMap<>();
 
         public Map<String, Object> toJson() {
@@ -642,6 +716,7 @@ public final class DataBackfillService {
             m.put("status", status);
             m.put("startedAt", startedAt);
             m.put("completedAt", completedAt);
+            if (sinceDate != null) m.put("sinceDate", sinceDate);
             var pm = new LinkedHashMap<String, Object>();
             for (var e : phases.entrySet()) pm.put(e.getKey(), e.getValue().toJson());
             m.put("phases", pm);
@@ -654,6 +729,7 @@ public final class DataBackfillService {
             p.status = s != null ? s : "idle";
             p.startedAt = obj.getString("startedAt");
             p.completedAt = obj.getString("completedAt");
+            p.sinceDate = obj.getString("sinceDate");
             var phasesObj = obj.getObject("phases");
             if (phasesObj != null) {
                 for (var key : phasesObj.keySet()) {

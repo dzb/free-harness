@@ -2,10 +2,13 @@ package com.jujin.agent.data.db;
 
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.client.HiThinkClient;
 import com.jujin.agent.data.client.TencentKLineClient;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.freeway.ioc.annotation.Inject;
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
@@ -31,17 +34,20 @@ public final class AdjustmentFactorSyncService {
     private static final Logger LOG = LoggerFactory.getLogger(AdjustmentFactorSyncService.class);
 
     private final TencentKLineClient tencent;
+    private final HiThinkClient hiThink;
     private final AdjustmentFactorStore factorStore;
     private final CorporateEventStore eventStore;
     private final KlineStore klineStore;
-    /** 防抖：同一股票 24h 内只同步一次（避免采集高频触发）。 */
+
     private final ConcurrentHashMap<String, Long> lastSyncedAt = new ConcurrentHashMap<>();
     private static final long SYNC_MIN_INTERVAL_MS = 24 * 3600_000L;
 
     @Inject
-    public AdjustmentFactorSyncService(TencentKLineClient tencent, AdjustmentFactorStore factorStore,
+    public AdjustmentFactorSyncService(TencentKLineClient tencent, HiThinkClient hiThink,
+                                      AdjustmentFactorStore factorStore,
                                       CorporateEventStore eventStore, KlineStore klineStore) {
         this.tencent = tencent;
+        this.hiThink = hiThink;
         this.factorStore = factorStore;
         this.eventStore = eventStore;
         this.klineStore = klineStore;
@@ -97,19 +103,27 @@ public final class AdjustmentFactorSyncService {
 
     /**
      * 按需同步单股每日因子 — 因子已存在或 24h 内同步过则跳过。
+     * raw 数据可由调用方传入（主循环刚拉过时避免重复请求，省 1/3 限流压力）。
      *
      * @return 本次写入的因子行数（0 = 跳过/失败）
      */
     public int syncFromRatioIfMissing(String code) {
+        return syncFromRatioIfMissing(code, null);
+    }
+
+    public int syncFromRatioIfMissing(String code, List<KLineBar> raw) {
         if (factorStore.hasFactors(code, Market.CN)) return 0;
         Long last = lastSyncedAt.get(code);
         if (last != null && System.currentTimeMillis() - last < SYNC_MIN_INTERVAL_MS) return 0;
         lastSyncedAt.put(code, System.currentTimeMillis());
         try {
             if (TencentKLineClient.isBlocked()) return 0;
+            if (raw == null || raw.isEmpty()) {
+                raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+                if (raw.isEmpty()) return 0;
+            }
             var qfq = tencent.fetchQfq(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
-            var raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
-            if (qfq.isEmpty() || raw.isEmpty()) return 0;
+            if (qfq.isEmpty()) return 0;
             List<AdjustmentFactorStore.Factor> factors =
                 AdjustmentFactorStore.factorsFromRatio(qfq, raw);
             if (factors.isEmpty()) return 0;
@@ -120,5 +134,47 @@ public final class AdjustmentFactorSyncService {
             LOG.warn("Factor sync failed for {}: {}", code, e.getMessage());
             return 0;
         }
+    }
+
+    /**
+     * hithink(同花顺官方) 比值法补因子 — 腾讯 WAF 封禁时的替代路径。
+     *
+     * <p>用官方 forward(前复权)/raw(不复权) 比值生成每日因子 — 与腾讯
+     * qfq/raw 同一标准算法(实测与同花顺官方 forward 100% 一致)。
+     * raw 已由调用方写入本地，这里只补拉 forward 一条序列。
+     *
+     * @return 本次写入的因子行数（0 = 跳过/失败）
+     */
+    public int syncFromHithinkRatio(String code, List<KLineBar> rawBars) {
+        if (factorStore.hasFactors(code, Market.CN)) return 0;
+        Long last = lastSyncedAt.get(code);
+        if (last != null && System.currentTimeMillis() - last < SYNC_MIN_INTERVAL_MS) return 0;
+        lastSyncedAt.put(code, System.currentTimeMillis());
+        try {
+            if (!hiThink.enabled()) return 0;
+            var fwd = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), "forward");
+            if (fwd.isEmpty()) return 0;
+            var qfq = new ArrayList<KLineBar>(fwd.size());
+            for (var b : fwd) {
+                qfq.add(new KlineStore.Bar(b.date(),
+                    bd(b.open()), bd(b.high()), bd(b.low()), bd(b.close()),
+                    b.volume() != null ? b.volume().longValue() : 0L,
+                    b.turnover() != null ? BigDecimal.valueOf(b.turnover()) : BigDecimal.ZERO,
+                    KlineStore.ADJUST_NONE));
+            }
+            List<AdjustmentFactorStore.Factor> factors =
+                AdjustmentFactorStore.factorsFromRatio(qfq, rawBars);
+            if (factors.isEmpty()) return 0;
+            int n = factorStore.upsertFactors(code, Market.CN, factors);
+            LOG.info("Factor sync {}: {} daily factors (hithink forward/raw ratio)", code, n);
+            return n;
+        } catch (Exception e) {
+            LOG.warn("hithink factor sync failed for {}: {}", code, e.getMessage());
+            return 0;
+        }
+    }
+
+    private static BigDecimal bd(Double v) {
+        return v != null ? BigDecimal.valueOf(v) : BigDecimal.ZERO;
     }
 }
