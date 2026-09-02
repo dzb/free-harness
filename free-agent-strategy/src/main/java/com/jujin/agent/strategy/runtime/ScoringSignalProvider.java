@@ -77,6 +77,9 @@ public final class ScoringSignalProvider implements SignalProvider {
     private List<StockScore> scoreCache;
 
     /** 持久化分数缓存目录 — 按(策略,日期)分片, JSONL格式 */
+    /** 批量管道最低可信覆盖数 — 低于此值视为基本面数据退化, 回退全市场序列评分。 */
+    private static final int MIN_BATCH_COVERAGE = 400;
+
     private static final Path SCORE_CACHE_DIR = Path.of(
         System.getProperty("user.home"), ".free-agent", "outputs", "score-cache");
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
@@ -376,16 +379,19 @@ public final class ScoringSignalProvider implements SignalProvider {
         }
 
         // 2. 批量管道快速路径（如果可用）
+        // 信任门槛: CN 全市场 ~5200 只, 健康批量覆盖 700+; 基本面数据退化时批量只剩
+        // 117-164 只(门禁缺数据误杀) — 混入缓存会造成新旧日期评分口径断裂, 必须回退序列路径。
         if (batchPipeline != null) {
             var scored = batchPipeline.computeAsOf(asOf, StrategyDef.fromId(strategy.strategyId()), publishLagDays);
-            if (scored.size() > 100) { // 至少 100 个有效结果才信任
+            if (scored.size() >= MIN_BATCH_COVERAGE) {
                 LOG.info("BatchFactor: {} stocks scored via batch pipeline", scored.size());
                 var result = scored.stream().map(Map.Entry::getKey).toList();
                 // 持久化到磁盘缓存
                 saveScoreCache(cacheFile, result);
                 return result;
             }
-            LOG.debug("BatchFactor: only {} results, falling back to sequential", scored.size());
+            LOG.warn("BatchFactor: only {} results (<{}), falling back to sequential — fundamentals coverage degraded?",
+                scored.size(), MIN_BATCH_COVERAGE);
         }
 
         // 3. 缓存与批量管道均不可用 — 从 FactorEngine 实时计算

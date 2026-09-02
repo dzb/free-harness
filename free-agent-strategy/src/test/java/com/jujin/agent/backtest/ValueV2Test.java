@@ -171,7 +171,7 @@ class ValueV2Test {
     void testWaitPhaseLimitsHoldings() {
         var vs = new ValueStrategy(ValueParams.defaults());
 
-        // 空仓态(月K下行): maxHold=1, 首仓压缩为 12% 净值(20%×100%×0.6)
+        // 空仓态(月K下行): maxHold=2, 首仓压缩为 16% 净值(20%×100%×0.8)
         var ranked = List.of(
             score("000001", 70, 80, 60, 20),
             score("000002", 70, 80, 60, 20),
@@ -179,16 +179,16 @@ class ValueV2Test {
         var orders = vs.evaluate(D0, snapshot(D0, MarketSnapshot.PHASE_WAIT,
             Map.of("000001", 10.0, "000002", 10.0, "000003", 10.0)), List.of(), 1_000_000, ranked);
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
-        assertEquals(1, enters.size(), "空仓态最多新建1只");
-        var lot = enters.get(0);
-        assertEquals(120, ((Order.Enter) lot).targetLots(), "空仓态首仓=12%净值(120手@10)");
+        assertEquals(2, enters.size(), "空仓态最多新建2只");
+        long lots = enters.stream().mapToLong(e -> (long) ((Order.Enter) e).targetLots()).sum();
+        assertEquals(320, lots, "空仓态每只首仓=16%净值(160手@10), 两只共320手");
     }
 
     @Test
     void testProbePhaseLimitsHoldings() {
         var vs = new ValueStrategy(ValueParams.defaults());
 
-        // 试探态(拐头): maxHold=2, 首仓 16% 净值(20%×100%×0.8)
+        // 试探态(拐头): maxHold=3, 首仓 20% 净值(20%×100%×1.0)
         var ranked = List.of(
             score("000001", 70, 80, 60, 20),
             score("000002", 70, 80, 60, 20),
@@ -196,9 +196,9 @@ class ValueV2Test {
         var orders = vs.evaluate(D0, snapshot(D0, MarketSnapshot.PHASE_PROBE,
             Map.of("000001", 10.0, "000002", 10.0, "000003", 10.0)), List.of(), 1_000_000, ranked);
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
-        assertEquals(2, enters.size(), "试探态最多新建2只");
+        assertEquals(3, enters.size(), "试探态最多新建3只");
         long lots = enters.stream().mapToLong(e -> (long) ((Order.Enter) e).targetLots()).sum();
-        assertEquals(320, lots, "试探态每只首仓=16%净值(160手@10), 两只共320手");
+        assertEquals(600, lots, "试探态每只首仓=20%净值(200手@10), 三只共600手");
     }
 
     @Test
@@ -214,7 +214,7 @@ class ValueV2Test {
             Map.of("000001", 10.0, "000002", 10.0, "000003", 10.0, "000004", 10.0)),
             List.of(), 1_000_000, ranked);
         var enters = orders.stream().filter(o -> o instanceof Order.Enter).toList();
-        assertEquals(3, enters.size(), "确认态最多新建3只(targetCount=常态3,holdCount=5)");
+        assertEquals(4, enters.size(), "确认态最多新建4只(targetCount=常态4,holdCount=5)");
         var first = (Order.Enter) enters.get(0);
         assertEquals(200, first.targetLots(), "确认态首仓=20%净值(200手@10)");
     }

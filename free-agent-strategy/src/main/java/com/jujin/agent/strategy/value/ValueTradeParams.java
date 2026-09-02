@@ -44,9 +44,9 @@ public record ValueTradeParams(
     boolean noHardStop          // 无硬止损 (逆向策略)
 ) {
     public static ValueTradeParams defaults() {
-        return new ValueTradeParams(5, 20, 15, 1.0, 0.50, 40,
+        return new ValueTradeParams(5, 20, 15, 1.0, 0.80, 40,
             65, 55, 40,
-            1, 2, 0.6, 0.8,
+            2, 3, 0.8, 1.0,
             0.15, 2, 0.15, 0.05, 55, 55, 15, 5,
             60, 0.10,
             20, 50, 40, 1,

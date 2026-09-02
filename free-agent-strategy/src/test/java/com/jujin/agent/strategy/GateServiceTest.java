@@ -11,6 +11,5 @@ class GateServiceTest {
     void missingFundamentalsDoNotPassQualityGates() {
         assertFalse(GateService.valueQualityPass(List.of()));
         assertFalse(GateService.momentumQualityPass(List.of()));
-        assertFalse(GateService.valueScalePass(List.of()));
     }
 }

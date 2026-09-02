@@ -22,10 +22,11 @@ public record GarpTradeParams(
         return new GarpTradeParams(5, 15, 5, 150, 35, 45, 45, 20, 35, true, 0.30);
     }
 
-    /** 组合级金字塔风控 — GARP: 无硬止损, 止盈+5%移动止盈。 */
+    /** 组合级金字塔风控 — GARP: 无硬止损, 止盈+5%移动止盈。
+     * 加仓间隔 5 交易日(原 1 天翻倍过激, 数周内滚成重仓后回撤清仓)。 */
     public PortfolioManager.PyramidParams pyramid() {
         double trailing = Math.max(0.20, takeProfit() + 0.05);
-        return new PortfolioManager.PyramidParams(1, 0.05, 1, 4, 0.001,
+        return new PortfolioManager.PyramidParams(1, 0.05, 5, 4, 0.05,
             1.0, trailing, trailing, 0.10);
     }
 }

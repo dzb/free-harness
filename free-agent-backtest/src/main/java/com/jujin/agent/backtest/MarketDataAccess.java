@@ -32,4 +32,22 @@ public interface MarketDataAccess {
         return OptionalDouble.empty();
     }
 
+    /**
+     * 飞刀判定(艾古量价) — 价跌量增 = 下跌中继(拦), 价跌量缩 = 抛压枯竭吸筹区(放行):
+     * 收盘价低于 10 个交易日前 且 近5日均量 > 60日均量 → 仍在放量下跌, 不接。
+     * 数据不足或实现方不支持时默认 false(不拦截)。
+     */
+    default boolean isKnifeFalling(String code, Market market, LocalDate date) {
+        return false;
+    }
+
+    /**
+     * 出货日判定 — 艾古"分时一票否决"的日线代理:
+     * 放量 + (长上影∧收盘低位 ‖ 假突破) 的当日不建仓。
+     * 数据不足或实现方不支持时默认 false(不拦截)。
+     */
+    default boolean isTrapDay(String code, Market market, LocalDate date) {
+        return false;
+    }
+
 }

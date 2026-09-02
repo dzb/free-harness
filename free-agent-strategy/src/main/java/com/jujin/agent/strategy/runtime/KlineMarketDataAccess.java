@@ -8,6 +8,7 @@ import com.jujin.agent.data.db.IndexKlineStore;
 import com.jujin.agent.data.db.KlineStore;
 import com.jujin.agent.data.KLineBar;
 import com.jujin.agent.data.Market;
+import com.jujin.agent.data.indicator.DistributionDayDetector;
 import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.strategy.SectorHeatService;
 import com.jujin.agent.strategy.TimingScoreUtil;
@@ -186,6 +187,47 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
             }
         }
         return OptionalDouble.empty();
+    }
+
+    @Override
+    public boolean isKnifeFalling(String code, Market market, LocalDate date) {
+        var bars = barsThrough(code, market, date);
+        if (bars == null || bars.size() < 70) return false; // 数据不足不拦
+        int idx = -1;
+        for (int i = bars.size() - 1; i >= 0; i--) {
+            if (!bars.get(i).date().isAfter(date)) { idx = i; break; }
+        }
+        if (idx < 60) return false;
+        double close = bars.get(idx).close().doubleValue();
+        double close10 = bars.get(idx - 10).close().doubleValue();
+        boolean falling = close < close10;
+        if (!falling) return false;
+        double vol5 = 0, vol60 = 0;
+        for (int i = idx - 4; i <= idx; i++) vol5 += bars.get(i).volume();
+        vol5 /= 5;
+        for (int i = idx - 59; i <= idx; i++) vol60 += bars.get(i).volume();
+        vol60 /= 60;
+        // 价跌 且 量未缩(5日均量不低于60日均量) → 仍在放量下跌, 飞刀
+        return vol5 >= vol60;
+    }
+
+    @Override
+    public boolean isTrapDay(String code, Market market, LocalDate date) {
+        var bars = barsThrough(code, market, date);
+        return DistributionDayDetector.isDistributionDay(bars);
+    }
+
+    /** 截取 date 当日为止的日K(带缓存), 供量价判定。 */
+    private List<KLineBar> barsThrough(String code, Market market, LocalDate date) {
+        var cached = KLineCacheManager.get(code);
+        if (cached != null && !cached.isEmpty()
+                && !cached.get(cached.size() - 1).date().isBefore(date)) {
+            return cached;
+        }
+        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+            date.minusDays(500), date, KlineStore.ADJUST_QFQ);
+        if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
+        return bars;
     }
 
     /** 加载板块热度映射（实例级缓存，每次 snapshot 调用时刷新）。 */

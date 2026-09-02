@@ -95,17 +95,24 @@ public final class ValueStrategy implements TradingStrategy {
     private final Map<String, Double> exitPrice = new HashMap<>();
     /** 清仓时持仓峰值 — 峰值深回撤(≥30%)重建的基准。 */
     private final Map<String, Double> exitPeak = new HashMap<>();
-    /** 重进最小差价: 现价 ≤ 卖出价 × (1−0.20)。 */
-    private static final double REENTRY_DISCOUNT = 0.80;
+    /** 重进最小差价: 现价 ≤ 卖出价 × (1−0.10)。8折过严导致重评卖出的优质股永远无法接回。 */
+    private static final double REENTRY_DISCOUNT = 0.90;
 
     /** 峰值深回撤重建: 清仓后从持仓峰值下跌 ≥30% 视为超跌错杀，重新建仓。 */
     private static final double PEAK_CRASH_RATIO = 0.70;
 
+    /** 重评确认2: 排名跌出前N但价值分仍 ≥60 → 视为板块轮动噪音, 不卖 (健康赢家不因轮动让位)。 */
+    private static final double REVIEW_RANK_SCORE = 60.0;
+
     /** 评分双确认: 峰值回撤20%时, valueScore ≥ 此值视为错杀(减半不清仓)。 */
     private static final double PULLBACK_MISTAKE_SCORE = 50.0;
 
-    /** 回撤15%评分门控: valueScore ≥ 此值视为洗盘(不减半, 满仓吃涨幅)。 */
-    private static final double WASHOUT_SCORE = 60.0;
+    /** 回撤15%评分门控: valueScore ≥ 此值视为洗盘(不减半, 满仓吃涨幅)。
+     * 实测 55-59 区间减半后多数V型反弹(招商轮船/国泰海通), 与错杀线50对齐仅留窄缓冲。 */
+    private static final double WASHOUT_SCORE = 52.0;
+
+    /** 价值陷阱确认期(交易日): 亏损>25% 且持有超过此天数 → 认输换仓。 */
+    private static final int VALUE_TRAP_DAYS = 120;
 
 
     public ValueStrategy(ValueParams params, SectorRSService sectorRSService) {
@@ -139,15 +146,18 @@ public final class ValueStrategy implements TradingStrategy {
     /** 价值型: 行业内 PE/PB 标准化。 */
     @Override public boolean applyIndustryNormalization() { return true; }
 
-    /** 基本面低频: 20 交易日刷新评分。 */
+    /** 基本面低频: 20 交易日刷新评分。
+     * 实测 10 天会撞上稀疏数据期生成的劣质缓存网格; 20 天与既有健康缓存对齐。 */
     @Override public int scoreRefreshInterval() { return 20; }
 
     /** 价值兼容旧版分数缓存 (v2/无版本号) 以便复用已验证分数。 */
     @Override public List<String> legacyScoreCacheFiles() { return List.of("value_v2", "value"); }
 
-    /** 价值双门禁: 质量(盈利真实性) + 规模。 */
+    /** 价值门禁: 质量(盈利真实性)。规模门控已移除 — 0820 重构误将其接入评分管线,
+     * 候选池从 ~1000 只缩到 ~150 只(年营收≥100亿), 与全部已验证回测的宽池口径断裂;
+     * 规模控制由流动性过滤 + 入场评分门槛承担。 */
     @Override public boolean gatesPass(List<String> fundLines) {
-        return GateService.valueQualityPass(fundLines) && GateService.valueScalePass(fundLines);
+        return GateService.valueQualityPass(fundLines);
     }
 
     @Override
@@ -192,8 +202,11 @@ public final class ValueStrategy implements TradingStrategy {
                 // 2周重评调仓: 评分滑落（分数跌破或排名跌出前N）→ 卖出让位, 释放资金换新标的
                 if (reviewDay && score.isPresent()) {
                     int rank = todayRanked.indexOf(score.get());
-                    boolean weak = score.get().valueScore() < tp.reviewDropScore()
-                        || rank > tp.reviewRankCut();
+                    double vs = score.get().valueScore();
+                    // 评分滑落 → 卖; 仅排名滑落 → 需价值分同时走平庸(<60)才确认,
+                    // 评分健康的高分股不因板块轮动让位 (海油式误卖)
+                    boolean weak = vs < tp.reviewDropScore()
+                        || (rank > tp.reviewRankCut() && vs < REVIEW_RANK_SCORE);
                     boolean confirmedWeak = false;
                     if (weak) {
                         int confirmations = reviewWeakCounts.merge(pos.code(), 1, Integer::sum);
@@ -301,8 +314,8 @@ public final class ValueStrategy implements TradingStrategy {
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                         String.format("基本面崩溃 %.0f", fs)));
                 } else if (pos.returnPct() < -0.25
-                        && (pos.holdingDays(date) > 150 || fs < 30)) {
-                    // 价值陷阱双确认: 亏损>25% 且 (持有超150天 或 基本面分<30) — 避免90天误杀慢回归错杀股
+                        && (pos.holdingDays(date) > VALUE_TRAP_DAYS || fs < 30)) {
+                    // 价值陷阱双确认: 亏损>25% 且 (持有超120交易日 或 基本面分<30) — 150天过慢(北京人力式阴跌5个月)
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                         String.format("价值陷阱 亏损%.0f%% %d天 基本%.0f",
                             pos.returnPct()*100, pos.holdingDays(date), fs)));
@@ -394,8 +407,12 @@ public final class ValueStrategy implements TradingStrategy {
                         && s.valuationScore() >= OVERVALUATION_EXIT + 30) {
                     double price = snapshot.price(s.code());
                     if (price <= 0) continue;
-                    // 卖出过的股票重进判定 — 仅低吸差价条件 (不追高):
-                    // 现价 ≤ 卖出价×80% 或 ≤ 持仓峰值×70%
+                    // 艾古量价门控: 价跌量增=下跌中继不接; 价跌量缩=抛压枯竭吸筹区放行
+                    if (snapshot.isKnifeFalling(s.code())) continue;
+                    // 分时一票否决(日线代理): 放量+长上影收低/假突破的出货日不建仓
+                    if (snapshot.isTrapDay(s.code())) continue;
+                    // 卖出过的股票重进判定 — 仅低吸差价条件 (不追高), 约束持续到成功重进:
+                    // 实测加过期窗口(90天)后长窗口收益恶化 — 旧卖出价约束天然阻止接回周期性输家
                     Double prevExit = exitPrice.get(s.code());
                     Double prevPeak = exitPeak.get(s.code());
                     if (prevExit != null || prevPeak != null) {
