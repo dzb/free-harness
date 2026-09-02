@@ -193,17 +193,18 @@ public final class BatchFactorPipeline {
     // Helper methods
     // ═══════════════════════════════════════════════════════════════
 
-    /** 门禁检查（简化版，使用批量数据）。 */
+    /** 门禁检查（简化版，使用批量数据）。
+     * VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池 ~1000 只)。 */
     private boolean qualityGateOk(StrategyDef def, String code,
                                    KlineStore.BatchResult batch, LocalDate asOf,
                                    int publishLagDays) {
         if (def == StrategyDef.VALUE || def == StrategyDef.GARP) {
             var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 16);
-            return GateService.valueQualityPass(fundLines)
-                && (def != StrategyDef.VALUE || GateService.valueScalePass(fundLines));
+            return GateService.valueQualityPass(fundLines);
         }
-        if (def == StrategyDef.MOMENTUM) {
-            var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 2);
+        if (def == StrategyDef.MOMENTUM || def == StrategyDef.AIGU) {
+            var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays,
+                def == StrategyDef.AIGU ? 16 : 2);
             return GateService.momentumQualityPass(fundLines);
         }
         return true;

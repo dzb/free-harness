@@ -21,7 +21,7 @@ public record ValueParams(
             new FactorParams(70, 5, 0, 20, 90, TimingParams.DEFAULT),
             ValueTradeParams.defaults(),
             new TimingPolicy(TimingMode.CONTRARIAN,
-                new double[]{75, 60, 45, 0}, 0.25, 0.15, new int[]{3, 4, 5})
+                new double[]{75, 60, 45, 0}, 0.25, 0.15, new int[]{4, 5, 5})
         );
     }
 }

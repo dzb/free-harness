@@ -69,6 +69,16 @@ public record MarketSnapshot(
         return suspensions.getOrDefault(code, false);
     }
 
+    /** 飞刀判定 — 委托 fallback(默认不拦)。艾古量价: 价跌量增=下跌中继, 价跌量缩=吸筹。 */
+    public boolean isKnifeFalling(String code) {
+        return fallback != null && fallback.isKnifeFalling(code, market, date);
+    }
+
+    /** 出货日判定 — 委托 fallback(默认不拦)。艾古"分时一票否决"的日线代理。 */
+    public boolean isTrapDay(String code) {
+        return fallback != null && fallback.isTrapDay(code, market, date);
+    }
+
     /** 获取给定股票的板块热度。tagResolver 提供 code→概念标签 的映射。 */
     public double sectorHeatFor(String code, Function<String, List<String>> tagResolver) {
         if (sectorHeat.isEmpty() || tagResolver == null) return 0;

@@ -94,32 +94,7 @@ public final class GateService {
         }
     }
 
-    /**
-     * 价值型规模门禁 — 需连续两年营收 >100 亿。
-     * 无数据时不拦截。
-     */
-    public static boolean valueScalePass(List<String> fundLines) {
-        if (fundLines == null || fundLines.size() < 2) return false;
-        try {
-            var annualRevs = new ArrayList<Double>();
-            for (String line : fundLines) {
-                if (line.isBlank()) continue;
-                var o = JsonUtils.parseObject(line);
-                if (o == null) continue;
-                String ds = o.getString("reportDate");
-                if (ds == null || !ds.substring(5, 10).equals("12-31")) continue;
-                Double rev = dbl(o, "revenue");
-                if (rev != null && rev > 0) annualRevs.add(rev);
-            }
-            if (annualRevs.isEmpty()) return false;
-            if (annualRevs.size() == 1) return annualRevs.get(0) >= 20_000_000_000.0;
-            for (double rev : annualRevs) {
-                if (rev < 10_000_000_000.0) return false;
-            }
-            return true;
-        } catch (Exception e) { return false; }
-    }
-
+    
     /**
      * 动量型轻量质量门禁 — 排除巨亏股和高杠杆垃圾股。
      * 只看最近两期数据。

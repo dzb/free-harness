@@ -48,6 +48,9 @@ public final class GarpStrategy implements TradingStrategy {
 
     @Override public double score(StockFactors factors) { return def.score(factors); }
 
+    /** 入场为有意义的首仓(单票上限×此比例), 加仓由 PortfolioManager 金字塔接管。 */
+    private static final double FIRST_ENTRY_RATIO = 0.5;
+
     @Override
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                  List<Position> holdings, double availableCash,
@@ -97,9 +100,10 @@ public final class GarpStrategy implements TradingStrategy {
                         "月度升级: " + better.get().code()));
                     double price = snapshot.price(better.get().code());
                     if (price > 0) {
-                        double cash = price * 100; // 最小手数底仓
+                        int lots = targetLots(snapshot, holdings, availableCash, price);
+                        double cash = lots * 100 * price;
                         orders.add(new Order.Enter(better.get().code(), better.get().name(), cash, price,
-                            "GARP升级 " + Math.round(better.get().garpScore()), (int)Math.round(better.get().garpScore())));
+                            "GARP升级 " + Math.round(better.get().garpScore()), (int)Math.round(better.get().garpScore()), lots));
                     }
                     heldCodes.remove(pos.code());
                     heldCodes.add(better.get().code());
@@ -122,12 +126,23 @@ public final class GarpStrategy implements TradingStrategy {
             if (maxHold > 0 && industryRatio(s.industry(), heldCodes, todayRanked) >= 0.40) continue;
             double price = snapshot.price(s.code());
             if (price <= 0) continue;
-            double cash = price * 100; // 最小手数底仓
+            // 分时一票否决(日线代理): 出货日不建仓
+            if (snapshot.isTrapDay(s.code())) continue;
+            int lots = targetLots(snapshot, holdings, availableCash, price);
+            double cash = lots * 100 * price;
             orders.add(new Order.Enter(s.code(), s.name(), cash, price,
-                String.format("GARP%.0f", s.garpScore()), (int)s.garpScore()));
+                String.format("GARP%.0f", s.garpScore()), (int)s.garpScore(), lots));
             slots--;
         }
         return orders;
+    }
+
+    /** 首仓手数 = 净值 × 单票上限 × 首仓比例 / 价格, 整手向下取整(至少1手)。 */
+    private static int targetLots(MarketSnapshot snapshot, List<Position> holdings,
+                                   double availableCash, double price) {
+        double nav = nav(holdings, availableCash);
+        return (int) Math.max(1, Math.floor(
+            nav * (15.0 / 100.0) * FIRST_ENTRY_RATIO / price / 100));
     }
 
     private Optional<StockScore> findReplacement(Position pos, List<StockScore> ranked, Set<String> held) {

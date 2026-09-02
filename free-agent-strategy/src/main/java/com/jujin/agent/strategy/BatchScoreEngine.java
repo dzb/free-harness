@@ -148,10 +148,7 @@ public final class BatchScoreEngine {
     }
 
     private static boolean qualityGateOk(StrategyDef def, List<String> fundLines) {
-        if (def == StrategyDef.VALUE) {
-            return GateService.valueQualityPass(fundLines)
-                && GateService.valueScalePass(fundLines);
-        }
+        // VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池)
         if (def == StrategyDef.MOMENTUM) return GateService.momentumQualityPass(fundLines);
         return GateService.valueQualityPass(fundLines);
     }
