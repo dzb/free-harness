@@ -126,6 +126,28 @@ public final class DataHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
+            String scope = queryParam(ctx, "scope");
+            boolean force = "1".equalsIgnoreCase(queryParam(ctx, "force"))
+                || "true".equalsIgnoreCase(queryParam(ctx, "force"));
+            if ("all".equalsIgnoreCase(scope)) {
+                // 全市场增量采集（stale 判定 + 库内最新增量起点，~5-15 分钟）
+                // force=1: 收盘后手动补漏 — 无视 3 天陈旧窗口，只跳过已到最近交易日的股票
+                if (col.isCollecting()) {
+                    ctx.sendJson(200, Map.of("status", "in_progress",
+                        "message", "采集已在运行中，本次触发已忽略"));
+                    return;
+                }
+                Thread.ofVirtual().name(force ? "data-collect-all-force" : "data-collect-all").start(() -> {
+                    try {
+                        int n = force ? col.collectAllMarketsForce() : col.collectAllMarkets();
+                        LOG.info("Manual collect-all{} done: {} stocks", force ? "-force" : "", n);
+                    } catch (Exception e) {
+                        LOG.warn("Manual collect-all failed: {}", e.getMessage());
+                    }
+                });
+                ctx.sendJson(200, Map.of("status", "started", "scope", "all", "force", force));
+                return;
+            }
             if (code != null && !code.isBlank()) {
                 int n = col.collectOne(code);
                 fundamentalsRefresh.ensureFresh(code);

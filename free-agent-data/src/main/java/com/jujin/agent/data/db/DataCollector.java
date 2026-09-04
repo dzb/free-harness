@@ -12,6 +12,7 @@ import com.jujin.agent.data.model.DataTopic;
 import com.jujin.agent.data.service.StockInfoIndex;
 import com.jujin.agent.data.service.WatchlistStore;
 import com.jujin.agent.data.StockIdentity;
+import com.jujin.agent.data.TradingCalendar;
 import com.jujin.freeway.ioc.EventBus;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -91,6 +92,80 @@ public final class DataCollector {
             total += collectIfStale(m, watchlistStore.load(m), 3);
         }
         return total;
+    }
+
+    /**
+     * 强制全市场补齐（收盘后手动补漏/修复用）：无视常规 3 天陈旧窗口，
+     * 只跳过最新K线已到「CN 最近交易日」的股票（周末/节假日按官方交易日历回退，
+     * 避免常规窗口把 09-02 这类差 1-2 天的代码判成 fresh 而永久漏采），
+     * 其余一律按库内最新日期增量拉取至今日。US/HK 自选仍走常规 3 天窗口。
+     */
+    public int collectAllMarketsForce() {
+        LocalDate lastTd = TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
+        LOG.info("Force collect-all: refresh CN codes whose latest bar < {} (last trading day)", lastTd);
+        int total = forceRefreshIfNotAt(Market.CN, new java.util.HashSet<>(stockInfoIndex.allCnCodes()), lastTd);
+        for (var m : List.of(Market.US, Market.HK)) {
+            total += collectIfStale(m, watchlistStore.load(m), 3);
+        }
+        return total;
+    }
+
+    /**
+     * force 采集主循环：latestDatesByCode(from=cutoff) 返回最新交易日 ≥ cutoff 的代码，
+     * 出现在 map 中即视为已到最近交易日（跳过）；未出现者全部增量拉取。
+     */
+    private int forceRefreshIfNotAt(Market market, Set<String> stocks, LocalDate cutoff) {
+        if (!collecting.compareAndSet(false, true)) {
+            LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
+            return -1;
+        }
+        try {
+            DiagnosticContext.put("task", "data-collection-force");
+            try {
+                long startTime = System.currentTimeMillis();
+                if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
+                var latestByCode = repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
+                var total = new AtomicInteger();
+                var i = new AtomicInteger();
+                var skipped = new AtomicInteger();
+                parallelCollect(stocks, code -> {
+                    DiagnosticContext.put("task", "data-collection-force");
+                    try {
+                        if (latestByCode.containsKey(code)) { // 最新K线已到最近交易日
+                            skipped.incrementAndGet();
+                            i.incrementAndGet();
+                            return;
+                        }
+                        int n = collectIncremental(code);
+                        total.addAndGet(n);
+                        int seq = i.incrementAndGet();
+                        if (eventBus != null) eventBus.publish(
+                            new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
+                    } catch (Exception e) {
+                        LOG.warn("Failed to collect K-line for {}", code, e);
+                        if (eventBus != null)
+                            eventBus.publish(new AgentEvent.DataCollectFailed(
+                                "采集 " + code + " 失败: " + e.getMessage()));
+                    } finally {
+                        DiagnosticContext.remove("task");
+                    }
+                });
+                long durationMs = System.currentTimeMillis() - startTime;
+                int totalBars = total.get();
+                int skippedCount = skipped.get();
+                LOG.info("Force collect: {} already-at-{}, {} bars from {} stocks, {}ms",
+                    skippedCount, cutoff, totalBars, stocks.size(), durationMs);
+                if (eventBus != null) {
+                    eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
+                    eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+                }
+                return totalBars;
+            } finally {
+                DiagnosticContext.remove("task");
+            }
+        } finally {
+            collecting.set(false);
+        }
     }
 
     /** Collect K-line for watchlist only. */
@@ -267,7 +342,12 @@ public final class DataCollector {
             // 腾讯熔断开启（风控/封禁）→ 直接走备用源，避免每个请求空等冷却
             if (TencentKLineClient.isBlocked()) return fallbackToBaidu(code);
             // V2: 腾讯 day(raw) 写入 + 复权因子表，本地计算复权价（口径自控）
-            var bars = tencentKLineClient.fetchDay(code, KLINE_HISTORY_SINCE, LocalDate.now());
+            // 增量起点 = 库内最新交易日（无数据时回退全量起点），避免每次全量重拉
+            LocalDate fetchFrom = repo.latestDate(code, Market.CN, KlineStore.Period.DAILY)
+                .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
+                .orElse(KLINE_HISTORY_SINCE);
+            if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
+            var bars = tencentKLineClient.fetchDay(code, fetchFrom, LocalDate.now());
             if (bars == null || bars.isEmpty()) return fallbackToBaidu(code);
             var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
             var merged = mergeAmounts(bars, amounts);
