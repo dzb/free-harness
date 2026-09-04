@@ -42,6 +42,14 @@ public final class AdjustmentFactorSyncService {
     private final ConcurrentHashMap<String, Long> lastSyncedAt = new ConcurrentHashMap<>();
     private static final long SYNC_MIN_INTERVAL_MS = 24 * 3600_000L;
 
+    /**
+     * 因子同步全局并发闸门 — 采集/回填对缺因子股票无界 spawn 同步线程，
+     * 每只同步需 4~6 次源请求（qfq+raw 全史翻页）；若全部并发会挤占主采集的
+     * 源限流槽，导致全市场补齐变慢一个量级。此处限 3 并发，剩余排队等候。
+     */
+    private static final java.util.concurrent.Semaphore SYNC_PERMITS =
+        new java.util.concurrent.Semaphore(3);
+
     @Inject
     public AdjustmentFactorSyncService(TencentKLineClient tencent, HiThinkClient hiThink,
                                       AdjustmentFactorStore factorStore,
@@ -116,6 +124,7 @@ public final class AdjustmentFactorSyncService {
         Long last = lastSyncedAt.get(code);
         if (last != null && System.currentTimeMillis() - last < SYNC_MIN_INTERVAL_MS) return 0;
         lastSyncedAt.put(code, System.currentTimeMillis());
+        SYNC_PERMITS.acquireUninterruptibly();
         try {
             if (TencentKLineClient.isBlocked()) return 0;
             if (raw == null || raw.isEmpty()) {
@@ -133,6 +142,8 @@ public final class AdjustmentFactorSyncService {
         } catch (Exception e) {
             LOG.warn("Factor sync failed for {}: {}", code, e.getMessage());
             return 0;
+        } finally {
+            SYNC_PERMITS.release();
         }
     }
 
@@ -150,6 +161,7 @@ public final class AdjustmentFactorSyncService {
         Long last = lastSyncedAt.get(code);
         if (last != null && System.currentTimeMillis() - last < SYNC_MIN_INTERVAL_MS) return 0;
         lastSyncedAt.put(code, System.currentTimeMillis());
+        SYNC_PERMITS.acquireUninterruptibly();
         try {
             if (!hiThink.enabled()) return 0;
             var fwd = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), "forward");
@@ -171,6 +183,8 @@ public final class AdjustmentFactorSyncService {
         } catch (Exception e) {
             LOG.warn("hithink factor sync failed for {}: {}", code, e.getMessage());
             return 0;
+        } finally {
+            SYNC_PERMITS.release();
         }
     }
 
