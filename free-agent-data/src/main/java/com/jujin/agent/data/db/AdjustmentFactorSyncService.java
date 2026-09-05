@@ -94,13 +94,23 @@ public final class AdjustmentFactorSyncService {
 
     /**
      * 强制比值法重算（开放机制的重算入口）— 无视已有因子，删除后重新
-     * 用腾讯 qfq/raw 比值生成每日因子。用于手动事件测试后恢复完整因子。
+     * 用「腾讯 qfq/raw」比值生成每日因子（腾讯 WAF 冷却时回退同花顺官方
+     * forward/raw 比值，官方口径与腾讯实测一致）。用于手动事件测试后恢复完整因子。
      *
      * @return 生成的因子行数
      */
     public int forceSyncFromRatio(String code) {
         factorStore.deleteFactors(code, Market.CN);
         lastSyncedAt.remove(code);
+        if (TencentKLineClient.isBlocked()) {
+            // 腾讯冷却：改用同花顺官方 forward 比值重建（同标准算法，不依赖腾讯）
+            List<KLineBar> raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+            if (!raw.isEmpty()) {
+                int n = syncFromHithinkRatio(code, raw);
+                if (n > 0) return n;
+            }
+        }
         return syncFromRatioIfMissing(code);
     }
 
