@@ -127,8 +127,19 @@ public final class AdjustmentFactorSyncService {
         SYNC_PERMITS.acquireUninterruptibly();
         try {
             if (TencentKLineClient.isBlocked()) return 0;
+            String rawOrigin = "passed";
             if (raw == null || raw.isEmpty()) {
-                raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+                // V2：本地 kline_daily 已存全史 raw（主存储）→ 优先读本地，只外拉 qfq 一条
+                // 序列，省掉腾讯 raw 全史重拉（3 页请求）。仅在本地确为 NONE 口径且覆盖
+                // 因子窗口起点时才可用：queryRaw 不按 adjust 过滤，存量 QFQ（双轨未切换）
+                // 或混口径代码会直读/返回空，那不是 raw，必须回退腾讯全史兜底。
+                raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                    DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+                rawOrigin = "local";
+                if (!isLocalRawUsable(raw)) {
+                    raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+                    rawOrigin = "tencent";
+                }
                 if (raw.isEmpty()) return 0;
             }
             var qfq = tencent.fetchQfq(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
@@ -137,7 +148,7 @@ public final class AdjustmentFactorSyncService {
                 AdjustmentFactorStore.factorsFromRatio(qfq, raw);
             if (factors.isEmpty()) return 0;
             int n = factorStore.upsertFactors(code, Market.CN, factors);
-            LOG.info("Factor sync {}: {} daily factors (qfq/raw ratio)", code, n);
+            LOG.info("Factor sync {}: {} daily factors (qfq/raw ratio, raw={})", code, n, rawOrigin);
             return n;
         } catch (Exception e) {
             LOG.warn("Factor sync failed for {}: {}", code, e.getMessage());
@@ -145,6 +156,18 @@ public final class AdjustmentFactorSyncService {
         } finally {
             SYNC_PERMITS.release();
         }
+    }
+
+    /**
+     * 本地序列是否可直接当 raw 用：确为 NONE 口径（首行 adjust 即表级口径，
+     * queryRaw 单口径守卫保证全表一致）且覆盖到因子有效窗口起点
+     * （KLINE_HISTORY_SINCE ± 30 天容差）。晚于此起点的序列无法区分
+     * 「新股天然短史」与「老股被截断」— 保守回退腾讯全史兜底。
+     */
+    private static boolean isLocalRawUsable(List<? extends KLineBar> raw) {
+        return raw != null && !raw.isEmpty()
+            && KlineStore.ADJUST_NONE.equals(raw.get(0).adjust())
+            && !raw.get(0).date().isAfter(DataCollector.KLINE_HISTORY_SINCE.plusDays(30));
     }
 
     /**
