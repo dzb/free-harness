@@ -226,6 +226,26 @@ repair(target, what, since):
 ③若未来要换独立权威源：直接用**同花顺官方复权因子 Parquet dump（V2-E）**整包
 灌入（同为官方口径，非二手重建），或把 raw 全史前移至上市日 + 官方公告级事件库。
 
+
+### 官方 adjustment-factors Parquet dump 实证（2026-09-05）
+
+同花顺官方整包 dump **可获取**（GET /api/dump/market-dumps/adjustment-factors/download-url →
+`a_share_adjustment_factors_event_none_all_<date>.parquet`，295KB/全市场，字段
+thscode/ex_date_ms/dividend_per_share(每股)/per_share_bonus(每股送转)/allotment_ratio/price，
+600519 30 条精确、与公告一致，含配股 000001 案例）：
+
+- 事件重放（除权参考价公式逐字复现）对照腾讯 qfq/raw 比值：600519 maxDiff 0.107、
+  bigDiff 1561/1641；7 样本全部 FAIL；
+- 差异结构：factor_ratio/factor_event 随年份单调收敛（2019≈0.91 → 最新 1.0），
+  非恒定基准偏移 → 腾讯 qfq 存在**窗口外基准/再投资维度口径**，纯除权事件表
+  重放无法复现（与 corporate-actions/东财结论一致：三层口径障碍）。
+
+结论：官方 dump = **可靠权威事件数据**（可作 corporate_events 的权威来源：
+除权检测/审计/比值因子的除权日校准），但**不能作为逐日因子重建源**。维持：
+主因子=腾讯 qfq/raw 比值逐日全密度（与官方 forward/腾讯双 100% 一致，唯一已验口）；事件层
+（官方 dump 优先）用于除权观测与审计。稀疏台阶仍不可行（比值含 round 漂移；事件法
+口径无法等价）。
+
 ## 7. 开放问题
 
 1. 事件源（hithink corporateActions / 巨潮分红送转）的历史完整度与字段质量 — V3-D 前置评估；
