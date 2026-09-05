@@ -739,4 +739,61 @@ public final class DataHandlers {
             ctx.sendJson(200, sync.evaluate(com.jujin.agent.data.TickerNormalizer.normalize(code)));
         }
     }
+
+    // ── 事件批量导入（V3-D 权威事件层，如官方 adjustment-factors dump）────────
+
+    /**
+     * POST /api/data/events/import
+     * body: {"source":"hithink-dump","events":[{"code":"600519","exDate":"2026-06-26",
+     *        "dividendPerShare":28.02423,"perShareBonus":0,"allotmentRatio":0,"allotmentPrice":0}, ...]}
+     * 批量写入 corporate_events（幂等，同 code+ex_date 覆盖）；<b>只建事件层、不重建因子</b>
+     * （官方 dump 为权威观测源；因子口径维持比值逐日，见 data-layer-v3.md）。
+     */
+    public static final class EventsImport implements RouteHandler {
+        private final CorporateEventStore eventStore;
+        public EventsImport(@Inject CorporateEventStore eventStore) { this.eventStore = eventStore; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String body = ctx.bodyText();
+            if (body == null || body.isBlank()) {
+                ctx.sendJson(400, java.util.Map.of("error", "body 为空"));
+                return;
+            }
+            var root = com.jujin.freeway.commons.json.JsonUtils.parseObject(body);
+            if (root == null) {
+                ctx.sendJson(400, java.util.Map.of("error", "JSON 解析失败"));
+                return;
+            }
+            String source = root.getString("source");
+            if (source == null || source.isBlank()) source = "import";
+            var arr = root.getArray("events");
+            if (arr == null || arr.isEmpty()) {
+                ctx.sendJson(400, java.util.Map.of("error", "events 数组为空"));
+                return;
+            }
+            var byCode = new java.util.LinkedHashMap<String, java.util.List<CorporateEventStore.CorporateEvent>>();
+            for (int i = 0; i < arr.size(); i++) {
+                var it = arr.getObject(i);
+                if (it == null) continue;
+                String code = it.getString("code");
+                if (code == null || code.isBlank()) continue;
+                byCode.computeIfAbsent(code, k -> new java.util.ArrayList<>()).add(
+                    new CorporateEventStore.CorporateEvent(
+                        java.time.LocalDate.parse(it.getString("exDate")),
+                        it.getBigDecimal("dividendPerShare"),
+                        it.getBigDecimal("perShareBonus"),
+                        it.getBigDecimal("allotmentRatio"),
+                        it.getBigDecimal("allotmentPrice"),
+                        source));
+            }
+            int written = 0;
+            var perCode = new java.util.HashMap<String, Integer>();
+            for (var en : byCode.entrySet()) {
+                int n = eventStore.upsertEvents(en.getKey(), Market.CN, en.getValue());
+                written += n;
+                perCode.put(en.getKey(), en.getValue().size());
+            }
+            ctx.sendJson(200, java.util.Map.of("status", "ok", "source", source,
+                "codes", byCode.size(), "eventsWritten", written, "perCode", perCode));
+        }
+    }
 }

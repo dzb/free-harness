@@ -236,6 +236,7 @@ public final class DataModule implements ModuleEx {
         r.add(Route.get("/api/data/coverage", DataHandlers.Coverage.class));
         r.add(Route.post("/api/data/events/sync", DataHandlers.EventSync.class));
         r.add(Route.get("/api/data/events/audit", DataHandlers.EventAudit.class));
+        r.add(Route.post("/api/data/events/import", DataHandlers.EventsImport.class));
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
