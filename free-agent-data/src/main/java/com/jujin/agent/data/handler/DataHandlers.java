@@ -677,4 +677,34 @@ public final class DataHandlers {
                 "factorCount", factorStore.count(code, Market.CN)));
         }
     }
+
+    // ── 覆盖账本（V3）────────────────────────────────────────────
+
+    /** GET /api/data/coverage[?asOf=YYYY-MM-DD] — 落后清单（最新事实层交易日早于 asOf）。 */
+    public static final class Coverage implements RouteHandler {
+        private final KlineStore repo;
+        public Coverage(@Inject KlineStore repo) { this.repo = repo; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String asOfRaw = queryParam(ctx, "asOf");
+            java.time.LocalDate asOf = asOfRaw != null && !asOfRaw.isBlank()
+                ? java.time.LocalDate.parse(asOfRaw)
+                : com.jujin.agent.data.TradingCalendar.adjustToLastTradingDay(
+                    java.time.LocalDate.now(), Market.CN);
+            var missing = repo.coverageMissingBefore(Market.CN, KlineStore.Period.DAILY, asOf);
+            var list = new java.util.ArrayList<java.util.Map<String, Object>>(missing.size());
+            for (var r : missing) {
+                var m = new java.util.HashMap<String, Object>();
+                m.put("code", r.code());
+                m.put("firstDate", r.firstDate() != null ? r.firstDate().toString() : null);
+                m.put("lastDate", r.lastDate() != null ? r.lastDate().toString() : null);
+                m.put("bars", r.bars());
+                m.put("factorFirstDate", r.factorFirstDate() != null ? r.factorFirstDate().toString() : null);
+                m.put("factorLastDate", r.factorLastDate() != null ? r.factorLastDate().toString() : null);
+                m.put("factorVersion", r.factorVersion());
+                list.add(m);
+            }
+            ctx.sendJson(200, java.util.Map.of(
+                "asOf", asOf.toString(), "market", "CN", "missing", missing.size(), "codes", list));
+        }
+    }
 }

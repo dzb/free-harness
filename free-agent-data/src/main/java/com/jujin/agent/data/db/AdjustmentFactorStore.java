@@ -70,13 +70,14 @@ public final class AdjustmentFactorStore {
         for (var f : factors) {
             rows.add(new Object[]{market.name(), code, f.tradeDate(), f.factor()});
         }
+        int n;
         try {
             db.batch(sql).rows(rows).execute();
-            return rows.size();
+            n = rows.size();
         } catch (Exception e) {
             LOG.warn("Factor batch upsert failed for {} ({} rows): {}",
                 code, rows.size(), e.getMessage());
-            int n = 0;
+            n = 0;
             for (var f : factors) {
                 try {
                     db.execute(sql, market.name(), code, f.tradeDate(), f.factor());
@@ -85,7 +86,26 @@ public final class AdjustmentFactorStore {
                     LOG.warn("Factor row upsert failed for {}: {}", code, ex.getMessage());
                 }
             }
-            return n;
+        }
+        // V3 账本：因子派生缓存覆盖区间 + 版本水印
+        updateFactorCoverage(code, market);
+        return n;
+    }
+
+    /** V3 覆盖账本：更新 data_coverage 的因子覆盖与版本水印（派生缓存代际）。 */
+    private void updateFactorCoverage(String code, Market market) {
+        try {
+            db.execute("UPDATE " + KlineStore.TABLE_COVERAGE
+                + " SET factor_first_date = (SELECT MIN(trade_date) FROM " + TABLE
+                + "   WHERE market = :m AND code = :c),"
+                + " factor_last_date = (SELECT MAX(trade_date) FROM " + TABLE
+                + "   WHERE market = :m AND code = :c),"
+                + " factor_version = COALESCE(factor_version, 0) + 1,"
+                + " updated_at = CURRENT_TIMESTAMP"
+                + " WHERE market = :m AND code = :c AND period = 'DAILY' AND adjust = 'NONE'",
+                market.name(), code);
+        } catch (Exception e) {
+            LOG.warn("Factor coverage update failed for {}: {}", code, e.getMessage());
         }
     }
 

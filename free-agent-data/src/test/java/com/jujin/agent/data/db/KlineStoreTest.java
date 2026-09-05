@@ -175,4 +175,28 @@ class KlineStoreTest {
         assertTrue(store.query("000008", Market.CN, KlineStore.Period.DAILY,
             LocalDate.of(2024, 5, 1), LocalDate.of(2024, 5, 2)).isEmpty());
     }
+
+    @Test
+    void coverageLedgerTracksWrites() {
+        var bars = new ArrayList<KLineBar>();
+        for (int i = 0; i < 5; i++) {
+            bars.add(bar(LocalDate.of(2026, 3, 2 + i)));
+        }
+        store.upsert(bars, "600123", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        var rows = store.coverageRows(Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        var c = rows.stream().filter(r -> r.code().equals("600123")).findFirst();
+        assertTrue(c.isPresent(), "upsert 后应有 coverage 行");
+        assertEquals(LocalDate.of(2026, 3, 2), c.get().firstDate());
+        assertEquals(LocalDate.of(2026, 3, 6), c.get().lastDate());
+        assertEquals(5, c.get().bars());
+
+        // 落后清单：last_date 早于 asOf 时列出
+        var missing = store.coverageMissingBefore(Market.CN, KlineStore.Period.DAILY, LocalDate.of(2026, 4, 1));
+        assertTrue(missing.stream().anyMatch(r -> r.code().equals("600123")));
+
+        // 删除 → 该 period coverage 移除
+        store.deleteCode("600123", Market.CN, KlineStore.Period.DAILY);
+        var after = store.coverageRows(Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        assertTrue(after.stream().noneMatch(r -> r.code().equals("600123")), "删除后 coverage 行应移除");
+    }
 }

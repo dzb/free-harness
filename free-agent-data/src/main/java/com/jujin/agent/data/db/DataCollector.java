@@ -23,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.List;
 import java.util.Objects;
+import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,7 +125,11 @@ public final class DataCollector {
             try {
                 long startTime = System.currentTimeMillis();
                 if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
-                var latestByCode = repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
+                // V3: 优先读覆盖账本（随写增量维护），未初始化时回退全表 GROUP BY
+                final Map<String, LocalDate> latestByCode;
+                var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
+                latestByCode = cov != null ? cov
+                    : repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
                 var total = new AtomicInteger();
                 var i = new AtomicInteger();
                 var skipped = new AtomicInteger();
@@ -132,7 +137,8 @@ public final class DataCollector {
                 parallelCollect(stocks, code -> {
                     DiagnosticContext.put("task", "data-collection-force");
                     try {
-                        if (latestByCode.containsKey(code)) { // 最新K线已到最近交易日
+                        var latest = latestByCode.get(code);
+                        if (latest != null && !latest.isBefore(cutoff)) { // 已到最近交易日
                             skipped.incrementAndGet();
                             i.incrementAndGet();
                             return;
@@ -285,7 +291,11 @@ public final class DataCollector {
             LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
             if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
             // 一次查询取回所有代码最新交易日，避免逐股 N+1 查询
-            var latestByCode = repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
+            // V3: 优先读覆盖账本（随写增量维护），未初始化时回退全表 GROUP BY
+            final Map<String, LocalDate> latestByCode;
+            var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
+            latestByCode = cov != null ? cov
+                : repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
             var total = new AtomicInteger();
             var i = new AtomicInteger();
             var skipped = new AtomicInteger();

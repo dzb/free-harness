@@ -232,6 +232,7 @@ public final class DataModule implements ModuleEx {
 
         // Data Readiness
         r.add(Route.get("/api/data/readiness", DataHandlers.ReadinessStatus.class));
+        r.add(Route.get("/api/data/coverage", DataHandlers.Coverage.class));
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks
