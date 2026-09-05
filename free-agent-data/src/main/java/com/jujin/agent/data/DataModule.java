@@ -106,6 +106,7 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.agent.data.db.AdjustmentFactorStore.class).to(com.jujin.agent.data.db.AdjustmentFactorStore.class);
         b.bind(com.jujin.agent.data.db.AdjustmentFactorSyncService.class).to(com.jujin.agent.data.db.AdjustmentFactorSyncService.class);
         b.bind(com.jujin.agent.data.db.CorporateEventStore.class).to(com.jujin.agent.data.db.CorporateEventStore.class);
+        b.bind(com.jujin.agent.data.db.CorporateEventSyncService.class).to(com.jujin.agent.data.db.CorporateEventSyncService.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
@@ -233,6 +234,8 @@ public final class DataModule implements ModuleEx {
         // Data Readiness
         r.add(Route.get("/api/data/readiness", DataHandlers.ReadinessStatus.class));
         r.add(Route.get("/api/data/coverage", DataHandlers.Coverage.class));
+        r.add(Route.post("/api/data/events/sync", DataHandlers.EventSync.class));
+        r.add(Route.get("/api/data/events/audit", DataHandlers.EventAudit.class));
 
         // ═══════════════════════════════════════════════════════
         // Runtime Hooks

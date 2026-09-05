@@ -6,6 +6,7 @@ import com.jujin.agent.data.client.UsKLineClient;
 import com.jujin.agent.data.client.UsQuoteClient;
 import com.jujin.agent.data.DataUtils;
 import com.jujin.agent.data.db.AdjustmentFactorStore;
+import com.jujin.agent.data.db.CorporateEventSyncService;
 import com.jujin.agent.data.db.AdjustmentFactorSyncService;
 import com.jujin.agent.data.db.CorporateEventStore;
 import com.jujin.agent.data.db.DataBackfillService;
@@ -705,6 +706,37 @@ public final class DataHandlers {
             }
             ctx.sendJson(200, java.util.Map.of(
                 "asOf", asOf.toString(), "market", "CN", "missing", missing.size(), "codes", list));
+        }
+    }
+
+    // ── 事件驱动因子（V3-D）───────────────────────────────────────
+
+    /** POST /api/data/events/sync?code=600519 — hithink 事件→事件表→本地重建因子。 */
+    public static final class EventSync implements RouteHandler {
+        private final CorporateEventSyncService sync;
+        public EventSync(@Inject CorporateEventSyncService sync) { this.sync = sync; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = queryParam(ctx, "code");
+            if (code == null || code.isBlank()) {
+                ctx.sendJson(400, java.util.Map.of("error", "code required"));
+                return;
+            }
+            int n = sync.syncFromHithink(com.jujin.agent.data.TickerNormalizer.normalize(code));
+            ctx.sendJson(200, java.util.Map.of("code", code, "rebuiltFactors", n));
+        }
+    }
+
+    /** GET /api/data/events/audit?code=600519 — 事件源质量评估（事件法 vs 比值法）。 */
+    public static final class EventAudit implements RouteHandler {
+        private final CorporateEventSyncService sync;
+        public EventAudit(@Inject CorporateEventSyncService sync) { this.sync = sync; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = queryParam(ctx, "code");
+            if (code == null || code.isBlank()) {
+                ctx.sendJson(400, java.util.Map.of("error", "code required"));
+                return;
+            }
+            ctx.sendJson(200, sync.evaluate(com.jujin.agent.data.TickerNormalizer.normalize(code)));
         }
     }
 }

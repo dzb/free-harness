@@ -183,6 +183,19 @@ public final class SchedulerModule implements ModuleEx {
         int s = sec.collectAll();
         if (s == 0) s = derived.deriveAndStore();
         var stocks = wl.load(Market.CN);
+        // V3-D: 事件驱动因子维护 — 自选股 corporate-actions 事件→本地重建因子
+        // （零 qfq 行情请求；异步不阻塞主采集；hithink 2s 限流自控）
+        var evCodes = new java.util.ArrayList<>(stocks);
+        Thread.ofVirtual().name("event-sync").start(() -> {
+            try {
+                var es = c.get(com.jujin.agent.data.db.CorporateEventSyncService.class);
+                int done = 0;
+                for (String code : evCodes) done += es.syncFromHithink(code);
+                LOG.info("Event factor sync: {} watchlist codes processed", evCodes.size());
+            } catch (Exception e) {
+                LOG.warn("Event factor sync failed: {}", e.getMessage());
+            }
+        });
         refresh.resetBatch();
         for (String code : stocks) refresh.ensureFresh(code);
         LOG.info("Daily collect: {} K-line + {} sectors + {} fundamentals + {} index bars",
