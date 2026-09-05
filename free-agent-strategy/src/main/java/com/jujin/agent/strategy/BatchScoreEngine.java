@@ -107,11 +107,14 @@ public final class BatchScoreEngine {
     }
 
     private StockScore scoreStock(StockIdentity stock, List<String> fundLines) {
-        // 行业 = 东财 f127 富化值（scoreAll 已批量预热，此处零 API）；取不到时降级为地区
+        // 行业 = 本地口径（peekCache → 地区降级），**零 API**：缓存未命中时不再触发
+        // 东财 f127 在线富化 —— 全市场打分对每个缺缓存代码都会走一次 push2（CDN 偶发
+        // 慢/超时），实测把整轮 run 拖成数小时并长期占住 HTTP worker；行业在此仅作展示/
+        // 集中度元数据，sector heat 无数据时本就 neutral，无因子影响。
         var entry = stockInfoEnricher.peekCache(stock.code());
         String industry = entry != null && !entry.industry().isBlank()
             ? entry.industry()
-            : (stockInfoEnricher.enrich(stock).industry());
+            : null;
         if (industry == null || industry.isBlank()) {
             var info = stockInfoIndex.getCore(stock);
             industry = info != null && info.area() != null ? info.area() : "";
