@@ -167,6 +167,26 @@ repair(target, what, since):
 - 因子缺口 → 事件法按除权日补齐（单日数十次事件请求），比值法仅抽查校验；
 - 重建进程被杀 → 进度在账本/进度文件中，续跑从断点差量继续（不再"再扫一遍全市场"）。
 
+
+## 8. 落地状态（2026-09-05）
+
+- **V3-B（覆盖账本挂钩）已实现并上线**：KlineStore 写入口（upsert/replace/deleteCode）
+  与 AdjustmentFactorStore（因子派生缓存 + factor_version 水印）提交后维护 `data_coverage`；
+  DataCollector 的 stale/force 名单改读账本（未初始化回退全表 GROUP BY）；
+  落后清单查询 `GET /api/data/coverage[?asOf=]`。
+- **存储引擎已切换 SQLite**（见 commit 23fce207/67fe1ff5）：V3 表结构建表 + H2 数据迁移
+  + ISO 日期统一；H2 旧库保留作只读备份。
+- **V3-D（事件驱动因子）落地 + 事件源质量评估结论**：
+  - 新增 `CorporateEventSyncService`：hithink corporate-actions → 事件表 → 事件法本地重建；
+    **一致性门控**：事件法因子与当前比值因子对照 maxDiff≤0.0005 才允许重建覆盖；
+  - **实测 corporate-actions 系统性失真**：600519 源返回 30 事件，事件法因子与官方
+    比值口径 1641 日中 1590 日分歧、最大差 0.166 → 门控拒绝覆盖（只记录事件观测）。
+    与 2026-08-22 600183 事故一致 → **在事件源达标前，事件层仅作观测/手动复权
+    （POST /api/data/factors/{code} body=事件 / mode=ratio），比值法（腾讯 qfq 优先、
+    冷却回退同花顺官方 forward）仍是因子主维护路径**；
+  - 端点：`POST /api/data/events/sync?code=`（门控重建）、`GET /api/data/events/audit?code=`
+    （事件源质量评估）；收盘调度对自选股做事件同步（发散只写事件不覆盖）。
+
 ## 7. 开放问题
 
 1. 事件源（hithink corporateActions / 巨潮分红送转）的历史完整度与字段质量 — V3-D 前置评估；
