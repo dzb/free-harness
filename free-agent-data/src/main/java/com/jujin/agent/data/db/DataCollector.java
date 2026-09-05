@@ -128,6 +128,7 @@ public final class DataCollector {
                 var total = new AtomicInteger();
                 var i = new AtomicInteger();
                 var skipped = new AtomicInteger();
+                forcePassSuppressesFactorSync = true;
                 parallelCollect(stocks, code -> {
                     DiagnosticContext.put("task", "data-collection-force");
                     try {
@@ -161,6 +162,7 @@ public final class DataCollector {
                 }
                 return totalBars;
             } finally {
+                forcePassSuppressesFactorSync = false;
                 DiagnosticContext.remove("task");
             }
         } finally {
@@ -181,6 +183,9 @@ public final class DataCollector {
      */
     private final java.util.concurrent.atomic.AtomicBoolean collecting =
         new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** force 全市场补齐期间抑制因子同步 spawn（K线写库优先，见 switchToRaw）。 */
+    private volatile boolean forcePassSuppressesFactorSync = false;
 
     /** 是否正在采集中（供路由/日志展示）。 */
     public boolean isCollecting() { return collecting.get(); }
@@ -436,8 +441,11 @@ public final class DataCollector {
         if (hasQfq) {
             // 存量周/月被删 — 全量重派生
             PeriodKlineDeriver.derive(repo, code, KLINE_HISTORY_SINCE, LocalDate.now());
-        } else if (factorSyncService != null) {
-            // 新股票 — 异步拉 qfq+raw 生成因子（不阻塞采集）
+        } else if (factorSyncService != null && !forcePassSuppressesFactorSync) {
+            // 新股票 — 异步拉 qfq+raw 生成因子（不阻塞采集）。
+            // force 全市场补齐时抑制 spawn：缺失因子的代码读取侧本就 raw 兜底
+            // （factor=1 直读），先让 K 线写库独占限流/写锁，因子缺口由后续
+            // 日常陈旧采集自愈补上。
             Thread.ofVirtual().name("factor-sync-" + code).start(
                 () -> factorSyncService.syncFromRatioIfMissing(code));
         }
