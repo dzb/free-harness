@@ -537,8 +537,22 @@ public final class DataHandlers {
                     ? Arrays.asList(codesRaw.split(",")) : null;
                 String sinceRaw = queryParam(ctx, "since");
                 LocalDate sinceDate = sinceRaw != null ? LocalDate.parse(sinceRaw) : null;
-                var result = backfill.backfill(phases, codes, sinceDate);
-                ctx.sendJson(200, result.toJson());
+                // 异步执行：回填是小时级长任务，同步跑在 HTTP 请求线程上会被
+                // 连接生命周期牵连（实测长请求线程中途消失、running 标志卡死）。
+                // 触发后立即返回，进度经 GET /api/data/backfill/progress 轮询。
+                final LocalDate sd = sinceDate;
+                final Set<String> ph = phases;
+                final List<String> cds = codes;
+                Thread.ofVirtual().name("backfill-run").start(() -> {
+                    try {
+                        backfill.backfill(ph, cds, sd);
+                    } catch (Exception e) {
+                        org.slf4j.LoggerFactory.getLogger(BackfillStart.class)
+                            .warn("Backfill task failed: {}", e.getMessage());
+                    }
+                });
+                ctx.sendJson(200, Map.of("status", "started", "phases",
+                    phasesRaw != null ? phasesRaw : "all", "since", sinceRaw != null ? sinceRaw : ""));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", e.getMessage()));
             }
