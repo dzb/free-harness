@@ -25,7 +25,7 @@ class KlineStoreTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:h2:mem:kline_test" + System.nanoTime() + ";MODE=MySQL;DB_CLOSE_DELAY=-1";
+        String url = "jdbc:sqlite:/tmp/kline-" + System.nanoTime() + ".db?busy_timeout=10000";
         db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
         store = new KlineStore(db, new AdjustmentFactorStore(db));
     }

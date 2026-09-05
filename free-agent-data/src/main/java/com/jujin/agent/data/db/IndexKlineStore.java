@@ -136,7 +136,7 @@ var result = new ArrayList<KLineBar>(rows.size());
         for (var b : bars) {
             if (b.date() == null || b.close() == null) continue;
             try {
-                db.execute("MERGE INTO " + TABLE
+                db.execute("INSERT OR REPLACE INTO " + TABLE
                     + " (code, trade_date, open, high, low, close, volume) VALUES (?,?,?,?,?,?,?)",
                     c, b.date(), b.open() != null ? b.open() : BigDecimal.ZERO,
                     b.high() != null ? b.high() : BigDecimal.ZERO,

@@ -34,7 +34,7 @@ class FinDataStoreTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:h2:mem:fin_test" + System.nanoTime() + ";MODE=MySQL;DB_CLOSE_DELAY=-1";
+        String url = "jdbc:sqlite:/tmp/fin-" + System.nanoTime() + ".db?busy_timeout=10000";
         db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
         store = new FinDataStore(db);
     }
@@ -51,12 +51,12 @@ class FinDataStoreTest {
 
         // as-of = 报表日 + 90 天出版滞后
         String latest = store.query("600519", LocalDate.of(2024, 12, 30));
-        assertTrue(latest.contains("13.0"), "应返回最新一期 ROE=13: " + latest);
+        assertTrue(latest.contains("ROE:13"), "应返回最新一期 ROE=13: " + latest);
 
         // as-of 早于出版滞后 → 该期不可见
         String early = store.query("600519", LocalDate.of(2024, 10, 1));
-        assertFalse(early.contains("13.0"), "出版滞后期内不应看到 09-30 报表");
-        assertTrue(early.contains("12.0"));
+        assertFalse(early.contains("ROE:13"), "出版滞后期内不应看到 09-30 报表");
+        assertTrue(early.contains("ROE:12"));
     }
 
     @Test

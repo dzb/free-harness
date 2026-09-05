@@ -219,18 +219,22 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void backupDatabase() {
-        var dbFile = Path.of(System.getProperty("user.home"),
-            ".free-agent/store/h2/fundamentals.mv.db");
+        var storeDir = Path.of(System.getProperty("user.home"), ".free-agent/store/sqlite");
+        var dbFile = storeDir.resolve("freeway.db");
         var backupDir = Path.of(System.getProperty("user.home"),
             ".free-agent/db/backup");
         try {
             if (!Files.exists(dbFile)) return;
+            // SQLite WAL 模式：先 checkpoint 收拢主文件，再整体拷贝
+            try (var conn = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dbFile)) {
+                try (var st = conn.createStatement()) { st.execute("PRAGMA wal_checkpoint(TRUNCATE)"); }
+            }
             Files.createDirectories(backupDir);
             var ts = java.time.LocalDate.now().toString();
-            var backup = backupDir.resolve("fundamentals-" + ts + ".mv.db");
+            var backup = backupDir.resolve("fundamentals-" + ts + ".db");
             if (!Files.exists(backup)) {
                 Files.copy(dbFile, backup);
-                LOG.info("H2 backup: {}", backup.getFileName());
+                LOG.info("SQLite backup: {}", backup.getFileName());
                 // Keep last 7 backups
                 try (var files = Files.list(backupDir)) {
                     var sorted = files.sorted(java.util.Comparator.reverseOrder()).toList();

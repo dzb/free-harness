@@ -83,7 +83,7 @@ class LocalDataStoreTest {
 
     @BeforeEach
     void setUp() {
-        String url = "jdbc:h2:mem:lds" + System.nanoTime() + ";MODE=MySQL;DB_CLOSE_DELAY=-1";
+        String url = "jdbc:sqlite:/tmp/lds-" + System.nanoTime() + ".db?busy_timeout=10000";
         db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
         recorder = new RecordingAdapter();
         container = Freeway.create(new TestModule(db, dir, recorder));

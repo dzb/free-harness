@@ -29,10 +29,12 @@ public final class AgentApp {
             catch (Exception ignored) {}
         }));
 
-        // CACHE_SIZE=256MB — 默认 16MB 对 600MB+ 的库会让 MERGE 逐行回读磁盘冷页(实测单股 upsert 分钟级)
+        // V3: 存储引擎换 SQLite（单文件 + WAL）。H2 旧库保留在 store/h2/ 作只读备份。
+        // journal_mode/synchronous/busy_timeout 经 URL 属性在每次连接建立时应用；
+        // busy_timeout 吸收并发写者的短暂锁冲突（各 store 写路径另有用户态锁串行化）。
         setDefault("freeway.db.url",
-            "jdbc:h2:file:" + agentDir + "/store/h2/fundamentals"
-                + ";AUTO_SERVER=TRUE;MODE=MySQL;LOCK_TIMEOUT=60000;CACHE_SIZE=262144");
+            "jdbc:sqlite:" + agentDir + "/store/sqlite/freeway.db"
+                + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
 

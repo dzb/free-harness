@@ -40,6 +40,25 @@ public final class KlineStore {
 
     private static final String TABLE_DAILY = "kline_daily";
 
+    /** 覆盖账本（V3）— 每码数据完整性状态：一次全表聚合初始化后随写入增量维护。 */
+    public static final String TABLE_COVERAGE = "data_coverage";
+
+    private static final String COVERAGE_DDL =
+        "CREATE TABLE IF NOT EXISTS " + TABLE_COVERAGE + " (\n"
+        + "    market            CHAR(2)    NOT NULL,\n"
+        + "    code              CHAR(6)    NOT NULL,\n"
+        + "    period            VARCHAR(8) NOT NULL,\n"
+        + "    adjust            VARCHAR(4) NOT NULL DEFAULT 'NONE',\n"
+        + "    first_date        DATE,\n"
+        + "    last_date         DATE,\n"
+        + "    bars              INT,\n"
+        + "    factor_first_date DATE,\n"
+        + "    factor_last_date  DATE,\n"
+        + "    factor_version    BIGINT     DEFAULT 0,\n"
+        + "    updated_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,\n"
+        + "    PRIMARY KEY (market, code, period, adjust)\n"
+        + ")";
+
     private static final String DDL =
         "CREATE TABLE IF NOT EXISTS " + TABLE_DAILY + " (\n"
         + "    market      CHAR(2)       NOT NULL,\n"
@@ -113,48 +132,19 @@ public final class KlineStore {
 
     private void ensureTables() {
         for (var p : Period.values()) {
-            var ddl = DDL.replace(TABLE_DAILY, p.table);
-            db.execute(ddl);
-            migrateColumnType(p.table, "code", "CHAR(6)");
-            migrateColumnType(p.table, "market", "CHAR(2)");
-            // 口径列：存量表迁移（H2 支持 ADD COLUMN IF NOT EXISTS，幂等）
-            db.execute("ALTER TABLE " + p.table + " ADD COLUMN IF NOT EXISTS"
-                + " adjust VARCHAR(4) NOT NULL DEFAULT 'NONE'");
-            // 历史口径更正：存量 Baidu 兜底行此前误标 NONE，实测 Baidu getstockquotation
-            // 返回的就是前复权，统一更正为 QFQ。已停机经 H2 shell 一次性执行
-            // （UPDATE ... WHERE adjust='NONE' 全表扫描超 15s 语句超时，不适宜启动时执行）；
-            // 代码侧已不再为 CN 写 NONE（回退路径同标 QFQ），新库无 NONE 行。
-            // 全市场区间扫描/统计（batchQuery、latestDatesByCode GROUP BY）走复合索引，避免大表全扫。
+            db.execute(DDL.replace(TABLE_DAILY, p.table));
+            // V3 在 SQLite 上：表结构（含 adjust 口径列与定长类型）由 DDL 一次性建成，
+            // 无 H2 时代的 information_schema 列迁移。只需维护查询索引 + 清理冗余索引。
             // 注意：不再建 (code)/(trade_date) 单列索引 — 所有查询路径都带 market 过滤，
             // 主键 (market, code, trade_date) 前缀即覆盖，单列索引纯属写放大（7.7M 行 × ~40B ≈ 数百 MB）。
             db.execute("CREATE INDEX IF NOT EXISTS idx_" + p.table + "_market_date"
                 + " ON " + p.table + "(market, trade_date)");
-            // 旧版本曾建过冗余单列索引 — 幂等清理
             db.execute("DROP INDEX IF EXISTS idx_" + p.table + "_code");
             db.execute("DROP INDEX IF EXISTS idx_" + p.table + "_date");
         }
-        LOG.info("KlineStore: tables initialized");
-    }
-
-    /**
-     * 迁移: 主键列收敛为定长 CHAR — code CHAR(6)（CN 6 位 / US、HK ≤5 位）、
-     * market CHAR(2)（CN/US/HK 均为 2 字符）。幂等 — 已是 CHAR 则跳过；
-     * H2 比较忽略尾部空格，读回值无空格污染。
-     */
-    private void migrateColumnType(String table, String column, String targetType) {
-        try {
-            var rows = db.query(
-                "SELECT data_type FROM information_schema.columns"
-                + " WHERE UPPER(table_name) = :t AND UPPER(column_name) = :c", table.toUpperCase(), column.toUpperCase()).list(Row.class);
-            if (rows.isEmpty()) return;
-            String type = rows.get(0).string("data_type");
-            if (type != null && !type.equalsIgnoreCase("CHARACTER")) {
-                db.execute("ALTER TABLE " + table + " ALTER COLUMN " + column + " " + targetType);
-                LOG.info("KlineStore: migrated {}.{} {} → {}", table, column, type, targetType);
-            }
-        } catch (Exception e) {
-            LOG.warn("KlineStore: {} column migration skipped for {}: {}", column, table, e.getMessage());
-        }
+        // 覆盖账本（V3）
+        db.execute(COVERAGE_DDL);
+        LOG.info("KlineStore: tables initialized (sqlite)");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -506,9 +496,9 @@ public final class KlineStore {
      */
     public int upsert(List<? extends KLineBar> bars, String code, Market market, Period period, String adjust) {
         if (bars.isEmpty()) return 0;
-        var sql = "MERGE INTO " + period.table
+        // SQLite: INSERT OR REPLACE（PK 冲突时整行覆盖，等价于 H2 的 MERGE ... KEY 幂等语义）
+        var sql = "INSERT OR REPLACE INTO " + period.table
                 + " (market, code, trade_date, open, high, low, close, volume, amount, adjust)"
-                + " KEY (market, code, trade_date)"
                 + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String adj = (adjust == null || adjust.isBlank()) ? ADJUST_NONE : adjust;
         var rows = new ArrayList<Object[]>(bars.size());
