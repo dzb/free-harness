@@ -48,10 +48,12 @@ public final class CorporateEventSyncService {
     }
 
     /**
-     * 单股事件驱动因子维护：hithink corporate-actions → 事件表（幂等）→
-     * 本地事件法重建每日因子（零 qfq 行情请求，因子表替换 + coverage 版本水印）。
+     * 单股事件驱动因子维护：hithink corporate-actions → 事件表（幂等）。
+     * <b>一致性门控</b>：事件法生成的因子先与当前因子表（比值法，官方口径）对照，
+     * 一致（maxDiff≤阈值）才本地重建替换；发散说明事件源不可信，只落事件表观测、
+     * 不覆盖已验证因子（600519/600183 等 corporate-actions 系统性失真案例）。
      *
-     * @return 重建写入的因子行数；0 = 无事件/数据不足/源不可用
+     * @return 重建写入的因子行数；0 = 无事件/数据不足/发散被门控/源不可用
      */
     public int syncFromHithink(String code) {
         try {
@@ -65,7 +67,15 @@ public final class CorporateEventSyncService {
                     BigDecimal.ZERO, BigDecimal.ZERO, "hithink"));
             }
             eventStore.upsertEvents(code, Market.CN, evs);
-            int n = factorSync.syncFromEvents(code); // 事件法本地重建
+            var diff = compareWithCurrent(code, evs);
+            double maxDiff = ((Number) diff.get("maxDiffAbs")).doubleValue();
+            int compared = ((Number) diff.getOrDefault("comparedDates", 0)).intValue();
+            if (compared == 0 || maxDiff > 0.0005) {
+                LOG.warn("Event factor sync {}: gated (compared={}, maxDiff={}) — "
+                    + "事件源与官方口径发散，仅记录事件不重建", code, compared, maxDiff);
+                return 0;
+            }
+            int n = factorSync.syncFromEvents(code); // 一致性通过 → 事件法本地重建
             LOG.info("Event-driven factor sync {}: {} events -> {} daily factors", code, evs.size(), n);
             return n;
         } catch (Exception e) {
@@ -98,31 +108,51 @@ public final class CorporateEventSyncService {
                 DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
             var generated = AdjustmentFactorStore.generateFactorsFromEvents(raw, evs);
             out.put("generatedFactors", generated.size());
-            var current = factorStore.factors(code, Market.CN);
-            out.put("currentFactors", current.size());
-            if (current.isEmpty()) { out.put("note", "no current factors (ratio) to compare"); return out; }
-            var cur = new HashMap<LocalDate, BigDecimal>(current.size() * 2);
-            for (var f : current) cur.put(f.tradeDate(), f.factor());
-            int compared = 0;
-            double maxDiff = 0;
-            int bigDiff = 0;
-            for (var g : generated) {
-                BigDecimal c = cur.get(g.tradeDate());
-                if (c == null) continue;
-                compared++;
-                double diff = Math.abs(g.factor().doubleValue() - c.doubleValue());
-                if (diff > maxDiff) maxDiff = diff;
-                if (diff > 0.0005) bigDiff++;
-            }
-            out.put("comparedDates", compared);
-            out.put("maxDiffAbs", maxDiff);
-            out.put("bigDiffDates", bigDiff);
-            out.put("verdict", compared > 0 && bigDiff == 0 ? "consistent"
-                : (compared == 0 ? "no-overlap" : "divergent"));
+            out.put("currentFactors", factorStore.factors(code, Market.CN).size());
+            out.putAll(compareGenerated(code, generated));
         } catch (Exception e) {
             out.put("error", e.getMessage());
             LOG.warn("Event source evaluate failed for {}: {}", code, e.getMessage());
         }
+        return out;
+    }
+
+    /** 事件法生成因子 vs 当前因子表（比值法）逐日对照。 */
+    private Map<String, Object> compareWithCurrent(String code, List<CorporateEventStore.CorporateEvent> evs) {
+        var raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+            DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+        return compareGenerated(code, AdjustmentFactorStore.generateFactorsFromEvents(raw, evs));
+    }
+
+    /** 事件法生成因子 vs 当前因子表（比值法）逐日对照。 */
+    private Map<String, Object> compareGenerated(String code, List<AdjustmentFactorStore.Factor> generated) {
+        var out = new HashMap<String, Object>();
+        var current = factorStore.factors(code, Market.CN);
+        if (current.isEmpty() || generated.isEmpty()) {
+            out.put("comparedDates", 0);
+            out.put("maxDiffAbs", 0.0);
+            out.put("bigDiffDates", 0);
+            out.put("verdict", "no-overlap");
+            return out;
+        }
+        var cur = new HashMap<LocalDate, BigDecimal>(current.size() * 2);
+        for (var f : current) cur.put(f.tradeDate(), f.factor());
+        int compared = 0;
+        double maxDiff = 0;
+        int bigDiff = 0;
+        for (var g : generated) {
+            BigDecimal c = cur.get(g.tradeDate());
+            if (c == null) continue;
+            compared++;
+            double diff = Math.abs(g.factor().doubleValue() - c.doubleValue());
+            if (diff > maxDiff) maxDiff = diff;
+            if (diff > 0.0005) bigDiff++;
+        }
+        out.put("comparedDates", compared);
+        out.put("maxDiffAbs", maxDiff);
+        out.put("bigDiffDates", bigDiff);
+        out.put("verdict", compared > 0 && bigDiff == 0 ? "consistent"
+            : (compared == 0 ? "no-overlap" : "divergent"));
         return out;
     }
 
