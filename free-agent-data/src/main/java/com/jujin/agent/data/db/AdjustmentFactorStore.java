@@ -95,15 +95,16 @@ public final class AdjustmentFactorStore {
     /** V3 覆盖账本：更新 data_coverage 的因子覆盖与版本水印（派生缓存代际）。 */
     private void updateFactorCoverage(String code, Market market) {
         try {
+            var row = db.query("SELECT MIN(trade_date) AS a, MAX(trade_date) AS b FROM " + TABLE
+                + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
+            java.time.LocalDate first = row.isPresent() ? row.get().date("a") : null;
+            java.time.LocalDate last = row.isPresent() ? row.get().date("b") : null;
             db.execute("UPDATE " + KlineStore.TABLE_COVERAGE
-                + " SET factor_first_date = (SELECT MIN(trade_date) FROM " + TABLE
-                + "   WHERE market = :m AND code = :c),"
-                + " factor_last_date = (SELECT MAX(trade_date) FROM " + TABLE
-                + "   WHERE market = :m AND code = :c),"
+                + " SET factor_first_date = :a, factor_last_date = :b,"
                 + " factor_version = COALESCE(factor_version, 0) + 1,"
                 + " updated_at = CURRENT_TIMESTAMP"
                 + " WHERE market = :m AND code = :c AND period = 'DAILY' AND adjust = 'NONE'",
-                market.name(), code);
+                first, last, market.name(), code);
         } catch (Exception e) {
             LOG.warn("Factor coverage update failed for {}: {}", code, e.getMessage());
         }
