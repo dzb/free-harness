@@ -347,10 +347,16 @@ public final class DataCollector {
             // 腾讯熔断开启（风控/封禁）→ 直接走备用源，避免每个请求空等冷却
             if (TencentKLineClient.isBlocked()) return fallbackToBaidu(code);
             // V2: 腾讯 day(raw) 写入 + 复权因子表，本地计算复权价（口径自控）
-            // 增量起点 = 库内最新交易日（无数据时回退全量起点），避免每次全量重拉
-            LocalDate fetchFrom = repo.latestDate(code, Market.CN, KlineStore.Period.DAILY)
-                .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
-                .orElse(KLINE_HISTORY_SINCE);
+            // 增量起点 = 库内最新交易日（无数据时回退全量起点），避免每次全量重拉。
+            // 存量 QFQ（V2 切换未完成）代码例外：switchToRaw 会整删三周期再回写本次
+            // 窗口，若仍用增量窗口会把历史截断到最近 ~640 根 — 必须先全史回填再切换。
+            boolean legacyQfqBasis = repo.hasAdjust(code, Market.CN,
+                KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+            LocalDate fetchFrom = legacyQfqBasis
+                ? KLINE_HISTORY_SINCE
+                : repo.latestDate(code, Market.CN, KlineStore.Period.DAILY)
+                    .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
+                    .orElse(KLINE_HISTORY_SINCE);
             if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
             var bars = tencentKLineClient.fetchDay(code, fetchFrom, LocalDate.now());
             if (bars == null || bars.isEmpty()) return fallbackToBaidu(code);
