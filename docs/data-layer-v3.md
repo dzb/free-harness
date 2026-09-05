@@ -246,6 +246,20 @@ thscode/ex_date_ms/dividend_per_share(每股)/per_share_bonus(每股送转)/allo
 （官方 dump 优先）用于除权观测与审计。稀疏台阶仍不可行（比值含 round 漂移；事件法
 口径无法等价）。
 
+### 官方 dump 事件层落地（2026-09-05 实施，commit 496c8ed9）
+
+- **导入端点**：`POST /api/data/events/import`（body: source + events[]，幂等覆盖同
+  code+exDate，仅写 corporate_events、不触发因子重建）；
+- **同步脚本**：`scripts/sync-adjustment-factors.sh` — 拿预签名 URL → 下载官方
+  adjustment-factors parquet（295KB 全市场）→ duckdb 转 CSV（ex_date_ms→北京时间
+  ISO 日期）→ python 组 JSON → POST 导入；
+- **实测导入**：57,110 事件 / 5,420 代码（source=hithink-dump），600519=30 条精确
+  （最新 2026-06-26 每股派 28.02423），区间 1991-02-26 ~ 2026-09-14（含已公告未来
+  除权日，利于前瞻除权检测）；audit 对照仍为预期发散（maxDiff 0.166 / 1590 日），
+  事件层只作观测/校准，因子维持比值逐日 —— 与上节结论一致。
+- 下一步（见 §7 开放问题 5）：比值因子在官方 dump 除权日上的一致性校准（事件日前 ±1 日
+  factor 台阶应为 1/复权系数，可机器核验腾讯比值口径的除权日正确性）。
+
 ## 7. 开放问题
 
 1. 事件源（hithink corporateActions / 巨潮分红送转）的历史完整度与字段质量 — V3-D 前置评估；
@@ -254,3 +268,7 @@ thscode/ex_date_ms/dividend_per_share(每股)/per_share_bonus(每股送转)/allo
    前者是数据状态，二者职责分离）；
 4. H2 单库容量：900 万行明细 + 900 万行因子 + 账本后的维护窗口是否仍需分库/归档，
    由 V3-B 初始化耗时实测决定。
+5. **比值因子除权日一致性校准**：corporate_events 现为官方权威事件层（57,110 条/5,420 码，
+   hithink-dump），可机器核验腾讯比值口径在每个除权日前后的台阶（factor 应跳变到
+   1/(1+bonus+allo×ap/(P_prev−div+allo×ap)) 附近）——把"事件层"从审计观测升级为对主因子的
+   自动化除权日正确性巡检，属既有比值口径的防御，不改变存储方案。
