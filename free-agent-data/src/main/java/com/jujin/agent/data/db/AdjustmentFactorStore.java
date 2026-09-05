@@ -32,7 +32,8 @@ public final class AdjustmentFactorStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(AdjustmentFactorStore.class);
 
-    private static final String TABLE = "adjustment_factors";
+    /** V3: 每日复权因子 = 除权事件的派生缓存（可随时由 corporate_events 全码重建）。 */
+    private static final String TABLE = "factor_daily";
 
     private static final String DDL =
         "CREATE TABLE IF NOT EXISTS " + TABLE + " (\n"
@@ -47,52 +48,24 @@ public final class AdjustmentFactorStore {
 
     public AdjustmentFactorStore(Database db) {
         this.db = db;
-        migrateLegacyTable();
+        // V3 全新建库/迁移建表：无 H2 时代的 legacy 事件表结构迁移
         db.execute(DDL);
-    }
-
-    /**
-     * 迁移：V2-B 早期版本曾以事件流结构（ex_date/dividend_per_share/...）建表，
-     * 与每日因子结构（trade_date/factor）冲突 — 检测到旧结构则 DROP 重建
-     * （因子数据可随时重新生成，无损失）。
-     */
-    private void migrateLegacyTable() {
-        try {
-            var rows = db.query(
-                "SELECT column_name FROM information_schema.columns"
-                + " WHERE UPPER(table_name) = 'ADJUSTMENT_FACTORS'").list(Row.class);
-            boolean hasFactorCol = false;
-            boolean hasLegacyCol = false;
-            for (var r : rows) {
-                String col = r.string("column_name");
-                if ("FACTOR".equalsIgnoreCase(col)) hasFactorCol = true;
-                if ("EX_DATE".equalsIgnoreCase(col)) hasLegacyCol = true;
-            }
-            if (hasLegacyCol && !hasFactorCol) {
-                db.execute("DROP TABLE IF EXISTS " + TABLE);
-                LOG.warn("AdjustmentFactorStore: dropped legacy event-table schema, rebuilding");
-            }
-        } catch (Exception e) {
-            LOG.warn("AdjustmentFactorStore: schema check skipped: {}", e.getMessage());
-        }
     }
 
     /** 单日因子。 */
     public record Factor(LocalDate tradeDate, BigDecimal factor) {}
 
     /**
-     * 批量写入每日因子（幂等 MERGE，db.batch 一次往返）。
+     * 批量写入每日因子（幂等，SQLite INSERT OR REPLACE；db.batch 一次往返）。
      *
-     * <p>因子表与 KLINE 同库，逐行 MERGE 在 1GB+ 库上会经索引逐行回读、
-     * 单码上千行时病态地慢；批量后快一个量级。失败回退逐行（容忍单行失败）。
+     * <p>因子表与 KLINE 同库；batch 一次往返，失败回退逐行（容忍单行失败）。
      *
      * @return 成功写入行数
      */
     public int upsertFactors(String code, Market market, List<Factor> factors) {
         if (factors == null || factors.isEmpty()) return 0;
-        var sql = "MERGE INTO " + TABLE
-            + " (market, code, trade_date, factor) KEY (market, code, trade_date)"
-            + " VALUES (?, ?, ?, ?)";
+        var sql = "INSERT OR REPLACE INTO " + TABLE
+            + " (market, code, trade_date, factor) VALUES (?, ?, ?, ?)";
         var rows = new ArrayList<Object[]>(factors.size());
         for (var f : factors) {
             rows.add(new Object[]{market.name(), code, f.tradeDate(), f.factor()});

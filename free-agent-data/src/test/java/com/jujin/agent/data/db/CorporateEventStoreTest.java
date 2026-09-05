@@ -34,7 +34,7 @@ class CorporateEventStoreTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:h2:mem:ce_test" + System.nanoTime() + ";MODE=MySQL;DB_CLOSE_DELAY=-1";
+        String url = "jdbc:sqlite:/tmp/corp-" + System.nanoTime() + ".db?busy_timeout=10000";
         db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
         eventStore = new CorporateEventStore(db);
         factorStore = new AdjustmentFactorStore(db);

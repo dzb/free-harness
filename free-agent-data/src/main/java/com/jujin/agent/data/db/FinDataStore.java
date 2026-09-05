@@ -51,10 +51,9 @@ public final class FinDataStore {
         )""";
 
     private static final String MERGE_SQL = """
-        MERGE INTO fin_data (code, report_date, publish_date, revenue, net_profit, roe, eps, bps,
+        INSERT OR REPLACE INTO fin_data (code, report_date, publish_date, revenue, net_profit, roe, eps, bps,
             gross_margin, net_margin, debt_ratio, current_ratio,
             revenue_yoy, profit_yoy, op_cf_ps, total_assets, total_equity)
-        KEY (code, report_date)
         VALUES (:code, :report_date, :publish_date, :revenue, :net_profit, :roe, :eps, :bps,
             :gross_margin, :net_margin, :debt_ratio, :current_ratio,
             :revenue_yoy, :profit_yoy, :op_cf_ps, :total_assets, :total_equity)""";
@@ -66,7 +65,7 @@ public final class FinDataStore {
         FROM fin_data
         WHERE code = :code AND
               ((publish_date IS NOT NULL AND publish_date <= :as_of)
-               OR (publish_date IS NULL AND DATEADD('DAY', :lag, report_date) <= :as_of))
+               OR (publish_date IS NULL AND report_date <= :cutoff))
         ORDER BY report_date DESC
         LIMIT :limit""";
 
@@ -75,7 +74,7 @@ public final class FinDataStore {
         FROM fin_data
         WHERE code = :code AND
               ((publish_date IS NOT NULL AND publish_date <= :as_of)
-               OR (publish_date IS NULL AND DATEADD('DAY', :lag, report_date) <= :as_of))
+               OR (publish_date IS NULL AND report_date <= :cutoff))
         ORDER BY report_date DESC
         LIMIT 1""";
 
@@ -93,7 +92,6 @@ public final class FinDataStore {
 
     private void ensureTable() {
         db.execute(DDL);
-        db.execute("ALTER TABLE fin_data ADD COLUMN IF NOT EXISTS publish_date DATE");
         // 主键 (code, report_date) 前缀已覆盖按 code 的查询，单列 code 索引冗余
         db.execute("DROP INDEX IF EXISTS idx_fin_code");
         db.execute("CREATE INDEX IF NOT EXISTS idx_fin_date ON fin_data(report_date)");
@@ -175,7 +173,7 @@ public final class FinDataStore {
         try {
             return db.query(HISTORY_SQL)
                 .param("code", code)
-                .param("lag", publishLagDays)
+                .param("cutoff", asOf.minusDays(publishLagDays).toString())
                 .param("as_of", asOf.toString())
                 .param("limit", maxQuarters)
                 .list(FinDataEntity.class).stream()
@@ -195,7 +193,7 @@ public final class FinDataStore {
         try {
             return db.query(QUERY_LATEST_SQL)
                 .param("code", code)
-                .param("lag", publishLagDays)
+                .param("cutoff", asOf.minusDays(publishLagDays).toString())
                 .param("as_of", asOf.toString())
                 .one(Row.class)
                 .map(r -> "营收:" + nd(r.decimal("revenue"))

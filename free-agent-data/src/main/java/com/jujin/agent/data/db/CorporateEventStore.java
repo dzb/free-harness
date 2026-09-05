@@ -79,10 +79,9 @@ public final class CorporateEventStore {
         if (events == null || events.isEmpty()) return 0;
         int n = 0;
         for (var e : events) {
-            db.execute("MERGE INTO " + TABLE
+            db.execute("INSERT OR REPLACE INTO " + TABLE
                 + " (market, code, ex_date, dividend_per_share, per_share_bonus,"
                 + "  allotment_ratio, allotment_price, source, created_at)"
-                + " KEY (market, code, ex_date)"
                 + " VALUES (:m, :c, :d, :div, :bonus, :allo, :ap, :src, :ts)",
                 market.name(), code, e.exDate(),
                 e.dividendPerShare(), e.perShareBonus(),

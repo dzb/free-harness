@@ -33,7 +33,7 @@ class AdjustmentFactorStoreTest {
 
     @BeforeAll
     static void setUp() {
-        String url = "jdbc:h2:mem:factor_test" + System.nanoTime() + ";MODE=MySQL;DB_CLOSE_DELAY=-1";
+        String url = "jdbc:sqlite:/tmp/factor-" + System.nanoTime() + ".db?busy_timeout=10000";
         db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
         factorStore = new AdjustmentFactorStore(db);
         klineStore = new KlineStore(db, factorStore);
@@ -144,11 +144,11 @@ class AdjustmentFactorStoreTest {
         var to = LocalDate.of(2026, 1, 10);
 
         var raw = klineStore.query(code, CN, KlineStore.Period.DAILY, from, to, KlineStore.ADJUST_NONE);
-        assertEquals(scale(new BigDecimal("10")), raw.get(0).close());
+        assertEquals(0, new BigDecimal("10").compareTo(raw.get(0).close()));
 
         var qfq = klineStore.query(code, CN, KlineStore.Period.DAILY, from, to, KlineStore.ADJUST_QFQ);
-        assertEquals(scale(new BigDecimal("10").multiply(expectedAdj())), qfq.get(0).close());
-        assertEquals(scale(rawBars().get(5).close()), qfq.get(5).close());
+        assertEquals(0, new BigDecimal("10").multiply(expectedAdj()).compareTo(qfq.get(0).close()));
+        assertEquals(0, rawBars().get(5).close().compareTo(qfq.get(5).close()));
         assertEquals(KlineStore.ADJUST_QFQ, qfq.get(0).adjust());
     }
 
@@ -165,7 +165,7 @@ class AdjustmentFactorStoreTest {
         klineStore.upsert(qfqBars, code, CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
         var out = klineStore.query(code, CN, KlineStore.Period.DAILY,
             LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 5), KlineStore.ADJUST_QFQ);
-        assertEquals(scale(qfqBars.get(0).close()), out.get(0).close());
+        assertEquals(0, qfqBars.get(0).close().compareTo(out.get(0).close()));
         assertEquals(KlineStore.ADJUST_QFQ, out.get(0).adjust());
     }
 
@@ -180,36 +180,8 @@ class AdjustmentFactorStoreTest {
         var loaded = factorStore.factors(code, CN);
         assertEquals(10, loaded.size());
         assertEquals(LocalDate.of(2026, 1, 1), loaded.get(0).tradeDate());
-        assertEquals(expectedAdj(), loaded.get(0).factor());
+        assertEquals(0, expectedAdj().compareTo(loaded.get(0).factor()));
         factorStore.upsertFactors(code, CN, factors);
         assertEquals(10, factorStore.count(code, CN));
-    }
-
-    // ═══════════════════════════════════════════════════════════════
-    // 表结构迁移（V2-B 早期事件流表 → 每日因子表）
-    // ═══════════════════════════════════════════════════════════════
-
-    @Test
-    void migrateLegacyEventTable_rebuildsDailyFactorSchema() {
-        String code = "600004";
-        // 模拟 V2-B 早期版本的事件流表结构
-        db.execute("DROP TABLE IF EXISTS adjustment_factors");
-        db.execute("CREATE TABLE adjustment_factors ("
-            + " market CHAR(2), code CHAR(6), ex_date DATE,"
-            + " dividend_per_share DECIMAL(12,4), per_share_bonus DECIMAL(12,4),"
-            + " PRIMARY KEY (market, code, ex_date))");
-        db.execute("INSERT INTO adjustment_factors VALUES ('CN','600004','2026-01-06',0.5,0.1)");
-
-        // 新实例构造 → 检测旧结构 → DROP 重建
-        var rebuilt = new AdjustmentFactorStore(db);
-        assertEquals(0, rebuilt.count(code, CN)); // 旧数据已清
-        // 新结构可正常写入
-        var factors = AdjustmentFactorStore.factorsFromRatio(qfqBars(), rawBars());
-        int n = rebuilt.upsertFactors(code, CN, factors);
-        assertEquals(10, n);
-        assertEquals(10, rebuilt.count(code, CN));
-        // 幂等：再次构造不重复 DROP（新结构保留数据）
-        var again = new AdjustmentFactorStore(db);
-        assertEquals(10, again.count(code, CN));
     }
 }
