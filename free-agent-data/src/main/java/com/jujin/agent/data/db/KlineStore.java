@@ -317,7 +317,72 @@ public final class KlineStore {
         }
     }
 
+    /**
+     * V3 覆盖账本：该市场全部代码的最新事实层交易日（NONE 口径）。
+     * 返回 null 表示账本尚未初始化（无行/异常）— 调用方应回退全表 GROUP BY。
+     * 账本随每次写入增量维护，读取快于 900 万行明细聚合。
+     */
+    public Map<String, LocalDate> coverageLastDates(Market market, Period period) {
+        var out = new LinkedHashMap<String, LocalDate>();
+        try {
+            for (var r : db.query("SELECT code, last_date FROM " + TABLE_COVERAGE
+                + " WHERE market = :m AND period = :p AND adjust = :a",
+                market.name(), period.name(), ADJUST_NONE).list(Row.class)) {
+                var d = r.date("last_date");
+                if (d != null) out.put(r.string("code"), d);
+            }
+            return out.isEmpty() ? null : out;
+        } catch (Exception e) {
+            LOG.warn("KlineStore coverageLastDates failed: {}", e.getMessage());
+            return null;
+        }
+    }
+
     /** 全市场最新交易日 — 走 (market, trade_date) 复合索引，毫秒级。 */
+    /** V3 覆盖账本行（单码状态视图）。 */
+    public record CoverageRow(String code, LocalDate firstDate, LocalDate lastDate, int bars,
+                              LocalDate factorFirstDate, LocalDate factorLastDate, long factorVersion) {}
+
+    /** V3 覆盖账本：某口径全量行（默认 NONE 事实层）。 */
+    public List<CoverageRow> coverageRows(Market market, Period period, String adjust) {
+        var out = new ArrayList<CoverageRow>();
+        try {
+            for (var r : db.query("SELECT code, first_date, last_date, bars,"
+                    + " factor_first_date, factor_last_date, factor_version FROM " + TABLE_COVERAGE
+                    + " WHERE market = :m AND period = :p AND adjust = :a ORDER BY code",
+                    market.name(), period.name(), adjust != null ? adjust : ADJUST_NONE).list(Row.class)) {
+                out.add(new CoverageRow(r.string("code"), r.date("first_date"), r.date("last_date"),
+                    r.integer("bars") != null ? r.integer("bars") : 0,
+                    r.date("factor_first_date"), r.date("factor_last_date"),
+                    r.longValue("factor_version")));
+            }
+        } catch (Exception e) {
+            LOG.warn("KlineStore coverageRows failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** V3 覆盖账本：落后清单 — 最新事实层交易日早于 {@code before}（或未初始化）。 */
+    public List<CoverageRow> coverageMissingBefore(Market market, Period period, LocalDate before) {
+        var out = new ArrayList<CoverageRow>();
+        try {
+            for (var r : db.query("SELECT code, first_date, last_date, bars,"
+                    + " factor_first_date, factor_last_date, factor_version FROM " + TABLE_COVERAGE
+                    + " WHERE market = :m AND period = :p AND adjust = :a"
+                    + " AND (last_date IS NULL OR last_date < :before)"
+                    + " ORDER BY last_date NULLS FIRST, code",
+                    market.name(), period.name(), ADJUST_NONE, before).list(Row.class)) {
+                out.add(new CoverageRow(r.string("code"), r.date("first_date"), r.date("last_date"),
+                    r.integer("bars") != null ? r.integer("bars") : 0,
+                    r.date("factor_first_date"), r.date("factor_last_date"),
+                    r.longValue("factor_version")));
+            }
+        } catch (Exception e) {
+            LOG.warn("KlineStore coverageMissingBefore failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
     public Optional<LocalDate> maxTradeDate(Market market, Period period) {
         var sql = "SELECT MAX(trade_date) AS d FROM " + period.table
                 + " WHERE market = :market";
@@ -376,6 +441,8 @@ public final class KlineStore {
             if (n > 0) {
                 LOG.info("KlineStore deleted {} rows for {}:{}/{}", n, market, code, period);
             }
+            // V3 覆盖账本：删除后该 period 行重建（空则移除）
+            refreshCoverageLocked(code, market, period);
             return n;
         } catch (Exception e) {
             LOG.warn("KlineStore delete failed for {}:{}: {}", market, code, e.getMessage());
@@ -513,13 +580,17 @@ public final class KlineStore {
         }
         writeLock.lock();
         try {
+            int written;
             try {
                 db.batch(sql).rows(rows).execute();
-                return rows.size();
+                written = rows.size();
             } catch (Exception e) {
                 LOG.warn("KlineStore batch upsert failed for {} ({} rows): {}", code, rows.size(), e.getMessage());
-                return upsertRowByRow(sql, rows);
+                written = upsertRowByRow(sql, rows);
             }
+            // V3 覆盖账本：事实层(NONE)写入后刷新该码覆盖区间
+            if (ADJUST_NONE.equals(adj)) refreshCoverageLocked(code, market, period);
+            return written;
         } finally {
             writeLock.unlock();
         }
@@ -568,15 +639,34 @@ public final class KlineStore {
         writeLock.lock();
         try {
             deleteCodeLocked(code, market, period);
+            int written;
             try {
                 db.batch(insertSql).rows(rows).execute();
-                return rows.size();
+                written = rows.size();
             } catch (Exception e) {
                 LOG.warn("KlineStore replace batch insert failed for {} ({} rows): {}", code, rows.size(), e.getMessage());
-                return insertRowByRow(insertSql, rows);
+                written = insertRowByRow(insertSql, rows);
             }
+            if (ADJUST_NONE.equals(adj)) refreshCoverageLocked(code, market, period);
+            return written;
         } finally {
             writeLock.unlock();
+        }
+    }
+
+    /** V3 覆盖账本刷新（须在 writeLock 内调用）— data_coverage 行重建自该码当前明细。 */
+    private void refreshCoverageLocked(String code, Market market, Period period) {
+        try {
+            db.execute("DELETE FROM " + TABLE_COVERAGE
+                + " WHERE market = :m AND code = :c AND period = :p AND adjust = :a",
+                market.name(), code, period.name(), ADJUST_NONE);
+            db.execute("INSERT OR REPLACE INTO " + TABLE_COVERAGE
+                + " (market, code, period, adjust, first_date, last_date, bars)"
+                + " SELECT market, code, :p, 'NONE', MIN(trade_date), MAX(trade_date), COUNT(*)"
+                + " FROM " + period.table + " WHERE market = :m AND code = :c GROUP BY market, code",
+                period.name(), market.name(), code);
+        } catch (Exception e) {
+            LOG.warn("KlineStore coverage refresh failed for {}:{}/{}: {}", market, code, period, e.getMessage());
         }
     }
 
