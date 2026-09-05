@@ -78,10 +78,13 @@ public final class MigrateH2ToSqlite {
 
         try (Connection src = DriverManager.getConnection(h2Url, "sa", "");
              Connection dst = DriverManager.getConnection(sqliteUrl)) {
-            dst.setAutoCommit(false);
+            // PRAGMA 必须在事务外执行（journal_mode 变更不能在事务内）
             try (Statement st = dst.createStatement()) {
                 st.execute("PRAGMA journal_mode=WAL");
                 st.execute("PRAGMA synchronous=NORMAL");
+            }
+            dst.setAutoCommit(false);
+            try (Statement st = dst.createStatement()) {
                 for (CopyTable t : tables) st.execute(t.ddl());
                 st.execute("CREATE TABLE IF NOT EXISTS data_coverage (\n"
                     + " market CHAR(2) NOT NULL, code CHAR(6) NOT NULL, period VARCHAR(8) NOT NULL,\n"
@@ -124,7 +127,17 @@ public final class MigrateH2ToSqlite {
                     int batch = 0;
                     while (rs.next()) {
                         for (int i = 1; i <= cols.size(); i++) {
-                            ins.setObject(i, rs.getObject(i));
+                            Object v = rs.getObject(i);
+                            if (v instanceof java.sql.Timestamp ts) {
+                                // xerial 默认把 java.sql.Date 存为 epoch 毫秒整数，与 app 写入的
+                                // ISO 文本日期无法比较 — 统一按 ISO 文本落库
+                                ins.setString(i, ts.toLocalDateTime().format(
+                                    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+                            } else if (v instanceof java.sql.Date dt) {
+                                ins.setString(i, dt.toLocalDate().toString()); // yyyy-MM-dd
+                            } else {
+                                ins.setObject(i, v);
+                            }
                         }
                         ins.addBatch();
                         if (++batch % 5000 == 0) { ins.executeBatch(); dst.commit(); }
