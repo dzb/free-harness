@@ -46,7 +46,7 @@ class StrategyTest {
 
     @Test
     void testBearExitConfirmCountsConsecutiveWeakDays() {
-        var ms = new MomentumStrategy(MomentumParams.defaults()).withBearExitConfirm(3);
+        var ms = new MomentumStrategy(MomentumParams.defaults()).withBearExitConfirmTradingDays(3);
         var pos = new Position("000001", "测试股", StrategyDef.MOMENTUM.id(),
             100, 10, LocalDate.of(2025, 1, 2),
             LocalDate.of(2025, 1, 2), 10);
@@ -70,9 +70,9 @@ class StrategyTest {
 
     @Test
     void testReentryConfirmWaitsForStrongStreak() {
-        var ms = new MomentumStrategy(MomentumParams.defaults()).withReentryConfirm(2);
+        var ms = new MomentumStrategy(MomentumParams.defaults()).withReentryConfirmTradingDays(2);
         var score = new StockScore("000001", "测试股", "测试",
-            80, 80, 80, 80, 80, 80, 80, 80, 80);
+            80, 80, 80, 80, 80, 80, 80, 80, 80, 80);
         var d = LocalDate.of(2025, 3, 3);
 
         // 强势第1天: 空仓不得入场

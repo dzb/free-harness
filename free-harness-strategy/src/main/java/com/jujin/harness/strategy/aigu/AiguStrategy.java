@@ -84,7 +84,7 @@ public final class AiguStrategy implements TradingStrategy {
             }
             if (ruleExited) continue;
             // 时间止损: 持有超过 maxHolding 且未获利 → 形态失败, 认输
-            if (pos.holdingDays(date) > tp.maxHolding() && pos.returnPct() < 0.03) {
+            if (pos.holdingDays(date) > tp.maxHoldingCalendarDays() && pos.returnPct() < 0.03) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
                     "时间止损 " + pos.holdingDays(date) + "天 收益"
                         + Math.round(pos.returnPct() * 1000) / 10.0 + "%"));

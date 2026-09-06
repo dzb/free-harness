@@ -12,8 +12,8 @@ public record MomentumTradeParams(
     double  signalFloor,        // 个股信号反转(动量分跌破)
     double  trailingDrawdown,   // 盈利持仓峰值回撤阈值(双确认出场)
     int     weakCutCount,       // 去弱留强: 每轮砍掉最弱的几只
-    int     minHolding,         // 最短持有交易日(期内不评估出场)
-    int     confirmDays,        // 进场确认期(交易日): 首仓→观察→补满
+    int     minHoldingTradingDays,  // 最短持有交易日(期内不评估出场)
+    int     confirmTradingDays, // 进场确认期(交易日): 首仓→观察→补满
     double  entryGate,          // 通用入场门控(动量分阈值)
     boolean noHardStop,         // 无硬止损
     double  stopLoss            // 价格硬止损

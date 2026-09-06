@@ -84,7 +84,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     private static final Path SCORE_CACHE_DIR = Path.of(
         System.getProperty("user.home"), ".free-harness", "outputs", "score-cache");
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
-    private static final String SCORE_CACHE_VERSION = "v6";
+    private static final String SCORE_CACHE_VERSION = "v7";
 
     /**
      * 清理已被当前版本淘汰的缓存文件（版本 < SCORE_CACHE_VERSION 且不在 legacy 迁移白名单）。
@@ -489,7 +489,7 @@ public final class ScoringSignalProvider implements SignalProvider {
                     dbl(o, "techScore"), dbl(o, "fundamentalScore"),
                     dbl(o, "sentimentScore"), dbl(o, "flowScore"),
                     dbl(o, "valueScore"), dbl(o, "momentumScore"), dbl(o, "garpScore"),
-                    dbl(o, "valuationScore"), dbl(o, "roadmapStage")));
+                    dbl(o, "valuationScore"), dbl(o, "roadmapStage"), dbl(o, "aiguScore")));
             }
             return scores;
         } catch (IOException e) {
@@ -517,40 +517,12 @@ public final class ScoringSignalProvider implements SignalProvider {
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
     }
 
-    /** 价值型: 行业内PE/PB标准化 — 银行5x和芯片50x不可直接比较。 */
+    /** 价值型: 行业内PE/PB标准化 — 银行5x和芯片50x不可直接比较（与批量管线共用实现）。 */
     private void applyIndustryNormalization(ArrayList<Map.Entry<StockScore, Double>> scored) {
-        // 按概念标签分组, 计算每组中位数
-        Map<String, List<Double>> tagScores = new HashMap<>();
-        for (var e : scored) {
-            var tags = sectorHeatService.getConceptTags(e.getKey().code());
-            if (tags.isEmpty()) continue;
-            String primary = tags.get(0); // 第一个概念标签作为主行业
-            tagScores.computeIfAbsent(primary, k -> new ArrayList<>()).add(e.getValue());
-        }
-        // 组内标准化: 偏离中位数超过15%的部分打折
-        for (int i = 0; i < scored.size(); i++) {
-            var e = scored.get(i);
-            var tags = sectorHeatService.getConceptTags(e.getKey().code());
-            if (tags.isEmpty()) continue;
-            var values = tagScores.get(tags.get(0));
-            if (values == null || values.size() < 5) continue;
-            values.sort(Double::compareTo);
-            double median = values.get(values.size() / 2);
-            if (median <= 0) continue;
-            double deviation = (e.getValue() - median) / median;
-            if (deviation > 0.15) {
-                // 偏离行业中位数15%以上的高估值 → 打折
-                double normalized = e.getValue() * (1 - (deviation - 0.15) * 0.5);
-                var s = e.getKey();
-                // 排名分与 StockScore.valueScore 必须保持同一口径；否则会出现
-                // "排名第1但价值分低于退出阈值"的伪冲突。
-                var adjusted = new StockScore(s.code(), s.name(), s.industry(),
-                    s.techScore(), s.fundamentalScore(), s.sentimentScore(), s.flowScore(),
-                    normalized, s.momentumScore(), s.garpScore(), s.valuationScore(),
-                    s.roadmapStage());
-                scored.set(i, new AbstractMap.SimpleEntry<>(adjusted, normalized));
-            }
-        }
+        var normalized = com.jujin.harness.strategy.IndustryScoreNormalizer.normalize(scored,
+            code -> sectorHeatService.getConceptTags(code));
+        scored.clear();
+        scored.addAll(normalized);
     }
 
     private String industryOf(StockIdentity id) {

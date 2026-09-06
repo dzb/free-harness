@@ -9,10 +9,10 @@ public record GarpTradeParams(
     int     holdCount,          // 实际持仓数
     double  singleMaxPct,       // 单票目标上限% (镜像 RiskProfile.maxPositionPct)
     double  cashBufferPct,      // 账户级机动现金缓冲%
-    int     maxHolding,         // 时间止损: 最长持有交易日
+    int     maxHoldingCalendarDays, // 时间止损: 最长持有自然日
     double  scoreFloor,         // 信号反转: garp分跌破
-    int     minHolding,         // 最短持有交易日(期内不评估换股)
-    int     reviewInterval,     // 月度换股审视周期(交易日)
+    int     minHoldingTradingDays,  // 最短持有交易日(期内不评估换股)
+    int     reviewIntervalTradingDays, // 月度换股审视周期(交易日)
     double  replaceDelta,       // 换股: 候选评分差 > 此值才替换
     double  entryGate,          // 入场门控(garp分阈值)
     boolean noHardStop,         // 无硬止损

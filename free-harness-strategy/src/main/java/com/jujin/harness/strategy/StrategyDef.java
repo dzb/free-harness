@@ -114,6 +114,8 @@ public enum StrategyDef {
         w.put(Factor.PRICE52W, 0.08);
         w.put(Factor.VOLUME, 0.08);
         w.put(Factor.VOL_PRICE_DIV, 0.08);
+        // 板块领导力(个股相对板块超额): 趋势的横向确认, 非重复计数
+        w.put(Factor.MOMENTUM_LEADERSHIP, 0.04);
         w.put(Factor.SENTIMENT, 0.05);
         w.put(Factor.FLOW, 0.05);
         w.put(Factor.SECTOR_HEAT, 0.05);
