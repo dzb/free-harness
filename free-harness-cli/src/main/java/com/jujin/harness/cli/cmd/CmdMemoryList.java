@@ -18,7 +18,7 @@ public final class CmdMemoryList extends CliSupport implements Runnable {
                 String dec = extractStr(e, "decision"), conf = extractStr(e, "confidence");
                 String pending = extractStr(e, "pending");
                 String rr = extractStr(e, "rawReturn");
-                String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+                String color = decisionColor(dec);
                 String tag = "true".equals(pending) ? YELLOW + " [待反思]" + RESET : "";
                 println("  " + c + "  " + d + "  " + color + dec + RESET + "  " + conf + "%"
                     + (!rr.isEmpty() ? "  收益:" + rr : "") + tag);

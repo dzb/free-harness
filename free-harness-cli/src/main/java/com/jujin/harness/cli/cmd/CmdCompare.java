@@ -21,7 +21,7 @@ public final class CmdCompare extends CliSupport implements Runnable {
         for (String s : stocks) {
             String c = extractStr(s, "code"), dec = extractStr(s, "decision");
             String conf = extractStr(s, "confidence"), pos = extractStr(s, "position");
-            String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+            String color = decisionColor(dec);
             println("  " + c + "  " + color + dec + RESET + "  " + conf + "%  " + pos + "%");
         }
     }

@@ -2,8 +2,7 @@ package com.jujin.harness.data.service;
 
 import com.jujin.harness.data.Market;
 import com.jujin.freeway.ioc.annotation.Inject;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -45,11 +44,11 @@ public final class MarketStockListService {
         Path file = appDir.resolve(filename);
         if (!Files.exists(file)) {
             LOG.warn("Stock list file not found: {}", file);
-            return Collections.emptyList();
+            return List.of();
         }
 
         try {
-            List<String> stocks = Files.readAllLines(file).stream()
+            List<String> stocks = Files.readAllLines(file, StandardCharsets.UTF_8).stream()
                 .map(String::trim)
                 .filter(line -> !line.isEmpty() && !line.startsWith("#"))
                 .collect(Collectors.toList());
@@ -59,7 +58,7 @@ public final class MarketStockListService {
 
         } catch (Exception e) {
             LOG.error("Failed to load stock list from file: {}", e.getMessage());
-            return Collections.emptyList();
+            return List.of();
         }
     }
 

@@ -45,6 +45,8 @@ import java.util.stream.Collectors;
  */
 public final class FactorEngine {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(FactorEngine.class);
+
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
@@ -336,7 +338,7 @@ public final class FactorEngine {
                 f.put(Factor.SECTOR_EARNINGS,
                     pctIntensity(Math.max(revenueYoy, 0), 50));
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { LOG.debug("Sector earnings factor skipped: {}", e.toString()); }
     }
 
     // ═══════════════════════════════════════════════════
@@ -376,7 +378,7 @@ public final class FactorEngine {
                 if (ds == null) continue;
                 LocalDate d = LocalDate.parse(ds.substring(0, 10));
                 map.put(d, line);
-            } catch (Exception ignored) {}
+            } catch (Exception e) { LOG.debug("Fund-flow date line skipped: {}", e.toString()); }
         }
         return map.entrySet().stream()
             .sorted(Map.Entry.comparingByKey())

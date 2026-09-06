@@ -3,6 +3,7 @@ package com.jujin.harness.analysis.handler;
 import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.prompt.ReportGenerator;
 import com.jujin.harness.data.Market;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -20,8 +21,10 @@ public final class AnalysisReportHandlers {
 
     public static final class Report implements RouteHandler {
         private final AnalyseGraph graph;
-        public Report(@Inject AnalyseGraph graph) { this.graph = graph; }
+        private final LlmReadiness llm;
+        public Report(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             ctx.sendJson(200, Map.of("html",
                 ReportGenerator.toHtml(graph.diagnose(AnalysisSerialization.Serialize.decode(pathVar(ctx, "code")), Market.CN))));
         }

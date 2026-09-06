@@ -90,7 +90,7 @@ public final class CmdBatch extends CliSupport implements Runnable {
             for (String r : results) {
                 String c = extractStr(r, "code"), dec = extractStr(r, "decision");
                 String conf = extractStr(r, "confidence");
-                String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+                String color = decisionColor(dec);
                 println("  " + c + "  " + color + dec + RESET + "  " + conf + "%");
             }
         }

@@ -21,11 +21,11 @@ public final class CmdIndicator extends CliSupport implements Runnable {
         println(CYAN + BOLD + "━━━ " + code + " " + name.toUpperCase() + " ━━━" + RESET);
         for (String item : items.subList(Math.max(0, items.size()-15), items.size())) {
             String d = attr(item, "date");
-            String line = "  " + d;
+            var sb = new StringBuilder("  ").append(d);
             for (var entry : extractFields(item).entrySet())
                 if (!entry.getKey().equals("date"))
-                    line += "  " + entry.getKey() + "=" + entry.getValue();
-            println(line);
+                    sb.append("  ").append(entry.getKey()).append("=").append(entry.getValue());
+            println(sb.toString());
         }
     }
 }

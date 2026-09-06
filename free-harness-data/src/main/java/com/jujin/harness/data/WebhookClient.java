@@ -30,9 +30,19 @@ public final class WebhookClient {
         this.http = http;
     }
 
-    /** Send a text message. Returns true on success. */
+    /**
+     * Send a text message. Fire-and-forget on a virtual thread — never blocks
+     * the caller (EventBus publish path stays ordered, the 8s HTTP timeout
+     * no longer stacks onto request/scheduler threads). Returns true when
+     * dispatched (url configured), false when disabled. Silent on failure.
+     */
     public boolean send(String message) {
         if (url == null || url.isBlank()) return false;
+        Thread.ofVirtual().name("webhook-send").start(() -> doSend(message));
+        return true;
+    }
+
+    private void doSend(String message) {
         try {
             // 企业微信机器人 JSON 格式
             String body = "{\"msgtype\":\"text\",\"text\":{\"content\":\""
@@ -44,11 +54,10 @@ public final class WebhookClient {
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                 .build();
             // 通知不重试 — 避免重复推送
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(),
+            http.send(req, HttpResponse.BodyHandlers.ofString(),
                 AgentHttpClient.RequestOptions.once(StandardCharsets.UTF_8));
-            return resp.statusCode() == 200;
-        } catch (Exception e) {
-            return false;
+        } catch (Exception ignored) {
+            // Silent — never throws
         }
     }
 

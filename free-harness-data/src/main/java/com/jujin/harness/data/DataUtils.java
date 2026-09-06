@@ -71,9 +71,14 @@ public final class DataUtils {
         return ctx.queryParam(name).filter(v -> !v.isBlank()).orElse(def);
     }
 
-    /** Read a path variable as a nullable string. */
+    /**
+     * Read a path variable. Routes guarantee presence — absence means a
+     * route/handler mismatch (programmer error), surfaced as 400 via the
+     * {@code IllegalArgumentException} mapper, never a downstream NPE→500.
+     */
     public static String pathVar(HttpContext ctx, String name) {
-        return ctx.pathVar(name).orElse(null);
+        return ctx.pathVar(name)
+            .orElseThrow(() -> new IllegalArgumentException("missing path variable: " + name));
     }
 
     // ── Shared formatting ─────────────────────────────

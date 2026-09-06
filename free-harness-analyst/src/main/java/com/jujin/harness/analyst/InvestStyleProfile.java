@@ -153,7 +153,7 @@ public record InvestStyleProfile(
 
         sb.append("分析维度权重: ");
         analystWeights().forEach((k, v) ->
-            sb.append(k).append("=").append(String.format("%.1f", v)).append(" "));
+            sb.append(k).append("=").append("%.1f".formatted(v)).append(" "));
         sb.append("\n");
         return sb.toString();
     }

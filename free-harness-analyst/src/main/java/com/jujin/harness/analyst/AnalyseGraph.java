@@ -281,7 +281,7 @@ public final class AnalyseGraph {
 
     /** Fail-fast: verify every !markerName in the graph has a registered handler. */
     private static void validateGraphMarkers(Graph graph, FlowEngine engine) {
-        var known = engine.markerIndex().markers();  // 框架 1.3.8: knownMarkers → markers()（快照语义）
+        var known = engine.markerIndex().markers();  // 框架 1.5.1: knownMarkers → markers()（快照语义）
         var graphMarkers = new java.util.HashSet<String>();
         for (var node : graph.getNodes().values()) {
             var task = node.getTask();
@@ -559,7 +559,7 @@ public final class AnalyseGraph {
     // ═══════════════════════════════════════════════════════════════
 
     private void collectData(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
+        long t0 = System.nanoTime();
 
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
@@ -605,12 +605,12 @@ public final class AnalyseGraph {
             // Compute indicators (diagnosis concern, stays here)
             computeIndicators(ctx, bars, code);
             NodeOutput.put(ctx, "collect", name + " | K线: " + bars.size() + " 条", "neutral");
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.info("Data collection done for {}@{} (K-line: {} bars, {} ms)", code, market,
                 bars.size(), elapsed);
 
         } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.error("Data collection failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.ERROR_COLLECT, e.getMessage());
             ctx.stop();
@@ -722,7 +722,7 @@ public final class AnalyseGraph {
 
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener, String investStyleOverride) {
-        long t0 = System.currentTimeMillis();
+        long t0 = System.nanoTime();
 
         // Set diagnostic context for structured logging across all DAG nodes
         DiagnosticContext.set(code, market.name());
@@ -753,7 +753,7 @@ public final class AnalyseGraph {
             try {
                 engine.eval(graph, ctx);
             } catch (Exception e) {
-                long durationMs = System.currentTimeMillis() - t0;
+                long durationMs = (System.nanoTime() - t0) / 1_000_000;
                 LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
                 if (eventBus != null) {
                     eventBus.publish(new AgentEvent.DiagnosisFailed(code, e.getMessage()));
@@ -765,7 +765,7 @@ public final class AnalyseGraph {
             if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
             if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
 
-            long durationMs = System.currentTimeMillis() - t0;
+            long durationMs = (System.nanoTime() - t0) / 1_000_000;
             if (eventBus != null && result != null) {
                 eventBus.publish(new AgentEvent.DiagnosisDone(code, market.name(),
                         result.decision().name(),
@@ -809,7 +809,7 @@ public final class AnalyseGraph {
     // ═══════════════════════════════════════════════════════════════
 
     private void finalDecide(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
+        long t0 = System.nanoTime();
 
         Market market = ctx.getAs(KEY.MARKET);
         String code = ctx.getAs(KEY.CODE);
@@ -839,12 +839,12 @@ public final class AnalyseGraph {
             NodeOutput.put(ctx, "pm", reason,
                 "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
             ctx.put(KEY.PM_POSITION, String.valueOf(pos));
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.info("PM decision for {}: {} (conf={}%, pos={}%, {} ms)",
                 code, dec, confidence, pos, elapsed);
 
         } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.error("PM failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.PM_DECISION, "HOLD");
             ctx.put(KEY.PM_CONFIDENCE, "50");
@@ -863,7 +863,7 @@ public final class AnalyseGraph {
     // ── Plan / Trader / PM prompts ─────────────────────────
 
     private void qualityGate(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
+        long t0 = System.nanoTime();
 
         try {
             String code = ctx.getAs(KEY.CODE);
@@ -876,7 +876,7 @@ public final class AnalyseGraph {
                 (7 - snapshot.failCount()) + "/7 通过, " + snapshot.totalChars() + " chars",
                 snapshot.failCount() == 0 ? "bullish" : snapshot.failCount() <= 2 ? "neutral" : "bearish");
             ctx.put(KEY.QUALITY_FAILURE_COUNT, snapshot.failCount());
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.info("Quality gate done for {}: {}/7 passing, {} chars ({} ms)", code, 7 - snapshot.failCount(), snapshot.totalChars(), elapsed);
 
         } catch (Exception e) {
@@ -887,7 +887,7 @@ public final class AnalyseGraph {
     }
 
     private void makePlan(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
+        long t0 = System.nanoTime();
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Investment plan starting for {}", code);
 
@@ -910,11 +910,11 @@ public final class AnalyseGraph {
                 ctx.put(KEY.LLM_PLAN_CATALYSTS, plan.get(KEY.LLM_PLAN_CATALYSTS).toString());
             NodeOutput.put(ctx, "plan", ip,
                 NodeOutput.nv(plan, KEY.LLM_PLAN_OVERALL_BIAS, "neutral"));
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.info("Investment plan done for {} ({} ms)", code, elapsed);
 
         } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.error("Investment plan failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.INVESTMENT_PLAN, "投资计划生成失败: " + e.getMessage());
             ctx.put(KEY.ERROR_PLAN, e.getMessage());
@@ -923,7 +923,7 @@ public final class AnalyseGraph {
     }
 
     private void trade(FlowContext ctx, Node node) {
-        long t0 = System.currentTimeMillis();
+        long t0 = System.nanoTime();
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Trader starting for {}", code);
 
@@ -936,11 +936,11 @@ public final class AnalyseGraph {
             String tp = NodeOutput.nv(tr, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
             ctx.put(KEY.TRADER_PLAN, tp);
             NodeOutput.put(ctx, "trader", tp, "neutral");
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.info("Trader done for {} ({} ms)", code, elapsed);
 
         } catch (Exception e) {
-            long elapsed = System.currentTimeMillis() - t0;
+            long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.error("Trader failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.TRADER_PLAN, "交易方案生成失败: " + e.getMessage());
             ctx.put(KEY.ERROR_TRADER, e.getMessage());

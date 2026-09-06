@@ -284,7 +284,7 @@ public final class ValueStrategy implements TradingStrategy {
                 boolean ruleExited = false;
                 for (var rule : exitRules) {
                     var exit = rule.check(pos, score, snapshot, date);
-                    if (exit.isPresent()) { orders.add(exit.get()); ruleExited = true; break; }
+                    var e = exit.orElse(null); if (e != null) { orders.add(e); ruleExited = true; break; }
                 }
                 if (ruleExited) continue;
                 if (score.isEmpty()) continue;

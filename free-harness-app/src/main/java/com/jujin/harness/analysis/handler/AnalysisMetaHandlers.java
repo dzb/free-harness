@@ -2,6 +2,7 @@ package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.data.service.StockInfoIndex;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -19,10 +20,13 @@ public final class AnalysisMetaHandlers {
 
     public static final class Health implements RouteHandler {
         private final LlmClient fast;
-        public Health(@Inject("fast") LlmClient fast) {
+        private final LlmReadiness llm;
+        public Health(@Inject("fast") LlmClient fast, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.fast = fast;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             boolean ready = fast != null;
             ctx.sendJson(200, Map.of(
                 "analysis", ready ? "ready" : "disabled",

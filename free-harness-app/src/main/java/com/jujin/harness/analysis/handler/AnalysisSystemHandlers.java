@@ -18,6 +18,7 @@ import com.jujin.harness.data.DataFeed;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.model.DataItem;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -84,8 +85,10 @@ public final class AnalysisSystemHandlers {
 
     public static final class Dag implements RouteHandler {
         private final AnalyseGraph graph;
-        public Dag(@Inject AnalyseGraph graph) { this.graph = graph; }
+        private final LlmReadiness llm;
+        public Dag(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             var g = graph.buildGraph();
             String puml = g.toPlantuml();
             ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
@@ -95,8 +98,10 @@ public final class AnalysisSystemHandlers {
 
     public static final class DataFeedInfo implements RouteHandler {
         private final DataFeed dataFeed;
-        public DataFeedInfo(@Inject DataFeed dataFeed) { this.dataFeed = dataFeed; }
+        private final LlmReadiness llm;
+        public DataFeedInfo(@Inject DataFeed dataFeed, @Inject LlmReadiness llm) { this.llm = llm; this.dataFeed = dataFeed; }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             if ("adapters".equals(queryParam(ctx, "detail"))) {
                 ctx.sendJson(200, dataFeed.adapterHealth());
                 return;

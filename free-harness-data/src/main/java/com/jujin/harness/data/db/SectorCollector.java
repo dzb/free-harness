@@ -151,7 +151,7 @@ public final class SectorCollector {
         for (int i = 0; i < 3; i++) {
             try {
                 T result = callable.call();
-                if (result instanceof List && ((List<?>)result).isEmpty()) {
+                if (result instanceof List<?> l && l.isEmpty()) {
                     if (i < 2) { Thread.sleep(1000); continue; }
                 }
                 return result;

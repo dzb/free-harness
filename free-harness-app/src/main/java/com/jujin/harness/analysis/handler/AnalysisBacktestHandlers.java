@@ -3,6 +3,7 @@ package com.jujin.harness.analysis.handler;
 import com.jujin.harness.analyst.DiagnosisReplayService;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -27,8 +28,10 @@ public final class AnalysisBacktestHandlers {
 
     public static final class Backtest implements RouteHandler {
         private final DiagnosisReplayService bt;
-        public Backtest(@Inject DiagnosisReplayService bt) { this.bt = bt; }
+        private final LlmReadiness llm;
+        public Backtest(@Inject DiagnosisReplayService bt, @Inject LlmReadiness llm) { this.llm = llm; this.bt = bt; }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
@@ -54,10 +57,13 @@ public final class AnalysisBacktestHandlers {
     public static final class BatchBacktest implements RouteHandler {
         private final DiagnosisReplayService bt;
         private final WatchlistStore wl;
-        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl) {
+        private final LlmReadiness llm;
+        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.bt = bt; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
@@ -104,10 +110,13 @@ public final class AnalysisBacktestHandlers {
     public static final class BatchBacktestCsv implements RouteHandler {
         private final DiagnosisReplayService bt;
         private final WatchlistStore wl;
-        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl) {
+        private final LlmReadiness llm;
+        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.bt = bt; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");

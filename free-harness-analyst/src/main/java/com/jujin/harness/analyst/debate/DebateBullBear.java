@@ -79,7 +79,7 @@ public final class DebateBullBear {
         FlowContext ctx,
         boolean isFirstSpeaker
     ) {
-        long t0 = System.currentTimeMillis();
+        long t0 = System.nanoTime();
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
         String nodeKey = side + "_" + round;
@@ -168,7 +168,7 @@ public final class DebateBullBear {
                 side,
                 round + 1,
                 code,
-                System.currentTimeMillis() - t0
+                (System.nanoTime() - t0) / 1_000_000
             );
         } else {
             ctx.put(KEY.debate_argument(side, round), side + "辩论失败");

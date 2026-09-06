@@ -23,6 +23,7 @@ import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.StrategyDef;
 import com.jujin.freeway.commons.json.JsonUtils;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -479,7 +480,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     private static List<StockScore> loadScoreCache(Path file) {
         try {
             var scores = new ArrayList<StockScore>();
-            for (String line : Files.readAllLines(file)) {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
                 var o = JsonUtils.parseObject(line);
                 if (o == null) continue;

@@ -1,6 +1,7 @@
 package com.jujin.harness.chat.handler;
 
 import com.jujin.harness.chat.ChatAgent;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -20,13 +21,16 @@ public final class ChatHandlers {
     public static final class SendMessage implements RouteHandler {
         private final ChatAgent chatAgent;
 
-        public SendMessage(@Inject ChatAgent chatAgent) {
+        private final LlmReadiness llm;
+        public SendMessage(@Inject ChatAgent chatAgent, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.chatAgent = chatAgent;
         }
 
         @Override
         @SuppressWarnings("unchecked")
         public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
 
             String userId = (String) body.getOrDefault("userId", "default");
@@ -49,12 +53,15 @@ public final class ChatHandlers {
     public static final class GetHistory implements RouteHandler {
         private final ChatAgent chatAgent;
 
-        public GetHistory(@Inject ChatAgent chatAgent) {
+        private final LlmReadiness llm;
+        public GetHistory(@Inject ChatAgent chatAgent, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.chatAgent = chatAgent;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String userId = ctx.queryParam("userId").orElse("default");
 
             // TODO: 实现历史获取
@@ -71,12 +78,15 @@ public final class ChatHandlers {
     public static final class ClearSession implements RouteHandler {
         private final ChatAgent chatAgent;
 
-        public ClearSession(@Inject ChatAgent chatAgent) {
+        private final LlmReadiness llm;
+        public ClearSession(@Inject ChatAgent chatAgent, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.chatAgent = chatAgent;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String sessionId = ctx.queryParam("sessionId").orElse("");
 
             // TODO: 实现会话清空

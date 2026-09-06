@@ -146,7 +146,7 @@ public final class Observer {
                 for (int i=n-5; i<n; i++) vol5 += bars.get(i).volume();
                 for (int i=n-20; i<n; i++) vol20 += bars.get(i).volume();
                 double vRatio = vol20 > 0 ? (vol5/5.0)/(vol20/20.0) : 1;
-                sb.append(String.format("量价背离: 20日涨%.1f%% | 量比%.1fx | ", pChg, vRatio));
+                sb.append("量价背离: 20日涨%.1f%% | 量比%.1fx | ".formatted(pChg, vRatio));
                 if (pChg > 5 && vRatio < 0.8) sb.append("⚠价涨量缩=衰竭\n");
                 else if (pChg < -5 && vRatio > 1.2) sb.append("⚡价跌量增=吸筹\n");
                 else sb.append("价量同向\n");
@@ -158,7 +158,7 @@ public final class Observer {
                 double hi52   = ts.high52w().doubleValue();
                 double lo52   = ts.low52w().doubleValue();
                 double pos52w = hi52 > lo52 ? (close-lo52)/(hi52-lo52)*100 : 50;
-                sb.append(String.format("反者道之动: 52周位置%.0f%% | ", pos52w));
+                sb.append("反者道之动: 52周位置%.0f%% | ".formatted(pos52w));
                 if (pos52w > 85) sb.append("⚠高位-趋势确认→警惕反转\n");
                 else if (pos52w < 15) sb.append("⚡低位-绝望中见底\n");
                 else sb.append("中性区间\n");
@@ -172,7 +172,7 @@ public final class Observer {
                 double chg60  = hi60 > lo60 ? (close-lo60)/(hi60-lo60)*100 : 50;
                 double pos52w = ts.high52w() != null && ts.high52w().doubleValue() > ts.low52w().doubleValue()
                     ? (close-ts.low52w().doubleValue())/(ts.high52w().doubleValue()-ts.low52w().doubleValue())*100 : 50;
-                sb.append(String.format("路线图: 60日%.0f%% 52周%.0f%% | ", chg60, pos52w));
+                sb.append("路线图: 60日%.0f%% 52周%.0f%% | ".formatted(chg60, pos52w));
                 if (pos52w < 30 && chg60 < 40) sb.append("可能吸筹/洗盘\n");
                 else if (pos52w > 70 && chg60 > 60) sb.append("可能主升/出货\n");
                 else sb.append("震荡过渡\n");
@@ -183,7 +183,7 @@ public final class Observer {
                 try {
                     var profile = new VolumeProfileEngine().build(bars);
                     if (profile.isValid()) {
-                        sb.append(String.format("量能分布: POC=%.2f VAH=%.2f VAL=%.2f | ",
+                        sb.append("量能分布: POC=%.2f VAH=%.2f VAL=%.2f | ".formatted(
                             profile.poc(), profile.vah(), profile.val()));
                         double cur = profile.currentPrice();
                         // 当前价与价值区间的关系
@@ -198,7 +198,7 @@ public final class Observer {
                             if (lvl.isHVN() && mid > cur) hvnAbove++;
                             if (lvl.isHVN() && mid < cur) hvnBelow++;
                         }
-                        sb.append(String.format("空头分布: 上方%d个HVN(套牢盘) 下方%d个HVN(获利盘)\n",
+                        sb.append("空头分布: 上方%d个HVN(套牢盘) 下方%d个HVN(获利盘)\n".formatted(
                             hvnAbove, hvnBelow));
                     }
                 } catch (Exception e) { /* skip */ }
@@ -210,7 +210,7 @@ public final class Observer {
                     if (strikes.hasActiveSignal()) {
                         var s = strikes.latestSignal();
                         sb.append("⚡逆击信号: ").append(s.description()).append("\n");
-                        sb.append(String.format("  置信度: %.0f/100 | 类型: %s\n",
+                        sb.append("  置信度: %.0f/100 | 类型: %s\n".formatted(
                             s.confidence(), s.type()));
                     } else {
                         sb.append("逆击信号: 无\n");

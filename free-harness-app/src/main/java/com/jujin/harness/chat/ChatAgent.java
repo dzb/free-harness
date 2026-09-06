@@ -152,7 +152,7 @@ public final class ChatAgent {
         LOG.info("Streaming new diagnosis for {} ({})", code, market);
 
         // 对话诊股默认 light 模式 + 趋势风格，不等 full 模式的 5 分钟
-        String streamUrl = String.format("/api/analysis/%s/stream?mode=light&investStyle=momentum", code);
+        String streamUrl = "/api/analysis/%s/stream?mode=light&investStyle=momentum".formatted(code);
         return ChatResponse.diagnosisStreaming(
             "正在诊断 " + code + "，请稍候...",
             code,
@@ -313,7 +313,7 @@ public final class ChatAgent {
         int rank = 1;
         for (StyleBasedStockPicker.StockRecommendation rec : recommendations) {
             sb.append(rank++).append(". ").append(rec.code()).append(" ").append(rec.name())
-              .append(" (评分: ").append(String.format("%.1f", rec.score())).append(")\n")
+              .append(" (评分: ").append("%.1f".formatted(rec.score())).append(")\n")
               .append("   理由: ").append(rec.reason()).append("\n\n");
         }
 
@@ -392,11 +392,10 @@ public final class ChatAgent {
             }
 
             private static String formatProfile(InvestorProfile p) {
-                return String.format("\n风险承受能力：%s\n投资期限：%s\n投资风格：%s\n资金规模：%.0f万元",
-                    p.riskTolerance().label(),
-                    p.horizon().label(),
-                    p.style().label(),
-                    p.totalCapital());
+                return "\n风险承受能力：" + p.riskTolerance().label()
+                    + "\n投资期限：" + p.horizon().label()
+                    + "\n投资风格：" + p.style().label()
+                    + "\n资金规模：" + Math.round(p.totalCapital().doubleValue()) + "万元";
             }
         }
 

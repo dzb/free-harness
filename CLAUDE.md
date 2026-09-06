@@ -9,7 +9,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.jar  # uber-jar
 mvn -pl free-harness-cli package -DskipTests
 java -jar free-harness-cli/target/free-harness-cli-*.jar diagnose 600519  # CLI
-cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
+cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
 ./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar（build+拷贝+打包）
 mvn test                                           # all tests
 mvn -pl free-harness-app test -Dtest=XxxTest  # single test
@@ -37,7 +37,7 @@ DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 
 ## Architecture Overview
 
-Maven modules under `com.jujin.harness.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.8`), data layer is a single unified module:
+Maven modules under `com.jujin.harness.*` (parent: `com.jujin8.freeway:freeway-parent:1.5.1`), data layer is a single unified module:
 
 | Module | Java LOC | Role |
 |---|---|---|
@@ -68,7 +68,7 @@ mvn install -DskipTests                      # build everything
 - `b.contribute(Route.class).add(Route.get("/path", handler))` — HTTP routes
 - `b.contribute(RuntimeHook.class).add(...)` — startup/shutdown hooks
 
-**Conventions:** `@Inject` constructors, `.to(Xxx.class)` only (no lambdas), `@Inject("name")` for qualified bindings. `List<T>` and `Extension<T>` are injectable. FlowDriver uses virtual threads for DAG parallelism.
+**Conventions:** `@Inject` constructors, `.to(Xxx.class)` only (no lambdas), `@Inject("name")` for qualified bindings. `List<T>` and `Map<String, T>` are injectable (`Extension<T>` is framework-internal, not injectable). FlowDriver uses virtual threads for DAG parallelism.
 
 ### Package Map
 
@@ -206,7 +206,7 @@ Vue 3 + TS + Vite 8. Dependencies: naive-ui ^2.44, lightweight-charts ^5.2, pini
 
 **App.vue** — lightweight shell: `NConfigProvider` wrapping `AppHeader` + `<router-view>` with `keep-alive` support.
 
-Dev server (`vite.config.ts`) proxies `/api` → `:8080`.
+Dev server (`vite.config.ts`) proxies `/api` → discovered backend port (`runtime/http.port`).
 
 ## API Endpoints Quick Reference
 

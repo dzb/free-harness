@@ -68,7 +68,7 @@ public final class GarpStrategy implements TradingStrategy {
                 }))
                 .skip(1)
                 .forEach(pos -> orders.add(new Order.Exit(pos.code(), ExitReason.MANUAL,
-                    String.format("择时降仓 评分%.0f", snapshot.timingScore()))));
+                    "择时降仓 评分" + Math.round(snapshot.timingScore()))));
         }
 
         // 出场：ExitRule 列表 + 路线图离场 + 月度换股
@@ -80,14 +80,15 @@ public final class GarpStrategy implements TradingStrategy {
             boolean ruleExited = false;
             for (var rule : exitRules) {
                 var exit = rule.check(pos, score, snapshot, date);
-                if (exit.isPresent()) { orders.add(exit.get()); ruleExited = true; break; }
+                var e = exit.orElse(null); if (e != null) { orders.add(e); ruleExited = true; break; }
             }
             if (ruleExited) continue;
 
             // 艾古路线图：出货/混沌期 → 强制离场
-            if (score.isPresent() && score.get().roadmapStage() < 10) {
+            var sc = score.orElse(null);
+            if (sc != null && sc.roadmapStage() < 10) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
-                    "路线图出货期 阶段" + Math.round(score.get().roadmapStage())));
+                    "路线图出货期 阶段" + Math.round(sc.roadmapStage())));
                 continue;
             }
 
@@ -95,25 +96,26 @@ public final class GarpStrategy implements TradingStrategy {
             int tradeDays = countTradingDays(pos.entryDate(), date);
             if (tradeDays >= tp.minHolding() && tradeDays % tp.reviewInterval() == 0) {
                 var better = findReplacement(pos, todayRanked, heldCodes);
-                if (better.isPresent()) {
+                var b = better.orElse(null);
+                if (b != null) {
                     orders.add(new Order.Exit(pos.code(), ExitReason.RANK_DECLINE,
-                        "月度升级: " + better.get().code()));
-                    double price = snapshot.price(better.get().code());
+                        "月度升级: " + b.code()));
+                    double price = snapshot.price(b.code());
                     if (price > 0) {
                         int lots = targetLots(snapshot, holdings, availableCash, price);
                         double cash = lots * 100 * price;
-                        orders.add(new Order.Enter(better.get().code(), better.get().name(), cash, price,
-                            "GARP升级 " + Math.round(better.get().garpScore()), (int)Math.round(better.get().garpScore()), lots));
+                        orders.add(new Order.Enter(b.code(), b.name(), cash, price,
+                            "GARP升级 " + Math.round(b.garpScore()), (int)Math.round(b.garpScore()), lots));
                     }
                     heldCodes.remove(pos.code());
-                    heldCodes.add(better.get().code());
+                    heldCodes.add(b.code());
                 }
             }
         }
 
         var exited = new HashSet<String>();
-        orders.stream().filter(o -> o instanceof Order.Exit)
-            .forEach(o -> exited.add(((Order.Exit) o).code()));
+        orders.stream().filter(Order.Exit.class::isInstance).map(Order.Exit.class::cast)
+            .forEach(o -> exited.add(o.code()));
 
         // 入场
         int maxHold = Math.min(tp.holdCount(), targetCount);

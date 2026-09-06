@@ -75,7 +75,7 @@ public abstract class JsonlCacheBase {
         var data = new ArrayList<String>();
         String header = null;
         if (Files.exists(file)) {
-            for (String l : Files.readAllLines(file)) {
+            for (String l : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 String s = l.strip();
                 if (s.isBlank()) continue;
                 if (header == null && s.startsWith(SCHEMA_HEADER_PREFIX)) header = s;

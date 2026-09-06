@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -92,6 +93,7 @@ public final class ReindexQfqRunner {
             }
         } finally {
             executor.shutdown();
+            executor.awaitTermination(1, TimeUnit.HOURS);
             if (!deriveOnly) writer.restoreIndexes(); // 重建二级索引
             writer.close();
         }

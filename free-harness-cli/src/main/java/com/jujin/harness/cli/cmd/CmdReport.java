@@ -17,7 +17,7 @@ public final class CmdReport extends CliSupport implements Runnable {
         println("股票:   " + attr(json, "tickerName") + " (" + attr(json, "ticker") + ")");
         println("日期:   " + attr(json, "date") + "  模式: " + attr(json, "mode"));
         String dec = attr(json, "decision"), conf = attr(json, "confidence"), pos = attr(json, "position");
-        String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+        String color = decisionColor(dec);
         println("决策:   " + color + BOLD + dec + RESET + "  置信度 " + conf + "%  仓位 " + pos + "%");
         String exec = attr(json, "executionAdvice");
         if (!exec.isEmpty()) { println(BOLD + "执行建议:" + RESET); printWrapped(exec, 80, "  "); }

@@ -7,6 +7,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -96,7 +97,7 @@ public final class BatchDiagnosisService {
         if (!Files.exists(file)) return List.of();
 
         try {
-            var all = Files.readAllLines(file).stream()
+            var all = Files.readAllLines(file, StandardCharsets.UTF_8).stream()
                 .map(String::strip)
                 .filter(l -> !l.isBlank())
                 .map(this::parseScoreLine)

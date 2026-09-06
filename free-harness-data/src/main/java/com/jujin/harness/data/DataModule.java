@@ -95,8 +95,9 @@ public final class DataModule implements ModuleEx {
     public void bind(Binder b) {
         var appDir = Path.of(System.getProperty("user.home"), ".free-harness");
 
-        // DbModule 由 SPI 自动加载 (META-INF/services/...ModuleEx)
-        // H2 默认配置在 AgentConfigLoader + AgentApp 中提供
+        // DbModule 由 AgentApp 显式安装（非 SPI）。
+        // DB 默认配置见 AgentApp.setDefault（SQLite + WAL）；application.properties
+        // 刻意不放 freeway.db.*，以免打包默认值覆盖 config.json 的用户覆盖。
 
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("appDir").to(c -> appDir);
@@ -128,7 +129,11 @@ public final class DataModule implements ModuleEx {
         b.bind(TickFlowClient.class).to(TickFlowClient.class);
         b.bind(StockScreener.class).id("maGoldenCross").to(MaGoldenCrossScreener.class);
 
-        // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates)
+        // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates).
+        // Overrides the built-in "default" driver (same id is intentional) only to swap
+        // the executor; FlowContainer is null here because contributions are values built
+        // at bind time. Safe today: every graph resolves tasks via !marker. Do NOT use
+        // @beanName task descriptors without wiring a real FlowContainer into this driver.
         b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
             new com.jujin.freeway.flow.FlowDriverDefault(null,
                 Executors.newVirtualThreadPerTaskExecutor()));

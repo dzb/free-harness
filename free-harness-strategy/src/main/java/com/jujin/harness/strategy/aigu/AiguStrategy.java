@@ -80,14 +80,14 @@ public final class AiguStrategy implements TradingStrategy {
             boolean ruleExited = false;
             for (var rule : exitRules) {
                 var exit = rule.check(pos, score, snapshot, date);
-                if (exit.isPresent()) { orders.add(exit.get()); ruleExited = true; break; }
+                var e = exit.orElse(null); if (e != null) { orders.add(e); ruleExited = true; break; }
             }
             if (ruleExited) continue;
             // 时间止损: 持有超过 maxHolding 且未获利 → 形态失败, 认输
             if (pos.holdingDays(date) > tp.maxHolding() && pos.returnPct() < 0.03) {
                 orders.add(new Order.Exit(pos.code(), ExitReason.TIME_STOP,
-                    String.format("时间止损 %d天 收益%.1f%%",
-                        pos.holdingDays(date), pos.returnPct() * 100)));
+                    "时间止损 " + pos.holdingDays(date) + "天 收益"
+                        + Math.round(pos.returnPct() * 1000) / 10.0 + "%"));
             }
         }
 

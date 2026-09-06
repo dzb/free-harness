@@ -16,11 +16,11 @@
 mvn install -DskipTests                      # build everything
 mvn test                                     # all tests (live API, no mocks)
 mvn -pl free-harness-app test -Dtest=XxxTest  # single test
-mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp  # run backend :8080
+mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp  # run backend (random port → ~/.free-harness/runtime/http.port)
 mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.jar
 mvn -pl free-harness-cli package -DskipTests
 java -jar free-harness-cli/target/free-harness-cli-*.jar diagnose 600519  # CLI diagnosis
-cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
+cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
 ./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar
 mvn -pl free-harness-data compile       # build the data module alone
 ```
@@ -53,7 +53,7 @@ mvn -pl free-harness-data compile       # build the data module alone
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.
 - **LLM clients:** `FastLlmClient` (analysts, 4K tokens), `DeepLlmClient` (plan, 8K), `ThinkingLlmClient` (PM final, 8K + reasoning). Configurable via `LLM_API_KEY` (fallback `DEEPSEEK_API_KEY`), `LLM_BASE_URL`, `LLM_FAST_MODEL`, `LLM_DEEP_MODEL`.
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
-- **Frontend:** Vue 3 Composable API + TypeScript. 4 Pinia stores (market, diagnosis, ui, notification). 6 routed views (Home/Chat/Backtest/Batch/Sector/Settings, lazy-loaded). 6 components. Dev server proxies `/api` → `:8080`.
+- **Frontend:** Vue 3 Composable API + TypeScript. 4 Pinia stores (market, diagnosis, ui, notification). 6 routed views (Home/Chat/Backtest/Batch/Sector/Settings, lazy-loaded). 6 components. Dev server proxies `/api` → discovered backend port (`runtime/http.port`).
 
 ## Notes
 

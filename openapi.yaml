@@ -24,8 +24,8 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0.html
 
 servers:
-  - url: http://localhost:8080
-    description: 本地开发环境
+  - url: http://localhost:{port}
+    description: 本地开发环境（后端默认随机端口，实际值见 ~/.free-harness/runtime/http.port）
   - url: https://api.free-harness.com
     description: 生产环境 (待部署)
 

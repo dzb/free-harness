@@ -9,6 +9,7 @@ import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.db.FinDataStore;
 import com.jujin.harness.data.Market;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
@@ -34,13 +35,16 @@ public final class AnalysisCnDiagnosisHandlers {
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
         private final FinDataStore finDataStore;
+        private final LlmReadiness llm;
         public Diagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
                         @Inject DiagnosisFreshness freshness,
-                        @Inject FinDataStore finDataStore) {
+                        @Inject FinDataStore finDataStore, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.graph = graph; this.store = store; this.freshness = freshness;
             this.finDataStore = finDataStore;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String mode = queryParam(ctx, "mode");
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             String investStyle = queryParam(ctx, "investStyle");
@@ -74,11 +78,14 @@ public final class AnalysisCnDiagnosisHandlers {
         private final AnalyseGraph graph;
         private final DiagnosisStoreV2 store;
         private final DiagnosisFreshness freshness;
+        private final LlmReadiness llm;
         public DiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
-                              @Inject DiagnosisFreshness freshness) {
+                              @Inject DiagnosisFreshness freshness, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.graph = graph; this.store = store; this.freshness = freshness;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String mode = queryParam(ctx, "mode");
             String investStyle = queryParam(ctx, "investStyle");
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
@@ -114,13 +121,16 @@ public final class AnalysisCnDiagnosisHandlers {
                     }
                 };
                 DiagnosisResult result;
-                if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
-                else result = graph.diagnose(code, Market.CN, listener, investStyle);
+                try {
+                    if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
+                    else result = graph.diagnose(code, Market.CN, listener, investStyle);
+                } finally {
+                    heartbeat.shutdown();
+                }
                 // Save with fingerprint for future cache hits
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
                     graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
                 store.save(result, Market.CN, investStyle, fp.orElse(null));
-                heartbeat.shutdown();
             }
         }
     }
@@ -195,12 +205,15 @@ public final class AnalysisCnDiagnosisHandlers {
     public static final class BatchDiagnosisStatus implements RouteHandler {
         private final DiagnosisStoreV2 diagnosisStore;
 
-        public BatchDiagnosisStatus(@Inject DiagnosisStoreV2 diagnosisStore) {
+        private final LlmReadiness llm;
+        public BatchDiagnosisStatus(@Inject DiagnosisStoreV2 diagnosisStore, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.diagnosisStore = diagnosisStore;
         }
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             @SuppressWarnings("unchecked")
             List<String> codes = (List<String>) body.get("codes");

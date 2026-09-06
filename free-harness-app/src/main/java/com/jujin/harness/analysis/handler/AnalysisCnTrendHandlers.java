@@ -5,6 +5,7 @@ import com.jujin.harness.analyst.DiagnosisResult;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.Market;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -23,10 +24,13 @@ public final class AnalysisCnTrendHandlers {
     public static final class Trend implements RouteHandler {
         private final AnalyseGraph graph;
         private final DiagnosisMemory memory;
-        public Trend(@Inject AnalyseGraph graph, @Inject DiagnosisMemory memory) {
+        private final LlmReadiness llm;
+        public Trend(@Inject AnalyseGraph graph, @Inject DiagnosisMemory memory, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.graph = graph; this.memory = memory;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");

@@ -5,7 +5,7 @@ set -euo pipefail
 
 START="${1:-2025-01-01}"
 END="${2:-2026-08-22}"
-API="http://localhost:8080"
+API="http://localhost:$(cat ~/.free-harness/runtime/http.port 2>/dev/null || echo 8080)"
 
 echo "── 1. 确认回补完成 ──"
 status=$(curl -s "$API/api/data/backfill/progress" | python3 -c "

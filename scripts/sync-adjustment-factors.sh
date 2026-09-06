@@ -12,7 +12,7 @@
 set -euo pipefail
 
 DUCKDB="${1:-/tmp/duckdb}"
-API="${2:-http://127.0.0.1:8080}"
+API="${2:-http://127.0.0.1:$(cat ~/.free-harness/runtime/http.port 2>/dev/null || echo 8080)}"
 CONFIG="${HOME}/.free-harness/config.json"
 WORK=/tmp/adjfactors
 
