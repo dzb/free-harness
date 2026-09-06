@@ -11,7 +11,7 @@ import picocli.CommandLine;
  * Freeway Harness CLI 根命令 — 子命令模块化拆分到 {@code cmd/} 子包，
  * 共享工具在 {@link CliSupport}。
  */
-@Command(name = "fa", version = "0.1.0",
+@Command(name = "fa", version = "0.1.1",
          description = "Freeway Harness CLI — multi-market stock analysis",
          subcommands = {
              CmdDiagnose.class, CmdQuote.class, CmdKLine.class,
