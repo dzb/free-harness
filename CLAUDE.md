@@ -5,19 +5,19 @@ Guidance for working with this repo.
 ## Build & Run
 
 ```bash
-mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # start backend
-mvn -pl free-agent-app package -DskipTests && java -jar target/free-agent.jar  # uber-jar
-mvn -pl free-agent-cli package -DskipTests
-java -jar free-agent-cli/target/free-agent-cli-*.jar diagnose 600519  # CLI
-cd free-agent-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
-./scripts/build-frontend.sh                # 一键构建前后端一体 free-agent.jar（build+拷贝+打包）
+mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp  # start backend
+mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.jar  # uber-jar
+mvn -pl free-harness-cli package -DskipTests
+java -jar free-harness-cli/target/free-harness-cli-*.jar diagnose 600519  # CLI
+cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
+./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar（build+拷贝+打包）
 mvn test                                           # all tests
-mvn -pl free-agent-app test -Dtest=XxxTest  # single test
+mvn -pl free-harness-app test -Dtest=XxxTest  # single test
 ```
 
-**Tests:** Real integration tests (live APIs, no mocks/stubs). Located in `src/test/java/com/jujin/agent/{data,app,profile}/`.
+**Tests:** Real integration tests (live APIs, no mocks/stubs). Located in `src/test/java/com/jujin/harness/{data,app,profile}/`.
 
-**Logging:** SLF4J → JUL (java.util.logging), configured by `free-agent-app/src/main/resources/logging.properties` (root INFO; `com.jujin.freeway`=WARNING; `com.jujin.agent`=INFO). Levels come from that file (or a custom one via `-Djava.util.logging.config.file`), using JUL names — DEBUG=FINE. Enable file logging (with rotation) via `-Dfreeway.log.file=...`. See `docs/configuration.md` for the full logging surface.
+**Logging:** SLF4J → JUL (java.util.logging), configured by `free-harness-app/src/main/resources/logging.properties` (root INFO; `com.jujin.freeway`=WARNING; `com.jujin.harness`=INFO). Levels come from that file (or a custom one via `-Djava.util.logging.config.file`), using JUL names — DEBUG=FINE. Enable file logging (with rotation) via `-Dfreeway.log.file=...`. See `docs/configuration.md` for the full logging surface.
 
 ## Required Config
 
@@ -31,22 +31,22 @@ DIAGNOSIS_DEBATE_ROUNDS=3        # bull/bear rounds
 DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 ```
 
-**Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.free-agent/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` and `Config` (app) have been removed.
+**Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.free-harness/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` and `Config` (app) have been removed.
 
 **JDK 25+**
 
 ## Architecture Overview
 
-Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.8`), data layer is a single unified module:
+Maven modules under `com.jujin.harness.*` (parent: `com.jujin8.freeway:freeway-parent:1.3.8`), data layer is a single unified module:
 
 | Module | Java LOC | Role |
 |---|---|---|
-| `free-agent-data` | 5,385 | Unified data layer (四合一: POJO/SPI + HTTP clients + storage + adapters + orchestration) |
-| `free-agent-strategy` | 2,875 | Quantitative scoring: BatchScoreEngine, FactorEngine, StrategyDef, recommendations |
-| `free-agent-analyst` | 7,486 | LLM diagnosis engine: AnalyseGraph, 8 analysts, debates, memory |
-| `free-agent-backtest` | 2,597 | Portfolio backtesting: engine, trading strategies, weight calibration |
-| `free-agent-app` (umbrella) | 6,535 | HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
-| `free-agent-cli` | 1,431 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
+| `free-harness-data` | 5,385 | Unified data layer (四合一: POJO/SPI + HTTP clients + storage + adapters + orchestration) |
+| `free-harness-strategy` | 2,875 | Quantitative scoring: BatchScoreEngine, FactorEngine, StrategyDef, recommendations |
+| `free-harness-analyst` | 7,486 | LLM diagnosis engine: AnalyseGraph, 8 analysts, debates, memory |
+| `free-harness-backtest` | 2,597 | Portfolio backtesting: engine, trading strategies, weight calibration |
+| `free-harness-app` (umbrella) | 6,535 | HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
+| `free-harness-cli` | 1,431 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
 **Dependency chain:** `data ← strategy` · `data ← analyst` (量价工具在 `data.indicator`，analyst 不依赖 strategy) · `data+strategy ← backtest` · `all ← app(umbrella)`
 
@@ -55,9 +55,9 @@ Maven modules under `com.jujin.agent.*` (parent: `com.jujin8.freeway:freeway-par
 ### Working in a sub-module
 
 ```bash
-mvn -pl free-agent-data compile           # data module alone
-mvn -pl free-agent-strategy test          # scoring tests only
-mvn -pl free-agent-app test               # full integration tests
+mvn -pl free-harness-data compile           # data module alone
+mvn -pl free-harness-strategy test          # scoring tests only
+mvn -pl free-harness-app test               # full integration tests
 mvn install -DskipTests                      # build everything
 ```
 
@@ -73,7 +73,7 @@ mvn install -DskipTests                      # build everything
 ### Package Map
 
 ```text
-free-agent-data/src/main/java/com/jujin/agent/data/
+free-harness-data/src/main/java/com/jujin/harness/data/
 ├── *.java        POJO/值类型门面 (Market, StockIdentity, KLineBar, GlobalQuote, DataUtils…)
 │                  + 编排 (DataModule, DataFeed, RateLimitApplier) + WebhookClient
 ├── model/        DataTopic/DataItem/DataCategory
@@ -89,7 +89,7 @@ free-agent-data/src/main/java/com/jujin/agent/data/
 ├── handler/      DataHandlers (HTTP 路由)
 └── bootstrap/    MarketDataBootstrapService
 
-free-agent-analyst/src/main/java/com/jujin/agent/analyst/
+free-harness-analyst/src/main/java/com/jujin/harness/analyst/
 ├── *.java        引擎门面 (AnalyseGraph, DiagnosisResult, AnalystRegistry, LlmClient…)
 ├── dag/          DAG 内部 (DagNode, NodeOutput, KEY, CompletenessGate, DiagnosisInterceptor)
 ├── store/        DiagnosisStoreV2, DiagnosisCheckpoint
@@ -99,7 +99,7 @@ free-agent-analyst/src/main/java/com/jujin/agent/analyst/
 ├── debate/       BullBearDebate, NeutralDebate, Observer, RiskDebate, DebateSummarizer
 └── manager/      ResearchManager
 
-free-agent-app/src/main/java/com/jujin/agent/
+free-harness-app/src/main/java/com/jujin/harness/
 ├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, ApiVersioning, MetricsCollector
 ├── analysis/     AnalysisModule + BatchDiagnosisService + PortfolioService + ~14 handler 组
 ├── chat/         ChatAgent, IntentClassifier, ChatMemory, ChatHandlers
@@ -110,7 +110,7 @@ free-agent-app/src/main/java/com/jujin/agent/
 
 ### Data Layer
 
-**Unified HTTP facade:** all clients go through the concrete `com.jujin.agent.data.http.AgentHttpClient` (single shared `HttpClient`, retry only on IOException, charset per-request via `RequestOptions`, read-timeout on `HttpRequest`, rate-limiters invoked by clients). `WebhookClient` (POST notify) is the only non-facade transport.
+**Unified HTTP facade:** all clients go through the concrete `com.jujin.harness.data.http.AgentHttpClient` (single shared `HttpClient`, retry only on IOException, charset per-request via `RequestOptions`, read-timeout on `HttpRequest`, rate-limiters invoked by clients). `WebhookClient` (POST notify) is the only non-facade transport.
 
 **Two fetch patterns:** (a) direct clients; (b) `SourceAdapter` SPI → `DataFeed` → `TopicNormalizer` dedup by credibility.
 
@@ -132,7 +132,7 @@ Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`
 **Rate limiting (per-source, `ratelimit.*` configurable):** Tencent 500ms + jitter + circuit breaker (302/501 → 30s/120s/600s staged cooldown, `isBlocked()` lets callers skip), Baidu 500ms, EastMoney 1s, HiThink 2s (官方配额对突发敏感). TencentQuoteClient also honors the Tencent breaker. `HiThinkCalendarSync` 启动时同步官方交易日历到 `TradingCalendar` CN 覆盖层。
 
 **Persistence:**
-- **KLineStore**: H2 database (`~/.free-agent/store/h2/fundamentals.mv.db`), tables `kline_daily/weekly/monthly`, PK `(market, code, trade_date)`, `adjust` column (NONE/QFQ). **V2: CN 日线 = raw 原始价 + 复权因子表**（`adjustment_factors` 每日因子 `factor=qfq/raw`，与腾讯/同花顺官方 forward 实测 100% 一致；`corporate_events` 开放事件表 + `/api/data/factors/{code}` 手动触发事件法生成因子）。`DataCollector`/`DataBackfillService` 用腾讯 day(raw) 写 NONE，切换时存量 qfq 比值生成因子；`KlineStore.query(..., adjust)` 本地计算复权价（双轨：存量 QFQ 直读）；消费方显式 QFQ。腾讯熔断回退 Baidu（前复权标 QFQ）；周/月线 100% 由日线派生（含 US/HK）。**混口径会告警**；MERGE 幂等；`(market, trade_date)` 复合索引。
+- **KLineStore**: H2 database (`~/.free-harness/store/h2/fundamentals.mv.db`), tables `kline_daily/weekly/monthly`, PK `(market, code, trade_date)`, `adjust` column (NONE/QFQ). **V2: CN 日线 = raw 原始价 + 复权因子表**（`adjustment_factors` 每日因子 `factor=qfq/raw`，与腾讯/同花顺官方 forward 实测 100% 一致；`corporate_events` 开放事件表 + `/api/data/factors/{code}` 手动触发事件法生成因子）。`DataCollector`/`DataBackfillService` 用腾讯 day(raw) 写 NONE，切换时存量 qfq 比值生成因子；`KlineStore.query(..., adjust)` 本地计算复权价（双轨：存量 QFQ 直读）；消费方显式 QFQ。腾讯熔断回退 Baidu（前复权标 QFQ）；周/月线 100% 由日线派生（含 US/HK）。**混口径会告警**；MERGE 幂等；`(market, trade_date)` 复合索引。
 - **Diagnosis history**: `diagnosis/history/{market}_{code}.jsonl` (per-stock, append-only)
 - **Diagnosis index**: `diagnosis/index/{market}_{style}.jsonl` (per-style, cross-stock queries)
 - **Memory/Reflection**: `diagnosis/memory/{code}_{style}.json`

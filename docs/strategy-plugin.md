@@ -8,7 +8,7 @@ portfolio accounting and metrics.
 
 The host never constructs concrete strategies: handlers, scheduler and
 `BacktestPlans` dispatch through `StrategyPluginRegistry` →
-`StrategyDescriptor`. Built-in plugins live in the `free-agent-strategy`
+`StrategyDescriptor`. Built-in plugins live in the `free-harness-strategy`
 module; third-party plugins ship their own jar with a `ModuleEx`.
 
 ## Public Contract
@@ -16,7 +16,7 @@ module; third-party plugins ship their own jar with a `ModuleEx`.
 The common contract is:
 
 ```text
-com.jujin.agent.backtest.StrategyPlugin
+com.jujin.harness.backtest.StrategyPlugin
 ```
 
 The plugin returns a fresh `BacktestPlan` for every run:
@@ -50,28 +50,28 @@ com.example.freeagent.strategy.meanreversion
 Only the plugin entry and its Freeway module need to be public. Other classes
 should be package-private where possible.
 
-Built-in strategies live in the `free-agent-strategy` module and use:
+Built-in strategies live in the `free-harness-strategy` module and use:
 
 ```text
-com.jujin.agent.strategy.momentum
+com.jujin.harness.strategy.momentum
 ├── MomentumPlugin.java          # StrategyPlugin + StrategyDescriptor
 ├── MomentumStrategy.java        # TradingStrategy + 能力位
 ├── MomentumParams.java          # 策略自包含参数 (factorWeights/factor/trade/timing)
 └── MomentumTradeParams.java     # 交易参数 + pyramid()
 
-com.jujin.agent.strategy.value
+com.jujin.harness.strategy.value
 ├── ValuePlugin.java
 ├── ValueStrategy.java
 ├── ValueParams.java
 └── ValueTradeParams.java
 
-com.jujin.agent.strategy.garp
+com.jujin.harness.strategy.garp
 ├── GarpPlugin.java
 ├── GarpStrategy.java
 ├── GarpParams.java
 └── GarpTradeParams.java
 
-com.jujin.agent.strategy.runtime  # 策略无关共享层
+com.jujin.harness.strategy.runtime  # 策略无关共享层
 ├── ScoringSignalProvider       # 评分信号源 (能力位驱动差异)
 ├── TradingStrategy             # 策略接口 + 能力位默认值
 ├── StrategyDescriptor          # 插件向宿主暴露的完整运行要素
@@ -79,7 +79,7 @@ com.jujin.agent.strategy.runtime  # 策略无关共享层
 ├── FactorParams / TimingPolicy # 共享形状参数
 ├── ExitRule / KlineMarketDataAccess
 
-com.jujin.agent.strategy.BuiltinStrategyModule  # 经 b.contribute(StrategyPlugin.class) 注册三个插件
+com.jujin.harness.strategy.BuiltinStrategyModule  # 经 b.contribute(StrategyPlugin.class) 注册三个插件
 ```
 
 Each strategy is fully self-contained: its params record holds every default,
@@ -139,20 +139,20 @@ Plugins may use public classes from the existing host modules as `provided`
 dependencies:
 
 ```text
-free-agent-backtest
-free-agent-strategy
-free-agent-data
+free-harness-backtest
+free-harness-strategy
+free-harness-data
 freeway-ioc
 slf4j-api
 ```
 
-Built-in plugins live in the `free-agent-strategy` module, which depends on the
+Built-in plugins live in the `free-harness-strategy` module, which depends on the
 same host modules plus `freeway-commons`.
 
 The plugin must not package these host classes. Private third-party libraries
 may be shaded, but host classes must remain supplied by the application.
 
-Do not depend on `free-agent-app`, `free-agent-cli`, `free-agent-analyst`,
+Do not depend on `free-harness-app`, `free-harness-cli`, `free-harness-analyst`,
 H2, frontend code, or internal database/client implementation packages.
 
 ## Rules

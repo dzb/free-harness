@@ -6,7 +6,7 @@
 ## 一、项目根目录
 
 ```
-freeway-agent/
+free-harness/
 ├── pom.xml                    Maven 父 POM，聚合所有子模块
 ├── CLAUDE.md                  项目指引（供 Claude Code 使用）
 ├── HANDOFF.md                 会话交接文档
@@ -25,8 +25,8 @@ freeway-agent/
 依赖链：`model ← {store,client} ← data ← strategy` · `data ← analyst` · `data+strategy ← backtest` · `all ← app(umbrella)`
 
 ```
-free-agent-data-model/         ───── 纯 POJO + SPI 接口层
-├── src/main/java/com/jujin/agent/data/
+free-harness-data-model/         ───── 纯 POJO + SPI 接口层
+├── src/main/java/com/jujin/harness/data/
 │   ├── model/                  数据枚举：DataCategory(7类)、DataTopic(11个主题)、DataItem
 │   ├── spi/                    SPI 接口：SourceAdapter（数据源适配器契约）
 │   ├── db/                     DB 实体：FinDataEntity
@@ -49,8 +49,8 @@ free-agent-data-model/         ───── 纯 POJO + SPI 接口层
 │   ├── DataUtils.java          通用工具
 │   └── TimeUtils.java          时间工具
 
-free-agent-data-store/         ───── 持久化存储层
-├── src/main/java/com/jujin/agent/data/
+free-harness-data-store/         ───── 持久化存储层
+├── src/main/java/com/jujin/harness/data/
 │   ├── store/                  抽象存储层
 │   │   ├── DataSession.java    数据会话（事务单元）
 │   │   └── LocalDataStore.java 本地文件存储实现
@@ -69,8 +69,8 @@ free-agent-data-store/         ───── 持久化存储层
 │   │   └── FundamentalsCacheAdapter.java 基本面缓存适配器
 │   └── WatchlistStore.java     自选股存储
 
-free-agent-data-client/       ───── HTTP 客户端层（18个数据源）
-├── src/main/java/com/jujin/agent/data/
+free-harness-data-client/       ───── HTTP 客户端层（18个数据源）
+├── src/main/java/com/jujin/harness/data/
 │   ├── TencentQuoteClient.java      腾讯行情（主行情源）
 │   ├── BaiduKLineClient.java        百度股市通 K 线（替代 TDX）
 │   ├── SinaQuoteAdapter.java        新浪行情适配器
@@ -92,8 +92,8 @@ free-agent-data-client/       ───── HTTP 客户端层（18个数据源
 │   ├── TickFlowClient.java          Tick 流客户端
 │   └── NewsClient.java              通用新闻客户端
 
-free-agent-data/              ───── 数据编排层（跨层协调）
-├── src/main/java/com/jujin/agent/data/
+free-harness-data/              ───── 数据编排层（跨层协调）
+├── src/main/java/com/jujin/harness/data/
 │   ├── DataModule.java              Freeway IoC 模块（注册所有数据服务+路由）
 │   ├── DataService.java             数据服务入口
 │   ├── QuoteService.java / QuoteServiceImpl.java 行情服务
@@ -145,8 +145,8 @@ free-agent-data/              ───── 数据编排层（跨层协调）
 │   └── bootstrap/                   启动引导
 │       └── MarketDataBootstrapService.java 市场数据启动预热
 
-free-agent-strategy/          ───── 量化评分层
-├── src/main/java/com/jujin/agent/strategy/
+free-harness-strategy/          ───── 量化评分层
+├── src/main/java/com/jujin/harness/strategy/
 │   ├── BatchScoreEngine.java        批量评分引擎（全市场扫描）
 │   ├── FactorEngine.java            因子引擎
 │   ├── Factor.java                  因子定义
@@ -163,13 +163,13 @@ free-agent-strategy/          ───── 量化评分层
 │   ├── StrategyWeights.java         策略权重管理器（内置/校准/有效）
 │   ├── BatchDiagnosisService.java   批量诊断
 │   └── RecommendationService.java   推荐服务
-├── src/main/java/com/jujin/agent/strategy/def/  策略定义（评分函数+权重模板）
+├── src/main/java/com/jujin/harness/strategy/def/  策略定义（评分函数+权重模板）
 │   ├── ValueStrategyDef.java        价值策略
 │   ├── GarpStrategyDef.java         GARP 策略
 │   └── MomentumStrategyDef.java     动量策略
 
-free-agent-analyst/           ───── LLM 诊断引擎层
-├── src/main/java/com/jujin/agent/analyst/
+free-harness-analyst/           ───── LLM 诊断引擎层
+├── src/main/java/com/jujin/harness/analyst/
 │   ├── AnalyseGraph.java            DAG 诊断图执行器（30节点）
 │   ├── DagNode.java                 节点定义
 │   ├── NodeOutput.java              节点输出
@@ -220,8 +220,8 @@ free-agent-analyst/           ───── LLM 诊断引擎层
 │   └── manager/
 │       └── ResearchManager.java     研究员（证据综合→决策建议）
 
-free-agent-backtest/          ───── 回测层
-├── src/main/java/com/jujin/agent/backtest/
+free-harness-backtest/          ───── 回测层
+├── src/main/java/com/jujin/harness/backtest/
 │   ├── BacktestEngine.java          回测引擎
 │   ├── BacktestConfig.java          回测配置
 │   ├── BacktestResult.java          回测结果
@@ -249,8 +249,8 @@ free-agent-backtest/          ───── 回测层
 │       ├── ExitReason.java          离场原因
 │       └── AdjustType.java          调仓类型
 
-free-agent-app/               ───── 聚合层（含 HTTP、聊天、配置、调度）
-├── src/main/java/com/jujin/agent/
+free-harness-app/               ───── 聚合层（含 HTTP、聊天、配置、调度）
+├── src/main/java/com/jujin/harness/
 │   ├── app/                         应用入口+基础设施
 │   │   ├── AgentApp.java            @main 入口
 │   │   ├── AgentConfigLoader.java   配置加载器（唯一提供者）
@@ -306,15 +306,15 @@ free-agent-app/               ───── 聚合层（含 HTTP、聊天、�
 │   └── graphs/
 │       └── stock-diagnosis.json     DAG 定义（30节点，三种模式）
 
-free-agent-cli/               ───── picocli 命令行界面
-└── src/main/java/com/jujin/agent/cli/
+free-harness-cli/               ───── picocli 命令行界面
+└── src/main/java/com/jujin/harness/cli/
     └── Fa.java                      CLI 入口（30+子命令，通过 HTTP 调用后端）
 ```
 
 ## 三、前端（Vue 3 + TS）
 
 ```
-free-agent-frontend/
+free-harness-frontend/
 ├── src/
 │   ├── App.vue                      壳组件（NConfigProvider + AppHeader + router-view）
 │   ├── main.ts                      入口
@@ -341,10 +341,10 @@ free-agent-frontend/
 │       └── BacktestNavChart.vue     回测导航图
 ```
 
-## 四、运行数据目录（`~/.free-agent/`）
+## 四、运行数据目录（`~/.free-harness/`）
 
 ```
-~/.free-agent/
+~/.free-harness/
 ├── config.json                  配置文件（待建，应用级覆盖）
 │
 ├── store/                       永久层 ── 唯一需要备份的目录
@@ -376,7 +376,7 @@ free-agent-frontend/
 │   └── recommendations/         推荐输出（today.json + daily.jsonl）
 │
 ├── runtime/                     瞬态层 ── 进程级，不备份不恢复
-│   ├── agent.pid                守护进程 PID
+│   ├── harness.pid                守护进程 PID
 │   ├── scheduler.json           调度器状态
 │   ├── checkpoint/              诊断检查点（24h TTL）
 │   └── backfill/                回填进度（完成后即静止）

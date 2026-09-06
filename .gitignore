@@ -8,10 +8,10 @@ target/
 .DS_Store
 
 # frontend build artifacts
-free-agent-frontend/dist/
-free-agent-frontend/node_modules/
-free-agent-frontend/.vite/
-free-agent-cli/dependency-reduced-pom.xml
+free-harness-frontend/dist/
+free-harness-frontend/node_modules/
+free-harness-frontend/.vite/
+free-harness-cli/dependency-reduced-pom.xml
 .reasonix/
 reasonix.toml
 

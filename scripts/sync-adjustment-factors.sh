@@ -13,7 +13,7 @@ set -euo pipefail
 
 DUCKDB="${1:-/tmp/duckdb}"
 API="${2:-http://127.0.0.1:8080}"
-CONFIG="${HOME}/.free-agent/config.json"
+CONFIG="${HOME}/.free-harness/config.json"
 WORK=/tmp/adjfactors
 
 # 1) API key（不回显）

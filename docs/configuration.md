@@ -1,4 +1,4 @@
-# free-agent 配置说明
+# free-harness 配置说明
 
 > 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`config-default.json`、CLI 与框架 HttpModule)。
 > 配置架构见文末「配置提供机制」。
@@ -11,7 +11,7 @@
 
 ```bash
 export DEEPSEEK_API_KEY=sk-xxxx      # 或 LLM_API_KEY，二选一
-mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
+mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp
 ```
 
 启动 banner 打印 `LLM: enabled` 即表示 key 已被识别。其余配置项均有默认值,按需覆盖。
@@ -59,7 +59,7 @@ mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 ### 4.1 数据层 HTTP 传输(统一门面,可选)
 
-数据抓取客户端共享单例 `AgentHttpClient`(`com.jujin.agent.data.http`),连接超时与重试统一配置:
+数据抓取客户端共享单例 `AgentHttpClient`(`com.jujin.harness.data.http`),连接超时与重试统一配置:
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
@@ -71,7 +71,7 @@ mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 
 ### 5. 日志
 
-**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `free-agent-app/src/main/resources/logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
+**机制**:SLF4J → **JUL(java.util.logging)**(非 Logback)。基础配置在 `free-harness-app/src/main/resources/logging.properties`,由框架 `JULEnhancer` 在启动早期加载(装 `JULConsoleFormatter`,并按需加文件 Handler)。SLF4J→JUL 级别映射:`TRACE→FINEST`、`DEBUG→FINE`、`INFO→INFO`、`WARN→WARNING`、`ERROR→SEVERE`。
 
 **默认级别**(`logging.properties`,按包):
 
@@ -79,11 +79,11 @@ mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp
 |---|---|
 | 根 `.level` | `INFO` |
 | `com.jujin.freeway`(框架) | `WARNING` |
-| `com.jujin.agent`(含 data/analysis/backtest…) | `INFO` |
+| `com.jujin.harness`(含 data/analysis/backtest…) | `INFO` |
 
 **改级别**:JUL 不认 `-Dlog.level`。两种方式——① 改 `logging.properties`;② `-Djava.util.logging.config.file=<自定义.properties>` 完全接管。用 JUL 级别名(`FINE`=DEBUG)。例:看回测里被拒委托(涨停/跌停/T+1,`LOG.debug`)需把 backtest 调到 FINE:
 ```properties
-com.jujin.agent.backtest.level = FINE
+com.jujin.harness.backtest.level = FINE
 ```
 
 **文件日志与轮转**(系统属性):
@@ -97,7 +97,7 @@ com.jujin.agent.backtest.level = FINE
 
 **格式**:`-Dfreeway.log.format=simple`(或 env `FREEWAY_LOG_FORMAT=simple`)→ 用 JUL 默认 SimpleFormatter 取代 Freeway 自带格式;其它值忽略并告警。
 
-### 6. CLI(仅 `free-agent-cli`)
+### 6. CLI(仅 `free-harness-cli`)
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
@@ -112,7 +112,7 @@ com.jujin.agent.backtest.level = FINE
 提供渠道(优先级 **低 → 高**):
 
 ```
-~/.free-agent/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
+~/.free-harness/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
 ```
 
 此外:
@@ -134,7 +134,7 @@ export DIAGNOSIS_DEBATE_ROUNDS=3
 export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx
 ```
 
-### `~/.free-agent/config.json` 示例
+### `~/.free-harness/config.json` 示例
 
 ```json
 {
@@ -163,7 +163,7 @@ export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x
 
 ## 配置提供机制(架构)
 
-free-agent 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
+free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
 
 - `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,产出**完整的** `AppConfig`:
   合并 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名)+ 框架级联(application.* → profiles → `FREEWAY_*` env → CLI)
