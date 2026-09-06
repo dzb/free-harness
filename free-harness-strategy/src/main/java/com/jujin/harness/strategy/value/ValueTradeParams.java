@@ -31,13 +31,13 @@ public record ValueTradeParams(
     double  ladderRatioStep,    // 每增一档补仓量递增比例
     double  ladderScoreMin,     // 补仓前提门: valueScore 最低分
     double  ladderFundMin,      // 补仓前提门: fundamentalScore 最低分
-    int     ladderObserveDays,  // 底仓观察期(交易日): 观察期后才可补仓
-    int     ladderMinGapDays,   // 两档补仓最小间隔(交易日)
+    int     ladderObserveTradingDays,  // 底仓观察期(交易日): 观察期后才可补仓
+    int     ladderMinGapTradingDays,   // 两档补仓最小间隔(交易日)
     // —— aigu 双确认右侧加仓 ——
     double  rightStageFloor,    // 右侧加仓前提: roadmapStage ≥ 此值 (60=洗盘/主升)
     double  rightAddRatio,      // 右侧加仓量 = 单票上限 × 该比例
     // —— 2周重评调仓 ——
-    int     reviewDays,         // 重评周期(交易日, 10=两周)
+    int     reviewTradingDays,  // 重评周期(交易日, 20≈1个月)
     double  reviewDropScore,    // 重评: valueScore 低于此值 → 卖出
     int     reviewRankCut,      // 重评: 排名跌出前 N → 卖出
     int     reviewMaxSells,     // 单次重评最多卖出数

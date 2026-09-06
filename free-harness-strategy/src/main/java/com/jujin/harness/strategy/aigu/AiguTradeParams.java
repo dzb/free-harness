@@ -16,7 +16,7 @@ public record AiguTradeParams(
     double  stopLoss,           // 硬止损(严格设立)
     double  trailing,           // 盈利后峰值回撤减半阈值
     double  trailingExit,       // 峰值回撤清仓阈值
-    int     maxHolding,         // 时间止损(交易日) — 形态未如期展开则退出
+    int     maxHoldingCalendarDays, // 时间止损(自然日) — 形态未如期展开则退出
     int     scanTopN            // 每日最多扫描的候选数(评分序前N)
 ) {
     public static AiguTradeParams defaults() {

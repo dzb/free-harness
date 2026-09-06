@@ -222,7 +222,8 @@ public final class RecommendationService {
                 ndv(obj.getDouble("momentumScore")),
                 ndv(obj.getDouble("garpScore")),
                 ndv(obj.getDouble("valuationScore")),
-                obj.getDouble("roadmapStage") != null ? obj.getDouble("roadmapStage") : 10);
+                obj.getDouble("roadmapStage") != null ? obj.getDouble("roadmapStage") : 10,
+                obj.getDouble("aiguScore") != null ? ndv(obj.getDouble("aiguScore")) : 50);
         } catch (Exception e) {
             return null;
         }

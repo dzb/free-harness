@@ -39,7 +39,7 @@ class ValueV2Test {
     private static StockScore score(String code, double value, double fund,
                                     double val, double roadmap) {
         return new StockScore(code, "测试股", "测试",
-            50, fund, 50, 50, value, 50, 50, val, roadmap);
+            50, fund, 50, 50, value, 50, 50, val, roadmap, 50);
     }
 
     private static List<Order> ladderOrders(List<Order> orders) {

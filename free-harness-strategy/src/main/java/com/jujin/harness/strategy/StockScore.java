@@ -20,7 +20,8 @@ public record StockScore(
         double momentumScore,
         double garpScore,
         double valuationScore,
-        double roadmapStage   // 路线图阶段 0-80
+        double roadmapStage,  // 路线图阶段 0-80
+        double aiguScore
 ) {
     /** 按策略名获取对应的综合分。 */
     public double compositeFor(String strategy) {
@@ -28,6 +29,7 @@ public record StockScore(
         return switch (strategy.toLowerCase()) {
             case "momentum" -> momentumScore;
             case "garp"     -> garpScore;
+            case "aigu"     -> aiguScore;
             default         -> valueScore;
         };
     }
@@ -46,6 +48,7 @@ public record StockScore(
         m.put("garpScore", garpScore);
         m.put("valuationScore", valuationScore);
         m.put("roadmapStage", roadmapStage);
+        m.put("aiguScore", aiguScore);
         return m;
     }
 
@@ -65,10 +68,11 @@ public record StockScore(
         double vs = StrategyDef.VALUE.score(factors);
         double ms = StrategyDef.MOMENTUM.score(factors);
         double gs = StrategyDef.GARP.score(factors);
+        double as = StrategyDef.AIGU.score(factors);
         double valScore = cheapness(factors);
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
         return new StockScore(code, name,
-            industry != null ? industry : "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap);
+            industry != null ? industry : "", tech, fund, sent, flow, vs, ms, gs, valScore, roadmap, as);
     }
 
     private static double mean(StockFactors f, Factor... fs) {

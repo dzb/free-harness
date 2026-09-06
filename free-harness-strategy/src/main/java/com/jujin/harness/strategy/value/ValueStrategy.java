@@ -21,14 +21,14 @@ import java.util.*;
  * 价值型策略 V2 — 逆向 + 价值 + 月K大趋势状态机：等价值回归，底部区域左/右侧建仓，可空仓。
  *
  * <p><b>逆向</b>：不入场即不追高，入场估值门槛 55 分（便宜才买），
- * 首仓 = 单票上限 × 首仓比例（默认 20%×50% = 一成净值）。
+ * 首仓 = 单票上限 × 首仓比例 × 状态机乘数（默认 20%×100%，FULL 20% / WAIT 16% / PROBE 20%）。
  *
  * <p><b>月K大趋势状态机</b>（{@link MarketSnapshot#benchmarkMonthlyPhase}）：
  * <ul>
- *   <li>{@code WAIT} 空仓态（月K在5月均线下且均线下行）→ 只观察等拐头，目标持仓 ≤ {@code waitMaxHold}，
- *       首仓压缩到 {@code waitEntrySize}×（默认 6% 净值试探）</li>
- *   <li>{@code PROBE} 试探态（均线走平/拐头）→ 底部区域试探建仓，目标持仓 ≤ {@code probeMaxHold}，
- *       首仓 {@code probeEntrySize}×（默认 8%）</li>
+ *   <li>{@code WAIT} 空仓态（月K在5月均线下且均线下行）→ 只观察等拐头，目标持仓 ≤ {@code waitMaxHold}（2 只），
+ *       首仓 {@code waitEntrySize}×（0.8×，约 16% 净值试探）</li>
+ *   <li>{@code PROBE} 试探态（均线走平/拐头）→ 底部区域试探建仓，目标持仓 ≤ {@code probeMaxHold}（3 只），
+ *       首仓 {@code probeEntrySize}×（1.0×，约 20%）</li>
  *   <li>{@code FULL} 确认态（站上5月均线且均线上行）→ 正常建仓/补仓</li>
  * </ul>
  *
@@ -42,7 +42,7 @@ import java.util.*;
  *       且价值分 ≥65 — 双确认, 加仓量 = 单票上限 × {@code rightAddRatio}(2% 净值)</li>
  * </ol>
  *
- * <p><b>重评调仓</b>：每 {@code reviewDays} 个交易日重评持仓, 评分滑落需连续两次确认
+ * <p><b>重评调仓</b>：每 {@code reviewTradingDays} 个交易日重评持仓, 评分滑落需连续两次确认
  * （valueScore &lt; {@code reviewDropScore} 或 排名跌出前 {@code reviewRankCut}）
  * 才卖出让位, 单次最多 {@code reviewMaxSells} 只 — 降低评分噪音造成的换股。
  *
@@ -73,8 +73,8 @@ public final class ValueStrategy implements TradingStrategy {
     private final Map<String, Integer> daysSinceLadder = new HashMap<>();
     /** 阶梯补仓已补到的档位（码 → 档号 1..ladderSteps）。 */
     private final Map<String, Integer> ladderStepTaken = new HashMap<>();
-    /** 距上次2周重评的交易日计数。 */
-    private int daysSinceReview = 0;
+    /** 距上次重评的交易日计数（evaluate 按交易日调用）。 */
+    private int tradingDaysSinceReview = 0;
     /** 重评弱势确认次数 — 单次评分/排名波动不立即换股。 */
     private final Map<String, Integer> reviewWeakCounts = new HashMap<>();
     private static final int REVIEW_CONFIRMATIONS = 2;
@@ -111,8 +111,8 @@ public final class ValueStrategy implements TradingStrategy {
      * 实测 55-59 区间减半后多数V型反弹(招商轮船/国泰海通), 与错杀线50对齐仅留窄缓冲。 */
     private static final double WASHOUT_SCORE = 52.0;
 
-    /** 价值陷阱确认期(交易日): 亏损>25% 且持有超过此天数 → 认输换仓。 */
-    private static final int VALUE_TRAP_DAYS = 120;
+    /** 价值陷阱确认期(自然日): 亏损>25% 且持有超过此天数 → 认输换仓。 */
+    private static final int VALUE_TRAP_CALENDAR_DAYS = 120;
 
 
     public ValueStrategy(ValueParams params, SectorRSService sectorRSService) {
@@ -190,9 +190,9 @@ public final class ValueStrategy implements TradingStrategy {
                 daysSinceLadder.merge(pos.code(), 1, Integer::sum);
             }
             // 2周重评日判定
-            daysSinceReview++;
-            boolean reviewDay = daysSinceReview >= tp.reviewDays();
-            if (reviewDay) daysSinceReview = 0;
+            tradingDaysSinceReview++;
+            boolean reviewDay = tradingDaysSinceReview >= tp.reviewTradingDays();
+            if (reviewDay) tradingDaysSinceReview = 0;
             int reviewSells = 0;
 
             // 出场：ExitRule 列表 + 价值特有逻辑
@@ -314,7 +314,7 @@ public final class ValueStrategy implements TradingStrategy {
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                         String.format("基本面崩溃 %.0f", fs)));
                 } else if (pos.returnPct() < -0.25
-                        && (pos.holdingDays(date) > VALUE_TRAP_DAYS || fs < 30)) {
+                        && (pos.holdingDays(date) > VALUE_TRAP_CALENDAR_DAYS || fs < 30)) {
                     // 价值陷阱双确认: 亏损>25% 且 (持有超120交易日 或 基本面分<30) — 150天过慢(北京人力式阴跌5个月)
                     orders.add(new Order.Exit(pos.code(), ExitReason.SIGNAL_REVERSAL,
                         String.format("价值陷阱 亏损%.0f%% %d天 基本%.0f",
@@ -325,9 +325,9 @@ public final class ValueStrategy implements TradingStrategy {
             var exited = exitedCodes(orders);
 
             // 建仓过程 V2 — 底仓试探 → 阶梯补仓(左侧) → aigu确认加仓(右侧):
-            // 左侧阶梯: 观察期后每再跌 ladderDrop(10%) 补一档, 最多 ladderSteps(3) 档,
-            //   补仓量逐档递增 ladderRatio + ladderRatioStep×(档-1) (3%/4%/5% 净值),
-            //   档间至少间隔 ladderMinGapDays(3) 交易日; 前提门: valueScore ≥ ladderScoreMin 且 fundamentalScore ≥ ladderFundMin
+            // 左侧阶梯: 观察期（15 交易日）后每再跌 15% 补一档, 最多 2 档,
+            //   补仓量 = 单票上限 × (15% + 5%×(档-1))（约 3%/4% 净值）,
+            //   档间至少间隔 5 交易日; 前提门: valueScore ≥ 55 且 fundamentalScore ≥ 55
             // 右侧 aigu: 持仓期最低价反弹 ≥10% 且 roadmapStage ≥ 60(洗盘/主升=吸筹转强) 且价值分 ≥65,
             //   加仓量 = 单票上限 × rightAddRatio (2% 净值) — 双确认, 只加一次
             if (tp.ladderSteps() > 0) {
@@ -346,8 +346,8 @@ public final class ValueStrategy implements TradingStrategy {
                         int nextStep = ladderStepTaken.getOrDefault(pos.code(), 0) + 1;
                         int targetStep = (int) Math.min(tp.ladderSteps(), Math.floor(-dd / tp.ladderDrop()));
                         if (nextStep <= targetStep
-                                && heldTradingDays.getOrDefault(pos.code(), 0) >= tp.ladderObserveDays()
-                                && daysSinceLadder.getOrDefault(pos.code(), 0) >= tp.ladderMinGapDays()) {
+                                && heldTradingDays.getOrDefault(pos.code(), 0) >= tp.ladderObserveTradingDays()
+                                && daysSinceLadder.getOrDefault(pos.code(), 0) >= tp.ladderMinGapTradingDays()) {
                             var score = findScore(pos.code(), todayRanked);
                             if (score.isPresent()
                                     && score.get().valueScore() >= tp.ladderScoreMin()
@@ -385,9 +385,9 @@ public final class ValueStrategy implements TradingStrategy {
             }
 
             // 入场 — 月K大趋势状态机闸门:
-            // WAIT空仓态 → 目标持仓数上限 waitMaxHold, 首仓压缩为 waitEntrySize× (默认 6% 净值试探)
-            // PROBE试探态 → 上限 probeMaxHold, 首仓 probeEntrySize× (默认 8%)
-            // FULL确认态 → 不限制 (normal建仓, 首仓10%)
+            // WAIT空仓态 → 目标持仓上限 2 只, 首仓 0.8×（约 16% 净值试探）
+            // PROBE试探态 → 上限 3 只, 首仓 1.0×（约 20%）
+            // FULL确认态 → 不限制 (首仓约 20% 净值)
             int maxHold = Math.min(tp.holdCount(), targetCount);
             int monthlyPhase = snapshot.benchmarkMonthlyPhase();
             double entrySizeFactor = 1.0;
@@ -426,7 +426,7 @@ public final class ValueStrategy implements TradingStrategy {
                             sectorRSService.getStockRSAccel(s.code(), date))
                         : String.format("价值%.0f 择时%.0f", s.valueScore(), snapshot.timingScore());
                     // 价值策略按目标仓位建仓: 首仓 = 单票上限 × 首仓比例 × 状态机乘数
-                    // (默认 20%×50%=10%净值; WAIT 6% / PROBE 8%),
+                    // (默认 20%×100%=20%净值; WAIT 16% / PROBE 20%),
                     // 之后由"阶梯补仓 + aigu加仓"补足 (PortfolioManager 浮盈加仓已对 VALUE 关闭)
                     double nav = nav(holdings, availableCash);
                     double targetValue = nav * (tp.singleMaxPct() / 100.0)

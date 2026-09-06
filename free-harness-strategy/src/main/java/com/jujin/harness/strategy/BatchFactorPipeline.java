@@ -125,15 +125,23 @@ public final class BatchFactorPipeline {
         // ══ Phase 3: 并行计算因子 ══
         var scored = computeFactorsParallel(filtered, klineBatch, asOf, def, publishLagDays);
 
-        // ══ Phase 4: 排序 ══
-        scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
+        // ══ Phase 4: 行业标准化(价值) + 排序 ══
+        // 与顺序管线同一口径（IndustryScoreNormalizer），否则价值回测排名失真。
+        // 归一化开关在 TradingStrategy 上，管线侧按当前事实映射（仅 VALUE 开启）：
+        // 新增开启的策略需同步此处。
+        List<Map.Entry<StockScore, Double>> ranked = scored;
+        if (def == StrategyDef.VALUE) {
+            ranked = IndustryScoreNormalizer.normalize(scored,
+                code -> sectorHeatService.getConceptTags(code));
+        }
+        ranked.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
 
         long duration = (System.nanoTime() - t0) / 1_000_000;
-        LOG.info("BatchFactor: {} stocks scored in {}ms", scored.size(), duration);
+        LOG.info("BatchFactor: {} stocks scored in {}ms", ranked.size(), duration);
         if (eventBus != null) {
-            eventBus.publish(new MetricEvent.DataCollectionComplete(scored.size(), duration));
+            eventBus.publish(new MetricEvent.DataCollectionComplete(ranked.size(), duration));
         }
-        return scored;
+        return ranked;
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -10,7 +10,6 @@ import com.jujin.harness.data.indicator.VolumePriceClassifier;
 import com.jujin.harness.data.KLineBar;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.service.FundamentalsRefreshService;
-import com.jujin.harness.data.service.SectorRSService;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
@@ -52,7 +51,6 @@ public final class FactorEngine {
     private final FundFlowCache fundFlowCache;
     private final NewsCache newsCache;
     private final SectorHeatService sectorHeatService;
-    private final SectorRSService sectorRSService;
     private final FundamentalsRefreshService fundamentalsRefreshService;
 
     /** 逆击检测器 — 无状态纯算法，实例字段复用。 */
@@ -64,16 +62,14 @@ public final class FactorEngine {
     public FactorEngine(KlineStore klineStore,
                         FinDataStore finDataStore,
                         FundFlowCache fundFlowCache,
-                        NewsCache newsCache,
-                        SectorHeatService sectorHeatService,
-                        SectorRSService sectorRSService,
-                        FundamentalsRefreshService fundamentalsRefreshService) {
+                         NewsCache newsCache,
+                         SectorHeatService sectorHeatService,
+                         FundamentalsRefreshService fundamentalsRefreshService) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
         this.newsCache = newsCache;
         this.sectorHeatService = sectorHeatService;
-        this.sectorRSService = sectorRSService;
         this.fundamentalsRefreshService = fundamentalsRefreshService;
     }
 
@@ -167,28 +163,19 @@ public final class FactorEngine {
         // 板块热度
         var sectorHeat = sectorHeatService.getStockSectorHeatValue(stock.code(), asOf);
         if (sectorHeat.isPresent()) {
-            // 以 50 为中性，保留板块下跌的负向信息，避免下跌板块退化为缺失值。
-            f.put(Factor.SECTOR_HEAT,
-                ScoreUtils.clamp(50 + sectorHeat.getAsDouble() * 100));
+        // 以 50 为中性，保留板块下跌的负向信息，避免下跌板块退化为缺失值。
+        // 板块日涨跌通常 ±3% 以内：×500 映射到 35–65，±10% 打满 0/100。
+        // 旧 ×100 标尺下 ±5% 只给 45–55，加权后贡献约 ±0.2 分，实为安慰剂。
+        f.put(Factor.SECTOR_HEAT,
+            ScoreUtils.clamp(50 + sectorHeat.getAsDouble() * 500));
         }
 
-        // 板块 RS 加速度 (60→10 天): 价值逆向择时信号。静默失败，务必不阻塞选股管线。
-        try {
-            double rsAccel = sectorRSService.getStockRSAccel(stock.code(), asOf);
-            if (rsAccel != Factor.NEUTRAL) {
-                f.put(Factor.SECTOR_RS_ACCEL, rsAccel);
-            }
-        } catch (Exception ignored) {
-        }
+        // 注: SECTOR_RS_ACCEL 因子已移除（无策略加权引用；价值侧展示经 SectorRSService 直接读取）。
+        // MOMENTUM_CONFIRMED（动量×量能交互项）已移除（信息已被 MOMENTUM/VOLUME 各自权重覆盖）。
 
         // 交互因子: TRUE_PROFIT = min(CASH_QUALITY, ROE)
         if (f.containsKey(Factor.CASH_QUALITY) && f.containsKey(Factor.ROE)) {
             f.put(Factor.TRUE_PROFIT, Math.min(f.get(Factor.CASH_QUALITY), f.get(Factor.ROE)));
-        }
-        // 动量增强: 量价确认 + 加速度 + 板块领导力
-        if (f.containsKey(Factor.MOMENTUM) && f.containsKey(Factor.VOLUME)) {
-            double confirmed = f.get(Factor.MOMENTUM) * (1 + (f.get(Factor.VOLUME) - 50) / 100);
-            f.put(Factor.MOMENTUM_CONFIRMED, ScoreUtils.clamp(confirmed));
         }
         // 板块领导力: 个股20日涨跌幅 − 所属板块涨跌幅 = 超额收益
         if (bars != null && bars.size() >= 20 && sectorHeat.isPresent()) {
@@ -648,11 +635,14 @@ public final class FactorEngine {
      * 路线图阶段: 分类股票在庄运作五阶段中的位置。
      * <p>返回阶段分数: 0=出货/混沌, 20=吸筹, 40=试盘, 60=洗盘回踩, 80=主升浪。
      *
+     * <p>顺序即优先级: 出货(极高位+巨量)先于主升判定 — 主升条件是出货条件的子集,
+     * 放后则出货分支永不可达。
+     *
      * <p>艾古缩量底预检查修正:
      * 低位缩量(吸筹)之前必须经过充分放量下跌(恐慌释放),
      * 否则缩量可能是下跌中继而非筑底。
      */
-    private static double roadmapStage(List<? extends KLineBar> bars, double pricePos52w) {
+    static double roadmapStage(List<? extends KLineBar> bars, double pricePos52w) {
         int n = bars.size();
         double close = bars.get(n - 1).close().doubleValue();
         double close60d = bars.get(Math.max(0, n - 60)).close().doubleValue();
@@ -696,7 +686,10 @@ public final class FactorEngine {
             }
         }
 
-        // 分类
+        // 分类(顺序即优先级: 出货在前, 主升条件是其子集, 放后则出货永不可达)
+        if (position > 0.90 && volRatio > 1.5) {
+            return 0;   // 出货: 极高位+巨量
+        }
         if (position > 0.85 && volRatio > 1.2 && trend60d > 0.1) {
             return 80;  // 主升浪: 高位+放量+上涨
         }
@@ -713,9 +706,6 @@ public final class FactorEngine {
             } else {
                 return 10;  // 可能是下跌中继: 缩量前无充分放量下跌
             }
-        }
-        if (position > 0.90 && volRatio > 1.5) {
-            return 0;   // 出货: 极高位+巨量
         }
         return 10;  // 混沌/过渡
     }

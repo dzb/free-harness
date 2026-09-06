@@ -22,9 +22,9 @@ import org.slf4j.LoggerFactory;
  *   客观因子层 (FactorEngine, 共享)  →  策略读取层 (StrategyDef, 带符号因子权重)
  *   PE/PB/ROE/成长/稳定性/动量/52周/量能/量价背离/情绪/资金流/板块/股息率
  *        │
- *        ├─ 价值 : PE/PB/动量/52周读负号(逆向+便宜), ROE/稳定/健康读正号
- *        ├─ GARP : 成长+合理估值+质量, 动量轻度正
- *        └─ 动量 : 价格/量能/盈利动量/情绪/资金流全正, 估值权重0
+ *        ├─ 价值 : 低估值负权(PE-0.10/PB-0.06/PS-0.04)+ROE/稳定/健康正权, 动量轻度正
+ *        ├─ GARP : 成长(EPS+0.20/营收+0.10)+质量+估值小负, 动量轻度正
+ *        └─ 动量 : 价格/量能/量价背离/情绪/资金流正权, 估值小幅负权, 反转系0
  * </pre>
  */
 public final class BatchScoreEngine {
@@ -143,16 +143,22 @@ public final class BatchScoreEngine {
         double flowScore       = factors.get(Factor.FLOW);
 
         double valuationScore = cheapness(factors);
+        double aiguScore = StrategyDef.AIGU.score(factors);
+        // 路线图用真实值（缺失才回退混沌 10）—— 右侧加仓/出货门依赖它，写死会静默关闭这些门
+        double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
 
         return new StockScore(
             stock.code(), stock.name(), industry,
             round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
-            round(valueScore), round(momentumScore), round(garpScore), round(valuationScore), 10);
+            round(valueScore), round(momentumScore), round(garpScore), round(valuationScore),
+            round(roadmap), round(aiguScore));
     }
 
     private static boolean qualityGateOk(StrategyDef def, List<String> fundLines) {
         // VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池)
-        if (def == StrategyDef.MOMENTUM) return GateService.momentumQualityPass(fundLines);
+        // AIGU 与 MOMENTUM 同用宽松动量门禁 — 与 BatchFactorPipeline～ValueStrategy 口径一致
+        if (def == StrategyDef.MOMENTUM || def == StrategyDef.AIGU)
+            return GateService.momentumQualityPass(fundLines);
         return GateService.valueQualityPass(fundLines);
     }
 

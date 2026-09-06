@@ -57,15 +57,11 @@ public enum Factor {
     SECTOR_EARNINGS, // 行业盈利增速: 个股revenueYoy作代理 强度: 越高行业越景俏
 
     // ── 动量增强 (momentum +) ──
-    MOMENTUM_CONFIRMED,// 量价确认动量: MOMENTUM × (1 + (VOLUME-50)/100) 强度: 越高趋势越可靠
     MOMENTUM_LEADERSHIP,// 板块领导: 个股相对所属板块的20日超额收益
 
     // ── 艾古逆击信号 (momentum ++, garp +) ──
     COUNTER_STRIKE,    // 逆击信号: 阻击型/突击型逆击检测 强度: 越高逆击越明确
-    SUPPLY_EXHAUST,    // 供应消耗: 缩量通过HVN(空头已消耗) 强度: 越高消耗越彻底
-
-    // ── 板块 RS 加速度 (value +, 逆向择时) ──
-    SECTOR_RS_ACCEL;   // 板块RS加速度(二阶导): 60→10天RS斜率变化, 越高=板块从冷转暖
+    SUPPLY_EXHAUST;    // 供应消耗: 缩量通过HVN(空头已消耗) 强度: 越高消耗越彻底
 
     /** 因子强度缺省值(无数据时视为中性)。 */
     public static final double NEUTRAL = 50.0;

@@ -151,8 +151,8 @@ public final class AnalysisBatchHandlers {
                 // 动量专属探索参数仍可由 query 覆盖 (类型收窄到实现类)
                 if (tradingStrategy instanceof MomentumStrategy ms) {
                     ms.withTrailingStop(intParam(ctx, "trailingStop", 1) != 0)
-                        .withReentryConfirm(intParam(ctx, "reentryConfirmDays", 0))
-                        .withBearExitConfirm(intParam(ctx, "bearExitConfirmDays", 3));
+                        .withReentryConfirmTradingDays(intParam(ctx, "reentryConfirmDays", 0))
+                        .withBearExitConfirmTradingDays(intParam(ctx, "bearExitConfirmDays", 3));
                 }
 
                 int warmupDays = intParam(ctx, "warmupDays", 0);

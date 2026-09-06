@@ -36,7 +36,7 @@ public final class GarpStrategy implements TradingStrategy {
         this.tp = params.trade();
         this.timing = params.timing();
         this.exitRules = List.of(
-            new ExitRule.TimeStop(tp.maxHolding()),
+            new ExitRule.TimeStop(tp.maxHoldingCalendarDays()),
             new ExitRule.SignalReversal(tp.scoreFloor(), StockScore::garpScore));
     }
 
@@ -94,7 +94,7 @@ public final class GarpStrategy implements TradingStrategy {
 
             // 月度换股审视：评分差 > replaceDelta 则替换
             int tradeDays = countTradingDays(pos.entryDate(), date);
-            if (tradeDays >= tp.minHolding() && tradeDays % tp.reviewInterval() == 0) {
+            if (tradeDays >= tp.minHoldingTradingDays() && tradeDays % tp.reviewIntervalTradingDays() == 0) {
                 var better = findReplacement(pos, todayRanked, heldCodes);
                 var b = better.orElse(null);
                 if (b != null) {
