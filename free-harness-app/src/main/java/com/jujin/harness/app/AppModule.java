@@ -43,15 +43,11 @@ public final class AppModule implements ModuleEx {
         binder.bind(com.jujin.harness.profile.StyleBasedStockPicker.class)
             .to(com.jujin.harness.profile.StyleBasedStockPicker.class);
 
-        // ── Chat Agent v2 (conditional on LLM availability) ────
-        boolean llmReady = ConfigBootstrap.resolveApiKey() != null;
-
-        if (llmReady) {
-            binder.bind(com.jujin.harness.chat.IntentClassifier.class).to(com.jujin.harness.chat.IntentClassifier.class);
-            binder.bind(com.jujin.harness.chat.ChatMemory.class).to(com.jujin.harness.chat.ChatMemory.class);
-            binder.bind(com.jujin.harness.chat.ChatAgent.class)
-                .to(com.jujin.harness.chat.ChatAgent.class);
-        }
+        // ── Chat Agent v2 (LLM absence is answered 503 per-request via LlmReadiness) ────
+        binder.bind(com.jujin.harness.chat.IntentClassifier.class).to(com.jujin.harness.chat.IntentClassifier.class);
+        binder.bind(com.jujin.harness.chat.ChatMemory.class).to(com.jujin.harness.chat.ChatMemory.class);
+        binder.bind(com.jujin.harness.chat.ChatAgent.class)
+            .to(com.jujin.harness.chat.ChatAgent.class);
 
         var routes = binder.contribute(Route.class);
         routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
@@ -62,18 +58,10 @@ public final class AppModule implements ModuleEx {
         routes.add(Route.post("/api/profile/guidance/answer", ProfileHandlers.AnswerGuidance.class));
         routes.add(Route.post("/api/profile/guidance/confirm", ProfileHandlers.ConfirmProfile.class));
 
-        // ── Chat endpoints (503 when LLM not configured) ─────────
-        var chatHelp = Map.of("error", "LLM not configured",
-            "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
-        if (llmReady) {
-            routes.add(Route.post("/api/chat", com.jujin.harness.chat.handler.ChatHandlers.SendMessage.class));
-            routes.add(Route.get("/api/chat/history", com.jujin.harness.chat.handler.ChatHandlers.GetHistory.class));
-            routes.add(Route.delete("/api/chat/session", com.jujin.harness.chat.handler.ChatHandlers.ClearSession.class));
-        } else {
-            routes.add(Route.post("/api/chat", ctx -> ctx.sendJson(503, chatHelp)));
-            routes.add(Route.get("/api/chat/history", ctx -> ctx.sendJson(503, chatHelp)));
-            routes.add(Route.delete("/api/chat/session", ctx -> ctx.sendJson(503, chatHelp)));
-        }
+        // ── Chat endpoints (per-request 503 via LlmReadiness when LLM not configured) ─────────
+        routes.add(Route.post("/api/chat", com.jujin.harness.chat.handler.ChatHandlers.SendMessage.class));
+        routes.add(Route.get("/api/chat/history", com.jujin.harness.chat.handler.ChatHandlers.GetHistory.class));
+        routes.add(Route.delete("/api/chat/session", com.jujin.harness.chat.handler.ChatHandlers.ClearSession.class));
 
         // ── Metrics endpoint ─────────────────────────────────────
         routes.add(Route.get("/api/metrics", MetricsHandler.class));
@@ -104,6 +92,9 @@ public final class AppModule implements ModuleEx {
             new RuntimeHook() {
                 @Override
                 public void start(Container c) {
+                    // Eager-init so metric subscriptions exist from startup, not from
+                    // the first /api/metrics visit (EventBus has no replay).
+                    c.get(MetricsCollector.class);
                     c.get(EventBus.class).subscribe(AgentEvent.class, event -> {
                         String sse = event.toSse();
                         for (var emitter : CONNECTED) {
@@ -152,17 +143,27 @@ public final class AppModule implements ModuleEx {
             }
         ).before("data.warmup");
 
-        // ── Unified error handling (freeway 1.3.8: ErrorHandler 替代 ExceptionMapper) ──
+        // ── Unified error handling (freeway 1.5.1: ErrorHandler 替代 ExceptionMapper) ──
         // 响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志
         binder.contribute(ErrorHandler.class)
             .add(ErrorHandlers.defaultHandler())
+            // Bad params (missing path var, invalid enum, …) → 400 with a fixed
+            // body. Details go to the log only — never echo internals (R4).
+            .add((resp, ex) -> {
+                if (ex instanceof IllegalArgumentException) {
+                    LOG.warn("Bad request: {}", ex.toString());
+                    resp.sendJson(400, Map.of("error", "bad request"));
+                    return true;
+                }
+                return false;
+            })
             .add((resp, ex) -> {
                 LOG.error("Unhandled error in HTTP handler", ex);
                 resp.sendJson(500, Map.of("error", "internal error"));
                 return true;
             });
 
-        // ── Health checks (aggregated at /health by HealthFilter) ──
+        // ── Health checks (aggregated at /healthz by HealthFilter) ──
         binder.contribute(HealthCheck.class).add("server", () -> {
             var m = new LinkedHashMap<String, Object>();
             m.put("status", "ok");

@@ -4,6 +4,7 @@ import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.Market;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -72,10 +73,13 @@ public final class AnalysisMemoryHandlers {
     public static final class MemoryReflect implements RouteHandler {
         private final DiagnosisMemory memory;
         private final AnalyseGraph graph;
-        public MemoryReflect(@Inject DiagnosisMemory memory, @Inject AnalyseGraph graph) {
+        private final LlmReadiness llm;
+        public MemoryReflect(@Inject DiagnosisMemory memory, @Inject AnalyseGraph graph, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.memory = memory; this.graph = graph;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String marketStr = queryParam(ctx, "market");
             String investStyle = queryParam(ctx, "investStyle");

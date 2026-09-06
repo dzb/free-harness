@@ -205,14 +205,14 @@ public final class TickFlowClient {
     private static BigDecimal bd(JsonArray arr, int i) {
         if (arr == null || i >= arr.size()) return BigDecimal.ZERO;
         Object v = arr.get(i);
-        if (v instanceof Number) return BigDecimal.valueOf(((Number) v).doubleValue());
+        if (v instanceof Number n) return BigDecimal.valueOf(n.doubleValue());
         return BigDecimal.ZERO;
     }
 
     private static long lng(JsonArray arr, int i) {
         if (arr == null || i >= arr.size()) return 0L;
         Object v = arr.get(i);
-        if (v instanceof Number) return ((Number) v).longValue();
+        if (v instanceof Number n) return n.longValue();
         return 0L;
     }
 

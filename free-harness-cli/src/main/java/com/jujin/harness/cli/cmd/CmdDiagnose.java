@@ -19,8 +19,8 @@ public final class CmdDiagnose extends CliSupport implements Runnable {
         println("股票:   " + attr(json, "tickerName") + " (" + attr(json, "ticker") + ")");
         println("日期:   " + attr(json, "date"));
         String dec = attr(json, "decision"), conf = attr(json, "confidence"), pos = attr(json, "position");
-        String color = dec.contains("SELL") || dec.contains("UNDERWEIGHT") ? RED
-            : dec.contains("BUY") || dec.contains("OVERWEIGHT") ? GREEN : YELLOW;
+        String color = dec.contains("UNDERWEIGHT") ? RED
+            : dec.contains("OVERWEIGHT") ? GREEN : decisionColor(dec);
         println("决策:   " + color + BOLD + dec + RESET + "  置信度 " + conf + "%  仓位 " + pos + "%\n");
         printWrapped(attr(json, "reasoning"), 80, "    ");
     }

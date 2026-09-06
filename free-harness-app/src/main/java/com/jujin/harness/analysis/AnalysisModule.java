@@ -2,6 +2,7 @@ package com.jujin.harness.analysis;
 
 import com.jujin.harness.analysis.handler.*;
 import com.jujin.harness.analyst.AnalyseGraph;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.harness.analyst.analyst.*;
 import com.jujin.harness.analyst.analyst.AnalystFundamentals;
 import com.jujin.harness.analyst.analyst.AnalystHotMoney;
@@ -40,8 +41,6 @@ import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
 import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -51,8 +50,6 @@ public final class AnalysisModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
         b.install(new BuiltinStrategyModule());
-        // Check API key via app config provider (sysprop → env → config.json, with DEEPSEEK fallback)
-        boolean ready = ConfigBootstrap.resolveApiKey() != null;
 
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
@@ -122,31 +119,9 @@ public final class AnalysisModule implements ModuleEx {
                 }
             });
 
-        if (!ready) {
-            var help = Map.of("error", "LLM not configured",
-                "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
-            // LLM-dependent endpoints — return 503 with help message
-            for (var p : List.of(
-                    "/api/chat",
-                    "/api/analysis/health",
-                    "/api/analysis/{code}", "/api/analysis/{code}/stream",
-                    "/api/analysis/{code}/trend", "/api/analysis/{code}/report",
-                    "/api/us/analysis/{ticker}", "/api/us/analysis/{ticker}/stream",
-                    "/api/hk/analysis/{code}", "/api/hk/analysis/{code}/stream",
-                    "/api/compare", "/api/datafeed",
-                    "/api/backtest/{code}", "/api/backtest/batch/{market}",
-                    "/api/backtest/batch/{market}/csv"))
-                routes.add(Route.get(p, ctx -> ctx.sendJson(503, help)));
-            for (var p : List.of(
-                    "/api/analysis/{code}/rerun",
-                    "/api/analysis/batch/{market}",
-                    "/api/memory/{code}/reflect",
-                    "/api/portfolio/execute"))
-                routes.add(Route.post(p, ctx -> ctx.sendJson(503, help)));
-            // DAG needs AnalyseGraph — also return 503
-            routes.add(Route.get("/api/dag", ctx -> ctx.sendJson(503, help)));
-            return;
-        }
+        // LLM-dependent endpoints are always bound — each handler answers 503
+        // per-request via LlmReadiness (full AppConfig cascade, incl. CLI/profile
+        // tiers invisible to bind-time checks). No bind-time gate by design.
 
         // ═══════════════════════════════════════════════════════
         // LLM-dependent IoC bindings
@@ -173,6 +148,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
+        // LLM availability gate (runtime @Value — always bound, handlers answer 503)
+        b.bind(LlmReadiness.class).to(LlmReadiness.class);
         // LLM client bindings (fast / deep / thinking)
         b.bind(LlmClient.class).id("fast").to(LlmClientDefault.FastLlmClient.class).primary();
         b.bind(LlmClient.class).id("deep").to(LlmClientDefault.DeepLlmClient.class);
@@ -225,10 +202,12 @@ public final class AnalysisModule implements ModuleEx {
         // DataFeed info
         r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
 
-        // ── LLM health check (aggregated at /health) ────────
+        // ── LLM health check (aggregated at /healthz) ────────
+        // Evaluated per check, not bind-time: sees sysprop/env/config.json live
+        // (CLI-arg keys are visible to handlers via LlmReadiness, not here).
         b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("llm", () -> {
             var m = new LinkedHashMap<String, Object>();
-            m.put("ready", ready);
+            m.put("ready", ConfigBootstrap.resolveApiKey() != null);
             m.put("markets", "CN,US,HK");
             return m;
         });

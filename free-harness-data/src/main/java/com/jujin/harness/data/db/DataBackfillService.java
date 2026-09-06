@@ -348,7 +348,8 @@ public final class DataBackfillService {
             }
             for (var future : futures) {
                 try { future.get(); }
-                catch (Exception ignored) {}
+                catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                catch (Exception e) { LOG.debug("Backfill worker failed: {}", e.toString()); }
             }
         }
         phase.status = cancelled ? "cancelled" : "done";

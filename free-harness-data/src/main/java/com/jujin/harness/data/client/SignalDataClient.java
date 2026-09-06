@@ -229,7 +229,7 @@ public final class SignalDataClient {
         StringBuilder sb = new StringBuilder("所属概念板块:\n");
         for (var b : blocks) {
             sb.append("  ").append(b.name()).append(" ")
-              .append(String.format("%+.2f%%", b.changePct())).append("\n");
+              .append("%+.2f%%".formatted(b.changePct())).append("\n");
         }
         return sb.toString();
     }
@@ -273,7 +273,7 @@ public final class SignalDataClient {
         if (ranks.isEmpty()) return "";
         StringBuilder sb = new StringBuilder("行业板块涨幅排名 (申万):\n");
         for (var r : ranks)
-            sb.append("  ").append(r.name()).append(" ").append(String.format("%+.2f%%", r.changePct()))
+            sb.append("  ").append(r.name()).append(" ").append("%+.2f%%".formatted(r.changePct()))
               .append(" (").append(r.stockCount()).append("家, 龙头:").append(r.leadingStock()).append(")\n");
         return sb.toString();
     }
@@ -317,7 +317,7 @@ public final class SignalDataClient {
         StringBuilder sb = new StringBuilder("今日强势股 (涨幅榜):\n");
         for (var s : stocks)
             sb.append("  ").append(s.code()).append(" ").append(s.name()).append(" ")
-              .append(String.format("%+.2f%%", s.changePct())).append("\n");
+              .append("%+.2f%%".formatted(s.changePct())).append("\n");
         return sb.toString();
     }
 

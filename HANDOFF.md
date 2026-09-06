@@ -10,8 +10,8 @@
 ## 当前版本
 
 - Agent: `0.1.0`
-- Freeway: `1.3.8`
-- 数据库: H2（通过 `com.jujin.freeway.db.Database`），K线已迁入 H2（`~/.free-harness/store/h2/fundamentals.mv.db`）
+- Freeway: `1.5.1`
+- 数据库: SQLite（`~/.free-harness/store/sqlite/freeway.db`，WAL；H2 旧库在 `store/h2/` 作只读备份）
 
 ## 工程命名
 

@@ -37,10 +37,12 @@ final class AnalysisDiagnosisSupport {
         String pathVar = market == Market.US ? "ticker" : "code";
         String ticker = decode(pathVar(ctx, pathVar));
         DiagnosisResult result;
-        if ("light".equals(mode)) result = graph.diagnoseLight(ticker, market, listener, investStyle);
-        else result = graph.diagnose(ticker, market, listener, investStyle);
-        heartbeat.shutdown();
-        return result;
+        try {
+            if ("light".equals(mode)) return graph.diagnoseLight(ticker, market, listener, investStyle);
+            else return graph.diagnose(ticker, market, listener, investStyle);
+        } finally {
+            heartbeat.shutdown();
+        }
     }
 
     static DiagnosisResult runDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market) {

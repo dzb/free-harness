@@ -2,6 +2,7 @@ package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.data.Market;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -20,8 +21,10 @@ public final class AnalysisCompareHandlers {
 
     public static final class Compare implements RouteHandler {
         private final AnalyseGraph graph;
-        public Compare(@Inject AnalyseGraph graph) { this.graph = graph; }
+        private final LlmReadiness llm;
+        public Compare(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "codes required")); return;

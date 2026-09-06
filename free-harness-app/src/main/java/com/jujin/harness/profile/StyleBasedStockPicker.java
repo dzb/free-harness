@@ -48,13 +48,13 @@ public final class StyleBasedStockPicker {
     public List<StockRecommendation> recommend(InvestorProfile profile, Market market, int topN) {
         if (profile == null) {
             LOG.warn("Null profile provided, returning empty recommendations");
-            return Collections.emptyList();
+            return List.of();
         }
 
         Set<String> watchlist = watchlistStore.load(market);
         if (watchlist.isEmpty()) {
             LOG.warn("Empty watchlist for market {}, returning empty recommendations", market);
-            return Collections.emptyList();
+            return List.of();
         }
 
         LOG.info("Recommending stocks for user {} with style {}, market {}, pool size: {}",

@@ -363,7 +363,7 @@ public record TechnicalSummary(
         var weekly = new ArrayList<KLineBar>() {};
         // Simple weekly aggregation: group by ISO week
         var weekBars = new LinkedHashMap<String, ArrayList<KLineBar>>();
-        var format = java.time.format.DateTimeFormatter.ofPattern("YYYY-'W'ww");
+        var format = java.time.format.DateTimeFormatter.ofPattern("yyyy-'W'ww");
         for (var b : daily) {
             String wk = b.date().format(format);
             weekBars.computeIfAbsent(wk, k -> new ArrayList<>()).add(b);

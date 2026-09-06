@@ -2,6 +2,7 @@ package com.jujin.harness.cli;
 
 import com.jujin.harness.cli.cmd.*;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import picocli.CommandLine.Command;
 import picocli.CommandLine;
 
@@ -32,7 +33,8 @@ public final class Fa implements Runnable {
     @Override public void run() { CommandLine.usage(this, System.out); }
 
     public static void main(String[] args) {
-        try { System.setOut(new PrintStream(System.out, true, "UTF-8")); } catch (Exception e) {}
+        // Charset overload is null-safe and throws no checked exception
+        System.setOut(new PrintStream(System.out, true, StandardCharsets.UTF_8));
         int exitCode = new CommandLine(new Fa()).execute(args);
         System.exit(exitCode);
     }

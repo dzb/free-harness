@@ -85,6 +85,7 @@ public final class FundamentalsRefreshService {
                     LOG.debug("Fundamentals refreshed: {} ({} records)", code, indicators.size());
                 }
             } catch (IOException | InterruptedException e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                 LOG.debug("Fundamentals refresh failed for {}: {}", code, e.getMessage());
             } catch (Exception e) {
                 LOG.warn("Fundamentals refresh error for {}: {}", code, e.getMessage());

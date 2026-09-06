@@ -35,4 +35,4 @@ echo "[4/4] 打包 free-harness.jar..."
 mvn -o -pl free-harness-app package -DskipTests -q
 
 echo "✅ 完成: free-harness-app/target/free-harness.jar（前后端一体，约 $(du -h free-harness-app/target/free-harness.jar | cut -f1)）"
-echo "   运行: java -jar free-harness-app/target/free-harness.jar  →  http://localhost:8080/"
+echo "   运行: java -jar free-harness-app/target/free-harness.jar  →  端口见 ~/.free-harness/runtime/http.port"

@@ -215,7 +215,9 @@ public final class LocalDataStore {
                 futures.add(exec.submit(() -> results.put(topic, query(session, spec))));
             }
             for (var f : futures) {
-                try { f.get(10, TimeUnit.SECONDS); } catch (Exception ignored) {}
+                try { f.get(10, TimeUnit.SECONDS); }
+                catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                catch (Exception e) { LOG.debug("Data topic fetch timed out or failed: {}", e.toString()); }
             }
         }
         var ordered = new LinkedHashMap<DataTopic, List<DataItem>>();

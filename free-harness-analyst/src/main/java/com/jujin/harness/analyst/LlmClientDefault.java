@@ -119,7 +119,14 @@ public class LlmClientDefault implements LlmClient {
     private JsonObject call(String body) throws IOException, InterruptedException {
         var resp = callRaw(body);
         String content = resp.getString("content");
-        if (content == null || content.isBlank()) throw new IOException("LLM returned empty content");
+        if (content == null || content.isBlank()) {
+            // 模型偶发空回包 — bounded single retry (token cost only on flake).
+            // Other IOExceptions (HTTP errors, empty choices) fail fast by design.
+            LOG.debug("LLM empty content, retrying once (model={})", model);
+            resp = callRaw(body);
+            content = resp.getString("content");
+            if (content == null || content.isBlank()) throw new IOException("LLM returned empty content");
+        }
         return parseJsonSafely(content);
     }
 

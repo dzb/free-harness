@@ -21,7 +21,7 @@ public final class CmdHistory extends CliSupport implements Runnable {
         for (String e : entries) {
             String d = extractStr(e, "date"), dec = extractStr(e, "decision");
             String conf = extractStr(e, "confidence"), pos = extractStr(e, "position");
-            String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+            String color = decisionColor(dec);
             println("  " + d + "  " + color + dec + RESET + "  " + conf + "%  " + pos + "%");
         }
     }

@@ -235,9 +235,9 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             double netM     = dbl(latest, "netMargin");
             double roe      = dbl(latest, "roe");
             double eps      = dbl(latest, "eps");
-            sb.append(String.format("利润表: 营收%.0f亿(YoY%+.1f%%) 净利%.0f亿(YoY%+.1f%%)\n",
+            sb.append("利润表: 营收%.0f亿(YoY%+.1f%%) 净利%.0f亿(YoY%+.1f%%)\n".formatted(
                 rev, revYoy, np, npYoy));
-            sb.append(String.format("        毛利率%.1f%% 净利率%.1f%% ROE %.1f%% EPS %.2f\n",
+            sb.append("        毛利率%.1f%% 净利率%.1f%% ROE %.1f%% EPS %.2f\n".formatted(
                 grossM, netM, roe, eps));
 
             // 资产负债表
@@ -246,7 +246,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             double dr = dbl(latest, "debtRatio");
             double cr = dbl(latest, "currentRatio");
             if (ta > 0) {
-                sb.append(String.format("资产负债表: 总资产%.0f亿 净资产%.0f亿 负债率%.1f%% 流动比%.1fx\n",
+                sb.append("资产负债表: 总资产%.0f亿 净资产%.0f亿 负债率%.1f%% 流动比%.1fx\n".formatted(
                     ta, te, dr, cr));
             }
 
@@ -254,7 +254,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             double ocfs = dbl(latest, "opCashFlowPerShare");
             if (ocfs != 0 && eps > 0) {
                 double cashRatio = ocfs / eps * 100;
-                sb.append(String.format("现金流: 每股经营现金流%.2f 现金利润比%.0f%%\n", ocfs, cashRatio));
+                sb.append("现金流: 每股经营现金流%.2f 现金利润比%.0f%%\n".formatted(ocfs, cashRatio));
             }
 
             // 质量信号

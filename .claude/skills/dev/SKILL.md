@@ -17,8 +17,9 @@ description: Start the full free-harness dev environment (backend + frontend) wi
 ### 1. 清理端口(Linux)
 
 ```bash
-# 杀掉占用 8080(后端) 与 3000-3002(Vite) 的进程
-for port in 8080 3000 3001 3002; do fuser -k ${port}/tcp 2>/dev/null; done
+# 后端随机端口（见 runtime/http.port）+ 3000-3002(Vite)
+PORT=$(cat ~/.free-harness/runtime/http.port 2>/dev/null || echo 8080)
+for port in ${PORT} 3000 3001 3002; do fuser -k ${port}/tcp 2>/dev/null; done
 sleep 2
 ```
 
@@ -49,7 +50,7 @@ nohup mvn -pl free-harness-app exec:java \
 # nohup java -jar free-harness-app/target/free-harness.jar > /tmp/fa-backend.log 2>&1 &
 ```
 
-后端监听 `http://localhost:8080`。启动含数据热身(采集/衍生板块),**约 30–40s** 才就绪；看到日志 `Freeway Harness started on http://localhost:8080` 即可。
+后端监听随机端口（`freeway.http.server.port` 默认为 0，可经 cascade 指定固定端口）。启动含数据热身(采集/衍生板块),**约 30–40s** 才就绪；看到日志 `Freeway Harness started on http://localhost:PORT` 即可，实际端口同时写入 `~/.free-harness/runtime/http.port`（CLI/前端/脚本自动发现）。
 banner 里 `LLM: enabled/disabled` 表示是否检测到 LLM key。
 
 ### 5. 启动前端(后台 + 日志)
@@ -59,20 +60,22 @@ cd free-harness-frontend && npm install --no-fund --no-audit \
   && nohup npm run dev > /tmp/fa-frontend.log 2>&1 &
 ```
 
-Vite 输出 `Local: http://localhost:3000/`（端口被占会自动 +1）。前端经 **Vite 代理** `/api → http://localhost:8080`（见 `vite.config`，`stores/market.ts` 用相对 `/api`）。
+Vite 输出 `Local: http://localhost:3000/`（端口被占会自动 +1）。前端经 **Vite 代理** `/api → 后端发现端口`（启动时读 `runtime/http.port`，`stores/market.ts` 用相对 `/api`）。
 
 ### 6. 验证联调
 
 ```bash
-curl -s http://localhost:8080/healthz                       # → {"status":"ok"}
+BASE=http://localhost:$(cat ~/.free-harness/runtime/http.port)
+curl -s $BASE/healthz                       # → {"status":"ok"}
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3000/   # → 200
-curl -s http://localhost:8080/api/analysis/health           # LLM/诊断就绪状态
+curl -s $BASE/api/analysis/health           # LLM/诊断就绪状态
 ```
 
 ### 7. 停止
 
 ```bash
-for port in 8080 3000 3001 3002; do fuser -k ${port}/tcp 2>/dev/null; done
+PORT=$(cat ~/.free-harness/runtime/http.port 2>/dev/null || echo 8080)
+for port in ${PORT} 3000 3001 3002; do fuser -k ${port}/tcp 2>/dev/null; done
 ```
 
 ## 注意事项

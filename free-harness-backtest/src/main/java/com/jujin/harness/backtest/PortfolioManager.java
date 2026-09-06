@@ -322,8 +322,8 @@ public final class PortfolioManager {
             snapshot.date(), snapshot.date().plusDays(1), price);
         holdings.put(e.code(), pos);
         todayOrders.add(e);
-        LOG.info(String.format("  买入 %s(%s) %.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
-            e.code(), e.name(), shares, price, invest, fee, cash, e.reason()));
+        LOG.info("  买入 {}({}) {}股 @{} 投入{} 费{} 剩现金{} [{}]",
+            e.code(), e.name(), Math.round(shares), round2(price), round2(invest), round2(fee), round2(cash), e.reason());
     }
 
     private void applyExit(Exit x, MarketSnapshot snapshot, BacktestConfig config,
@@ -349,8 +349,8 @@ public final class PortfolioManager {
         todayOrders.add(x);
         totalExits++;
         if (realizedRet > 0) winningTrades++;
-        LOG.info(String.format("  卖出 %s(%s) %.0f股 @%.2f 得%.2f 费%.2f 收益%.1f%% 剩现金%.2f [%s]",
-            x.code(), pos.name(), sellShares, price, proceeds, fee, realizedRet * 100, cash, x.detail()));
+        LOG.info("  卖出 {}({}) {}股 @{} 得{} 费{} 收益{}% 剩现金{} [{}]",
+            x.code(), pos.name(), Math.round(sellShares), round2(price), round2(proceeds), round2(fee), round1(realizedRet * 100), round2(cash), x.detail());
     }
 
     private void applyAdjust(Adjust a, MarketSnapshot snapshot, BacktestConfig config,
@@ -386,8 +386,8 @@ public final class PortfolioManager {
             cash -= (invest + fee);
             todayFees += fee;
             todayOrders.add(a);
-            LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s]",
-                pos.code(), pos.name(), newShares, price, additionalInvest, fee, cash, a.reason()));
+            LOG.info("  加仓 {}({}) +{}股 @{} 追加{} 费{} 剩现金{} [{}]",
+                pos.code(), pos.name(), Math.round(newShares), round2(price), round2(additionalInvest), round2(fee), round2(cash), a.reason());
         } else if (a.type() == AdjustType.REDUCE) {
             if (!broker.isSellableAt(pos, price, snapshot)) return;
             double reduceShares = pos.shares() * a.deltaRatio();
@@ -411,8 +411,8 @@ public final class PortfolioManager {
                 holdings.put(pos.code(), updated);
             }
             todayOrders.add(a);
-            LOG.info(String.format("  减仓 %s(%s) -%.0f股 @%.2f 得%.2f 费%.2f 剩现金%.2f [%s]",
-                pos.code(), pos.name(), reduceShares, price, proceeds, fee, cash, a.reason()));
+            LOG.info("  减仓 {}({}) -{}股 @{} 得{} 费{} 剩现金{} [{}]",
+                pos.code(), pos.name(), Math.round(reduceShares), round2(price), round2(proceeds), round2(fee), round2(cash), a.reason());
         } else if (a.type() == AdjustType.BUY_BACK) {
             if (!broker.isBuyableAt(a.code(), price, snapshot)) return;
             buyBack(pos, snapshot, config, fillPrices, a.reason());
@@ -454,8 +454,8 @@ public final class PortfolioManager {
         cash -= (invest + fee);
         todayFees += fee;
         todayOrders.add(new Adjust(pos.code(), AdjustType.BUY_BACK, 0, reason));
-        LOG.info(String.format("  回补 %s(%s) +%.0f股 @%.2f 投入%.2f 费%.2f 剩现金%.2f [%s]",
-            pos.code(), pos.name(), newShares, price, invest, fee, cash, reason));
+        LOG.info("  回补 {}({}) +{}股 @{} 投入{} 费{} 剩现金{} [{}]",
+            pos.code(), pos.name(), Math.round(newShares), round2(price), round2(invest), round2(fee), round2(cash), reason);
     }
 
     /** 金字塔加仓 — 按手数买入并摊薄成本, 保留峰值价格用于移动止盈。 */
@@ -490,11 +490,12 @@ public final class PortfolioManager {
         // 保留原始 reason（越跌越买/盈利加仓），不覆盖策略语义
         todayOrders.add(new Adjust(pos.code(), AdjustType.ADD, 1.0,
             reason != null && !reason.isBlank() ? reason : String.format("盈利加仓 +%d手", lots)));
-        LOG.info(String.format("  加仓 %s(%s) +%.0f股 @%.2f 追加%.2f 费%.2f 剩现金%.2f [%s %d/%d]",
-            pos.code(), pos.name(), newShares, price, invest, fee, cash,
+        LOG.info("  加仓 {}({}) +{}股 @{} 追加{} 费{} 剩现金{} [{} {}/{}]",
+            pos.code(), pos.name(), Math.round(newShares), round2(price), round2(invest), round2(fee), round2(cash),
             reason != null ? reason : "加仓",
-            updated.addCount(), pyramid.addMax()));
+            updated.addCount(), pyramid.addMax());
     }
 
     private static double round2(double v) { return Math.round(v * 100) / 100.0; }
+    private static double round1(double v) { return Math.round(v * 10) / 10.0; }
 }

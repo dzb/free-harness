@@ -190,7 +190,7 @@ public final class SectorCache extends JsonlCacheBase {
                 ? day.sectors()
                 : day.sectors().subList(0, topN);
             for (var s : top) {
-                sb.append(String.format("  %s %+.2f%% (%d只, 龙头:%s)\n",
+                sb.append("  %s %+.2f%% (%d只, 龙头:%s)\n".formatted(
                     s.name(), s.changePct(), s.stockCount(),
                     s.leader() != null ? s.leader() : "-"));
             }

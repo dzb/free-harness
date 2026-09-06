@@ -136,7 +136,7 @@ public final class AdjustmentFactorStore {
     public int count(String code, Market market) {
         var row = db.query("SELECT COUNT(*) c FROM " + TABLE
             + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
-        return row.isPresent() && row.get().integer("c") != null ? row.get().integer("c") : 0;
+        return row.map(r -> r.integer("c")).orElse(0);
     }
 
     // ═══════════════════════════════════════════════════════════════

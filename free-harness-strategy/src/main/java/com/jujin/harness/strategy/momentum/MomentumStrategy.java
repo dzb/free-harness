@@ -144,10 +144,10 @@ public final class MomentumStrategy implements TradingStrategy {
                         findScore(b.code(), todayRanked).map(s -> s.momentumScore()).orElse(0.0)));
                     int cut = Math.min(tp.weakCutCount(), mature.size());
                     for (int i = 0; i < cut; i++) {
-                        var s = findScore(mature.get(i).code(), todayRanked);
-                        if (s.isPresent() && s.get().momentumScore() < tp.signalFloor()) {
+                        var sv = findScore(mature.get(i).code(), todayRanked).orElse(null);
+                        if (sv != null && sv.momentumScore() < tp.signalFloor()) {
                             orders.add(new Order.Exit(mature.get(i).code(), ExitReason.SIGNAL_REVERSAL,
-                                String.format("去弱留强 %.0f", s.get().momentumScore())));
+                                "去弱留强 " + Math.round(sv.momentumScore())));
                         }
                     }
                 }
@@ -160,7 +160,7 @@ public final class MomentumStrategy implements TradingStrategy {
                 var score = findScore(pos.code(), todayRanked);
                 for (var rule : exitRules) {
                     var exit = rule.check(pos, score, snapshot, date);
-                    if (exit.isPresent()) { orders.add(exit.get()); break; }
+                    var e = exit.orElse(null); if (e != null) { orders.add(e); break; }
                 }
             }
         }

@@ -83,11 +83,11 @@ public final class ResearchManager {
         for (var a : AnalystRegistry.ALL) {
             double w = AnalystRegistry.weightFor(a.role(), styleCtx);
             String tier = w >= 1.3 ? "★★★ 核心参考" : w >= 0.9 ? "★★ 正常参考" : "★ 辅助参考";
-            sb.append("| ").append(a.label()).append(" | ").append(String.format("%.1f", w)).append(" | ").append(tier).append(" |\n");
+            sb.append("| ").append(a.label()).append(" | ").append("%.1f".formatted(w)).append(" | ").append(tier).append(" |\n");
         }
         sb.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。\n\n");
         for (var a : AnalystRegistry.ALL) {
-            sb.append(a.label()).append(" (权重 ").append(String.format("%.1f", AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
+            sb.append(a.label()).append(" (权重 ").append("%.1f".formatted(AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
               .append(NodeOutput.output(ctx, a.role())).append("\n\n");
         }
         return sb.toString();

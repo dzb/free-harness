@@ -31,7 +31,7 @@ public final class CmdHistoryRange extends CliSupport implements Runnable {
             for (String e : entries) {
                 String c = extractStr(e, "code"), d = extractStr(e, "date");
                 String dec = extractStr(e, "decision"), conf = extractStr(e, "confidence");
-                String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+                String color = decisionColor(dec);
                 println("  " + c + "  " + d + "  " + color + dec + RESET + "  " + conf + "%");
             }
         }

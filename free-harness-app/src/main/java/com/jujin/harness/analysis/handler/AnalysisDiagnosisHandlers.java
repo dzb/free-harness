@@ -5,6 +5,7 @@ import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -25,10 +26,13 @@ public final class AnalysisDiagnosisHandlers {
     public static final class BatchDiagnose implements RouteHandler {
         private final AnalyseGraph graph;
         private final WatchlistStore wl;
-        public BatchDiagnose(@Inject AnalyseGraph graph, @Inject WatchlistStore wl) {
+        private final LlmReadiness llm;
+        public BatchDiagnose(@Inject AnalyseGraph graph, @Inject WatchlistStore wl, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.graph = graph; this.wl = wl;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
             var stocks = wl.load(m);
             String mode = queryParam(ctx, "mode");
@@ -51,10 +55,13 @@ public final class AnalysisDiagnosisHandlers {
     public static final class ReRun implements RouteHandler {
         private final AnalyseGraph graph;
         private final DiagnosisStoreV2 store;
-        public ReRun(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store) {
+        private final LlmReadiness llm;
+        public ReRun(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.graph = graph; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code"));
             String mode = queryParam(ctx, "mode");
             Market market = Market.detect(code);

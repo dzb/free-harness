@@ -8,6 +8,8 @@ import java.net.http.HttpResponse;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -20,7 +22,21 @@ import java.util.Map;
  */
 public abstract class CliSupport {
 
-    protected static String apiBase = System.getenv().getOrDefault("FA_API_URL", "http://localhost:8080/api");
+    protected static String apiBase = resolveApiBase();
+
+    /** Backend discovery: FA_API_URL env → runtime/http.port → localhost:8080 fallback. */
+    private static String resolveApiBase() {
+        String env = System.getenv("FA_API_URL");
+        if (env != null && !env.isBlank()) return env;
+        try {
+            String port = Files.readString(Path.of(System.getProperty("user.home"),
+                ".free-harness", "runtime", "http.port")).trim();
+            if (!port.isEmpty()) return "http://localhost:" + port + "/api";
+        } catch (Exception ignored) {
+            // No port file (backend not started) — fall through to default
+        }
+        return "http://localhost:8080/api";
+    }
 
     protected static final HttpClient HTTP = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
@@ -28,6 +44,12 @@ public abstract class CliSupport {
 
     protected static final String BOLD = "\033[1m", GREEN = "\033[32m", YELLOW = "\033[33m";
     protected static final String RED = "\033[31m", CYAN = "\033[36m", RESET = "\033[0m";
+
+    /** Decision → terminal color: SELL red, BUY green, anything else yellow. */
+    protected static String decisionColor(String dec) {
+        if (dec == null) return YELLOW;
+        return dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+    }
 
     // ── Market detection ──────────────────────────────────
 

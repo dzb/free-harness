@@ -11,6 +11,7 @@ import com.jujin.harness.data.Market;
 import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.service.WatchlistStore;
 import com.jujin.harness.data.StockIdentity;
+import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -137,11 +138,14 @@ public final class AnalysisOpsHandlers {
         private final AnalyseGraph graph;
         private final PortfolioService pf;
         private final TencentQuoteClient tc;
+        private final LlmReadiness llm;
         public PortfolioExecute(@Inject AnalyseGraph graph, @Inject PortfolioService pf,
-                                 @Inject TencentQuoteClient tc) {
+                                 @Inject TencentQuoteClient tc, @Inject LlmReadiness llm) {
+            this.llm = llm;
             this.graph = graph; this.pf = pf; this.tc = tc;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = queryParam(ctx, "code");
             if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
             Market market = Market.detect(code);

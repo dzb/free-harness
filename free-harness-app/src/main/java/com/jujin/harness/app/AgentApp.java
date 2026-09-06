@@ -15,17 +15,21 @@ public final class AgentApp {
     public static void main(String[] args) throws Exception {
         var agentDir = Path.of(System.getProperty("user.home"), ".free-harness");
 
-        // Ensure runtime directories
+        // Ensure runtime directories (sqlite-jdbc cannot create missing parents —
+        // without store/sqlite the pool fails with SQLITE_CANTOPEN on first boot)
         Files.createDirectories(agentDir.resolve("logs"));
         Files.createDirectories(agentDir.resolve("runtime"));
+        Files.createDirectories(agentDir.resolve("store/sqlite"));
 
         // Write PID file
         Files.writeString(agentDir.resolve("runtime/harness.pid"),
             String.valueOf(ProcessHandle.current().pid()));
 
-        // Register shutdown hook to delete PID file
+        // Register shutdown hook to delete PID file + discovered port
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try { Files.deleteIfExists(agentDir.resolve("runtime/harness.pid")); }
+            catch (Exception ignored) {}
+            try { Files.deleteIfExists(agentDir.resolve("runtime/http.port")); }
             catch (Exception ignored) {}
         }));
 
@@ -37,6 +41,11 @@ public final class AgentApp {
                 + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
+        // HTTP 默认随机端口（port=0 由 OS 分配 ephemeral），仍可经 cascade 指定固定端口；
+        // 实际端口落盘 runtime/http.port 供 CLI/前端/脚本发现。
+        setDefault("freeway.http.server.port", "0");
+        // HTTP 默认随机端口（port=0 由 OS 分配 ephemeral），仍可经 cascade 指定固定端口；
+        // 实际端口落盘 runtime/http.port 供 CLI/前端/脚本发现。
 
         var app = FreewayApp.of(
             new AppModule(),
@@ -48,11 +57,18 @@ public final class AgentApp {
             new HttpModule()
         )
             .config(new AgentConfigLoader())
+            .autoDiscovery(false)
             .start();
 
-        System.out.println("Freeway Harness started on http://localhost:8080");
+        // 实际端口（随机分配时由 OS 决定）落盘供 CLI/前端/脚本发现
+        int port = app.get(com.jujin.freeway.http.WebServer.class).port();
+        Files.writeString(agentDir.resolve("runtime/http.port"), String.valueOf(port));
+
+        System.out.println("Freeway Harness started on http://localhost:" + port);
+        // Full cascade snapshot (incl. CLI args) — the sole runtime-accurate source
+        var llmKey = app.config().snapshot().get("LLM_API_KEY");
         System.out.println("  LLM: " +
-            (ConfigBootstrap.resolveApiKey() != null ? "enabled" : "disabled"));
+            (llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled"));
     }
 
     /** Set a system property only if no existing value in the config cascade. */

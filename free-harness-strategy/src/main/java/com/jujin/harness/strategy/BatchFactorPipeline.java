@@ -84,7 +84,7 @@ public final class BatchFactorPipeline {
      */
     public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, StrategyDef def,
                                                            int publishLagDays) {
-        long t0 = System.currentTimeMillis();
+        long t0 = System.nanoTime();
 
         // ══ Phase 1: 批量 I/O ══
         LOG.info("BatchFactor: loading kline batch for {}", asOf);
@@ -93,7 +93,7 @@ public final class BatchFactorPipeline {
 
         LOG.info("BatchFactor: kline batch loaded {} stocks × {} bars ({}ms)",
             klineBatch.stockCount(), klineBatch.totalRows(),
-            System.currentTimeMillis() - t0);
+            (System.nanoTime() - t0) / 1_000_000);
 
         // 基本面预加载（批量查询所有股票）
         var allCodes = klineBatch.codes().stream()
@@ -128,7 +128,7 @@ public final class BatchFactorPipeline {
         // ══ Phase 4: 排序 ══
         scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
 
-        long duration = System.currentTimeMillis() - t0;
+        long duration = (System.nanoTime() - t0) / 1_000_000;
         LOG.info("BatchFactor: {} stocks scored in {}ms", scored.size(), duration);
         if (eventBus != null) {
             eventBus.publish(new MetricEvent.DataCollectionComplete(scored.size(), duration));

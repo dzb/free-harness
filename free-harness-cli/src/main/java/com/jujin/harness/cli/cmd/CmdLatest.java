@@ -16,7 +16,7 @@ public final class CmdLatest extends CliSupport implements Runnable {
         println(BOLD + "━━━ " + code + " 最新诊断 ━━━" + RESET);
         println("日期:   " + attr(json, "date") + "  风格: " + attr(json, "style"));
         String dec = attr(json, "decision"), conf = attr(json, "confidence"), pos = attr(json, "position");
-        String color = dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
+        String color = decisionColor(dec);
         println("决策:   " + color + BOLD + dec + RESET + "  置信度 " + conf + "%  仓位 " + pos + "%");
         String reason = attr(json, "reasoning");
         if (!reason.isEmpty()) { println(BOLD + "推理:" + RESET); printWrapped(reason, 80, "  "); }

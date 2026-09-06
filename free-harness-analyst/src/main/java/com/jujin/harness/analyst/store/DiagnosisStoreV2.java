@@ -8,6 +8,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -104,7 +105,7 @@ public final class DiagnosisStoreV2 {
     private boolean lastHistoryEntryMatches(Path file, String code, String date, String style) {
         if (!Files.exists(file)) return false;
         try {
-            var lines = Files.readAllLines(file);
+            var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
             for (int i = lines.size() - 1; i >= 0; i--) {
                 String line = lines.get(i).strip();
                 if (line.isBlank()) continue;
@@ -221,7 +222,7 @@ public final class DiagnosisStoreV2 {
     private List<String> readLines(Path file) {
         if (!Files.exists(file)) return List.of();
         try {
-            var lines = Files.readAllLines(file);
+            var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
             // Validate each line is parseable JSON; log corruption once per file
             boolean warned = false;
             for (int i = 0; i < lines.size(); i++) {
