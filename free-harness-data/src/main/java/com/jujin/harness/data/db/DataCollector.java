@@ -1,0 +1,484 @@
+package com.jujin.harness.data.db;
+
+import com.jujin.harness.data.AgentEvent;
+import com.jujin.harness.data.client.BaiduKLineClient;
+import com.jujin.harness.data.client.TencentKLineClient;
+import com.jujin.harness.data.DataFeed;
+import com.jujin.harness.data.DiagnosticContext;
+import com.jujin.harness.data.KLineBar;
+import com.jujin.harness.data.Market;
+import com.jujin.harness.data.MetricEvent;
+import com.jujin.harness.data.model.DataTopic;
+import com.jujin.harness.data.service.StockInfoIndex;
+import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.data.StockIdentity;
+import com.jujin.harness.data.TradingCalendar;
+import com.jujin.freeway.ioc.EventBus;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.List;
+import java.util.Objects;
+import java.util.Map;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+/**
+ * Periodically collects K-line data via {@link DataFeed} (multi-source failover).
+ * Incremental: only collects stocks whose latest stored bar is older than the cutoff.
+ * Publishes progress events to EventBus when available.
+ */
+public final class DataCollector {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
+
+    /** CN 日线历史起点（qfq 前复权有效窗口）— 与存量深度一致，且避开
+     *  长期高分红股前复权历史被摊薄为负价的区间。 */
+    public static final LocalDate KLINE_HISTORY_SINCE = LocalDate.of(2019, 12, 1);
+
+    private final DataFeed dataFeed;
+    private final KlineStore repo;
+    private final TencentKLineClient tencentKLineClient;
+    private final BaiduKLineClient baiduKLineClient;
+    private final WatchlistStore watchlistStore;
+    private final StockInfoIndex stockInfoIndex;
+    private final EventBus eventBus;
+    private final AdjustmentFactorSyncService factorSyncService;
+
+    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+                         BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
+                         StockInfoIndex stockInfoIndex) {
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, watchlistStore, stockInfoIndex, null, null);
+    }
+
+    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+                         BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
+                         StockInfoIndex stockInfoIndex, EventBus eventBus) {
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, watchlistStore, stockInfoIndex, eventBus, null);
+    }
+
+    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+                         BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
+                         StockInfoIndex stockInfoIndex, EventBus eventBus,
+                         AdjustmentFactorSyncService factorSyncService) {
+        this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
+        this.repo = Objects.requireNonNull(repo, "repo");
+        this.tencentKLineClient = Objects.requireNonNull(tencentKLineClient, "tencentKLineClient");
+        this.baiduKLineClient = Objects.requireNonNull(baiduKLineClient, "baiduKLineClient");
+        this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
+        this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
+        this.eventBus = eventBus;
+        this.factorSyncService = factorSyncService;
+    }
+
+    /** Collect K-line for all CN stocks — only fetches if stale (>3 days). */
+    public int collectAll() {
+        var stocks = new java.util.HashSet<>(stockInfoIndex.allCnCodes());
+        return collectIfStale(Market.CN, stocks, 3);
+    }
+
+    /**
+     * 全市场维护：CN 全量 + US/HK 自选股，均按陈旧度增量采集。
+     * US/HK 走 sina/yahoo 适配器按需落库（供回测/重放），补齐定时维护缺口。
+     */
+    public int collectAllMarkets() {
+        int total = collectAll();
+        for (var m : List.of(Market.US, Market.HK)) {
+            total += collectIfStale(m, watchlistStore.load(m), 3);
+        }
+        return total;
+    }
+
+    /**
+     * 强制全市场补齐（收盘后手动补漏/修复用）：无视常规 3 天陈旧窗口，
+     * 只跳过最新K线已到「CN 最近交易日」的股票（周末/节假日按官方交易日历回退，
+     * 避免常规窗口把 09-02 这类差 1-2 天的代码判成 fresh 而永久漏采），
+     * 其余一律按库内最新日期增量拉取至今日。US/HK 自选仍走常规 3 天窗口。
+     */
+    public int collectAllMarketsForce() {
+        LocalDate lastTd = TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
+        LOG.info("Force collect-all: refresh CN codes whose latest bar < {} (last trading day)", lastTd);
+        int total = forceRefreshIfNotAt(Market.CN, new java.util.HashSet<>(stockInfoIndex.allCnCodes()), lastTd);
+        for (var m : List.of(Market.US, Market.HK)) {
+            total += collectIfStale(m, watchlistStore.load(m), 3);
+        }
+        return total;
+    }
+
+    /**
+     * force 采集主循环：latestDatesByCode(from=cutoff) 返回最新交易日 ≥ cutoff 的代码，
+     * 出现在 map 中即视为已到最近交易日（跳过）；未出现者全部增量拉取。
+     */
+    private int forceRefreshIfNotAt(Market market, Set<String> stocks, LocalDate cutoff) {
+        if (!collecting.compareAndSet(false, true)) {
+            LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
+            return -1;
+        }
+        try {
+            DiagnosticContext.put("task", "data-collection-force");
+            try {
+                long startTime = System.currentTimeMillis();
+                if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
+                // V3: 优先读覆盖账本（随写增量维护），未初始化时回退全表 GROUP BY
+                final Map<String, LocalDate> latestByCode;
+                var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
+                latestByCode = cov != null ? cov
+                    : repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
+                var total = new AtomicInteger();
+                var i = new AtomicInteger();
+                var skipped = new AtomicInteger();
+                forcePassSuppressesFactorSync = true;
+                parallelCollect(stocks, code -> {
+                    DiagnosticContext.put("task", "data-collection-force");
+                    try {
+                        var latest = latestByCode.get(code);
+                        if (latest != null && !latest.isBefore(cutoff)) { // 已到最近交易日
+                            skipped.incrementAndGet();
+                            i.incrementAndGet();
+                            return;
+                        }
+                        int n = collectIncremental(code);
+                        total.addAndGet(n);
+                        int seq = i.incrementAndGet();
+                        if (eventBus != null) eventBus.publish(
+                            new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
+                    } catch (Exception e) {
+                        LOG.warn("Failed to collect K-line for {}", code, e);
+                        if (eventBus != null)
+                            eventBus.publish(new AgentEvent.DataCollectFailed(
+                                "采集 " + code + " 失败: " + e.getMessage()));
+                    } finally {
+                        DiagnosticContext.remove("task");
+                    }
+                });
+                long durationMs = System.currentTimeMillis() - startTime;
+                int totalBars = total.get();
+                int skippedCount = skipped.get();
+                LOG.info("Force collect: {} already-at-{}, {} bars from {} stocks, {}ms",
+                    skippedCount, cutoff, totalBars, stocks.size(), durationMs);
+                if (eventBus != null) {
+                    eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
+                    eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+                }
+                return totalBars;
+            } finally {
+                forcePassSuppressesFactorSync = false;
+                DiagnosticContext.remove("task");
+            }
+        } finally {
+            collecting.set(false);
+        }
+    }
+
+    /** Collect K-line for watchlist only. */
+    public int collectWatchlist() { return collectFromCodes(watchlist()); }
+
+    /** 并行度上限 — 全市场采集并发数（网络+DB 压力有界）。 */
+    private static final int PARALLELISM = 8;
+
+    /**
+     * single-flight 守卫：采集期间再次触发直接拒绝（返回 -1），
+     * 避免启动 stale-collect 与手动 collect / 调度任务双重采集互相拖慢。
+     * 并发场景下两次采集会共享受限流器 + 写锁，全部变慢且 HTTP 长阻塞。
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean collecting =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** force 全市场补齐期间抑制因子同步 spawn（K线写库优先，见 switchToRaw）。 */
+    private volatile boolean forcePassSuppressesFactorSync = false;
+
+    /** 是否正在采集中（供路由/日志展示）。 */
+    public boolean isCollecting() { return collecting.get(); }
+
+    /**
+     * 限并发并行执行每个 code 的采集任务：虚拟线程 + 信号量。
+     * 并发上限 {@value #PARALLELISM}，避免全市场几千只股票串行采集耗时过长。
+     * 各数据源自身的限流器（mootdx）仍生效，天然二次节流。
+     */
+    private void parallelCollect(Set<String> stocks, java.util.function.Consumer<String> task) {
+        var sem = new Semaphore(PARALLELISM);
+        try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (String code : stocks) {
+                try {
+                    sem.acquire();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                exec.submit(() -> {
+                    try { task.accept(code); }
+                    finally { sem.release(); }
+                });
+            }
+        } // close() 等待所有任务完成
+    }
+
+    /** Collect K-line for a given set of stocks. Only fetches if stale (collectIncremental). */
+    private int collectFromCodes(Set<String> stocks) {
+        if (!collecting.compareAndSet(false, true)) {
+            LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
+            return -1;
+        }
+        try {
+            DiagnosticContext.put("task", "data-collection");
+            try {
+            long startTime = System.currentTimeMillis();
+            if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
+            var total = new AtomicInteger();
+            var i = new AtomicInteger();
+            parallelCollect(stocks, code -> {
+                DiagnosticContext.put("task", "data-collection");
+                try {
+                    int n = collectIncremental(code);
+                    total.addAndGet(n);
+                    int seq = i.incrementAndGet();
+                    if (eventBus != null)
+                        eventBus.publish(new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
+                } catch (Exception e) {
+                    LOG.warn("Failed to collect K-line for {}", code, e);
+                    if (eventBus != null)
+                        eventBus.publish(new AgentEvent.DataCollectFailed(
+                            "采集 " + code + " 失败: " + e.getMessage()));
+                } finally {
+                    DiagnosticContext.remove("task");
+                }
+            });
+            long durationMs = System.currentTimeMillis() - startTime;
+            int totalBars = total.get();
+            LOG.info("Collected {} K-line bars across {} stocks in {}ms", totalBars, stocks.size(), durationMs);
+            if (eventBus != null) {
+                eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
+                eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+            }
+            return totalBars;
+        } finally {
+            DiagnosticContext.remove("task");
+        }
+        } finally {
+            collecting.set(false);
+        }
+    }
+
+    /**
+     * Collect K-line only for stocks whose latest bar is older than {@code maxAgeDays}.
+     * Skips stocks that are already fresh, avoiding mootdx TCP connections for them.
+     */
+    public int collectIfStale(Set<String> stocks, int maxAgeDays) {
+        return collectIfStale(Market.CN, stocks, maxAgeDays);
+    }
+
+    /** CN 自选股陈旧度采集（warmup 快速路径）。 */
+    public int collectIfStale(int maxAgeDays) {
+        return collectIfStale(watchlist(), maxAgeDays);
+    }
+
+    /** Collect K-line only for stocks whose latest bar is older than maxAgeDays. */
+    public int collectIfStale(Market market, Set<String> stocks, int maxAgeDays) {
+        if (!collecting.compareAndSet(false, true)) {
+            LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
+            return -1;
+        }
+        try {
+            DiagnosticContext.put("task", "data-collection-stale");
+            try {
+            long startTime = System.currentTimeMillis();
+            LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
+            if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
+            // 一次查询取回所有代码最新交易日，避免逐股 N+1 查询
+            // V3: 优先读覆盖账本（随写增量维护），未初始化时回退全表 GROUP BY
+            final Map<String, LocalDate> latestByCode;
+            var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
+            latestByCode = cov != null ? cov
+                : repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
+            var total = new AtomicInteger();
+            var i = new AtomicInteger();
+            var skipped = new AtomicInteger();
+            parallelCollect(stocks, code -> {
+                DiagnosticContext.put("task", "data-collection-stale");
+                try {
+                    var latest = latestByCode.get(code);
+                    if (latest != null && latest.isAfter(cutoff)) {
+                        skipped.incrementAndGet();
+                        i.incrementAndGet();
+                        return; // fresh enough, skip
+                    }
+                    int n = collectIncremental(code);
+                    total.addAndGet(n);
+                    int seq = i.incrementAndGet();
+                    if (eventBus != null) eventBus.publish(
+                        new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
+                } catch (Exception e) {
+                    LOG.warn("Failed to collect K-line for {}", code, e);
+                    if (eventBus != null)
+                        eventBus.publish(new AgentEvent.DataCollectFailed(
+                            "采集 " + code + " 失败: " + e.getMessage()));
+                } finally {
+                    DiagnosticContext.remove("task");
+                }
+            });
+            long durationMs = System.currentTimeMillis() - startTime;
+            int totalBars = total.get();
+            int skippedCount = skipped.get();
+            LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks, {}ms",
+                skippedCount, totalBars, stocks.size(), durationMs);
+            if (eventBus != null) {
+                eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
+                eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+            }
+            return totalBars;
+        } finally {
+            DiagnosticContext.remove("task");
+        }
+        } finally {
+            collecting.set(false);
+        }
+    }
+
+    /**
+     * Fetch and store K-line for a single stock.
+     *
+     * <p>窗口与写入契约（CN 日线）：首选 {@link TencentKLineClient} 前复权（qfq）全量直写，
+     * 口径 QFQ；qfq 无成交额，写入前与存量 amount 合并保留。随后增量派生周/月线。
+     * 腾讯被风控/无数据时，对无腾讯 QFQ 基准的代码回退 {@link BaiduKLineClient}（同为前复权，
+     * 统一标记 QFQ），保证数据连续（腾讯 QFQ 基准代码宁可留待源恢复，避免混锚点）。
+     * US/HK 走 DataFeed 适配器实时拉取（无历史落库）。
+     */
+    int collectIncremental(String code) throws IOException {
+        Market market = Market.detect(code);
+        if (market == Market.CN) {
+            // 只清理该代码的坏历史行；不需要为少数脏代码重采全市场。
+            repo.deleteInvalidBars(code, Market.CN, KlineStore.Period.DAILY);
+            // 腾讯熔断开启（风控/封禁）→ 直接走备用源，避免每个请求空等冷却
+            if (TencentKLineClient.isBlocked()) return fallbackToBaidu(code);
+            // V2: 腾讯 day(raw) 写入 + 复权因子表，本地计算复权价（口径自控）
+            // 增量起点 = 库内最新交易日（无数据时回退全量起点），避免每次全量重拉。
+            // 存量 QFQ（V2 切换未完成）代码例外：switchToRaw 会整删三周期再回写本次
+            // 窗口，若仍用增量窗口会把历史截断到最近 ~640 根 — 必须先全史回填再切换。
+            boolean legacyQfqBasis = repo.hasAdjust(code, Market.CN,
+                KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+            LocalDate fetchFrom = legacyQfqBasis
+                ? KLINE_HISTORY_SINCE
+                : repo.latestDate(code, Market.CN, KlineStore.Period.DAILY)
+                    .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
+                    .orElse(KLINE_HISTORY_SINCE);
+            if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
+            var bars = tencentKLineClient.fetchDay(code, fetchFrom, LocalDate.now());
+            if (bars == null || bars.isEmpty()) return fallbackToBaidu(code);
+            var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+            var merged = mergeAmounts(bars, amounts);
+            int n = switchToRaw(code, merged);
+            PeriodKlineDeriver.derive(repo, code,
+                LocalDate.now().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), LocalDate.now());
+            return n;
+        }
+        // US/HK — 按需实时拉取
+        var item = dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
+        return (item != null && item.content() != null && !item.content().isEmpty()) ? 1 : 0;
+    }
+
+    /**
+     * 腾讯 qfq 不可用时的备用源回退：对无腾讯 QFQ 基准的代码写 Baidu 前复权，
+     * 统一标记 QFQ（实测 Baidu getstockquotation 返回即前复权，与腾讯口径一致）。
+     * 腾讯恢复后由下次 qfq 全量覆盖；对腾讯 QFQ 基准代码跳过，避免临时混锚点。
+     */
+    private int fallbackToBaidu(String code) {
+        try {
+            // V2: 已切 raw（NONE）的股票同样留待腾讯恢复 — Baidu 前复权写入会与 raw 混口径
+            if (repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)
+                    || repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE)) {
+                LOG.warn("Tencent unavailable for {} (existing basis) — 留待源恢复", code);
+                return 0;
+            }
+            var bars = baiduKLineClient.fetch(code);
+            if (bars == null || bars.isEmpty()) return 0;
+            int n = repo.upsert(bars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+            PeriodKlineDeriver.derive(repo, code,
+                LocalDate.now().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), LocalDate.now());
+            LOG.info("Tencent qfq unavailable for {} — 回退 Baidu {} 根 (QFQ)", code, n);
+            return n;
+        } catch (Exception e) {
+            LOG.debug("Baidu fallback failed for {}: {}", code, e.getMessage());
+            return 0;
+        }
+    }
+
+    /** 腾讯 qfq 无成交额 — 用存量 amount 补齐（同日期），新日期 amount=0。 */
+    private static List<KLineBar> mergeAmounts(List<? extends KLineBar> bars,
+                                               java.util.Map<LocalDate, BigDecimal> amounts) {
+        var out = new ArrayList<KLineBar>(bars.size());
+        for (var b : bars) {
+            var old = amounts.get(b.date());
+            if (old != null && old.signum() > 0) {
+                out.add(new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(),
+                    old, b.adjust()));
+            } else {
+                out.add(b);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * V2 raw 写入 + 整股口径切换。
+     *
+     * <p>口径是表级属性：存量 QFQ（腾讯 qfq 历史）切 raw 时，先用存量 qfq 与
+     * 新拉 raw 的比值生成每日因子（factor = qfq/raw，标准算法，零额外请求），
+     * 再删三周期旧行（防混口径），raw 全量写入后全量重派生周/月。
+     * 新股票（无存量）由因子同步服务异步拉 qfq+raw 生成因子。
+     */
+    private int switchToRaw(String code, List<KLineBar> rawBars) {
+        boolean hasQfq = repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        if (hasQfq) {
+            // 1. 存量 qfq → 每日因子（与 raw 同窗口，日期对齐）
+            try {
+                var qfqBars = repo.query(code, Market.CN, KlineStore.Period.DAILY,
+                    KLINE_HISTORY_SINCE, LocalDate.now());
+                var factors = AdjustmentFactorStore.factorsFromRatio(qfqBars, rawBars);
+                if (!factors.isEmpty()) {
+                    LOG.info("KlineStore {}: generated {} daily factors from existing qfq", code, factors.size());
+                    factorSyncService.upsertFactors(code, Market.CN, factors);
+                }
+            } catch (Exception e) {
+                LOG.warn("Factor generation failed for {}: {}", code, e.getMessage());
+            }
+            // 2. 删存量三周期（防混口径）
+            LOG.info("KlineStore switching {} from QFQ to raw (V2) — 删除存量三周期", code);
+            for (var p : KlineStore.Period.values()) {
+                repo.deleteCode(code, Market.CN, p);
+            }
+        }
+        int n = repo.upsert(rawBars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        if (hasQfq) {
+            // 存量周/月被删 — 全量重派生
+            PeriodKlineDeriver.derive(repo, code, KLINE_HISTORY_SINCE, LocalDate.now());
+        } else if (factorSyncService != null && !forcePassSuppressesFactorSync) {
+            // 新股票 — 异步拉 qfq+raw 生成因子（不阻塞采集）。
+            // force 全市场补齐时抑制 spawn：缺失因子的代码读取侧本就 raw 兜底
+            // （factor=1 直读），先让 K 线写库独占限流/写锁，因子缺口由后续
+            // 日常陈旧采集自愈补上。
+            Thread.ofVirtual().name("factor-sync-" + code).start(
+                () -> factorSyncService.syncFromRatioIfMissing(code));
+        }
+        return n;
+    }
+
+    /**
+     * Collect K-line for a single stock. Returns bars upserted.
+     */
+    public int collectOne(String code) throws IOException {
+        return collectIncremental(code);
+    }
+
+    public void watch(String code) {
+        Set<String> current = new java.util.HashSet<>(watchlist());
+        if (current.add(code)) watchlistStore.save(Market.CN, current);
+    }
+
+    public Set<String> watchlist() { return watchlistStore.load(Market.CN); }
+}

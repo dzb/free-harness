@@ -9,23 +9,23 @@
 
 ## 当前版本
 
-- Agent: `0.0.15`
+- Agent: `0.1.0`
 - Freeway: `1.3.8`
-- 数据库: H2（通过 `com.jujin.freeway.db.Database`），K线已迁入 H2（`~/.free-agent/store/h2/fundamentals.mv.db`）
+- 数据库: H2（通过 `com.jujin.freeway.db.Database`），K线已迁入 H2（`~/.free-harness/store/h2/fundamentals.mv.db`）
 
 ## 工程命名
 
 | 层级 | 名称 |
 |------|------|
-| Maven parent | `freeway-agent-parent` |
-| 子模块 | `free-agent-{data,strategy,analyst,backtest,app,cli}`（数据层已四合为一） |
-| Java package | `com.jujin.agent`（数据层包名不变：`com.jujin.agent.data.*`） |
-| 数据目录 | `~/.free-agent` |
+| Maven parent | `free-harness-parent` |
+| 子模块 | `free-harness-{data,strategy,analyst,backtest,app,cli}`（数据层已四合为一） |
+| Java package | `com.jujin.harness`（数据层包名不变：`com.jujin.harness.data.*`） |
+| 数据目录 | `~/.free-harness` |
 
 ## 架构现状
 
-- **数据层单模块**：`free-agent-data` 四合一（POJO/SPI + HTTP 客户端 + 存储 + 适配器 + 编排），旧 `data-model/client/store` 已删除
-- **统一 HTTP 门面**：`com.jujin.agent.data.http.AgentHttpClient`（具体类单例；重试仅 IOException、charset per-request 经 `RequestOptions`、读超时挂 HttpRequest、限流由客户端调用）；`MootdxClient`(TCP)/`WebhookClient`(POST) 除外
+- **数据层单模块**：`free-harness-data` 四合一（POJO/SPI + HTTP 客户端 + 存储 + 适配器 + 编排），旧 `data-model/client/store` 已删除
+- **统一 HTTP 门面**：`com.jujin.harness.data.http.AgentHttpClient`（具体类单例；重试仅 IOException、charset per-request 经 `RequestOptions`、读超时挂 HttpRequest、限流由客户端调用）；`MootdxClient`(TCP)/`WebhookClient`(POST) 除外
 - **K线口径**：CN 日线唯一写入方 = 腾讯 qfq（QFQ），熔断时对无 QFQ 基准代码回退 Baidu raw(NONE)；周/月线 100% 由日线派生（含 US/HK）；`adjust` 列显式建模，query 携带、混口径告警
 - **限流**：腾讯 500ms+阶梯熔断(30s/120s/600s)、Baidu 500ms、Mootdx 500ms、东财 1s，`ratelimit.*` 可配置
 - **JSONL 缓存**：串行写 + temp/rename 原子重写 + 幂等去重；SectorCache 按日期 upsert
@@ -36,11 +36,11 @@
 - **数据目录重分类**：`runtime/` `logs/` `db/` `store/` `outputs/` `market/` 六层
 - **统一调度器**：`SchedulerModule`，6 个 cron-like 每日任务
 - **日志双写**：JUL FileHandler，10MB×30 轮转
-- **守护进程**：`runtime/agent.pid` + shutdown hook
+- **守护进程**：`runtime/harness.pid` + shutdown hook
 - **回测独立日志**：`BacktestLogger`
 
 ### 2026-08 数据层重构（本交接周期）
-- **模块合并**：data-model/client/store 四合一 → `free-agent-data`，根 pom 6 模块；JPMS split package 消除
+- **模块合并**：data-model/client/store 四合一 → `free-harness-data`，根 pom 6 模块；JPMS split package 消除
 - **HTTP 双栈统一**：`DataUtils.HTTP` + `HttpGateway` → 单一 `HttpRequester`/`AgentHttpClient`，15 个客户端迁移
 - **数据口径治理**：`KLineBar.adjust()` 全链路（query/batchQuery 返回 adjust）；backfill 三条 NONE 路径加 QFQ 基准守卫；`DataBackfillService` 复用 `TencentKLineClient`（不再内联裸 HTTP）
 - **限流纪律**：东财三客户端（FundFlow/Fundamentals/News）接入 `EmRateLimiter`；`TencentQuoteClient` 接入腾讯熔断
@@ -75,4 +75,4 @@
 2. **派生周/月 amount 聚合** —— 目前周/月线 amount 恒 0（日线新数据腾讯无 amount 也是 0），依赖金额因子失真
 3. **新鲜度感知交易日历** —— 长假后全市场误判陈旧全量重采；静态表只到 2027
 4. **K 线采集可靠性** —— 腾讯 qfq 全量重采正确但慢；如源恢复稳定可考虑增量尾部+定期全量
-5. **测试补充** —— `free-agent-backtest` 测试仍偏少；CLI 无测试
+5. **测试补充** —— `free-harness-backtest` 测试仍偏少；CLI 无测试

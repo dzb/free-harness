@@ -1,58 +1,58 @@
-# Freeway Agent
+# Freeway Harness
 
 **AI-powered multi-market (CN/US/HK) stock analysis platform with LLM diagnosis, quantitative strategies, and portfolio backtesting.** Stack: Java 25+ (Freeway IoC), Vue 3 + Vite 8 + TS frontend.
 
 ## Project
 
-- **Owner:** `com.jujin8.freeway:freeway-agent-parent:0.0.15` (Maven multi-module)
-- **Backend entry:** `free-agent-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule` + `SchedulerModule` + `FlowModule` + `HttpModule`
-- **CLI entry:** `free-agent-cli/.../Fa.java` (picocli, 32 subcommands, talks to backend via HTTP)
-- **Frontend entry:** `free-agent-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
-- **Config:** `~/.free-agent/config.json` (loaded by `AgentConfigLoader`)
+- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.0` (Maven multi-module)
+- **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule` + `SchedulerModule` + `FlowModule` + `HttpModule`
+- **CLI entry:** `free-harness-cli/.../Fa.java` (picocli, 32 subcommands, talks to backend via HTTP)
+- **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
+- **Config:** `~/.free-harness/config.json` (loaded by `AgentConfigLoader`)
 
 ## Commands
 
 ```bash
 mvn install -DskipTests                      # build everything
 mvn test                                     # all tests (live API, no mocks)
-mvn -pl free-agent-app test -Dtest=XxxTest  # single test
-mvn -pl free-agent-app exec:java -Dexec.mainClass=com.jujin.agent.app.AgentApp  # run backend :8080
-mvn -pl free-agent-app package -DskipTests && java -jar target/free-agent.jar
-mvn -pl free-agent-cli package -DskipTests
-java -jar free-agent-cli/target/free-agent-cli-*.jar diagnose 600519  # CLI diagnosis
-cd free-agent-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
-./scripts/build-frontend.sh                # 一键构建前后端一体 free-agent.jar
-mvn -pl free-agent-data compile       # build the data module alone
+mvn -pl free-harness-app test -Dtest=XxxTest  # single test
+mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp  # run backend :8080
+mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.jar
+mvn -pl free-harness-cli package -DskipTests
+java -jar free-harness-cli/target/free-harness-cli-*.jar diagnose 600519  # CLI diagnosis
+cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → :8080
+./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar
+mvn -pl free-harness-data compile       # build the data module alone
 ```
 
 ## Architecture
 
 | Module | Role |
 |---|---|
-| `free-agent-data` | Unified data layer (四合一: POJO/SPI + HTTP clients + storage + adapters + orchestration) |
-| `free-agent-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, StrategyDef) + built-in strategy plugins (momentum/value/garp, self-contained params per strategy) + strategy-agnostic runtime (`ScoringSignalProvider`, `TradingStrategy`+capabilities, `StrategyDescriptor`, `BacktestPlans`, `ExitRule`, `KlineMarketDataAccess`) |
-| `free-agent-analyst` | LLM diagnosis engine: 7 role analysts, debates, DAG (39 nodes) |
-| `free-agent-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestPlan`) |
-| `free-agent-app` | HTTP handlers + AgentApp.main() — umbrella module |
-| `free-agent-cli` | Picocli CLI, 32 subcommands, pure JDK HttpClient |
+| `free-harness-data` | Unified data layer (四合一: POJO/SPI + HTTP clients + storage + adapters + orchestration) |
+| `free-harness-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, StrategyDef) + built-in strategy plugins (momentum/value/garp, self-contained params per strategy) + strategy-agnostic runtime (`ScoringSignalProvider`, `TradingStrategy`+capabilities, `StrategyDescriptor`, `BacktestPlans`, `ExitRule`, `KlineMarketDataAccess`) |
+| `free-harness-analyst` | LLM diagnosis engine: 7 role analysts, debates, DAG (39 nodes) |
+| `free-harness-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestPlan`) |
+| `free-harness-app` | HTTP handlers + AgentApp.main() — umbrella module |
+| `free-harness-cli` | Picocli CLI, 32 subcommands, pure JDK HttpClient |
 
 **Dependency chain:** `data ← strategy` · `data ← analyst`（技术指标工具在 `data.indicator`，analyst 不依赖 strategy） · `data+backtest ← strategy`（内置插件驻留 strategy 模块，backtest 不依赖 strategy） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/analysis）。策略插件经 `b.contribute(StrategyPlugin.class)` 注册，`BuiltinStrategyModule`（strategy 内）由 `AnalysisModule` install。
 
-**Data layer:** 统一 HTTP 门面 = `com.jujin.agent.data.http.AgentHttpClient`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。20 adapters registered in `DataModule`（`TickFlowKLineAdapter` commented out, needs API key; `Mootdx` removed — TDX public servers 半废空返回; `FuyaoClient` removed — source 403/404, concepts 由东财 `ConceptBlocksAdapter` 接管; `HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财; `HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补; 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（V2，见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 用腾讯 day(raw) 写入 NONE 口径，切换时用存量 qfq 比值生成每日因子（`factor=qfq/raw`，与腾讯/同花顺官方 forward 实测 100% 一致）；读取侧 `KlineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；存量 QFQ 双轨直读过渡。腾讯封禁时对无基准代码回退 Baidu（前复权标 QFQ）；周/月线 100% 由日线派生。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 用官方交易日历同步 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
+**Data layer:** 统一 HTTP 门面 = `com.jujin.harness.data.http.AgentHttpClient`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。20 adapters registered in `DataModule`（`TickFlowKLineAdapter` commented out, needs API key; `Mootdx` removed — TDX public servers 半废空返回; `FuyaoClient` removed — source 403/404, concepts 由东财 `ConceptBlocksAdapter` 接管; `HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财; `HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补; 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（V2，见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 用腾讯 day(raw) 写入 NONE 口径，切换时用存量 qfq 比值生成每日因子（`factor=qfq/raw`，与腾讯/同花顺官方 forward 实测 100% 一致）；读取侧 `KlineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；存量 QFQ 双轨直读过渡。腾讯封禁时对无基准代码回退 Baidu（前复权标 QFQ）；周/月线 100% 由日线派生。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 用官方交易日历同步 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
 
 **Diagnosis:** DAG from `stock-diagnosis.json` (39 nodes, mode-gated). 3 modes: light (21 nodes, no debate), medium (26, 2 debate rounds), full (39, 3 debate rounds + neutral debate + 2 risk rounds). 7 role analysts (`AnalystRegistry`) + `DebateBullBear` + `DebateNeutral` + `DebateRisk` + `CatalystHunter` + `Observer`.
 
-**Config provider:** `AgentConfigLoader` → `ConfigBootstrap` cascade: sysprop → `FREEWAY_` sysprop → env → `FREEWAY_` env → `~/.free-agent/config.json`. All layers consume via `@Value`/injection.
+**Config provider:** `AgentConfigLoader` → `ConfigBootstrap` cascade: sysprop → `FREEWAY_` sysprop → env → `FREEWAY_` env → `~/.free-harness/config.json`. All layers consume via `@Value`/injection.
 
 ## Conventions
 
 - **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`, `b.contribute(Route.class).add(Route.get(...))`, `b.contribute(RuntimeHook.class).add(...)`. `@Inject` constructors, `.to(Xxx.class)` only (no lambdas).
-- **Logging:** SLF4F → JUL (java.util.logging). Config file at `free-agent-app/src/main/resources/logging.properties`. Root INFO; `com.jujin.freeway`=WARNING; `com.jujin.agent`=INFO. DEBUG ↔ FINE.
-- **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-agent-app` (`app/`, `profile/`), `free-agent-analyst`, `free-agent-backtest`, `free-agent-strategy`, `free-agent-data`.
+- **Logging:** SLF4F → JUL (java.util.logging). Config file at `free-harness-app/src/main/resources/logging.properties`. Root INFO; `com.jujin.freeway`=WARNING; `com.jujin.harness`=INFO. DEBUG ↔ FINE.
+- **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-harness-app` (`app/`, `profile/`), `free-harness-analyst`, `free-harness-backtest`, `free-harness-strategy`, `free-harness-data`.
 - **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags). `TickerNormalizer` canonizes CN/US/HK codes.
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.
 - **LLM clients:** `FastLlmClient` (analysts, 4K tokens), `DeepLlmClient` (plan, 8K), `ThinkingLlmClient` (PM final, 8K + reasoning). Configurable via `LLM_API_KEY` (fallback `DEEPSEEK_API_KEY`), `LLM_BASE_URL`, `LLM_FAST_MODEL`, `LLM_DEEP_MODEL`.
-- **No secrets in code.** All API keys and URLs via env vars or `~/.free-agent/config.json`.
+- **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
 - **Frontend:** Vue 3 Composable API + TypeScript. 4 Pinia stores (market, diagnosis, ui, notification). 6 routed views (Home/Chat/Backtest/Batch/Sector/Settings, lazy-loaded). 6 components. Dev server proxies `/api` → `:8080`.
 
 ## Notes

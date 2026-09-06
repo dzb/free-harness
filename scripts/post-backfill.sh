@@ -16,8 +16,8 @@ fi
 echo "回补状态: $status ✓"
 
 echo "── 2. 清理残缺历史算出的评分缓存 ──"
-n=$(ls ~/.free-agent/outputs/score-cache/value_v6_*.jsonl 2>/dev/null | wc -l)
-rm -f ~/.free-agent/outputs/score-cache/value_v6_*.jsonl
+n=$(ls ~/.free-harness/outputs/score-cache/value_v6_*.jsonl 2>/dev/null | wc -l)
+rm -f ~/.free-harness/outputs/score-cache/value_v6_*.jsonl
 echo "已删 value v6 缓存 ${n} 份(将按全深度历史重算)"
 
 echo "── 3. 四策略回归 $START → $END ──"

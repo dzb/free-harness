@@ -1,0 +1,176 @@
+package com.jujin.harness.strategy;
+
+import com.jujin.harness.data.db.FinDataStore;
+import com.jujin.harness.data.db.KlineStore;
+import com.jujin.harness.data.service.StockInfoIndex;
+import com.jujin.harness.data.service.UniverseFilter;
+import com.jujin.harness.data.StockIdentity;
+import com.jujin.freeway.ioc.annotation.Inject;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+
+/**
+ * 全量A股量化评分引擎 — 无 LLM，基于多因子引擎 {@link FactorEngine} 对每只股票打分。
+ *
+ * <h3>架构（因子共享 · 哲学分立）</h3>
+ * <pre>
+ *   客观因子层 (FactorEngine, 共享)  →  策略读取层 (StrategyDef, 带符号因子权重)
+ *   PE/PB/ROE/成长/稳定性/动量/52周/量能/量价背离/情绪/资金流/板块/股息率
+ *        │
+ *        ├─ 价值 : PE/PB/动量/52周读负号(逆向+便宜), ROE/稳定/健康读正号
+ *        ├─ GARP : 成长+合理估值+质量, 动量轻度正
+ *        └─ 动量 : 价格/量能/盈利动量/情绪/资金流全正, 估值权重0
+ * </pre>
+ */
+public final class BatchScoreEngine {
+
+    private static final Logger LOG = LoggerFactory.getLogger(BatchScoreEngine.class);
+
+    private final StockInfoIndex stockInfoIndex;
+    private final FactorEngine factorEngine;
+    private final KlineStore klineStore;
+    private final FinDataStore finDataStore;
+    private final com.jujin.harness.data.service.StockInfoEnricher stockInfoEnricher;
+    // EMA smoothing: 40% weight on previous score → dampen daily noise
+    private final java.util.concurrent.ConcurrentHashMap<String, Double> prevScoreCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final double SMOOTH_FACTOR = 0.6;
+
+    @Inject
+    public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
+                            KlineStore klineStore, FinDataStore finDataStore,
+                            com.jujin.harness.data.service.StockInfoEnricher stockInfoEnricher) {
+        this.stockInfoIndex = stockInfoIndex;
+        this.factorEngine = factorEngine;
+        this.klineStore = klineStore;
+        this.finDataStore = finDataStore;
+        this.stockInfoEnricher = stockInfoEnricher;
+    }
+
+    public List<StockScore> scoreAll(int maxStocks, String strategy) {
+        var all = stockInfoIndex.allCnCodes();
+        var def = StrategyDef.fromId(strategy);
+        LOG.info("Scoring {} CN stocks, strategy={}...", all.size(), strategy);
+
+        long start = System.currentTimeMillis();
+        var results = new ArrayList<StockScore>(all.size());
+        int failed = 0;
+
+        for (String code : all) {
+            try {
+                var identity = stockInfoIndex.getIdentity(code);
+                if (identity == null) continue;
+                if (def == StrategyDef.VALUE
+                        && UniverseFilter.isBseCode(code)) continue;
+                if (isStStock(identity.name())) continue;
+                var asOf = LocalDate.now();
+                if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
+                var fundLines = finDataStore.queryHistory(code, asOf, 90, 16);
+                if (!qualityGateOk(def, fundLines)) continue;
+                var score = scoreStock(identity, fundLines);
+                if (score != null) results.add(score);
+            } catch (Exception e) {
+                failed++;
+                if (failed <= 5) LOG.debug("Score failed for {}: {}", code, e.getMessage());
+            }
+        }
+
+        results.sort((a, b) -> Double.compare(b.compositeFor(strategy), a.compositeFor(strategy)));
+
+        if (maxStocks > 0 && results.size() > maxStocks)
+            results = new ArrayList<>(results.subList(0, maxStocks));
+
+        long elapsed = System.currentTimeMillis() - start;
+        LOG.info("Scored {} stocks ({} failed) in {}ms", results.size(), failed, elapsed);
+        return results;
+    }
+
+    public List<StockScore> scoreAll(int maxStocks) {
+        return scoreAll(maxStocks, "value");
+    }
+
+    private static boolean isStStock(String name) {
+        if (name == null || name.isBlank()) return true;
+        var upper = name.toUpperCase().strip();
+        return upper.startsWith("*ST") || upper.startsWith("ST")
+            || upper.startsWith("SST") || upper.startsWith("S*ST")
+            || upper.startsWith("NST") || upper.contains("退");
+    }
+
+    /** 单只股票评分。返回 null 表示数据不足以评分。 */
+    public StockScore scoreStock(StockIdentity stock) {
+        return scoreStock(stock, null);
+    }
+
+    private StockScore scoreStock(StockIdentity stock, List<String> fundLines) {
+        // 行业 = 本地口径（peekCache → 地区降级），**零 API**：缓存未命中时不再触发
+        // 东财 f127 在线富化 —— 全市场打分对每个缺缓存代码都会走一次 push2（CDN 偶发
+        // 慢/超时），实测把整轮 run 拖成数小时并长期占住 HTTP worker；行业在此仅作展示/
+        // 集中度元数据，sector heat 无数据时本就 neutral，无因子影响。
+        var entry = stockInfoEnricher.peekCache(stock.code());
+        String industry = entry != null && !entry.industry().isBlank()
+            ? entry.industry()
+            : null;
+        if (industry == null || industry.isBlank()) {
+            var info = stockInfoIndex.getCore(stock);
+            industry = info != null && info.area() != null ? info.area() : "";
+        }
+
+        StockFactors factors = fundLines != null
+            ? factorEngine.compute(stock, LocalDate.now(), fundLines)
+            : factorEngine.compute(stock, LocalDate.now());
+
+        if (factors.available() < 3) return null;
+
+        double valueScore    = StrategyDef.VALUE.score(factors);
+        double garpScore     = StrategyDef.GARP.score(factors);
+        double rawMomentum   = StrategyDef.MOMENTUM.score(factors);
+        // EMA smoothing: 60% current + 40% previous → reduce rank churn
+        Double prev = prevScoreCache.get(stock.code());
+        double momentumScore = prev != null
+            ? rawMomentum * (1 - SMOOTH_FACTOR) + prev * SMOOTH_FACTOR
+            : rawMomentum;
+        prevScoreCache.put(stock.code(), momentumScore);
+
+        double fundamentalScore = mean(factors, Factor.ROE, Factor.GROSS_MARGIN,
+            Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
+        double techScore       = factors.get(Factor.MOMENTUM);
+        double sentimentScore  = factors.get(Factor.SENTIMENT);
+        double flowScore       = factors.get(Factor.FLOW);
+
+        double valuationScore = cheapness(factors);
+
+        return new StockScore(
+            stock.code(), stock.name(), industry,
+            round(techScore), round(fundamentalScore), round(sentimentScore), round(flowScore),
+            round(valueScore), round(momentumScore), round(garpScore), round(valuationScore), 10);
+    }
+
+    private static boolean qualityGateOk(StrategyDef def, List<String> fundLines) {
+        // VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池)
+        if (def == StrategyDef.MOMENTUM) return GateService.momentumQualityPass(fundLines);
+        return GateService.valueQualityPass(fundLines);
+    }
+
+    private static double mean(StockFactors f, Factor... fs) {
+        double s = 0;
+        for (var x : fs) s += f.get(x);
+        return s / fs.length;
+    }
+
+    private static double cheapness(StockFactors f) {
+        double sum = 0;
+        int n = 0;
+        if (f.has(Factor.PE)) { sum += 100 - f.get(Factor.PE); n++; }
+        if (f.has(Factor.PB)) { sum += 100 - f.get(Factor.PB); n++; }
+        return n == 0 ? 50 : sum / n;
+    }
+
+    private static double round(double v) {
+        return new BigDecimal(v).setScale(1, RoundingMode.HALF_UP).doubleValue();
+    }
+}
