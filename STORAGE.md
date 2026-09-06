@@ -1,6 +1,6 @@
 # 本地存储命名规范
 
-> free-harness v0.1.0 | 根目录: `~/.free-harness/`
+> free-harness v0.1.1 | 根目录: `~/.free-harness/`
 
 ---
 
