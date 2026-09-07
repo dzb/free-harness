@@ -179,7 +179,8 @@ public final class AnalysisBatchHandlers {
                     dblParam(ctx, "stopLoss", base.stopLossPct()),
                     dblParam(ctx, "trailing", base.trailingPct()),
                     dblParam(ctx, "trailingExit", base.trailingExitPct()),
-                    dblParam(ctx, "fullExitBelow", base.trailingFullExitBelowPct()));
+                    dblParam(ctx, "fullExitBelow", base.trailingFullExitBelowPct()),
+                    dblParam(ctx, "wideStop", base.wideStopLossPct()));
                 var portfolio = new PortfolioManager(config.initialCapital(),
                     descriptor.singleMaxPct() / 100.0,
                     descriptor.cashBufferPct() / 100.0,

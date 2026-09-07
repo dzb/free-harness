@@ -489,7 +489,8 @@ public final class ScoringSignalProvider implements SignalProvider {
                     dbl(o, "techScore"), dbl(o, "fundamentalScore"),
                     dbl(o, "sentimentScore"), dbl(o, "flowScore"),
                     dbl(o, "valueScore"), dbl(o, "momentumScore"), dbl(o, "garpScore"),
-                    dbl(o, "valuationScore"), dbl(o, "roadmapStage"), dbl(o, "aiguScore")));
+                    dbl(o, "valuationScore"), dbl(o, "roadmapStage"), dbl(o, "aiguScore"),
+                    dbl(o, "entryTimingScore")));
             }
             return scores;
         } catch (IOException e) {
