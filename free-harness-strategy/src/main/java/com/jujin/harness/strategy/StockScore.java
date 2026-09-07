@@ -6,7 +6,7 @@ import java.util.Map;
 /**
  * 一只股票的完整评分结果。
  *
- * <p>四个维度分 + 三种风格综合分，消费端按需排序。
+ * <p>四个维度分 + 三种风格综合分 + 入场时机评分，消费端按需排序。
  */
 public record StockScore(
         String code,
@@ -21,8 +21,19 @@ public record StockScore(
         double garpScore,
         double valuationScore,
         double roadmapStage,  // 路线图阶段 0-80
-        double aiguScore
+        double aiguScore,
+        double entryTimingScore  // 入场时机评分 0-100 (AIGU专用)
 ) {
+    /** 兼容旧构造器: 默认 entryTimingScore = 0 */
+    public StockScore(String code, String name, String industry,
+                      double techScore, double fundamentalScore,
+                      double sentimentScore, double flowScore,
+                      double valueScore, double momentumScore, double garpScore,
+                      double valuationScore, double roadmapStage, double aiguScore) {
+        this(code, name, industry, techScore, fundamentalScore, sentimentScore, flowScore,
+             valueScore, momentumScore, garpScore, valuationScore, roadmapStage, aiguScore, 0);
+    }
+
     /** 按策略名获取对应的综合分。 */
     public double compositeFor(String strategy) {
         if (strategy == null) return valueScore;
@@ -32,6 +43,11 @@ public record StockScore(
             case "aigu"     -> aiguScore;
             default         -> valueScore;
         };
+    }
+
+    /** AIGU 入场时机评分: 优先使用 entryTimingScore, 回退到 aiguScore。 */
+    public double entryTimingScore() {
+        return entryTimingScore > 0 ? entryTimingScore : aiguScore;
     }
 
     public Map<String, Object> toJson() {
@@ -49,6 +65,9 @@ public record StockScore(
         m.put("valuationScore", valuationScore);
         m.put("roadmapStage", roadmapStage);
         m.put("aiguScore", aiguScore);
+        if (entryTimingScore > 0) {
+            m.put("entryTimingScore", entryTimingScore);
+        }
         return m;
     }
 

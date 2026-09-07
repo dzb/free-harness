@@ -20,12 +20,15 @@ public record AiguTradeParams(
     int     scanTopN            // 每日最多扫描的候选数(评分序前N)
 ) {
     public static AiguTradeParams defaults() {
-        return new AiguTradeParams(5, 18, 10, 0.14, 0.08, 0.15, 0.25, 60, 50);
+        // 槽位结构定稿: 8槽(对照实验 5槽+20.84%/6槽+23.05%/8槽+23.81%, 收益夏普双单调),
+        // 首仓 14%→9%(总部署 70%→72%基本持平)。8槽回撤11.27%最优, 波段全吃、曲线最平滑
+        return new AiguTradeParams(8, 18, 10, 0.09, 0.08, 0.15, 0.25, 60, 50);
     }
 
     /** 组合级金字塔风控 — 艾古: 严格止损; 不做盈利金字塔(形态策略加仓=放大假信号伤害)。 */
     public PortfolioManager.PyramidParams pyramid() {
         return new PortfolioManager.PyramidParams(1, 0.05, 5, 0, 0.05,
-            stopLoss(), trailing(), trailingExit(), 0.10);
+            stopLoss(), trailing(), trailingExit(), 0.10,
+            0.12); // 20cm 股(创业/科创)止损放宽至 -12%, 防噪音止损
     }
 }

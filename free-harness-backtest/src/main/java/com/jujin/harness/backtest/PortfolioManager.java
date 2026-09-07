@@ -34,8 +34,17 @@ public final class PortfolioManager {
         double stopLossPct,    // 持仓亏损超过该比例全部止损
         double trailingPct,    // 盈利持仓从峰值回撤该比例 → 重仓减半/轻仓清仓
         double trailingExitPct,// 盈利持仓从峰值继续回撤到该比例 → 全部清仓
-        double trailingFullExitBelowPct // 持仓市值低于组合该比例时, 回撤直接全清
+        double trailingFullExitBelowPct, // 持仓市值低于组合该比例时, 回撤直接全清
+        double wideStopLossPct // 20cm 股(创业/科创)放宽止损, 0=关闭(回退 stopLossPct)
     ) {
+        /** 九参兼容构造 — wideStopLossPct 默认为 0(关闭, 行为与旧版一致)。 */
+        public PyramidParams(int baseLots, double addProfitPct, int addIntervalDays,
+                             int addMax, double firstAddPct, double stopLossPct,
+                             double trailingPct, double trailingExitPct,
+                             double trailingFullExitBelowPct) {
+            this(baseLots, addProfitPct, addIntervalDays, addMax, firstAddPct,
+                 stopLossPct, trailingPct, trailingExitPct, trailingFullExitBelowPct, 0);
+        }
         /**
          * A 兜底参数(复现 v1 验证结果): 5%浮盈加仓/首加约1手/1-2-4递增/
          * -20%止损/峰值回撤20%直接清仓。B 探索配置(15%回撤+评分双确认)由调用方显式传入。
@@ -43,6 +52,18 @@ public final class PortfolioManager {
         public static final PyramidParams DEFAULT =
             new PyramidParams(1, 0.05, 1, 4, 0.001, 0.20, 0.20, 0.20, 0.10);
 
+    }
+
+    /**
+     * 20cm 大波动股 — 创业板(300/301)与科创板(688), 日涨跌幅 ±20%。
+     * 固定小止损在这些票上等于噪音止损, 需放宽止损 + 降首仓。
+     */
+    public static boolean isWideSwingCode(String code) {
+        if (code == null) return false;
+        String c = code.strip();
+        // 兼容 SH300XXX / SZ300XXX 等带前缀写法
+        String digits = c.replaceAll("^\\D+", "");
+        return digits.startsWith("300") || digits.startsWith("301") || digits.startsWith("688");
     }
 
     private double cash;
@@ -194,7 +215,11 @@ public final class PortfolioManager {
             double price = snapshot.price(pos.code());
             if (price <= 0 || !broker.isSellableAt(pos, price, snapshot)) continue;
             double dd = pos.peakPrice() > 0 ? price / pos.peakPrice() - 1 : 0;
-            if (pos.returnPct() <= -pyramid.stopLossPct()) {
+            // 20cm 股(创业 300/301、科创 688)日波幅大, 固定小止损=噪音止损, 按放宽止损执行
+            double stopPct = pyramid.stopLossPct();
+            if (pyramid.wideStopLossPct() > 0 && isWideSwingCode(pos.code()))
+                stopPct = Math.max(stopPct, pyramid.wideStopLossPct());
+            if (pos.returnPct() <= -stopPct) {
                 orders.add(new Exit(pos.code(), ExitReason.STOP_LOSS,
                     String.format("止损 %.0f%%", pos.returnPct() * 100)));
             } else if (pos.peakPrice() > pos.avgCost() && dd <= -pyramid.trailingExitPct()) {
