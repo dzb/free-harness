@@ -5,7 +5,7 @@ import com.jujin.harness.data.WebhookClient;
 import com.jujin.harness.profile.ProfileGuidanceAgent;
 import com.jujin.harness.profile.ProfileHandlers;
 import com.jujin.freeway.http.filter.ErrorHandler;
-import com.jujin.freeway.http.filter.ErrorHandlers;
+
 import com.jujin.freeway.http.filter.HealthCheck;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
@@ -143,10 +143,10 @@ public final class AppModule implements ModuleEx {
             }
         ).before("data.warmup");
 
-        // ── Unified error handling (freeway 1.5.1: ErrorHandler 替代 ExceptionMapper) ──
+        // ── 统一错误处理：ErrorHandler（替代旧 ExceptionMapper）──
         // 响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志
         binder.contribute(ErrorHandler.class)
-            .add(ErrorHandlers.defaultHandler())
+            .add(ErrorHandler.defaults())
             // Bad params (missing path var, invalid enum, …) → 400 with a fixed
             // body. Details go to the log only — never echo internals (R4).
             .add((resp, ex) -> {

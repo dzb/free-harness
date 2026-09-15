@@ -58,3 +58,5 @@ mvn -pl free-harness-data compile       # build the data module alone
 ## Notes
 
 <!-- Quick scratchpad — add ephemeral findings here without editing the rest. -->
+
+- **Freeway 1.5.2-SNAPSHOT API 映射**（相对 1.5.1）：`ConfigLoader` 接口与 `AppConfig.snapshot()` 已删——自定义配置源实现 `AppConfig`（`profiles()`/`providers()`/`close()`），读值统一走 `SymbolSource.resolve`；自定义层挂 `SymbolProvider` 并申报 `order()`（框架层 CLI=0 / sysprops=5 / env=10 / files=20，app 补全层 15、config.json 层 30）。`FreewayApp.of` → `create`；`Binder.install` 删，子模块用 `@SubModule` 注解；`ErrorHandlers.defaultHandler()` → `ErrorHandler.defaults()`；flow `Graph/Node` 访问器去 get 前缀（`nodes()/task()/id()/type()/title()/metaAsString()`）；`JsonObject.getObject` 对"存在但非对象"抛异常（先 `get()` 再 `instanceof` 判断）。env 层只映射 `FREEWAY_` 前缀进 `freeway.*` 命名空间，应用 UPPER_SNAKE 键的裸 env 仅 API key 补全类（经 `ConfigBootstrap`）可达。

@@ -1,8 +1,13 @@
 package com.jujin.harness.app;
 
 import com.jujin.freeway.boot.AppConfig;
+import com.jujin.freeway.commons.coercion.CoercerDefault;
+import com.jujin.freeway.ioc.symbol.SymbolProvider;
+import com.jujin.freeway.ioc.symbol.SymbolSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
@@ -21,6 +26,7 @@ class AgentConfigLoaderTest {
     @AfterEach
     void cleanup() {
         System.clearProperty("LLM_API_KEY");
+        System.clearProperty("DEEPSEEK_API_KEY");
         if (originalUserHome != null) {
             System.setProperty("user.home", originalUserHome);
             originalUserHome = null;
@@ -30,29 +36,54 @@ class AgentConfigLoaderTest {
     @Test
     void flattensNestedConfigWithUpperSnakeAlias(@TempDir Path home) throws Exception {
         redirectHome(home, "{\"diagnosis\":{\"debateCompress\":true}}");
-        AppConfig cfg = load();
-        // Dotted flattened key + env-style alias both resolve the nested value.
-        assertEquals("true", cfg.snapshot().get("diagnosis.debateCompress"));
-        assertEquals("true", cfg.snapshot().get("DIAGNOSIS_DEBATE_COMPRESS"));
+        try (AppConfig cfg = load()) {
+            SymbolSource symbols = symbolsOf(cfg);
+            // Dotted flattened key + env-style alias both resolve the nested value.
+            assertEquals("true", symbols.resolve("diagnosis.debateCompress"));
+            assertEquals("true", symbols.resolve("DIAGNOSIS_DEBATE_COMPRESS"));
+        }
     }
 
     @Test
     void keepsTopLevelConfigKeys(@TempDir Path home) throws Exception {
         redirectHome(home, "{\"FA_TOP\":\"v\"}");
-        assertEquals("v", load().snapshot().get("FA_TOP"));
+        try (AppConfig cfg = load()) {
+            assertEquals("v", symbolsOf(cfg).resolve("FA_TOP"));
+        }
     }
 
     @Test
     void completesApiKeyFromCascade(@TempDir Path home) throws Exception {
-        // sysprop wins in the api-key cascade → AppConfig["LLM_API_KEY"] reflects it,
+        // sysprop wins in the api-key cascade → the chain's LLM_API_KEY reflects it,
         // so @Value("${LLM_API_KEY:}") resolves without any layer touching a config utility.
         redirectHome(home, "{}");
         System.setProperty("LLM_API_KEY", "sk-via-sysprop");
-        assertEquals("sk-via-sysprop", load().snapshot().get("LLM_API_KEY"));
+        try (AppConfig cfg = load()) {
+            assertEquals("sk-via-sysprop", symbolsOf(cfg).resolve("LLM_API_KEY"));
+        }
+    }
+
+    @Test
+    void fallsBackToDeepseekApiKey(@TempDir Path home) throws Exception {
+        // No LLM_API_KEY anywhere — the completion tier folds the DEEPSEEK_API_KEY
+        // fallback into LLM_API_KEY, which a plain key lookup would miss.
+        redirectHome(home, "{}");
+        System.setProperty("DEEPSEEK_API_KEY", "sk-deepseek");
+        try (AppConfig cfg = load()) {
+            assertEquals("sk-deepseek", symbolsOf(cfg).resolve("LLM_API_KEY"));
+        }
     }
 
     private AppConfig load() {
-        return new AgentConfigLoader().load(getClass().getClassLoader());
+        return AgentConfigLoader.load(getClass().getClassLoader());
+    }
+
+    /** The same chain shape the container assembles: system properties on top, then the config's tiers. */
+    private SymbolSource symbolsOf(AppConfig cfg) {
+        List<SymbolProvider> providers = new ArrayList<>();
+        providers.add(SymbolProvider.systemProperties());
+        providers.addAll(cfg.providers());
+        return SymbolSource.of(new CoercerDefault(), providers.toArray(SymbolProvider[]::new));
     }
 
     private void redirectHome(Path home, String configJson) throws Exception {

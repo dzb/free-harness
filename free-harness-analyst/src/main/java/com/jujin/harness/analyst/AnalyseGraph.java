@@ -281,12 +281,12 @@ public final class AnalyseGraph {
 
     /** Fail-fast: verify every !markerName in the graph has a registered handler. */
     private static void validateGraphMarkers(Graph graph, FlowEngine engine) {
-        var known = engine.markerIndex().markers();  // 框架 1.5.1: knownMarkers → markers()（快照语义）
+        var known = engine.markerIndex().markers();  // 快照语义
         var graphMarkers = new java.util.HashSet<String>();
-        for (var node : graph.getNodes().values()) {
-            var task = node.getTask();
+        for (var node : graph.nodes().values()) {
+            var task = node.task();
             if (task != null && task.isMarkerRef())
-                graphMarkers.addAll(task.getMarkerNames());
+                graphMarkers.addAll(task.markerNames());
         }
         graphMarkers.removeAll(known);
         if (!graphMarkers.isEmpty())

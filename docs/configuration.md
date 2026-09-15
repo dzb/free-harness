@@ -108,20 +108,29 @@ com.jujin.harness.backtest.level = FINE
 ## 提供方式与优先级
 
 所有配置由 **应用入口 `AgentConfigLoader` 装配进 `AppConfig`,各层经 `@Value` 消费**。
+读取统一走容器的符号链(`SymbolSource`),`AppConfig` 申报各 tier 的 `SymbolProvider` 及其 `order()`,
+链按 `order()` 升序取第一个非空值。
 
-提供渠道(优先级 **低 → 高**):
+提供渠道(order 低 → 高,即优先级 **高 → 低**):
 
-```
-~/.free-harness/config.json  →  application.*(classpath)  →  FREEWAY_* 环境变量  →  CLI 参数(--key=value)
-```
+| order | tier | 来源 |
+|---|---|---|
+| 0 | CLI | CLI 参数 `--key=value` |
+| 5 | 系统属性 | JVM `-D`(容器内置,对任意键直接生效,如 `-DLLM_FAST_MODEL=…`) |
+| 10 | 环境变量 | `FREEWAY_` 前缀映射进 `freeway.*` 命名空间(如 `FREEWAY_HTTP_SERVER_PORT` → `freeway.http.server.port`) |
+| 15 | 应用补全 | `LLM_API_KEY` / `NOTIFY_WEBHOOK_URL` 经 `ConfigBootstrap` 全级联解析(含 `DEEPSEEK_API_KEY` 回退) |
+| 20 | 配置文件 | `application.*`(classpath → 工作目录 → profile 变体,热重载) |
+| 30 | 应用配置 | `~/.free-harness/config.json`(嵌套扁平 + `UPPER_SNAKE` 别名,最低层) |
 
 此外:
 
-- **裸环境变量 / `-D` 系统属性** 对上表所有 `UPPER_SNAKE` 键直接生效
-  (如 `export LLM_API_KEY=sk-xxx` 或 `-DLLM_API_KEY=sk-xxx`)。
-- **API key 类**(`LLM_API_KEY` / `HITHINK_FINANCE_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
+- **裸 `-D` 系统属性**对全部键直接生效(链内置系统属性层);**裸环境变量**只对 API key 补全类
+  (`LLM_API_KEY` / `NOTIFY_WEBHOOK_URL`,经 `ConfigBootstrap` 折入)生效——框架 env 层无裸 env 回退,
+  其余键请走 `-D`、`FREEWAY_*`(仅 `freeway.*` 命名空间)、`application.*` 或 `config.json`。
+- **API key 补全层**(`LLM_API_KEY` / `NOTIFY_WEBHOOK_URL`)额外支持 `FREEWAY_` 前缀变体;
   且 `LLM_API_KEY` 缺省时自动回退到 `DEEPSEEK_API_KEY`。
   完整级联:`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`。
+  (`HITHINK_FINANCE_API_KEY` 由 `HiThinkClient` 自行解析 `sysprop → env → hithink.apiKey`,不经补全层。)
 - **`config.json`** 支持嵌套对象:会被递归扁平化并生成 `UPPER_SNAKE` 别名
   (如 `{"diagnosis":{"debateCompress":true}}` → 键 `diagnosis.debateCompress` 与 `DIAGNOSIS_DEBATE_COMPRESS`)。
 
@@ -165,11 +174,12 @@ export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x
 
 free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
 
-- `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,产出**完整的** `AppConfig`:
-  合并 `config.json`(嵌套扁平 + `UPPER_SNAKE` 别名)+ 框架级联(application.* → profiles → `FREEWAY_*` env → CLI)
-  + API key 补全(`FREEWAY_` 前缀 + `DEEPSEEK→LLM` 回退)。
+- `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,实现 `AppConfig`:
+  委托框架级联(application.* → profiles → `FREEWAY_*` env → CLI),再向符号链补挂两层
+  `SymbolProvider` —— API key 补全层(order 15,env 与文件层之间)+ `config.json` 层
+  (order 30,嵌套扁平 + `UPPER_SNAKE` 别名)。
 - 各层通过 `@Value`/注入从容器消费配置,**不 import 任何配置类**。
-- 解析级联封装在 `app/ConfigBootstrap.java`,供 `AgentConfigLoader` 与少数「容器启动前」的门控使用
+- 解析级联封装在 `app/ConfigBootstrap.java`,供补全层与少数「容器启动前」的门控使用
   (`AppModule` / `AnalysisModule` / `AgentApp` 判断 LLM key 是否就绪)。
 
 > 历史上的 `ConfigStore`(data-store)与 `Config`(app)已移除;配置权威统一收归 app 入口。
