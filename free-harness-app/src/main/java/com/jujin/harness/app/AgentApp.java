@@ -4,8 +4,11 @@ import com.jujin.harness.analysis.AnalysisModule;
 import com.jujin.harness.data.DataModule;
 import com.jujin.harness.scheduler.SchedulerModule;
 import com.jujin.freeway.boot.FreewayApp;
+import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
+import com.jujin.freeway.http.WebServer;
+import com.jujin.freeway.ioc.symbol.SymbolSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,29 +47,29 @@ public final class AgentApp {
         // HTTP 默认随机端口（port=0 由 OS 分配 ephemeral），仍可经 cascade 指定固定端口；
         // 实际端口落盘 runtime/http.port 供 CLI/前端/脚本发现。
         setDefault("freeway.http.server.port", "0");
-        // HTTP 默认随机端口（port=0 由 OS 分配 ephemeral），仍可经 cascade 指定固定端口；
-        // 实际端口落盘 runtime/http.port 供 CLI/前端/脚本发现。
 
-        var app = FreewayApp.of(
+        var app = FreewayApp.create(
             new AppModule(),
-            new com.jujin.freeway.db.DbModule(),
+            new DbModule(),
             new DataModule(),
             new AnalysisModule(),
             new SchedulerModule(),
             new FlowModule(),
             new HttpModule()
         )
-            .config(new AgentConfigLoader())
+            // 配置由应用自行装配（framework cascade + config.json + API key 补全）；
+            // CLI 参数经配置的 CLI tier 进链，不走 builder（builder args 会被预置 config 取代）。
+            .config(AgentConfigLoader.load(AgentApp.class.getClassLoader(), args))
             .autoDiscovery(false)
             .start();
 
         // 实际端口（随机分配时由 OS 决定）落盘供 CLI/前端/脚本发现
-        int port = app.get(com.jujin.freeway.http.WebServer.class).port();
+        int port = app.get(WebServer.class).port();
         Files.writeString(agentDir.resolve("runtime/http.port"), String.valueOf(port));
 
         System.out.println("Freeway Harness started on http://localhost:" + port);
-        // Full cascade snapshot (incl. CLI args) — the sole runtime-accurate source
-        var llmKey = app.config().snapshot().get("LLM_API_KEY");
+        // 启动横幅：LLM key 经应用符号链解析（含 DEEPSEEK 回退与 FREEWAY_ 变体）
+        var llmKey = app.get(SymbolSource.class).resolve("LLM_API_KEY", null);
         System.out.println("  LLM: " +
             (llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled"));
     }

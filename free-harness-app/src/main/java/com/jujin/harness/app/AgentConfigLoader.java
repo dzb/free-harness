@@ -1,99 +1,110 @@
 package com.jujin.harness.app;
 
 import com.jujin.freeway.boot.AppConfig;
-import com.jujin.freeway.boot.AppConfigDefault;
-import com.jujin.freeway.boot.ConfigLoader;
-import com.jujin.freeway.boot.internal.ConfigLoaderDefault;
+import com.jujin.freeway.boot.internal.ConfigLoaderImpl;
+import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Properties;
 
 /**
- * The application's sole config <em>provider</em>. Reads {@code ~/.free-harness/config.json}
- * (lowest priority), delegates to {@link ConfigLoaderDefault} for the standard cascade
- * (application.properties → profile files → FREEWAY_* env → CLI args), then <b>completes</b>
- * the resulting {@link AppConfig} so that {@code @Value}/{@code @Symbol} alone is sufficient
- * for every consumer in every layer — no layer needs to reach into a config utility.
+ * The application's {@link AppConfig}. Delegates to {@link ConfigLoaderImpl} for the
+ * standard framework cascade (application.* → profile variants → {@code FREEWAY_*} env →
+ * CLI args) and slots the app's own tiers into the container's symbol chain, so that
+ * {@code @Value}/{@code @Symbol} alone is sufficient for every consumer in every layer —
+ * no layer needs to reach into a config utility.
  *
- * <p>Completion done here (all only ADD keys, never override a higher-priority value):
+ * <p>The chain reads values in ascending {@link SymbolProvider#order() order}; this config
+ * contributes two tiers of its own on top of the framework's:
  * <ul>
- *   <li>Nested config.json objects are recursively flattened (e.g.
- *       {@code {"diagnosis":{"debateCompress":true}}} → key {@code diagnosis.debateCompress}),
- *       with an UPPER_SNAKE alias ({@code DIAGNOSIS_DEBATE_COMPRESS}) so the env form and the
- *       file form resolve through the same {@code @Value} key.</li>
- *   <li>{@code LLM_API_KEY}/{@code INFOWAY_API_KEY}/{@code NOTIFY_WEBHOOK_URL} are filled from the
- *       full {@link ConfigBootstrap} cascade, which folds in the {@code FREEWAY_*} prefix and the
- *       {@code DEEPSEEK_API_KEY} fallback that a plain key lookup would miss.</li>
+ *   <li>{@link ApiKeyCompletionProvider} at order 15 (between env and files, the same
+ *       slot freeway-cloud reserves for its secret store): completes
+ *       {@code LLM_API_KEY} and {@code NOTIFY_WEBHOOK_URL} from the full
+ *       {@link ConfigBootstrap} cascade, which folds in the {@code FREEWAY_*} prefix and
+ *       the {@code DEEPSEEK_API_KEY} fallback that a plain key lookup would miss.</li>
+ *   <li>{@code ~/.free-harness/config.json} at order 30 (below the file tier): nested
+ *       objects are recursively flattened (e.g. {@code {"diagnosis":{"debateCompress":true}}}
+ *       → key {@code diagnosis.debateCompress}), with an UPPER_SNAKE alias
+ *       ({@code DIAGNOSIS_DEBATE_COMPRESS}) so the env form and the file form resolve
+ *       through the same {@code @Value} key.</li>
  * </ul>
  *
  * <p>Priority (low → high): config.json → application.* → application-{profile}.* →
- * {@code FREEWAY_*} env → CLI args.
+ * API-key completion → {@code FREEWAY_*} env → JVM {@code -D} (the container seeds the
+ * system-properties tier) → CLI args.
  */
-public final class AgentConfigLoader implements ConfigLoader {
+public final class AgentConfigLoader implements AppConfig {
+
+    /** App's API-key completion tier: between the framework's env (10) and file (20) tiers. */
+    private static final int TIER_API_COMPLETION = 15;
+    /** App's config.json tier: below the framework's file tier (20) — the documented lowest tier. */
+    private static final int TIER_APP_JSON = 30;
 
     /** {@code ~/.free-harness/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
         return Path.of(System.getProperty("user.home"), ".free-harness", "config.json");
     }
 
-    /** Keys whose value must reflect the full cascade (FREEWAY_ prefix + DEEPSEEK fallback). */
-    private static final String[] API_KEYS = {
-        "LLM_API_KEY", "INFOWAY_API_KEY", "NOTIFY_WEBHOOK_URL"
-    };
+    private final AppConfig standard;
+    /** Flattened config.json — loaded once, immutable snapshot. */
+    private final Map<String, String> json;
+
+    private AgentConfigLoader(ClassLoader loader, String... args) {
+        this.standard = ConfigLoaderImpl.load(loader, args);
+        this.json = loadJsonConfig();
+    }
+
+    /** Build the app config over the standard cascade plus the app's own tiers. */
+    public static AppConfig load(ClassLoader loader, String... args) {
+        return new AgentConfigLoader(loader, args);
+    }
 
     @Override
-    public AppConfig load(ClassLoader loader, String... args) {
-        AppConfig standard = new ConfigLoaderDefault().load(loader, args);
+    public List<String> profiles() {
+        return standard.profiles();
+    }
 
-        Map<String, String> jsonConfig = loadJsonConfig();
+    @Override
+    public List<SymbolProvider> providers() {
+        List<SymbolProvider> providers = new ArrayList<>(standard.providers());
+        providers.add(new ApiKeyCompletionProvider());
+        providers.add(SymbolProvider.of(() -> json, TIER_APP_JSON));
+        return List.copyOf(providers);
+    }
 
-        // Merge: jsonConfig (lowest) → standard (highest wins)
-        Map<String, String> merged = new LinkedHashMap<>();
-        merged.putAll(jsonConfig);
-        merged.putAll(standard.snapshot());
-
-        // Restore the app-documented cascade (sysprop → FREEWAY_sysprop → env → files → config.json).
-        // freeway 1.3.6's ConfigLoaderDefault only folds env/files/CLI args, so JVM -D values
-        // (AgentApp.setDefault defaults, operator overrides) must be overlaid explicitly.
-        overlaySystemProperties(merged);
-
-        // Complete api keys via the full cascade so @Value covers FREEWAY_/DEEPSEEK variants too.
-        for (String key : API_KEYS) {
-            String v = "LLM_API_KEY".equals(key)
-                ? ConfigBootstrap.resolveApiKey()
-                : ConfigBootstrap.resolve(key);
-            if (v != null && !v.isBlank()) merged.put(key, v);
-        }
-
-        List<String> profiles = standard.profiles();
-        return new AppConfigDefault(Map.copyOf(merged), profiles);
+    @Override
+    public void close() {
+        standard.close();
     }
 
     /**
-     * Fold JVM system properties into the merged map at the top of the cascade:
-     * {@code FREEWAY_*} first (converted like env vars), then plain dotted
-     * {@code freeway.*} and app-level (no-dot) keys, so the plain form wins.
+     * Completes the API-key family from the full app cascade (sysprop → FREEWAY_ sysprop →
+     * env → FREEWAY_ env → config.json). A plain key lookup would answer env/file values
+     * only and miss the {@code FREEWAY_} prefix variants and the {@code DEEPSEEK_API_KEY}
+     * fallback, so {@code @Value("${LLM_API_KEY:}")} alone would not cover them.
      */
-    private static void overlaySystemProperties(Map<String, String> merged) {
-        Properties props = System.getProperties();
-        for (String key : props.stringPropertyNames()) {
-            if (key.startsWith("FREEWAY_")) {
-                merged.put("freeway." + key.substring("FREEWAY_".length())
-                    .toLowerCase(Locale.ROOT).replace('_', '.'), props.getProperty(key));
-            }
+    private static final class ApiKeyCompletionProvider implements SymbolProvider {
+
+        @Override
+        public String lookup(String name) {
+            String v = switch (name) {
+                case "LLM_API_KEY" -> ConfigBootstrap.resolveApiKey();
+                case "NOTIFY_WEBHOOK_URL" -> ConfigBootstrap.resolve(name);
+                default -> null;
+            };
+            return v == null || v.isBlank() ? null : v;
         }
-        for (String key : props.stringPropertyNames()) {
-            if (key.startsWith("freeway.") || key.indexOf('.') < 0) {
-                merged.put(key, props.getProperty(key));
-            }
+
+        @Override
+        public int order() {
+            return TIER_API_COMPLETION;
         }
     }
 
@@ -115,15 +126,13 @@ public final class AgentConfigLoader implements ConfigLoader {
     private static void flatten(JsonObject obj, String prefix, Map<String, String> out) {
         for (String key : obj.keySet()) {
             String path = prefix.isEmpty() ? key : prefix + "." + key;
-            JsonObject nested = obj.getObject(key);
-            if (nested != null) {
+            Object value = obj.get(key);
+            if (value instanceof JsonObject nested) {
                 flatten(nested, path, out);
-            } else {
-                String value = obj.getString(key);
-                if (value != null) {
-                    out.put(path, value);
-                    if (path.contains(".")) out.putIfAbsent(toEnvStyle(path), value);
-                }
+            } else if (value != null) {
+                String s = String.valueOf(value);
+                out.put(path, s);
+                if (path.contains(".")) out.putIfAbsent(toEnvStyle(path), s);
             }
         }
     }

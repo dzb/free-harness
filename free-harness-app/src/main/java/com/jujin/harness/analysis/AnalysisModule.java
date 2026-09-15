@@ -41,16 +41,16 @@ import com.jujin.freeway.ioc.EventBus;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
 import java.util.LinkedHashMap;
+import com.jujin.freeway.ioc.annotation.SubModule;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 
+@SubModule(BuiltinStrategyModule.class)
 public final class AnalysisModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        b.install(new BuiltinStrategyModule());
-
         // ── IoC bindings (always available, no LLM dependency) ─
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);

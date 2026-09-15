@@ -100,7 +100,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         if (listener == null) return;
         if (isStructural(node)) return;
 
-        String nodeId = node.getId();
+        String nodeId = node.id();
         String label = resolveLabel(node);
         int progress = resolveProgress(node);
         listener.onEvent(DiagnosisEvent.start(nodeId, label, progress));
@@ -112,7 +112,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         if (listener == null) return;
         if (isStructural(node)) return;
 
-        String nodeId = node.getId();
+        String nodeId = node.id();
         String label = resolveLabel(node);
         int progress = resolveProgress(node);
 
@@ -135,7 +135,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     /** Skip structural / gateway nodes that have no business logic. */
     private static boolean isStructural(Node node) {
-        return switch (node.getType()) {
+        return switch (node.type()) {
             case START, END, EXCLUSIVE, INCLUSIVE, PARALLEL, LOOP -> true;
             default -> false;
         };
@@ -143,18 +143,18 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     /** Resolve display label: prefer Node.title (from v2 GraphSpec), fallback to static map. */
     public static String resolveLabel(Node node) {
-        String title = node.getTitle();
+        String title = node.title();
         if (title != null && !title.isBlank()) return title;
-        return getLabel(node.getId());
+        return getLabel(node.id());
     }
 
     /** Resolve progress: prefer Node.meta.progress (from v2 GraphSpec), fallback to static map. */
     public static int resolveProgress(Node node) {
-        String prog = node.getMetaAsString("progress");
+        String prog = node.metaAsString("progress");
         if (prog != null) {
             try { return Integer.parseInt(prog); } catch (NumberFormatException ignored) {}
         }
-        return NODE_PROGRESS.getOrDefault(node.getId(), 60);
+        return NODE_PROGRESS.getOrDefault(node.id(), 60);
     }
 
     /**

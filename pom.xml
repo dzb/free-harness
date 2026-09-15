@@ -25,7 +25,7 @@
     </scm>
 
     <properties>
-        <freeway.version>1.5.1</freeway.version>
+        <freeway.version>1.5.2-SNAPSHOT</freeway.version>
     </properties>
 
     <dependencyManagement>
