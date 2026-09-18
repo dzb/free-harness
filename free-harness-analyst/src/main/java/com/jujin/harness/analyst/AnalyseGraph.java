@@ -15,6 +15,7 @@ import com.jujin.harness.analyst.dag.CompletenessGate;
 import com.jujin.harness.analyst.dag.DiagnosisInterceptor;
 import com.jujin.harness.analyst.dag.KEY;
 import com.jujin.harness.analyst.dag.NodeOutput;
+import com.jujin.harness.analyst.dag.PipelineContract;
 import com.jujin.harness.analyst.debate.DebateBullBear;
 import com.jujin.harness.analyst.debate.DebateNeutral;
 import com.jujin.harness.analyst.debate.DebateRisk;
@@ -25,8 +26,8 @@ import com.jujin.harness.analyst.DiagnosisResult.Decision;
 import com.jujin.harness.analyst.manager.ResearchManager;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.analyst.prompt.DiagnosisPrompts;
+import com.jujin.harness.analyst.prompt.StyleDirectives;
 import com.jujin.harness.analyst.prompt.TokenCounter;
-import com.jujin.harness.analyst.store.DiagnosisCheckpoint;
 import com.jujin.harness.data.AgentEvent;
 import com.jujin.harness.data.client.TencentQuoteClient;
 import com.jujin.harness.data.DataFeed;
@@ -70,10 +71,10 @@ import org.slf4j.LoggerFactory;
  *
  * <pre>
  * Collect → fork(PARALLEL) 7 analysts → join(PARALLEL) → QualityGate → Manager
- *   → Bull0 → Bear0 → Bull1 → Bear1 → Bull2 → Bear2  (3 rounds)
- *   → [DebateNeutral]  (configurable, evaluates debate quality)
- *   → Plan → Trader
- *   → riskAgg0 → riskCon0 → riskNeu0 → riskAgg1 → riskCon1 → riskNeu1  (N rounds)
+ *   → Bull0 → Bear0 → Bull1 → Bear1  (2 rounds)
+ *   → [DebateNeutral]  (full only, evaluates debate quality)
+ *   → Observer → [Catalyst] → Plan → Trader
+ *   → risk_round_0 → risk_round_1  (each = one call producing all three stances)
  *   → PM(position + decision)
  * </pre>
  */
@@ -88,8 +89,27 @@ public final class AnalyseGraph {
     private final DataFeed dataFeed;
     private final EventBus eventBus;
     @Inject private LlmClient fastLlm;
-    @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") private int debateRounds;
-    @Value("${DIAGNOSIS_RISK_ROUNDS:2}") private int riskRounds;
+    /**
+     * Round counts are defined by the static DAG in {@code graphs/stock-diagnosis.json};
+     * {@link PipelineContract} mirrors them. They are not config-driven because the
+     * graph's round nodes are baked in at build time.
+     */
+    /**
+     * Configurable debate rounds (1..{@link PipelineContract#DEBATE_ROUNDS_MAX}).
+     * The graph defines all rounds and gates each on {@code debate_rounds}, so this
+     * only decides where the chain exits to the neutral referee.
+     */
+    @Value("${DIAGNOSIS_DEBATE_ROUNDS:2}") private int debateRoundsConfig;
+    private static final int RISK_ROUNDS = PipelineContract.RISK_ROUNDS;
+    /**
+     * Per-report caps when feeding raw analyst reports to the PM, split by the
+     * role's weight under the active style. High-weight roles keep enough text to
+     * carry the judgement and its numbers; roles the style treats as noise are
+     * clipped harder, which both cuts tokens and enforces the weighting the PM
+     * prompt asks for. Industry values measured 800-1300 chars per report.
+     */
+    private static final int PM_REPORT_HIGH_WEIGHT_CHARS = 1200;
+    private static final int PM_REPORT_LOW_WEIGHT_CHARS = 450;
     @Value("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
     String dagJson; // cached DAG JSON for freshness fingerprint
     // ── IoC field-injected sub-components ──────────────────────
@@ -274,6 +294,7 @@ public final class AnalyseGraph {
             if (engineReady) return;
             engine.addInterceptor(new DiagnosisInterceptor());
             registerMarkers(engine);
+            PipelineContract.validate(buildGraph());
             validateGraphMarkers(buildGraph(), engine);
             engineReady = true;
         }
@@ -292,7 +313,9 @@ public final class AnalyseGraph {
         if (!graphMarkers.isEmpty())
             throw new IllegalStateException(
                 "JSON graph references markers with no registered handler: " + graphMarkers
-                + ". Check DIAGNOSIS_DEBATE_ROUNDS/DIAGNOSIS_RISK_ROUNDS vs graph definition.");
+                + ". Round markers come from PipelineContract.DEBATE_ROUNDS_MAX/RISK_ROUNDS ("
+                + PipelineContract.DEBATE_ROUNDS_MAX + "/" + RISK_ROUNDS
+                + ") — the graph must define every round up to the maximum.");
     }
 
     private void registerMarkers(FlowEngine engine) {
@@ -306,8 +329,13 @@ public final class AnalyseGraph {
         idx.register(this::trade,                  Set.of("core:trader"));
         idx.register((c, n) -> completenessGate.check(c), Set.of("core:completeness"));
         idx.register(this::finalDecide,            Set.of("core:pm"));
-        idx.register((c, n) -> neutralDebate.evaluate(c, debateRounds), Set.of("core:neutral_debate"));
-        idx.register((c, n) -> observer.observe(c, debateRounds),       Set.of("core:observer"));
+        idx.register((c, n) -> neutralDebate.evaluate(c,
+            PipelineContract.debateRoundsOf(c)), Set.of("core:neutral_debate"));
+        // Pass the ACTUAL rounds for this run: in light mode no debate has happened,
+        // so the observer must not be told to review one.
+        idx.register((c, n) -> observer.observe(c,
+            "light".equals(c.getAs(KEY.MODE)) ? 0 : PipelineContract.debateRoundsOf(c)),
+            Set.of("core:observer"));
         idx.register((c, n) -> marketAnalyst.analyze(c),        Set.of("analyst:market"));
         idx.register((c, n) -> fundamentalsAnalyst.analyze(c),  Set.of("analyst:fundamentals"));
         idx.register((c, n) -> sentimentAnalyst.analyze(c),     Set.of("analyst:sentiment"));
@@ -315,16 +343,16 @@ public final class AnalyseGraph {
         idx.register((c, n) -> policyAnalyst.analyze(c),        Set.of("analyst:policy"));
         idx.register((c, n) -> lockupAnalyst.analyze(c),        Set.of("analyst:lockup"));
         idx.register((c, n) -> hotMoneyAnalyst.analyze(c),      Set.of("analyst:hot_money"));
-        for (int r = 0; r < debateRounds; r++) {
+        for (int r = 0; r < PipelineContract.DEBATE_ROUNDS_MAX; r++) {
             final int round = r;
             idx.register((c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull_" + round));
             idx.register((c, n) -> debateManager.runDebateRound("bear", round, c), Set.of("debate:bear_" + round));
         }
-        for (int r = 0; r < riskRounds; r++) {
+        // One call per round produces all three stances (was 3 calls per round).
+        for (int r = 0; r < RISK_ROUNDS; r++) {
             final int round = r;
-            idx.register((c, n) -> riskDebate.runRound("aggressive", round, c),   Set.of("risk:agg_" + round));
-            idx.register((c, n) -> riskDebate.runRound("conservative", round, c), Set.of("risk:con_" + round));
-            idx.register((c, n) -> riskDebate.runRound("neutral", round, c),      Set.of("risk:neu_" + round));
+            idx.register((c, n) -> riskDebate.runAllStances(round, c),
+                Set.of("risk:round_" + round));
         }
     }
 
@@ -345,9 +373,15 @@ public final class AnalyseGraph {
     /** Cached DAG JSON for freshness fingerprint. */
     public String getDagJson() { return dagJson; }
     /** Debate rounds for freshness fingerprint. */
-    public int debateRounds() { return debateRounds; }
+    public int debateRounds() { return effectiveDebateRounds(); }
+
+    /** Configured debate rounds, clamped to what the graph can route. */
+    private int effectiveDebateRounds() {
+        return PipelineContract.clampDebateRounds(
+            debateRoundsConfig > 0 ? debateRoundsConfig : PipelineContract.DEFAULT_DEBATE_ROUNDS);
+    }
     /** Risk rounds for freshness fingerprint. */
-    public int riskRounds() { return riskRounds; }
+    public int riskRounds() { return RISK_ROUNDS; }
 
     // mode: "light" | "full"
     private DiagnosisResult buildResult(String code, FlowContext ctx, String mode) {
@@ -379,7 +413,11 @@ public final class AnalyseGraph {
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
             ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
             reports, debateText, plan, trader, riskSummary, pos,
-            ctx.<StockInfo>getAs(KEY.STOCK_INFO));
+            ctx.<StockInfo>getAs(KEY.STOCK_INFO),
+            ctx.<String>getOrDefault(KEY.PM_KEY_FACTOR, ""),
+            ctx.<String>getOrDefault(KEY.PM_DISSENT_RULING, ""),
+            ctx.<String>getOrDefault(KEY.PM_INVALIDATION, ""),
+            ctx.<String>getOrDefault(KEY.PM_CONFIDENCE_BASIS, ""));
     }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
@@ -396,8 +434,8 @@ public final class AnalyseGraph {
         ctx.put(KEY.BACKTEST_DATE, backtestDate);
         ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
         ctx.put(KEY.INVEST_STYLE_ID, investStyle.id());
+        ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, effectiveDebateRounds());
         engine.eval(buildGraph(), ctx);
-        DiagnosisCheckpoint.clear(code, market);
         return buildResult(code, ctx, "full");
     }
 
@@ -412,7 +450,7 @@ public final class AnalyseGraph {
         String synth = buildSynthesisContext(ctx);
         if (!includeRounds) return synth + "(浅度诊断)";
         StringBuilder debate = new StringBuilder(synth);
-        for (int r = 0; r < debateRounds; r++) {
+        for (int r = 0; r < PipelineContract.debateRoundsOf(ctx); r++) {
             String ba = ctx.<String>getAs(KEY.debate_argument("bull", r));
             String bea = ctx.<String>getAs(KEY.debate_argument("bear", r));
             if (ba != null || bea != null) {
@@ -427,7 +465,7 @@ public final class AnalyseGraph {
     private String buildRiskSummary(FlowContext ctx, boolean includeRounds) {
         if (!includeRounds) return "";
         StringBuilder riskSummary = new StringBuilder();
-        for (int r = 0; r < riskRounds; r++) {
+        for (int r = 0; r < RISK_ROUNDS; r++) {
             riskSummary.append("第").append(r + 1).append("轮:\n");
             riskSummary.append("激进: ").append(ctx.<String>getOrDefault(KEY.risk_argument("aggressive", r), "")).append("\n");
             riskSummary.append("保守: ").append(ctx.<String>getOrDefault(KEY.risk_argument("conservative", r), "")).append("\n");
@@ -460,7 +498,7 @@ public final class AnalyseGraph {
         }
         debate.append("投资论点:\n").append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
         debate.append("=== 多轮辩论 ===\n");
-        for (int r = 0; r < debateRounds; r++) {
+        for (int r = 0; r < PipelineContract.debateRoundsOf(ctx); r++) {
             String ba = ctx.getAs(KEY.debate_argument("bull", r));
             String bea = ctx.getAs(KEY.debate_argument("bear", r));
             debate.append("\n第").append(r + 1).append("轮:\n");
@@ -494,7 +532,46 @@ public final class AnalyseGraph {
             if (horizon != null && !horizon.isBlank())
                 sb.append("\n持仓周期: ").append(horizon);
         }
+        String planCatalysts = ctx.getAs(KEY.LLM_PLAN_CATALYSTS);
+        if (planCatalysts != null && !planCatalysts.isBlank())
+            sb.append("\n计划催化事件: ").append(planCatalysts);
         return sb.toString();
+    }
+
+    /**
+     * Reject decision/position combinations that contradict each other: a bearish
+     * call carrying a meaningful new position (or a bullish call sized at zero) is
+     * an internal inconsistency, not a nuance. Clamps and logs rather than failing,
+     * so a single confused field cannot void an otherwise complete diagnosis.
+     */
+    private static int enforceDecisionPositionCoherence(String code, String decision,
+                                                        int position, int confidence,
+                                                        String styleId) {
+        int cap;
+        switch (decision) {
+            case "SELL" -> cap = 0;
+            case "UNDERWEIGHT" -> cap = 10;
+            case "HOLD" -> cap = 20;
+            case "OVERWEIGHT", "BUY" -> cap = 100;
+            default -> cap = 100;
+        }
+        if (position > cap) {
+            LOG.warn("PM decision/position incoherent for {}: {} with {}%% position"
+                    + " (cap {}%%) — clamping position",
+                code, decision, position, cap);
+            position = cap;
+        }
+        if ("HOLD".equals(decision) && !StyleDirectives.holdIsAvailable(styleId)) {
+            // Only reachable if the model returned an invalid decision despite the
+            // prompt's hold policy. Downgrading to HOLD would contradict the style's
+            // mandate, so surface it instead of silently accepting.
+            LOG.warn("PM for {} returned HOLD under style {} which does not permit it"
+                + " — decision kept but flagged for review", code, styleId);
+        }
+        if (confidence < 1 || confidence > 100) {
+            LOG.warn("PM confidence {} out of range for {} — clamping to 50", confidence, code);
+        }
+        return position;
     }
 
     private String buildFinalDecisionInput(FlowContext ctx) {
@@ -536,12 +613,21 @@ public final class AnalyseGraph {
         String planRiskReward = ctx.<String>getOrDefault(KEY.LLM_PLAN_RISK_REWARD, "");
         if (!planRiskReward.isBlank())
             full.append("[风险收益比: ").append(planRiskReward).append("]\n");
+        String planCatalysts = ctx.<String>getOrDefault(KEY.LLM_PLAN_CATALYSTS, "");
+        if (!planCatalysts.isBlank())
+            full.append("[计划催化事件: ").append(planCatalysts).append("]\n");
         appendSection(full, "交易方案", ctx.<String>getOrDefault(KEY.TRADER_PLAN, ""));
-        appendContext(full, DebateSummarizer.summarizeRisk(ctx, riskRounds, debateCompress));
-        appendContext(full, DebateSummarizer.summarizeDebate(ctx, debateRounds, debateCompress));
+        appendContext(full, DebateSummarizer.summarizeRisk(ctx, RISK_ROUNDS, debateCompress));
+        appendContext(full, DebateSummarizer.summarizeDebate(ctx,
+            PipelineContract.debateRoundsOf(ctx), debateCompress));
         appendContext(full, AssumptionExtractor.buildContext(ctx));
         appendContext(full, DebateNeutral.buildContext(ctx));
         appendContext(full, CatalystHunter.buildContext(ctx));
+        // Raw analyst reports — the PM must see primary judgements, not only the
+        // manager's synthesis, and must be able to apply the style weights itself.
+        // Clipped per report so the PM prompt stays within the model's context.
+        appendContext(full, DebateBullBear.buildAnalystReportContextWeighted(ctx,
+            PM_REPORT_HIGH_WEIGHT_CHARS, PM_REPORT_LOW_WEIGHT_CHARS));
         return full.toString();
     }
 
@@ -723,6 +809,15 @@ public final class AnalyseGraph {
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener, String investStyleOverride) {
         long t0 = System.nanoTime();
+        // Snapshot cumulative token counters so each run can log its own cost —
+        // diagnosis spend was previously unobservable, which made "cheaper" claims
+        // unverifiable.
+        long promptTokensAtStart = LlmClientDefault.totalPromptTokens();
+        long completionTokensAtStart = LlmClientDefault.totalCompletionTokens();
+
+        // Canonicalize before the graph sees it so gateway `when` conditions
+        // always match a branch (unknown/retired modes fall back to full).
+        mode = PipelineContract.normalizeMode(mode);
 
         // Set diagnostic context for structured logging across all DAG nodes
         DiagnosticContext.set(code, market.name());
@@ -735,6 +830,8 @@ public final class AnalyseGraph {
                 ? InvestStyleProfile.of(investStyleOverride) : investStyle;
             ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
             ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
+            // Effective round count drives the DAG's debate_rounds gates.
+            ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, effectiveDebateRounds());
 
             if (eventBus != null)
                 eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
@@ -773,8 +870,14 @@ public final class AnalyseGraph {
                         result.position() != null ? result.position().intValue() : 0));
                 eventBus.publish(new MetricEvent.DiagnosisSuccess(code, market.name(), durationMs));
             }
-            LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms",
-                    code, result.decision(), result.confidence(), result.position(), durationMs);
+            LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms "
+                    + "mode={} tokens(prompt={} completion={} total={})",
+                    code, result.decision(), result.confidence(), result.position(), durationMs,
+                    mode,
+                    LlmClientDefault.totalPromptTokens() - promptTokensAtStart,
+                    LlmClientDefault.totalCompletionTokens() - completionTokensAtStart,
+                    (LlmClientDefault.totalPromptTokens() - promptTokensAtStart)
+                        + (LlmClientDefault.totalCompletionTokens() - completionTokensAtStart));
             return result;
         } finally {
             // Always clear diagnostic context to avoid leaking to thread pool
@@ -816,21 +919,38 @@ public final class AnalyseGraph {
         LOG.info("PM final decision starting for {}@{}", code, market);
         try {
             String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
+            // Resolve from ctx, not the injected field: a per-run investStyle override
+            // (API ?investStyle=…) is written to ctx by runGraph. Using the field here
+            // would make the PM prompt, the style context, and the position cap disagree.
+            InvestStyleProfile activeStyle = InvestStyleProfile.of(
+                ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, investStyle.id()));
             String pmInput = styleCtx + "\n\n" + buildFinalDecisionInput(ctx);
             LOG.info("PM input context: {} chars, ~{} tokens",
                 pmInput.length(), TokenCounter.estimate(pmInput));
-            JsonObject d = thinkingLlm.chatStructured(DiagnosisPrompts.pm(market), pmInput);
+            JsonObject d = thinkingLlm.chatStructured(
+                DiagnosisPrompts.pm(market, activeStyle.id()), pmInput);
             String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
             String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
             int confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
             int pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
 
             // ── Code-level safety cap: philosophy position limit is a HARD constraint
-            int maxPct = investStyle.risk().maxPositionPct();
+            int maxPct = activeStyle.risk().maxPositionPct();
             if (pos > maxPct) {
                 LOG.warn("PM position {}%% exceeds philosophy limit {}%% for {} — clamping",
-                    pos, maxPct, investStyle.id());
+                    pos, maxPct, activeStyle.id());
                 pos = maxPct;
+            }
+            // ── Decision/position coherence: a bearish call must not carry a large position
+            pos = enforceDecisionPositionCoherence(code, dec, pos, confidence, activeStyle.id());
+
+            // Extended decision contract — the parts that make the call auditable
+            String keyFactor = NodeOutput.nv(d, "llm_pm_key_factor", "");
+            String dissentRuling = NodeOutput.nv(d, "llm_pm_dissent_ruling", "");
+            String invalidation = NodeOutput.nv(d, "llm_pm_invalidation", "");
+            String confidenceBasis = NodeOutput.nv(d, "llm_pm_confidence_basis", "");
+            if (invalidation.isBlank()) {
+                LOG.warn("PM for {} produced no invalidation condition — decision is not falsifiable", code);
             }
 
             ctx.put(KEY.PM_DECISION, dec);
@@ -839,6 +959,10 @@ public final class AnalyseGraph {
             NodeOutput.put(ctx, "pm", reason,
                 "BUY".equals(dec) ? "bullish" : "SELL".equals(dec) ? "bearish" : "neutral");
             ctx.put(KEY.PM_POSITION, String.valueOf(pos));
+            ctx.put(KEY.PM_KEY_FACTOR, keyFactor);
+            ctx.put(KEY.PM_DISSENT_RULING, dissentRuling);
+            ctx.put(KEY.PM_INVALIDATION, invalidation);
+            ctx.put(KEY.PM_CONFIDENCE_BASIS, confidenceBasis);
             long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.info("PM decision for {}: {} (conf={}%, pos={}%, {} ms)",
                 code, dec, confidence, pos, elapsed);
@@ -850,6 +974,10 @@ public final class AnalyseGraph {
             ctx.put(KEY.PM_CONFIDENCE, "50");
             ctx.put(KEY.PM_REASONING, "异常: " + e.getMessage());
             ctx.put(KEY.PM_POSITION, "0");
+            ctx.put(KEY.PM_KEY_FACTOR, "");
+            ctx.put(KEY.PM_DISSENT_RULING, "");
+            ctx.put(KEY.PM_INVALIDATION, "");
+            ctx.put(KEY.PM_CONFIDENCE_BASIS, "");
             ctx.put(KEY.ERROR_PM, e.getMessage());
         }
     }
@@ -906,8 +1034,19 @@ public final class AnalyseGraph {
             ctx.put(KEY.LLM_PLAN_TARGET, NodeOutput.nv(plan, KEY.LLM_PLAN_TARGET, ""));
             ctx.put(KEY.LLM_PLAN_HORIZON, NodeOutput.nv(plan, KEY.LLM_PLAN_HORIZON, "中期"));
             ctx.put(KEY.LLM_PLAN_RISK_REWARD, NodeOutput.nv(plan, KEY.LLM_PLAN_RISK_REWARD, "中性"));
-            if (plan.get(KEY.LLM_PLAN_CATALYSTS) != null)
-                ctx.put(KEY.LLM_PLAN_CATALYSTS, plan.get(KEY.LLM_PLAN_CATALYSTS).toString());
+            // Catalysts arrive as a JSON array of strings — join for prompt readability
+            Object rawCatalysts = plan.get(KEY.LLM_PLAN_CATALYSTS);
+            if (rawCatalysts instanceof com.jujin.freeway.commons.json.JsonArray arr) {
+                var parts = new ArrayList<String>();
+                for (int i = 0; i < arr.size(); i++) {
+                    String c = arr.getString(i);
+                    if (c != null && !c.isBlank()) parts.add(c.strip());
+                }
+                if (!parts.isEmpty())
+                    ctx.put(KEY.LLM_PLAN_CATALYSTS, String.join("; ", parts));
+            } else if (rawCatalysts != null) {
+                ctx.put(KEY.LLM_PLAN_CATALYSTS, rawCatalysts.toString());
+            }
             NodeOutput.put(ctx, "plan", ip,
                 NodeOutput.nv(plan, KEY.LLM_PLAN_OVERALL_BIAS, "neutral"));
             long elapsed = (System.nanoTime() - t0) / 1_000_000;

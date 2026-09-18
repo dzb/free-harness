@@ -6,29 +6,27 @@ import picocli.CommandLine;
 
 
 
-@Command(name = "report", description = "诊断报告（完整版）")
+@Command(name = "report", description = "诊断报告（完整版 HTML）")
 public final class CmdReport extends CliSupport implements Runnable {
     @CommandLine.Parameters(paramLabel = "CODE") String code;
+    @CommandLine.Option(names = {"-o", "--out"}, description = "写入 HTML 文件（默认打印到终端）")
+    String out;
     @Override public void run() {
+        // Route returns {"html":"<!DOCTYPE html>..."} — a rendered report, not fields.
         String json = get("/analysis/" + code + "/report");
         if (json == null) return;
-        if (json.contains("\"error\"")) { err(json); return; }
-        println(BOLD + "━━━ " + code + " 诊断报告 ━━━" + RESET);
-        println("股票:   " + attr(json, "tickerName") + " (" + attr(json, "ticker") + ")");
-        println("日期:   " + attr(json, "date") + "  模式: " + attr(json, "mode"));
-        String dec = attr(json, "decision"), conf = attr(json, "confidence"), pos = attr(json, "position");
-        String color = decisionColor(dec);
-        println("决策:   " + color + BOLD + dec + RESET + "  置信度 " + conf + "%  仓位 " + pos + "%");
-        String exec = attr(json, "executionAdvice");
-        if (!exec.isEmpty()) { println(BOLD + "执行建议:" + RESET); printWrapped(exec, 80, "  "); }
-        // Try to print analyst sections
-        var sections = extractArray(json, "sections");
-        if (!sections.isEmpty()) {
-            println(BOLD + "分析章节 (" + sections.size() + "):" + RESET);
-            for (String sec : sections)
-                println("  " + BOLD + extractStr(sec, "title") + RESET + "  —  " + extractStr(sec, "summary"));
+        String html = attr(json, "html");
+        if (html.isEmpty()) { err(json); return; }
+        if (out != null && !out.isBlank()) {
+            try {
+                java.nio.file.Files.writeString(java.nio.file.Path.of(out), html,
+                    java.nio.charset.StandardCharsets.UTF_8);
+                println(GREEN + "报告已写入 " + out + RESET);
+            } catch (java.io.IOException e) {
+                println(RED + "写入失败: " + e.getMessage() + RESET);
+            }
+        } else {
+            println(html);
         }
-        String reasoning = attr(json, "reasoning");
-        if (!reasoning.isEmpty()) { println(BOLD + "推理:" + RESET); printWrapped(reasoning, 80, "  "); }
     }
 }

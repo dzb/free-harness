@@ -9,7 +9,7 @@ import picocli.CommandLine;
 @Command(name = "diag", aliases = "d", description = "诊断股票（同步）")
 public final class CmdDiagnose extends CliSupport implements Runnable {
     @CommandLine.Parameters(paramLabel = "CODE") String code;
-    @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
+    @CommandLine.Option(names = {"-m", "--mode"}, description = "full/light")
     String mode;
     @Override public void run() {
         String json = get(aPath(code, mode));

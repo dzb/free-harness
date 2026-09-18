@@ -87,8 +87,14 @@ public final class ResearchManager {
         }
         sb.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。\n\n");
         for (var a : AnalystRegistry.ALL) {
+            String report = NodeOutput.output(ctx, a.role());
             sb.append(a.label()).append(" (权重 ").append("%.1f".formatted(AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
-              .append(NodeOutput.output(ctx, a.role())).append("\n\n");
+              .append(report != null ? report : "无").append("\n");
+            // Falsification signal — tells the manager what would break this view
+            String falsifier = ctx.<String>getAs(KEY.falsifier(a.role()));
+            if (falsifier != null && !falsifier.isBlank())
+                sb.append("  [该分析师自述的证伪条件: ").append(falsifier).append("]\n");
+            sb.append("\n");
         }
         return sb.toString();
     }

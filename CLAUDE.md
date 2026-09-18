@@ -26,9 +26,11 @@ mvn -pl free-harness-app test -Dtest=XxxTest  # single test
 LLM_API_KEY | DEEPSEEK_API_KEY  # required for diagnosis
 LLM_BASE_URL                     # default https://api.deepseek.com/v1
 LLM_FAST_MODEL | LLM_DEEP_MODEL  # default deepseek-v4-flash / deepseek-v4-pro
+LLM_FAST_TEMPERATURE             # analyst/debate sampling temperature (default 0.4)
+LLM_FAST_MAX_TOKENS              # fast-model output cap incl. reasoning (16384)
+LLM_THINKING_MAX_TOKENS          # PM decision output cap (32768)
+DIAGNOSIS_DEBATE_ROUNDS          # bull/bear debate rounds, 1-4 (default 2)
 NOTIFY_WEBHOOK_URL               # 企业微信通知
-DIAGNOSIS_DEBATE_ROUNDS=3        # bull/bear rounds
-DIAGNOSIS_RISK_ROUNDS=2          # risk debate rounds
 ```
 
 **Config provider = app entry point.** `AgentConfigLoader` (`app/AgentConfigLoader.java`, wired at `AgentApp.main` via `.config(...)`) is the sole provider: it produces a complete `AppConfig` — merging `~/.free-harness/config.json` (nested keys flattened + UPPER_SNAKE aliased), the framework cascade (application.* → profiles → `FREEWAY_*` env → CLI), and api-key completion (`FREEWAY_` prefix + `DEEPSEEK→LLM` fallback). Every layer then **consumes config via `@Value`/injection** from the container — no layer imports a config class. Resolution cascade lives in `app/ConfigBootstrap.java` (`sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json`), used by `AgentConfigLoader` and by pre-container bind-time gates (`AppModule`/`AnalysisModule`/`AgentApp`). The old `ConfigStore` and `Config` (app) have been removed.
@@ -91,8 +93,8 @@ free-harness-data/src/main/java/com/jujin/harness/data/
 
 free-harness-analyst/src/main/java/com/jujin/harness/analyst/
 ├── *.java        引擎门面 (AnalyseGraph, DiagnosisResult, AnalystRegistry, LlmClient…)
-├── dag/          DAG 内部 (DagNode, NodeOutput, KEY, CompletenessGate, DiagnosisInterceptor)
-├── store/        DiagnosisStoreV2, DiagnosisCheckpoint
+├── dag/          DAG 内部 (DagNode, NodeOutput, KEY, PipelineContract, CompletenessGate, DiagnosisInterceptor)
+├── store/        DiagnosisStoreV2
 ├── memory/       DiagnosisMemory, MemoryFileIO
 ├── prompt/       DiagnosisPrompts, ReportGenerator, MarketLabels, SearchRouter, TokenCounter
 ├── analyst/      8 分析师 + CatalystHunter/AssumptionExtractor/Tools
@@ -150,12 +152,12 @@ Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`
 
 ### Diagnosis Engine
 
-DAG defined in `graphs/stock-diagnosis.json` (~30 nodes), loaded via `GraphSpec2.fromText()`. Three modes:
-- **light** (8 nodes): collect → analysts → qualityGate → manager → plan → trader → completenessGate → PM
-- **medium**: adds 1 debate round to light
-- **full** (30 nodes): adds 3 debate rounds + neutralDebate + observer + catalyst + 2 risk rounds
+DAG defined in `graphs/stock-diagnosis.json` (31 nodes), loaded via `GraphSpec.fromText()`. Two modes (`mode` is `light` or `full`; anything else runs full):
+- **light** (21 nodes): collect → 7 analysts → qualityGate → manager → assumptions → plan → trader → completenessGate → PM
+- **full** (31 nodes): adds bull/bear debate rounds (configurable via `DIAGNOSIS_DEBATE_ROUNDS`, 1-4, default 2; the graph defines all 4 rounds and gates each on `debate_rounds`) + neutralDebate + catalyst + 2 risk-debate rounds (one call per round, all three stances)
+- **observer** runs in BOTH modes (after neutralDebate in full, after assumptions in light)
 
-**8 analysts:** Market(技术), Fundamentals(基本面), Sentiment(情绪), News(新闻), Policy(政策, CN), Lockup(解禁, CN), HotMoney(游资, CN), plus CatalystHunter/AssumptionExtractor helpers.
+**7 analysts:** Market(技术), Fundamentals(基本面), Sentiment(情绪), News(新闻), Policy(政策, CN), Lockup(解禁, CN), HotMoney(游资, CN), plus CatalystHunter/AssumptionExtractor helpers.
 
 Analyst failures are retried:
 - FundamentalsAnalyst: maxAttempts=3
@@ -163,7 +165,7 @@ Analyst failures are retried:
 - Others: maxAttempts=2 (base: 1)
 - Fail message uses "暂不可用" (not "重试后仍失败" — retry is now real)
 
-**Debate:** BullBearDebate (configurable rounds), NeutralDebate (referee), Observer (meta-review), RiskDebate (3-way).
+**Debate:** BullBearDebate (3 rounds, fixed by the graph), NeutralDebate (referee), Observer (meta-review), RiskDebate (3-way, 2 rounds).
 
 **PM** receives everything → BUY/HOLD/SELL + position% + confidence%. Position hard-capped at `investStyle.maxPositionPct()`.
 
@@ -200,9 +202,9 @@ Vue 3 + TS + Vite 8. Dependencies: naive-ui ^2.44, lightweight-charts ^5.2, pini
 - `stores/ui.ts` — theme (light/dark), layout state
 - `stores/notification.ts` — toast/notification stack (`connectEvents()` via SSE)
 
-**Views** (`views/`): `HomeView.vue`, `DiagnosisView.vue`, `ChatView.vue`, `BacktestView.vue`, `BatchView.vue`, `SectorView.vue`, `SettingsView.vue` (independent Naive UI config panel + localStorage).
+**Views** (`views/`): `HomeView.vue`, `ChatView.vue`, `BacktestView.vue`, `BatchView.vue`, `SectorView.vue`, `SettingsView.vue` (independent Naive UI config panel + localStorage). 个股诊断不是独立路由 — 由 HomeView 内嵌 `DiagnosisPanel.vue` 呈现。
 
-**Components** (`components/`): `layout/AppHeader.vue`, `KLineChart.vue`, `ChatView.vue`, `SectorPanel.vue`.
+**Components** (`components/`): `layout/AppHeader.vue`, `KLineChart.vue`, `DiagnosisPanel.vue`, `ChatView.vue`, `SectorPanel.vue`.
 
 **App.vue** — lightweight shell: `NConfigProvider` wrapping `AppHeader` + `<router-view>` with `keep-alive` support.
 

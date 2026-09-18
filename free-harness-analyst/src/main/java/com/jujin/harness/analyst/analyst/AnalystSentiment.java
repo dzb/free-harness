@@ -11,8 +11,6 @@ import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.spi.DataSpec;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.StockInfo;
-import com.jujin.harness.data.store.DataSession;
-import com.jujin.harness.data.store.LocalDataStore;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.Comparator;
@@ -39,19 +37,14 @@ public final class AnalystSentiment extends AnalystPreSearch {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var context = new StringBuilder(
             identity != null ? anchor(identity, info) : anchor(name, code));
 
-        List<DataItem> rawNews = (session != null && store != null)
-            ? store.query(session, dataSpecs().get(0))
-            : (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
+        List<DataItem> rawNews = fetch(dataSpecs().get(0));
         var newsItems = filterByCode(rawNews, code)
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         if (!newsItems.isEmpty()) {
@@ -62,9 +55,7 @@ public final class AnalystSentiment extends AnalystPreSearch {
                     .append(item.content()).append("\n\n");
         }
 
-        List<DataItem> rawSent = (session != null && store != null)
-            ? store.query(session, dataSpecs().get(1))
-            : (List<DataItem>) ctx.getAs(KEY.CAT_SENTIMENT);
+        List<DataItem> rawSent = fetch(dataSpecs().get(1));
         var sentItems = filterByCode(rawSent, code);
         if (!sentItems.isEmpty()) {
             context.append("=== 社区帖子 (较低可信度，仅供参考情绪倾向) ===\n");
@@ -89,7 +80,7 @@ public final class AnalystSentiment extends AnalystPreSearch {
     @Override protected String preSearchQuery2() { return "股吧 雪球 热门讨论 舆情"; }
 
     @Override
-    protected String prompt(Market m) {
+    protected String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
         You are a %s sentiment analyst. Analyze the provided news articles below
@@ -97,21 +88,20 @@ public final class AnalystSentiment extends AnalystPreSearch {
         content lacks enough material for your analysis, use searchNews to find
         supplementary data -- but only if truly necessary.
 
-        Consider:
-        - Overall tone of news coverage (positive / negative / neutral)
-        - Key themes (earnings, product launches, regulatory developments, M&A, etc.)
-        - Market attention indicators (media coverage volume, headline prominence)
-        - Any material events that could affect the stock price
-                - Critically: is the current sentiment justified by substantive events,
-                  or does it look like an overreaction? Extreme bearish sentiment without
-                  material negative news is often a contrarian signal -- especially when
-                  the company's underlying business has not changed.
+        必答 (每条须引用具体来源或数量):
+        - 情绪方向: 正面/负面/中性, 说明依据的是哪几条内容
+        - 情绪与事实的背离: 情绪强度是否有对应的实质事件支撑, 还是仅为情绪宣泄
+        - 极端情绪判定: 若出现极端悲观却无实质利空 = 逆向机会区 (反之亦然)
+        - 情绪拐点: 当前情绪处于升温、见顶还是退潮阶段, 依据是什么 (数量/措辞变化)
+        - 一句话结论: 此刻跟随情绪走, 还是站在情绪对立面
 
         Output as JSON: {"llm_role":"role_sentiment","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>",
-                "keyTopics":["topic1","topic2"],"newsCount":"<N>",
-                "contrarianSignal":"过度悲观(机会区)|中性|过度乐观(风险区)",
-                "sentimentSubstance":"有实质事件支撑|缺乏实质依据"}
+        "llm_summary":"<中文报告: 情绪方向、与事实的背离、极端情绪判定、情绪拐点>",
+        "keyTopics":["topic1","topic2"],"newsCount":"<N>",
+        "contrarianSignal":"过度悲观(机会区)|中性|过度乐观(风险区)",
+        "sentimentSubstance":"有实质事件支撑|缺乏实质依据",
+        "sentimentStage":"升温|见顶|退潮|平稳",
+        "llm_falsifier":"<出现什么可观测的情绪/事件变化即证伪你的判断>"}
         """.formatted(label);
     }
 

@@ -39,15 +39,23 @@ public final class DebateSummarizer {
                 .append(bullConf != null ? " conf=" + bullConf : "")
                 .append("): ")
                 .append(firstSentence(bullArg))
+                .append(pathOf(ctx, "bull", r))
                 .append("\n\n");
             sb.append("空方(conv=")
                 .append(bearConv != null ? bearConv : "?")
                 .append(bearConf != null ? " conf=" + bearConf : "")
                 .append("): ")
                 .append(firstSentence(bearArg))
+                .append(pathOf(ctx, "bear", r))
                 .append("\n");
         }
         return sb.toString();
+    }
+
+    /** Price path rendered inline for the compressed view. */
+    private static String pathOf(FlowContext ctx, String side, int r) {
+        String p = ctx.<String>getAs(KEY.debate_price_path(side, r));
+        return (p == null || p.isBlank()) ? "" : "\n  路径: " + p;
     }
 
     /** Summarize risk debate across all rounds. */
@@ -109,18 +117,24 @@ public final class DebateSummarizer {
     private static String rawDebate(FlowContext ctx, int rounds) {
         var sb = new StringBuilder("=== 多轮辩论摘要 ===\n");
         for (int r = 0; r < rounds; r++) {
-            sb.append("R")
-                .append(r + 1)
-                .append(" 多方: ")
-                .append(ctx.<String>getOrDefault(KEY.debate_argument("bull", r), ""))
-                .append("\n");
-            sb.append("R")
-                .append(r + 1)
-                .append(" 空方: ")
-                .append(ctx.<String>getOrDefault(KEY.debate_argument("bear", r), ""))
-                .append("\n");
+            sb.append("R").append(r + 1).append(" 多方: ")
+              .append(ctx.<String>getOrDefault(KEY.debate_argument("bull", r), ""))
+              .append("\n");
+            // Rebuttal + price path are what make the debate adversarial rather than
+            // parallel monologue — surface them, otherwise producing them is wasted.
+            appendIf(sb, "  多方反驳: ", ctx.<String>getAs(KEY.debate_rebuttal("bull", r)));
+            appendIf(sb, "  多方路径: ", ctx.<String>getAs(KEY.debate_price_path("bull", r)));
+            sb.append("R").append(r + 1).append(" 空方: ")
+              .append(ctx.<String>getOrDefault(KEY.debate_argument("bear", r), ""))
+              .append("\n");
+            appendIf(sb, "  空方反驳: ", ctx.<String>getAs(KEY.debate_rebuttal("bear", r)));
+            appendIf(sb, "  空方路径: ", ctx.<String>getAs(KEY.debate_price_path("bear", r)));
         }
         return sb.toString();
+    }
+
+    private static void appendIf(StringBuilder sb, String label, String v) {
+        if (v != null && !v.isBlank()) sb.append(label).append(v).append("\n");
     }
 
     private static String rawRisk(FlowContext ctx, int rounds) {

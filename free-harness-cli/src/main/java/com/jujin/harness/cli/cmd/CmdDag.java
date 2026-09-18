@@ -5,13 +5,14 @@ import picocli.CommandLine.Command;
 
 
 
-@Command(name = "dag", description = "DAG 拓扑")
+@Command(name = "dag", description = "DAG 拓扑 (PlantUML)")
 public final class CmdDag extends CliSupport implements Runnable {
     @Override public void run() {
-        String json = get("/dag");
-        if (json == null) return;
-        println(CYAN + "light:  " + attr(json, "light") + RESET);
-        println(YELLOW + "medium: " + attr(json, "medium") + RESET);
-        println(RED + "full:   " + attr(json, "full") + RESET);
+        // /api/dag returns text/plain PlantUML for the whole graph —
+        // modes (light/full) are distinguished by the gateway `when` conditions.
+        String puml = get("/dag");
+        if (puml == null) return;
+        println(CYAN + "━━━ 诊股 DAG (light/full) ━━━" + RESET);
+        println(puml);
     }
 }

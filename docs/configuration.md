@@ -29,16 +29,26 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `LLM_BASE_URL` | LLM 网关地址 | `https://api.deepseek.com/v1` | 可选 |
 | `LLM_FAST_MODEL` | 分析师用快模型 | `deepseek-v4-flash` | 可选 |
 | `LLM_DEEP_MODEL` | manager/plan/PM 用深模型 | `deepseek-v4-pro` | 可选 |
+| `LLM_FAST_TEMPERATURE` | 分析师/辩论采样温度 (越高越发散, 辩论对抗性越强) | `0.4` | 可选 |
+| `LLM_FAST_MAX_TOKENS` | 分析师/辩论输出上限 (含推理 token; 过低会截断成非法 JSON) | `16384` | 可选 |
+| `LLM_DEEP_MAX_TOKENS` | plan/observer/catalyst 等深模型输出上限 | `16384` | 可选 |
+| `LLM_THINKING_MAX_TOKENS` | PM 最终决策输出上限 (thinking 模式推理耗 token) | `32768` | 可选 |
 
 ### 2. 诊断行为(全可选,有默认)
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `DIAGNOSIS_DEBATE_ROUNDS` | 多空辩论轮数 | `3` |
-| `DIAGNOSIS_RISK_ROUNDS` | 风险辩论轮数 | `2` |
 | `DIAGNOSIS_DEBATE_COMPRESS` | 辩论压缩开关(也可写 config.json 嵌套 `diagnosis.debateCompress`) | `false` |
+| `DIAGNOSIS_DEBATE_ROUNDS` | 多空辩论轮数 (1-4, 图中已定义全部轮次并按此路由) | `2` |
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
 | `AGENT_INVEST_STYLE` | 默认投资风格:`value` / `garp` / `momentum` / `quant` | `value` |
+
+> **多空辩论轮数可配置** (`DIAGNOSIS_DEBATE_ROUNDS`, 1-4, 默认 2): 图中定义了
+> `bull_0..bull_3`/`bear_0..bear_3` 全部轮次, 每轮以 `debate_rounds>=N` 条件路由,
+> 配置值决定链条从哪一轮退出到中立裁判。超出范围会被 clamp 到 1-4。
+>
+> **风险辩论轮数不可配置** — 固化在图中, 由 `PipelineContract.RISK_ROUNDS`(2) 镜像;
+> 启动时校验图与常量一致, 不一致直接 fail-fast。
 
 ### 3. 可选增强 / 通知
 
@@ -139,7 +149,6 @@ com.jujin.harness.backtest.level = FINE
 ```bash
 export LLM_API_KEY=sk-xxxx
 export LLM_DEEP_MODEL=deepseek-v4-pro
-export DIAGNOSIS_DEBATE_ROUNDS=3
 export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx
 ```
 

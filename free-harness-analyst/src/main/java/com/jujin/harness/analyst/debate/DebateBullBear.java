@@ -6,11 +6,12 @@ import com.jujin.harness.analyst.dag.NodeOutput;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.analyst.prompt.MarketLabels;
+import com.jujin.harness.analyst.prompt.PromptUtils;
+import com.jujin.harness.analyst.prompt.StyleDirectives;
 import com.jujin.harness.data.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,48 +22,27 @@ public final class DebateBullBear {
     private static final Logger LOG = LoggerFactory.getLogger(
         DebateBullBear.class
     );
+
+    /** Non-final prior debate rounds are carried in condensed form. */
+    private static final int CONDENSED_PRIOR_ROUND_CHARS = 160;
     private static final List<AnalystRegistry.Entry> ANALYSTS =
         AnalystRegistry.ALL;
 
     private final LlmClient fastLlm;
     private final DiagnosisMemory memory;
-    private final int rounds;
 
     @Inject
     public DebateBullBear(
         LlmClient fastLlm,
-        DiagnosisMemory memory,
-        @Value("${DIAGNOSIS_DEBATE_ROUNDS:3}") int rounds
+        DiagnosisMemory memory
     ) {
         this.fastLlm = fastLlm;
         this.memory = memory;
-        this.rounds = rounds;
     }
 
-    public boolean runDebateRound(String side, int round, FlowContext ctx) {
-        if (round > 0 && consensusReached(ctx, round)) {
-            LOG.info(
-                "Debate consensus reached at R{}, skipping {}/R{}",
-                round - 1,
-                side,
-                round
-            );
-            return false;
-        }
+    public void runDebateRound(String side, int round, FlowContext ctx) {
         if (side.equals("bull")) bullRound(round, ctx);
         else bearRound(round, ctx);
-        return true;
-    }
-
-    private static boolean consensusReached(FlowContext ctx, int round) {
-        String prevBullSent = ctx.<String>getAs(
-            KEY.debate_sentiment("bull", round - 1)
-        );
-        String prevBearSent = ctx.<String>getAs(
-            KEY.debate_sentiment("bear", round - 1)
-        );
-        if (prevBullSent == null || prevBearSent == null) return false;
-        return prevBullSent.equals(prevBearSent);
     }
 
     private void bullRound(int round, FlowContext ctx) {
@@ -101,7 +81,7 @@ public final class DebateBullBear {
                 .append("以下矛盾由研究总监在分析报告中识别。你的辩论必须针对这些矛盾展开。\n")
                 .append(conflicts).append("\n\n");
         }
-        ctx2.append(buildAnalystReportContext(ctx))
+        ctx2.append(buildAnalystDigest(ctx))
             .append("\n=== 投资论点 ===\n")
             .append(ctx.<String>getAs(KEY.THESIS))
             .append("\n\n--- 辩论历史 ---\n");
@@ -109,15 +89,16 @@ public final class DebateBullBear {
         for (int pr = 0; pr < round; pr++) {
             String pb = ctx.<String>getAs(KEY.debate_argument("bull", pr));
             String pe = ctx.<String>getAs(KEY.debate_argument("bear", pr));
-            if (pb != null) ctx2.append("\n第")
-                .append(pr + 1)
-                .append("轮多方: ")
-                .append(pb)
+            // Prior rounds are carried compressed: the full text of every earlier round
+            // made context grow O(N²) across the 6 debate calls while adding little —
+            // only the previous round still needs its full detail for point-by-point
+            // rebuttal, and that one is quoted in full below.
+            boolean lastRound = pr == round - 1;
+            if (pb != null) ctx2.append("\n第").append(pr + 1).append("轮多方: ")
+                .append(lastRound ? pb : PromptUtils.clip(pb, CONDENSED_PRIOR_ROUND_CHARS))
                 .append("\n");
-            if (pe != null) ctx2.append("第")
-                .append(pr + 1)
-                .append("轮空方: ")
-                .append(pe)
+            if (pe != null) ctx2.append("第").append(pr + 1).append("轮空方: ")
+                .append(lastRound ? pe : PromptUtils.clip(pe, CONDENSED_PRIOR_ROUND_CHARS))
                 .append("\n");
         }
         if (round > 0) ctx2.append("\n⚠️ 第")
@@ -136,7 +117,8 @@ public final class DebateBullBear {
         JsonObject r = null;
         try {
             r = fastLlm.chatStructured(
-                debatePrompt(market, stance),
+                debatePrompt(market, stance,
+                    ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value")),
                 ctx2.toString()
             );
         } catch (Exception e) {
@@ -156,12 +138,18 @@ public final class DebateBullBear {
                 LOG.warn("{} debate R{} argument field missing in LLM response", side, round + 1);
             }
             ctx.put(KEY.debate_argument(side, round), arg);
-            ctx.put(KEY.debate_sentiment(side, round), stance);
-            ctx.put(KEY.debate_summary(side, round), arg);
             ctx.put(KEY.debate_conviction(side, round),
                 NodeOutput.nv(r, KEY.LLM_DEBATE_CONVICTION, "medium"));
             ctx.put(KEY.debate_confidence(side, round),
                 NodeOutput.nv(r, KEY.LLM_DEBATE_CONFIDENCE, "medium"));
+            // Rebuttal + price path — what makes the debate adversarial rather than parallel monologue
+            Object rebuttal = r.get(KEY.LLM_DEBATE_REBUTTAL);
+            if (rebuttal != null) ctx.put(KEY.debate_rebuttal(side, round), rebuttal.toString());
+            Object pricePath = r.get(KEY.LLM_DEBATE_PRICE_PATH);
+            if (pricePath != null)
+                ctx.put(KEY.debate_price_path(side, round), pricePath.toString());
+            String falsifier = NodeOutput.nv(r, "llm_falsifier", "");
+            if (!falsifier.isBlank()) ctx.put(KEY.falsifier(nodeKey), falsifier);
             NodeOutput.put(ctx, nodeKey, arg, stance);
             LOG.info(
                 "{} debate R{} done for {} ({} ms)",
@@ -171,30 +159,107 @@ public final class DebateBullBear {
                 (System.nanoTime() - t0) / 1_000_000
             );
         } else {
+            // Symmetric with the success path: every contract key is written so the
+            // completeness gate measures pipeline structure rather than LLM
+            // availability. A degraded round stays a soft failure (no error_ key —
+            // debate rounds have no ERROR_* constant and must not abort the run).
             ctx.put(KEY.debate_argument(side, round), side + "辩论失败");
-            ctx.put(KEY.debate_sentiment(side, round), "neutral");
+            ctx.put(KEY.debate_conviction(side, round), "low");
+            ctx.put(KEY.debate_confidence(side, round), "low");
             NodeOutput.put(ctx, nodeKey, side + "辩论失败", "neutral");
         }
     }
 
     public static String buildAnalystReportContext(FlowContext ctx) {
-        var sb = new StringBuilder();
-        String qGate = ctx.<String>getOrDefault(KEY.QUALITY_SUMMARY, "");
-        if (!qGate.isBlank()) sb.append(
-            "=== 数据质量评估 (低质量报告需降权使用) ===\n"
-        )
-            .append(qGate)
-            .append("\n\n");
-        sb.append("=== 7份原始分析师报告 ===\n");
+        return buildAnalystReportContext(ctx, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Compact analyst digest — each role reduced to its conclusion plus the numbers
+     * behind it, clipped by that role's weight for the active style.
+     *
+     * <p>For consumers that need the analysts' CONCLUSIONS but not their full prose
+     * (the 12 debate rounds, observer, neutral referee, catalyst, assumptions).
+     * Shipping all 7 full reports to each of those cost ~86k characters of duplicated
+     * context per diagnosis. Full text still goes to the Manager (synthesis) and the
+     * PM (final decision), which are the only nodes that need it.
+     */
+    public static String buildAnalystDigest(FlowContext ctx) {
+        var sb = new StringBuilder("=== 分析师结论摘要 (按风格权重裁剪证据量) ===\n");
+        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
         for (var a : ANALYSTS) {
-            sb.append("### ").append(a.label()).append("分析师 ###\n");
             String report = NodeOutput.output(ctx, a.role());
-            sb.append(report != null ? report : "无").append("\n\n");
+            double w = AnalystRegistry.weightFor(a.role(), styleCtx);
+            int conf = ctx.get(KEY.confidence(a.role())) != null
+                ? NodeOutput.confidence(ctx, a.role()) : -1;
+            String sentiment = NodeOutput.sentiment(ctx, a.role());
+            // High-weight roles (per style) keep more of their evidence.
+            int clip = w >= 1.2 ? 420 : 200;
+
+            sb.append("- ").append(a.label()).append(" [权重")
+              .append("%.1f".formatted(w));
+            if (conf >= 0) sb.append(" 置信").append(conf);
+            if (sentiment != null && !sentiment.isBlank()) sb.append(' ').append(sentiment);
+            sb.append("] ").append(PromptUtils.clip(report, clip)).append('\n');
         }
         return sb.toString();
     }
 
-    private static String debatePrompt(Market m, String stance) {
+    /**
+     * Weight-aware full-report context: high-weight roles are quoted at
+     * {@code highWeightChars}, the rest at {@code lowWeightChars}. Gives the PM the
+     * evidence it must weigh while trimming roles the active style treats as noise.
+     */
+    public static String buildAnalystReportContextWeighted(FlowContext ctx,
+                                                           int highWeightChars,
+                                                           int lowWeightChars) {
+        return buildAnalystReportContext(ctx, -1, highWeightChars, lowWeightChars);
+    }
+
+    /**
+     * Raw analyst reports, annotated with each role's style weight and self-assessed
+     * confidence so consumers can actually discount weak or off-style reports.
+     *
+     * @param maxCharsPerReport cap per report (use a small value for prompt-length
+     *                          sensitive consumers such as the PM); {@code Integer.MAX_VALUE}
+     *                          for the full text
+     */
+    public static String buildAnalystReportContext(FlowContext ctx, int maxCharsPerReport) {
+        return buildAnalystReportContext(ctx, maxCharsPerReport, -1, -1);
+    }
+
+    private static String buildAnalystReportContext(FlowContext ctx, int flatCap,
+                                                    int highWeightChars, int lowWeightChars) {
+        var sb = new StringBuilder();
+        String qGate = ctx.<String>getOrDefault(KEY.QUALITY_SUMMARY, "");
+        if (!qGate.isBlank()) sb.append(
+            "=== 数据质量评估 (评级低或含失败标记的报告需降权使用) ===\n"
+        )
+            .append(qGate)
+            .append("\n\n");
+
+        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
+        sb.append("=== 7份原始分析师报告 (含风格权重与自评置信度) ===\n");
+        for (var a : ANALYSTS) {
+            String report = NodeOutput.output(ctx, a.role());
+            double weight = AnalystRegistry.weightFor(a.role(), styleCtx);
+            int conf = ctx.get(KEY.confidence(a.role())) != null
+                ? NodeOutput.confidence(ctx, a.role()) : -1;
+
+            sb.append("### ").append(a.label()).append("分析师")
+              .append(" [权重 ").append("%.1f".formatted(weight));
+            if (conf >= 0) sb.append(", 自评置信度 ").append(conf).append("%");
+            sb.append("] ###\n");
+            String body = report != null ? report : "无";
+            int cap = flatCap >= 0
+                ? flatCap
+                : (weight >= 1.2 ? highWeightChars : lowWeightChars);
+            sb.append(PromptUtils.clip(body, cap)).append("\n\n");
+        }
+        return sb.toString();
+    }
+
+    private static String debatePrompt(Market m, String stance, String style) {
         String label = MarketLabels.marketLabel(m);
         String opposite = stance.equals("bullish") ? "bearish" : "bullish";
         return (
@@ -202,24 +267,28 @@ public final class DebateBullBear {
             stance +
             " researcher for " +
             label +
-            ". Review the investment thesis and debate history below.\n\n" +
-            "Your job:\n" +
+            ", arguing within the " +
+            StyleDirectives.identity(style) +
+            " philosophy. Review the investment thesis and debate history below.\n\n" +
+            "本风格最看重的证据维度: " +
+            StyleDirectives.evidenceDimensions(style) +
+            " — 论证必须落在这些维度上。\n\n" +
+            "Your job — 3 things only, keep it tight:\n" +
             "1. ARGUE from the " +
             stance +
-            " perspective with specific evidence\n" +
-            "2. STRESS-TEST the " +
-            opposite +
-            " case: what extreme scenario would destroy it?\n" +
-            "3. Estimate the probability of that extreme scenario (1-100%)\n\n" +
-            "Output as JSON: {\"role\":\"" +
+            " perspective, citing SPECIFIC numbers (target ~200 字, 不要展开成文章)\n" +
+            "2. REBUT the weakest specific claim from the opposing side (quote it, one sentence)\n" +
+            "3. Give 上行/基准/下行 三档目标价与概率 + 什么可观测信号会让你认输\n\n" +
+            "No hedging (\"可能/或将/不排除\"). Use \"若 X 则 Y\" with observable X.\n\n" +
+            "Output ONLY this compact JSON (no extra fields, no markdown fences):\n" +
+            "{\"role\":\"" +
             stance +
-            "\",\"llm_debate_argument\":\"<argument in Chinese>\"," +
+            "\",\"llm_debate_argument\":\"<中文论证, 引用数字, 不超过200字>\"," +
             "\"llm_debate_conviction\":\"high|medium|low\"," +
-            "\"llm_debate_confidence\":\"high|medium|low\",\"keyEvidence\":[\"e1\",\"e2\"]," +
-            "\"extremeScenario\":\"<worst case for " +
-            opposite +
-            " thesis>\"," +
-            "\"extremeProbability\":<1-100>}"
+            "\"llm_debate_confidence\":\"high|medium|low\"," +
+            "\"rebuttal\":\"<一句话反驳对方最弱论点>\"," +
+            "\"pricePath\":\"上行<价>(<概率>%) / 基准<价>(<概率>%) / 下行<价>(<概率>%)\"," +
+            "\"llm_falsifier\":\"<什么可观测事件出现则你这一方认输>\"}"
         );
     }
 }

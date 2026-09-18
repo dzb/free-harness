@@ -158,6 +158,24 @@ public final class DiagnosisStoreV2 {
         m.put("confidence", r.confidence() != null ? r.confidence().intValue() : 0);
         m.put("position", r.position() != null ? r.position().intValue() : 0);
         m.put("reasoning", r.reasoning() != null ? r.reasoning() : "");
+        // Full report bodies — persisted so history can restore the whole report,
+        // not just the headline decision.
+        m.put("investmentPlan", r.investmentPlan() != null ? r.investmentPlan() : "");
+        m.put("tradingPlan", r.tradingPlan() != null ? r.tradingPlan() : "");
+        m.put("riskDebateSummary", r.riskDebateSummary() != null ? r.riskDebateSummary() : "");
+        m.put("debateSummary", r.debateSummary() != null ? r.debateSummary() : "");
+        // PM decision detail
+        m.put("keyFactor", r.keyFactor() != null ? r.keyFactor() : "");
+        m.put("dissentRuling", r.dissentRuling() != null ? r.dissentRuling() : "");
+        m.put("invalidation", r.invalidation() != null ? r.invalidation() : "");
+        m.put("confidenceBasis", r.confidenceBasis() != null ? r.confidenceBasis() : "");
+        var si = r.stockInfo();
+        if (si != null) {
+            m.put("industry", si.industry() != null ? si.industry() : "");
+            m.put("board", si.board() != null ? si.board().label() : "");
+            m.put("area", si.area() != null ? si.area() : "");
+            m.put("conceptTags", si.conceptTags() != null ? String.join(", ", si.conceptTags()) : "");
+        }
         m.put("investStyle", investStyle);
         m.put("timestamp", Instant.now().toString());
         if (fingerprint != null) {
@@ -208,6 +226,15 @@ public final class DiagnosisStoreV2 {
         m.put("confidence", obj.getInt("confidence"));
         m.put("position", obj.getInt("position"));
         m.put("reasoning", obj.getString("reasoning"));
+        // Full report bodies + classification metadata (absent on legacy entries)
+        for (String k : new String[]{"investmentPlan", "tradingPlan", "riskDebateSummary",
+                                      "debateSummary", "industry", "board", "area",
+                                      "conceptTags", "analystReports",
+                                      "keyFactor", "dissentRuling", "invalidation",
+                                      "confidenceBasis"}) {
+            String v = obj.getString(k);
+            if (v != null && !v.isBlank()) m.put(k, v);
+        }
         m.put("investStyle", obj.getString("investStyle"));
         m.put("timestamp", obj.getString("timestamp"));
         // Preserve fingerprint for cache-hit detection (findCached)

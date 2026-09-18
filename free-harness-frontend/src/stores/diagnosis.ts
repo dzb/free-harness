@@ -33,6 +33,14 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
       investmentPlan: evt.investmentPlan || '',
       tradingPlan: evt.tradingPlan || '',
       riskDebateSummary: evt.riskDebateSummary || '',
+      industry: evt.industry || '',
+      board: evt.board || '',
+      area: evt.area || '',
+      conceptTags: evt.conceptTags || '',
+      keyFactor: evt.keyFactor || '',
+      dissentRuling: evt.dissentRuling || '',
+      invalidation: evt.invalidation || '',
+      confidenceBasis: evt.confidenceBasis || '',
     }
   }
 
@@ -122,8 +130,43 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   async function fetchDiagHistory(code: string) {
     try {
       const r = await fetch(`${apiBase}/analysis/${code}/history?limit=15`)
-      diagHistory.value = await r.json()
+      const body = await r.json()
+      // Endpoint returns {code, style, total, history:[...]} — keep the array.
+      diagHistory.value = Array.isArray(body) ? body : (body?.history || [])
     } catch { diagHistory.value = [] }
+  }
+
+  /**
+   * Hydrate the current diagnosis from a stored history entry, restoring the
+   * full report (plan / trading plan / debates) rather than re-running the pipeline.
+   */
+  function loadHistoryEntry(entry: any) {
+    if (!entry) return
+    let analystReports = []
+    try { analystReports = JSON.parse(entry.analystReports || '[]') } catch (_) {}
+    diagnosis.value = {
+      ticker: entry.code,
+      tickerName: entry.name,
+      date: entry.date,
+      decision: entry.decision,
+      confidence: parseFloat(entry.confidence) || 0,
+      position: parseFloat(entry.position) || 0,
+      reasoning: entry.reasoning,
+      analystReports,
+      debateSummary: entry.debateSummary || '',
+      investmentPlan: entry.investmentPlan || '',
+      tradingPlan: entry.tradingPlan || '',
+      riskDebateSummary: entry.riskDebateSummary || '',
+      industry: entry.industry || '',
+      board: entry.board || '',
+      area: entry.area || '',
+      conceptTags: entry.conceptTags || '',
+      keyFactor: entry.keyFactor || '',
+      dissentRuling: entry.dissentRuling || '',
+      invalidation: entry.invalidation || '',
+      confidenceBasis: entry.confidenceBasis || '',
+      fromHistory: true,
+    }
   }
 
   return {
@@ -138,6 +181,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     runDiagnosis,
     cancelDiagnosis,
     fetchDiagHistory,
+    loadHistoryEntry,
   }
 })
 

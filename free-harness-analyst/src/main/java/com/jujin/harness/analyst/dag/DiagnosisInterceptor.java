@@ -1,12 +1,5 @@
 package com.jujin.harness.analyst.dag;
 
-import com.jujin.harness.analyst.analyst.AnalystFundamentals;
-import com.jujin.harness.analyst.analyst.AnalystHotMoney;
-import com.jujin.harness.analyst.analyst.AnalystLockup;
-import com.jujin.harness.analyst.analyst.AnalystMarket;
-import com.jujin.harness.analyst.analyst.AnalystNews;
-import com.jujin.harness.analyst.analyst.AnalystPolicy;
-import com.jujin.harness.analyst.analyst.AnalystSentiment;
 import com.jujin.harness.analyst.AnalystRegistry;
 import com.jujin.harness.analyst.DiagnosisEvent;
 import com.jujin.freeway.flow.*;
@@ -55,42 +48,14 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         return Collections.unmodifiableMap(m);
     }
 
-    /* ── Fallback progress map ─────────────────────────────────── */
-    public static final Map<String, Integer> NODE_PROGRESS = buildProgress();
-
-    private static Map<String, Integer> buildProgress() {
-        var m = new LinkedHashMap<String, Integer>();
-        m.put("collect", 5);
-        m.put(AnalystMarket.ROLE, 10);
-        m.put(AnalystFundamentals.ROLE, 16);
-        m.put(AnalystSentiment.ROLE, 22);
-        m.put(AnalystNews.ROLE, 28);
-        m.put(AnalystPolicy.ROLE, 34);
-        m.put(AnalystLockup.ROLE, 40);
-        m.put(AnalystHotMoney.ROLE, 46);
-        m.put("quality_gate", 50);
-        m.put("assumptions", 54);
-        m.put("manager", 58);
-        m.put("catalyst", 62);
-        int p = 66;
-        for (int r = 0; r < 3; r++) {
-            m.put("bull_" + r, p++);
-            m.put("bear_" + r, p++);
-        }
-        m.put("neutral_debate", 72);
-        m.put("observer", 73);
-        m.put("completeness", 93);
-        m.put("plan", 74);
-        m.put("trader", 78);
-        p = 82;
-        for (int r = 0; r < 2; r++) {
-            m.put("risk_agg_" + r, p++);
-            m.put("risk_con_" + r, p++);
-            m.put("risk_neu_" + r, p++);
-        }
-        m.put("pm", 95);
-        return Collections.unmodifiableMap(m);
-    }
+    /* ── Progress ──────────────────────────────────────────────── */
+    /**
+     * Progress is owned by {@code Node.meta.progress} in the graph definition —
+     * that map is the single source of truth so the bar cannot drift from the DAG.
+     * This fallback only covers nodes that carry no meta (none today; kept for
+     * defensive use with dynamic nodes).
+     */
+    private static final int DEFAULT_PROGRESS = 60;
 
     /* ── FlowInterceptor implementation ────────────────────────── */
 
@@ -148,13 +113,13 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         return getLabel(node.id());
     }
 
-    /** Resolve progress: prefer Node.meta.progress (from v2 GraphSpec), fallback to static map. */
+    /** Resolve progress: prefer Node.meta.progress (from v2 GraphSpec), fallback to default. */
     public static int resolveProgress(Node node) {
         String prog = node.metaAsString("progress");
         if (prog != null) {
             try { return Integer.parseInt(prog); } catch (NumberFormatException ignored) {}
         }
-        return NODE_PROGRESS.getOrDefault(node.id(), 60);
+        return DEFAULT_PROGRESS;
     }
 
     /**
@@ -172,17 +137,9 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
             int r = Integer.parseInt(node.substring(5)) + 1;
             return "空方辩论 R" + r;
         }
-        if (node.startsWith("risk_agg_")) {
-            int r = Integer.parseInt(node.substring(9)) + 1;
-            return "激进风险 R" + r;
-        }
-        if (node.startsWith("risk_con_")) {
-            int r = Integer.parseInt(node.substring(9)) + 1;
-            return "保守风险 R" + r;
-        }
-        if (node.startsWith("risk_neu_")) {
-            int r = Integer.parseInt(node.substring(9)) + 1;
-            return "中性风险 R" + r;
+        if (node.startsWith("risk_round_")) {
+            int r = Integer.parseInt(node.substring(11)) + 1;
+            return "风险辩论 R" + r;
         }
         return node;
     }

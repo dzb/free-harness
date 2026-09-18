@@ -29,24 +29,49 @@ import org.slf4j.LoggerFactory;
 public class LlmClientDefault implements LlmClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(LlmClientDefault.class);
+
+    /** Cumulative token counters across all instances (process lifetime). */
+    private static final java.util.concurrent.atomic.AtomicLong TOKENS_PROMPT =
+        new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong TOKENS_COMPLETION =
+        new java.util.concurrent.atomic.AtomicLong();
+
+    /** Cumulative prompt tokens consumed since process start. */
+    public static long totalPromptTokens() { return TOKENS_PROMPT.get(); }
+    /** Cumulative completion tokens consumed since process start. */
+    public static long totalCompletionTokens() { return TOKENS_COMPLETION.get(); }
+    /** Reset counters (used by tests/benchmarks). */
+    public static void resetTokenCounters() { TOKENS_PROMPT.set(0); TOKENS_COMPLETION.set(0); }
+    private static final double DEFAULT_TEMPERATURE = 0.3;
+
     private final String apiKey, baseUrl, model;
     private final int maxTokens;
     private final boolean thinking;
+    /** Sampling temperature; ignored when {@link #thinking} is enabled. */
+    private final double temperature;
     private final HttpClient http;
 
     public LlmClientDefault(String apiKey, String baseUrl, String model, int maxTokens) {
-        this(apiKey, baseUrl, model, maxTokens, false);
+        this(apiKey, baseUrl, model, maxTokens, false, DEFAULT_TEMPERATURE);
     }
 
     LlmClientDefault(
         String apiKey, String baseUrl,
         String model, int maxTokens, boolean thinking
     ) {
+        this(apiKey, baseUrl, model, maxTokens, thinking, DEFAULT_TEMPERATURE);
+    }
+
+    LlmClientDefault(
+        String apiKey, String baseUrl,
+        String model, int maxTokens, boolean thinking, double temperature
+    ) {
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
         this.model = model;
         this.maxTokens = maxTokens;
         this.thinking = thinking;
+        this.temperature = temperature;
         this.http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(30))
             .build();
@@ -144,8 +169,28 @@ public class LlmClientDefault implements LlmClient {
         JsonObject json = JsonUtils.parseObject(resp.body());
         JsonArray choices = json != null ? json.getArray("choices") : null;
         if (choices == null || choices.isEmpty()) throw new IOException("LLM returned empty choices");
-        JsonObject msg = choices.getObject(0).getObject("message");
+        // Token accounting — without it, diagnosis cost is invisible and any claim
+        // about making the pipeline cheaper cannot be checked.
+        JsonObject usage = json.getObject("usage");
+        if (usage != null) {
+            Object pt = usage.get("prompt_tokens");
+            Object ct = usage.get("completion_tokens");
+            if (pt != null || ct != null) {
+                LOG.info("[token] model={} prompt={} completion={}", model, pt, ct);
+                TOKENS_PROMPT.addAndGet(pt instanceof Number n ? n.longValue() : 0);
+                TOKENS_COMPLETION.addAndGet(ct instanceof Number n ? n.longValue() : 0);
+            }
+        }
+        JsonObject choice = choices.getObject(0);
+        JsonObject msg = choice.getObject("message");
         if (msg == null) throw new IOException("LLM response missing message");
+        String finish = choice.getString("finish_reason");
+        if ("length".equals(finish)) {
+            // Output hit max_tokens: the JSON is cut mid-string, so parsing will fail
+            // with a misleading "unterminated string". Surface the real cause instead.
+            LOG.warn("LLM output truncated at max_tokens={} (model={}); raise LLM_FAST_MAX_TOKENS "
+                + "or shorten the expected output", maxTokens, model);
+        }
         return new Message(msg);
     }
 
@@ -254,7 +299,7 @@ public class LlmClientDefault implements LlmClient {
             body.put("thinking", Map.of("type", "enabled"));
             body.put("reasoning_effort", "high");
         } else {
-            body.put("temperature", 0.3);
+            body.put("temperature", temperature);
         }
         body.put("max_tokens", maxTokens);
         return JsonUtils.stringify(body);
@@ -278,7 +323,7 @@ public class LlmClientDefault implements LlmClient {
             body.put("thinking", Map.of("type", "enabled"));
             body.put("reasoning_effort", "high");
         } else {
-            body.put("temperature", 0.3);
+            body.put("temperature", temperature);
         }
         body.put("max_tokens", maxTokens);
         try {
@@ -304,51 +349,70 @@ public class LlmClientDefault implements LlmClient {
 
     public static final class FastLlmClient extends LlmClientDefault {
 
+        /**
+         * @param maxTokens output budget. The model emits {@code reasoning_content} and
+         *                  those reasoning tokens count against this budget; the debate
+         *                  nodes run 6× per diagnosis and measured 3.5k–6.4k completion
+         *                  tokens per call, so the old 4096 truncated them into
+         *                  unparseable JSON. Defaults to 16384.
+         */
         @Inject
         FastLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model
+            @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
+            @Value("${LLM_FAST_TEMPERATURE:0.4}") double temperature,
+            @Value("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens
         ) {
             super(
                 apiKey,
                 !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
                 !model.isBlank() ? model : "deepseek-v4-flash",
-                4096
+                maxTokens > 0 ? maxTokens : 16384, false, temperature
             );
         }
     }
 
     public static final class DeepLlmClient extends LlmClientDefault {
 
+        /** Deep model: plan / catalyst / observer / neutral referee. */
         @Inject
         DeepLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model
+            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+            @Value("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens
         ) {
             super(
                 apiKey,
                 !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
                 !model.isBlank() ? model : "deepseek-v4-pro",
-                8192
+                maxTokens > 0 ? maxTokens : 16384
             );
         }
     }
 
     public static final class ThinkingLlmClient extends LlmClientDefault {
 
+        /**
+         * The PM runs in thinking mode, so reasoning tokens are spent before any
+         * output — and the extended decision contract (key factor / dissent ruling /
+         * invalidation / confidence basis) makes the answer itself longer. At 8192
+         * the PM intermittently hit finish_reason=length and fell back to the
+         * exception default (HOLD/50), silently voiding the decision.
+         */
         @Inject
         ThinkingLlmClient(
             @Value("${LLM_API_KEY:}") String apiKey,
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model
+            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+            @Value("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens
         ) {
             super(
                 apiKey,
                 !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
                 !model.isBlank() ? model : "deepseek-v4-pro",
-                8192,
+                maxTokens > 0 ? maxTokens : 32768,
                 true
             );
         }

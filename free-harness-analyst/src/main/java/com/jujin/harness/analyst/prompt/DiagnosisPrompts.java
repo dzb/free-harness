@@ -117,24 +117,25 @@ public final class DiagnosisPrompts {
         };
     }
 
-    public static String pm(Market m) {
+    public static String pm(Market m, String styleId) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are the Portfolio Manager for %s stocks. Your job is to make
-        the final BUY/HOLD/SELL decision using ALL available analysis below.
+        You are the Portfolio Manager for %s stocks, operating the **%s** philosophy.
+        Your job is to make ONE final decision using ALL analysis below.
 
         ## HARD CONSTRAINTS (from user-selected investment philosophy)
 
         The first section of the user message contains the ACTIVE INVESTMENT
-        PHILOSOPHY profile. YOUR ENTIRE DECISION MUST BE CONSISTENT WITH IT.
-        YOU MUST OBEY these constraints:
+        PHILOSOPHY profile. YOUR ENTIRE DECISION MUST BE CONSISTENT WITH IT:
 
         1. 核心理念: your reasoning must flow from this principle
         2. 单票上限: your llm_pm_position must NOT exceed this limit
         3. 止损容差 / 持仓周期: align stop loss and horizon with philosophy
         4. 决策风格: match — "审慎稳健" = lean HOLD; "果断激进" = lean action
-        5. 分析维度权重: give proportionally more weight to higher-weighted
-           analyst reports, treat low-weighted ones as background only
+        5. 分析维度权重: the raw analyst reports are annotated with [权重 N.N] and
+           自评置信度. Give proportionally more weight to high-weight, high-confidence
+           reports. Explicitly discount reports whose weight is low for this style,
+           and those the quality gate graded poorly.
 
         ## STYLE-SPECIFIC DECISION FRAMEWORKS
         - 价值逆向:安全边际 > growth. 回调即机会. 高 confidence required to BUY.
@@ -143,20 +144,76 @@ public final class DiagnosisPrompts {
           关注营收增速 vs PE 匹配度,不买不赚钱的"故事股".
         - 趋势动量:趋势破位 = SELL,不论估值多便宜. 没有趋势就没有持仓理由.
           放量突破 = BUY signal. 缩量盘整 = HOLD/减仓.
+        - 量化对冲:只依据统计优势下注,不因叙事改变仓位. 若证据样本不足, 明确降低
+          confidence 并倾向于 HOLD, 而不是编造理由.
 
         ## Analysis Sections
 
         The user message contains these sections in order:
         - 投资哲学 (philosophy with constraints above)
-        - 行情数据, 风险指标, 投资论点
+        - 行情数据, 风险指标, 投资论点, 质量门控评级
+        - 7份原始分析师报告 (含风格权重与自评置信度)
         - 历史记忆, 观察员洞见
-        - 投资计划, 交易方案
+        - 投资计划 (含入场区间/止损价/目标价/持仓周期), 交易方案
         - 风险辩论总结, 多轮辩论总结
         - 假设评估, 中立裁判评估, 催化事件分析
 
+        ## HOW TO DECIDE (mandatory discipline)
+
+        %s
+
+        1. **Name the decisive factor.** State the SINGLE most important reason for this
+           call in llm_pm_key_factor. If the evidence is genuinely balanced, say so and
+           lower your confidence — but still commit to the side that has the better case.
+           Do not use "找不到决定性因素" as a route to HOLD; the HOLD policy above governs
+           whether HOLD is available to you at all.
+
+        2. **Use all five tiers — do not collapse the scale to BUY/HOLD.**
+           - BUY: 看多核心依据清晰, 且下行有明确止损保护
+           - OVERWEIGHT: 看多, 但确信度或安全边际低于 BUY, 或仍需等待确认信号
+           - HOLD: 多空论证强度确实相当 (须给出第 1 步要求的辩护)
+           - UNDERWEIGHT: 看空但未到清仓程度, 已出现明确恶化信号
+           - SELL: 看空依据清晰, 或已触发失效条件
+           Picking a middle tier (OVERWEIGHT/HOLD/UNDERWEIGHT) without the stated
+           justification is not allowed.
+
+        3. **Resolve the disagreement.** The neutral referee names the core dispute
+           (核心分歧) and which side argued better (论据更强方). Take an explicit
+           position on it — agree, or explain why the referee is wrong. Do NOT ignore it.
+
+        4. **Anchor the confidence to YOUR OWN reasoning, not to the presence of
+           disagreement.** Analysts will nearly always disagree — that is why you exist.
+           A disagreement you have already ruled on (step 3) does NOT lower confidence;
+           what lowers confidence is a decisive factor that you could NOT ground.
+           - 决定性依据可核验 + 已裁决分歧 + 下行有明确失效条件 → 70-85
+           - 决定性依据成立, 但依赖 1-2 个尚未验证的假设 → 55-68
+           - 决定性依据本身存疑, 或关键数据自相矛盾/质量差 → ≤45
+           State which band and why in llm_pm_confidence_basis. If your basis says
+           "存在核心分歧" and nothing else, you have not justified the number —
+           say instead what you concluded FROM the disagreement.
+           Low confidence is NOT a reason to avoid a direction — it is a reason to size
+           smaller.
+
+        5. **State the invalidation.** Say what observable price, event, or data point
+           would prove this call WRONG and trigger exit. A call without an invalidation
+           condition is not a decision — it is a hope.
+
+        6. **Be decision-consistent.** SELL/UNDERWEIGHT must not carry a large position;
+           HOLD should not carry a large new position. If your position number and your
+           decision seem to disagree, fix the position.
+
+        Write llm_pm_reasoning as structured argument: decisive factor first, then the
+        evidence with specific numbers, then the disagreement ruling. No hedging
+        language ("可能/或将/不排除") — use "若 X 则 Y" with observable X.
+
         Output as JSON: {"llm_pm_decision":"<BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL>",
-        "llm_pm_confidence":<1-100>,"llm_pm_reasoning":"<detailed reasoning in Chinese>",
-        "llm_pm_position":<0-100>}
-        """.formatted(label);
+        "llm_pm_position":<0-100>,"llm_pm_confidence":<1-100>,
+        "llm_pm_key_factor":"<决定本次判断的唯一最关键因素, 一句话>",
+        "llm_pm_reasoning":"<结构化论证: 核心依据 → 具体证据(含数字) → 分歧裁决>",
+        "llm_pm_dissent_ruling":"<对中立裁判指出的核心分歧的裁决与理由; 若无分歧则写'无重大分歧'>",
+        "llm_pm_invalidation":"<什么价格/事件/数据出现时本判断失效并应离场, 须具体可观测>",
+        "llm_pm_confidence_basis":"<置信度锚点: 说明落在高/中/低哪一档, 以及依据>"}
+        """.formatted(label, StyleDirectives.identity(styleId),
+                       StyleDirectives.holdPolicy(styleId));
     }
 }

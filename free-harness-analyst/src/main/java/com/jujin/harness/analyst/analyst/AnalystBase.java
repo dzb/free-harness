@@ -1,9 +1,11 @@
 package com.jujin.harness.analyst.analyst;
 
+import com.jujin.harness.analyst.AnalystRegistry;
 import com.jujin.harness.analyst.dag.KEY;
 import com.jujin.harness.analyst.dag.NodeOutput;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
+import com.jujin.harness.analyst.prompt.StyleDirectives;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.model.DataItem;
 import com.jujin.harness.data.spi.DataSpec;
@@ -42,6 +44,29 @@ public abstract class AnalystBase implements Analyst {
         this.memory = memory;
     }
 
+    /** Marker so downstream consumers can tell a pruned role from a failed one. */
+    public static final String SKIP_LIGHT_PREFIX = "[浅度模式跳过] ";
+
+    /**
+     * Style-weight floor below which a role is dropped in light mode. Roles at or
+     * above this weight always run; below it the style has explicitly declared the
+     * dimension to be background (e.g. value → hot_money 0.3).
+     */
+    private static final double LIGHT_MODE_MIN_WEIGHT = 0.6;
+
+    /**
+     * Whether this role should be pruned for the current run. Only applies to light
+     * mode, and only when the active style down-weights the role. Read via the role's
+     * own weight so the rule stays in one place ({@code InvestStyleProfile}).
+     */
+    private boolean shouldSkipForLightMode(FlowContext ctx) {
+        String mode = ctx.<String>getAs(KEY.MODE);
+        if (!"light".equals(mode)) return false;
+        String styleCtx = ctx.<String>getAs(KEY.INVEST_STYLE_CTX);
+        if (styleCtx == null || styleCtx.isBlank()) return false;
+        return AnalystRegistry.weightFor(node(), styleCtx) < LIGHT_MODE_MIN_WEIGHT;
+    }
+
     @Override public String summary()  { return mySummary; }
     @Override public String sentiment() { return mySentiment; }
     /** Analyst's self-assessed confidence (0-100). */
@@ -68,6 +93,21 @@ public abstract class AnalystBase implements Analyst {
             return;
         }
 
+        // Light mode prunes roles the active style treats as background: running all
+        // seven there made "light" cost almost as much as full while contributing
+        // little (a value run does not need hot-money seats, a momentum run does not
+        // need a valuation deep-dive). Contract keys are still written so the
+        // completeness gate stays mode-aware rather than reporting a false shortfall.
+        if (shouldSkipForLightMode(ctx)) {
+            this.mySentiment = "neutral";
+            this.mySummary = SKIP_LIGHT_PREFIX + "该维度对当前流派的权重较低，浅度诊断中跳过";
+            NodeOutput.put(ctx, this);
+            ctx.put(KEY.error(node()), "浅度模式跳过");
+            LOG.info("{} analyst skipped in light mode for {} (style={}, weight<{})",
+                label(), code, currentInvestStyle, LIGHT_MODE_MIN_WEIGHT);
+            return;
+        }
+
         String context = buildContext(ctx, code, name, market);
         if (memory != null) {
             String hist = memory.getAnalystContextForPrompt(code, node());
@@ -86,6 +126,9 @@ public abstract class AnalystBase implements Analyst {
                 Object c = r.get(KEY.LLM_CONFIDENCE);
                 if (c != null) this.myConfidence = Integer.parseInt(c.toString());
             } catch (NumberFormatException ignored) {}
+            // Falsification signal — what would prove this analyst wrong.
+            String falsifier = NodeOutput.nv(r, "llm_falsifier", "");
+            if (!falsifier.isBlank()) ctx.put(KEY.falsifier(node()), falsifier);
         } else {
             this.mySentiment = "neutral";
             this.mySummary  = failMessage();
@@ -128,8 +171,23 @@ public abstract class AnalystBase implements Analyst {
     /** Execute the LLM call and return the parsed JSON response. */
     protected abstract JsonObject callLlm(String context, String name, Market market) throws Exception;
 
-    /** Prompt template for this analyst. */
-    protected abstract String prompt(Market m);
+    /**
+     * The role's own domain prompt. Do NOT include style/discipline boilerplate —
+     * {@link #prompt(Market)} composes that in automatically.
+     */
+    protected abstract String domainPrompt(Market m);
+
+    /**
+     * Final system prompt = style lens + role domain prompt + argument discipline.
+     *
+     * <p>Centralized so every analyst is style-aware and subject to the same
+     * evidence rules, instead of each one duplicating (or forgetting) them.
+     */
+    protected final String prompt(Market m) {
+        return StyleDirectives.analystLens(currentInvestStyle)
+            + "\n" + domainPrompt(m)
+            + "\n" + StyleDirectives.argumentDiscipline();
+    }
 
     /** Fallback message when LLM call fails. */
     protected abstract String failMessage();
@@ -152,6 +210,22 @@ public abstract class AnalystBase implements Analyst {
     protected List<DataSpec> dataSpecs() { return List.of(); }
 
     // ── Shared utilities for subclasses ────────────────────────
+
+    /**
+     * Fetch items for a declared data spec through the run's {@link DataSession}.
+     *
+     * <p>The session/store are established by the collect node before any analyst
+     * runs. If either is absent the pipeline is mis-wired, so this reports an
+     * error and returns no data rather than silently analysing an empty context.
+     */
+    protected List<DataItem> fetch(DataSpec spec) {
+        if (currentSession == null || currentStore == null) {
+            LOG.error("{}: DataSession/DataStore unavailable (collect node did not initialize them)"
+                + " — no data for topic {}", label(), spec.topic());
+            return List.of();
+        }
+        return currentStore.query(currentSession, spec);
+    }
 
     /**
      * Filter data items by stockCode, rejecting items that belong to a different stock.

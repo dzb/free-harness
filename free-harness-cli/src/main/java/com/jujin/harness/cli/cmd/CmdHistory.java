@@ -15,7 +15,8 @@ public final class CmdHistory extends CliSupport implements Runnable {
     @Override public void run() {
         String json = get("/analysis/" + code + "/history?limit=" + limit);
         if (json == null) return;
-        var entries = extractArray(json, null);
+        // Endpoint returns {code, style, total, history:[...]}
+        var entries = extractArray(json, "history");
         if (entries.isEmpty()) { println(YELLOW + "无历史记录" + RESET); return; }
         println(CYAN + BOLD + "━━━ " + code + " 诊股历史 ━━━" + RESET);
         for (String e : entries) {

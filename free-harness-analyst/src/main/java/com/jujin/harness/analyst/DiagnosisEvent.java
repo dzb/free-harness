@@ -1,5 +1,6 @@
 package com.jujin.harness.analyst;
 
+import com.jujin.harness.data.StockInfo;
 import com.jujin.freeway.commons.json.JsonUtils;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -44,6 +45,20 @@ public record DiagnosisEvent(
         m.put("tradingPlan", r.tradingPlan() != null ? r.tradingPlan() : "");
         m.put("riskDebateSummary", r.riskDebateSummary() != null ? r.riskDebateSummary() : "");
         m.put("position", r.position() != null ? r.position().toString() : "0");
+        // PM decision detail — the auditable parts of the final call
+        m.put("keyFactor", r.keyFactor() != null ? r.keyFactor() : "");
+        m.put("dissentRuling", r.dissentRuling() != null ? r.dissentRuling() : "");
+        m.put("invalidation", r.invalidation() != null ? r.invalidation() : "");
+        m.put("confidenceBasis", r.confidenceBasis() != null ? r.confidenceBasis() : "");
+        // Stock classification metadata — already injected into the LLM prompts,
+        // surfaced here so the UI can label the report with it.
+        StockInfo si = r.stockInfo();
+        if (si != null) {
+            m.put("industry", si.industry() != null ? si.industry() : "");
+            m.put("board", si.board() != null ? si.board().label() : "");
+            m.put("area", si.area() != null ? si.area() : "");
+            m.put("conceptTags", si.conceptTags() != null ? String.join(", ", si.conceptTags()) : "");
+        }
         return new DiagnosisEvent("", "result", "诊股完成",
             r.decision().name() + " " + r.position().intValue() + "% (" + r.confidence().intValue() + "%)",
             100, Collections.unmodifiableMap(m));

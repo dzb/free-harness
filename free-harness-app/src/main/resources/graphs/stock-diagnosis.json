@@ -129,7 +129,7 @@
       "title": "研报综合",
       "task": "!core:manager",
       "meta": {
-        "progress": "58",
+        "progress": "54",
         "phase": "synthesis"
       }
     },
@@ -139,7 +139,7 @@
       "title": "关键假设评估",
       "task": "!core:assumptions",
       "meta": {
-        "progress": "54",
+        "progress": "58",
         "phase": "review"
       }
     },
@@ -157,7 +157,7 @@
       "title": "多方辩论 R1",
       "task": "!debate:bull_0",
       "meta": {
-        "progress": "66",
+        "progress": "62",
         "phase": "debate",
         "side": "bull",
         "round": "0"
@@ -169,7 +169,7 @@
       "title": "空方辩论 R1",
       "task": "!debate:bear_0",
       "meta": {
-        "progress": "67",
+        "progress": "63",
         "phase": "debate",
         "side": "bear",
         "round": "0"
@@ -181,7 +181,7 @@
       "title": "多方辩论 R2",
       "task": "!debate:bull_1",
       "meta": {
-        "progress": "68",
+        "progress": "64",
         "phase": "debate",
         "side": "bull",
         "round": "1"
@@ -193,16 +193,84 @@
       "title": "空方辩论 R2",
       "task": "!debate:bear_1",
       "meta": {
-        "progress": "69",
+        "progress": "65",
         "phase": "debate",
         "side": "bear",
         "round": "1"
       }
     },
     {
+      "id": "bull_2",
+      "type": "activity",
+      "title": "多方辩论 R3",
+      "task": "!debate:bull_2",
+      "meta": {
+        "progress": "68",
+        "phase": "debate",
+        "side": "bull",
+        "round": "2"
+      }
+    },
+    {
+      "id": "bear_2",
+      "type": "activity",
+      "title": "空方辩论 R3",
+      "task": "!debate:bear_2",
+      "meta": {
+        "progress": "68",
+        "phase": "debate",
+        "side": "bear",
+        "round": "2"
+      }
+    },
+    {
+      "id": "bull_3",
+      "type": "activity",
+      "title": "多方辩论 R4",
+      "task": "!debate:bull_3",
+      "meta": {
+        "progress": "69",
+        "phase": "debate",
+        "side": "bull",
+        "round": "3"
+      }
+    },
+    {
+      "id": "bear_3",
+      "type": "activity",
+      "title": "空方辩论 R4",
+      "task": "!debate:bear_3",
+      "meta": {
+        "progress": "69",
+        "phase": "debate",
+        "side": "bear",
+        "round": "3"
+      }
+    },
+    {
+      "id": "neutral_debate",
+      "type": "activity",
+      "title": "中立方辩论裁判",
+      "task": "!core:neutral_debate",
+      "meta": {
+        "progress": "68",
+        "phase": "review"
+      }
+    },
+    {
+      "id": "observer",
+      "type": "activity",
+      "title": "观察员",
+      "task": "!core:observer",
+      "meta": {
+        "progress": "72",
+        "phase": "review"
+      }
+    },
+    {
       "id": "mode_gate_2",
       "type": "exclusive",
-      "title": "辩论后路由",
+      "title": "观察后路由",
       "meta": {
         "phase": "dispatch"
       }
@@ -213,7 +281,7 @@
       "title": "催化事件探测",
       "task": "!core:catalyst",
       "meta": {
-        "progress": "62",
+        "progress": "76",
         "phase": "review"
       }
     },
@@ -223,7 +291,7 @@
       "title": "投资计划",
       "task": "!core:plan",
       "meta": {
-        "progress": "78",
+        "progress": "80",
         "phase": "plan"
       }
     },
@@ -238,78 +306,6 @@
       }
     },
     {
-      "id": "risk_agg_0",
-      "type": "activity",
-      "title": "激进风险 R1",
-      "task": "!risk:agg_0",
-      "meta": {
-        "progress": "86",
-        "phase": "risk",
-        "stance": "aggressive",
-        "round": "0"
-      }
-    },
-    {
-      "id": "risk_con_0",
-      "type": "activity",
-      "title": "保守风险 R1",
-      "task": "!risk:con_0",
-      "meta": {
-        "progress": "88",
-        "phase": "risk",
-        "stance": "conservative",
-        "round": "0"
-      }
-    },
-    {
-      "id": "risk_neu_0",
-      "type": "activity",
-      "title": "中性风险 R1",
-      "task": "!risk:neu_0",
-      "meta": {
-        "progress": "90",
-        "phase": "risk",
-        "stance": "neutral",
-        "round": "0"
-      }
-    },
-    {
-      "id": "risk_agg_1",
-      "type": "activity",
-      "title": "激进风险 R2",
-      "task": "!risk:agg_1",
-      "meta": {
-        "progress": "92",
-        "phase": "risk",
-        "stance": "aggressive",
-        "round": "1"
-      }
-    },
-    {
-      "id": "risk_con_1",
-      "type": "activity",
-      "title": "保守风险 R2",
-      "task": "!risk:con_1",
-      "meta": {
-        "progress": "94",
-        "phase": "risk",
-        "stance": "conservative",
-        "round": "1"
-      }
-    },
-    {
-      "id": "risk_neu_1",
-      "type": "activity",
-      "title": "中性风险 R2",
-      "task": "!risk:neu_1",
-      "meta": {
-        "progress": "96",
-        "phase": "risk",
-        "stance": "neutral",
-        "round": "1"
-      }
-    },
-    {
       "id": "mode_gate_3",
       "type": "exclusive",
       "title": "计划后路由",
@@ -318,12 +314,34 @@
       }
     },
     {
+      "id": "risk_round_0",
+      "type": "activity",
+      "title": "风险辩论 R1",
+      "task": "!risk:round_0",
+      "meta": {
+        "progress": "87",
+        "phase": "risk",
+        "round": "0"
+      }
+    },
+    {
+      "id": "risk_round_1",
+      "type": "activity",
+      "title": "风险辩论 R2",
+      "task": "!risk:round_1",
+      "meta": {
+        "progress": "90",
+        "phase": "risk",
+        "round": "1"
+      }
+    },
+    {
       "id": "completeness",
       "type": "activity",
       "title": "信息完整性校验",
       "task": "!core:completeness",
       "meta": {
-        "progress": "93",
+        "progress": "94",
         "phase": "decision"
       }
     },
@@ -333,71 +351,13 @@
       "title": "最终决策",
       "task": "!core:pm",
       "meta": {
-        "progress": "95",
+        "progress": "96",
         "phase": "decision"
       }
     },
     {
       "id": "end",
       "type": "end"
-    },
-    {
-      "id": "bull_2",
-      "type": "activity",
-      "title": "多方辩论 R3",
-      "task": "!debate:bull_2",
-      "meta": {
-        "progress": "70",
-        "phase": "debate",
-        "side": "bull",
-        "round": "2"
-      }
-    },
-    {
-      "id": "bear_2",
-      "type": "activity",
-      "title": "空方辩论 R3",
-      "task": "!debate:bear_2",
-      "meta": {
-        "progress": "71",
-        "phase": "debate",
-        "side": "bear",
-        "round": "2"
-      }
-    },
-    {
-      "id": "post_debate_fork",
-      "type": "parallel",
-      "meta": {
-        "phase": "review"
-      }
-    },
-    {
-      "id": "neutral_debate",
-      "type": "activity",
-      "title": "中立方辩论裁判",
-      "task": "!core:neutral_debate",
-      "meta": {
-        "progress": "72",
-        "phase": "review"
-      }
-    },
-    {
-      "id": "observer",
-      "type": "activity",
-      "title": "观察员",
-      "task": "!core:observer",
-      "meta": {
-        "progress": "73",
-        "phase": "review"
-      }
-    },
-    {
-      "id": "post_debate_join",
-      "type": "parallel",
-      "meta": {
-        "phase": "review"
-      }
     }
   ],
   "links": [
@@ -483,15 +443,15 @@
     },
     {
       "from": "mode_gate_1",
-      "to": "plan",
+      "to": "observer",
       "title": "light",
       "when": "mode=='light'"
     },
     {
       "from": "mode_gate_1",
       "to": "bull_0",
-      "title": "medium/full",
-      "when": "mode=='medium' || mode=='full'"
+      "title": "full",
+      "when": "mode=='full'"
     },
     {
       "from": "bull_0",
@@ -499,7 +459,15 @@
     },
     {
       "from": "bear_0",
-      "to": "bull_1"
+      "to": "bull_1",
+      "title": "2+",
+      "when": "debate_rounds>=2"
+    },
+    {
+      "from": "bear_0",
+      "to": "neutral_debate",
+      "title": "<2",
+      "when": "debate_rounds<2"
     },
     {
       "from": "bull_1",
@@ -507,19 +475,35 @@
     },
     {
       "from": "bear_1",
-      "to": "bull_2"
+      "to": "bull_2",
+      "title": "3+",
+      "when": "debate_rounds>=3"
     },
     {
-      "from": "mode_gate_2",
-      "to": "plan",
-      "title": "medium",
-      "when": "mode=='medium'"
+      "from": "bear_1",
+      "to": "neutral_debate",
+      "title": "<3",
+      "when": "debate_rounds<3"
+    },
+    {
+      "from": "neutral_debate",
+      "to": "observer"
+    },
+    {
+      "from": "observer",
+      "to": "mode_gate_2"
     },
     {
       "from": "mode_gate_2",
       "to": "catalyst",
       "title": "full",
       "when": "mode=='full'"
+    },
+    {
+      "from": "mode_gate_2",
+      "to": "plan",
+      "title": "light",
+      "when": "mode=='light'"
     },
     {
       "from": "catalyst",
@@ -535,7 +519,7 @@
     },
     {
       "from": "mode_gate_3",
-      "to": "risk_agg_0",
+      "to": "risk_round_0",
       "title": "full",
       "when": "mode=='full'"
     },
@@ -544,27 +528,11 @@
       "to": "completeness"
     },
     {
-      "from": "risk_agg_0",
-      "to": "risk_con_0"
+      "from": "risk_round_0",
+      "to": "risk_round_1"
     },
     {
-      "from": "risk_con_0",
-      "to": "risk_neu_0"
-    },
-    {
-      "from": "risk_neu_0",
-      "to": "risk_agg_1"
-    },
-    {
-      "from": "risk_agg_1",
-      "to": "risk_con_1"
-    },
-    {
-      "from": "risk_con_1",
-      "to": "risk_neu_1"
-    },
-    {
-      "from": "risk_neu_1",
+      "from": "risk_round_1",
       "to": "completeness"
     },
     {
@@ -581,27 +549,23 @@
     },
     {
       "from": "bear_2",
-      "to": "post_debate_fork"
+      "to": "bull_3",
+      "title": "4",
+      "when": "debate_rounds>=4"
     },
     {
-      "from": "post_debate_fork",
+      "from": "bear_2",
+      "to": "neutral_debate",
+      "title": "<4",
+      "when": "debate_rounds<4"
+    },
+    {
+      "from": "bull_3",
+      "to": "bear_3"
+    },
+    {
+      "from": "bear_3",
       "to": "neutral_debate"
-    },
-    {
-      "from": "post_debate_fork",
-      "to": "observer"
-    },
-    {
-      "from": "neutral_debate",
-      "to": "post_debate_join"
-    },
-    {
-      "from": "observer",
-      "to": "post_debate_join"
-    },
-    {
-      "from": "post_debate_join",
-      "to": "mode_gate_2"
     }
   ]
 }
