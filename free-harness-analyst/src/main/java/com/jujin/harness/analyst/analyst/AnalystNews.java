@@ -12,8 +12,6 @@ import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.spi.DataSpec;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.StockInfo;
-import com.jujin.harness.data.store.DataSession;
-import com.jujin.harness.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -38,19 +36,11 @@ public final class AnalystNews extends AnalystPreSearch {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
-        List<DataItem> raw;
-        if (session != null && store != null) {
-            raw = store.query(session, dataSpecs().get(0));
-        } else {
-            raw = (List<DataItem>) ctx.getAs(KEY.CAT_NEWS);
-        }
+        List<DataItem> raw = fetch(dataSpecs().get(0));
 
         var context = new StringBuilder(
             identity != null ? anchor(identity, info) : anchor(name, code));
@@ -78,24 +68,27 @@ public final class AnalystNews extends AnalystPreSearch {
     @Override protected String preSearchQuery2() { return "行业新闻 公司动态 机构调研"; }
 
     @Override
-    protected String prompt(Market m) {
+    protected String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
         You are a %s news analyst. Analyze the provided news content and
         identify material events that could impact the stock price.
 
-        Consider:
-        - Key events: earnings releases, product launches, M&A, regulatory actions
-        - Source credibility: official filings > authoritative media > aggregate media
-        - Date relevance: recent items carry higher weight
-        - Cross-source verification: events confirmed by multiple sources are stronger
-        - Potential catalysts: events that could drive re-rating or sentiment shift
+        必答 (每个事件须写出日期与来源):
+        - 最具影响的单一事件: 哪个事件对股价的边际影响最大, 依据是什么
+        - 事件与价格的关系: 消息是否已被price in (结合近期价格反应判断)
+        - 交叉验证: 哪些事件被多个来源确认, 哪些仅单一来源 (后者可靠性打折)
+        - 尚未被市场关注的信号: 有无被忽略但重要的事件
+        - 结论: 消息面偏多/偏空/中性, 以及最该盯的下一个事件与时间
 
         Output as JSON: {"llm_role":"role_news","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>",
+        "llm_summary":"<中文报告: 关键事件、是否已price in、交叉验证、被忽略的信号>",
         "keyEvents":[{"event":"...","source":"...","date":"...","impact":"利好|利空|中性",
           "credibility":"高|中|低"}],
-        "catalystPotential":"强催化剂|温和催化剂|无催化剂"}
+        "mostImpactfulEvent":"<一句话>",
+        "pricedIn":"已充分反映|部分反映|尚未反映",
+        "catalystPotential":"强催化剂|温和催化剂|无催化剂",
+        "llm_falsifier":"<出现什么消息面变化即证伪你的判断>"}
         """.formatted(label);
     }
 

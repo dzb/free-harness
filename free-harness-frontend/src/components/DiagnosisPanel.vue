@@ -75,7 +75,17 @@
             <div class="dc">置信度 {{ diagStore.diagnosis.confidence }}%</div>
             <div v-if="diagStore.diagnosis.position>0" class="dc" style="color:#a0e0a0">仓位 {{ diagStore.diagnosis.position }}%</div>
           </div>
-          <p class="reason">{{ diagStore.diagnosis.reasoning }}</p>
+          <div>
+            <p class="reason">{{ diagStore.diagnosis.reasoning }}</p>
+            <p v-if="classifyLine" class="classify">{{ classifyLine }}</p>
+          </div>
+        </div>
+        <!-- 决策的可审计部分: 核心依据 / 分歧裁决 / 失效条件 / 置信度锚点 -->
+        <div v-if="decisionDetail.length" class="pm-detail">
+          <div v-for="row in decisionDetail" :key="row.label" class="pm-row">
+            <span class="pm-label">{{ row.label }}</span>
+            <span class="pm-value" :class="{ warn: row.warn }">{{ row.value }}</span>
+          </div>
         </div>
         <NCollapse>
           <NCollapseItem title="投资计划与交易方案" name="plan" v-if="diagStore.diagnosis.investmentPlan || diagStore.diagnosis.tradingPlan">
@@ -112,6 +122,7 @@ import { computed, ref } from 'vue'
 import { NCard, NButton, NTag, NCollapse, NCollapseItem } from 'naive-ui'
 import { useDiagnosisStore } from '../stores/diagnosis'
 import { useMarketStore } from '../stores/market'
+import { stageOrder } from '../constants/diagnosisStages'
 
 const diagStore = useDiagnosisStore()
 const marketStore = useMarketStore()
@@ -124,24 +135,32 @@ const mktLabel = computed(() =>
 const mktTagType = computed(() =>
   marketStore.activeMarket === 'US' ? 'info' : marketStore.activeMarket === 'HK' ? 'success' : 'warning')
 
-const STAGE_ORDER: Record<string, number> = {
-  '数据采集': 1,
-  '技术分析': 2, '基本面分析': 3, '情绪分析': 4, '新闻分析': 5, '政策分析': 6, '解禁监控': 7, '游资追踪': 8,
-  '数据质量门控': 9, '关键假设评估': 10, '研报综合': 11, '催化事件探测': 12,
-  '多方辩论 R1': 13, '空方辩论 R1': 14, '多方辩论 R2': 15, '空方辩论 R2': 16, '多方辩论 R3': 17, '空方辩论 R3': 18,
-  '中立方辩论裁判': 19, '观察员': 20,
-  '投资计划': 21, '交易方案': 22,
-  '激进风险 R1': 23, '保守风险 R1': 24, '中性风险 R1': 25,
-  '激进风险 R2': 26, '保守风险 R2': 27, '中性风险 R2': 28,
-  '最终决策': 29,
-}
+/** PM 决策的可审计细节 — 无失效条件时高亮告警。 */
+const decisionDetail = computed(() => {
+  const d = diagStore.diagnosis
+  if (!d) return []
+  const rows: { label: string; value: string; warn?: boolean }[] = []
+  if (d.keyFactor) rows.push({ label: '核心依据', value: d.keyFactor })
+  if (d.dissentRuling) rows.push({ label: '分歧裁决', value: d.dissentRuling })
+  if (d.invalidation) rows.push({ label: '失效条件', value: d.invalidation })
+  else rows.push({ label: '失效条件', value: '未给出 — 该判断不可证伪', warn: true })
+  if (d.confidenceBasis) rows.push({ label: '置信度依据', value: d.confidenceBasis })
+  return rows
+})
+
+/** 行业 / 板块 / 地区 / 概念 — 诊断管线注入的分类元数据。 */
+const classifyLine = computed(() => {
+  const d = diagStore.diagnosis
+  if (!d) return ''
+  return [d.industry, d.board, d.area && `地区: ${d.area}`, d.conceptTags && `概念: ${d.conceptTags}`]
+    .filter(Boolean).join(' | ')
+})
 
 const stageGroups = computed(() => {
   const all = diagStore.diagStages
   if (!all.length) return []
-  function orderOf(s: any) { return STAGE_ORDER[s.label] || 99 }
   function makeGroup(label: string, type: string, items: any[]) {
-    items.sort((a, b) => orderOf(a) - orderOf(b))
+    items.sort((a, b) => stageOrder(a.label) - stageOrder(b.label))
     const doneCount = items.filter((s: any) => s.status === 'done').length
     return { label, type, stages: items, doneCount }
   }
@@ -161,7 +180,7 @@ const stageGroups = computed(() => {
     else if (L.match(/多方|空方/)) debate.push(s)
     else if (L.includes('投资计划')) plan.push(s)
     else if (L.includes('交易方案')) trader.push(s)
-    else if (L.match(/激进|保守|中性/) && L.includes('风险')) risk.push(s)
+    else if (L.includes('风险辩论')) risk.push(s)
     else if (L.includes('中立')) neutral.push(s)
     else if (L.includes('观察')) observer.push(s)
     else if (L.includes('完整性')) completeness.push(s)
@@ -196,7 +215,7 @@ function formatDebateHtml(text: string) {
   let s = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   s = s.replace(/^={3,}\s*(.+?)\s*={3,}/gm, '<div class="debate-hdr">$1</div>')
   s = s.replace(/^(第\d+轮:)/gm, '<div class="debate-round">$1</div>')
-  s = s.replace(/^(多方|空方|激进|保守|中性):\s*/gm, '<span class="debate-side">$1</span> ')
+  s = s.replace(/^(多方|空方|激进|保守|中性)(\([^)]*\))?:\s*/gm, '<span class="debate-side">$1$2</span> ')
   s = s.split('\n').map(line => {
     const t = line.trim()
     if (!t) return null
@@ -257,6 +276,12 @@ function clearDiag() {
 .SELL .dl { color: #26a69a; }
 .dc { font-size: 13px; color: #888; margin-top: 2px; }
 .reason { margin: 0; line-height: 1.7; font-size: 14px; color: #bbb; flex: 1; }
+.classify { margin: 6px 0 0; font-size: 12px; color: #888; }
+.pm-detail { margin: 10px 0 4px; border-left: 3px solid #b0b0b0; padding: 4px 12px; }
+.pm-row { display: flex; gap: 10px; font-size: 13px; line-height: 1.7; }
+.pm-label { flex: 0 0 76px; color: #888; font-weight: 600; }
+.pm-value { color: #ccc; }
+.pm-value.warn { color: #f0a020; }
 .analyst-row { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 12px; }
 .analyst-summary { font-size: 14px; line-height: 1.5; color: #bbb; }
 .debate { font-size: 14px; white-space: pre-wrap; margin: 0; line-height: 1.6; color: #999; }

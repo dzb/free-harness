@@ -9,7 +9,7 @@ import picocli.CommandLine;
 @Command(name = "batch", description = "批量诊股 / 量化评分")
 public final class CmdBatch extends CliSupport implements Runnable {
     @CommandLine.Parameters(paramLabel = "MARKET", arity = "0..1") String market;
-    @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
+    @CommandLine.Option(names = {"-m", "--mode"}, description = "full/light")
     String mode;
     // ── 量化评分选项 ──
     @CommandLine.Option(names = {"--score"}, description = "启动全量量化评分（无 LLM）")

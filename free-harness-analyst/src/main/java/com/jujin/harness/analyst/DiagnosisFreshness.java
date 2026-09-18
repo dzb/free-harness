@@ -4,6 +4,8 @@ import com.jujin.harness.data.db.AnnouncementsCache;
 import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.data.db.NewsCache;
 import com.jujin.harness.data.db.SectorCache;
+import com.jujin.harness.analyst.prompt.DiagnosisPrompts;
+import com.jujin.harness.analyst.prompt.StyleDirectives;
 import com.jujin.harness.data.Market;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.nio.charset.StandardCharsets;
@@ -53,7 +55,7 @@ public final class DiagnosisFreshness {
         return Optional.of(sha256(logic + "|" + data));
     }
 
-    /** Hash of diagnosis logic — changes on code/config deploy. */
+    /** Hash of diagnosis logic — changes on code/config/prompt deploy. */
     String logicHash(InvestStyleProfile style, String dagJson, int debateRounds, int riskRounds) {
         if (dagJson == null) return null;
         String input = dagJson
@@ -61,8 +63,28 @@ public final class DiagnosisFreshness {
             + "|" + style.coreBelief()
             + "|" + style.decisionFrame()
             + "|" + debateRounds
-            + "|" + riskRounds;
+            + "|" + riskRounds
+            + "|" + promptHash(style);
         return sha256(input);
+    }
+
+    /**
+     * Hash of the prompt text actually sent to the model for this style.
+     *
+     * <p>The fingerprint previously covered only the DAG JSON, so editing a prompt
+     * left it unchanged and same-day requests were served a stale result produced by
+     * the OLD prompt — making prompt improvements invisible until the next day.
+     */
+    static String promptHash(InvestStyleProfile style) {
+        String id = style.id();
+        String all = StyleDirectives.analystLens(id)
+            + "\u0000" + StyleDirectives.argumentDiscipline()
+            + "\u0000" + StyleDirectives.holdPolicy(id)
+            + "\u0000" + StyleDirectives.evidenceDimensions(id)
+            + "\u0000" + DiagnosisPrompts.pm(Market.CN, id)
+            + "\u0000" + DiagnosisPrompts.plan(Market.CN)
+            + "\u0000" + DiagnosisPrompts.trader(Market.CN);
+        return sha256(all);
     }
 
     /** Aggregate latest data dates for a stock. */

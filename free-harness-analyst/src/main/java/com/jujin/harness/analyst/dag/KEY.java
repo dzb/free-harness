@@ -42,14 +42,6 @@ public final class KEY {
     public static final String WEEKLY_SUMMARY = "weekly_summary";
     public static final String MONTHLY_SUMMARY = "monthly_summary";
 
-    // ── Data categories (collected by DataFeed, consumed by analysts) ──
-    public static final String CAT_FUNDAMENTALS = "cat_fundamentals";
-    public static final String CAT_NEWS = "cat_news";
-    public static final String CAT_SENTIMENT = "cat_sentiment";
-    public static final String CAT_FLOW = "cat_flow";
-    public static final String CAT_POLICY = "cat_policy";
-    public static final String CAT_CONTEXT = "cat_context";
-
     // ── Invest style context ──────────────────────────────
     public static final String INVEST_STYLE_CTX = "invest_style_ctx";
     public static final String INVEST_STYLE_ID = "invest_style_id";
@@ -72,6 +64,14 @@ public final class KEY {
     public static final String PM_CONFIDENCE = "pm_confidence";
     public static final String PM_REASONING = "pm_reasoning";
     public static final String PM_POSITION = "pm_position";
+    /** The single decisive factor behind the call. */
+    public static final String PM_KEY_FACTOR = "pm_key_factor";
+    /** PM's ruling on the core disagreement flagged by the neutral referee. */
+    public static final String PM_DISSENT_RULING = "pm_dissent_ruling";
+    /** What observable price/event/data would invalidate this call. */
+    public static final String PM_INVALIDATION = "pm_invalidation";
+    /** Basis for the confidence number (anchored, not free-form). */
+    public static final String PM_CONFIDENCE_BASIS = "pm_confidence_basis";
 
     // ── Assumption extraction ───────────────────────────
     public static final String ASSUMPTIONS = "assumptions";
@@ -143,9 +143,12 @@ public final class KEY {
     public static final String LLM_DEBATE_ARGUMENT = "llm_debate_argument";
     public static final String LLM_DEBATE_CONVICTION = "llm_debate_conviction";
     public static final String LLM_DEBATE_CONFIDENCE = "llm_debate_confidence";
+    public static final String LLM_DEBATE_REBUTTAL = "llm_debate_rebuttal";
+    public static final String LLM_DEBATE_PRICE_PATH = "llm_debate_price_path";
     public static final String LLM_RISK_ARGUMENT = "llm_risk_argument";
     public static final String LLM_RISK_POSITION = "llm_risk_position";
     public static final String LLM_RISK_CONFIDENCE = "llm_risk_confidence";
+    public static final String LLM_RISK_STOP = "llm_risk_stop";
 
     // Analyst generic outputs (LLM prompt JSON field names)
     public static final String LLM_SENTIMENT = "llm_sentiment";
@@ -191,10 +194,6 @@ public final class KEY {
     public static final String CATALYST_EVENTS = "catalyst_events";
     public static final String CATALYST_NEAR_TERM_WATCH = "catalyst_near_term_watch";
 
-    /** 艾古量化因子数据 — 注入 Observer 的数值化信号 */
-    public static final String AIGU_FACTOR_DATA = "aigu_factor_data";
-    /** 质量闸门前置检查结果 */
-    public static final String QUALITY_FLAGS = "quality_flags";
     /** 结构化财务全景 — FundamentalsAnalyst 注入, Manager/PM 消费 */
     public static final String STRUCTURED_FINANCIALS = "structured_financials";
 
@@ -246,17 +245,26 @@ public final class KEY {
         return side + "_" + round + "_confidence";
     }
 
-    /** FlowContext key for a debate-round sentiment. */
-    public static String debate_sentiment(String side, int round) {
-        return side + "_" + round + "_sentiment";
+    /** FlowContext key for a debate-round point-by-point rebuttal. */
+    public static String debate_rebuttal(String side, int round) {
+        return side + "_" + round + "_rebuttal";
     }
 
-    /** FlowContext key for a debate-round summary (SSE display). */
-    public static String debate_summary(String side, int round) {
-        return side + "_" + round + "_summary";
+    /** FlowContext key for a debate-round 3-tier price path (bull/base/bear). */
+    public static String debate_price_path(String side, int round) {
+        return side + "_" + round + "_price_path";
     }
 
-    /** FlowContext key for a risk-round argument. */
+    /** FlowContext key for an LLM-reported falsification signal (per analyst node). */
+    public static String falsifier(String node) {
+        return node + "_falsifier";
+    }
+
+    /**
+     * FlowContext key for a risk-round argument, e.g. {@code risk_aggressive_0_argument}.
+     * All three stances for a round are produced by one DAG node
+     * ({@link PipelineContract#riskRoundNodeId}), so stance is part of the key only.
+     */
     public static String risk_argument(String stance, int round) {
         return "risk_" + stance + "_" + round + "_argument";
     }
@@ -266,15 +274,11 @@ public final class KEY {
         return "risk_" + stance + "_" + round + "_position";
     }
 
-    /** FlowContext key for a risk-round sentiment. */
-    public static String risk_sentiment(String stance, int round) {
-        return "risk_" + stance + "_" + round + "_sentiment";
+    /** FlowContext key for a risk-round stop-loss suggestion. */
+    public static String risk_stop(String stance, int round) {
+        return "risk_" + stance + "_" + round + "_stop";
     }
 
-    /** FlowContext key for a risk-round summary. */
-    public static String risk_summary(String stance, int round) {
-        return "risk_" + stance + "_" + round + "_summary";
-    }
     /** FlowContext key for a risk-round confidence: e.g. {@code risk_aggressive_0_confidence}. */
     public static String risk_confidence(String stance, int round) {
         return "risk_" + stance + "_" + round + "_confidence";

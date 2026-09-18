@@ -14,8 +14,6 @@ import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.spi.DataSpec;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.StockInfo;
-import com.jujin.harness.data.store.DataSession;
-import com.jujin.harness.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
@@ -48,10 +46,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
@@ -80,20 +75,14 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             ctx.put(KEY.STRUCTURED_FINANCIALS, structured);
         }
 
-        var finItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(0))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_FUNDAMENTALS), code);
+        var finItems = filterByCode(fetch(dataSpecs().get(0)), code);
         if (!finItems.isEmpty()) {
             context.append("=== 基本面数据 ===\n");
             for (var item : finItems)
                 context.append(item.toFormattedText()).append("\n\n");
         }
 
-        var ctxItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(1))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
+        var ctxItems = filterByCode(fetch(dataSpecs().get(1)), code);
         if (!ctxItems.isEmpty()) {
             context.append("=== 行业/市场环境 ===\n");
             for (var item : ctxItems)
@@ -118,20 +107,30 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     }
 
     @Override
-    protected String prompt(Market m) {
+    protected String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
         // 根据投资风格选择分析框架 — currentInvestStyle 由基类 analyze() 注入
         return switch (currentInvestStyle != null ? currentInvestStyle : "value") {
             case "momentum" -> """
             You are a %s fundamental analyst for a momentum-style portfolio.
-            Keep it brief — fundamentals are secondary to technicals here.
-            Focus only on potential catalyst events, earnings surprises, or sector shifts
-            that could break the trend. Do NOT produce a full valuation.
+            Fundamentals are secondary to technicals here — but you still must be specific.
+            Focus ONLY on what could break or accelerate the current trend:
+            earnings surprises, guidance changes, sector shifts, capital events.
+            Do NOT produce a full valuation.
+
+            必答 (须引用具体财务数字或事件日期):
+            - 未来 1-2 个月最可能出现的财务/经营事件, 及其方向 (利好/利空)
+            - 该事件对趋势的潜在影响强度, 以及可观测的验证时点
+            - 有无正在恶化的财务信号 (若无可明确说明"无")
+            - 结论: 基本面是趋势的助力、阻力, 还是中性
 
             Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<1-2 sentences, catalysts only>",
-                    "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足"}
+                    "llm_summary":"<中文报告: 趋势相关基本面事件、影响方向、验证时点>",
+                    "upcomingEvent":"<事件 + 预计时间, 或无>",
+                    "trendImpact":"助力|阻力|中性",
+                    "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足",
+                    "llm_falsifier":"<出现什么财务/经营变化即证伪你的判断>"}
             """.formatted(label);
             case "garp" -> """
             You are a professional %s GARP analyst. Focus on PEG-driven valuation.
@@ -150,13 +149,16 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             - Competitive advantage, widening or narrowing?
             - What would disrupt this growth story?
 
+            必答: PEG 数值必须给出 (PE 与增速分别列出); 增速是否依赖一次性收益; 若 PEG < 0.3 且增速 < 5%%, 明确说明这是价值股而非 GARP。
+
             Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<2-4 sentence with PEG and industry context>",
+                    "llm_summary":"<中文报告: PEG 计算过程、增速质量、行业景气、护城河趋势>",
                     "industryOutlook":"扩张|稳定|收缩|不确定",
                     "competitivePosition":"领先|中游|落后|不确定",
                     "valuation":"便宜|合理|偏高|昂贵",
                     "financialHealth":"健康|一般|担忧",
-                    "peg":<PEG number or null>,"fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足","moatWidth":"加宽|稳定|收窄|不确定"}
+                    "peg":<PEG number or null>,"fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足","moatWidth":"加宽|稳定|收窄|不确定",
+                    "llm_falsifier":"<出现什么增速/估值变化即证伪你的判断>"}
             """.formatted(label, currency);
             default -> """
             You are a professional %s value analyst. Your mission: determine what this
@@ -201,8 +203,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             Use the actual PE, not your training knowledge.
 
             Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
-                    "llm_summary":"<3-5 sentence in Chinese: intrinsic value estimate,
-                     margin of safety, catalyst, and position sizing signal>",
+                    "llm_summary":"<中文报告: 内在价值估算(含方法与每股价值)、安全边际百分比、折价成因判定、价值实现催化剂与时间>",
                     "intrinsicValueEstimate":<number, per share>,
                     "currentPrice":<number>,
                     "marginOfSafety":<0-100 %%>,
@@ -211,7 +212,8 @@ public final class AnalystFundamentals extends AnalystPreSearch {
                     "catalystTimeline":"下季度|半年内|1-2年|不明确",
                     "conviction":"深度价值|合理价值|等待更好时机|缺乏安全边际",
                     "financialHealth":"健康|一般|担忧",
-                    "moatWidth":"加宽|稳定|收窄|不确定"}
+                    "moatWidth":"加宽|稳定|收窄|不确定",
+                    "llm_falsifier":"<出现什么基本面变化即证伪你的价值判断 (注意: 仅价格下跌不构成证伪)>"}
             """.formatted(label, currency);
         };
     }
@@ -224,7 +226,15 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             var lines = finDataStore.queryHistory(code, asOf, 90, 4);
             if (lines.size() < 2) return "";
             var latest = JsonUtils.parseObject(lines.get(0));
+            // State the report period explicitly. Without it, quarterly figures (e.g.
+            // Q1 revenue) look like they contradict same-year cumulative figures quoted
+            // in the news reports, and the model cannot tell the difference — it
+            // reported this as "数据自相矛盾" and refused to form a view.
+            String period = latest.getString("reportDate");
             var sb = new StringBuilder("=== 财务全景(结构化) ===\n");
+            if (period != null && !period.isBlank())
+                sb.append("报告期: ").append(period)
+                  .append("  (以下为该报告期数据; 与新闻中的累计口径可能不同, 比较时须先对齐报告期)\n");
 
             // 利润表
             double rev = dbl(latest, "revenue") / 1e8;

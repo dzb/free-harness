@@ -112,7 +112,6 @@
 | 缓存 `.jsonl` (news/fundamentals/fundflow/consensus/announcements) | 按 asOfDate 查询时逐行扫描 | 用后即弃 | O(n) 线性扫描 |
 | 板块 `.jsonl` (sectors) | 按需查询 `Files.readAllLines()` | 用后即弃 | O(n) 线性扫描 |
 | 股票索引 `stocks.jsonl` | `StockInfoIndex` 首次查询时批量拉取并缓存 | 内存常驻 + JSONL 持久化 | O(1) HashMap |
-| 检查点 `diagnosis/checkpoint/*.json` | `DiagnosisCheckpoint` 按需读写 | 用后即弃（24h 自动清理） | O(1) 直接路径 |
 
 ---
 

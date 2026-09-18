@@ -16,7 +16,7 @@ public final class CmdPortfolioExecute extends CliSupport implements Runnable {
         String confidence;
         @CommandLine.Option(names = {"--pos"}, description = "仓位百分比")
         String position;
-        @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
+        @CommandLine.Option(names = {"-m", "--mode"}, description = "full/light")
         String mode;
         @Override public void run() {
             String q = "?code=" + encode(code) + "&decision=" + encode(decision);

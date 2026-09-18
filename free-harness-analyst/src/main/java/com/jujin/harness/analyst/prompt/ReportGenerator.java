@@ -36,13 +36,19 @@ public final class ReportGenerator {
           .analyst{border-left:3px solid #e0e0e0;padding:6px 12px;margin:8px 0}
           .analyst .role{font-weight:600;font-size:13px}.analyst .summary{color:#555;font-size:13px}
           pre{white-space:pre-wrap;font-size:12px;line-height:1.6;background:#f5f5f5;padding:12px;border-radius:6px}
+          .detail{margin:10px 0;border-left:3px solid #b0b0b0;padding:4px 12px}
+          .drow{display:flex;gap:8px;font-size:13px;line-height:1.7}
+          .dlabel{flex:0 0 84px;color:#666;font-weight:600}
+          .dvalue{color:#1a1a1a}
           @media print{body{font-size:11px} pre{background:#fff;border:1px solid #ccc}}
         </style></head><body>
         <h1>%s (%s) 诊股报告</h1>
         <div class="meta">日期: %s | 市场: CN</div>
         <div class="decision %s">%s</div>
         <span class="conf">置信度: %s%% | 仓位: %s%%</span>
-        <h2>投资决策</h2><p class="reason">%s</p>
+        <h2>投资决策</h2>
+        %s
+        <p class="reason">%s</p>
         %s
         %s
         %s
@@ -52,13 +58,32 @@ public final class ReportGenerator {
         """.formatted(
             esc(r.tickerName()), esc(r.ticker()), esc(r.tickerName()), esc(r.ticker()),
             esc(r.date()), r.decision().name(), label(r.decision()),
-            r.confidence(), r.position(), esc(r.reasoning()),
+            r.confidence(), r.position(), decisionDetailHtml(r), esc(r.reasoning()),
             section("投资计划", r.investmentPlan()),
             section("交易方案", r.tradingPlan()),
             section("风险辩论", r.riskDebateSummary()),
             section("多轮辩论", r.debateSummary()),
             analystsHtml(r)
         );
+    }
+
+    /** Key factor / dissent ruling / invalidation / confidence basis — the auditable core. */
+    private static String decisionDetailHtml(DiagnosisResult r) {
+        var sb = new StringBuilder("<div class=\"detail\">");
+        boolean any = false;
+        any |= row(sb, "核心依据", r.keyFactor());
+        any |= row(sb, "分歧裁决", r.dissentRuling());
+        any |= row(sb, "失效条件", r.invalidation());
+        any |= row(sb, "置信度依据", r.confidenceBasis());
+        return any ? sb.append("</div>").toString() : "";
+    }
+
+    private static boolean row(StringBuilder sb, String label, String value) {
+        if (value == null || value.isBlank()) return false;
+        sb.append("<div class=\"drow\"><span class=\"dlabel\">")
+          .append(esc(label)).append("</span><span class=\"dvalue\">")
+          .append(esc(value)).append("</span></div>");
+        return true;
     }
 
     private static String section(String title, String content) {

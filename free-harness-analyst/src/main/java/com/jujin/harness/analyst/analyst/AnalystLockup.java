@@ -10,8 +10,6 @@ import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.spi.DataSpec;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.StockInfo;
-import com.jujin.harness.data.store.DataSession;
-import com.jujin.harness.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -43,10 +41,7 @@ public final class AnalystLockup extends AnalystBase {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
@@ -54,12 +49,7 @@ public final class AnalystLockup extends AnalystBase {
             identity != null ? anchor(identity, info) : anchor(name, code));
 
         // NEWS data
-        List<DataItem> newsItems;
-        if (session != null && store != null) {
-            newsItems = filterByCode(store.query(session, dataSpecs().get(0)), code);
-        } else {
-            newsItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
-        }
+        List<DataItem> newsItems = filterByCode(fetch(dataSpecs().get(0)), code);
         if (!newsItems.isEmpty()) {
             newsItems.stream()
                 .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
@@ -68,12 +58,7 @@ public final class AnalystLockup extends AnalystBase {
         }
 
         // POLICY data (巨潮资讯公告 — 解禁/减持/质押)
-        List<DataItem> policyItems;
-        if (session != null && store != null) {
-            policyItems = filterByCode(store.query(session, dataSpecs().get(1)), code);
-        } else {
-            policyItems = filterByCode((List<DataItem>) ctx.getAs(KEY.CAT_POLICY), code);
-        }
+        List<DataItem> policyItems = filterByCode(fetch(dataSpecs().get(1)), code);
         if (!policyItems.isEmpty()) {
             context.append("=== 巨潮资讯官方公告 (含减持/解禁/质押信息) ===\n");
             policyItems.stream()
@@ -94,7 +79,7 @@ public final class AnalystLockup extends AnalystBase {
     }
 
     @Override
-    protected String prompt(Market m) {
+    protected String domainPrompt(Market m) {
         return """
         You are an A-share lockup/reduction analyst. Start from shared content.
         If lockup/insider details are insufficient, use checkLockup to search.
@@ -106,12 +91,20 @@ public final class AnalystLockup extends AnalystBase {
         - Pre-disclosure: 15 trading days advance notice required
         - Motivation: premium over cost basis = stronger incentive
 
+        必答 (每条须给出日期或规模数值):
+        - 最近一次解禁/减持的日期与占流通盘比例
+        - 未来 3 个月内是否有解禁窗口, 具体时间与规模
+        - 成本对比: 相关股东的成本价与当前价的关系 (溢价越高, 减持动机越强)
+        - 净压力判断: 增持与减持相抵后, 未来 3 个月是净供给还是净需求
+        - 若数据缺失: 明确说明缺什么, 以及这对结论强度的影响
+
         Output as JSON: {"llm_role":"role_lockup","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<2-4 sentence analysis in Chinese>",
+        "llm_summary":"<中文报告: 最近解禁/减持、未来3个月窗口、成本对比、净压力>",
         "insiderActivity":"增持|减持|无变动|数据缺失",
         "lockupEvents":[{"event":"...","date":"...","scale":"...","impact":"重大|中等|轻微"}],
         "reductionPressure":"重大压力|中等压力|轻微压力|无明显压力",
-        "threeMonthRisk":"<assessment in Chinese>"}
+        "threeMonthRisk":"<assessment in Chinese>",
+        "llm_falsifier":"<出现什么公告/事件即证伪你的判断>"}
         """;
     }
 

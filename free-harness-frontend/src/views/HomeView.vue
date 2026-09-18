@@ -73,7 +73,11 @@
       </NCard>
 
       <NCard v-if="selectedCode && diagStore.diagHistory.length" title="诊股历史" size="small" class="card-indicator">
-        <NDataTable size="small" :data="diagStore.diagHistory" :columns="histColumns" :max-height="300" />
+        <template #header-extra>
+          <span style="font-size:11px;color:#666">点击行查看完整报告</span>
+        </template>
+        <NDataTable size="small" :data="diagStore.diagHistory" :columns="histColumns"
+          :max-height="300" :row-props="historyRowProps" />
       </NCard>
 
       <NCard v-if="selectedCode && memoryEntry" title="反思历史" size="small" class="card-indicator">
@@ -534,6 +538,14 @@ const histColumns: DataTableColumns = [
   { title: '置信度', key: 'confidence', width: 70, render: (r: any) => r.confidence + '%' },
   { title: '仓位', key: 'position', width: 60, render: (r: any) => r.position + '%' },
 ]
+
+/** Clicking a history row restores that day's full report instead of re-running. */
+function historyRowProps(row: any) {
+  return {
+    style: 'cursor:pointer',
+    onClick: () => diagStore.loadHistoryEntry(row),
+  }
+}
 
 onMounted(() => {
   if (route.query.batch === 'true') runBatch()

@@ -55,7 +55,7 @@ public final class Observer {
         }
 
         var input = new StringBuilder(memCtx);
-        input.append(DebateBullBear.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystDigest(ctx));
         input.append("\n=== 投资论点 (Research Manager) ===\n")
             .append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
         input.append("=== 中性裁判评估 (Neutral Debate Referee) ===\n");
@@ -63,6 +63,8 @@ public final class Observer {
         input.append(neutralCtx.isBlank() ? "(无)" : neutralCtx).append("\n\n");
 
         input.append("=== 多空辩论全文 ===\n");
+        if (debateRounds == 0)
+            input.append("(浅度诊断: 本次未进行多空辩论, 请仅基于分析师报告与投资论点独立审视)\n");
         for (int r = 0; r < debateRounds; r++) {
             String bull = ctx.<String>getAs(KEY.debate_argument("bull", r));
             String bear = ctx.<String>getAs(KEY.debate_argument("bear", r));
@@ -79,17 +81,23 @@ public final class Observer {
         if (tradeText != null && !tradeText.isBlank()) input.append("\n=== 交易方案 ===\n").append(tradeText).append("\n");
 
         // 注入量化因子数据 — 从行情和技术指标推导艾古五法的数值
-        String factorData = ctx.<String>getAs(KEY.AIGU_FACTOR_DATA);
-        if (factorData == null || factorData.isBlank()) {
-            factorData = buildFactorSnapshot(ctx);
-        }
+        String factorData = buildFactorSnapshot(ctx);
         if (factorData != null && !factorData.isBlank()) {
             input.append("\n=== 艾古量化因子(数值) ===\n").append(factorData).append("\n");
         }
 
+        // The independent-review lens must match the philosophy: Aigu's volume-price
+        // theory is native to trend/quant styles, while value/GARP need a fundamental
+        // sceptic questioning the thesis. A fixed lens would override the style.
+        String style = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
+        boolean volumeLens = "momentum".equals(style) || "quant".equals(style);
+
         JsonObject r = null;
-        try { r = deepLlm.chatStructured(aiguPrompt(market), input.toString()); }
-        catch (Exception e) { LOG.error("Observer failed for {}: {}", code, e.getMessage(), e); }
+        try {
+            r = deepLlm.chatStructured(
+                volumeLens ? aiguPrompt(market) : skepticPrompt(market),
+                input.toString());
+        } catch (Exception e) { LOG.error("Observer failed for {}: {}", code, e.getMessage(), e); }
 
         if (r != null) {
             String insight = NodeOutput.nv(r, KEY.LLM_OBSERVER_INSIGHT, "");
@@ -219,6 +227,41 @@ public final class Observer {
             }
             return sb.toString();
         } catch (Exception e) { return null; }
+    }
+
+    /**
+     * Fundamental-sceptic lens for value/GARP styles — the independent review asks
+     * whether the thesis survives contact with the numbers, rather than reading tape.
+     */
+    private static String skepticPrompt(Market m) {
+        String label = MarketLabels.marketLabel(m);
+        return """
+        You are an independent fundamental sceptic reviewing a %s equity thesis.
+        Your role is to attack the thesis, not to summarise it. Assume the analysts
+        are anchored on a story and ask what the numbers actually support.
+
+        Think like a short-seller's analyst:
+        - 论点脆弱性: which load-bearing claim has the weakest evidence?
+        - 数字对不上: where do the narrative and the financials diverge?
+        - 会计质量: are earnings backed by cash flow, or by accruals/one-offs?
+        - 护城河侵蚀: what competitive or regulatory change is already visible in
+          the data but not yet in the price?
+        - 什么被忽略了: what fact would a careful reader of the filings notice that
+          this analysis missed?
+
+        Be specific and cite the numbers you are disputing. If the thesis genuinely
+        holds up, say so plainly — but first make a real attempt to break it.
+
+        Output as JSON:
+        {
+          "llm_observer_insight": "<最关键的发现, 中文, 2-3 句, 须引用具体数字>",
+          "llm_observer_flaws": "<被忽略的事实或逻辑漏洞, 中文>",
+          "llm_observer_inversion": "<如果这个论点错了, 最可能错在哪里, 中文>",
+          "llm_observer_principles": "<对论点强度的总体判断 + 最该盯的验证指标, 中文>",
+          "llm_observer_quality": "必然|高概率|赌",
+          "llm_observer_advice": "<一句给投资经理的忠告, 中文>"
+        }
+        """.formatted(label);
     }
 
     private static String aiguPrompt(Market m) {

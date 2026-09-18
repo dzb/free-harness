@@ -182,7 +182,7 @@ free-harness-analyst/           ───── LLM 诊断引擎层
 │   ├── DiagnosisResult.java         诊断结果
 │   ├── DiagnosisEvent.java          诊断事件（SSE 推送）
 │   ├── DiagnosisStoreV2.java        诊断历史持久化（per-stock JSONL）
-│   ├── DiagnosisCheckpoint.java     诊断检查点（24h TTL）
+│   ├── PipelineContract.java        模式感知的键契约（完整性门控基准）
 │   ├── DiagnosisFreshness.java      诊断新鲜度
 │   ├── DiagnosisInterceptor.java    诊断拦截器
 │   ├── DiagnosisMemory.java         诊断记忆系统
@@ -325,8 +325,7 @@ free-harness-frontend/
 │   │   ├── ui.ts                    主题（light/dark） + 布局
 │   │   └── notification.ts          通知栈（SSE 事件桥接）
 │   ├── views/
-│   │   ├── HomeView.vue             首页看板
-│   │   ├── DiagnosisView.vue        个股诊断页
+│   │   ├── HomeView.vue             首页看板（内嵌 DiagnosisPanel 呈现诊股）
 │   │   ├── ChatView.vue             聊天页
 │   │   ├── BacktestView.vue         回测可视页
 │   │   ├── BatchView.vue            批量评分页

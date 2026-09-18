@@ -10,8 +10,6 @@ import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.spi.DataSpec;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.StockInfo;
-import com.jujin.harness.data.store.DataSession;
-import com.jujin.harness.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -41,21 +39,12 @@ public final class AnalystPolicy extends AnalystBase {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
         var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
         var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
-        var newsItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(0))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_NEWS), code);
-        var ctxItems = filterByCode(
-            (session != null && store != null)
-                ? store.query(session, dataSpecs().get(1))
-                : (List<DataItem>) ctx.getAs(KEY.CAT_CONTEXT), code);
+        var newsItems = filterByCode(fetch(dataSpecs().get(0)), code);
+        var ctxItems = filterByCode(fetch(dataSpecs().get(1)), code);
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems);
@@ -77,7 +66,7 @@ public final class AnalystPolicy extends AnalystBase {
     }
 
     @Override
-    protected String prompt(Market m) {
+    protected String domainPrompt(Market m) {
         return """
         You are an A-share policy analyst. Analyze the provided content through
         the policy lens. Start from shared news. If policy-specific details are
@@ -93,12 +82,21 @@ public final class AnalystPolicy extends AnalystBase {
         Force grading: Guidance < Ministry Notice < State Council Document < Law.
         Time window: short-term (1-2w) / medium-term (1-3m) / long-term (6m+).
 
+        必答 (每条须写明发文层级与时间):
+        - 最关键的一条政策: 发文主体 + 层级效力 + 对该公司的传导路径
+        - 传导链条: 政策 → 行业 → 公司业绩 → 股价, 逐环说明强度与滞后期
+        - 是否仅为预期/表态, 还是有可执行的落地条款
+        - 反向风险: 有无正在酝酿的收紧性或限制性政策
+        - 结论: 政策面偏多/偏空/中性, 以及何时见效
+
         Output as JSON: {"llm_role":"role_policy","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<3-5 sentence analysis in Chinese>",
+        "llm_summary":"<中文报告: 关键政策、传导链条、落地程度、反向风险>",
         "policyEvents":[{"event":"...","issuer":"...","date":"...","impact":"利好|利空|中性","strength":"强|中|弱"}],
+        "transmissionChain":"<政策→行业→业绩→股价 的传导与滞后>",
         "industryDirection":"扶持|限制|中性",
         "overallRating":"重大利好|利好|中性|利空|重大利空",
-        "timeWindow":"短期脉冲|中期趋势|长期结构性"}
+        "timeWindow":"短期脉冲|中期趋势|长期结构性",
+        "llm_falsifier":"<出现什么政策变化即证伪你的判断>"}
         """;
     }
 

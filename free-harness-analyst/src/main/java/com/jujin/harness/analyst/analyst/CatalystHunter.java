@@ -62,11 +62,14 @@ public final class CatalystHunter {
         // Pass latest fundamentals data so LLM can see actual report dates
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         var store = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
-        var fundItems = (session != null && store != null)
-            ? AnalystBase.filterByCode(
-                store.query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code)
-            : AnalystBase.filterByCode(
-                ctx.<List<DataItem>>getAs(KEY.CAT_FUNDAMENTALS), code);
+        List<DataItem> fundItems = List.of();
+        if (session != null && store != null) {
+            fundItems = AnalystBase.filterByCode(
+                store.query(session, DataSpec.of(DataTopic.FINANCIALS, DataSpec.Freshness.FUNDAMENTAL)), code);
+        } else {
+            LOG.error("CatalystHunter: DataSession/DataStore unavailable"
+                + " (collect node did not initialize them) — no fundamentals data");
+        }
         if (!fundItems.isEmpty()) {
             input.append("=== 最新财报数据 ===\n");
             for (var item : fundItems) {
@@ -75,7 +78,7 @@ public final class CatalystHunter {
             input.append("\n");
         }
         input.append("=== 7份分析师报告 ===\n");
-        input.append(DebateBullBear.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystDigest(ctx));
         input.append("\n=== 综合投资论点 ===\n");
         input.append(
             ctx.<String>getAs(KEY.THESIS) != null
@@ -141,7 +144,7 @@ public final class CatalystHunter {
         Search for news to verify the probability and timing of each catalyst.
 
         Output as JSON: {
-          "llm_catalyst_summary": "<2-3 sentence summary of the catalyst landscape in Chinese>",
+          "llm_catalyst_summary": "<中文: 催化事件全景, 须写明最关键的一个事件及其时间与方向>",
           "llm_catalyst_identified": [
             {"event":"<description>","timeline":"near|medium|long","probability":"high|medium|low","direction":"positive|negative|either","impact":"minimal|moderate|significant","pricedIn":true|false}
           ],

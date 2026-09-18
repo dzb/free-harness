@@ -35,7 +35,7 @@ public final class AssumptionExtractor {
         LOG.info("Assumption extraction starting for {}", code);
 
         var input = new StringBuilder();
-        input.append(DebateBullBear.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystDigest(ctx));
         input.append("\n=== 投资论点 ===\n")
             .append(ctx.<String>getAs(KEY.THESIS) != null
                 ? ctx.<String>getAs(KEY.THESIS) : "(未生成)");
@@ -94,11 +94,11 @@ public final class AssumptionExtractor {
     private static final String ASSUMPTION_SHORT_PROMPT = """
         Review the analyst reports below. Identify the 2-3 most critical
         implicit assumptions. For each: state the assumption, which report
-        makes it, and rate reliability (high/medium/low). Write a 2-sentence
+        makes it, and rate reliability (high/medium/low). Write a concise
         summary in Chinese.
 
         Output JSON:
-        {"llm_assumption_summary":"<2 sentences in Chinese>","llm_critical_assumptions":[
+        {"llm_assumption_summary":"<中文: 论点成立所依赖的最脆弱假设, 并指出其可观测的验证/证伪方式>","llm_critical_assumptions":[
           {"assumption":"<statement>","source":"<analyst>","reliability":"high|medium|low","impactIfWrong":"critical|significant|minor","howToVerify":"<>"}
         ],"llm_assumption_key_risks":["<>"],"llm_assumption_quality":"rigorous|adequate|superficial"}
         """;
@@ -124,7 +124,7 @@ public final class AssumptionExtractor {
 
         Output as JSON:
         {
-          "llm_assumption_summary": "<2-3 sentence overall assessment of analysis quality from an assumption perspective, in Chinese>",
+          "llm_assumption_summary": "<中文: 从假设可靠性角度对本次分析质量的总体评估, 须点名最脆弱的假设>",
           "llm_critical_assumptions": [
             {
               "assumption": "<statement>",

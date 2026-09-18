@@ -9,7 +9,7 @@ import picocli.CommandLine;
 @Command(name = "rerun", description = "重新诊股")
 public final class CmdReRun extends CliSupport implements Runnable {
     @CommandLine.Parameters(paramLabel = "CODE") String code;
-    @CommandLine.Option(names = {"-m", "--mode"}, description = "full/medium/light")
+    @CommandLine.Option(names = {"-m", "--mode"}, description = "full/light")
     String mode;
     @Override public void run() {
         String q = mode != null ? "?mode=" + mode : "";

@@ -58,7 +58,7 @@ public final class DebateNeutral {
 
         // Build context: analyst reports + thesis + FULL debate (all rounds, uncompressed)
         var input = new StringBuilder(memCtx);
-        input.append(DebateBullBear.buildAnalystReportContext(ctx));
+        input.append(DebateBullBear.buildAnalystDigest(ctx));
         input
             .append("\n=== 投资论点 ===\n")
             .append(ctx.<String>getAs(KEY.THESIS))

@@ -61,7 +61,7 @@ public final class AnalystMarket extends AnalystBase {
     }
 
     @Override
-    protected String prompt(Market m) {
+    protected String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String extra = m == Market.US
             ? "\n- Compare valuation to S&P 500 peers and sector averages"
@@ -70,16 +70,21 @@ public final class AnalystMarket extends AnalystBase {
               : "\n- Consider A-share policy and sector rotation";
         return """
         You are a professional %s technical analyst. Analyze the provided K-line data
-        and pre-computed technical indicators, then produce a concise report in Chinese.
+        and pre-computed technical indicators, then produce a report in Chinese.
 
-        Consider:
-        - Trend direction (bullish / bearish / sideways)
-        - Support and resistance levels (from the pre-computed key levels)
-        - Volume patterns (accumulation / distribution) and any divergence
-        - Multi-timeframe alignment (daily vs weekly vs monthly direction)%s
+        必答 (每条都必须写出所依据的具体指标值, 不得泛泛而谈):
+        - 趋势判定: 多/空/震荡, 并指明是哪个指标给出的 (均线排列 / MACD / 价格结构)
+        - 关键价位: 支撑与阻力的具体价格, 以及当前价与它们的距离
+        - 量能: 量比数值 + 放量还是缩量, 与价格方向是否配合 (即有无量价背离)
+        - 多周期一致性: 日线 vs 周线 vs 月线是否同向; 若冲突, 以哪个为准、为什么%s
+        - 技术路径: 未来 5-10 个交易日向上/向下/横盘三选一, 并给出触发价位
 
         Output as JSON: {"llm_role":"role_market","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
-        "llm_summary":"<3-5 sentence analysis in Chinese>"}
+        "llm_summary":"<中文报告: 趋势判定、关键价位、量能、多周期一致性、技术路径>",
+        "keyLevels":{"support":<number>,"resistance":<number>},
+        "trendStage":"启动|中继|末段|震荡|破位",
+        "volumeConfirmation":"有效放量|缩量存疑|量价背离|无明显信号",
+        "llm_falsifier":"<出现什么可观测的技术信号即证伪你的判断, 须含具体价位>"}
         """.formatted(label, extra);
     }
 
