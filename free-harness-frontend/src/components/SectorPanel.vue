@@ -90,7 +90,7 @@ function trendColor(t: string) {
 .sector-panel { background: var(--bg-card, #1e1e2e); border-radius: 8px; padding: 12px; }
 .sp-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .sp-title { font-weight: 600; font-size: 14px; }
-.sp-table-wrap { max-height: 420px; overflow-y: auto; }
+.sp-table-wrap { }  /* 不再内部定高滚动 — 滚动统一交给右面板(三层滚动条根因) */
 .sp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .sp-table th { position: sticky; top: 0; background: var(--bg-card, #1e1e2e); text-align: left; color: #888; font-weight: 500; padding: 4px 6px; border-bottom: 1px solid #333; z-index: 1; }
 .sp-table td { padding: 3px 6px; border-bottom: 1px solid #2a2a3a; }
