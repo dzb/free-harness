@@ -67,6 +67,10 @@
               :title="`降级节点: ${(diagStore.diagnosis.failedNodes || []).join(', ')}`">
               部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + diagStore.diagnosis.failedNodes.length : '' }}
             </NTag>
+            <NTag v-if="diagStore.diagnosis.degraded" size="small" type="warning" :bordered="false"
+              :title="`降级节点: ${(diagStore.diagnosis.failedNodes || []).join(', ')}`">
+              部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + diagStore.diagnosis.failedNodes.length : '' }}
+            </NTag>
             <span class="diag-title">{{ diagStore.diagnosis.tickerName }}({{ diagStore.diagnosis.ticker }}) 诊股报告</span>
             <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
             <NButton text size="tiny" type="primary" @click="downloadMd" class="no-print">下载报告</NButton>
