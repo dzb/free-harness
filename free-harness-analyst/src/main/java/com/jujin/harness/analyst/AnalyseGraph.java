@@ -916,7 +916,6 @@ public final class AnalyseGraph {
         // unverifiable.
         long promptTokensAtStart = LlmClientDefault.totalPromptTokens();
         long completionTokensAtStart = LlmClientDefault.totalCompletionTokens();
-        String diagIdForTokens;
         String diagIdForTokens = null;
 
         // Canonicalize before the graph sees it so gateway `when` conditions
