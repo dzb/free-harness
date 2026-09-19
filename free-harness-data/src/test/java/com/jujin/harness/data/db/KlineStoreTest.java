@@ -199,4 +199,17 @@ class KlineStoreTest {
         var after = store.coverageRows(Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
         assertTrue(after.stream().noneMatch(r -> r.code().equals("600123")), "删除后 coverage 行应移除");
     }
+    @Test
+    void staleCoverageCount_usesLedgerLastDate() {
+        String code = "601857";
+        var bars = new ArrayList<KLineBar>();
+        for (int i = 0; i < 30; i++) bars.add(bar(LocalDate.of(2026, 8, 1).plusDays(i)));
+        store.upsert(bars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        LocalDate lastBar = LocalDate.of(2026, 8, 30);
+        int laggedBeyond = store.staleCoverageCount(Market.CN, KlineStore.Period.DAILY, lastBar.plusDays(1));
+        int laggedAt = store.staleCoverageCount(Market.CN, KlineStore.Period.DAILY, lastBar);
+        assertTrue(laggedBeyond > laggedAt, "probe 晚一天时该码计入滞后集");
+        assertEquals(laggedBeyond - laggedAt, 1, "该码恰在 last_date 处进出滞后集(账本驱动, 非 max 日期)");
+    }
+
 }

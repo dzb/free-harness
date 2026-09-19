@@ -282,6 +282,14 @@ public final class DataModule implements ModuleEx {
                     } catch (Exception e) {
                         LOG.warn("Warm-up collect failed: {}", e.getMessage());
                     }
+                    // 启动补采: 全市场落后最近交易日则后台追平(进程错过 15:30 的自愈路径)
+                    if (!"false".equalsIgnoreCase(System.getProperty("freeway.data.catchupOnStart", "true"))) {
+                        try {
+                            c.get(DataCollector.class).catchUpAllMarketsIfStale();
+                        } catch (Exception e) {
+                            LOG.warn("Startup catch-up check failed: {}", e.getMessage());
+                        }
+                    }
                     // Also try collecting sector snapshots (daily, best-effort)
                     int sectorCount = 0;
                     try {

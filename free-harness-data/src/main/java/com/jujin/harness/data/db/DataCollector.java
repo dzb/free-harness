@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -76,6 +77,66 @@ public final class DataCollector {
         this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
         this.factorSyncService = factorSyncService;
+    }
+
+    /**
+     * 启动补采（2026-09 实机复盘）：15:30 的全市场采集依赖进程彼时存活 — 机器白天不开机
+     * 数据会整周整周地落后（实测 3584 只停在 9-04）。warmup 自选采集完成后调用：全市场
+     * 最新交易日落后最近 CN 交易日即后台补一轮增量（与 15:30 任务共享 single-flight，
+     * 撞车静默跳过）。禁用：-Dfreeway.data.catchupOnStart=false。
+     */
+    public void catchUpAllMarketsIfStale() {
+        var lastTd = TradingCalendar.adjustToLastTradingDay(TimeUtils.nowCn(), Market.CN);
+        var latest = repo.maxTradeDate(Market.CN, KlineStore.Period.DAILY);
+        int lagging = repo.staleCoverageCount(Market.CN, KlineStore.Period.DAILY, lastTd);
+        if (!needsCatchUp(latest, lagging)) return;
+        LOG.info("Startup catch-up: {} codes behind lastTd {} (max bar {}) — force-collect queued",
+            lagging, lastTd, latest.map(Object::toString).orElse("(empty)"));
+        Thread.ofVirtual().name("data-catchup").start(() -> catchUpLoop(lastTd));
+    }
+
+    /**
+     * 补采重试环（实机 2026-09-19）：首轮常撞腾讯冷却期 — 已有 NONE 基准的码按防混锚
+     * 设计不写 Baidu, 当轮 0 收。等熔断散场再试, 最多 3 轮、每轮冷却等待封顶 15 分钟。
+     */
+    void catchUpLoop(LocalDate lastTd) {
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            int n = 0;
+            try {
+                n = collectAllMarketsForce();
+            } catch (Exception e) {
+                LOG.warn("Startup catch-up attempt {} failed: {}", attempt, e.getMessage());
+            }
+            int still = repo.staleCoverageCount(Market.CN, KlineStore.Period.DAILY, lastTd);
+            if (still == 0) {
+                LOG.info("Startup catch-up done (attempt {}): lagging cleared, last round {} bars",
+                    attempt, n);
+                return;
+            }
+            if (!com.jujin.harness.data.client.TencentRateLimiter.INSTANCE.isBlocked()) {
+                LOG.warn("Startup catch-up attempt {} left {} lagging (not rate-limit related) — stop",
+                    attempt, still);
+                return;
+            }
+            long waited = 0;
+            while (com.jujin.harness.data.client.TencentRateLimiter.INSTANCE.isBlocked()
+                    && waited < java.util.concurrent.TimeUnit.MINUTES.toMillis(15)) {
+                try {
+                    Thread.sleep(30_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                waited += 30_000;
+            }
+            LOG.info("Startup catch-up: cooldown cleared after {}ms, retrying (attempt {}/3)",
+                waited, attempt + 1);
+        }
+    }
+
+    /** 纯谓词（可测）: 空库, 或有代码落后于最近交易日 → 需补采。 */
+    static boolean needsCatchUp(Optional<LocalDate> latest, int laggingCodes) {
+        return latest.isEmpty() || laggingCodes > 0;
     }
 
     /** Collect K-line for all CN stocks — only fetches if stale (>3 days). */

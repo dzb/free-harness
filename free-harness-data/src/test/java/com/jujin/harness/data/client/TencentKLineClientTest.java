@@ -11,11 +11,18 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class TencentKLineClientTest {
 
+    /** 上游真封时 live 用例跳过(与 Baidu 同模式) — 共享 IP, 冷却期不该打红套件。 */
+    private static void assumeUpstreamUsable(java.util.List<?> data) {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+            data != null && !data.isEmpty(), "tencent live upstream throttling/empty — skip");
+    }
+
     private final TencentKLineClient client = new TencentKLineClient();
 
     @Test
     void testFetchQfq_fullWindow() {
         var bars = client.fetchQfq("600519", LocalDate.of(2019, 12, 1), LocalDate.now());
+        assumeUpstreamUsable(bars);
         assertFalse(bars.isEmpty(), "600519 qfq 应有数据");
         // 覆盖 2022 年以来
         assertTrue(bars.size() > 300, "应有足够 K 线: " + bars.size());
@@ -29,6 +36,7 @@ class TencentKLineClientTest {
     @Test
     void testFetchQfq_latestMatchesRealPrice() {
         var bars = client.fetchQfq("000001", LocalDate.of(2026, 6, 1), LocalDate.now());
+        assumeUpstreamUsable(bars);
         assertFalse(bars.isEmpty());
         // qfq 以最新价为锚：最近一根应接近实际价（>5 元量级，非失真值）
         var last = bars.get(bars.size() - 1).close().doubleValue();
@@ -38,8 +46,10 @@ class TencentKLineClientTest {
     @Test
     void testFetchDay_rawDiffersFromQfq() {
         var raw = client.fetchDay("600183", LocalDate.of(2024, 1, 1), LocalDate.now());
+        assumeUpstreamUsable(raw);
         assertFalse(raw.isEmpty(), "600183 raw 日线应有数据");
         var qfq = client.fetchQfq("600183", LocalDate.of(2024, 1, 1), LocalDate.now());
+        assumeUpstreamUsable(qfq);
         assertFalse(qfq.isEmpty(), "600183 qfq 应有数据");
         // 同一日期：raw ≠ qfq（历史分红使 qfq 压缩），最新日相同（qfq 锚点）
         assertEquals(raw.get(raw.size() - 1).date(), qfq.get(qfq.size() - 1).date());
@@ -55,6 +65,7 @@ class TencentKLineClientTest {
     void testFetchQfq_newStock() {
         // 688306 均普智能 2022-03 上市 — 起点早于上市日也应返回上市后数据
         var bars = client.fetchQfq("688306", LocalDate.of(2019, 12, 1), LocalDate.now());
+        assumeUpstreamUsable(bars);
         assertFalse(bars.isEmpty());
         assertTrue(bars.get(0).date().isAfter(LocalDate.of(2022, 1, 1)),
             "新股应从上市日起有数据: " + bars.get(0).date());

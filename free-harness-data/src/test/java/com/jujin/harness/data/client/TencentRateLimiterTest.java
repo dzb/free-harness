@@ -23,6 +23,7 @@ class TencentRateLimiterTest {
     @Test
     void blockEscalatesAndRecovers() {
         var r = TencentRateLimiter.INSTANCE;
+        r.resetForTests();
         int level0 = r.blockLevel();
         try {
             r.noteBlock();
@@ -50,6 +51,7 @@ class TencentRateLimiterTest {
     @Test
     void statusQueriesStayResponsiveDuringCooldownSleep() throws Exception {
         var r = TencentRateLimiter.INSTANCE;
+        r.resetForTests();
         int level0 = r.blockLevel();
         r.noteBlock();
         try {
@@ -78,19 +80,17 @@ class TencentRateLimiterTest {
     @Test
     void noteStatusOnlyPenalizesRiskControlCodes() {
         var r = TencentRateLimiter.INSTANCE;
-        int level0 = r.blockLevel();
+        r.resetForTests();
         try {
             r.noteStatus(400);
             r.noteStatus(404);
-            assertEquals(level0, r.blockLevel(), "参数类 4xx 不惩罚全局限流器");
+            assertEquals(0, r.blockLevel(), "参数类 4xx 不惩罚全局限流器");
             r.noteStatus(429);
-            assertEquals(level0 + 1, r.blockLevel(), "429 限流应升级");
+            assertEquals(1, r.blockLevel(), "429 限流应升级");
             r.noteStatus(501);
-            assertEquals(level0 + 2, r.blockLevel(), "501 风控应升级");
+            assertEquals(2, r.blockLevel(), "501 风控应升级");
         } finally {
-            while (r.blockLevel() > level0) {
-                for (int i = 0; i < TencentRateLimiter.RECOVERY_SUCCESSES; i++) r.noteSuccess();
-            }
+            r.resetForTests();
         }
     }
 }

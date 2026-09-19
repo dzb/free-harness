@@ -112,6 +112,10 @@ public final class TencentKLineClient {
     private List<TencentBar> fetchPage(String code, LocalDate start, LocalDate end, boolean qfq)
             throws IOException, InterruptedException {
         for (int attempt = 0; attempt < 3; attempt++) {
+            // 熔断打开即弃本轮 — 旧实现继续 acquire() 会睡满冷却(最长10min)×尝试数,
+            // 中途被封时把整批采集拖死在腾讯路径上(2026-09 实机: warmup 卡 600s)。
+            // 直接返回空, 调用方凭 isBlocked 门已走备用源。
+            if (TencentRateLimiter.INSTANCE.isBlocked()) return List.of();
             if (attempt > 0) Thread.sleep(2000L * attempt); // 退避 2s/4s
             TencentRateLimiter.INSTANCE.acquire();
             String suffix = qfq ? ",qfq" : ","; // raw 模式需尾逗号（腾讯 bad params 校验）
@@ -218,6 +222,10 @@ public final class TencentKLineClient {
     private List<TencentBar> fetchIndexPage(String coded, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
         for (int attempt = 0; attempt < 3; attempt++) {
+            // 熔断打开即弃本轮 — 旧实现继续 acquire() 会睡满冷却(最长10min)×尝试数,
+            // 中途被封时把整批采集拖死在腾讯路径上(2026-09 实机: warmup 卡 600s)。
+            // 直接返回空, 调用方凭 isBlocked 门已走备用源。
+            if (TencentRateLimiter.INSTANCE.isBlocked()) return List.of();
             if (attempt > 0) Thread.sleep(2000L * attempt); // 退避 2s/4s
             TencentRateLimiter.INSTANCE.acquire();
             // 指数无复权，但腾讯接口必须带复权后缀（否则 bad params）；
