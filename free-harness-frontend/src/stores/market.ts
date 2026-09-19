@@ -54,6 +54,12 @@ export const useMarketStore = defineStore('market', () => {
     loading.value = true
     try {
       const codes = await loadWatchlist(m)
+      if (!codes.length) {
+        // 自选清空是合法态(批3) — 直接空列表收工, 不再空手调 /quotes/batch
+        // 把 {"error":"codes required"} 当行情数据渲染
+        if (seq === quotesSeq) { quotes.value = []; loading.value = false }
+        return
+      }
       let data: unknown
       if (m === 'US') {
         const r = await fetch(`${apiBase}/us/quotes/batch?codes=${codes.map(encodeURIComponent).join(',')}`)

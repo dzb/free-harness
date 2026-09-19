@@ -2,7 +2,7 @@
   <NConfigProvider :theme="uiStore.currentTheme" :theme-overrides="{
     Card: { borderColor: uiStore.isLight ? '#333' : undefined },
   }" :locale="zhCN" :date-locale="dateZhCN">
-    <NMessageProvider>
+    <NMessageProvider placement="top" :container-style="{ top: '62px' }">
       <div class="app" :class="{ 'light-mode': uiStore.isLight }">
         <AppHeader />
         <NLayoutContent>
