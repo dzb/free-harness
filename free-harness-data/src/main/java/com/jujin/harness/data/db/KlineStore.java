@@ -339,6 +339,21 @@ public final class KlineStore {
     }
 
     /** 全市场最新交易日 — 走 (market, trade_date) 复合索引，毫秒级。 */
+    /** 账本中最后日期早于指定交易日的代码数（启动补采的判据 — max(trade_date)
+     *  会被少数新码满足, 掩盖大盘子滞后, 不可作判据）。 */
+    public int staleCoverageCount(Market market, Period period, LocalDate lastTd) {
+        try {
+            var row = db.query("SELECT COUNT(*) c FROM " + TABLE_COVERAGE
+                + " WHERE market = :m AND period = :p AND adjust = 'NONE'"
+                + " AND (last_date IS NULL OR last_date < :d)",
+                market.name(), period.name(), lastTd).one(Row.class);
+            return row.map(r -> r.integer("c")).orElse(0);
+        } catch (Exception e) {
+            LOG.warn("KlineStore staleCoverageCount failed: {}", e.getMessage());
+            return 0;
+        }
+    }
+
     /** V3 覆盖账本行（单码状态视图）。 */
     public record CoverageRow(String code, LocalDate firstDate, LocalDate lastDate, int bars,
                               LocalDate factorFirstDate, LocalDate factorLastDate, long factorVersion) {}

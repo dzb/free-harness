@@ -128,6 +128,18 @@ public final class TencentRateLimiter {
         if (isRiskControlStatus(statusCode)) noteBlock();
     }
 
+    /** 测试专用: 清零封禁态并落盘(进程运行期不回读文件, 写回安全)。 */
+    public void resetForTests() {
+        noteBlockReset();
+    }
+
+    private synchronized void noteBlockReset() {
+        blockLevel = 0;
+        consecutiveSuccess = 0;
+        blockedUntilMs = 0;
+        saveState();
+    }
+
     public static boolean isRiskControlStatus(int statusCode) {
         for (int s : RISK_CONTROL_STATUSES) if (s == statusCode) return true;
         return false;
