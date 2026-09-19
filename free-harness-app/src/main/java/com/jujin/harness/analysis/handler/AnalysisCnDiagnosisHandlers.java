@@ -1,10 +1,13 @@
 package com.jujin.harness.analysis.handler;
 
+import com.jujin.harness.analysis.DiagnosisInFlight;
 import com.jujin.harness.analyst.AnalyseGraph;
+import com.jujin.harness.analyst.ClientGoneException;
 import com.jujin.harness.analyst.DiagnosisEvent;
 import com.jujin.harness.analyst.DiagnosisFreshness;
 import com.jujin.harness.analyst.DiagnosisResult;
 import com.jujin.harness.analyst.InvestStyleProfile;
+import com.jujin.harness.analyst.dag.PipelineContract;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.db.FinDataStore;
@@ -45,18 +48,20 @@ public final class AnalysisCnDiagnosisHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            String mode = queryParam(ctx, "mode");
+            // 审计修复 2026-09：mode/style 一律规范化 — mode 入指纹（防 light 结果喂 full 请求），
+            // style 收敛 canonical id（防原始 query 值穿进存储文件名）。
+            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
-            String investStyle = queryParam(ctx, "investStyle");
-            InvestStyleProfile style = InvestStyleProfile.of(investStyle);
+            InvestStyleProfile style = InvestStyleProfile.of(queryParam(ctx, "investStyle"));
+            String styleId = style.id();
 
             // Check cache
             String dagJson = graph.getDagJson();
             if (dagJson != null) {
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
+                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode, dagJson,
                     graph.debateRounds(), graph.riskRounds());
                 if (fp.isPresent()) {
-                    Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, investStyle, fp.get());
+                    Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, styleId, fp.get());
                     if (cached.isPresent()) {
                         ctx.sendJson(200, cached.get());
                         return;
@@ -64,12 +69,22 @@ public final class AnalysisCnDiagnosisHandlers {
                 }
             }
 
-            var result = "light".equals(mode) ? graph.diagnoseLight(code, Market.CN, null, investStyle)
-                : graph.diagnose(code, Market.CN, null, investStyle);
-            Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
-                graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
-            store.save(result, Market.CN, investStyle, fp.orElse(null));
-            ctx.sendJson(200, result);
+            String flight = DiagnosisInFlight.key("CN", code, styleId, mode);
+            if (!DiagnosisInFlight.begin(flight)) {
+                ctx.sendJson(409, Map.of("error", "同代码/风格/模式的诊断正在执行中，未重复触发"));
+                return;
+            }
+            try {
+                var result = PipelineContract.MODE_LIGHT.equals(mode)
+                    ? graph.diagnoseLight(code, Market.CN, null, styleId)
+                    : graph.diagnose(code, Market.CN, null, styleId);
+                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode,
+                    graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
+                store.save(result, Market.CN, styleId, fp.orElse(null));
+                ctx.sendJson(200, result);
+            } finally {
+                DiagnosisInFlight.end(flight);
+            }
         }
 
     }
@@ -86,21 +101,26 @@ public final class AnalysisCnDiagnosisHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            String mode = queryParam(ctx, "mode");
-            String investStyle = queryParam(ctx, "investStyle");
+            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
 
             // ── Check for cached same-day result (before opening SSE) ──
-            InvestStyleProfile style = InvestStyleProfile.of(investStyle);
+            InvestStyleProfile style = InvestStyleProfile.of(queryParam(ctx, "investStyle"));
+            String styleId = style.id();
             String dagJson = graph.getDagJson();
             if (dagJson != null) {
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, dagJson,
+                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode, dagJson,
                     graph.debateRounds(), graph.riskRounds());
                 if (fp.isPresent()) {
                     Optional<Map<String, Object>> cached = store.findCached(
-                        code, Market.CN, investStyle, fp.get());
+                        code, Market.CN, styleId, fp.get());
                     if (cached.isPresent()) {
-                        ctx.sendJson(200, cached.get());
+                        // EventSource 规范要求 text/event-stream — 缓存命中若回 application/json，
+                        // 浏览器判 fatal error，前端永远"连接中断"看不到已有结果（审计 A3）。
+                        // 缓存条目按 result 事件形状经 SSE 下发。
+                        try (SseEmitter em = ctx.sse()) {
+                            em.send(JsonUtils.stringify(cachedAsResultEvent(cached.get())));
+                        }
                         return;
                     }
                 }
@@ -117,22 +137,50 @@ public final class AnalysisCnDiagnosisHandlers {
                 }, 15, 15, TimeUnit.SECONDS);
                 DiagnosisEvent.Listener listener = event -> {
                     synchronized (emitter) {
-                        try { emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event))); } catch (Exception ignored) {}
+                        try { emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event))); }
+                catch (Exception disconnected) {
+                    // 断连不再被吞 — 抛出信号让拦截器 ctx.stop()，停止继续烧 token（审计 F-27）
+                    throw new ClientGoneException(disconnected);
+                }
                     }
                 };
+                String flight = DiagnosisInFlight.key("CN", code, styleId, mode);
+                if (!DiagnosisInFlight.begin(flight)) {
+                    heartbeat.shutdown();
+                    emitter.close();
+                    return;
+                }
                 DiagnosisResult result;
                 try {
-                    if ("light".equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, investStyle);
-                    else result = graph.diagnose(code, Market.CN, listener, investStyle);
+                    if (PipelineContract.MODE_LIGHT.equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, styleId);
+                    else result = graph.diagnose(code, Market.CN, listener, styleId);
                 } finally {
+                    DiagnosisInFlight.end(flight);
                     heartbeat.shutdown();
                 }
                 // Save with fingerprint for future cache hits
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style,
+                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode,
                     graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
-                store.save(result, Market.CN, investStyle, fp.orElse(null));
+                store.save(result, Market.CN, styleId, fp.orElse(null));
             }
         }
+    }
+
+    /** 存储条目 → SSE result 事件（extra 键与 DiagnosisEvent.result 对齐）。 */
+    private static Map<String, Object> cachedAsResultEvent(Map<String, Object> entry) {
+        var extra = new LinkedHashMap<String, String>();
+        for (var e : entry.entrySet()) {
+            if (e.getValue() != null) extra.put(e.getKey(), String.valueOf(e.getValue()));
+        }
+        extra.put("ticker", String.valueOf(entry.get("code")));
+        extra.put("tickerName", String.valueOf(entry.get("name")));
+        if (entry.get("analystReports") != null) {
+            extra.put("analystReportsJson", String.valueOf(entry.get("analystReports")));
+        }
+        var ev = new DiagnosisEvent("", "result", "缓存命中",
+            entry.getOrDefault("decision", "") + " " + entry.getOrDefault("confidence", "") + "%",
+            100, Collections.unmodifiableMap(extra));
+        return AnalysisSerialization.Serialize.eventMap(ev);
     }
 
     /**
@@ -217,6 +265,9 @@ public final class AnalysisCnDiagnosisHandlers {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             @SuppressWarnings("unchecked")
             List<String> codes = (List<String>) body.get("codes");
+            if (codes == null || codes.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "body.codes 必填且非空")); return;
+            }
             String style = (String) body.getOrDefault("style", "value");
 
             Map<String, Boolean> status = new LinkedHashMap<>();

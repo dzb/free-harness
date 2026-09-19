@@ -1,17 +1,20 @@
 package com.jujin.harness.analysis.handler;
 
+import com.jujin.harness.analysis.DiagnosisInFlight;
 import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.service.WatchlistStore;
 import com.jujin.harness.analyst.LlmReadiness;
+import com.jujin.harness.analyst.dag.PipelineContract;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
 import java.util.Map;
 import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.harness.data.DataUtils.errorMessage;
 import static com.jujin.harness.data.DataUtils.pathVar;
 import static com.jujin.harness.data.DataUtils.queryParam;
 
@@ -27,28 +30,38 @@ public final class AnalysisDiagnosisHandlers {
         private final AnalyseGraph graph;
         private final WatchlistStore wl;
         private final LlmReadiness llm;
-        public BatchDiagnose(@Inject AnalyseGraph graph, @Inject WatchlistStore wl, @Inject LlmReadiness llm) {
+        private final DiagnosisStoreV2 store;
+        public BatchDiagnose(@Inject AnalyseGraph graph, @Inject WatchlistStore wl,
+                             @Inject DiagnosisStoreV2 store, @Inject LlmReadiness llm) {
             this.llm = llm;
-            this.graph = graph; this.wl = wl;
+            this.graph = graph; this.wl = wl; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
             var stocks = wl.load(m);
-            String mode = queryParam(ctx, "mode");
+            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
+            // 审计 2026-09：batch 从不查当日缓存 — 重复点击整榜全价重跑。默认跳过今日
+            // 已有（同默认风格）结果的代码，force=1 显式全量重跑。
+            boolean force = "1".equals(queryParam(ctx, "force"));
+            String styleId = graph.defaultStyleId();
             var results = new ArrayList<Map<String, Object>>();
+            int skipped = 0;
             for (String code : stocks) {
+                if (!force && store.existsToday(code, m, styleId)) { skipped++; continue; }
                 try {
-                    var r = "light".equals(mode) ? graph.diagnoseLight(code, m)
-                        : graph.diagnose(code, m);
+                    var r = PipelineContract.MODE_LIGHT.equals(mode)
+                        ? graph.diagnoseLight(code, m) : graph.diagnose(code, m);
+                    store.save(r, m, styleId);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),
                         "position", r.position()));
                 } catch (Exception e) {
-                    results.add(Map.of("code", code, "error", e.getMessage()));
+                    results.add(Map.of("code", code, "error", errorMessage(e)));
                 }
             }
-            ctx.sendJson(200, Map.of("market", m.name(), "count", results.size(), "results", results));
+            ctx.sendJson(200, Map.of("market", m.name(), "count", results.size(),
+                "skippedCached", skipped, "results", results));
         }
     }
 
@@ -63,13 +76,22 @@ public final class AnalysisDiagnosisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code"));
-            String mode = queryParam(ctx, "mode");
+            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             Market market = Market.detect(code);
-            var result = "light".equals(mode) ? graph.diagnoseLight(code, market)
-                : graph.diagnose(code, market);
-            store.save(result, market);
-            ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
-                "confidence", result.confidence(), "position", result.position()));
+            String flight = DiagnosisInFlight.key(market.name(), code,
+                graph.defaultStyleId(), mode);
+            if (!DiagnosisInFlight.begin(flight)) {
+                ctx.sendJson(409, Map.of("error", "该股票的重跑已在执行中")); return;
+            }
+            try {
+                var result = PipelineContract.MODE_LIGHT.equals(mode)
+                    ? graph.diagnoseLight(code, market) : graph.diagnose(code, market);
+                store.save(result, market, graph.defaultStyleId());
+                ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
+                    "confidence", result.confidence(), "position", result.position()));
+            } finally {
+                DiagnosisInFlight.end(flight);
+            }
         }
     }
 }

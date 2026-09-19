@@ -96,7 +96,7 @@ public final class AgentConfigLoader implements AppConfig {
         public String lookup(String name) {
             String v = switch (name) {
                 case "LLM_API_KEY" -> ConfigBootstrap.resolveApiKey();
-                case "NOTIFY_WEBHOOK_URL" -> ConfigBootstrap.resolve(name);
+                case "NOTIFY_WEBHOOK_URL", "LLM_MAX_CONCURRENCY" -> ConfigBootstrap.resolve(name);
                 default -> null;
             };
             return v == null || v.isBlank() ? null : v;

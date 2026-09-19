@@ -4,6 +4,7 @@ import com.jujin.harness.analysis.BatchDiagnosisService;
 import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.backtest.BacktestConfig;
+import com.jujin.harness.backtest.BacktestGuard;
 import com.jujin.harness.backtest.BacktestEngine;
 import com.jujin.harness.backtest.BacktestSerializer;
 import com.jujin.harness.strategy.runtime.KlineMarketDataAccess;
@@ -11,6 +12,7 @@ import com.jujin.harness.backtest.PortfolioManager;
 import com.jujin.harness.backtest.StrategyPluginRegistry;
 import com.jujin.harness.strategy.runtime.ScoringSignalProvider;
 import com.jujin.harness.strategy.runtime.StrategyDescriptor;
+import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.db.DataCollector;
 import com.jujin.harness.data.db.FinDataStore;
 import com.jujin.harness.data.db.IndexKLineCollector;
@@ -45,7 +47,7 @@ import org.slf4j.LoggerFactory;
 
 
 /**
- * Unified scheduler — single daemon thread, 5 daily cron-like tasks.
+ * Unified scheduler — single daemon thread, daily wall-clock tasks.
  *
  * <pre>
  * 09:00  pre_market     盘前数据刷新
@@ -53,7 +55,19 @@ import org.slf4j.LoggerFactory;
  * 17:00  auto_diag      自动诊股
  * 20:30  batch_score    批量评分
  * 06:00  auto_reflect   记忆反思
+ * 04:00  cleanup        输出清理 + DB 备份
  * </pre>
+ *
+ * <p><b>调度纪律</b>（审计 2026-09）：
+ * <ul>
+ *   <li><b>per-task 互斥</b> — 定时执行与手动 trigger 共用 {@link #beginTask}，
+ *       同一任务绝不双跑（旧缺陷：trigger 与 15:30 采集并跑、诊断双份计费、回测污染共享缓存）；
+ *       手动撞车返回 409，定时撞车记录 skipped 后跳过。</li>
+ *   <li><b>fixed-delay 自排程</b> — 每天任务结束后按墙钟重算次日延迟；旧 fixed-rate 下
+ *       一次 5 小时长任务会把后续每天的触发相位永久前移。</li>
+ *   <li><b>catch Throwable</b> — Error 不再静默杀死周期任务。</li>
+ *   <li>状态文件 temp+rename 原子写，调度线程与 trigger 线程并发不再撕裂。</li>
+ * </ul>
  */
 public final class SchedulerModule implements ModuleEx {
 
@@ -62,7 +76,20 @@ public final class SchedulerModule implements ModuleEx {
     /** Shared task status — visible to status route + persisted to disk. */
     static final Map<String, String> taskStatus = new ConcurrentHashMap<>();
     static volatile Container container;
-    private static Path stateFile;
+    private static volatile Path stateFile;
+
+    /** per-task 互斥表 — 定时与手动 trigger 共用，同任务不双跑。 */
+    private static final ConcurrentHashMap<String, Boolean> RUNNING = new ConcurrentHashMap<>();
+    private static final Object STATE_LOCK = new Object();
+
+    /** 领取任务执行权；false = 同名任务已在运行。 */
+    static boolean beginTask(String name) {
+        return RUNNING.putIfAbsent(name, Boolean.TRUE) == null;
+    }
+
+    static void endTask(String name) {
+        RUNNING.remove(name);
+    }
 
     private static long minutesUntil(int h, int m) {
         var now = LocalTime.now();
@@ -90,12 +117,12 @@ public final class SchedulerModule implements ModuleEx {
                     return t;
                 });
 
-                schedule(c, "data_collect",  minutesUntil(15, 30), () -> collect(c));
-                schedule(c, "auto_diag",     minutesUntil(17, 0),  () -> diagnose(c));
-                schedule(c, "batch_score",   minutesUntil(20, 30), () -> batchScore(c));
-                schedule(c, "auto_reflect",   minutesUntil(6, 0),   () -> reflect(c));
-                schedule(c, "pre_market",    minutesUntil(9, 0),   () -> preMarket(c));
-                schedule(c, "cleanup",       minutesUntil(4, 0),   () -> { cleanupOldOutputs(); backupDatabase(); });
+                schedule(c, "data_collect",  minutesUntil(15, 30), 15, 30, () -> collect(c));
+                schedule(c, "auto_diag",     minutesUntil(17, 0), 17, 0, () -> diagnose(c));
+                schedule(c, "batch_score",   minutesUntil(20, 30), 20, 30, () -> batchScore(c));
+                schedule(c, "auto_reflect",   minutesUntil(6, 0), 6, 0, () -> reflect(c));
+                schedule(c, "pre_market",    minutesUntil(9, 0), 9, 0, () -> preMarket(c));
+                schedule(c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); });
 
                 LOG.info("Scheduler started: 6 tasks registered");
                 taskStatus.put("_status", "running");
@@ -108,19 +135,34 @@ public final class SchedulerModule implements ModuleEx {
                 taskStatus.put("_status", "stopped");
             }
 
-            private void schedule(Container c, String name, long delayMinutes, Runnable task) {
+            /** 每日 fixed-delay 自排程：完成（含失败）后按墙钟重算下一次延迟。 */
+            private void schedule(Container c, String name, long delayMinutes,
+                                  int hour, int minute, Runnable task) {
                 taskStatus.put(name, "scheduled in " + delayMinutes + " min");
                 saveState();
-                exec.scheduleAtFixedRate(() -> {
-                    try {
-                        task.run();
-                        taskStatus.put(name, "ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
-                    } catch (Exception e) {
-                        LOG.warn("[scheduler] {} failed: {}", name, e.getMessage());
-                        taskStatus.put(name, "error: " + e.getMessage());
+                Runnable cycle = new Runnable() {
+                    @Override public void run() {
+                        if (!beginTask(name)) {
+                            taskStatus.put(name, "skipped-overlap @"
+                                + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                            saveState();
+                        } else {
+                            try {
+                                task.run();
+                                taskStatus.put(name, "ok @"
+                                    + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                            } catch (Throwable t) {
+                                LOG.error("[scheduler] {} failed: {}", name, DataUtils.errorMessage(t), t);
+                                taskStatus.put(name, "error: " + DataUtils.errorMessage(t));
+                            } finally {
+                                endTask(name);
+                                saveState();
+                            }
+                        }
+                        exec.schedule(this, minutesUntil(hour, minute), TimeUnit.MINUTES);
                     }
-                    saveState();
-                }, delayMinutes, 24 * 60, TimeUnit.MINUTES);
+                };
+                exec.schedule(cycle, delayMinutes, TimeUnit.MINUTES);
             }
         });
 
@@ -139,20 +181,28 @@ public final class SchedulerModule implements ModuleEx {
                     ctx.sendJson(400, Map.of("error", "missing task name"));
                     return;
                 }
-                ctx.sendJson(202, Map.of("triggered", name));
                 LOG.info("Manual trigger requested: {} (container={})", name, container != null);
                 if (container == null) {
                     taskStatus.put(name, "error: container not ready");
+                    ctx.sendJson(503, Map.of("error", "container not ready"));
                     return;
                 }
+                // 与定时执行同一把互斥锁：撞车立即 409，而不是静默双跑（旧缺陷）
+                if (!beginTask(name)) {
+                    ctx.sendJson(409, Map.of("error", "task is running: " + name));
+                    return;
+                }
+                ctx.sendJson(202, Map.of("triggered", name));
                 Thread.ofVirtual().name("trigger-" + name).start(() -> {
                     try {
                         runTask(name);
                         taskStatus.put(name, "manual-ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                    } catch (Throwable t) {
+                        taskStatus.put(name, "manual-error: " + DataUtils.errorMessage(t));
+                        LOG.warn("Manual trigger {} failed: {}", name, DataUtils.errorMessage(t));
+                    } finally {
+                        endTask(name);
                         saveState();
-                    } catch (Exception e) {
-                        taskStatus.put(name, "manual-error: " + e.getMessage());
-                        LOG.warn("Manual trigger {} failed: {}", name, e.getMessage());
                     }
                 });
             })
@@ -171,7 +221,7 @@ public final class SchedulerModule implements ModuleEx {
         // Benchmark index K-lines — 独立虚拟线程先行拉取（指数仅几只，
         // 不该被全市场采集串行拖死）；失败不影响主采集
         var ix = new java.util.concurrent.atomic.AtomicInteger();
-        Thread.ofVirtual().name("index-collect").start(() -> {
+        var indexThread = Thread.ofVirtual().name("index-collect").start(() -> {
             try {
                 ix.set(c.get(IndexKLineCollector.class).collectAll());
             } catch (Exception e) {
@@ -198,6 +248,12 @@ public final class SchedulerModule implements ModuleEx {
         });
         refresh.resetBatch();
         for (String code : stocks) refresh.ensureFresh(code);
+        // 收敛指数线程再记日志 — 旧实现读未 join 线程的计数，日志恒报 0（F-7）
+        try {
+            indexThread.join(TimeUnit.MINUTES.toMillis(5));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         LOG.info("Daily collect: {} K-line + {} sectors + {} fundamentals + {} index bars",
             n, s, stocks.size(), ix.get());
     }
@@ -206,10 +262,26 @@ public final class SchedulerModule implements ModuleEx {
         var g = c.get(AnalyseGraph.class);
         var store = c.get(DiagnosisStoreV2.class);
         var stocks = c.get(WatchlistStore.class).load(Market.CN);
+        int ok = 0, failed = 0;
+        String styleId = g.defaultStyleId();
         for (String code : stocks) {
-            try { store.save(g.diagnoseLight(code, Market.CN), Market.CN, "value"); }
-            catch (Exception ignored) {}
+            // 与交互诊断同一 single-flight：撞车即跳过（用户请求优先，下轮再补）
+            if (!com.jujin.harness.analysis.DiagnosisInFlight
+                    .begin(com.jujin.harness.analysis.DiagnosisInFlight
+                        .key("CN", code, styleId, "light"))) { failed++; continue; }
+            try {
+                store.save(g.diagnoseLight(code, Market.CN), Market.CN, styleId);
+                ok++;
+            } catch (Exception e) {
+                failed++;
+                LOG.warn("auto_diag failed for {}: {}", code, DataUtils.errorMessage(e));
+            } finally {
+                com.jujin.harness.analysis.DiagnosisInFlight
+                    .end(com.jujin.harness.analysis.DiagnosisInFlight
+                        .key("CN", code, styleId, "light"));
+            }
         }
+        LOG.info("Auto diagnosis: {} ok, {} failed/skipped", ok, failed);
     }
 
     static void batchScore(Container c) {
@@ -238,25 +310,36 @@ public final class SchedulerModule implements ModuleEx {
             ".free-harness/db/backup");
         try {
             if (!Files.exists(dbFile)) return;
-            // SQLite WAL 模式：先 checkpoint 收拢主文件，再整体拷贝
-            try (var conn = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dbFile)) {
-                try (var st = conn.createStatement()) { st.execute("PRAGMA wal_checkpoint(TRUNCATE)"); }
-            }
             Files.createDirectories(backupDir);
             var ts = java.time.LocalDate.now().toString();
             var backup = backupDir.resolve("fundamentals-" + ts + ".db");
-            if (!Files.exists(backup)) {
-                Files.copy(dbFile, backup);
-                LOG.info("SQLite backup: {}", backup.getFileName());
-                // Keep last 7 backups
-                try (var files = Files.list(backupDir)) {
-                    var sorted = files.sorted(java.util.Comparator.reverseOrder()).toList();
-                    for (int i = 7; i < sorted.size(); i++) {
-                        try { Files.delete(sorted.get(i)); } catch (IOException ignored) {}
-                    }
+            if (Files.exists(backup)) return;
+            // VACUUM INTO = SQLite 一致性快照 API（审计 F-24）— 旧实现 checkpoint+Files.copy
+            // 与并发写不原子，崩溃/竞态产生撕裂备份且当日被跳过。
+            // 先 VACUUM 到临时名，成功才 rename — 半成品永不冒充当日备份。
+            var tmp = backupDir.resolve(".fundamentals-" + ts + ".db.vacuuming");
+            Files.deleteIfExists(tmp);
+            try (var conn = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dbFile);
+                 var ps = conn.prepareStatement("VACUUM INTO ?")) {
+                ps.setString(1, tmp.toString());
+                ps.execute();
+            }
+            try {
+                Files.move(tmp, backup, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            LOG.info("SQLite backup: {}", backup.getFileName());
+            // Keep last 7 backups
+            try (var files = Files.list(backupDir)) {
+                var sorted = files
+                    .filter(p -> p.getFileName().toString().startsWith("fundamentals-"))
+                    .sorted(java.util.Comparator.reverseOrder()).toList();
+                for (int i = 7; i < sorted.size(); i++) {
+                    try { Files.delete(sorted.get(i)); } catch (IOException ignored) {}
                 }
             }
-        } catch (Exception e) { LOG.warn("H2 backup failed: {}", e.getMessage()); }
+        } catch (Exception e) { LOG.warn("SQLite backup failed: {}", e.getMessage()); }
     }
 
     static void cleanupOldOutputs() {
@@ -322,6 +405,10 @@ public final class SchedulerModule implements ModuleEx {
 
     /** 运行 MOMENTUM 全量回测（2025-01-01 → 2026-07-24）。 */
     static void runBacktest(Container c) {
+        if (!BacktestGuard.begin()) {
+            LOG.warn("run_backtest skipped — 回测已在运行（single-flight）");
+            return;
+        }
         LOG.info("Scheduler backtest starting: 2025-01-01 → 2026-07-24");
         var engine = c.get(BacktestEngine.class);
         var marketData = c.get(KlineMarketDataAccess.class);
@@ -348,11 +435,16 @@ public final class SchedulerModule implements ModuleEx {
             descriptor.cashBufferPct() / 100.0,
             false, null,
             descriptor.pyramid());
-        var result = engine.runPipelined(config, provider, marketData, portfolio, null);
-        serializer.persist(result);
-        var m = result.metrics();
-        LOG.info("Scheduler backtest done: return={:.2f}% sharpe={:.2f} drawdown={:.2f}% trades={}",
-            m.totalReturn() * 100, m.sharpe(), m.maxDrawdown() * 100, m.totalTrades());
+        try {
+            var result = engine.runPipelined(config, provider, marketData, portfolio, null);
+            serializer.persist(result);
+            var m = result.metrics();
+            LOG.info("Scheduler backtest done: return={}%% sharpe={} drawdown={}%% trades={}",
+                String.format("%.2f", m.totalReturn() * 100), String.format("%.2f", m.sharpe()),
+                String.format("%.2f", m.maxDrawdown() * 100), m.totalTrades());
+        } finally {
+            BacktestGuard.end();
+        }
     }
 
     static void runTask(String name) {
@@ -371,9 +463,21 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void saveState() {
-        try {
-            Files.writeString(stateFile, JsonUtils.stringify(new LinkedHashMap<>(taskStatus)));
-        } catch (Exception e) { /* best-effort */ }
+        var file = stateFile;
+        if (file == null) return;
+        synchronized (STATE_LOCK) {
+            try {
+                Files.createDirectories(file.getParent());
+                var tmp = file.resolveSibling(file.getFileName() + ".tmp");
+                Files.writeString(tmp, JsonUtils.stringify(new LinkedHashMap<>(taskStatus)));
+                try {
+                    Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                    Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (Exception e) { /* best-effort */ }
+        }
     }
 
     static void loadState() {
@@ -384,6 +488,6 @@ public final class SchedulerModule implements ModuleEx {
                     for (String k : obj.keySet()) taskStatus.put(k, obj.getString(k));
                 }
             }
-        } catch (IOException e) { /* fresh start */ }
+        } catch (Exception e) { /* fresh start */ }
     }
 }

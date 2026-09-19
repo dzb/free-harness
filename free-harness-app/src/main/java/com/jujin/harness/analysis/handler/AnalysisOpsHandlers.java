@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.harness.data.DataUtils.errorMessage;
 import static com.jujin.harness.data.DataUtils.pathVar;
 import static com.jujin.harness.data.DataUtils.queryParam;
 
@@ -112,7 +113,7 @@ public final class AnalysisOpsHandlers {
                     }
                     overview.add(item);
                 } catch (Exception e) {
-                    overview.add(Map.of("code", code, "error", e.getMessage()));
+                    overview.add(Map.of("code", code, "error", errorMessage(e)));
                 }
             }
             ctx.sendJson(200, Map.of("market", m.name(), "count", overview.size(), "stocks", overview));
