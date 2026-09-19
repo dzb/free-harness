@@ -52,6 +52,10 @@ public final class AnalysisCnDiagnosisHandlers {
             // style 收敛 canonical id（防原始 query 值穿进存储文件名）。
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            code = com.jujin.harness.data.TickerNormalizer.normalize(code, Market.CN);
+            if (code.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
+            }
             InvestStyleProfile style = InvestStyleProfile.of(queryParam(ctx, "investStyle"));
             String styleId = style.id();
 
@@ -103,6 +107,10 @@ public final class AnalysisCnDiagnosisHandlers {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            code = com.jujin.harness.data.TickerNormalizer.normalize(code, Market.CN);
+            if (code.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
+            }
 
             // ── Check for cached same-day result (before opening SSE) ──
             InvestStyleProfile style = InvestStyleProfile.of(queryParam(ctx, "investStyle"));

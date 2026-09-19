@@ -151,8 +151,8 @@
           <div class="bt-metric"><span class="bt-label">胜率</span><span class="bt-val">{{ fmtPct(btResult.metrics?.winRate) }}</span></div>
         </div>
         <div v-if="btLoading" style="padding:20px;text-align:center;color:#888">回测计算中（约 1-2 分钟）...</div>
-        <div v-if="btResult?.periods?.length" style="margin-top:8px">
-          <NDataTable size="small" :columns="btPeriodColumns" :data="btPeriodData" :max-height="200" />
+        <div v-if="btResult?.records?.length" style="margin-top:8px">
+          <NDataTable size="small" :columns="btRecordColumns" :data="btRecordData" :max-height="200" />
         </div>
       </NCard>
 
@@ -257,17 +257,16 @@ const btStrategyOptions = [
 const btLoading = ref(false)
 const btResult = ref<any>(null)
 
-const btPeriodColumns: DataTableColumns = [
+// 对齐 BacktestResult.toJson(): records[]{date,nav,benchmarkNav,positionCount,orders}
+// 旧实现读不存在的 periods/portfolioNav — 死表格（审计 C1）
+const btRecordColumns: DataTableColumns = [
   { title:'日期', key:'date', width:88 },
-  { title:'组合净值', key:'portfolioNav', width:80, render:(r: any) => r.portfolioNav?.toFixed?.(4) },
+  { title:'组合净值', key:'nav', width:80, render:(r: any) => r.nav?.toFixed?.(4) },
   { title:'基准净值', key:'benchmarkNav', width:80, render:(r: any) => r.benchmarkNav?.toFixed?.(4) },
-  { title:'本期收益', key:'periodReturn', width:72, render:(r: any) => h('span',{
-    style:{color:r.periodReturn >= 0 ? '#d03050' : '#18a058'}
-  }, (r.periodReturn >= 0 ? '+' : '') + (r.periodReturn * 100)?.toFixed?.(1) + '%') },
-  { title:'基准收益', key:'benchReturn', width:72, render:(r: any) => ((r.benchReturn * 100)?.toFixed?.(1) ?? '') + '%' },
-  { title:'持仓', key:'holdings', ellipsis:{tooltip:true}, render:(r: any) => r.holdings?.length ?? 0 },
+  { title:'持仓', key:'positionCount', width:56 },
+  { title:'当日单', key:'orders', width:64, render:(r: any) => r.orders?.length ?? 0 },
 ]
-const btPeriodData = computed(() => btResult.value?.periods?.slice() ?? [])
+const btRecordData = computed(() => (btResult.value?.records ?? []).slice().reverse())
 
 function fmtPct(v: any) {
   if (v == null) return '-'

@@ -128,7 +128,12 @@ interface DiagProgress {
 const messages = ref<ChatMsg[]>([])
 const inputText = ref('')
 const thinking = ref(false)
-const sessionId = ref(localStorage.getItem('chat_session') || '')
+// 会话 id 此前只读不写 — 刷新即丢、全挤 default；生成即持久化（审计 B3）
+const sessionId = ref(localStorage.getItem('chat_session')
+  || 'web-' + Math.random().toString(36).slice(2, 10))
+if (sessionId.value && !localStorage.getItem('chat_session')) {
+  localStorage.setItem('chat_session', sessionId.value)
+}
 const msgContainer = ref<HTMLElement>()
 const showExamples = ref(false)
 const messageApi = useMessage()

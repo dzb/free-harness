@@ -31,14 +31,18 @@ const warmLight = {
 export const useUiStore = defineStore('ui', () => {
   const isLight = ref(false)
 
+  // localStorage 值做白名单校验 — 手改任意字符串不得穿透类型（审计 B3）
+  const savedMarket = localStorage.getItem('defaultMarket')
   const defaultMarket = ref<'CN' | 'US' | 'HK'>(
-    (localStorage.getItem('defaultMarket') as 'CN' | 'US' | 'HK') || 'CN'
+    savedMarket === 'CN' || savedMarket === 'US' || savedMarket === 'HK' ? savedMarket : 'CN'
   )
+  const savedStyle = localStorage.getItem('defaultInvestStyle')
   const defaultInvestStyle = ref(
-    localStorage.getItem('defaultInvestStyle') || 'value'
+    savedStyle && ['value', 'momentum', 'garp', 'quant'].includes(savedStyle) ? savedStyle : 'value'
   )
+  const savedMode = localStorage.getItem('defaultDiagMode')
   const defaultDiagMode = ref(
-    localStorage.getItem('defaultDiagMode') || 'full'
+    savedMode === 'full' || savedMode === 'light' ? savedMode : 'full'
   )
 
   const currentTheme = computed(() =>

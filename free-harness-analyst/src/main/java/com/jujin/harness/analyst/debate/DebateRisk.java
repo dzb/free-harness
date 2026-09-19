@@ -82,7 +82,10 @@ public final class DebateRisk {
         if (r != null) {
             var parts = new StringBuilder();
             for (String stance : STANCES) {
-                JsonObject s = r.getObject(stance);
+                // getObject 对"键存在但非对象"抛异常会炸掉整次诊断（AGENTS 自订规范:
+                // 先 get 再 instanceof）— 模型把 stance 输出成字符串/数组是现实畸形态
+                Object raw = r.get(stance);
+                JsonObject s = raw instanceof JsonObject o ? o : null;
                 String arg = s != null ? NodeOutput.nv(s, KEY.LLM_RISK_ARGUMENT, "") : "";
                 String pos = s != null ? NodeOutput.nv(s, KEY.LLM_RISK_POSITION, "") : "";
                 String stop = s != null ? NodeOutput.nv(s, KEY.LLM_RISK_STOP, "") : "";

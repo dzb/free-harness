@@ -539,7 +539,9 @@ public final class HiThinkClient {
     /** 跨市场标的检索与消歧。 */
     public List<TickerEntry> tickerSearch(String q, int limit)
             throws IOException, InterruptedException {
-        JsonObject root = getJson("/api/meta/tickers/search?q=" + q + "&limit=" + Math.min(limit, 50));
+        JsonObject root = getJson("/api/meta/tickers/search?q="
+            + java.net.URLEncoder.encode(q, java.nio.charset.StandardCharsets.UTF_8)
+            + "&limit=" + Math.min(limit, 50));
         return parseTickers(root);
     }
 
