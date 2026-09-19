@@ -32,11 +32,13 @@ import com.jujin.harness.data.TickerNormalizer;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import static com.jujin.harness.data.DataUtils.intParam;
+import static com.jujin.harness.data.DataUtils.errorMessage;
 import static com.jujin.harness.data.DataUtils.pathVar;
 import static com.jujin.harness.data.DataUtils.queryParam;
 
@@ -150,9 +152,19 @@ public final class DataHandlers {
                 return;
             }
             if (code != null && !code.isBlank()) {
-                int n = col.collectOne(code);
-                fundamentalsRefresh.ensureFresh(code);
-                ctx.sendJson(200, Map.of("collected", n, "code", code));
+                String norm = com.jujin.harness.data.TickerNormalizer.normalize(
+                    code.trim(), Market.detect(code.trim()));
+                if (norm.isEmpty()) {
+                    ctx.sendJson(400, Map.of("error", "无法识别的股票代码: " + code)); return;
+                }
+                try {
+                    int n = col.collectOne(norm);
+                    fundamentalsRefresh.ensureFresh(norm);
+                    ctx.sendJson(200, Map.of("collected", n, "code", norm));
+                } catch (IOException busy) {
+                    ctx.sendJson(200, Map.of("status", "in_progress",
+                        "message", busy.getMessage()));
+                }
             } else {
                 if (col.isCollecting()) {
                     ctx.sendJson(200, Map.of("status", "in_progress",
@@ -279,13 +291,29 @@ public final class DataHandlers {
         private final WatchlistStore wl;
         public WatchlistSave(@Inject WatchlistStore wl) { this.wl = wl; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
-            String raw = queryParam(ctx, "stocks");
-            if (raw == null || raw.isBlank()) {
-                ctx.sendJson(400, Map.of("error", "stocks required")); return;
+            Market m;
+            try { m = Market.valueOf(pathVar(ctx, "market").toUpperCase()); }
+            catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", "unknown market — CN/US/HK")); return;
             }
-            wl.save(m, new LinkedHashSet<>(Arrays.asList(raw.split(","))));
-            ctx.sendJson(200, Map.of("saved", raw.split(",").length));
+            String raw = queryParam(ctx, "stocks");
+            if (raw == null) {
+                ctx.sendJson(400, Map.of("error", "stocks 参数缺失 — 清空请传 stocks= （空值）")); return;
+            }
+            // 逐项规范化校验：垃圾代码会被采集/缓存路径原样拼进文件名与上游 URL（审计 2026-09）
+            var codes = new LinkedHashSet<String>();
+            var rejected = new ArrayList<String>();
+            for (String item : raw.split(",")) {
+                String t = item.trim();
+                if (t.isEmpty()) continue;
+                String norm = com.jujin.harness.data.TickerNormalizer.normalize(t, m);
+                if (norm.isEmpty()) rejected.add(t); else codes.add(norm);
+            }
+            if (!rejected.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "非法代码", "rejected", rejected)); return;
+            }
+            wl.save(m, codes);   // 空集合 = 显式清空自选
+            ctx.sendJson(200, Map.of("saved", codes.size()));
         }
     }
 
@@ -299,7 +327,7 @@ public final class DataHandlers {
                 var q = client.fetch(pathVar(ctx, "ticker"));
                 if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
                 ctx.sendJson(200, toMap(q));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -314,7 +342,7 @@ public final class DataHandlers {
                 }
                 var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
                 ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -328,7 +356,7 @@ public final class DataHandlers {
             try {
                 var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.US)));
                 ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -339,7 +367,7 @@ public final class DataHandlers {
             try {
                 int bars = intParam(ctx, "bars", 120);
                 ctx.sendJson(200, toBarList(client.fetch(pathVar(ctx, "ticker"), bars)));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -351,7 +379,7 @@ public final class DataHandlers {
                 int count = intParam(ctx, "bars", 120);
                 var bars = client.fetch(pathVar(ctx, "ticker"), count);
                 ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -365,7 +393,7 @@ public final class DataHandlers {
                 var q = client.fetch(pathVar(ctx, "code"));
                 if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
                 ctx.sendJson(200, toMap(q));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -380,7 +408,7 @@ public final class DataHandlers {
                 }
                 var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
                 ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -394,7 +422,7 @@ public final class DataHandlers {
             try {
                 var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.HK)));
                 ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -406,7 +434,7 @@ public final class DataHandlers {
                 String range = queryParam(ctx, "range", "6mo");
                 ctx.sendJson(200, toBarList(client.fetchHk(pathVar(ctx, "code"), range)));
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -419,7 +447,7 @@ public final class DataHandlers {
                 String range = queryParam(ctx, "range", "6mo");
                 var bars = client.fetchHk(pathVar(ctx, "code"), range);
                 ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", e.getMessage())); }
+            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -494,7 +522,7 @@ public final class DataHandlers {
                     .toList());
                 ctx.sendJson(200, result);
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -518,7 +546,7 @@ public final class DataHandlers {
                 result.put("entries", data);
                 ctx.sendJson(200, result);
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -534,8 +562,21 @@ public final class DataHandlers {
                 Set<String> phases = phasesRaw != null
                     ? new HashSet<>(Arrays.asList(phasesRaw.split(","))) : null;
                 String codesRaw = queryParam(ctx, "codes");
-                List<String> codes = codesRaw != null
-                    ? Arrays.asList(codesRaw.split(",")) : null;
+                List<String> codes = null;
+                if (codesRaw != null) {
+                    var list = new ArrayList<String>();
+                    var bad = new ArrayList<String>();
+                    for (String c : codesRaw.split(",")) {
+                        String t = c.trim();
+                        if (t.isEmpty()) continue;
+                        String n = com.jujin.harness.data.TickerNormalizer.normalize(t, Market.detect(t));
+                        if (n.isEmpty()) bad.add(t); else list.add(n);
+                    }
+                    if (!bad.isEmpty()) {
+                        ctx.sendJson(400, Map.of("error", "非法代码", "rejected", bad)); return;
+                    }
+                    codes = list.isEmpty() ? null : list;
+                }
                 String sinceRaw = queryParam(ctx, "since");
                 LocalDate sinceDate = sinceRaw != null ? LocalDate.parse(sinceRaw) : null;
                 // 异步执行：回填是小时级长任务，同步跑在 HTTP 请求线程上会被
@@ -555,7 +596,7 @@ public final class DataHandlers {
                 ctx.sendJson(200, Map.of("status", "started", "phases",
                     phasesRaw != null ? phasesRaw : "all", "since", sinceRaw != null ? sinceRaw : ""));
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -570,7 +611,7 @@ public final class DataHandlers {
                 m.put("running", backfill.isRunning());
                 ctx.sendJson(200, m);
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -584,6 +625,38 @@ public final class DataHandlers {
         }
     }
 
+    /**
+     * POST /api/data/periods/rebuild?market=CN — 触发周/月线存量全量重建（异步）。
+     * GET  同路径 — 查询重建进度。
+     *
+     * <p>派生逻辑修复（幻影行/边界残 bar）不影响历史窗口外的存量损坏行，
+     * 本端点逐码从日线重新派生并范围替换，只读本地日线，无外部 API 依赖。
+     */
+    public static final class PeriodsRebuild implements RouteHandler {
+        private final com.jujin.harness.data.db.PeriodsRebuildService rebuild;
+        public PeriodsRebuild(@Inject com.jujin.harness.data.db.PeriodsRebuildService rebuild) {
+            this.rebuild = rebuild;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            try {
+                if ("GET".equalsIgnoreCase(ctx.method())) {
+                    ctx.sendJson(200, rebuild.status());
+                    return;
+                }
+                Market market = Market.valueOf(
+                    queryParam(ctx, "market", "CN").trim().toUpperCase());
+                boolean started = rebuild.start(market);
+                ctx.sendJson(started ? 202 : 409, Map.of(
+                    "status", started ? "started" : "already-running",
+                    "market", market.name()));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", "invalid market — use CN/US/HK"));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
+            }
+        }
+    }
+
     // ── Data Readiness ──────────────────────────────────────────
 
     public static final class ReadinessStatus implements RouteHandler {
@@ -594,7 +667,7 @@ public final class DataHandlers {
                 var report = checker.check();
                 ctx.sendJson(200, report.toJson());
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -625,6 +698,11 @@ public final class DataHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = pathVar(ctx, "code");
+            String norm = com.jujin.harness.data.TickerNormalizer.normalize(code, Market.CN);
+            if (norm.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "无法识别的股票代码: " + code)); return;
+            }
+            code = norm;
             if ("POST".equalsIgnoreCase(ctx.method())) {
                 String mode = queryParam(ctx, "mode");
                 if ("ratio".equalsIgnoreCase(mode)) {

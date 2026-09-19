@@ -446,6 +446,7 @@ public final class KlineStore {
             return n;
         } catch (Exception e) {
             LOG.warn("KlineStore delete failed for {}:{}: {}", market, code, e.getMessage());
+            if (db.inTransaction()) throw new RuntimeException(e); // 事务内吞失败 = 撕裂提交；事务外维持 best-effort
             return 0;
         } finally {
             writeLock.unlock();
@@ -638,17 +639,71 @@ public final class KlineStore {
             + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         writeLock.lock();
         try {
-            deleteCodeLocked(code, market, period);
             int written;
-            try {
+            // 审计 F-23：delete 与 INSERT 同事务 — 旧实现两个独立提交，
+            // 中途崩溃 = 该股整历史丢失；WAL 读者还看得见"已删未插"空窗。
+            // freeway 不支持嵌套事务：已在调用方事务内时直接参与，不自开、不做逐行兜底
+            // （失败冒泡 → 调用方事务整体回滚）。
+            if (db.inTransaction()) {
+                deleteCodeLocked(code, market, period);
                 db.batch(insertSql).rows(rows.toArray(new Object[0][])).execute();
                 written = rows.size();
-            } catch (Exception e) {
-                LOG.warn("KlineStore replace batch insert failed for {} ({} rows): {}", code, rows.size(), e.getMessage());
-                written = insertRowByRow(insertSql, rows);
+            } else {
+                try {
+                    db.transaction(() -> {
+                        deleteCodeLocked(code, market, period);
+                        db.batch(insertSql).rows(rows.toArray(new Object[0][])).execute();
+                    });
+                    written = rows.size();
+                } catch (Exception e) {
+                    LOG.warn("KlineStore replace tx failed for {} ({} rows): {} — non-transactional fallback",
+                        code, rows.size(), e.getMessage());
+                    try {
+                        deleteCodeLocked(code, market, period);
+                    } catch (Exception ignored) { }
+                    written = insertRowByRow(insertSql, rows);
+                }
             }
             if (ADJUST_NONE.equals(adj)) refreshCoverageLocked(code, market, period);
             return written;
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /**
+     * 把多步删写（口径切换等）包进单个事务 — 持用户级写锁；任一步失败整体回滚，
+     * 读者永远看不到"已删未插"的中间态。内部再调用本类写方法安全
+     * （ReentrantLock 可重入，freeway 事务按线程绑定同连接）。
+     */
+    public void transactional(Runnable work) {
+        writeLock.lock();
+        try {
+            db.transaction(() -> work.run());
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    /** 派生数据范围替换（删窗口旧行 + upsert）— 供周/月线等"键随数据右移"的派生周期使用。 */
+    public int replaceRange(List<? extends KLineBar> bars, String code, Market market, Period period,
+                            String adjust, LocalDate from, LocalDate to) {
+        if (bars == null || bars.isEmpty()) return 0;
+        writeLock.lock();
+        try {
+            try {
+                int deleted = db.query("DELETE FROM " + period.table
+                    + " WHERE market = :market AND code = :code"
+                    + " AND trade_date >= :from AND trade_date <= :to",
+                    market.name(), code, from, to).execute().rows();
+                if (deleted > 0) {
+                    LOG.debug("KlineStore range deleted {} stale {} bars for {}:{} [{},{}]",
+                        deleted, period, market, code, from, to);
+                }
+            } catch (Exception e) {
+                LOG.warn("KlineStore range delete failed for {}:{}/{}: {}", market, code, period, e.getMessage());
+            }
+            return upsert(bars, code, market, period, adjust);
         } finally {
             writeLock.unlock();
         }
@@ -670,13 +725,10 @@ public final class KlineStore {
         }
     }
 
+    /** 删除失败必须冒泡 — 吞掉会让后续 INSERT 在旧行上撞 PK，整股静默半写（审计 F-23）。 */
     private void deleteCodeLocked(String code, Market market, Period period) {
-        try {
-            db.query("DELETE FROM " + period.table + " WHERE market = :market AND code = :code",
-                market.name(), code).execute();
-        } catch (Exception e) {
-            LOG.warn("KlineStore replace delete failed for {}:{}: {}", market, code, e.getMessage());
-        }
+        db.query("DELETE FROM " + period.table + " WHERE market = :market AND code = :code",
+            market.name(), code).execute();
     }
 
     /** 逐行 INSERT 兜底 — 容忍单行失败，返回成功行数。 */

@@ -38,7 +38,7 @@ public final class AnnouncementsCache extends DateCacheBase {
               + "\",\"type\":\"" + DataUtils.escapeJson(a.typeName())
               + "\",\"pdf\":\"" + DataUtils.escapeJson(a.pdfUrl() != null ? a.pdfUrl() : "") + "\"}");
         }
-        dedupAppendAsync(file(code), lines);
+        dedupAppendRollingAsync(file(code), lines, 800);
     }
 
     /** Query announcements as-of a specific date. */

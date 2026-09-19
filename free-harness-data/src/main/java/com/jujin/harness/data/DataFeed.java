@@ -129,6 +129,9 @@ public final class DataFeed {
      * Collect from ALL matching (enabled) adapters in parallel, merging by credibility.
      * If an adapter fails, it is recorded and skipped — other adapters still contribute.
      */
+    /** 单 topic 并行采集总预算（秒）。 */
+    static final int COLLECT_BUDGET_SECONDS = 12;
+
     public DataItem collect(DataTopic topic, String code, Market market, LocalDate asOfDate) {
         var candidates = adapters.stream()
             .filter(a -> !disabled.contains(a.name()) && a.topics().contains(topic) && a.markets().contains(market))
@@ -136,7 +139,12 @@ public final class DataFeed {
         if (candidates.isEmpty()) return TopicNormalizer.normalize(topic, List.of());
 
         var allItems = new ArrayList<DataItem>();
-        try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+        // 审计 F-4：旧实现 try-with-resources 关不掉挂死的 fetch，且 future.get 超时后
+        // 不取消 — "5s" 预算形同虚设（close() 无限等所有适配器跑完），TimeoutException
+        // 被静默吞掉。现改为手动管理：整体预算 deadline、逐 future 按剩余时间 get、
+        // 超时 cancel(true) 中断适配器、停机限时 awaitTermination。
+        var exec = Executors.newVirtualThreadPerTaskExecutor();
+        try {
             var futures = new ArrayList<java.util.concurrent.Future<List<DataItem>>>();
             for (var a : candidates) {
                 futures.add(exec.submit(() -> {
@@ -156,9 +164,31 @@ public final class DataFeed {
                     }
                 }));
             }
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(COLLECT_BUDGET_SECONDS);
             for (var f : futures) {
-                try { allItems.addAll(f.get(5, TimeUnit.SECONDS)); }
-                catch (Exception e) { /* handled per-adapter above */ }
+                try {
+                    long remain = deadline - System.nanoTime();
+                    allItems.addAll(f.get(Math.max(remain, 0), TimeUnit.NANOSECONDS));
+                } catch (java.util.concurrent.TimeoutException te) {
+                    f.cancel(true);
+                    LOG.warn("collect {}@{} exceeded {}s budget — timed-out adapters cancelled",
+                        topic, code, COLLECT_BUDGET_SECONDS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                } catch (Exception e) {
+                    // per-adapter 的失败已在任务内记录并降级为空；ExecutionException 不重复计
+                }
+            }
+        } finally {
+            exec.shutdownNow();
+            try {
+                if (!exec.awaitTermination(15, TimeUnit.SECONDS)) {
+                    LOG.warn("collect {}@{}: adapters still running after budget (stuck fetch)",
+                        topic, code);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
         }
         return TopicNormalizer.normalize(topic, allItems);
@@ -214,14 +244,34 @@ public final class DataFeed {
     // Health check
     // ═══════════════════════════════════════════════════════════════
 
+    /** 健康快照 TTL（审计 F-33：旧实现每次 /api/health/all 都串行真实探测全部 topic×市场 —
+     *  分钟级挂请求、占各源限流桶、并给适配器记失败/拉低健康度）。 */
+    private static final long HEALTH_TTL_MS = 60_000;
+    private volatile Map<String, Object> healthSnapshot;
+    private volatile long healthSnapshotAt;
+
     /**
      * Health check — two-tier:
      * <ol>
      *   <li>Is at least one (enabled) adapter registered for this topic?</li>
      *   <li>Did the probe fetch return data?</li>
      * </ol>
+     *
+     * <p>结果带 60s TTL：窗口内复用上次快照，不重复外呼。并发首探可能双跑一次，
+     * 可接受（不为其持锁 — 探测本身可能是分钟级）。
      */
     public Map<String, Object> healthCheck() {
+        var snap = healthSnapshot;
+        if (snap != null && System.currentTimeMillis() - healthSnapshotAt < HEALTH_TTL_MS) {
+            return snap;
+        }
+        var fresh = healthProbe();
+        healthSnapshot = fresh;
+        healthSnapshotAt = System.currentTimeMillis();
+        return fresh;
+    }
+
+    private Map<String, Object> healthProbe() {
         var result = new LinkedHashMap<String, Object>();
         for (var topic : DataTopic.values()) {
             String t = topic.name();

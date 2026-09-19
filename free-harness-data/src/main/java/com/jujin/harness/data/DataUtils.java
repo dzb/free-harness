@@ -72,6 +72,27 @@ public final class DataUtils {
     }
 
     /**
+     * 安全 ID（文件名组件）— userId / session / 代码等会以字符串直接参与文件路径拼接，
+     * 必须限定字符集，杜绝 {@code ../} 越界写（个人本机工具同样必要：误传一次就会
+     * 静默覆写/污染存储目录，重启后表现为"数据丢了"）。
+     */
+    public static boolean isSafeId(String s) {
+        return s != null && s.matches("[A-Za-z0-9._\\-]{1,64}");
+    }
+
+    /**
+     * Throwable → 永不 null 的错误描述。
+     *
+     * <p>{@code Map.of} 拒绝 null value — handler 里 {@code Map.of("error", e.getMessage())}
+     * 遇 NPE（message 为 null）会抛二次异常，把一次可诊断的失败升级成整请求 500 崩溃
+     * （审计 2026-09：约 22 处同型）。NPE 恰恰是流式假 HOLD 等故障的常见产物，必须兜住。
+     */
+    public static String errorMessage(Throwable t) {
+        String m = t.getMessage();
+        return (m != null && !m.isBlank()) ? m : t.getClass().getSimpleName();
+    }
+
+    /**
      * Read a path variable. Routes guarantee presence — absence means a
      * route/handler mismatch (programmer error), surfaced as 400 via the
      * {@code IllegalArgumentException} mapper, never a downstream NPE→500.

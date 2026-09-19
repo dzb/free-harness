@@ -361,31 +361,38 @@ public record TechnicalSummary(
     public static WeeklySummary computeWeekly(List<? extends KLineBar> daily) {
         if (daily == null || daily.size() < 5) return null;
         var weekly = new ArrayList<KLineBar>() {};
-        // Simple weekly aggregation: group by ISO week
-        var weekBars = new LinkedHashMap<String, ArrayList<KLineBar>>();
-        var format = java.time.format.DateTimeFormatter.ofPattern("yyyy-'W'ww");
+        // Group by ISO week via the week's Monday key — the old "yyyy-'W'ww" pattern
+        // mixed year-of-era with week-based-year and merged/split year-boundary weeks.
+        var weekBars = new LinkedHashMap<LocalDate, ArrayList<KLineBar>>();
         for (var b : daily) {
-            String wk = b.date().format(format);
-            weekBars.computeIfAbsent(wk, k -> new ArrayList<>()).add(b);
+            LocalDate monday = b.date().minusDays(b.date().getDayOfWeek().getValue() - 1L);
+            weekBars.computeIfAbsent(monday, k -> new ArrayList<>()).add(b);
         }
+        // Holiday weeks with <3 trading days are legitimate bars — no min-size filter;
+        // in-progress weeks are keyed by their last daily bar and the deriver deletes
+        // stale keys in the window before rewriting (see PeriodKlineDeriver).
         for (var list : weekBars.values()) {
-            if (list.size() < 3) continue;
-            var open = list.get(0).open();
-            var close = list.get(list.size() - 1).close();
-            var high = list.stream().map(KLineBar::high).max(Comparator.naturalOrder()).orElse(close);
-            var low = list.stream().map(KLineBar::low).min(Comparator.naturalOrder()).orElse(close);
-            var vol = list.stream().mapToLong(KLineBar::volume).sum();
-            weekly.add(new KLineBar() {
-                public LocalDate date() { return list.get(list.size()-1).date(); }
-                public BigDecimal open() { return open; }
-                public BigDecimal high() { return high; }
-                public BigDecimal low() { return low; }
-                public BigDecimal close() { return close; }
-                public long volume() { return vol; }
-                public BigDecimal amount() { return BigDecimal.ZERO; }
-            });
+            weekly.add(aggregate(list));
         }
         return new WeeklySummary(weekly);
+    }
+
+    /** OHLCV rollup of one period bucket (bars must be date-ascending). */
+    private static KLineBar aggregate(List<? extends KLineBar> list) {
+        var open = list.get(0).open();
+        var close = list.get(list.size() - 1).close();
+        var high = list.stream().map(KLineBar::high).max(Comparator.naturalOrder()).orElse(close);
+        var low = list.stream().map(KLineBar::low).min(Comparator.naturalOrder()).orElse(close);
+        var vol = list.stream().mapToLong(KLineBar::volume).sum();
+        return new KLineBar() {
+            public LocalDate date() { return list.get(list.size()-1).date(); }
+            public BigDecimal open() { return open; }
+            public BigDecimal high() { return high; }
+            public BigDecimal low() { return low; }
+            public BigDecimal close() { return close; }
+            public long volume() { return vol; }
+            public BigDecimal amount() { return BigDecimal.ZERO; }
+        };
     }
 
     public record WeeklySummary(List<KLineBar> bars, String trend, String maAlignment) {
@@ -442,22 +449,10 @@ public record TechnicalSummary(
             var ym = java.time.YearMonth.from(b.date());
             monthBars.computeIfAbsent(ym, k -> new ArrayList<>()).add(b);
         }
+        // Short months (first month of a new listing) are legitimate — no min-size filter;
+        // stale in-progress keys are cleaned by the deriver's range replace.
         for (var list : monthBars.values()) {
-            if (list.size() < 10) continue;
-            var open = list.get(0).open();
-            var close = list.get(list.size() - 1).close();
-            var high = list.stream().map(KLineBar::high).max(Comparator.naturalOrder()).orElse(close);
-            var low = list.stream().map(KLineBar::low).min(Comparator.naturalOrder()).orElse(close);
-            var vol = list.stream().mapToLong(KLineBar::volume).sum();
-            monthly.add(new KLineBar() {
-                public LocalDate date() { return list.get(list.size()-1).date(); }
-                public BigDecimal open() { return open; }
-                public BigDecimal high() { return high; }
-                public BigDecimal low() { return low; }
-                public BigDecimal close() { return close; }
-                public long volume() { return vol; }
-                public BigDecimal amount() { return BigDecimal.ZERO; }
-            });
+            monthly.add(aggregate(list));
         }
         return new MonthlySummary(monthly);
     }

@@ -25,27 +25,38 @@ public final class HiThinkRateLimiter extends IntervalRateLimiter {
     private static final long RECOVER_AFTER_MS = 5 * 60_000L;
 
     private volatile long lastRateLimitedAt = 0;
+    /** 恢复基准 = 外部配置值（审计修复：旧实现恢复回编译默认，静默覆盖 config.json 的 ratelimit.*）。 */
+    private volatile long baselineIntervalMs = DEFAULT_INTERVAL_MS;
+    private volatile long baselineJitterMs = DEFAULT_JITTER_MS;
 
     private HiThinkRateLimiter() {
         super("hithink", DEFAULT_INTERVAL_MS, DEFAULT_JITTER_MS);
     }
 
-    /** 服务端 429 信号 — 间隔翻倍（上限 {@link #MAX_INTERVAL_MS}）。 */
+    /** 外部/启动配置入口（RateLimitApplier）— 同时更新自适应恢复基准。 */
+    @Override
+    public void configure(long minIntervalMs, long maxJitterMs) {
+        baselineIntervalMs = minIntervalMs;
+        baselineJitterMs = maxJitterMs;
+        super.configure(minIntervalMs, maxJitterMs);
+    }
+
+    /** 服务端 429 信号 — 间隔翻倍（上限 {@link #MAX_INTERVAL_MS}），不污染恢复基准。 */
     public synchronized void onRateLimited() {
         lastRateLimitedAt = System.currentTimeMillis();
         long next = Math.min(minIntervalMs() * 2, MAX_INTERVAL_MS);
         if (next != minIntervalMs()) {
-            configure(next, maxJitterMs());
+            super.configure(next, maxJitterMs());
         }
     }
 
-    /** 成功响应信号 — 长时间无 429 后恢复默认间隔。 */
+    /** 成功响应信号 — 长时间无 429 后恢复配置基准间隔。 */
     public void onSuccess() {
         if (lastRateLimitedAt == 0) return;
         if (System.currentTimeMillis() - lastRateLimitedAt <= RECOVER_AFTER_MS) return;
         synchronized (this) {
             if (System.currentTimeMillis() - lastRateLimitedAt <= RECOVER_AFTER_MS) return;
-            configure(DEFAULT_INTERVAL_MS, DEFAULT_JITTER_MS);
+            super.configure(baselineIntervalMs, baselineJitterMs);
             lastRateLimitedAt = 0;
         }
     }

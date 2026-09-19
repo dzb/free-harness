@@ -38,13 +38,19 @@ public final class TickerNormalizer {
         };
     }
 
-    // ── US: strip dots, keep letters ──────────────────────────
+    // ── US: canonical letters (+ class-share dash) ────────────
+    /** 交易所标记后缀（剥离）；分级股点号另行保留为短横。 */
+    private static final String[] US_EXCHANGE_SUFFIXES = {".US", ".N", ".O", ".AK", ".P", ".H", ".SI"};
+
     private static String normalizeUs(String s) {
-        int dot = s.indexOf('.');
-        if (dot > 0) s = s.substring(0, dot);
-        // Remove any non-alphabetic chars (just in case)
-        s = s.replaceAll("[^A-Z]", "");
-        return s.length() >= 1 && s.length() <= 5 ? s : "";
+        for (String suf : US_EXCHANGE_SUFFIXES) {
+            if (s.endsWith(suf)) { s = s.substring(0, s.length() - suf.length()); break; }
+        }
+        // 分级股点号 → Yahoo 短横："BRK.B" → "BRK-B"。旧实现把任意点号当截断点，
+        // "BRK.B" 变 "BRK"（错代码，查出来是另一只股票的价格）— 审计 5.2。
+        s = s.replace('.', '-');
+        s = s.replaceAll("[^A-Z0-9-]", "");
+        return s.length() >= 1 && s.length() <= 6 ? s : "";
     }
 
     // ── HK: ensure 5-digit zero-padded code ───────────────────
@@ -85,13 +91,15 @@ public final class TickerNormalizer {
         return code.substring(0, code.length() - 3);
     }
 
-    /** Returns "sh" for Shanghai, "sz" for Shenzhen, "bj" for Beijing. */
+    /** Returns "sh" for Shanghai, "sz" for Shenzhen, "bj" for Beijing.
+     *  CN 段表：6/9(900 B)→sh；0/2/3→sz；8/4/920→bj（审计 5.1：旧实现 920→sh、43→sz）。 */
     public static String marketPrefix(String code) {
         if (hasExchangeSuffix(code))
             return code.substring(code.length() - 2).toLowerCase(Locale.ROOT);
-        if (code.startsWith("6") || code.startsWith("9")) return "sh";
-        if (code.startsWith("8")) return "bj";
-        return "sz";
+        if (code == null || code.isEmpty()) return "sz";
+        if (code.startsWith("920") || code.startsWith("8") || code.startsWith("4")) return "bj";
+        char first = code.charAt(0);
+        return (first == '6' || first == '9') ? "sh" : "sz";
     }
 
     /** Qualified CN code for Tencent (e.g. "sh600519"). */

@@ -19,8 +19,9 @@ public enum Market {
         // HK: ends with .HK, or starts with HK prefix, or 5-digit code starting with 0
         if (s.endsWith(".HK")) return HK;
         if (s.startsWith("HK") && s.length() > 2) return HK;
-        // 5-digit numeric starting with 0 → HK (00700, 09988)
-        if (s.matches("\\d{5}") && s.startsWith("0")) return HK;
+        // 纯数字 1-5 位 → HK（00700/0700/700 — CN 代码恒为 6 位，无冲突；审计 5.3）
+        if (s.matches("\\d{1,5}") && s.charAt(0) == '0') return HK;
+        if (s.matches("\\d{1,4}")) return HK;
 
         // Strip trailing market suffix (.N, .O, .SH, .SZ, .BJ) for detection
         String base = s;

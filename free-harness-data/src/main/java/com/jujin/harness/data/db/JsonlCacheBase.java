@@ -173,6 +173,14 @@ public abstract class JsonlCacheBase {
      * @param line     新行（不含换行符）
      */
     protected void upsertByDateAsync(Path file, String dateKey, String line) {
+        upsertByDateAsync(file, dateKey, line, 0);
+    }
+
+    /**
+     * @param maxDates 保留的日期行数上限（0 = 无界，兼容旧行为）。行数 = 历史天数、
+     *                 永不淘汰会让每次日更都重写整文件 — 写放大随年限线性恶化（审计 F-14）。
+     */
+    protected void upsertByDateAsync(Path file, String dateKey, String line, int maxDates) {
         if (line == null || line.isBlank()) return;
         String key = "\"date\":\"" + dateKey + "\"";
         submitWrite(() -> {
@@ -181,6 +189,9 @@ public abstract class JsonlCacheBase {
                 var data = ensureSchemaHeader(file);
                 data.removeIf(s -> s.contains(key)); // 同日旧快照被替换
                 data.add(line.strip());
+                if (maxDates > 0 && data.size() > maxDates) {
+                    data = new java.util.ArrayList<>(data.subList(data.size() - maxDates, data.size()));
+                }
                 writeWithHeader(file, data);
             } catch (IOException e) {
                 LOG.warn("{} upsert-by-date failed for {}: {}",
@@ -217,6 +228,38 @@ public abstract class JsonlCacheBase {
                 }
             } catch (IOException e) {
                 LOG.warn("{} dedup append failed for {}: {}",
+                    getClass().getSimpleName(), file.getFileName(), e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * 去重追加 + 行数封顶（滚动淘汰最旧行）。语义同 {@link #dedupAppendAsync}，
+     * 但文件总行数恒 ≤ maxLines（审计 F-14：Announcements/Consensus 无界增长）。
+     * 代价：每次写为整文件原子重写 — 尺寸有界后恒定廉价。
+     */
+    protected void dedupAppendRollingAsync(Path file, List<String> newLines, int maxLines) {
+        if (newLines == null || newLines.isEmpty()) return;
+        submitWrite(() -> {
+            try {
+                ensureParent(file);
+                var seen = new java.util.HashSet<String>();
+                var merged = new java.util.ArrayList<String>();
+                for (String l : ensureSchemaHeader(file)) {
+                    String s = l.strip();
+                    if (!s.isBlank() && seen.add(s)) merged.add(s);
+                }
+                for (String l : newLines) {
+                    String s = l.strip();
+                    if (!s.isBlank() && seen.add(s)) merged.add(s);
+                }
+                if (merged.size() > maxLines) {
+                    merged = new java.util.ArrayList<>(
+                        merged.subList(merged.size() - maxLines, merged.size()));
+                }
+                writeWithHeader(file, merged);
+            } catch (IOException e) {
+                LOG.warn("{} dedup-rolling append failed for {}: {}",
                     getClass().getSimpleName(), file.getFileName(), e.getMessage());
             }
         });
@@ -274,7 +317,17 @@ public abstract class JsonlCacheBase {
             return null; // 已关闭 — 视为空数据
         }
         try {
-            return future.get();
+            return future.get(90, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException te) {
+            // 审计 F-13：一个卡死的 fsync 曾能永久挂起读链（诊断经此取数）。
+            // 写路径全部是原子 rename/append，读者直读文件恒见一致内容 — 超时后直接读兜底。
+            future.cancel(true);
+            LOG.warn("{} serialized read timed out — direct read fallback", getClass().getSimpleName());
+            try {
+                return read.get();
+            } catch (Exception e) {
+                return null;
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;

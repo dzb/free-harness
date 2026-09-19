@@ -111,7 +111,7 @@ public final class CorporateEventSyncService {
             out.put("currentFactors", factorStore.factors(code, Market.CN).size());
             out.putAll(compareGenerated(code, generated));
         } catch (Exception e) {
-            out.put("error", e.getMessage());
+            out.put("error", com.jujin.harness.data.DataUtils.errorMessage(e));
             LOG.warn("Event source evaluate failed for {}: {}", code, e.getMessage());
         }
         return out;

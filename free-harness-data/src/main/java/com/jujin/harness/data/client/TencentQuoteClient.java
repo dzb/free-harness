@@ -84,7 +84,7 @@ public final class TencentQuoteClient {
             .timeout(Duration.ofSeconds(8)).GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(GBK));
         if (resp.statusCode() != 200) {
-            TencentRateLimiter.INSTANCE.noteBlock();
+            TencentRateLimiter.INSTANCE.noteStatus(resp.statusCode());
             return Map.of();
         }
         var results = parse(resp.body(), codes, market);

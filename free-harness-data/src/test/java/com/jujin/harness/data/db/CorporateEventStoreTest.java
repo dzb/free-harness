@@ -134,6 +134,39 @@ class CorporateEventStoreTest {
             List.of(exEvent())).isEmpty());
     }
 
+    @Test
+    void generateFactorsFromEvents_isOrderInvariant() {
+        // HiThink corporate-actions 按 ex_date 降序返回 — 因子必须与事件输入顺序无关
+        // （单事件看不出顺序敏感，必须 ≥2 个事件让后缀累积路径暴露顺序依赖）
+        var bars = new ArrayList<KLineBar>();
+        for (int i = 1; i <= 20; i++) {
+            var d = LocalDate.of(2026, 2, i);
+            var c = new BigDecimal("20");
+            bars.add(new KlineStore.Bar(d, c, c, c, c, 1000L, BigDecimal.ZERO));
+        }
+        var ev1 = new CorporateEventStore.CorporateEvent(LocalDate.of(2026, 2, 8),
+            new BigDecimal("0.5"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "test");
+        var ev2 = new CorporateEventStore.CorporateEvent(LocalDate.of(2026, 2, 16),
+            new BigDecimal("0.3"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "test");
+
+        var asc = AdjustmentFactorStore.generateFactorsFromEvents(bars, List.of(ev1, ev2));
+        var desc = AdjustmentFactorStore.generateFactorsFromEvents(bars, List.of(ev2, ev1));
+        assertEquals(20, asc.size());
+        assertEquals(asc.size(), desc.size());
+        for (int i = 0; i < asc.size(); i++) {
+            assertEquals(0, asc.get(i).factor().compareTo(desc.get(i).factor()),
+                "2-" + (i + 1) + " 因子不应依赖事件输入顺序");
+        }
+        // 语义校验：adj1=19.5/20=0.975, adj2=19.7/20=0.985
+        // 除权日前双事件累积；两事件之间只含较晚事件；除权日起 = 1
+        var adj1 = new BigDecimal("19.5").divide(new BigDecimal("20"), 8, RoundingMode.HALF_UP);
+        var adj2 = new BigDecimal("19.7").divide(new BigDecimal("20"), 8, RoundingMode.HALF_UP);
+        assertEquals(0, adj1.multiply(adj2).stripTrailingZeros()
+            .compareTo(desc.get(3).factor().stripTrailingZeros()), "2-4 应含两事件");
+        assertEquals(0, adj2.compareTo(desc.get(8).factor()), "2-9 只应含 2-16 事件");
+        assertEquals(0, BigDecimal.ONE.compareTo(desc.get(19).factor()), "2-20 无未来事件 = 1");
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 链路集成：事件 → 因子表 → 复权查询
     // ═══════════════════════════════════════════════════════════════

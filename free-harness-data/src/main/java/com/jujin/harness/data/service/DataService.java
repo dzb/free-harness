@@ -1,6 +1,5 @@
 package com.jujin.harness.data.service;
 
-import com.jujin.harness.data.client.TencentKLineClient;
 import com.jujin.harness.data.client.TencentQuoteClient;
 import com.jujin.harness.data.DataFeed;
 import com.jujin.harness.data.db.KlineStore;
@@ -39,20 +38,20 @@ public final class DataService {
     private final KlineStore klineStore;
     private final DataFeed dataFeed;
     private final TencentQuoteClient quoteClient;
-    private final TencentKLineClient tencentKLineClient;
+    private final com.jujin.harness.data.db.DataCollector collector;
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
 
     public DataService(@Inject KlineStore klineStore,
                        @Inject DataFeed dataFeed,
                        @Inject TencentQuoteClient quoteClient,
-                       @Inject TencentKLineClient tencentKLineClient,
+                       @Inject com.jujin.harness.data.db.DataCollector collector,
                        @Inject StockInfoIndex stockInfoIndex,
                        @Inject StockInfoEnricher stockInfoEnricher) {
         this.klineStore = klineStore;
         this.dataFeed = dataFeed;
         this.quoteClient = quoteClient;
-        this.tencentKLineClient = tencentKLineClient;
+        this.collector = collector;
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
     }
@@ -152,27 +151,15 @@ public final class DataService {
     /** 从外部采集 K 线并持久化，返回新增条数。 */
     private int fetchAndStoreKLine(String code, Market market, KlineStore.Period period) {
         if (market == Market.CN && period == KlineStore.Period.DAILY) {
-            // 腾讯熔断开启 → 跳过（避免 acquire 空等冷却），返回 0 走存量陈旧数据
-            if (TencentKLineClient.isBlocked()) return 0;
+            // 审计 2.3：CN 日线唯一写入方 = DataCollector（V2 raw+因子、NONE 基准、
+            // 含 QFQ→raw 原子切换与账本维护）。旧实现直写 qfq 全史并以 QFQ 标签
+            // upsert — 把 NONE 存量就地改标，账本"新鲜"而明细混口径，读取侧全乱。
+            // 采集在跑时 collectOne 快速失败 → 回退存量陈旧数据（read-through 本就是尽力而为）。
             try {
-                // CN 日线唯一写入方：腾讯 qfq 全量分段直写（与 DataCollector 同源同口径），
-                // amount 由存量合并保留
-                var fetched = tencentKLineClient.fetchQfq(code,
-                    com.jujin.harness.data.db.DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
-                if (fetched != null && !fetched.isEmpty()) {
-                    var amounts = klineStore.amountMap(code, market, period);
-                    var merged = new java.util.ArrayList<com.jujin.harness.data.KLineBar>(fetched.size());
-                    for (var b : fetched) {
-                        var old = amounts.get(b.date());
-                        merged.add(old != null && old.signum() > 0
-                            ? new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(),
-                                old, b.adjust())
-                            : b);
-                    }
-                    return klineStore.upsert(merged, code, market, period, KlineStore.ADJUST_QFQ);
-                }
+                return collector.collectOne(code);
             } catch (Exception e) {
-                LOG.warn("Tencent qfq fetch failed for {}: {}", code, e.getMessage());
+                LOG.debug("CN read-through collect skipped for {}: {}", code, e.getMessage());
+                return 0;
             }
         }
         // US/HK → DataFeed 适配器

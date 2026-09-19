@@ -33,6 +33,9 @@ import org.slf4j.LoggerFactory;
  */
 public final class SectorCache extends JsonlCacheBase {
 
+    /** 板块快照保留天数上限（滚动淘汰；查询窗口远小于此，历史属冷数据不入缓存）。 */
+    private static final int RETAINED_DAYS = 420;
+
     private static final Logger LOG = LoggerFactory.getLogger(SectorCache.class);
 
     private final Path dir;
@@ -77,7 +80,7 @@ public final class SectorCache extends JsonlCacheBase {
               .append(",\"leader\":\"").append(DataUtils.escapeJson(s.leader() != null ? s.leader() : "")).append("\"}");
         }
         sb.append("]}");
-        upsertByDateAsync(file(source, type), date.toString(), sb.toString());
+        upsertByDateAsync(file(source, type), date.toString(), sb.toString(), RETAINED_DAYS);
     }
 
     /**
