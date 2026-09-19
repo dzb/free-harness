@@ -166,6 +166,7 @@ public abstract class AnalystBase implements Analyst {
                 // Falsification signal — what would prove this analyst wrong.
                 String falsifier = NodeOutput.nv(r, "llm_falsifier", "");
                 if (!falsifier.isBlank()) ctx.put(KEY.falsifier(node()), falsifier);
+                captureStructuredEvidence(ctx, node(), r);
             } else {
                 run.sentiment = "neutral";
                 run.summary  = failMessage();
@@ -178,6 +179,30 @@ public abstract class AnalystBase implements Analyst {
             CURRENT.remove();
         }
     }
+
+    /**
+     * 报告 JSON 里"四消费字段之外"的结构化字段（keyLevels/trendStage/内在价值估算…）
+     * 收入 evidence_ 槽 — 付费生成过的数值不再即生即弃，PM 先验表与计划核对可用（G2）。
+     */
+    static void captureStructuredEvidence(FlowContext ctx, String node, JsonObject r) {
+        var extras = new java.util.LinkedHashMap<String, Object>();
+        for (String k : r.keySet()) {
+            if (CONSUMED_KEYS.contains(k)) continue;
+            Object v = r.get(k);
+            if (v == null) continue;
+            String sv = String.valueOf(v);
+            if (sv.isBlank() || "null".equals(sv)) continue;
+            extras.put(k, v);
+        }
+        if (!extras.isEmpty()) {
+            ctx.put(KEY.evidence(node),
+                com.jujin.harness.analyst.prompt.PromptUtils.clip(
+                    com.jujin.freeway.commons.json.JsonUtils.stringify(extras), 600));
+        }
+    }
+
+    private static final java.util.Set<String> CONSUMED_KEYS = java.util.Set.of(
+        "llm_role", "llm_sentiment", "llm_summary", "llm_confidence", "llm_falsifier");
 
     /** LLM 置信度宽松解析：容忍 "75%" / "85.5"，钳制 0-100，失败沿用前值。 */
     static int parseConfidence(Object raw, int previous) {

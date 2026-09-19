@@ -157,10 +157,20 @@ public final class DiagnosisPrompts {
         - 投资计划 (含入场区间/止损价/目标价/持仓周期), 交易方案
         - 风险辩论总结, 多轮辩论总结 (多空辩论关闭时该两节缺席 — 属正常配置, 不是缺失)
         - 假设评估, 中立裁判评估 (仅辩论开启时存在), 催化事件分析
+        - 系统证据先验 (Java 算术合成: 方向净分/风险仓位带/计划算术RR)
 
         ## HOW TO DECIDE (mandatory discipline)
 
         %s
+
+        0. **Start at the system evidence prior (系统证据先验), then rule on it.**
+           The prior is deterministic arithmetic over style weight × sentiment ×
+           self-reported confidence, plus the risk-seat position band and the plan's
+           arithmetic risk/reward. It is your starting point, not your oracle:
+           agree with its direction, or depart explicitly — a departure requires
+           naming which prior input is unreliable (虚高的自评置信、被质量门降为 C/D 的
+           报告、失效的算术 RR 前提) in llm_pm_dissent_ruling. Drifting to the middle
+           because "everyone disagrees" is the failure mode this step exists to kill.
 
         1. **Name the decisive factor.** State the SINGLE most important reason for this
            call in llm_pm_key_factor. If the evidence is genuinely balanced, say so and

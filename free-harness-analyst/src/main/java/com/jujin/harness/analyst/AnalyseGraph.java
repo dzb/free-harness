@@ -393,11 +393,8 @@ public final class AnalyseGraph {
         boolean isLight = "light".equals(mode);
         boolean isFull = "full".equals(mode);
 
-        Decision dec = switch (ctx.<String>getOrDefault(KEY.PM_DECISION, "HOLD").toUpperCase()) {
-            case "BUY" -> Decision.BUY; case "OVERWEIGHT" -> Decision.OVERWEIGHT;
-            case "UNDERWEIGHT" -> Decision.UNDERWEIGHT; case "SELL" -> Decision.SELL;
-            default -> Decision.HOLD;
-        };
+        Decision decRaw = DiagnosisResult.Decision.fromLlm(ctx.<String>getOrDefault(KEY.PM_DECISION, "HOLD"));
+        Decision dec = decRaw != null ? decRaw : Decision.HOLD;
         List<AnalystReport> reports = new ArrayList<>();
         for (var a : AnalystRegistry.ALL) {
             reports.add(new AnalystReport(a.role(),
@@ -437,7 +434,7 @@ public final class AnalyseGraph {
             checkDegraded(ctx, a.role(), out);
         }
         for (String n : new String[]{"manager", "assumptions", "neutral_debate",
-                "observer", "catalyst", "quality_gate"}) {
+                "observer", "catalyst", "quality_gate", "pm_tier"}) {
             checkDegraded(ctx, n, out);
         }
         if (isFull) {
@@ -620,9 +617,7 @@ public final class AnalyseGraph {
             LOG.warn("PM for {} returned HOLD under style {} which does not permit it"
                 + " — decision kept but flagged for review", code, styleId);
         }
-        if (confidence < 1 || confidence > 100) {
-            LOG.warn("PM confidence {} out of range for {} — clamping to 50", confidence, code);
-        }
+        // confidence 已由 LlmNums 在解析处钳制到 [1,100] — 旧日志谎称 clamp
         return position;
     }
 
@@ -657,6 +652,8 @@ public final class AnalyseGraph {
         }
         appendContext(full, Observer.buildContext(ctx));
         appendSection(full, "管线完整性", NodeOutput.output(ctx, "completeness"));
+        appendSection(full, "系统证据先验(Java计算, 决策起点)",
+            com.jujin.harness.analyst.dag.EvidencePrior.build(ctx));
         appendSection(full, "投资计划", ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
         // Structured plan parameters for precise decision-making
         String planHorizon = ctx.<String>getOrDefault(KEY.LLM_PLAN_HORIZON, "");
@@ -664,8 +661,13 @@ public final class AnalyseGraph {
             full.append("[计划持仓周期: ").append(planHorizon)
                 .append(" | 风格要求: ").append(investStyle.time().defaultHorizon()).append("]\n");
         String planRiskReward = ctx.<String>getOrDefault(KEY.LLM_PLAN_RISK_REWARD, "");
-        if (!planRiskReward.isBlank())
-            full.append("[风险收益比: ").append(planRiskReward).append("]\n");
+        Double rr = com.jujin.harness.analyst.dag.EvidencePrior.arithmeticRR(ctx);
+        if (rr != null) {
+            full.append("[风险收益比: 算术").append(String.format("%.1fx", rr))
+                .append(planRiskReward.isBlank() ? "" : " | 模型自评" + planRiskReward).append("]\n");
+        } else if (!planRiskReward.isBlank()) {
+            full.append("[风险收益比: ").append(planRiskReward).append(" (算术式参数不齐)\n");
+        }
         String planCatalysts = ctx.<String>getOrDefault(KEY.LLM_PLAN_CATALYSTS, "");
         if (!planCatalysts.isBlank())
             full.append("[计划催化事件: ").append(planCatalysts).append("]\n");
@@ -859,9 +861,17 @@ public final class AnalyseGraph {
         long budgetMin = diagnosisTimeoutMin > 0 ? diagnosisTimeoutMin : 25;
         try (var oneShot = java.util.concurrent.Executors.newSingleThreadExecutor(
                 r -> Thread.ofVirtual().name("diag-eval").unstarted(r))) {
+            // MDC 接力: runGraph 调用线程的 diagId/code 必须传入 eval 线程,
+            // 否则引擎主体(排他节点)与 fork 链全部丢归因 — token 账本/日志同受影响。
+            var mdc = DiagnosticContext.snapshot();
             var future = oneShot.submit(() -> {
-                engine.eval(graph, ctx);
-                return null;
+                DiagnosticContext.restore(mdc);
+                try {
+                    engine.eval(graph, ctx);
+                    return null;
+                } finally {
+                    DiagnosticContext.clear();
+                }
             });
             try {
                 future.get(budgetMin, java.util.concurrent.TimeUnit.MINUTES);
@@ -1050,10 +1060,22 @@ public final class AnalyseGraph {
                 pmInput.length(), TokenCounter.estimate(pmInput));
             JsonObject d = thinkingLlm.chatStructured(
                 DiagnosisPrompts.pm(market, activeStyle.id()), pmInput);
-            String dec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "HOLD").toUpperCase();
+            // G3: 宽容数值契约 — "75%"/"85.5"/变体档位不再炸整跑; 无法识别的档位
+            // 显式记降级而不是静默吞成 HOLD。
+            String rawDec = NodeOutput.nv(d, KEY.LLM_PM_DECISION, "");
+            var tier = DiagnosisResult.Decision.fromLlm(rawDec);
+            if (tier == null) {
+                LOG.warn("PM for {} returned unrecognised tier \"{}\" — HOLD recorded as degraded",
+                    code, rawDec);
+                ctx.put(KEY.error("pm_tier"), "非法决策档位: " + rawDec);
+                tier = DiagnosisResult.Decision.HOLD;
+            }
+            String dec = tier.name();
             String reason = NodeOutput.nv(d, KEY.LLM_PM_REASONING, "");
-            int confidence = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE, "50"));
-            int pos = Integer.parseInt(NodeOutput.nv(d, KEY.LLM_PM_POSITION, "0"));
+            int confidence = com.jujin.harness.analyst.dag.LlmNums
+                .parseInt(d.get(KEY.LLM_PM_CONFIDENCE), 50, 1, 100);
+            int pos = com.jujin.harness.analyst.dag.LlmNums
+                .parseInt(d.get(KEY.LLM_PM_POSITION), 0, 0, 100);
 
             // ── Code-level safety cap: philosophy position limit is a HARD constraint
             int maxPct = activeStyle.risk().maxPositionPct();
@@ -1064,6 +1086,7 @@ public final class AnalyseGraph {
             }
             // ── Decision/position coherence: a bearish call must not carry a large position
             pos = enforceDecisionPositionCoherence(code, dec, pos, confidence, activeStyle.id());
+            com.jujin.harness.analyst.dag.EvidencePrior.checkDivergence(ctx, code, tier);
 
             // Extended decision contract — the parts that make the call auditable
             String keyFactor = NodeOutput.nv(d, "llm_pm_key_factor", "");

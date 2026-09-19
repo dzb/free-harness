@@ -17,6 +17,19 @@ public final class QualityGateService {
         "unable to fetch", "工具调用失败", "无分析", "分析失败", "暂不可用"
     );
 
+    /** 正文模糊词计数（G6）：论证纪律禁而模型仍会漏的hedging，由计量器兜住可见性。 */
+    static final List<String> HEDGE_MARKERS = List.of(
+        "可能", "或许", "或将", "不排除", "需要关注", "待观察", "视情况", "有一定的不确定");
+
+    static int hedgeCount(String text) {
+        int n = 0;
+        for (String h : HEDGE_MARKERS) {
+            int i = -1;
+            while ((i = text.indexOf(h, i + 1)) >= 0) n++;
+        }
+        return n;
+    }
+
     public record Snapshot(String summary, int failCount, int totalChars) {}
 
     /** Evaluate all 7 analyst reports, assign A–F grades, return snapshot. */
@@ -44,9 +57,16 @@ public final class QualityGateService {
             else if (markers > 0) { grade = "B"; }
             else { grade = "A"; }
 
+            int hedges = hedgeCount(reportText);
             hardSummary.append("- ").append(a.label()).append(": [").append(grade).append("] ")
                 .append(len).append(" chars");
             if (markers > 0) hardSummary.append(" (").append(markers).append(" failure markers)");
+            if (hedges > 0) {
+                hardSummary.append(" [确定性: ").append(hedges >= 3 ? "低" : hedges == 2 ? "中" : "中低")
+                    .append(", ").append(hedges).append(" 处模糊词]");
+            } else {
+                hardSummary.append(" [确定性: 高]");
+            }
             hardSummary.append("\n");
         }
 

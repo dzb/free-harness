@@ -58,6 +58,22 @@ public record DiagnosisResult(
         HOLD,
         UNDERWEIGHT,
         SELL,
+
+        /** 归一 LLM 决策档位输出；无法识别 → null（调用方计入降级，不静默吞成 HOLD）。 */
+        ;
+        public static Decision fromLlm(String raw) {
+            if (raw == null) return null;
+            String s = raw.trim().toUpperCase(java.util.Locale.ROOT);
+            if (s.contains("OVERWEIGHT") || s.contains("增持") || s.contains("超配")) return OVERWEIGHT;
+            if (s.contains("UNDERWEIGHT") || s.contains("减持") || s.contains("低配")) return UNDERWEIGHT;
+            if (s.contains("STRONGBUY") || s.equals("BUY") || s.contains("买入")
+                    || s.contains("强烈推荐")) return BUY;
+            if (s.contains("SELL") || s.contains("卖出") || s.contains("清仓")
+                    || s.contains("回避") || s.contains("AVOID")) return SELL;
+            if (s.equals("HOLD") || s.contains("持有") || s.contains("观望")
+                    || s.contains("中性")) return HOLD;
+            return null;
+        }
     }
 
     public record AnalystReport(
