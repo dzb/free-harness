@@ -152,8 +152,8 @@ Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`
 
 ### Diagnosis Engine
 
-DAG defined in `graphs/stock-diagnosis.json` (31 nodes), loaded via `GraphSpec.fromText()`. Two modes (`mode` is `light` or `full`; anything else runs full):
-- **light** (21 nodes): collect → 7 analysts → qualityGate → manager → assumptions → plan → trader → completenessGate → PM
+DAG defined in `graphs/stock-diagnosis.json` (35 graph nodes; executed: light 23, full 31 at default 2 debate rounds), loaded via `GraphSpec.fromText()`. Two modes (`mode` is `light` or `full`; anything else runs full):
+- **light** (23 nodes): collect → 7 analysts (low-weight roles pruned per style) → qualityGate → manager → assumptions → observer → plan → trader → completenessGate → PM
 - **full** (31 nodes): adds bull/bear debate rounds (configurable via `DIAGNOSIS_DEBATE_ROUNDS`, 1-4, default 2; the graph defines all 4 rounds and gates each on `debate_rounds`) + neutralDebate + catalyst + 2 risk-debate rounds (one call per round, all three stances)
 - **observer** runs in BOTH modes (after neutralDebate in full, after assumptions in light)
 
@@ -169,7 +169,7 @@ Analyst failures are retried:
 
 **PM** receives everything → BUY/HOLD/SELL + position% + confidence%. Position hard-capped at `investStyle.maxPositionPct()`.
 
-**3 LlmClient** impls (all in one file): `FastLlmClient` (analysts, 4096 tokens), `DeepLlmClient` (manager/plan), `ThinkingLlmClient` (PM final).
+**3 LlmClient** impls (all in one file): `FastLlmClient` (analysts + debate/risk + trader, default 16K tokens), `DeepLlmClient` (plan/catalyst/observer/neutral, 16K), `ThinkingLlmClient` (PM final, 32K + reasoning). Shared gate `LLM_MAX_CONCURRENCY` (default 4) + 429/5xx backoff; unparseable/truncated output fails loudly (collect/plan/trader/pm failure aborts run, never cached).
 
 **InvestStyleProfile** — 4 profiles (momentum/value/garp/quant).
 
@@ -254,6 +254,6 @@ Infrastructure: `GET /healthz`.
 
 ## Supplemental Documentation
 
-`STORAGE.md` — full data model: directory layout, H2 kline schema, cache JSONL formats, file lifecycle.
+`STORAGE.md` — full data model: directory layout, SQLite kline schema, cache JSONL formats, file lifecycle.
 `docs/strategy-design.md` — strategy & backtest architecture: three strategies, factor system, calibration flow.
 `docs/configuration.md` — full config reference: every config key (LLM/diagnosis/HTTP/CLI), defaults, and how the app-as-provider resolution works.

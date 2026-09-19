@@ -2,6 +2,7 @@ openapi: 3.0.3
 info:
   title: Freeway Harness API
   version: 0.0.10
+  # ⚠️ 部分清单（仅约 9 个端点，落后于实际 ~60 条 Route）— 未接入自动校验，勿作契约真源。
   description: |
     Freeway Harness REST API - AI驱动的智能投资分析系统
 
