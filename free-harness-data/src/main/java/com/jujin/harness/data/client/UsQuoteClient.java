@@ -88,7 +88,9 @@ public final class UsQuoteClient {
     public Map<String, GlobalQuote> fetchSinaBatch(List<String> tickers) throws IOException, InterruptedException {
         Map<String, GlobalQuote> results = new LinkedHashMap<>();
         for (String t : tickers) {
-            String url = "https://hq.sinajs.cn/list=gb_" + t.toLowerCase(Locale.ROOT);
+            // Sina 分级股用点形（BRK.B）；canonical 的短横形在此转写（审计 16）
+            String url = "https://hq.sinajs.cn/list=gb_"
+                + com.jujin.harness.data.TickerNormalizer.toSourceUs(t).toLowerCase(Locale.ROOT);
             var req = HttpRequest.newBuilder().uri(URI.create(url))
                 .timeout(Duration.ofSeconds(8))
                 .header("Referer", "https://finance.sina.com.cn/")

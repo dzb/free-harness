@@ -255,6 +255,7 @@ public final class DataModule implements ModuleEx {
         // 启动即应用 config.json 的 ratelimit.* 参数到全局限流器（在 warmup 采集之前）。
         // class 式 contribution → 容器自动构造 RateLimitApplier 并注入 @Value 参数。
         b.contribute(RuntimeHook.class).add(RateLimitApplier.class).after("app.events");
+        b.bind(HiThinkCalendarSync.class).to(HiThinkCalendarSync.class);
         b.contribute(RuntimeHook.class).add(HiThinkCalendarSync.class);
 
         // Warm-up — stock name index is fast, keep synchronous (needed by search API immediately).

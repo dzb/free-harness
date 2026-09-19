@@ -36,6 +36,10 @@ class TickerNormalizerTest {
     @Test void hkBare3()      { assertEquals("00700", TickerNormalizer.normalize("700")); }
     // 审计 5.2：分级股 "BRK.B" 曾被截断成错代码 BRK
     @Test void usDottedClass(){ assertEquals("BRK-B", TickerNormalizer.normalize("BRK.B", Market.US)); }
+    @Test void usSourceFormRoundTrip(){
+        assertEquals("BRK.B", TickerNormalizer.toSourceUs(TickerNormalizer.normalize("BRK.B", Market.US)));
+        assertEquals("AAPL", TickerNormalizer.toSourceUs("AAPL"));
+    }
     @Test void cn6digitStillCn(){ assertEquals("000001", TickerNormalizer.normalize("000001")); }
     @Test void hkShortYahoo() { assertEquals("00700", TickerNormalizer.normalize("0700.HK")); }
     @Test void hkShortYahoo2(){ assertEquals("09988", TickerNormalizer.normalize("9988.HK")); }

@@ -57,7 +57,10 @@ public final class UsKLineClient {
         String norm = TickerNormalizer.normalize(ticker, Market.US);
         if (norm.isEmpty()) throw new IllegalArgumentException("Invalid US ticker: " + ticker);
         var req = HttpRequest.newBuilder()
-            .uri(URI.create(URL + "?symbol=" + norm + "&num=" + num))
+            .uri(URI.create(URL + "?symbol="
+                + java.net.URLEncoder.encode(TickerNormalizer.toSourceUs(norm),
+                    java.nio.charset.StandardCharsets.UTF_8)
+                + "&num=" + num))
             .timeout(Duration.ofSeconds(12))
             .header("Referer", "https://finance.sina.com.cn/")
             .GET().build();

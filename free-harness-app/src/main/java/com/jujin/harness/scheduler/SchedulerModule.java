@@ -295,6 +295,12 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void preMarket(Container c) {
+        // 官方交易日历每日重同步(全量替换覆盖层, 审计 19) — 常驻进程的未来交易日不再只剩静态表
+        try {
+            c.get(com.jujin.harness.data.HiThinkCalendarSync.class).syncQuietly();
+        } catch (Exception e) {
+            LOG.warn("calendar resync skipped: {}", DataUtils.errorMessage(e));
+        }
         var refresh = c.get(FundamentalsRefreshService.class);
         var wl = c.get(WatchlistStore.class);
         refresh.resetBatch();

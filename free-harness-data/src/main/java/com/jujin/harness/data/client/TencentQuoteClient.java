@@ -167,7 +167,8 @@ public final class TencentQuoteClient {
 
     static String tencentSymbol(String code, Market market) {
         return switch (market) {
-            case US -> "us" + code.toUpperCase(Locale.ROOT);
+            case US -> "us" + com.jujin.harness.data.TickerNormalizer
+                .toSourceUs(code).toUpperCase(Locale.ROOT);
             case HK -> "r_hk" + code;
             case CN -> TickerNormalizer.qualified(code);
         };

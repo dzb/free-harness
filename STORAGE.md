@@ -93,7 +93,7 @@
 |---|---|---|
 | JSONL 缓存（news/fundflow/consensus/announcements/sector） | 文件首行 header `{"__schema":"<cacheId>.v<n>"}`（`JsonlCacheBase` 统一读写） | 版本不匹配 → 缓存作废、下次写入整体重建（可重抓，无需迁移）；无 header 存量文件 = v1 兼容读，首写自动补 header |
 | score-cache | 文件名内嵌 `{sid}_{ver}_{date}.jsonl`（`SCORE_CACHE_VERSION`） | 旧版本文件不读；legacy 白名单（value/value_v2）作为唯一迁移路径，其余按版本淘汰 |
-| SQLite 各表 | 建表/建索引 `IF NOT EXISTS` 幂等（SQLite 无 ADD COLUMN IF NOT EXISTS；列演进暂无迁移框架，`_migrations` 表空置） | 启动时自动收敛 |
+| SQLite 各表 | 建表/建索引 `IF NOT EXISTS` 幂等（冷启动）；schema/数据演进走 freeway `MigrationRunner`（Flyway 兼容：classpath `db/migration/V<n>__name.sql`，`_migrations` 记账 + 租约锁 + 校验和，启动先于 HTTP 自动应用） | V1 = 账本 bars=0 僵尸行清理（2026-09 审计基线）；后续列演进一律新增 V2+ 脚本 |
 | 其余单文件（stocks/stock_info/watchlist/runtime） | 无 — 整体重写型或运行时可重建 | 格式变更时整文件随代码重写 |
 
 **何时递增 schemaVersion()：** 行内字段改名、字段语义变更（如日期格式）、结构不兼容。
