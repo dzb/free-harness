@@ -1,6 +1,7 @@
 package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analyst.AnalyseGraph;
+import com.jujin.harness.analyst.ClientGoneException;
 import com.jujin.harness.analyst.DiagnosisEvent;
 import com.jujin.harness.analyst.DiagnosisResult;
 import com.jujin.harness.data.Market;
@@ -31,7 +32,10 @@ final class AnalysisDiagnosisSupport {
         }, 15, 15, TimeUnit.SECONDS);
         DiagnosisEvent.Listener listener = event -> {
             synchronized (emitter) {
-                try { emitter.send(JsonUtils.stringify(eventMap(event))); } catch (Exception ignored) {}
+                try { emitter.send(JsonUtils.stringify(eventMap(event))); }
+                catch (Exception disconnected) {
+                    throw new ClientGoneException(disconnected);   // 断连即中止 runGraph（审计 F-27）
+                }
             }
         };
         String pathVar = market == Market.US ? "ticker" : "code";

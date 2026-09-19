@@ -2,6 +2,7 @@ package com.jujin.harness.chat.handler;
 
 import com.jujin.harness.chat.ChatAgent;
 import com.jujin.harness.analyst.LlmReadiness;
+import com.jujin.harness.data.DataUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -34,6 +35,10 @@ public final class ChatHandlers {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
 
             String userId = (String) body.getOrDefault("userId", "default");
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
             String message = (String) body.get("message");
 
             if (message == null || message.isBlank()) {
@@ -63,6 +68,10 @@ public final class ChatHandlers {
         public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String userId = ctx.queryParam("userId").orElse("default");
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
 
             // TODO: 实现历史获取
             ctx.sendJson(200, Map.of(

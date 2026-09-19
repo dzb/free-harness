@@ -2,6 +2,7 @@ package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analysis.BatchDiagnosisService;
 import com.jujin.harness.backtest.BacktestConfig;
+import com.jujin.harness.backtest.BacktestGuard;
 import com.jujin.harness.backtest.BacktestEngine;
 import com.jujin.harness.backtest.BacktestSerializer;
 import com.jujin.harness.strategy.runtime.KlineMarketDataAccess;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import static com.jujin.harness.data.DataUtils.intParam;
 import static com.jujin.harness.data.DataUtils.queryParam;
+import static com.jujin.harness.data.DataUtils.errorMessage;
 
 
 /**
@@ -43,7 +45,7 @@ public final class AnalysisBatchHandlers {
                 var result = service.run();
                 ctx.sendJson(200, result.toJson());
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -59,7 +61,7 @@ public final class AnalysisBatchHandlers {
                 m.put("running", service.isRunning());
                 ctx.sendJson(200, m);
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -82,7 +84,7 @@ public final class AnalysisBatchHandlers {
                 result.put("scores", scores.stream().map(s -> (Map<String, Object>) s.toJson()).toList());
                 ctx.sendJson(200, result);
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -111,7 +113,7 @@ public final class AnalysisBatchHandlers {
                 }
                 ctx.sendJson(200, rec.toJson());
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }
@@ -137,6 +139,10 @@ public final class AnalysisBatchHandlers {
         }
 
         @Override public void handle(HttpContext ctx) throws Exception {
+            if (!BacktestGuard.begin()) {
+                ctx.sendJson(409, Map.of("error", "回测已在运行中 — 组合回测串行执行，请等待完成"));
+                return;
+            }
             try {
                 String strategyId = queryParam(ctx, "strategy", "momentum");
                 String canonical = StrategyDef.fromId(strategyId).id();
@@ -189,7 +195,9 @@ public final class AnalysisBatchHandlers {
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
+            } finally {
+                BacktestGuard.end();
             }
         }
     }
@@ -230,7 +238,7 @@ public final class AnalysisBatchHandlers {
                     ctx.sendJson(200, com.jujin.freeway.commons.json.JsonUtils.parse(json));
                 }
             } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", e.getMessage()));
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }
         }
     }

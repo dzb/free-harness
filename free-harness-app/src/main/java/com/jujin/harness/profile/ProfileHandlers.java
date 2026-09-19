@@ -1,5 +1,6 @@
 package com.jujin.harness.profile;
 
+import com.jujin.harness.data.DataUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -12,6 +13,13 @@ import java.util.Map;
 public final class ProfileHandlers {
 
     private ProfileHandlers() {}
+
+    /** userId 来自任意 query/body，直接参与存储文件名拼接 — 入口强制白名单。 */
+    private static boolean validUserId(HttpContext ctx, String userId) throws Exception {
+        if (DataUtils.isSafeId(userId)) return true;
+        ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+        return false;
+    }
 
     /**
      * 获取用户画像 GET /api/profile
@@ -26,6 +34,7 @@ public final class ProfileHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             String userId = ctx.queryParam("userId").orElse("default");
+            if (!validUserId(ctx, userId)) return;
 
             var profile = store.load(userId);
             if (profile.isEmpty()) {
@@ -58,6 +67,7 @@ public final class ProfileHandlers {
                 ctx.sendJson(400, Map.of("error", "userId is required"));
                 return;
             }
+            if (!validUserId(ctx, userId)) return;
 
             // TODO: 完整的InvestorProfile反序列化
             ctx.sendJson(200, Map.of("success", true));
@@ -79,6 +89,7 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", "default");
+            if (!validUserId(ctx, userId)) return;
 
             var response = agent.startGuidance(userId);
             ctx.sendJson(200, serializeResponse(response));
@@ -100,6 +111,7 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", "default");
+            if (!validUserId(ctx, userId)) return;
             String answer = (String) body.get("answer");
 
             if (answer == null || answer.isBlank()) {
@@ -127,6 +139,7 @@ public final class ProfileHandlers {
         public void handle(HttpContext ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", "default");
+            if (!validUserId(ctx, userId)) return;
 
             var response = agent.confirmProfile(userId);
             ctx.sendJson(200, serializeResponse(response));

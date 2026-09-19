@@ -32,6 +32,15 @@ public final class UserProfileStore {
         }
     }
 
+    /** 存储文件名守卫 — userId 来自任意 HTTP query/body，normalize 后必须仍在 profiles 目录内。 */
+    private Path fileFor(String userId) {
+        Path p = profilesDir.resolve(userId + ".json").normalize();
+        if (!p.startsWith(profilesDir)) {
+            throw new IllegalArgumentException("unsafe userId: " + userId);
+        }
+        return p;
+    }
+
     /**
      * 保存画像
      */
@@ -41,7 +50,7 @@ public final class UserProfileStore {
             return;
         }
 
-        Path file = profilesDir.resolve(profile.userId() + ".json");
+        Path file = fileFor(profile.userId());
         try {
             String json = JsonUtils.stringify(profile);
             Files.writeString(file, json);
@@ -55,7 +64,7 @@ public final class UserProfileStore {
      * 加载画像
      */
     public Optional<InvestorProfile> load(String userId) {
-        Path file = profilesDir.resolve(userId + ".json");
+        Path file = fileFor(userId);
         if (!Files.exists(file)) {
             LOG.debug("Profile not found for user: {}", userId);
             return Optional.empty();
@@ -106,7 +115,7 @@ public final class UserProfileStore {
      * 删除画像
      */
     public boolean delete(String userId) {
-        Path file = profilesDir.resolve(userId + ".json");
+        Path file = fileFor(userId);
         try {
             boolean deleted = Files.deleteIfExists(file);
             if (deleted) {
@@ -123,6 +132,6 @@ public final class UserProfileStore {
      * 检查画像是否存在
      */
     public boolean exists(String userId) {
-        return Files.exists(profilesDir.resolve(userId + ".json"));
+        return Files.exists(fileFor(userId));
     }
 }

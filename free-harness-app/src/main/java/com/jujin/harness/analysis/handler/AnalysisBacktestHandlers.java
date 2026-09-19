@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.harness.data.DataUtils.errorMessage;
 import static com.jujin.harness.data.DataUtils.pathVar;
 import static com.jujin.harness.data.DataUtils.queryParam;
 
@@ -89,7 +90,7 @@ public final class AnalysisBacktestHandlers {
                         "winRate", String.format("%.1f%%", stats.winRate() * 100),
                         "avgReturn", String.format("%+.2f%%", stats.avgReturn() * 100)));
                 } catch (Exception e) {
-                    rows.add(Map.of("code", code, "error", e.getMessage()));
+                    rows.add(Map.of("code", code, "error", errorMessage(e)));
                 }
             }
 
