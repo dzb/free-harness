@@ -59,6 +59,15 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         this.benchmarkCode = IndexCode.normalize(benchmarkCode);
     }
 
+    /** 每轮回测开跑前由引擎调用：丢弃全部派生缓存，跨运行零残留。 */
+    @Override
+    public void resetRunCaches() {
+        snapshotCache.clear();
+        KLineCacheManager.clear();
+        benchmarkBars = null;
+        benchmarkBarsDate = null;
+    }
+
     @Override
     public MarketSnapshot snapshot(LocalDate date, Market market) {
         var cached = snapshotCache.get(date);
@@ -217,17 +226,30 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         return DistributionDayDetector.isDistributionDay(bars);
     }
 
-    /** 截取 date 当日为止的日K(带缓存), 供量价判定。 */
+    /**
+     * 截取 date 当日为止的日K(带缓存), 供量价判定。
+     *
+     * <p>KLineCacheManager 的缓存窗口是为价格查询建的（含 date 之后最多 10 天），
+     * 而 {@link DistributionDayDetector#isDistributionDay} 按"最后一根 = 决策日"判定 —
+     * 复用缓存时必须截断到 date，否则回测出场决策被未来 K 线污染。
+     */
     private List<KLineBar> barsThrough(String code, Market market, LocalDate date) {
         var cached = KLineCacheManager.get(code);
         if (cached != null && !cached.isEmpty()
                 && !cached.get(cached.size() - 1).date().isBefore(date)) {
-            return cached;
+            return truncateToDate(cached, date);
         }
         var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
             date.minusDays(500), date, KlineStore.ADJUST_QFQ);
         if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         return bars;
+    }
+
+    /** 丢弃 date 之后的 bar（缓存列表按日期升序，后缀即全部未来行）。 */
+    private static List<KLineBar> truncateToDate(List<KLineBar> bars, LocalDate date) {
+        int end = bars.size();
+        while (end > 0 && bars.get(end - 1).date().isAfter(date)) end--;
+        return end == bars.size() ? bars : bars.subList(0, end);
     }
 
     /** 加载板块热度映射（实例级缓存，每次 snapshot 调用时刷新）。 */
