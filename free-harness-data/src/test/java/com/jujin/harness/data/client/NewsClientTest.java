@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NewsClientTest {
 
+    @org.junit.jupiter.api.BeforeEach
+    void courtesyGate() { UpstreamCourtesy.assumeNoLiveBackend(); }
+
     @Test
     void fetchesCNStockNews() throws Exception {
         var client = new NewsClient();

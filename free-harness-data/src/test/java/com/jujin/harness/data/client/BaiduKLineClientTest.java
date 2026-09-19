@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BaiduKLineClientTest {
 
+    @org.junit.jupiter.api.BeforeEach
+    void courtesyGate() { UpstreamCourtesy.assumeNoLiveBackend(); }
+
     @Test
     void fetchesMoutaiDailyKLine() throws Exception {
         var client = new BaiduKLineClient();

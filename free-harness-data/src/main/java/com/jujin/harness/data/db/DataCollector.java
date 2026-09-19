@@ -79,6 +79,32 @@ public final class DataCollector {
         this.factorSyncService = factorSyncService;
     }
 
+    /** "今日已跑过全市场 force 轮"标记文件 — 打断重启放大回路(封禁→重启→再 force→更深封禁)。 */
+    private static final java.nio.file.Path FULL_PASS_FILE = java.nio.file.Path.of(
+        System.getProperty("user.home"), ".free-harness", "runtime", "data_full_pass.date");
+
+    /** 纯谓词(可测): 上次 force 轮发生在今天或之后 → 自动路径跳过(手动 scope=all&force 不受限)。 */
+    static boolean shouldSkipForcePass(java.time.LocalDate lastPass, java.time.LocalDate today) {
+        return lastPass != null && !lastPass.isBefore(today);
+    }
+
+    public java.time.LocalDate lastForcePassDate() {
+        try {
+            if (!java.nio.file.Files.exists(FULL_PASS_FILE)) return null;
+            String raw = java.nio.file.Files.readString(FULL_PASS_FILE).strip();
+            return raw.isEmpty() ? null : java.time.LocalDate.parse(raw);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public void markForcePassDay() {
+        try {
+            java.nio.file.Files.createDirectories(FULL_PASS_FILE.getParent());
+            java.nio.file.Files.writeString(FULL_PASS_FILE, TimeUtils.nowCn().toString());
+        } catch (Exception ignored) { }
+    }
+
     /**
      * 启动补采（2026-09 实机复盘）：15:30 的全市场采集依赖进程彼时存活 — 机器白天不开机
      * 数据会整周整周地落后（实测 3584 只停在 9-04）。warmup 自选采集完成后调用：全市场
@@ -90,6 +116,12 @@ public final class DataCollector {
         var latest = repo.maxTradeDate(Market.CN, KlineStore.Period.DAILY);
         int lagging = repo.staleCoverageCount(Market.CN, KlineStore.Period.DAILY, lastTd);
         if (!needsCatchUp(latest, lagging)) return;
+        if (shouldSkipForcePass(lastForcePassDate(), TimeUtils.nowCn())) {
+            LOG.info("Startup catch-up: {} codes lagging but force pass already ran today — "
+                + "skip (manual POST /api/data/collect?scope=all&force=1 overrides)", lagging);
+            return;
+        }
+        markForcePassDay();
         LOG.info("Startup catch-up: {} codes behind lastTd {} (max bar {}) — force-collect queued",
             lagging, lastTd, latest.map(Object::toString).orElse("(empty)"));
         Thread.ofVirtual().name("data-catchup").start(() -> catchUpLoop(lastTd));

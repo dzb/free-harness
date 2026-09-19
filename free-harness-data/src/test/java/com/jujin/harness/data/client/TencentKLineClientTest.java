@@ -11,6 +11,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class TencentKLineClientTest {
 
+    @org.junit.jupiter.api.BeforeEach
+    void courtesyGate() { UpstreamCourtesy.assumeNoLiveBackend(); }
+
     /** 上游真封时 live 用例跳过(与 Baidu 同模式) — 共享 IP, 冷却期不该打红套件。 */
     private static void assumeUpstreamUsable(java.util.List<?> data) {
         org.junit.jupiter.api.Assumptions.assumeTrue(
