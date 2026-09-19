@@ -106,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, nextTick, onMounted } from 'vue'
+import { ref, reactive, nextTick, onMounted, onBeforeUnmount} from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
 
 interface ChatMsg {
@@ -147,6 +147,12 @@ const examplePrompts = [
 ]
 
 let diagEventSource: EventSource | null = null
+
+// 页面是路由级卸载（非 keep-alive）— 离开时必须关掉在途 SSE，
+// 否则连接与 onmessage 回调继续向已销毁实例写入（审计 A2）
+onBeforeUnmount(() => {
+  if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
+})
 
 onMounted(() => {
   messages.value.push({
@@ -200,7 +206,7 @@ async function sendMessage() {
       case 'DIAGNOSIS_STREAMING':
         // 对话消息显示提示文字，进度条独立显示
         assistantMsg.content = '正在诊断 ' + data.code + '，请稍候...'
-        startDiagnosisProgress(data.code, data.streamUrl)
+        startDiagnosisProgress(data.code, marketStreamUrl(data.market, data.streamUrl))
         break
 
       case 'DIAGNOSIS':
@@ -235,6 +241,15 @@ async function sendMessage() {
     thinking.value = false
     scrollDown()
   }
+}
+
+/** 后端 DIAGNOSIS_STREAMING 固定返回 CN 端点 — 按 market 字段改写，
+ * 否则对话里问美股/港股会被 CN 管线诊断（审计 F1）。 */
+function marketStreamUrl(market: string | undefined, url: string): string {
+  if (!url) return url
+  if (market === 'US') return url.replace('/api/analysis/', '/api/us/analysis/')
+  if (market === 'HK') return url.replace('/api/analysis/', '/api/hk/analysis/')
+  return url
 }
 
 /** 启动诊断进度条（独立于对话消息） */
@@ -369,9 +384,16 @@ function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"]/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>
+  )[c])
+}
+
+/** 先转义再套轻量 markdown 标签 — LLM 文本（含被注入的新闻原文）不得直接进 innerHTML（审计 A1）。 */
 function renderMarkdown(text: string): string {
   if (!text) return ''
-  return text
+  return escapeHtml(text)
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
     .replace(/\n/g, '<br>')
     .replace(/✅/g, '<span style="color:#18a058">✅</span>')
