@@ -38,6 +38,9 @@ onMounted(() => {
 </script>
 
 <style>
+/* 全局 border-box: 缺它时 .main-grid 的 height:100%+padding:8px 恒比视口高 16px,
+   layout 滚动容器微溢出 → 与面板自身 overflow 叠成双滚动条(联调截图根因) */
+*, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; overflow: hidden; }
 body { margin: 0; background: #101014; color: #ccc; }
 .app { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
