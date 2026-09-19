@@ -18,7 +18,7 @@
               <div class="phase-label">{{ group.label }} <span style="color:#666">{{ group.doneCount }}/{{ group.stages.length }}</span></div>
               <div v-if="group.type==='parallel'" class="phase-analysts">
                 <span v-for="s in group.stages" :key="s?.label" class="analyst-badge"
-                  :class="{ done: s.status==='done', active: s.status==='start', error: s.status==='error' }"
+                  :class="{ done: s.status==='done', active: s.status==='start', error: s.status==='error', skipped: s.status==='skipped' }"
                   :title="s.summary || s.label">
                   <span class="analyst-dot"></span>{{ s.label }}
                   <span v-if="s.sentiment==='bullish'" style="color:#ef5350">↑</span>
@@ -27,7 +27,7 @@
               </div>
               <div v-else class="phase-nodes">
                 <div v-for="s in group.stages" :key="s?.label" class="phase-node"
-                  :class="{ done: s.status==='done', active: s.status==='start', error: s.status==='error' }">
+                  :class="{ done: s.status==='done', active: s.status==='start', error: s.status==='error', skipped: s.status==='skipped' }">
                   <span class="node-dot"></span>
                   <span class="node-label">{{ s.label }}</span>
                   <span v-if="s.sentiment==='bullish'" class="node-tag up">看多</span>
@@ -317,6 +317,7 @@ function clearDiag() {
 .analyst-badge.active { color: #f0a020; }
 .analyst-badge.active .analyst-dot { background: #f0a020; border-color: #f0a020; animation: pulse 1s infinite; }
 .analyst-badge.error { color: #d03050; }
+.analyst-badge.skipped, .phase-node.skipped { color: #999; opacity: 0.55; }
 .analyst-badge.error .analyst-dot { background: #d03050; border-color: #d03050; }
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
 </style>

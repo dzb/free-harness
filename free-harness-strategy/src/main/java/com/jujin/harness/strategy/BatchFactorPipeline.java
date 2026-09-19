@@ -153,6 +153,7 @@ public final class BatchFactorPipeline {
             StrategyDef def, int publishLagDays) {
         var scored = new CopyOnWriteArrayList<Map.Entry<StockScore, Double>>();
         var fundCache = new ConcurrentHashMap<String, List<String>>();
+        var skipped = new java.util.concurrent.atomic.AtomicInteger();
         int factorFail = 0;
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -185,7 +186,12 @@ public final class BatchFactorPipeline {
                         var ss = StockScore.fromFactors(code, identity.name(),
                             industryOf(identity), factors);
                         scored.add(new AbstractMap.SimpleEntry<>(ss, custom));
-                    } catch (Exception e) { /* skip bad stocks */ }
+                    } catch (Exception e) {
+                        // 坏股票跳过, 但必须可见 — DB 半路故障时静默产出残缺评分表当真实用
+                        // 是回测/荐股的隐性数据质量事故（审计 F-20）
+                        skipped.incrementAndGet();
+                        LOG.debug("factor skipped for {}: {}", code, e.getMessage());
+                    }
                 }));
             }
             for (var f : futures) {
@@ -193,7 +199,13 @@ public final class BatchFactorPipeline {
             }
         }
 
-        LOG.debug("BatchFactor: parallel compute complete, {} fail", factorFail);
+        int skipN = skipped.get();
+        LOG.info("BatchFactor: compute complete — {} scored, {} skipped, {} task-fail",
+            scored.size(), skipN, factorFail);
+        if (skipN * 20 > Math.max(1, codes.size())) {
+            LOG.warn("BatchFactor: {} of {} stocks skipped — 评分表可能残缺，检查 DB/数据源后重跑",
+                skipN, codes.size());
+        }
         return new ArrayList<>(scored);
     }
 

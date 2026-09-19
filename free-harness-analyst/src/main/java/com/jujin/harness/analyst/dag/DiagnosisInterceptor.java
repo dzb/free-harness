@@ -91,10 +91,17 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         String label = resolveLabel(node);
         int progress = resolveProgress(node);
 
-        // Check for error stored by the node's catch block
+        // Check for error stored by the node's catch block.
+        // 裁剪/市场不支持的"跳过"标记改发 skipped 状态（审计 3.5：旧实现红绿语义倒置 —
+        // US/HK 每跑必 3 红、quant light 必 3 红，而真失败的辩论轮反而全绿）。
         String errorMsg = ctx.getAs("error_" + nodeId);
         if (errorMsg != null) {
-            emit(ctx, listener, DiagnosisEvent.error(nodeId, label, progress, errorMsg));
+            if ("跳过".equals(errorMsg) || errorMsg.startsWith("浅度模式跳过")) {
+                emit(ctx, listener, new DiagnosisEvent(nodeId, "skipped", label, errorMsg,
+                    progress, java.util.Map.of()));
+            } else {
+                emit(ctx, listener, DiagnosisEvent.error(nodeId, label, progress, errorMsg));
+            }
             return;
         }
 

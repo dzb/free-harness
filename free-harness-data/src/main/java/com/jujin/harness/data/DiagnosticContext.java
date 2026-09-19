@@ -58,6 +58,17 @@ public final class DiagnosticContext {
         MDC.put("diagId", diagnosisId);
     }
 
+    /** MDC 快照 — 跨线程传播用（FlowDriver executor 包装）。 */
+    public static java.util.Map<String, String> snapshot() {
+        return MDC.getCopyOfContextMap();
+    }
+
+    /** 在子线程恢复父线程 MDC 快照（null = 清空）。JULMDCAdapter 显式支持该模式。 */
+    public static void restore(java.util.Map<String, String> ctxMap) {
+        if (ctxMap == null) MDC.clear();
+        else MDC.setContextMap(ctxMap);
+    }
+
     /**
      * Get the current diagnosisId, or null if not set.
      */

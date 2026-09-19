@@ -115,7 +115,7 @@ public final class AnalyseGraph {
     private static final int PM_REPORT_HIGH_WEIGHT_CHARS = 1200;
     private static final int PM_REPORT_LOW_WEIGHT_CHARS = 450;
     @Value("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
-    String dagJson; // cached DAG JSON for freshness fingerprint
+    private volatile String dagJson; // cached DAG JSON for freshness fingerprint (getDagJson 无锁读, 需可见性)
     // ── IoC field-injected sub-components ──────────────────────
     @Inject private AnalystMarket marketAnalyst;
     @Inject private AnalystFundamentals fundamentalsAnalyst;
@@ -187,7 +187,7 @@ public final class AnalyseGraph {
             String reflection = generateReflection(pending, rawReturn, alphaReturn, holdingDays,
                 memory != null ? memory.getLastReflection(code, style) : null, style);
             memory.resolve(code, style, new DiagnosisMemory.Outcome(rawReturn, alphaReturn, holdingDays, reflection));
-            LOG.info("Reflection resolved for {}: raw={:+.1%}", code, rawReturn * 100);
+            LOG.info("Reflection resolved for {}: raw={}", code, String.format("%+.1f%%", rawReturn * 100));
         } catch (Exception e) {
             LOG.warn("Reflection generation failed for {}: {}", code, e.getMessage());
         }
@@ -364,9 +364,11 @@ public final class AnalyseGraph {
         Graph g = cachedGraph;
         if (g != null) return g;
         try {
-            dagJson = new String(getClass().getClassLoader()
-                .getResourceAsStream("graphs/stock-diagnosis.json").readAllBytes(),
-                java.nio.charset.StandardCharsets.UTF_8);
+            try (var in = getClass().getClassLoader()
+                    .getResourceAsStream("graphs/stock-diagnosis.json")) {
+                if (in == null) throw new java.io.FileNotFoundException("graphs/stock-diagnosis.json");
+                dagJson = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
             cachedGraph = com.jujin.freeway.flow.GraphSpec.fromText(dagJson).create();
             return cachedGraph;
         } catch (java.io.IOException e) {
@@ -914,6 +916,7 @@ public final class AnalyseGraph {
         // unverifiable.
         long promptTokensAtStart = LlmClientDefault.totalPromptTokens();
         long completionTokensAtStart = LlmClientDefault.totalCompletionTokens();
+        String diagIdForTokens = null;
 
         // Canonicalize before the graph sees it so gateway `when` conditions
         // always match a branch (unknown/retired modes fall back to full).
@@ -921,6 +924,7 @@ public final class AnalyseGraph {
 
         // Set diagnostic context for structured logging across all DAG nodes
         DiagnosticContext.set(code, market.name());
+        diagIdForTokens = DiagnosticContext.getDiagnosisId();
         try {
             ensureEngineReady();
             FlowContext ctx = FlowContext.of();

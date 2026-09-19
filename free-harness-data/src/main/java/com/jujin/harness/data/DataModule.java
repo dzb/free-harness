@@ -137,7 +137,7 @@ public final class DataModule implements ModuleEx {
         // @beanName task descriptors without wiring a real FlowContainer into this driver.
         b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
             new com.jujin.freeway.flow.FlowDriverDefault(null,
-                Executors.newVirtualThreadPerTaskExecutor()));
+                mdcPropagating()));
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(DataCollector.class).to(DataCollector.class);
@@ -372,6 +372,13 @@ public final class DataModule implements ModuleEx {
         }).after("data.warmup");
 
         // Flush and close async JSONL cache writers on shutdown
+        b.contribute(RuntimeHook.class).add("data.feed.shutdown", new RuntimeHook() {
+            @Override public void start(Container c) {}
+            @Override public void stop(Container c) {
+                try { c.get(DataFeed.class).shutdown(); } catch (Exception ignored) { }
+            }
+        }).after("data.scheduler");
+
         b.contribute(RuntimeHook.class).add("data.cache.shutdown", new RuntimeHook() {
             @Override public void start(Container c) {}
             @Override public void stop(Container c) {
@@ -392,4 +399,34 @@ public final class DataModule implements ModuleEx {
     }
 
     private static long delayTo(LocalTime target) { return TimeUtils.minutesUntil(target); }
+
+    /**
+     * FlowDriver 执行器包装（审计 F-28）：把提交线程的 MDC 快照传播到任务线程。
+     * DAG fork 的分支任务由此继承 code/market/diagId — 全链路日志归因成立，
+     * LLM token 记账也得以按 run 归集（{@code LlmClientDefault} 依赖 diagId）。
+     */
+    private static java.util.concurrent.ExecutorService mdcPropagating() {
+        var delegate = Executors.newVirtualThreadPerTaskExecutor();
+        return new java.util.concurrent.AbstractExecutorService() {
+            @Override public void execute(Runnable command) {
+                var snap = DiagnosticContext.snapshot();
+                delegate.execute(() -> {
+                    DiagnosticContext.restore(snap);
+                    try {
+                        command.run();
+                    } finally {
+                        DiagnosticContext.clear();
+                    }
+                });
+            }
+            @Override public void shutdown() { delegate.shutdown(); }
+            @Override public java.util.List<Runnable> shutdownNow() { return delegate.shutdownNow(); }
+            @Override public boolean isShutdown() { return delegate.isShutdown(); }
+            @Override public boolean isTerminated() { return delegate.isTerminated(); }
+            @Override public boolean awaitTermination(long timeout, java.util.concurrent.TimeUnit unit)
+                    throws InterruptedException {
+                return delegate.awaitTermination(timeout, unit);
+            }
+        };
+    }
 }
