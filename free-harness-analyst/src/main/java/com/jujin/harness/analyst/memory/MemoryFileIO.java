@@ -98,6 +98,18 @@ final class MemoryFileIO {
         } catch (IOException ignored) {}
     }
 
+    /** 临时文件 + force + rename 原子替换 — 并发诊断/崩溃不再撕裂主表与副表（审计 F-14）。 */
+    static void writeAtomic(Path file, String content) throws IOException {
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(tmp, content);
+        try {
+            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
     void save(String ticker, DiagnosisMemory.PastEntry entry) {
         try {
             var m = new LinkedHashMap<String, Object>();
@@ -113,7 +125,7 @@ final class MemoryFileIO {
             if (entry.holdingDays() != null) m.put("holdingDays", entry.holdingDays());
             if (entry.reflection() != null) m.put("reflection", entry.reflection());
             if (entry.reportsJson() != null) m.put("reports", entry.reportsJson());
-            Files.writeString(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
+            writeAtomic(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
                 JsonUtils.stringify(m));
         } catch (IOException e) {
             LOG.warn("Failed to save memory for {}", ticker, e);
@@ -134,7 +146,7 @@ final class MemoryFileIO {
             for (var e : lastReflections.entrySet()) {
                 copy.put(e.getKey(), e.getValue());
             }
-            Files.writeString(lastReflectionsFile(), JsonUtils.stringify(copy));
+            writeAtomic(lastReflectionsFile(), JsonUtils.stringify(copy));
         } catch (IOException e) {
             LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
         }

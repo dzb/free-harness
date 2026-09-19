@@ -22,9 +22,10 @@ public record DiagnosisEvent(
 
     public static DiagnosisEvent done(String node, String label, int progress,
                                        String sentiment, String summary) {
-        return new DiagnosisEvent(node, "done", label, "",
-            progress, Map.of("sentiment", sentiment,
-                "summary", summary != null ? summary : ""));
+        var extra = new LinkedHashMap<String, String>();
+        extra.put("sentiment", sentiment != null ? sentiment : "");
+        extra.put("summary", summary != null ? summary : "");
+        return new DiagnosisEvent(node, "done", label, "", progress, extra);
     }
 
     public static DiagnosisEvent error(String node, String label, int progress, String err) {
@@ -67,7 +68,11 @@ public record DiagnosisEvent(
     private static String analystReportsToJson(DiagnosisResult r) {
         var list = new ArrayList<Map<String, String>>();
         for (var ar : r.analystReports()) {
-            list.add(Map.of("role", ar.role(), "summary", ar.summary(), "sentiment", ar.sentiment()));
+            var rm = new LinkedHashMap<String, String>();
+            rm.put("role", ar.role() != null ? ar.role() : "");
+            rm.put("summary", ar.summary() != null ? ar.summary() : "");
+            rm.put("sentiment", ar.sentiment() != null ? ar.sentiment() : "");
+            list.add(rm);
         }
         return JsonUtils.stringify(list);
     }

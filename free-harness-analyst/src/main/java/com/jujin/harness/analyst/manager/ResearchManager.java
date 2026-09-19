@@ -200,7 +200,8 @@ public final class ResearchManager {
           "llm_overall_sentiment":"bullish|neutral|bearish",
           "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<what they disagree on>","resolution":"<your assessment or 'unresolved'>","keyDisagreement":"<data|timeframe|valuation|sentiment>"}]
         }
-        """.formatted(label);
+        """.formatted(label)
+            + com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity();
     }
 
     /** Re-fetch data for a topic with stricter freshness via DataSession.extend(). */

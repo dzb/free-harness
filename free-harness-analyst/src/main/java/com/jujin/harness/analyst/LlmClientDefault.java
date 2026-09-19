@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadLocalRandom;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -43,6 +45,90 @@ public class LlmClientDefault implements LlmClient {
     /** Reset counters (used by tests/benchmarks). */
     public static void resetTokenCounters() { TOKENS_PROMPT.set(0); TOKENS_COMPLETION.set(0); }
     private static final double DEFAULT_TEMPERATURE = 0.3;
+
+    /**
+     * 进程级 LLM 并发闸门（审计 2026-09）— Fast/Deep/Thinking 共享同一 API key 配额。
+     * 无闸门时 DAG 的 7 分析师 fork 叠加并发诊断/批量必然 429 风暴；
+     * 上限经 LLM_MAX_CONCURRENCY 配置（sysprop/env/config.json，默认 4，首建生效）。
+     */
+    private static volatile Semaphore llmGate;
+    private static volatile int gatePermits;
+
+    static void configureGate(int permits) {
+        synchronized (LlmClientDefault.class) {
+            if (gatePermits > 0) return;
+            gatePermits = Math.max(1, Math.min(32, permits));
+            llmGate = new Semaphore(gatePermits, true);
+        }
+    }
+
+    static int gatePermits() { return gatePermits; }
+
+    private static Semaphore gate() {
+        var g = llmGate;
+        if (g != null) return g;
+        synchronized (LlmClientDefault.class) {
+            if (llmGate == null) {
+                gatePermits = 4;
+                llmGate = new Semaphore(4, true);
+            }
+            return llmGate;
+        }
+    }
+
+    /** 单次上游发送的最大尝试数（含首次）。 */
+    private static final int MAX_SEND_ATTEMPTS = 3;
+
+    /** 上游非 200 分类异常 — 429/408/5xx 可退避重试；其余 4xx 是配置/请求错误，快速失败。 */
+    static final class LlmStatusException extends IOException {
+        final int status;
+        final long retryAfterMs;   // -1 = 响应未提供
+
+        LlmStatusException(int status, long retryAfterMs, String message) {
+            super(message);
+            this.status = status;
+            this.retryAfterMs = retryAfterMs;
+        }
+    }
+
+    static boolean isRetryableStatus(int s) {
+        return s == 408 || s == 429 || s >= 500;
+    }
+
+    /** 过闸发送一次。睡眠/退避绝不在闸内。 */
+    private Message sendAttempt(String body) throws IOException, InterruptedException {
+        gate().acquire();
+        try {
+            return callRaw(body);
+        } finally {
+            gate().release();
+        }
+    }
+
+    /** 状态分类退避 + 传输错误有限重试（指数退避 1s/2s + 抖动；Retry-After 优先，封顶 60s）。 */
+    private Message callWithRetry(String body) throws IOException, InterruptedException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return sendAttempt(body);
+            } catch (LlmStatusException se) {
+                if (!isRetryableStatus(se.status) || attempt >= MAX_SEND_ATTEMPTS) throw se;
+                LOG.warn("LLM HTTP {} — backing off (attempt {}/{})", se.status, attempt, MAX_SEND_ATTEMPTS);
+                sleepBackoff(se.retryAfterMs, attempt);
+            } catch (IOException io) {
+                if (attempt >= MAX_SEND_ATTEMPTS) throw io;
+                LOG.warn("LLM transport error — retrying (attempt {}/{}): {}",
+                    attempt, MAX_SEND_ATTEMPTS, io.getMessage());
+                sleepBackoff(-1, attempt);
+            }
+        }
+    }
+
+    private static void sleepBackoff(long retryAfterMs, int attempt) throws InterruptedException {
+        long ms = retryAfterMs > 0
+            ? Math.min(retryAfterMs, 60_000L)
+            : (1000L << (attempt - 1)) + ThreadLocalRandom.current().nextLong(500);
+        Thread.sleep(ms);
+    }
 
     private final String apiKey, baseUrl, model;
     private final int maxTokens;
@@ -99,7 +185,7 @@ public class LlmClientDefault implements LlmClient {
 
         for (int round = 0; round < maxTurns; round++) {
             var body = buildBodyWithTools(messages, tools);
-            var resp = callRaw(body);
+            var resp = callWithRetry(body);
             var toolCalls = extractToolCalls(resp);
             if (toolCalls.isEmpty()) {
                 String content = resp.getString("content");
@@ -127,7 +213,7 @@ public class LlmClientDefault implements LlmClient {
         messages.add(Map.of("role", "user", "content",
             "Now respond directly to the user. If you called tools, summarize the result. Keep it brief and in Chinese."));
         var body = buildBodyFinal(messages);
-        var resp = callRaw(body);
+        var resp = callWithRetry(body);
         String content = resp.getString("content");
         if (content == null) return JsonUtils.parseObject("{}");
         JsonObject r = parseJsonSafely(content);
@@ -142,17 +228,28 @@ public class LlmClientDefault implements LlmClient {
     // ═══════════════════════════════════════════════════════════
 
     private JsonObject call(String body) throws IOException, InterruptedException {
-        var resp = callRaw(body);
+        var resp = callWithRetry(body);
         String content = resp.getString("content");
         if (content == null || content.isBlank()) {
             // 模型偶发空回包 — bounded single retry (token cost only on flake).
             // Other IOExceptions (HTTP errors, empty choices) fail fast by design.
             LOG.debug("LLM empty content, retrying once (model={})", model);
-            resp = callRaw(body);
+            resp = callWithRetry(body);
             content = resp.getString("content");
             if (content == null || content.isBlank()) throw new IOException("LLM returned empty content");
         }
-        return parseJsonSafely(content);
+        JsonObject parsed = parseJsonSafely(content);
+        // 审计修复 2026-09：不可解析输出绝不可伪装成"成功但字段缺失"的默认决策
+        // （旧行为返回空对象 → PM 静默 HOLD/50、plan/trader 拿默认值，全链路无失败标记）。
+        if (parsed.isEmpty()) {
+            throw new IOException("LLM output is not parseable JSON: " + snippet(content));
+        }
+        return parsed;
+    }
+
+    static String snippet(String s) {
+        if (s == null) return "";
+        return s.substring(0, Math.min(300, s.length()));
     }
 
     private Message callRaw(String body) throws IOException, InterruptedException {
@@ -164,8 +261,17 @@ public class LlmClientDefault implements LlmClient {
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() != 200) throw new IOException(
-            "LLM API error " + resp.statusCode() + ": " + resp.body().substring(0, Math.min(500, resp.body().length())));
+        if (resp.statusCode() != 200) {
+            long retryAfterMs = -1;
+            var header = resp.headers().firstValue("Retry-After").orElse(null);
+            if (header != null) {
+                try { retryAfterMs = Long.parseLong(header.trim()) * 1000L; }
+                catch (NumberFormatException ignored) { /* HTTP-date 形式不解析，退回指数退避 */ }
+            }
+            throw new LlmStatusException(resp.statusCode(), retryAfterMs,
+                "LLM API error " + resp.statusCode() + ": "
+                    + resp.body().substring(0, Math.min(500, resp.body().length())));
+        }
         JsonObject json = JsonUtils.parseObject(resp.body());
         JsonArray choices = json != null ? json.getArray("choices") : null;
         if (choices == null || choices.isEmpty()) throw new IOException("LLM returned empty choices");
@@ -186,10 +292,12 @@ public class LlmClientDefault implements LlmClient {
         if (msg == null) throw new IOException("LLM response missing message");
         String finish = choice.getString("finish_reason");
         if ("length".equals(finish)) {
-            // Output hit max_tokens: the JSON is cut mid-string, so parsing will fail
-            // with a misleading "unterminated string". Surface the real cause instead.
-            LOG.warn("LLM output truncated at max_tokens={} (model={}); raise LLM_FAST_MAX_TOKENS "
-                + "or shorten the expected output", maxTokens, model);
+            // Output hit max_tokens: the JSON is cut mid-string — a truncated response
+            // is NOT a valid decision. Fail loudly (audit 2026-09: silent defaults turned
+            // truncation into a fake green HOLD). Raise LLM_FAST_MAX_TOKENS or shorten
+            // the expected output if this fires in production.
+            throw new IOException("LLM output truncated at max_tokens=" + maxTokens
+                + " (model=" + model + ") — incomplete response rejected");
         }
         return new Message(msg);
     }
@@ -339,7 +447,8 @@ public class LlmClientDefault implements LlmClient {
 
     @Override
     public String toString() {
-        String masked = apiKey != null && apiKey.length() > 8 ? apiKey.substring(0, 8) + "..." : "null";
+        String masked = apiKey != null && apiKey.length() > 4
+            ? "…" + apiKey.substring(apiKey.length() - 4) : "null";
         return "LlmClientDefault{model='" + model + "', apiKey='" + masked + "'}";
     }
 
@@ -362,7 +471,8 @@ public class LlmClientDefault implements LlmClient {
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
             @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
             @Value("${LLM_FAST_TEMPERATURE:0.4}") double temperature,
-            @Value("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens
+            @Value("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens,
+            @Value("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
             super(
                 apiKey,
@@ -370,6 +480,7 @@ public class LlmClientDefault implements LlmClient {
                 !model.isBlank() ? model : "deepseek-v4-flash",
                 maxTokens > 0 ? maxTokens : 16384, false, temperature
             );
+            configureGate(maxConcurrency);
         }
     }
 
@@ -381,7 +492,8 @@ public class LlmClientDefault implements LlmClient {
             @Value("${LLM_API_KEY:}") String apiKey,
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
             @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
-            @Value("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens
+            @Value("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens,
+            @Value("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
             super(
                 apiKey,
@@ -389,6 +501,7 @@ public class LlmClientDefault implements LlmClient {
                 !model.isBlank() ? model : "deepseek-v4-pro",
                 maxTokens > 0 ? maxTokens : 16384
             );
+            configureGate(maxConcurrency);
         }
     }
 
@@ -406,7 +519,8 @@ public class LlmClientDefault implements LlmClient {
             @Value("${LLM_API_KEY:}") String apiKey,
             @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
             @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
-            @Value("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens
+            @Value("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens,
+            @Value("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
             super(
                 apiKey,
@@ -415,6 +529,7 @@ public class LlmClientDefault implements LlmClient {
                 maxTokens > 0 ? maxTokens : 32768,
                 true
             );
+            configureGate(maxConcurrency);
         }
     }
 }

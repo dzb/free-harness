@@ -222,7 +222,7 @@ public final class PipelineContract {
      * reaches the graph so gateway {@code when} conditions always match a branch.
      */
     public static String normalizeMode(String mode) {
-        return MODE_LIGHT.equals(mode) ? MODE_LIGHT : MODE_FULL;
+        return mode != null && MODE_LIGHT.equalsIgnoreCase(mode.trim()) ? MODE_LIGHT : MODE_FULL;
     }
 
     /**

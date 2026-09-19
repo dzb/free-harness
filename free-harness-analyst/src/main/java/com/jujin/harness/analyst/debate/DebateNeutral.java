@@ -126,7 +126,17 @@ public final class DebateNeutral {
                 System.currentTimeMillis() - t0
             );
         } else {
+            // 失败路径补齐全部契约键（与成功路径同形，与 DebateBullBear/DebateRisk 约定一致）—
+            // 否则一次 deepLlm 抖动把完整性百分比砸穿，把可用性故障误报成结构性缺损（审计 1.2）。
             ctx.put(KEY.NEUTRAL_NET_TILT, "neutral");
+            ctx.put(KEY.NEUTRAL_STRONGER_SIDE, "tie");
+            ctx.put(KEY.NEUTRAL_AGREEMENT, "");
+            ctx.put(KEY.NEUTRAL_DISAGREEMENT, "");
+            ctx.put(KEY.NEUTRAL_BULL_STRONGEST, "");
+            ctx.put(KEY.NEUTRAL_BEAR_STRONGEST, "");
+            ctx.put(KEY.NEUTRAL_BLIND_SPOTS, "");
+            ctx.put(KEY.NEUTRAL_ADVICE, "");
+            ctx.put(KEY.NEUTRAL_CONFIDENCE, "low");
             NodeOutput.put(
                 ctx,
                 "neutral_debate",

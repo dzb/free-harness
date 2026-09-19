@@ -281,14 +281,22 @@ public final class DebateBullBear {
             "3. Give 上行/基准/下行 三档目标价与概率 + 什么可观测信号会让你认输\n\n" +
             "No hedging (\"可能/或将/不排除\"). Use \"若 X 则 Y\" with observable X.\n\n" +
             "Output ONLY this compact JSON (no extra fields, no markdown fences):\n" +
-            "{\"role\":\"" +
-            stance +
-            "\",\"llm_debate_argument\":\"<中文论证, 引用数字, 不超过200字>\"," +
+            debateOutputSpec()
+        );
+    }
+
+    /**
+     * The JSON output contract — one source of truth for the template keys.
+     * {@code DebatePromptKeyConsistencyTest} asserts these keys are exactly the
+     * constants this class reads back (audit 1.1: prompt said "rebuttal" while
+     * code read "llm_debate_rebuttal", so the feature never fired).
+     */
+    static String debateOutputSpec() {
+        return "{\"llm_debate_argument\":\"<中文论证, 引用数字, 不超过200字>\"," +
             "\"llm_debate_conviction\":\"high|medium|low\"," +
             "\"llm_debate_confidence\":\"high|medium|low\"," +
-            "\"rebuttal\":\"<一句话反驳对方最弱论点>\"," +
-            "\"pricePath\":\"上行<价>(<概率>%) / 基准<价>(<概率>%) / 下行<价>(<概率>%)\"," +
-            "\"llm_falsifier\":\"<什么可观测事件出现则你这一方认输>\"}"
-        );
+            "\"llm_debate_rebuttal\":\"<一句话反驳对方最弱论点>\"," +
+            "\"llm_debate_price_path\":\"上行<价>(<概率>%) / 基准<价>(<概率>%) / 下行<价>(<概率>%)\"," +
+            "\"llm_falsifier\":\"<什么可观测事件出现则你这一方认输>\"}";
     }
 }

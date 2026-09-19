@@ -17,9 +17,17 @@ import java.util.Map;
  *
  * <p>IoC 绑定三种注入标识:
  * <ul>
- *   <li>{@code "fast"} — FastLlmClient (analysts, 4096 tokens)
- *   <li>{@code "deep"} — DeepLlmClient (manager/plan, 8192 tokens)
- *   <li>{@code "thinking"} — ThinkingLlmClient (PM, 8192、启用 thinking/reasoning)
+ *   <li>{@code "fast"} — FastLlmClient (7 analysts + debate/risk + trader, default 16384 output tokens)
+ *   <li>{@code "deep"} — DeepLlmClient (plan / catalyst / observer / neutral referee, default 16384)
+ *   <li>{@code "thinking"} — ThinkingLlmClient (PM final, default 32768 with reasoning enabled —
+ *       reasoning tokens count against the budget)
+ * </ul>
+ *
+ * <p>All calls share a process-wide concurrency gate ({@code LLM_MAX_CONCURRENCY},
+ * default 4) and status-aware retry: 429/408/5xx back off with exponential delay
+ * honoring Retry-After; other 4xx fail fast. Unparseable or truncated
+ * (finish_reason=length) responses raise IOException rather than degrade into
+ * silent default decisions.
  * </ul>
  *
  * @see LlmClientDefault
