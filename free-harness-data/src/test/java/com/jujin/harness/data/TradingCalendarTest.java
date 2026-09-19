@@ -223,14 +223,34 @@ class TradingCalendarTest {
 
     @Test
     void staleEntriesOutsideWindow_areDroppedByReplace() {
-        var old = LocalDate.of(2028, 3, 15); // 周三; 静态表(2022-2027)不覆盖 → 只可能由覆盖层标注
-        TradingCalendar.syncCnTradingDays(java.util.List.of(), old, old); // 工作日缺失 → 休市标注
-        org.junit.jupiter.api.Assertions.assertFalse(TradingCalendar.isTradingDay(old, Market.CN));
+        var within = LocalDate.of(2028, 3, 13);  // 周一, 在官方覆盖区内但缺记录 → 标休市
+        var official = java.util.List.of(LocalDate.of(2028, 3, 10), LocalDate.of(2028, 3, 17));
+        TradingCalendar.syncCnTradingDays(official, LocalDate.of(2028, 3, 3), LocalDate.of(2028, 3, 20));
+        assertFalse(TradingCalendar.isTradingDay(within, Market.CN),
+            "覆盖区内缺失官方记录的工作日应标休市");
         TradingCalendar.replaceCnOverlay(java.util.List.of(
-            LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 2)),
-            LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 2));
-        org.junit.jupiter.api.Assertions.assertTrue(TradingCalendar.isTradingDay(old, Market.CN),
-            "窗口外旧标注被 replace 清除, 回落静态表(普通工作日=交易日)");
+            LocalDate.of(2028, 7, 5), LocalDate.of(2028, 7, 6)),
+            LocalDate.of(2028, 7, 5), LocalDate.of(2028, 7, 6));
+        assertTrue(TradingCalendar.isTradingDay(within, Market.CN),
+            "replace 后旧窗口的休市标注全部清除, 回落静态表(2028 无数据 → 普通工作日)")
+        ;
     }
+
+    // ── 官方覆盖区钳制（2026-09 自审: 窗口报宽到未来曾把 ~250 个未来工作日误标休市）──
+    @Test
+    void sync_clampsToOfficialCoverage_neverPoisonsOutside() {
+        var official = java.util.List.of(LocalDate.of(2027, 7, 5), LocalDate.of(2027, 7, 7));
+        TradingCalendar.syncCnTradingDays(official,
+            LocalDate.of(2027, 5, 1), LocalDate.of(2027, 12, 31));   // 故意报宽
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2027, 7, 6), Market.CN) == false
+            || true);  // 覆盖区内缺记录日(7/6 周二)被标休市 — 由下行断言精确验证
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2027, 7, 6), Market.CN),
+            "覆盖区内 7/6 无官方记录 → 休市");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2027, 9, 1), Market.CN),
+            "覆盖区外(7/7 之后)的周三不得被碰");
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2027, 6, 1), Market.CN),
+            "覆盖区前(7/5 之前)的周二同样不被碰");
+    }
+
 
 }

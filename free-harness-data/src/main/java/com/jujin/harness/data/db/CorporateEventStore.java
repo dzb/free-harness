@@ -80,19 +80,19 @@ public final class CorporateEventStore {
         int n = 0;
         DbWriteGate.LOCK.lock();
         try {
-        for (var e : events) {
-            e = mergeWithExisting(code, market, e);
-            db.execute("INSERT OR REPLACE INTO " + TABLE
-                + " (market, code, ex_date, dividend_per_share, per_share_bonus,"
-                + "  allotment_ratio, allotment_price, source, created_at)"
-                + " VALUES (:m, :c, :d, :div, :bonus, :allo, :ap, :src, :ts)",
-                market.name(), code, e.exDate(),
-                e.dividendPerShare(), e.perShareBonus(),
-                e.allotmentRatio(), e.allotmentPrice(),
-                e.source(), java.sql.Timestamp.from(Instant.now()));
-            n++;
-        }
-        return n;
+            for (var e : events) {
+                e = mergeWithExisting(code, market, e);
+                db.execute("INSERT OR REPLACE INTO " + TABLE
+                    + " (market, code, ex_date, dividend_per_share, per_share_bonus,"
+                    + "  allotment_ratio, allotment_price, source, created_at)"
+                    + " VALUES (:m, :c, :d, :div, :bonus, :allo, :ap, :src, :ts)",
+                    market.name(), code, e.exDate(),
+                    e.dividendPerShare(), e.perShareBonus(),
+                    e.allotmentRatio(), e.allotmentPrice(),
+                    e.source(), java.sql.Timestamp.from(Instant.now()));
+                n++;
+            }
+            return n;
         } finally {
             DbWriteGate.LOCK.unlock();
         }

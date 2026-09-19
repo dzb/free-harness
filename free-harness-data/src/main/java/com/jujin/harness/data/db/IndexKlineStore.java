@@ -82,83 +82,83 @@ public final class IndexKlineStore {
                 + " WHERE code = :code AND trade_date BETWEEN :from AND :to"
                 + " ORDER BY trade_date";
         try {
-            var rows = db.query(sql, c, from, to).list(Row.class);
-var result = new ArrayList<KLineBar>(rows.size());
-            for (var r : rows) {
-                result.add(new Bar(
-                    r.date("trade_date"),
-                    r.decimal("open"),
-                    r.decimal("high"),
-                    r.decimal("low"),
-                    r.decimal("close"),
-                    r.longValue("volume")));
-            }
-            return result;
-        } catch (Exception e) {
-            LOG.warn("IndexKlineStore query failed for {}: {}", c, e.getMessage());
-            return List.of();
-        }
-    }
-
-    public Optional<LocalDate> latestDate(String code) {
-        String c = canonical(code);
-        try {
-            var row = db.query("SELECT MAX(trade_date) AS d FROM " + TABLE
-                + " WHERE code = :code", c).one(Row.class);
-            if (row.isEmpty()) return Optional.empty();
-            var d = row.get().date("d");
-            return d != null ? Optional.of(d) : Optional.empty();
-        } catch (Exception e) {
-            return Optional.empty();
-        }
-    }
-
-    public int recordCount(String code) {
-        String c = canonical(code);
-        try {
-            var row = db.query("SELECT COUNT(*) AS cnt FROM " + TABLE
-                + " WHERE code = :code", c).one(Row.class);
-            if (row.isEmpty()) return 0;
-            var cnt = row.get().integer("cnt");
-            return cnt != null ? cnt : 0;
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    // ── Write ─────────────────────────────────────────────
-
-    /** 增量合并：指数无复权，直接 MERGE 全字段。 */
-    public int upsert(String code, List<? extends KLineBar> bars) {
-        String c = canonical(code);
-        if (bars == null || bars.isEmpty()) return 0;
-        int n = 0;
-        DbWriteGate.LOCK.lock();
-        try {
-        for (var b : bars) {
-            if (b.date() == null || b.close() == null) continue;
-            // OHLC 完备化 + 契约校验（审计 3.3：旧实现 0 填充坏行直接入库）
-            var o = b.open() != null && b.open().signum() > 0 ? b.open() : b.close();
-            var cl = b.close();
-            var hi = b.high() != null && b.high().signum() > 0 ? b.high() : o.max(cl);
-            var lo = b.low() != null && b.low().signum() > 0 ? b.low() : o.min(cl);
-            if (cl.signum() <= 0 || hi.signum() <= 0 || lo.signum() <= 0
-                    || !KlineStore.isValidBar(new KlineStore.Bar(
-                        b.date(), o, hi, lo, cl, b.volume(),
-                        b.amount() != null ? b.amount() : BigDecimal.ZERO))) {
-                LOG.debug("IndexKlineStore skipped invalid bar {} @{}", c, b.date());
-                continue;
-            }
-            try {
-                db.execute("INSERT OR REPLACE INTO " + TABLE
-                    + " (code, trade_date, open, high, low, close, volume) VALUES (?,?,?,?,?,?,?)",
-                    c, b.date(), o, hi, lo, cl, b.volume());
-                n++;
+                var rows = db.query(sql, c, from, to).list(Row.class);
+    var result = new ArrayList<KLineBar>(rows.size());
+                for (var r : rows) {
+                    result.add(new Bar(
+                        r.date("trade_date"),
+                        r.decimal("open"),
+                        r.decimal("high"),
+                        r.decimal("low"),
+                        r.decimal("close"),
+                        r.longValue("volume")));
+                }
+                return result;
             } catch (Exception e) {
-                LOG.warn("IndexKlineStore upsert failed for {} @{}: {}", c, b.date(), e.getMessage());
+                LOG.warn("IndexKlineStore query failed for {}: {}", c, e.getMessage());
+                return List.of();
             }
         }
-        return n;
+
+        public Optional<LocalDate> latestDate(String code) {
+            String c = canonical(code);
+            try {
+                var row = db.query("SELECT MAX(trade_date) AS d FROM " + TABLE
+                    + " WHERE code = :code", c).one(Row.class);
+                if (row.isEmpty()) return Optional.empty();
+                var d = row.get().date("d");
+                return d != null ? Optional.of(d) : Optional.empty();
+            } catch (Exception e) {
+                return Optional.empty();
+            }
+        }
+
+        public int recordCount(String code) {
+            String c = canonical(code);
+            try {
+                var row = db.query("SELECT COUNT(*) AS cnt FROM " + TABLE
+                    + " WHERE code = :code", c).one(Row.class);
+                if (row.isEmpty()) return 0;
+                var cnt = row.get().integer("cnt");
+                return cnt != null ? cnt : 0;
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
+        // ── Write ─────────────────────────────────────────────
+
+        /** 增量合并：指数无复权，直接 MERGE 全字段。 */
+        public int upsert(String code, List<? extends KLineBar> bars) {
+            String c = canonical(code);
+            if (bars == null || bars.isEmpty()) return 0;
+            int n = 0;
+            DbWriteGate.LOCK.lock();
+            try {
+            for (var b : bars) {
+                if (b.date() == null || b.close() == null) continue;
+                // OHLC 完备化 + 契约校验（审计 3.3：旧实现 0 填充坏行直接入库）
+                var o = b.open() != null && b.open().signum() > 0 ? b.open() : b.close();
+                var cl = b.close();
+                var hi = b.high() != null && b.high().signum() > 0 ? b.high() : o.max(cl);
+                var lo = b.low() != null && b.low().signum() > 0 ? b.low() : o.min(cl);
+                if (cl.signum() <= 0 || hi.signum() <= 0 || lo.signum() <= 0
+                        || !KlineStore.isValidBar(new KlineStore.Bar(
+                            b.date(), o, hi, lo, cl, b.volume(),
+                            b.amount() != null ? b.amount() : BigDecimal.ZERO))) {
+                    LOG.debug("IndexKlineStore skipped invalid bar {} @{}", c, b.date());
+                    continue;
+                }
+                try {
+                    db.execute("INSERT OR REPLACE INTO " + TABLE
+                        + " (code, trade_date, open, high, low, close, volume) VALUES (?,?,?,?,?,?,?)",
+                        c, b.date(), o, hi, lo, cl, b.volume());
+                    n++;
+                } catch (Exception e) {
+                    LOG.warn("IndexKlineStore upsert failed for {} @{}: {}", c, b.date(), e.getMessage());
+                }
+            }
+            return n;
         } finally {
             DbWriteGate.LOCK.unlock();
         }

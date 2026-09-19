@@ -58,9 +58,11 @@ public final class AlertService {
 
     /** Check alerts against current quotes. Returns triggered alerts. */
     public List<Alert> check(TencentQuoteClient quoteClient) {
-        List<Alert> triggered = new ArrayList<>();
-        synchronized (lock) {
-        for (Alert a : alerts) {
+        var triggered = new ArrayList<Alert>();
+        // 快照在锁内; 行情拉取(每条最长 ~500ms)在锁外 — 小时轮询不再冻结 UI 的 add/remove。
+        var snapshot = list();
+        var updates = new ArrayList<Alert>();
+        for (Alert a : snapshot) {
             if (a.triggered()) continue;
             try {
                 var q = quoteClient.fetchOne(StockIdentity.of(a.code(), Market.detect(a.code())));
@@ -69,18 +71,21 @@ public final class AlertService {
                 boolean hit = "above".equals(a.direction())
                     ? price.compareTo(a.targetPrice()) >= 0
                     : price.compareTo(a.targetPrice()) <= 0;
-                if (hit) {
-                    var triggeredAlert = new Alert(a.code(), a.name(), a.targetPrice(),
-                        a.direction(), true);
-                    alerts.remove(a);
-                    alerts.add(triggeredAlert);
-                    triggered.add(triggeredAlert);
-                }
+                if (hit) updates.add(new Alert(a.code(), a.name(), a.targetPrice(),
+                    a.direction(), true));
             } catch (Exception e) {
                 LOG.warn("Failed to check alert for {}: {}", a.code(), e.getMessage());
             }
         }
-        if (!triggered.isEmpty()) save();
+        if (!updates.isEmpty()) {
+            synchronized (lock) {
+                for (Alert u : updates) {
+                    alerts.removeIf(x -> x.code().equals(u.code()));
+                    alerts.add(u);
+                }
+                triggered.addAll(updates);
+                save();
+            }
         }
         return triggered;
     }
