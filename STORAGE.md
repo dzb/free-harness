@@ -19,10 +19,10 @@
 ├── logs/                             # 应用日志
 │   └── agent.log / freeway.log       #   freeway 文件日志（freeway.log.file 控制，日轮转 gz）
 
-├── store/h2/                         # H2 数据库
-│   └── fundamentals.mv.db            #   H2 主库: kline_daily/weekly/monthly + fin_data
+├── store/h2/                         # （遗留）H2 时代 fundamentals 库，已被 SQLite 取代
+│   └── fundamentals.mv.db            #   （遗留，只读不再写入）
 
-├── db/backup/                        # H2 备份（每日 cleanup 任务，保留 7 份）
+├── db/backup/                        # SQLite 备份（每日 cleanup 任务，保留 7 份）
 │   └── fundamentals-<date>.mv.db
 
 ├── market/                           # 市场数据 — JSONL 缓存（News/FundFlow 按 code 平铺单文件）
@@ -58,11 +58,11 @@
 
 | 规则 | 模式 | 示例 |
 |---|---|---|
-| **行情/K线** | H2 `kline_{daily,weekly,monthly}`，主键 `(market, code, trade_date)` | — |
+| **行情/K线** | SQLite(WAL) `kline_{daily,weekly,monthly}`，主键 `(market, code, trade_date)` | — |
 | **反思记忆** | `diagnosis/memory/{TICKER}_{INVESTSTYLE}.json` | `diagnosis/memory/600519_value.json` |
 | **新闻缓存** | `market/news/{TICKER}.jsonl` | `market/news/600519.jsonl` |
 | **资金流缓存** | `market/fundflow/{TICKER}.jsonl` | `market/fundflow/600519.jsonl` |
-| **财务数据** | H2 `fin_data`，主键 `(code, report_date)` | — |
+| **财务数据** | SQLite `fin_data`，主键 `(code, report_date)` | — |
 | **分析师预期** | `market/consensus/{TICKER}.jsonl` | `market/consensus/600519.jsonl` |
 | **公告缓存** | `market/announcements/{TICKER}.jsonl` | `market/announcements/600519.jsonl` |
 | **板块时序** | `market/sectors/{source}_{type}.jsonl` | `market/sectors/eastmoney_concept.jsonl` |
@@ -93,7 +93,7 @@
 |---|---|---|
 | JSONL 缓存（news/fundflow/consensus/announcements/sector） | 文件首行 header `{"__schema":"<cacheId>.v<n>"}`（`JsonlCacheBase` 统一读写） | 版本不匹配 → 缓存作废、下次写入整体重建（可重抓，无需迁移）；无 header 存量文件 = v1 兼容读，首写自动补 header |
 | score-cache | 文件名内嵌 `{sid}_{ver}_{date}.jsonl`（`SCORE_CACHE_VERSION`） | 旧版本文件不读；legacy 白名单（value/value_v2）作为唯一迁移路径，其余按版本淘汰 |
-| H2 三表 + fin_data | DDL 幂等迁移（`ADD COLUMN IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`） | 启动时自动收敛 schema |
+| SQLite 各表 | 建表/建索引 `IF NOT EXISTS` 幂等（SQLite 无 ADD COLUMN IF NOT EXISTS；列演进暂无迁移框架，`_migrations` 表空置） | 启动时自动收敛 |
 | 其余单文件（stocks/stock_info/watchlist/runtime） | 无 — 整体重写型或运行时可重建 | 格式变更时整文件随代码重写 |
 
 **何时递增 schemaVersion()：** 行内字段改名、字段语义变更（如日期格式）、结构不兼容。
@@ -103,7 +103,7 @@
 
 | 数据类型 | 加载时机 | 缓存策略 | 查找复杂度 |
 |---|---|---|---|
-| K线 (H2) | `KlineStore` 查询 `kline_{period}` 表 | H2 常驻磁盘 | SQL 索引 `(market, code, trade_date)` |
+| K线 (SQLite) | `KlineStore` 查询 `kline_{period}` 表 | WAL 常驻磁盘 | 主键 `(market, code, trade_date)` 即索引 |
 | 记忆 `diagnosis/memory/*.json` | `DiagnosisMemory` 启动时全量加载到 `ConcurrentHashMap` | 内存常驻（总量 < 1MB） | O(1) |
 | 自选 `.json` | `WatchlistStore` 构造时加载 | 内存常驻 | O(1) |
 | 诊断历史 `diagnosis/history/` | 按股票查询时 `Files.readAllLines()` | 用后即弃（单文件通常 <100行） | O(n) 扫描单文件 |
@@ -360,7 +360,7 @@ K 线下方增加「反思历史」卡片：
 
 ## 索引策略
 
-- **K-line**：H2 `kline_{daily,weekly,monthly}` 表，主键 `(market, code, trade_date)` 即索引，`BETWEEN` 范围查询。
+- **K-line**：SQLite(WAL) `kline_{daily,weekly,monthly}` 表，主键 `(market, code, trade_date)` 即索引，`BETWEEN` 范围查询。
 - **诊断历史**：单文件，按时间自然追加。查询时线性扫描即可（年增长 ~7000 行，全量扫 <5ms）。
 - **记忆/自选/配置**：启动时全量加载到内存 Map，运行时 O(1) 访问。写操作同步落盘。
 
