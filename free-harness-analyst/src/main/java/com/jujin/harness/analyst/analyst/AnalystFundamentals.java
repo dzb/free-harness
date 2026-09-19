@@ -94,15 +94,15 @@ public final class AnalystFundamentals extends AnalystPreSearch {
 
     @Override
     protected String preSearchQuery1() {
-        if ("momentum".equals(currentInvestStyle)) return "催化剂 业绩超预期 行业变化";
-        if ("garp".equals(currentInvestStyle)) return "行业趋势 竞争格局 财报";
+        if ("momentum".equals(investStyle())) return "催化剂 业绩超预期 行业变化";
+        if ("garp".equals(investStyle())) return "行业趋势 竞争格局 财报";
         return "估值 安全边际 护城河 管理层 股东回报";  // value
     }
 
     @Override
     protected String preSearchQuery2() {
-        if ("momentum".equals(currentInvestStyle)) return "盈利预警 重组 政策变动";
-        if ("garp".equals(currentInvestStyle)) return "盈利预测 EPS增速 PEG 营收增长";
+        if ("momentum".equals(investStyle())) return "盈利预警 重组 政策变动";
+        if ("garp".equals(investStyle())) return "盈利预测 EPS增速 PEG 营收增长";
         return "内在价值 DCF 可比估值 价值回归 催化剂";  // value
     }
 
@@ -110,8 +110,8 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     protected String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
-        // 根据投资风格选择分析框架 — currentInvestStyle 由基类 analyze() 注入
-        return switch (currentInvestStyle != null ? currentInvestStyle : "value") {
+        // 根据投资风格选择分析框架 — 由基类 analyze() 注入
+        return switch (investStyle() != null ? investStyle() : "value") {
             case "momentum" -> """
             You are a %s fundamental analyst for a momentum-style portfolio.
             Fundamentals are secondary to technicals here — but you still must be specific.

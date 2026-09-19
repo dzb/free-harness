@@ -111,7 +111,13 @@ public final class Observer {
             NodeOutput.put(ctx, "observer", "[艾古观察] " + insight, "neutral");
             LOG.info("Observer done for {}: thinkingQuality={} ({} ms)", code, quality, System.currentTimeMillis() - t0);
         } else {
+            // 失败路径补齐契约键（observer 在 light/full 两模式都被契约要求，审计 1.2）
             NodeOutput.put(ctx, "observer", "[艾古观察] 分析失败", "neutral");
+            ctx.put(KEY.OBSERVER_INSIGHT, "");
+            ctx.put(KEY.OBSERVER_INVERSION, "");
+            ctx.put(KEY.OBSERVER_FLAWS, "");
+            ctx.put(KEY.OBSERVER_PRINCIPLES, "");
+            ctx.put(KEY.OBSERVER_ADVICE, "");
             ctx.put(KEY.OBSERVER_QUALITY, "unavailable");
         }
     }

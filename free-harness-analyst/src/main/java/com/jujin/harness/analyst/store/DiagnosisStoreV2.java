@@ -66,12 +66,27 @@ public final class DiagnosisStoreV2 {
     // Path helpers
     // ═══════════════════════════════════════════════════════════════
 
+    /** 文件名片段白名单：拒绝可穿越目录的 code/style 输入（审计 2026-09，B2/B3）。 */
+    private static boolean safeComponent(String s) {
+        return s != null && s.matches("[A-Za-z0-9._\\-]{1,64}");
+    }
+
     private Path historyFile(Market market, String code) {
+        if (!safeComponent(code)) {
+            LOG.warn("DiagnosisStore rejected unsafe code component: {}", code);
+            return null;
+        }
         return historyDir.resolve(market.name() + "_" + code + ".jsonl");
     }
 
     private Path indexFile(Market market, String investStyle) {
-        return indexDir.resolve(market.name() + "_" + investStyle + ".jsonl");
+        String style = canonicalStyle(investStyle);
+        return indexDir.resolve(market.name() + "_" + style + ".jsonl");
+    }
+
+    /** 风格 id 规范化 — 未知/原始值收敛到 canonical id，写读两侧一致，路径可预测。 */
+    private static String canonicalStyle(String investStyle) {
+        return com.jujin.harness.analyst.InvestStyleProfile.of(investStyle).id();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -80,12 +95,15 @@ public final class DiagnosisStoreV2 {
 
     /** Save diagnosis result with investStyle and optional fingerprint. */
     public void save(DiagnosisResult result, Market market, String investStyle, String fingerprint) {
-        String style = investStyle != null && !investStyle.isBlank() ? investStyle : "value";
+        String style = canonicalStyle(investStyle);
         String code = result.ticker();
 
-        // Skip if last history entry for this stock has the same date+style (duplicate guard)
+        // Skip if last history entry for this stock has the same date+style+fingerprint
+        // (duplicate guard). 审计修复 2026-09：旧实现只比 date+style 就跳过，盘后数据
+        // 更新触发的重跑（新指纹）结果被静默丢弃 → 当日每个请求都全价重跑且新结果永不落盘。
         Path histFile = historyFile(market, code);
-        if (lastHistoryEntryMatches(histFile, code, result.date(), style)) {
+        if (histFile == null) return;
+        if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
             return;
         }
 
@@ -101,8 +119,11 @@ public final class DiagnosisStoreV2 {
     /**
      * Check if the last entry in the history file matches the given code+date+style.
      * Prevents duplicate entries from repeated diagnoses on the same day for the same stock.
+     * When both sides carry a fingerprint, a stale-fp last entry means the data/logic
+     * changed since — the new (fresher) result must be appended, not swallowed.
      */
-    private boolean lastHistoryEntryMatches(Path file, String code, String date, String style) {
+    private boolean lastHistoryEntryMatches(Path file, String code, String date, String style,
+                                            String newFingerprint) {
         if (!Files.exists(file)) return false;
         try {
             var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
@@ -117,9 +138,9 @@ public final class DiagnosisStoreV2 {
                     || !style.equals(obj.getString("investStyle"))) {
                     return false;
                 }
-                // If the new entry carries a fingerprint, it must match too
-                // (missing fingerprint on both sides = match, indicating no DAG info to compare)
-                return true;
+                String oldFp = obj.getString("_fingerprint");
+                if (newFingerprint == null || oldFp == null) return true; // 无 DAG 信息可比 → 维持旧去重语义
+                return newFingerprint.equals(oldFp);
             }
         } catch (IOException ignored) {}
         return false;
@@ -247,7 +268,7 @@ public final class DiagnosisStoreV2 {
 
     /** Read all lines from a JSONL file (newest last). Returns empty list if missing. */
     private List<String> readLines(Path file) {
-        if (!Files.exists(file)) return List.of();
+        if (file == null || !Files.exists(file)) return List.of();
         try {
             var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
             // Validate each line is parseable JSON; log corruption once per file
@@ -292,7 +313,8 @@ public final class DiagnosisStoreV2 {
                 JsonObject obj = JsonUtils.parseObject(line);
                 if (obj == null) continue;
                 String style = obj.getString("investStyle");
-                if (investStyle == null || investStyle.equals(style)) {
+                if (investStyle == null || investStyle.equals(style)
+                    || canonicalStyle(investStyle).equals(style)) {
                     return Optional.of(parseEntry(obj));
                 }
             } catch (Exception e) {
@@ -349,7 +371,8 @@ public final class DiagnosisStoreV2 {
                 JsonObject obj = JsonUtils.parseObject(line);
                 if (obj == null) continue;
                 String style = obj.getString("investStyle");
-                if (investStyle == null || investStyle.equals(style)) {
+                if (investStyle == null || investStyle.equals(style)
+                    || canonicalStyle(investStyle).equals(style)) {
                     results.add(parseEntry(obj));
                 }
             } catch (Exception e) {

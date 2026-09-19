@@ -44,22 +44,28 @@ public final class DiagnosisFreshness {
     }
 
     /**
-     * Compute a combined change fingerprint for (code, market, investStyle).
+     * Compute a combined change fingerprint for (code, market, investStyle, mode).
      * Returns empty if logic hash cannot be computed.
+     *
+     * <p>mode 必须入指纹（审计 2026-09）：旧实现不含 mode，当日先跑 light 后跑 full
+     * 会因指纹相同而直接命中 light 结果 — 付费的 full 请求拿到浅度报告且无从分辨。
      */
     public Optional<String> fingerprint(String code, Market market, InvestStyleProfile style,
-                                         String dagJson, int debateRounds, int riskRounds) {
-        String logic = logicHash(style, dagJson, debateRounds, riskRounds);
+                                         String mode, String dagJson,
+                                         int debateRounds, int riskRounds) {
+        String logic = logicHash(style, mode, dagJson, debateRounds, riskRounds);
         if (logic == null) return Optional.empty();
         String data = dataFingerprint(code, market);
         return Optional.of(sha256(logic + "|" + data));
     }
 
     /** Hash of diagnosis logic — changes on code/config/prompt deploy. */
-    String logicHash(InvestStyleProfile style, String dagJson, int debateRounds, int riskRounds) {
+    String logicHash(InvestStyleProfile style, String mode, String dagJson,
+                     int debateRounds, int riskRounds) {
         if (dagJson == null) return null;
         String input = dagJson
             + "|" + style.id()
+            + "|" + (mode != null ? mode : "full")
             + "|" + style.coreBelief()
             + "|" + style.decisionFrame()
             + "|" + debateRounds

@@ -100,6 +100,10 @@ public final class AnalyseGraph {
      * only decides where the chain exits to the neutral referee.
      */
     @Value("${DIAGNOSIS_DEBATE_ROUNDS:2}") private int debateRoundsConfig;
+    /** 单次诊断整体预算（分钟，审计 F-27）。SSE 断连中止覆盖交互式场景；
+     *  本预算兜底所有模式：超时 → ctx.stop() + 中断引擎等待体 → run 以失败收场
+     *  （不落缓存、不写记忆），在途 LLM 调用由各自 120s HTTP 超时自然收敛。 */
+    @Value("${DIAGNOSIS_TIMEOUT_MINUTES:25}") private int diagnosisTimeoutMin;
     private static final int RISK_ROUNDS = PipelineContract.RISK_ROUNDS;
     /**
      * Per-report caps when feeding raw analyst reports to the PM, split by the
@@ -801,6 +805,54 @@ public final class AnalyseGraph {
     // Phase 2: Investment Plan
     // ═══════════════════════════════════════════════════════════════
 
+    /** 引擎求值 + 总预算：超时停整棵分支树（stop 是 run 级）并取消等待体。 */
+    private void evalWithBudget(Graph graph, FlowContext ctx) {
+        long budgetMin = diagnosisTimeoutMin > 0 ? diagnosisTimeoutMin : 25;
+        try (var oneShot = java.util.concurrent.Executors.newSingleThreadExecutor(
+                r -> Thread.ofVirtual().name("diag-eval").unstarted(r))) {
+            var future = oneShot.submit(() -> {
+                engine.eval(graph, ctx);
+                return null;
+            });
+            try {
+                future.get(budgetMin, java.util.concurrent.TimeUnit.MINUTES);
+            } catch (java.util.concurrent.TimeoutException te) {
+                ctx.stop();
+                future.cancel(true);
+                throw new IllegalStateException(
+                    "diagnosis exceeded " + budgetMin + "min budget", te);
+            } catch (InterruptedException ie) {
+                ctx.stop();
+                future.cancel(true);
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("diagnosis interrupted", ie);
+            } catch (java.util.concurrent.ExecutionException ee) {
+                Throwable c = ee.getCause();
+                if (c instanceof RuntimeException re) throw re;
+                if (c instanceof Error err) throw err;
+                throw new IllegalStateException(c);
+            }
+        }
+    }
+
+    /**
+     * 决策链致命失败检查 — 返回首个致命错误描述，无则 null。
+     * 角色分析师的 error_* 属可容忍软降级，不在此列。
+     */
+    private static String fatalError(FlowContext ctx) {
+        for (var kv : new String[][]{
+            {KEY.ERROR_COLLECT, "collect"}, {KEY.ERROR_PLAN, "plan"},
+            {KEY.ERROR_TRADER, "trader"}, {KEY.ERROR_PM, "pm"}}) {
+            Object v = ctx.getAs(kv[0]);
+            if (v != null) return kv[1] + " failed: " + v;
+        }
+        if (ctx.isStopped()) return "pipeline stopped (unknown fatal node)";
+        return null;
+    }
+
+    /** 无显式 style 参数时 runGraph 使用的默认投资风格 id（batch 路由查同日缓存需用它）。 */
+    public String defaultStyleId() { return investStyle.id(); }
+
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener) {
         return runGraph(code, market, graph, mode, listener, null);
@@ -848,7 +900,7 @@ public final class AnalyseGraph {
             });
 
             try {
-                engine.eval(graph, ctx);
+                evalWithBudget(graph, ctx);
             } catch (Exception e) {
                 long durationMs = (System.nanoTime() - t0) / 1_000_000;
                 LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
@@ -857,6 +909,21 @@ public final class AnalyseGraph {
                     eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
                 }
                 throw e;
+            }
+            // ── 致命失败护栏（审计 2026-09）──────────────────────────
+            // collect/plan/trader 失败会 ctx.stop()，但 freeway-flow 的 stop 语义是"eval
+            // 正常返回"——旧实现在此照常 buildResult：缺失键全部取默认值，一次数据源故障
+            // 伪装成合法 HOLD 被缓存 + 写决策记忆 + SSE 报绿。凡决策链节点带 error_* 或
+            // 管线被 stop，本次 run 一律按失败抛出：不发 result 事件、不落缓存、不写记忆。
+            String fatal = fatalError(ctx);
+            if (fatal != null) {
+                long durationMs = (System.nanoTime() - t0) / 1_000_000;
+                LOG.error("Diagnosis aborted for {} after {} ms: {}", code, durationMs, fatal);
+                if (eventBus != null) {
+                    eventBus.publish(new AgentEvent.DiagnosisFailed(code, fatal));
+                    eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), fatal));
+                }
+                throw new IllegalStateException("diagnosis aborted: " + fatal);
             }
             var result = buildResult(code, ctx, mode);
             if (listener != null) listener.onEvent(DiagnosisEvent.result(result));

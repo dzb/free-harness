@@ -68,7 +68,17 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         String nodeId = node.id();
         String label = resolveLabel(node);
         int progress = resolveProgress(node);
-        listener.onEvent(DiagnosisEvent.start(nodeId, label, progress));
+        emit(ctx, listener, DiagnosisEvent.start(nodeId, label, progress));
+    }
+
+    /** listener 抛断连异常时先停整条分支树（stop 是 run 级的），再向上冒泡。 */
+    private static void emit(FlowContext ctx, DiagnosisEvent.Listener listener, DiagnosisEvent e) {
+        try {
+            listener.onEvent(e);
+        } catch (com.jujin.harness.analyst.ClientGoneException gone) {
+            ctx.stop();
+            throw gone;
+        }
     }
 
     @Override
@@ -84,14 +94,14 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         // Check for error stored by the node's catch block
         String errorMsg = ctx.getAs("error_" + nodeId);
         if (errorMsg != null) {
-            listener.onEvent(DiagnosisEvent.error(nodeId, label, progress, errorMsg));
+            emit(ctx, listener, DiagnosisEvent.error(nodeId, label, progress, errorMsg));
             return;
         }
 
         // Normal completion: read output from FlowContext
         String summary = NodeOutput.output(ctx, nodeId);
         String sentiment = NodeOutput.sentiment(ctx, nodeId);
-        listener.onEvent(DiagnosisEvent.done(nodeId, label, progress,
+        emit(ctx, listener, DiagnosisEvent.done(nodeId, label, progress,
             sentiment != null ? sentiment : "neutral",
             summary != null ? summary : ""));
     }

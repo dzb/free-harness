@@ -125,9 +125,12 @@ public final class DiagnosisMemory {
         int toDrop = (int) (resolvedCount - maxEntries);
         for (int i = 0; i < toDrop && i < resolved.size(); i++) {
             var e = resolved.get(i);
-            cache.remove(MemoryFileIO.key(e.ticker(), e.investStyle()));
+            var k = MemoryFileIO.key(e.ticker(), e.investStyle());
+            cache.remove(k);
+            lastReflections.remove(k);   // 副表同步淘汰 — 旧实现单调增长（审计 F-14）
             io.deleteFile(e.ticker(), e.investStyle());
         }
+        if (toDrop > 0) io.saveLastReflections();
         LOG.info("Memory rotation: dropped {} oldest entries, {} remain", toDrop, cache.size());
     }
 

@@ -25,6 +25,13 @@ import org.slf4j.LoggerFactory;
  * {@link #buildContext}, {@link #callLlm}, {@link #prompt}, {@link #failMessage}.
  * The analyze() skeleton (timing, ctx extraction, memory, error handling,
  * NodeOutput.put) is handled here.
+ *
+ * <p><b>无实例可变状态</b>（审计修复 2026-09）：分析师 bean 是 IoC 单例，而 7 个角色
+ * 在 DAG fork 出的虚拟线程上并发运行，多个诊断（双会话、scheduler auto_diag 撞用户
+ * 请求、ReRun 撞流式）会交叉覆写旧实现的实例字段 — A 的 summary/session 可能落进
+ * B 的报告。全部 per-run 状态收进 {@link Run}，按执行线程持有：analyze() 调用栈上的
+ * 所有 hook（buildContext/callLlm/fetch/prompt）与 {@link NodeOutput#put} 读取都发生在
+ * 同一线程，Run 在 finally 中移除，因此线程间零共享。
  */
 public abstract class AnalystBase implements Analyst {
 
@@ -32,12 +39,42 @@ public abstract class AnalystBase implements Analyst {
 
     protected final LlmClient fastLlm;
     protected final DiagnosisMemory memory;
-    protected String mySummary;
-    protected String mySentiment;
-    protected int myConfidence = 50;
-    protected DataSession currentSession;
-    protected LocalDataStore currentStore;
-    protected String currentInvestStyle;
+
+    /** Per-run state for one analyze() invocation. Never shared across threads. */
+    protected static final class Run {
+        final DataSession session;
+        final LocalDataStore store;
+        final String investStyle;
+        String summary;
+        String sentiment;
+        int confidence = 50;
+
+        Run(DataSession session, LocalDataStore store, String investStyle) {
+            this.session = session;
+            this.store = store;
+            this.investStyle = investStyle;
+        }
+    }
+
+    private static final ThreadLocal<Run> CURRENT = new ThreadLocal<>();
+
+    /** 本次运行的会话数据（collect 节点注入）— analyze() 栈外为 null。 */
+    protected static DataSession dataSession() {
+        var r = CURRENT.get();
+        return r != null ? r.session : null;
+    }
+
+    /** 本次运行的数据仓储 — analyze() 栈外为 null。 */
+    protected static LocalDataStore dataStore() {
+        var r = CURRENT.get();
+        return r != null ? r.store : null;
+    }
+
+    /** 本次运行的投资风格 id — analyze() 栈外为 null。 */
+    protected static String investStyle() {
+        var r = CURRENT.get();
+        return r != null ? r.investStyle : null;
+    }
 
     protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory) {
         this.fastLlm = fastLlm;
@@ -67,10 +104,10 @@ public abstract class AnalystBase implements Analyst {
         return AnalystRegistry.weightFor(node(), styleCtx) < LIGHT_MODE_MIN_WEIGHT;
     }
 
-    @Override public String summary()  { return mySummary; }
-    @Override public String sentiment() { return mySentiment; }
-    /** Analyst's self-assessed confidence (0-100). */
-    public int confidence() { return myConfidence; }
+    @Override public String summary()    { var r = CURRENT.get(); return r != null ? r.summary : null; }
+    @Override public String sentiment()  { var r = CURRENT.get(); return r != null ? r.sentiment : null; }
+    /** Analyst's self-assessed confidence (0-100), -1 outside a run. */
+    @Override public int confidence()    { var r = CURRENT.get(); return r != null ? r.confidence : -1; }
 
     /* ── Template method ────────────────────────────────────── */
 
@@ -80,63 +117,74 @@ public abstract class AnalystBase implements Analyst {
         String code  = ctx.getAs(KEY.CODE);
         String name  = ctx.<String>getAs(KEY.NAME);
         Market market = ctx.getAs(KEY.MARKET);
-        this.currentSession = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        this.currentStore = ctx.<LocalDataStore>getAs(KEY.DATA_STORE);
-        this.currentInvestStyle = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
+        var run = new Run(
+            ctx.<DataSession>getAs(KEY.DATA_SESSION),
+            ctx.<LocalDataStore>getAs(KEY.DATA_STORE),
+            ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"));
+        CURRENT.set(run);
         LOG.info("{} analyst starting for {}", label(), code);
+        try {
+            if (!supportsMarket(market)) {
+                run.sentiment = "neutral";
+                run.summary = skipMessage(market);
+                NodeOutput.put(ctx, this);
+                ctx.put(KEY.error(node()), "跳过");
+                return;
+            }
 
-        if (!supportsMarket(market)) {
-            this.mySentiment = "neutral";
-            this.mySummary = skipMessage(market);
+            // Light mode prunes roles the active style treats as background: running all
+            // seven there made "light" cost almost as much as full while contributing
+            // little (a value run does not need hot-money seats, a momentum run does not
+            // need a valuation deep-dive). Contract keys are still written so the
+            // completeness gate stays mode-aware rather than reporting a false shortfall.
+            if (shouldSkipForLightMode(ctx)) {
+                run.sentiment = "neutral";
+                run.summary = SKIP_LIGHT_PREFIX + "该维度对当前流派的权重较低，浅度诊断中跳过";
+                NodeOutput.put(ctx, this);
+                ctx.put(KEY.error(node()), "浅度模式跳过");
+                LOG.info("{} analyst skipped in light mode for {} (style={}, weight<{})",
+                    label(), code, run.investStyle, LIGHT_MODE_MIN_WEIGHT);
+                return;
+            }
+
+            String context = buildContext(ctx, code, name, market);
+            if (memory != null) {
+                String hist = memory.getAnalystContextForPrompt(code, node());
+                if (!hist.isBlank())
+                    context = hist + "\n\n---\n\n" + context;
+            }
+
+            JsonObject r = (maxAttempts() > 1)
+                ? callLlmWithRetry(context, name, market)
+                : callLlmOnce(context, name, market);
+
+            if (r != null) {
+                run.sentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
+                run.summary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "无分析");
+                run.confidence = parseConfidence(r.get(KEY.LLM_CONFIDENCE), run.confidence);
+                // Falsification signal — what would prove this analyst wrong.
+                String falsifier = NodeOutput.nv(r, "llm_falsifier", "");
+                if (!falsifier.isBlank()) ctx.put(KEY.falsifier(node()), falsifier);
+            } else {
+                run.sentiment = "neutral";
+                run.summary  = failMessage();
+                run.confidence = 0;
+                ctx.put(KEY.error(node()), "retry exhausted");
+            }
             NodeOutput.put(ctx, this);
-            ctx.put(KEY.error(node()), "跳过");
-            return;
+            LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+        } finally {
+            CURRENT.remove();
         }
+    }
 
-        // Light mode prunes roles the active style treats as background: running all
-        // seven there made "light" cost almost as much as full while contributing
-        // little (a value run does not need hot-money seats, a momentum run does not
-        // need a valuation deep-dive). Contract keys are still written so the
-        // completeness gate stays mode-aware rather than reporting a false shortfall.
-        if (shouldSkipForLightMode(ctx)) {
-            this.mySentiment = "neutral";
-            this.mySummary = SKIP_LIGHT_PREFIX + "该维度对当前流派的权重较低，浅度诊断中跳过";
-            NodeOutput.put(ctx, this);
-            ctx.put(KEY.error(node()), "浅度模式跳过");
-            LOG.info("{} analyst skipped in light mode for {} (style={}, weight<{})",
-                label(), code, currentInvestStyle, LIGHT_MODE_MIN_WEIGHT);
-            return;
-        }
-
-        String context = buildContext(ctx, code, name, market);
-        if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, node());
-            if (!hist.isBlank())
-                context = hist + "\n\n---\n\n" + context;
-        }
-
-        JsonObject r = (maxAttempts() > 1)
-            ? callLlmWithRetry(context, name, market)
-            : callLlmOnce(context, name, market);
-
-        if (r != null) {
-            this.mySentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
-            this.mySummary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "无分析");
-            try {
-                Object c = r.get(KEY.LLM_CONFIDENCE);
-                if (c != null) this.myConfidence = Integer.parseInt(c.toString());
-            } catch (NumberFormatException ignored) {}
-            // Falsification signal — what would prove this analyst wrong.
-            String falsifier = NodeOutput.nv(r, "llm_falsifier", "");
-            if (!falsifier.isBlank()) ctx.put(KEY.falsifier(node()), falsifier);
-        } else {
-            this.mySentiment = "neutral";
-            this.mySummary  = failMessage();
-            this.myConfidence = 0;
-            ctx.put(KEY.error(node()), "retry exhausted");
-        }
-        NodeOutput.put(ctx, this);
-        LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+    /** LLM 置信度宽松解析：容忍 "75%" / "85.5"，钳制 0-100，失败沿用前值。 */
+    static int parseConfidence(Object raw, int previous) {
+        if (raw == null) return previous;
+        var m = java.util.regex.Pattern.compile("-?\\d+(\\.\\d+)?").matcher(raw.toString());
+        if (!m.find()) return previous;
+        int v = (int) Math.round(Double.parseDouble(m.group()));
+        return Math.max(0, Math.min(100, v));
     }
 
     private JsonObject callLlmOnce(String context, String name, Market market) {
@@ -184,9 +232,10 @@ public abstract class AnalystBase implements Analyst {
      * evidence rules, instead of each one duplicating (or forgetting) them.
      */
     protected final String prompt(Market m) {
-        return StyleDirectives.analystLens(currentInvestStyle)
+        return StyleDirectives.analystLens(investStyle())
             + "\n" + domainPrompt(m)
-            + "\n" + StyleDirectives.argumentDiscipline();
+            + "\n" + StyleDirectives.argumentDiscipline()
+            + "\n" + StyleDirectives.dataImmunity();
     }
 
     /** Fallback message when LLM call fails. */
@@ -219,12 +268,14 @@ public abstract class AnalystBase implements Analyst {
      * error and returns no data rather than silently analysing an empty context.
      */
     protected List<DataItem> fetch(DataSpec spec) {
-        if (currentSession == null || currentStore == null) {
+        var session = dataSession();
+        var store = dataStore();
+        if (session == null || store == null) {
             LOG.error("{}: DataSession/DataStore unavailable (collect node did not initialize them)"
                 + " — no data for topic {}", label(), spec.topic());
             return List.of();
         }
-        return currentStore.query(currentSession, spec);
+        return store.query(session, spec);
     }
 
     /**

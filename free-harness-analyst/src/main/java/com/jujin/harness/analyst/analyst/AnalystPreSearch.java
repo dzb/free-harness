@@ -27,9 +27,9 @@ public abstract class AnalystPreSearch extends AnalystBase {
     @Override
     protected JsonObject callLlm(String context, String name, Market market) throws Exception {
         // Extract code and style for cache key
-        String code = currentSession != null ? currentSession.code() : name;
-        int ttl = InvestStyleProfile.of(currentInvestStyle).searchCacheTtlMinutes();
-        String enriched = Tools.preSearch(currentStore, code, currentInvestStyle, ttl,
+        String code = dataSession() != null ? dataSession().code() : name;
+        int ttl = InvestStyleProfile.of(investStyle()).searchCacheTtlMinutes();
+        String enriched = Tools.preSearch(dataStore(), code, investStyle(), ttl,
             searchRouter, node(), name != null ? name : "",
             preSearchQuery1(), preSearchQuery2(), market)
             + "\n\n" + context;
