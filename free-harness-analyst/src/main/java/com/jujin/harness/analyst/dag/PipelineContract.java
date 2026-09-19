@@ -25,14 +25,17 @@ public final class PipelineContract {
     /**
      * Maximum bull/bear debate rounds defined in the graph (bull_0..bull_N-1).
      * The effective count per run is configurable ({@code DIAGNOSIS_DEBATE_ROUNDS},
-     * default {@link #DEFAULT_DEBATE_ROUNDS}); the DAG gates each round on
-     * {@code debate_rounds} link conditions, so every round up to this maximum must
-     * exist in the graph for any configured count to be routable.
+     * 0..4, default {@link #DEFAULT_DEBATE_ROUNDS} = 0/off); the DAG gates each
+     * round on {@code debate_rounds} link conditions, so every round up to this
+     * maximum must exist in the graph for any configured count to be routable.
+     * At 0 the neutral referee is skipped too (no debate to adjudicate);
+     * the observer runs in every mode and round count.
      */
     public static final int DEBATE_ROUNDS_MAX = 4;
 
-    /** Debate rounds used when unconfigured. */
-    public static final int DEFAULT_DEBATE_ROUNDS = 2;
+    /** Debate rounds used when unconfigured — 0 = bull/bear debate off by default
+     *  (referee rides along: no debate, nothing to referee). Config can raise to 1..4. */
+    public static final int DEFAULT_DEBATE_ROUNDS = 0;
 
     /** FlowContext key carrying the effective debate round count for a run. */
     public static final String DEBATE_ROUNDS_KEY = "debate_rounds";
@@ -173,7 +176,8 @@ public final class PipelineContract {
                     keys.add(KEY.sentiment(node));
                 }
             }
-            // ── Neutral referee + Aigu observer ──
+            // ── Neutral referee — only with debate; 0 rounds leaves it nothing to judge ──
+            if (rounds >= 1) {
             keys.add(KEY.NEUTRAL_NET_TILT);
             keys.add(KEY.NEUTRAL_STRONGER_SIDE);
             keys.add(KEY.NEUTRAL_AGREEMENT);
@@ -185,6 +189,7 @@ public final class PipelineContract {
             keys.add(KEY.NEUTRAL_CONFIDENCE);
             keys.add(KEY.summary("neutral_debate"));
             keys.add(KEY.sentiment("neutral_debate"));
+            }
             // ── Catalyst hunter ──
             keys.add(KEY.CATALYST_EVENTS);
             keys.add(KEY.CATALYST_NEAR_TERM_WATCH);
@@ -247,7 +252,7 @@ public final class PipelineContract {
      * user-supplied, so an out-of-range value must degrade to a supported count.
      */
     public static int clampDebateRounds(int rounds) {
-        if (rounds < 1) return 1;
+        if (rounds < 0) return 0;
         return Math.min(rounds, DEBATE_ROUNDS_MAX);
     }
 

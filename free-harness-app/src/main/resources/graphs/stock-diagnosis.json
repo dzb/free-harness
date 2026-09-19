@@ -450,8 +450,14 @@
     {
       "from": "mode_gate_1",
       "to": "bull_0",
-      "title": "full",
-      "when": "mode=='full'"
+      "title": "full·辩论开启",
+      "when": "debate_rounds>=1"
+    },
+    {
+      "from": "mode_gate_1",
+      "to": "observer",
+      "title": "辩论关闭(0轮)",
+      "when": "debate_rounds<1"
     },
     {
       "from": "bull_0",

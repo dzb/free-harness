@@ -152,10 +152,10 @@ Removed: `XueqiuSentimentAdapter` (API permanently closed), `FuyaoDataAdapter`/`
 
 ### Diagnosis Engine
 
-DAG defined in `graphs/stock-diagnosis.json` (35 graph nodes; executed: light 23, full 31 at default 2 debate rounds), loaded via `GraphSpec.fromText()`. Two modes (`mode` is `light` or `full`; anything else runs full):
+DAG defined in `graphs/stock-diagnosis.json` (35 graph nodes; executed: light 23, full 26 at default debate rounds 0 / 31 at 2), loaded via `GraphSpec.fromText()`. Two modes (`mode` is `light` or `full`; anything else runs full):
 - **light** (23 nodes): collect → 7 analysts (low-weight roles pruned per style) → qualityGate → manager → assumptions → observer → plan → trader → completenessGate → PM
-- **full** (31 nodes): adds bull/bear debate rounds (configurable via `DIAGNOSIS_DEBATE_ROUNDS`, 1-4, default 2; the graph defines all 4 rounds and gates each on `debate_rounds`) + neutralDebate + catalyst + 2 risk-debate rounds (one call per round, all three stances)
-- **observer** runs in BOTH modes (after neutralDebate in full, after assumptions in light)
+- **full** (26 nodes at default): adds catalyst + 2 risk-debate rounds (one call per round, all three stances). Bull/bear debate rounds are configurable (`DIAGNOSIS_DEBATE_ROUNDS`, 0-4, **default 0 = debate and neutral referee fully skipped** — no debate, nothing to referee); each round is gated on `debate_rounds` in the graph, rounds>=1 route through the referee
+- **observer** runs in EVERY mode/round config (after neutralDebate when debate on, after assumptions in light / debate-off full)
 
 **7 analysts:** Market(技术), Fundamentals(基本面), Sentiment(情绪), News(新闻), Policy(政策, CN), Lockup(解禁, CN), HotMoney(游资, CN), plus CatalystHunter/AssumptionExtractor helpers.
 
