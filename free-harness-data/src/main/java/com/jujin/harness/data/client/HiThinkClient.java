@@ -140,9 +140,11 @@ public final class HiThinkClient {
     }
 
     private static String thsCode(String code) {
-        // 6 位纯代码 → thscode；已带后缀原样返回
+        // 6 位纯代码 → thscode（前缀判定收敛到 TickerNormalizer，含 920/43 北交所段）；
+        // 已带后缀原样返回
         if (code != null && code.length() == 6 && code.chars().allMatch(Character::isDigit)) {
-            return code + (code.startsWith("6") ? ".SH" : (code.startsWith("4") || code.startsWith("8") ? ".BJ" : ".SZ"));
+            return code + "." + com.jujin.harness.data.TickerNormalizer
+                .marketPrefix(code).toUpperCase(java.util.Locale.ROOT);
         }
         return code;
     }

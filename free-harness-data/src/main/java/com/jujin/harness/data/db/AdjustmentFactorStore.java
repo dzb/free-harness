@@ -147,7 +147,7 @@ public final class AdjustmentFactorStore {
      * 从除权除息事件 + 原始日线生成每日因子（开放事件机制的因子推导路径）。
      *
      * <p>除权参考价法：事件在除权日当天生效（与腾讯/同花顺标准一致），
-     * factor(t) = ∏_{ex_date ≥ t} adj_i，其中
+     * factor(t) = ∏_{ex_date > t} adj_i（除权日当天不含当天事件），其中
      * adj_i = (P_prev − div + 配股比例×配股价) / ((1 + 送转 + 配股比例) × P_prev)，
      * P_prev = 除权日前一交易日 raw 收盘（数据缺失的事件跳过并告警）。
      *
@@ -155,7 +155,9 @@ public final class AdjustmentFactorStore {
      * 独立推导路径 — 事件完整时两者应一致（可用作交叉校验）。
      *
      * @param rawBars 原始日线（升序）
-     * @param events  事件流（升序，开放来源）；null/空返回空
+     * @param events  事件流（开放来源）；null/空返回空。顺序不敏感 —
+     *                上游如 HiThink corporate-actions 按 ex_date 降序返回，
+     *                系数表用 TreeMap 强制升序，保证后缀累积正确
      * @return 每日因子（升序，与 rawBars 对齐）
      */
     public static List<Factor> generateFactorsFromEvents(List<? extends KLineBar> rawBars,
@@ -164,7 +166,7 @@ public final class AdjustmentFactorStore {
             return List.of();
         }
         // 1) 每个事件系数 adj_i（需要除权日前一交易日 raw 收盘）
-        var adjByExDate = new java.util.LinkedHashMap<LocalDate, BigDecimal>();
+        var adjByExDate = new java.util.TreeMap<LocalDate, BigDecimal>();
         for (var e : events) {
             BigDecimal prevClose = prevCloseBefore(rawBars, e.exDate());
             if (prevClose == null || prevClose.signum() <= 0) {
@@ -249,9 +251,15 @@ public final class AdjustmentFactorStore {
      * <p>纯函数：raw × factor，日期按因子表对齐；无因子日期的 bar 原样返回
      * （降级），调用方注意混口径告警。
      *
+     * <p><b>QFQ</b>（前复权，锚=最新）：v(t) = raw(t) × factor(t)，factor 本身即
+     * qfq/raw 比值，直接相乘。
+     * <b>HFQ</b>（后复权，锚=最早因子日 t0）：v(t) = raw(t) × factor(t) ÷ factor(t0)。
+     * 旧实现把 QFQ 数值原样打 HFQ 标签返回 — 绝对价与真后复权差一个常数标量，
+     * 全历史分析（STORAGE.md 声明的 HFQ 用途）拿到的价格是错的（审计 1.3）。
+     *
      * @param rawBars 原始日线（升序）
-     * @param factors 每日因子（升序）
-     * @param adjust  目标口径（QFQ/HFQ 标记用）
+     * @param factors 每日因子
+     * @param adjust  目标口径（QFQ/HFQ）
      * @return 复权后的新 bar 列表（原列表不变）
      */
     public static List<KLineBar> applyFactors(List<? extends KLineBar> rawBars,
@@ -260,12 +268,26 @@ public final class AdjustmentFactorStore {
         if (factors == null || factors.isEmpty()) return List.copyOf(rawBars);
         var factorByDate = new java.util.HashMap<LocalDate, BigDecimal>(factors.size());
         for (var f : factors) factorByDate.put(f.tradeDate(), f.factor());
+        final boolean hfq = KlineStore.ADJUST_HFQ.equals(adjust);
+        final BigDecimal baseline;
+        if (hfq) {
+            baseline = factors.stream()
+                .min(java.util.Comparator.comparing(Factor::tradeDate))
+                .map(Factor::factor)
+                .filter(v -> v != null && v.signum() > 0)
+                .orElse(BigDecimal.ONE);
+        } else {
+            baseline = BigDecimal.ONE;
+        }
         var out = new ArrayList<KLineBar>(rawBars.size());
         for (var b : rawBars) {
             BigDecimal f = factorByDate.get(b.date());
             if (f == null) {
                 out.add(b); // 无因子降级原样
                 continue;
+            }
+            if (hfq) {
+                f = f.divide(baseline, 12, RoundingMode.HALF_UP);
             }
             out.add(new KlineStore.Bar(b.date(),
                 scale(b.open().multiply(f)), scale(b.high().multiply(f)),

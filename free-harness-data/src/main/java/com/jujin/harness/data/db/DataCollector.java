@@ -447,17 +447,25 @@ public final class DataCollector {
             } catch (Exception e) {
                 LOG.warn("Factor generation failed for {}: {}", code, e.getMessage());
             }
-            // 2. 删存量三周期（防混口径）
+            // 2. 删存量三周期 + 写 raw — 单事务（审计 F-23：旧实现两个独立提交，
+            //    中途崩溃丢整股历史；WAL 读者可见"已删未插"空窗）
             LOG.info("KlineStore switching {} from QFQ to raw (V2) — 删除存量三周期", code);
-            for (var p : KlineStore.Period.values()) {
-                repo.deleteCode(code, Market.CN, p);
-            }
+            var nRef = new java.util.concurrent.atomic.AtomicInteger();
+            var bars = rawBars;
+            repo.transactional(() -> {
+                for (var p : KlineStore.Period.values()) {
+                    repo.deleteCode(code, Market.CN, p);
+                }
+                nRef.set(repo.upsert(bars, code, Market.CN, KlineStore.Period.DAILY,
+                    KlineStore.ADJUST_NONE));
+            });
+            // 存量周/月被删 — 提交后全量重派生（派生数据，失败可由后续采集自愈）
+            int sw = nRef.get();
+            PeriodKlineDeriver.derive(repo, code, KLINE_HISTORY_SINCE, LocalDate.now());
+            return sw;
         }
         int n = repo.upsert(rawBars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
-        if (hasQfq) {
-            // 存量周/月被删 — 全量重派生
-            PeriodKlineDeriver.derive(repo, code, KLINE_HISTORY_SINCE, LocalDate.now());
-        } else if (factorSyncService != null && !forcePassSuppressesFactorSync) {
+        if (factorSyncService != null && !forcePassSuppressesFactorSync) {
             // 新股票 — 异步拉 qfq+raw 生成因子（不阻塞采集）。
             // force 全市场补齐时抑制 spawn：缺失因子的代码读取侧本就 raw 兜底
             // （factor=1 直读），先让 K 线写库独占限流/写锁，因子缺口由后续
@@ -470,9 +478,20 @@ public final class DataCollector {
 
     /**
      * Collect K-line for a single stock. Returns bars upserted.
+     *
+     * <p>抢占全局采集闸（审计 F-26）：单码路径同样走 collectIncremental →
+     * deleteInvalidBars / switchToRaw 删改序列，与批量采集并发跑同一 code 会产生
+     * 混口径/漏删窗口 — 批量在跑时单码请求快速失败，由调用方回报"忙"。
      */
     public int collectOne(String code) throws IOException {
-        return collectIncremental(code);
+        if (!collecting.compareAndSet(false, true)) {
+            throw new IOException("采集已在运行中，单代码采集请稍后重试");
+        }
+        try {
+            return collectIncremental(code);
+        } finally {
+            collecting.set(false);
+        }
     }
 
     public void watch(String code) {

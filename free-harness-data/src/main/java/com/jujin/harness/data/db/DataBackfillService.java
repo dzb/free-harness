@@ -461,7 +461,10 @@ public final class DataBackfillService {
                     amount, KlineStore.ADJUST_NONE));
             }
             if (merged.isEmpty()) return false;
-            klineStore.replace(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+            if (klineStore.replace(merged, code, Market.CN, KlineStore.Period.DAILY,
+                    KlineStore.ADJUST_NONE) == 0) {
+                throw new IllegalStateException("hithink wrote 0 rows for " + code);
+            }
             LOG.info("hithink deepened {}: {} raw bars", code, merged.size());
             if (factorSyncService != null) {
                 List<KLineBar> rawForFactors = merged;
@@ -536,15 +539,21 @@ public final class DataBackfillService {
                         old, b.adjust())
                     : b);
             }
-            // 整股口径切换：存量 QFQ 三周期删除 → raw 写入
-            if (klineStore.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)) {
-                for (var p : KlineStore.Period.values()) {
-                    klineStore.deleteCode(code, Market.CN, p);
+            // 整股口径切换 + 整段重写 — 单事务（审计 F-23）；写 0 行视为失败，
+            // 不得进 doneCodes（审计 6.1"假 done"：旧实现吞返回值，断点续跑永久跳过丢码）。
+            var expected = merged.size();
+            klineStore.transactional(() -> {
+                if (klineStore.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)) {
+                    for (var p : KlineStore.Period.values()) {
+                        klineStore.deleteCode(code, Market.CN, p);
+                    }
                 }
-            }
-            // 整段替换(delete+批量INSERT)而非 MERGE — 1GB+ 库上 MERGE 逐行
-            // 存在性检查经 secondary index 随机回读，单码上千行病态地慢(分钟级)
-            klineStore.replace(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+                int written = klineStore.replace(merged, code, Market.CN,
+                    KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+                if (written == 0) {
+                    throw new IllegalStateException("0 rows written for " + code);
+                }
+            });
             if (factorSyncService != null) {
                 List<KLineBar> rawForFactors = merged;
                 Thread.ofVirtual().name("factor-sync-" + code).start(

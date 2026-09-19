@@ -81,8 +81,9 @@ public final class StockInfoIndex {
     // 公开 API
     // ═══════════════════════════════════════════════════════════════
 
-    /** 确保索引已加载（幂等）。 */
-    public void ensureLoaded() {
+    /** 确保索引已加载（幂等）。整体同步 — 旧实现 check-then-act 无锁，
+     *  warmup 线程与首个 /api/search 并发时双双拉全量、索引条目翻倍（审计 F-17）。 */
+    public synchronized void ensureLoaded() {
         if (!entries.isEmpty()) return;
         if (fetchAttempted) return; // API already failed this session, don't retry
         if (Files.exists(cacheFile)) {

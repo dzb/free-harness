@@ -184,4 +184,29 @@ class AdjustmentFactorStoreTest {
         factorStore.upsertFactors(code, CN, factors);
         assertEquals(10, factorStore.count(code, CN));
     }
+
+    @Test
+    void applyFactors_hfqAnchorsAtEarliestFactor() {
+        // 审计 1.3：HFQ 旧实现返回 QFQ 值打 HFQ 标签（差一个常数标量）。
+        // 真后复权 = raw × factor(t) / factor(t0)，锚定最早因子日 — 锚点日 HFQ == raw。
+        var d1 = LocalDate.of(2026, 1, 2);
+        var d2 = LocalDate.of(2026, 1, 5);
+        var bars = List.of(
+            new KlineStore.Bar(d1, new BigDecimal("10"), new BigDecimal("10"),
+                new BigDecimal("10"), new BigDecimal("10"), 100L, BigDecimal.ZERO),
+            new KlineStore.Bar(d2, new BigDecimal("20"), new BigDecimal("20"),
+                new BigDecimal("20"), new BigDecimal("20"), 100L, BigDecimal.ZERO));
+        var factors = List.of(
+            new AdjustmentFactorStore.Factor(d1, new BigDecimal("0.5")),
+            new AdjustmentFactorStore.Factor(d2, BigDecimal.ONE));
+
+        var qfq = AdjustmentFactorStore.applyFactors(bars, factors, KlineStore.ADJUST_QFQ);
+        assertEquals(0, new BigDecimal("5").compareTo(qfq.get(0).close()), "QFQ: 10×0.5");
+        assertEquals(0, new BigDecimal("20").compareTo(qfq.get(1).close()), "QFQ: 20×1");
+
+        var hfq = AdjustmentFactorStore.applyFactors(bars, factors, KlineStore.ADJUST_HFQ);
+        assertEquals(0, new BigDecimal("10").compareTo(hfq.get(0).close()), "HFQ 锚点日 = raw");
+        assertEquals(0, new BigDecimal("40").compareTo(hfq.get(1).close()), "HFQ: 20×1/0.5");
+        assertEquals(KlineStore.ADJUST_HFQ, hfq.get(1).adjust());
+    }
 }

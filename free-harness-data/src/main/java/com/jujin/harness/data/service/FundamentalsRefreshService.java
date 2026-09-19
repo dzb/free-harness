@@ -49,12 +49,14 @@ public final class FundamentalsRefreshService {
      * 调用方无需等待结果——缓存会在下次查询时自然生效。
      */
     public void ensureFresh(String code) {
-        // 节流检查
+        // 节流检查 — compute 原子认领冷却窗（审计 F-30：旧 check-then-act 同码并发双刷，
+        // 双份消耗东财限流配额）
         if (batchCount.get() >= MAX_PER_BATCH) return;
-        var last = lastRefresh.get(code);
-        if (last != null && java.time.Duration.between(last, Instant.now()).getSeconds() < COOLDOWN_SECONDS) {
-            return;
-        }
+        var now = Instant.now();
+        var claimed = lastRefresh.compute(code, (k, last) ->
+            last != null && java.time.Duration.between(last, now).getSeconds() < COOLDOWN_SECONDS
+                ? last : now);
+        if (claimed != now) return; // 冷却未到期（或并发的另一路已认领）
 
         // 检查是否需要刷新
         int recordCount = finDataStore.count(code);
@@ -69,8 +71,6 @@ public final class FundamentalsRefreshService {
             batchCount.decrementAndGet();
             return;
         }
-        lastRefresh.put(code, Instant.now());
-
         Thread.ofVirtual().name("fund-refresh-" + code).start(() -> {
             try {
                 if (needsPublishDates) {

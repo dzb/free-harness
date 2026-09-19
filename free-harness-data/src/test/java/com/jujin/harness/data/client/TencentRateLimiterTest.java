@@ -45,4 +45,52 @@ class TencentRateLimiterTest {
             }
         }
     }
+
+    /** 审计回归：冷却睡眠不得占住锁 — isBlocked()/configure() 必须即时应答（备用源回退依赖它）。 */
+    @Test
+    void statusQueriesStayResponsiveDuringCooldownSleep() throws Exception {
+        var r = TencentRateLimiter.INSTANCE;
+        int level0 = r.blockLevel();
+        r.noteBlock();
+        try {
+            var sleeping = Thread.ofVirtual().start(() -> {
+                try { r.acquire(); } catch (InterruptedException ignored) { }
+            });
+            Thread.sleep(200); // 让 acquire 进入冷却等待
+            long t0 = System.nanoTime();
+            assertTrue(r.isBlocked());
+            long isBlockedMs = (System.nanoTime() - t0) / 1_000_000;
+            assertTrue(isBlockedMs < 50, "isBlocked() 不得被 acquire 的冷却睡眠锁死: " + isBlockedMs + "ms");
+
+            t0 = System.nanoTime();
+            r.configure(500, 100);
+            long configureMs = (System.nanoTime() - t0) / 1_000_000;
+            assertTrue(configureMs < 50, "configure() 不得被冷却睡眠锁死: " + configureMs + "ms");
+            sleeping.interrupt();
+        } finally {
+            while (r.blockLevel() > level0) {
+                for (int i = 0; i < TencentRateLimiter.RECOVERY_SUCCESSES; i++) r.noteSuccess();
+            }
+        }
+    }
+
+    /** 审计回归：垃圾 code 的上游 4xx 不得升级全局熔断（数据可用性 DoS 面）；风控码才计。 */
+    @Test
+    void noteStatusOnlyPenalizesRiskControlCodes() {
+        var r = TencentRateLimiter.INSTANCE;
+        int level0 = r.blockLevel();
+        try {
+            r.noteStatus(400);
+            r.noteStatus(404);
+            assertEquals(level0, r.blockLevel(), "参数类 4xx 不惩罚全局限流器");
+            r.noteStatus(429);
+            assertEquals(level0 + 1, r.blockLevel(), "429 限流应升级");
+            r.noteStatus(501);
+            assertEquals(level0 + 2, r.blockLevel(), "501 风控应升级");
+        } finally {
+            while (r.blockLevel() > level0) {
+                for (int i = 0; i < TencentRateLimiter.RECOVERY_SUCCESSES; i++) r.noteSuccess();
+            }
+        }
+    }
 }

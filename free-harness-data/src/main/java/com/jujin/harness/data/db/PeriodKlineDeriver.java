@@ -32,8 +32,12 @@ public final class PeriodKlineDeriver {
     }
 
     /**
-     * 从日线派生并写入周线/月线（幂等 MERGE）。支持 CN/US/HK —
+     * 从日线派生并写入周线/月线（范围删旧 + 重写，幂等）。支持 CN/US/HK —
      * 周/月线一律由日线推算（单一真源 = 日线），无市场差异。
+     *
+     * <p>窗口起点回补到所在周 Monday / 所在月 1 号，保证边界周期完整
+     * （否则中段切入会把完整周期覆盖成残 bar）；写入前删除窗口内旧派生 bar
+     * （否则跨周未收盘 bar 以逐日漂移的键残留为幻影行）。
      *
      * <p>口径跟随该股日线实际口径（最新一根的 adjust，NONE/QFQ 一致标记），
      * 避免"任一 QFQ 行即整体标 QFQ"误标。
@@ -43,7 +47,10 @@ public final class PeriodKlineDeriver {
     public static int derive(KlineStore store, String code, Market market, LocalDate from, LocalDate to) {
         int written = 0;
         try {
-            var daily = store.query(code, market, KlineStore.Period.DAILY, from, to);
+            var weeklyFrom = from.minusDays(from.getDayOfWeek().getValue() - 1L);
+            var monthlyFrom = from.withDayOfMonth(1);
+            var dailyFrom = weeklyFrom.isBefore(monthlyFrom) ? weeklyFrom : monthlyFrom;
+            var daily = store.query(code, market, KlineStore.Period.DAILY, dailyFrom, to);
             if (daily == null || daily.size() < 20) return 0;
             // 口径跟随该股日线实际口径（最新一根的 adjust），避免"任一 QFQ 行即整体标 QFQ"误标
             String adjust = daily.get(daily.size() - 1).adjust();
@@ -51,19 +58,28 @@ public final class PeriodKlineDeriver {
                 adjust = store.hasAdjust(code, market, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)
                     ? KlineStore.ADJUST_QFQ : KlineStore.ADJUST_NONE;
             }
-            var w = TechnicalSummary.computeWeekly(daily);
+            // 各周期只聚合自己归位窗口内的日线 — 周一回补不得把上月尾部日子混进月桶（反之亦然）
+            var w = TechnicalSummary.computeWeekly(sliceFrom(daily, weeklyFrom));
             if (w != null && !w.bars().isEmpty()) {
-                store.upsert(w.bars(), code, market, KlineStore.Period.WEEKLY, adjust);
+                store.replaceRange(w.bars(), code, market, KlineStore.Period.WEEKLY, adjust, weeklyFrom, to);
                 written++;
             }
-            var m = TechnicalSummary.computeMonthly(daily);
+            var m = TechnicalSummary.computeMonthly(sliceFrom(daily, monthlyFrom));
             if (m != null && !m.bars().isEmpty()) {
-                store.upsert(m.bars(), code, market, KlineStore.Period.MONTHLY, adjust);
+                store.replaceRange(m.bars(), code, market, KlineStore.Period.MONTHLY, adjust, monthlyFrom, to);
                 written++;
             }
         } catch (Exception ignored) {
             // best-effort — 周/月线是派生数据，失败不影响日线采集
         }
         return written;
+    }
+
+    /** 日期升序列表中截取 date 及其后的子列表。 */
+    private static java.util.List<com.jujin.harness.data.KLineBar> sliceFrom(
+        java.util.List<com.jujin.harness.data.KLineBar> bars, LocalDate date) {
+        int i = 0;
+        while (i < bars.size() && bars.get(i).date().isBefore(date)) i++;
+        return bars.subList(i, bars.size());
     }
 }

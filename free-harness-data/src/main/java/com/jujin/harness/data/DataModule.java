@@ -108,6 +108,7 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.data.db.AdjustmentFactorSyncService.class).to(com.jujin.harness.data.db.AdjustmentFactorSyncService.class);
         b.bind(com.jujin.harness.data.db.CorporateEventStore.class).to(com.jujin.harness.data.db.CorporateEventStore.class);
         b.bind(com.jujin.harness.data.db.CorporateEventSyncService.class).to(com.jujin.harness.data.db.CorporateEventSyncService.class);
+        b.bind(com.jujin.harness.data.db.PeriodsRebuildService.class).to(com.jujin.harness.data.db.PeriodsRebuildService.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
         b.bind(WatchlistStore.class).to(WatchlistStore.class);
@@ -236,6 +237,10 @@ public final class DataModule implements ModuleEx {
         r.add(Route.get("/api/data/backfill/progress", DataHandlers.BackfillStatus.class));
         r.add(Route.delete("/api/data/backfill", DataHandlers.BackfillStop.class));
 
+        // 周/月线存量重建（派生逻辑修复后的一次性全量自愈入口）
+        r.add(Route.post("/api/data/periods/rebuild", DataHandlers.PeriodsRebuild.class));
+        r.add(Route.get("/api/data/periods/rebuild", DataHandlers.PeriodsRebuild.class));
+
         // Data Readiness
         r.add(Route.get("/api/data/readiness", DataHandlers.ReadinessStatus.class));
         r.add(Route.get("/api/data/coverage", DataHandlers.Coverage.class));
@@ -296,45 +301,68 @@ public final class DataModule implements ModuleEx {
             }
         }).after("app.events");
 
-        // Scheduled collect + alerts
+        // Scheduled collect + alerts — 审计 2026-09：旧实现把"收盘采集"挂 60min fixed-rate，
+        // 实际全天候每小时跑一遍全市场采集+板块+指数（与 SchedulerModule 15:30 任务重复），
+        // 且 fixed-rate 相位随长任务永久漂移、Error 会静默杀死后续全部周期。
+        // 现拆两种节律：采集 = 每日 15:30 自排程（fixed-delay 重对齐墙钟）；告警 = 每小时。
         b.contribute(RuntimeHook.class).add("data.scheduler", new RuntimeHook() {
             private java.util.concurrent.ScheduledExecutorService exec;
 
             @Override public void start(Container c) {
-                exec = Executors.newSingleThreadScheduledExecutor();
-                exec.scheduleAtFixedRate(() -> {
-                    try {
-                        int n = c.get(DataCollector.class).collectAllMarkets();
-                        LOG.info("Auto-collected {} K-line bars", n);
-                        // Collect sector performance snapshots (daily)
+                exec = Executors.newSingleThreadScheduledExecutor(r -> {
+                    var t = new Thread(r, "data-scheduler");
+                    t.setDaemon(true);
+                    return t;
+                });
+
+                Runnable dailyCollect = new Runnable() {
+                    @Override public void run() {
                         try {
-                            int s = c.get(SectorCollector.class).collectAll();
-                            LOG.info("Auto-collected {} sector entries", s);
-                        } catch (Exception e) {
-                            LOG.warn("Sector collection failed: {}", e.getMessage());
+                            int n = c.get(DataCollector.class).collectAllMarkets();
+                            LOG.info("Auto-collected {} K-line bars", n);
+                            try {
+                                int s = c.get(SectorCollector.class).collectAll();
+                                LOG.info("Auto-collected {} sector entries", s);
+                            } catch (Exception e) {
+                                LOG.warn("Sector collection failed: {}", e.getMessage());
+                            }
+                            try {
+                                int ix = c.get(IndexKLineCollector.class).collectAll();
+                                if (ix > 0) LOG.info("Auto-collected {} index bars", ix);
+                            } catch (Exception e) {
+                                LOG.warn("Index collection failed: {}", e.getMessage());
+                            }
+                        } catch (Throwable t) {
+                            LOG.warn("Scheduled collect failed: {}", DataUtils.errorMessage(t));
+                        } finally {
+                            exec.schedule(this, delayTo(COLLECT_TIME), TimeUnit.MINUTES);
                         }
-                        // Maintain benchmark index K-lines (incremental, daily)
-                        try {
-                            int ix = c.get(IndexKLineCollector.class).collectAll();
-                            if (ix > 0) LOG.info("Auto-collected {} index bars", ix);
-                        } catch (Exception e) {
-                            LOG.warn("Index collection failed: {}", e.getMessage());
-                        }
-                        var triggered = c.get(AlertService.class)
-                            .check(c.get(TencentQuoteClient.class));
-                        for (var a : triggered) {
-                            String msg = "预警: " + a.name() + "(" + a.code() + ")"
-                                + a.direction() + " " + a.targetPrice();
-                            c.get(EventBus.class).publish(
-                                new AgentEvent.PriceAlert(a.code(), a.name(),
-                                    a.direction(), a.targetPrice(), msg));
-                            c.get(WebhookClient.class).send("价格预警: " + a.name()
-                                + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
-                        }
-                    } catch (Exception e) {
-                        LOG.warn("Scheduled task failed: {}", e.getMessage());
                     }
-                }, TimeUtils.minutesUntil(COLLECT_TIME), 60, TimeUnit.MINUTES);
+                };
+                exec.schedule(dailyCollect, delayTo(COLLECT_TIME), TimeUnit.MINUTES);
+
+                Runnable alertCheck = new Runnable() {
+                    @Override public void run() {
+                        try {
+                            var triggered = c.get(AlertService.class)
+                                .check(c.get(TencentQuoteClient.class));
+                            for (var a : triggered) {
+                                String msg = "预警: " + a.name() + "(" + a.code() + ")"
+                                    + a.direction() + " " + a.targetPrice();
+                                c.get(EventBus.class).publish(
+                                    new AgentEvent.PriceAlert(a.code(), a.name(),
+                                        a.direction(), a.targetPrice(), msg));
+                                c.get(WebhookClient.class).send("价格预警: " + a.name()
+                                    + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
+                            }
+                        } catch (Throwable t) {
+                            LOG.warn("Alert check failed: {}", DataUtils.errorMessage(t));
+                        } finally {
+                            exec.schedule(this, 60, TimeUnit.MINUTES);
+                        }
+                    }
+                };
+                exec.schedule(alertCheck, 60, TimeUnit.MINUTES);
             }
 
             @Override public void stop(Container c) {

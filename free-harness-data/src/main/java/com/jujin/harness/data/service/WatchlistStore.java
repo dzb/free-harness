@@ -44,7 +44,7 @@ public final class WatchlistStore {
             JsonArray arr = obj.getArray("stocks");
             Set<String> result = new LinkedHashSet<>();
             for (int i = 0; i < arr.size(); i++) result.add(arr.getString(i));
-            return result.isEmpty() ? defaultWatchlist(market) : result;
+            return result;   // 显式空清单 = 用户清空自选，不再回退默认种子
         } catch (Exception e) {
             LOG.warn("Failed to load watchlist for {}, using defaults", market);
             return defaultWatchlist(market);

@@ -39,7 +39,7 @@ public final class ConsensusCache extends DateCacheBase {
               + ",\"pe\":" + (r.pe() != null ? r.pe() : "null")
               + ",\"peg\":" + (r.peg() != null ? r.peg() : "null") + "}");
         }
-        dedupAppendAsync(file(code), lines);
+        dedupAppendRollingAsync(file(code), lines, 800);
     }
 
     /** Query consensus history as-of a date. Returns formatted strings. */

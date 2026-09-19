@@ -127,7 +127,7 @@ public final class TencentKLineClient {
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 
             if (resp.statusCode() != 200) {
-                TencentRateLimiter.INSTANCE.noteBlock(); // 风控/限流 → 触发逐级退避，再重试
+                TencentRateLimiter.INSTANCE.noteStatus(resp.statusCode()); // 风控码才升级熔断，其余非 200 仅重试不惩罚全局
                 continue;
             }
             var bars = parsePage(resp.body(), code, qfq ? "qfqday" : "day");
@@ -171,11 +171,9 @@ public final class TencentKLineClient {
         return bars;
     }
 
-    /** 腾讯市场前缀：6/9 → sh，0/2/3 → sz，8/4/920 → bj。 */
+    /** 腾讯市场前缀 — 单一真源收敛到 TickerNormalizer（旧双实现漂移是审计 5.1 根因）。 */
     static String marketPrefix(String code) {
-        if (code.startsWith("920") || code.startsWith("8") || code.startsWith("4")) return "bj";
-        char first = code.charAt(0);
-        return (first == '6' || first == '9') ? "sh" : "sz";
+        return com.jujin.harness.data.TickerNormalizer.marketPrefix(code);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -235,7 +233,7 @@ public final class TencentKLineClient {
                 .GET().build();
             var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() != 200) {
-                TencentRateLimiter.INSTANCE.noteBlock(); // 风控/限流 → 触发逐级退避，再重试
+                TencentRateLimiter.INSTANCE.noteStatus(resp.statusCode()); // 风控码才升级熔断，其余非 200 仅重试不惩罚全局
                 continue;
             }
             var bars = parseIndexPage(resp.body(), coded);

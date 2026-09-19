@@ -32,6 +32,8 @@ public final class AlertService {
 
     private final List<Alert> alerts = new CopyOnWriteArrayList<>();
     private final Path file;
+    /** 组合操作（remove+add+save、load+save）与文件写的互斥域 — COWList 只保证单操作原子。 */
+    private final Object lock = new Object();
 
     public AlertService(@Inject("appDir") Path baseDir) {
         this.file = baseDir.resolve("alerts.json");
@@ -39,21 +41,25 @@ public final class AlertService {
     }
 
     public void add(String code, String name, BigDecimal targetPrice, String direction) {
-        alerts.add(new Alert(code, name, targetPrice, direction, false));
-        save();
+        synchronized (lock) {
+            alerts.add(new Alert(code, name, targetPrice, direction, false));
+            save();
+        }
     }
 
     public List<Alert> list() { return List.copyOf(alerts); }
 
     public void remove(String code) {
-        alerts.removeIf(a -> a.code().equals(code));
-        save();
+        synchronized (lock) {
+            alerts.removeIf(a -> a.code().equals(code));
+            save();
+        }
     }
 
     /** Check alerts against current quotes. Returns triggered alerts. */
     public List<Alert> check(TencentQuoteClient quoteClient) {
         List<Alert> triggered = new ArrayList<>();
-        var toRemove = new ArrayList<Alert>();
+        synchronized (lock) {
         for (Alert a : alerts) {
             if (a.triggered()) continue;
             try {
@@ -75,6 +81,7 @@ public final class AlertService {
             }
         }
         if (!triggered.isEmpty()) save();
+        }
         return triggered;
     }
 
@@ -102,7 +109,15 @@ public final class AlertService {
                     "target", a.targetPrice().toString(), "direction", a.direction(),
                     "triggered", a.triggered()));
             }
-            Files.writeString(file, JsonUtils.stringify(list));
+            // temp + rename 原子替换 — 并发窗口读者恒见完整文件（审计 F-31 撕裂丢告警）
+            var tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(tmp, JsonUtils.stringify(list));
+            try {
+                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException ignored) {}
     }
 }
