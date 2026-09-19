@@ -107,6 +107,7 @@ public final class FinDataStore {
     }
 
     public void upsert(String code, List<FundamentalsClient.FinIndicator> indicators) {
+        DbWriteGate.run(() -> {
         if (indicators.isEmpty()) return;
         try {
             for (var ind : indicators) {
@@ -134,6 +135,7 @@ public final class FinDataStore {
         } catch (Exception e) {
             LOG.warn("FinDataStore upsert failed for {}: {}", code, e.getMessage());
         }
+        });
     }
 
     /**

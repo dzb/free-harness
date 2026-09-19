@@ -52,6 +52,15 @@ public final class BatchScoreEngine {
     }
 
     public List<StockScore> scoreAll(int maxStocks, String strategy) {
+        return scoreAll(maxStocks, strategy, () -> false);
+    }
+
+    /**
+     * 可取消评分（审计 F-25）— 全市场 5500+ 只需数分钟，旧实现 DELETE /api/batch
+     * 之后仍要等整轮 scoreAll 跑完才见效果。每码检查取消位，取消即带部分结果返回。
+     */
+    public List<StockScore> scoreAll(int maxStocks, String strategy,
+                                     java.util.function.BooleanSupplier cancelled) {
         var all = stockInfoIndex.allCnCodes();
         var def = StrategyDef.fromId(strategy);
         LOG.info("Scoring {} CN stocks, strategy={}...", all.size(), strategy);
@@ -61,6 +70,10 @@ public final class BatchScoreEngine {
         int failed = 0;
 
         for (String code : all) {
+            if (cancelled.getAsBoolean()) {
+                LOG.info("Scoring cancelled after {} results", results.size());
+                break;
+            }
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;

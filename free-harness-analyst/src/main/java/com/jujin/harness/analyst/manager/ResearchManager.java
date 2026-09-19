@@ -140,7 +140,8 @@ public final class ResearchManager {
                 ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
             }
             NodeOutput.put(ctx, "manager", thesisText,
-                NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral"));
+                com.jujin.harness.analyst.dag.Sentiments
+                    .canonical(NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral")));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms)", code, elapsed);
 

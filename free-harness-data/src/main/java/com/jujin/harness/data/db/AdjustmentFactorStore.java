@@ -64,6 +64,8 @@ public final class AdjustmentFactorStore {
      */
     public int upsertFactors(String code, Market market, List<Factor> factors) {
         if (factors == null || factors.isEmpty()) return 0;
+        DbWriteGate.LOCK.lock();
+        try {
         var sql = "INSERT OR REPLACE INTO " + TABLE
             + " (market, code, trade_date, factor) VALUES (?, ?, ?, ?)";
         var rows = new ArrayList<Object[]>(factors.size());
@@ -90,6 +92,9 @@ public final class AdjustmentFactorStore {
         // V3 账本：因子派生缓存覆盖区间 + 版本水印
         updateFactorCoverage(code, market);
         return n;
+        } finally {
+            DbWriteGate.LOCK.unlock();
+        }
     }
 
     /** V3 覆盖账本：更新 data_coverage 的因子覆盖与版本水印（派生缓存代际）。 */
@@ -128,8 +133,13 @@ public final class AdjustmentFactorStore {
 
     /** 删除单股全部因子（重算/清理用）。 */
     public int deleteFactors(String code, Market market) {
-        return db.query("DELETE FROM " + TABLE + " WHERE market = :m AND code = :c",
-            market.name(), code).execute().rows();
+        DbWriteGate.LOCK.lock();
+        try {
+            return db.query("DELETE FROM " + TABLE + " WHERE market = :m AND code = :c",
+                market.name(), code).execute().rows();
+        } finally {
+            DbWriteGate.LOCK.unlock();
+        }
     }
 
     /** 单股因子数（观测用）。 */
@@ -173,7 +183,15 @@ public final class AdjustmentFactorStore {
                 LOG.debug("Event {} skipped: no raw close before ex_date", e.exDate());
                 continue;
             }
-            adjByExDate.put(e.exDate(), eventCoefficient(e, prevClose));
+            var adj = eventCoefficient(e, prevClose);
+            // 事件系数防御：(0,2] 之外必是坏数据（负分子 = 分红≥前收 之类），
+            // 入库会产出负/爆表因子把复权价写成错误值还标 QFQ
+            if (adj.signum() <= 0 || adj.compareTo(EVENT_COEFF_MAX) > 0) {
+                LOG.warn("Event {} coefficient {} implausible (must be in (0,{}]) — skipped",
+                    e.exDate(), adj, EVENT_COEFF_MAX);
+                continue;
+            }
+            adjByExDate.put(e.exDate(), adj);
         }
         if (adjByExDate.isEmpty()) return List.of();
 
@@ -245,11 +263,15 @@ public final class AdjustmentFactorStore {
     // 复权计算
     // ═══════════════════════════════════════════════════════════════
 
+    /** 事件系数合理域上限（送转/配股组合的极端理论值远低于此）。 */
+    private static final BigDecimal EVENT_COEFF_MAX = new BigDecimal("2");
+
     /**
-     * 原始日线 + 每日因子 → 复权价（OHLC 全乘 factor）。
+     * 原始日线 + 每日因子 → 复权价（仅 OHLC 缩放，volume/amount 保持原值）。
      *
-     * <p>纯函数：raw × factor，日期按因子表对齐；无因子日期的 bar 原样返回
-     * （降级），调用方注意混口径告警。
+     * <p>纯函数：raw × factor（仅 OHLC 缩放；volume/amount 保持原值 — 送转日
+     * 原始量与复权量比因此可比，量比类指标按此口径理解），日期按因子表对齐；
+     * 无因子日期的 bar 原样返回（降级），调用方注意混口径告警。
      *
      * <p><b>QFQ</b>（前复权，锚=最新）：v(t) = raw(t) × factor(t)，factor 本身即
      * qfq/raw 比值，直接相乘。

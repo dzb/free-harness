@@ -26,8 +26,9 @@ import org.slf4j.LoggerFactory;
  * <p>两阶段：
  * <ol>
  *   <li>全量评分（无 LLM，5534 只纯计算）</li>
- *   <li>可选：top N 进入完整 LLM 诊股（light mode）</li>
+ *   <li>每日荐股文件产出（recommendations/latest）</li>
  * </ol>
+ * LLM 诊股不经本服务 — 由前端逐只触发或 scheduler auto_diag（light）承担。
  *
  * <p>结果保存到 {@code outputs/batch/{date}/} 目录，支持定时调度。
  */
@@ -126,7 +127,7 @@ public final class BatchDiagnosisService {
         LocalDate today = LocalDate.now();
         LOG.info("Batch scoring run started for {}", today);
 
-        var scores = scoreEngine.scoreAll(0);
+        var scores = scoreEngine.scoreAll(0, "value", () -> cancelled);
         if (cancelled) {
             lastStatus = new BatchRunStatus(today, "cancelled", scores.size(), 0, List.of());
             return lastStatus;

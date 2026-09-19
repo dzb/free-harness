@@ -199,6 +199,10 @@ public final class DiagnosisStoreV2 {
         }
         m.put("investStyle", investStyle);
         m.put("timestamp", Instant.now().toString());
+        if (r.failedNodes() != null && !r.failedNodes().isEmpty()) {
+            m.put("failedNodes", String.join(",", r.failedNodes()));
+        }
+        m.put("degraded", r.degraded() ? "true" : "false");
         if (fingerprint != null) {
             m.put("_fingerprint", fingerprint);
         }
@@ -231,6 +235,10 @@ public final class DiagnosisStoreV2 {
         m.put("reasoning", r.reasoning() != null ? r.reasoning() : "");
         m.put("investStyle", investStyle);
         m.put("timestamp", Instant.now().toString());
+        if (r.failedNodes() != null && !r.failedNodes().isEmpty()) {
+            m.put("failedNodes", String.join(",", r.failedNodes()));
+        }
+        m.put("degraded", r.degraded() ? "true" : "false");
         if (fingerprint != null) {
             m.put("_fingerprint", fingerprint);
         }
@@ -252,7 +260,7 @@ public final class DiagnosisStoreV2 {
                                       "debateSummary", "industry", "board", "area",
                                       "conceptTags", "analystReports",
                                       "keyFactor", "dissentRuling", "invalidation",
-                                      "confidenceBasis"}) {
+                                      "confidenceBasis", "failedNodes", "degraded"}) {
             String v = obj.getString(k);
             if (v != null && !v.isBlank()) m.put(k, v);
         }

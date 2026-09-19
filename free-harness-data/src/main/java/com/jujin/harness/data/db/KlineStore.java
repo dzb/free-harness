@@ -121,7 +121,7 @@ public final class KlineStore {
      * 拿到锁后才取连接执行，等待线程不占连接。
      */
     private final java.util.concurrent.locks.ReentrantLock writeLock =
-        new java.util.concurrent.locks.ReentrantLock();
+        DbWriteGate.LOCK;   // 全库共享单写闸门（审计 F-22）
 
     @Inject
     public KlineStore(Database db, AdjustmentFactorStore factorStore) {
@@ -419,7 +419,9 @@ public final class KlineStore {
             + " OR low > open OR low > close)";
         writeLock.lock();
         try {
-            return db.query(sql).param("market", market.name()).param("code", code).execute().rows();
+            int n = db.query(sql).param("market", market.name()).param("code", code).execute().rows();
+            if (n > 0) refreshCoverageLocked(code, market, period); // 账本同步（审计 2.4：此前虚高）
+            return n;
         } catch (Exception e) {
             LOG.warn("KlineStore invalid-bar cleanup failed for {}:{}: {}", market, code, e.getMessage());
             return 0;

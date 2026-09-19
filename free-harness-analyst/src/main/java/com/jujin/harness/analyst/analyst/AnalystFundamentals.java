@@ -285,6 +285,5 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
     }
 
-    @Override protected int maxAttempts() { return 3; }
     @Override protected String failMessage() { return "基本面分析暂不可用"; }
 }

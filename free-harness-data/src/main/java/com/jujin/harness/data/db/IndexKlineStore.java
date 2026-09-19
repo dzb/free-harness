@@ -133,20 +133,34 @@ var result = new ArrayList<KLineBar>(rows.size());
         String c = canonical(code);
         if (bars == null || bars.isEmpty()) return 0;
         int n = 0;
+        DbWriteGate.LOCK.lock();
+        try {
         for (var b : bars) {
             if (b.date() == null || b.close() == null) continue;
+            // OHLC 完备化 + 契约校验（审计 3.3：旧实现 0 填充坏行直接入库）
+            var o = b.open() != null && b.open().signum() > 0 ? b.open() : b.close();
+            var cl = b.close();
+            var hi = b.high() != null && b.high().signum() > 0 ? b.high() : o.max(cl);
+            var lo = b.low() != null && b.low().signum() > 0 ? b.low() : o.min(cl);
+            if (cl.signum() <= 0 || hi.signum() <= 0 || lo.signum() <= 0
+                    || !KlineStore.isValidBar(new KlineStore.Bar(
+                        b.date(), o, hi, lo, cl, b.volume(),
+                        b.amount() != null ? b.amount() : BigDecimal.ZERO))) {
+                LOG.debug("IndexKlineStore skipped invalid bar {} @{}", c, b.date());
+                continue;
+            }
             try {
                 db.execute("INSERT OR REPLACE INTO " + TABLE
                     + " (code, trade_date, open, high, low, close, volume) VALUES (?,?,?,?,?,?,?)",
-                    c, b.date(), b.open() != null ? b.open() : BigDecimal.ZERO,
-                    b.high() != null ? b.high() : BigDecimal.ZERO,
-                    b.low() != null ? b.low() : BigDecimal.ZERO,
-                    b.close(), b.volume());
+                    c, b.date(), o, hi, lo, cl, b.volume());
                 n++;
             } catch (Exception e) {
                 LOG.warn("IndexKlineStore upsert failed for {} @{}: {}", c, b.date(), e.getMessage());
             }
         }
         return n;
+        } finally {
+            DbWriteGate.LOCK.unlock();
+        }
     }
 }

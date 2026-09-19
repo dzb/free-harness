@@ -51,6 +51,8 @@ public record DiagnosisEvent(
         m.put("dissentRuling", r.dissentRuling() != null ? r.dissentRuling() : "");
         m.put("invalidation", r.invalidation() != null ? r.invalidation() : "");
         m.put("confidenceBasis", r.confidenceBasis() != null ? r.confidenceBasis() : "");
+        m.put("failedNodes", r.failedNodes() == null ? "" : String.join(",", r.failedNodes()));
+        m.put("degraded", String.valueOf(r.degraded()));
         // Stock classification metadata — already injected into the LLM prompts,
         // surfaced here so the UI can label the report with it.
         StockInfo si = r.stockInfo();

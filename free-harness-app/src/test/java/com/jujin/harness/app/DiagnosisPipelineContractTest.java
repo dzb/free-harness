@@ -350,61 +350,10 @@ class DiagnosisPipelineContractTest {
     }
 
     /**
-     * FlowContext keys a given DAG node writes. Derived from the node producers
-     * in the analyst module; unknown nodes write nothing (they must not be
-     * relied upon by the gate).
+     * FlowContext keys a given DAG node writes — 委托生产侧 PipelineContract
+     * （审计 1.4：消灭测试手抄的第四份契约副本）。
      */
     private static Set<String> producedBy(String node) {
-        var keys = new HashSet<String>();
-        switch (node) {
-            case "collect" -> keys.addAll(List.of(KEY.CODE, KEY.MARKET, KEY.NAME,
-                KEY.VOLATILITY_METRICS, KEY.summary("collect"), KEY.sentiment("collect")));
-            case "quality_gate" -> keys.addAll(List.of(KEY.QUALITY_SUMMARY,
-                KEY.QUALITY_FAILURE_COUNT, KEY.summary("quality_gate"), KEY.sentiment("quality_gate")));
-            case "manager" -> keys.addAll(List.of(KEY.THESIS,
-                KEY.summary("manager"), KEY.sentiment("manager")));
-            case "assumptions" -> keys.addAll(List.of(KEY.summary("assumptions"),
-                KEY.sentiment("assumptions")));
-            case "plan" -> keys.addAll(List.of(KEY.INVESTMENT_PLAN, KEY.LLM_PLAN_ENTRY_RANGE,
-                KEY.LLM_PLAN_STOP_LOSS, KEY.LLM_PLAN_TARGET, KEY.LLM_PLAN_HORIZON,
-                KEY.LLM_PLAN_RISK_REWARD, KEY.summary("plan"), KEY.sentiment("plan")));
-            case "trader" -> keys.addAll(List.of(KEY.TRADER_PLAN,
-                KEY.summary("trader"), KEY.sentiment("trader")));
-            case "neutral_debate" -> keys.addAll(List.of(KEY.NEUTRAL_NET_TILT, KEY.NEUTRAL_STRONGER_SIDE,
-                KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT, KEY.NEUTRAL_BULL_STRONGEST,
-                KEY.NEUTRAL_BEAR_STRONGEST, KEY.NEUTRAL_BLIND_SPOTS, KEY.NEUTRAL_ADVICE,
-                KEY.NEUTRAL_CONFIDENCE, KEY.summary("neutral_debate"), KEY.sentiment("neutral_debate")));
-            case "observer" -> keys.addAll(List.of(KEY.OBSERVER_INSIGHT, KEY.OBSERVER_INVERSION,
-                KEY.OBSERVER_FLAWS, KEY.OBSERVER_PRINCIPLES, KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE,
-                KEY.summary("observer"), KEY.sentiment("observer")));
-            case "catalyst" -> keys.addAll(List.of(KEY.CATALYST_EVENTS, KEY.CATALYST_NEAR_TERM_WATCH,
-                KEY.summary("catalyst"), KEY.sentiment("catalyst")));
-            default -> {
-                for (var a : AnalystRegistry.ALL) {
-                    if (a.role().equals(node)) {
-                        keys.addAll(List.of(KEY.summary(node), KEY.sentiment(node), KEY.confidence(node)));
-                    }
-                }
-                for (int r = 0; r < PipelineContract.DEBATE_ROUNDS_MAX; r++) {
-                    for (String side : List.of("bull", "bear")) {
-                        if (node.equals(side + "_" + r)) {
-                            keys.addAll(List.of(KEY.debate_argument(side, r), KEY.debate_conviction(side, r),
-                                KEY.debate_confidence(side, r), KEY.summary(node), KEY.sentiment(node)));
-                        }
-                    }
-                }
-                for (int r = 0; r < PipelineContract.RISK_ROUNDS; r++) {
-                    if (node.equals(PipelineContract.riskRoundNodeId(r))) {
-                        keys.add(KEY.summary(node));
-                        keys.add(KEY.sentiment(node));
-                        for (String stance : List.of("aggressive", "conservative", "neutral")) {
-                            keys.addAll(List.of(KEY.risk_argument(stance, r), KEY.risk_position(stance, r),
-                                KEY.risk_stop(stance, r), KEY.risk_confidence(stance, r)));
-                        }
-                    }
-                }
-            }
-        }
-        return keys;
+        return PipelineContract.nodeProduces(node);
     }
 }

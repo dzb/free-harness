@@ -108,6 +108,5 @@ public final class AnalystLockup extends AnalystBase {
         """;
     }
 
-    @Override protected int maxAttempts() { return 2; }
     @Override protected String failMessage() { return "解禁分析暂不可用"; }
 }
