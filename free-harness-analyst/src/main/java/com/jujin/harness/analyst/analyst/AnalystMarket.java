@@ -28,7 +28,6 @@ public final class AnalystMarket extends AnalystBase {
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
 
-    @Override protected int maxAttempts() { return 2; }
 
     @Override
     @SuppressWarnings("unchecked")

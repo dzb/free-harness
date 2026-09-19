@@ -101,7 +101,8 @@ public final class DebateNeutral {
         }
 
         if (r != null) {
-            ctx.put(KEY.NEUTRAL_NET_TILT, NodeOutput.nv(r, KEY.LLM_NEUTRAL_NET_TILT, "neutral"));
+            ctx.put(KEY.NEUTRAL_NET_TILT, com.jujin.harness.analyst.dag.Sentiments
+                .canonical(NodeOutput.nv(r, KEY.LLM_NEUTRAL_NET_TILT, "neutral")));
             ctx.put(KEY.NEUTRAL_STRONGER_SIDE, NodeOutput.nv(r, KEY.LLM_NEUTRAL_STRONGER_SIDE, "tie"));
             ctx.put(KEY.NEUTRAL_AGREEMENT, NodeOutput.nv(r, KEY.LLM_NEUTRAL_AGREEMENT, ""));
             ctx.put(KEY.NEUTRAL_DISAGREEMENT, NodeOutput.nv(r, KEY.LLM_NEUTRAL_DISAGREEMENT, ""));
@@ -112,7 +113,7 @@ public final class DebateNeutral {
             ctx.put(KEY.NEUTRAL_CONFIDENCE, NodeOutput.nv(r, KEY.LLM_NEUTRAL_CONFIDENCE, "medium"));
 
             // Build compact summary for SSE and PM
-            String netTilt = NodeOutput.nv(r, KEY.LLM_NEUTRAL_NET_TILT, "neutral");
+            String netTilt = ctx.<String>getAs(KEY.NEUTRAL_NET_TILT);
             String advice = NodeOutput.nv(r, KEY.LLM_NEUTRAL_ADVICE, "");
             String summary =
                 "[中立方评估] 净倾向: " + netTilt + " | 建议: " + advice;

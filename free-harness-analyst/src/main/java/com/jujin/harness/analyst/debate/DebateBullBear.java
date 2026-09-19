@@ -139,9 +139,11 @@ public final class DebateBullBear {
             }
             ctx.put(KEY.debate_argument(side, round), arg);
             ctx.put(KEY.debate_conviction(side, round),
-                NodeOutput.nv(r, KEY.LLM_DEBATE_CONVICTION, "medium"));
+                com.jujin.harness.analyst.dag.Sentiments
+                    .grade(NodeOutput.nv(r, KEY.LLM_DEBATE_CONVICTION, "medium")));
             ctx.put(KEY.debate_confidence(side, round),
-                NodeOutput.nv(r, KEY.LLM_DEBATE_CONFIDENCE, "medium"));
+                com.jujin.harness.analyst.dag.Sentiments
+                    .grade(NodeOutput.nv(r, KEY.LLM_DEBATE_CONFIDENCE, "medium")));
             // Rebuttal + price path — what makes the debate adversarial rather than parallel monologue
             Object rebuttal = r.get(KEY.LLM_DEBATE_REBUTTAL);
             if (rebuttal != null) ctx.put(KEY.debate_rebuttal(side, round), rebuttal.toString());

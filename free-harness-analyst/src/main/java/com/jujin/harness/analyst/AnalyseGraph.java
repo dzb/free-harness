@@ -413,6 +413,7 @@ public final class AnalyseGraph {
         BigDecimal pos = posStr != null && !posStr.isBlank()
             ? new BigDecimal(posStr) : BigDecimal.ZERO;
 
+        var failedNodes = collectDegradedNodes(ctx, isFull);
         return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
             ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
@@ -421,7 +422,53 @@ public final class AnalyseGraph {
             ctx.<String>getOrDefault(KEY.PM_KEY_FACTOR, ""),
             ctx.<String>getOrDefault(KEY.PM_DISSENT_RULING, ""),
             ctx.<String>getOrDefault(KEY.PM_INVALIDATION, ""),
-            ctx.<String>getOrDefault(KEY.PM_CONFIDENCE_BASIS, ""));
+            ctx.<String>getOrDefault(KEY.PM_CONFIDENCE_BASIS, ""),
+            failedNodes, false);
+    }
+
+    /**
+     * 软降级节点收集（审计 3.2）：error_* 键（裁剪/跳过标记除外）+ 失败占位文案。
+     * 让"坏一半"的报告可被下游与用户分辨，而非与完美 run 同形。
+     */
+    private static List<String> collectDegradedNodes(FlowContext ctx, boolean isFull) {
+        var out = new ArrayList<String>();
+        for (var a : com.jujin.harness.analyst.AnalystRegistry.ALL) {
+            checkDegraded(ctx, a.role(), out);
+        }
+        for (String n : new String[]{"manager", "assumptions", "neutral_debate",
+                "observer", "catalyst", "quality_gate"}) {
+            checkDegraded(ctx, n, out);
+        }
+        if (isFull) {
+            int rounds = clampDebateRoundsFromCtx(ctx);
+            for (int r = 0; r < rounds; r++) {
+                checkDegraded(ctx, "bull_" + r, out);
+                checkDegraded(ctx, "bear_" + r, out);
+            }
+            for (int r = 0; r < PipelineContract.RISK_ROUNDS; r++) {
+                checkDegraded(ctx, PipelineContract.riskRoundNodeId(r), out);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static int clampDebateRoundsFromCtx(FlowContext ctx) {
+        Integer v = ctx.getAs(com.jujin.harness.analyst.dag.PipelineContract.DEBATE_ROUNDS_KEY);
+        return v == null ? 2 : Math.max(1, Math.min(PipelineContract.DEBATE_ROUNDS_MAX, v));
+    }
+
+    private static void checkDegraded(FlowContext ctx, String node, List<String> out) {
+        Object err = ctx.getAs(KEY.error(node));
+        if (err != null) {
+            String e = err.toString();
+            if (!e.contains("跳过")) out.add(node);   // 浅度裁剪不算降级
+            return;
+        }
+        String s = NodeOutput.output(ctx, node);
+        if (s != null && (s.contains("辩论失败") || s.contains("评估失败")
+                || s.contains("分析失败") || s.contains("暂不可用"))) {
+            out.add(node);
+        }
     }
     public DiagnosisResult diagnose(String ticker, Market market) {
         return diagnose(ticker, market, null);
@@ -608,6 +655,7 @@ public final class AnalyseGraph {
             appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE), styleId));
         }
         appendContext(full, Observer.buildContext(ctx));
+        appendSection(full, "管线完整性", NodeOutput.output(ctx, "completeness"));
         appendSection(full, "投资计划", ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
         // Structured plan parameters for precise decision-making
         String planHorizon = ctx.<String>getOrDefault(KEY.LLM_PLAN_HORIZON, "");

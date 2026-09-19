@@ -159,7 +159,8 @@ public abstract class AnalystBase implements Analyst {
                 : callLlmOnce(context, name, market);
 
             if (r != null) {
-                run.sentiment = NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral");
+                run.sentiment = com.jujin.harness.analyst.dag.Sentiments
+                    .canonical(NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral"));
                 run.summary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "无分析");
                 run.confidence = parseConfidence(r.get(KEY.LLM_CONFIDENCE), run.confidence);
                 // Falsification signal — what would prove this analyst wrong.
@@ -247,7 +248,11 @@ public abstract class AnalystBase implements Analyst {
     /** Message when the market is not supported. */
     protected String skipMessage(Market m) { return ""; }
 
-    /** Max LLM call attempts (default 1 — single try). */
+    /**
+     * Max LLM call attempts at the node level (default 1). 审计 2.3 收口：
+     * 重试统一由 {@code LlmClientDefault}（HTTP 状态退避 + 空包/解析重试）承担 —
+     * 节点级翻倍重试只会叠乘最坏延迟与 token 支出。此钩子保留给数据可得性重试需求。
+     */
     protected int maxAttempts() { return 1; }
 
     /**

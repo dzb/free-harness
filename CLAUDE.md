@@ -159,10 +159,9 @@ DAG defined in `graphs/stock-diagnosis.json` (35 graph nodes; executed: light 23
 
 **7 analysts:** Market(技术), Fundamentals(基本面), Sentiment(情绪), News(新闻), Policy(政策, CN), Lockup(解禁, CN), HotMoney(游资, CN), plus CatalystHunter/AssumptionExtractor helpers.
 
-Analyst failures are retried:
-- FundamentalsAnalyst: maxAttempts=3
-- MarketAnalyst: maxAttempts=2
-- Others: maxAttempts=2 (base: 1)
+LLM retries/backoff are centralized in `LlmClientDefault` (429/408/5xx exponential +
+Retry-After + empty/parse retry; max 3 sends per call). Analyst nodes no longer retry
+per-role (audit 2.3: stacked retries multiplied worst-case cost).
 - Fail message uses "暂不可用" (not "重试后仍失败" — retry is now real)
 
 **Debate:** BullBearDebate (3 rounds, fixed by the graph), NeutralDebate (referee), Observer (meta-review), RiskDebate (3-way, 2 rounds).

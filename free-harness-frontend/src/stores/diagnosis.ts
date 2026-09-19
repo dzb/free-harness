@@ -41,6 +41,8 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
       dissentRuling: evt.dissentRuling || '',
       invalidation: evt.invalidation || '',
       confidenceBasis: evt.confidenceBasis || '',
+      failedNodes: (evt.failedNodes || '').split(',').filter(Boolean),
+      degraded: evt.degraded === 'true',
     }
   }
 

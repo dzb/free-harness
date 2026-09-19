@@ -113,6 +113,5 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         """;
     }
 
-    @Override protected int maxAttempts() { return 2; }
     @Override protected String failMessage() { return "游资分析暂不可用"; }
 }

@@ -54,6 +54,73 @@ public final class PipelineContract {
     }
 
     /**
+     * FlowContext keys a given DAG node writes — production-side single source
+     * (审计 1.4：旧契约的第四份副本手写在 DiagnosisPipelineContractTest)。
+     * 契约测试据此验证 prePmKeys 的每个键都归属于某个可达节点。
+     */
+    public static java.util.Set<String> nodeProduces(String node) {
+        var keys = new java.util.HashSet<String>();
+        switch (node) {
+            case "collect" -> keys.addAll(java.util.List.of(KEY.CODE, KEY.MARKET, KEY.NAME,
+                KEY.VOLATILITY_METRICS, KEY.summary("collect"), KEY.sentiment("collect")));
+            case "quality_gate" -> keys.addAll(java.util.List.of(KEY.QUALITY_SUMMARY,
+                KEY.QUALITY_FAILURE_COUNT, KEY.summary("quality_gate"), KEY.sentiment("quality_gate")));
+            case "manager" -> keys.addAll(java.util.List.of(KEY.THESIS,
+                KEY.summary("manager"), KEY.sentiment("manager")));
+            case "assumptions" -> keys.addAll(java.util.List.of(KEY.summary("assumptions"),
+                KEY.sentiment("assumptions")));
+            case "plan" -> keys.addAll(java.util.List.of(KEY.INVESTMENT_PLAN, KEY.LLM_PLAN_ENTRY_RANGE,
+                KEY.LLM_PLAN_STOP_LOSS, KEY.LLM_PLAN_TARGET, KEY.LLM_PLAN_HORIZON,
+                KEY.LLM_PLAN_RISK_REWARD, KEY.summary("plan"), KEY.sentiment("plan")));
+            case "trader" -> keys.addAll(java.util.List.of(KEY.TRADER_PLAN,
+                KEY.summary("trader"), KEY.sentiment("trader")));
+            case "neutral_debate" -> keys.addAll(java.util.List.of(KEY.NEUTRAL_NET_TILT,
+                KEY.NEUTRAL_STRONGER_SIDE, KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT,
+                KEY.NEUTRAL_BULL_STRONGEST, KEY.NEUTRAL_BEAR_STRONGEST, KEY.NEUTRAL_BLIND_SPOTS,
+                KEY.NEUTRAL_ADVICE, KEY.NEUTRAL_CONFIDENCE,
+                KEY.summary("neutral_debate"), KEY.sentiment("neutral_debate")));
+            case "observer" -> keys.addAll(java.util.List.of(KEY.OBSERVER_INSIGHT, KEY.OBSERVER_INVERSION,
+                KEY.OBSERVER_FLAWS, KEY.OBSERVER_PRINCIPLES, KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE,
+                KEY.summary("observer"), KEY.sentiment("observer")));
+            case "catalyst" -> keys.addAll(java.util.List.of(KEY.CATALYST_EVENTS,
+                KEY.CATALYST_NEAR_TERM_WATCH, KEY.summary("catalyst"), KEY.sentiment("catalyst")));
+            case "pm" -> keys.addAll(java.util.List.of(KEY.PM_DECISION, KEY.PM_CONFIDENCE,
+                KEY.PM_REASONING, KEY.PM_POSITION, KEY.PM_KEY_FACTOR, KEY.PM_DISSENT_RULING,
+                KEY.PM_INVALIDATION, KEY.PM_CONFIDENCE_BASIS,
+                KEY.summary("pm"), KEY.sentiment("pm")));
+            case "completeness" -> keys.addAll(java.util.List.of(
+                KEY.summary("completeness"), KEY.sentiment("completeness")));
+            default -> {
+                for (var a : com.jujin.harness.analyst.AnalystRegistry.ALL) {
+                    if (a.role().equals(node)) keys.addAll(java.util.List.of(
+                        KEY.summary(node), KEY.sentiment(node), KEY.confidence(node)));
+                }
+                for (int r = 0; r < DEBATE_ROUNDS_MAX; r++) {
+                    for (String side : java.util.List.of("bull", "bear")) {
+                        if (node.equals(side + "_" + r)) {
+                            keys.addAll(java.util.List.of(KEY.debate_argument(side, r),
+                                KEY.debate_conviction(side, r), KEY.debate_confidence(side, r),
+                                KEY.summary(node), KEY.sentiment(node)));
+                        }
+                    }
+                }
+                for (int r = 0; r < RISK_ROUNDS; r++) {
+                    if (node.equals(riskRoundNodeId(r))) {
+                        keys.add(KEY.summary(node));
+                        keys.add(KEY.sentiment(node));
+                        for (String stance : java.util.List.of("aggressive", "conservative", "neutral")) {
+                            keys.addAll(java.util.List.of(KEY.risk_argument(stance, r),
+                                KEY.risk_position(stance, r), KEY.risk_stop(stance, r),
+                                KEY.risk_confidence(stance, r)));
+                        }
+                    }
+                }
+            }
+        }
+        return keys;
+    }
+
+    /**
      * Keys expected before {@code pm} for a mode and an EFFECTIVE round count. The
      * count matters: a run configured for 2 rounds legitimately produces no keys for
      * rounds 3-4, so demanding them would report a false shortfall.

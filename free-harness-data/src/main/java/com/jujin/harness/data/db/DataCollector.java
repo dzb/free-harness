@@ -7,6 +7,7 @@ import com.jujin.harness.data.DataFeed;
 import com.jujin.harness.data.DiagnosticContext;
 import com.jujin.harness.data.KLineBar;
 import com.jujin.harness.data.Market;
+import com.jujin.harness.data.TimeUtils;
 import com.jujin.harness.data.MetricEvent;
 import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.service.StockInfoIndex;
@@ -102,7 +103,7 @@ public final class DataCollector {
      * 其余一律按库内最新日期增量拉取至今日。US/HK 自选仍走常规 3 天窗口。
      */
     public int collectAllMarketsForce() {
-        LocalDate lastTd = TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
+        LocalDate lastTd = TradingCalendar.adjustToLastTradingDay(TimeUtils.nowCn(), Market.CN);
         LOG.info("Force collect-all: refresh CN codes whose latest bar < {} (last trading day)", lastTd);
         int total = forceRefreshIfNotAt(Market.CN, new java.util.HashSet<>(stockInfoIndex.allCnCodes()), lastTd);
         for (var m : List.of(Market.US, Market.HK)) {
@@ -368,13 +369,13 @@ public final class DataCollector {
                     .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
                     .orElse(KLINE_HISTORY_SINCE);
             if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
-            var bars = tencentKLineClient.fetchDay(code, fetchFrom, LocalDate.now());
+            var bars = tencentKLineClient.fetchDay(code, fetchFrom, TimeUtils.nowCn());
             if (bars == null || bars.isEmpty()) return fallbackToBaidu(code);
             var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
             var merged = mergeAmounts(bars, amounts);
             int n = switchToRaw(code, merged);
             PeriodKlineDeriver.derive(repo, code,
-                LocalDate.now().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), LocalDate.now());
+                TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
             return n;
         }
         // US/HK — 按需实时拉取
@@ -399,7 +400,7 @@ public final class DataCollector {
             if (bars == null || bars.isEmpty()) return 0;
             int n = repo.upsert(bars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
             PeriodKlineDeriver.derive(repo, code,
-                LocalDate.now().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), LocalDate.now());
+                TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
             LOG.info("Tencent qfq unavailable for {} — 回退 Baidu {} 根 (QFQ)", code, n);
             return n;
         } catch (Exception e) {
@@ -438,7 +439,7 @@ public final class DataCollector {
             // 1. 存量 qfq → 每日因子（与 raw 同窗口，日期对齐）
             try {
                 var qfqBars = repo.query(code, Market.CN, KlineStore.Period.DAILY,
-                    KLINE_HISTORY_SINCE, LocalDate.now());
+                    KLINE_HISTORY_SINCE, TimeUtils.nowCn());
                 var factors = AdjustmentFactorStore.factorsFromRatio(qfqBars, rawBars);
                 if (!factors.isEmpty()) {
                     LOG.info("KlineStore {}: generated {} daily factors from existing qfq", code, factors.size());
@@ -461,7 +462,7 @@ public final class DataCollector {
             });
             // 存量周/月被删 — 提交后全量重派生（派生数据，失败可由后续采集自愈）
             int sw = nRef.get();
-            PeriodKlineDeriver.derive(repo, code, KLINE_HISTORY_SINCE, LocalDate.now());
+            PeriodKlineDeriver.derive(repo, code, KLINE_HISTORY_SINCE, TimeUtils.nowCn());
             return sw;
         }
         int n = repo.upsert(rawBars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);

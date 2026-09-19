@@ -78,7 +78,10 @@ public final class CorporateEventStore {
     public int upsertEvents(String code, Market market, List<CorporateEvent> events) {
         if (events == null || events.isEmpty()) return 0;
         int n = 0;
+        DbWriteGate.LOCK.lock();
+        try {
         for (var e : events) {
+            e = mergeWithExisting(code, market, e);
             db.execute("INSERT OR REPLACE INTO " + TABLE
                 + " (market, code, ex_date, dividend_per_share, per_share_bonus,"
                 + "  allotment_ratio, allotment_price, source, created_at)"
@@ -90,6 +93,31 @@ public final class CorporateEventStore {
             n++;
         }
         return n;
+        } finally {
+            DbWriteGate.LOCK.unlock();
+        }
+    }
+
+    /**
+     * 同 ex_date 字段级合并（审计 7.2）：传入为 0/null 的字段继承存量 —
+     * hithink dump 强制 allotment=0 不再清掉手动录入的配股信息；manual 来源优先保留。
+     */
+    private CorporateEvent mergeWithExisting(String code, Market market, CorporateEvent e) {
+        var old = events(code, market).stream()
+            .filter(x -> x.exDate().equals(e.exDate())).findFirst().orElse(null);
+        if (old == null) return e;
+        return new CorporateEvent(e.exDate(),
+            pick(e.dividendPerShare(), old.dividendPerShare()),
+            pick(e.perShareBonus(), old.perShareBonus()),
+            pick(e.allotmentRatio(), old.allotmentRatio()),
+            pick(e.allotmentPrice(), old.allotmentPrice()),
+            "manual".equals(e.source()) || "manual".equals(old.source())
+                ? "manual" : e.source());
+    }
+
+    private static java.math.BigDecimal pick(java.math.BigDecimal incoming,
+                                             java.math.BigDecimal existing) {
+        return incoming != null && incoming.signum() != 0 ? incoming : existing;
     }
 
     /** 查询单股事件（ex_date 升序）。 */
@@ -117,7 +145,12 @@ public final class CorporateEventStore {
 
     /** 删除单股全部事件（重新录入/清理用）。 */
     public int deleteEvents(String code, Market market) {
-        return db.query("DELETE FROM " + TABLE + " WHERE market = :m AND code = :c",
-            market.name(), code).execute().rows();
+        DbWriteGate.LOCK.lock();
+        try {
+            return db.query("DELETE FROM " + TABLE + " WHERE market = :m AND code = :c",
+                market.name(), code).execute().rows();
+        } finally {
+            DbWriteGate.LOCK.unlock();
+        }
     }
 }
