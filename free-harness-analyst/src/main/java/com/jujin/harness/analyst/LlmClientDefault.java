@@ -38,6 +38,27 @@ public class LlmClientDefault implements LlmClient {
     private static final java.util.concurrent.atomic.AtomicLong TOKENS_COMPLETION =
         new java.util.concurrent.atomic.AtomicLong();
 
+    /** per-run（按 diagId）token 归集: [prompt, completion, calls] — MDC 经 FlowDriver 传播后可靠（审计 5.2/F-28）。 */
+    private static final java.util.concurrent.ConcurrentHashMap<String, long[]> RUN_TOKENS =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 取走并移除本次 run 的 token 账（无数据返回 null）。 */
+    public static long[] drainRunTokens(String diagId) {
+        return diagId == null ? null : RUN_TOKENS.remove(diagId);
+    }
+
+    static void creditRunTokens(long prompt, long completion) {
+        var diagId = com.jujin.harness.data.DiagnosticContext.getDiagnosisId();
+        if (diagId == null) return;
+        RUN_TOKENS.compute(diagId, (k, v) -> {
+            var a = v == null ? new long[3] : v;
+            a[0] += prompt;
+            a[1] += completion;
+            a[2]++;
+            return a;
+        });
+    }
+
     /** Cumulative prompt tokens consumed since process start. */
     public static long totalPromptTokens() { return TOKENS_PROMPT.get(); }
     /** Cumulative completion tokens consumed since process start. */
@@ -283,8 +304,11 @@ public class LlmClientDefault implements LlmClient {
             Object ct = usage.get("completion_tokens");
             if (pt != null || ct != null) {
                 LOG.info("[token] model={} prompt={} completion={}", model, pt, ct);
-                TOKENS_PROMPT.addAndGet(pt instanceof Number n ? n.longValue() : 0);
-                TOKENS_COMPLETION.addAndGet(ct instanceof Number n ? n.longValue() : 0);
+                long pv = pt instanceof Number n ? n.longValue() : 0;
+                long cv = ct instanceof Number n ? n.longValue() : 0;
+                TOKENS_PROMPT.addAndGet(pv);
+                TOKENS_COMPLETION.addAndGet(cv);
+                creditRunTokens(pv, cv);
             }
         }
         JsonObject choice = choices.getObject(0);

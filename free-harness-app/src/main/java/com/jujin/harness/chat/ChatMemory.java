@@ -37,7 +37,8 @@ public final class ChatMemory {
         return userSessions.computeIfAbsent(userId, uid -> {
             String sessionId = generateSessionId();
             sessionMetadata.put(sessionId, new SessionMetadata(userId, LocalDateTime.now()));
-            sessionMessages.put(sessionId, new ArrayList<>());
+            sessionMessages.put(sessionId,
+                java.util.Collections.synchronizedList(new ArrayList<>()));
             LOG.info("Created new session {} for user {}", sessionId, userId);
             return sessionId;
         });
@@ -50,7 +51,7 @@ public final class ChatMemory {
         List<ChatMessage> messages = sessionMessages.get(sessionId);
         if (messages == null) {
             LOG.warn("Session {} not found, creating new list", sessionId);
-            messages = new ArrayList<>();
+            messages = java.util.Collections.synchronizedList(new ArrayList<>());
             sessionMessages.put(sessionId, messages);
         }
 
@@ -80,11 +81,13 @@ public final class ChatMemory {
      */
     public List<ChatMessage> getRecentMessages(String sessionId, int count) {
         List<ChatMessage> messages = getMessages(sessionId);
-        int size = messages.size();
-        if (size <= count) {
-            return new ArrayList<>(messages);
+        synchronized (messages) {   // 并发 add 与拷贝遍历竞态防护（审计 F-15 CME）
+            int size = messages.size();
+            if (size <= count) {
+                return new ArrayList<>(messages);
+            }
+            return new ArrayList<>(messages.subList(size - count, size));
         }
-        return new ArrayList<>(messages.subList(size - count, size));
     }
 
     /**

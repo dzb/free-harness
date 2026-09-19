@@ -58,6 +58,11 @@ public final class DataFeed {
             this::recoverAdapters, 1, RECOVERY_INTERVAL.toMinutes(), TimeUnit.MINUTES);
     }
 
+    /** 停机钩子: 释放恢复调度线程（daemon 兜底之外的正经关闭, 审计 F-8）。 */
+    public void shutdown() {
+        recoveryScheduler.shutdownNow();
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // Health-aware adapter routing
     // ═══════════════════════════════════════════════════════════════
