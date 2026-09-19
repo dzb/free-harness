@@ -53,6 +53,9 @@ public final class BacktestEngine {
         LOG.info("BacktestPipeline starting: {}-{}, initialCapital={}, benchmark={}",
             config.startDate(), config.endDate(), config.initialCapital(), config.benchmarkCode());
 
+        // 新一轮 = 干净缓存（审计 F-5：单例实现的跨运行缓存泄漏/串味）
+        market.resetRunCaches();
+
         String sid = provider.strategyId();
         BacktestLogger.init(sid, config.startDate());
         BacktestLogger.start(sid, config.startDate(), config.endDate(), config.initialCapital());

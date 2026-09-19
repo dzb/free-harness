@@ -15,6 +15,16 @@ public interface MarketDataAccess {
     /** 获取指定日期的完整市场快照 */
     MarketSnapshot snapshot(LocalDate date, Market market);
 
+    /**
+     * 新一轮回测开始前清空实现侧的运行缓存（snapshot 缓存/共享 K 线窗口）。
+     *
+     * <p>审计 F-5：{@code KlineMarketDataAccess} 是 IoC 单例，其 snapshotCache
+     * 跨多次回测单调增长（一次多年区间即可累积数百 MB）且会把上一轮的价格窗口
+     * 喂给下一轮。引擎在每次 run 开始调用本方法，实现方应重置全部派生缓存。
+     * 默认 no-op（无缓存实现不受影响）。
+     */
+    default void resetRunCaches() { }
+
     /** 获取单只股票在指定日期的收盘价 */
     OptionalDouble closingPrice(String code, Market market, LocalDate date);
 
