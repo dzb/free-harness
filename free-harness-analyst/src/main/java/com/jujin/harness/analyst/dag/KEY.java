@@ -227,6 +227,12 @@ public final class KEY {
      * Generic node error key: {@code "error_" + node}. Mirrors DiagnosisInterceptor read side.
      * Replaces ad-hoc {@code node + "_error"} (suffix) which did not match interceptor reads.
      */
+    /** 分析师报告中"四个已消费字段之外"的结构化证据 (keyLevels/trendStage/估值估算…) —
+     *  付费生成过但曾被丢弃; 现入槽供 PM 先验表引用（审计 1.3/G2）。 */
+    public static String evidence(String node) {
+        return "evidence_" + node;
+    }
+
     public static String error(String node) {
         return "error_" + node;
     }
