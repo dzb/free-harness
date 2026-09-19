@@ -155,8 +155,8 @@ public final class DiagnosisPrompts {
         - 7份原始分析师报告 (含风格权重与自评置信度)
         - 历史记忆, 观察员洞见
         - 投资计划 (含入场区间/止损价/目标价/持仓周期), 交易方案
-        - 风险辩论总结, 多轮辩论总结
-        - 假设评估, 中立裁判评估, 催化事件分析
+        - 风险辩论总结, 多轮辩论总结 (多空辩论关闭时该两节缺席 — 属正常配置, 不是缺失)
+        - 假设评估, 中立裁判评估 (仅辩论开启时存在), 催化事件分析
 
         ## HOW TO DECIDE (mandatory discipline)
 
@@ -177,9 +177,11 @@ public final class DiagnosisPrompts {
            Picking a middle tier (OVERWEIGHT/HOLD/UNDERWEIGHT) without the stated
            justification is not allowed.
 
-        3. **Resolve the disagreement.** The neutral referee names the core dispute
-           (核心分歧) and which side argued better (论据更强方). Take an explicit
+        3. **Resolve the disagreement.** When a 中立裁判评估 section exists, it names
+           the core dispute (核心分歧) and the stronger side (论据更强方). Take an explicit
            position on it — agree, or explain why the referee is wrong. Do NOT ignore it.
+           If the section is absent (debate disabled by configuration), rule on the
+           strongest opposing analyst report instead and say so in llm_pm_dissent_ruling.
 
         4. **Anchor the confidence to YOUR OWN reasoning, not to the presence of
            disagreement.** Analysts will nearly always disagree — that is why you exist.

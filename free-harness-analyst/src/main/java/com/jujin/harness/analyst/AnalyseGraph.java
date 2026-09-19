@@ -95,11 +95,11 @@ public final class AnalyseGraph {
      * graph's round nodes are baked in at build time.
      */
     /**
-     * Configurable debate rounds (1..{@link PipelineContract#DEBATE_ROUNDS_MAX}).
-     * The graph defines all rounds and gates each on {@code debate_rounds}, so this
-     * only decides where the chain exits to the neutral referee.
+     * Configurable debate rounds (0..{@link PipelineContract#DEBATE_ROUNDS_MAX});
+     * 0 = 多空辩论与中立裁判整段关闭（默认）。图按 {@code debate_rounds} 路由，
+     * observer/风险轮/catalyst 不受影响。
      */
-    @Value("${DIAGNOSIS_DEBATE_ROUNDS:2}") private int debateRoundsConfig;
+    @Value("${DIAGNOSIS_DEBATE_ROUNDS:0}") private int debateRoundsConfig;
     /** 单次诊断整体预算（分钟，审计 F-27）。SSE 断连中止覆盖交互式场景；
      *  本预算兜底所有模式：超时 → ctx.stop() + 中断引擎等待体 → run 以失败收场
      *  （不落缓存、不写记忆），在途 LLM 调用由各自 120s HTTP 超时自然收敛。 */
@@ -381,10 +381,9 @@ public final class AnalyseGraph {
     /** Debate rounds for freshness fingerprint. */
     public int debateRounds() { return effectiveDebateRounds(); }
 
-    /** Configured debate rounds, clamped to what the graph can route. */
+    /** Configured debate rounds, clamped to what the graph can route (0 = off 是合法值). */
     private int effectiveDebateRounds() {
-        return PipelineContract.clampDebateRounds(
-            debateRoundsConfig > 0 ? debateRoundsConfig : PipelineContract.DEFAULT_DEBATE_ROUNDS);
+        return PipelineContract.clampDebateRounds(debateRoundsConfig);
     }
     /** Risk rounds for freshness fingerprint. */
     public int riskRounds() { return RISK_ROUNDS; }

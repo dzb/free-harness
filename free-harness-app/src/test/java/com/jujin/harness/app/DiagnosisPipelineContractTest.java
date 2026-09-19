@@ -247,14 +247,32 @@ class DiagnosisPipelineContractTest {
     }
 
     /**
-     * Debate rounds are configurable (default 2): the graph must define every round up
+     * Debate rounds are configurable (0..4, default 0): the graph must define every round up
      * to the maximum, and each configured count must reach exactly that many rounds
      * before the neutral referee. Clamping must also hold for out-of-range config.
      */
     @Test
     void debateRoundsAreConfigurableAndRoutable() throws Exception {
-        assertEquals(2, PipelineContract.DEFAULT_DEBATE_ROUNDS,
-            "documented default is 2 rounds");
+        assertEquals(0, PipelineContract.DEFAULT_DEBATE_ROUNDS,
+            "documented default is 0 — debate ships disabled");
+
+        // rounds=0: 多空辩论与裁判整段跳过, observer/风险/PM 常在
+        Set<String> r0 = reachableNodes(PipelineContract.MODE_FULL, 0);
+        assertTrue(r0.stream().noneMatch(n -> n.startsWith("bull_") || n.startsWith("bear_")),
+            "0 rounds must not route any debate node");
+        assertFalse(r0.contains("neutral_debate"), "0 rounds skips the referee — nothing to adjudicate");
+        assertTrue(r0.contains("observer"), "observer runs in every configuration");
+        assertTrue(r0.contains("risk_round_0"), "risk debate is independent of debate rounds");
+        assertTrue(r0.contains("pm"));
+        Set<String> keys0 = PipelineContract.prePmKeys(PipelineContract.MODE_FULL, 0);
+        assertTrue(keys0.stream()
+                .noneMatch(k -> k.startsWith("bull_") || k.startsWith("bear_")
+                    || k.startsWith("neutral_") || k.contains("neutral_debate")
+                    || k.startsWith("argument_bull") || k.startsWith("argument_bear")
+                    || k.startsWith("conviction_bull") || k.startsWith("confidence_bear")),
+            "rounds-0 expectations must not demand debate/referee keys (risk_*_neutral_ 是风险轮立场, 不受影响)");
+        assertTrue(keys0.contains(KEY.OBSERVER_QUALITY), "observer keys stay expected");
+        assertTrue(keys0.contains(KEY.risk_position("neutral", 0)), "risk trio keeps its neutral stance");
 
         for (int r = 1; r <= PipelineContract.DEBATE_ROUNDS_MAX; r++) {
             Set<String> reach = reachableNodes(PipelineContract.MODE_FULL, r);
@@ -276,8 +294,8 @@ class DiagnosisPipelineContractTest {
 
     @Test
     void outOfRangeRoundConfigIsClamped() {
-        assertEquals(1, PipelineContract.clampDebateRounds(0));
-        assertEquals(1, PipelineContract.clampDebateRounds(-5));
+        assertEquals(0, PipelineContract.clampDebateRounds(0), "0 = 关闭是合法配置");
+        assertEquals(0, PipelineContract.clampDebateRounds(-5));
         assertEquals(2, PipelineContract.clampDebateRounds(2));
         assertEquals(PipelineContract.DEBATE_ROUNDS_MAX,
             PipelineContract.clampDebateRounds(99));
