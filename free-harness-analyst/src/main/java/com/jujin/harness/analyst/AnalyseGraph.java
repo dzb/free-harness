@@ -916,6 +916,7 @@ public final class AnalyseGraph {
         // unverifiable.
         long promptTokensAtStart = LlmClientDefault.totalPromptTokens();
         long completionTokensAtStart = LlmClientDefault.totalCompletionTokens();
+        String diagIdForTokens;
         String diagIdForTokens = null;
 
         // Canonicalize before the graph sees it so gateway `when` conditions
@@ -989,14 +990,17 @@ public final class AnalyseGraph {
                         result.position() != null ? result.position().intValue() : 0));
                 eventBus.publish(new MetricEvent.DiagnosisSuccess(code, market.name(), durationMs));
             }
+            // token 归因（审计 5.2）：优先本 run 账（并发 run 互不串数）；进程差值仅兜底。
+            var runTok = LlmClientDefault.drainRunTokens(diagIdForTokens);
+            long promptTok = runTok != null ? runTok[0]
+                : LlmClientDefault.totalPromptTokens() - promptTokensAtStart;
+            long completionTok = runTok != null ? runTok[1]
+                : LlmClientDefault.totalCompletionTokens() - completionTokensAtStart;
             LOG.info("Diagnosis complete for {}: decision={} confidence={} position={}% elapsed={}ms "
-                    + "mode={} tokens(prompt={} completion={} total={})",
-                    code, result.decision(), result.confidence(), result.position(), durationMs,
-                    mode,
-                    LlmClientDefault.totalPromptTokens() - promptTokensAtStart,
-                    LlmClientDefault.totalCompletionTokens() - completionTokensAtStart,
-                    (LlmClientDefault.totalPromptTokens() - promptTokensAtStart)
-                        + (LlmClientDefault.totalCompletionTokens() - completionTokensAtStart));
+                    + "mode={} llmCalls={} tokens(prompt={} completion={} total={})",
+                code, result.decision(), result.confidence(), result.position(), durationMs, mode,
+                runTok != null ? runTok[2] : -1,
+                promptTok, completionTok, promptTok + completionTok);
             return result;
         } finally {
             // Always clear diagnostic context to avoid leaking to thread pool
