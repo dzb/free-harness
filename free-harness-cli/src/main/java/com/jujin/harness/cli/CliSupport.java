@@ -98,8 +98,11 @@ public abstract class CliSupport {
             if (resp.statusCode() == 503) {
                 println(YELLOW + "服务不可用: LLM 未配置" + RESET); return null;
             }
-            if (resp.statusCode() == 500) {
-                println(RED + "服务错误: " + resp.body() + RESET); return null;
+            if (resp.statusCode() / 100 != 2) {
+                // 旧实现只特判 500 — 400/404 的 error body 会被上层当 JSON 数据解析后静默变 null
+                println(RED + "服务错误 HTTP " + resp.statusCode() + ": "
+                    + resp.body().substring(0, Math.min(300, resp.body().length())) + RESET);
+                return null;
             }
             return resp.body();
         } catch (ConnectException e) {

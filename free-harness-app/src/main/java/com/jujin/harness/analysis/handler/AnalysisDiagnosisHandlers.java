@@ -76,8 +76,12 @@ public final class AnalysisDiagnosisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code"));
-            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             Market market = Market.detect(code);
+            code = com.jujin.harness.data.TickerNormalizer.normalize(code, market);
+            if (code.isEmpty()) {
+                ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
+            }
+            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String flight = DiagnosisInFlight.key(market.name(), code,
                 graph.defaultStyleId(), mode);
             if (!DiagnosisInFlight.begin(flight)) {

@@ -68,9 +68,9 @@ const uiStore = useUiStore()
 
 const diagCode = ref(marketStore.selectedCode || '600519')
 watch(() => marketStore.selectedCode, (v) => { if (v) diagCode.value = v })
-const diagMode = ref('full')
+const diagMode = ref(uiStore.defaultDiagMode || 'full')
 const diagModeOptions = [{label:'深',value:'full'},{label:'浅',value:'light'}]
-const investStyle = ref('value')
+const investStyle = ref(uiStore.defaultInvestStyle || 'value')
 const investStyleOptions = [
   {label:'价投',value:'value'},{label:'趋势',value:'momentum'},
   {label:'成长',value:'garp'},{label:'量化',value:'quant'}

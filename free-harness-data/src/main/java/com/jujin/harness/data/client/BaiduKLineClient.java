@@ -54,7 +54,7 @@ public final class BaiduKLineClient {
         RATE_LIMITER.acquire();
         String qs = "all=1&isStock=true&newFormat=1"
             + "&group=quotation_kline_ab&finClientType=pc&ktype=1"
-            + "&code=" + code;
+            + "&code=" + java.net.URLEncoder.encode(code, java.nio.charset.StandardCharsets.UTF_8);
         var req = HttpRequest.newBuilder()
             .uri(URI.create(URL + "?" + qs))
             .timeout(Duration.ofSeconds(5))
@@ -62,6 +62,9 @@ public final class BaiduKLineClient {
             .header("Referer", "https://gushitong.baidu.com/")
             .GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new IOException("baidu kline HTTP " + resp.statusCode());
+        }
         return parse(resp.body());
     }
 

@@ -8,7 +8,12 @@ class BaiduKLineClientTest {
     @Test
     void fetchesMoutaiDailyKLine() throws Exception {
         var client = new BaiduKLineClient();
-        var data = client.fetchRecent("600519", 5);
+        // 百度偶发空返回（上游限流抖动）— 容忍性重取，避免套件假红
+        java.util.List<BaiduKLineClient.BaiduKLine> data = java.util.List.of();
+        for (int i = 0; i < 3 && data.isEmpty(); i++) {
+            if (i > 0) Thread.sleep(2000);
+            data = client.fetchRecent("600519", 5);
+        }
         assertNotNull(data);
         assertFalse(data.isEmpty(), "Should have K-line data");
         for (var k : data) {

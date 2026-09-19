@@ -24,7 +24,7 @@ mkdir -p "$WORK"
 
 # 2) 拿预签名下载 URL
 URL=$(curl -s -m 30 "https://fuyao.aicubes.cn/api/dump/market-dumps/adjustment-factors/download-url" \
-      -H "X-api-key: $KEY" | python3 -c "import json,sys;print(json.load(sys.stdin)['data']['presigned_url'])")
+      -H @<(printf 'X-api-key: %s' "$KEY") | python3 -c "import json,sys;print(json.load(sys.stdin)['data']['presigned_url'])")
 echo "dump: $(basename "$URL")"
 
 # 3) 下载 parquet
