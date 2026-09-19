@@ -49,8 +49,10 @@ public final class HiThinkCalendarSync implements RuntimeHook {
                 LOG.warn("HiThinkCalendarSync: official calendar returned empty — keeping current overlay");
                 return -1;
             }
-            LocalDate to = com.jujin.harness.data.TimeUtils.nowCn();
-            int applied = TradingCalendar.replaceCnOverlay(days, to.minusYears(1), to.plusYears(1));
+            LocalDate now = com.jujin.harness.data.TimeUtils.nowCn();
+            // 窗口可宽报 — syncCnTradingDays 会把实际生效区间钳到官方日历覆盖内,
+            // 官方源若含未来交易日则自动吃到, 不含则绝不误标未来休市。
+            int applied = TradingCalendar.replaceCnOverlay(days, now.minusYears(1), now.plusYears(1));
             LOG.info("HiThinkCalendarSync: {} official trading days ({}..{}), {} overlay entries",
                 days.size(), days.get(0), days.get(days.size() - 1), applied);
             return applied;

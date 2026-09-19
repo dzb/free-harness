@@ -174,11 +174,20 @@ public final class TradingCalendar {
      */
     public static int syncCnTradingDays(Collection<LocalDate> tradingDays,
                                         LocalDate from, LocalDate to) {
-        if (tradingDays == null || from == null || to == null || from.isAfter(to)) return 0;
-        Set<LocalDate> official = Set.copyOf(tradingDays);
+        if (tradingDays == null || tradingDays.isEmpty()
+                || from == null || to == null || from.isAfter(to)) return 0;
+        var official = new java.util.TreeSet<LocalDate>(tradingDays);
+        // 结构性防御(2026-09 自审): "窗口内非官方日=休市"只对官方数据覆盖区间成立。
+        // 上游 API 通常只返回过去 N 年 — 若调用方把 to 递到未来, 窗口内每一个未来工作日
+        // 都会被误标休市(曾一次性污染 ~250 天, 采集/新鲜度锚全部漂走)。钳到覆盖区内。
+        LocalDate first = official.first(), last = official.last();
+        if (from.isBefore(first)) from = first;
+        if (to.isAfter(last)) to = last;
+        if (from.isAfter(to)) return 0;
+        Set<LocalDate> officialSet = Set.copyOf(official);
         int added = 0;
         for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
-            if (official.contains(d)) {
+            if (officialSet.contains(d)) {
                 CN_SYNCED_TRADING_DAYS.add(d);
                 if (CN_SYNCED_HOLIDAYS.remove(d)) added++;
             } else {

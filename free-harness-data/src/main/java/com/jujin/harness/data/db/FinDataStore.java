@@ -108,33 +108,33 @@ public final class FinDataStore {
 
     public void upsert(String code, List<FundamentalsClient.FinIndicator> indicators) {
         DbWriteGate.run(() -> {
-        if (indicators.isEmpty()) return;
-        try {
-            for (var ind : indicators) {
-                if (ind.reportDate() == null) continue;
-                db.query(MERGE_SQL)
-                    .param("code", code)
-                    .param("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
-                    .param("publish_date", parseDate(ind.publishDate()))
-                    .param("revenue", ind.revenue())
-                    .param("net_profit", ind.netProfit())
-                    .param("roe", ind.roe())
-                    .param("eps", ind.eps())
-                    .param("bps", ind.bps())
-                    .param("gross_margin", ind.grossMargin())
-                    .param("net_margin", ind.netMargin())
-                    .param("debt_ratio", ind.debtRatio())
-                    .param("current_ratio", ind.currentRatio())
-                    .param("revenue_yoy", ind.revenueYoy())
-                    .param("profit_yoy", ind.netProfitYoy())
-                    .param("op_cf_ps", ind.opCashFlowPerShare())
-                    .param("total_assets", ind.totalAssets())
-                    .param("total_equity", ind.totalEquity())
-                    .execute();
+            if (indicators.isEmpty()) return;
+            try {
+                for (var ind : indicators) {
+                    if (ind.reportDate() == null) continue;
+                    db.query(MERGE_SQL)
+                        .param("code", code)
+                        .param("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
+                        .param("publish_date", parseDate(ind.publishDate()))
+                        .param("revenue", ind.revenue())
+                        .param("net_profit", ind.netProfit())
+                        .param("roe", ind.roe())
+                        .param("eps", ind.eps())
+                        .param("bps", ind.bps())
+                        .param("gross_margin", ind.grossMargin())
+                        .param("net_margin", ind.netMargin())
+                        .param("debt_ratio", ind.debtRatio())
+                        .param("current_ratio", ind.currentRatio())
+                        .param("revenue_yoy", ind.revenueYoy())
+                        .param("profit_yoy", ind.netProfitYoy())
+                        .param("op_cf_ps", ind.opCashFlowPerShare())
+                        .param("total_assets", ind.totalAssets())
+                        .param("total_equity", ind.totalEquity())
+                        .execute();
+                }
+            } catch (Exception e) {
+                LOG.warn("FinDataStore upsert failed for {}: {}", code, e.getMessage());
             }
-        } catch (Exception e) {
-            LOG.warn("FinDataStore upsert failed for {}: {}", code, e.getMessage());
-        }
         });
     }
 

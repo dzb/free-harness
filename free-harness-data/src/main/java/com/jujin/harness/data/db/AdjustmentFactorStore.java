@@ -66,32 +66,32 @@ public final class AdjustmentFactorStore {
         if (factors == null || factors.isEmpty()) return 0;
         DbWriteGate.LOCK.lock();
         try {
-        var sql = "INSERT OR REPLACE INTO " + TABLE
-            + " (market, code, trade_date, factor) VALUES (?, ?, ?, ?)";
-        var rows = new ArrayList<Object[]>(factors.size());
-        for (var f : factors) {
-            rows.add(new Object[]{market.name(), code, f.tradeDate(), f.factor()});
-        }
-        int n;
-        try {
-            db.batch(sql).rows(rows.toArray(new Object[0][])).execute();
-            n = rows.size();
-        } catch (Exception e) {
-            LOG.warn("Factor batch upsert failed for {} ({} rows): {}",
-                code, rows.size(), e.getMessage());
-            n = 0;
+            var sql = "INSERT OR REPLACE INTO " + TABLE
+                + " (market, code, trade_date, factor) VALUES (?, ?, ?, ?)";
+            var rows = new ArrayList<Object[]>(factors.size());
             for (var f : factors) {
-                try {
-                    db.execute(sql, market.name(), code, f.tradeDate(), f.factor());
-                    n++;
-                } catch (Exception ex) {
-                    LOG.warn("Factor row upsert failed for {}: {}", code, ex.getMessage());
+                rows.add(new Object[]{market.name(), code, f.tradeDate(), f.factor()});
+            }
+            int n;
+            try {
+                db.batch(sql).rows(rows.toArray(new Object[0][])).execute();
+                n = rows.size();
+            } catch (Exception e) {
+                LOG.warn("Factor batch upsert failed for {} ({} rows): {}",
+                    code, rows.size(), e.getMessage());
+                n = 0;
+                for (var f : factors) {
+                    try {
+                        db.execute(sql, market.name(), code, f.tradeDate(), f.factor());
+                        n++;
+                    } catch (Exception ex) {
+                        LOG.warn("Factor row upsert failed for {}: {}", code, ex.getMessage());
+                    }
                 }
             }
-        }
-        // V3 账本：因子派生缓存覆盖区间 + 版本水印
-        updateFactorCoverage(code, market);
-        return n;
+            // V3 账本：因子派生缓存覆盖区间 + 版本水印
+            updateFactorCoverage(code, market);
+            return n;
         } finally {
             DbWriteGate.LOCK.unlock();
         }
