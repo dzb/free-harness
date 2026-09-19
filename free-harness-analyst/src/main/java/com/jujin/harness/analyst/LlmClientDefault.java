@@ -326,7 +326,7 @@ public class LlmClientDefault implements LlmClient {
         return new Message(msg);
     }
 
-    private static JsonObject parseJsonSafely(String content) {
+    static JsonObject parseJsonSafely(String content) {
         if (content == null || content.isBlank()) return JsonUtils.parseObject("{}");
         String raw = content.strip();
         if (raw.startsWith("```")) {
@@ -343,6 +343,14 @@ public class LlmClientDefault implements LlmClient {
                 raw = sanitizeJsonStrings(raw);
                 return JsonUtils.parseObject(raw);
             } catch (Exception e2) {
+                // 最后兜底: 提取首个平衡 {...} 前缀再解析 — 模型在闭合括号后追加
+                // 零星文本(markdown 围栏残片/句号)是高频畸形态, 前 2359 字符完全合法
+                // 却曾被整体判死(政策面"读取错误"的真实根因, 联调 2026-09)。
+                JsonObject salvaged = extractFirstObject(raw);
+                if (salvaged != null && !salvaged.isEmpty()) {
+                    LOG.info("parseJsonSafely salvaged balanced prefix from rawLen={}", content.length());
+                    return salvaged;
+                }
                 LOG.warn("parseJsonSafely both attempts failed rawLen={} firstErr={} secondErr={} rawHead={} rawTail={}",
                     content.length(), e.getMessage(), e2.getMessage(),
                     content.substring(0, Math.min(500, content.length())),
@@ -350,6 +358,38 @@ public class LlmClientDefault implements LlmClient {
                 return JsonUtils.parseObject("{}");
             }
         }
+    }
+
+    /** 扫描首个平衡的 JSON 对象(字符串/转义感知); 解析失败或不闭合返回 null。 */
+    static JsonObject extractFirstObject(String s) {
+        if (s == null) return null;
+        int start = s.indexOf('{');
+        if (start < 0) return null;
+        int depth = 0;
+        boolean inStr = false;
+        boolean esc = false;
+        for (int i = start; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inStr) {
+                if (esc) { esc = false; }
+                else if (c == '\\') { esc = true; }
+                else if (c == '"') { inStr = false; }
+                continue;
+            }
+            if (c == '"') { inStr = true; }
+            else if (c == '{') { depth++; }
+            else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    try {
+                        return JsonUtils.parseObject(s.substring(start, i + 1));
+                    } catch (Exception e) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static String sanitizeJsonStrings(String json) {

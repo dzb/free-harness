@@ -41,7 +41,10 @@ onMounted(() => {
 html, body { height: 100%; overflow: hidden; }
 body { margin: 0; background: #101014; color: #ccc; }
 .app { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
-.app .n-layout-content { flex: 1; overflow: hidden; }
+/* naive-ui 渲染的是 .n-layout + .n-layout-scroll-container(旧选择器 .n-layout-content
+   从未命中 → flex 高度链断裂 → layout 内部容器溢出视口, 与面板自带 overflow 叠成双滚动条) */
+.app .n-layout { flex: 1; min-height: 0; }
+.app .n-layout-scroll-container { overflow-y: auto; }
 .hdr { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; height: 52px; }
 .hdr-l { display: flex; align-items: center; gap: 8px; }
 .hdr h2 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; }
