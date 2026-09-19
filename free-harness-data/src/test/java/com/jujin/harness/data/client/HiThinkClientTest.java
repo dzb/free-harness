@@ -15,6 +15,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class HiThinkClientTest {
 
+    @org.junit.jupiter.api.BeforeEach
+    void courtesyGate() { UpstreamCourtesy.assumeNoLiveBackend(); }
+
     /** 测试 Key 解析：env/sysprop → ~/.free-harness/config.json → null。 */
     private static String resolveTestKey() {
         String k = HiThinkClient.resolveKey("");

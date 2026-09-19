@@ -142,8 +142,13 @@ public final class DataHandlers {
                 }
                 Thread.ofVirtual().name(force ? "data-collect-all-force" : "data-collect-all").start(() -> {
                     try {
-                        int n = force ? col.collectAllMarketsForce() : col.collectAllMarkets();
-                        LOG.info("Manual collect-all{} done: {} stocks", force ? "-force" : "", n);
+                        if (force) {
+                            int n = col.collectAllMarketsForce();
+                            col.markForcePassDay();   // 手动轮同样计入当日上限(启动补采不叠加)
+                            LOG.info("Manual collect-all-force done: {} stocks", n);
+                        } else {
+                            LOG.info("Manual collect-all done: {} stocks", col.collectAllMarkets());
+                        }
                     } catch (Exception e) {
                         LOG.warn("Manual collect-all failed: {}", e.getMessage());
                     }

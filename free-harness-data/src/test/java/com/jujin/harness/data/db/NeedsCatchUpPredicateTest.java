@@ -21,4 +21,13 @@ class NeedsCatchUpPredicateTest {
         assertFalse(DataCollector.needsCatchUp(
             Optional.of(LocalDate.of(2026, 9, 18)), 0));
     }
+
+    @Test
+    void forcePassCappedToOncePerDay() {
+        var today = LocalDate.of(2026, 9, 19);
+        assertTrue(DataCollector.shouldSkipForcePass(today, today), "同日不再 force 轮");
+        assertTrue(DataCollector.shouldSkipForcePass(today.plusDays(1), today), "防御时钟回拨");
+        assertFalse(DataCollector.shouldSkipForcePass(today.minusDays(1), today));
+        assertFalse(DataCollector.shouldSkipForcePass(null, today), "从未跑过 → 允许");
+    }
 }

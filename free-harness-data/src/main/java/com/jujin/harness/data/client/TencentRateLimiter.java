@@ -65,6 +65,8 @@ public final class TencentRateLimiter {
     /** 无锁读路径（isBlocked/acquire 冷却检查）依赖 volatile。 */
     private volatile long blockedUntilMs;
     private volatile int blockLevel;              // 0 = 正常
+    /** 冷却散场当天基础间隔翻倍（防"好了伤疤立刻再撞"，2026-09 上游封禁复盘）。仅内存态。 */
+    private volatile java.time.LocalDate slowdownUntilDate;
 
     private final Object statusLock = new Object();
     private int consecutiveSuccess;               // guarded by statusLock
@@ -116,6 +118,10 @@ public final class TencentRateLimiter {
             + (jitterMs > 0 ? ThreadLocalRandom.current().nextLong(jitterMs + 1) : 0);
         int level = blockLevel;
         if (level > 0) interval *= (level + 1); // 封禁后放大间隔
+        var slow = slowdownUntilDate;
+        if (slow != null && !slow.isBefore(com.jujin.harness.data.TimeUtils.nowCn())) {
+            interval *= 2;                      // 解封当日持续降速
+        }
         return interval;
     }
 
@@ -137,6 +143,7 @@ public final class TencentRateLimiter {
         blockLevel = 0;
         consecutiveSuccess = 0;
         blockedUntilMs = 0;
+        slowdownUntilDate = null;
         saveState();
     }
 
@@ -167,7 +174,8 @@ public final class TencentRateLimiter {
                     consecutiveSuccess = 0;
                     if (blockLevel == 0) {
                         blockedUntilMs = 0; // 完全恢复 → 清除冷却截止
-                        LOG.info("Tencent rate limiter recovered to normal");
+                        slowdownUntilDate = com.jujin.harness.data.TimeUtils.nowCn();
+                        LOG.info("Tencent rate limiter recovered to normal (2x interval today)");
                     }
                     saveState();
                 }

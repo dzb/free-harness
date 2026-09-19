@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TencentQuoteClientTest {
 
+    @org.junit.jupiter.api.BeforeEach
+    void courtesyGate() { UpstreamCourtesy.assumeNoLiveBackend(); }
+
     @Test
     void fetchesMoutaiQuote() throws Exception {
         var client = new TencentQuoteClient();
