@@ -425,7 +425,7 @@ function rowCls(row: any) {
 function selectStock(code: string) {
   selectedCode.value = code
   marketStore.fetchKLine(code)
-  diagStore.fetchDiagHistory(code)
+  diagStore.fetchDiagHistory(code, uiStore.defaultInvestStyle)
   if (!diagStore.diagLoading) diagStore.diagnosis = null
   indicatorData.value = []
   indName.value = ''
@@ -445,6 +445,7 @@ async function fetchChartOverlays(code: string, mkt: string) {
       fetch(`/api/${prefix}/indicator/${code}/ma`).then(r => r.json()),
       fetch(`/api/${prefix}/indicator/${code}/boll`).then(r => r.json()),
     ])
+    if (code !== selectedCode.value) return   // 已切走，丢弃慢响应（审计 A4）
     if (maR.data?.length || bollR.data?.length) {
       chartIndicators.value = {
         ma5: maR.data?.length ? extractOverlay('ma5', maR.data) : [],
@@ -459,11 +460,13 @@ async function fetchChartOverlays(code: string, mkt: string) {
 }
 
 async function fetchCnIndicator(name: string) {
-  if (!selectedCode.value) return
+  const code = selectedCode.value
+  if (!code) return
   indName.value = name
   try {
-    const r = await fetch(`/api/cn/indicator/${selectedCode.value}/${name}`)
+    const r = await fetch(`/api/cn/indicator/${encodeURIComponent(code)}/${name}`)
     const json = await r.json()
+    if (code !== selectedCode.value) return   // 已切走，丢弃慢响应（审计 A4）
     indicatorData.value = json.data || []
     if (json.data?.length) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
@@ -501,14 +504,16 @@ async function fetchIndicator(name: string) {
 async function fetchMemory(code: string) {
   try {
     const styleParam = uiStore.defaultInvestStyle ? `?investStyle=${uiStore.defaultInvestStyle}` : ''
-    const r = await fetch(`/api/memory/${code}${styleParam}`)
-    if (r.ok) {
-      memoryEntry.value = await r.json()
+    const r = await fetch(`/api/memory/${encodeURIComponent(code)}${styleParam}`)
+    const body = r.ok ? await r.json() : null
+    if (code !== selectedCode.value) return   // 已切走，丢弃慢响应（审计 A4）
+    if (body) {
+      memoryEntry.value = body
       memoryEntry.value._expand = false
     } else {
       memoryEntry.value = null
     }
-  } catch { memoryEntry.value = null }
+  } catch { if (code === selectedCode.value) memoryEntry.value = null }
 }
 
 async function triggerReflect(code: string) {

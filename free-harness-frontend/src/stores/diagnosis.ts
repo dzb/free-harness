@@ -68,6 +68,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
         const es = new EventSource(streamUrl)
         activeDiagES = es
         let received = false
+        let lastError = ''   // 节点级失败归因（审计 F4：旧实现一律报"SSE 连接中断"）
         es.onmessage = (e) => {
           try {
             const evt = JSON.parse(e.data)
@@ -89,6 +90,9 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
                 diagStages.value.push(stage)
               }
             }
+            if (evt.status === 'error' && evt.node) {
+              lastError = `${evt.label || evt.node}: ${evt.message || '失败'}`
+            }
             if (evt.status === 'result' && evt.extra) {
               received = true
               try {
@@ -103,7 +107,11 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
         }
         es.onerror = async () => {
           if (!received) {
-            diagnosis.value = { error: 'SSE 连接中断', help: '请重试诊股' }
+            if (lastError) {
+              diagnosis.value = { error: '诊断节点失败', help: lastError }
+            } else {
+              diagnosis.value = { error: 'SSE 连接中断', help: '请重试诊股（若该股票已有诊断在执行，等待完成后重试）' }
+            }
           }
           es.close()
           resolve()
@@ -127,9 +135,10 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     }
   }
 
-  async function fetchDiagHistory(code: string) {
+  async function fetchDiagHistory(code: string, style?: string) {
     try {
-      const r = await fetch(`${apiBase}/analysis/${code}/history?limit=15`)
+      const qs = style && style !== 'value' ? `&style=${encodeURIComponent(style)}` : ''
+      const r = await fetch(`${apiBase}/analysis/${encodeURIComponent(code)}/history?limit=15${qs}`)
       const body = await r.json()
       // Endpoint returns {code, style, total, history:[...]} — keep the array.
       diagHistory.value = Array.isArray(body) ? body : (body?.history || [])
