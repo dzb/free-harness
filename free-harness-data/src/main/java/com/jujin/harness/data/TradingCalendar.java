@@ -194,6 +194,18 @@ public final class TradingCalendar {
         return added;
     }
 
+    /**
+     * 全量替换 CN 官方覆盖层后再应用新窗口（审计 3.5：旧实现只进不出 —
+     * 常驻进程跨周后旧窗口把某工作日误标休市将永久生效，且"未来交易日"只剩静态表兜底）。
+     * 清空到重放之间读者短暂看到静态表口径（分钟级、仅 09:00 前后），可接受。
+     */
+    public static int replaceCnOverlay(java.util.Collection<LocalDate> tradingDays,
+                                       LocalDate from, LocalDate to) {
+        CN_SYNCED_TRADING_DAYS.clear();
+        CN_SYNCED_HOLIDAYS.clear();
+        return syncCnTradingDays(tradingDays, from, to);
+    }
+
     /** 官方日历同步出的 CN 额外休市日数量（观测/测试用）。 */
     public static int syncedHolidayCount() {
         return CN_SYNCED_HOLIDAYS.size();
@@ -206,7 +218,8 @@ public final class TradingCalendar {
 
     /**
      * Check if the given date is a trading day.
-     * @return true if weekend or holiday
+     * @return true if the date is a trading day (non-weekend, non-holiday,
+     *         or an official makeup workday on a synced weekend)
      */
     public static boolean isTradingDay(LocalDate date, Market market) {
         if (date == null) return false;

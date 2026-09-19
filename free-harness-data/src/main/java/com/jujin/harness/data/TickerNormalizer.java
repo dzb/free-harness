@@ -102,6 +102,15 @@ public final class TickerNormalizer {
         return (first == '6' || first == '9') ? "sh" : "sz";
     }
 
+    /**
+     * 源格式 US 代码 — canonical 用 Yahoo 短横形（"BRK-B"），Sina/腾讯美股接口用点形
+     * （"BRK.B"）。分级股全链路映射（审计 16）：canonical 保持单一短横形作为键，
+     * 仅出站时按源转写。
+     */
+    public static String toSourceUs(String canonical) {
+        return canonical.replace('-', '.');
+    }
+
     /** Qualified CN code for Tencent (e.g. "sh600519"). */
     public static String qualified(String code) {
         String base = stripSuffix(code);

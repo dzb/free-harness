@@ -195,4 +195,42 @@ class TradingCalendarTest {
         int added2 = TradingCalendar.syncCnTradingDays(official, from, to);
         assertEquals(0, added2);
     }
+    // ── 官方覆盖层全量替换（审计 3.5/19） ──
+    @Test
+    void replaceCnOverlay_convergesOnReplacedWindow() {
+        var w1From = LocalDate.of(2027, 3, 1);
+        var w1To = LocalDate.of(2027, 3, 31);
+        // 窗口1: 3/15 官方为交易日(周末补班语义), 3/16 官方缺失 → 记为休市
+        var days1 = new java.util.ArrayList<LocalDate>();
+        for (LocalDate d = w1From; !d.isAfter(w1To); d = d.plusDays(1)) {
+            if (!d.equals(LocalDate.of(2027, 3, 16))) days1.add(d);
+        }
+        TradingCalendar.syncCnTradingDays(days1, w1From, w1To);
+        org.junit.jupiter.api.Assertions.assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2027, 3, 15), Market.CN));
+        org.junit.jupiter.api.Assertions.assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2027, 3, 16), Market.CN));
+
+        // 窗口2(重同步): 官方修订 — 3/15 变休市(临时假日)、3/16 恢复交易日; 窗口外旧标注不得残留
+        var days2 = new java.util.ArrayList<LocalDate>();
+        for (LocalDate d = w1From; !d.isAfter(w1To); d = d.plusDays(1)) {
+            if (!d.equals(LocalDate.of(2027, 3, 15))) days2.add(d);
+        }
+        TradingCalendar.replaceCnOverlay(days2, w1From, w1To);
+        org.junit.jupiter.api.Assertions.assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2027, 3, 15), Market.CN),
+            "替换后新官方结论生效");
+        org.junit.jupiter.api.Assertions.assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2027, 3, 16), Market.CN),
+            "撤销的休市标注不再永久粘滞(只进不出缺陷)");
+    }
+
+    @Test
+    void staleEntriesOutsideWindow_areDroppedByReplace() {
+        var old = LocalDate.of(2028, 3, 15); // 周三; 静态表(2022-2027)不覆盖 → 只可能由覆盖层标注
+        TradingCalendar.syncCnTradingDays(java.util.List.of(), old, old); // 工作日缺失 → 休市标注
+        org.junit.jupiter.api.Assertions.assertFalse(TradingCalendar.isTradingDay(old, Market.CN));
+        TradingCalendar.replaceCnOverlay(java.util.List.of(
+            LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 2)),
+            LocalDate.of(2027, 7, 1), LocalDate.of(2027, 7, 2));
+        org.junit.jupiter.api.Assertions.assertTrue(TradingCalendar.isTradingDay(old, Market.CN),
+            "窗口外旧标注被 replace 清除, 回落静态表(普通工作日=交易日)");
+    }
+
 }

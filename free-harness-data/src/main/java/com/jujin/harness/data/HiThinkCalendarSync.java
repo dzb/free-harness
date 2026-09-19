@@ -28,22 +28,35 @@ public final class HiThinkCalendarSync implements RuntimeHook {
 
     @Override
     public void start(Container container) {
+        syncQuietly();
+    }
+
+    /**
+     * 幂等同步官方交易日历到 CN 覆盖层（全量替换语义）。
+     * 启动跑一次；SchedulerModule pre_market 每日再跑 — 常驻数周后
+     * "未来交易日"不再只剩静态表（审计 3.5/19）。
+     *
+     * @return 应用的覆盖条目数；-1 = 源不可用（保留现覆盖层）
+     */
+    public int syncQuietly() {
         if (!client.enabled()) {
             LOG.info("HiThinkCalendarSync: hithink disabled (no API key) — static CN holiday table in effect");
-            return;
+            return -1;
         }
         try {
             var days = client.tradingDays();
             if (days.isEmpty()) {
-                LOG.warn("HiThinkCalendarSync: official calendar returned empty — keeping static table");
-                return;
+                LOG.warn("HiThinkCalendarSync: official calendar returned empty — keeping current overlay");
+                return -1;
             }
-            LocalDate to = LocalDate.now();
-            int added = TradingCalendar.syncCnTradingDays(days, to.minusYears(1), to);
-            LOG.info("HiThinkCalendarSync: {} official trading days ({}..{}), {} extra holidays applied",
-                days.size(), days.get(0), days.get(days.size() - 1), added);
+            LocalDate to = com.jujin.harness.data.TimeUtils.nowCn();
+            int applied = TradingCalendar.replaceCnOverlay(days, to.minusYears(1), to.plusYears(1));
+            LOG.info("HiThinkCalendarSync: {} official trading days ({}..{}), {} overlay entries",
+                days.size(), days.get(0), days.get(days.size() - 1), applied);
+            return applied;
         } catch (Exception e) {
-            LOG.warn("HiThinkCalendarSync: sync failed ({}) — static CN holiday table in effect", e.getMessage());
+            LOG.warn("HiThinkCalendarSync: sync failed ({}) — keeping current overlay", e.getMessage());
+            return -1;
         }
     }
 }
