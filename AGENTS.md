@@ -4,7 +4,7 @@
 
 ## Project
 
-- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.1` (Maven multi-module)
+- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.2` (Maven multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule` + `SchedulerModule` + `FlowModule` + `HttpModule`
 - **CLI entry:** `free-harness-cli/.../Fa.java` (picocli, 32 subcommands, talks to backend via HTTP)
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
