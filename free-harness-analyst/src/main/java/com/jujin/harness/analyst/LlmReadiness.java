@@ -1,7 +1,7 @@
 package com.jujin.harness.analyst;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 
 import java.util.Map;
 
@@ -23,7 +23,7 @@ public final class LlmReadiness {
     private final String apiKey;
 
     @Inject
-    public LlmReadiness(@Value("${LLM_API_KEY:}") String apiKey) {
+    public LlmReadiness(@Symbol("${LLM_API_KEY:}") String apiKey) {
         this.apiKey = apiKey;
     }
 

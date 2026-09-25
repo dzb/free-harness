@@ -1,6 +1,6 @@
 package com.jujin.harness.backtest;
 
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

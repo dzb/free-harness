@@ -14,6 +14,9 @@ import com.jujin.harness.analyst.analyst.AnalystSentiment;
 import com.jujin.harness.analyst.analyst.AssumptionExtractor;
 import com.jujin.harness.analyst.analyst.CatalystHunter;
 import com.jujin.harness.analyst.dag.CompletenessGate;
+import com.jujin.harness.analyst.dag.DiagnosisInterceptor;
+import com.jujin.harness.analyst.dag.KEY;
+import com.jujin.harness.analyst.dag.PipelineContract;
 import com.jujin.harness.analyst.debate.*;
 import com.jujin.harness.analyst.debate.DebateBullBear;
 import com.jujin.harness.analyst.debate.DebateNeutral;
@@ -34,10 +37,12 @@ import com.jujin.harness.strategy.BuiltinStrategyModule;
 import com.jujin.harness.strategy.runtime.KlineMarketDataAccess;
 import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.strategy.*;
+import com.jujin.freeway.flow.FlowInterceptor;
+import com.jujin.freeway.flow.TaskHandler;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
 import java.util.LinkedHashMap;
@@ -146,6 +151,51 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(CompletenessGate.class).to(CompletenessGate.class);
 
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
+
+        // ── Flow plane: interceptor + named task handlers (@name resolution) ──
+        // The diagnosis graph references handlers by id ("@core:collect" etc.);
+        // the engine resolves them via container.get(TaskHandler.class, id),
+        // so every graph task id is bound here. Provider lambdas resolve
+        // collaborators at realization, keeping declaration order irrelevant.
+        // Handler bodies stay in AnalyseGraph / their owner services — this
+        // block only names them.
+        b.contribute(FlowInterceptor.class).add(DiagnosisInterceptor.class);
+        task(b, "core:collect", c -> (ctx, node) -> c.get(AnalyseGraph.class).collectData(ctx, node));
+        task(b, "core:quality_gate", c -> (ctx, node) -> c.get(AnalyseGraph.class).qualityGate(ctx, node));
+        task(b, "core:assumptions", c -> (ctx, node) -> c.get(AssumptionExtractor.class).extract(ctx));
+        task(b, "core:manager", c -> (ctx, node) -> c.get(ResearchManager.class).synthesize(ctx));
+        task(b, "core:catalyst", c -> (ctx, node) -> c.get(CatalystHunter.class).hunt(ctx));
+        task(b, "core:plan", c -> (ctx, node) -> c.get(AnalyseGraph.class).makePlan(ctx, node));
+        task(b, "core:trader", c -> (ctx, node) -> c.get(AnalyseGraph.class).trade(ctx, node));
+        task(b, "core:completeness", c -> (ctx, node) -> c.get(CompletenessGate.class).check(ctx));
+        task(b, "core:pm", c -> (ctx, node) -> c.get(AnalyseGraph.class).finalDecide(ctx, node));
+        task(b, "core:neutral_debate",
+            c -> (ctx, node) -> c.get(DebateNeutral.class).evaluate(ctx, PipelineContract.debateRoundsOf(ctx)));
+        // Pass the ACTUAL rounds for this run: in light mode no debate has happened,
+        // so the observer must not be told to review one.
+        task(b, "core:observer",
+            c -> (ctx, node) -> c.get(Observer.class).observe(ctx,
+                "light".equals(ctx.getAs(KEY.MODE)) ? 0 : PipelineContract.debateRoundsOf(ctx)));
+        task(b, "analyst:market", c -> (ctx, node) -> c.get(AnalystMarket.class).analyze(ctx));
+        task(b, "analyst:fundamentals", c -> (ctx, node) -> c.get(AnalystFundamentals.class).analyze(ctx));
+        task(b, "analyst:sentiment", c -> (ctx, node) -> c.get(AnalystSentiment.class).analyze(ctx));
+        task(b, "analyst:news", c -> (ctx, node) -> c.get(AnalystNews.class).analyze(ctx));
+        task(b, "analyst:policy", c -> (ctx, node) -> c.get(AnalystPolicy.class).analyze(ctx));
+        task(b, "analyst:lockup", c -> (ctx, node) -> c.get(AnalystLockup.class).analyze(ctx));
+        task(b, "analyst:hot_money", c -> (ctx, node) -> c.get(AnalystHotMoney.class).analyze(ctx));
+        for (int r = 0; r < PipelineContract.DEBATE_ROUNDS_MAX; r++) {
+            final int round = r;
+            task(b, "debate:bull_" + round,
+                c -> (ctx, node) -> c.get(DebateBullBear.class).runDebateRound("bull", round, ctx));
+            task(b, "debate:bear_" + round,
+                c -> (ctx, node) -> c.get(DebateBullBear.class).runDebateRound("bear", round, ctx));
+        }
+        // One call per round produces all three stances (was 3 calls per round).
+        for (int r = 0; r < PipelineContract.RISK_ROUNDS; r++) {
+            final int round = r;
+            task(b, "risk:round_" + round,
+                c -> (ctx, node) -> c.get(DebateRisk.class).runAllStances(round, ctx));
+        }
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
         // LLM availability gate (runtime @Value — always bound, handlers answer 503)
@@ -212,5 +262,11 @@ public final class AnalysisModule implements ModuleEx {
             return m;
         });
 
+    }
+
+    /** Binds one named graph task; ids mirror the task names in graphs/stock-diagnosis.json. */
+    private static void task(Binder b, String id,
+            java.util.function.Function<Container, TaskHandler> factory) {
+        b.bind(TaskHandler.class).to(factory).id(id);
     }
 }

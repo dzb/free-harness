@@ -12,7 +12,6 @@ import com.jujin.harness.analyst.analyst.AnalystSentiment;
 import com.jujin.harness.analyst.analyst.AssumptionExtractor;
 import com.jujin.harness.analyst.analyst.CatalystHunter;
 import com.jujin.harness.analyst.dag.CompletenessGate;
-import com.jujin.harness.analyst.dag.DiagnosisInterceptor;
 import com.jujin.harness.analyst.dag.KEY;
 import com.jujin.harness.analyst.dag.NodeOutput;
 import com.jujin.harness.analyst.dag.PipelineContract;
@@ -49,8 +48,8 @@ import com.jujin.harness.data.TickerResolver;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.*;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.annotation.Symbol;
+import com.jujin.freeway.ioc.event.EventBus;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -61,7 +60,6 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -99,11 +97,11 @@ public final class AnalyseGraph {
      * 0 = 多空辩论与中立裁判整段关闭（默认）。图按 {@code debate_rounds} 路由，
      * observer/风险轮/catalyst 不受影响。
      */
-    @Value("${DIAGNOSIS_DEBATE_ROUNDS:0}") private int debateRoundsConfig;
+    @Symbol("${DIAGNOSIS_DEBATE_ROUNDS:0}") private int debateRoundsConfig;
     /** 单次诊断整体预算（分钟，审计 F-27）。SSE 断连中止覆盖交互式场景；
      *  本预算兜底所有模式：超时 → ctx.stop() + 中断引擎等待体 → run 以失败收场
      *  （不落缓存、不写记忆），在途 LLM 调用由各自 120s HTTP 超时自然收敛。 */
-    @Value("${DIAGNOSIS_TIMEOUT_MINUTES:25}") private int diagnosisTimeoutMin;
+    @Symbol("${DIAGNOSIS_TIMEOUT_MINUTES:25}") private int diagnosisTimeoutMin;
     private static final int RISK_ROUNDS = PipelineContract.RISK_ROUNDS;
     /**
      * Per-report caps when feeding raw analyst reports to the PM, split by the
@@ -114,7 +112,7 @@ public final class AnalyseGraph {
      */
     private static final int PM_REPORT_HIGH_WEIGHT_CHARS = 1200;
     private static final int PM_REPORT_LOW_WEIGHT_CHARS = 450;
-    @Value("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
+    @Symbol("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
     private volatile String dagJson; // cached DAG JSON for freshness fingerprint (getDagJson 无锁读, 需可见性)
     // ── IoC field-injected sub-components ──────────────────────
     @Inject private AnalystMarket marketAnalyst;
@@ -146,7 +144,7 @@ public final class AnalyseGraph {
                         @Inject DiagnosisMemory memory,
                         @Inject KlineStore klineRepo,
                         @Inject EventBus eventBus,
-                        @Value("${AGENT_INVEST_STYLE:value}") String styleId) {
+                        @Symbol("${AGENT_INVEST_STYLE:value}") String styleId) {
         this.deepLlm = deepLlm;
         this.thinkingLlm = thinkingLlm;
         this.dataFeed = dataFeed;
@@ -291,72 +289,18 @@ public final class AnalyseGraph {
         return runGraph(code, market, graph, mode, null);
     }
 
-    /** Register all DAG tasks as FlowMarker entries — engine resolves !markerName references. */
+    /**
+     * Fail-fast on the static graph: structural problems surface before the
+     * first evaluation. Handler wiring itself lives in the module (named
+     * {@code TaskHandler} bindings resolved as {@code @name}); an unknown
+     * name fails at first resolution with the missing id and how to bind it.
+     */
     private void ensureEngineReady() {
         if (engineReady) return;
         synchronized (this) {
             if (engineReady) return;
-            engine.addInterceptor(new DiagnosisInterceptor());
-            registerMarkers(engine);
             PipelineContract.validate(buildGraph());
-            validateGraphMarkers(buildGraph(), engine);
             engineReady = true;
-        }
-    }
-
-    /** Fail-fast: verify every !markerName in the graph has a registered handler. */
-    private static void validateGraphMarkers(Graph graph, FlowEngine engine) {
-        var known = engine.markerIndex().markers();  // 快照语义
-        var graphMarkers = new java.util.HashSet<String>();
-        for (var node : graph.nodes().values()) {
-            var task = node.task();
-            if (task != null && task.isMarkerRef())
-                graphMarkers.addAll(task.markerNames());
-        }
-        graphMarkers.removeAll(known);
-        if (!graphMarkers.isEmpty())
-            throw new IllegalStateException(
-                "JSON graph references markers with no registered handler: " + graphMarkers
-                + ". Round markers come from PipelineContract.DEBATE_ROUNDS_MAX/RISK_ROUNDS ("
-                + PipelineContract.DEBATE_ROUNDS_MAX + "/" + RISK_ROUNDS
-                + ") — the graph must define every round up to the maximum.");
-    }
-
-    private void registerMarkers(FlowEngine engine) {
-        var idx = engine.markerIndex();
-        idx.register(this::collectData,            Set.of("core:collect"));
-        idx.register(this::qualityGate,            Set.of("core:quality_gate"));
-        idx.register((c, n) -> assumptionExtractor.extract(c), Set.of("core:assumptions"));
-        idx.register((c, n) -> researchManager.synthesize(c),  Set.of("core:manager"));
-        idx.register((c, n) -> catalystHunter.hunt(c),         Set.of("core:catalyst"));
-        idx.register(this::makePlan,               Set.of("core:plan"));
-        idx.register(this::trade,                  Set.of("core:trader"));
-        idx.register((c, n) -> completenessGate.check(c), Set.of("core:completeness"));
-        idx.register(this::finalDecide,            Set.of("core:pm"));
-        idx.register((c, n) -> neutralDebate.evaluate(c,
-            PipelineContract.debateRoundsOf(c)), Set.of("core:neutral_debate"));
-        // Pass the ACTUAL rounds for this run: in light mode no debate has happened,
-        // so the observer must not be told to review one.
-        idx.register((c, n) -> observer.observe(c,
-            "light".equals(c.getAs(KEY.MODE)) ? 0 : PipelineContract.debateRoundsOf(c)),
-            Set.of("core:observer"));
-        idx.register((c, n) -> marketAnalyst.analyze(c),        Set.of("analyst:market"));
-        idx.register((c, n) -> fundamentalsAnalyst.analyze(c),  Set.of("analyst:fundamentals"));
-        idx.register((c, n) -> sentimentAnalyst.analyze(c),     Set.of("analyst:sentiment"));
-        idx.register((c, n) -> newsAnalyst.analyze(c),          Set.of("analyst:news"));
-        idx.register((c, n) -> policyAnalyst.analyze(c),        Set.of("analyst:policy"));
-        idx.register((c, n) -> lockupAnalyst.analyze(c),        Set.of("analyst:lockup"));
-        idx.register((c, n) -> hotMoneyAnalyst.analyze(c),      Set.of("analyst:hot_money"));
-        for (int r = 0; r < PipelineContract.DEBATE_ROUNDS_MAX; r++) {
-            final int round = r;
-            idx.register((c, n) -> debateManager.runDebateRound("bull", round, c), Set.of("debate:bull_" + round));
-            idx.register((c, n) -> debateManager.runDebateRound("bear", round, c), Set.of("debate:bear_" + round));
-        }
-        // One call per round produces all three stances (was 3 calls per round).
-        for (int r = 0; r < RISK_ROUNDS; r++) {
-            final int round = r;
-            idx.register((c, n) -> riskDebate.runAllStances(round, c),
-                Set.of("risk:round_" + round));
         }
     }
 
@@ -699,7 +643,7 @@ public final class AnalyseGraph {
     // Collect
     // ═══════════════════════════════════════════════════════════════
 
-    private void collectData(FlowContext ctx, Node node) {
+    public void collectData(FlowContext ctx, Node node) {
         long t0 = System.nanoTime();
 
         String code = ctx.getAs(KEY.CODE);
@@ -1042,7 +986,7 @@ public final class AnalyseGraph {
     // Phase 4: Final PM with Position
     // ═══════════════════════════════════════════════════════════════
 
-    private void finalDecide(FlowContext ctx, Node node) {
+    public void finalDecide(FlowContext ctx, Node node) {
         long t0 = System.nanoTime();
 
         Market market = ctx.getAs(KEY.MARKET);
@@ -1134,7 +1078,7 @@ public final class AnalyseGraph {
 
     // ── Plan / Trader / PM prompts ─────────────────────────
 
-    private void qualityGate(FlowContext ctx, Node node) {
+    public void qualityGate(FlowContext ctx, Node node) {
         long t0 = System.nanoTime();
 
         try {
@@ -1158,7 +1102,7 @@ public final class AnalyseGraph {
         }
     }
 
-    private void makePlan(FlowContext ctx, Node node) {
+    public void makePlan(FlowContext ctx, Node node) {
         long t0 = System.nanoTime();
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Investment plan starting for {}", code);
@@ -1205,7 +1149,7 @@ public final class AnalyseGraph {
         }
     }
 
-    private void trade(FlowContext ctx, Node node) {
+    public void trade(FlowContext ctx, Node node) {
         long t0 = System.nanoTime();
         String code = ctx.getAs(KEY.CODE);
         LOG.info("Trader starting for {}", code);

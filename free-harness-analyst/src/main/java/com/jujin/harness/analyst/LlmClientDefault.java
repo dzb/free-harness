@@ -4,7 +4,7 @@ import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -531,12 +531,12 @@ public class LlmClientDefault implements LlmClient {
          */
         @Inject
         FastLlmClient(
-            @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
-            @Value("${LLM_FAST_TEMPERATURE:0.4}") double temperature,
-            @Value("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens,
-            @Value("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
+            @Symbol("${LLM_API_KEY:}") String apiKey,
+            @Symbol("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+            @Symbol("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
+            @Symbol("${LLM_FAST_TEMPERATURE:0.4}") double temperature,
+            @Symbol("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens,
+            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
             super(
                 apiKey,
@@ -553,11 +553,11 @@ public class LlmClientDefault implements LlmClient {
         /** Deep model: plan / catalyst / observer / neutral referee. */
         @Inject
         DeepLlmClient(
-            @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
-            @Value("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens,
-            @Value("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
+            @Symbol("${LLM_API_KEY:}") String apiKey,
+            @Symbol("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+            @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+            @Symbol("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens,
+            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
             super(
                 apiKey,
@@ -580,11 +580,11 @@ public class LlmClientDefault implements LlmClient {
          */
         @Inject
         ThinkingLlmClient(
-            @Value("${LLM_API_KEY:}") String apiKey,
-            @Value("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
-            @Value("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
-            @Value("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens,
-            @Value("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
+            @Symbol("${LLM_API_KEY:}") String apiKey,
+            @Symbol("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+            @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
+            @Symbol("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens,
+            @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
             super(
                 apiKey,

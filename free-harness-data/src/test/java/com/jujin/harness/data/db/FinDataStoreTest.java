@@ -2,7 +2,6 @@ package com.jujin.harness.data.db;
 
 import com.jujin.harness.data.client.FundamentalsClient;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.PoolConfig;
 import java.time.LocalDate;
 import java.util.List;
@@ -35,7 +34,7 @@ class FinDataStoreTest {
     @BeforeAll
     static void setUp() {
         String url = "jdbc:sqlite:/tmp/fin-" + System.nanoTime() + ".db?busy_timeout=10000";
-        db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
+        db = Database.create(PoolConfig.defaults(url, "sa", ""));
         store = new FinDataStore(db);
     }
 

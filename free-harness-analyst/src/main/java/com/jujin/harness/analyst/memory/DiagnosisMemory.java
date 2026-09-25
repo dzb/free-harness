@@ -7,7 +7,7 @@ import com.jujin.harness.data.StockIdentity;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,7 +48,7 @@ public final class DiagnosisMemory {
     public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
     public DiagnosisMemory(@Inject("appDir") Path baseDir,
-                           @Value("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
+                           @Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
         this.baseDir = baseDir.resolve("store/diagnosis/memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}

@@ -7,7 +7,7 @@ import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
-import com.jujin.freeway.http.WebServer;
+import com.jujin.freeway.http.HttpServer;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
 
 import java.nio.file.Files;
@@ -64,7 +64,7 @@ public final class AgentApp {
             .start();
 
         // 实际端口（随机分配时由 OS 决定）落盘供 CLI/前端/脚本发现
-        int port = app.get(WebServer.class).port();
+        int port = app.get(HttpServer.class).port();
         Files.writeString(agentDir.resolve("runtime/http.port"), String.valueOf(port));
 
         System.out.println("Freeway Harness started on http://localhost:" + port);

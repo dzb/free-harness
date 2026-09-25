@@ -6,7 +6,7 @@ import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpRequest;
@@ -50,7 +50,7 @@ public final class HiThinkClient {
     private final String apiKey;
 
     @Inject
-    public HiThinkClient(AgentHttpClient http, @Value("${hithink.apiKey:}") String apiKey) {
+    public HiThinkClient(AgentHttpClient http, @Symbol("${hithink.apiKey:}") String apiKey) {
         this.http = http;
         this.apiKey = resolveKey(apiKey);
         if (this.apiKey == null) {

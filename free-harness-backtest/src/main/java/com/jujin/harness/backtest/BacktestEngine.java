@@ -3,7 +3,7 @@ package com.jujin.harness.backtest;
 import com.jujin.harness.backtest.trade.Order;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.TradingCalendar;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;

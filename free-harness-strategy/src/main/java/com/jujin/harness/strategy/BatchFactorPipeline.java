@@ -9,7 +9,7 @@ import com.jujin.harness.data.service.UniverseFilter;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.TradingCalendar;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;

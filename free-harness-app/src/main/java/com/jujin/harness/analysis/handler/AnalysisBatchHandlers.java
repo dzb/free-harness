@@ -15,7 +15,7 @@ import com.jujin.harness.strategy.StrategyDef;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;

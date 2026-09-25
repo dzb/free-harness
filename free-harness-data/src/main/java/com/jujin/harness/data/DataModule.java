@@ -70,7 +70,8 @@ import com.jujin.harness.data.store.LocalDataStore;
 import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
-import com.jujin.freeway.ioc.extension.Contributions;
+import com.jujin.freeway.ioc.event.EventBus;
+import com.jujin.freeway.ioc.extension.Contribution;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalTime;
@@ -166,7 +167,7 @@ public final class DataModule implements ModuleEx {
 
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
-        Contributions<SourceAdapter> a = b.contribute(SourceAdapter.class);
+        Contribution<SourceAdapter> a = b.contribute(SourceAdapter.class);
         a.add(TencentQuoteAdapter.class);
         a.add(SinaQuoteAdapter.class);
         a.add(DbKLineAdapter.class);
