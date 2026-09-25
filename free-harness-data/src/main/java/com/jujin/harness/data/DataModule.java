@@ -133,11 +133,12 @@ public final class DataModule implements ModuleEx {
 
         // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates).
         // Overrides the built-in "default" driver (same id is intentional) only to swap
-        // the executor; FlowContainer is null here because contributions are values built
-        // at bind time. Safe today: every graph resolves tasks via !marker. Do NOT use
-        // @beanName task descriptors without wiring a real FlowContainer into this driver.
+        // the executor. Deferred factory form: the container is handed over at drain,
+        // so `@name` task resolution works through container bindings (a null container
+        // here would fail every task lookup at first eval — the old !marker table needed
+        // no container, `@name` does).
         b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
-            new com.jujin.freeway.flow.FlowDriverDefault(null,
+            c -> new com.jujin.freeway.flow.FlowDriverDefault(c,
                 mdcPropagating()));
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
