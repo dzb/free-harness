@@ -9,7 +9,7 @@
 
 ## 当前版本
 
-- Agent: `0.1.1`
+- Agent: `0.1.2`
 - Freeway: `1.5.1`
 - 数据库: SQLite（`~/.free-harness/store/sqlite/freeway.db`，WAL；H2 旧库在 `store/h2/` 作只读备份）
 
