@@ -1,7 +1,7 @@
 package com.jujin.harness.data.http;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -36,9 +36,9 @@ public final class AgentHttpClient {
 
     @Inject
     public AgentHttpClient(
-        @Value("${http.connectTimeoutSec:10}") int connectTimeoutSec,
-        @Value("${http.maxAttempts:2}") int maxAttempts,
-        @Value("${http.retryBackoffMs:500}") long retryBackoffMs
+        @Symbol("${http.connectTimeoutSec:10}") int connectTimeoutSec,
+        @Symbol("${http.maxAttempts:2}") int maxAttempts,
+        @Symbol("${http.retryBackoffMs:500}") long retryBackoffMs
     ) {
         this.http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(connectTimeoutSec))

@@ -13,7 +13,6 @@ import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.spi.DataSpec;
 import com.jujin.harness.data.spi.SourceAdapter;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
@@ -84,7 +83,7 @@ class LocalDataStoreTest {
     @BeforeEach
     void setUp() {
         String url = "jdbc:sqlite:/tmp/lds-" + System.nanoTime() + ".db?busy_timeout=10000";
-        db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
+        db = Database.create(PoolConfig.defaults(url, "sa", ""));
         recorder = new RecordingAdapter();
         container = Freeway.create(new TestModule(db, dir, recorder));
         store = container.get(LocalDataStore.class);

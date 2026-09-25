@@ -4,7 +4,7 @@ import com.jujin.harness.data.client.EmRateLimiter;
 import com.jujin.harness.data.client.HiThinkRateLimiter;
 import com.jujin.harness.data.client.TencentRateLimiter;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.RuntimeHook;
 import org.slf4j.Logger;
@@ -31,12 +31,12 @@ public final class RateLimitApplier implements RuntimeHook {
 
     @Inject
     public RateLimitApplier(
-            @Value("${ratelimit.emMinIntervalMs:1000}") long emMinIntervalMs,
-            @Value("${ratelimit.emMaxJitterMs:200}") long emMaxJitterMs,
-            @Value("${ratelimit.tencentMinIntervalMs:500}") long tencentMinIntervalMs,
-            @Value("${ratelimit.tencentMaxJitterMs:100}") long tencentMaxJitterMs,
-            @Value("${ratelimit.hithinkMinIntervalMs:2000}") long hithinkMinIntervalMs,
-            @Value("${ratelimit.hithinkMaxJitterMs:300}") long hithinkMaxJitterMs) {
+            @Symbol("${ratelimit.emMinIntervalMs:1000}") long emMinIntervalMs,
+            @Symbol("${ratelimit.emMaxJitterMs:200}") long emMaxJitterMs,
+            @Symbol("${ratelimit.tencentMinIntervalMs:500}") long tencentMinIntervalMs,
+            @Symbol("${ratelimit.tencentMaxJitterMs:100}") long tencentMaxJitterMs,
+            @Symbol("${ratelimit.hithinkMinIntervalMs:2000}") long hithinkMinIntervalMs,
+            @Symbol("${ratelimit.hithinkMaxJitterMs:300}") long hithinkMaxJitterMs) {
         this.emMinIntervalMs = emMinIntervalMs;
         this.emMaxJitterMs = emMaxJitterMs;
         this.tencentMinIntervalMs = tencentMinIntervalMs;

@@ -17,7 +17,7 @@ import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.spi.DataSpec;
 import com.jujin.harness.data.TradingCalendar;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;

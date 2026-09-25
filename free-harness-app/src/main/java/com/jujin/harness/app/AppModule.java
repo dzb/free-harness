@@ -11,6 +11,7 @@ import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
+import com.jujin.freeway.ioc.event.EventBus;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -180,9 +181,7 @@ public final class AppModule implements ModuleEx {
         binder
             .contribute(StaticResourceMount.class)
             .add(
-                StaticResourceMount.classpath("/", "/frontend").fallthrough(
-                    true
-                )
+                StaticResourceMount.classpath("/", "/frontend").withFallthrough(true)
             );
     }
 }

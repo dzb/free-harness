@@ -6,7 +6,6 @@ import com.jujin.harness.data.Market;
 import com.jujin.harness.data.db.AdjustmentFactorStore;
 import com.jujin.harness.data.db.KlineStore;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.PoolConfig;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -31,7 +30,7 @@ class KlineMarketDataAccessTest {
     @BeforeAll
     static void setUp() {
         String url = "jdbc:sqlite:/tmp/kmda-" + System.nanoTime() + ".db?busy_timeout=10000";
-        db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
+        db = Database.create(PoolConfig.defaults(url, "sa", ""));
         store = new KlineStore(db, new AdjustmentFactorStore(db));
         access = new KlineMarketDataAccess(store, null, null, null);
     }

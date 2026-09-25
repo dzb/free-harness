@@ -3,7 +3,6 @@ package com.jujin.harness.data.db;
 import com.jujin.harness.data.KLineBar;
 import com.jujin.harness.data.Market;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.db.DatabaseBuilder;
 import com.jujin.freeway.db.PoolConfig;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -34,7 +33,7 @@ class AdjustmentFactorStoreTest {
     @BeforeAll
     static void setUp() {
         String url = "jdbc:sqlite:/tmp/factor-" + System.nanoTime() + ".db?busy_timeout=10000";
-        db = DatabaseBuilder.from(PoolConfig.defaults(url, "sa", "")).build();
+        db = Database.create(PoolConfig.defaults(url, "sa", ""));
         factorStore = new AdjustmentFactorStore(db);
         klineStore = new KlineStore(db, factorStore);
     }

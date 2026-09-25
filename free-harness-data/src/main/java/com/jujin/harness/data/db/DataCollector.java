@@ -14,7 +14,7 @@ import com.jujin.harness.data.service.StockInfoIndex;
 import com.jujin.harness.data.service.WatchlistStore;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.TradingCalendar;
-import com.jujin.freeway.ioc.EventBus;
+import com.jujin.freeway.ioc.event.EventBus;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;

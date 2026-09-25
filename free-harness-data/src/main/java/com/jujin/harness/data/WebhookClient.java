@@ -2,7 +2,7 @@ package com.jujin.harness.data;
 
 import com.jujin.harness.data.http.AgentHttpClient;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Value;
+import com.jujin.freeway.ioc.annotation.Symbol;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.URI;
@@ -24,7 +24,7 @@ public final class WebhookClient {
     private final String url;
 
     @Inject
-    public WebhookClient(@Value("${NOTIFY_WEBHOOK_URL:}") String url,
+    public WebhookClient(@Symbol("${NOTIFY_WEBHOOK_URL:}") String url,
                          AgentHttpClient http) {
         this.url = url;
         this.http = http;
