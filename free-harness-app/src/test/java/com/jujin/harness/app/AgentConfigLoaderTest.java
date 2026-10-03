@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,24 @@ class AgentConfigLoaderTest {
         System.setProperty("DEEPSEEK_API_KEY", "sk-deepseek");
         try (AppConfig cfg = load()) {
             assertEquals("sk-deepseek", symbolsOf(cfg).resolve("LLM_API_KEY"));
+        }
+    }
+
+    @Test
+    void reportsDeclaredKeysForBootUnknownKeyCheck(@TempDir Path home) throws Exception {
+        // 1.5.6 boot validates AppConfig.keys() against the KnownKeys vocabularies and
+        // warns about a freeway.* key nothing reads. The app's own config.json tier must
+        // be in that universe — otherwise the keys this app adds most are the only ones
+        // exempt from the check. Names only: config.json may hold secrets.
+        redirectHome(home, "{\"FA_TOP\":\"v\",\"diagnosis\":{\"debateCompress\":true}}");
+        try (AppConfig cfg = load()) {
+            Set<String> keys = cfg.keys();
+            assertTrue(keys.contains("FA_TOP"), () -> "missing top-level key: " + keys);
+            assertTrue(keys.contains("diagnosis.debateCompress"), () -> "missing flattened key: " + keys);
+            // The env-style alias is a resolved spelling of one declared key, not a separate one.
+            assertTrue(keys.contains("DIAGNOSIS_DEBATE_COMPRESS"), () -> "missing alias: " + keys);
+            // Values never leak through a key-name set.
+            assertFalse(keys.contains("v"));
         }
     }
 

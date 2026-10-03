@@ -35,6 +35,13 @@ class TradingCalendarTest {
         // 2026-02-17 is CN Spring Festival
         var springFestival = LocalDate.of(2026, 2, 17);
         assertFalse(TradingCalendar.isTradingDay(springFestival, Market.CN));
+
+        // National Day 2026 closes 10-01..10-07 and reopens 10-08. Both endpoints are
+        // asserted because 10-07 is a plain Wednesday: nothing but the holiday table
+        // distinguishes it from a trading day, so a stale span fails here rather than
+        // silently shifting every next-trading-day result by one.
+        assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 10, 7), Market.CN));
+        assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2026, 10, 8), Market.CN));
     }
 
     @Test
@@ -82,11 +89,13 @@ class TradingCalendarTest {
 
     @Test
     void testAdjustToNextTradingDay_Holiday() {
-        // 2026-10-01 (CN National Day) should adjust to next trading day
-        // National Day holiday spans 2026-10-01 to 2026-10-06, next trading day is 2026-10-07
+        // 2026-10-01 (CN National Day) should adjust to next trading day.
+        // The official 2026 schedule closes 10-1..10-7, so the next trading day is
+        // 10-08 (Thursday) — matching the static table in TradingCalendar, which the
+        // live HiThinkCalendarSync overlay also corrects.
         var nationalDay = LocalDate.of(2026, 10, 1);
         var adjusted = TradingCalendar.adjustToNextTradingDay(nationalDay, Market.CN);
-        assertEquals(LocalDate.of(2026, 10, 7), adjusted);
+        assertEquals(LocalDate.of(2026, 10, 8), adjusted);
     }
 
     @Test
