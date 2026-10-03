@@ -45,6 +45,13 @@ public final class BatchDiagnosisService {
 
     private volatile BatchRunStatus lastStatus;
 
+    /**
+     * 独立评分的策略 — value/momentum/garp 各自 gate/宇宙互斥
+     *（BSE 排除仅 value、动量门禁仅 momentum），必须各跑一轮、各存一份，
+     * 不能用一轮 value 结果重排冒充三策略。
+     */
+    public static final List<String> SCORING_STRATEGIES = List.of("value", "momentum", "garp");
+
     @Inject
     public BatchDiagnosisService(@Inject("appDir") Path appDir, BatchScoreEngine scoreEngine,
                                   RecommendationService recommendationService) {
@@ -70,7 +77,7 @@ public final class BatchDiagnosisService {
         if (!running.compareAndSet(false, true)) {
             LOG.warn("Batch diagnosis already running");
             return lastStatus != null ? lastStatus
-                : new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of());
+                : new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of(), Map.of());
         }
         cancelled = false;
         try {
@@ -91,32 +98,33 @@ public final class BatchDiagnosisService {
      *
      * @param date     日期
      * @param topN     返回前 N 名（0 = 全部）
-     * @param strategy 策略筛选: "value"|"momentum"|"growth"|"garp"|null
+     * @param strategy 策略筛选: "value"|"momentum"|"growth"|"garp"|null。
+     *                 三策略各有独立评分文件（scores_{strategy}.jsonl）；
+     *                 strategy 为空读 legacy scores.jsonl（= value）。
      */
     public List<StockScore> queryScores(LocalDate date, int topN, String strategy) {
-        var file = scoresFile(date);
-        if (!Files.exists(file)) return List.of();
-
-        try {
-            var all = Files.readAllLines(file, StandardCharsets.UTF_8).stream()
-                .map(String::strip)
-                .filter(l -> !l.isBlank())
-                .map(this::parseScoreLine)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
-
-            if (strategy != null && !strategy.isBlank())
-                all = filterByStrategy(all, strategy);
-
-            var strat = strategy != null ? strategy : "value";
+        String norm = strategy != null && !strategy.isBlank() ? strategy.toLowerCase() : null;
+        if ("growth".equals(norm)) norm = "garp";
+        Path dedicated = norm != null ? scoresFile(date, norm) : null;
+        if (dedicated != null && Files.exists(dedicated)) {
+            var all = readScores(dedicated);
+            var strat = norm;
             all.sort(Comparator.comparingDouble((StockScore s) -> s.compositeFor(strat)).reversed());
             if (topN > 0 && all.size() > topN) all = new ArrayList<>(all.subList(0, topN));
             return all;
-
-        } catch (IOException e) {
-            LOG.warn("Failed to query scores for {}: {}", date, e.getMessage());
-            return List.of();
         }
+        // 回退：legacy 单文件（跨版本旧日期无分策略文件时沿用旧过滤口径）
+        var file = scoresFile(date);
+        if (!Files.exists(file)) return List.of();
+
+        var all = readScores(file);
+        if (strategy != null && !strategy.isBlank())
+            all = filterByStrategy(all, strategy);
+
+        var strat = strategy != null ? strategy : "value";
+        all.sort(Comparator.comparingDouble((StockScore s) -> s.compositeFor(strat)).reversed());
+        if (topN > 0 && all.size() > topN) all = new ArrayList<>(all.subList(0, topN));
+        return all;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -125,21 +133,28 @@ public final class BatchDiagnosisService {
 
     private BatchRunStatus executeRun() {
         LocalDate today = LocalDate.now();
-        LOG.info("Batch scoring run started for {}", today);
+        LOG.info("Batch scoring run started for {} (per-strategy: {})", today, SCORING_STRATEGIES);
 
-        var scores = scoreEngine.scoreAll(0, "value", () -> cancelled);
+        // 三策略各跑一轮 — 门禁/宇宙互斥（BSE 仅 value 排除、动量门禁仅 momentum），
+        // 各自宇宙各自排序，不共用一轮结果。
+        var byStrategy = new LinkedHashMap<String, List<StockScore>>();
+        for (String s : SCORING_STRATEGIES) {
+            if (cancelled) break;
+            byStrategy.put(s, scoreEngine.scoreAll(0, s, () -> cancelled));
+        }
         if (cancelled) {
-            lastStatus = new BatchRunStatus(today, "cancelled", scores.size(), 0, List.of());
+            lastStatus = new BatchRunStatus(today, "cancelled",
+                byStrategy.values().stream().mapToInt(List::size).sum(), 0, List.of(),
+                countMap(byStrategy));
             return lastStatus;
         }
 
-        // 持久化
+        // 持久化：scores_{strategy}.jsonl + legacy scores.jsonl（= value 副本，兼容旧读取）
         try {
             Files.createDirectories(batchDir(today));
-            var sb = new StringBuilder(scores.size() * 120);
-            for (var s : scores)
-                sb.append(JsonUtils.stringify(s.toJson())).append('\n');
-            Files.writeString(scoresFile(today), sb.toString());
+            for (var e : byStrategy.entrySet())
+                writeScores(scoresFile(today, e.getKey()), e.getValue());
+            writeScores(scoresFile(today), byStrategy.getOrDefault("value", List.of()));
 
             // 更新 latest 符号链接
             updateLatest(today);
@@ -148,20 +163,24 @@ public final class BatchDiagnosisService {
             LOG.error("Failed to persist batch scores: {}", e.getMessage());
         }
 
-        // 自动生成荐股
+        // 自动生成荐股（各策略从各自宇宙挑）
         try {
-            recommendationService.generate(scores);
-            LOG.info("Recommendations generated from batch scores");
+            recommendationService.generate(byStrategy);
+            LOG.info("Recommendations generated from per-strategy batch scores");
         } catch (Exception e) {
             LOG.warn("Failed to generate recommendations: {}", e.getMessage());
         }
 
-        // Top 100 (用于快速预览)
+        // Top 100 (用于快速预览，默认 value 口径)
+        var scores = byStrategy.getOrDefault("value", List.of());
         int limit = Math.min(100, scores.size());
         var topPreview = scores.subList(0, limit);
 
-        lastStatus = new BatchRunStatus(today, "completed", scores.size(), limit, topPreview);
-        LOG.info("Batch scoring done: {} stocks scored, top {}", scores.size(), limit);
+        lastStatus = new BatchRunStatus(today, "completed",
+            byStrategy.values().stream().mapToInt(List::size).sum(),
+            limit, topPreview, countMap(byStrategy));
+        LOG.info("Batch scoring done: {} (per-strategy {}), top {}",
+            countMap(byStrategy), scores.size(), limit);
         return lastStatus;
     }
 
@@ -172,17 +191,48 @@ public final class BatchDiagnosisService {
             var todayScores = queryScores(LocalDate.now(), 5, null);
             if (!todayScores.isEmpty())
                 return new BatchRunStatus(LocalDate.now(), "completed",
-                    todayScores.size(), todayScores.size(), todayScores);
-            return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of());
+                    todayScores.size(), todayScores.size(), todayScores, Map.of("value", todayScores.size()));
+            return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of(), Map.of());
         }
         try {
             var target = Files.readSymbolicLink(link);
             var date = LocalDate.parse(target.toString());
             var top = queryScores(date, 5, null);
-            return new BatchRunStatus(date, "completed", 0, top.size(), top);
+            var counts = new LinkedHashMap<String, Integer>();
+            for (String s : SCORING_STRATEGIES)
+                counts.put(s, queryScores(date, 0, s).size());
+            return new BatchRunStatus(date, "completed", 0, top.size(), top, counts);
         } catch (Exception e) {
-            return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of());
+            return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of(), Map.of());
         }
+    }
+
+    /** 读取一份评分文件（parse 失败行跳过）。 */
+    private List<StockScore> readScores(Path file) {
+        try {
+            return Files.readAllLines(file, StandardCharsets.UTF_8).stream()
+                .map(String::strip)
+                .filter(l -> !l.isBlank())
+                .map(this::parseScoreLine)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+        } catch (IOException e) {
+            LOG.warn("Failed to read scores file {}: {}", file, e.getMessage());
+            return List.of();
+        }
+    }
+
+    private void writeScores(Path file, List<StockScore> scores) throws IOException {
+        var sb = new StringBuilder(Math.max(1, scores.size()) * 120);
+        for (var s : scores)
+            sb.append(JsonUtils.stringify(s.toJson())).append('\n');
+        Files.writeString(file, sb.toString());
+    }
+
+    private static Map<String, Integer> countMap(Map<String, List<StockScore>> byStrategy) {
+        var m = new LinkedHashMap<String, Integer>();
+        for (var e : byStrategy.entrySet()) m.put(e.getKey(), e.getValue().size());
+        return m;
     }
 
     private List<StockScore> filterByStrategy(List<StockScore> scores, String strategy) {
@@ -249,6 +299,11 @@ public final class BatchDiagnosisService {
         return batchDir(date).resolve("scores.jsonl");
     }
 
+    /** 分策略评分文件：scores_value.jsonl / scores_momentum.jsonl / scores_garp.jsonl。 */
+    private Path scoresFile(LocalDate date, String strategy) {
+        return batchDir(date).resolve("scores_" + strategy.toLowerCase() + ".jsonl");
+    }
+
     private Path latestLink() {
         return appDir.resolve("outputs/batch/latest");
     }
@@ -265,13 +320,14 @@ public final class BatchDiagnosisService {
     // 数据模型
     // ═══════════════════════════════════════════════════════════════
 
-    /** 一次批量运行的摘要。 */
+    /** 一次批量运行的摘要（topScores 为默认 value 口径预览，各策略计数见 strategyCounts）。 */
     public record BatchRunStatus(
             LocalDate date,
             String status,
             int totalScored,
             int topCount,
-            List<StockScore> topScores
+            List<StockScore> topScores,
+            Map<String, Integer> strategyCounts
     ) {
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
@@ -280,6 +336,7 @@ public final class BatchDiagnosisService {
             m.put("totalScored", totalScored);
             m.put("topCount", topCount);
             m.put("topScores", topScores.stream().map(StockScore::toJson).toList());
+            m.put("strategyCounts", strategyCounts);
             return m;
         }
     }

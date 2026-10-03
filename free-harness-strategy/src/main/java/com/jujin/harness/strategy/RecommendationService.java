@@ -19,7 +19,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>从 outputs/batch/latest/scores.jsonl 读取评分，
  * 按 value/momentum/garp 三种策略各选 Top N，
- * 生成推荐理由并持久化到 diagnosis/recommendations/。
+ * 生成推荐理由并持久化到 outputs/recommendations/。
  *
  * <p>不依赖 LLM，纯评分驱动。
  */
@@ -45,26 +45,55 @@ public final class RecommendationService {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * 基于最新评分生成每日荐股。
+     * 基于最新评分生成每日荐股（单宇宙兼容入口：三策略共用同一份评分）。
      *
      * @param scores 当日全量评分（按需传入 null 则自动从文件读）
      * @return 荐股结果摘要
      */
     public DailyRecommendation generate(List<StockScore> scores) {
-        LocalDate today = LocalDate.now();
-
         if (scores == null || scores.isEmpty()) {
             scores = loadLatestScores();
         }
         if (scores == null || scores.isEmpty()) {
             LOG.warn("No scores available for recommendation");
-            return new DailyRecommendation(today, "no_data", List.of(), List.of());
+            return new DailyRecommendation(LocalDate.now(), "no_data", List.of(), List.of());
         }
+        var m = new LinkedHashMap<String, List<StockScore>>();
+        m.put("value", scores);
+        m.put("momentum", scores);
+        m.put("garp", scores);
+        return generate(m);
+    }
 
-        // 1. 按三种策略生成荐股
-        var valuePicks     = pickByStrategy(scores, "value",     TOP_PER_STRATEGY);
-        var momentumPicks  = pickByStrategy(scores, "momentum",  TOP_PER_STRATEGY);
-        var garpPicks      = pickByStrategy(scores, "garp",      TOP_PER_STRATEGY);
+    /**
+     * 基于分策略独立评分生成每日荐股 — 每个策略从各自宇宙（各自 gate/排序）挑 Top N，
+     * 综合榜按个股在三策略中的得分均值排。
+     *
+     * @param byStrategy 策略名 → 该策略独立评分全量（null/空时回退单宇宙逻辑）
+     * @return 荐股结果摘要
+     */
+    public DailyRecommendation generate(Map<String, List<StockScore>> byStrategy) {
+        LocalDate today = LocalDate.now();
+
+        List<StockScore> fallback = null;
+        if (byStrategy == null || byStrategy.isEmpty()) {
+            fallback = loadLatestScores();
+            if (fallback.isEmpty()) {
+                LOG.warn("No scores available for recommendation");
+                return new DailyRecommendation(today, "no_data", List.of(), List.of());
+            }
+        }
+        var valueScores = byStrategy != null && byStrategy.get("value") != null
+            ? byStrategy.get("value") : fallback;
+        var momentumScores = byStrategy != null && byStrategy.get("momentum") != null
+            ? byStrategy.get("momentum") : fallback;
+        var garpScores = byStrategy != null && byStrategy.get("garp") != null
+            ? byStrategy.get("garp") : fallback;
+
+        // 1. 按三种策略各自宇宙生成荐股
+        var valuePicks     = pickByStrategy(valueScores,    "value",     TOP_PER_STRATEGY);
+        var momentumPicks  = pickByStrategy(momentumScores, "momentum",  TOP_PER_STRATEGY);
+        var garpPicks      = pickByStrategy(garpScores,     "garp",      TOP_PER_STRATEGY);
 
         // 2. 综合荐股 Top 10（按三种风格平均分排序，避免动量分天然偏高）
         var allPicks = new ArrayList<StockRecommendation>();
@@ -101,8 +130,11 @@ public final class RecommendationService {
             new StrategyPicks("garp",     garpPicks)
         ));
 
-        // 3. 持久化
-        persist(result, scores);
+        // 3. 持久化（审计日志记三宇宙并集，按代码去重）
+        var union = new LinkedHashMap<String, StockScore>();
+        for (var list : List.of(valueScores, momentumScores, garpScores))
+            for (var s : list) union.putIfAbsent(s.code(), s);
+        persist(result, new ArrayList<>(union.values()));
 
         LOG.info("Recommendations generated: {} overall, {}/{}/{} per strategy",
             overall.size(), valuePicks.size(), momentumPicks.size(), garpPicks.size());
@@ -292,7 +324,7 @@ public final class RecommendationService {
     private static String nvl(String s, String def) { return s != null ? s : def; }
     private static double ndv(Double d) { return d != null ? d : 0; }
     private Path recommendationsFile(LocalDate date) {
-        return appDir.resolve("diagnosis/recommendations/today.json");
+        return appDir.resolve("outputs/recommendations/today.json");
     }
 
     // ═══════════════════════════════════════════════════════════════

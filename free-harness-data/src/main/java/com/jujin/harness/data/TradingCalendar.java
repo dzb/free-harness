@@ -83,8 +83,10 @@ public final class TradingCalendar {
         LocalDate.of(2026, 4, 6),   // 清明 (2026-04-07 为交易日)
         LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 4), LocalDate.of(2026, 5, 5),     // 五一
         LocalDate.of(2026, 6, 19),  // 端午
+        LocalDate.of(2026, 9, 25),  // 中秋（周五，9-25..9-27 休市，9-28 开市）
         LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 2), LocalDate.of(2026, 10, 3), // 国庆
         LocalDate.of(2026, 10, 4), LocalDate.of(2026, 10, 5), LocalDate.of(2026, 10, 6),
+        LocalDate.of(2026, 10, 7),  // 国庆（周三，10-1..10-7 休市，10-8 开市）
 
         // 2027
         LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), LocalDate.of(2027, 1, 3),   // 元旦

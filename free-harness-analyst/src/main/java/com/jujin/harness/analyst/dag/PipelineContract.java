@@ -17,8 +17,8 @@ import java.util.Set;
  * <p>{@link #DEBATE_ROUNDS_MAX} / {@link #RISK_ROUNDS} mirror the round nodes baked
  * into {@code graphs/stock-diagnosis.json}. {@link #validate(Graph)} fails fast
  * when the graph and these constants drift apart, since the graph is static
- * (not driven by config) — a mismatch would otherwise surface as silently
- * missing markers at runtime.
+ * (not driven by config) — a mismatch would otherwise surface only at first
+ * evaluation, as an unresolvable {@code @name}.
  */
 public final class PipelineContract {
 
