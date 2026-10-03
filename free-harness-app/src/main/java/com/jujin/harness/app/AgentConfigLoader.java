@@ -10,9 +10,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The application's {@link AppConfig}. Delegates to {@link ConfigLoaderImpl} for the
@@ -39,6 +41,10 @@ import java.util.Map;
  * <p>Priority (low → high): config.json → application.* → application-{profile}.* →
  * API-key completion → {@code FREEWAY_*} env → JVM {@code -D} (the container seeds the
  * system-properties tier) → CLI args.
+ *
+ * <p>{@link #keys()} reports the tiers' key names so boot's unknown-key check covers
+ * them: a configured {@code freeway.*} key no module reads is reported with its
+ * nearest spelling, instead of the app running silently on a default.
  */
 public final class AgentConfigLoader implements AppConfig {
 
@@ -77,6 +83,21 @@ public final class AgentConfigLoader implements AppConfig {
         providers.add(new ApiKeyCompletionProvider());
         providers.add(SymbolProvider.of(() -> json, TIER_APP_JSON));
         return List.copyOf(providers);
+    }
+
+    /**
+     * The declared key universe across every tier this config owns — the framework
+     * cascade's (delegated, so its CLI/env/file tiers stay in the check) plus the
+     * app's own config.json keys. Boot validates this against the {@code KnownKeys}
+     * vocabularies modules contribute and warns about a {@code freeway.*} key nothing
+     * reads; not reporting the app's tier would silently exempt exactly the keys this
+     * app adds most. Names only, no values — {@code config.json} may hold secrets.
+     */
+    @Override
+    public Set<String> keys() {
+        Set<String> keys = new HashSet<>(standard.keys());
+        keys.addAll(json.keySet());
+        return Set.copyOf(keys);
     }
 
     @Override

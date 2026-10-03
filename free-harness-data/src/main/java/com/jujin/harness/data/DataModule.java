@@ -256,7 +256,10 @@ public final class DataModule implements ModuleEx {
 
         // 启动即应用 config.json 的 ratelimit.* 参数到全局限流器（在 warmup 采集之前）。
         // class 式 contribution → 容器自动构造 RateLimitApplier 并注入 @Value 参数。
-        b.contribute(RuntimeHook.class).add(RateLimitApplier.class).after("app.events");
+        // afterIfPresent 而非 after：app.events 由 app 层（AppModule）拥有，本模块并不携带它，
+        // 而 1.5.6 起 after() 的未知 id 是启动期硬失败（Extension.validateOrdering），
+        // 单独安装 DataModule 的组合会直接起不来。分层引用一律用条件形式。
+        b.contribute(RuntimeHook.class).add(RateLimitApplier.class).afterIfPresent("app.events");
         b.bind(HiThinkCalendarSync.class).to(HiThinkCalendarSync.class);
         b.contribute(RuntimeHook.class).add(HiThinkCalendarSync.class);
 
@@ -310,7 +313,7 @@ public final class DataModule implements ModuleEx {
                     }
                 });
             }
-        }).after("app.events");
+        }).afterIfPresent("app.events");
 
         // Scheduled collect + alerts — 审计 2026-09：旧实现把"收盘采集"挂 60min fixed-rate，
         // 实际全天候每小时跑一遍全市场采集+板块+指数（与 SchedulerModule 15:30 任务重复），

@@ -142,7 +142,10 @@ public final class AppModule implements ModuleEx {
                     };
                 }
             }
-        ).before("data.warmup");
+        // beforeIfPresent 而非 before：data.warmup 由 data 层（DataModule）拥有，AppModule
+        // 不携带它，而 1.5.6 起 before() 的未知 id 是启动期硬失败（Extension.validateOrdering），
+        // 单独安装 AppModule 的组合会直接起不来。分层引用一律用条件形式。
+        ).beforeIfPresent("data.warmup");
 
         // ── 统一错误处理：ErrorHandler（替代旧 ExceptionMapper）──
         // 响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志
