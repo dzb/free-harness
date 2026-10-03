@@ -45,11 +45,11 @@ import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
-import java.util.LinkedHashMap;
 import com.jujin.freeway.ioc.annotation.SubModule;
+import java.util.LinkedHashMap;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 @SubModule(BuiltinStrategyModule.class)
 public final class AnalysisModule implements ModuleEx {
@@ -265,8 +265,7 @@ public final class AnalysisModule implements ModuleEx {
     }
 
     /** Binds one named graph task; ids mirror the task names in graphs/stock-diagnosis.json. */
-    private static void task(Binder b, String id,
-            java.util.function.Function<Container, TaskHandler> factory) {
+    private static void task(Binder b, String id, Function<Container, TaskHandler> factory) {
         b.bind(TaskHandler.class).to(factory).id(id);
     }
 }
