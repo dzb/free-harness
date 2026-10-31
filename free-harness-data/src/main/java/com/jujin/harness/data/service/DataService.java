@@ -162,7 +162,7 @@ public final class DataService {
                 return 0;
             }
         }
-        // US/HK → DataFeed 适配器
+        // DataFeed 适配器（只服务 A 股）
         dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
         return 0;
     }

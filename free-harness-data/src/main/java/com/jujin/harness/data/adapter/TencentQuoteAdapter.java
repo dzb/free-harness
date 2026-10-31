@@ -23,7 +23,7 @@ public final class TencentQuoteAdapter implements SourceAdapter {
 
     @Override public String name() { return "tencent-quote"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.QUOTE); }
-    @Override public Set<Market> markets() { return Set.of(Market.CN, Market.US, Market.HK); }
+    @Override public Set<Market> markets() { return Set.of(Market.CN); }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {

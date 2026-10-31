@@ -6,7 +6,7 @@ import picocli.CommandLine;
 
 
 
-@Command(name = "quote", aliases = "q", description = "实时行情（自动识别 CN/US/HK）")
+@Command(name = "quote", aliases = "q", description = "实时行情（A 股）")
 public final class CmdQuote extends CliSupport implements Runnable {
     @CommandLine.Parameters(paramLabel = "CODE") String code;
     @Override public void run() {

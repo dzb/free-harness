@@ -36,9 +36,9 @@ class ExchangeTest {
     }
 
     @Test
-    void testDetect_HK_US() {
-        assertEquals(Exchange.HKEX, Exchange.detect("00700"));
-        assertEquals(Exchange.NASDAQ, Exchange.detect("AAPL"));
+    void testDetectUnknown() {
+        // 多市场移除后：非法/空代码仍为 UNKNOWN，非 CN 代码不再映射到别的交易所
         assertEquals(Exchange.UNKNOWN, Exchange.detect(""));
+        assertEquals(Exchange.UNKNOWN, Exchange.detect("AAPL")); // 非 A 股代码不再映射
     }
 }

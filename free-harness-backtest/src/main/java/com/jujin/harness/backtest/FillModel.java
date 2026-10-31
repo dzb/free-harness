@@ -17,7 +17,7 @@ public interface FillModel {
      *
      * @param code      股票代码
      * @param fillDate  执行日
-     * @param mkt       市场(CN/US/HK)
+     * @param mkt       市场(CN)
      * @param market    市场数据访问(用于获取开盘价/上一日收盘价等)
      * @return 执行价格, &le;0 表示无法成交
      */

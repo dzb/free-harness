@@ -19,18 +19,10 @@ public final class MarketLabels {
     private MarketLabels() {}
 
     public static String marketLabel(Market m) {
-        return switch (m) {
-            case US -> "US stock";
-            case HK -> "HK stock";
-            case CN -> "A-shares";
-        };
+        return "A-shares";
     }
 
     public static String currencyLabel(Market m) {
-        return switch (m) {
-            case US -> "USD";
-            case HK -> "HKD";
-            case CN -> "CNY";
-        };
+        return "CNY";
     }
 }

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export type Market = 'CN' | 'US' | 'HK'
+export type Market = 'CN'
 
 /** 轻量级股票管线标识 — 对应 Java StockIdentity。 */
 export interface StockIdentity {
@@ -60,20 +60,9 @@ export const useMarketStore = defineStore('market', () => {
         if (seq === quotesSeq) { quotes.value = []; loading.value = false }
         return
       }
-      let data: unknown
-      if (m === 'US') {
-        const r = await fetch(`${apiBase}/us/quotes/batch?codes=${codes.map(encodeURIComponent).join(',')}`)
-        if (!r.ok) throw new Error(`quotes ${r.status}`)
-        data = await r.json()
-      } else if (m === 'HK') {
-        const r = await fetch(`${apiBase}/hk/quotes/batch?codes=${codes.map(encodeURIComponent).join(',')}`)
-        if (!r.ok) throw new Error(`quotes ${r.status}`)
-        data = await r.json()
-      } else {
-        const r = await fetch(`${apiBase}/quotes/batch?codes=${codes.map(encodeURIComponent).join(',')}`)
-        if (!r.ok) throw new Error(`quotes ${r.status}`)
-        data = Object.values(await r.json() as Record<string, unknown>)
-      }
+      const r = await fetch(`${apiBase}/quotes/batch?codes=${codes.map(encodeURIComponent).join(',')}`)
+      if (!r.ok) throw new Error(`quotes ${r.status}`)
+      const data = Object.values(await r.json() as Record<string, unknown>)
       if (seq !== quotesSeq) return
       quotes.value = data as any[]
     } catch {
@@ -85,14 +74,10 @@ export const useMarketStore = defineStore('market', () => {
 
   // ── K-line ────────────────────────────────────────────
   let klineSeq = 0
-  async function fetchKLine(code: string, market?: Market) {
-    const m = market || activeMarket.value
+  async function fetchKLine(code: string, _market?: Market) {
     const seq = ++klineSeq
     try {
-      let r: Response
-      if (m === 'US') r = await fetch(`${apiBase}/us/kline/${encodeURIComponent(code)}?bars=120`)
-      else if (m === 'HK') r = await fetch(`${apiBase}/hk/kline/${encodeURIComponent(code)}?range=6mo`)
-      else r = await fetch(`${apiBase}/quote/${encodeURIComponent(code)}/kline?bars=250`)
+      const r = await fetch(`${apiBase}/quote/${encodeURIComponent(code)}/kline?bars=250`)
       if (!r.ok) throw new Error(`kline ${r.status}`)
       const data = await r.json()
       if (seq === klineSeq) kline.value = data as any[]

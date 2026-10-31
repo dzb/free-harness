@@ -20,7 +20,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Fetches daily K-line from TickFlow API (free tier).
  *
- * <p>Covers CN/US/HK markets via a single adapter.
+ * <p>A 股日线（单适配器；本项目只服务 CN）。
  * Persists to KlineStore for downstream use.
  * 周/月线由日线派生（PeriodKlineDeriver），单一真源 = 日线。
  */
@@ -37,7 +37,7 @@ public final class TickFlowKLineAdapter implements SourceAdapter {
 
     @Override public String name() { return "tickflow-kline"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.KLINE_DAILY); }
-    @Override public Set<Market> markets() { return Set.of(Market.CN, Market.US, Market.HK); }
+    @Override public Set<Market> markets() { return Set.of(Market.CN); }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {

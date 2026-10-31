@@ -18,7 +18,7 @@ import java.util.Set;
 /**
  * Fetches CN K-line from the local H2 store (KlineStore).
  * Cache-only adapter — aligns with {@code LocalDataStore.loadKline}: last trading day
- * reference + 250-bar window (US/HK are not persisted, so CN-only is correct).
+ * reference + 250-bar window（只服务 A 股本地库）。
  */
 public final class DbKLineAdapter implements SourceAdapter {
 

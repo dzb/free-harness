@@ -27,7 +27,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Fetches key financial indicators from East Money datacenter.
  * CN: RPT_LICO_FN_CPD via SECURITY_CODE.
- * US/HK: RPT_USF10/HKF10_FN_GMAININDICATOR via SECUCODE.
+ * 港股/美股接口（RPT_USF10/HKF10_*）已随多市场支持移除。
  */
 public final class FundamentalsClient {
 
@@ -185,16 +185,9 @@ public final class FundamentalsClient {
         String code = stock.code(); Market market = stock.market();
         String apiCode, reportName, filterField;
 
-        if (market == Market.CN) {
-            apiCode = code;
-            reportName = "RPT_LICO_FN_CPD";
-            filterField = "SECURITY_CODE";
-        } else {
-            apiCode = toSecuCode(code, market);
-            String prefix = market == Market.HK ? "HK" : "US";
-            reportName = "RPT_" + prefix + "F10_FN_GMAININDICATOR";
-            filterField = "SECUCODE";
-        }
+        apiCode = code;
+        reportName = "RPT_LICO_FN_CPD";
+        filterField = "SECURITY_CODE";
 
         String url = DATACENTER_URL + "?reportName=" + reportName
             + "&columns=ALL"
@@ -372,7 +365,7 @@ public final class FundamentalsClient {
         return items;
     }
 
-    /** Parse RPT_*F10_FN_GMAININDICATOR (CN/US/HK stocks). */
+    /** Parse RPT_LICO_FN_CPD (A 股业绩报表). */
     private List<FinIndicator> parseGmain(JsonObject root) {
         if (root == null) return List.of();
         JsonObject result = root.getObject("result");
@@ -398,8 +391,8 @@ public final class FundamentalsClient {
                 dbl(r, "ROE_AVG"), dbl(r, "ROA"),
                 dbl(r, "BASIC_EPS"), dbl(r, "BPS"),
                 dbl(r, "DEBT_ASSET_RATIO"), dbl(r, "CURRENT_RATIO"),
-                null,  // US/HK 无 MGJYXJJE
-                null, null  // totalAssets/totalEquity (US/HK API 另有 endpoint)
+                null,  // 无 MGJYXJJE
+                null, null  // totalAssets/totalEquity（本接口不提供）
             ));
         }
         return items;
@@ -421,14 +414,6 @@ public final class FundamentalsClient {
               .append(fmt(ind.currentRatio())).append("\n");
         }
         return sb.toString();
-    }
-
-    private static String toSecuCode(String code, Market market) {
-        return switch (market) {
-            case US -> code + (code.length() <= 4 ? ".O" : ".N");
-            case HK -> code + ".HK";
-            case CN -> (code.startsWith("6") ? "SH" : "SZ") + code;
-        };
     }
 
     private static Double dbl(JsonObject obj, String key) {

@@ -9,7 +9,7 @@ import picocli.CommandLine;
 @Command(name = "reflect", aliases = "r", description = "触发反思")
 public final class CmdMemoryReflect extends CliSupport implements Runnable {
         @CommandLine.Parameters(paramLabel = "CODE") String code;
-        @CommandLine.Option(names = {"-m", "--market"}, description = "市场 CN/US/HK")
+        @CommandLine.Option(names = {"-m", "--market"}, description = "市场 CN")
         String market;
         @Override public void run() {
             String q = market != null ? "?market=" + market : "";

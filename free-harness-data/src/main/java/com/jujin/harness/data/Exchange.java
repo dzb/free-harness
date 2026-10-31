@@ -3,8 +3,7 @@ package com.jujin.harness.data;
 /**
  * 交易所枚举 — 股票挂牌交易的证券交易所。
  *
- * <p>对 A 股可通过代码前缀确定推导；对美股代码无法区分 NYSE/NASDAQ，
- * 默认返回 {@link #NASDAQ}，后续可通过 listing data 覆盖。
+ * <p>只需通过 A 股代码前缀推导（沪/深/北三个交易所）。
  */
 public enum Exchange {
 
@@ -14,12 +13,6 @@ public enum Exchange {
     SZSE("深交所"),
     /** 北京证券交易所 */
     BSE("北交所"),
-    /** 纽约证券交易所 */
-    NYSE("纽交所"),
-    /** 纳斯达克 */
-    NASDAQ("纳斯达克"),
-    /** 香港交易所 */
-    HKEX("港交所"),
     /** 无法判断 */
     UNKNOWN("未知");
 
@@ -36,12 +29,10 @@ public enum Exchange {
      * <p>市场分类委托 {@link Market#detect(String)}，交易所按代码前缀细分。
      */
     public static Exchange detect(String code) {
-        if (code == null || code.isBlank()) return UNKNOWN;
-        return switch (Market.detect(code)) {
-            case CN -> detectCn(code);
-            case HK -> HKEX;
-            case US -> NASDAQ; // NYSE cannot be distinguished from ticker alone
-        };
+        // 非 A 股代码（港股/美股形态）不再猜测交易所：归一化失败即 UNKNOWN
+        String cn = TickerNormalizer.normalize(code);
+        if (cn.isEmpty()) return UNKNOWN;
+        return detectCn(cn);
     }
 
     private static Exchange detectCn(String code) {

@@ -39,7 +39,7 @@ public final class DiagnosticContext {
      * Generates a unique diagnosisId for tracing this diagnosis across the DAG.
      *
      * @param code stock code
-     * @param market market (CN/US/HK)
+     * @param market market (CN)
      */
     public static void set(String code, String market) {
         String diagId = UUID.randomUUID().toString().substring(0, 8);

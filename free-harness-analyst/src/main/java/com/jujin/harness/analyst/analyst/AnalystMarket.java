@@ -62,11 +62,7 @@ public final class AnalystMarket extends AnalystBase {
     @Override
     protected String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
-        String extra = m == Market.US
-            ? "\n- Compare valuation to S&P 500 peers and sector averages"
-            : m == Market.HK
-              ? "\n- Consider AH premium/discount and Southbound flow"
-              : "\n- Consider A-share policy and sector rotation";
+        String extra = "\n- Consider A-share policy and sector rotation";
         return """
         You are a professional %s technical analyst. Analyze the provided K-line data
         and pre-computed technical indicators, then produce a report in Chinese.

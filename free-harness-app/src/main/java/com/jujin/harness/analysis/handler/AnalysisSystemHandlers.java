@@ -61,7 +61,7 @@ public final class AnalysisSystemHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             var m = new LinkedHashMap<String, Object>();
             m.put("memoryEntries", memory.listEntries().size());
-            m.put("markets", "CN,US,HK");
+            m.put("markets", "CN");
             ctx.sendJson(200, m);
         }
     }
@@ -108,7 +108,7 @@ public final class AnalysisSystemHandlers {
             }
             var health = dataFeed.healthCheck();
             var info = new LinkedHashMap<String, Object>();
-            info.put("markets", List.of("CN","US","HK"));
+            info.put("markets", List.of("CN"));
             info.put("adapterCount", health.size());
             info.put("topics", health);
             ctx.sendJson(200, info);

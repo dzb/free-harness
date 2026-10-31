@@ -24,29 +24,7 @@ class NewsClientTest {
         }
     }
 
-    @Test
-    void fetchesUSStockNews() throws Exception {
-        var client = new NewsClient();
-        var articles = client.fetch("AAPL", "Apple", Market.US);
-        assertNotNull(articles);
-        System.out.println("US news articles: " + articles.size());
-        for (var a : articles) {
-            System.out.println("  [" + a.source() + "] " + a.date() + " " + a.title());
-        }
-    }
-
-    @Test
-    void fetchesHKStockNews() throws Exception {
-        var client = new NewsClient();
-        var articles = client.fetch("00700", "腾讯控股", Market.HK);
-        assertNotNull(articles);
-        System.out.println("HK news articles: " + articles.size());
-        for (var a : articles) {
-            System.out.println("  [" + a.source() + "] " + a.date() + " " + a.title());
-        }
-    }
-
-    @Test
+            @Test
     void formatArticlesReturnsText() {
         var articles = List.of(
             new NewsClient.NewsArticle("测试标题", "测试摘要内容", "测试来源",

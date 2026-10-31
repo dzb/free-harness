@@ -38,7 +38,7 @@ public final class AnalysisDiagnosisHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = Market.parse(pathVar(ctx, "market"));
             var stocks = wl.load(m);
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             // 审计 2026-09：batch 从不查当日缓存 — 重复点击整榜全价重跑。默认跳过今日

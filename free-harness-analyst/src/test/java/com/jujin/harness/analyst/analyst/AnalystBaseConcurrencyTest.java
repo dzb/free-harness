@@ -46,9 +46,12 @@ class AnalystBaseConcurrencyTest {
         @Override protected String failMessage() { return "fail"; }
     }
 
-    static class CnOnlyAnalyst extends EchoAnalyst {
-        CnOnlyAnalyst() { super(0); }
-        @Override protected boolean supportsMarket(Market m) { return m == Market.CN; }
+    /** 首次支持、其后跳过 —— 多市场移除后无 Market.US 可用，用调用序制造 skip 路径。 */
+    static class SkipAfterFirstAnalyst extends EchoAnalyst {
+        private final java.util.concurrent.atomic.AtomicBoolean first =
+            new java.util.concurrent.atomic.AtomicBoolean(true);
+        SkipAfterFirstAnalyst() { super(0); }
+        @Override protected boolean supportsMarket(Market m) { return first.getAndSet(false); }
         @Override protected String skipMessage(Market m) { return "SKIP:" + m; }
     }
 
@@ -82,15 +85,15 @@ class AnalystBaseConcurrencyTest {
 
     @Test
     void skipPathStartsFromFreshRunState() {
-        var analyst = new CnOnlyAnalyst();
+        var analyst = new SkipAfterFirstAnalyst();
         var run1 = ctxFor("600519", Market.CN);
         analyst.analyze(run1);
         assertEquals(75, run1.<Integer>getAs(KEY.confidence("echo")));
 
         // 旧实现：跳过路径不重置 myConfidence，上次 run 的 75 会残留成"跳过分析师的置信度"
-        var run2 = ctxFor("AAPL", Market.US);
+        var run2 = ctxFor("600519", Market.CN);
         analyst.analyze(run2);
-        assertEquals("SKIP:US", run2.<String>getAs(KEY.summary("echo")));
+        assertEquals("SKIP:CN", run2.<String>getAs(KEY.summary("echo")));
         assertEquals(50, run2.<Integer>getAs(KEY.confidence("echo")),
             "跳过路径必须使用本次 run 的默认置信度，而非上次残留");
         assertEquals("neutral", run2.<String>getAs(KEY.sentiment("echo")));

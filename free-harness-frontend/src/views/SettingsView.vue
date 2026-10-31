@@ -23,11 +23,7 @@ import { useUiStore } from '../stores/ui'
 
 const uiStore = useUiStore()
 
-const mktOptions = [
-  { label: 'A股', value: 'CN' },
-  { label: '美股', value: 'US' },
-  { label: '港股', value: 'HK' },
-]
+const mktOptions = [{ label: 'A股', value: 'CN' }]
 const diagModeOptions = [
   { label: '深度诊股', value: 'full' },
   { label: '快速诊股', value: 'light' },

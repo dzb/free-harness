@@ -21,15 +21,15 @@ class WatchlistStoreTest {
 
     @Test
     void firstLoadSeedsDefaults() {
-        var stocks = store.load(Market.US);
+        var stocks = store.load(Market.CN);
         assertFalse(stocks.isEmpty(), "无文件时播种默认自选");
     }
 
     @Test
     void explicitEmptyIsRespected() {
-        store.save(Market.US, new LinkedHashSet<>(java.util.List.of("AAPL")));
-        assertEquals(1, store.load(Market.US).size());
-        store.save(Market.US, new LinkedHashSet<>());   // 显式清空（前端删掉最后一只）
-        assertTrue(store.load(Market.US).isEmpty(), "清空后不得回退默认种子");
+        store.save(Market.CN, new LinkedHashSet<>(java.util.List.of("600519")));
+        assertEquals(1, store.load(Market.CN).size());
+        store.save(Market.CN, new LinkedHashSet<>());   // 显式清空（前端删掉最后一只）
+        assertTrue(store.load(Market.CN).isEmpty(), "清空后不得回退默认种子");
     }
 }

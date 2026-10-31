@@ -333,17 +333,9 @@ public final class ChatAgent {
         return "";
     }
 
-    /**
-     * 判断市场
-     */
+    /** 只有 A 股一种市场（港股/美股已移除）。 */
     private Market determineMarket(String code) {
-        if (code.startsWith("6") || code.startsWith("0") || code.startsWith("3")) {
-            return Market.CN;
-        } else if (code.length() <= 5 && code.matches("\\d+")) {
-            return Market.HK;
-        } else {
-            return Market.US;
-        }
+        return Market.CN;
     }
 
     /**

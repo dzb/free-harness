@@ -16,10 +16,6 @@ public enum Board {
     STAR("科创板"),
     /** 北交所（8xxxxx / 4xxxxx） */
     BSE_BOARD("北交所"),
-    /** 港股主板 */
-    HK_MAIN("港股主板"),
-    /** 美股主板 */
-    US_MAIN("美股主板"),
     /** 无法判断 */
     UNKNOWN("未知");
 
@@ -36,12 +32,10 @@ public enum Board {
      * <p>市场分类委托 {@link Market#detect(String)}，板块按代码前缀细分。
      */
     public static Board detect(String code) {
-        if (code == null || code.isBlank()) return UNKNOWN;
-        return switch (Market.detect(code)) {
-            case CN -> detectCn(code);
-            case HK -> HK_MAIN;
-            case US -> US_MAIN;
-        };
+        // 非 A 股代码不再猜测板块：归一化失败即 UNKNOWN
+        String cn = TickerNormalizer.normalize(code);
+        if (cn.isEmpty()) return UNKNOWN;
+        return detectCn(cn);
     }
 
     private static Board detectCn(String code) {

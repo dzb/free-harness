@@ -15,11 +15,8 @@ import com.jujin.harness.data.adapter.HiThinkQuoteAdapter;
 import com.jujin.harness.data.adapter.HiThinkSignalAdapter;
 import com.jujin.harness.data.adapter.NewsCacheAdapter;
 import com.jujin.harness.data.adapter.SignalDataAdapter;
-import com.jujin.harness.data.adapter.SinaKLineAdapter;
-import com.jujin.harness.data.adapter.SinaQuoteAdapter;
 import com.jujin.harness.data.adapter.TencentQuoteAdapter;
 import com.jujin.harness.data.adapter.VolumePriceFundFlowAdapter;
-import com.jujin.harness.data.adapter.YahooKLineAdapter;
 import com.jujin.harness.data.bootstrap.MarketDataBootstrapService;
 import com.jujin.harness.data.client.BaiduKLineClient;
 import com.jujin.harness.data.client.CailianPressClient;
@@ -27,15 +24,11 @@ import com.jujin.harness.data.client.CninfoClient;
 import com.jujin.harness.data.client.FundamentalsClient;
 import com.jujin.harness.data.client.FundFlowClient;
 import com.jujin.harness.data.client.HiThinkClient;
-import com.jujin.harness.data.client.HkKLineClient;
-import com.jujin.harness.data.client.HkQuoteClient;
 import com.jujin.harness.data.client.NewsClient;
 import com.jujin.harness.data.client.SignalDataClient;
 import com.jujin.harness.data.client.TencentKLineClient;
 import com.jujin.harness.data.client.TencentQuoteClient;
 import com.jujin.harness.data.client.TickFlowClient;
-import com.jujin.harness.data.client.UsKLineClient;
-import com.jujin.harness.data.client.UsQuoteClient;
 import com.jujin.harness.data.db.AnnouncementsCache;
 import com.jujin.harness.data.db.ConsensusCache;
 import com.jujin.harness.data.db.DataBackfillService;
@@ -123,10 +116,6 @@ public final class DataModule implements ModuleEx {
         b.bind(TencentKLineClient.class).to(TencentKLineClient.class);
         b.bind(FundamentalsClient.class).to(FundamentalsClient.class);
         b.bind(QuoteService.class).to(QuoteService.class);
-        b.bind(UsQuoteClient.class).to(UsQuoteClient.class);
-        b.bind(HkQuoteClient.class).to(HkQuoteClient.class);
-        b.bind(UsKLineClient.class).to(UsKLineClient.class);
-        b.bind(HkKLineClient.class).to(HkKLineClient.class);
         b.bind(BaiduKLineClient.class).to(BaiduKLineClient.class);
         b.bind(TickFlowClient.class).to(TickFlowClient.class);
         b.bind(StockScreener.class).id("maGoldenCross").to(MaGoldenCrossScreener.class);
@@ -170,11 +159,8 @@ public final class DataModule implements ModuleEx {
         // add(Class) auto-instantiates via container, resolving @Inject constructors
         Contribution<SourceAdapter> a = b.contribute(SourceAdapter.class);
         a.add(TencentQuoteAdapter.class);
-        a.add(SinaQuoteAdapter.class);
         a.add(DbKLineAdapter.class);
         // a.add(TickFlowKLineAdapter.class); // requires API key
-        a.add(SinaKLineAdapter.class);
-        a.add(YahooKLineAdapter.class);
         a.add(BaiduKLineAdapter.class);
         a.add(CailianPressNewsAdapter.class);
         a.add(NewsCacheAdapter.class);
@@ -219,20 +205,8 @@ public final class DataModule implements ModuleEx {
         r.add(Route.get("/api/watchlist/{market}", DataHandlers.WatchlistGet.class));
         r.add(Route.post("/api/watchlist/{market}", DataHandlers.WatchlistSave.class));
 
-        // US
-        r.add(Route.get("/api/us/quote/{ticker}", DataHandlers.UsQuote.class));
-        r.add(Route.get("/api/us/quotes/batch", DataHandlers.UsBatchQuote.class));
-        r.add(Route.get("/api/us/watchlist", DataHandlers.UsWatchlist.class));
-        r.add(Route.get("/api/us/kline/{ticker}", DataHandlers.UsKLine.class));
+        // Indicators (CN only — 港股/美股接口已移除)
         r.add(Route.get("/api/cn/indicator/{code}/{name}", DataHandlers.CnIndicator.class));
-        r.add(Route.get("/api/us/indicator/{ticker}/{name}", DataHandlers.UsIndicator.class));
-
-        // HK
-        r.add(Route.get("/api/hk/quote/{code}", DataHandlers.HkQuote.class));
-        r.add(Route.get("/api/hk/quotes/batch", DataHandlers.HkBatchQuote.class));
-        r.add(Route.get("/api/hk/watchlist", DataHandlers.HkWatchlist.class));
-        r.add(Route.get("/api/hk/kline/{code}", DataHandlers.HkKLine.class));
-        r.add(Route.get("/api/hk/indicator/{code}/{name}", DataHandlers.HkIndicator.class));
 
         // Data Backfill
         r.add(Route.post("/api/data/backfill", DataHandlers.BackfillStart.class));

@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 
 
 /**
- * Fetches real-time quotes from Tencent Finance HTTP API — multi-market (CN/US/HK).
+ * Fetches real-time quotes from Tencent Finance HTTP API — A 股。
  * Zero auth, batch-capable, GBK-encoded responses.
  *
  * <p>URL format: {@code http://qt.gtimg.cn/q=sh600519,usAAPL,r_hk00700}
@@ -121,8 +121,7 @@ public final class TencentQuoteClient {
             if (code.isBlank()) continue;
 
             try {
-                GlobalQuote q = (market == Market.CN)
-                    ? parseCn(code, f) : parseGlobal(code, market, f);
+                GlobalQuote q = parseCn(code, f);
                 if (q != null) results.put(TickerNormalizer.normalize(code, market), q);
             } catch (Exception e) {
                 LOG.debug("Failed to parse Tencent quote line for {}: {}", code, e.getMessage());
@@ -147,30 +146,12 @@ public final class TencentQuoteClient {
             .build();
     }
 
-    /** Parse US/HK format (71-78 fields, same layout). */
-    private GlobalQuote parseGlobal(String code, Market market, String[] f) {
-        return GlobalQuote.builder(StockIdentity.of(code, market))
-            .name(DataUtils.field(f, 1))
-            .curPrice(DataUtils.bd(f, 3)).lastClose(DataUtils.bd(f, 4))
-            .open(DataUtils.bd(f, 5)).volume(DataUtils.lng(f, 6))
-            .high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))
-            .high52w(DataUtils.bd(f, 35)).low52w(DataUtils.bd(f, 36))
-            .changePct(DataUtils.bd(f, 32))
-            .marketCap(DataUtils.bd(f, 44)).pe(DataUtils.bd(f, 53)).pb(DataUtils.bd(f, 56))
-            .timestamp(Instant.now()).source("tencent")
-            .build();
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // Symbol mapping
     // ═══════════════════════════════════════════════════════════════
 
     static String tencentSymbol(String code, Market market) {
-        return switch (market) {
-            case US -> "us" + com.jujin.harness.data.TickerNormalizer
-                .toSourceUs(code).toUpperCase(Locale.ROOT);
-            case HK -> "r_hk" + code;
-            case CN -> TickerNormalizer.qualified(code);
-        };
+        return TickerNormalizer.qualified(code);
     }
 }

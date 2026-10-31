@@ -18,13 +18,13 @@ import org.slf4j.LoggerFactory;
  * Database-backed K-line storage — uses Freeway {@link Database} (H2/PostgreSQL/etc).
  *
  * <p>Replaces the old per-stock binary file format. Auto-creates table on first use.
- * Supports CN/US/HK markets with the same schema.
+ * A 股单市场（CN）存储；港股/美股已随多市场支持移除。
  *
  * <h3>Schema</h3>
  * <pre>
  * kline_{period} (market, code, trade_date)
- *   market      CHAR(2)      PK   — 定长: CN/US/HK
- *   code        CHAR(6)      PK   — 定长: CN 6位 / US、HK 规范化后 ≤5位
+ *   market      CHAR(2)      PK   — 定长: CN
+ *   code        CHAR(6)      PK   — 定长: 6 位 A 股代码
  *   trade_date  DATE         PK
  *   open        DECIMAL(12,4)
  *   high        DECIMAL(12,4)

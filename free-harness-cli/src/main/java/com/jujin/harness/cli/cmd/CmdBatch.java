@@ -76,7 +76,7 @@ public final class CmdBatch extends CliSupport implements Runnable {
         }
         // ── 传统 LLM 批量诊股 ──
         if (market == null) {
-            println(RED + "需要指定市场 (CN/US/HK) 或使用 --score/--scores" + RESET);
+            println(RED + "需要指定市场 (CN) 或使用 --score/--scores" + RESET);
             return;
         }
         String q = mode != null ? "?mode=" + mode : "";

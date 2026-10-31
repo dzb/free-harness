@@ -97,17 +97,15 @@ class DataFeedTest {
 
     @Test
     void healthCheckProbesActualMarkets() {
-        var us = new OkAdapter("us-ok", DataTopic.QUOTE, Market.US, 7, "us price");
-        var cn = new BoomAdapter("cn-boom", DataTopic.QUOTE, Market.CN);
-        var feed = new DataFeed(List.of(us, cn));
+        var ok = new OkAdapter("cn-ok", DataTopic.QUOTE, Market.CN, 7, "ok price");
+        var boom = new BoomAdapter("cn-boom", DataTopic.SENTIMENT, Market.CN);
+        var feed = new DataFeed(List.of(ok, boom));
 
         var hc = feed.healthCheck();
         @SuppressWarnings("unchecked")
         var q = (Map<String, Object>) hc.get("QUOTE");
         assertEquals(true, q.get("registered"));
-        assertEquals(true, q.get("available"), "US 适配器健康，即使 CN 探测失败整体仍应 available");
-        // 未注册的 topic 应报告 registered=false
-        assertEquals(false, ((Map<?, ?>) hc.get("SENTIMENT")).get("registered"));
+        assertEquals(true, q.get("available"), "QUOTE 适配器健康，即使 SENTIMENT 探测失败整体仍应 available");
     }
 
     @Test

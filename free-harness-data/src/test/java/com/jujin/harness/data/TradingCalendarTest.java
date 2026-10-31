@@ -15,14 +15,10 @@ class TradingCalendarTest {
         // 2026-07-04 is Saturday
         var saturday = LocalDate.of(2026, 7, 4);
         assertFalse(TradingCalendar.isTradingDay(saturday, Market.CN));
-        assertFalse(TradingCalendar.isTradingDay(saturday, Market.US));
-        assertFalse(TradingCalendar.isTradingDay(saturday, Market.HK));
 
         // 2026-07-05 is Sunday
         var sunday = LocalDate.of(2026, 7, 5);
         assertFalse(TradingCalendar.isTradingDay(sunday, Market.CN));
-        assertFalse(TradingCalendar.isTradingDay(sunday, Market.US));
-        assertFalse(TradingCalendar.isTradingDay(sunday, Market.HK));
     }
 
     @Test
@@ -30,7 +26,6 @@ class TradingCalendarTest {
         // 2026-10-01 is CN National Day
         var nationalDay = LocalDate.of(2026, 10, 1);
         assertFalse(TradingCalendar.isTradingDay(nationalDay, Market.CN));
-        assertTrue(TradingCalendar.isTradingDay(nationalDay, Market.US)); // not a US holiday
 
         // 2026-02-17 is CN Spring Festival
         var springFestival = LocalDate.of(2026, 2, 17);
@@ -42,17 +37,6 @@ class TradingCalendarTest {
         // silently shifting every next-trading-day result by one.
         assertFalse(TradingCalendar.isTradingDay(LocalDate.of(2026, 10, 7), Market.CN));
         assertTrue(TradingCalendar.isTradingDay(LocalDate.of(2026, 10, 8), Market.CN));
-    }
-
-    @Test
-    void testUSHolidays() {
-        // 2026-07-04 is US Independence Day (but also Saturday)
-        var july4 = LocalDate.of(2026, 7, 4);
-        assertFalse(TradingCalendar.isTradingDay(july4, Market.US));
-
-        // 2026-12-25 is US Christmas
-        var christmas = LocalDate.of(2026, 12, 25);
-        assertFalse(TradingCalendar.isTradingDay(christmas, Market.US));
     }
 
     @Test
@@ -83,7 +67,7 @@ class TradingCalendarTest {
     void testAdjustToNextTradingDay_Weekend() {
         // 2026-07-04 (Saturday) should adjust to 2026-07-06 (Monday)
         var saturday = LocalDate.of(2026, 7, 4);
-        var adjusted = TradingCalendar.adjustToNextTradingDay(saturday, Market.US);
+        var adjusted = TradingCalendar.adjustToNextTradingDay(saturday, Market.CN);
         assertEquals(LocalDate.of(2026, 7, 6), adjusted);
     }
 
@@ -102,7 +86,7 @@ class TradingCalendarTest {
     void testNullSafety() {
         assertFalse(TradingCalendar.isTradingDay(null, Market.CN));
         assertNull(TradingCalendar.adjustToLastTradingDay(null, Market.CN));
-        assertNull(TradingCalendar.adjustToNextTradingDay(null, Market.US));
+        assertNull(TradingCalendar.adjustToNextTradingDay(null, Market.CN));
     }
 
     /**

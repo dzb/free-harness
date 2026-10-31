@@ -2,38 +2,41 @@ package com.jujin.harness.data;
 
 import java.util.Locale;
 
-/** Target market for a stock code. */
+/**
+ * Target market for a stock code.
+ *
+ * <p>A 股专用：本项目只服务沪深京 A 股，港股/美股已整体移除（2026-10-31）。
+ * 枚举保留单值形态，使 {@code switch} 与 {@code values()} 循环不必改造。
+ */
 public enum Market {
     /** A-share (Shanghai/Shenzhen/Beijing) */
-    CN,
-    /** US stock (NYSE/NASDAQ) */
-    US,
-    /** Hong Kong stock */
-    HK;
+    CN;
 
-    /** Detect market from a raw ticker string. */
-    public static Market detect(String raw) {
+    /**
+     * Detect market from a raw ticker string — always {@link #CN}.
+     *
+     * <p>保留该入口只为「代码规范化前的形态判断」这一调用面不散开；
+     * 非 6 位数字代码会在 {@link TickerNormalizer} 里被判为无效，而不是落到别的市场。
+     */
+    /**
+     * Parse a persisted/route-supplied market name, defaulting to {@link #CN}.
+     *
+     * <p>旧数据里可能残留 "US"/"HK"（多市场时期的诊断/记忆记录）——这里不抛异常，
+     * 一律降级为 CN，避免一条历史记录把整个列表读崩。
+     */
+    public static Market parse(String raw) {
         if (raw == null || raw.isBlank()) return CN;
-        String s = raw.trim().toUpperCase(Locale.ROOT);
+        try {
+            return valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ignored) {
+            return CN;
+        }
+    }
 
-        // HK: ends with .HK, or starts with HK prefix, or 5-digit code starting with 0
-        if (s.endsWith(".HK")) return HK;
-        if (s.startsWith("HK") && s.length() > 2) return HK;
-        // 纯数字 1-5 位 → HK（00700/0700/700 — CN 代码恒为 6 位，无冲突；审计 5.3）
-        if (s.matches("\\d{1,5}") && s.charAt(0) == '0') return HK;
-        if (s.matches("\\d{1,4}")) return HK;
-
-        // Strip trailing market suffix (.N, .O, .SH, .SZ, .BJ) for detection
-        String base = s;
-        int dot = s.indexOf('.');
-        if (dot > 0) base = s.substring(0, dot);
-
-        // US: pure alphabetic ticker (1-5 letters) after stripping suffix
-        if (base.matches("[A-Z]{1,5}")) return US;
-        // US with dot suffix (.N=NYSE, .O=NASDAQ)
-        if (dot > 0 && (s.substring(dot).equals(".N") || s.substring(dot).equals(".O"))) return US;
-
-        // Everything else (6-digit numeric, SH/SZ/BJ prefix) → CN
+    public static Market detect(String raw) {
+        if (raw == null) return CN;
+        // 只为保持大小写归一化的既有行为（不得抛出），值恒为 CN
+        raw.trim().toUpperCase(Locale.ROOT);
         return CN;
     }
 }

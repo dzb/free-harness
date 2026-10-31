@@ -248,12 +248,8 @@ async function sendMessage() {
   }
 }
 
-/** 后端 DIAGNOSIS_STREAMING 固定返回 CN 端点 — 按 market 字段改写，
- * 否则对话里问美股/港股会被 CN 管线诊断（审计 F1）。 */
-function marketStreamUrl(market: string | undefined, url: string): string {
-  if (!url) return url
-  if (market === 'US') return url.replace('/api/analysis/', '/api/us/analysis/')
-  if (market === 'HK') return url.replace('/api/analysis/', '/api/hk/analysis/')
+/** 只有 A 股一条诊断管线，url 原样返回（港股/美股端点已移除）。 */
+function marketStreamUrl(_market: string | undefined, url: string): string {
   return url
 }
 

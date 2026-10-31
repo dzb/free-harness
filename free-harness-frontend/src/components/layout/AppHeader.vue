@@ -3,12 +3,7 @@
     <div class="hdr">
       <div class="hdr-l">
         <h2>Freeway Harness</h2>
-        <NTabs type="bar" :value="marketStore.activeMarket" @update:value="(v: any) => marketStore.switchMarket(v)"
-          size="small" class="hdr-tabs">
-          <NTab name="CN" :disabled="diagStore.diagLoading">A股</NTab>
-          <NTab name="US" :disabled="diagStore.diagLoading">美股</NTab>
-          <NTab name="HK" :disabled="diagStore.diagLoading">港股</NTab>
-        </NTabs>
+        <span class="hdr-market">A股</span>
         <span class="hdr-health" v-if="healthTopics.length">
           <span v-for="t in healthTopics" :key="t.topic" class="health-dot"
             :class="{ ok: t.ok === true, warn: t.ok === null, fail: t.ok === false }"
@@ -33,14 +28,14 @@
           <NButton size="small" secondary>对话</NButton>
         </router-link>
         <NButton @click="refresh" :loading="marketStore.loading" :disabled="diagStore.diagLoading" size="small">刷新</NButton>
-        <NButton @click="collect" size="small" secondary :disabled="diagStore.diagLoading" v-if="marketStore.activeMarket==='CN'">采集</NButton>
+        <NButton @click="collect" size="small" secondary :disabled="diagStore.diagLoading">采集</NButton>
         <router-link to="/batch">
-          <NButton size="small" type="primary" secondary :disabled="diagStore.diagLoading" v-if="marketStore.activeMarket==='CN'">
+          <NButton size="small" type="primary" secondary :disabled="diagStore.diagLoading">
             批量评分
           </NButton>
         </router-link>
         <router-link to="/backtest">
-          <NButton size="small" secondary v-if="marketStore.activeMarket==='CN'">回测</NButton>
+          <NButton size="small" secondary>回测</NButton>
         </router-link>
         <div class="notif-stack" v-if="notifStore.notifications.length">
           <div v-for="(n,i) in notifStore.notifications.slice(0,3)" :key="i" class="notif-item"
@@ -55,7 +50,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { NLayoutHeader, NTabs, NTab, NSpace, NInput, NSelect, NButton } from 'naive-ui'
+import { NLayoutHeader, NSpace, NInput, NSelect, NButton } from 'naive-ui'
 import { useMarketStore } from '../../stores/market'
 import { useDiagnosisStore } from '../../stores/diagnosis'
 import { useNotificationStore } from '../../stores/notification'
@@ -79,7 +74,7 @@ const investStyleOptions = [
 const healthTopics = ref<{topic:string, ok:boolean | null, err?:string}[]>([])
 
 const diagPlaceholder = computed(() =>
-  marketStore.activeMarket === 'US' ? 'AAPL' : marketStore.activeMarket === 'HK' ? '00700' : '600519')
+  '600519')
 
 async function goDiagnosis() {
   if (!diagCode.value) return
