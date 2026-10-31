@@ -60,4 +60,14 @@ public interface MarketDataAccess {
         return false;
     }
 
+    /**
+     * 基准指数 200 日均线是否处于上升趋势 — 艾古"真牛"门禁。
+     * <p>价格>200MA 但 200MA 本身仍下行 = 熊市反弹(假牛), 不接;
+     * 仅当 200MA 拐头向上才视为确认的多头趋势(艾古"大周期方向")。
+     * 数据不足或实现方不支持时默认 true(不拦截)。
+     */
+    default boolean benchmarkMa200Rising(LocalDate date) {
+        return true;
+    }
+
 }
