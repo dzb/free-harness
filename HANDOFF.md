@@ -10,7 +10,7 @@
 ## 当前版本
 
 - Agent: `0.1.3`
-- Freeway: `1.5.1`
+- Freeway: `1.5.7-SNAPSHOT`
 - 数据库: SQLite（`~/.free-harness/store/sqlite/freeway.db`，WAL；H2 旧库在 `store/h2/` 作只读备份）
 
 ## 工程命名
@@ -26,7 +26,7 @@
 
 - **数据层单模块**：`free-harness-data` 四合一（POJO/SPI + HTTP 客户端 + 存储 + 适配器 + 编排），旧 `data-model/client/store` 已删除
 - **统一 HTTP 门面**：`com.jujin.harness.data.http.AgentHttpClient`（具体类单例；重试仅 IOException、charset per-request 经 `RequestOptions`、读超时挂 HttpRequest、限流由客户端调用）；`MootdxClient`(TCP)/`WebhookClient`(POST) 除外
-- **K线口径**：CN 日线唯一写入方 = 腾讯 qfq（QFQ），熔断时对无 QFQ 基准代码回退 Baidu raw(NONE)；周/月线 100% 由日线派生（含 US/HK）；`adjust` 列显式建模，query 携带、混口径告警
+- **K线口径**：CN 日线唯一写入方 = 腾讯 qfq（QFQ），熔断时对无 QFQ 基准代码回退 Baidu raw(NONE)；周/月线 100% 由日线派生；`adjust` 列显式建模，query 携带、混口径告警
 - **限流**：腾讯 500ms+阶梯熔断(30s/120s/600s)、Baidu 500ms、Mootdx 500ms、东财 1s，`ratelimit.*` 可配置
 - **JSONL 缓存**：串行写 + temp/rename 原子重写 + 幂等去重；SectorCache 按日期 upsert
 
