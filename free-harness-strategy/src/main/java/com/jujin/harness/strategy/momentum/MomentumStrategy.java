@@ -44,6 +44,9 @@ public final class MomentumStrategy implements TradingStrategy {
     /** 连续强势(regime=2)交易日计数。 */
     private int strongRegimeStreak;
 
+    /** 交易日序号 — evaluate 每次调用自增, 用于信号类出场的降频节奏。 */
+    private int daySeq;
+
     /**
      * 熊市空仓确认天数: 趋势连续 N 个交易日非强势(regime!=2)才全部清仓。
      * 0 = 关闭(regime 转弱当日即清仓, 旧行为); 默认 3 天, 过滤 200MA 附近单日假破位,
@@ -114,6 +117,11 @@ public final class MomentumStrategy implements TradingStrategy {
                                  List<StockScore> todayRanked) {
         var orders = new ArrayList<Order>();
         var heldCodes = holdingCodes(holdings);
+        // 交易日序号: evaluate 每个交易日恰好一次, 故自增即为交易日计数。
+        // 信号类出场的降频旋钮在此生效; 风险类出场(熊市空仓/硬止损)不受影响。
+        int daySeq = this.daySeq++;
+        int cadence = tp.rebalanceEveryDays();
+        boolean signalEvalDay = cadence <= 1 || daySeq % cadence == 0;
 
         // 连续强势计数: regime=2 累加, 其余清零
         strongRegimeStreak = snapshot.trendRegime() == 2 ? strongRegimeStreak + 1 : 0;
@@ -131,8 +139,8 @@ public final class MomentumStrategy implements TradingStrategy {
                 orders.add(new Order.Exit(pos.code(), ExitReason.MANUAL, "熊市空仓"));
         } else if (targetCount > 0 || weakRegimeStreak < bearExitConfirmTradingDays) {
             // 弱势确认期内仍按持仓处理: 个股信号反转/双确认照常生效, 只是不因大盘假破位批量清仓
-            // 去弱留强：砍掉动量最低的
-            if (tp.weakCutCount() > 0) {
+            // 去弱留强：砍掉动量最低的 (信号类出场, 受降频节奏约束)
+            if (tp.weakCutCount() > 0 && signalEvalDay) {
                 var mature = new ArrayList<Position>();
                 for (var pos : holdings) {
                     if (exitedCodes(orders).contains(pos.code())) continue;
@@ -157,8 +165,9 @@ public final class MomentumStrategy implements TradingStrategy {
                 }
             }
 
-            // 通过 ExitRule 列表评估出场
+            // 通过 ExitRule 列表评估出场 (信号类, 受降频节奏约束)
             for (Position pos : holdings) {
+                if (!signalEvalDay) break;
                 if (exitedCodes(orders).contains(pos.code())) continue;
                 if (tp.minHoldingTradingDays() > 0
                         && countTradingDays(pos.entryDate(), date) < tp.minHoldingTradingDays()) continue;
@@ -182,15 +191,24 @@ public final class MomentumStrategy implements TradingStrategy {
             if (s.momentumScore() >= tp.entryGate()) {
                 double price = snapshot.price(s.code());
                 if (price <= 0) continue;
-                // 最小手数底仓: 100 股, 后续由 PortfolioManager 盈利加仓
-                double intendedCash = price * 100;
+                // 首仓按组合净值比例定手数(同 GarpStrategy.targetLots 口径),
+                // 不再退回 1 手底仓 —— 后者使中位总仓位仅 17.5%, 结构性吃不到趋势。
+                int lots = entryLots(holdings, availableCash, price);
+                double intendedCash = lots * 100 * price;
                 orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price,
-                    String.format("动量%.0f", s.momentumScore()), (int)s.momentumScore()));
+                    String.format("动量%.0f", s.momentumScore()), (int)s.momentumScore(), lots));
                 heldCodes.add(s.code());
                 slots--;
             }
         }
         return orders;
+    }
+
+    /** 单票首仓手数 = 组合净值 × entryWeightPct% ÷ 价格, 至少 1 手。 */
+    private int entryLots(List<Position> holdings, double availableCash, double price) {
+        double nav = availableCash + holdings.stream().mapToDouble(Position::marketValue).sum();
+        return (int) Math.max(1,
+            Math.floor(nav * (tp.entryWeightPct() / 100.0) / price / 100));
     }
 
     private static double industryRatio(String industry, Set<String> heldCodes, List<StockScore> ranked) {

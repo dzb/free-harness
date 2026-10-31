@@ -20,6 +20,7 @@ import com.jujin.harness.strategy.runtime.TimingPolicy;
 import com.jujin.harness.strategy.runtime.TradingStrategy;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.logging.Logger;
 
 /**
  * 艾古策略 — 形态事件驱动(区别于因子打分)。
@@ -36,6 +37,17 @@ import java.util.*;
  */
 public final class AiguStrategy implements TradingStrategy {
 
+    /** 门禁诊断日志 — 每个调仓日记录被哪一层拦下/放行, 用于标定与答疑。 */
+    private static final Logger LOG = Logger.getLogger(AiguStrategy.class.getName());
+
+    /**
+     * V3 广度门禁 — 当日标准形态(R2/R4/R8 触发且无否决)候选数下限。
+     * 低于此数以"市场未给确定性格局"为由全日空仓(仅影响新开仓, 持仓照常出场)。
+     * 设计依据: 单票形态是噪音, 全市场广度才是确定性 — 2023-2024 广度~2(年年小亏),
+     * 2025 广度充足(主升年)。扫 4/6/8 三档定位甜点。
+     */
+    private static final int MIN_TRIGGERED_CANDIDATES = 5;
+
     private final AiguTradeParams tp;
     private final TimingPolicy timing;
     private final KlineStore klineStore;
@@ -47,15 +59,29 @@ public final class AiguStrategy implements TradingStrategy {
     /** K线实例级缓存 — 历史K线不可变, 一次拉取覆盖整个回测。 */
     private final Map<String, List<KLineBar>> barCache = new HashMap<>();
 
-    /** 分段止盈已执行标记 — 每只每档只执行一次(+30%减1/3, +60%再减半)。 */
-    private final Set<String> trimmed30 = new HashSet<>();
-    private final Set<String> trimmed60 = new HashSet<>();
+    /** 广度计数 — 已触发且未否决(含已持仓), 仅用于门禁, 与开仓资格解耦。 */
+    private int triggeredCount(LocalDate date, List<StockScore> todayRanked, int scanTopN) {
+        int scanned = 0, triggered = 0;
+        for (StockScore s : todayRanked) {
+            if (scanned >= scanTopN) break;
+            scanned++;
+            List<KLineBar> bars = barsThrough(s.code(), date);
+            if (bars == null || bars.size() < 80) continue;
+            Signals sig = AiguSignalDetector.detect(bars);
+            if (sig.entryTriggered() && !sig.vetoed()) triggered++;
+        }
+        return triggered;
+    }
 
     /** 连亏熔断跟踪 — 持仓成本与最后可见价(组合级止损策略不可见, 只能靠持仓消失反推)。 */
     private final Map<String, Double> trackCost = new HashMap<>();
     private final Map<String, Double> trackLastPx = new HashMap<>();
     private int consecLosses;
     private LocalDate pauseUntil;
+
+    /** 分段止盈已执行标记 — 每只每档只执行一次(+10%减1/3, +20%对剩余再减半)。 */
+    private final Set<String> trimmed30 = new HashSet<>();
+    private final Set<String> trimmed60 = new HashSet<>();
 
     public AiguStrategy(AiguTradeParams tp, TimingPolicy timing, KlineStore klineStore) {
         this.tp = tp;
@@ -86,6 +112,9 @@ public final class AiguStrategy implements TradingStrategy {
                                  List<StockScore> todayRanked) {
         var orders = new ArrayList<Order>();
 
+        // 持仓编码集(供换股审视使用) — 在出场循环前声明
+        var heldCodes = holdingCodes(holdings);
+
         // ══ 出场: 硬止损/移动止盈交给组合级金字塔; 此处管信号反转+时间止损+加速赶顶 ══
         for (Position pos : holdings) {
             var score = findScore(pos.code(), todayRanked);
@@ -103,16 +132,21 @@ public final class AiguStrategy implements TradingStrategy {
                 continue;
             }
             // 分段止盈: 赢家分批锁定, 从根上消灭"赢转亏"(回测 688729/688039 都是 +25% 拿成亏损)
-            // +30%减1/3, +60%对剩余再减半(累计减掉 2/3, 留 1/3 随移动止盈跑)
-            // 注: 曾有"停滞轮动"(45/60/90天+余仓)四轮对照全部跑输无轮动对照(+8.29/+17.30/+17.30/+15.61
-            // vs +20.84) — 5 槽位下任何出场时点扰动都会经波段月滚雪球, 轮动已整体删除
+            // +10%减1/3, +20%对剩余再减半(累计减掉 2/3, 留 1/3 随移动止盈跑)。
+            //
+            // 档位扫描定稿(2026-10-11 单变量, 其余保持原配置), 4年期 2022-10~2026-09:
+            //   无止盈 +11.19% < +50/100 +15.35% < +30/60 +19.27%(旧定稿)
+            //   < +20/40 +26.11% < 【+10/20 +40.67%】< +5/10 +19.37%(过紧回落)
+            // 21个月同窗: +40.77%(旧) → +61.51%(新), Sharpe 1.14→1.50, 回撤 15.01%→12.91%
+            // 结论: 本策略边际是短暴拉均值回归, 止盈存在内部最优(10/20) —
+            // 太松让利润跑掉, 太紧砍掉会跑的仓位; 扫描曲线为凹, 顶点即定稿值。
             double ret = pos.returnPct();
-            if (ret >= 0.60 && trimmed60.add(pos.code())) {
+            if (ret >= 0.20 && trimmed60.add(pos.code())) {
                 orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5,
-                    "分段止盈 +60%减半(累计锁定2/3)"));
-            } else if (ret >= 0.30 && trimmed30.add(pos.code())) {
+                    "分段止盈 +20%减半(累计锁定2/3)"));
+            } else if (ret >= 0.10 && trimmed30.add(pos.code())) {
                 orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 1.0 / 3,
-                    "分段止盈 +30%减1/3锁定"));
+                    "分段止盈 +10%减1/3锁定"));
             }
         }
 
@@ -123,17 +157,45 @@ public final class AiguStrategy implements TradingStrategy {
         if (pauseUntil != null && !date.isAfter(pauseUntil)) return orders;
 
         // ══ 入场: 扫描候选, 按入场时机评分排序 ══
-        // 市况门控(公理五): 弱市不接形态突破 — 看得见的机会就是风险
-        if (snapshot.trendRegime() < 1 || snapshot.timingScore() < 40) return orders;
+        // 市况门控(公理五): 弱市不接形态突破 — 看得见的机会就是风险。
+        // V3 广度门禁(2026-10-15): 日线 regime 过滤(V1 timingScore50/V2 regime==2)
+        // 对弱市年无效 — benchmark 局部趋势在 2023-2024 也常给强势信号, 残仓照亏。
+        // 改为数"当日全市场标准形态触发数": 广度不足即以无确定性格局为由空仓。
+        // 实测语境: 2025 主升年日均触发充足(部署 5.76/8 仓), 2023-2024 广度 ~2 —
+        // 广度为王, "整个市场都不给标准结构"正是艾古"宁可放空"的现代表述。
+        // V6(2026-10-16): 200MA 真牛门禁 — 价>MA200 但 MA200 仍下行 = 熊市反弹(假牛), 不接。
+        // 离线实测(SH000905): 2022 上半年 MA200 单边下行被拦(2022Q4 -4.95%→0%), 2025 全程上行放行。
+        // V8b(2026-10-17): 广度门禁先行且含已持仓编码 — "当日全市场标准形态触发数"。
+        // (实测与 V6 逐日等价 — 已持仓消化候选并非真问题, 保留为门禁语义明确化。)
+        // 已测废案(V1-V10, 详见 docs/aigu-pattern-standard.md §8): timingScore50、regime==2、
+        // 广度4/6、月K三态兜底(误杀2025中途回撤-28pp)、MA200斜率阈值/修复豁免(2023坏日与
+        // 好日在市场级变量上同值)、广度爆发豁免(实测 +47.30%→+8.01%: 深熊单日广度爆发与
+        // 924 政策REV在快变量层同样不可分, 2022-11/2023 六次/2024 三次误开仓将 2025 拖到 +19.5%)。
+        // 2023 残差 -3.24% 为已知边界, 空仓不亏原则下接受。
+        // 门禁诊断日志: 每调仓日一行, 记录被哪层拦/触发广度, 无行为影响(已回归验证。
+        // 供"为何未买"归因与未来标定, 勿删)。
+        int triggeredBreadth = triggeredCount(date, todayRanked, tp.scanTopN());
+        if (snapshot.trendRegime() < 1 || snapshot.timingScore() < 40
+                || !snapshot.fallback().benchmarkMa200Rising(date)) {
+            LOG.info("门禁诊断@" + date + " 市况拦: regime=" + snapshot.trendRegime()
+                + " timing=" + Math.round(snapshot.timingScore())
+                + " ma200Rising=" + snapshot.fallback().benchmarkMa200Rising(date)
+                + " 触发广度=" + triggeredBreadth + "/" + MIN_TRIGGERED_CANDIDATES);
+            return orders;
+        }
+        if (triggeredBreadth < MIN_TRIGGERED_CANDIDATES) {
+            LOG.info("门禁诊断@" + date + " 广度拦: regime=2 timing≥40 ma200Rising=true"
+                + " 触发广度=" + triggeredBreadth + "/" + MIN_TRIGGERED_CANDIDATES);
+            return orders;
+        }
         int targetCount = Math.min(tp.holdCount(),
             Math.max(timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d()), 3));
         int slots = targetCount - (int) holdings.stream()
             .filter(p -> !exited.contains(p.code())).count();
         if (slots <= 0) return orders;
 
-        // 收集所有触发信号的候选，按入场时机评分排序
+        // 收集所有可开仓候选（不再计入已持仓编码的假广度），按入场时机评分排序
         var candidates = new ArrayList<CandidateEntry>();
-        Set<String> heldCodes = holdingCodes(holdings);
         int scanned = 0;
         for (StockScore s : todayRanked) {
             if (scanned >= tp.scanTopN()) break;

@@ -50,7 +50,7 @@ public final class BatchDiagnosisService {
      *（BSE 排除仅 value、动量门禁仅 momentum），必须各跑一轮、各存一份，
      * 不能用一轮 value 结果重排冒充三策略。
      */
-    public static final List<String> SCORING_STRATEGIES = List.of("value", "momentum", "garp");
+    public static final List<String> SCORING_STRATEGIES = List.of("value", "momentum", "garp", "aigu");
 
     @Inject
     public BatchDiagnosisService(@Inject("appDir") Path appDir, BatchScoreEngine scoreEngine,

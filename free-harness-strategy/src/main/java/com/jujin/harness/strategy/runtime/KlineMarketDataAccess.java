@@ -303,6 +303,24 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
     }
 
     /**
+     * 200MA 拐头判定 — MA200(今日) 对比 MA200(5 交易日前)。
+     * 复用 loadBenchmarkBars 的实例级缓存（同日 snapshot 计算一次）。
+     * 数据不足(<205 根)返回 false — 宁可错杀也不给假牛放行。
+     */
+    @Override
+    public boolean benchmarkMa200Rising(LocalDate date) {
+        var bars = loadBenchmarkBars(date, Market.CN);
+        int n = bars.size();
+        if (n < 205) return false;
+        double maNow = 0, maPrev = 0;
+        for (int i = n - 200; i < n; i++) maNow += bars.get(i).close().doubleValue();
+        maNow /= 200;
+        for (int i = n - 205; i < n - 5; i++) maPrev += bars.get(i).close().doubleValue();
+        maPrev /= 200;
+        return maNow > maPrev;
+    }
+
+    /**
      * 月K大趋势研判 — 底部区域三态状态机 (VALUE 逆向建仓的宏观闸门):
      * <ul>
      *   <li>{@link MarketSnapshot#PHASE_WAIT} 0: 月K收盘 &lt; 5月均线 且 5月均线下行 → 只观察等拐头</li>
