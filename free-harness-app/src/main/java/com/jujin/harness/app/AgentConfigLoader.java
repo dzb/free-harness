@@ -1,7 +1,7 @@
 package com.jujin.harness.app;
 
 import com.jujin.freeway.boot.AppConfig;
-import com.jujin.freeway.boot.internal.ConfigLoaderImpl;
+import com.jujin.freeway.boot.internal.ConfigCascade;
 import com.jujin.freeway.ioc.symbol.SymbolProvider;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The application's {@link AppConfig}. Delegates to {@link ConfigLoaderImpl} for the
+ * The application's {@link AppConfig}. Delegates to {@link ConfigCascade} for the
  * standard framework cascade (application.* → profile variants → {@code FREEWAY_*} env →
  * CLI args) and slots the app's own tiers into the container's symbol chain, so that
  * {@code @Value}/{@code @Symbol} alone is sufficient for every consumer in every layer —
@@ -63,7 +63,7 @@ public final class AgentConfigLoader implements AppConfig {
     private final Map<String, String> json;
 
     private AgentConfigLoader(ClassLoader loader, String... args) {
-        this.standard = ConfigLoaderImpl.load(loader, args);
+        this.standard = ConfigCascade.load(loader, args);
         this.json = loadJsonConfig();
     }
 
