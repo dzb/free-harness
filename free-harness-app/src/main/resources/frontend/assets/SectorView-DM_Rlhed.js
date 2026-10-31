@@ -1,1 +1,0 @@
-import{A as e,I as t,U as n}from"./naive-ui-M54SGY80.js";import{t as r}from"./SectorPanel-BAiBM8r_.js";var i=t({__name:`SectorView`,setup(t){return(t,i)=>(n(),e(r))}});export{i as default};

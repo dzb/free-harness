@@ -38,7 +38,7 @@ final class AnalysisDiagnosisSupport {
                 }
             }
         };
-        String pathVar = market == Market.US ? "ticker" : "code";
+        String pathVar = "code";
         String ticker = decode(pathVar(ctx, pathVar));
         DiagnosisResult result;
         try {
@@ -50,7 +50,7 @@ final class AnalysisDiagnosisSupport {
     }
 
     static DiagnosisResult runDiagnosis(AnalyseGraph graph, HttpContext ctx, Market market) {
-        String pathVar = market == Market.US ? "ticker" : "code";
+        String pathVar = "code";
         String ticker = decode(pathVar(ctx, pathVar));
         String mode = queryParam(ctx, "mode");
         String investStyle = queryParam(ctx, "investStyle");

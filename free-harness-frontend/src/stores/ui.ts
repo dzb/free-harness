@@ -33,8 +33,9 @@ export const useUiStore = defineStore('ui', () => {
 
   // localStorage 值做白名单校验 — 手改任意字符串不得穿透类型（审计 B3）
   const savedMarket = localStorage.getItem('defaultMarket')
-  const defaultMarket = ref<'CN' | 'US' | 'HK'>(
-    savedMarket === 'CN' || savedMarket === 'US' || savedMarket === 'HK' ? savedMarket : 'CN'
+  const defaultMarket = ref<'CN'>(
+    // 多市场移除后 localStorage 里的 US/HK 一律回落 CN
+    savedMarket === 'CN' ? savedMarket : 'CN'
   )
   const savedStyle = localStorage.getItem('defaultInvestStyle')
   const defaultInvestStyle = ref(

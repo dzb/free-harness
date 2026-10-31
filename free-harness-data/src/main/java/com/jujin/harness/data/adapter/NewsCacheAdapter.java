@@ -23,7 +23,7 @@ public final class NewsCacheAdapter implements SourceAdapter {
 
     @Override public String name() { return "news-cache"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.NEWS); }
-    @Override public Set<Market> markets() { return Set.of(Market.CN, Market.US, Market.HK); }
+    @Override public Set<Market> markets() { return Set.of(Market.CN); }
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {

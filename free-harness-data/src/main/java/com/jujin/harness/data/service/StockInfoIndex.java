@@ -247,7 +247,7 @@ public final class StockInfoIndex {
                     String name = obj.getString("name");
                     String marketStr = obj.getString("market");
                     if (code == null || name == null || marketStr == null) continue;
-                    Market market = Market.valueOf(marketStr);
+                    Market market = Market.parse(marketStr);
 
                     // 兼容旧格式（无 exchange/board/area）
                     String exchangeStr = obj.getString("exchange");

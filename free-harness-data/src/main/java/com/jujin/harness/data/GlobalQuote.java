@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 
 /**
- * Unified multi-market quote model covering A-share, US, and HK stocks.
+ * A 股行情模型（港股/美股字段保留但不再有来源）。
  * Fields absent from a given market/source are null.
  */
 public record GlobalQuote(

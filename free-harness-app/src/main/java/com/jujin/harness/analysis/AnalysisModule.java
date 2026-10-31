@@ -226,14 +226,6 @@ public final class AnalysisModule implements ModuleEx {
         r.add(Route.get("/api/analysis/{code}/report", AnalysisReportHandlers.Report.class));
         r.add(Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class));
 
-        // Diagnosis — US
-        r.add(Route.get("/api/us/analysis/{ticker}", AnalysisMarketHandlers.UsDiagnose.class));
-        r.add(Route.get("/api/us/analysis/{ticker}/stream", AnalysisMarketHandlers.UsDiagnoseStream.class));
-
-        // Diagnosis — HK
-        r.add(Route.get("/api/hk/analysis/{code}", AnalysisMarketHandlers.HkDiagnose.class));
-        r.add(Route.get("/api/hk/analysis/{code}/stream", AnalysisMarketHandlers.HkDiagnoseStream.class));
-
         // Batch / Compare
         r.add(Route.get("/api/analysis/batch/{market}", AnalysisDiagnosisHandlers.BatchDiagnose.class));
         r.add(Route.get("/api/compare", AnalysisCompareHandlers.Compare.class));

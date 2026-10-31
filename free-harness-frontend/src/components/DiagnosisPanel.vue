@@ -129,19 +129,15 @@
 import { computed, ref } from 'vue'
 import { NCard, NButton, NTag, NCollapse, NCollapseItem } from 'naive-ui'
 import { useDiagnosisStore } from '../stores/diagnosis'
-import { useMarketStore } from '../stores/market'
 import { stageOrder } from '../constants/diagnosisStages'
 
 const diagStore = useDiagnosisStore()
-const marketStore = useMarketStore()
 
 const showDiag = ref(true)
 const expandedNodes = ref(new Set<string>())
 
-const mktLabel = computed(() =>
-  marketStore.activeMarket === 'US' ? '美股' : marketStore.activeMarket === 'HK' ? '港股' : 'A股')
-const mktTagType = computed(() =>
-  marketStore.activeMarket === 'US' ? 'info' : marketStore.activeMarket === 'HK' ? 'success' : 'warning')
+const mktLabel = computed(() => 'A股')
+const mktTagType = computed<"warning">(() => 'warning')
 
 /** PM 决策的可审计细节 — 无失效条件时高亮告警。 */
 const decisionDetail = computed(() => {

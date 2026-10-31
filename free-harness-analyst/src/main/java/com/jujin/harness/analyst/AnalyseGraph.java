@@ -209,11 +209,7 @@ public final class AnalyseGraph {
 
     /** Market benchmark return over the same period. Falls back to 0 if benchmark data unavailable. */
     private double fetchBenchmarkReturn(Market market, LocalDate fromDate) {
-        String benchCode = switch (market) {
-            case US -> "SPY";
-            case CN -> "000300";
-            case HK -> "HSI";
-        };
+        String benchCode = "000300";   // 沪深300 作为唯一市场的基准
         try {
             BigDecimal thenPrice = fetchPriceAtDate(benchCode, market, fromDate);
             BigDecimal nowPrice = fetchCurrentPrice(benchCode, market);
@@ -233,7 +229,7 @@ public final class AnalyseGraph {
             if (!entry.pending()) continue;
             try {
                 Market market = entry.market() != null
-                    ? Market.valueOf(entry.market()) : Market.CN;
+                    ? Market.parse(entry.market()) : Market.CN;
                 resolvePending(entry.ticker(), market, entry, entry.investStyle());
                 count++;
             } catch (Exception e) {

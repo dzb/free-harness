@@ -83,7 +83,7 @@ public final class AnalysisMemoryHandlers {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String marketStr = queryParam(ctx, "market");
             String investStyle = queryParam(ctx, "investStyle");
-            Market market = marketStr != null ? Market.valueOf(marketStr.toUpperCase()) : Market.detect(code);
+            Market market = marketStr != null ? Market.parse(marketStr) : Market.detect(code);
             var pending = memory.getEntry(code, investStyle);
             if (pending == null) {
                 ctx.sendJson(404, Map.of("error", "No memory entry for " + code));

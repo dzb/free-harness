@@ -27,15 +27,13 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Fetches financial news articles for stock sentiment analysis.
- * Multi-market: East Money search API (CN), Yahoo Finance news (US/HK).
+ * A 股新闻：东财搜索 API（港股/美股的 Yahoo RSS 通道已随多市场支持移除）。
  * Zero auth required. Graceful degradation on failure.
  */
 public final class NewsClient {
 
     private static final String EASTMONEY_SEARCH =
         "https://search-api-web.eastmoney.com/search/jsonp";
-    private static final String YAHOO_RSS =
-        "https://feeds.finance.yahoo.com/rss/2.0/headline";
     /** JSONP callback wrapper: jQuery123456...({...}) */
     private static final Pattern JSONP = Pattern.compile("\\w+\\((.+)\\)", Pattern.DOTALL);
 
@@ -96,13 +94,7 @@ public final class NewsClient {
             "{\"uid\":\"\",\"keyword\":\"%s\",\"type\":[\"cmsArticleWebOld\"]," +
             "\"client\":\"web\",\"clientType\":\"web\",\"page\":%d,\"pageSize\":%d}",
             query, page, pageSize);
-        if (market == Market.CN) {
-            return parseEastMoneyResult(fetchEastMoneyJson(param));
-        }
-        // US/HK: try east money first
-        var em = parseEastMoneyResult(fetchEastMoneyJson(param));
-        if (!em.isEmpty()) return em;
-        try { return searchYahoo(query); } catch (Exception e) { return List.of(); }
+        return parseEastMoneyResult(fetchEastMoneyJson(param));
     }
 
     private String fetchEastMoneyJson(String param) throws IOException {
@@ -159,29 +151,6 @@ public final class NewsClient {
                 .toList();
     }
 
-    /**
-     * Extract text content from an RSS XML tag. Tries plain then CDATA variant.
-     */
-    private static String rssTag(String xml, String tag) {
-        // Plain: <tag>content</tag>
-        String open = "<" + tag + ">";
-        String close = "</" + tag + ">";
-        int start = xml.indexOf(open);
-        if (start >= 0) {
-            start += open.length();
-            int end = xml.indexOf(close, start);
-            if (end >= 0) return xml.substring(start, end).strip();
-        }
-        // CDATA: <tag><![CDATA[content]]></tag>
-        open = "<" + tag + "><![CDATA[";
-        close = "]]></" + tag + ">";
-        start = xml.indexOf(open);
-        if (start < 0) return "";
-        start += open.length();
-        int end = xml.indexOf(close, start);
-        if (end < 0) return "";
-        return xml.substring(start, end).strip();
-    }
 
     /** Build a default search query from code + name, filtering XD/ST prefixes. */
     private static String defaultQuery(String code, String name) {
@@ -230,10 +199,6 @@ public final class NewsClient {
         return null;
     }
 
-    // ═══════════════════════════════════════════════════════════════
-    // Yahoo Finance RSS (US + HK)
-    // ═══════════════════════════════════════════════════════════════
-
     /**
      * Targeted search with a free-text query. Each analyst role can use
      * different keywords to get role-specific news (e.g. "白酒 政策 监管").
@@ -246,52 +211,11 @@ public final class NewsClient {
     public List<NewsArticle> search(String query, Market market, LocalDate fromDate, LocalDate toDate) {
         if (query == null || query.isBlank()) return List.of();
         try {
-            var results = switch (market) {
-                case CN -> searchEastMoney(query, fromDate, toDate);
-                case US, HK -> {
-                    var em = searchEastMoney(query, fromDate, toDate);
-                    yield em.isEmpty() ? searchYahoo(query) : em;
-                }
-            };
+            var results = searchEastMoney(query, fromDate, toDate);
             return filterFresh(results, 60);
         } catch (Exception e) {
             return List.of();
         }
-    }
-
-    /** Parse Yahoo Finance RSS XML into NewsArticles. */
-    private static List<NewsArticle> parseYahooRss(String xml) {
-        List<NewsArticle> results = new ArrayList<>();
-        // Parse <item> elements from RSS
-        int pos = 0;
-        while ((pos = xml.indexOf("<item>", pos)) >= 0 && results.size() < MAX_ARTICLES) {
-            int end = xml.indexOf("</item>", pos);
-            if (end < 0) break;
-            String item = xml.substring(pos + 6, end);
-
-            String title = rssTag(item, "title");
-            String desc = rssTag(item, "description");
-            if (desc.length() > 300) desc = desc.substring(0, 300) + "...";
-            String link = rssTag(item, "link");
-            String pubDate = rssTag(item, "pubDate");
-            LocalDate date = parseDate(pubDate);
-
-            // Derive source from link domain
-            String source = "Yahoo Finance";
-            if (link.contains("://")) {
-                String domain = link.substring(link.indexOf("://") + 3);
-                int slash = domain.indexOf('/');
-                if (slash > 0) domain = domain.substring(0, slash);
-                if (!domain.isBlank()) source = domain.replace("www.", "");
-            }
-
-            if (!title.isBlank()) {
-                results.add(new NewsArticle(
-                    stripHtml(title), stripHtml(desc), source, date, link));
-            }
-            pos = end + 7;
-        }
-        return results;
     }
 
     /** Search East Money with optional date range. */
@@ -314,24 +238,6 @@ public final class NewsClient {
 
     private static final String GUBA_URL =
         "https://searchapi.eastmoney.com/bussiness/Web/GetCMSSearchResult";
-
-    private List<NewsArticle> searchYahoo(String query)
-            throws IOException, InterruptedException {
-        String url = YAHOO_RSS + "?s=" +
-                URLEncoder.encode(query, StandardCharsets.UTF_8) +
-                "&region=US&lang=en-US";
-
-        var req = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(10))
-                .header("User-Agent", DataUtils.UA)
-                .GET().build();
-
-        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (resp.statusCode() != 200) return List.of();
-
-        return parseYahooRss(resp.body());
-    }
 
     /** Format Guba posts as sentiment context. */
     public static String formatGuba(List<NewsArticle> posts) {

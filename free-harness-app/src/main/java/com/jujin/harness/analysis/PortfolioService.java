@@ -28,7 +28,6 @@ import org.slf4j.LoggerFactory;
  * <li>佣金 0.025% (both sides, min 5元)
  * <li>过户费 0.001% (both sides)
  * </ul>
- * US/HK: no stamp duty, commission $0 (most brokers).
  */
 public final class PortfolioService {
 
@@ -72,7 +71,7 @@ public final class PortfolioService {
         int shares = alloc.divide(currentPrice, 0, RoundingMode.HALF_UP).intValue();
         if (shares == 0) return null;
 
-        BigDecimal fee = computeFee(currentPrice, shares, dec, market);
+        BigDecimal fee = computeFee(currentPrice, shares, dec);
         Trade trade;
 
         if (dec == Decision.BUY || dec == Decision.OVERWEIGHT) {
@@ -135,8 +134,7 @@ public final class PortfolioService {
 
     // ── Fees ─────────────────────────────────────────────
 
-    private BigDecimal computeFee(BigDecimal price, int shares, Decision dec, Market market) {
-        if (market == Market.US) return BigDecimal.ZERO; // most US brokers $0
+    private BigDecimal computeFee(BigDecimal price, int shares, Decision dec) {
         BigDecimal amount = price.multiply(BigDecimal.valueOf(shares));
         BigDecimal commission = amount.multiply(COMMISSION).setScale(2, RoundingMode.HALF_UP);
         if (commission.compareTo(MIN_COMMISSION) < 0) commission = MIN_COMMISSION;

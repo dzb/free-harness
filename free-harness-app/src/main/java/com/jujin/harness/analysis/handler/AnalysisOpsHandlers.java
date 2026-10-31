@@ -38,7 +38,7 @@ public final class AnalysisOpsHandlers {
             this.wl = wl; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = Market.parse(pathVar(ctx, "market"));
             var stocks = wl.load(m);
             int bullish = 0, bearish = 0, total = 0;
             for (String code : stocks) {
@@ -88,7 +88,7 @@ public final class AnalysisOpsHandlers {
             this.wl = wl; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = Market.parse(pathVar(ctx, "market"));
             var stocks = wl.load(m);
             var overview = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-type Market = 'CN' | 'US' | 'HK'
+type Market = 'CN'
 
 const apiBase = '/api'
 
@@ -51,7 +51,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     activeDiagES = null
   }
 
-  async function runDiagnosis(code: string, activeMarket: Market, mode?: string, investStyle?: string) {
+  async function runDiagnosis(code: string, _activeMarket: Market, mode?: string, investStyle?: string) {
     if (diagLoading.value) return
     abortDiagnosis()
     diagLoading.value = true
@@ -59,10 +59,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     diagLabel.value = '启动中...'
     diagStages.value = []
     try {
-      let streamUrl: string
-      if (activeMarket === 'US') streamUrl = `${apiBase}/us/analysis/${code}/stream`
-      else if (activeMarket === 'HK') streamUrl = `${apiBase}/hk/analysis/${code}/stream`
-      else streamUrl = `${apiBase}/analysis/${code}/stream`
+      let streamUrl = `${apiBase}/analysis/${code}/stream`
       let sep = streamUrl.includes('?') ? '&' : '?'
       if (mode && mode !== 'full') { streamUrl += sep + `mode=${mode}`; sep = '&' }
       if (investStyle && investStyle !== 'value') streamUrl += sep + `investStyle=${investStyle}`

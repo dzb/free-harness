@@ -35,11 +35,7 @@ public final class MarketStockListService {
      * 从文件加载股票列表
      */
     public List<String> loadFromFile(Market market) {
-        String filename = switch (market) {
-            case CN -> "stocks-cn.txt";
-            case US -> "stocks-us.txt";
-            case HK -> "stocks-hk.txt";
-        };
+        String filename = "stocks-cn.txt";
 
         Path file = appDir.resolve(filename);
         if (!Files.exists(file)) {

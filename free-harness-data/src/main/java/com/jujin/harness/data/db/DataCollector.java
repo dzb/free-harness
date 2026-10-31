@@ -177,32 +177,21 @@ public final class DataCollector {
         return collectIfStale(Market.CN, stocks, 3);
     }
 
-    /**
-     * 全市场维护：CN 全量 + US/HK 自选股，均按陈旧度增量采集。
-     * US/HK 走 sina/yahoo 适配器按需落库（供回测/重放），补齐定时维护缺口。
-     */
+    /** 全市场维护：A 股全量按陈旧度增量采集（港股/美股采集已随多市场支持移除）。 */
     public int collectAllMarkets() {
-        int total = collectAll();
-        for (var m : List.of(Market.US, Market.HK)) {
-            total += collectIfStale(m, watchlistStore.load(m), 3);
-        }
-        return total;
+        return collectAll();
     }
 
     /**
      * 强制全市场补齐（收盘后手动补漏/修复用）：无视常规 3 天陈旧窗口，
      * 只跳过最新K线已到「CN 最近交易日」的股票（周末/节假日按官方交易日历回退，
      * 避免常规窗口把 09-02 这类差 1-2 天的代码判成 fresh 而永久漏采），
-     * 其余一律按库内最新日期增量拉取至今日。US/HK 自选仍走常规 3 天窗口。
+     * 其余一律按库内最新日期增量拉取至今日。
      */
     public int collectAllMarketsForce() {
         LocalDate lastTd = TradingCalendar.adjustToLastTradingDay(TimeUtils.nowCn(), Market.CN);
         LOG.info("Force collect-all: refresh CN codes whose latest bar < {} (last trading day)", lastTd);
-        int total = forceRefreshIfNotAt(Market.CN, new java.util.HashSet<>(stockInfoIndex.allCnCodes()), lastTd);
-        for (var m : List.of(Market.US, Market.HK)) {
-            total += collectIfStale(m, watchlistStore.load(m), 3);
-        }
-        return total;
+        return forceRefreshIfNotAt(Market.CN, new java.util.HashSet<>(stockInfoIndex.allCnCodes()), lastTd);
     }
 
     /**
@@ -441,39 +430,32 @@ public final class DataCollector {
      * 口径 QFQ；qfq 无成交额，写入前与存量 amount 合并保留。随后增量派生周/月线。
      * 腾讯被风控/无数据时，对无腾讯 QFQ 基准的代码回退 {@link BaiduKLineClient}（同为前复权，
      * 统一标记 QFQ），保证数据连续（腾讯 QFQ 基准代码宁可留待源恢复，避免混锚点）。
-     * US/HK 走 DataFeed 适配器实时拉取（无历史落库）。
      */
     int collectIncremental(String code) throws IOException {
-        Market market = Market.detect(code);
-        if (market == Market.CN) {
-            // 只清理该代码的坏历史行；不需要为少数脏代码重采全市场。
-            repo.deleteInvalidBars(code, Market.CN, KlineStore.Period.DAILY);
-            // 腾讯熔断开启（风控/封禁）→ 直接走备用源，避免每个请求空等冷却
-            if (TencentKLineClient.isBlocked()) return fallbackToBaidu(code);
-            // V2: 腾讯 day(raw) 写入 + 复权因子表，本地计算复权价（口径自控）
-            // 增量起点 = 库内最新交易日（无数据时回退全量起点），避免每次全量重拉。
-            // 存量 QFQ（V2 切换未完成）代码例外：switchToRaw 会整删三周期再回写本次
-            // 窗口，若仍用增量窗口会把历史截断到最近 ~640 根 — 必须先全史回填再切换。
-            boolean legacyQfqBasis = repo.hasAdjust(code, Market.CN,
-                KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
-            LocalDate fetchFrom = legacyQfqBasis
-                ? KLINE_HISTORY_SINCE
-                : repo.latestDate(code, Market.CN, KlineStore.Period.DAILY)
-                    .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
-                    .orElse(KLINE_HISTORY_SINCE);
-            if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
-            var bars = tencentKLineClient.fetchDay(code, fetchFrom, TimeUtils.nowCn());
-            if (bars == null || bars.isEmpty()) return fallbackToBaidu(code);
-            var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
-            var merged = mergeAmounts(bars, amounts);
-            int n = switchToRaw(code, merged);
-            PeriodKlineDeriver.derive(repo, code,
-                TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
-            return n;
-        }
-        // US/HK — 按需实时拉取
-        var item = dataFeed.collect(DataTopic.KLINE_DAILY, code, market);
-        return (item != null && item.content() != null && !item.content().isEmpty()) ? 1 : 0;
+        // 只清理该代码的坏历史行；不需要为少数脏代码重采全市场。
+        repo.deleteInvalidBars(code, Market.CN, KlineStore.Period.DAILY);
+        // 腾讯熔断开启（风控/封禁）→ 直接走备用源，避免每个请求空等冷却
+        if (TencentKLineClient.isBlocked()) return fallbackToBaidu(code);
+        // V2: 腾讯 day(raw) 写入 + 复权因子表，本地计算复权价（口径自控）
+        // 增量起点 = 库内最新交易日（无数据时回退全量起点），避免每次全量重拉。
+        // 存量 QFQ（V2 切换未完成）代码例外：switchToRaw 会整删三周期再回写本次
+        // 窗口，若仍用增量窗口会把历史截断到最近 ~640 根 — 必须先全史回填再切换。
+        boolean legacyQfqBasis = repo.hasAdjust(code, Market.CN,
+            KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        LocalDate fetchFrom = legacyQfqBasis
+            ? KLINE_HISTORY_SINCE
+            : repo.latestDate(code, Market.CN, KlineStore.Period.DAILY)
+                .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
+                .orElse(KLINE_HISTORY_SINCE);
+        if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
+        var bars = tencentKLineClient.fetchDay(code, fetchFrom, TimeUtils.nowCn());
+        if (bars == null || bars.isEmpty()) return fallbackToBaidu(code);
+        var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+        var merged = mergeAmounts(bars, amounts);
+        int n = switchToRaw(code, merged);
+        PeriodKlineDeriver.derive(repo, code,
+            TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
+        return n;
     }
 
     /**

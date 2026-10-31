@@ -315,8 +315,7 @@ function onSearchSelect(code: string) {
   marketStore.searchResults = []
 }
 
-const mktLabel = computed(() =>
-  marketStore.activeMarket === 'US' ? '美股' : marketStore.activeMarket === 'HK' ? '港股' : 'A股')
+const mktLabel = computed(() => 'A股')
 
 // ── Quote columns ──
 const delCol = { title: '', key: '_del', width: 22, render: (r: any) =>
@@ -325,57 +324,6 @@ const delCol = { title: '', key: '_del', width: 22, render: (r: any) =>
     onClick: (e: Event) => { e.stopPropagation(); marketStore.removeFromWatchlist(marketStore.activeMarket, r.code||r.ticker) } }) }
 
 const quoteColumns = computed<DataTableColumns>(() => {
-  if (marketStore.activeMarket === 'US') return [
-    delCol,
-    { title: '代码', key: 'code', minWidth: 0 },
-    { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
-    { title: '涨跌%', key: 'changePct', width: 76, render: (r: any) => {
-      const v = r.changePct; if (v == null) return '-'
-      const color = +v > 0 ? '#d03050' : +v < 0 ? '#18a058' : '#999'
-      return h('span', { style: { color, fontWeight: '500' } }, (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%')
-    }},
-    { title: 'PE', key: 'pe', width: 60, render: (r: any) => {
-      const v = r.pe; if (v == null) return '-'
-      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
-    }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 68, render: (r: any) => {
-      const v = r.peTtm; if (v == null) return '-'
-      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
-    }},
-    { title: '52周高', key: 'high52w', width: 66, render: (r: any) => r.high52w?.toFixed?.(1) ?? '-' },
-    { title: '52周低', key: 'low52w', width: 66, render: (r: any) => r.low52w?.toFixed?.(1) ?? '-' },
-    { title: '市值', key: 'marketCap', width: 72, align: 'right', render: (r: any) => {
-      const v = r.marketCap; if (v == null) return '-'
-      const n = +v; if (n > 1e12) return (n/1e12).toFixed(2)+'T'
-      if (n > 1e9) return (n/1e9).toFixed(1)+'B'; return (n/1e8).toFixed(1)+'亿'
-    }},
-  ]
-  if (marketStore.activeMarket === 'HK') return [
-    delCol,
-    { title: '代码', key: 'code', minWidth: 0 },
-    { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 80, render: (r: any) => r.curPrice?.toFixed?.(2) ?? '-' },
-    { title: '涨跌%', key: 'changePct', width: 76, render: (r: any) => {
-      const v = r.changePct; if (v == null) return '-'
-      const color = +v > 0 ? '#d03050' : +v < 0 ? '#18a058' : '#999'
-      return h('span', { style: { color, fontWeight: '500' } }, (+v > 0 ? '+' : '') + (+v).toFixed(2) + '%')
-    }},
-    { title: 'PE', key: 'pe', width: 60, render: (r: any) => {
-      const v = r.pe; if (v == null) return '-'
-      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
-    }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 68, render: (r: any) => {
-      const v = r.peTtm; if (v == null) return '-'
-      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
-    }},
-    { title: '最高', key: 'high', width: 64, render: (r: any) => r.high?.toFixed?.(2) ?? '-' },
-    { title: '最低', key: 'low', width: 64, render: (r: any) => r.low?.toFixed?.(2) ?? '-' },
-    { title: '成交额', key: 'amount', width: 72, align: 'right', render: (r: any) => {
-      const v = r.amount; if (v == null) return '-'
-      return (+v/1e8).toFixed(1)+'亿'
-    }},
-  ]
   return [
     delCol,
     { title: '代码', key: 'code', minWidth: 0 },
@@ -437,8 +385,8 @@ function extractOverlay(key: string, data: any[]) {
   return data.map((r: any) => ({ time: r.date, value: r[key] }))
 }
 
-async function fetchChartOverlays(code: string, mkt: string) {
-  const prefix = mkt === 'US' ? 'us' : mkt === 'HK' ? 'hk' : 'cn'
+async function fetchChartOverlays(code: string, _mkt: string) {
+  const prefix = 'cn'
   try {
     const [maR, bollR] = await Promise.all([
       fetch(`/api/${prefix}/indicator/${code}/ma`).then(r => r.json()),
@@ -482,8 +430,7 @@ async function fetchCnIndicator(name: string) {
 async function fetchIndicator(name: string) {
   if (!selectedCode.value) return
   indName.value = name
-  const m = marketStore.activeMarket
-  const prefix = m === 'US' ? 'us' : 'hk'
+  const prefix = 'cn'
   try {
     const r = await fetch(`/api/${prefix}/indicator/${selectedCode.value}/${name}`)
     const json = await r.json()

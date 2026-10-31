@@ -93,7 +93,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
         // Check for error stored by the node's catch block.
         // 裁剪/市场不支持的"跳过"标记改发 skipped 状态（审计 3.5：旧实现红绿语义倒置 —
-        // US/HK 每跑必 3 红、quant light 必 3 红，而真失败的辩论轮反而全绿）。
+        // 旧实现里"裁剪/不支持"的跳过被记成红色，而真失败的辩论轮反而全绿）。
         String errorMsg = ctx.getAs("error_" + nodeId);
         if (errorMsg != null) {
             if ("跳过".equals(errorMsg) || errorMsg.startsWith("浅度模式跳过")) {

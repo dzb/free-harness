@@ -31,7 +31,7 @@ public final class AnalysisMetaHandlers {
             ctx.sendJson(200, Map.of(
                 "analysis", ready ? "ready" : "disabled",
                 "llm", ready ? "configured" : "missing",
-                "markets", "CN,US,HK"));
+                "markets", "CN"));
         }
     }
 

@@ -1,9 +1,5 @@
 package com.jujin.harness.data.handler;
 
-import com.jujin.harness.data.client.HkKLineClient;
-import com.jujin.harness.data.client.HkQuoteClient;
-import com.jujin.harness.data.client.UsKLineClient;
-import com.jujin.harness.data.client.UsQuoteClient;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.db.AdjustmentFactorStore;
 import com.jujin.harness.data.db.CorporateEventSyncService;
@@ -287,7 +283,7 @@ public final class DataHandlers {
         private final WatchlistStore wl;
         public WatchlistGet(@Inject WatchlistStore wl) { this.wl = wl; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = Market.parse(pathVar(ctx, "market"));
             ctx.sendJson(200, Map.of("market", m.name(), "stocks", wl.load(m)));
         }
     }
@@ -296,11 +292,7 @@ public final class DataHandlers {
         private final WatchlistStore wl;
         public WatchlistSave(@Inject WatchlistStore wl) { this.wl = wl; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            Market m;
-            try { m = Market.valueOf(pathVar(ctx, "market").toUpperCase()); }
-            catch (IllegalArgumentException e) {
-                ctx.sendJson(400, Map.of("error", "unknown market — CN/US/HK")); return;
-            }
+            Market m = Market.parse(pathVar(ctx, "market"));   // 只支持 CN
             String raw = queryParam(ctx, "stocks");
             if (raw == null) {
                 ctx.sendJson(400, Map.of("error", "stocks 参数缺失 — 清空请传 stocks= （空值）")); return;
@@ -319,140 +311,6 @@ public final class DataHandlers {
             }
             wl.save(m, codes);   // 空集合 = 显式清空自选
             ctx.sendJson(200, Map.of("saved", codes.size()));
-        }
-    }
-
-    // ── US Routes ───────────────────────────────────────────
-
-    public static final class UsQuote implements RouteHandler {
-        private final UsQuoteClient client;
-        public UsQuote(@Inject UsQuoteClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var q = client.fetch(pathVar(ctx, "ticker"));
-                if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
-                ctx.sendJson(200, toMap(q));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
-        }
-    }
-
-    public static final class UsBatchQuote implements RouteHandler {
-        private final UsQuoteClient client;
-        public UsBatchQuote(@Inject UsQuoteClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String raw = queryParam(ctx, "codes");
-                if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "codes required")); return;
-                }
-                var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
-                ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
-        }
-    }
-
-    public static final class UsWatchlist implements RouteHandler {
-        private final UsQuoteClient client;
-        private final WatchlistStore wl;
-        public UsWatchlist(@Inject UsQuoteClient client, @Inject WatchlistStore wl) {
-            this.client = client; this.wl = wl;
-        }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.US)));
-                ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
-        }
-    }
-
-    public static final class UsKLine implements RouteHandler {
-        private final UsKLineClient client;
-        public UsKLine(@Inject UsKLineClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                int bars = intParam(ctx, "bars", 120);
-                ctx.sendJson(200, toBarList(client.fetch(pathVar(ctx, "ticker"), bars)));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
-        }
-    }
-
-    public static final class UsIndicator implements RouteHandler {
-        private final UsKLineClient client;
-        public UsIndicator(@Inject UsKLineClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                int count = intParam(ctx, "bars", 120);
-                var bars = client.fetch(pathVar(ctx, "ticker"), count);
-                ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
-        }
-    }
-
-    // ── HK Routes ───────────────────────────────────────────
-
-    public static final class HkQuote implements RouteHandler {
-        private final HkQuoteClient client;
-        public HkQuote(@Inject HkQuoteClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var q = client.fetch(pathVar(ctx, "code"));
-                if (q == null) { ctx.sendJson(404, Map.of("error", "not found")); return; }
-                ctx.sendJson(200, toMap(q));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
-        }
-    }
-
-    public static final class HkBatchQuote implements RouteHandler {
-        private final HkQuoteClient client;
-        public HkBatchQuote(@Inject HkQuoteClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String raw = queryParam(ctx, "codes");
-                if (raw == null || raw.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "codes required")); return;
-                }
-                var quotes = client.fetchBatch(Arrays.asList(raw.split(",")));
-                ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
-        }
-    }
-
-    public static final class HkWatchlist implements RouteHandler {
-        private final HkQuoteClient client;
-        private final WatchlistStore wl;
-        public HkWatchlist(@Inject HkQuoteClient client, @Inject WatchlistStore wl) {
-            this.client = client; this.wl = wl;
-        }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                var quotes = client.fetchBatch(new ArrayList<>(wl.load(Market.HK)));
-                ctx.sendJson(200, quotes.values().stream().map(DataHandlers::toMap).toList());
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
-        }
-    }
-
-    public static final class HkKLine implements RouteHandler {
-        private final HkKLineClient client;
-        public HkKLine(@Inject HkKLineClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String range = queryParam(ctx, "range", "6mo");
-                ctx.sendJson(200, toBarList(client.fetchHk(pathVar(ctx, "code"), range)));
-            } catch (Exception e) {
-                ctx.sendJson(500, Map.of("error", errorMessage(e)));
-            }
-        }
-    }
-
-    public static final class HkIndicator implements RouteHandler {
-        private final HkKLineClient client;
-        public HkIndicator(@Inject HkKLineClient client) { this.client = client; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            try {
-                String range = queryParam(ctx, "range", "6mo");
-                var bars = client.fetchHk(pathVar(ctx, "code"), range);
-                ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), (List) bars));
-            } catch (Exception e) { ctx.sendJson(500, Map.of("error", errorMessage(e))); }
         }
     }
 
@@ -648,14 +506,13 @@ public final class DataHandlers {
                     ctx.sendJson(200, rebuild.status());
                     return;
                 }
-                Market market = Market.valueOf(
-                    queryParam(ctx, "market", "CN").trim().toUpperCase());
+                Market market = Market.parse(queryParam(ctx, "market", "CN"));
                 boolean started = rebuild.start(market);
                 ctx.sendJson(started ? 202 : 409, Map.of(
                     "status", started ? "started" : "already-running",
                     "market", market.name()));
             } catch (IllegalArgumentException e) {
-                ctx.sendJson(400, Map.of("error", "invalid market — use CN/US/HK"));
+                ctx.sendJson(400, Map.of("error", "invalid market — use CN"));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }

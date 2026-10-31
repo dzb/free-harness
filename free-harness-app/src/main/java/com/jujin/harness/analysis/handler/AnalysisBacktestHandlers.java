@@ -65,7 +65,7 @@ public final class AnalysisBacktestHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = Market.parse(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
             LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
@@ -118,7 +118,7 @@ public final class AnalysisBacktestHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            Market m = Market.valueOf(pathVar(ctx, "market").toUpperCase());
+            Market m = Market.parse(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
             LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);

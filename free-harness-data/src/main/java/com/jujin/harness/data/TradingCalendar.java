@@ -12,11 +12,10 @@ import org.slf4j.LoggerFactory;
 /**
  * Trading calendar — adjusts dates to last trading day.
  *
- * <p>Handles weekends and common holidays for CN/US/HK markets.
+ * <p>Handles weekends and holidays for the A-share market（官方日历同步 + 静态表兜底）。
  * For CN market, holidays are statically defined (major holidays only),
  * plus a runtime overlay synced from the official A-share trading calendar
  * (同花顺 hithink) via {@link #syncCnTradingDays}.
- * For US/HK, weekends are excluded; full holiday calendar TBD.
  */
 public final class TradingCalendar {
 
@@ -104,60 +103,6 @@ public final class TradingCalendar {
     // 列表外的工作日一律为休市日。两集合互斥，由 syncCnTradingDays 维护。
     private static final Set<LocalDate> CN_SYNCED_TRADING_DAYS = ConcurrentHashMap.newKeySet();
     private static final Set<LocalDate> CN_SYNCED_HOLIDAYS = ConcurrentHashMap.newKeySet();
-
-    // US major holidays (NYSE) — static for common ones
-    private static final Set<LocalDate> US_HOLIDAYS = Set.of(
-        // 2024
-        LocalDate.of(2024, 1, 1),   // New Year
-        LocalDate.of(2024, 7, 4),   // Independence Day
-        LocalDate.of(2024, 12, 25), // Christmas
-
-        // 2025
-        LocalDate.of(2025, 1, 1),
-        LocalDate.of(2025, 7, 4),
-        LocalDate.of(2025, 12, 25),
-
-        // 2026
-        LocalDate.of(2026, 1, 1),
-        LocalDate.of(2026, 7, 4),
-        LocalDate.of(2026, 12, 25),
-
-        // 2027
-        LocalDate.of(2027, 1, 1),
-        LocalDate.of(2027, 7, 4),
-        LocalDate.of(2027, 12, 25)
-    );
-
-    // HK major holidays (HKEX) — static for common ones
-    private static final Set<LocalDate> HK_HOLIDAYS = Set.of(
-        // 2024
-        LocalDate.of(2024, 1, 1),   // New Year
-        LocalDate.of(2024, 2, 10), LocalDate.of(2024, 2, 12), LocalDate.of(2024, 2, 13), // CNY
-        LocalDate.of(2024, 7, 1),   // HKSAR Day
-        LocalDate.of(2024, 10, 1),  // National Day
-        LocalDate.of(2024, 12, 25), LocalDate.of(2024, 12, 26), // Christmas
-
-        // 2025
-        LocalDate.of(2025, 1, 1),
-        LocalDate.of(2025, 1, 29), LocalDate.of(2025, 1, 30), LocalDate.of(2025, 1, 31),
-        LocalDate.of(2025, 7, 1),
-        LocalDate.of(2025, 10, 1),
-        LocalDate.of(2025, 12, 25), LocalDate.of(2025, 12, 26),
-
-        // 2026
-        LocalDate.of(2026, 1, 1),
-        LocalDate.of(2026, 2, 17), LocalDate.of(2026, 2, 18), LocalDate.of(2026, 2, 19),
-        LocalDate.of(2026, 7, 1),
-        LocalDate.of(2026, 10, 1),
-        LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 26),
-
-        // 2027
-        LocalDate.of(2027, 1, 1),
-        LocalDate.of(2027, 2, 6), LocalDate.of(2027, 2, 8), LocalDate.of(2027, 2, 9),
-        LocalDate.of(2027, 7, 1),
-        LocalDate.of(2027, 10, 1),
-        LocalDate.of(2027, 12, 25), LocalDate.of(2027, 12, 27)
-    );
 
     private TradingCalendar() {}
 
@@ -248,11 +193,7 @@ public final class TradingCalendar {
         }
 
         // Holiday check
-        return switch (market) {
-            case CN -> !CN_HOLIDAYS.contains(date) && !CN_SYNCED_HOLIDAYS.contains(date);
-            case US -> !US_HOLIDAYS.contains(date);
-            case HK -> !HK_HOLIDAYS.contains(date);
-        };
+        return !CN_HOLIDAYS.contains(date) && !CN_SYNCED_HOLIDAYS.contains(date);
     }
 
     /**

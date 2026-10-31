@@ -51,35 +51,19 @@ public abstract class CliSupport {
         return dec.contains("SELL") ? RED : dec.contains("BUY") ? GREEN : YELLOW;
     }
 
-    // ── Market detection ──────────────────────────────────
+    // ── Market paths（只有 A 股一种市场，港股/美股已移除）──
 
-    protected static String mkt(String code) {
-        if (code.matches("^0\\d{4}$")) return "HK";
-        if (code.matches("^[A-Za-z]{1,5}$")) return "US";
-        return "CN";
-    }
     protected static String qPath(String code) {
-        return switch (mkt(code)) { case "US" -> "/us/quote/" + code; case "HK" -> "/hk/quote/" + code; default -> "/quote/" + code; };
+        return "/quote/" + code;
     }
     protected static String kPath(String code, int bars) {
-        return switch (mkt(code)) {
-            case "US" -> "/us/kline/" + code + "?bars=" + bars;
-            case "HK" -> "/hk/kline/" + code + "?range=6mo";
-            default -> "/quote/" + code + "/kline?bars=" + bars;
-        };
+        return "/quote/" + code + "/kline?bars=" + bars;
     }
     protected static String aPath(String code, String mode) {
-        String m = switch (mkt(code)) {
-            case "US" -> "/us/analysis/"; case "HK" -> "/hk/analysis/"; default -> "/analysis/";
-        };
-        return m + code + (mode != null ? "?mode=" + mode : "");
+        return "/analysis/" + code + (mode != null ? "?mode=" + mode : "");
     }
     protected static String indPath(String code, String name, int bars) {
-        return switch (mkt(code)) {
-            case "US" -> "/us/indicator/" + code + "/" + name + "?bars=" + bars;
-            case "HK" -> "/hk/indicator/" + code + "/" + name + "?bars=" + bars;
-            default -> "/cn/indicator/" + code + "/" + name + "?bars=" + bars;
-        };
+        return "/cn/indicator/" + code + "/" + name + "?bars=" + bars;
     }
 
     // ── Shared ─────────────────────────────────────────────
