@@ -384,7 +384,7 @@ K 线统一存于 H2 主库 `store/h2/fundamentals.mv.db`（原 per-stock 二进
   - 北交所 920 代码段腾讯源无数据，由百度兜底（同为前复权）；曾误标 `NONE`，已于 2026-08 一次性更正为 `QFQ`。
 - CN 日线首选写入方 = `DataCollector`/`DataService` 经 `TencentKLineClient`（qfq 分段直写）；**腾讯封禁/无数据时，对无 QFQ 基准的代码回退 `BaiduKLineClient`（实测返回同为前复权，统一标记 QFQ）保证数据连续**，腾讯 QFQ 基准代码宁可留待源恢复（避免混锚点）。周/月线 100% 由日线派生（`PeriodKlineDeriver`），单一真源 = 日线。
 - 限流与熔断：腾讯 500ms 间隔 + 随机抖动 + 风控熔断（302/501 逐级冷却 30s/120s/600s，`isBlocked()` 供调用方跳源，状态落盘重启保持）；Baidu 各 500ms；Mootdx 500ms；东财 1s。`ratelimit.*` 可经 config.json 覆盖。
-- 深度：CN 日线 2019-12 起（qfq 正价窗口）；周/月线随日线派生至同期；US/HK 在诊断时经 sina/yahoo 适配器按需落库（NONE），无定时全量维护。
+- 深度：CN 日线 2019-12 起（qfq 正价窗口）；周/月线随日线派生至同期；（港股/美股已随多市场支持移除，库内不再有 US/HK 行。）
 - 重采工具：`com.jujin.harness.tools.ReindexQfqRunner`（幂等重跑；qfq 失败自动回退 Baidu；派生模式按日线基准标注周/月线口径）。清理后三表均无混合口径（QFQ 与 NONE 不再同码混存）。
 
 ## 运行期维护（每日 04:00 cleanup 任务）
