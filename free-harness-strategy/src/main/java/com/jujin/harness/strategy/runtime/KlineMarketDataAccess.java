@@ -118,7 +118,7 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         if (bars == null || bars.isEmpty() || date.isBefore(bars.get(0).date())
             || date.isAfter(bars.get(bars.size() - 1).date())) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(100), date.plusDays(10), KlineStore.ADJUST_QFQ); // V2
+                date.minusDays(500), date.plusDays(CACHE_AHEAD_DAYS), KlineStore.ADJUST_QFQ); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         }
         if (bars != null) {
@@ -140,12 +140,19 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
 
     // ── 内部 ──────────────────────────────────────────
 
+    /**
+     * 缓存窗口前置缓冲（自然日）。逐日回测里缓存窗口 [date-500, date+缓冲] 只在缓冲耗尽时
+     * 重取一次；旧值 10 天 → 2024 起点的长窗回测每 10 天就要对全市场重取一遍（实测每调仓日
+     * 30~40s），buff 提到 120 天后重取次数降约 12 倍。
+     */
+    private static final int CACHE_AHEAD_DAYS = 120;
+
     private double getCachedClosePrice(String code, Market market, LocalDate date) {
         var bars = KLineCacheManager.get(code);
         int lookback = 500;
         if (bars == null) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10), KlineStore.ADJUST_QFQ); // V2
+                date.minusDays(lookback), date.plusDays(CACHE_AHEAD_DAYS), KlineStore.ADJUST_QFQ); // V2
             if (bars == null) return 0;
             KLineCacheManager.put(code, bars);
         }
@@ -153,11 +160,11 @@ public final class KlineMarketDataAccess implements MarketDataAccess {
         KLineBar last = bars.isEmpty() ? null : bars.get(bars.size() - 1);
         if (first != null && date.isBefore(first.date())) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10), KlineStore.ADJUST_QFQ); // V2
+                date.minusDays(lookback), date.plusDays(CACHE_AHEAD_DAYS), KlineStore.ADJUST_QFQ); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         } else if (last != null && date.isAfter(last.date())) {
             bars = klineStore.query(code, market, KlineStore.Period.DAILY,
-                date.minusDays(lookback), date.plusDays(10), KlineStore.ADJUST_QFQ); // V2
+                date.minusDays(lookback), date.plusDays(CACHE_AHEAD_DAYS), KlineStore.ADJUST_QFQ); // V2
             if (bars != null && !bars.isEmpty()) KLineCacheManager.put(code, bars);
         }
         if (bars == null) return 0;
