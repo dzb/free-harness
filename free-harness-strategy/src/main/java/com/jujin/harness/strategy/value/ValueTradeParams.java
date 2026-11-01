@@ -44,8 +44,18 @@ public record ValueTradeParams(
     boolean noHardStop          // 无硬止损 (逆向策略)
 ) {
     public static ValueTradeParams defaults() {
+        // 门禁复核定稿(2026-11-01): 入场价值门 55→45。实测依据:
+        //   2026-10-30 全市场 valueScore 最高仅 58.2、≥55 的只有 7 只(5533 中 0.13%) —
+        //   绝对 55 门把策略饿成空仓(22 个月 43 笔, 平均部署 ~20%)。
+        //   放宽后 2025-01~2026-10: -5.05%→+3.83%, 清仓胜率 50%→80%, 交易 43→50(回撤 17.4%→20.2%)。
+        //   注意: 该门只在分数压缩的近期 regime 才卡人 — 2023/2024 基线本就成交 24/32 笔,
+        //   放宽后 2023 -16.26%→-16.81%、2024 -8.56%→-9.84%(基准 -10.37%/+12.20%)。
+        //   即: 放宽门禁不构成收益来源 — 价值策略在 2023-2024 无边际, 仅 2025-2026 勉强跟上基准。
+        //   -Dvalue.entryValueMin / -Dvalue.entryFundMin 仍可覆盖做单变量扫描。
+        int entryValue = Integer.getInteger("value.entryValueMin", 45);
+        int entryFund = Integer.getInteger("value.entryFundMin", 40);
         return new ValueTradeParams(5, 20, 15, 1.0, 0.80, 40,
-            65, 55, 40,
+            65, entryValue, entryFund,
             2, 3, 0.8, 1.0,
             0.15, 2, 0.15, 0.05, 55, 55, 15, 5,
             60, 0.10,

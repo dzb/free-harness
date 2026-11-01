@@ -48,6 +48,15 @@ public interface TradingStrategy {
     /** 逆击回补开关 — 减半观察仓出现多头逆击信号时买回减掉仓位。 */
     default boolean counterStrikeBuyBack() { return true; }
 
+    /**
+     * 因子级选股门禁（默认放行）— 在质量门禁之后、评分之前执行。
+     *
+     * <p>用于"这一策略的标的长什么样"这类**资产类别**约束：例如价值策略只接受
+     * 真正低估、有分红、且不是高估值故事的标的。质量门禁（ROE/杠杆/现金流）看的是
+     * 财务健康，这一层看的是**估值类型**，二者不能互相顶替。
+     */
+    default boolean factorsPass(com.jujin.harness.strategy.StockFactors factors) { return true; }
+
     /** 周K趋势确认开关 — 盈利持仓周K跌破5周均线时清剩余。 */
     default boolean weeklyTrendConfirm() { return false; }
 

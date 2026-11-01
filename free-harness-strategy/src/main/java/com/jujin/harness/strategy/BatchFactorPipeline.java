@@ -148,12 +148,25 @@ public final class BatchFactorPipeline {
     // Parallel factor computation
     // ═══════════════════════════════════════════════════════════════
 
+    /**
+     * 最近一次 computeAsOf 的「资产类别门禁之前」可用股票数。
+     *
+     * <p>用途: `ScoringSignalProvider` 用它判断"基本面覆盖度是否退化"——价值类门禁会把
+     * 池子从 ~1000 收到 ~100，用**门禁后**的数量对比阈值必然误判为覆盖度崩了，
+     * 白白回退到逐股串行（单轮回测 1min → 12min）。覆盖率要用门禁前的数看。
+     */
+    private volatile int lastGatePassCount;
+
+    /** 最近一次批量评分中，通过质量门禁（class gate 之前）的股票数。 */
+    public int lastGatePassCount() { return lastGatePassCount; }
+
     private List<Map.Entry<StockScore, Double>> computeFactorsParallel(
             List<String> codes, KlineStore.BatchResult klineBatch, LocalDate asOf,
             StrategyDef def, int publishLagDays) {
         var scored = new CopyOnWriteArrayList<Map.Entry<StockScore, Double>>();
         var fundCache = new ConcurrentHashMap<String, List<String>>();
         var skipped = new java.util.concurrent.atomic.AtomicInteger();
+        var gatePassed = new java.util.concurrent.atomic.AtomicInteger();
         int factorFail = 0;
 
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -181,6 +194,9 @@ public final class BatchFactorPipeline {
                             FACTOR_CACHE.put(code, asOf, publishLagDays, factors);
                         }
                         if (factors.available() < 3) return;
+                        gatePassed.incrementAndGet();   // 资产类别门禁之前的可用数 = 数据覆盖度
+                        // 资产类别门禁（价值池与回测同口径，避免评分榜 ≠ 可买清单）
+                        if (def == StrategyDef.VALUE && !GateService.valueClassPass(factors)) return;
 
                         double custom = def.score(factors);
                         var ss = StockScore.fromFactors(code, identity.name(),
@@ -199,6 +215,7 @@ public final class BatchFactorPipeline {
             }
         }
 
+        lastGatePassCount = gatePassed.get();
         int skipN = skipped.get();
         LOG.info("BatchFactor: compute complete — {} scored, {} skipped, {} task-fail",
             scored.size(), skipN, factorFail);

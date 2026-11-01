@@ -384,15 +384,18 @@ public final class ScoringSignalProvider implements SignalProvider {
         // 117-164 只(门禁缺数据误杀) — 混入缓存会造成新旧日期评分口径断裂, 必须回退序列路径。
         if (batchPipeline != null) {
             var scored = batchPipeline.computeAsOf(asOf, StrategyDef.fromId(strategy.strategyId()), publishLagDays);
-            if (scored.size() >= MIN_BATCH_COVERAGE) {
+            // 覆盖率判据用"门禁前可用数"：资产类别门禁（价值类画像）会刻意把池子收窄，
+            // 用门禁后的数量对比 400 会把正常情况误判成数据退化并回退到串行路径。
+            int coverage = Math.max(scored.size(), batchPipeline.lastGatePassCount());
+            if (coverage >= MIN_BATCH_COVERAGE) {
                 LOG.info("BatchFactor: {} stocks scored via batch pipeline", scored.size());
                 var result = scored.stream().map(Map.Entry::getKey).toList();
                 // 持久化到磁盘缓存
                 saveScoreCache(cacheFile, result);
                 return result;
             }
-            LOG.warn("BatchFactor: only {} results (<{}), falling back to sequential — fundamentals coverage degraded?",
-                scored.size(), MIN_BATCH_COVERAGE);
+            LOG.warn("BatchFactor: only {} results ({} gate-passed, <{}), falling back to sequential — fundamentals coverage degraded?",
+                scored.size(), coverage, MIN_BATCH_COVERAGE);
         }
 
         // 3. 缓存与批量管道均不可用 — 从 FactorEngine 实时计算
@@ -403,7 +406,7 @@ public final class ScoringSignalProvider implements SignalProvider {
         var fundCache = new HashMap<String, List<String>>();
 
         int total = 0, noId = 0, st = 0, bseExcluded = 0,
-            illiquid = 0, gateFail = 0, factorFail = 0;
+            illiquid = 0, gateFail = 0, factorFail = 0, classFail = 0;
 
         for (String code : codes) {
             try {
@@ -429,6 +432,9 @@ public final class ScoringSignalProvider implements SignalProvider {
                 // 质量闸门
                 if (factors.available() < 3) { factorFail++; continue; }
 
+                // 资产类别门禁（价值/成长/形态各自的"标的长什么样"）
+                if (!strategy.factorsPass(factors)) { classFail++; continue; }
+
                 double custom = strategy.score(factors);
 
                 var ss = StockScore.fromFactors(code, identity.name(), industryOf(identity), factors);
@@ -443,8 +449,8 @@ public final class ScoringSignalProvider implements SignalProvider {
         }
         scored.sort(Map.Entry.<StockScore, Double>comparingByValue().reversed());
 
-        LOG.info("ScoreFilter: total={} noId={} st={} bseExcluded={} illiquid={} gateFail={} factorFail={} scored={}",
-            total, noId, st, bseExcluded, illiquid, gateFail, factorFail, scored.size());
+        LOG.info("ScoreFilter: total={} noId={} st={} bseExcluded={} illiquid={} gateFail={} factorFail={} classFail={} scored={}",
+            total, noId, st, bseExcluded, illiquid, gateFail, factorFail, classFail, scored.size());
 
         if (LOG.isInfoEnabled() && !scored.isEmpty()) {
             String top = scored.stream().limit(10)

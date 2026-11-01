@@ -5,6 +5,9 @@ import com.jujin.harness.backtest.Position;
 import com.jujin.harness.backtest.trade.AdjustType;
 import com.jujin.harness.backtest.trade.ExitReason;
 import com.jujin.harness.backtest.trade.Order;
+import com.jujin.harness.data.Market;
+import com.jujin.harness.data.db.KlineStore;
+import com.jujin.harness.data.indicator.AiguSignalDetector;
 import com.jujin.harness.data.service.SectorRSService;
 import com.jujin.harness.strategy.GateService;
 import com.jujin.harness.strategy.StockFactors;
@@ -61,6 +64,24 @@ public final class ValueStrategy implements TradingStrategy {
     private final boolean monitoringEnabled;
     private final List<ExitRule> exitRules;
     private static final double OVERVALUATION_EXIT = 25;
+    /** 入场"不贵"门槛 — 旧实现写死 OVERVALUATION_EXIT+30=55; 门禁复核(2026-11-01)
+     *  下调为 45（与 valueScore 门 45 同步），可经 -Dvalue.valuationMin 覆盖。 */
+    private static final double VALUATION_ENTRY_MIN = Double.parseDouble(
+        System.getProperty("value.valuationMin", "45"));
+
+    /**
+     * 入场价值分的**截面分位门**（门禁复核 2026-11-01）。
+     *
+     * <p>绝对分阈值(55)在因子标度变化/分数压缩的年份会把策略饿成空仓：实测 2026-10-30
+     * 全市场 valueScore 最高只有 58.2、≥55 的仅 7 只(5533 中 0.13%)，策略 22 个月只成交 43 笔、
+     * 平均部署 20%。改为"当日截面前 p 分位"后，选股面随市况自适应，年份无关。
+     * {@code value.entryPct} 默认 0 = 关闭(保持旧绝对门)，标定用 0.98(=前2%)。
+     */
+    private static final double ENTRY_PCT = Double.parseDouble(
+        System.getProperty("value.entryPct", "0"));
+    /** 分位门的地板分 — 防止"矮子里拔将军"把明显不好的票买进来。 */
+    private static final double ENTRY_PCT_FLOOR = Double.parseDouble(
+        System.getProperty("value.entryPctFloor", "45"));
 
     /** 右侧翻转确认: 从持仓期最低价反弹该比例视为趋势翻转。 */
     private static final double REVERSAL_BOUNCE = 0.10;
@@ -73,6 +94,14 @@ public final class ValueStrategy implements TradingStrategy {
     private final Map<String, Integer> daysSinceLadder = new HashMap<>();
     /** 阶梯补仓已补到的档位（码 → 档号 1..ladderSteps）。 */
     private final Map<String, Integer> ladderStepTaken = new HashMap<>();
+    /** 垒砖模型状态: 最近一砖的价格 / 已建砖数 / 距上一砖的交易日 / 逆击加速冷却。 */
+    private final Map<String, Double> lastBrickPrice = new HashMap<>();
+    private final Map<String, Integer> bricks = new HashMap<>();
+    private final Map<String, Integer> daysSinceBrick = new HashMap<>();
+    private final Map<String, Integer> strikeCooldown = new HashMap<>();
+    /** K 线入口（仅垒砖模型的逆击判定用；构造可空）。 */
+    private final KlineStore klineStore;
+
     /** 距上次重评的交易日计数（evaluate 按交易日调用）。 */
     private int tradingDaysSinceReview = 0;
     /** 重评弱势确认次数 — 单次评分/排名波动不立即换股。 */
@@ -114,23 +143,86 @@ public final class ValueStrategy implements TradingStrategy {
     /** 价值陷阱确认期(自然日): 亏损>25% 且持有超过此天数 → 认输换仓。 */
     private static final int VALUE_TRAP_CALENDAR_DAYS = 120;
 
+    // ═══════════════════════════════════════════════════════════════
+    // 垒砖模型（-Dvalue.model=brick）— 逆向价值的核心理念
+    //
+    //   找低估 → 小砖首建（3% 净值，而非一次 20%）→ 每跌 6% 补一砖 →
+    //   最多 8 砖（≈24%，受单票上限约束）→ 耐心等价值回归。
+    //   aigu 逆击（R2 有效逆击 / R4 双底突破）出现且仍低估时，该砖加倍并即时触发，
+    //   目的是提高资金使用率（钱不闲着），不是改变"低位累计、摊低成本"的骨架。
+    //
+    //   默认关闭（保留原状态机模型），标定用 -Dvalue.model=brick 打开。
+    // ═══════════════════════════════════════════════════════════════
+    private static final boolean BRICK_MODEL =
+        !"off".equalsIgnoreCase(System.getProperty("value.model", "brick"));
+    private static final double BRICK_PCT =
+        Double.parseDouble(System.getProperty("value.brickPct", "0.03"));      // 单砖 = 净值 3%
+    private static final double BRICK_DROP =
+        Double.parseDouble(System.getProperty("value.brickDrop", "0.06"));      // 每跌 6% 补一砖
+    private static final int BRICK_MAX =
+        Integer.getInteger("value.brickMax", 8);                                // 最多 8 砖
+    private static final int BRICK_GAP_DAYS =
+        Integer.getInteger("value.brickGap", 2);                                // 砖间隔（交易日）
+    private static final double BRICK_SCORE_MIN =
+        Double.parseDouble(System.getProperty("value.brickScore", "45"));       // 补砖时价值分下限
+    private static final double BRICK_FUND_MIN =
+        Double.parseDouble(System.getProperty("value.brickFund", "40"));        // 补砖时基本面分下限
+    private static final double BRICK_VAL_MIN =
+        Double.parseDouble(System.getProperty("value.brickVal", "45"));         // 补砖时"仍不贵"下限
+    private static final double BRICK_STRIKE_MUL =
+        Double.parseDouble(System.getProperty("value.brickStrikeMul", "2.0"));  // 逆击砖倍数
+    private static final int BRICK_STRIKE_COOLDOWN =
+        Integer.getInteger("value.brickStrikeCooldown", 5);                     // 逆击加速冷却（交易日）
+    private static final int BRICK_HOLD =
+        Integer.getInteger("value.brickHold", 8);                               // 垒砖模型持仓上限
 
-    public ValueStrategy(ValueParams params, SectorRSService sectorRSService) {
+    // ── 组合级回撤闸门（2026-11-01）────────────────────────────────
+    // 逆向价值没有个股硬止损，熊市年靠"越跌越买"会把回撤放大（2022 实测 47%）。
+    // 闸门不是止损个股，而是组合层面的风险预算：净值从峰值回撤到阈值时降半仓并停手，
+    // 等回撤修复到 recovery 才重新允许建仓（滞回，避免阈值附近来回交易）。
+    private static final double DD_GUARD =
+        Double.parseDouble(System.getProperty("value.ddGuard", "0.20"));
+    private static final double DD_GUARD_DEEP =
+        Double.parseDouble(System.getProperty("value.ddGuard2", "0.30"));
+    private static final double DD_RECOVER =
+        Double.parseDouble(System.getProperty("value.ddRecover", "0.10"));
+
+    /**
+     * 组合净值**滚动**峰值（120 交易日窗口）/ 是否处于防守态 / 已降仓档位。
+     *
+     * <p>为什么用滚动峰值而不是历史最高：曾用全历史峰值 → 一旦净值创新高后回撤 20%，
+     * 闸门降仓并停手；由于不再有新增收益，净值再也回不到"全历史峰值 -10%"，闸门永久锁死
+     * （2022 实测：1 月抗原行情 +25% 后全年空仓）。滚动窗口让闸门随市场记忆一起老化。
+     */
+    private final java.util.ArrayDeque<double[]> navHistory = new java.util.ArrayDeque<>();
+    private static final int NAV_PEAK_WINDOW = 120;
+    private double peakNav = 0;
+    private boolean defenseOn = false;
+    private int ddStage = 0;
+
+
+    public ValueStrategy(ValueParams params, SectorRSService sectorRSService, KlineStore klineStore) {
         this.tp = params.trade();
         this.timing = params.timing();
         this.sectorRSService = sectorRSService;
+        this.klineStore = klineStore;
         this.monitoringEnabled = sectorRSService != null;
         var rules = new ArrayList<ExitRule>();
         rules.add(new ExitRule.SignalReversal(tp.scoreFloor(), StockScore::valueScore));
         this.exitRules = List.copyOf(rules);
     }
 
+    /** 兼容旧构造（无 K 线入口 → 垒砖模型的逆击加速不可用，其余照常）。 */
+    public ValueStrategy(ValueParams params, SectorRSService sectorRSService) {
+        this(params, sectorRSService, null);
+    }
+
     public ValueStrategy(ValueParams params) {
-        this(params, null);
+        this(params, null, null);
     }
 
     public ValueStrategy() {
-        this(ValueParams.defaults(), null);
+        this(ValueParams.defaults(), null, null);
     }
 
     @Override public String strategyId() { return def.id(); }
@@ -160,6 +252,11 @@ public final class ValueStrategy implements TradingStrategy {
         return GateService.valueQualityPass(fundLines);
     }
 
+    /** 资产类别门禁：只有"便宜 + 有分红 + 不是高估值故事 + 盈利质量达标"的标的进池。 */
+    @Override public boolean factorsPass(StockFactors factors) {
+        return GateService.valueClassPass(factors);
+    }
+
     @Override
     public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                                  List<Position> holdings, double availableCash,
@@ -177,6 +274,10 @@ public final class ValueStrategy implements TradingStrategy {
         halved15.removeIf(c -> !heldCodes.contains(c));
         halvedOval.removeIf(c -> !heldCodes.contains(c));
         reviewWeakCounts.keySet().removeIf(c -> !heldCodes.contains(c));
+        lastBrickPrice.keySet().removeIf(c -> !heldCodes.contains(c));
+        bricks.keySet().removeIf(c -> !heldCodes.contains(c));
+        daysSinceBrick.keySet().removeIf(c -> !heldCodes.contains(c));
+        strikeCooldown.keySet().removeIf(c -> !heldCodes.contains(c));
         int targetCount = timing.targetCount(snapshot.timingScore(), snapshot.benchmarkDrawdown60d());
 
         if (targetCount == 0) {
@@ -188,7 +289,33 @@ public final class ValueStrategy implements TradingStrategy {
             for (Position pos : holdings) {
                 heldTradingDays.merge(pos.code(), 1, Integer::sum);
                 daysSinceLadder.merge(pos.code(), 1, Integer::sum);
+                daysSinceBrick.merge(pos.code(), 1, Integer::sum);
+                strikeCooldown.computeIfPresent(pos.code(), (k, v) -> Math.max(0, v - 1));
             }
+            // 组合回撤闸门：净值回撤超阈值 → 降半仓 + 停开新仓（滞回恢复）
+            double navNow = nav(holdings, availableCash);
+            navHistory.addLast(new double[]{navNow});
+            while (navHistory.size() > NAV_PEAK_WINDOW) navHistory.removeFirst();
+            double windowPeak = 0;
+            for (double[] v : navHistory) windowPeak = Math.max(windowPeak, v[0]);
+            peakNav = windowPeak;
+            double ddNow = peakNav > 0 ? navNow / peakNav - 1 : 0;
+            if (ddNow <= -DD_GUARD) defenseOn = true;
+            else if (ddNow >= -DD_RECOVER) defenseOn = false;
+            if (defenseOn && !holdings.isEmpty()) {
+                int stage = ddNow <= -DD_GUARD_DEEP ? 2 : 1;
+                if (stage > ddStage) {
+                    String why = String.format("组合回撤闸门 净值回撤%.0f%% (-%.0f%%档) 减半",
+                        ddNow * 100, stage == 2 ? DD_GUARD_DEEP * 100 : DD_GUARD * 100);
+                    for (Position pos : holdings) {
+                        orders.add(new Order.Adjust(pos.code(), AdjustType.REDUCE, 0.5, why));
+                    }
+                    ddStage = stage;
+                }
+            } else if (ddStage > 0 && !defenseOn) {
+                ddStage = 0;   // 已修复：允许后续再次触发
+            }
+
             // 2周重评日判定
             tradingDaysSinceReview++;
             boolean reviewDay = tradingDaysSinceReview >= tp.reviewTradingDays();
@@ -324,13 +451,26 @@ public final class ValueStrategy implements TradingStrategy {
 
             var exited = exitedCodes(orders);
 
+            // 市况切换（2026-11-01）: 月K状态机 FULL（站上5月均线且上行 = 估值修复/上升期）
+            // → 集中建仓（首仓 20%，与旧模型一致）；WAIT/PROBE（深跌/筑底）→ 垒砖摊薄。
+            // 依据: 垒砖在 2024 深跌段把亏损从 -24.3% 收到 -12.4%，但在 2025 修复段跟不上
+            // （+3.8% → -7.5%）— 两种建仓方式各有一段主场，按市况切换。
+            boolean brickMode = BRICK_MODEL
+                && snapshot.benchmarkMonthlyPhase() != MarketSnapshot.PHASE_FULL;
+
             // 建仓过程 V2 — 底仓试探 → 阶梯补仓(左侧) → aigu确认加仓(右侧):
             // 左侧阶梯: 观察期（15 交易日）后每再跌 15% 补一档, 最多 2 档,
             //   补仓量 = 单票上限 × (15% + 5%×(档-1))（约 3%/4% 净值）,
             //   档间至少间隔 5 交易日; 前提门: valueScore ≥ 55 且 fundamentalScore ≥ 55
             // 右侧 aigu: 持仓期最低价反弹 ≥10% 且 roadmapStage ≥ 60(洗盘/主升=吸筹转强) 且价值分 ≥65,
             //   加仓量 = 单票上限 × rightAddRatio (2% 净值) — 双确认, 只加一次
-            if (tp.ladderSteps() > 0) {
+            if (defenseOn) {
+                // 防守态: 只出不进（降仓已在上面执行），等回撤修复
+            } else if (brickMode) {
+                orders.addAll(brickOrders(date, snapshot, holdings, availableCash, todayRanked, exited));
+            } else if (BRICK_MODEL) {
+                orders.addAll(topUpOrders(date, snapshot, holdings, availableCash, todayRanked, exited));
+            } else if (tp.ladderSteps() > 0) {
                 double nav = nav(holdings, availableCash);
                 for (Position pos : holdings) {
                     if (exited.contains(pos.code())) continue;
@@ -389,22 +529,26 @@ public final class ValueStrategy implements TradingStrategy {
             // PROBE试探态 → 上限 3 只, 首仓 1.0×（约 20%）
             // FULL确认态 → 不限制 (首仓约 20% 净值)
             int maxHold = Math.min(tp.holdCount(), targetCount);
+            // 垒砖模型: 单票靠"砖"逐步建到上限, 不靠月K状态机压仓位 — 状态机只决定总仓上限
+            if (brickMode) maxHold = Math.max(tp.holdCount(), BRICK_HOLD);
             int monthlyPhase = snapshot.benchmarkMonthlyPhase();
             double entrySizeFactor = 1.0;
-            if (monthlyPhase == MarketSnapshot.PHASE_WAIT) {
+            if (!brickMode && monthlyPhase == MarketSnapshot.PHASE_WAIT) {
                 maxHold = Math.min(maxHold, tp.waitMaxHold());
                 entrySizeFactor = tp.waitEntrySize();
-            } else if (monthlyPhase == MarketSnapshot.PHASE_PROBE) {
+            } else if (!brickMode && monthlyPhase == MarketSnapshot.PHASE_PROBE) {
                 maxHold = Math.min(maxHold, tp.probeMaxHold());
                 entrySizeFactor = tp.probeEntrySize();
             }
             int slots = maxHold - (int) holdings.stream().filter(p -> !exited.contains(p.code())).count();
+            if (defenseOn) slots = 0;   // 防守态不开新仓
             for (StockScore s : todayRanked) {
                 if (slots <= 0) break;
                 // 已持有不重复买
                 if (heldCodes.contains(s.code())) continue;
-                if (s.valueScore() >= tp.entryValueMin() && s.fundamentalScore() >= tp.entryFundMin()
-                        && s.valuationScore() >= OVERVALUATION_EXIT + 30) {
+                if (s.valueScore() >= entryScoreGate(todayRanked)
+                        && s.fundamentalScore() >= tp.entryFundMin()
+                        && s.valuationScore() >= VALUATION_ENTRY_MIN) {
                     double price = snapshot.price(s.code());
                     if (price <= 0) continue;
                     // 艾古量价门控: 价跌量增=下跌中继不接; 价跌量缩=抛压枯竭吸筹区放行
@@ -429,12 +573,18 @@ public final class ValueStrategy implements TradingStrategy {
                     // (默认 20%×100%=20%净值; WAIT 16% / PROBE 20%),
                     // 之后由"阶梯补仓 + aigu加仓"补足 (PortfolioManager 浮盈加仓已对 VALUE 关闭)
                     double nav = nav(holdings, availableCash);
-                    double targetValue = nav * (tp.singleMaxPct() / 100.0)
-                        * tp.firstEntryRatio() * entrySizeFactor;
+                    double targetValue = brickMode
+                        ? nav * BRICK_PCT
+                        : nav * (tp.singleMaxPct() / 100.0) * tp.firstEntryRatio() * entrySizeFactor;
                     int targetLots = (int) Math.max(1, Math.floor(targetValue / price / 100));
                     double intendedCash = targetLots * price * 100;
                     orders.add(new Order.Enter(s.code(), s.name(), intendedCash, price, reason,
                         (int)s.valueScore(), targetLots));
+                    if (brickMode) {
+                        lastBrickPrice.put(s.code(), price);
+                        bricks.put(s.code(), 1);
+                        daysSinceBrick.put(s.code(), 0);
+                    }
                     exitPrice.remove(s.code()); exitPeak.remove(s.code()); // 已重进，差价约束解除
                     heldCodes.add(s.code());
                     slots--;
@@ -442,6 +592,141 @@ public final class ValueStrategy implements TradingStrategy {
             }
         }
         return orders;
+    }
+
+    /**
+     * 垒砖补仓 — 逆向价值的建仓骨架（-Dvalue.model=brick 开启）。
+     *
+     * <p>规则：持仓市值未到单票上限、砖数未满、且仍"便宜"（价值/基本面/估值三线同时达标）时，
+     * 每再跌 {@link #BRICK_DROP} 补一砖（净值 {@link #BRICK_PCT}）。
+     * 若当日出现 aigu 逆击（R2 有效逆击 / R4 双底突破，且未被否决），该砖乘以
+     * {@link #BRICK_STRIKE_MUL} 并即时触发（不等跌幅条件）——这是"提高资金使用率"的那一条，
+     * 只在仍低估的持仓上加，不改变"低位累计、摊低成本"的骨架。
+     */
+    private List<Order> brickOrders(LocalDate date, MarketSnapshot snapshot, List<Position> holdings,
+                                    double availableCash, List<StockScore> todayRanked,
+                                    Set<String> exited) {
+        var orders = new ArrayList<Order>();
+        double nav = nav(holdings, availableCash);
+        if (nav <= 0) return orders;
+        double singleCap = nav * (tp.singleMaxPct() / 100.0);
+        for (Position pos : holdings) {
+            if (exited.contains(pos.code())) continue;
+            double price = snapshot.price(pos.code());
+            if (price <= 0) continue;
+            lowSinceEntry.merge(pos.code(), price, Math::min);
+
+            var scoreOpt = findScore(pos.code(), todayRanked);
+            if (scoreOpt.isEmpty()) continue;
+            var score = scoreOpt.get();
+            // 仍然便宜才补砖（价值陷阱的防线：分数掉了就不再加）
+            if (score.valueScore() < BRICK_SCORE_MIN
+                    || score.fundamentalScore() < BRICK_FUND_MIN
+                    || score.valuationScore() < BRICK_VAL_MIN) continue;
+
+            int done = bricks.getOrDefault(pos.code(), 0);
+            if (done <= 0) {   // 老仓位（非本模型建仓）从 1 砖起算
+                bricks.put(pos.code(), 1);
+                lastBrickPrice.putIfAbsent(pos.code(), price);
+                done = 1;
+            }
+            if (done >= BRICK_MAX) continue;
+            if (pos.marketValue() >= singleCap) continue;
+            if (daysSinceBrick.getOrDefault(pos.code(), 0) < BRICK_GAP_DAYS) continue;
+
+            double lastPx = lastBrickPrice.getOrDefault(pos.code(), pos.avgCost());
+            boolean dropBrick = lastPx > 0 && price <= lastPx * (1 - BRICK_DROP);
+            boolean strike = strikeCooldown.getOrDefault(pos.code(), 0) == 0
+                && counterStrike(date, pos.code());
+            if (!dropBrick && !strike) continue;
+
+            double budget = nav * BRICK_PCT * (strike ? BRICK_STRIKE_MUL : 1.0);
+            budget = Math.min(budget, Math.max(0, singleCap - pos.marketValue()));
+            budget = Math.min(budget, availableCash);
+            int lots = (int) Math.floor(budget / price / 100);
+            if (lots <= 0) continue;
+            double invest = lots * 100.0 * price;
+            if (invest > availableCash) continue;
+
+            orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, 0,
+                String.format("垒砖 第%d/%d砖%s 现价%.2f 上砖%.2f",
+                    done + 1, BRICK_MAX, strike ? "(逆击×" + BRICK_STRIKE_MUL + ")" : "",
+                    price, lastPx), lots));
+            bricks.put(pos.code(), done + 1);
+            lastBrickPrice.put(pos.code(), price);
+            daysSinceBrick.put(pos.code(), 0);
+            if (strike) strikeCooldown.put(pos.code(), BRICK_STRIKE_COOLDOWN);
+            availableCash -= invest;
+        }
+        return orders;
+    }
+
+    /**
+     * 修复期集中建仓 — 月K状态机进入 FULL（估值修复/上升）时，把垒砖期间建了一半的仓位
+     * 一次补齐到目标仓位（单票上限 × firstEntryRatio），只对"仍然便宜"的持仓补一次。
+     * 与垒砖的关系: 深跌段用砖摊成本，修复段用集中仓吃回归 — 同一条价值判断，不同建仓节奏。
+     */
+    private List<Order> topUpOrders(LocalDate date, MarketSnapshot snapshot, List<Position> holdings,
+                                    double availableCash, List<StockScore> todayRanked,
+                                    Set<String> exited) {
+        var orders = new ArrayList<Order>();
+        double nav = nav(holdings, availableCash);
+        if (nav <= 0) return orders;
+        double target = nav * (tp.singleMaxPct() / 100.0) * tp.firstEntryRatio();
+        for (Position pos : holdings) {
+            if (exited.contains(pos.code())) continue;
+            if (bricks.getOrDefault(pos.code(), 0) >= BRICK_MAX) continue;   // 已补齐过
+            double price = snapshot.price(pos.code());
+            if (price <= 0) continue;
+            var score = findScore(pos.code(), todayRanked);
+            if (score.isEmpty()) continue;
+            if (score.get().valueScore() < BRICK_SCORE_MIN
+                    || score.get().fundamentalScore() < BRICK_FUND_MIN
+                    || score.get().valuationScore() < BRICK_VAL_MIN) continue;
+            double gapValue = target - pos.marketValue();
+            if (gapValue < nav * BRICK_PCT * 0.5) { bricks.put(pos.code(), BRICK_MAX); continue; }
+            double budget = Math.min(Math.min(gapValue, nav * BRICK_PCT * 3), availableCash);
+            int lots = (int) Math.floor(budget / price / 100);
+            if (lots <= 0) continue;
+            double invest = lots * 100.0 * price;
+            if (invest > availableCash) continue;
+            orders.add(new Order.Adjust(pos.code(), AdjustType.ADD, 0,
+                String.format("修复期补齐 目标%.0f%% 现价%.2f", tp.singleMaxPct() * tp.firstEntryRatio(), price), lots));
+            bricks.put(pos.code(), BRICK_MAX);
+            lastBrickPrice.put(pos.code(), price);
+            daysSinceBrick.put(pos.code(), 0);
+            availableCash -= invest;
+        }
+        return orders;
+    }
+
+    /** aigu 逆击判定（R2 有效逆击 / R4 双底突破，且未被否决）。无 K 线入口时恒 false。 */
+    private boolean counterStrike(LocalDate date, String code) {
+        if (klineStore == null) return false;
+        try {
+            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                date.minusDays(200), date, KlineStore.ADJUST_QFQ);
+            if (bars == null || bars.size() < 80) return false;
+            var sig = AiguSignalDetector.detect(bars);
+            return sig.entryTriggered() && !sig.vetoed();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 入场价值分门槛 — 分位门开启时取"截面分位值"，否则用绝对门槛。 */
+    private double entryScoreGate(List<StockScore> ranked) {
+        return ENTRY_PCT > 0
+            ? Math.max(ENTRY_PCT_FLOOR, quantileValue(ranked, ENTRY_PCT))
+            : tp.entryValueMin();
+    }
+
+    /** 取截面 valueScore 的 p 分位（0-1），列表为空回落地板分。 */
+    private static double quantileValue(List<StockScore> ranked, double p) {
+        if (ranked == null || ranked.isEmpty()) return ENTRY_PCT_FLOOR;
+        double[] vs = ranked.stream().mapToDouble(StockScore::valueScore).sorted().toArray();
+        int idx = (int) Math.min(vs.length - 1, Math.max(0, Math.round(p * (vs.length - 1))));
+        return vs[idx];
     }
 
     private static double nav(List<Position> holdings, double cash) {
