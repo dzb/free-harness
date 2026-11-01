@@ -25,9 +25,11 @@ public final class AiguPlugin implements StrategyDescriptor {
     private final BatchFactorPipeline batchPipeline;
 
     private final AiguTradeParams params = AiguTradeParams.defaults();
-    // 槽位结构定稿: maxSlots=8, NEUTRAL 各档等比缩放 {5,3,3,3}→{8,5,5,5}
+    // 槽位结构定稿: maxSlots=12(2026-11-01 由 8 上调, 右尾分散实测), NEUTRAL 等比缩放 {5,3,3,3}→{12,10,12}
+    // -Daigu.maxSlots 覆盖仅用于单变量扫描（默认=定稿值）
+    private static final int MAX_SLOTS = Integer.getInteger("aigu.maxSlots", 12);
     private final TimingPolicy timing = new TimingPolicy(
-        TimingPolicy.TimingMode.NEUTRAL, new double[]{75, 50, 35, 0}, 0.25, 0.15, new int[]{4, 4, 5}, 8);
+        TimingPolicy.TimingMode.NEUTRAL, new double[]{75, 50, 35, 0}, 0.25, 0.15, new int[]{4, 4, 5}, MAX_SLOTS);
 
     @Inject
     public AiguPlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
