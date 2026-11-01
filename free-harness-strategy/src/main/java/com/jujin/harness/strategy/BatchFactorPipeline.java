@@ -88,8 +88,10 @@ public final class BatchFactorPipeline {
 
         // ══ Phase 1: 批量 I/O ══
         LOG.info("BatchFactor: loading kline batch for {}", asOf);
-        var klineBatch = klineStore.batchQuery(Market.CN,
-            asOf.minusDays(MAX_LOOKBACK_DAYS), asOf);
+        // 必须与逐股路径同口径：BatchFactorPipeline 曾直读原始价(NONE)，而 FactorEngine 走 QFQ，
+        // 同一策略两条流水线算出不同因子/不同排名（2026-11-01 修）。
+        var klineBatch = klineStore.batchQuery(Market.CN, KlineStore.Period.DAILY,
+            asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KlineStore.ADJUST_QFQ);
 
         LOG.info("BatchFactor: kline batch loaded {} stocks × {} bars ({}ms)",
             klineBatch.stockCount(), klineBatch.totalRows(),
