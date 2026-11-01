@@ -33,7 +33,7 @@ public final class AdjustmentFactorStore {
     private static final Logger LOG = LoggerFactory.getLogger(AdjustmentFactorStore.class);
 
     /** V3: 每日复权因子 = 除权事件的派生缓存（可随时由 corporate_events 全码重建）。 */
-    private static final String TABLE = "factor_daily";
+    static final String TABLE = "factor_daily";   // 包内可见: KlineStore 批量复权查询要 join 它
 
     private static final String DDL =
         "CREATE TABLE IF NOT EXISTS " + TABLE + " (\n"

@@ -7,6 +7,7 @@ import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.OptionalDouble;
@@ -499,6 +500,37 @@ public final class KlineStore {
         return batchQuery(market, Period.DAILY, from, to);
     }
 
+    /**
+     * 批量查询并**按复权口径换算价格**（2026-11-01：批量路径与逐股路径口径对齐）。
+     *
+     * <p>背景：`batchQuery` 直读库内原始价（CN 日线存 NONE），而 `query(..., QFQ)` 会套因子表；
+     * `BatchFactorPipeline` 走的是前者 → 同一策略在两条流水线上算出不同因子、不同排名
+     * （实测同一配置 2024-01~2026-10：QFQ 路径 +49.42% vs raw 路径 +1.72%）。
+     *
+     * <p>做法：SQL 侧 `LEFT JOIN factor_daily` 取 `factor = qfq/raw`，Java 侧用 BigDecimal
+     * 乘回（与 {@link AdjustmentFactorStore#applyFactors} 同一语义：QFQ 直接乘，HFQ 再除以
+     * 窗口内最小因子）。一次查询完成，不做逐码回查。
+     */
+    public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to,
+                                  String adjust) {
+        if (adjust == null || ADJUST_NONE.equals(adjust)) {
+            return batchQuery(market, period, from, to);
+        }
+        var sql = "SELECT k.code, k.trade_date, k.open, k.high, k.low, k.close, k.volume, k.amount,"
+                + " k.adjust, COALESCE(f.factor, 1) AS adj_factor"
+                + " FROM " + period.table + " k"
+                + " LEFT JOIN " + AdjustmentFactorStore.TABLE + " f"
+                + "   ON f.market = k.market AND f.code = k.code AND f.trade_date = k.trade_date"
+                + " WHERE k.market = :market AND k.trade_date BETWEEN :from AND :to"
+                + " ORDER BY k.trade_date, k.code";
+        try {
+            return new BatchResult(db.query(sql, market.name(), from, to).list(Row.class), adjust);
+        } catch (Exception e) {
+            LOG.warn("KlineStore batchQuery({}) failed: {}", adjust, e.getMessage());
+            return new BatchResult(List.of());
+        }
+    }
+
     public BatchResult batchQuery(Market market, Period period, LocalDate from, LocalDate to) {
         var sql = "SELECT code, trade_date, open, high, low, close, volume, amount, adjust FROM " + period.table
                 // 复合索引是 (market, trade_date)；先按日期读取避免全量结果再按 code 排序超时。
@@ -515,6 +547,44 @@ public final class KlineStore {
 
     public static class BatchResult {
         private final LinkedHashMap<String, List<KLineBar>> byCode = new LinkedHashMap<>();
+
+        /** 复权构造：raw 价 × factor（HFQ 再除以窗口内最小因子），口径统一标为 {@code adjust}。 */
+        BatchResult(List<Row> rows, String adjust) {
+            boolean hfq = ADJUST_HFQ.equals(adjust);
+            var minFactor = new HashMap<String, BigDecimal>();
+            if (hfq) {
+                for (var r : rows) {
+                    var f = r.decimal("adj_factor");
+                    if (f == null || f.signum() <= 0) continue;
+                    minFactor.merge(r.string("code"), f, BigDecimal::min);
+                }
+            }
+            for (var r : rows) {
+                var factor = r.decimal("adj_factor");
+                if (factor == null || factor.signum() <= 0) factor = BigDecimal.ONE;
+                if (hfq) {
+                    var base = minFactor.getOrDefault(r.string("code"), BigDecimal.ONE);
+                    if (base.signum() > 0) factor = factor.divide(base, 12, RoundingMode.HALF_UP);
+                }
+                var bar = new Bar(
+                    r.date("trade_date"),
+                    scale4(r.decimal("open"), factor),
+                    scale4(r.decimal("high"), factor),
+                    scale4(r.decimal("low"), factor),
+                    scale4(r.decimal("close"), factor),
+                    r.longValue("volume"),
+                    r.decimal("amount"),
+                    adjust);
+                if (isValidBar(bar)) {
+                    byCode.computeIfAbsent(r.string("code"), k -> new ArrayList<>()).add(bar);
+                }
+            }
+        }
+
+        private static BigDecimal scale4(BigDecimal v, BigDecimal factor) {
+            if (v == null) return null;
+            return v.multiply(factor).setScale(4, RoundingMode.HALF_UP);
+        }
 
         BatchResult(List<Row> rows) {
             var adjustByCode = new HashMap<String, Set<String>>();
