@@ -20,6 +20,7 @@ import com.jujin.harness.data.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -30,7 +31,7 @@ import org.slf4j.LoggerFactory;
 public final class ResearchManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(ResearchManager.class);
-    private static final List<Tool> TOOLS = List.of(
+    private static final List<Tool> CORE_TOOLS = List.of(
         new Tool("searchNews", "Search financial news for specific topics.",
             Map.of("type", "object",
                 "properties", Map.of("query", Map.of("type", "string", "description", "Search query")),
@@ -45,6 +46,18 @@ public final class ResearchManager {
                 "required", List.of("topic")))
     );
 
+    /** web 工具在 enabled 时追加到工具面（经 WebToolsService 统一分发）。 */
+    private final List<Tool> tools;
+    private final com.jujin.harness.data.web.WebToolsService webTools;
+
+    private static List<Tool> mergeTools(List<Tool> core, com.jujin.harness.data.web.WebToolsService web) {
+        if (web == null || !web.enabled()) return core;
+        var merged = new ArrayList<Tool>(core);
+        for (var t : web.tools())
+            merged.add(new Tool(t.name(), t.description(), t.parameters()));
+        return List.copyOf(merged);
+    }
+
     private final LlmClient deepLlm;
     private final NewsClient newsClient;
     private final FundFlowClient fundFlowClient;
@@ -54,12 +67,14 @@ public final class ResearchManager {
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, NewsClient newsClient,
                            FundFlowClient fundFlowClient, DiagnosisMemory memory,
-                           LocalDataStore store) {
+                           LocalDataStore store, com.jujin.harness.data.web.WebToolsService webTools) {
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;
         this.memory = memory;
         this.store = store;
+        this.webTools = webTools;
+        this.tools = mergeTools(CORE_TOOLS, webTools);
     }
 
     private static String buildSynthesisInput(FlowContext ctx) {
@@ -129,10 +144,16 @@ public final class ResearchManager {
                         return runDeepenData(args.getString("topic"), code, market, session);
                     }
                 } catch (Exception e) { /* best-effort, let LLM handle missing data */ }
+                if (webTools != null && webTools.enabled()
+                        && (com.jujin.harness.data.web.WebToolsService.TOOL_WEB_SEARCH.equals(toolName)
+                            || com.jujin.harness.data.web.WebToolsService.TOOL_WEB_FETCH.equals(toolName))) {
+                    try { return webTools.execute(toolName, args); }
+                    catch (Exception e) { return "web 工具失败: " + e.getMessage(); }
+                }
                 return "Unknown tool: " + toolName;
             };
             JsonObject t = deepLlm.chatWithTools(
-                prompt(market), ctx2, TOOLS, executor, 3);
+                prompt(market), ctx2, tools, executor, 3);
             String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, ctx2);
             ctx.put(KEY.THESIS, thesisText);
             // Store identified conflicts for debate seeding
@@ -188,6 +209,10 @@ public final class ResearchManager {
 
         You have access to tools:
         - searchNews(query): search financial news to validate scenarios and causal links
+        - web_search(query): general web search (policy originals via site:csrc.gov.cn,
+          announcements with after: date filter) — use to VERIFY claims that analyst
+          reports cite without a source
+        - web_fetch(url): fetch one page as text — read the source found by web_search
         - getFundFlow(code): get A-share capital flow data
         - deepenData(topic): re-fetch the latest data for a topic with stricter freshness.
           Use when an analyst report appears based on stale data, or when a critical

@@ -22,7 +22,7 @@ import com.jujin.harness.data.Market;
 import com.jujin.harness.data.service.FundamentalsRefreshService;
 import com.jujin.harness.data.service.SectorDerivedService;
 import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.strategy.FactorEngine;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -216,7 +216,7 @@ public final class SchedulerModule implements ModuleEx {
         var sec = c.get(SectorCollector.class);
         var derived = c.get(SectorDerivedService.class);
         var refresh = c.get(FundamentalsRefreshService.class);
-        var wl = c.get(WatchlistStore.class);
+        var accounts = c.get(AccountStore.class);
 
         // Benchmark index K-lines — 独立虚拟线程先行拉取（指数仅几只，
         // 不该被全市场采集串行拖死）；失败不影响主采集
@@ -232,8 +232,8 @@ public final class SchedulerModule implements ModuleEx {
         int n = col.collectAll(); // full market, incremental (only stale stocks)
         int s = sec.collectAll();
         if (s == 0) s = derived.deriveAndStore();
-        var stocks = wl.load(Market.CN);
-        // V3-D: 事件驱动因子维护 — 自选股 corporate-actions 事件→本地重建因子
+        var stocks = accounts.universe();
+        // V3-D: 事件驱动因子维护 — 采集域 corporate-actions 事件→本地重建因子
         // （零 qfq 行情请求；异步不阻塞主采集；hithink 2s 限流自控）
         var evCodes = new java.util.ArrayList<>(stocks);
         Thread.ofVirtual().name("event-sync").start(() -> {
@@ -258,27 +258,31 @@ public final class SchedulerModule implements ModuleEx {
             n, s, stocks.size(), ix.get());
     }
 
+    /** 逐账户自动诊断：每账户用自己的风格跑自己的自选（多账户核心语义）。 */
     static void diagnose(Container c) {
         var g = c.get(AnalyseGraph.class);
         var store = c.get(DiagnosisStoreV2.class);
-        var stocks = c.get(WatchlistStore.class).load(Market.CN);
+        var accounts = c.get(AccountStore.class);
         int ok = 0, failed = 0;
-        String styleId = g.defaultStyleId();
-        for (String code : stocks) {
-            // 与交互诊断同一 single-flight：撞车即跳过（用户请求优先，下轮再补）
-            if (!com.jujin.harness.analysis.DiagnosisInFlight
-                    .begin(com.jujin.harness.analysis.DiagnosisInFlight
-                        .key("CN", code, styleId, "light"))) { failed++; continue; }
-            try {
-                store.save(g.diagnoseLight(code, Market.CN), Market.CN, styleId);
-                ok++;
-            } catch (Exception e) {
-                failed++;
-                LOG.warn("auto_diag failed for {}: {}", code, DataUtils.errorMessage(e));
-            } finally {
-                com.jujin.harness.analysis.DiagnosisInFlight
-                    .end(com.jujin.harness.analysis.DiagnosisInFlight
-                        .key("CN", code, styleId, "light"));
+        for (var acct : accounts.accounts()) {
+            String styleId = acct.investStyle();
+            for (String code : accounts.watchlist(acct.id())) {
+                // 与交互诊断同一 single-flight：撞车即跳过（用户请求优先，下轮再补）
+                if (!com.jujin.harness.analysis.DiagnosisInFlight
+                        .begin(com.jujin.harness.analysis.DiagnosisInFlight
+                            .key("CN", code, styleId, "light"))) { failed++; continue; }
+                try {
+                    store.save(g.diagnoseLight(code, Market.CN, null, styleId), Market.CN, styleId);
+                    ok++;
+                } catch (Exception e) {
+                    failed++;
+                    LOG.warn("auto_diag[{}] failed for {}: {}", acct.id(), code,
+                        DataUtils.errorMessage(e));
+                } finally {
+                    com.jujin.harness.analysis.DiagnosisInFlight
+                        .end(com.jujin.harness.analysis.DiagnosisInFlight
+                            .key("CN", code, styleId, "light"));
+                }
             }
         }
         LOG.info("Auto diagnosis: {} ok, {} failed/skipped", ok, failed);
@@ -302,9 +306,9 @@ public final class SchedulerModule implements ModuleEx {
             LOG.warn("calendar resync skipped: {}", DataUtils.errorMessage(e));
         }
         var refresh = c.get(FundamentalsRefreshService.class);
-        var wl = c.get(WatchlistStore.class);
+        var accounts = c.get(AccountStore.class);
         refresh.resetBatch();
-        var stocks = wl.load(Market.CN);
+        var stocks = accounts.universe();
         for (String code : stocks) refresh.ensureFresh(code);
         LOG.info("Pre-market refresh: {} stocks", stocks.size());
     }

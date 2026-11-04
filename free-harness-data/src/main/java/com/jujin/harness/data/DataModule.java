@@ -57,7 +57,7 @@ import com.jujin.harness.data.service.SectorDerivedService;
 import com.jujin.harness.data.service.SectorRSService;
 import com.jujin.harness.data.service.StockInfoEnricher;
 import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.data.spi.SourceAdapter;
 import com.jujin.harness.data.store.LocalDataStore;
 import com.jujin.freeway.flow.FlowDriverDefault;
@@ -105,7 +105,8 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.data.db.PeriodsRebuildService.class).to(com.jujin.harness.data.db.PeriodsRebuildService.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
-        b.bind(WatchlistStore.class).to(WatchlistStore.class);
+        b.bind(AccountStore.class).to(AccountStore.class);
+        b.bind(com.jujin.harness.data.web.WebToolsService.class).to(com.jujin.harness.data.web.WebToolsService.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);

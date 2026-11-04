@@ -3,7 +3,7 @@ package com.jujin.harness.profile;
 import com.jujin.harness.data.Board;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.StockInfo;
 import com.jujin.harness.profile.InvestorProfile.*;
@@ -28,12 +28,12 @@ public final class StyleBasedStockPicker {
 
     private static final Logger LOG = LoggerFactory.getLogger(StyleBasedStockPicker.class);
 
-    private final WatchlistStore watchlistStore;
+    private final AccountStore accountStore;
     private final StockInfoIndex stockInfoIndex;
 
     @Inject
-    public StyleBasedStockPicker(WatchlistStore watchlistStore, StockInfoIndex stockInfoIndex) {
-        this.watchlistStore = watchlistStore;
+    public StyleBasedStockPicker(AccountStore accountStore, StockInfoIndex stockInfoIndex) {
+        this.accountStore = accountStore;
         this.stockInfoIndex = stockInfoIndex;
     }
 
@@ -51,7 +51,7 @@ public final class StyleBasedStockPicker {
             return List.of();
         }
 
-        Set<String> watchlist = watchlistStore.load(market);
+        Set<String> watchlist = accountStore.universe();
         if (watchlist.isEmpty()) {
             LOG.warn("Empty watchlist for market {}, returning empty recommendations", market);
             return List.of();

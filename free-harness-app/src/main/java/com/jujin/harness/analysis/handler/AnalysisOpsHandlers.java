@@ -9,7 +9,7 @@ import com.jujin.harness.data.DataFeed;
 import com.jujin.harness.data.DataUtils;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.model.DataTopic;
-import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
@@ -32,14 +32,15 @@ public final class AnalysisOpsHandlers {
     private AnalysisOpsHandlers() {}
 
     public static final class Sentiment implements RouteHandler {
-        private final WatchlistStore wl;
+        private final AccountStore accounts;
         private final DiagnosisStoreV2 store;
-        public Sentiment(@Inject WatchlistStore wl, @Inject DiagnosisStoreV2 store) {
-            this.wl = wl; this.store = store;
+        public Sentiment(@Inject AccountStore accounts, @Inject DiagnosisStoreV2 store) {
+            this.accounts = accounts; this.store = store;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));
-            var stocks = wl.load(m);
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            var stocks = accounts.watchlist(account);
             int bullish = 0, bearish = 0, total = 0;
             for (String code : stocks) {
                 var h = store.query(code, 1);
@@ -78,18 +79,19 @@ public final class AnalysisOpsHandlers {
     }
 
     public static final class WatchlistOverview implements RouteHandler {
-        private final WatchlistStore wl;
+        private final AccountStore accounts;
         private final TencentQuoteClient tc;
         private final DiagnosisStoreV2 store;
         private final FundamentalsClient fundamentals;
-        public WatchlistOverview(@Inject WatchlistStore wl, @Inject TencentQuoteClient tc,
+        public WatchlistOverview(@Inject AccountStore accounts, @Inject TencentQuoteClient tc,
                                  @Inject DiagnosisStoreV2 store,
                                  @Inject FundamentalsClient fundamentals) {
-            this.wl = wl; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
+            this.accounts = accounts; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));
-            var stocks = wl.load(m);
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            var stocks = accounts.watchlist(account);
             var overview = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {
                 try {
@@ -124,8 +126,10 @@ public final class AnalysisOpsHandlers {
         private final PortfolioService pf;
         public PortfolioStateRoute(@Inject PortfolioService pf) { this.pf = pf; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var s = pf.state();
-            ctx.sendJson(200, Map.of("cash", s.cash().toString(),
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            var s = pf.state(account, 50);
+            ctx.sendJson(200, Map.of("account", account,
+                "cash", s.cash().toString(),
                 "holdings", s.holdings().stream().map(h -> Map.of(
                     "code", h.code(), "name", h.name(), "shares", h.shares(),
                     "costBasis", h.costBasis().toString())).toList(),
@@ -138,23 +142,30 @@ public final class AnalysisOpsHandlers {
     public static final class PortfolioExecute implements RouteHandler {
         private final AnalyseGraph graph;
         private final PortfolioService pf;
+        private final AccountStore accounts;
         private final TencentQuoteClient tc;
         private final LlmReadiness llm;
         public PortfolioExecute(@Inject AnalyseGraph graph, @Inject PortfolioService pf,
+                                 @Inject AccountStore accounts,
                                  @Inject TencentQuoteClient tc, @Inject LlmReadiness llm) {
             this.llm = llm;
-            this.graph = graph; this.pf = pf; this.tc = tc;
+            this.graph = graph; this.pf = pf; this.accounts = accounts; this.tc = tc;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = queryParam(ctx, "code");
             if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             Market market = Market.detect(code);
-            var result = graph.diagnose(code, market);
+            // 诊断风格取账户配置（多账户的核心语义）
+            var acct = accounts.account(account);
+            var result = graph.diagnose(code, market, null,
+                acct != null ? acct.investStyle() : null);
             var price = tc.fetchOne(StockIdentity.of(code, market));
-            var trade = pf.execute(result, price != null ? price.curPrice() : null, market);
-            ctx.sendJson(200, Map.of("trade", trade != null ? trade.decision().name() : "HOLD",
-                "cash", pf.state().cash().toString()));
+            var trade = pf.execute(account, result, price != null ? price.curPrice() : null, market);
+            ctx.sendJson(200, Map.of("account", account,
+                "trade", trade != null ? trade.decision().name() : "HOLD",
+                "cash", pf.state(account, 1).cash().toString()));
         }
     }
 }

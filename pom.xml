@@ -74,6 +74,5 @@
         <module>free-harness-analyst</module>
         <module>free-harness-backtest</module>
         <module>free-harness-app</module>
-        <module>free-harness-cli</module>
     </modules>
 </project>

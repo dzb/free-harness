@@ -40,6 +40,10 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 |---|---|---|
 | `DIAGNOSIS_DEBATE_COMPRESS` | 辩论压缩开关(也可写 config.json 嵌套 `diagnosis.debateCompress`) | `false` |
 | `DIAGNOSIS_DEBATE_ROUNDS` | 多空辩论轮数 (0-4；0=辩论与中立裁判整段关闭，图中已定义全部轮次并按此路由；observer/风险轮不受影响) | `0` |
+| `WEB_TOOLS_ENABLED` | web_search/web_fetch 工具总开关（供 ResearchManager 核验信息） | `true` |
+| `WEB_SEARCH_BACKENDS` | 搜索后端链（逗号序）：`deepseek`,`ddg`，凭据缺失自动跳过 | `deepseek,ddg` |
+| `SEARCH_API_BASE` | DeepSeek search/fetch 端点（与 LLM_BASE_URL 解耦——网关可能不代理） | `https://api.deepseek.com` |
+| `SEARCH_API_KEY` | search/fetch 专用 key（缺省回退 `LLM_API_KEY`；注意第三方网关 key 通常无效） | `LLM_API_KEY` |
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
 | `AGENT_INVEST_STYLE` | 默认投资风格:`value` / `garp` / `momentum` / `quant` | `value` |
 

@@ -1,12 +1,11 @@
 # Freeway Harness
 
-**AI-powered A-share stock analysis platform with LLM diagnosis, quantitative strategies, and portfolio backtesting.** Stack: Java 25+ (Freeway IoC), Vue 3 + Vite 8 + TS frontend.
+**AI-powered A-share stock analysis platform with LLM diagnosis, quantitative strategies, and portfolio backtesting.** Stack: Java 25+ (Freeway IoC), Vue 3 + Vite 8 + TS frontend. Web-only（picocli CLI 已移除，脚本化走 HTTP API）。
 
 ## Project
 
 - **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.3` (Maven multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule` + `SchedulerModule` + `FlowModule` + `HttpModule`
-- **CLI entry:** `free-harness-cli/.../Fa.java` (picocli, 32 subcommands, talks to backend via HTTP)
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
 - **Config:** `~/.free-harness/config.json` (loaded by `AgentConfigLoader`)
 
@@ -34,7 +33,6 @@ mvn -pl free-harness-data compile       # build the data module alone
 | `free-harness-analyst` | LLM diagnosis engine: 7 role analysts, debates, DAG (35 nodes — light runs 23; full runs 26 at default debate rounds 0, 31 at 2) |
 | `free-harness-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestPlan`) |
 | `free-harness-app` | HTTP handlers + AgentApp.main() — umbrella module |
-| `free-harness-cli` | Picocli CLI, 32 subcommands, pure JDK HttpClient |
 
 **Dependency chain:** `data ← strategy` · `data ← analyst`（技术指标工具在 `data.indicator`，analyst 不依赖 strategy） · `data+backtest ← strategy`（内置插件驻留 strategy 模块，backtest 不依赖 strategy） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/analysis）。策略插件经 `b.contribute(StrategyPlugin.class)` 注册，`BuiltinStrategyModule`（strategy 内）由 `AnalysisModule` install。
 
@@ -49,6 +47,8 @@ mvn -pl free-harness-data compile       # build the data module alone
 - **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`, `b.contribute(Route.class).add(Route.get(...))`, `b.contribute(RuntimeHook.class).add(...)`. `@Inject` constructors, `.to(Xxx.class)` only (no lambdas).
 - **Logging:** SLF4F → JUL (java.util.logging). Config file at `free-harness-app/src/main/resources/logging.properties`. Root INFO; `com.jujin.freeway`=WARNING; `com.jujin.harness`=INFO. DEBUG ↔ FINE.
 - **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-harness-app` (`app/`, `profile/`), `free-harness-analyst`, `free-harness-backtest`, `free-harness-strategy`, `free-harness-data`.
+- **Multi-account:** `AccountStore`（data 模块，SQLite `freeway.db` 五表：accounts / account_watchlist / universe / portfolio_holdings / portfolio_trades）。账户绑定 investStyle（诊断风格随账户）；**universe（采集域，bootstrap 全市场同步）与 account_watchlist（用户自选）语义分离** — 采集/评分/新鲜度吃 universe，诊断面吃账户自选。`PortfolioService` 按账户记账，成交=trade+holdings+cash 单事务。API `?account=` 缺省 default 账户；账户 CRUD 走 `/api/accounts`。Scheduler `auto_diag` 逐账户×各自风格×各自自选。
+- **Release:** `scripts/build-release.sh vX.Y.Z` → 前端构建+jar+assembly 发行包（tar.gz/zip）+ 版本锚定 setup.sh；`curl|bash` 安装器含 java 检查/配置骨架/`--with-systemd` 可选注册。数据与程序分离（升级只覆盖 bin/）。
 - **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags). `TickerNormalizer` canonizes A-share (6-digit) codes; 港股/美股已移除。
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.
 - **LLM clients:** `FastLlmClient` (analysts + debate/risk + trader, default 16K output tokens), `DeepLlmClient` (plan/catalyst/observer/neutral, 16K), `ThinkingLlmClient` (PM final, 32K + reasoning). Shared process-wide concurrency gate + 429/5xx backoff via `LLM_MAX_CONCURRENCY` (default 4). Configurable via `LLM_API_KEY` (fallback `DEEPSEEK_API_KEY`), `LLM_BASE_URL`, `LLM_FAST_MODEL`, `LLM_DEEP_MODEL`. Unparseable/truncated LLM output fails loudly; collect/plan/trader/pm failure aborts the run (never persisted/cached).

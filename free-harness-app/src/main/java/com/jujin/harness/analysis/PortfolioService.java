@@ -3,25 +3,22 @@ package com.jujin.harness.analysis;
 import com.jujin.harness.analyst.DiagnosisResult.Decision;
 import com.jujin.harness.analyst.DiagnosisResult;
 import com.jujin.harness.data.Market;
-import com.jujin.freeway.commons.json.JsonArray;
-import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.freeway.ioc.annotation.Inject;
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 
 /**
- * Virtual portfolio with A-share transaction cost model.
+ * Virtual portfolio with A-share transaction cost model — one portfolio per account.
+ *
+ * <p>Storage lives in {@link AccountStore} (SQLite): cash on the account row,
+ * FIFO lots in portfolio_holdings, trades in portfolio_trades; each execute is one
+ * transaction. The fee model and FIFO logic are unchanged from the JSON-file era.
  *
  * <p>Fees (A-shares):<ul>
  * <li>印花税 0.05% (sell only)
@@ -32,17 +29,14 @@ import org.slf4j.LoggerFactory;
 public final class PortfolioService {
 
     private static final Logger LOG = LoggerFactory.getLogger(PortfolioService.class);
-    private static final BigDecimal INITIAL_CASH = new BigDecimal("1000000");
+    private static final BigDecimal DEFAULT_INITIAL_CASH = new BigDecimal("1000000");
 
     private static final BigDecimal STAMP_DUTY = new BigDecimal("0.0005");   // 0.05% sell only
     private static final BigDecimal COMMISSION = new BigDecimal("0.00025");  // 0.025%
     private static final BigDecimal MIN_COMMISSION = new BigDecimal("5");    // min 5元
     private static final BigDecimal TRANSFER_FEE = new BigDecimal("0.00001"); // 0.001%
 
-    private final Path file;
-    private final List<Trade> trades = new ArrayList<>();
-    private final Map<String, List<Holding>> holdings = new LinkedHashMap<>();
-    private BigDecimal cash = INITIAL_CASH;
+    private final AccountStore accounts;
 
     public record Trade(String date, String code, String name, Decision decision,
                         int position, BigDecimal price, int shares,
@@ -53,19 +47,19 @@ public final class PortfolioService {
     public record PortfolioState(BigDecimal cash, List<Trade> trades, List<Holding> holdings,
                                   BigDecimal totalValue, BigDecimal pnl, double pnlPct) {}
 
-    public PortfolioService(@Inject("appDir") Path baseDir) {
-        this.file = baseDir.resolve("portfolio.json");
-        load();
+    public PortfolioService(@Inject AccountStore accounts) {
+        this.accounts = accounts;
     }
 
-    /** Execute a diagnosis result as a trade. */
-    public Trade execute(DiagnosisResult result, BigDecimal currentPrice, Market market) {
+    /** Execute a diagnosis result as a trade on the given account. */
+    public Trade execute(String accountId, DiagnosisResult result, BigDecimal currentPrice, Market market) {
         if (result == null || currentPrice == null) return null;
 
         int positionPct = result.position() != null ? result.position().intValue() : 0;
         Decision dec = result.decision();
         if (dec == Decision.HOLD || positionPct == 0) return null;
 
+        BigDecimal cash = accounts.cashOf(accountId);
         BigDecimal alloc = cash.multiply(BigDecimal.valueOf(positionPct))
             .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         int shares = alloc.divide(currentPrice, 0, RoundingMode.HALF_UP).intValue();
@@ -74,62 +68,91 @@ public final class PortfolioService {
         BigDecimal fee = computeFee(currentPrice, shares, dec);
         Trade trade;
 
+        // Working copy of the affected code's lots (FIFO by id — AccountStore returns id-ordered)
+        List<AccountStore.Lot> codeLots = new ArrayList<>(
+            accounts.holdings(accountId).stream()
+                .filter(l -> l.code().equals(result.ticker())).toList());
+        List<AccountStore.Lot> others = accounts.holdings(accountId).stream()
+            .filter(l -> !l.code().equals(result.ticker())).toList();
+        BigDecimal newCash;
+
         if (dec == Decision.BUY || dec == Decision.OVERWEIGHT) {
             BigDecimal cost = currentPrice.multiply(BigDecimal.valueOf(shares)).add(fee);
-            cash = cash.subtract(cost);
-            holdings.computeIfAbsent(result.ticker(), k -> new ArrayList<>())
-                .add(new Holding(result.ticker(), result.tickerName(), shares, currentPrice));
+            newCash = cash.subtract(cost);
+            codeLots.add(new AccountStore.Lot(0, result.ticker(), result.tickerName(),
+                shares, currentPrice));
             trade = new Trade(result.date(), result.ticker(), result.tickerName(),
                 dec, positionPct, currentPrice, shares, fee, result.reasoning());
         } else {
-            var h = holdings.get(result.ticker());
-            if (h == null || h.isEmpty()) return null;
-            int sellable = h.stream().mapToInt(Holding::shares).sum();
+            if (codeLots.isEmpty()) return null;
+            int sellable = codeLots.stream().mapToInt(AccountStore.Lot::shares).sum();
             int toSell = Math.min(shares, sellable);
             if (toSell == 0) return null;
             BigDecimal proceeds = currentPrice.multiply(BigDecimal.valueOf(toSell)).subtract(fee);
-            cash = cash.add(proceeds);
+            newCash = cash.add(proceeds);
             // Reduce holdings (FIFO)
             int remaining = toSell;
-            var it = h.iterator();
+            var it = codeLots.iterator();
             while (it.hasNext() && remaining > 0) {
                 var lot = it.next();
                 if (lot.shares() <= remaining) {
                     remaining -= lot.shares();
                     it.remove();
                 } else {
-                    h.set(0, new Holding(lot.code(), lot.name(), lot.shares() - remaining, lot.costBasis()));
+                    codeLots.set(0, new AccountStore.Lot(lot.id(), lot.code(), lot.name(),
+                        lot.shares() - remaining, lot.costBasis()));
                     remaining = 0;
                 }
             }
-            if (h.isEmpty()) holdings.remove(result.ticker());
             trade = new Trade(result.date(), result.ticker(), result.tickerName(),
                 dec, positionPct, currentPrice, toSell, fee, result.reasoning());
         }
 
-        trades.add(trade);
-        save();
-        LOG.info("Portfolio {}: {} {} {}股 @{} 费用={} 余额={}",
-            dec, result.ticker(), trade.shares(), currentPrice, fee, cash.setScale(0, RoundingMode.HALF_UP));
+        var allLotsAfter = new ArrayList<>(codeLots);
+        allLotsAfter.addAll(others);
+        accounts.recordTradeTx(accountId,
+            new AccountStore.TradeRow(trade.date(), trade.code(), trade.name(),
+                trade.decision().name(), trade.position(), trade.price(),
+                trade.shares(), trade.fee(), trade.reason()),
+            allLotsAfter, newCash);
+
+        LOG.info("Portfolio[{}]: {} {} {}股 @{} 费用={} 余额={}",
+            accountId, dec, result.ticker(), trade.shares(), currentPrice, fee,
+            newCash.setScale(0, RoundingMode.HALF_UP));
         return trade;
     }
 
-    public PortfolioState state() {
+    /** Portfolio state for the account (latest {@code tradeLimit} trades). */
+    public PortfolioState state(String accountId, int tradeLimit) {
+        BigDecimal initial = accounts.account(accountId).initialCash();
+        BigDecimal cash = accounts.cashOf(accountId);
         BigDecimal holdingsValue = BigDecimal.ZERO;
-        for (var entry : holdings.entrySet()) {
-            int totalShares = entry.getValue().stream().mapToInt(Holding::shares).sum();
-            // Use latest cost basis for approximate valuation
+        var byCode = new java.util.LinkedHashMap<String, List<AccountStore.Lot>>();
+        for (AccountStore.Lot lot : accounts.holdings(accountId))
+            byCode.computeIfAbsent(lot.code(), k -> new ArrayList<>()).add(lot);
+
+        var flat = new ArrayList<Holding>();
+        for (var entry : byCode.entrySet()) {
+            int totalShares = entry.getValue().stream().mapToInt(AccountStore.Lot::shares).sum();
+            // Use average cost basis for approximate valuation
             BigDecimal avgCost = entry.getValue().stream()
-                    .map(Holding::costBasis).reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .map(AccountStore.Lot::costBasis).reduce(BigDecimal.ZERO, BigDecimal::add)
                     .divide(BigDecimal.valueOf(entry.getValue().size()), 2, RoundingMode.HALF_UP);
             holdingsValue = holdingsValue.add(avgCost.multiply(BigDecimal.valueOf(totalShares)));
+            AccountStore.Lot first = entry.getValue().get(0);
+            flat.add(new Holding(entry.getKey(), first.name(), totalShares, avgCost));
         }
         BigDecimal totalValue = cash.add(holdingsValue);
-        BigDecimal pnl = totalValue.subtract(INITIAL_CASH);
-        double pnlPct = INITIAL_CASH.signum() != 0
-            ? pnl.divide(INITIAL_CASH, 4, RoundingMode.HALF_UP).doubleValue() * 100 : 0;
-        return new PortfolioState(cash, List.copyOf(trades), flattenHoldings(),
-            totalValue, pnl, pnlPct);
+        BigDecimal pnl = totalValue.subtract(initial);
+        double pnlPct = initial.signum() != 0
+            ? pnl.divide(initial, 4, RoundingMode.HALF_UP).doubleValue() * 100 : 0;
+
+        List<Trade> trades = accounts.trades(accountId, tradeLimit).stream()
+            .map(t -> new Trade(t.date(), t.code(), t.name(),
+                Decision.valueOf(t.decision()), t.position(), t.price(),
+                t.shares(), t.fee(), t.reason()))
+            .toList();
+        return new PortfolioState(cash, trades, flat, totalValue, pnl, pnlPct);
     }
 
     // ── Fees ─────────────────────────────────────────────
@@ -143,56 +166,5 @@ public final class PortfolioService {
             ? amount.multiply(STAMP_DUTY).setScale(2, RoundingMode.HALF_UP)
             : BigDecimal.ZERO;
         return commission.add(transfer).add(stamp);
-    }
-
-    private List<Holding> flattenHoldings() {
-        var result = new ArrayList<Holding>();
-        for (var entry : holdings.entrySet())
-            for (var h : entry.getValue())
-                result.add(h);
-        return result;
-    }
-
-    // ── Persistence ──────────────────────────────────────
-
-    private void load() {
-        if (!Files.exists(file)) return;
-        try {
-            String json = Files.readString(file);
-            JsonObject obj = JsonUtils.parseObject(json);
-            cash = new BigDecimal(obj.getString("cash"));
-            JsonArray arr = obj.getArray("trades");
-            if (arr != null) for (int i = 0; i < arr.size(); i++) {
-                JsonObject t = arr.getObject(i);
-                trades.add(new Trade(t.getString("date"), t.getString("code"), t.getString("name"),
-                    Decision.valueOf(t.getString("decision")),
-                    t.getInt("position"), new BigDecimal(t.getString("price")),
-                    t.getInt("shares"), new BigDecimal(t.getString("fee")), t.getString("reason")));
-            }
-            JsonArray hArr = obj.getArray("holdings");
-            if (hArr != null) for (int i = 0; i < hArr.size(); i++) {
-                JsonObject h = hArr.getObject(i);
-                String code = h.getString("code");
-                holdings.computeIfAbsent(code, k -> new ArrayList<>())
-                    .add(new Holding(code, h.getString("name"),
-                        h.getInt("shares"), new BigDecimal(h.getString("costBasis"))));
-            }
-        } catch (Exception e) { LOG.warn("Failed to load portfolio", e); }
-    }
-
-    private void save() {
-        try {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("cash", cash.toString());
-            m.put("trades", trades.stream().map(t -> Map.of(
-                "date", t.date(), "code", t.code(), "name", t.name(),
-                "decision", t.decision().name(), "position", t.position(),
-                "price", t.price().toString(), "shares", t.shares(),
-                "fee", t.fee().toString(), "reason", t.reason())).toList());
-            m.put("holdings", flattenHoldings().stream().map(h -> Map.of(
-                "code", h.code(), "name", h.name(), "shares", h.shares(),
-                "costBasis", h.costBasis().toString())).toList());
-            Files.writeString(file, JsonUtils.stringify(m));
-        } catch (IOException e) { LOG.warn("Failed to save portfolio", e); }
     }
 }
