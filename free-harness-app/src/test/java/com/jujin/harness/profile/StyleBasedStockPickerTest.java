@@ -1,7 +1,9 @@
 package com.jujin.harness.profile;
 
 import com.jujin.harness.data.Market;
-import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.PoolConfig;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.profile.InvestorProfile.*;
 import com.jujin.harness.profile.StyleBasedStockPicker.StockRecommendation;
 import com.jujin.freeway.ioc.Freeway;
@@ -22,17 +24,20 @@ import static org.junit.jupiter.api.Assertions.*;
 class StyleBasedStockPickerTest {
 
     private StyleBasedStockPicker picker;
-    private WatchlistStore watchlistStore;
+    private AccountStore accountStore;
+    private Database db;
     private Path tempDir;
 
     @BeforeEach
-    void setUp(@TempDir Path tempDir) {
+    void setUp(@TempDir Path tempDir) throws Exception {
         this.tempDir = tempDir;
 
-        // 创建真实的WatchlistStore
-        watchlistStore = new WatchlistStore(tempDir);
+        // 真实 SQLite（内存级独立文件）+ AccountStore
+        db = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + tempDir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
+        accountStore = new AccountStore(db, tempDir);
 
-        // 添加测试股票到自选池
+        // 添加测试股票到评分候选池（universe）
         Set<String> testStocks = Set.of(
             "600519",  // 贵州茅台
             "300750",  // 宁德时代
@@ -43,9 +48,9 @@ class StyleBasedStockPickerTest {
             "600036",  // 银行股
             "600887"   // 消费股
         );
-        watchlistStore.save(Market.CN, testStocks);
+        accountStore.universeAdd(testStocks);
 
-        picker = new StyleBasedStockPicker(watchlistStore, null);
+        picker = new StyleBasedStockPicker(accountStore, null);
     }
 
     @Test
@@ -123,7 +128,7 @@ class StyleBasedStockPickerTest {
 
         // 请求Top 10（超过股票池大小）
         List<StockRecommendation> top10 = picker.recommend(profile, Market.CN, 10);
-        assertTrue(top10.size() <= watchlistStore.load(Market.CN).size());
+        assertTrue(top10.size() <= accountStore.universe().size());
     }
 
     @Test
@@ -236,13 +241,11 @@ class StyleBasedStockPickerTest {
     }
 
     @Test
-    void testEmptyWatchlist() {
-        // 创建空自选股池
-        Path emptyDir = Path.of(System.getProperty("java.io.tmpdir"), "empty-test-" + System.currentTimeMillis());
-        WatchlistStore emptyStore = new WatchlistStore(emptyDir);
-
-        // 确保是空的
-        emptyStore.save(Market.CN, Set.of());
+    void testEmptyWatchlist(@TempDir Path emptyDir) throws Exception {
+        // 空候选池（universe 无数据）
+        Database emptyDb = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + emptyDir.resolve("empty.db") + "?busy_timeout=10000", "sa", ""));
+        AccountStore emptyStore = new AccountStore(emptyDb, emptyDir);
 
         StyleBasedStockPicker emptyPicker = new StyleBasedStockPicker(emptyStore, null);
 

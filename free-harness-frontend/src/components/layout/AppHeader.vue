@@ -11,6 +11,10 @@
         </span>
       </div>
       <NSpace align="center" :size="8">
+        <NSelect v-model:value="accountStore.activeId"
+          :options="accountStore.accounts.map((a: any) => ({ label: a.name + ' (' + a.investStyle + ')', value: a.id }))"
+          size="tiny" style="width:150px" :loading="accountStore.loading"
+          @update:value="() => marketStore.fetchQuotes()" />
         <NInput v-model:value="diagCode" :placeholder="diagPlaceholder" style="width:120px" size="small"
           :disabled="diagStore.diagLoading" @keyup.enter="goDiagnosis" />
         <NSelect v-model:value="diagMode" :options="diagModeOptions" size="tiny" style="width:60px" />
@@ -55,11 +59,13 @@ import { useMarketStore } from '../../stores/market'
 import { useDiagnosisStore } from '../../stores/diagnosis'
 import { useNotificationStore } from '../../stores/notification'
 import { useUiStore } from '../../stores/ui'
+import { useAccountStore } from '../../stores/account'
 
 const marketStore = useMarketStore()
 const diagStore = useDiagnosisStore()
 const notifStore = useNotificationStore()
 const uiStore = useUiStore()
+const accountStore = useAccountStore()
 
 const diagCode = ref(marketStore.selectedCode || '600519')
 watch(() => marketStore.selectedCode, (v) => { if (v) diagCode.value = v })
@@ -119,5 +125,5 @@ async function collect() {
   alert('采集: ' + data.collected + ' 条')
 }
 
-onMounted(() => { fetchHealth() })
+onMounted(() => { accountStore.load(); fetchHealth() })
 </script>

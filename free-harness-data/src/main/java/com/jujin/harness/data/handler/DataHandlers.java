@@ -22,7 +22,7 @@ import com.jujin.harness.data.service.QuoteService;
 import com.jujin.harness.data.service.SectorAccelerationService;
 import com.jujin.harness.data.service.SectorDerivedService;
 import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.TickerNormalizer;
 import com.jujin.freeway.http.HttpContext;
@@ -98,14 +98,14 @@ public final class DataHandlers {
 
     public static final class Screen implements RouteHandler {
         private final QuoteService svc;
-        private final WatchlistStore wl;
+        private final AccountStore accounts;
         private final StockScreener screener;
-        public Screen(@Inject QuoteService svc, @Inject WatchlistStore wl,
+        public Screen(@Inject QuoteService svc, @Inject AccountStore accounts,
                       @Inject("maGoldenCross") StockScreener screener) {
-            this.svc = svc; this.wl = wl; this.screener = screener;
+            this.svc = svc; this.accounts = accounts; this.screener = screener;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
-            var quotes = svc.snapshotBatch(new ArrayList<>(wl.load(Market.CN)));
+            var quotes = svc.snapshotBatch(new ArrayList<>(accounts.universe()));
             ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
         }
     }
@@ -220,17 +220,17 @@ public final class DataHandlers {
 
     public static final class DataFreshness implements RouteHandler {
         private final KlineStore repo;
-        private final WatchlistStore watchlist;
+        private final AccountStore accounts;
         private final StockInfoIndex index;
-        public DataFreshness(@Inject KlineStore repo, @Inject WatchlistStore watchlist,
+        public DataFreshness(@Inject KlineStore repo, @Inject AccountStore accounts,
                              @Inject StockInfoIndex index) {
-            this.repo = repo; this.watchlist = watchlist; this.index = index;
+            this.repo = repo; this.accounts = accounts; this.index = index;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = queryParam(ctx, "code");
             var codes = code != null && !code.isBlank()
                 ? List.of(TickerNormalizer.normalize(code))
-                : new ArrayList<>(watchlist.load(Market.CN));
+                : new ArrayList<>(accounts.universe());
             var list = new ArrayList<Map<String, Object>>();
             for (String c : codes) {
                 var lastDate = repo.latestDate(StockIdentity.of(c, Market.CN));
@@ -280,17 +280,19 @@ public final class DataHandlers {
     // ── Watchlist ───────────────────────────────────────────
 
     public static final class WatchlistGet implements RouteHandler {
-        private final WatchlistStore wl;
-        public WatchlistGet(@Inject WatchlistStore wl) { this.wl = wl; }
+        private final AccountStore accounts;
+        public WatchlistGet(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));
-            ctx.sendJson(200, Map.of("market", m.name(), "stocks", wl.load(m)));
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            ctx.sendJson(200, Map.of("market", m.name(), "account", account,
+                "stocks", accounts.watchlist(account)));
         }
     }
 
     public static final class WatchlistSave implements RouteHandler {
-        private final WatchlistStore wl;
-        public WatchlistSave(@Inject WatchlistStore wl) { this.wl = wl; }
+        private final AccountStore accounts;
+        public WatchlistSave(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));   // 只支持 CN
             String raw = queryParam(ctx, "stocks");
@@ -309,8 +311,9 @@ public final class DataHandlers {
             if (!rejected.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "非法代码", "rejected", rejected)); return;
             }
-            wl.save(m, codes);   // 空集合 = 显式清空自选
-            ctx.sendJson(200, Map.of("saved", codes.size()));
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            accounts.watchlistReplace(account, codes);   // 空集合 = 显式清空该账户自选
+            ctx.sendJson(200, Map.of("saved", codes.size(), "account", account));
         }
     }
 

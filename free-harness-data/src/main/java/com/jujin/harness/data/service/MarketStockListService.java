@@ -2,6 +2,7 @@ package com.jujin.harness.data.service;
 
 import com.jujin.harness.data.Market;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.data.db.AccountStore;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,14 +21,14 @@ public final class MarketStockListService {
 
     private static final Logger LOG = LoggerFactory.getLogger(MarketStockListService.class);
 
-    private final WatchlistStore watchlistStore;
+    private final AccountStore accountStore;
     private final Path appDir;
 
     public MarketStockListService(
-        @Inject WatchlistStore watchlistStore,
+        @Inject AccountStore accountStore,
         @Inject("appDir") Path appDir
     ) {
-        this.watchlistStore = watchlistStore;
+        this.accountStore = accountStore;
         this.appDir = appDir;
     }
 
@@ -69,16 +70,16 @@ public final class MarketStockListService {
             return;
         }
 
-        // 获取当前自选股
-        Set<String> current = watchlistStore.load(market);
+        // 当前采集全域
+        Set<String> current = accountStore.universe();
 
         // 计算新增
         Set<String> newStocks = new HashSet<>(allStocks);
         newStocks.removeAll(current);
 
-        // 合并并保存
+        // 合并进采集全域
         current.addAll(allStocks);
-        watchlistStore.save(market, current);
+        accountStore.universeAdd(current);
 
         LOG.info("Synced {} stocks to watchlist for {} (new: {}, total: {})",
             allStocks.size(), market, newStocks.size(), current.size());
@@ -92,7 +93,7 @@ public final class MarketStockListService {
 
         if (allStocks.isEmpty()) return;
 
-        Set<String> current = watchlistStore.load(market);
+        Set<String> current = accountStore.universe();
         Set<String> newStocks = new HashSet<>(allStocks);
         newStocks.removeAll(current);
 
@@ -103,7 +104,7 @@ public final class MarketStockListService {
 
         // 只添加新股票
         current.addAll(newStocks);
-        watchlistStore.save(market, current);
+        accountStore.universeAdd(current);
 
         LOG.info("Added {} new stocks to watchlist for {}", newStocks.size(), market);
     }
@@ -112,7 +113,7 @@ public final class MarketStockListService {
      * 获取统计信息
      */
     public StockListStats getStats(Market market) {
-        Set<String> watchlist = watchlistStore.load(market);
+        Set<String> watchlist = accountStore.universe();
         List<String> allMarket = loadFromFile(market);
 
         return new StockListStats(

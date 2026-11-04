@@ -11,7 +11,6 @@ import com.jujin.harness.data.TimeUtils;
 import com.jujin.harness.data.MetricEvent;
 import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.service.WatchlistStore;
 import com.jujin.harness.data.StockIdentity;
 import com.jujin.harness.data.TradingCalendar;
 import com.jujin.freeway.ioc.event.EventBus;
@@ -48,32 +47,32 @@ public final class DataCollector {
     private final KlineStore repo;
     private final TencentKLineClient tencentKLineClient;
     private final BaiduKLineClient baiduKLineClient;
-    private final WatchlistStore watchlistStore;
+    private final AccountStore accountStore;
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
     private final AdjustmentFactorSyncService factorSyncService;
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
-                         BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
+                         BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex) {
-        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, watchlistStore, stockInfoIndex, null, null);
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, null, null);
     }
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
-                         BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
+                         BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus) {
-        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, watchlistStore, stockInfoIndex, eventBus, null);
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, eventBus, null);
     }
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
-                         BaiduKLineClient baiduKLineClient, WatchlistStore watchlistStore,
+                         BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus,
                          AdjustmentFactorSyncService factorSyncService) {
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.tencentKLineClient = Objects.requireNonNull(tencentKLineClient, "tencentKLineClient");
         this.baiduKLineClient = Objects.requireNonNull(baiduKLineClient, "baiduKLineClient");
-        this.watchlistStore = Objects.requireNonNull(watchlistStore, "watchlistStore");
+        this.accountStore = Objects.requireNonNull(accountStore, "accountStore");
         this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
         this.factorSyncService = factorSyncService;
@@ -572,8 +571,8 @@ public final class DataCollector {
 
     public void watch(String code) {
         Set<String> current = new java.util.HashSet<>(watchlist());
-        if (current.add(code)) watchlistStore.save(Market.CN, current);
+        if (current.add(code)) accountStore.universeAdd(java.util.Set.of(code));
     }
 
-    public Set<String> watchlist() { return watchlistStore.load(Market.CN); }
+    public Set<String> watchlist() { return accountStore.universe(); }
 }

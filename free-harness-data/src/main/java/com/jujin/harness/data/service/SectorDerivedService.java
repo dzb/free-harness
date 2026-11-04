@@ -34,17 +34,15 @@ public final class SectorDerivedService {
     private static final Logger LOG = LoggerFactory.getLogger(SectorDerivedService.class);
 
     private final StockInfoEnricher enricher;
-    private final WatchlistStore watchlistStore;
     private final SectorCache sectorCache;
     private final com.jujin.harness.data.http.AgentHttpClient http;
     private final StockInfoIndex stockInfoIndex;
     private final KlineStore klineStore;
 
-    public SectorDerivedService(StockInfoEnricher enricher, WatchlistStore watchlistStore,
+    public SectorDerivedService(StockInfoEnricher enricher, 
                                 SectorCache sectorCache, com.jujin.harness.data.http.AgentHttpClient http,
                                 StockInfoIndex stockInfoIndex, KlineStore klineStore) {
         this.enricher = enricher;
-        this.watchlistStore = watchlistStore;
         this.sectorCache = sectorCache;
         this.http = http;
         this.stockInfoIndex = stockInfoIndex;

@@ -34,7 +34,9 @@ export const useMarketStore = defineStore('market', () => {
 
   async function loadWatchlist(market: Market): Promise<string[]> {
     try {
-      const r = await fetch(`/api/watchlist/${market}`)
+      const { useAccountStore } = await import('./account')
+      const account = useAccountStore()
+      const r = await fetch(`/api/watchlist/${market}?${account.qs()}`)
       const data = await r.json()
       const stocks = (data.stocks || []) as string[]
       watchlistCache.value[market] = stocks
@@ -100,7 +102,9 @@ export const useMarketStore = defineStore('market', () => {
   async function postWatchlist(market: Market, codes: string[]): Promise<boolean> {
     // 先远端后本地（审计 B1）：POST 失败不得污染内存缓存 — 否则 UI 与服务端永久分叉
     try {
-      const r = await fetch(`/api/watchlist/${market}?stocks=${codes.map(encodeURIComponent).join(',')}`, { method: 'POST' })
+      const { useAccountStore } = await import('./account')
+      const account = useAccountStore()
+      const r = await fetch(`/api/watchlist/${market}?stocks=${codes.map(encodeURIComponent).join(',')}&${account.qs()}`, { method: 'POST' })
       if (!r.ok) return false
       watchlistCache.value[market] = [...codes]
       fetchQuotes(market)

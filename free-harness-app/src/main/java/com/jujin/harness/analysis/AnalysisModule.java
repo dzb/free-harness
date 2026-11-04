@@ -96,6 +96,14 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/health/all", AnalysisSystemHandlers.FullHealth.class));
 
         // Sentiment / Pulse / Watchlist overview
+        routes.add(Route.get("/api/accounts", AnalysisAccountHandlers.ListAccounts.class));
+        routes.add(Route.post("/api/accounts", AnalysisAccountHandlers.CreateAccount.class));
+        routes.add(Route.get("/api/accounts/{id}", AnalysisAccountHandlers.GetAccount.class));
+        routes.add(Route.put("/api/accounts/{id}", AnalysisAccountHandlers.UpdateAccount.class));
+        routes.add(Route.delete("/api/accounts/{id}", AnalysisAccountHandlers.DeleteAccount.class));
+        routes.add(Route.get("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlist.class));
+        routes.add(Route.post("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlistAdd.class));
+        routes.add(Route.delete("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlistRemove.class));
         routes.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
         routes.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));
         routes.add(Route.get("/api/watchlist/overview/{market}", AnalysisOpsHandlers.WatchlistOverview.class));

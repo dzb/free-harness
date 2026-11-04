@@ -6,7 +6,7 @@ import com.jujin.harness.data.db.FundFlowCache;
 import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.service.MarketStockListService;
-import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,7 +34,7 @@ public final class MarketDataBootstrapService {
 
     private final MarketStockListService stockListService;
     private final DataCollector dataCollector;
-    private final WatchlistStore watchlistStore;
+    private final AccountStore accountStore;
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
     private final FundFlowCache fundFlowCache;
@@ -42,14 +42,14 @@ public final class MarketDataBootstrapService {
     public MarketDataBootstrapService(
         @Inject MarketStockListService stockListService,
         @Inject DataCollector dataCollector,
-        @Inject WatchlistStore watchlistStore,
+        @Inject AccountStore accountStore,
         @Inject KlineStore klineStore,
         @Inject FinDataStore finDataStore,
         @Inject FundFlowCache fundFlowCache
     ) {
         this.stockListService = stockListService;
         this.dataCollector = dataCollector;
-        this.watchlistStore = watchlistStore;
+        this.accountStore = accountStore;
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.fundFlowCache = fundFlowCache;
@@ -74,7 +74,7 @@ public final class MarketDataBootstrapService {
             LOG.info("[1/2] Bootstrapping stock list...");
             stockListService.syncToWatchlist(market);
 
-            Set<String> allStocks = watchlistStore.load(market);
+            Set<String> allStocks = accountStore.universe();
             LOG.info("Stock list: {} stocks", allStocks.size());
 
             // 2. K线数据（5-10分钟）
@@ -125,7 +125,7 @@ public final class MarketDataBootstrapService {
      * 获取补全状态
      */
     public BootstrapStatus getStatus(Market market) {
-        Set<String> stocks = watchlistStore.load(market);
+        Set<String> stocks = accountStore.universe();
 
         if (stocks.isEmpty()) return new BootstrapStatus(0, 0, 0, 0);
         LocalDate today = LocalDate.now();

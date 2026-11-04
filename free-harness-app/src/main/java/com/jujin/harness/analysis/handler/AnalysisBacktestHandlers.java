@@ -2,7 +2,7 @@ package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analyst.DiagnosisReplayService;
 import com.jujin.harness.data.Market;
-import com.jujin.harness.data.service.WatchlistStore;
+import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
@@ -57,11 +57,11 @@ public final class AnalysisBacktestHandlers {
 
     public static final class BatchBacktest implements RouteHandler {
         private final DiagnosisReplayService bt;
-        private final WatchlistStore wl;
+        private final AccountStore accounts;
         private final LlmReadiness llm;
-        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl, @Inject LlmReadiness llm) {
+        public BatchBacktest(@Inject DiagnosisReplayService bt, @Inject AccountStore accounts, @Inject LlmReadiness llm) {
             this.llm = llm;
-            this.bt = bt; this.wl = wl;
+            this.bt = bt; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
@@ -70,7 +70,8 @@ public final class AnalysisBacktestHandlers {
             String toStr = queryParam(ctx, "to");
             LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
             LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
-            var stocks = wl.load(m);
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            var stocks = accounts.watchlist(account);
 
             var rows = new ArrayList<Map<String, Object>>();
             int totalWins = 0, totalRuns = 0;
@@ -110,11 +111,11 @@ public final class AnalysisBacktestHandlers {
 
     public static final class BatchBacktestCsv implements RouteHandler {
         private final DiagnosisReplayService bt;
-        private final WatchlistStore wl;
+        private final AccountStore accounts;
         private final LlmReadiness llm;
-        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject WatchlistStore wl, @Inject LlmReadiness llm) {
+        public BatchBacktestCsv(@Inject DiagnosisReplayService bt, @Inject AccountStore accounts, @Inject LlmReadiness llm) {
             this.llm = llm;
-            this.bt = bt; this.wl = wl;
+            this.bt = bt; this.accounts = accounts;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
@@ -124,7 +125,8 @@ public final class AnalysisBacktestHandlers {
             LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
             LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
             var sb = new StringBuilder("code,decision,runs,wins,winRate,avgReturn\n");
-            for (String code : wl.load(m)) {
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            for (String code : accounts.watchlist(account)) {
                 try {
                     var stats = bt.run(code, m, from, to);
                     if (stats.totalRuns() == 0) continue;
@@ -138,7 +140,8 @@ public final class AnalysisBacktestHandlers {
                     sb.append(code).append(",error,,,,\n");
                 }
             }
-            ctx.sendJson(200, Map.of("csv", sb.toString(), "count", wl.load(m).size()));
+            ctx.sendJson(200, Map.of("csv", sb.toString(),
+                "count", accounts.watchlist(queryParam(ctx, "account", AccountStore.DEFAULT_ID)).size()));
         }
     }
 }

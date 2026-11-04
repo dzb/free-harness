@@ -1,0 +1,7 @@
+{
+  "plugins": {
+    "enabledPlugins": {
+      "wind@zcode-plugins-official": false
+    }
+  }
+}
