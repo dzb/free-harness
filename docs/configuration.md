@@ -44,6 +44,10 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `WEB_SEARCH_BACKENDS` | 搜索后端链（逗号序）：`deepseek`,`ddg`，凭据缺失自动跳过 | `deepseek,ddg` |
 | `SEARCH_API_BASE` | DeepSeek search/fetch 端点（与 LLM_BASE_URL 解耦——网关可能不代理） | `https://api.deepseek.com` |
 | `SEARCH_API_KEY` | search/fetch 专用 key（缺省回退 `LLM_API_KEY`；注意第三方网关 key 通常无效） | `LLM_API_KEY` |
+| `MCP_ENABLED` | MCP 外部工具总开关 | `true` |
+| `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `~/.free-harness/mcp.json`） | 空 |
+| `MCP_SERVERS` | 内联 MCP 配置 JSON（容器化部署；非空则忽略文件） | 空 |
+| `MCP_MAX_TOOLS` | MCP 工具面上限（工具定义进每轮请求，防 token 膨胀） | `24` |
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
 | `AGENT_INVEST_STYLE` | 默认投资风格:`value` / `garp` / `momentum` / `quant` | `value` |
 
@@ -53,6 +57,15 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 >
 > **风险辩论轮数不可配置** — 固化在图中, 由 `PipelineContract.RISK_ROUNDS`(2) 镜像;
 > 启动时校验图与常量一致, 不一致直接 fail-fast。
+>
+> **MCP 外部工具** (`~/.free-harness/mcp.json`): 三种配置形态都接受 — 裸数组、
+> `{"servers":[...]}`、Claude Desktop 风格 `{"mcpServers":{"name":{...}}}`。
+> 传输类型别名 `stdio`/`local` → STDIO, `sse` → SSE, `streamable`/`http`/`remote` → STREAMABLE。
+> 工具以 `mcp_<server>_<tool>` 进 LLM 工具面（名称规范化：大写/连字符/点转下划线，超长截断），
+> 调用时仍用 server 原始工具名。文件缺失/损坏 = 零工具面 + 告警，不阻塞启动。
+> 工具发现走后台虚拟线程（`tools()` 最多等 2s 即返回当前快照），挂掉的 server 不拖慢启动。
+> 改完配置 `POST /api/tools/mcp/reload` 热重载；`GET /api/tools` 看 agent 实见工具，
+> `GET /api/tools/mcp/status` 看连接状态与每 server 工具数。
 
 ### 3. 可选增强 / 通知
 
