@@ -137,10 +137,18 @@ public final class ToolDef {
             return param(pname, "string", required, description);
         }
 
-        /** 声明任意类型属性（number/integer/boolean/array/string）。 */
+        private static final java.util.Set<String> VALID_TYPES =
+            java.util.Set.of("string", "number", "integer", "boolean", "array", "object");
+
+        /** 声明任意类型属性（number/integer/boolean/array/string/object）。 */
         public Builder param(String pname, String type, boolean required, String description) {
             if (schemaClosed) throw new IllegalStateException("build() 已调用，不能再加参数");
-            props.put(pname, new Prop(type != null ? type : "string", required,
+            String t = type != null ? type : "string";
+            // 类型写错会让 OpenAI 兼容网关直接 400（实测 MiMo "Invalid request parameters"）
+            if (!VALID_TYPES.contains(t))
+                throw new IllegalArgumentException(
+                    "参数 " + pname + " 的类型非法: " + t + "（合法: " + VALID_TYPES + "）");
+            props.put(pname, new Prop(t, required,
                 description != null ? description : ""));
             return this;
         }

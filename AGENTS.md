@@ -47,7 +47,7 @@ mvn -pl free-harness-data compile       # build the data module alone
 | 概念 | 落点 |
 |---|---|
 | **Harness**（怎么跑 + 持有能力池，×1） | freeway 容器+既有装配；能力池=`data.ability.AbilityRegistry`，守卫调度=`data.tools.ToolRuntime`（PermissionEngine 裁决 + ToolLoopGuard 循环守卫，唯一工具出口） |
-| **Ability**（领域本事 + 何时用，×N） | `data.ability.Ability` SPI；实现经 `b.contribute(Ability.class)` 注册，各驻其域（`MarketDataAbility`/`WebResearchAbility`/`McpExternalAbility`） |
+| **Ability**（领域本事 + 何时用，×N） | `data.ability.Ability` SPI；实现经 `b.contribute(Ability.class)` 注册，各驻其域（`MarketDataAbility`/`QuotesAbility`/`PortfolioAbility`/`WebResearchAbility`/`McpExternalAbility`/`DiagnosisHistoryAbility`；chat Agent 选全部六组，research-manager 选三组） |
 | **Tool**（对模型露出的动作，×M） | `data.tools.ToolDef` 唯一形状；`LlmClient.chatWithTools` 收 `List<ToolDef>` |
 | **Agent**（= 选择结果，非容器，M:N） | `data.ability.AgentSpec`（abilityIds + deniedTools）；首实例 `research-manager`（ResearchManager 经 `registry.resolve(spec, Bindings)` 取工具面） |
 

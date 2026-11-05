@@ -54,7 +54,8 @@ public final class ChatAgent {
 
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
-        List.of("market-data", "web-research", "mcp-external"));
+        List.of("quotes", "portfolio", "diagnosis-history",
+            "market-data", "web-research", "mcp-external"));
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
@@ -141,10 +142,9 @@ public final class ChatAgent {
             case DIAGNOSIS -> handleDiagnosis(classification);
             case PROFILE_GUIDANCE -> handleProfileGuidance(userId, classification);
             case STOCK_RECOMMENDATION -> handleRecommendation(userId);
-            case SEARCH_NEWS -> handleSearchNews(classification);
-            case SEARCH_STOCK -> handleSearchStock(classification);
-            case GET_QUOTE -> handleGetQuote(classification);
-            case MANAGE_WATCHLIST -> handleManageWatchlist(classification);
+            // 行情/新闻/搜索/自选全部由 chat 工具循环处理（原桩 handler 已删除）
+            case SEARCH_NEWS, SEARCH_STOCK, GET_QUOTE, MANAGE_WATCHLIST ->
+                handleGeneralChat(userMessage(sessionId));
             case CHAT -> handleGeneralChat(userMessage(sessionId));
             // 未识别意图也进 general chat — LLM+工具兜底比固定文案体感好得多
             default -> handleGeneralChat(userMessage(sessionId));
@@ -252,56 +252,6 @@ public final class ChatAgent {
     }
 
     /**
-     * 处理搜索新闻
-     */
-    private ChatResponse handleSearchNews(IntentClassifier.Classification classification) {
-        String keyword = (String) classification.entities().get("keyword");
-        if (keyword == null || keyword.isBlank()) {
-            return ChatResponse.text("请问您想搜索什么关键词的新闻？");
-        }
-
-        // TODO: 实现新闻搜索
-        return ChatResponse.text("新闻搜索功能即将推出，敬请期待！");
-    }
-
-    /**
-     * 处理搜索股票
-     */
-    private ChatResponse handleSearchStock(IntentClassifier.Classification classification) {
-        String keyword = (String) classification.entities().get("keyword");
-        if (keyword == null || keyword.isBlank()) {
-            return ChatResponse.text("请问您想搜索什么股票？");
-        }
-
-        // TODO: 实现股票搜索
-        return ChatResponse.text("股票搜索功能即将推出，敬请期待！");
-    }
-
-    /**
-     * 处理查询行情
-     */
-    private ChatResponse handleGetQuote(IntentClassifier.Classification classification) {
-        String code = (String) classification.entities().get("code");
-        if (code == null || code.isBlank()) {
-            return ChatResponse.text("请问您想查询哪只股票的行情？");
-        }
-
-        // TODO: 实现行情查询
-        return ChatResponse.text("行情查询功能即将推出，敬请期待！");
-    }
-
-    /**
-     * 处理管理自选
-     */
-    private ChatResponse handleManageWatchlist(IntentClassifier.Classification classification) {
-        String action = (String) classification.entities().get("action");
-        String code = (String) classification.entities().get("code");
-
-        // TODO: 实现自选管理
-        return ChatResponse.text("自选管理功能即将推出，敬请期待！");
-    }
-
-    /**
      * 处理一般对话
      */
     /**
@@ -332,6 +282,9 @@ public final class ChatAgent {
             JsonObject t = chatLlm.chatWithTools(
                 chatPrompt(face), message, face.tools(), executor, 3);
             String reply = t.getString("reply");
+            if (reply == null || reply.isBlank()) reply = t.getString("error");
+            if (reply == null || reply.isBlank()) reply = t.getString("content");
+            if (reply == null || reply.isBlank()) reply = longestString(t);
             if (reply == null || reply.isBlank()) reply = t.toString();
             if (usedTools.stream().anyMatch(n -> n.startsWith("web_"))) {
                 reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
@@ -345,6 +298,16 @@ public final class ChatAgent {
             return ChatResponse.text("抱歉，这次没能好好回答您（" + e.getMessage() + "）。"
                 + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
         }
+    }
+
+    /** 网关可能把回答包进任意形状的 JSON —— 取最长的字符串值当回答。 */
+    private static String longestString(JsonObject t) {
+        String best = null;
+        for (String k : t.keySet()) {
+            if (t.get(k) instanceof String v && (best == null || v.length() > best.length()))
+                best = v;
+        }
+        return best;
     }
 
     /** 消息中的 6 位 A 股代码（有的话注入 bindings，个股工具才进面）。 */
@@ -365,6 +328,7 @@ public final class ChatAgent {
         sb.append("- 涉及实时/近期信息的回答必须先用工具核验，不要凭记忆编造\n");
         sb.append("- 引用网络信息时注明来源（标题或域名）\n");
         sb.append("- 回答保持简洁；用户想深入诊股时引导他输入股票代码\n");
+        sb.append("- 最终回答直接输出纯文本中文，不要包 JSON 或任何字段结构\n");
         sb.append("\n可用工具：\n");
         for (var t : face.tools()) {
             sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');

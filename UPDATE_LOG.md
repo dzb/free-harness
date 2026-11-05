@@ -121,6 +121,30 @@
   装配→解析→循环→错误处理验证到位，key 恢复即通）
 - 单测：data 264（+27：超时/审批/降级/持久化/线程隔离）/ analyst 37 / app 95 全绿
 
+### 能力全面 tools 化 + chat 工具循环实战加固（2026-11-06）
+- **新增三组 Ability**（回答"原有能力是否 tools 化"——此前仅 5 个静态工具）：
+  - `quotes`：search_stock（名称→代码）/ get_quote（实时报价+PE/PB）/ get_indicator
+    （ma/macd/rsi/kdj/boll）/ get_sector_hot（热门板块）。K 线原始明细与全市场筛选
+    故意不露（粒度与成本）
+  - `portfolio`：get_portfolio / list_watchlist / watchlist_add / watchlist_remove /
+    list_alerts / alert_add / alert_remove。审批：读放行；自选与预警写显式放行
+    （用户本人会话低风险写）；**record_trade 故意不做成工具**——真金白银不进对话
+  - `diagnosis-history`（驻 analyst）：get_latest_diagnosis 读当日缓存，不重跑
+- **chat AgentSpec 扩容**至六组 ability；意图分类器重排——行情/自选/搜索意图先于
+  诊股（"茅台多少钱"不再被带进诊断流），指标关键词（均线/macd/金叉…）入行情意图；
+  四个"即将推出"桩 handler 删除，全部由 LLM 工具循环取代
+- **MiMo 实战暴露并修复三个兼容性问题**（用户切到 api.xiaomimimo.com / mimo-v2.6-flash）：
+  1. ToolDef 参数类型白名单校验——参数描述误传类型位时启动即抛（此前会在网关侧
+     400 "Invalid request parameters"）
+  2. 网关把上游原始响应体嵌进 content（实测回 gpt-* 响应 JSON）→ 识别 choices
+     形态按纯文本处理；回答包进任意 JSON（thoughts/error…）→ 取最长字符串值兜底
+  3. 部分模型把 tool_calls 以 JSON 文本吐在 content → 服务端识别并转换为真实调用
+     （限长 2000 防误伤）
+- **端到端实测（真实 MiMo）**："把茅台加自选"→ search_stock→watchlist_add→SQLite 落库 ✓；
+  "均线情况"→ 三工具文本调用全执行 ✓；报价数据空缺被 LLM 如实告知（全新库未采集，
+  非工具缺陷）
+- 单测：data 270 / analyst 37 / app 95 全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册
