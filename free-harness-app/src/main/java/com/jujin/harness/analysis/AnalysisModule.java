@@ -45,18 +45,20 @@ import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
-import com.jujin.freeway.ioc.annotation.SubModule;
 import java.util.LinkedHashMap;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-@SubModule(BuiltinStrategyModule.class)
 public final class AnalysisModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
         // ── IoC bindings (always available, no LLM dependency) ─
+        // 策略插件贡献 —— 显式委托 BuiltinStrategyModule。
+        // ⚠ 不能用 @SubModule：freeway 1.5.7 下子模块的 b.contribute(...) 不排空
+        // （实测 StrategyPluginRegistry 注入空表，2026-11-06 回测 Job 化时发现）。
+        new com.jujin.harness.strategy.BuiltinStrategyModule().bind(b);
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
@@ -69,6 +71,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(BacktestEngine.class).to(BacktestEngine.class);
         b.bind(StrategyPluginRegistry.class).to(StrategyPluginRegistry.class);
         b.bind(BacktestSerializer.class).to(BacktestSerializer.class);
+        b.bind(BacktestJobService.class).to(BacktestJobService.class);
+        b.bind(WeightCalibrationService.class).to(WeightCalibrationService.class);
         b.bind(KlineMarketDataAccess.class).to(KlineMarketDataAccess.class);
         b.bind(PortfolioService.class).to(PortfolioService.class);
 
@@ -127,6 +131,15 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
         routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
         routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
+        // 回测 Job — 提交/状态/取消（Harness 实验执行器的 agent 面）
+        routes.add(Route.post("/api/backtest/jobs", AnalysisBatchHandlers.BacktestJobSubmit.class));
+        routes.add(Route.get("/api/backtest/jobs", AnalysisBatchHandlers.BacktestJobList.class));
+        routes.add(Route.get("/api/backtest/jobs/{id}", AnalysisBatchHandlers.BacktestJobStatus.class));
+        routes.add(Route.delete("/api/backtest/jobs/{id}", AnalysisBatchHandlers.BacktestJobCancel.class));
+        // 权重网格标定（旧 fa cal 的服务端重建）
+        routes.add(Route.post("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrate.class));
+        routes.add(Route.get("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrateList.class));
+        routes.add(Route.get("/api/backtest/calibrate/{id}", AnalysisBatchHandlers.BacktestCalibrateReport.class));
 
         // EventBus 订阅：回测事件 → BacktestLogger
         b.contribute(RuntimeHook.class).add(
@@ -160,6 +173,8 @@ public final class AnalysisModule implements ModuleEx {
         // 诊断历史能力（驻 analyst——依赖 DiagnosisStoreV2，data 不依赖 analyst）
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.analyst.store.DiagnosisHistoryAbility.class);
+        b.contribute(com.jujin.harness.data.ability.Ability.class)
+            .add(com.jujin.harness.analysis.BacktestAbility.class);
         b.bind(DebateBullBear.class).to(DebateBullBear.class);
         b.bind(DebateRisk.class).to(DebateRisk.class);
         b.bind(DebateNeutral.class).to(DebateNeutral.class);

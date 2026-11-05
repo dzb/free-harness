@@ -18,9 +18,18 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.event.EventBus;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Map;
+import com.jujin.harness.analysis.BacktestJobService;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.harness.analysis.WeightCalibrationService;
 import static com.jujin.harness.data.DataUtils.intParam;
+import static com.jujin.harness.data.DataUtils.pathVar;
 import static com.jujin.harness.data.DataUtils.queryParam;
 import static com.jujin.harness.data.DataUtils.errorMessage;
 
@@ -118,82 +127,25 @@ public final class AnalysisBatchHandlers {
         }
     }
 
-    /** POST /api/backtest/run — 运行策略回测。 */
+    /** POST /api/backtest/run — 同步回测（前端兼容入口；内部与 job 同一执行构造）。 */
     public static final class BacktestRun implements RouteHandler {
-        private final BacktestEngine engine;
-        private final KlineMarketDataAccess marketData;
-        private final BacktestSerializer serializer;
-        private final EventBus eventBus;
-        private final StrategyPluginRegistry registry;
-
-        public BacktestRun(@Inject BacktestEngine engine,
-                           @Inject KlineMarketDataAccess marketData,
-                           @Inject EventBus eventBus,
-                           @Inject BacktestSerializer serializer,
-                           @Inject StrategyPluginRegistry registry) {
-            this.engine = engine;
-            this.marketData = marketData;
-            this.serializer = serializer;
-            this.eventBus = eventBus;
-            this.registry = registry;
+        private final BacktestJobService jobs;
+        private final com.jujin.harness.backtest.BacktestSerializer serializer;
+        public BacktestRun(@Inject BacktestJobService jobs,
+                           @Inject com.jujin.harness.backtest.BacktestSerializer serializer) {
+            this.jobs = jobs; this.serializer = serializer;
         }
-
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!BacktestGuard.begin()) {
                 ctx.sendJson(409, Map.of("error", "回测已在运行中 — 组合回测串行执行，请等待完成"));
                 return;
             }
             try {
-                String strategyId = queryParam(ctx, "strategy", "momentum");
-                String canonical = StrategyDef.fromId(strategyId).id();
-                boolean valueStrategy = "value".equals(canonical);
-                String startStr = queryParam(ctx, "start", "2025-01-01");
-                String endStr = queryParam(ctx, "end", LocalDate.now().toString());
-                double capital = Double.parseDouble(queryParam(ctx, "capital", "1000000"));
-
-                // 策略构造收敛到插件: 宿主只按规范 id 取插件, 不直接 new 具体策略
-                var descriptor = (StrategyDescriptor) registry.require(canonical);
-                var tradingStrategy = descriptor.createStrategy();
-                // 动量专属探索参数仍可由 query 覆盖 (类型收窄到实现类)
-                if (tradingStrategy instanceof MomentumStrategy ms) {
-                    ms.withTrailingStop(intParam(ctx, "trailingStop", 1) != 0)
-                        .withReentryConfirmTradingDays(intParam(ctx, "reentryConfirmDays", 0))
-                        .withBearExitConfirmTradingDays(intParam(ctx, "bearExitConfirmDays", 3));
-                }
-
-                int warmupDays = intParam(ctx, "warmupDays", 0);
-                var config = new BacktestConfig(
-                    LocalDate.parse(startStr), LocalDate.parse(endStr),
-                    capital, descriptor.benchmarkCode(), warmupDays);
-
-                var provider = descriptor.createScoringProvider(tradingStrategy)
-                    // VALUE 基本面低频，默认不按日重算持仓分，避免一日评分噪音触发换股；可显式传 1 覆盖
-                    .withHeldDailyScoring(intParam(ctx, "heldDailyScoring", valueStrategy ? 0 : 1) != 0)
-                    // 价值策略暂不做逆击回补：此前 4 次回补属于高频调仓，先隔离该执行变量
-                    .withCounterStrikeBuyBack(!valueStrategy)
-                    // 动量/价值默认关闭周K(动量用峰值回撤, 价值回归基本面); GARP 保留周K趋势确认
-                    .withWeeklyTrendConfirm(intParam(ctx, "weeklyTrendConfirm",
-                        "garp".equals(canonical) ? 1 : 0) != 0);
-                // 组合级风控参数从策略描述派生（策略意图优先），query 参数可覆盖
-                var base = descriptor.pyramid();
-                var pyramid = new PortfolioManager.PyramidParams(
-                    intParam(ctx, "baseLots", base.baseLots()),
-                    dblParam(ctx, "addProfit", base.addProfitPct()),
-                    intParam(ctx, "addInterval", base.addIntervalDays()),
-                    intParam(ctx, "addMax", base.addMax()),
-                    dblParam(ctx, "firstAddPct", base.firstAddPct()),
-                    dblParam(ctx, "stopLoss", base.stopLossPct()),
-                    dblParam(ctx, "trailing", base.trailingPct()),
-                    dblParam(ctx, "trailingExit", base.trailingExitPct()),
-                    dblParam(ctx, "fullExitBelow", base.trailingFullExitBelowPct()),
-                    dblParam(ctx, "wideStop", base.wideStopLossPct()));
-                var portfolio = new PortfolioManager(config.initialCapital(),
-                    descriptor.singleMaxPct() / 100.0,
-                    descriptor.cashBufferPct() / 100.0,
-                    valueStrategy, null, pyramid);
-                var result = engine.runPipelined(config, provider, marketData, portfolio, eventBus);
+                var result = jobs.execute(params(ctx));
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());
+            } catch (IllegalStateException busy) {
+                ctx.sendJson(409, Map.of("error", busy.getMessage()));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", errorMessage(e)));
             } finally {
@@ -202,11 +154,137 @@ public final class AnalysisBatchHandlers {
         }
     }
 
-    private static double dblParam(HttpContext ctx, String name, double def) {
-        try {
-            return Double.parseDouble(queryParam(ctx, name, String.valueOf(def)));
-        } catch (NumberFormatException e) {
-            return def;
+    /** 同步/异步两端共用的 query → 参数映射。 */
+    private static Map<String, Object> params(HttpContext ctx) {
+        var p = new java.util.LinkedHashMap<String, Object>();
+        for (String k : List.of("strategy", "start", "end", "capital", "warmupDays",
+                "trailingStop", "reentryConfirmDays", "bearExitConfirmDays",
+                "heldDailyScoring", "weeklyTrendConfirm", "baseLots", "addProfit",
+                "addInterval", "addMax", "firstAddPct", "stopLoss", "trailing",
+                "trailingExit", "fullExitBelow", "wideStop")) {
+            String v = ctx.queryParam(k).orElse(null);
+            if (v != null) p.put(k, v);
+        }
+        return p;
+    }
+
+    /** POST /api/backtest/jobs — 提交回测 job（202+jobId；body JSON 同 query 参数语义）。 */
+    public static final class BacktestJobSubmit implements RouteHandler {
+        private final BacktestJobService jobs;
+        public BacktestJobSubmit(@Inject BacktestJobService jobs) { this.jobs = jobs; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
+            var p = new java.util.LinkedHashMap<String, Object>();
+            if (body != null) for (String k : body.keySet()) p.put(k, body.get(k));
+            try {
+                var job = jobs.submit(p);
+                ctx.sendJson(202, job.toJson());
+            } catch (IllegalStateException busy) {
+                ctx.sendJson(409, Map.of("error", busy.getMessage()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
+            }
+        }
+    }
+
+    /** GET /api/backtest/jobs — 最近 job 列表。 */
+    public static final class BacktestJobList implements RouteHandler {
+        private final BacktestJobService jobs;
+        public BacktestJobList(@Inject BacktestJobService jobs) { this.jobs = jobs; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            ctx.sendJson(200, Map.of("jobs", jobs.list().stream()
+                .map(BacktestJobService.Job::toJson).toList()));
+        }
+    }
+
+    /** GET /api/backtest/jobs/{id} — 单个 job 状态/结果。 */
+    public static final class BacktestJobStatus implements RouteHandler {
+        private final BacktestJobService jobs;
+        public BacktestJobStatus(@Inject BacktestJobService jobs) { this.jobs = jobs; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            var job = jobs.get(id);
+            if (job.isEmpty()) ctx.sendJson(404, Map.of("error", "job not found: " + id));
+            else ctx.sendJson(200, job.get().toJson());
+        }
+    }
+
+    /** DELETE /api/backtest/jobs/{id} — 取消（仅 queued 可取消；running 无中断点）。 */
+    public static final class BacktestJobCancel implements RouteHandler {
+        private final BacktestJobService jobs;
+        public BacktestJobCancel(@Inject BacktestJobService jobs) { this.jobs = jobs; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            try {
+                if (jobs.cancel(id)) ctx.sendJson(200, Map.of("cancelled", true));
+                else ctx.sendJson(409, Map.of("error",
+                    "job 不存在、已完成或正在运行（running 引擎无中断点，不可取消）"));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
+            }
+        }
+    }
+
+
+    /** POST /api/backtest/calibrate — 网格标定（同步长任务：后台线程执行，立即返回 202+id）。 */
+    public static final class BacktestCalibrate implements RouteHandler {
+        private final WeightCalibrationService calib;
+        public BacktestCalibrate(@Inject WeightCalibrationService calib) { this.calib = calib; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
+            if (body == null) { ctx.sendJson(400, Map.of("error", "JSON body required")); return; }
+            try {
+                String id = calib.submitAsync(
+                    body.getString("strategy") != null ? body.getString("strategy") : "value",
+                    body.getString("start") != null ? body.getString("start") : "2025-01-01",
+                    body.getString("end") != null ? body.getString("end") : LocalDate.now().toString(),
+                    body.get("capital") instanceof Number n ? n.doubleValue() : 1_000_000,
+                    gridOf(body));
+                ctx.sendJson(202, Map.of("submitted", true, "id", id));
+            } catch (IllegalStateException busy) {
+                ctx.sendJson(409, Map.of("error", busy.getMessage()));
+            } catch (IllegalArgumentException bad) {
+                ctx.sendJson(400, Map.of("error", bad.getMessage()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
+            }
+        }
+        @SuppressWarnings("unchecked")
+        private static Map<String, List<String>> gridOf(JsonObject body) {
+            var grid = new LinkedHashMap<String, List<String>>();
+            Object g = body.get("grid");
+            if (g instanceof JsonObject go) {
+                for (String k : go.keySet()) {
+                    if (go.get(k) instanceof com.jujin.freeway.commons.json.JsonArray arr) {
+                        var vals = new ArrayList<String>();
+                        for (int i = 0; i < arr.size(); i++) vals.add(arr.getString(i));
+                        grid.put(k, vals);
+                    }
+                }
+            }
+            return grid;
+        }
+    }
+
+    /** GET /api/backtest/calibrate — 已落盘的标定报告 id 列表。 */
+    public static final class BacktestCalibrateList implements RouteHandler {
+        private final WeightCalibrationService calib;
+        public BacktestCalibrateList(@Inject WeightCalibrationService calib) { this.calib = calib; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            ctx.sendJson(200, Map.of("running", calib.isRunning(),
+                "reports", calib.listReports()));
+        }
+    }
+
+    /** GET /api/backtest/calibrate/{id} — 单份标定报告（内存或磁盘回读）。 */
+    public static final class BacktestCalibrateReport implements RouteHandler {
+        private final WeightCalibrationService calib;
+        public BacktestCalibrateReport(@Inject WeightCalibrationService calib) { this.calib = calib; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            var report = calib.getReport(id);
+            if (report.isEmpty()) ctx.sendJson(404, Map.of("error", "report not found: " + id));
+            else ctx.sendJson(200, report.get().toJson());
         }
     }
 

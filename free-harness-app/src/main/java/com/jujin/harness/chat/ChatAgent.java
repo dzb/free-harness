@@ -54,7 +54,7 @@ public final class ChatAgent {
 
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
-        List.of("quotes", "portfolio", "diagnosis-history",
+        List.of("quotes", "portfolio", "diagnosis-history", "backtest",
             "market-data", "web-research", "mcp-external"));
 
     @com.jujin.freeway.ioc.annotation.Inject
