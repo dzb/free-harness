@@ -38,17 +38,14 @@ public interface LlmClient {
     JsonObject chatStructured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException;
 
-    /** 多轮工具调用 (tool_calls), 绑 executor 处理工具函数。 */
+    /** 多轮工具调用 (tool_calls), 绑 executor 处理工具函数。工具定义统一为 {@link ToolDef}。 */
     JsonObject chatWithTools(
         String systemPrompt,
         String userMessage,
-        List<Tool> tools,
+        List<com.jujin.harness.data.tools.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns
     ) throws IOException, InterruptedException;
-
-    /** 函数/工具定义 — 用于 tool_calls 模式。 */
-    record Tool(String name, String description, Map<String, Object> parameters) {}
 
     /** 工具调用回执 — LLM 返回的调用记录。 */
     record ToolCall(String id, String name, JsonObject args) {}

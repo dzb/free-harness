@@ -458,8 +458,8 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 | ✅ **P0 已实施** | `ToolDef` 统一抽象（builder 式，含 legacy Map schema 桥接 + readOnly 标记）+ `PermissionEngine` 规则引擎（内置段 priority≥100 压用户段、DENY>ASK>ALLOW 收敛、参数匹配器可写类别输出）+ `HitlBatchGate` 批量门禁（整批挂起零执行 + 复用原 call id + 预决策覆盖引擎）— `data/tools/` 包，单测 21 项 | solon-ai FunctionTool/harness | 全部落地 |
 | ✅ **P0 已实施（守护）** | ToolLoopGuard 四层（前批已交付）| cindy loop-guard | 15 单测 |
 | ✅ **P1 已实施** | MCP client（官方 Java SDK 0.14.1，三传输全支持）+ `McpToolsService` 门面（配置三形态/后台预热/热重载/工具数上限）+ `GET /api/tools` 与 MCP 状态路由 — `data/mcp/` 包，单测 24 项（含真实 stdio 子进程实跑） | solon-ai McpClientProvider | schema 透传 + 懒连接 + 自愈重连全部落地 |
-| ⏳ **P2 待实施** | 网关四阶段降级（≤8 平铺 / ≤40 摘要 / ≤100 名单 / >100 代理两工具）| solon-ai McpGatewayTalent | 当前用 `MCP_MAX_TOOLS=24` 硬截断兜底，四阶段是更优解 |
-| ⏳ **P2 待实施** | 审批策略单一真源（聚合入口按内层 action 裁决、禁前缀放行）+ AI 自举配置 | cindy approval-policy / soloncode ManagerTalent | 依赖 ToolDef 普及 |
+| ⏳ **P2 待实施** | 网关四阶段降级（≤8 平铺 / ≤40 摘要 / ≤100 名单 / >100 代理两工具）| solon-ai McpGatewayTalent | 当前用 `MCP_MAX_TOOLS=24` 硬截断兜底；**本轮后落点明确 = McpExternalAbility.tools(Bindings)**，升 P1（见 五·补4） |
+| ⏳ **P2→P0 待实施** | 审批策略单一真源（聚合入口按内层 action 裁决、禁前缀放行）+ AI 自举配置 | cindy approval-policy / soloncode ManagerTalent | 原依赖"ToolDef 普及"已满足（本轮 chatWithTools 切换 + ToolRuntime 唯一 choke point 建成），升 P0/P1（见 五·补4） |
 | **P3** | HarnessExtension SPI / per-agent MCP 视野隔离 | soloncode | 依赖 P0 + 多 agent 场景 |
 
 ### 防御细节清单（整段值得抄进 cortex 设计文档）
@@ -472,6 +472,64 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 6. 密钥永不进 process args（env 注入 + method 白名单）
 7. 脱敏先于截断（顺序反了跨截断点凭证才完整）
 8. 清单读取防 TOCTOU（一次 bounded 读出 hash）
+
+## 五·补4：概念模型落地（Harness/Ability/Tool/Agent）+ 三项目 harness/ability/tool 对照
+
+### 概念表（用户给出）与本项目落点（2026-11-05 已实施）
+
+| 概念 | 一句话 | 落点 |
+|---|---|---|
+| **Harness** | 决定 agent **怎么跑**（循环/会话/审批/推送/实验），并**持有**能力池 ×1 | freeway 容器+既有装配（不建空壳类）；两个缺失职责落成显式类型：**能力池=`AbilityRegistry`**、**守卫调度=`ToolRuntime`**（PermissionEngine+ToolLoopGuard 首次接入运行时） |
+| **Ability** | 一个领域的完整本事，有边界、有"何时用" ×N | `data/ability/Ability` SPI（id/title/whenToUse/tools(Bindings)）；首批 3 实现：market-data / web-research / mcp-external |
+| **Tool** | 能力对模型露出的一个具体动作 ×M | `data/tools/ToolDef` 成为唯一形状（`LlmClient.Tool` 删除，`chatWithTools` 改收 ToolDef；`WebToolsService.LlmTool` 影子 record 消失） |
+| **Agent** | 从能力池里**选出**的组合——不是容器，是**选择结果** M:N | `data/ability/AgentSpec`；首实例 `research-manager = [market-data, web-research, mcp-external]`（ResearchManager 不再手写工具清单） |
+
+接线结果：诊断 manager 工具循环 = `AgentSpec → AbilityRegistry.resolve(spec, Bindings) → ToolFace → ToolRuntime.dispatch`（权限裁决 → 执行 → 循环守卫；SUSPECTED 注入警告让 LLM 自纠，HARD 抛 `AbortedException` 终止整轮并闩住）。单测 +31（AbilityRegistry 8 / ToolRuntime 8 / guard 迁包 15）。
+
+### 三项目 harness / ability / tool 值得吸收清单（本轮评估）
+
+**Harness 层**
+
+| 项 | 来源 | 现状 | 判定 |
+|---|---|---|---|
+| 审批策略单一真源（精确到 `ability::tool`、禁 wildcard、fail-closed） | cindy approval-policy | ToolRuntime 已是唯一 choke point，PermissionEngine 空规则 | **P0 趁热**：内置段规则（web_fetch 的 SSRF deny 提升到策略层、`mcp_*` 默认 ASK）+ Ability 级 approval 元数据自动生成内置规则 |
+| HITL 批量挂起/恢复（复用原 call id） | solon-ai HITLInterceptor | HitlBatchGate 已建未接线；诊断循环是同步不可恢复 | **P1 等消费者**：接线点 = ChatAgent 未来工具循环（有会话可挂起恢复）；诊断循环维持"ASK=跳过并告知" |
+| AI 自举配置（add_mcp_server → 持久化+热生效） | soloncode ManagerTalent | `McpToolsService.reload()` + mcp.json 就位 | **P1 低成本**：`POST /api/tools/mcp/servers` → 写 mcp.json → reload，设置页表单即用 |
+| 网关四阶段降级（≤8 平铺/≤40 摘要/≤100 名单/>100 代理） | solon-ai McpGatewayTalent | `MCP_MAX_TOOLS=24` 静默截断 | **P1**：降级逻辑天然属于 `McpExternalAbility.tools(Bindings)`——ability 模型正好是它的落点 |
+| 工具执行超时 | Tianshu tool-pipeline | manager 工具无预算，慢源拖住整轮 | **P1**：ToolDef 加 timeoutMs，ToolRuntime 套预算（简化版 tool-pipeline） |
+| 上下文超限三分类 | cindy | LlmClientDefault 错误处理 | P1（长会话必需） |
+| AutoReview 三态（unavailable→ask + 会话级一次性提示） | cindy | ASK 语义已在 ToolRuntime | P2（会话提示属 chat 面） |
+| listChanged 自动失效 | solon-ai | reload() 手动 | P2 |
+| MCP 子进程限额（pending≤32/请求上限/闲置回收） | cindy nodeRuntimeBroker | SDK 默认 | P2 加固 |
+| AutoCompact fire-once / flush-before-compaction | cindy | 无长循环 | P2 |
+| HarnessExtension 5 钩子 | soloncode | FlowInterceptor 已覆盖 DAG 拦截 | P3（多 agent 场景才需要） |
+| 事件协议 18 类 | cindy | DiagnosisEvent 自有 | P3 参照 |
+
+**Ability 层**
+
+| 项 | 来源 | 判定 |
+|---|---|---|
+| Talent per-request 指令块 | solon-ai | **已吸收**（whenToUse 进 /api/tools；下一步进 agent system prompt 的能力说明块） |
+| 插件 manifest（approval: auto\|each-call + receipt） | cindy | **P1**：`Ability.approval()` 缺省方法 → 自动生成 PermissionEngine 内置段（与 harness P0 同一件事） |
+| TaskContract（objective/scope/constraints/successCriteria + regressionInventory） | Tianshu | **P1 for cortex**：AgentSpec 加 objective/successCriteria 字段——"agent 如何不跑偏"的核心，诊断管线的 PipelineContract+InvestStyleProfile 已是其静态子集 |
+| Sensorium 6 维状态向量 + 信息素 | Tianshu | P2 for cortex：MetricEvent/coverage 是原料，cortex 阶段汇聚 |
+| 交付门 + 75 监督 hook | Tianshu | P2：CompletenessGate 已是雏形 |
+| Loop Engineering 6 基元 | soloncode | SchedulerModule（automations 雏形）+ AgentSpec/Bindings（State）已覆盖大半；P2 |
+| 技能市场（installs/stars/verified/security-scan） | soloncode | P3：单机自用无分发；"verified/security-scan"思路 → MCP server 准入审核 |
+
+**Tool 层**
+
+| 项 | 来源 | 判定 |
+|---|---|---|
+| FunctionTool 三来源合一 | solon-ai | **已吸收**（ToolDef；本轮 chatWithTools 切换完成） |
+| OpenAI strict schema（additionalProperties:false） | solon-ai | **P2 小值**：ToolDef schema 生成加一行，防 LLM 幻觉参数 |
+| @ToolMapping 注解式注册 | solon-ai | P3（工具少，builder 够用） |
+| returnDirect（结果直达不经 LLM） | solon-ai | P3（无消费者） |
+| ghost 4 聚合工具 / list_tools+call_tool 渐进披露 | cindy | **不吸收**——与四阶段降级重复，且聚合入口正是 cindy 自己都要"禁 wildcard"的风险点 |
+
+### 明确不重复建设（已吸收对照）
+
+FunctionTool→ToolDef · ToolChain HITL 批量→HitlBatchGate · PermissionEngine 规则收敛→同名字类 · loop-guard→ToolLoopGuard（本轮经 ToolRuntime 接入运行时）· web 搜索链（Tianshu）→SearchChain · MCP client 三件套→McpClientProvider · 同名先注册者胜→AbilityRegistry · per-agent 视野收窄→AgentSpec.deniedTools（完整版 per-agent MCP 隔离仍 P3）。
 
 ## 六、推荐路线
 

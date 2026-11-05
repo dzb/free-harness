@@ -14,7 +14,7 @@ import java.util.function.BiPredicate;
  * 返回 defaultDecision（调用方设）。内置规则优先于用户规则执行。</p>
  *
  * <p>本引擎只判定、不执行（不弹 UI、不中断循环）——调用方拿 Decision 自行处置。
- * 与 {@link com.jujin.harness.data.web.ToolLoopGuard} 分工：Guard 管"循环是否空转"，
+ * 与 {@link com.jujin.harness.data.tools.ToolLoopGuard} 分工：Guard 管"循环是否空转"，
  * 本引擎管"这次调用是否越权"。</p>
  */
 public final class PermissionEngine {

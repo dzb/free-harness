@@ -56,7 +56,7 @@ public class LlmClientFake implements LlmClient {
     public JsonObject chatWithTools(
         String systemPrompt,
         String userMessage,
-        List<Tool> tools,
+        List<com.jujin.harness.data.tools.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns
     ) throws IOException, InterruptedException {

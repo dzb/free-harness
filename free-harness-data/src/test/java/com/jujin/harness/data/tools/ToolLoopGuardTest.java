@@ -1,4 +1,4 @@
-package com.jujin.harness.data.web;
+package com.jujin.harness.data.tools;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
