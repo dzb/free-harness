@@ -49,12 +49,20 @@ public final class ResearchManager {
     /** web 工具在 enabled 时追加到工具面（经 WebToolsService 统一分发）。 */
     private final List<Tool> tools;
     private final com.jujin.harness.data.web.WebToolsService webTools;
+    private final com.jujin.harness.data.mcp.McpToolsService mcpTools;
 
-    private static List<Tool> mergeTools(List<Tool> core, com.jujin.harness.data.web.WebToolsService web) {
-        if (web == null || !web.enabled()) return core;
+    private static List<Tool> mergeTools(List<Tool> core,
+                                         com.jujin.harness.data.web.WebToolsService web,
+                                         com.jujin.harness.data.mcp.McpToolsService mcp) {
         var merged = new ArrayList<Tool>(core);
-        for (var t : web.tools())
-            merged.add(new Tool(t.name(), t.description(), t.parameters()));
+        if (web != null && web.enabled()) {
+            for (var t : web.tools())
+                merged.add(new Tool(t.name(), t.description(), t.parameters()));
+        }
+        if (mcp != null && mcp.enabled()) {
+            for (var t : mcp.tools())
+                merged.add(new Tool(t.name(), t.description(), t.inputSchemaMap()));
+        }
         return List.copyOf(merged);
     }
 
@@ -67,14 +75,16 @@ public final class ResearchManager {
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, NewsClient newsClient,
                            FundFlowClient fundFlowClient, DiagnosisMemory memory,
-                           LocalDataStore store, com.jujin.harness.data.web.WebToolsService webTools) {
+                           LocalDataStore store, com.jujin.harness.data.web.WebToolsService webTools,
+                           com.jujin.harness.data.mcp.McpToolsService mcpTools) {
         this.deepLlm = deepLlm;
         this.newsClient = newsClient;
         this.fundFlowClient = fundFlowClient;
         this.memory = memory;
         this.store = store;
         this.webTools = webTools;
-        this.tools = mergeTools(CORE_TOOLS, webTools);
+        this.mcpTools = mcpTools;
+        this.tools = mergeTools(CORE_TOOLS, webTools, mcpTools);
     }
 
     private static String buildSynthesisInput(FlowContext ctx) {
@@ -149,6 +159,9 @@ public final class ResearchManager {
                             || com.jujin.harness.data.web.WebToolsService.TOOL_WEB_FETCH.equals(toolName))) {
                     try { return webTools.execute(toolName, args); }
                     catch (Exception e) { return "web 工具失败: " + e.getMessage(); }
+                }
+                if (mcpTools != null && mcpTools.enabled() && toolName.startsWith("mcp_")) {
+                    return mcpTools.execute(toolName, args);
                 }
                 return "Unknown tool: " + toolName;
             };
@@ -227,7 +240,22 @@ public final class ResearchManager {
           "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<what they disagree on>","resolution":"<your assessment or 'unresolved'>","keyDisagreement":"<data|timeframe|valuation|sentiment>"}]
         }
         """.formatted(label)
+            + extraToolDocs()
             + com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity();
+    }
+
+    /** MCP 工具是运行时发现的，文档块只能动态拼（无任何 MCP 时返回空串，提示词不变）。 */
+    private String extraToolDocs() {
+        if (mcpTools == null || !mcpTools.enabled()) return "";
+        var sb = new StringBuilder();
+        for (Tool t : tools) {
+            if (!t.name().startsWith("mcp_")) continue;
+            sb.append("- ").append(t.name()).append(": ").append(t.description())
+              .append(" (external MCP tool; parameters schema provided in the tool definition)\n");
+        }
+        if (sb.isEmpty()) return "";
+        return "\n        Additional external tools (MCP servers):\n" + sb
+            + "        Use these only when the built-in sources above cannot answer the question.\n";
     }
 
     /** Re-fetch data for a topic with stricter freshness via DataSession.extend(). */

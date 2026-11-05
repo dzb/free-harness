@@ -107,6 +107,7 @@ public final class DataModule implements ModuleEx {
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.data.web.WebToolsService.class).to(com.jujin.harness.data.web.WebToolsService.class);
+        b.bind(com.jujin.harness.data.mcp.McpToolsService.class).to(com.jujin.harness.data.mcp.McpToolsService.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);
@@ -370,6 +371,9 @@ public final class DataModule implements ModuleEx {
         b.contribute(RuntimeHook.class).add("data.cache.shutdown", new RuntimeHook() {
             @Override public void start(Container c) {}
             @Override public void stop(Container c) {
+                // MCP stdio 子进程必须先杀，否则 JVM 退出会挂住等子进程
+                try { c.get(com.jujin.harness.data.mcp.McpToolsService.class).close(); }
+                catch (Exception ignored) { }
                 closeCache(c, NewsCache.class);
                 closeCache(c, FundFlowCache.class);
                 closeCache(c, SectorCache.class);

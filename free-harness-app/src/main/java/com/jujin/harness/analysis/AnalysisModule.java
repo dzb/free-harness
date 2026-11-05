@@ -111,6 +111,11 @@ public final class AnalysisModule implements ModuleEx {
         // Portfolio (read-only state)
         routes.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
 
+        // Tool surface (web + MCP) — 观测 agent 实际可见的工具
+        routes.add(Route.get("/api/tools", AnalysisToolHandlers.ListTools.class));
+        routes.add(Route.get("/api/tools/mcp/status", AnalysisToolHandlers.McpStatus.class));
+        routes.add(Route.post("/api/tools/mcp/reload", AnalysisToolHandlers.McpReload.class));
+
         // Batch scoring (no LLM required)
         routes.add(Route.post("/api/batch/run", AnalysisBatchHandlers.BatchRun.class));
         routes.add(Route.get("/api/batch/status", AnalysisBatchHandlers.BatchStatus.class));

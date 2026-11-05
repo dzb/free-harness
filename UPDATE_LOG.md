@@ -16,6 +16,16 @@
 - Scheduler `auto_diag` 逐账户 × 各自风格 × 各自自选
 - 持仓成交落库原子化（trade+holdings+cash 单事务，SQLite）
 
+### 统一工具抽象 + 权限引擎 + HITL（借鉴 solon-ai FunctionTool/harness）
+- `ToolDef`：builder 式统一工具抽象（name/description/JSON Schema builder/readOnly 标记/
+  执行闭包），含手写 Map schema 的桥接迁移；工具名强制小写规范
+- `PermissionEngine`：规则引擎（priority DESC、同优先级 DENY>ASK>ALLOW 收敛、
+  内置段 priority≥100 压用户段、参数匹配器可写类别输出）
+- `HitlBatchGate`：批量门禁（预决策覆盖引擎、整批挂起零执行、恢复复用原 call id
+  防 callId 漂移决策失配——solon-ai 踩坑语义）
+- 单测 21 项（规则收敛/内置压用户/类别输出/批量挂起/call id 复用/预决策覆盖/
+  schema 生成/非法名拒绝/legacy 迁移）
+
 ### ToolLoopGuard 死循环守卫（借鉴 cindy loop-guard 四层设计）
 - 四层判定：连续一字不差(4) → 滑窗指纹 ping-pong(12窗 distinct≤2) → 轮转(16窗 distinct≤4) → 契约错误风暴(同工具同类错误 3 次)
 - 节奏排除（结果间隔 ≥30s = 等外部进度，豁免 1-3 层）+ 最终上限（连续 30 次/持续 60 分钟不经复核直接停）
@@ -29,6 +39,24 @@
 - `web_fetch`：DeepSeek Fetch 服务端抓取 → 本地直连兜底（SSRF 黑名单含 IPv4 过渡前缀镜像）
 - DeepSeek 响应的 rerank_score/authority 直接进结果行（[优质]/[极权威] 标注供 PM 加权）
 - 配置：`WEB_TOOLS_ENABLED`（总开关）、`WEB_SEARCH_BACKENDS`、`SEARCH_API_BASE`、`SEARCH_API_KEY`
+
+### MCP 外部工具接入（借鉴 solon-ai McpClientProvider）
+- 官方 Java SDK `io.modelcontextprotocol.sdk:mcp-core` 0.14.1 + `mcp-json-jackson2`（**必需**：
+  mcp-core 只有接口，JSON 实现走 SPI，缺了运行时报 "No default McpJsonMapper implementation found"）
+- 三传输：stdio 子进程 / SSE / Streamable HTTP；类型别名归一（stdio|local、sse、streamable|http|remote）
+- **schema 透传**：MCP inputSchema 不二次建模，从 `JsonSchema` record 重构回 JSON 字符串进工具面；
+  执行器就是 `args -> callTool(name, args)` 闭包
+- **懒连接**：首次工具发现才 `initialize()`；未配 server = 零开销
+- **自愈**：传输错误 → close → 重连 → 重放；连接失败指数退避（1s×2^n，上限 60s）
+- `McpToolsService` 门面：三种配置形态（裸数组 / `{"servers":[...]}` / Claude Desktop
+  `{"mcpServers":{...}}`）、后台虚拟线程预热（`tools()` 最多等 2s）、同名先注册者胜、
+  工具数上限 `MCP_MAX_TOOLS`（默认 24）、热重载、工具名规范化（`mcp_<server>_<tool>`，
+  调用仍用 wire 名）
+- 新 API：`GET /api/tools`（agent 实见工具面）、`GET /api/tools/mcp/status`（连接状态）、
+  `POST /api/tools/mcp/reload`（热重载）
+- 优雅关闭：MCP stdio 子进程在 shutdown hook 中先杀，否则 JVM 退出挂住
+- 单测 24 项（配置三形态/名称规范化/上限/坏配置降级 + 真实 stdio 子进程实跑全链）；
+  端到端验证：应用启动后 `/api/tools` 返回 web + MCP 工具，3 次热重载无子进程泄漏，退出后子进程归零
 
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例

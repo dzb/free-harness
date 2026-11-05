@@ -1,0 +1,198 @@
+package com.jujin.harness.data.tools;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 统一工具抽象 — 吸收自 solon-ai `FunctionTool` 三来源合一的设计。
+ *
+ * <p>手写 schema 工具、（未来的）注解工具、（未来的）MCP 工具全部归一到此形状：
+ * name + description + inputSchema(JSON Schema 字符串) + 执行闭包。MCP 接入时的
+ * 关键决策（solon-ai `FunctionToolDesc` 已验证）：**MCP 的 JSON Schema 不二次建模，
+ * 字符串透传**，执行器就是一个闭包。</p>
+ *
+ * <p>不可变；经 {@link #builder(String)} 构建。</p>
+ */
+public final class ToolDef {
+
+    private final String name;
+    private final String description;
+    /** JSON Schema（object 形态）的字符串表示 — 直接序列化进 LLM function 定义。 */
+    private final String inputSchema;
+    private final boolean readOnly;
+
+    private final Executor executor;
+
+    /** 工具执行器：入参为 LLM tool_call 的 arguments JSON 对象，返回文本（进 LLM 上下文）。 */
+    @FunctionalInterface
+    public interface Executor {
+        String execute(JsonObject args) throws Exception;
+    }
+
+    private ToolDef(Builder b) {
+        this.name = b.name;
+        this.description = b.description;
+        this.inputSchema = b.schema.toString();
+        this.readOnly = b.readOnly;
+        this.executor = b.executor;
+    }
+
+    /** fromRawSchema 专用（绕过 Builder 的 schema 累积）。 */
+    private ToolDef(String name, String description, String rawSchema, boolean readOnly, Executor executor) {
+        this.name = name;
+        this.description = description;
+        this.inputSchema = rawSchema;
+        this.readOnly = readOnly;
+        this.executor = executor;
+    }
+
+    public static Builder builder(String name) {
+        return new Builder(name);
+    }
+
+    /**
+     * MCP 工具桥接（吸收自 solon-ai `FunctionToolDesc` 的透传决策）：
+     * MCP server 返回的 inputSchema **不解析进自有模型**，JSON 字符串原样透传；
+     * 执行器就是闭包 {@code args -> callTool(name, args)}。
+     *
+     * @param rawSchema JSON Schema 的 JSON 字符串（object 形态）
+     */
+    public static ToolDef fromRawSchema(String name, String description,
+                                        String rawSchema, boolean readOnly, Executor executor) {
+        if (name == null || !name.matches("[a-z][a-z0-9_]{1,63}"))
+            throw new IllegalArgumentException(
+                "工具名必须小写字母开头、含小写字母/数字/下划线、2-64 字符: " + name);
+        if (rawSchema == null || rawSchema.isBlank())
+            rawSchema = "{\"type\":\"object\"}";
+        // 校验是合法 JSON 对象（防坏 schema 直接进 LLM 工具面）
+        JsonObject parsed = JsonUtils.parseObject(rawSchema);
+        if (parsed == null) throw new IllegalArgumentException("rawSchema 不是合法 JSON 对象");
+        return new ToolDef(name, description != null ? description.strip() : "",
+            rawSchema, readOnly, executor);
+    }
+
+    public String name() { return name; }
+    public String description() { return description; }
+    /** JSON Schema 字符串（可直接嵌入 LLM function 定义的 parameters 字段）。 */
+    public String inputSchema() { return inputSchema; }
+    /** JSON Schema 的 Map 形态（LLM 请求体里 parameters 要的是对象，不是字符串）。 */
+    public Map<String, Object> inputSchemaMap() {
+        JsonObject o = JsonUtils.parseObject(inputSchema);
+        return o != null ? o.toMap() : Map.of("type", "object");
+    }
+    /** 只读工具 = 无副作用（供权限层自动放行的静态证据）。 */
+    public boolean readOnly() { return readOnly; }
+
+    public String execute(JsonObject args) throws Exception {
+        return executor.execute(args != null ? args : JsonUtils.parseObject("{}"));
+    }
+
+    // ── Builder ─────────────────────────────────────────────
+
+    public static final class Builder {
+        private final String name;
+        private String description = "";
+        private final StringBuilder schema = new StringBuilder();
+        private boolean schemaClosed;
+        private boolean readOnly;
+        private Executor executor;
+        /** 属性名 → (type, required, description) 的有序累积，用于惰性拼 JSON Schema。 */
+        private final Map<String, Prop> props = new LinkedHashMap<>();
+
+        private record Prop(String type, boolean required, String description) {}
+
+        private Builder(String name) {
+            if (name == null || !name.matches("[a-z][a-z0-9_]{1,63}"))
+                throw new IllegalArgumentException(
+                    "工具名必须小写字母开头、含小写字母/数字/下划线、2-64 字符: " + name);
+            this.name = name;
+        }
+
+        public Builder description(String d) { this.description = d != null ? d.strip() : ""; return this; }
+
+        /** 声明一个 string 属性。 */
+        public Builder param(String pname, String description) {
+            return param(pname, "string", true, description);
+        }
+
+        public Builder param(String pname, String description, boolean required) {
+            return param(pname, "string", required, description);
+        }
+
+        /** 声明任意类型属性（number/integer/boolean/array/string）。 */
+        public Builder param(String pname, String type, boolean required, String description) {
+            if (schemaClosed) throw new IllegalStateException("build() 已调用，不能再加参数");
+            props.put(pname, new Prop(type != null ? type : "string", required,
+                description != null ? description : ""));
+            return this;
+        }
+
+        /** 标记只读（无副作用）— 权限层自动放行的静态证据。 */
+        public Builder readOnly() { this.readOnly = true; return this; }
+
+        public Builder executor(Executor e) { this.executor = e; return this; }
+
+        /** 从既有 LLM 工具定义形状迁移（手写 Map schema 的桥接）。 */
+        public Builder fromLegacy(String description, Map<String, Object> parameters, Executor e) {
+            this.description = description != null ? description : "";
+            this.executor = e;
+            if (parameters != null) {
+                Object propsObj = parameters.get("properties");
+                Object reqObj = parameters.get("required");
+                java.util.Set<String> required = new java.util.HashSet<>();
+                if (reqObj instanceof java.util.List<?> list)
+                    for (Object o : list) required.add(String.valueOf(o));
+                if (propsObj instanceof Map<?, ?> pm) {
+                    for (var en : pm.entrySet()) {
+                        String pname = String.valueOf(en.getKey());
+                        String type = "string";
+                        String desc = "";
+                        if (en.getValue() instanceof Map<?, ?> pdef) {
+                            Object t = pdef.get("type");
+                            if (t != null) type = String.valueOf(t);
+                            Object d = pdef.get("description");
+                            if (d != null) desc = String.valueOf(d);
+                        }
+                        props.put(pname, new Prop(type, required.contains(pname), desc));
+                    }
+                }
+            }
+            return this;
+        }
+
+        public ToolDef build() {
+            if (executor == null) throw new IllegalStateException("工具 " + name + " 缺少执行器");
+            if (!schemaClosed) {
+                schema.append("{\"type\":\"object\",\"properties\":{");
+                boolean first = true;
+                for (var en : props.entrySet()) {
+                    if (!first) schema.append(',');
+                    first = false;
+                    schema.append('"').append(en.getKey()).append("\":{\"type\":\"")
+                          .append(en.getValue().type()).append('"');
+                    if (!en.getValue().description().isEmpty())
+                        schema.append(",\"description\":\"")
+                              .append(en.getValue().description().replace("\"", "\\\""))
+                              .append('"');
+                    schema.append('}');
+                }
+                schema.append("}");
+                var req = props.entrySet().stream().filter(e -> e.getValue().required())
+                    .map(java.util.Map.Entry::getKey).toList();
+                if (!req.isEmpty()) {
+                    schema.append(",\"required\":[");
+                    for (int i = 0; i < req.size(); i++) {
+                        if (i > 0) schema.append(',');
+                        schema.append('"').append(req.get(i)).append('"');
+                    }
+                    schema.append(']');
+                }
+                schema.append("}");
+                schemaClosed = true;
+            }
+            return new ToolDef(this);
+        }
+    }
+}

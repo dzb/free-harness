@@ -407,6 +407,72 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 | **P2** | flush-before-compaction（记忆子系统二阶段） | 记忆与压缩接壤时 |
 | P3 | 事件协议对齐（18 类） | cortex SSE 设计时参照 |
 
+## 五·补3：工具调用与 MCP 集成（soloncode/solon-ai + cindy 探查）
+
+### soloncode / solon-ai：框架级三层统一（已读源码验证）
+
+**统一抽象是 `FunctionTool` 接口**（`solon-ai-core/.../chat/tool/FunctionTool.java`）：
+`name/description/inputSchema()/returnDirect()/call(Map)->ToolResult`。三种来源全部实现它：
+1. **注解式**：`@ToolMapping` 方法 → `MethodFunctionTool`，schema 由 `ToolSchemaUtil.buildInputSchema`（@Param + 类型反射生成 JSON Schema，含 OpenAI strict 校验）
+2. **MCP 式**：`FunctionToolDesc`（solon-ai-mcp）——**MCP 的 JSON Schema 不二次建模，字符串透传**，执行器就是闭包 `args -> callTool(name, args)`
+3. **编程式**：`AbsTool`（addParam 累积后惰性生成 schema）
+
+**路由器就是一个扁平 Map**（`ModelOptionsAmend.tool(name)`）；聚合点是 `TalentUtil.activeTalents()`——每轮请求 prepare 时遍历启用的 Talent 注入指令块 + merge 工具。执行统一走 **ToolChain 拦截器链**（可插 HITL），末位 handler 即 `FunctionTool.call`。
+
+**MCP client**（`solon-ai-mcp/.../client/McpClientProvider.java`）：
+- 配置 POJO `McpServerParameters`（type/url/command/args/env/headers/enabled/allowedTools/disallowedTools）——Claude Desktop 风格 `mcpServers: {name: {...}}`；`McpTypeResolver` 把 stdio/local/sse/streamable 等别名收敛为三种传输
+- 三种传输：STDIO 子进程 / SSE / Streamable HTTP；懒连接 + 心跳 ping 指数退避 + `executeWithRetry` 传输错误自动重连
+- 工具发现：`getToolsDo()` → `client.listTools()` → `FunctionToolDesc(name, 透传 inputSchema, doHandle=callTool)`；结果缓存 + toolsChange 监听失效
+
+**HITL 权限三段式**（框架层）：
+- `PermissionEngine` 规则引擎：priority 排序、同 priority 下 DENY > ALLOW > ASK、`PermissionRule` 支持参数匹配器
+- 策略类：`BashToolStrategy`（命令注入 `$(`/反引号防御、特权黑名单、只读命令 `BashCommandClassifier` 自动放行）、`WebToolStrategy`（域名黑名单——上一轮已参考）
+- **HITLInterceptor 批量挂起/恢复**：整批 tool_calls 有一个未决 → 全部挂起（session pending，零执行）发审批卡片；审批后**复用原 tool_calls UUID** 继续 ACTION 不重跑 REASON（防 callId 漂移决策失配——踩过坑的注释）
+
+**McpGatewayTalent 四阶段降级**（工具数量爆炸的廉价解）：
+≤8 全量平铺 / ≤40 摘要+`get_tool_detail` / ≤100 只报名单 / >100 折叠成 `search_tools`+`call_tool` 代理——纯 prompt 文本 + 2~3 个代理工具。
+
+**AI 自举配置**（`ManagerTalent`）：`add_mcp_server`/`add_model` @ToolMapping——运行时 `engine.addMcpServer` 生效 + `settings.saveToFile()` 持久化。
+
+**插件 SPI**：`HarnessExtension` 五钩子（onAttach/onDetach/onAgentBuild/onInput/onRequestAssemble），`Solon.context().subBeansOfType(HarnessExtension.class, engine::addExtension)` 自动挂载；`AgentMcpExtension` 做 per-agent MCP 视野隔离（作用域限定，防静默越权）。
+
+### cindy：两套并行工具出口 + 治理细节
+
+**两套出口**：(a) 常驻 in-process MCP server（lizi-mcps 系，`type:'sdk'` 直接塞 Claude SDK config，零进程）；(b) ghost 总机把 N 个第三方插件收敛成 4 个固定工具。自定义 MCP **只支持 http/sse 远程**（不支持 stdio），bearer token 走 safeStorage。
+
+**ghost_call 路由真身**（`GhostPipeDispatcher`，653 行）：资格审（未装/未启用/无此名/已熔断，错误码带自愈文案）→ 幂等 spawn → callId(UUID) 配对 + **交卷验身**（派给谁就只有谁能交）→ 结构化回传永不 reject → 崩溃/熄灯时在途调用全部收卷。
+
+**治理细节**（都是踩坑产物）：
+- **崩溃窗口熔断**：60s 内 3 崩 → fused（防坏插件拖垮会话）
+- **nodeRuntimeBroker 限额**：按需启动 + 闲置 2 分钟自动关闭 + 有界重试（250/750ms）+ pending≤32 + 单请求 256KB + stdio 单行 1MB
+- **null-prototype map** 防 `__proto__` 注入；**同名先注册者胜**（防用户自定义 MCP 冒名顶替内置）
+- **审批策略单一真源**（`mcp-tool-approval-policy.ts`）：只读白名单精确到 `server::tool`（禁 wildcard——`ghost_call`/`call_tool` 这类聚合入口的风险取决于内层 action）；插件按 manifest `approval: auto|each-call` + receipt（auto 需用户确认过；each-call 丢弃会话级"总是允许"）；**绝不按前缀放行**；fail-closed
+- **渐进披露**：lizi-mcps 主流形态是 `list_tools`+`call_tool` 两工具 + per-domain registry——工具再多不撑爆 LLM 工具列表
+- **防 TOCTOU**：清单一次 bounded 读取出 SHA-256，禁止二次读盘配对
+- **共享网关会话上下文双口径**：闭包 ctx 优先、AsyncLocalStorage 兜底；**不许信任工具入参自报身份**（Codex 串号案例）
+
+### 吸收设计（优先级序）
+
+| 级 | 项 | 来源 | 落点与难度 |
+|---|---|---|---|
+| ✅ **P0 已实施** | `ToolDef` 统一抽象（builder 式，含 legacy Map schema 桥接 + readOnly 标记）+ `PermissionEngine` 规则引擎（内置段 priority≥100 压用户段、DENY>ASK>ALLOW 收敛、参数匹配器可写类别输出）+ `HitlBatchGate` 批量门禁（整批挂起零执行 + 复用原 call id + 预决策覆盖引擎）— `data/tools/` 包，单测 21 项 | solon-ai FunctionTool/harness | 全部落地 |
+| ✅ **P0 已实施（守护）** | ToolLoopGuard 四层（前批已交付）| cindy loop-guard | 15 单测 |
+| ✅ **P1 已实施** | MCP client（官方 Java SDK 0.14.1，三传输全支持）+ `McpToolsService` 门面（配置三形态/后台预热/热重载/工具数上限）+ `GET /api/tools` 与 MCP 状态路由 — `data/mcp/` 包，单测 24 项（含真实 stdio 子进程实跑） | solon-ai McpClientProvider | schema 透传 + 懒连接 + 自愈重连全部落地 |
+| ⏳ **P2 待实施** | 网关四阶段降级（≤8 平铺 / ≤40 摘要 / ≤100 名单 / >100 代理两工具）| solon-ai McpGatewayTalent | 当前用 `MCP_MAX_TOOLS=24` 硬截断兜底，四阶段是更优解 |
+| ⏳ **P2 待实施** | 审批策略单一真源（聚合入口按内层 action 裁决、禁前缀放行）+ AI 自举配置 | cindy approval-policy / soloncode ManagerTalent | 依赖 ToolDef 普及 |
+| **P3** | HarnessExtension SPI / per-agent MCP 视野隔离 | soloncode | 依赖 P0 + 多 agent 场景 |
+
+### 防御细节清单（整段值得抄进 cortex 设计文档）
+
+1. 恢复必须复用原 assistant 消息的 tool_call id（决策失配防护）
+2. 一批中有一个未决 → 整批挂起（部分执行不可回滚副作用防护）
+3. 聚合入口（ghost_call/call_tool）禁 wildcard 放行——按内层 action 裁决
+4. 不按前缀/namespace 放行——品牌 ≠ review 过
+5. 共享网关 + 多会话：tool-call 时从请求元数据恢复 ctx，不信任入参自报身份
+6. 密钥永不进 process args（env 注入 + method 白名单）
+7. 脱敏先于截断（顺序反了跨截断点凭证才完整）
+8. 清单读取防 TOCTOU（一次 bounded 读出 hash）
+
 ## 六、推荐路线
 
 ```
