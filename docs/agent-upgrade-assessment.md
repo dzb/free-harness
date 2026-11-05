@@ -527,6 +527,15 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 | returnDirect（结果直达不经 LLM） | solon-ai | P3（无消费者） |
 | ghost 4 聚合工具 / list_tools+call_tool 渐进披露 | cindy | **不吸收**——与四阶段降级重复，且聚合入口正是 cindy 自己都要"禁 wildcard"的风险点 |
 
+### 回测框架的定位（2026-11-06 分析与实施）
+
+概念表里 Harness 职责含"**实验**"——回测框架就是 Harness 的实验执行器：
+- **机制** = `free-harness-backtest`（Engine/Broker/PortfolioManager/FillModel/DrawdownGuard/BacktestGuard），**策略本事** = `StrategyPlugin`（momentum/value/garp/aigu，与 Ability 同构）——模块边界不动，机制/策略分离与 Harness/Ability 分层同构
+- **Job 化**（已实施）：`BacktestJobService` — `POST /api/backtest/jobs`(202+jobId) → `GET /jobs/{id}` → `DELETE`（仅 queued 可取消，running 无中断点）；同步端点 `/api/backtest/run` 保留（前端兼容）但与 job 共用同一执行构造。串行化仍由 `BacktestGuard` single-flight
+- **标定**（已实施，还 CLI 删除的债）：`WeightCalibrationService` — 网格搜索（旋钮→取值，≤200 格，逐格设 sysprop→插件全新构造→跑回测→恢复），矩阵落盘 `outputs/backtest/calibration/{id}/matrix.json`。**QFQ 口径教训写进类注释**：结论只产自 KlineMarketDataAccess（QFQ 对齐路径），接 raw 直读即作废
+- **agent 面**（已实施）：`backtest` Ability 四工具（submit_backtest / get_backtest_job / list_backtest_jobs / submit_calibration），autoAllow 放行（计算 job 无持仓副作用，资源竞争由 Guard 管）
+- 实验闭环（cortex 阶段）：agent 调门禁参数 → 提交对照回测 → 读指标矩阵 → 建议保存——2026-11-01 人工 value 门禁复核的 agent 化
+
 ### 明确不重复建设（已吸收对照）
 
 chat 工具循环（2026-11-06，chat= 第二个显式 Agent）· FunctionTool→ToolDef · ToolChain HITL 批量→HitlBatchGate · PermissionEngine 规则收敛→同名字类 · loop-guard→ToolLoopGuard（本轮经 ToolRuntime 接入运行时）· web 搜索链（Tianshu）→SearchChain · MCP client 三件套→McpClientProvider · 同名先注册者胜→AbilityRegistry · per-agent 视野收窄→AgentSpec.deniedTools（完整版 per-agent MCP 隔离仍 P3）。

@@ -145,6 +145,33 @@
   非工具缺陷）
 - 单测：data 270 / analyst 37 / app 95 全绿
 
+### 回测框架：测试修复 + Job 化 + 标定服务 + agent 面（2026-11-06）
+- **ValueV2Test 4 失败修复**：`0551a9dc` 重做建仓模型（垒砖制）未更新测试——4 个失败断言
+  的是旧状态机语义。重写为钉住垒砖模型：上砖价再跌 6% 补砖（净值 3%，"第N/8砖"）、
+  WAIT/PROBE 不再压 2/3 只上限与折价（首仓=3% 一砖，状态机只决定总仓上限）、
+  旧"右侧aigu加仓"在砖模型下不再触发（逆击走砖路径 ×2）。strategy/backtest 回归网
+  自 11-01 以来首次全绿（55/15）
+- **回测 Job 化**：`BacktestJobService` — `POST /api/backtest/jobs`（202+jobId，虚拟线程）
+  → `GET /api/backtest/jobs/{id}`（status/result）→ `DELETE`（仅 queued 可取消——
+  running 引擎无中断点，取消标记徒增歧义，如实 409）。同步端点 `/api/backtest/run`
+  保留（前端兼容）但改为调用同一执行构造（策略构造从 handler 收敛到 service）
+- **⚠ 发现并修复装配断裂**：`@SubModule` 子模块（BuiltinStrategyModule）的
+  `b.contribute(StrategyPlugin.class)` 在 freeway 1.5.7 下**不排空**——
+  StrategyPluginRegistry 注入空表，回测提交即 "Unknown strategy plugin"。
+  此问题静默存在（10-30 升级后无人跑过回测）。修复：AnalysisModule 显式委托
+  `new BuiltinStrategyModule().bind(b)`；BacktestJobService 构造时日志打印注册表
+  内容（空表第一时间暴露）
+- **权重网格标定**（还 CLI 删除的债，旧 `fa cal` 无服务端实现）：
+  `WeightCalibrationService` — 旋钮→取值网格（≤200 格），逐格临时设 sysprop →
+  插件全新构造策略 → 完整回测 → 收集指标矩阵 → 恢复属性；全程持 BacktestGuard
+  独占租约；矩阵落盘 + 内存/磁盘双读查询。QFQ 口径教训写进类注释
+- **backtest Ability**：submit_backtest / get_backtest_job / list_backtest_jobs /
+  submit_calibration 四工具，autoAllow 放行（计算 job 无持仓副作用）；
+  chat AgentSpec 扩至七组 ability
+- 端到端实测：插件注册 [garp,value,momentum,aigu] → job 提交 → completed →
+  指标可查（新鲜库无数据收益 0 属正常）；/api/tools backtest 组四工具在面
+- 单测：data 270 / strategy 55 / backtest 15 / analyst 37 / app 95 —— **五模块首次全绿**
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册
