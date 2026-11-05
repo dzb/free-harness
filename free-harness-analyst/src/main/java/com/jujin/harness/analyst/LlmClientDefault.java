@@ -212,7 +212,9 @@ public class LlmClientDefault implements LlmClient {
                 String content = resp.getString("content");
                 if (content != null && !content.isBlank()) {
                     JsonObject r = parseJsonSafely(content);
-                    if (!r.isEmpty()) return r;
+                    // 网关可能把上游原始响应体嵌进 content（实测 MiMo 网关偶发回
+                    // gpt-* 的完整响应 JSON）——那不是答案，按纯文本回给上层
+                    if (!r.isEmpty() && r.get("choices") == null) return r;
                     return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
                 }
                 break;
@@ -443,17 +445,51 @@ public class LlmClientDefault implements LlmClient {
     private static List<ToolCall> extractToolCalls(Message msg) {
         var calls = new ArrayList<ToolCall>();
         JsonArray arr = msg.raw().getArray("tool_calls");
-        if (arr == null) return calls;
-        for (int i = 0; i < arr.size(); i++) {
-            JsonObject tc = arr.getObject(i);
-            if (tc == null) continue;
-            String id = tc.getString("id");
-            JsonObject fn = tc.getObject("function");
-            if (fn == null) continue;
-            String name = fn.getString("name");
-            String argsStr = fn.getString("arguments");
-            JsonObject args = argsStr != null ? JsonUtils.parseObject(argsStr) : JsonUtils.parseObject("{}");
-            calls.add(new ToolCall(id, name, args));
+        if (arr != null) {
+            for (int i = 0; i < arr.size(); i++) {
+                JsonObject tc = arr.getObject(i);
+                if (tc == null) continue;
+                String id = tc.getString("id");
+                JsonObject fn = tc.getObject("function");
+                if (fn == null) continue;
+                String name = fn.getString("name");
+                String argsStr = fn.getString("arguments");
+                JsonObject args = argsStr != null ? JsonUtils.parseObject(argsStr) : JsonUtils.parseObject("{}");
+                calls.add(new ToolCall(id, name, args));
+            }
+            if (!calls.isEmpty()) return calls;
+        }
+        // 文本内嵌兜底 — 部分模型/网关把 tool_calls 以 JSON 文本吐在 content 里
+        // （实测 MiMo 网关代理 gpt-* 时偶发）。识别 {"tool_calls":[{name|function...}]}
+        // 形态并转换为真实调用；限长防误伤把正常长文当调用。
+        String content = msg.getString("content");
+        if (content != null && content.length() <= 2_000
+                && content.strip().startsWith("{") && content.contains("\"tool_calls\"")) {
+            try {
+                JsonObject parsed = JsonUtils.parseObject(content);
+                JsonArray inner = parsed != null ? parsed.getArray("tool_calls") : null;
+                if (inner != null) {
+                    for (int i = 0; i < inner.size(); i++) {
+                        JsonObject tc = inner.getObject(i);
+                        if (tc == null) continue;
+                        String name = tc.getString("name");
+                        if (name == null && tc.getObject("function") != null) {
+                            name = tc.getObject("function").getString("name");
+                            JsonObject fa = tc.getObject("function").getObject("arguments");
+                            calls.add(new ToolCall("embed_" + i, name,
+                                fa != null ? fa : JsonUtils.parseObject("{}")));
+                            continue;
+                        }
+                        Object a = tc.get("arguments");
+                        JsonObject args = a instanceof JsonObject ao ? ao
+                            : a instanceof String as && !as.isBlank()
+                                ? JsonUtils.parseObject(as) : JsonUtils.parseObject("{}");
+                        calls.add(new ToolCall("embed_" + i, name, args));
+                    }
+                }
+            } catch (Exception ignored) {
+                // 不是工具 JSON 就按普通文本处理
+            }
         }
         return calls;
     }

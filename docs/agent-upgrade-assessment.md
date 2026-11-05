@@ -482,7 +482,7 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 | **Harness** | 决定 agent **怎么跑**（循环/会话/审批/推送/实验），并**持有**能力池 ×1 | freeway 容器+既有装配（不建空壳类）；两个缺失职责落成显式类型：**能力池=`AbilityRegistry`**、**守卫调度=`ToolRuntime`**（PermissionEngine+ToolLoopGuard 首次接入运行时） |
 | **Ability** | 一个领域的完整本事，有边界、有"何时用" ×N | `data/ability/Ability` SPI（id/title/whenToUse/tools(Bindings)）；首批 3 实现：market-data / web-research / mcp-external |
 | **Tool** | 能力对模型露出的一个具体动作 ×M | `data/tools/ToolDef` 成为唯一形状（`LlmClient.Tool` 删除，`chatWithTools` 改收 ToolDef；`WebToolsService.LlmTool` 影子 record 消失） |
-| **Agent** | 从能力池里**选出**的组合——不是容器，是**选择结果** M:N | `data/ability/AgentSpec`；首实例 `research-manager = [market-data, web-research, mcp-external]`（ResearchManager 不再手写工具清单） |
+| **Agent** | 从能力池里**选出**的组合——不是容器，是**选择结果** M:N | `data/ability/AgentSpec`；实例：`research-manager = [market-data, web-research, mcp-external]`（诊断）与 `chat = [quotes, portfolio, diagnosis-history, market-data, web-research, mcp-external]`（对话，2026-11-06 接入） |
 
 接线结果：诊断 manager 工具循环 = `AgentSpec → AbilityRegistry.resolve(spec, Bindings) → ToolFace → ToolRuntime.dispatch`（权限裁决 → 执行 → 循环守卫；SUSPECTED 注入警告让 LLM 自纠，HARD 抛 `AbortedException` 终止整轮并闩住）。单测 +31（AbilityRegistry 8 / ToolRuntime 8 / guard 迁包 15）。
 

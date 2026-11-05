@@ -70,7 +70,35 @@ public final class IntentClassifier {
             return new Classification(Intent.STOCK_RECOMMENDATION, 0.85, entities);
         }
 
-        // 3. 诊股意图
+        // 3. 行情/自选/搜索新闻意图先于诊股 —— 这些问法比"出现股票名"更具体，
+        //    且由 chat 工具循环处理（LLM 自主 search_stock→get_quote/watchlist_add）
+        if (isGetQuoteIntent(normalized)) {
+            entities.put("code", stockCode != null ? stockCode : "");
+            return new Classification(Intent.GET_QUOTE, 0.85, entities);
+        }
+        if (isManageWatchlistIntent(normalized)) {
+            entities.put("action", extractWatchlistAction(normalized));
+            if (stockCode != null) entities.put("code", stockCode);
+            return new Classification(Intent.MANAGE_WATCHLIST, 0.8, entities);
+        }
+        if (isSearchNewsIntent(normalized)) {
+            String keyword = extractKeyword(normalized, "新闻|消息|资讯");
+            if (keyword != null) {
+                entities.put("keyword", keyword);
+                return new Classification(Intent.SEARCH_NEWS, 0.8, entities);
+            }
+            return new Classification(Intent.CHAT, 0.6, entities);
+        }
+        if (isSearchStockIntent(normalized)) {
+            String keyword = extractKeyword(normalized, "搜索|查找|找");
+            if (keyword != null) {
+                entities.put("keyword", keyword);
+                return new Classification(Intent.SEARCH_STOCK, 0.8, entities);
+            }
+            return new Classification(Intent.CHAT, 0.6, entities);
+        }
+
+        // 4. 诊股意图（诊股关键词或裸代码/名称——行情/自选问法已被上面拦截）
         if (stockCode != null || isDiagnosisIntent(normalized)) {
             if (stockCode != null) {
                 entities.put("code", stockCode);
@@ -81,48 +109,7 @@ public final class IntentClassifier {
             }
         }
 
-        // 4. 搜索新闻
-        if (isSearchNewsIntent(normalized)) {
-            String keyword = extractKeyword(normalized, "新闻|消息|资讯");
-            if (keyword != null) {
-                entities.put("keyword", keyword);
-                return new Classification(Intent.SEARCH_NEWS, 0.8, entities);
-            } else {
-                return Classification.clarificationNeeded();
-            }
-        }
-
-        // 5. 搜索股票
-        if (isSearchStockIntent(normalized)) {
-            String keyword = extractKeyword(normalized, "搜索|查找|找");
-            if (keyword != null) {
-                entities.put("keyword", keyword);
-                return new Classification(Intent.SEARCH_STOCK, 0.8, entities);
-            } else {
-                return Classification.clarificationNeeded();
-            }
-        }
-
-        // 6. 查询行情
-        if (isGetQuoteIntent(normalized)) {
-            if (stockCode != null) {
-                entities.put("code", stockCode);
-                return new Classification(Intent.GET_QUOTE, 0.85, entities);
-            } else {
-                return Classification.clarificationNeeded();
-            }
-        }
-
-        // 7. 管理自选
-        if (isManageWatchlistIntent(normalized)) {
-            entities.put("action", extractWatchlistAction(normalized));
-            if (stockCode != null) {
-                entities.put("code", stockCode);
-            }
-            return new Classification(Intent.MANAGE_WATCHLIST, 0.8, entities);
-        }
-
-        // 8. 一般对话
+        // 5. 一般对话
         return new Classification(Intent.CHAT, 0.5, entities);
     }
 
@@ -174,7 +161,12 @@ public final class IntentClassifier {
      */
     private boolean isGetQuoteIntent(String message) {
         return message.contains("行情") || message.contains("价格")
-            || message.contains("多少钱") || message.contains("报价");
+            || message.contains("多少钱") || message.contains("报价")
+            || message.contains("均线") || message.contains("macd") || message.contains("MACD")
+            || message.contains("rsi") || message.contains("RSI") || message.contains("kdj")
+            || message.contains("KDJ") || message.contains("boll") || message.contains("BOLL")
+            || message.contains("指标") || message.contains("金叉") || message.contains("死叉")
+            || message.contains("K线") || message.contains("k线") || message.contains("成交量");
     }
 
     /**
