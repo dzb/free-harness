@@ -194,7 +194,7 @@ public class LlmClientDefault implements LlmClient {
     public JsonObject chatWithTools(
         String systemPrompt,
         String userMessage,
-        List<Tool> tools,
+        List<com.jujin.harness.data.tools.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns
     ) throws IOException, InterruptedException {
@@ -225,6 +225,8 @@ public class LlmClientDefault implements LlmClient {
                 String result;
                 try {
                     result = executor.execute(tc.name(), tc.args());
+                } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
+                    throw e;   // 守卫 HARD 判定 — 终止整轮循环，不得吞成工具消息
                 } catch (Exception e) {
                     result = "Error: " + e.getMessage();
                 }
@@ -477,7 +479,8 @@ public class LlmClientDefault implements LlmClient {
         return JsonUtils.stringify(body);
     }
 
-    private String buildBodyWithTools(List<Map<String, Object>> messages, List<Tool> tools) {
+    private String buildBodyWithTools(List<Map<String, Object>> messages,
+                                      List<com.jujin.harness.data.tools.ToolDef> tools) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("messages", messages);
@@ -485,7 +488,8 @@ public class LlmClientDefault implements LlmClient {
             var toolDefs = new ArrayList<Map<String, Object>>();
             for (var t : tools) {
                 toolDefs.add(Map.of("type", "function", "function",
-                    Map.of("name", t.name(), "description", t.description(), "parameters", t.parameters())));
+                    Map.of("name", t.name(), "description", t.description(),
+                        "parameters", t.inputSchemaMap())));
             }
             body.put("tools", toolDefs);
         } else {

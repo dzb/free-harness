@@ -70,6 +70,31 @@
 - 端到端实测：全新 `user.home` 启动 → universe 2500~5577 只、fin_data 0→63287 行、
   factor_daily 0→36512 行、批量评分 0 只→12 只（K 线尚在填充，流动性门槛逐步放开）
 
+### 概念模型落地：Harness / Ability / Tool / Agent 一等公民化（2026-11-05）
+- **Tool 统一**：`LlmClient.chatWithTools` 改收 `List<ToolDef>`，删 `LlmClient.Tool` record 与
+  `WebToolsService.LlmTool` 影子 record —— 三种工具形状归一为 ToolDef 一种
+- **Ability SPI**（`data/ability/`）：`Ability`（id/title/**whenToUse**/tools(Bindings)）+
+  `AbilityRegistry` 能力池（仿 StrategyPluginRegistry contribute 模式，重复 id 启动即抛，
+  resolve 同名先注册者胜）+ `AgentSpec`（**Agent = 选择结果**：abilityIds + deniedTools）
+- **三个首批 Ability**：`MarketDataAbility`（search_news/get_fund_flow/deepen_data 从
+  ResearchManager 迁出，依赖全在 data；无 code 绑定时隐藏资金流工具）、
+  `WebResearchAbility`、`McpExternalAbility`
+- **ToolRuntime 守卫调度**（`data/tools/`）：三种 dispatch 风格归一 —— 按名找 ToolDef →
+  PermissionEngine 裁决（DENY 拒绝文本 / ASK 待审批不执行 / 空规则=ALLOW 行为保持）→
+  执行 → ToolLoopGuard（SUSPECTED 注入警告让 LLM 自纠，HARD 抛 AbortedException 终止
+  整轮并闩住，`resetRun()` 按 run 重置）。**PermissionEngine/HitlBatchGate/ToolLoopGuard
+  三件建了很久的守卫首次接入运行时**
+- **ResearchManager 成为第一个显式 Agent**：删手写 CORE_TOOLS/mergeTools/extraToolDocs，
+  工具面 = `registry.resolve(research-manager spec, Bindings{code,market,session})`，
+  prompt 工具文档从解析出的实际工具面生成（不再硬编码）
+- `GET /api/tools` 改按 ability 分组（abilityId/title/whenToUse/tools[]）
+- ToolLoopGuard 从 data.web 迁到 data.tools（守卫是 harness 职责）
+- 实测：启动冒烟 `/api/tools` 三组 ability 正确分组（market-data 无 code 绑定时正确隐藏
+  get_fund_flow/deepen_data，mcp 未配置空面）；light 诊断全链走通（用户 key 已失效返回 401，
+  但装配→解析→prompt→发送全链验证，manager 失败路径按设计不落缓存）
+- 单测 +31（AbilityRegistry 8 / ToolRuntime 8 / guard 迁包 15）；data 253 / analyst 37 / app 95 全绿
+- 对照评估（cindy/soloncode/tianshu 有哪些 harness/ability/tool 值得吸收）：`docs/agent-upgrade-assessment.md` 五·补4
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

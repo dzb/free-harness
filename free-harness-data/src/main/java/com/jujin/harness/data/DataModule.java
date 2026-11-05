@@ -108,6 +108,24 @@ public final class DataModule implements ModuleEx {
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.data.web.WebToolsService.class).to(com.jujin.harness.data.web.WebToolsService.class);
         b.bind(com.jujin.harness.data.mcp.McpToolsService.class).to(com.jujin.harness.data.mcp.McpToolsService.class);
+
+        // ── 能力池（Harness 持有物）+ 守卫调度 ──────────────────
+        // 概念模型：Tool=ToolDef / Ability=领域本事 / Agent=AgentSpec 选择结果；
+        // 能力池经 contribute 聚合，Agent 经 AbilityRegistry.resolve 取工具面，
+        // 一切 LLM 工具调用经 ToolRuntime（权限裁决 + 循环守卫）。
+        b.bind(com.jujin.harness.data.tools.PermissionEngine.class).to(c ->
+            // 缺省空规则 + ALLOW — 行为与守卫引入前一致；规则经此扩展
+            new com.jujin.harness.data.tools.PermissionEngine(
+                java.util.List.of(), com.jujin.harness.data.tools.PermissionEngine.Decision.ALLOW));
+        b.bind(com.jujin.harness.data.tools.ToolLoopGuard.class).to(com.jujin.harness.data.tools.ToolLoopGuard.class);
+        b.bind(com.jujin.harness.data.tools.ToolRuntime.class).to(com.jujin.harness.data.tools.ToolRuntime.class);
+        b.contribute(com.jujin.harness.data.ability.Ability.class)
+            .add(com.jujin.harness.data.service.MarketDataAbility.class);
+        b.contribute(com.jujin.harness.data.ability.Ability.class)
+            .add(com.jujin.harness.data.web.WebResearchAbility.class);
+        b.contribute(com.jujin.harness.data.ability.Ability.class)
+            .add(com.jujin.harness.data.mcp.McpExternalAbility.class);
+        b.bind(com.jujin.harness.data.ability.AbilityRegistry.class).to(com.jujin.harness.data.ability.AbilityRegistry.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);

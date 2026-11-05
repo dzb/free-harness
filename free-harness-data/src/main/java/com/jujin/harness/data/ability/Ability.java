@@ -1,0 +1,76 @@
+package com.jujin.harness.data.ability;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.harness.data.tools.ToolDef;
+import java.util.Map;
+
+/**
+ * 领域能力 — agent 应用概念模型的第一等公民。
+ *
+ * <p>概念表（来自用户对 agent 应用的分析，与 cindy 插件 / solon-ai Talent 对应）：
+ * <pre>
+ *   Harness  决定 agent 怎么跑（循环/会话/审批/推送/实验），并持有能力池   ×1
+ *   Ability  一个领域的完整本事，有边界、有"何时用"                      ×N
+ *   Tool     能力对模型露出的一个具体动作                                 ×M
+ *   Agent    从能力池里选出的组合 —— 不是容器，是选择结果                 M:N
+ * </pre>
+ *
+ * <p>Ability 是"本事的边界"而不只是工具束：除 {@link #tools()} 外还声明
+ * {@link #whenToUse()}（给 LLM/prompt 的"何时用"一句话）。工具可以随运行绑定
+ * 变化（如 MarketDataAbility 的 deepen_data 需要当次诊断的 DataSession），所以
+ * {@link #tools(Bindings)} 收运行绑定而不是无参。
+ *
+ * <p>实现类经 {@code b.contribute(Ability.class).add(Xxx.class)} 注册进
+ * {@link AbilityRegistry}（能力池）；Agent 经 {@link AgentSpec} 从池里选择。
+ */
+public interface Ability {
+
+    /** 能力唯一标识（AgentSpec 引用它做选择），如 {@code web-research}。 */
+    String id();
+
+    /** 人类可读名称（观测接口/日志用）。 */
+    String title();
+
+    /** 何时用 — 一句话边界声明，进 prompt 与 /api/tools 观测。 */
+    String whenToUse();
+
+    /**
+     * 本次运行下该能力对模型露出的工具面。
+     *
+     * @param run 运行绑定（code/market/session 等）；无运行态的能力忽略它
+     * @return 工具定义列表；可为空（纯指令能力）
+     */
+    java.util.List<ToolDef> tools(Bindings run);
+
+    /**
+     * 运行绑定 — 一次 agent 运行的上下文值（股票代码、市场、DataSession 等）。
+     * 不可变；{@link #NONE} 为无绑定缺省。
+     */
+    final class Bindings {
+
+        public static final Bindings NONE = new Bindings(Map.of());
+
+        private final Map<String, Object> values;
+
+        private Bindings(Map<String, Object> values) { this.values = Map.copyOf(values); }
+
+        public static Bindings of(Map<String, Object> values) {
+            return values == null || values.isEmpty() ? NONE : new Bindings(values);
+        }
+
+        public static Bindings of(String k1, Object v1) {
+            return of(Map.of(k1, v1));
+        }
+
+        public Object get(String key) { return values.get(key); }
+
+        public <T> T get(String key, Class<T> type) {
+            Object v = values.get(key);
+            return type.isInstance(v) ? type.cast(v) : null;
+        }
+
+        public boolean has(String key) { return values.containsKey(key); }
+
+        public boolean isEmpty() { return values.isEmpty(); }
+    }
+}
