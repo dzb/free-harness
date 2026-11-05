@@ -21,12 +21,18 @@ import com.jujin.freeway.ioc.annotation.Inject;
 public final class AbilityRegistry {
 
     /** resolve 的产物 — 一个 agent 本次运行的完整工具面。 */
-    public record ToolFace(AgentSpec spec, List<ToolDef> tools, List<Ability> sources) {
+    public record ToolFace(AgentSpec spec, List<ToolDef> tools, List<Ability> sources,
+                           Map<String, Ability> toolOwners) {
 
         /** 按名找工具（dispatch 用）。 */
         public ToolDef tool(String name) {
             for (ToolDef t : tools) if (t.name().equals(name)) return t;
             return null;
+        }
+
+        /** 工具的声明能力（审批策略单一真源——审批归 owner 管辖）。 */
+        public Ability ownerOf(String toolName) {
+            return toolOwners.get(toolName);
         }
     }
 
@@ -63,6 +69,7 @@ public final class AbilityRegistry {
     public ToolFace resolve(AgentSpec spec, Ability.Bindings run) {
         var tools = new ArrayList<ToolDef>();
         var sources = new ArrayList<Ability>();
+        var owners = new LinkedHashMap<String, Ability>();
         var seen = new HashSet<String>();
         for (String abilityId : spec.abilityIds()) {
             Ability a = abilities.get(abilityId);
@@ -71,9 +78,12 @@ public final class AbilityRegistry {
             sources.add(a);
             for (ToolDef t : a.tools(run)) {
                 if (spec.denies(t.name())) continue;
-                if (seen.add(t.name())) tools.add(t);
+                if (seen.add(t.name())) {
+                    tools.add(t);
+                    owners.put(t.name(), a);
+                }
             }
         }
-        return new ToolFace(spec, List.copyOf(tools), List.copyOf(sources));
+        return new ToolFace(spec, List.copyOf(tools), List.copyOf(sources), Map.copyOf(owners));
     }
 }

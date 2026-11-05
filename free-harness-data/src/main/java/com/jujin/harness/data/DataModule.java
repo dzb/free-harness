@@ -114,10 +114,9 @@ public final class DataModule implements ModuleEx {
         // 能力池经 contribute 聚合，Agent 经 AbilityRegistry.resolve 取工具面，
         // 一切 LLM 工具调用经 ToolRuntime（权限裁决 + 循环守卫）。
         b.bind(com.jujin.harness.data.tools.PermissionEngine.class).to(c ->
-            // 缺省空规则 + ALLOW — 行为与守卫引入前一致；规则经此扩展
+            // 用户规则层（缺省空规则=不干预）；审批缺省语义在 Ability.autoAllow（单一真源）
             new com.jujin.harness.data.tools.PermissionEngine(
                 java.util.List.of(), com.jujin.harness.data.tools.PermissionEngine.Decision.ALLOW));
-        b.bind(com.jujin.harness.data.tools.ToolLoopGuard.class).to(com.jujin.harness.data.tools.ToolLoopGuard.class);
         b.bind(com.jujin.harness.data.tools.ToolRuntime.class).to(com.jujin.harness.data.tools.ToolRuntime.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.data.service.MarketDataAbility.class);

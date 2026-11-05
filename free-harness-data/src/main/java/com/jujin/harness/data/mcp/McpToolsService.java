@@ -37,7 +37,7 @@ import org.slf4j.LoggerFactory;
  * <p>配置源优先级：{@code MCP_SERVERS}（内联 JSON）&gt; {@code MCP_CONFIG_FILE}
  * &gt; {@code ~/.free-harness/mcp.json}。文件不存在 = 零 server = 零开销。</p>
  */
-public final class McpToolsService {
+public class McpToolsService {
 
     private static final Logger LOG = LoggerFactory.getLogger(McpToolsService.class);
     /** tools() 等待后台发现的预算；超时即返回当前快照。 */
@@ -48,7 +48,7 @@ public final class McpToolsService {
     private final String configFileOverride;
     /** 内联 JSON 配置（容器化部署用），非空则忽略文件。 */
     private final String inlineServers;
-    /** 工具面上限 — 工具列表进每轮请求的 token，MCP server 多时必须有天花板。 */
+    /** 工具数安全天花板（防失控）；细粒度降级在 McpExternalAbility 四阶段。 */
     private final int maxTools;
 
     private final ReentrantLock lock = new ReentrantLock();
@@ -63,12 +63,12 @@ public final class McpToolsService {
         @Symbol("${MCP_ENABLED:true}") boolean enabled,
         @Symbol("${MCP_CONFIG_FILE:}") String configFileOverride,
         @Symbol("${MCP_SERVERS:}") String inlineServers,
-        @Symbol("${MCP_MAX_TOOLS:24}") int maxTools
+        @Symbol("${MCP_MAX_TOOLS:200}") int maxTools
     ) {
         this.enabled = enabled;
         this.configFileOverride = configFileOverride != null ? configFileOverride.strip() : "";
         this.inlineServers = inlineServers != null ? inlineServers.strip() : "";
-        this.maxTools = maxTools > 0 ? maxTools : 24;
+        this.maxTools = maxTools > 0 ? maxTools : 200;
     }
 
     public boolean enabled() { return enabled; }
@@ -197,7 +197,7 @@ public final class McpToolsService {
                 if (dup > 0) LOG.warn("MCP server [{}] 有 {} 个工具与已注册工具同名，已丢弃", p.name(), dup);
             }
             if (all.size() > maxTools) {
-                LOG.warn("MCP 工具数 {} 超过上限 {}，丢弃 {} 个（调 MCP_MAX_TOOLS 可放宽）",
+                LOG.warn("MCP 工具数 {} 超过安全天花板 {}，丢弃 {} 个",
                     all.size(), maxTools, all.size() - maxTools);
                 all = new ArrayList<>(all.subList(0, maxTools));
             }
@@ -209,6 +209,77 @@ public final class McpToolsService {
             loaded = true;   // 失败也要放行，别让 tools() 每次都等满预算
         } finally {
             warmLatch.countDown();
+        }
+    }
+
+    // ── AI 自举配置（soloncode ManagerTalent 思路：运行时加 server + 持久化 + 热生效）──
+
+    /**
+     * 新增（或同名覆盖）一个 MCP server 并持久化到 mcp.json，随后热重载生效。
+     *
+     * @throws IllegalStateException MCP_SERVERS 内联配置模式下只读
+     * @throws IllegalArgumentException 配置缺 name/未知传输类型
+     */
+    public McpServerConfig addServer(Map<String, Object> def) {
+        McpServerConfig cfg = McpServerConfig.fromMap(def);   // 校验先行
+        requireFileWritable();
+        lock.lock();
+        try {
+            var list = new ArrayList<>(readExistingServers());
+            list.removeIf(x -> x.name().equals(cfg.name()));  // 同名覆盖
+            list.add(cfg);
+            writeServers(list);
+        } finally {
+            lock.unlock();
+        }
+        reload();
+        LOG.info("MCP server [{}] 已写入 {} 并热重载", cfg.name(), configFile());
+        return cfg;
+    }
+
+    /** 移除一个 server 并持久化 + 热重载。 @return 是否确实存在并被删除 */
+    public boolean removeServer(String name) {
+        requireFileWritable();
+        lock.lock();
+        try {
+            var list = new ArrayList<>(readExistingServers());
+            boolean removed = list.removeIf(x -> x.name().equals(name));
+            if (!removed) return false;
+            writeServers(list);
+        } finally {
+            lock.unlock();
+        }
+        reload();
+        LOG.info("MCP server [{}] 已移除并热重载", name);
+        return true;
+    }
+
+    private void requireFileWritable() {
+        if (!inlineServers.isEmpty()) throw new IllegalStateException(
+            "当前 MCP 配置来自 MCP_SERVERS 内联环境变量，只读 — 请改为 mcp.json 文件模式");
+    }
+
+    private List<McpServerConfig> readExistingServers() {
+        Path f = configFile();
+        if (!Files.isRegularFile(f)) return List.of();
+        try {
+            return parse(Files.readString(f, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            LOG.warn("读取 {} 失败（按空配置处理）: {}", f, e.getMessage());
+            return List.of();
+        }
+    }
+
+    private void writeServers(List<McpServerConfig> list) {
+        Path f = configFile();
+        try {
+            Files.createDirectories(f.getParent());
+            var arr = new java.util.ArrayList<Map<String, Object>>();
+            for (McpServerConfig c : list) arr.add(c.toMap());
+            Files.writeString(f, JsonUtils.stringifyPretty(arr) + "\n",
+                StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            throw new IllegalStateException("写 mcp.json 失败: " + e.getMessage(), e);
         }
     }
 
@@ -273,5 +344,15 @@ public final class McpToolsService {
             try { p.close(); } catch (Exception ignored) { }
         }
         providers = List.of();
+    }
+
+    /** 测试桩 — 注入固定工具面，绕过 server 连接。 */
+    static final class Stub extends McpToolsService {
+        private final List<ToolDef> fixed;
+        Stub(List<ToolDef> fixed) {
+            super(true, "", "", 200);
+            this.fixed = fixed;
+        }
+        @Override public List<ToolDef> tools() { return fixed; }
     }
 }

@@ -1,5 +1,6 @@
 package com.jujin.harness.analysis.handler;
 
+import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.data.ability.Ability;
 import com.jujin.harness.data.ability.AbilityRegistry;
 import com.jujin.harness.data.mcp.McpToolsService;
@@ -76,6 +77,43 @@ public final class AnalysisToolHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             mcp.reload();
             ctx.sendJson(202, Map.of("reloading", true));
+        }
+    }
+
+    /**
+     * AI 自举配置（soloncode ManagerTalent 思路）：运行时新增/覆盖一个 MCP server，
+     * 持久化到 mcp.json 并热重载。body = server 定义（name 必填；stdio 传
+     * command/args/env，远程传 type=url）。MCP_SERVERS 内联模式返回 400。
+     */
+    public static final class McpAddServer implements RouteHandler {
+        private final McpToolsService mcp;
+        public McpAddServer(@Inject McpToolsService mcp) { this.mcp = mcp; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            JsonObject body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
+            if (body == null) { ctx.sendJson(400, Map.of("error", "JSON body required")); return; }
+            try {
+                var cfg = mcp.addServer(body.toMap());
+                ctx.sendJson(200, Map.of("added", true, "server", cfg.toMap()));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+            } catch (IllegalStateException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    /** 移除一个 MCP server（持久化 + 热重载）。 */
+    public static final class McpRemoveServer implements RouteHandler {
+        private final McpToolsService mcp;
+        public McpRemoveServer(@Inject McpToolsService mcp) { this.mcp = mcp; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String name = com.jujin.harness.data.DataUtils.pathVar(ctx, "name");
+            try {
+                boolean removed = mcp.removeServer(name);
+                ctx.sendJson(removed ? 200 : 404, Map.of("removed", removed));
+            } catch (IllegalStateException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+            }
         }
     }
 }

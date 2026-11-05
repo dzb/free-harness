@@ -179,6 +179,46 @@ class McpToolsServiceTest {
     }
 
     @Test
+    void addAndRemoveServerPersistsAndReloads() throws Exception {
+        Path f = Files.createTempDirectory("mcp-boot").resolve("mcp.json");
+        var svc = newService("", f.toString(), 200);
+        try {
+            assertEquals(0, svc.tools().size());
+            // 加一个 streamable server（不真正连接，工具面为空但配置落盘）
+            var cfg = svc.addServer(java.util.Map.of(
+                "name", "search", "type", "streamable", "url", "https://mcp.example.com/mcp"));
+            assertEquals("search", cfg.name());
+            String json = Files.readString(f);
+            assertTrue(json.contains("\"search\""), json);
+            assertTrue(json.contains("streamable"));
+            // 同名覆盖（不产生重复行）
+            svc.addServer(java.util.Map.of(
+                "name", "search", "type", "streamable", "url", "https://other.example.com/mcp"));
+            var parsed = McpToolsService.parse(Files.readString(f));
+            assertEquals(1, parsed.size());
+            assertEquals("https://other.example.com/mcp", parsed.get(0).url());
+            // 删除
+            assertTrue(svc.removeServer("search"));
+            assertFalse(svc.removeServer("search"), "二次删除 404 语义");
+            assertTrue(Files.readString(f).contains("[ ]") || Files.readString(f).isBlank()
+                || McpToolsService.parse(Files.readString(f)).isEmpty());
+        } finally {
+            svc.close();
+        }
+    }
+
+    @Test
+    void inlineConfigRejectsBootstrap() {
+        var svc = new McpToolsService(true, "", "[{\"name\":\"a\",\"command\":\"x\"}]", 200);
+        var e = assertThrows(IllegalStateException.class,
+            () -> svc.addServer(java.util.Map.of("name", "b", "command", "y")));
+        assertTrue(e.getMessage().contains("只读"));
+        assertEquals(java.util.Set.of(), java.util.Set.copyOf(svc.tools().stream()
+            .map(com.jujin.harness.data.tools.ToolDef::name).toList()));
+        svc.close();
+    }
+
+    @Test
     void brokenConfigDoesNotThrow() {
         var svc = newService("{{{bad", "", 24);
         assertTrue(svc.tools().isEmpty(), "坏配置必须降级为空工具面而不是抛");
