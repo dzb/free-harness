@@ -1,9 +1,17 @@
 package com.jujin.harness.chat;
 
+import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.DiagnosisResult;
+import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.data.Market;
+import com.jujin.harness.data.TickerNormalizer;
+import com.jujin.harness.data.ability.Ability;
+import com.jujin.harness.data.ability.AbilityRegistry;
+import com.jujin.harness.data.ability.AbilityRegistry.ToolFace;
+import com.jujin.harness.data.ability.AgentSpec;
+import com.jujin.harness.data.tools.ToolRuntime;
 import com.jujin.harness.profile.InvestorProfile;
 import com.jujin.harness.profile.ProfileGuidanceAgent;
 import com.jujin.harness.profile.StyleBasedStockPicker;
@@ -40,6 +48,13 @@ public final class ChatAgent {
     private final UserProfileStore profileStore;
     private final ChatMemory chatMemory;
     private final DiagnosisStoreV2 diagnosisStore;
+    private final LlmClient chatLlm;
+    private final AbilityRegistry abilities;
+    private final ToolRuntime toolRuntime;
+
+    /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具。 */
+    static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
+        List.of("market-data", "web-research", "mcp-external"));
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
@@ -50,7 +65,10 @@ public final class ChatAgent {
         StyleMatcher styleMatcher,
         UserProfileStore profileStore,
         ChatMemory chatMemory,
-        DiagnosisStoreV2 diagnosisStore
+        DiagnosisStoreV2 diagnosisStore,
+        @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
+        AbilityRegistry abilities,
+        ToolRuntime toolRuntime
     ) {
         this.intentClassifier = intentClassifier;
         this.analyseGraph = analyseGraph;
@@ -60,6 +78,9 @@ public final class ChatAgent {
         this.profileStore = profileStore;
         this.chatMemory = chatMemory;
         this.diagnosisStore = diagnosisStore;
+        this.chatLlm = chatLlm;
+        this.abilities = abilities;
+        this.toolRuntime = toolRuntime;
     }
 
     /**
@@ -84,11 +105,14 @@ public final class ChatAgent {
             LOG.debug("Intent classified: {} (confidence: {})",
                 classification.intent(), classification.confidence());
 
-            // 2. 检查是否需要澄清
+            // 2. 需要澄清的消息也进 general chat — LLM 比固定文案更会澄清，
+            //    且顺带获得工具核验能力（generateClarification 已无消费者）
             if (classification.needsClarification()) {
-                String clarification = generateClarification(classification);
-                chatMemory.addMessage(sessionId, ChatMessage.assistant(clarification));
-                return ChatResponse.text(clarification);
+                ChatResponse response = handleGeneralChat(userMessage(sessionId));
+                if (response.text() != null) {
+                    chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
+                }
+                return response;
             }
 
             // 3. 路由到相应处理器
@@ -122,10 +146,8 @@ public final class ChatAgent {
             case GET_QUOTE -> handleGetQuote(classification);
             case MANAGE_WATCHLIST -> handleManageWatchlist(classification);
             case CHAT -> handleGeneralChat(userMessage(sessionId));
-            default -> ChatResponse.text("抱歉，我还不太理解您的意思。您可以：\n" +
-                "1. 诊股：输入股票代码或名称\n" +
-                "2. 画像引导：说\"帮我设置投资画像\"\n" +
-                "3. 获取推荐：说\"推荐股票\"");
+            // 未识别意图也进 general chat — LLM+工具兜底比固定文案体感好得多
+            default -> handleGeneralChat(userMessage(sessionId));
         };
     }
 
@@ -282,25 +304,77 @@ public final class ChatAgent {
     /**
      * 处理一般对话
      */
+    /**
+     * 一般对话 — 接 LLM 工具循环（概念模型第二个显式 Agent）。
+     * 消息里出现 6 位代码时注入 code 绑定，资金流等个股工具才进面。
+     */
     private ChatResponse handleGeneralChat(String message) {
-        // TODO: 集成LLM进行一般对话
-        return ChatResponse.text("您好！我是智能选股助手，可以帮您：\n" +
-            "1. 诊断股票 - 输入股票代码\n" +
-            "2. 设置画像 - 说\"帮我设置投资画像\"\n" +
-            "3. 获取推荐 - 说\"推荐股票\"");
+        toolRuntime.resetRun();
+        var run = new java.util.LinkedHashMap<String, Object>();
+        run.put("market", Market.CN);
+        String code = extractCode(message);
+        if (code != null) run.put("code", code);
+
+        ToolFace face = abilities.resolve(SPEC, Ability.Bindings.of(run));
+        if (face.tools().isEmpty()) {
+            return ChatResponse.text("您好！我是智能选股助手，可以帮您：\n" +
+                "1. 诊断股票 - 输入股票代码\n" +
+                "2. 设置画像 - 说\"帮我设置投资画像\"\n" +
+                "3. 获取推荐 - 说\"推荐股票\"");
+        }
+
+        var usedTools = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        try {
+            LlmClient.ToolExecutor executor = (toolName, args) -> {
+                usedTools.add(toolName);
+                return toolRuntime.dispatch(face, toolName, args);
+            };
+            JsonObject t = chatLlm.chatWithTools(
+                chatPrompt(face), message, face.tools(), executor, 3);
+            String reply = t.getString("reply");
+            if (reply == null || reply.isBlank()) reply = t.toString();
+            if (usedTools.stream().anyMatch(n -> n.startsWith("web_"))) {
+                reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
+            }
+            return ChatResponse.text(reply);
+        } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
+            LOG.warn("Chat tool loop aborted by guard: {}", e.getMessage());
+            return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。请换个问法，或直接输入股票代码进行诊断。");
+        } catch (Exception e) {
+            LOG.error("General chat failed: {}", e.getMessage());
+            return ChatResponse.text("抱歉，这次没能好好回答您（" + e.getMessage() + "）。"
+                + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
+        }
+    }
+
+    /** 消息中的 6 位 A 股代码（有的话注入 bindings，个股工具才进面）。 */
+    private static String extractCode(String message) {
+        if (message == null) return null;
+        var m = java.util.regex.Pattern.compile("\\b([0-9]{6})\\b").matcher(message);
+        while (m.find()) {
+            String norm = TickerNormalizer.normalize(m.group(1), Market.CN);
+            if (!norm.isEmpty()) return norm;
+        }
+        return null;
+    }
+
+    private static String chatPrompt(ToolFace face) {
+        var sb = new StringBuilder();
+        sb.append("你是 free-harness 的智能选股助手，用中文与用户对话。你可以调用工具获取实时数据。\n");
+        sb.append("规则：\n");
+        sb.append("- 涉及实时/近期信息的回答必须先用工具核验，不要凭记忆编造\n");
+        sb.append("- 引用网络信息时注明来源（标题或域名）\n");
+        sb.append("- 回答保持简洁；用户想深入诊股时引导他输入股票代码\n");
+        sb.append("\n可用工具：\n");
+        for (var t : face.tools()) {
+            sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');
+        }
+        return sb.toString();
     }
 
     /**
      * 生成澄清提示
      */
-    private String generateClarification(IntentClassifier.Classification classification) {
-        // TODO: 基于意图生成更智能的澄清
-        return "抱歉，我没有完全理解您的意思。您可以：\n" +
-            "- 输入股票代码进行诊断（如：600519）\n" +
-            "- 说\"帮我设置投资画像\"进行个性化设置\n" +
-            "- 说\"推荐股票\"获取推荐";
-    }
-
     /**
      * 格式化推荐结果
      */

@@ -43,6 +43,21 @@ public interface Ability {
     java.util.List<ToolDef> tools(Bindings run);
 
     /**
+     * 审批策略 — cindy approval-policy 的"单一真源"：一个工具是否免审由
+     * 声明它的 Ability 决定，不散落在分发代码里。
+     *
+     * <p>缺省（只读自动放行）：readOnly 工具免审，其余一律待审批（fail-closed）。
+     * 有写副作用且愿意默认放行的能力（如 MCP 外部工具经 {@code MCP_APPROVAL=allow}）
+     * 覆写此方法。
+     *
+     * @param toolName 工具名
+     * @param readOnly 工具的只读标记
+     */
+    default boolean autoAllow(String toolName, boolean readOnly) {
+        return readOnly;
+    }
+
+    /**
      * 运行绑定 — 一次 agent 运行的上下文值（股票代码、市场、DataSession 等）。
      * 不可变；{@link #NONE} 为无绑定缺省。
      */

@@ -492,11 +492,11 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 
 | 项 | 来源 | 现状 | 判定 |
 |---|---|---|---|
-| 审批策略单一真源（精确到 `ability::tool`、禁 wildcard、fail-closed） | cindy approval-policy | ToolRuntime 已是唯一 choke point，PermissionEngine 空规则 | **P0 趁热**：内置段规则（web_fetch 的 SSRF deny 提升到策略层、`mcp_*` 默认 ASK）+ Ability 级 approval 元数据自动生成内置规则 |
-| HITL 批量挂起/恢复（复用原 call id） | solon-ai HITLInterceptor | HitlBatchGate 已建未接线；诊断循环是同步不可恢复 | **P1 等消费者**：接线点 = ChatAgent 未来工具循环（有会话可挂起恢复）；诊断循环维持"ASK=跳过并告知" |
-| AI 自举配置（add_mcp_server → 持久化+热生效） | soloncode ManagerTalent | `McpToolsService.reload()` + mcp.json 就位 | **P1 低成本**：`POST /api/tools/mcp/servers` → 写 mcp.json → reload，设置页表单即用 |
-| 网关四阶段降级（≤8 平铺/≤40 摘要/≤100 名单/>100 代理） | solon-ai McpGatewayTalent | `MCP_MAX_TOOLS=24` 静默截断 | **P1**：降级逻辑天然属于 `McpExternalAbility.tools(Bindings)`——ability 模型正好是它的落点 |
-| 工具执行超时 | Tianshu tool-pipeline | manager 工具无预算，慢源拖住整轮 | **P1**：ToolDef 加 timeoutMs，ToolRuntime 套预算（简化版 tool-pipeline） |
+| ✅ **已实施** 审批策略单一真源（`Ability.autoAllow` 缺省只读放行/写待审批 fail-closed；MCP_APPROVAL 旋钮） | cindy approval-policy | ToolRuntime 按 owner 裁决，PermissionEngine 降为用户显式规则层 | 审批真源 = Ability 声明，不散落在分发代码 |
+| HITL 批量挂起/恢复（复用原 call id） | solon-ai HITLInterceptor | HitlBatchGate 已建未接线；chat 已有工具循环（同步）但 SSE 会话挂起未做 | **P1**：chat 工具循环是接线点；诊断循环维持"ASK=跳过并告知" |
+| ✅ **已实施** AI 自举配置（`POST/DELETE /api/tools/mcp/servers` → 持久化 mcp.json + 热重载；内联模式拒绝写） | soloncode ManagerTalent | 实测 round-trip 通过 | 设置页表单即用 |
+| ✅ **已实施** 网关四阶段降级（≤24 平铺 / 25-100 桩 schema+`mcp_tool_detail` / >100 `mcp_search_tools`+`mcp_call_tool` 两代理） | solon-ai McpGatewayTalent | 落点正是 `McpExternalAbility.tools(Bindings)`；MCP_MAX_TOOLS 改 200 安全天花板 | 单测 4 项覆盖三阶段 |
+| ✅ **已实施** 工具执行超时（ToolDef.timeoutMs 缺省 60s，超时返回错误文本不拖循环） | Tianshu tool-pipeline 简化 | ToolRuntime.executeWithBudget | — |
 | 上下文超限三分类 | cindy | LlmClientDefault 错误处理 | P1（长会话必需） |
 | AutoReview 三态（unavailable→ask + 会话级一次性提示） | cindy | ASK 语义已在 ToolRuntime | P2（会话提示属 chat 面） |
 | listChanged 自动失效 | solon-ai | reload() 手动 | P2 |
@@ -529,7 +529,7 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 
 ### 明确不重复建设（已吸收对照）
 
-FunctionTool→ToolDef · ToolChain HITL 批量→HitlBatchGate · PermissionEngine 规则收敛→同名字类 · loop-guard→ToolLoopGuard（本轮经 ToolRuntime 接入运行时）· web 搜索链（Tianshu）→SearchChain · MCP client 三件套→McpClientProvider · 同名先注册者胜→AbilityRegistry · per-agent 视野收窄→AgentSpec.deniedTools（完整版 per-agent MCP 隔离仍 P3）。
+chat 工具循环（2026-11-06，chat= 第二个显式 Agent）· FunctionTool→ToolDef · ToolChain HITL 批量→HitlBatchGate · PermissionEngine 规则收敛→同名字类 · loop-guard→ToolLoopGuard（本轮经 ToolRuntime 接入运行时）· web 搜索链（Tianshu）→SearchChain · MCP client 三件套→McpClientProvider · 同名先注册者胜→AbilityRegistry · per-agent 视野收窄→AgentSpec.deniedTools（完整版 per-agent MCP 隔离仍 P3）。
 
 ## 六、推荐路线
 

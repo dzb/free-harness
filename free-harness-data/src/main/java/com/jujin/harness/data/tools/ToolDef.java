@@ -22,6 +22,8 @@ public final class ToolDef {
     /** JSON Schema（object 形态）的字符串表示 — 直接序列化进 LLM function 定义。 */
     private final String inputSchema;
     private final boolean readOnly;
+    /** 执行预算（毫秒）；0 = 不限（由底层客户端自身超时兜底）。 */
+    private final long timeoutMs;
 
     private final Executor executor;
 
@@ -36,6 +38,7 @@ public final class ToolDef {
         this.description = b.description;
         this.inputSchema = b.schema.toString();
         this.readOnly = b.readOnly;
+        this.timeoutMs = b.timeoutMs;
         this.executor = b.executor;
     }
 
@@ -45,6 +48,7 @@ public final class ToolDef {
         this.description = description;
         this.inputSchema = rawSchema;
         this.readOnly = readOnly;
+        this.timeoutMs = 0;
         this.executor = executor;
     }
 
@@ -85,8 +89,19 @@ public final class ToolDef {
     /** 只读工具 = 无副作用（供权限层自动放行的静态证据）。 */
     public boolean readOnly() { return readOnly; }
 
+    /** 执行预算（毫秒）；0 = 不限。 */
+    public long timeoutMs() { return timeoutMs; }
+
     public String execute(JsonObject args) throws Exception {
         return executor.execute(args != null ? args : JsonUtils.parseObject("{}"));
+    }
+
+    /**
+     * 降级视图（MCP 网关四阶段用）— 保留原执行器与只读标记，替换描述与 schema。
+     * 阶段 2 把完整 schema 换成空对象桩以省 token，细节经 {@code mcp_tool_detail} 取回。
+     */
+    public ToolDef degraded(String newDescription, String stubSchema) {
+        return new ToolDef(name, newDescription, stubSchema, readOnly, executor);
     }
 
     // ── Builder ─────────────────────────────────────────────
@@ -97,6 +112,7 @@ public final class ToolDef {
         private final StringBuilder schema = new StringBuilder();
         private boolean schemaClosed;
         private boolean readOnly;
+        private long timeoutMs;
         private Executor executor;
         /** 属性名 → (type, required, description) 的有序累积，用于惰性拼 JSON Schema。 */
         private final Map<String, Prop> props = new LinkedHashMap<>();
@@ -132,6 +148,9 @@ public final class ToolDef {
         /** 标记只读（无副作用）— 权限层自动放行的静态证据。 */
         public Builder readOnly() { this.readOnly = true; return this; }
 
+        /** 执行预算（毫秒）— 超时返回错误文本，防慢源拖住整轮工具循环。 */
+        public Builder timeoutMs(long ms) { this.timeoutMs = Math.max(0, ms); return this; }
+
         public Builder executor(Executor e) { this.executor = e; return this; }
 
         /** 从既有 LLM 工具定义形状迁移（手写 Map schema 的桥接）。 */
@@ -165,7 +184,8 @@ public final class ToolDef {
         public ToolDef build() {
             if (executor == null) throw new IllegalStateException("工具 " + name + " 缺少执行器");
             if (!schemaClosed) {
-                schema.append("{\"type\":\"object\",\"properties\":{");
+                // additionalProperties:false（solon-ai OpenAI strict 思路）— 压 LLM 幻觉参数
+                schema.append("{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{");
                 boolean first = true;
                 for (var en : props.entrySet()) {
                     if (!first) schema.append(',');

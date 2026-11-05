@@ -95,6 +95,32 @@
 - 单测 +31（AbilityRegistry 8 / ToolRuntime 8 / guard 迁包 15）；data 253 / analyst 37 / app 95 全绿
 - 对照评估（cindy/soloncode/tianshu 有哪些 harness/ability/tool 值得吸收）：`docs/agent-upgrade-assessment.md` 五·补4
 
+### Chat 接入工具循环 + 能力抽取增强（2026-11-06）
+- **Chat = 第二个显式 Agent**：`chat` AgentSpec（market-data + web-research + mcp-external），
+  general chat 从 TODO 桩升级为 LLM 工具循环（fast 客户端，maxTurns=3）；消息含 6 位代码时
+  注入 code 绑定（个股工具进面）；用过 web 工具时回复追加"🔍 已联网核验"标注
+- **对话全路径进 general chat**：needsClarification 与未识别意图不再回固定文案，
+  一律走 LLM+工具兜底（LLM 比固定文案更会澄清）
+- **审批策略单一真源**（cindy approval-policy）：`Ability.autoAllow(toolName, readOnly)`
+  ——工具是否免审由声明它的 Ability 决定，缺省只读放行/写副作用待审批（fail-closed）；
+  ToolRuntime 不再自造规则；PermissionEngine 降为用户显式规则层（DENY/ASK 压过一切）
+- **工具执行预算**（Tianshu tool-pipeline 简化）：`ToolDef.timeoutMs`（缺省 60s），
+  超时返回错误文本，慢源不再拖住整轮循环
+- **MCP 网关四阶段降级**（solon-ai McpGatewayTalent）：≤24 平铺完整 schema /
+  25-100 桩 schema + `mcp_tool_detail` 取回 / >100 只暴露 `mcp_search_tools` +
+  `mcp_call_tool` 两代理——替代原 MCP_MAX_TOOLS=24 静默截断（现改为 200 安全天花板）
+- **AI 自举 MCP 配置**（soloncode ManagerTalent）：`POST /api/tools/mcp/servers` 运行时
+  新增/同名覆盖 server 并持久化 mcp.json + 热重载；`DELETE .../servers/{name}` 移除；
+  MCP_SERVERS 内联模式拒绝写
+- **strict schema**（solon-ai）：builder 生成的工具 schema 加 `additionalProperties:false`
+  （MCP 透传 schema 不动）
+- **守卫按线程隔离**：ToolRuntime 守卫/abort 闸从进程单例改 ThreadLocal——并发诊断 run
+  与 chat 的循环状态互不污染（旧实现跨 run 串状态）
+- 端到端实测：MCP 自举 round-trip（POST→连接 fixture server→/api/tools 可见
+  mcp_fixture_echo→DELETE→消失）；chat 全路径到达 LLM（用户 key 失效 401，
+  装配→解析→循环→错误处理验证到位，key 恢复即通）
+- 单测：data 264（+27：超时/审批/降级/持久化/线程隔离）/ analyst 37 / app 95 全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

@@ -115,6 +115,9 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/tools", AnalysisToolHandlers.ListTools.class));
         routes.add(Route.get("/api/tools/mcp/status", AnalysisToolHandlers.McpStatus.class));
         routes.add(Route.post("/api/tools/mcp/reload", AnalysisToolHandlers.McpReload.class));
+        // AI 自举配置 — 运行时增删 MCP server（持久化 mcp.json + 热重载）
+        routes.add(Route.post("/api/tools/mcp/servers", AnalysisToolHandlers.McpAddServer.class));
+        routes.add(Route.delete("/api/tools/mcp/servers/{name}", AnalysisToolHandlers.McpRemoveServer.class));
 
         // Batch scoring (no LLM required)
         routes.add(Route.post("/api/batch/run", AnalysisBatchHandlers.BatchRun.class));

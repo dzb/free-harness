@@ -62,4 +62,22 @@ public record McpServerConfig(
         Object v = m.get(key);
         return v != null ? String.valueOf(v) : null;
     }
+
+    /** 序列化回配置 Map（mcp.json 持久化用；type 写规范名）。 */
+    public Map<String, Object> toMap() {
+        var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("name", name);
+        m.put("type", switch (transport) {
+            case STDIO -> "stdio";
+            case SSE -> "sse";
+            case STREAMABLE -> "streamable";
+        });
+        if (url != null && !url.isBlank()) m.put("url", url);
+        if (command != null && !command.isBlank()) m.put("command", command);
+        if (!args.isEmpty()) m.put("args", args);
+        if (!env.isEmpty()) m.put("env", env);
+        if (!headers.isEmpty()) m.put("headers", headers);
+        m.put("enabled", enabled);
+        return m;
+    }
 }

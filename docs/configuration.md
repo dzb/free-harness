@@ -47,7 +47,8 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `MCP_ENABLED` | MCP 外部工具总开关 | `true` |
 | `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `~/.free-harness/mcp.json`） | 空 |
 | `MCP_SERVERS` | 内联 MCP 配置 JSON（容器化部署；非空则忽略文件） | 空 |
-| `MCP_MAX_TOOLS` | MCP 工具面上限（工具定义进每轮请求，防 token 膨胀） | `24` |
+| `MCP_MAX_TOOLS` | MCP 工具数安全天花板（防失控；细粒度降级自动进行） | `200` |
+| `MCP_APPROVAL` | MCP 外部工具审批：`allow`（缺省，无审批 UI 前保证可用）/ `ask`（fail-closed，全部待审批） | `allow` |
 | `freeway.data.universe.autoseed` | 启动时按 90% 覆盖率自愈采集域 universe（只增不删） | `true` |
 | `freeway.data.firstboot.skip` | 跳过首次启动自举（空库自动补基本面/新闻/资金流/公告） | `false` |
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
@@ -68,6 +69,14 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 > 工具发现走后台虚拟线程（`tools()` 最多等 2s 即返回当前快照），挂掉的 server 不拖慢启动。
 > 改完配置 `POST /api/tools/mcp/reload` 热重载；`GET /api/tools` 看 agent 实见工具，
 > `GET /api/tools/mcp/status` 看连接状态与每 server 工具数。
+>
+> **AI 自举配置**（soloncode ManagerTalent 思路）：`POST /api/tools/mcp/servers`
+> （body = server 定义，name 必填）运行时新增/同名覆盖并持久化到 mcp.json + 热重载；
+> `DELETE /api/tools/mcp/servers/{name}` 移除。`MCP_SERVERS` 内联模式下拒绝写（只读）。
+>
+> **四阶段降级**（solon-ai McpGatewayTalent）：工具数 ≤24 全量平铺完整 schema；
+> 25-100 桩 schema + `mcp_tool_detail` 取回定义；>100 只暴露 `mcp_search_tools` +
+> `mcp_call_tool` 两代理——工具再多不撑爆 LLM 工具列表，也不静默丢工具。
 >
 > **数据库自举（发布包首次启动）**：建表与迁移全自动，无需任何手工步骤。此外两条
 > 数据自愈：① **universe 自举** — 启动时若采集域覆盖率 <90%（含空表，以及老版本

@@ -1,9 +1,11 @@
 package com.jujin.harness.data.tools;
 
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.harness.data.ability.Ability;
 import com.jujin.harness.data.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.data.ability.AgentSpec;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,15 +20,30 @@ class ToolRuntimeTest {
         return b.executor(args -> "ran:" + name).build();
     }
 
+    /** 缺省 owner：只读工具放行、写工具待审批（Ability 缺省语义）。 */
+    private static final Ability DEFAULT_OWNER = new Ability() {
+        @Override public String id() { return "test"; }
+        @Override public String title() { return "T"; }
+        @Override public String whenToUse() { return "W"; }
+        @Override public java.util.List<ToolDef> tools(Bindings run) { return List.of(); }
+    };
+
     private static ToolFace face(ToolDef... tools) {
-        return new ToolFace(AgentSpec.of("ag", "Agent", List.of()), List.of(tools), List.of());
+        var owners = new java.util.LinkedHashMap<String, Ability>();
+        for (ToolDef t : tools) owners.put(t.name(), DEFAULT_OWNER);
+        return new ToolFace(AgentSpec.of("ag", "Agent", List.of()),
+            List.of(tools), List.of(DEFAULT_OWNER), Map.copyOf(owners));
     }
 
-    private static final ToolLoopGuard GUARD = new ToolLoopGuard();
+    /** 无 owner 的面（防御路径：一切待审批）。 */
+    private static ToolFace ownerlessFace(ToolDef... tools) {
+        return new ToolFace(AgentSpec.of("ag", "Agent", List.of()),
+            List.of(tools), List.of(), Map.of());
+    }
 
     @Test
     void allowExecutesAndReturnsResult() {
-        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW), GUARD);
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         assertEquals("ran:t1", rt.dispatch(face(tool("t1", true)), "t1",
             JsonUtils.parseObject("{}")));
     }
@@ -36,7 +53,7 @@ class ToolRuntimeTest {
         var engine = new PermissionEngine(List.of(
             PermissionEngine.Rule.of("no-t1", "t1", PermissionEngine.Decision.DENY, 10, "禁用")),
             PermissionEngine.Decision.ALLOW);
-        var rt = new ToolRuntime(engine, GUARD);
+        var rt = new ToolRuntime(engine);
         String out = rt.dispatch(face(tool("t1", true)), "t1", JsonUtils.parseObject("{}"));
         assertTrue(out.contains("拒绝"), out);
         assertTrue(out.contains("禁用"), out);
@@ -47,7 +64,7 @@ class ToolRuntimeTest {
         var engine = new PermissionEngine(List.of(
             PermissionEngine.Rule.of("ask-t1", "t1", PermissionEngine.Decision.ASK, 10, "需审批")),
             PermissionEngine.Decision.ALLOW);
-        var rt = new ToolRuntime(engine, GUARD);
+        var rt = new ToolRuntime(engine);
         String out = rt.dispatch(face(tool("t1", true)), "t1", JsonUtils.parseObject("{}"));
         assertTrue(out.contains("待人工审批"), out);
         // 关键：ASK 不得执行（返回里没有执行结果）
@@ -55,8 +72,73 @@ class ToolRuntimeTest {
     }
 
     @Test
+    void readOnlyToolAutoAllowsButWriteToolAsks() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        // 缺省 Ability 语义：readOnly → ALLOW；写工具 → ASK（cindy fail-closed）
+        assertEquals("ran:read1", rt.dispatch(face(tool("read1", true)), "read1",
+            JsonUtils.parseObject("{}")));
+        String out = rt.dispatch(face(tool("write1", false)), "write1",
+            JsonUtils.parseObject("{}"));
+        assertTrue(out.contains("待人工审批"), out);
+        assertFalse(out.contains("ran:"), out);
+    }
+
+    @Test
+    void ownerOverrideCanAllowWrites() {
+        Ability allowAll = new Ability() {
+            @Override public String id() { return "mcp"; }
+            @Override public String title() { return "M"; }
+            @Override public String whenToUse() { return "W"; }
+            @Override public java.util.List<ToolDef> tools(Bindings run) { return List.of(); }
+            @Override public boolean autoAllow(String toolName, boolean readOnly) { return true; }
+        };
+        var owners = Map.<String, Ability>of("w2", allowAll);
+        var f = new ToolFace(AgentSpec.of("ag", "Agent", List.of()),
+            List.of(tool("w2", false)), List.of(allowAll), owners);
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        assertEquals("ran:w2", rt.dispatch(f, "w2", JsonUtils.parseObject("{}")));
+    }
+
+    @Test
+    void ownerlessFaceAlwaysAsks() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(ownerlessFace(tool("orphan", true)), "orphan",
+            JsonUtils.parseObject("{}"));
+        assertTrue(out.contains("待人工审批"), out);
+    }
+
+    @Test
+    void timeoutReturnsErrorText() {
+        var slow = ToolDef.builder("slow").description("d")
+            .readOnly()
+            .timeoutMs(200)
+            .executor(args -> { try { Thread.sleep(5_000); } catch (InterruptedException ignored) {} return "late"; })
+            .build();
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        long t0 = System.currentTimeMillis();
+        String out = rt.dispatch(face(slow), "slow", JsonUtils.parseObject("{}"));
+        long elapsed = System.currentTimeMillis() - t0;
+        assertTrue(out.contains("超时"), out);
+        assertTrue(elapsed < 3_000, "应在预算内返回，实际 " + elapsed + "ms");
+    }
+
+    @Test
+    void threadLocalGuardsAreIsolated() throws Exception {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var t = tool("t1", true);
+        var args = JsonUtils.parseObject("{\"q\":\"x\"}");
+        // 线程 A 跑满 30 次触发 HARD
+        Thread.ofVirtual().start(() -> {
+            try { for (int i = 0; i < 30; i++) rt.dispatch(face(t), "t1", args); }
+            catch (ToolRuntime.AbortedException ignored) { }
+        }).join();
+        // 线程 B（主测试线程）不受影响
+        assertEquals("ran:t1", rt.dispatch(face(t), "t1", args));
+    }
+
+    @Test
     void unknownToolReadableError() {
-        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW), GUARD);
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         assertEquals("Unknown tool: nope",
             rt.dispatch(face(tool("t1", true)), "nope", JsonUtils.parseObject("{}")));
     }
@@ -64,15 +146,15 @@ class ToolRuntimeTest {
     @Test
     void toolFailureBecomesErrorTextNotThrow() {
         var bad = ToolDef.builder("bad").description("d")
+            .readOnly()
             .executor(args -> { throw new RuntimeException("boom"); }).build();
-        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW), GUARD);
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         assertEquals("Error: boom", rt.dispatch(face(bad), "bad", JsonUtils.parseObject("{}")));
     }
 
     @Test
     void suspectedLoopInjectsWarningButExecutes() {
-        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW),
-            new ToolLoopGuard());
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         var t = tool("t1", true);
         var args = JsonUtils.parseObject("{\"q\":\"x\"}");
         // 连续 4 次一字不差 → 第 1 层 SUSPECTED（不中断，警告注入结果）
@@ -85,8 +167,7 @@ class ToolRuntimeTest {
 
     @Test
     void guardHardStopAbortsAndLatches() {
-        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW),
-            new ToolLoopGuard());
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         var t = tool("t1", true);
         var args = JsonUtils.parseObject("{\"q\":\"x\"}");
         // 连续 30 次（FINAL_CONSECUTIVE_LIMIT）→ HARD → AbortedException
@@ -102,8 +183,7 @@ class ToolRuntimeTest {
 
     @Test
     void resetRunClearsTheLatch() {
-        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW),
-            new ToolLoopGuard());
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         var t = tool("t1", true);
         var args = JsonUtils.parseObject("{\"q\":\"x\"}");
         for (int i = 0; i < 30 && !rtBlocked(rt); i++) {
