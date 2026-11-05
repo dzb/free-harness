@@ -306,9 +306,6 @@ free-harness-app/               ───── 聚合层（含 HTTP、聊天、
 │   └── graphs/
 │       └── stock-diagnosis.json     DAG 定义（30节点，三种模式）
 
-free-harness-cli/               ───── picocli 命令行界面
-└── src/main/java/com/jujin/harness/cli/
-    └── Fa.java                      CLI 入口（30+子命令，通过 HTTP 调用后端）
 ```
 
 ## 三、前端（Vue 3 + TS）
@@ -388,9 +385,9 @@ free-harness-frontend/
 ## 五、架构分层总览
 
 ```
-  CLI (picocli)                        Frontend (Vue 3)
-      │                                    │
-      └────── HTTP (JDK HttpClient) ───────┤
+  Frontend (Vue 3)
+      │
+      └──── HTTP /api ─────────────────────┤
                                            │
                                     ┌──────┴──────┐
                                     │  App Module  │  ← HTTP 路由注册

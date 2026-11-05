@@ -7,8 +7,6 @@ Guidance for working with this repo.
 ```bash
 mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp  # start backend
 mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.jar  # uber-jar
-mvn -pl free-harness-cli package -DskipTests
-java -jar free-harness-cli/target/free-harness-cli-*.jar diagnose 600519  # CLI
 cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
 ./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar（build+拷贝+打包）
 mvn test                                           # all tests
@@ -48,7 +46,6 @@ Maven modules under `com.jujin.harness.*` (parent: `com.jujin8.freeway:freeway-p
 | `free-harness-analyst` | 7,486 | LLM diagnosis engine: AnalyseGraph, 8 analysts, debates, memory |
 | `free-harness-backtest` | 2,597 | Portfolio backtesting: engine, trading strategies, weight calibration |
 | `free-harness-app` (umbrella) | 6,535 | HTTP handlers, chat, profile, AnalysisModule, AgentApp.main() |
-| `free-harness-cli` | 1,431 | Standalone picocli CLI — talks to backend via HTTP (pure JDK HttpClient) |
 
 **Dependency chain:** `data ← strategy` · `data ← analyst` (量价工具在 `data.indicator`，analyst 不依赖 strategy) · `data+strategy ← backtest` · `all ← app(umbrella)`
 
@@ -179,15 +176,6 @@ per-role (audit 2.3: stacked retries multiplied worst-case cost).
 - **Chat** (`chat/`): `ChatAgent`, `IntentClassifier`, `ChatMemory`, `ChatHandlers`
 - **Profile** (`profile/`): `ProfileGuidanceAgent`, `ProfileStore`, `StyleMatcher`, `StockPicker`
 
-### CLI
-
-picocli CLI (`Fa.java`) — 30+ subcommands: `diagnose|d|diag`, `quote|q`, `kline|k`, `indicator|i`, `search|s`, `watchlist|w`, `portfolio|pf`, `overview`, `screen`, `backtest|b`, `compare`, `sentiment`, `alerts`, `collect`, `pulse`, `dag`, `datafeed|df`, `status`, `metrics`, `memory|mem`, `history|hist`, `rerun`, `sector`, `trend`, `report`, `batch`, `latest`, `health-all`, `stats`, `recent`, `profile`, `data`, **`calibrate|cal`**, **`weights`**.
-
-Key new commands:
-- `fa b --strategy momentum --from 2025-10 --to 2026-07 --topN 5` — strategy backtest
-- `fa cal --strategy value --steps 2` — weight calibration (grid search + auto-save)
-- `fa weights` — show current effective weights
-- `fa weights --reset momentum` — reset to built-in defaults
 
 ### Frontend
 

@@ -144,14 +144,6 @@ com.jujin.harness.backtest.level = FINE
 
 **格式**:`-Dfreeway.log.format=simple`(或 env `FREEWAY_LOG_FORMAT=simple`)→ 用 JUL 默认 SimpleFormatter 取代 Freeway 自带格式;其它值忽略并告警。
 
-### 6. CLI(仅 `free-harness-cli`)
-
-| 配置项 | 作用 | 默认 |
-|---|---|---|
-| `FA_API_URL` | CLI 连接后端的地址 | `http://localhost:8080/api` |
-
----
-
 ## 提供方式与优先级
 
 所有配置由 **应用入口 `AgentConfigLoader` 装配进 `AppConfig`,各层经 `@Value` 消费**。

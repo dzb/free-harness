@@ -17,7 +17,6 @@ mvn test                                     # all tests (live API, no mocks)
 mvn -pl free-harness-app test -Dtest=XxxTest  # single test
 mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp  # run backend (random port → ~/.free-harness/runtime/http.port)
 mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.jar
-mvn -pl free-harness-cli package -DskipTests
 java -jar free-harness-cli/target/free-harness-cli-*.jar diagnose 600519  # CLI diagnosis
 cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
 ./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar
