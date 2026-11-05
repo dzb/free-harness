@@ -138,6 +138,7 @@ public final class DataModule implements ModuleEx {
         b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
         b.bind(com.jujin.harness.data.service.MarketStockListService.class).to(com.jujin.harness.data.service.MarketStockListService.class);
         b.bind(com.jujin.harness.data.bootstrap.MarketDataBootstrapService.class).to(com.jujin.harness.data.bootstrap.MarketDataBootstrapService.class);
+        b.bind(com.jujin.harness.data.bootstrap.FirstBootInitializer.class).to(com.jujin.harness.data.bootstrap.FirstBootInitializer.class);
 
         // ── Cache/store bindings (shared singletons for adapters) ──
         b.bind(NewsCache.class).to(NewsCache.class);
@@ -246,6 +247,7 @@ public final class DataModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(StockInfoIndex.class).ensureLoaded();
                 c.get(StockInfoEnricher.class).warmup();
+                seedUniverse(c);
                 if (Boolean.getBoolean("freeway.data.warmup.skip")) {
                     LOG.info("Data warm-up collection skipped by freeway.data.warmup.skip");
                     return;
@@ -253,6 +255,20 @@ public final class DataModule implements ModuleEx {
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     // Benchmark index K-lines first — 只有几只，先行拉取，
                     // 避免被全市场采集的限流队列饿死
+                    // 首次自举 — 发布包落地时库是空的，没有这一步批量评分恒为 0 只、
+                    // 评分榜与诊断面都是空的。与 K 线采集<b>并行</b>：基本面走东财、
+                    // K 线走腾讯/百度，不同源不同限流器；串行会让首启等待数小时
+                    // （腾讯被封时全市场 K 线单跑就要几小时）。
+                    // 注意：本类只跑 fundamentals/news/fundflow/announcements —— 不跑
+                    // 回填自己的 kline 阶段，否则会与下面 DataCollector 同码双写。
+                    Thread.ofVirtual().name("first-boot-init").start(() -> {
+                        try {
+                            c.get(com.jujin.harness.data.bootstrap.FirstBootInitializer.class)
+                                .initializeIfEmpty();
+                        } catch (Exception e) {
+                            LOG.warn("First-boot init failed: {}", e.getMessage());
+                        }
+                    });
                     try {
                         c.get(IndexKLineCollector.class).collectAll();
                     } catch (Exception e) {
@@ -397,6 +413,49 @@ public final class DataModule implements ModuleEx {
      * DAG fork 的分支任务由此继承 code/market/diagId — 全链路日志归因成立，
      * LLM token 记账也得以按 run 归集（{@code LlmClientDefault} 依赖 diagId）。
      */
+    /**
+     * 采集域（universe）自举 — 用已加载的股票索引把全市场灌进 universe。
+     *
+     * <p><b>为什么需要</b>：universe 是"采集/评分/盘前刷新/事件因子"的消费面，但历史上唯一的
+     * 填充路径是 {@code MarketStockListService.syncToWatchlist}，它读 {@code stocks-cn.txt}
+     * —— 那个文件从来没有写入方（仓库里零 writer），于是 universe 新版永远是空表。老部署里
+     * 之所以有 13 只票，是历史 JSON 迁移进来的残留（旧 WatchlistStore 把"用户自选"当成了
+     * 采集域），不是自举结果。空/残缺 universe 的后果：盘前基本面刷新跑 0 只、每日事件因子
+     * 同步跑 0 只、手动"全量"补采只补 0 只、屏幕筛选/批量快照全空。
+     *
+     * <p><b>为什么是"按覆盖率补齐"而不是"空表才播种"</b>：老部署的 13 只不是用户有意收窄
+     * （没有任何 API 能缩小 universe，account_watchlist 才是用户自选），而是迁移残留，
+     * 所以必须能自愈。阈值取 90%：与既有 {@code MarketStockListService.checkAndSync}
+     * （同样是 90%，但从未被调用过）保持同一判据。
+     *
+     * <p>只增不删：补进缺失代码，保留已有行（用户经 API 加进来的也不会丢）。
+     */
+    private static void seedUniverse(Container c) {
+        if ("false".equalsIgnoreCase(System.getProperty("freeway.data.universe.autoseed", "true"))) return;
+        try {
+            var accounts = c.get(AccountStore.class);
+            var index = c.get(StockInfoIndex.class).allCnCodes();
+            if (index.isEmpty()) {
+                LOG.warn("Universe 自举跳过 — 股票索引为空（东财/新浪均不可达）");
+                return;
+            }
+            var current = accounts.universe();
+            long covered = index.stream().filter(current::contains).count();
+            double coverage = 100.0 * covered / index.size();
+            if (coverage >= 90.0) {
+                LOG.debug("Universe 自举跳过 — 覆盖率 {}% ({}/{}), 阈值 90%",
+                    String.format("%.1f", coverage), covered, index.size());
+                return;
+            }
+            accounts.universeAdd(index);
+            LOG.info("Universe 自举完成: {} 只 CN 股票（此前 {} 只，覆盖率 {}%）"
+                + " — 采集/评分/盘前刷新/事件因子消费面",
+                index.size(), current.size(), String.format("%.1f", coverage));
+        } catch (Exception e) {
+            LOG.warn("Universe 自举失败: {}", e.getMessage());
+        }
+    }
+
     private static java.util.concurrent.ExecutorService mdcPropagating() {
         var delegate = Executors.newVirtualThreadPerTaskExecutor();
         return new java.util.concurrent.AbstractExecutorService() {

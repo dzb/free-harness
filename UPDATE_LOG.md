@@ -58,6 +58,18 @@
 - 单测 24 项（配置三形态/名称规范化/上限/坏配置降级 + 真实 stdio 子进程实跑全链）；
   端到端验证：应用启动后 `/api/tools` 返回 web + MCP 工具，3 次热重载无子进程泄漏，退出后子进程归零
 
+### 发布包首次启动自举（全新部署可用）
+- **建表/迁移全自动**：SQLite 表由各 store 的 `ensureTables` 建，`_migrations` 由框架 migration runner 跑
+- **修 universe 永不填充**：`universe`（采集域）唯一填充路径读 `stocks-cn.txt`，而该文件
+  仓库里零 writer — 全新部署恒空表，老部署只有历史 JSON 迁移残留的个位数
+  （实测生产库 13 只）。后果：盘前基本面刷新 / 事件因子同步 / 手动全量补采 / 屏幕快照
+  全部跑 0 只。改为启动时按 90% 覆盖率从 `StockInfoIndex` 补齐（只增不删，可用
+  `-Dfreeway.data.universe.autoseed=false` 关闭）
+- **首次自举**：`fin_data` < 1000 行时后台回填 fundamentals/news/fundflow/announcements，
+  与 K 线采集并行（东财 vs 腾讯/百度，不同限流器）。没有它全新部署批量评分恒为 0 只
+- 端到端实测：全新 `user.home` 启动 → universe 2500~5577 只、fin_data 0→63287 行、
+  factor_daily 0→36512 行、批量评分 0 只→12 只（K 线尚在填充，流动性门槛逐步放开）
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

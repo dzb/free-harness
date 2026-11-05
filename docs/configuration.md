@@ -48,6 +48,8 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `~/.free-harness/mcp.json`） | 空 |
 | `MCP_SERVERS` | 内联 MCP 配置 JSON（容器化部署；非空则忽略文件） | 空 |
 | `MCP_MAX_TOOLS` | MCP 工具面上限（工具定义进每轮请求，防 token 膨胀） | `24` |
+| `freeway.data.universe.autoseed` | 启动时按 90% 覆盖率自愈采集域 universe（只增不删） | `true` |
+| `freeway.data.firstboot.skip` | 跳过首次启动自举（空库自动补基本面/新闻/资金流/公告） | `false` |
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
 | `AGENT_INVEST_STYLE` | 默认投资风格:`value` / `garp` / `momentum` / `quant` | `value` |
 
@@ -66,6 +68,15 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 > 工具发现走后台虚拟线程（`tools()` 最多等 2s 即返回当前快照），挂掉的 server 不拖慢启动。
 > 改完配置 `POST /api/tools/mcp/reload` 热重载；`GET /api/tools` 看 agent 实见工具，
 > `GET /api/tools/mcp/status` 看连接状态与每 server 工具数。
+>
+> **数据库自举（发布包首次启动）**：建表与迁移全自动，无需任何手工步骤。此外两条
+> 数据自愈：① **universe 自举** — 启动时若采集域覆盖率 <90%（含空表，以及老版本
+> 迁移残留的个位数条目），用股票索引全量补齐，只增不删；② **首次自举** — `fin_data`
+> 行数 <1000 时后台回填 `fundamentals/news/fundflow/announcements` 四个阶段，与 K 线
+> 采集并行（走东财，与腾讯/百度不同源不同限流器）。进度看
+> `GET /api/data/backfill/progress`。**没有这两条，全新部署的批量评分恒为 0 只**——
+> 评分榜与诊断面都是空的，而回填接口藏在文档里没人会在第一次打开页面时去点。
+> K 线本身由既有 `data.warmup` 后台线程按陈旧度补齐，无需额外触发。
 
 ### 3. 可选增强 / 通知
 
