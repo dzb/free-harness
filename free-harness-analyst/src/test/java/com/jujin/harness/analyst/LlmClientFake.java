@@ -5,6 +5,7 @@ import com.jujin.freeway.commons.json.JsonUtils;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * {@link LlmClient} 的测试桩 — 返回录制的固定 JSON。
@@ -56,6 +57,15 @@ public class LlmClientFake implements LlmClient {
     public JsonObject chatWithTools(
         String systemPrompt,
         String userMessage,
+        List<com.jujin.harness.data.tools.ToolDef> tools,
+        ToolExecutor executor,
+        int maxTurns
+    ) throws IOException, InterruptedException {
+        return toolsResponse;
+    }
+    @Override
+    public JsonObject chatWithToolsResume(
+        List<Map<String, Object>> messages,
         List<com.jujin.harness.data.tools.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns

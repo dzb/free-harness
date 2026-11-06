@@ -51,6 +51,7 @@ public final class ChatAgent {
     private final LlmClient chatLlm;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
+    private final ChatHitlStore hitlStore = new ChatHitlStore();
 
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
@@ -109,7 +110,7 @@ public final class ChatAgent {
             // 2. 需要澄清的消息也进 general chat — LLM 比固定文案更会澄清，
             //    且顺带获得工具核验能力（generateClarification 已无消费者）
             if (classification.needsClarification()) {
-                ChatResponse response = handleGeneralChat(userMessage(sessionId));
+                ChatResponse response = handleGeneralChat(sessionId, userMessage(sessionId));
                 if (response.text() != null) {
                     chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
                 }
@@ -144,10 +145,10 @@ public final class ChatAgent {
             case STOCK_RECOMMENDATION -> handleRecommendation(userId);
             // 行情/新闻/搜索/自选全部由 chat 工具循环处理（原桩 handler 已删除）
             case SEARCH_NEWS, SEARCH_STOCK, GET_QUOTE, MANAGE_WATCHLIST ->
-                handleGeneralChat(userMessage(sessionId));
-            case CHAT -> handleGeneralChat(userMessage(sessionId));
+                handleGeneralChat(sessionId, userMessage(sessionId));
+            case CHAT -> handleGeneralChat(sessionId, userMessage(sessionId));
             // 未识别意图也进 general chat — LLM+工具兜底比固定文案体感好得多
-            default -> handleGeneralChat(userMessage(sessionId));
+            default -> handleGeneralChat(sessionId, userMessage(sessionId));
         };
     }
 
@@ -258,7 +259,7 @@ public final class ChatAgent {
      * 一般对话 — 接 LLM 工具循环（概念模型第二个显式 Agent）。
      * 消息里出现 6 位代码时注入 code 绑定，资金流等个股工具才进面。
      */
-    private ChatResponse handleGeneralChat(String message) {
+    private ChatResponse handleGeneralChat(String sessionId, String message) {
         toolRuntime.resetRun();
         var run = new java.util.LinkedHashMap<String, Object>();
         run.put("market", Market.CN);
@@ -277,7 +278,7 @@ public final class ChatAgent {
         try {
             LlmClient.ToolExecutor executor = (toolName, args) -> {
                 usedTools.add(toolName);
-                return toolRuntime.dispatch(face, toolName, args);
+                return toolRuntime.dispatch(face, toolName, args, true);
             };
             JsonObject t = chatLlm.chatWithTools(
                 chatPrompt(face), message, face.tools(), executor, 3);
@@ -290,6 +291,14 @@ public final class ChatAgent {
                 reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
             }
             return ChatResponse.text(reply);
+        } catch (LlmClient.ChatSuspendedException e) {
+            // HITL 挂起 — 存恢复态，返回审批卡片
+            String toolArgs = e.args != null ? e.args.toString() : "{}";
+            hitlStore.put(new ChatHitlStore.Pending(
+                sessionId, e.toolCallId, e.toolName, toolArgs, e.getMessage(),
+                face, e.messages, run, java.time.Instant.now().toString()));
+            LOG.info("Chat suspended pending approval: {} (session {})", e.toolName, sessionId);
+            return ChatResponse.approvalRequest(sessionId, e.toolCallId, e.toolName, toolArgs);
         } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
             LOG.warn("Chat tool loop aborted by guard: {}", e.getMessage());
             return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。请换个问法，或直接输入股票代码进行诊断。");
@@ -297,6 +306,68 @@ public final class ChatAgent {
             LOG.error("General chat failed: {}", e.getMessage());
             return ChatResponse.text("抱歉，这次没能好好回答您（" + e.getMessage() + "）。"
                 + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
+        }
+    }
+
+    /**
+     * HITL 恢复 — 批准/拒绝后从挂起点续跑。
+     *
+     * <p>批准：用预决策 ALLOW 经 ToolRuntime 执行**原 tool_call**（复用原 call id，
+     * 防决策失配——assessment 防御细节 #1），在其后追加 tool 消息并续跑循环。
+     * 拒绝：tool 结果 = 拒绝文本，LLM 据此继续回答。
+     *
+     * @return 续跑的最终回复；挂起单不存在/过期返回 null（调用方 404）
+     */
+    public ChatResponse resume(String toolCallId, String decision) {
+        var pend = hitlStore.get(toolCallId);
+        if (pend == null) return null;
+        hitlStore.remove(toolCallId);
+
+        boolean allow = "allow".equalsIgnoreCase(decision) || "approve".equalsIgnoreCase(decision);
+        var pre = allow
+            ? com.jujin.harness.data.tools.PermissionEngine.Decision.ALLOW
+            : com.jujin.harness.data.tools.PermissionEngine.Decision.DENY;
+
+        var usedTools = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        try {
+            LlmClient.ToolExecutor executor = (toolName, args) -> {
+                usedTools.add(toolName);
+                return toolRuntime.dispatch(pend.face(), toolName, args, true);
+            };
+            // 1) 执行被批准/拒绝的那次调用（复用原 call id）
+            String result = toolRuntime.dispatch(pend.face(), pend.toolName(),
+                pend.toolArgsJson() != null && !pend.toolArgsJson().isBlank()
+                    ? com.jujin.freeway.commons.json.JsonUtils.parseObject(pend.toolArgsJson())
+                    : null, false, pre);
+            // 2) 续跑循环（消息里最后一条 = 原 assistant tool_calls）
+            var messages = new java.util.ArrayList<>(pend.messages());
+            messages.add(java.util.Map.of("role", "tool",
+                "tool_call_id", pend.toolCallId(), "content", result));
+            JsonObject t = chatLlm.chatWithToolsResume(messages, pend.face().tools(), executor, 3);
+            String reply = t.getString("reply");
+            if (reply == null || reply.isBlank()) reply = t.getString("error");
+            if (reply == null || reply.isBlank()) reply = t.getString("content");
+            if (reply == null || reply.isBlank()) reply = longestString(t);
+            if (reply == null || reply.isBlank()) reply = t.toString();
+            String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
+            if (usedTools.stream().anyMatch(n -> n.startsWith("web_"))) {
+                reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
+            }
+            return ChatResponse.text(prefix + reply);
+        } catch (LlmClient.ChatSuspendedException e) {
+            hitlStore.put(new ChatHitlStore.Pending(
+                pend.sessionId(), e.toolCallId, e.toolName,
+                e.args != null ? e.args.toString() : "{}", e.getMessage(),
+                pend.face(), e.messages, pend.run(),
+                java.time.Instant.now().toString()));
+            return ChatResponse.approvalRequest(pend.sessionId(), e.toolCallId,
+                e.toolName, e.args != null ? e.args.toString() : "{}");
+        } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
+            LOG.warn("Chat resume aborted by guard: {}", e.getMessage());
+            return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。");
+        } catch (Exception e) {
+            LOG.error("Chat resume failed: {}", e.getMessage(), e);
+            return ChatResponse.text("恢复对话时出错（" + e.getMessage() + "）。");
         }
     }
 
@@ -435,6 +506,19 @@ public final class ChatAgent {
         ) implements ChatResponse {}
 
         record ErrorResponse(String text) implements ChatResponse {}
+
+        /** 审批请求 — 工具调用待人工批准；前端渲染批准/拒绝卡片，经
+         *  POST /api/chat/hitl/respond 回传决定后恢复对话。 */
+        record ApprovalResponse(String text, String sessionId, String toolCallId,
+                                String toolName, String toolArgsJson) implements ChatResponse {}
+
+        static ChatResponse approvalRequest(String sessionId, String toolCallId,
+                                            String toolName, String toolArgsJson) {
+            return new ApprovalResponse(
+                "⏸ 需要你的批准才能执行工具：" + toolName + "\n参数：" + toolArgsJson
+                    + "\n\n批准后我将继续本次回答（工具调用 ID: " + toolCallId + "）。",
+                sessionId, toolCallId, toolName, toolArgsJson);
+        }
 
         // Factory methods
         static ChatResponse text(String text) {

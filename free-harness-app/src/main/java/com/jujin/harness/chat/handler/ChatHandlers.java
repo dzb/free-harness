@@ -103,6 +103,30 @@ public final class ChatHandlers {
         }
     }
 
+    /** POST /api/chat/hitl/respond — 审批决定（allow/deny），恢复挂起的对话。 */
+    public static final class RespondHitl implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public RespondHitl(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override
+        @SuppressWarnings("unchecked")
+        public void handle(HttpContext ctx) throws Exception {
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            String toolCallId = (String) body.get("toolCallId");
+            String decision = (String) body.get("decision");
+            if (toolCallId == null || toolCallId.isBlank()
+                    || decision == null || decision.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "toolCallId 与 decision 必填"));
+                return;
+            }
+            ChatAgent.ChatResponse response = chatAgent.resume(toolCallId, decision);
+            if (response == null) {
+                ctx.sendJson(404, Map.of("error", "挂起单不存在或已过期: " + toolCallId));
+                return;
+            }
+            ctx.sendJson(200, serializeResponse(response));
+        }
+    }
+
     /**
      * 序列化ChatResponse为JSON
      */
@@ -128,6 +152,14 @@ public final class ChatHandlers {
                 "type", "PROFILE_GUIDANCE",
                 "text", guidance.text(),
                 "guidance", guidance.guidance()
+            );
+            case ChatAgent.ChatResponse.ApprovalResponse appr -> Map.of(
+                "type", "APPROVAL_REQUEST",
+                "text", appr.text(),
+                "sessionId", appr.sessionId(),
+                "toolCallId", appr.toolCallId(),
+                "toolName", appr.toolName(),
+                "toolArgsJson", appr.toolArgsJson()
             );
             case ChatAgent.ChatResponse.RecommendationsResponse recs -> Map.of(
                 "type", "RECOMMENDATIONS",

@@ -137,6 +137,41 @@ class ToolRuntimeTest {
     }
 
     @Test
+    void suspendOnAskThrowsPendingApproval() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var t = tool("write1", false);   // 缺省 owner：写工具待审批
+        var ex = assertThrows(ToolRuntime.PendingApprovalException.class,
+            () -> rt.dispatch(face(t), "write1", JsonUtils.parseObject("{}"), true));
+        assertEquals("write1", ex.toolName);
+        assertTrue(ex.reason.contains("test"));
+    }
+
+    @Test
+    void suspendOffKeepsTextSemantics() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(face(tool("write1", false)), "write1",
+            JsonUtils.parseObject("{}"), false);
+        assertTrue(out.contains("待人工审批"), "不可挂起调用方维持文本语义");
+    }
+
+    @Test
+    void preDecisionAllowBypassesApproval() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var t = tool("write1", false);   // 缺省下写工具待审批
+        String out = rt.dispatch(face(t), "write1", JsonUtils.parseObject("{}"),
+            false, PermissionEngine.Decision.ALLOW);
+        assertEquals("ran:write1", out, "HITL 批准的预决策压过 owner 审批");
+    }
+
+    @Test
+    void preDecisionDenyBlocksEvenReadOnly() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        String out = rt.dispatch(face(tool("read1", true)), "read1",
+            JsonUtils.parseObject("{}"), false, PermissionEngine.Decision.DENY);
+        assertTrue(out.contains("拒绝"), out);
+    }
+
+    @Test
     void unknownToolReadableError() {
         var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
         assertEquals("Unknown tool: nope",

@@ -268,6 +268,35 @@
 - 单测 6 项（CJK LIKE 兜底/ASCII MATCH/count 校验重建/文件真源自愈/空查询/
   FTS 语法注入不炸）；全量 data 296 / strategy 55 / backtest 15 / analyst 49 / app 95
 
+### HITL 接线：chat 工具循环挂起/恢复（2026-11-07）
+
+`MCP_APPROVAL=ask` 与用户 ASK 规则从此真正可用——工具调用待审批时**对话挂起**
+而非空转，批准后**复用原 tool_call id** 从挂起点续跑（防决策失配，assessment
+防御细节 #1 落地）：
+
+- **ToolRuntime**：`dispatch(face, name, args, suspendOnAsk, preDecision)` —
+  ASK 且调用方声明可挂起 → 抛 `PendingApprovalException`（携带工具/参数/理由）；
+  诊断循环等无恢复能力调用方维持"待审批文本"语义不变。`preDecision`
+  （ALLOW/DENY）压过 owner 与用户规则——DENY 即便只读也拦
+- **LlmClient**：`ChatSuspendedException` 携带恢复所需全部状态（到挂起点为止的
+  完整对话，最后一条 = 含 tool_calls 的 assistant 消息）+ `chatWithToolsResume`
+  （从既有消息续跑，不重播已完成轮次）；runToolLoop 抽取共用；
+  `sendAttempt`/`Message` 放宽到 protected/包私有（脚本化测试）
+- **ChatAgent**：挂起 → `ChatHitlStore`（内存态，TTL 1h，同会话单在途单）存
+  恢复态 → 返回 `ApprovalResponse`（审批卡片：toolCallId/工具/参数）；
+  恢复：批准 → 预决策 ALLOW 执行原调用 → 追加 tool 消息 → 续跑 → 最终回复
+  直接作为批准请求的 HTTP 响应返回；拒绝 → tool 结果 = 拒绝文本，LLM 据此作答
+- `POST /api/chat/hitl/respond {toolCallId, decision}`；`ApprovalResponse`
+  序列化进 chat 响应协议（type=APPROVAL_REQUEST，前端可渲染审批卡片）
+- 顺带修：ToolRuntime preDeny 分支挂错位置（owner 放行后永不达）
+- **真实端到端**（MiMo + MCP_APPROVAL=ask + stdio fixture server）：
+  echo 请求 → 挂起返回审批卡 → 批准 → `echo:你好世界` 执行 + 续跑回答 ✓；
+  再触发 → 拒绝 → LLM 如实转述"用户拒绝执行" ✓
+- 单测：ToolRuntimeTest +4（挂起异常/文本语义保持/预决策 ALLOW 压 owner/
+  preDeny 拦只读）、ToolLoopSuspendResumeTest 3 项（挂起携带状态且不再发
+  上游请求/恢复复用原 call id/拒绝路径）；全量 data 300 / strategy 55 /
+  backtest 15 / analyst 52 / app 95 全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册
