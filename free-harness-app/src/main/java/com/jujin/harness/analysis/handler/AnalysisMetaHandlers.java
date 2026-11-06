@@ -35,6 +35,24 @@ public final class AnalysisMetaHandlers {
         }
     }
 
+    /** GET /api/diagnosis/search?q= — 诊断历史全文搜索（FTS5 + CJK LIKE 兜底）。 */
+    public static final class DiagnosisSearch implements RouteHandler {
+        private final com.jujin.harness.analyst.store.DiagnosisSearchIndex index;
+        public DiagnosisSearch(@Inject com.jujin.harness.analyst.store.DiagnosisSearchIndex index) {
+            this.index = index;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String q = ctx.queryParam("q").orElse(null);
+            if (q == null || q.isBlank()) {
+                ctx.sendJson(400, java.util.Map.of("error", "q required")); return;
+            }
+            int limit = Math.min(30, ctx.queryParam("limit").map(Integer::parseInt).orElse(10));
+            var results = index.search(q, limit);
+            ctx.sendJson(200, java.util.Map.of(
+                "query", q, "count", results.size(), "results", results));
+        }
+    }
+
     public static final class Search implements RouteHandler {
         private final StockInfoIndex idx;
         public Search(@Inject StockInfoIndex idx) { this.idx = idx; }

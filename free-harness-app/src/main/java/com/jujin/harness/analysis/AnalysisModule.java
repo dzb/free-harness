@@ -84,6 +84,8 @@ public final class AnalysisModule implements ModuleEx {
 
         // Search
         routes.add(Route.get("/api/search", AnalysisMetaHandlers.Search.class));
+        // 诊断历史全文搜索（FTS5 派生索引，CJK LIKE 兜底）
+        routes.add(Route.get("/api/diagnosis/search", AnalysisMetaHandlers.DiagnosisSearch.class));
 
         // Memory API (list, get, delete — reflect needs AnalyseGraph)
         routes.add(Route.get("/api/memory", AnalysisMemoryHandlers.MemoryList.class));
@@ -172,6 +174,9 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AnalystLockup.class).to(AnalystLockup.class);
         b.bind(AnalystHotMoney.class).to(AnalystHotMoney.class);
         b.bind(ResearchManager.class).to(ResearchManager.class);
+        // 诊断历史 FTS 派生索引（文件为真源，可重建）
+        b.bind(com.jujin.harness.analyst.store.DiagnosisSearchIndex.class)
+            .to(com.jujin.harness.analyst.store.DiagnosisSearchIndex.class);
         // 诊断闭环（路线 B 阶段 3）：失效条件→验证单 + 价格型自动预警
         b.bind(com.jujin.harness.analyst.DiagnosisCloser.class).to(c ->
             new com.jujin.harness.analyst.DiagnosisCloser(
