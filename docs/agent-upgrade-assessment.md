@@ -556,6 +556,16 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 
 **已实施（本批）**：`backtest_runs` 表（job 凭据跨重启、按策略过滤、指标列+结果文件指针——大 JSON 不进库）、freeway.db→harness.db 启动自动迁移（含 WAL/SHM 整组改名）。
 
+### 诊股 agent 化（路线 B 阶段 1+2 已实施，2026-11-06）
+
+骨架保留（DAG/SSE/预算/失败语义/键契约不动），关节 agent 化：
+- **分析型 Ability**（`AnalysisAbility`）：7 角色分析师入能力池，whenToUse 声明"何时深挖"
+- **ask_analyst**（orchestration）：manager 定向追问——原报告随行、限 3 次/诊股、
+  SSE 合成节点 `ask_<role>`；实测 MiMo 自主发满 3 次（估值重估/政策概率/解禁核验），
+  追问成果流入最终综合
+- 后续阶段 3（结论接验证闭环：invalidation→alert/回测联动）、阶段 4（DIAGNOSIS_MODE=agent
+  自由循环 opt-in + token 预算 + TaskContract）未做
+
 ### 回测框架的定位（2026-11-06 分析与实施）
 
 概念表里 Harness 职责含"**实验**"——回测框架就是 Harness 的实验执行器：

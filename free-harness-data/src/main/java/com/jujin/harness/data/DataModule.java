@@ -133,6 +133,7 @@ public final class DataModule implements ModuleEx {
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.data.db.PortfolioAbility.class);
         b.bind(com.jujin.harness.data.ability.AbilityRegistry.class).to(com.jujin.harness.data.ability.AbilityRegistry.class);
+        b.bind(com.jujin.harness.data.ability.AnalysisAbilityRegistry.class).to(com.jujin.harness.data.ability.AnalysisAbilityRegistry.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);

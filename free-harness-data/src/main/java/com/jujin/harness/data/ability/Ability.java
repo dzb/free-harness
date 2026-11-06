@@ -2,6 +2,7 @@ package com.jujin.harness.data.ability;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.data.tools.ToolDef;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -69,8 +70,16 @@ public interface Ability {
 
         private Bindings(Map<String, Object> values) { this.values = Map.copyOf(values); }
 
+        /**
+         * null 值容忍 — 运行绑定的项常有条件缺席（如同步诊断路径无 SSE 监听），
+         * 过滤 null 项而不是让调用方处处判空（Map.copyOf 拒 null 值）。
+         */
         public static Bindings of(Map<String, Object> values) {
-            return values == null || values.isEmpty() ? NONE : new Bindings(values);
+            if (values == null || values.isEmpty()) return NONE;
+            var cleaned = new LinkedHashMap<String, Object>();
+            for (var e : values.entrySet())
+                if (e.getValue() != null) cleaned.put(e.getKey(), e.getValue());
+            return cleaned.isEmpty() ? NONE : new Bindings(cleaned);
         }
 
         public static Bindings of(String k1, Object v1) {
