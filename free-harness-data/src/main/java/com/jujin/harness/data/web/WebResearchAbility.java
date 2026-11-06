@@ -12,9 +12,13 @@ import java.util.List;
 public final class WebResearchAbility implements Ability {
 
     private final WebToolsService web;
+    private final DocumentKnowledgeIndex documents;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public WebResearchAbility(WebToolsService web) { this.web = web; }
+    public WebResearchAbility(WebToolsService web, DocumentKnowledgeIndex documents) {
+        this.web = web;
+        this.documents = documents;
+    }
 
     @Override public String id() { return "web-research"; }
 
@@ -23,18 +27,45 @@ public final class WebResearchAbility implements Ability {
     @Override public String whenToUse() {
         return "核验财经信息的可核验性：政策原文（site:csrc.gov.cn）、公司公告、行业数据、"
             + "时效过滤（after:日期）；以及对单个 URL 抓取正文阅读原文。"
+            + "抓过的页面全文沉淀在知识层可检索（search_documents）。"
             + "分析师报告引用了无来源的数字、或需要官方口径时用它验证。";
     }
 
     @Override
     public List<ToolDef> tools(Bindings run) {
         if (web == null || !web.enabled()) return List.of();
-        return web.tools().stream()
-            .map(t -> ToolDef.builder(t.name())
-                .description(t.description())
-                .readOnly()
-                .executor(args -> web.execute(t.name(), args))
-                .build())
-            .toList();
+        var out = new java.util.ArrayList<ToolDef>();
+        out.addAll(web.tools().stream()
+            .map(t -> {
+                // LlmTool.parameters 是手写 Map schema → fromLegacy 桥接
+                // （2026-11-07 修复：此前丢 schema 导致模型不知 url 参数）
+                var b = ToolDef.builder(t.name()).description(t.description()).readOnly();
+                b.fromLegacy(t.description(), t.parameters(), args -> web.execute(t.name(), args));
+                return b.build();
+            })
+            .toList());
+        // 知识层检索 — 本系统自己抓过的页面（阶段 C：web 结果不再纯透传）
+        if (documents != null) {
+            out.add(ToolDef.builder("search_documents")
+                .description("检索本系统此前用 web_fetch 抓取过的网页全文（政策原文/公告/研报页）。"
+                    + "先查这里能省一次联网——『之前抓的那个页面』类问题必用。")
+                .param("query", "关键词（全文匹配）")
+                .readOnly().timeoutMs(5_000)
+                .executor(args -> {
+                    String q = args != null ? args.getString("query") : null;
+                    if (q == null || q.isBlank()) return "query 参数缺失";
+                    var hits = documents.search(q, 8);
+                    if (hits.isEmpty()) return "知识层无命中（抓取过的页面才可检索）";
+                    var sb = new StringBuilder();
+                    for (var h : hits) {
+                        sb.append("- ").append(h.get("title")).append("\n  ")
+                          .append(h.get("url")).append("\n  ")
+                          .append(h.get("excerpt")).append("\n");
+                    }
+                    return sb.toString();
+                })
+                .build());
+        }
+        return List.copyOf(out);
     }
 }

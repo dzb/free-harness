@@ -30,6 +30,7 @@ public final class WebToolsService {
     private final boolean enabled;
     private final SearchChain searchChain;
     private final WebFetchService fetchService;
+    private final DocumentKnowledgeIndex documents;
 
     /** 容器构造（@Symbol 级联：SEARCH_API_KEY 缺省回退 LLM_API_KEY 由 ConfigBootstrap 补全层处理）。 */
     @Inject
@@ -38,11 +39,13 @@ public final class WebToolsService {
         @com.jujin.freeway.ioc.annotation.Symbol("${WEB_SEARCH_BACKENDS:deepseek,ddg}") String searchBackends,
         @com.jujin.freeway.ioc.annotation.Symbol("${SEARCH_API_KEY:}") String searchApiKey,
         @com.jujin.freeway.ioc.annotation.Symbol("${SEARCH_API_BASE:https://api.deepseek.com}") String searchApiBase,
-        @com.jujin.freeway.ioc.annotation.Symbol("${WEB_TOOLS_ENABLED:true}") boolean enabled
+        @com.jujin.freeway.ioc.annotation.Symbol("${WEB_TOOLS_ENABLED:true}") boolean enabled,
+        DocumentKnowledgeIndex documents
     ) {
         this.enabled = enabled;
         this.fetchService = new WebFetchService(http, searchApiKey, searchApiBase);
         this.searchChain = buildChain(http, searchBackends, searchApiKey, searchApiBase);
+        this.documents = documents;
     }
 
     private static SearchChain buildChain(AgentHttpClient http, String searchBackends,
@@ -129,6 +132,9 @@ public final class WebToolsService {
         if (url == null || url.isBlank()) return "url 参数缺失";
         try {
             WebFetchService.FetchResult r = fetchService.fetch(url.strip(), 30_000);
+            // 阶段 C：fetch 全文沉淀知识层（fail-soft，可检索复用）
+            if (documents != null)
+                documents.index(url.strip(), r.title(), r.content(), r.via());
             var sb = new StringBuilder("URL：").append(url)
                 .append("\n标题：").append(r.title() != null ? r.title() : "")
                 .append("\n通道：").append(r.via())

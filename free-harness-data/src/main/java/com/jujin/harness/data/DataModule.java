@@ -60,6 +60,7 @@ import com.jujin.harness.data.service.StockInfoIndex;
 import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.data.spi.SourceAdapter;
 import com.jujin.harness.data.store.LocalDataStore;
+import com.jujin.freeway.db.Database;
 import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
@@ -112,6 +113,8 @@ public final class DataModule implements ModuleEx {
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.data.db.BacktestRunStore.class).to(com.jujin.harness.data.db.BacktestRunStore.class);
         b.bind(com.jujin.harness.data.db.InvalidationTracker.class).to(com.jujin.harness.data.db.InvalidationTracker.class);
+        b.bind(com.jujin.harness.data.web.DocumentKnowledgeIndex.class).to(c ->
+            new com.jujin.harness.data.web.DocumentKnowledgeIndex(c.get(Database.class)));
         b.bind(com.jujin.harness.data.web.WebToolsService.class).to(com.jujin.harness.data.web.WebToolsService.class);
         b.bind(com.jujin.harness.data.mcp.McpToolsService.class).to(com.jujin.harness.data.mcp.McpToolsService.class);
 
