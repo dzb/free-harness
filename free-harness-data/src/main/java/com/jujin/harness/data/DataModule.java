@@ -105,6 +105,9 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.data.db.PeriodsRebuildService.class).to(com.jujin.harness.data.db.PeriodsRebuildService.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
+        b.bind(com.jujin.harness.data.db.AccountDbManager.class).to(c ->
+            new com.jujin.harness.data.db.AccountDbManager(
+                Path.of(System.getProperty("user.home"), ".free-harness/store/sqlite")));
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.data.db.BacktestRunStore.class).to(com.jujin.harness.data.db.BacktestRunStore.class);
         b.bind(com.jujin.harness.data.web.WebToolsService.class).to(com.jujin.harness.data.web.WebToolsService.class);
@@ -409,6 +412,9 @@ public final class DataModule implements ModuleEx {
         b.contribute(RuntimeHook.class).add("data.cache.shutdown", new RuntimeHook() {
             @Override public void start(Container c) {}
             @Override public void stop(Container c) {
+                // 账号库连接先关（EBUSY 教训：未关句柄卡文件删除）
+                try { c.get(AccountStore.class).closeAccountDbs(); }
+                catch (Exception ignored) { }
                 // MCP stdio 子进程必须先杀，否则 JVM 退出会挂住等子进程
                 try { c.get(com.jujin.harness.data.mcp.McpToolsService.class).close(); }
                 catch (Exception ignored) { }

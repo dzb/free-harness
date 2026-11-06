@@ -552,7 +552,7 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 | 启动孤儿清理 | tasks.json 里会话已删的条目启动时清掉 | backtest_runs 表的 job 清理、universe 里已退市代码 |
 | 审计 JSONL 月分区 | append-only + 敏感键脱敏（password/token 永不落盘）+ 单坏行跳过 | backtest log.jsonl 按月分区（现在单文件无限追加） |
 
-**明确不抄**：cindy 逐账号分库（`{prefix}-{userId}.db`）——个人平台数据量不需要，account_id 列足够；soloncode 的纯文件路线——我们的结构化查询需求（历史回测 diff、按策略过滤）SQL 明显更优。
+**逐账号分库（2026-11-06 已采纳实施，推翻本报告原判）**：用户拍板后照 cindy 模式落地——但**按数据域切而非整库切**：系统库（kline 770 万行/factor/universe/backtest_runs/accounts 注册表）共享，账号库 `accounts/{id}.db`（watchlist/holdings/trades/account_state）文件即隔离。cash 必须随账号库（与持仓同事务）。带走的 cindy 细节：迁移前 VACUUM INTO 备份→行数校验→删主库行、先 close 再 delete 文件（EBUSY）、id 路径穿越校验、关闭钩子统一收连接。原判"个人平台不需要"错在低估了多账户×多风格×将来多人的演化方向。soloncode 纯文件路线维持不抄。
 
 **已实施（本批）**：`backtest_runs` 表（job 凭据跨重启、按策略过滤、指标列+结果文件指针——大 JSON 不进库）、freeway.db→harness.db 启动自动迁移（含 WAL/SHM 整组改名）。
 
