@@ -19,7 +19,7 @@ import java.util.List;
  *   java -cp free-harness-app/target/free-harness.jar com.jujin.harness.tools.MigrateH2ToSqlite
  * </pre>
  *
- * 默认源：~/.free-harness/store/h2/fundamentals（H2 文件库），目标：~/.free-harness/store/sqlite/freeway.db。
+ * 默认源：~/.free-harness/store/h2/fundamentals（H2 文件库），目标：~/.free-harness/store/sqlite/harness.db。
  * 也可传两个参数覆盖：&lt;h2FileBase&gt; &lt;sqliteFile&gt;。
  *
  * <p>流程：目标库建表（V3 schema）→ 逐表 SELECT * 流式 COPY（batch INSERT）→ 行数核对
@@ -36,7 +36,7 @@ public final class MigrateH2ToSqlite {
         String h2Base = args.length > 0 ? args[0]
             : HOME + "/.free-harness/store/h2/fundamentals";
         Path dstPath = Path.of(args.length > 1 ? args[1]
-            : HOME + "/.free-harness/store/sqlite/freeway.db");
+            : HOME + "/.free-harness/store/sqlite/harness.db");
 
         String h2Url = "jdbc:h2:file:" + h2Base + ";AUTO_SERVER=TRUE;LOCK_TIMEOUT=60000";
         if (!Files.exists(Path.of(h2Base + ".mv.db"))) {

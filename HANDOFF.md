@@ -11,7 +11,7 @@
 
 - Agent: `0.1.3`
 - Freeway: `1.5.7-SNAPSHOT`
-- 数据库: SQLite（`~/.free-harness/store/sqlite/freeway.db`，WAL；H2 旧库在 `store/h2/` 作只读备份）
+- 数据库: SQLite（`~/.free-harness/store/sqlite/harness.db`，WAL；2026-11-06 前叫 freeway.db，启动自动改名迁移；H2 旧库在 `store/h2/` 作只读备份）
 
 ## 工程命名
 

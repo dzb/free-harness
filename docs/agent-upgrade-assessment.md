@@ -527,6 +527,35 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 | returnDirect（结果直达不经 LLM） | solon-ai | P3（无消费者） |
 | ghost 4 聚合工具 / list_tools+call_tool 渐进披露 | cindy | **不吸收**——与四阶段降级重复，且聚合入口正是 cindy 自己都要"禁 wildcard"的风险点 |
 
+### 五·补5：存储层借鉴（cindy/soloncode 实读，2026-11-06）
+
+探查结论先行：**cindy 是 SQLite 深度用户**（桌面端 147 个编号迁移文件 + FTS5 + sqlite-vec + 独立瘦身 worker），**soloncode 完全不用 SQL**（JSON/NDJSON 文件 + 原子写纪律）。对 free-harness（SQLite 单文件 + WAL）各自的借鉴点不同。
+
+**cindy（SQLite 纪律的模板）**
+
+| 实践 | 内容 | 我们的落点 |
+|---|---|---|
+| 迁移纪律 | `schema_version` + `migration_history(seq,file,content_hash)`；**迁移前物理备份**（`VACUUM INTO`），失败从备份恢复整文件；**先清旧备份再打新备份**（磁盘满→备份失败→启动被堵→清理代码不可达，2026 真实事故） | framework 已有 migration runner；补：迁移前自动备份 + 备份保留预算 `max(dbSize×1.5, 下限)`。freeway.db→harness.db 这类改名迁移应走同一流程 |
+| PRAGMA 套装 | WAL + `foreign_keys=ON` + `synchronous=NORMAL` + `busy_timeout` + `temp_store=MEMORY` + `mmap_size=256M` + `cache_size=-64M`，启动 `PRAGMA optimize`（24h 定时）；**#3841：temp_store 会清 TEMP 触发器——pragma 必须集中一处先执行** | 我们经 URL 每连接应用（天然集中 ✓）；补 foreign_keys 与 optimize |
+| FTS5 派生索引 | 文件/正规表为真源，FTS 是**可重建的派生物**；count 校验不匹配即全量重建；**CJK 用 MATCH+LIKE 兜底**（unicode61 把连续中文当一个 token，MATCH 搜不到子串） | 诊断历史现在是 JSONL 全文扫——照 cindy memory 模式加 FTS5 派生索引（中文搜索必须 MATCH+LIKE 双路） |
+| 瘦身/保留 | 删除派生行→父行打 `cleared_at` 标记（UI 区分"清理过"和"缺失"）→ `VACUUM INTO` 校验后原子换入（2× 体积余量前置检查） | backtest_runs/历史表加保留策略（近期全量、旧的折叠摘要行）；整库瘦身个人平台暂不需要 |
+| 版本化派生表 | vec 表 `_v1/_v2` 后缀 + 注册表并 存灰度切换，杜绝原地改写 | 因子/嵌入类派生表将来扩维时照抄 |
+
+**soloncode（无 SQL 世界的写入纪律）**
+
+| 实践 | 内容 | 我们的落点 |
+|---|---|---|
+| 原子写 | 一切 JSON 落盘 = tmp + `ATOMIC_MOVE`；secrets 另加 0600 + symlink 检查 | backfill progress.json / runtime 状态文件照抄（现直接 writeString） |
+| **空快照不落盘** | "persistAll 以空内存快照落盘会清空 tasks.json"——加载未完成前禁止持久化 | 排查我们的启动持久化路径（progress.json / scheduler.json） |
+| **陈旧缓存复活** | ndjson 文件是"内存缓存+文件"两层；直接截断文件后内存缓存把已删消息成批写回 | DiagnosisMemory/JobService 双层结构：删除必须先动内存再落文件，单一写入口 |
+| 失败语义不对称 | 认证/配置损坏 fail-fast 中断启动；列表/展示数据坏行跳过 | 我们已暗合（LLM 输出 fail loudly / 新闻 best-effort）——成文为约定 |
+| 启动孤儿清理 | tasks.json 里会话已删的条目启动时清掉 | backtest_runs 表的 job 清理、universe 里已退市代码 |
+| 审计 JSONL 月分区 | append-only + 敏感键脱敏（password/token 永不落盘）+ 单坏行跳过 | backtest log.jsonl 按月分区（现在单文件无限追加） |
+
+**明确不抄**：cindy 逐账号分库（`{prefix}-{userId}.db`）——个人平台数据量不需要，account_id 列足够；soloncode 的纯文件路线——我们的结构化查询需求（历史回测 diff、按策略过滤）SQL 明显更优。
+
+**已实施（本批）**：`backtest_runs` 表（job 凭据跨重启、按策略过滤、指标列+结果文件指针——大 JSON 不进库）、freeway.db→harness.db 启动自动迁移（含 WAL/SHM 整组改名）。
+
 ### 回测框架的定位（2026-11-06 分析与实施）
 
 概念表里 Harness 职责含"**实验**"——回测框架就是 Harness 的实验执行器：

@@ -172,6 +172,22 @@
   指标可查（新鲜库无数据收益 0 属正常）；/api/tools backtest 组四工具在面
 - 单测：data 270 / strategy 55 / backtest 15 / analyst 37 / app 95 —— **五模块首次全绿**
 
+### 数据库：backtest_runs 表 + freeway.db 改名 harness.db + 存储层借鉴（2026-11-06）
+- **backtest_runs 表**（`BacktestRunStore`，data.db 模块）：回测 job 历史进 harness.db——
+  状态每次变更 upsert（queued/running/completed/failed/cancelled），completed 行带指标列
+  （total_return/max_drawdown/sharpe/win_rate/trades，TEXT 存防 REAL 漂移）与结果文件指针
+  （大 JSON 不进库，真源仍是 outputs/backtest/）。收益：**job 凭据跨重启有效**（内存淘汰后
+  从库回落）、`list_backtest_jobs` 内存+库合并去重、按策略过滤为实验闭环 diff 打地基。
+  单测 5 项（upsert 幂等/跨重启重开/新→旧排序/策略过滤/空 id）
+- **freeway.db → harness.db**：启动自动整组改名迁移（含 -wal/-shm sidecar；改名非复制——
+  避免双库并存旧数据被误读）；SchedulerModule 备份路径带旧名回退；8 个直写库运维脚本
+  指向新名+旧名回退；文档同步。真库演练验证：迁移日志 → 表数据完好 → job 跨重启可查
+- **存储层借鉴探查**（cindy/soloncode 实读，落 assessment 五·补5）：
+  cindy = SQLite 纪律模板（迁移前物理备份+失败文件回滚+先清旧备份的磁盘满死锁教训、
+  FTS5 派生索引+CJK MATCH/LIKE 双路、瘦身时 cleared_at 标记、pragma 集中一处）；
+  soloncode = 写入纪律（tmp+ATOMIC_MOVE、空快照不落盘、陈旧缓存复活教训、
+  失败语义不对称成文）。明确不抄：逐账号分库（个人平台 account_id 列足够）、纯文件路线
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册
