@@ -314,11 +314,10 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void backupDatabase() {
-        var storeDir = Path.of(System.getProperty("user.home"), ".free-harness/store/sqlite");
+        var storeDir = com.jujin.harness.data.DataLayout.sqliteDir();
         var dbFile = storeDir.resolve("harness.db");
         if (!java.nio.file.Files.exists(dbFile)) dbFile = storeDir.resolve("freeway.db"); // 旧部署
-        var backupDir = Path.of(System.getProperty("user.home"),
-            ".free-harness/db/backup");
+        var backupDir = com.jujin.harness.data.DataLayout.dataRoot().resolve("db/backup");
         try {
             if (!Files.exists(dbFile)) return;
             Files.createDirectories(backupDir);
@@ -354,7 +353,7 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void cleanupOldOutputs() {
-        var base = Path.of(System.getProperty("user.home"), ".free-harness", "outputs");
+        var base = com.jujin.harness.data.DataLayout.outputsDir();
         try {
             if (!Files.exists(base)) return;
             var cutoff = java.time.LocalDate.now().minusDays(30);

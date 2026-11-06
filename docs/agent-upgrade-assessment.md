@@ -556,6 +556,35 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 
 **已实施（本批）**：`backtest_runs` 表（job 凭据跨重启、按策略过滤、指标列+结果文件指针——大 JSON 不进库）、freeway.db→harness.db 启动自动迁移（含 WAL/SHM 整组改名）。
 
+### 五·补6：数据层再规划（agent 视角，2026-11-07 分析+实施）
+
+**路由原则（判据 = 数据性质，写死在代码里）**：
+- 结构化行情/财务 → 本地库→源 API 采集（web_search 永远做不了 OHLCV）
+- 回测/评分/因子消费 → **只走本地**（可复现性红线——QFQ 事故教训）
+- 实时报价 → 源 API 直连
+- 叙事性信息（新闻/政策/公告/研报） → 本地缓存→源 API→web_search/fetch
+- 一次性核验 → web_search+fetch（可沉淀 documents 知识层，规划中）
+
+**数据特性分类与 polyglot 判定**（诚实版）：SQLite 家族 + 分文件覆盖全部需求；
+两个触发条件才引入新引擎——回测扫描瓶颈 → DuckDB（列存）；语义检索需求 → sqlite-vec。
+不为 polyglot 而 polyglot。
+
+**所有权重构（核心，已实施）**：公共数据（可再生：行情/因子/财务/事件/覆盖账本/
+股票目录）vs 用户数据（不可再生：账户/自选/持仓/成交/诊断历史/验证单/chat 记忆/
+回测 runs）。判据 = 可再生性——备份只备用户区；公共区可打 data-pack 分发
+（新装导入即用，规划中）。
+
+**部署 layout**（`HARNESS_DATA_DIR` 可重定向，默认 ~/.free-harness）：
+`shared/market.db`（公共库）+ `users/registry.db`（用户注册/账本/FTS）+
+`users/{account}/account.db`（交易态）+ cache/ + diagnosis/ + outputs/ + runtime/。
+程序区只放 bin+seeds（运行公共数据不进程序目录——升级纪律）。
+
+**已实施清单**：`DataLayout`（路径单一真源，散落 user.home 全收口）；
+`DatabaseSplitMigration`（通用 ATTACH 拆库：DDL+索引复制→INSERT SELECT→行数校验→
+旧库留档；实测抓出并修复 DDL 表名残留与 Statement 游标关闭两 bug）；
+`UserDatabases` 管理器（registry.db）；ChatMemory 落盘（tmp+ATOMIC_MOVE，
+userId→sessionId 索引重启续聊——ChatMemory 原为纯内存重启丢失，实测发现）。
+
 ### 诊股 agent 化（路线 B 阶段 1+2 已实施，2026-11-06）
 
 骨架保留（DAG/SSE/预算/失败语义/键契约不动），关节 agent 化：

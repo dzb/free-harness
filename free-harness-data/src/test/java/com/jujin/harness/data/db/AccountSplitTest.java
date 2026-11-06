@@ -25,7 +25,8 @@ class AccountSplitTest {
         dir = d;
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + d.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
-        store = new AccountStore(db, d, new AccountDbManager(d.resolve("store/sqlite")));
+        store = new AccountStore(db, d, new AccountDbManager(d.resolve("store/sqlite")),
+            new UserDatabases() { @Override public Database registry() { return db; } });
     }
 
     @AfterAll
@@ -82,7 +83,8 @@ class AccountSplitTest {
 
         // 新 store 实例（同主库）触发迁移
         var migrated = new AccountStore(db, dir,
-            new AccountDbManager(dir.resolve("store/sqlite/migrated")));
+            new AccountDbManager(dir.resolve("store/sqlite/migrated")),
+            new UserDatabases() { @Override public Database registry() { return db; } });
         var a = migrated.account("legacy");
         assertNotNull(a);
         assertEquals(List.of("601318"), List.copyOf(migrated.watchlist("legacy")));

@@ -24,8 +24,8 @@ public final class BacktestRunStore {
     private final Database db;
 
     @Inject
-    public BacktestRunStore(Database db) {
-        this.db = db;
+    public BacktestRunStore(UserDatabases users) {
+        this.db = users.registry();
         ensureTable();
     }
 

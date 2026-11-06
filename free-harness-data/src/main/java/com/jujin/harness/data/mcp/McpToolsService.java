@@ -77,7 +77,7 @@ public class McpToolsService {
 
     Path configFile() {
         if (!configFileOverride.isEmpty()) return Path.of(configFileOverride);
-        return Path.of(System.getProperty("user.home"), ".free-harness", "mcp.json");
+        return com.jujin.harness.data.DataLayout.mcpJson();
     }
 
     /** 读配置并建立 provider（不连接）。文件缺失/损坏 = 空列表 + 告警，绝不抛。 */

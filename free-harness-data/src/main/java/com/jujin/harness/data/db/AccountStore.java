@@ -43,7 +43,8 @@ public final class AccountStore {
     public static final String DEFAULT_ID = "default";
     public static final BigDecimal DEFAULT_INITIAL_CASH = new BigDecimal("1000000");
 
-    private final Database db;
+    private final Database marketDb;      // 公共域（universe）
+    private final Database userDb;        // 用户域（accounts 注册表/遗留账号域表）
     private final Path appDir;
     private final AccountDbManager accountDbs;
 
@@ -70,8 +71,10 @@ public final class AccountStore {
                        Integer position, String price, Integer shares, String fee, String reason) {}
 
     @Inject
-    public AccountStore(Database db, @Inject("appDir") Path appDir, AccountDbManager accountDbs) {
-        this.db = db;
+    public AccountStore(Database marketDb, @Inject("appDir") Path appDir,
+                        AccountDbManager accountDbs, UserDatabases userDatabases) {
+        this.marketDb = marketDb;
+        this.userDb = userDatabases.registry();
         this.appDir = appDir;
         this.accountDbs = accountDbs;
         ensureTables();
@@ -95,14 +98,15 @@ public final class AccountStore {
     // ═════════════════════════════════════════════════════════════
 
     private void ensureTables() {
-        db.execute("""
+        // 公共域（universe 采集域）在 marketDb
+        marketDb.execute("""
             CREATE TABLE IF NOT EXISTS universe (
               code     TEXT PRIMARY KEY,
               added_at TEXT NOT NULL
             )""");
         // 注册表留在主库（"列出所有账户"是一次查询）；交易态在 accounts/{id}.db。
         // cash 随成交变动、必须与持仓同库保原子 —— 已移入账号库 account_state 表。
-        db.execute("""
+        userDb.execute("""
             CREATE TABLE IF NOT EXISTS accounts (
               id           TEXT PRIMARY KEY,
               name         TEXT NOT NULL,
@@ -112,23 +116,40 @@ public final class AccountStore {
             )""");
         // 旧部署：accounts 表带 cash 列 → 删除（值已随迁移进账号库）
         try {
-            Boolean hasCash = db.query(
+            Boolean hasCash = userDb.query(
                 "SELECT COUNT(*) AS n FROM pragma_table_info('accounts') WHERE name='cash'")
                 .one(Row.class).map(r -> r.integer("n") > 0).orElse(false);
-            if (hasCash) db.execute("ALTER TABLE accounts DROP COLUMN cash");
+            if (hasCash) userDb.execute("ALTER TABLE accounts DROP COLUMN cash");
+        } catch (Exception e) {
+            LOG.debug("accounts.cash 列检查/删除跳过: {}", e.getMessage());
+        }
+        // 用户域（accounts 注册表 + 遗留账号域表——迁移读取用）在 userDb
+        userDb.execute("""
+            CREATE TABLE IF NOT EXISTS accounts (
+              id           TEXT PRIMARY KEY,
+              name         TEXT NOT NULL,
+              invest_style TEXT NOT NULL DEFAULT 'value',
+              initial_cash TEXT NOT NULL,
+              created_at   TEXT NOT NULL
+            )""");
+        try {
+            Boolean hasCash = userDb.query(
+                "SELECT COUNT(*) AS n FROM pragma_table_info('accounts') WHERE name='cash'")
+                .one(Row.class).map(r -> r.integer("n") > 0).orElse(false);
+            if (hasCash) userDb.execute("ALTER TABLE accounts DROP COLUMN cash");
         } catch (Exception e) {
             LOG.debug("accounts.cash 列检查/删除跳过: {}", e.getMessage());
         }
         // 旧主库账号域表（若迁移未跑）保留结构供迁移读取；迁移完成后由迁移逻辑清行
         // （新部署为空表，无成本；不建则 migrateToPerAccountDbs 的读取会炸）
-        db.execute("""
+        userDb.execute("""
             CREATE TABLE IF NOT EXISTS account_watchlist (
               account_id TEXT NOT NULL,
               code       TEXT NOT NULL,
               added_at   TEXT NOT NULL,
               PRIMARY KEY (account_id, code)
             )""");
-        db.execute("""
+        userDb.execute("""
             CREATE TABLE IF NOT EXISTS portfolio_holdings (
               id         INTEGER PRIMARY KEY AUTOINCREMENT,
               account_id TEXT NOT NULL,
@@ -138,7 +159,7 @@ public final class AccountStore {
               cost_basis TEXT NOT NULL,
               created_at TEXT NOT NULL
             )""");
-        db.execute("""
+        userDb.execute("""
             CREATE TABLE IF NOT EXISTS portfolio_trades (
               id         INTEGER PRIMARY KEY AUTOINCREMENT,
               account_id TEXT NOT NULL,
@@ -166,18 +187,18 @@ public final class AccountStore {
      * HK/US 遗留文件不迁移（A 股单市场后即死数据），仅改名归档。
      */
     void migrateFromJson() {
-        Integer existing = count("SELECT COUNT(*) AS n FROM accounts");
+        Integer existing = count(userDb, "SELECT COUNT(*) AS n FROM accounts");
         if (existing != null && existing > 0) return;
 
         String now = Instant.now().toString();
-        db.transaction(() -> {
+        userDb.transaction(() -> {
             insertAccount(DEFAULT_ID, "默认账户", "value", DEFAULT_INITIAL_CASH, now);
 
             Path cnJson = appDir.resolve("store/watchlist/cn.json");
             Set<String> codes = readWatchlistJson(cnJson);
             if (!codes.isEmpty()) {
                 watchlistAddTx(accountDbs.forAccount(DEFAULT_ID), codes);
-                for (String c : codes) db.execute(
+                for (String c : codes) marketDb.execute(
                     "INSERT OR IGNORE INTO universe(code, added_at) VALUES(?,?)", c, now);
                 renameMigrated(cnJson);
                 LOG.info("Migrated {} watchlist codes from {} to default account",
@@ -266,7 +287,7 @@ public final class AccountStore {
      */
     void migrateToPerAccountDbs() {
         var ids = new ArrayList<String>();
-        for (AccountEntity e : db.query("SELECT id FROM accounts").list(AccountEntity.class))
+        for (AccountEntity e : userDb.query("SELECT id FROM accounts").list(AccountEntity.class))
             ids.add(e.id());
         boolean need = false;
         for (String id : ids) {
@@ -278,7 +299,7 @@ public final class AccountStore {
         Path backup = appDir.resolve("store/sqlite/harness.db.bak-account-split");
         if (!Files.exists(backup)) {
             try {
-                db.execute("VACUUM INTO ?", backup.toString());
+                userDb.execute("VACUUM INTO ?", backup.toString());
                 LOG.info("账号分库迁移前备份: {}", backup);
             } catch (Exception e) {
                 LOG.warn("备份失败（继续迁移，风险自负）: {}", e.getMessage());
@@ -325,10 +346,10 @@ public final class AccountStore {
                     + " lots=" + lotN + "/" + lots.size()
                     + " trades=" + tradeN + "/" + trades.size() + "）— 主库行未删除，可重试");
             }
-            db.transaction(() -> {
-                db.execute("DELETE FROM account_watchlist WHERE account_id = ?", aid);
-                db.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", aid);
-                db.execute("DELETE FROM portfolio_trades WHERE account_id = ?", aid);
+            userDb.transaction(() -> {
+                userDb.execute("DELETE FROM account_watchlist WHERE account_id = ?", aid);
+                userDb.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", aid);
+                userDb.execute("DELETE FROM portfolio_trades WHERE account_id = ?", aid);
             });
             LOG.info("账号分库迁移完成: {}（watch={} lots={} trades={} cash={}）→ accounts/{}.db",
                 id, watch.size(), lots.size(), trades.size(), cash, aid);
@@ -337,7 +358,7 @@ public final class AccountStore {
 
     private boolean hasAccountRows(String id) {
         String aid = AccountDbManager.safeId(id);
-        Integer n = db.query(
+        Integer n = userDb.query(
                 "SELECT (SELECT COUNT(*) FROM account_watchlist WHERE account_id = ?)"
                 + " + (SELECT COUNT(*) FROM portfolio_holdings WHERE account_id = ?)"
                 + " + (SELECT COUNT(*) FROM portfolio_trades WHERE account_id = ?) AS n",
@@ -353,7 +374,7 @@ public final class AccountStore {
 
     private Set<String> readLegacyWatchlist(String id) {
         var out = new LinkedHashSet<String>();
-        for (Row r : db.query("SELECT code FROM account_watchlist WHERE account_id = ? ORDER BY added_at",
+        for (Row r : userDb.query("SELECT code FROM account_watchlist WHERE account_id = ? ORDER BY added_at",
                 AccountDbManager.safeId(id)).list(Row.class))
             out.add(r.string("code"));
         return out;
@@ -361,7 +382,7 @@ public final class AccountStore {
 
     private List<Lot> readLegacyHoldings(String id) {
         List<Lot> out = new ArrayList<>();
-        for (LotEntity e : db.query(
+        for (LotEntity e : userDb.query(
                 "SELECT id, code, name, shares, cost_basis FROM portfolio_holdings WHERE account_id = ? ORDER BY id",
                 AccountDbManager.safeId(id)).list(LotEntity.class))
             out.add(new Lot(e.id(), e.code(), e.name(), e.shares(), new BigDecimal(e.costBasis())));
@@ -370,7 +391,7 @@ public final class AccountStore {
 
     private List<TradeRow> readLegacyTrades(String id, int limit) {
         List<TradeRow> out = new ArrayList<>();
-        for (TradeEntity e : db.query(
+        for (TradeEntity e : userDb.query(
                 "SELECT trade_date, code, name, decision, position, price, shares, fee, reason "
                 + "FROM portfolio_trades WHERE account_id = ? ORDER BY id LIMIT ?",
                 AccountDbManager.safeId(id), limit).list(TradeEntity.class))
@@ -381,14 +402,14 @@ public final class AccountStore {
     }
 
     private void ensureDefaultAccount() {
-        Integer n = count("SELECT COUNT(*) AS n FROM accounts");
+        Integer n = count(userDb, "SELECT COUNT(*) AS n FROM accounts");
         if (n == null || n == 0)
             insertAccount(DEFAULT_ID, "默认账户", "value", DEFAULT_INITIAL_CASH,
                 Instant.now().toString());
     }
 
     private void insertAccount(String id, String name, String style, BigDecimal initialCash, String now) {
-        db.execute(
+        userDb.execute(
             "INSERT OR IGNORE INTO accounts(id, name, invest_style, initial_cash, created_at) "
             + "VALUES(?,?,?,?,?)",
             id, name, style, initialCash.toPlainString(), now);
@@ -415,7 +436,7 @@ public final class AccountStore {
 
     public List<Account> accounts() {
         List<Account> out = new ArrayList<>();
-        for (AccountEntity e : db.query("SELECT * FROM accounts ORDER BY created_at")
+        for (AccountEntity e : userDb.query("SELECT * FROM accounts ORDER BY created_at")
                 .list(AccountEntity.class))
             out.add(assemble(e));
         return out;
@@ -423,7 +444,7 @@ public final class AccountStore {
 
     public Account account(String id) {
         String aid = id == null || id.isBlank() ? DEFAULT_ID : id;
-        AccountEntity e = db.query("SELECT * FROM accounts WHERE id = ?", aid)
+        AccountEntity e = userDb.query("SELECT * FROM accounts WHERE id = ?", aid)
             .one(AccountEntity.class).orElse(null);
         return e == null ? null : assemble(e);
     }
@@ -446,7 +467,7 @@ public final class AccountStore {
 
     /** 更新名称/风格。cash 不在此改（只随成交变动），初始资金不变（pnl 基准）。 */
     public void updateAccount(String id, String name, String investStyle) {
-        db.execute("UPDATE accounts SET name = COALESCE(?, name), invest_style = COALESCE(?, invest_style) WHERE id = ?",
+        userDb.execute("UPDATE accounts SET name = COALESCE(?, name), invest_style = COALESCE(?, invest_style) WHERE id = ?",
             name, investStyle, norm(id));
     }
 
@@ -458,7 +479,7 @@ public final class AccountStore {
         if (lots != null && lots > 0)
             throw new IllegalStateException("Account " + id + " still holds " + lots
                 + " lot(s); clear positions first");
-        db.execute("DELETE FROM accounts WHERE id = ?", aid);
+        userDb.execute("DELETE FROM accounts WHERE id = ?", aid);
         accountDbs.deleteAccountDb(aid);   // 先 close 再 delete 文件（EBUSY 教训）
     }
 
@@ -476,16 +497,16 @@ public final class AccountStore {
     /** 采集域：全市场同步（bootstrap）与采集器的唯一来源。 */
     public Set<String> universe() {
         var out = new LinkedHashSet<String>();
-        for (Row r : db.query("SELECT code FROM universe").list(Row.class))
+        for (Row r : marketDb.query("SELECT code FROM universe").list(Row.class))
             out.add(r.string("code"));
         return out;
     }
 
     public void universeAdd(Collection<String> codes) {
         String now = Instant.now().toString();
-        db.transaction(() -> {
+        marketDb.transaction(() -> {
             for (String c : codes)
-                db.execute("INSERT OR IGNORE INTO universe(code, added_at) VALUES(?,?)", c, now);
+                marketDb.execute("INSERT OR IGNORE INTO universe(code, added_at) VALUES(?,?)", c, now);
         });
     }
 
@@ -589,8 +610,8 @@ public final class AccountStore {
 
     // ── helpers ────────────────────────────────────────────────
 
-    private Integer count(String sql) {
-        return db.query(sql).one(Row.class).map(r -> r.integer("n")).orElse(0);
+    private Integer count(Database d, String sql) {
+        return d.query(sql).one(Row.class).map(r -> r.integer("n")).orElse(0);
     }
 
     private static String norm(String accountId) {

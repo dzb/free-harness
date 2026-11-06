@@ -322,6 +322,31 @@
 - 端到端（真实 MiMo）：TUI 内 mcp 工具请求 → 审批卡 → y 批准 → 恢复执行 ✓；
   "600519 现在多少钱" → get_quote 真实报价 ✓
 
+### 数据层再规划：HARNESS_DATA_DIR + 拆库 + ChatMemory 落盘（2026-11-07）
+
+agent 视角的数据层再规划（路由原则/Ability×数据矩阵见 assessment 五·补6）：
+
+- **`DataLayout`**（data 模块）：数据布局单一真源——散落 user.home 拼接全收口
+  （AgentConfigLoader/ConfigBootstrap/McpToolsService/DataReadinessChecker/
+  SchedulerModule/TuiMain/DataModule 等）。**`HARNESS_DATA_DIR`** 环境变量可
+  重定向数据根（便携部署/容器/多实例）
+- **harness.db 拆库**（所有权重构：公共可再生 vs 用户不可再生）：
+  `shared/market.db`（kline_*/factor_daily/fin_data/corporate_events/universe/
+  data_coverage/_migrations）+ `users/registry.db`（accounts/验证账本/回测 runs/
+  诊断 FTS/遗留账号域表）。`DatabaseSplitMigration` 通用 ATTACH 迁移器：
+  DDL+索引复制→INSERT SELECT→行数校验→旧库留档 .pre-split.bak；
+  主库（freeway.db.url）指向 market.db，`UserDatabases` 管理器提供 registry.db
+- **迁移器实测抓出两 bug**：① DDL 表名残留（"CREATE TABLE mkt.kline_daily
+  kline_daily"——qualify 只替换前缀未消费原名）；② 同一 Statement 迭代
+  ResultSet 边 execute 关游标（"stmt pointer is closed"——索引复制改先收集
+  后执行）。真库 1.9GB 演练：14 表全迁、行数校验全过、账户/行情/验证单 API 全通
+- **ChatMemory 落盘**：原为纯内存重启丢对话（实测发现）。tmp+ATOMIC_MOVE
+  原子写（soloncode 纪律）+ userId→sessionId 索引（重启续聊）+ 滚动窗口保持；
+  `chat.memory.persist` 开关
+- 单测：AccountSplit/AccountStore/BacktestRunStore/InvalidationTracker/Diagnosis
+  SearchIndex/ChatMemory 全适配全绿；全量 data 300 / strategy 55 / backtest 15 /
+  analyst 52 / app 105
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

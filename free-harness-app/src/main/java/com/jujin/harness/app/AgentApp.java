@@ -41,8 +41,14 @@ public final class AgentApp {
         // busy_timeout 吸收并发写者的短暂锁冲突（各 store 写路径另有用户态锁串行化）。
         // 2026-11-06: freeway.db 改名 harness.db（与项目同名）；存量部署首次启动自动迁移。
         renameLegacyDb(agentDir.resolve("store/sqlite"));
+        // 2026-11-07: layout 重构 — harness.db 拆库（公共表→market.db，用户表→registry.db）。
+        if (com.jujin.harness.data.db.DatabaseSplitMigration.needed(
+                com.jujin.harness.data.DataLayout.sqliteDir())) {
+            com.jujin.harness.data.db.DatabaseSplitMigration.run(
+                com.jujin.harness.data.DataLayout.sqliteDir());
+        }
         setDefault("freeway.db.url",
-            "jdbc:sqlite:" + agentDir + "/store/sqlite/harness.db"
+            "jdbc:sqlite:" + com.jujin.harness.data.DataLayout.marketDb()
                 + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");

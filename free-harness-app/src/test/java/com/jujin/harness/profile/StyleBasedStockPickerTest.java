@@ -4,6 +4,7 @@ import com.jujin.harness.data.Market;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.harness.data.db.AccountDbManager;
+import com.jujin.harness.data.db.UserDatabases;
 import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.profile.InvestorProfile.*;
 import com.jujin.harness.profile.StyleBasedStockPicker.StockRecommendation;
@@ -36,7 +37,10 @@ class StyleBasedStockPickerTest {
         // 真实 SQLite（内存级独立文件）+ AccountStore
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + tempDir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
-        accountStore = new AccountStore(db, tempDir, new AccountDbManager(tempDir.resolve("store/sqlite")));
+        accountStore = new AccountStore(db, tempDir, new AccountDbManager(tempDir.resolve("store/sqlite")),
+            new UserDatabases() {
+                @Override public Database registry() { return db; }
+            });
 
         // 添加测试股票到评分候选池（universe）
         Set<String> testStocks = Set.of(
@@ -246,7 +250,10 @@ class StyleBasedStockPickerTest {
         // 空候选池（universe 无数据）
         Database emptyDb = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + emptyDir.resolve("empty.db") + "?busy_timeout=10000", "sa", ""));
-        AccountStore emptyStore = new AccountStore(emptyDb, emptyDir, new AccountDbManager(emptyDir.resolve("store/sqlite")));
+        AccountStore emptyStore = new AccountStore(emptyDb, emptyDir, new AccountDbManager(emptyDir.resolve("store/sqlite")),
+            new UserDatabases() {
+                @Override public Database registry() { return emptyDb; }
+            });
 
         StyleBasedStockPicker emptyPicker = new StyleBasedStockPicker(emptyStore, null);
 

@@ -37,6 +37,7 @@ import com.jujin.harness.strategy.BuiltinStrategyModule;
 import com.jujin.harness.strategy.runtime.KlineMarketDataAccess;
 import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.strategy.*;
+import java.nio.file.Path;
 import com.jujin.freeway.flow.FlowInterceptor;
 import com.jujin.freeway.flow.TaskHandler;
 import com.jujin.freeway.http.route.Route;
@@ -176,7 +177,9 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(ResearchManager.class).to(ResearchManager.class);
         // 诊断历史 FTS 派生索引（文件为真源，可重建）
         b.bind(com.jujin.harness.analyst.store.DiagnosisSearchIndex.class)
-            .to(com.jujin.harness.analyst.store.DiagnosisSearchIndex.class);
+            .to(c -> new com.jujin.harness.analyst.store.DiagnosisSearchIndex(
+                c.get(com.jujin.harness.data.db.UserDatabases.class),
+                c.get(Path.class, "appDir")));
         // 诊断闭环（路线 B 阶段 3）：失效条件→验证单 + 价格型自动预警
         b.bind(com.jujin.harness.analyst.DiagnosisCloser.class).to(c ->
             new com.jujin.harness.analyst.DiagnosisCloser(

@@ -29,7 +29,8 @@ class AccountStoreTest {
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + dir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
         // 空 appDir：无旧 JSON，迁移应为 no-op
-        store = new AccountStore(db, dir, new AccountDbManager(dir.resolve("store/sqlite")));
+        store = new AccountStore(db, dir, new AccountDbManager(dir.resolve("store/sqlite")),
+            new UserDatabases() { @Override public Database registry() { return db; } });
     }
 
     @AfterAll
@@ -143,7 +144,8 @@ class AccountStoreTest {
               "decision":"BUY","position":5,"price":"1260.00","shares":100,"fee":"35.00","reason":"旧"}],
              "holdings":[{"code":"600519","name":"贵州茅台","shares":100,"costBasis":"1260.00"}]}""");
 
-        AccountStore migrated = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite")));
+        AccountStore migrated = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite")),
+            new UserDatabases() { @Override public Database registry() { return freshDb; } });
 
         var def = migrated.account(AccountStore.DEFAULT_ID);
         assertEquals(Set.of("600519", "000858"), migrated.watchlist(AccountStore.DEFAULT_ID));
@@ -158,7 +160,8 @@ class AccountStoreTest {
         assertFalse(Files.exists(wl));
 
         // 再建一个实例 = 幂等（accounts 非空不再迁移，也不重复灌）
-        AccountStore second = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite")));
+        AccountStore second = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite")),
+            new UserDatabases() { @Override public Database registry() { return freshDb; } });
         assertEquals(Set.of("600519", "000858"), second.watchlist(AccountStore.DEFAULT_ID));
         assertEquals(1, second.accounts().stream().filter(a -> a.id().equals(AccountStore.DEFAULT_ID)).count());
     }

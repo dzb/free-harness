@@ -69,8 +69,7 @@ public final class TuiMain {
     /** 本地端口发现：~/.free-harness/runtime/http.port。 */
     static String discoverBaseUrl() {
         try {
-            Path portFile = Path.of(System.getProperty("user.home"),
-                ".free-harness/runtime/http.port");
+            Path portFile = com.jujin.harness.data.DataLayout.runtimeDir().resolve("http.port");
             if (Files.exists(portFile)) {
                 return "http://127.0.0.1:" + Files.readString(portFile).strip();
             }
