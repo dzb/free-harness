@@ -563,8 +563,14 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 - **ask_analyst**（orchestration）：manager 定向追问——原报告随行、限 3 次/诊股、
   SSE 合成节点 `ask_<role>`；实测 MiMo 自主发满 3 次（估值重估/政策概率/解禁核验），
   追问成果流入最终综合
-- 后续阶段 3（结论接验证闭环：invalidation→alert/回测联动）、阶段 4（DIAGNOSIS_MODE=agent
-  自由循环 opt-in + token 预算 + TaskContract）未做
+- **阶段 3 已实施（2026-11-06）**：`InvalidationTracker`（data.db）——失效条件文本→验证单
+  （解析中文价格动词 跌破/站上/突破…，多阈值取离场线优先，语义型存待复核）；
+  `DiagnosisCloser` 诊断收尾自动建单 + 价格型自动建预警（fail-soft 不影响诊断）；
+  `invalidation` Ability（list_invalidations/settle_invalidation，chat 工具面）+
+  `GET /api/invalidations`；结案状态机 pending→invalidated|held|closed 单向。
+  真实 MiMo 两单实测：600519 验证单+预警（发现并修复多阈值误取——4 条条件里取了
+  批价 1800 而非离场线 1160，改按下行动阈取最高）；600036 NIM/不良率语义型+41 元离场线
+- 后续阶段 4（DIAGNOSIS_MODE=agent 自由循环 opt-in + token 预算 + TaskContract）未做
 
 ### 回测框架的定位（2026-11-06 分析与实施）
 

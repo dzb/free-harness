@@ -70,6 +70,38 @@ public final class AnalysisToolHandlers {
         }
     }
 
+    /** GET /api/invalidations?code=xxx — 判断验证账本（待复核 or 某股全部）。 */
+    public static final class Invalidations implements RouteHandler {
+        private final com.jujin.harness.data.db.InvalidationTracker tracker;
+        public Invalidations(@Inject com.jujin.harness.data.db.InvalidationTracker tracker) {
+            this.tracker = tracker;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String code = ctx.queryParam("code").orElse(null);
+            var list = code != null && !code.isBlank()
+                ? tracker.byCode(code.trim(), 20)
+                : tracker.pending(30);
+            ctx.sendJson(200, Map.of("count", list.size(), "tickets", list.stream().map(t -> {
+                var m = new LinkedHashMap<String, Object>();
+                m.put("id", t.id());
+                m.put("code", t.code());
+                m.put("name", t.name());
+                m.put("investStyle", t.investStyle());
+                m.put("decision", t.decision());
+                m.put("confidence", t.confidence());
+                m.put("invalidation", t.invalidation());
+                m.put("conditionType", t.conditionType());
+                if (t.priceLevel() != null) m.put("priceLevel", t.priceLevel().toPlainString());
+                if (t.direction() != null) m.put("direction", t.direction());
+                m.put("createdAt", t.createdAt());
+                m.put("dueDate", t.dueDate());
+                m.put("verdict", t.verdict());
+                if (t.note() != null) m.put("note", t.note());
+                return m;
+            }).toList()));
+        }
+    }
+
     /** 改完 mcp.json 后热重载（重连所有 server、重发现工具）。 */
     public static final class McpReload implements RouteHandler {
         private final McpToolsService mcp;

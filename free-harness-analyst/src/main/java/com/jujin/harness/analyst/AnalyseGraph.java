@@ -123,6 +123,7 @@ public final class AnalyseGraph {
     @Inject private AnalystLockup lockupAnalyst;
     @Inject private AnalystHotMoney hotMoneyAnalyst;
     @Inject private ResearchManager researchManager;
+    @Inject private com.jujin.harness.analyst.DiagnosisCloser diagnosisCloser;
     @Inject private DebateBullBear debateManager;
     @Inject private DebateRisk riskDebate;
     @Inject private DebateNeutral neutralDebate;
@@ -929,6 +930,14 @@ public final class AnalyseGraph {
             var result = buildResult(code, ctx, mode);
             if (listener != null) listener.onEvent(DiagnosisEvent.result(result));
             if (memory != null && result != null) memory.markPending(code, activeStyle.id(), market, result);
+            // 路线 B 阶段 3：结论接验证闭环（失效条件→验证单 + 价格型自动预警）
+            if (result != null && diagnosisCloser != null) {
+                diagnosisCloser.closeOut(code,
+                    result.tickerName(), activeStyle.id(),
+                    result.decision() != null ? result.decision().name() : "HOLD",
+                    result.confidence() != null ? result.confidence().intValue() : 0,
+                    result.invalidation());
+            }
 
             long durationMs = (System.nanoTime() - t0) / 1_000_000;
             if (eventBus != null && result != null) {

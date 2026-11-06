@@ -110,6 +110,7 @@ public final class DataModule implements ModuleEx {
                 Path.of(System.getProperty("user.home"), ".free-harness/store/sqlite")));
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.data.db.BacktestRunStore.class).to(com.jujin.harness.data.db.BacktestRunStore.class);
+        b.bind(com.jujin.harness.data.db.InvalidationTracker.class).to(com.jujin.harness.data.db.InvalidationTracker.class);
         b.bind(com.jujin.harness.data.web.WebToolsService.class).to(com.jujin.harness.data.web.WebToolsService.class);
         b.bind(com.jujin.harness.data.mcp.McpToolsService.class).to(com.jujin.harness.data.mcp.McpToolsService.class);
 
