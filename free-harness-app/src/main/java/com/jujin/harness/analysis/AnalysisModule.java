@@ -175,6 +175,31 @@ public final class AnalysisModule implements ModuleEx {
             .add(com.jujin.harness.analyst.store.DiagnosisHistoryAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.analysis.BacktestAbility.class);
+        // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
+        var analysisAbilities = b.contribute(com.jujin.harness.data.ability.AnalysisAbility.class);
+        analysisAbilities.add("analyst-market",
+            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
+                c.get(AnalystMarket.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+        analysisAbilities.add("analyst-fundamentals",
+            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
+                c.get(AnalystFundamentals.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+        analysisAbilities.add("analyst-sentiment",
+            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
+                c.get(AnalystSentiment.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+        analysisAbilities.add("analyst-news",
+            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
+                c.get(AnalystNews.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+        analysisAbilities.add("analyst-policy",
+            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
+                c.get(AnalystPolicy.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+        analysisAbilities.add("analyst-lockup",
+            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
+                c.get(AnalystLockup.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+        analysisAbilities.add("analyst-hot_money",
+            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
+                c.get(AnalystHotMoney.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+        b.contribute(com.jujin.harness.data.ability.Ability.class)
+            .add(com.jujin.harness.analyst.ability.ResearchOrchestrationAbility.class);
         b.bind(DebateBullBear.class).to(DebateBullBear.class);
         b.bind(DebateRisk.class).to(DebateRisk.class);
         b.bind(DebateNeutral.class).to(DebateNeutral.class);

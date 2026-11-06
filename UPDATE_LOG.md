@@ -206,6 +206,31 @@
 - 单测：AccountSplitTest 5 项（物理隔离/现金原子/主库行迁移/删户删文件/穿越拒绝）
   + AccountStoreTest 7 项全绿；全量 data 280 / strategy 55 / backtest 15 / analyst 37 / app 95
 
+### 诊股 agent 化路线 B 阶段 1+2（2026-11-06）：分析师入能力池 + manager 定向追问
+
+骨架保留（DAG/SSE/预算/失败语义/键契约全部不动），关节 agent 化：
+
+- **阶段 1 — 分析型 Ability SPI**（`data.ability.AnalysisAbility`，与工具型并列）：
+  id/title/**whenToUse**（何时深挖此维度的边界声明）/analyze(追问, 原报告, 绑定)。
+  `AnalysisAbilityRegistry` 同构纪律（去重/fail-fast/宽松查找——兼容裸角色名与中文标题）。
+  7 个角色分析师经 `AnalystAnalysisAdapter` 入池（技术面/基本面/情绪/新闻/政策/解禁/游资）
+- **阶段 2 — ask_analyst 定向追问**（`ResearchOrchestrationAbility`，manager 的门面工具）：
+  发现矛盾/缺口时带具体问题重新唤起对应分析师——**原报告随行**（不做全量重算，
+  追问的价值在指向性）；每次诊断限 3 次（tools(Bindings) 每轮新建闭包计数器）；
+  SSE 发 `ask_<role>` 合成节点事件（前端通用 node/status 消费，零改动）；
+  readOnly → 自动放行，循环守卫照记（重复相同追问会被 SUSPECTED 拦）
+- ResearchManager：SPEC 加 orchestration；运行绑定补 reports/listener/styleCtx/marketLabel；
+  prompt 增 STEP 3.5（追问要指向性，禁止"再分析一遍"）
+- **顺带修两个真缺陷**：① `Ability.Bindings.of` 用 Map.copyOf（拒 null）——同步诊断路径
+  listener=null 时生产 NPE，改为过滤 null 项；② `AnalysisAbilityRegistry` 漏绑 DataModule
+  ——RuntimeHookOrderingTest 容器启动即抓（该测试的存在价值实证）
+- **真实 MiMo 端到端**（600519 light 诊股）：manager 自主发满 3 次追问——
+  ask_fundamentals（估值三模型重估）、ask_policy（消费税落地概率 35%+可查信号清单）、
+  ask_lockup（解禁核验+结构性确认）；**追问成果全部流入最终综合**（三模型中枢 1550/
+  期望损失折价 3-4pp/零解禁置信 75-80%）。SSE 合成事件正常，前端零改动
+- 单测：AnalysisAbilityRegistryTest 3 + ResearchOrchestrationAbilityTest 6；
+  全量 data 283 / strategy 55 / backtest 15 / analyst 43 / app 95 全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

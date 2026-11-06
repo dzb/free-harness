@@ -42,7 +42,7 @@ public final class ResearchManager {
 
     /** Agent = 选择结果：从能力池选出的组合（M:N with Ability）。 */
     static final AgentSpec SPEC = AgentSpec.of("research-manager", "研究经理",
-        List.of("market-data", "web-research", "mcp-external"));
+        List.of("orchestration", "market-data", "web-research", "mcp-external"));
 
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
@@ -112,10 +112,21 @@ public final class ResearchManager {
 
         // Agent(选择结果) + 本次运行绑定 → 工具面
         toolRuntime.resetRun();   // 守卫是进程级单例，状态不跨 run 串
+        // 追问所需上下文：分析师原报告 + SSE 监听 + 风格上下文（编排能力消费）
+        var reports = new java.util.LinkedHashMap<String, String>();
+        for (var a : com.jujin.harness.analyst.AnalystRegistry.ALL) {
+            String report = NodeOutput.output(ctx, a.role());
+            if (report != null && !report.isBlank()) reports.put("analyst-" + a.role().replace("role_", ""), report);
+        }
         var run = Ability.Bindings.of(java.util.Map.of(
             "code", code != null ? code : "",
             "market", market != null ? market : Market.CN,
-            "session", session));
+            "session", session,
+            "reports", reports,
+            "listener", ctx.<com.jujin.harness.analyst.DiagnosisEvent.Listener>getAs(KEY.LISTENER),
+            "styleCtx", ctx.<String>getAs(KEY.INVEST_STYLE_CTX) != null
+                ? ctx.<String>getAs(KEY.INVEST_STYLE_CTX) : "",
+            "marketLabel", com.jujin.harness.analyst.prompt.MarketLabels.marketLabel(market)));
         ToolFace face = abilities.resolve(SPEC, run);
 
         try {
@@ -169,6 +180,12 @@ public final class ResearchManager {
         - Is the disagreement about data interpretation, or about different time horizons?
         - What additional data would resolve the conflict?
         Surface these contradictions — do NOT smooth them over. Disagreement is signal.
+
+        STEP 3.5 — Targeted Follow-ups (use ask_analyst here):
+        If the analysts disagree or a key claim lacks depth, ask the specific
+        analyst a pointed question (max 3 per diagnosis — make each question count:
+        verify a hypothesis, resolve a contradiction, quantify an impact).
+        Do NOT ask "analyze again" — the reports are already in front of you.
 
         STEP 4 — Synthesis:
         Only after completing steps 1-3, synthesize the final thesis. Include:
