@@ -231,6 +231,28 @@
 - 单测：AnalysisAbilityRegistryTest 3 + ResearchOrchestrationAbilityTest 6；
   全量 data 283 / strategy 55 / backtest 15 / analyst 43 / app 95 全绿
 
+### 诊股 agent 化路线 B 阶段 3：失效条件 → 验证账本 + 自动预警（2026-11-06）
+
+- **`InvalidationTracker`**（data.db，harness.db 表 invalidation_tickets）：
+  把 PM 决策的失效条件从报告里的一行字变成可追踪账本。自动拆两类：
+  **价格型**（中文价格动词 跌破/低于/失守/站上/站稳/突破/升破/高于 + 数字）
+  → 自动建 AlertService 预警（到价即可观测，无需盯盘）；**语义型**（"批价跌破前低"/
+  "连续两季营收降超5%"）→ 存待复核项。每单带 30 日复核到期日
+- **`DiagnosisCloser`**：诊断收尾自动建单（fail-soft——闭环失败不影响已完成诊断）；
+  分析模块绑定（InvalidationTracker + AlertService 注入）
+- **`invalidation` Ability**（chat 工具面八组）：list_invalidations（待复核/某股全部）+
+  settle_invalidation（结案：invalidated 应验=判断错 / held 窗口内未应验=判断得到支持 /
+  closed 作废；pending→终态单向，二次结案拒绝）；
+  `GET /api/invalidations?code=`  HTTP 查询
+- **实测发现并修复多阈值误取**：600519 的失效条件含 4 条语义 + 2 条价格（1160 离场线、
+  1800 批价线），首版解析取到先匹配的 1800——丢了更关键的 1160 硬防线。改法：
+  多个下行阈值取最高（最先触发的离场线），below 优先于 above（失效单盯离场不盯上行）
+- **真实 MiMo 两单端到端**：600519（修复后单据正确）、600036（NIM/不良率语义型 +
+  41 元 BVPS 离场线 → 预警 below 41）；诊断闭环 fail-soft、SSE/缓存零影响
+- 单测：InvalidationTrackerTest 13 项（解析 5 形态/百分比不误判/多阈值取离场线/
+  建单/空条件不入账/状态机/查询）；全量 data 294 / strategy 55 / backtest 15 /
+  analyst 43 / app 95 全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

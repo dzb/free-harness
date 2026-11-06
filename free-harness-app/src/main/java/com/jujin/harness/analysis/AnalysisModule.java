@@ -136,6 +136,8 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.get("/api/backtest/jobs", AnalysisBatchHandlers.BacktestJobList.class));
         routes.add(Route.get("/api/backtest/jobs/{id}", AnalysisBatchHandlers.BacktestJobStatus.class));
         routes.add(Route.delete("/api/backtest/jobs/{id}", AnalysisBatchHandlers.BacktestJobCancel.class));
+        // 判断验证账本（路线 B 阶段 3：诊断结论的失效条件账本）
+        routes.add(Route.get("/api/invalidations", AnalysisToolHandlers.Invalidations.class));
         // 权重网格标定（旧 fa cal 的服务端重建）
         routes.add(Route.post("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrateList.class));
@@ -170,11 +172,18 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AnalystLockup.class).to(AnalystLockup.class);
         b.bind(AnalystHotMoney.class).to(AnalystHotMoney.class);
         b.bind(ResearchManager.class).to(ResearchManager.class);
+        // 诊断闭环（路线 B 阶段 3）：失效条件→验证单 + 价格型自动预警
+        b.bind(com.jujin.harness.analyst.DiagnosisCloser.class).to(c ->
+            new com.jujin.harness.analyst.DiagnosisCloser(
+                c.get(com.jujin.harness.data.db.InvalidationTracker.class),
+                c.get(com.jujin.harness.data.service.AlertService.class)));
         // 诊断历史能力（驻 analyst——依赖 DiagnosisStoreV2，data 不依赖 analyst）
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.analyst.store.DiagnosisHistoryAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.analysis.BacktestAbility.class);
+        b.contribute(com.jujin.harness.data.ability.Ability.class)
+            .add(com.jujin.harness.analysis.InvalidationAbility.class);
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.data.ability.AnalysisAbility.class);
         analysisAbilities.add("analyst-market",
