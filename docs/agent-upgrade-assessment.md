@@ -579,11 +579,19 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 `users/{account}/account.db`（交易态）+ cache/ + diagnosis/ + outputs/ + runtime/。
 程序区只放 bin+seeds（运行公共数据不进程序目录——升级纪律）。
 
-**已实施清单**：`DataLayout`（路径单一真源，散落 user.home 全收口）；
-`DatabaseSplitMigration`（通用 ATTACH 拆库：DDL+索引复制→INSERT SELECT→行数校验→
-旧库留档；实测抓出并修复 DDL 表名残留与 Statement 游标关闭两 bug）；
-`UserDatabases` 管理器（registry.db）；ChatMemory 落盘（tmp+ATOMIC_MOVE，
-userId→sessionId 索引重启续聊——ChatMemory 原为纯内存重启丢失，实测发现）。
+**已实施清单**（A+B+C 全部完成，2026-11-07）：
+`DataLayout`（路径单一真源，散落 user.home 全收口）；`DatabaseSplitMigration`
+（通用 ATTACH 拆库：DDL+索引复制→INSERT SELECT→行数校验→旧库留档；实测抓出并
+修复 DDL 表名残留与 Statement 游标关闭两 bug）；`UserDatabases` 管理器（registry.db）；
+ChatMemory 落盘（tmp+ATOMIC_MOVE，userId→sessionId 索引重启续聊——原为纯内存重启
+丢失，实测发现）；**`DocumentKnowledgeIndex`**（documents 表在 market.db——web_fetch
+全文自动沉淀 + CJK FTS 检索 + url 去重刷新 + ⏳超龄标注；`search_documents` 工具入
+web-research；DataSession 进 chat 绑定——有 code 时 deepen_data 解锁）。
+阶段 C 端到端：chat 让 fetch baidu → 全文落 market.db → search_documents 命中 ✓
+（实测还修复了 WebResearchAbility 丢 LlmTool schema 导致模型不知参数的真 bug）。
+
+**待做（阶段 D）**：data-pack 导出/导入（`/api/admin/export-datapack`：shared/ 打包；
+新装导入即用）+ `bin/tui.sh` 进发行包。
 
 ### 诊股 agent 化（路线 B 阶段 1+2 已实施，2026-11-06）
 

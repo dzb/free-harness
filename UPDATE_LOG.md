@@ -347,6 +347,28 @@ agent 视角的数据层再规划（路由原则/Ability×数据矩阵见 assess
   SearchIndex/ChatMemory 全适配全绿；全量 data 300 / strategy 55 / backtest 15 /
   analyst 52 / app 105
 
+### 阶段 C：documents 知识层 + DataSession 解锁（2026-11-07）
+
+web 结果不再纯透传——fetch 全文沉淀为可检索资产：
+
+- **`DocumentKnowledgeIndex`**（data/web，documents 表在 market.db 公共库）：
+  web_fetch 成功后自动落库（fail-soft 不影响 fetch 本身）；url SHA-256 去重
+  （同 url = 刷新内容与时间）；FTS5 + CJK MATCH/LIKE 双路检索（DiagnosisSearchIndex
+  同款纪律）；**⏳超龄标注**（>30 天的检索结果前缀"旧（N 天前抓取）"——金融信息
+  保质期短，防 agent 把过期内容当现状）
+- **`search_documents` 工具**入 web-research ability——"之前抓的那个页面"类问题
+  必用；web-research whenToUse 更新
+- **DataSession 进 chat 绑定**：有 code 时 LocalDataStore.newSession →
+  deepen_data（按需补数）在对话里解锁（此前 DataSession 是诊断私有物）
+- **实测修复 WebResearchAbility 丢 schema 真 bug**：LlmTool→ToolDef 转换时
+  fromLegacy 未调用——web_fetch/web_search 的参数 schema 全空，模型不知 url
+  参数（"url 参数缺失"）。修复后 fetch→落库→检索全链通
+- 端到端：chat fetch baidu.com → 全文落 market.db documents 表 →
+  search_documents 命中"百度首页导航内容" ✓
+- 单测：DocumentKnowledgeIndexTest 6 项（CJK/url 去重刷新/⏳标注/空内容忽略/
+  FTS 注入降级/真源语义）；全量 data 306 / strategy 55 / backtest 15 /
+  analyst 52 / app 105 全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

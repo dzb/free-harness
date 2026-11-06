@@ -51,6 +51,7 @@ public final class ChatAgent {
     private final LlmClient chatLlm;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
+    private final com.jujin.harness.data.store.LocalDataStore localDataStore;
     private final ChatHitlStore hitlStore = new ChatHitlStore();
 
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具。 */
@@ -70,7 +71,8 @@ public final class ChatAgent {
         DiagnosisStoreV2 diagnosisStore,
         @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
         AbilityRegistry abilities,
-        ToolRuntime toolRuntime
+        ToolRuntime toolRuntime,
+        com.jujin.harness.data.store.LocalDataStore localDataStore
     ) {
         this.intentClassifier = intentClassifier;
         this.analyseGraph = analyseGraph;
@@ -83,6 +85,7 @@ public final class ChatAgent {
         this.chatLlm = chatLlm;
         this.abilities = abilities;
         this.toolRuntime = toolRuntime;
+        this.localDataStore = localDataStore;
     }
 
     /**
@@ -265,6 +268,12 @@ public final class ChatAgent {
         run.put("market", Market.CN);
         String code = extractCode(message);
         if (code != null) run.put("code", code);
+
+        // 有 code 时建 DataSession —— deepen_data（按需补数）在对话里解锁
+        if (code != null && localDataStore != null) {
+            try { run.put("session", localDataStore.newSession(code, Market.CN, null)); }
+            catch (Exception e) { LOG.debug("DataSession 建立失败（忽略）: {}", e.getMessage()); }
+        }
 
         ToolFace face = abilities.resolve(SPEC, Ability.Bindings.of(run));
         if (face.tools().isEmpty()) {

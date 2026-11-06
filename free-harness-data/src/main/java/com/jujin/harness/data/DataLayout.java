@@ -56,6 +56,7 @@ public final class DataLayout {
     /** 公共库（行情/因子/财务/事件/universe/data_coverage）— 采集管线写，可再生。 */
     public static Path marketDb() { return sqliteDir().resolve("market.db"); }
 
+
     /** 用户库（accounts 注册表/验证账本/回测 runs/诊断 FTS）— 不可再生。 */
     public static Path userDb() { return sqliteDir().resolve("registry.db"); }
 
