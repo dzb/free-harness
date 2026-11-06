@@ -34,7 +34,7 @@ public final class ChatHandlers {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
 
-            String userId = (String) body.getOrDefault("userId", "default");
+            String userId = (String) body.getOrDefault("userId", ChatAgent.DEFAULT_USER_ID);
             if (!DataUtils.isSafeId(userId)) {
                 ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
                 return;
@@ -67,7 +67,7 @@ public final class ChatHandlers {
         @Override
         public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            String userId = ctx.queryParam("userId").orElse("default");
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             if (!DataUtils.isSafeId(userId)) {
                 ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
                 return;

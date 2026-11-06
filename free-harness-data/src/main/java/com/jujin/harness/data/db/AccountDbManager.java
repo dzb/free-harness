@@ -31,6 +31,24 @@ public final class AccountDbManager {
 
     public AccountDbManager(Path storeDir) {
         this.accountsDir = storeDir.resolve("accounts");
+        renameDefaultToLocal(this.accountsDir);
+    }
+
+    /** 2026-11-07：DEFAULT_ID "default"→"local"——存量部署自动改名（文件+sidecar）。 */
+    private void renameDefaultToLocal(Path dir) {
+        Path oldF = dir.resolve("default.db");
+        Path newF = dir.resolve("local.db");
+        if (!Files.exists(oldF) || Files.exists(newF)) return;
+        try {
+            Files.move(oldF, newF);
+            for (String suffix : new String[]{"-wal", "-shm"}) {
+                Path o = dir.resolve("default.db" + suffix);
+                if (Files.exists(o)) Files.move(o, dir.resolve("local.db" + suffix));
+            }
+            LOG.info("账号库改名: default.db → local.db");
+        } catch (Exception e) {
+            LOG.warn("账号库改名失败（不影响功能，local 会新建）: {}", e.getMessage());
+        }
     }
 
     /**

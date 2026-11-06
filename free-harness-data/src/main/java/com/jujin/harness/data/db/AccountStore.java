@@ -40,7 +40,7 @@ public final class AccountStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(AccountStore.class);
 
-    public static final String DEFAULT_ID = "default";
+    public static final String DEFAULT_ID = "local";
     public static final BigDecimal DEFAULT_INITIAL_CASH = new BigDecimal("1000000");
 
     private final Database marketDb;      // 公共域（universe）
@@ -402,6 +402,9 @@ public final class AccountStore {
     }
 
     private void ensureDefaultAccount() {
+        // 2026-11-07: DEFAULT_ID "default"→"local"——registry 里旧 id 行改名（首次）
+        userDb.execute("UPDATE accounts SET id = 'local' WHERE id = 'default' "
+            + "AND NOT EXISTS (SELECT 1 FROM accounts WHERE id = 'local')");
         Integer n = count(userDb, "SELECT COUNT(*) AS n FROM accounts");
         if (n == null || n == 0)
             insertAccount(DEFAULT_ID, "默认账户", "value", DEFAULT_INITIAL_CASH,
