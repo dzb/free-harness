@@ -117,7 +117,8 @@ public class LlmClientDefault implements LlmClient {
     }
 
     /** 过闸发送一次。睡眠/退避绝不在闸内。 */
-    private Message sendAttempt(String body) throws IOException, InterruptedException {
+/** protected 供测试子类脚本化（恢复循环等无 HTTP 桩不可测的路径）。 */
+    protected Message sendAttempt(String body) throws IOException, InterruptedException {
         gate().acquire();
         try {
             return callRaw(body);
@@ -203,7 +204,32 @@ public class LlmClientDefault implements LlmClient {
         List<Map<String, Object>> messages = new ArrayList<>();
         messages.add(Map.of("role", "system", "content", systemPrompt));
         messages.add(Map.of("role", "user", "content", userMessage));
+        return runToolLoop(messages, tools, executor, maxTurns);
+    }
 
+    @Override
+    public JsonObject chatWithToolsResume(
+        List<Map<String, Object>> messages,
+        List<com.jujin.harness.data.tools.ToolDef> tools,
+        ToolExecutor executor,
+        int maxTurns
+    ) throws IOException, InterruptedException {
+        if (tools == null || tools.isEmpty() || messages == null || messages.isEmpty())
+            return JsonUtils.parseObject("{}");
+        return runToolLoop(new ArrayList<>(messages), tools, executor, maxTurns);
+    }
+
+    /**
+     * 工具循环主体 — chatWithTools（全新对话）与 chatWithToolsResume（HITL 恢复）
+     * 共用。挂起时把到挂起点为止的完整对话 + 原 tool_call id 抛给上层，
+     * 恢复后从该状态续跑（复用原 call id，不重播已完成轮次）。
+     */
+    private JsonObject runToolLoop(
+        List<Map<String, Object>> messages,
+        List<com.jujin.harness.data.tools.ToolDef> tools,
+        ToolExecutor executor,
+        int maxTurns
+    ) throws IOException, InterruptedException {
         for (int round = 0; round < maxTurns; round++) {
             var body = buildBodyWithTools(messages, tools);
             var resp = callWithRetry(body);
@@ -229,6 +255,10 @@ public class LlmClientDefault implements LlmClient {
                     result = executor.execute(tc.name(), tc.args());
                 } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
                     throw e;   // 守卫 HARD 判定 — 终止整轮循环，不得吞成工具消息
+                } catch (com.jujin.harness.data.tools.ToolRuntime.PendingApprovalException pend) {
+                    // HITL 挂起 — 带完整对话状态抛出（最后一条 = 含本 tool_calls 的 assistant 消息）
+                    throw new com.jujin.harness.analyst.LlmClient.ChatSuspendedException(new ArrayList<>(messages),
+                        tc.id(), tc.name(), tc.args(), pend);
                 } catch (Exception e) {
                     result = "Error: " + e.getMessage();
                 }
@@ -438,7 +468,8 @@ public class LlmClientDefault implements LlmClient {
         return out.toString();
     }
 
-    private record Message(JsonObject raw) {
+    /** 包私有供测试脚本子类构造。 */
+    record Message(JsonObject raw) {
         String getString(String key) { return raw != null ? raw.getString(key) : null; }
     }
 

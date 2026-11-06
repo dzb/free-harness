@@ -36,6 +36,19 @@ public final class ToolRuntime {
         public AbortedException(String message) { super(message); }
     }
 
+    /** 审批挂起 — 调用方声明 suspendOnAsk 时抛出（chat 有会话可恢复；诊断循环不可挂起走文本）。 */
+    public static final class PendingApprovalException extends RuntimeException {
+        public final String toolName;
+        public final JsonObject args;
+        public final String reason;
+        public PendingApprovalException(String toolName, JsonObject args, String reason) {
+            super(reason);
+            this.toolName = toolName;
+            this.args = args;
+            this.reason = reason;
+        }
+    }
+
     private final PermissionEngine userRules;
     private final ThreadLocal<ToolLoopGuard> guard = ThreadLocal.withInitial(ToolLoopGuard::new);
     private final ThreadLocal<Boolean> aborted = ThreadLocal.withInitial(() -> Boolean.FALSE);
@@ -44,11 +57,27 @@ public final class ToolRuntime {
         this.userRules = userRules;
     }
 
-    /**
-     * 分发一次工具调用。永远返回文本（结果直接进 LLM 上下文）；
-     * 唯一例外是守卫 HARD → 抛 {@link AbortedException}。
-     */
+    /** 分发一次工具调用（不可挂起语义 — 诊断循环等无恢复能力的调用方）。 */
     public String dispatch(ToolFace face, String toolName, JsonObject args) {
+        return dispatch(face, toolName, args, false, null);
+    }
+
+    /** 分发（可挂起）。 */
+    public String dispatch(ToolFace face, String toolName, JsonObject args, boolean suspendOnAsk) {
+        return dispatch(face, toolName, args, suspendOnAsk, null);
+    }
+
+    /**
+     * 分发一次工具调用。永远返回文本（结果直接进 LLM 上下文）；两条例外：
+     * 守卫 HARD → {@link AbortedException}；审批待决且调用方声明可挂起 →
+     * {@link PendingApprovalException}。
+     *
+     * @param preDecision  恢复路径的预决策（HITL 批准后复用原 call id 续跑——
+     *                     防决策失配，见 assessment 防御细节 #1）；ALLOW/DENY 压过
+     *                     owner 与用户规则；null = 无预决策
+     */
+    public String dispatch(ToolFace face, String toolName, JsonObject args,
+                           boolean suspendOnAsk, PermissionEngine.Decision preDecision) {
         if (aborted.get()) {
             return "工具循环已被守卫终止（先前触发死循环判定）— 请直接给出结论";
         }
@@ -56,28 +85,39 @@ public final class ToolRuntime {
         if (def == null) return "Unknown tool: " + toolName;
 
         Map<String, Object> argsMap = args != null ? args.toMap() : Map.of();
+        boolean preAllow = preDecision == PermissionEngine.Decision.ALLOW;
+        boolean preDeny = preDecision == PermissionEngine.Decision.DENY;
+        if (preDeny) {
+            // 用户显式拒绝 — 即便只读也拦（与 HitlBatchGate 预决策覆盖引擎同语义）
+            LOG.info("Tool {} denied by HITL pre-decision DENY", toolName);
+            return "用户拒绝执行该工具: " + toolName;
+        }
 
-        // 1) 用户规则层（显式 DENY/ASK 压过 ability 缺省）
-        var d = userRules.evaluate(toolName, argsMap, null);
-        switch (d.decision()) {
-            case DENY:
-                LOG.info("Tool {} denied by user rule [{}]: {}", toolName, d.ruleName(), d.reason());
-                return "工具调用被拒绝（" + d.ruleName() + "）: " + d.reason();
-            case ASK:
-                return "工具调用待人工审批（" + d.ruleName() + "）: " + d.reason()
-                    + " — 审批通过前无法执行，请改用其他数据源或直接给出结论";
-            default:
-                break;
+        // 1) 用户规则层（显式 DENY/ASK 压过 ability 缺省；预决策 ALLOW 压过一切）
+        if (!preAllow) {
+            var d = userRules.evaluate(toolName, argsMap, null);
+            switch (d.decision()) {
+                case DENY:
+                    LOG.info("Tool {} denied by user rule [{}]: {}", toolName, d.ruleName(), d.reason());
+                    return "工具调用被拒绝（" + d.ruleName() + "）: " + d.reason();
+                case ASK:
+                    return awaitApproval(face, toolName, args, d.reason(), suspendOnAsk);
+                default:
+                    break;
+            }
+        } else {
+            LOG.info("Tool {} resumed with pre-decision ALLOW (HITL approved)", toolName);
         }
 
         // 2) owner 审批（单一真源 = Ability.autoAllow；缺省只读放行、写待审批）
-        Ability owner = face.ownerOf(toolName);
-        boolean allowed = owner != null && owner.autoAllow(toolName, def.readOnly());
-        if (!allowed) {
-            LOG.info("Tool {} awaits approval (owner={}, readOnly={})",
-                toolName, owner != null ? owner.id() : "?", def.readOnly());
-            return "工具调用待人工审批（" + (owner != null ? owner.id() : "unknown") + "）"
-                + " — 请改用其他数据源或直接给出结论";
+        if (!preAllow) {
+            Ability owner = face.ownerOf(toolName);
+            boolean allowed = owner != null && owner.autoAllow(toolName, def.readOnly());
+            if (!allowed) {
+                String why = "owner=" + (owner != null ? owner.id() : "unknown")
+                    + " readOnly=" + def.readOnly();
+                return awaitApproval(face, toolName, args, why, suspendOnAsk);
+            }
         }
 
         // 3) 执行（带预算）+ 守卫记结果
@@ -127,6 +167,17 @@ public final class ToolRuntime {
         }
         String r = ref.get();
         return r != null ? r : "Error: 工具无返回";
+    }
+
+    /** 待审批出口：可挂起调用方抛异常走恢复流；其余返回待审批文本（原语义）。 */
+    private String awaitApproval(ToolFace face, String toolName, JsonObject args,
+                                 String why, boolean suspendOnAsk) {
+        LOG.info("Tool {} awaits approval ({})", toolName, why);
+        if (suspendOnAsk) {
+            throw new PendingApprovalException(toolName, args, why);
+        }
+        return "工具调用待人工审批（" + why + "）"
+            + " — 请改用其他数据源或直接给出结论";
     }
 
     /** 新 agent 运行开始时重置当前线程的守卫状态（线程局部 = 按 run 隔离）。 */

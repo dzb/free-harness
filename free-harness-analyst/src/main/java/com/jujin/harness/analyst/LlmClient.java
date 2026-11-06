@@ -47,8 +47,42 @@ public interface LlmClient {
         int maxTurns
     ) throws IOException, InterruptedException;
 
+    /**
+     * 从挂起点恢复工具循环 — messages 已含被批准/拒绝调用的 tool 结果，
+     * 循环从该状态继续（不重播已完成的轮次）。
+     */
+    JsonObject chatWithToolsResume(
+        List<Map<String, Object>> messages,
+        List<com.jujin.harness.data.tools.ToolDef> tools,
+        ToolExecutor executor,
+        int maxTurns
+    ) throws IOException, InterruptedException;
+
     /** 工具调用回执 — LLM 返回的调用记录。 */
     record ToolCall(String id, String name, JsonObject args) {}
+
+    /**
+     * 工具审批挂起 — chat 会话的恢复流（诊断循环不可恢复，走"待审批"文本）。
+     *
+     * <p>携带恢复所需全部状态：到挂起点为止的完整对话（最后一条是含 tool_calls 的
+     * assistant 消息——恢复后**复用原 tool_call id** 追加 tool 结果，防决策失配，
+     * 见 assessment 防御细节 #1）。
+     */
+    final class ChatSuspendedException extends RuntimeException {
+        public final List<Map<String, Object>> messages;
+        public final String toolCallId;
+        public final String toolName;
+        public final JsonObject args;
+        public ChatSuspendedException(List<Map<String, Object>> messages,
+                                      String toolCallId, String toolName, JsonObject args,
+                                      Throwable cause) {
+            super("工具调用待人工审批: " + toolName + " — " + cause.getMessage(), cause);
+            this.messages = messages;
+            this.toolCallId = toolCallId;
+            this.toolName = toolName;
+            this.args = args;
+        }
+    }
 
     /** 工具函数执行器 — 每个被调用的工具函数由外部实现。 */
     @FunctionalInterface
