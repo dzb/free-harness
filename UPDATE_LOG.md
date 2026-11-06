@@ -369,14 +369,12 @@ web 结果不再纯透传——fetch 全文沉淀为可检索资产：
   FTS 注入降级/真源语义）；全量 data 306 / strategy 55 / backtest 15 /
   analyst 52 / app 105 全绿
 
-### 缺省用户统一为 local（2026-11-07）
+### 缺省用户统一为 local（2026-11-07，同日回退保持 default）
 
-- `AccountStore.DEFAULT_ID` "default"→"local"；chat/TUI 的缺省 userId 同步
-- 存量自动迁移：`accounts/default.db` → `accounts/local.db`（AccountDbManager
-  构造时改名，文件+sidecar 整组）；registry.db 里 accounts 表旧行 id 同步改写
-  （仅当 local 不存在时——不覆盖已有 local 账户）
-- chat/诊股/持仓/自选/预警在无显式 userId/account 参数时统一落到 local 用户
-
+- 曾改为 local 后回退：用户拍板保持 `default`——`AccountStore.DEFAULT_ID`
+  与 chat/TUI 缺省 userId 均为 `default`
+- 反改名迁移：`accounts/local.db` → `default.db`（AccountDbManager 构造时）、
+  registry.db 里 accounts 表 local 行 → default（仅当 default 不存在时）
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

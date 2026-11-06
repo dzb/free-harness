@@ -34,20 +34,20 @@ public final class AccountDbManager {
         renameDefaultToLocal(this.accountsDir);
     }
 
-    /** 2026-11-07：DEFAULT_ID "default"→"local"——存量部署自动改名（文件+sidecar）。 */
+    /** 2026-11-07 回退：上一版曾改名 default→local——这里反改名回 default（文件+sidecar）。 */
     private void renameDefaultToLocal(Path dir) {
-        Path oldF = dir.resolve("default.db");
-        Path newF = dir.resolve("local.db");
-        if (!Files.exists(oldF) || Files.exists(newF)) return;
+        Path localF = dir.resolve("local.db");
+        Path defaultF = dir.resolve("default.db");
+        if (!Files.exists(localF) || Files.exists(defaultF)) return;
         try {
-            Files.move(oldF, newF);
+            Files.move(localF, defaultF);
             for (String suffix : new String[]{"-wal", "-shm"}) {
-                Path o = dir.resolve("default.db" + suffix);
-                if (Files.exists(o)) Files.move(o, dir.resolve("local.db" + suffix));
+                Path o = dir.resolve("local.db" + suffix);
+                if (Files.exists(o)) Files.move(o, dir.resolve("default.db" + suffix));
             }
-            LOG.info("账号库改名: default.db → local.db");
+            LOG.info("账号库改名: local.db → default.db");
         } catch (Exception e) {
-            LOG.warn("账号库改名失败（不影响功能，local 会新建）: {}", e.getMessage());
+            LOG.warn("账号库改名失败（不影响功能，default 会新建）: {}", e.getMessage());
         }
     }
 
