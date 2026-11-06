@@ -10,7 +10,10 @@ import sqlite3
 import time
 import urllib.request
 
-DB = '/home/dzb/.free-harness/store/sqlite/freeway.db'
+import os
+DB = os.path.expanduser('~/.free-harness/store/sqlite/harness.db')
+if not os.path.exists(DB):  # 2026-11-06 改名前的旧部署
+    DB = os.path.expanduser('~/.free-harness/store/sqlite/freeway.db')
 TARGET_DATE = '2026-10-15'
 UA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'}
 

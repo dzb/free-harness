@@ -315,7 +315,8 @@ public final class SchedulerModule implements ModuleEx {
 
     static void backupDatabase() {
         var storeDir = Path.of(System.getProperty("user.home"), ".free-harness/store/sqlite");
-        var dbFile = storeDir.resolve("freeway.db");
+        var dbFile = storeDir.resolve("harness.db");
+        if (!java.nio.file.Files.exists(dbFile)) dbFile = storeDir.resolve("freeway.db"); // 旧部署
         var backupDir = Path.of(System.getProperty("user.home"),
             ".free-harness/db/backup");
         try {

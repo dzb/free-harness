@@ -32,5 +32,5 @@ systemctl --user daemon-reload && systemctl --user enable --now free-harness
 ├── config.json          # 配置（升级不覆盖）
 ├── runtime/http.port    # 端口发现
 ├── logs/app.log         # 日志
-└── store/sqlite/freeway.db  # 全部业务数据（K线/财务/账户/自选/持仓/成交）
+└── store/sqlite/harness.db  # 全部业务数据（K线/财务/账户/自选/持仓/成交/回测历史）
 ```

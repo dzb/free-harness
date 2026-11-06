@@ -106,6 +106,7 @@ public final class DataModule implements ModuleEx {
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
         b.bind(AccountStore.class).to(AccountStore.class);
+        b.bind(com.jujin.harness.data.db.BacktestRunStore.class).to(com.jujin.harness.data.db.BacktestRunStore.class);
         b.bind(com.jujin.harness.data.web.WebToolsService.class).to(com.jujin.harness.data.web.WebToolsService.class);
         b.bind(com.jujin.harness.data.mcp.McpToolsService.class).to(com.jujin.harness.data.mcp.McpToolsService.class);
 

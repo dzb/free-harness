@@ -61,6 +61,7 @@ public final class BacktestJobService {
     private final BacktestSerializer serializer;
     private final com.jujin.freeway.ioc.event.EventBus eventBus;
     private final StrategyPluginRegistry registry;
+    private final com.jujin.harness.data.db.BacktestRunStore runStore;
     private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
     private final int keepJobs;
 
@@ -69,6 +70,7 @@ public final class BacktestJobService {
                               BacktestSerializer serializer,
                               EventBus eventBus,
                               StrategyPluginRegistry registry,
+                              com.jujin.harness.data.db.BacktestRunStore runStore,
                               @Symbol("${backtest.job.keep:20}") int keepJobs) {
         this.engine = engine;
         this.marketData = marketData;
@@ -76,6 +78,7 @@ public final class BacktestJobService {
         this.eventBus = eventBus;
         this.keepJobs = keepJobs > 0 ? keepJobs : 20;
         this.registry = registry;
+        this.runStore = runStore;
         // 可观测：策略插件注册表内容（空表 = 装配断裂，第一时间暴露而不是提交时才发现）
         LOG.info("Strategy plugins registered: {}",
             registry.all().stream().map(StrategyPlugin::id).toList());
@@ -151,6 +154,8 @@ public final class BacktestJobService {
             dbl(p, "capital", 1_000_000),
             "queued", java.time.Instant.now().toString(), null, null, null);
         jobs.put(id, queued);
+        runStore.upsert(id, strategyId, queued.start(), queued.end(), queued.capital(),
+            "queued", queued.submittedAt(), null, null, null, null);
         LOG.info("Backtest job {} submitted: {} {}→{}", id, strategyId, queued.start(), queued.end());
         Thread.ofVirtual().name("backtest-" + id).start(() -> runJob(id, p));
         return queued;
@@ -165,17 +170,32 @@ public final class BacktestJobService {
         }
         update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
             "running", j.submittedAt(), null, null, null));
+        runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
+            "running", j_submittedAt(id), null, null, null, null);
         try {
             BacktestResult r = execute(p);
-            serializer.persist(r);
+            String resultFile = serializer.persist(r);
+            var m = r.metrics();
+            var metrics = new com.jujin.harness.data.db.BacktestRunStore.Metrics(
+                m != null ? m.totalReturn() : null,
+                m != null ? m.maxDrawdown() : null,
+                m != null ? m.sharpe() : null,
+                m != null ? m.winRate() : null,
+                m != null ? m.totalTrades() : null);
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                 "completed", j.submittedAt(), java.time.Instant.now().toString(),
                 r.toJson(), null));
+            runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
+                "completed", j_submittedAt(id), java.time.Instant.now().toString(),
+                metrics, resultFile, null);
             LOG.info("Backtest job {} completed", id);
         } catch (Exception e) {
             LOG.error("Backtest job {} failed: {}", id, e.getMessage(), e);
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                 "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage()));
+            runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
+                "failed", j_submittedAt(id), java.time.Instant.now().toString(),
+                null, null, e.getMessage());
         } finally {
             BacktestGuard.end();
             trim();
@@ -189,6 +209,9 @@ public final class BacktestJobService {
             if ("queued".equals(j.status())) {
                 ref.set(new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                     "cancelled", j.submittedAt(), java.time.Instant.now().toString(), null, null));
+                runStore.upsert(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                    "cancelled", j.submittedAt(), java.time.Instant.now().toString(),
+                    null, null, null);
                 return ref.get();
             }
             return j;
@@ -201,12 +224,56 @@ public final class BacktestJobService {
     }
 
     public java.util.Optional<Job> get(String id) {
-        return java.util.Optional.ofNullable(jobs.get(id));
+        var j = jobs.get(id);
+        if (j != null) return java.util.Optional.of(j);
+        // 内存淘汰后（重启/超 keepJobs）从库回落 — 凭据跨重启有效
+        return runStore.findById(id).map(BacktestJobService::dbToJob);
     }
 
-    /** 最近 job（新→旧，上限 KEEP_JOBS）。 */
+    private static Job dbToJob(Map<String, Object> row) {
+        return new Job(
+            (String) row.get("id"),
+            (String) row.get("strategy_id"),
+            (String) row.get("start_date"),
+            (String) row.get("end_date"),
+            row.get("capital") != null ? Double.parseDouble((String) row.get("capital")) : 0,
+            (String) row.get("status"),
+            (String) row.get("submitted_at"),
+            (String) row.get("finished_at"),
+            null,   // 完整结果 JSON 不回填（落盘文件是真源），指标列已在 row 里
+            (String) row.get("error"));
+    }
+
+    private String j_strategyId(String id) {
+        var j = jobs.get(id); return j != null ? j.strategyId() : "";
+    }
+
+    private String j_start(String id) {
+        var j = jobs.get(id); return j != null ? j.start() : "";
+    }
+
+    private String j_end(String id) {
+        var j = jobs.get(id); return j != null ? j.end() : "";
+    }
+
+    private double j_capital(String id) {
+        var j = jobs.get(id); return j != null ? j.capital() : 0;
+    }
+
+    private String j_submittedAt(String id) {
+        var j = jobs.get(id); return j != null ? j.submittedAt()
+            : java.time.Instant.now().toString();
+    }
+
+    /** 最近 job（新→旧，上限 keepJobs；内存 + 库合并去重——凭据跨重启可列）。 */
     public List<Job> list() {
-        return jobs.values().stream()
+        var merged = new java.util.LinkedHashMap<String, Job>();
+        for (Job j : jobs.values()) merged.put(j.id(), j);   // 内存优先（状态更新）
+        for (Map<String, Object> row : runStore.listRecent(keepJobs)) {
+            String id = (String) row.get("id");
+            merged.putIfAbsent(id, dbToJob(row));
+        }
+        return merged.values().stream()
             .sorted(java.util.Comparator.comparing(Job::submittedAt).reversed())
             .limit(keepJobs)
             .toList();

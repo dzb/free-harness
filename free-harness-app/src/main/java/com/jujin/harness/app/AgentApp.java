@@ -39,8 +39,10 @@ public final class AgentApp {
         // V3: 存储引擎换 SQLite（单文件 + WAL）。H2 旧库保留在 store/h2/ 作只读备份。
         // journal_mode/synchronous/busy_timeout 经 URL 属性在每次连接建立时应用；
         // busy_timeout 吸收并发写者的短暂锁冲突（各 store 写路径另有用户态锁串行化）。
+        // 2026-11-06: freeway.db 改名 harness.db（与项目同名）；存量部署首次启动自动迁移。
+        renameLegacyDb(agentDir.resolve("store/sqlite"));
         setDefault("freeway.db.url",
-            "jdbc:sqlite:" + agentDir + "/store/sqlite/freeway.db"
+            "jdbc:sqlite:" + agentDir + "/store/sqlite/harness.db"
                 + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
@@ -72,6 +74,30 @@ public final class AgentApp {
         var llmKey = app.get(SymbolSource.class).resolve("LLM_API_KEY", null);
         System.out.println("  LLM: " +
             (llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled"));
+    }
+
+    /**
+     * 存量库迁移：harness.db 不存在且 freeway.db 存在 → 整组改名（含 WAL/SHM）。
+     * 在容器启动前执行（连接建立前文件必须就位）；迁移后旧名不再保留（改名而非复制，
+     * 避免双库并存导致旧数据被误读为最新）。
+     */
+    private static void renameLegacyDb(Path storeDir) {
+        var newDb = storeDir.resolve("harness.db");
+        var oldDb = storeDir.resolve("freeway.db");
+        if (java.nio.file.Files.exists(newDb) || !java.nio.file.Files.exists(oldDb)) return;
+        try {
+            java.nio.file.Files.move(oldDb, newDb);
+            for (String suffix : new String[]{"-wal", "-shm"}) {
+                var oldSide = storeDir.resolve("freeway.db" + suffix);
+                if (java.nio.file.Files.exists(oldSide))
+                    java.nio.file.Files.move(oldSide, storeDir.resolve("harness.db" + suffix));
+            }
+            System.out.println("数据库已迁移: freeway.db → harness.db");
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                "数据库迁移失败（freeway.db → harness.db）: " + e.getMessage()
+                    + " — 请手动改名或恢复备份", e);
+        }
     }
 
     /** Set a system property only if no existing value in the config cascade. */

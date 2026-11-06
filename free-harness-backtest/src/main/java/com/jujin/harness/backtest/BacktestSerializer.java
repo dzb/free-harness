@@ -23,8 +23,8 @@ public final class BacktestSerializer {
         this.outputDir = appDir.resolve("outputs/backtest");
     }
 
-    /** 持久化完整的回测结果。 */
-    public void persist(BacktestResult result) {
+    /** 持久化完整的回测结果。 @return 结果文件路径（回测历史表的指针用） */
+    public String persist(BacktestResult result) {
         try {
             Files.createDirectories(outputDir);
 
@@ -34,7 +34,8 @@ public final class BacktestSerializer {
             var metrics = result.metrics();
 
             // 1. 带时间戳的结果文件（每次运行一份，天然保留历史，无需覆盖"latest"固定名）
-            Files.writeString(outputDir.resolve("result_" + now + ".json"), json);
+            Path jsonPath = outputDir.resolve("result_" + now + ".json");
+            Files.writeString(jsonPath, json);
 
             // 2. 运行日志（追加摘要）
             var logLine = String.format(
@@ -49,6 +50,7 @@ public final class BacktestSerializer {
             Files.writeString(outputDir.resolve("log.jsonl"), logLine,
                 java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
 
+            return jsonPath.toString();
         } catch (IOException e) {
             throw new RuntimeException("Failed to persist backtest result", e);
         }
