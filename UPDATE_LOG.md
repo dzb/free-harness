@@ -253,6 +253,21 @@
   建单/空条件不入账/状态机/查询）；全量 data 294 / strategy 55 / backtest 15 /
   analyst 43 / app 95 全绿
 
+### 诊断历史 FTS5 全文搜索（cindy 派生索引模式，2026-11-06）
+
+- **`DiagnosisSearchIndex`**（analyst/store，FTS5 表于 harness.db）：JSONL 文件为真源、
+  索引是可重建的派生物——count 校验（meta 行数 ≠ 文件行数 → TRUNCATE 全量重建），
+  写穿透（DiagnosisStoreV2.save → index()，**索引失败只告警不阻塞主路径**）
+- **CJK 双路搜索**（cindy fts.ts 教训直抄）：unicode61 把连续中文当一个 token，
+  MATCH 搜不到子串——MATCH（短语转义防注入）与 LIKE 兜底并行，(code,date) 去重，
+  MATCH 命中优先排序；FTS 语法注入降级 LIKE；LIKE 不设 LIMIT 防截断 bug
+- `GET /api/diagnosis/search?q=&limit=`；新增 `DiagnosisStoreV2(baseDir, searchIndex)`
+  构造（旧单参构造保留给测试）；analyst pom 补 sqlite-jdbc test 依赖
+- 真库演练：99 行历史首搜触发全量重建（136ms），中文子串"批价"/"解禁"命中正确，
+  二搜 17ms
+- 单测 6 项（CJK LIKE 兜底/ASCII MATCH/count 校验重建/文件真源自愈/空查询/
+  FTS 语法注入不炸）；全量 data 296 / strategy 55 / backtest 15 / analyst 49 / app 95
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

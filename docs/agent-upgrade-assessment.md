@@ -537,7 +537,7 @@ usage 快照驱动、turn 结束时触发一次；同模型三条独立状态（
 |---|---|---|
 | 迁移纪律 | `schema_version` + `migration_history(seq,file,content_hash)`；**迁移前物理备份**（`VACUUM INTO`），失败从备份恢复整文件；**先清旧备份再打新备份**（磁盘满→备份失败→启动被堵→清理代码不可达，2026 真实事故） | framework 已有 migration runner；补：迁移前自动备份 + 备份保留预算 `max(dbSize×1.5, 下限)`。freeway.db→harness.db 这类改名迁移应走同一流程 |
 | PRAGMA 套装 | WAL + `foreign_keys=ON` + `synchronous=NORMAL` + `busy_timeout` + `temp_store=MEMORY` + `mmap_size=256M` + `cache_size=-64M`，启动 `PRAGMA optimize`（24h 定时）；**#3841：temp_store 会清 TEMP 触发器——pragma 必须集中一处先执行** | 我们经 URL 每连接应用（天然集中 ✓）；补 foreign_keys 与 optimize |
-| FTS5 派生索引 | 文件/正规表为真源，FTS 是**可重建的派生物**；count 校验不匹配即全量重建；**CJK 用 MATCH+LIKE 兜底**（unicode61 把连续中文当一个 token，MATCH 搜不到子串） | 诊断历史现在是 JSONL 全文扫——照 cindy memory 模式加 FTS5 派生索引（中文搜索必须 MATCH+LIKE 双路） |
+| ✅ **已实施** FTS5 派生索引 | 文件/正规表为真源，FTS 是**可重建的派生物**；count 校验不匹配即全量重建；**CJK 用 MATCH+LIKE 兜底**（unicode61 把连续中文当一个 token，MATCH 搜不到子串） | `DiagnosisSearchIndex`（2026-11-06）：写穿透 + count 校验重建 + `GET /api/diagnosis/search`；真库 99 行重建 136ms |
 | 瘦身/保留 | 删除派生行→父行打 `cleared_at` 标记（UI 区分"清理过"和"缺失"）→ `VACUUM INTO` 校验后原子换入（2× 体积余量前置检查） | backtest_runs/历史表加保留策略（近期全量、旧的折叠摘要行）；整库瘦身个人平台暂不需要 |
 | 版本化派生表 | vec 表 `_v1/_v2` 后缀 + 注册表并 存灰度切换，杜绝原地改写 | 因子/嵌入类派生表将来扩维时照抄 |
 

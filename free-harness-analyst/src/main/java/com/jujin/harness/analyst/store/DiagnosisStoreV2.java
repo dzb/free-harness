@@ -49,17 +49,24 @@ public final class DiagnosisStoreV2 {
     private final Path baseDir;
     private final Path historyDir;
     private final Path indexDir;
+    private final DiagnosisSearchIndex searchIndex;
 
-    public DiagnosisStoreV2(@Inject("appDir") Path baseDir) {
+    public DiagnosisStoreV2(@Inject("appDir") Path baseDir, @Inject DiagnosisSearchIndex searchIndex) {
         this.baseDir = baseDir.resolve("store/diagnosis");
         this.historyDir = this.baseDir.resolve("history");
         this.indexDir = this.baseDir.resolve("index");
+        this.searchIndex = searchIndex;
         try {
             Files.createDirectories(historyDir);
             Files.createDirectories(indexDir);
         } catch (IOException e) {
             LOG.error("Failed to create diagnosis directories", e);
         }
+    }
+
+    /** 测试用便捷构造（无 FTS 索引）。 */
+    public DiagnosisStoreV2(Path baseDir) {
+        this(baseDir, null);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -114,6 +121,9 @@ public final class DiagnosisStoreV2 {
         // 2. Style index entry (minimal)
         var idx = serializeIndex(result, style, fingerprint);
         appendLine(indexFile(market, style), JsonUtils.stringify(idx));
+
+        // 3. FTS 派生索引写穿透（cindy 纪律：索引失败不阻塞主路径）
+        if (searchIndex != null) searchIndex.index(full);
     }
 
     /**
