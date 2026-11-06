@@ -176,7 +176,7 @@ public final class TuiMain {
     // ── chat（含 HITL 批准流）───────────────────────────────
 
     private void chat(String message) throws Exception {
-        var body = Map.of("userId", "tui", "message", message);
+        var body = Map.of("userId", "local", "message", message);
         Map<String, Object> resp = postJson("/api/chat", body);
         renderChat(resp);
     }
