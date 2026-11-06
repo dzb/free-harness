@@ -79,7 +79,7 @@ public final class DataReadinessChecker {
         var gaps = new GapListBuilder();
 
         Path infoFile = Path.of(
-            System.getProperty("user.home"), ".free-harness/market/stock_info.jsonl");
+            com.jujin.harness.data.DataLayout.cacheDir().resolve("stock_info.jsonl").toString());
         var sectorCodes = loadConceptCodes(infoFile);
         Path sectorDir = infoFile.getParent().resolve("sectors");
         boolean hasSectorSnapshot = hasJsonlFile(sectorDir);

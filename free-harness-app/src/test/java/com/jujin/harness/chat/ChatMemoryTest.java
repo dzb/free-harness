@@ -1,0 +1,53 @@
+package com.jujin.harness.chat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+
+/** ChatMemory 落盘 — 重启恢复会话、原子写无 .tmp 残留、不落盘模式零副作用。 */
+class ChatMemoryTest {
+
+    @Test
+    void sessionSurvivesRestart(@TempDir Path dir) throws Exception {
+        Path persistDir = dir.resolve("users/chat");
+        var m1 = new ChatMemory(true, dir);
+        String sessionId = m1.getOrCreateSession("userA");
+        m1.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "你好", LocalDateTime.now()));
+        m1.addMessage(sessionId, new ChatMessage(ChatMessage.Role.ASSISTANT, "你好，我是选股助手", LocalDateTime.now()));
+
+        // 模拟重启：全新实例（内存空）
+        var m2 = new ChatMemory(true, dir);
+        var restored = m2.getMessages(sessionId);
+        assertEquals(2, restored.size(), "重启后应从落盘恢复");
+        assertEquals("你好", restored.get(0).content());
+        assertEquals(ChatMessage.Role.ASSISTANT, restored.get(1).role());
+        // 文件在，无 .tmp 残留（原子写）
+        assertTrue(Files.exists(persistDir.resolve(sessionId + ".json")));
+        try (var s = Files.list(persistDir)) {
+            assertTrue(s.noneMatch(p -> p.toString().endsWith(".tmp")), "原子写不留临时文件");
+        }
+    }
+
+    @Test
+    void noPersistModeIsMemoryOnly(@TempDir Path dir) {
+        var m = new ChatMemory(false, dir);
+        String sessionId = m.getOrCreateSession("userB");
+        m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "测试", LocalDateTime.now()));
+        assertFalse(Files.exists(dir.resolve("users/chat")), "不落盘模式零副作用");
+        assertEquals(1, m.getMessages(sessionId).size());
+    }
+
+    @Test
+    void rollingWindowStillApplies(@TempDir Path dir) {
+        var m = new ChatMemory(true, dir);
+        String sessionId = m.getOrCreateSession("userC");
+        for (int i = 0; i < 120; i++)
+            m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "消息" + i, LocalDateTime.now()));
+        assertEquals(100, m.getMessages(sessionId).size(), "滚动窗口上限保持");
+    }
+}

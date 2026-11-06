@@ -87,7 +87,7 @@ public final class DataModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        var appDir = Path.of(System.getProperty("user.home"), ".free-harness");
+        var appDir = com.jujin.harness.data.DataLayout.dataRoot();
 
         // DbModule 由 AgentApp 显式安装（非 SPI）。
         // DB 默认配置见 AgentApp.setDefault（SQLite + WAL）；application.properties
@@ -107,7 +107,8 @@ public final class DataModule implements ModuleEx {
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
         b.bind(com.jujin.harness.data.db.AccountDbManager.class).to(c ->
             new com.jujin.harness.data.db.AccountDbManager(
-                Path.of(System.getProperty("user.home"), ".free-harness/store/sqlite")));
+                com.jujin.harness.data.DataLayout.accountsDir()));
+        b.bind(com.jujin.harness.data.db.UserDatabases.class).to(com.jujin.harness.data.db.UserDatabases.class);
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.data.db.BacktestRunStore.class).to(com.jujin.harness.data.db.BacktestRunStore.class);
         b.bind(com.jujin.harness.data.db.InvalidationTracker.class).to(com.jujin.harness.data.db.InvalidationTracker.class);
@@ -416,6 +417,8 @@ public final class DataModule implements ModuleEx {
             @Override public void stop(Container c) {
                 // 账号库连接先关（EBUSY 教训：未关句柄卡文件删除）
                 try { c.get(AccountStore.class).closeAccountDbs(); }
+                catch (Exception ignored) { }
+                try { c.get(com.jujin.harness.data.db.UserDatabases.class).close(); }
                 catch (Exception ignored) { }
                 // MCP stdio 子进程必须先杀，否则 JVM 退出会挂住等子进程
                 try { c.get(com.jujin.harness.data.mcp.McpToolsService.class).close(); }

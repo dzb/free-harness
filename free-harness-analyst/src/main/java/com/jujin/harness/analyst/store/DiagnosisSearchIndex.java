@@ -3,6 +3,7 @@ package com.jujin.harness.analyst.store;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
+import com.jujin.harness.data.db.UserDatabases;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.nio.charset.StandardCharsets;
@@ -38,8 +39,8 @@ public final class DiagnosisSearchIndex {
     private volatile boolean checked;
 
     @Inject
-    public DiagnosisSearchIndex(Database db, @Inject("appDir") Path appDir) {
-        this.db = db;
+    public DiagnosisSearchIndex(UserDatabases users, @Inject("appDir") Path appDir) {
+        this.db = users.registry();
         this.historyDir = appDir.resolve("store/diagnosis/history");
     }
 

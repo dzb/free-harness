@@ -26,7 +26,7 @@ public final class ConfigBootstrap {
 
     /** {@code ~/.free-harness/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
-        return Path.of(System.getProperty("user.home"), ".free-harness", "config.json");
+        return com.jujin.harness.data.DataLayout.configJson();
     }
 
     /** Read a top-level value from config.json, or null if absent/unreadable. */
