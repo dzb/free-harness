@@ -18,7 +18,7 @@ mvn -pl free-harness-app test -Dtest=XxxTest  # single test
 mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentApp  # run backend (random port → ~/.free-harness/runtime/http.port)
 mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.jar
 
-java -cp free-harness-app/target/free-harness.jar com.jujin.harness.tui.TuiMain  # TUI 终端客户端（agent 全流程：对话/审批/诊股/回测/账本）
+free-harness-app/release/bin/free.sh  # TUI 终端客户端（发行包内，或 java -cp jar tui.TuiMain）（agent 全流程：对话/审批/诊股/回测/账本）
 cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
 ./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar
 mvn -pl free-harness-data compile       # build the data module alone

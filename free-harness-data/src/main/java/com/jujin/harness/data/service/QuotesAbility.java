@@ -2,6 +2,7 @@ package com.jujin.harness.data.service;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.data.GlobalQuote;
+import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.data.ability.Ability;
 import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.data.db.SectorCache;
@@ -48,6 +49,32 @@ public final class QuotesAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new java.util.ArrayList<ToolDef>();
+        out.add(ToolDef.builder("check_data")
+            .description("查询一只股票在本地数据库的数据覆盖情况：K线深度/最新日/因子窗口。"
+                + "get_quote 或 get_indicator 报『无数据』时先用它确认，缺失时可建议用户触发采集。")
+            .param("code", "6 位股票代码")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                if (klineStore == null) return "K线存储不可用";
+                String c = code(args);
+                if (c == null) return "code 参数缺失或非法";
+                var last = klineStore.latestDate(c, com.jujin.harness.data.Market.CN, KlineStore.Period.DAILY);
+                var earliest = klineStore.earliestDate(c, com.jujin.harness.data.Market.CN, KlineStore.Period.DAILY);
+                long bars = klineStore.count(c, com.jujin.harness.data.Market.CN, KlineStore.Period.DAILY);
+                var sb = new StringBuilder(c).append(" 本地数据覆盖:\n");
+                sb.append("K线日线: ").append(bars).append(" 根");
+                sb.append(earliest.isPresent() ? "（" + earliest.get() + " → " : "（");
+                sb.append(last.isPresent() ? last.get() + "）" : "无）").append('\n');
+                if (bars == 0)
+                    sb.append("→ 本地无 K 线数据。可建议用户触发采集（/api/data/collect?code=").append(c).append("），或用 web_search 搜索近期行情。\n");
+                else {
+                    var lastDate = last.orElse(null);
+                    if (lastDate != null && lastDate.isBefore(java.time.LocalDate.now().minusDays(3)))
+                        sb.append("→ K线数据滞后（最新 ").append(lastDate).append("），可能需要补采。\n");
+                }
+                return sb.toString();
+            })
+            .build());
         out.add(ToolDef.builder("search_stock")
             .description("按名称/拼音/代码前缀搜索 A 股，返回代码与名称。"
                 + "用户只说了股票名字时先用它换代码。")

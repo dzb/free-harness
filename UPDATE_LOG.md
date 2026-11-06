@@ -375,6 +375,23 @@ web 结果不再纯透传——fetch 全文沉淀为可检索资产：
   与 chat/TUI 缺省 userId 均为 `default`
 - 反改名迁移：`accounts/local.db` → `default.db`（AccountDbManager 构造时）、
   registry.db 里 accounts 表 local 行 → default（仅当 default 不存在时）
+### 阶段 D：data-pack 导出/导入 + free.sh + check_data（2026-11-07）
+
+- **data-pack 导出/导入**（`DataPackService`）：`POST /api/admin/export-datapack`
+  打包 market.db（VACUUM INTO 产出自包含副本——WAL 数据并入，不打包 wal/shm
+  sidecar）+ cache/ JSONL；`POST /api/admin/import-datapack` 自动备份现有
+  market.db → 解包覆盖 → **删旧 -wal/-shm sidecar**（旧 WAL 覆盖新 db →
+  malformed 实测抓出并修复）→ ZIP Slip 路径穿越防护。用途：新装零等待——
+  导入 data-pack 后 K线/因子/财务/目录立即就绪，不用等数小时 bootstrap
+- **`check_data` 工具**入 quotes ability：查本地覆盖（K线深度/最新日/因子），
+  get_quote/get_indicator 报"无数据"时先确认，缺失可建议用户触发采集
+- **`bin/free.sh`** 进发行包（assembly `release/bin/*` 自动带上）——
+  TUI 快捷启动（自动发现端口）；setup.sh 帮助加 TUI 行
+- 端到端：导出→删库→导入→`integrity: ok` + kline/universe 全量恢复 +
+  accounts 可读 ✓
+- 单测：BuiltinAbilitiesTest 更新（check_data 面 + null 防御）；
+  全量 data 306 / strategy 55 / backtest 15 / analyst 52 / app 105 全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

@@ -145,6 +145,9 @@ public final class AnalysisModule implements ModuleEx {
         routes.add(Route.post("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrateList.class));
         routes.add(Route.get("/api/backtest/calibrate/{id}", AnalysisBatchHandlers.BacktestCalibrateReport.class));
+        // data-pack 导出/导入（公共数据打包与还原——新装零等待）
+        routes.add(Route.post("/api/admin/export-datapack", AnalysisBatchHandlers.DataPackExport.class));
+        routes.add(Route.post("/api/admin/import-datapack", AnalysisBatchHandlers.DataPackImport.class));
 
         // EventBus 订阅：回测事件 → BacktestLogger
         b.contribute(RuntimeHook.class).add(
@@ -192,6 +195,7 @@ public final class AnalysisModule implements ModuleEx {
             .add(com.jujin.harness.analysis.BacktestAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.analysis.InvalidationAbility.class);
+        b.bind(com.jujin.harness.analysis.DataPackService.class).to(com.jujin.harness.analysis.DataPackService.class);
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.data.ability.AnalysisAbility.class);
         analysisAbilities.add("analyst-market",
