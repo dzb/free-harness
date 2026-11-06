@@ -98,8 +98,16 @@ public final class IntentClassifier {
             return new Classification(Intent.CHAT, 0.6, entities);
         }
 
-        // 4. 诊股意图（诊股关键词或裸代码/名称——行情/自选问法已被上面拦截）
-        if (stockCode != null || isDiagnosisIntent(normalized)) {
+        // 4. 诊股意图 —— 只认明确信号：裸 6 位代码 或 诊股动词。
+        //    agent 时代：仅股票名命中不再强推诊断流（名称歧义/工具类请求交给
+        //    chat 工具循环——LLM 自主 search_stock → get_quote 或向用户澄清）。
+        //    实测教训："用 mcp 工具 echo TUI测试" 曾因 TickerResolver 命中 "TUI"
+        //    被误路由进诊断流。
+        boolean nameResolved = Boolean.TRUE.equals(entities.get("nameResolved"));
+        boolean bareCode = stockCode != null && !nameResolved
+            && stockCode.matches("\\d{6}");
+        boolean explicitDiagnosis = isDiagnosisIntent(normalized);
+        if (bareCode || explicitDiagnosis) {
             if (stockCode != null) {
                 entities.put("code", stockCode);
                 return new Classification(Intent.DIAGNOSIS, 0.9, entities);
@@ -107,6 +115,10 @@ public final class IntentClassifier {
                 // 有诊股关键词但没有代码/名称
                 return Classification.clarificationNeeded();
             }
+        }
+        if (stockCode != null) {
+            // 名称命中但无诊股动词 → 对话（工具循环自主处理）
+            return new Classification(Intent.CHAT, 0.7, entities);
         }
 
         // 5. 一般对话
@@ -117,10 +129,12 @@ public final class IntentClassifier {
      * 是否为画像引导意图
      */
     private boolean isProfileGuidanceIntent(String message) {
+        // 画像问答的单字母/小数字回答；裸 6 位代码是股票不是画像回答（2026-11-07 修复）
         return message.contains("画像") || message.contains("设置")
             || message.contains("投资风格") || message.contains("风险")
-            || message.contains("期限") || message.matches("[ABC]")
-            || message.matches("\\d+");
+            || message.contains("期限")
+            || message.matches("[ABCD]")
+            || (message.matches("\\d+") && message.length() != 6);
     }
 
     /**
