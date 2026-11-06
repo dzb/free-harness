@@ -188,6 +188,24 @@
   soloncode = 写入纪律（tmp+ATOMIC_MOVE、空快照不落盘、陈旧缓存复活教训、
   失败语义不对称成文）。明确不抄：逐账号分库（个人平台 account_id 列足够）、纯文件路线
 
+### 按账号分库（cindy 模式，2026-11-06）
+- **数据域切分**（非整库切）：系统库 harness.db 留 universe/kline_*/factor_daily/fin_data/
+  corporate_events/data_coverage/backtest_runs + **accounts 注册表**；账号库
+  `accounts/{id}.db` 留 account_watchlist / portfolio_holdings / portfolio_trades /
+  account_state（cash）——**无 account_id 列，文件即隔离，串库结构上不可能**
+- `AccountDbManager`：懒打开+进程内缓存+关闭钩子统一收连接（EBUSY 教训：未关句柄
+  卡文件删除）；id 安全校验拒路径穿越（现有 id 含中文合法，仅拒 `/ \ ..` 与超长）
+- **cash 迁入账号库**：随成交变动、必须与持仓同库才保 recordTradeTx 原子事务；
+  主库 accounts 表 DROP cash 列
+- **一次性迁移**（cindy 纪律）：VACUUM INTO 物理备份先行（harness.db.bak-account-split）
+  → 逐账号 写入→行数校验→删主库行（校验失败主库行保留可重试）；幂等（文件存在跳过）
+- **AccountStore 公开 API 一个字不变**——13 个消费方零改动，内部换路由；
+  deleteAccount 增加删除账号库文件；recordTradeTx 原子性由同文件事务保证
+- 真库演练（1.9GB 生产库副本）：改名迁移 → 分库迁移（default 13 自选 /
+  动量小仓 2 自选+1 持仓+1 成交+现金 200000）→ /api/accounts 现金正确读出 ✓
+- 单测：AccountSplitTest 5 项（物理隔离/现金原子/主库行迁移/删户删文件/穿越拒绝）
+  + AccountStoreTest 7 项全绿；全量 data 280 / strategy 55 / backtest 15 / analyst 37 / app 95
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

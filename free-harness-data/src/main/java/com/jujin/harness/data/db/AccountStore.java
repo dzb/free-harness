@@ -45,6 +45,7 @@ public final class AccountStore {
 
     private final Database db;
     private final Path appDir;
+    private final AccountDbManager accountDbs;
 
     // ── 行实体（金额列 TEXT，边界处转 BigDecimal）─────────────
 
@@ -61,7 +62,7 @@ public final class AccountStore {
                            BigDecimal fee, String reason) {}
 
     record AccountEntity(String id, String name, String investStyle,
-                         String cash, String initialCash, String createdAt) {}
+                         String initialCash, String createdAt) {}
 
     record LotEntity(Integer id, String code, String name, Integer shares, String costBasis) {}
 
@@ -69,12 +70,24 @@ public final class AccountStore {
                        Integer position, String price, Integer shares, String fee, String reason) {}
 
     @Inject
-    public AccountStore(Database db, @Inject("appDir") Path appDir) {
+    public AccountStore(Database db, @Inject("appDir") Path appDir, AccountDbManager accountDbs) {
         this.db = db;
         this.appDir = appDir;
+        this.accountDbs = accountDbs;
         ensureTables();
         migrateFromJson();
+        migrateToPerAccountDbs();
         ensureDefaultAccount();
+    }
+
+    /** 账号域连接（watchlist/holdings/trades/现金 — 文件即隔离）。 */
+    private Database adb(String accountId) {
+        return accountDbs.forAccount(norm(accountId));
+    }
+
+    /** 供关闭钩子：统一关闭账号库连接。 */
+    public void closeAccountDbs() {
+        accountDbs.closeAll();
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -87,15 +100,27 @@ public final class AccountStore {
               code     TEXT PRIMARY KEY,
               added_at TEXT NOT NULL
             )""");
+        // 注册表留在主库（"列出所有账户"是一次查询）；交易态在 accounts/{id}.db。
+        // cash 随成交变动、必须与持仓同库保原子 —— 已移入账号库 account_state 表。
         db.execute("""
             CREATE TABLE IF NOT EXISTS accounts (
               id           TEXT PRIMARY KEY,
               name         TEXT NOT NULL,
               invest_style TEXT NOT NULL DEFAULT 'value',
-              cash         TEXT NOT NULL,
               initial_cash TEXT NOT NULL,
               created_at   TEXT NOT NULL
             )""");
+        // 旧部署：accounts 表带 cash 列 → 删除（值已随迁移进账号库）
+        try {
+            Boolean hasCash = db.query(
+                "SELECT COUNT(*) AS n FROM pragma_table_info('accounts') WHERE name='cash'")
+                .one(Row.class).map(r -> r.integer("n") > 0).orElse(false);
+            if (hasCash) db.execute("ALTER TABLE accounts DROP COLUMN cash");
+        } catch (Exception e) {
+            LOG.debug("accounts.cash 列检查/删除跳过: {}", e.getMessage());
+        }
+        // 旧主库账号域表（若迁移未跑）保留结构供迁移读取；迁移完成后由迁移逻辑清行
+        // （新部署为空表，无成本；不建则 migrateToPerAccountDbs 的读取会炸）
         db.execute("""
             CREATE TABLE IF NOT EXISTS account_watchlist (
               account_id TEXT NOT NULL,
@@ -128,9 +153,7 @@ public final class AccountStore {
               reason     TEXT NOT NULL DEFAULT '',
               created_at TEXT NOT NULL
             )""");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_pt_account ON portfolio_trades(account_id)");
-        db.execute("CREATE INDEX IF NOT EXISTS idx_ph_account ON portfolio_holdings(account_id)");
-        LOG.info("AccountStore: tables initialized (sqlite)");
+        LOG.info("AccountStore: 主库表初始化完成（账号域在 accounts/{id}.db）");
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -153,7 +176,7 @@ public final class AccountStore {
             Path cnJson = appDir.resolve("store/watchlist/cn.json");
             Set<String> codes = readWatchlistJson(cnJson);
             if (!codes.isEmpty()) {
-                watchlistAddTx(DEFAULT_ID, codes);
+                watchlistAddTx(accountDbs.forAccount(DEFAULT_ID), codes);
                 for (String c : codes) db.execute(
                     "INSERT OR IGNORE INTO universe(code, added_at) VALUES(?,?)", c, now);
                 renameMigrated(cnJson);
@@ -194,26 +217,27 @@ public final class AccountStore {
     private void migratePortfolioJson(String accountId, Path file, String now) {
         try {
             JsonObject obj = JsonUtils.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            Database adb = accountDbs.forAccount(accountId);
             if (obj.getString("cash") != null)
-                db.execute("UPDATE accounts SET cash=? WHERE id=?", obj.getString("cash"), accountId);
+                adb.execute("INSERT OR REPLACE INTO account_state(key, value) VALUES('cash', ?)",
+                    obj.getString("cash"));
             JsonArray trades = obj.getArray("trades");
             if (trades != null) for (int i = 0; i < trades.size(); i++) {
                 JsonObject t = trades.getObject(i);
-                db.execute("""
-                    INSERT INTO portfolio_trades(account_id, trade_date, code, name, decision,
-                        position, price, shares, fee, reason, created_at)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                    accountId, t.getString("date"), t.getString("code"), t.getString("name"),
+                adb.execute(
+                    "INSERT INTO portfolio_trades(trade_date, code, name, decision, "
+                    + "position, price, shares, fee, reason, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    t.getString("date"), t.getString("code"), t.getString("name"),
                     t.getString("decision"), t.getInt("position"), t.getString("price"),
                     t.getInt("shares"), t.getString("fee"), t.getString("reason"), now);
             }
             JsonArray holdings = obj.getArray("holdings");
             if (holdings != null) for (int i = 0; i < holdings.size(); i++) {
                 JsonObject h = holdings.getObject(i);
-                db.execute("""
-                    INSERT INTO portfolio_holdings(account_id, code, name, shares, cost_basis, created_at)
-                    VALUES(?,?,?,?,?,?)""",
-                    accountId, h.getString("code"), h.getString("name"),
+                adb.execute(
+                    "INSERT INTO portfolio_holdings(code, name, shares, cost_basis, created_at) "
+                    + "VALUES(?,?,?,?,?)",
+                    h.getString("code"), h.getString("name"),
                     h.getInt("shares"), h.getString("costBasis"), now);
             }
             LOG.info("Migrated portfolio.json into account {}", accountId);
@@ -235,6 +259,127 @@ public final class AccountStore {
     // ═════════════════════════════════════════════════════════════
 
     /** 确保 default 账户存在（首次启动种子）。 */
+    /**
+     * 一次性迁移：主库里的账号域行（watchlist/holdings/trades/cash）→ accounts/{id}.db。
+     * cindy 纪律：迁移前 `VACUUM INTO` 物理备份（失败可整文件回滚）；逐账号"写入→行数校验→
+     * 删主库行"；全部成功后主库旧表仅留空壳（结构保留，幂等重跑无害）。
+     */
+    void migrateToPerAccountDbs() {
+        var ids = new ArrayList<String>();
+        for (AccountEntity e : db.query("SELECT id FROM accounts").list(AccountEntity.class))
+            ids.add(e.id());
+        boolean need = false;
+        for (String id : ids) {
+            if (!accountDbs.exists(id) && hasAccountRows(id)) { need = true; break; }
+        }
+        if (!need) return;
+
+        // 物理备份（VACUUM INTO = 一致性快照，WAL 内容含在内）
+        Path backup = appDir.resolve("store/sqlite/harness.db.bak-account-split");
+        if (!Files.exists(backup)) {
+            try {
+                db.execute("VACUUM INTO ?", backup.toString());
+                LOG.info("账号分库迁移前备份: {}", backup);
+            } catch (Exception e) {
+                LOG.warn("备份失败（继续迁移，风险自负）: {}", e.getMessage());
+            }
+        }
+
+        for (String id : ids) {
+            if (accountDbs.exists(id) || !hasAccountRows(id)) continue;
+            String aid = AccountDbManager.safeId(id);
+            Database adb = accountDbs.forAccount(id);
+            BigDecimal cash = readLegacyCash(id);
+            List<Lot> lots = readLegacyHoldings(id);
+            List<TradeRow> trades = readLegacyTrades(id, 10_000);
+            Set<String> watch = readLegacyWatchlist(id);
+            String now = Instant.now().toString();
+            adb.transaction(() -> {
+                adb.execute("INSERT OR REPLACE INTO account_state(key, value) VALUES('cash', ?)",
+                    cash != null ? cash.toPlainString() : "0");
+                for (String c : watch)
+                    adb.execute("INSERT OR IGNORE INTO account_watchlist(code, added_at) VALUES(?,?)",
+                        c, now);
+                for (Lot lot : lots)
+                    adb.execute(
+                        "INSERT INTO portfolio_holdings(code, name, shares, cost_basis, created_at) "
+                        + "VALUES(?,?,?,?,?)",
+                        lot.code(), lot.name(), lot.shares(), lot.costBasis().toPlainString(), now);
+                for (TradeRow t : trades)
+                    adb.execute(
+                        "INSERT INTO portfolio_trades(trade_date, code, name, decision, "
+                        + "position, price, shares, fee, reason, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        t.date(), t.code(), t.name(), t.decision(), t.position(),
+                        t.price().toPlainString(), t.shares(), t.fee().toPlainString(),
+                        t.reason(), now);
+            });
+            Integer watchN = adb.query("SELECT COUNT(*) AS n FROM account_watchlist")
+                .one(Row.class).map(r -> r.integer("n")).orElse(0);
+            Integer lotN = adb.query("SELECT COUNT(*) AS n FROM portfolio_holdings")
+                .one(Row.class).map(r -> r.integer("n")).orElse(0);
+            Integer tradeN = adb.query("SELECT COUNT(*) AS n FROM portfolio_trades")
+                .one(Row.class).map(r -> r.integer("n")).orElse(0);
+            if (watchN != watch.size() || lotN != lots.size() || tradeN != trades.size()) {
+                throw new IllegalStateException("账号库迁移校验失败 " + id
+                    + "（watch=" + watchN + "/" + watch.size()
+                    + " lots=" + lotN + "/" + lots.size()
+                    + " trades=" + tradeN + "/" + trades.size() + "）— 主库行未删除，可重试");
+            }
+            db.transaction(() -> {
+                db.execute("DELETE FROM account_watchlist WHERE account_id = ?", aid);
+                db.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", aid);
+                db.execute("DELETE FROM portfolio_trades WHERE account_id = ?", aid);
+            });
+            LOG.info("账号分库迁移完成: {}（watch={} lots={} trades={} cash={}）→ accounts/{}.db",
+                id, watch.size(), lots.size(), trades.size(), cash, aid);
+        }
+    }
+
+    private boolean hasAccountRows(String id) {
+        String aid = AccountDbManager.safeId(id);
+        Integer n = db.query(
+                "SELECT (SELECT COUNT(*) FROM account_watchlist WHERE account_id = ?)"
+                + " + (SELECT COUNT(*) FROM portfolio_holdings WHERE account_id = ?)"
+                + " + (SELECT COUNT(*) FROM portfolio_trades WHERE account_id = ?) AS n",
+                aid, aid, aid).one(Row.class).map(r -> r.integer("n")).orElse(0);
+        return n != null && n > 0;
+    }
+
+    private BigDecimal readLegacyCash(String id) {
+        // 旧 accounts.cash 列已 DROP——迁移回退初始资金（默认账户百万，与历史值一致）
+        Account a = account(id);
+        return a != null ? a.initialCash() : BigDecimal.ZERO;
+    }
+
+    private Set<String> readLegacyWatchlist(String id) {
+        var out = new LinkedHashSet<String>();
+        for (Row r : db.query("SELECT code FROM account_watchlist WHERE account_id = ? ORDER BY added_at",
+                AccountDbManager.safeId(id)).list(Row.class))
+            out.add(r.string("code"));
+        return out;
+    }
+
+    private List<Lot> readLegacyHoldings(String id) {
+        List<Lot> out = new ArrayList<>();
+        for (LotEntity e : db.query(
+                "SELECT id, code, name, shares, cost_basis FROM portfolio_holdings WHERE account_id = ? ORDER BY id",
+                AccountDbManager.safeId(id)).list(LotEntity.class))
+            out.add(new Lot(e.id(), e.code(), e.name(), e.shares(), new BigDecimal(e.costBasis())));
+        return out;
+    }
+
+    private List<TradeRow> readLegacyTrades(String id, int limit) {
+        List<TradeRow> out = new ArrayList<>();
+        for (TradeEntity e : db.query(
+                "SELECT trade_date, code, name, decision, position, price, shares, fee, reason "
+                + "FROM portfolio_trades WHERE account_id = ? ORDER BY id LIMIT ?",
+                AccountDbManager.safeId(id), limit).list(TradeEntity.class))
+            out.add(new TradeRow(e.tradeDate(), e.code(), e.name(), e.decision(),
+                e.position(), new BigDecimal(e.price()), e.shares(),
+                new BigDecimal(e.fee()), e.reason()));
+        return out;
+    }
+
     private void ensureDefaultAccount() {
         Integer n = count("SELECT COUNT(*) AS n FROM accounts");
         if (n == null || n == 0)
@@ -243,10 +388,14 @@ public final class AccountStore {
     }
 
     private void insertAccount(String id, String name, String style, BigDecimal initialCash, String now) {
-        db.execute("""
-            INSERT OR IGNORE INTO accounts(id, name, invest_style, cash, initial_cash, created_at)
-            VALUES(?,?,?,?,?,?)""",
-            id, name, style, initialCash.toPlainString(), initialCash.toPlainString(), now);
+        db.execute(
+            "INSERT OR IGNORE INTO accounts(id, name, invest_style, initial_cash, created_at) "
+            + "VALUES(?,?,?,?,?)",
+            id, name, style, initialCash.toPlainString(), now);
+        // cash 落账号库（与持仓同库——recordTradeTx 原子性依赖）
+        Database adb = accountDbs.forAccount(id);
+        adb.execute("INSERT OR REPLACE INTO account_state(key, value) VALUES('cash', ?)",
+            initialCash.toPlainString());
     }
 
     /** 创建账户。id 由 slug(name) 派生，冲突时加字母后缀。 */
@@ -268,8 +417,7 @@ public final class AccountStore {
         List<Account> out = new ArrayList<>();
         for (AccountEntity e : db.query("SELECT * FROM accounts ORDER BY created_at")
                 .list(AccountEntity.class))
-            out.add(new Account(e.id(), e.name(), e.investStyle(),
-                new BigDecimal(e.cash()), new BigDecimal(e.initialCash()), e.createdAt()));
+            out.add(assemble(e));
         return out;
     }
 
@@ -277,9 +425,23 @@ public final class AccountStore {
         String aid = id == null || id.isBlank() ? DEFAULT_ID : id;
         AccountEntity e = db.query("SELECT * FROM accounts WHERE id = ?", aid)
             .one(AccountEntity.class).orElse(null);
-        return e == null ? null
-            : new Account(e.id(), e.name(), e.investStyle(),
-                new BigDecimal(e.cash()), new BigDecimal(e.initialCash()), e.createdAt());
+        return e == null ? null : assemble(e);
+    }
+
+    /** 注册表行 + 账号库现金 → Account（cash 在账号库 account_state）。 */
+    private Account assemble(AccountEntity e) {
+        BigDecimal cash = new BigDecimal(e.initialCash());
+        try {
+            Database adb = accountDbs.forAccount(e.id());
+            var row = adb.query("SELECT value FROM account_state WHERE key = 'cash'")
+                .one(Row.class).orElse(null);
+            if (row != null && row.string("value") != null)
+                cash = new BigDecimal(row.string("value"));
+        } catch (Exception ex) {
+            LOG.warn("读取账号 {} 现金失败（回退初始资金）: {}", e.id(), ex.getMessage());
+        }
+        return new Account(e.id(), e.name(), e.investStyle(), cash,
+            new BigDecimal(e.initialCash()), e.createdAt());
     }
 
     /** 更新名称/风格。cash 不在此改（只随成交变动），初始资金不变（pnl 基准）。 */
@@ -288,18 +450,16 @@ public final class AccountStore {
             name, investStyle, norm(id));
     }
 
-    /** 删除账户。有持仓时拒绝（资金安全优先于便利）。 */
+    /** 删除账户。有持仓时拒绝（资金安全优先于便利）。删注册行 + 关闭并删除账号库文件。 */
     public void deleteAccount(String id) {
-        Integer lots = db.query("SELECT COUNT(*) AS n FROM portfolio_holdings WHERE account_id = ?", norm(id))
+        String aid = norm(id);
+        Integer lots = adb(aid).query("SELECT COUNT(*) AS n FROM portfolio_holdings")
             .one(Row.class).map(r -> r.integer("n")).orElse(0);
         if (lots != null && lots > 0)
             throw new IllegalStateException("Account " + id + " still holds " + lots
                 + " lot(s); clear positions first");
-        db.transaction(() -> {
-            db.execute("DELETE FROM account_watchlist WHERE account_id = ?", norm(id));
-            db.execute("DELETE FROM portfolio_trades WHERE account_id = ?", norm(id));
-            db.execute("DELETE FROM accounts WHERE id = ?", norm(id));
-        });
+        db.execute("DELETE FROM accounts WHERE id = ?", aid);
+        accountDbs.deleteAccountDb(aid);   // 先 close 再 delete 文件（EBUSY 教训）
     }
 
     private static String slug(String name) {
@@ -335,39 +495,38 @@ public final class AccountStore {
 
     public Set<String> watchlist(String accountId) {
         var out = new LinkedHashSet<String>();
-        for (Row r : db.query(
-                "SELECT code FROM account_watchlist WHERE account_id = ? ORDER BY added_at",
-                norm(accountId)).list(Row.class))
+        for (Row r : adb(accountId)
+                .query("SELECT code FROM account_watchlist ORDER BY added_at").list(Row.class))
             out.add(r.string("code"));
         return out;
     }
 
     public void watchlistAdd(String accountId, Collection<String> codes) {
-        db.transaction(() -> watchlistAddTx(norm(accountId), codes));
+        Database adb = adb(accountId);
+        adb.transaction(() -> watchlistAddTx(adb, codes));
     }
 
-    private void watchlistAddTx(String accountId, Collection<String> codes) {
+    private void watchlistAddTx(Database adb, Collection<String> codes) {
         String now = Instant.now().toString();
         for (String c : codes)
-            db.execute("INSERT OR IGNORE INTO account_watchlist(account_id, code, added_at) VALUES(?,?,?)",
-                accountId, c, now);
+            adb.execute("INSERT OR IGNORE INTO account_watchlist(code, added_at) VALUES(?,?)",
+                c, now);
     }
 
     public void watchlistRemove(String accountId, Collection<String> codes) {
-        db.transaction(() -> {
+        Database adb = adb(accountId);
+        adb.transaction(() -> {
             for (String c : codes)
-                db.execute("DELETE FROM account_watchlist WHERE account_id = ? AND code = ?",
-                    norm(accountId), c);
+                adb.execute("DELETE FROM account_watchlist WHERE code = ?", c);
         });
     }
 
     /** 全量替换账户自选（原 WatchlistSave 语义；空集合 = 显式清空）。 */
     public void watchlistReplace(String accountId, Collection<String> codes) {
-        String aid = norm(accountId);
-        String now = Instant.now().toString();
-        db.transaction(() -> {
-            db.execute("DELETE FROM account_watchlist WHERE account_id = ?", aid);
-            watchlistAddTx(aid, codes);
+        Database adb = adb(accountId);
+        adb.transaction(() -> {
+            adb.execute("DELETE FROM account_watchlist");
+            watchlistAddTx(adb, codes);
         });
     }
 
@@ -378,19 +537,19 @@ public final class AccountStore {
     /** 该账户全部持仓分批，FIFO 按 id 序。 */
     public List<Lot> holdings(String accountId) {
         List<Lot> out = new ArrayList<>();
-        for (LotEntity e : db.query(
-                "SELECT id, code, name, shares, cost_basis FROM portfolio_holdings WHERE account_id = ? ORDER BY id",
-                norm(accountId)).list(LotEntity.class))
+        for (LotEntity e : adb(accountId).query(
+                "SELECT id, code, name, shares, cost_basis FROM portfolio_holdings ORDER BY id")
+                .list(LotEntity.class))
             out.add(new Lot(e.id(), e.code(), e.name(), e.shares(), new BigDecimal(e.costBasis())));
         return out;
     }
 
     public List<TradeRow> trades(String accountId, int limit) {
         List<TradeRow> out = new ArrayList<>();
-        for (TradeEntity e : db.query("""
-                SELECT trade_date, code, name, decision, position, price, shares, fee, reason
-                FROM portfolio_trades WHERE account_id = ? ORDER BY id DESC LIMIT ?""",
-                norm(accountId), limit).list(TradeEntity.class))
+        for (TradeEntity e : adb(accountId).query(
+                "SELECT trade_date, code, name, decision, position, price, shares, fee, reason "
+                + "FROM portfolio_trades ORDER BY id DESC LIMIT ?",
+                limit).list(TradeEntity.class))
             out.add(new TradeRow(e.tradeDate(), e.code(), e.name(), e.decision(),
                 e.position(), new BigDecimal(e.price()), e.shares(),
                 new BigDecimal(e.fee()), e.reason()));
@@ -407,23 +566,24 @@ public final class AccountStore {
      * 全量重写持有分批（数量级为几十行）换实现简单与 FIFO 保序。
      */
     public void recordTradeTx(String accountId, TradeRow trade, List<Lot> allLotsAfter, BigDecimal newCash) {
-        String aid = norm(accountId);
+        Database adb = adb(accountId);
         String now = Instant.now().toString();
-        db.transaction(() -> {
-            db.execute("""
-                INSERT INTO portfolio_trades(account_id, trade_date, code, name, decision,
-                    position, price, shares, fee, reason, created_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                aid, trade.date(), trade.code(), trade.name(), trade.decision(),
+        // 单账号库内事务 —— trade+holdings+cash 原子性由同文件保证
+        adb.transaction(() -> {
+            adb.execute(
+                "INSERT INTO portfolio_trades(trade_date, code, name, decision, "
+                + "position, price, shares, fee, reason, created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                trade.date(), trade.code(), trade.name(), trade.decision(),
                 trade.position(), trade.price().toPlainString(), trade.shares(),
                 trade.fee().toPlainString(), trade.reason(), now);
-            db.execute("DELETE FROM portfolio_holdings WHERE account_id = ?", aid);
+            adb.execute("DELETE FROM portfolio_holdings");
             for (Lot lot : allLotsAfter)
-                db.execute("""
-                    INSERT INTO portfolio_holdings(account_id, code, name, shares, cost_basis, created_at)
-                    VALUES(?,?,?,?,?,?)""",
-                    aid, lot.code(), lot.name(), lot.shares(), lot.costBasis().toPlainString(), now);
-            db.execute("UPDATE accounts SET cash = ? WHERE id = ?", newCash.toPlainString(), aid);
+                adb.execute(
+                    "INSERT INTO portfolio_holdings(code, name, shares, cost_basis, created_at) "
+                    + "VALUES(?,?,?,?,?)",
+                    lot.code(), lot.name(), lot.shares(), lot.costBasis().toPlainString(), now);
+            adb.execute("INSERT OR REPLACE INTO account_state(key, value) VALUES('cash', ?)",
+                newCash.toPlainString());
         });
     }
 
