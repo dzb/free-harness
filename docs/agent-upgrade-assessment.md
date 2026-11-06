@@ -590,8 +590,12 @@ web-research；DataSession 进 chat 绑定——有 code 时 deepen_data 解锁�
 阶段 C 端到端：chat 让 fetch baidu → 全文落 market.db → search_documents 命中 ✓
 （实测还修复了 WebResearchAbility 丢 LlmTool schema 导致模型不知参数的真 bug）。
 
-**待做（阶段 D）**：data-pack 导出/导入（`/api/admin/export-datapack`：shared/ 打包；
-新装导入即用）+ `bin/tui.sh` 进发行包。
+**阶段 D 已实施（2026-11-07）**：`DataPackService`（export 用 VACUUM INTO 自包含副本
++ import 自动备份 + WAL sidecar 清理 + ZIP Slip 防护；实测抓出旧 WAL 覆盖新 db 的
+malformed 并修复）；`check_data` 工具入 quotes ability；`bin/free.sh` 进发行包。
+
+**待做（阶段 4）**：agent 自由模式（DIAGNOSIS_MODE=agent + token 预算 + TaskContract）；
+DataRouter 路由原则进一步代码化（目前 check_data 是探针，将来可升级为自动路由）。
 
 ### 诊股 agent 化（路线 B 阶段 1+2 已实施，2026-11-06）
 
