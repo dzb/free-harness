@@ -1,0 +1,73 @@
+package com.jujin.harness.chat;
+
+import com.jujin.harness.data.TickerResolver;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+
+/**
+ * 意图分类器路由回归 — agent 时代的路由语义钉：
+ * 裸代码/明确诊股动词 → 诊断流；名称命中但无诊股动词 → 对话（工具循环自主处理）；
+ * 工具类请求不得被股票名误劫持（实测 "用 mcp 工具 echo TUI测试" 曾被路由进诊断流）。
+ */
+class IntentClassifierTest {
+
+    private final IntentClassifier classifier = new IntentClassifier();
+
+    @BeforeAll
+    static void seedResolver() {
+        TickerResolver.cache("贵州茅台", "600519");
+        TickerResolver.cache("TUI", "300001");
+    }
+
+    @Test
+    void bareSixDigitCodeGoesToDiagnosis() {
+        var c = classifier.classify("600519");
+        assertEquals(IntentClassifier.Intent.DIAGNOSIS, c.intent());
+        assertEquals("600519", c.entities().get("code"));
+    }
+
+    @Test
+    void explicitDiagnosisVerbGoesToDiagnosis() {
+        var c = classifier.classify("诊断一下600519");
+        assertEquals(IntentClassifier.Intent.DIAGNOSIS, c.intent());
+        assertEquals("600519", c.entities().get("code"));
+    }
+
+    @Test
+    void tickerNormalizerRejectsSixCharChinese() {
+        // 回归（2026-11-07）：normalize 只查长度，"诊断一下茅台"（6 个汉字）曾被当成代码
+        assertEquals("", com.jujin.harness.data.TickerNormalizer.normalize("诊断一下茅台"));
+        assertEquals("600519", com.jujin.harness.data.TickerNormalizer.normalize("600519"));
+    }
+
+    @Test
+    void nameHitWithoutDiagnosisVerbGoesToChat() {
+        // 仅名称命中（无诊股动词/无行情问法）→ 对话，工具循环自主处理
+        var c = classifier.classify("贵州茅台");
+        assertEquals(IntentClassifier.Intent.CHAT, c.intent(), "名称命中不应当作诊断");
+    }
+
+    @Test
+    void toolRequestMustNotBeHijackedByStockName() {
+        // 回归：TickerResolver 命中 "TUI"（真实股票简称）曾把工具请求劫持进诊断流
+        var c = classifier.classify("用 mcp_fx_echo 工具 echo 一句TUI测试");
+        assertNotEquals(IntentClassifier.Intent.DIAGNOSIS, c.intent(),
+            "工具请求不得被股票名劫持进诊断流");
+        assertEquals(IntentClassifier.Intent.CHAT, c.intent());
+    }
+
+    @Test
+    void quoteKeywordStillWinsOverDiagnosis() {
+        var c = classifier.classify("600519 现在多少钱");
+        assertEquals(IntentClassifier.Intent.GET_QUOTE, c.intent());
+    }
+
+    @Test
+    void watchlistIntentWins() {
+        var c = classifier.classify("帮我把茅台加到自选里");
+        assertEquals(IntentClassifier.Intent.MANAGE_WATCHLIST, c.intent());
+    }
+}

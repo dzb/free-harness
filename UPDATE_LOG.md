@@ -297,6 +297,31 @@
   上游请求/恢复复用原 call id/拒绝路径）；全量 data 300 / strategy 55 /
   backtest 15 / analyst 52 / app 95 全绿
 
+### TUI 终端客户端 + 意图分类器三处真 bug 修复（2026-11-07）
+
+前端 agent 化判定为大改（审批卡/追问流/账本视图与旧页面型假设不兼容）——
+先做 TUI 跑通整体流程，Web 重构押后：
+
+- **`TuiMain`**（app 模块 `tui/`，rides uber-jar，零新增依赖）：
+  `java -cp free-harness.jar com.jujin.harness.tui.TuiMain [--url URL]`（缺省经
+  runtime/http.port 发现本地后端）。纯 HTTP 客户端零业务逻辑：
+  直接输入=对话（工具循环；待审批时终端内 y/n，恢复后继续）；`/diag` SSE 流式
+  诊股（含 ask_* 追问事件）；`/inv` 验证账本；`/bt` 回测 job 提交+轮询；
+  `/search` 诊断历史 FTS；`/alerts` / `/tools`
+- **TUI 冒烟暴露意图分类器三处真 bug（全修）**：
+  1. `TickerNormalizer.normalizeCn` 只查长度——"诊断一下茅台"（恰好 6 个汉字）
+     被当成股票代码放行。改 `s.matches("[0-9]{6}")`（与 AGENTS.md "非 6 位一律
+     空串"的文档语义对齐）
+  2. `isProfileGuidanceIntent.matches("\\d+")` 劫持裸 6 位代码（设计给画像问答
+     的数字回答）——排除 6 位
+  3. `TickerResolver` 名称命中即强推诊断流——"用 mcp 工具 echo TUI测试"被劫持
+     （TUI 是真实股票简称）。改为：名称命中但无诊股动词 → chat（工具循环自主
+     处理）；裸 6 位代码/明确诊股动词才走诊断流
+- `IntentClassifierTest` 6 项钉住路由语义（裸代码/诊股动词/名称命中/chat 不被
+  劫持/行情词优先/自选词优先）+ TickerNormalizer 回归 2 断言
+- 端到端（真实 MiMo）：TUI 内 mcp 工具请求 → 审批卡 → y 批准 → 恢复执行 ✓；
+  "600519 现在多少钱" → get_quote 真实报价 ✓
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

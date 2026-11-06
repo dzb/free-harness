@@ -34,7 +34,9 @@ public final class TickerNormalizer {
         if (s.length() > 6 && (s.startsWith("SH") || s.startsWith("SZ") || s.startsWith("BJ"))) {
             s = s.substring(2);
         }
-        return s.length() == 6 ? s : "";
+        // 2026-11-07：旧实现只查长度——任意 6 字符中文串（如"诊断一下茅台"）都会
+        // 被当成代码放行。A 股代码 = 6 位数字，此处分明。
+        return s.matches("[0-9]{6}") ? s : "";
     }
 
     // ── Market prefix for external APIs ───────────────────────
