@@ -113,6 +113,7 @@ public final class DataModule implements ModuleEx {
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.data.db.BacktestRunStore.class).to(com.jujin.harness.data.db.BacktestRunStore.class);
         b.bind(com.jujin.harness.data.db.InvalidationTracker.class).to(com.jujin.harness.data.db.InvalidationTracker.class);
+        b.bind(com.jujin.harness.data.memory.MemoryStore.class).to(com.jujin.harness.data.memory.MemoryStore.class);
         b.bind(com.jujin.harness.data.web.DocumentKnowledgeIndex.class).to(c ->
             new com.jujin.harness.data.web.DocumentKnowledgeIndex(c.get(Database.class)));
         b.bind(com.jujin.harness.data.web.WebToolsService.class).to(com.jujin.harness.data.web.WebToolsService.class);
@@ -131,6 +132,8 @@ public final class DataModule implements ModuleEx {
             .add(com.jujin.harness.data.service.MarketDataAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.data.service.DataRouterAbility.class);
+        b.contribute(com.jujin.harness.data.ability.Ability.class)
+            .add(com.jujin.harness.data.memory.MemoryAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.data.web.WebResearchAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
