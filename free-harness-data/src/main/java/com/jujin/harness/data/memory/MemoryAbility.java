@@ -6,7 +6,7 @@ import com.jujin.harness.data.tools.ToolDef;
 import java.util.List;
 
 /**
- * 记忆能力 — agent 的长期记忆读写面（chat 工具面第十一组）。
+ * 记忆能力 — agent 的长期记忆读写面（chat agent 工具面成员之一，2026-11-07 审计补选）。
  *
  * <p>工具语义：
  * <ul>

@@ -12,17 +12,18 @@ import org.slf4j.LoggerFactory;
 
 
 /**
- * Dedicated backtest trading log — rotates to ~/.free-harness/logs/backtest-{strategy}-{date}.log.
+ * Dedicated backtest trading log — rotates to {DataLayout.logsDir()}/backtest-{strategy}-{date}.log.
  * Captures every position open/close, order execution, and daily portfolio state.
  */
 public final class BacktestLogger {
 
     private static final Logger LOG = LoggerFactory.getLogger(BacktestLogger.class);
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final Path LOG_FILE = Path.of(System.getProperty("user.home"),
-        ".free-harness", "logs", "backtest.log");
+    private static final Path logDir() {
+        return com.jujin.harness.data.DataLayout.logsDir();
+    }
 
-    private static Path currentFile = LOG_FILE;
+    private static Path currentFile = logDir().resolve("backtest.log");
     private static String strategyId = "unknown";
 
     private BacktestLogger() {}
@@ -30,9 +31,7 @@ public final class BacktestLogger {
     /** Rotate: backtest-{strategy}-{date}.log for each run. */
     public static synchronized void init(String strategy, LocalDate startDate) {
         strategyId = strategy;
-        currentFile = Path.of(System.getProperty("user.home"),
-            ".free-harness", "logs",
-            "backtest-" + strategy + "-" + startDate + ".log");
+        currentFile = logDir().resolve("backtest-" + strategy + "-" + startDate + ".log");
         try { Files.createDirectories(currentFile.getParent()); }
         catch (IOException e) { LOG.warn("Cannot create backtest log dir: {}", e.getMessage()); }
     }

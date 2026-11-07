@@ -57,10 +57,10 @@ public final class ChatAgent {
     /** 缺省 chat 用户——没显式 userId 的请求都归到 local（对应 account_store 同名账户）。 */
     public static final String DEFAULT_USER_ID = "local";
 
-    /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具。 */
+    /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具/长期记忆。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
         List.of("quotes", "portfolio", "diagnosis-history", "invalidation", "backtest",
-            "data-catalog", "market-data", "web-research", "mcp-external"));
+            "data-catalog", "market-data", "web-research", "mcp-external", "memory"));
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
@@ -149,9 +149,7 @@ public final class ChatAgent {
             case DIAGNOSIS -> handleDiagnosis(classification);
             case PROFILE_GUIDANCE -> handleProfileGuidance(userId, classification);
             case STOCK_RECOMMENDATION -> handleRecommendation(userId);
-            // 行情/新闻/搜索/自选全部由 chat 工具循环处理（原桩 handler 已删除）
-            case SEARCH_NEWS, SEARCH_STOCK, GET_QUOTE, MANAGE_WATCHLIST ->
-                handleGeneralChat(sessionId, userMessage(sessionId));
+            // 行情/新闻/搜索/自选已在分类器归并为 CHAT（工具循环自主处理）
             case CHAT -> handleGeneralChat(sessionId, userMessage(sessionId));
             // 未识别意图也进 general chat — LLM+工具兜底比固定文案体感好得多
             default -> handleGeneralChat(sessionId, userMessage(sessionId));
@@ -258,9 +256,6 @@ public final class ChatAgent {
         }
     }
 
-    /**
-     * 处理一般对话
-     */
     /**
      * 一般对话 — 接 LLM 工具循环（概念模型第二个显式 Agent）。
      * 消息里出现 6 位代码时注入 code 绑定，资金流等个股工具才进面。
@@ -419,9 +414,6 @@ public final class ChatAgent {
         return sb.toString();
     }
 
-    /**
-     * 生成澄清提示
-     */
     /**
      * 格式化推荐结果
      */

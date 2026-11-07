@@ -205,7 +205,7 @@ public final class DataHandlers {
             String code = queryParam(ctx, "code");
             if (code != null && !code.isBlank()) {
                 ctx.sendJson(200, Map.of("code", code, "bars", repo.count(StockIdentity.of(code, Market.detect(code))),
-                    "storePath", Path.of(System.getProperty("user.home"), ".free-harness", "kline").toString()));
+                    "storePath", com.jujin.harness.data.DataLayout.marketDb().toString()));
                 return;
             }
             var latestDate = repo.maxTradeDate(Market.CN, KlineStore.Period.DAILY);

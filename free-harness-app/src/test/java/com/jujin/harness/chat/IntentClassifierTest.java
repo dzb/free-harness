@@ -61,8 +61,9 @@ class IntentClassifierTest {
 
     @Test
     void quoteKeywordStillWinsOverDiagnosis() {
+        // 行情问法是 CHAT 的前置守卫（挡在诊断流之外），由工具循环处理
         var c = classifier.classify("600519 现在多少钱");
-        assertEquals(IntentClassifier.Intent.GET_QUOTE, c.intent());
+        assertEquals(IntentClassifier.Intent.CHAT, c.intent());
     }
 
     @Test
@@ -78,7 +79,8 @@ class IntentClassifierTest {
 
     @Test
     void watchlistIntentWins() {
+        // 自选操作归 CHAT（工具循环 watchlist_add/remove 处理），挡在诊断流之外
         var c = classifier.classify("帮我把茅台加到自选里");
-        assertEquals(IntentClassifier.Intent.MANAGE_WATCHLIST, c.intent());
+        assertEquals(IntentClassifier.Intent.CHAT, c.intent());
     }
 }

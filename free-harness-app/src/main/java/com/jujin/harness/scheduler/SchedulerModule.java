@@ -75,7 +75,6 @@ public final class SchedulerModule implements ModuleEx {
 
     /** Shared task status — visible to status route + persisted to disk. */
     static final Map<String, String> taskStatus = new ConcurrentHashMap<>();
-    static volatile Container container;
     private static volatile Path stateFile;
 
     /** per-task 互斥表 — 定时与手动 trigger 共用，同任务不双跑。 */
@@ -102,13 +101,17 @@ public final class SchedulerModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
 
+        // 手动 trigger 的注入宿主：hook 交付 Container，handler 构造注入本服务
+        // （2026-11-07 审计：废除 static Container + lambda 抓取的反模式）
+        b.bind(SchedulerAdmin.class).to(SchedulerAdmin.class);
+
         b.contribute(RuntimeHook.class).add("scheduler", new RuntimeHook() {
             private ScheduledExecutorService exec;
 
             @Override public void start(Container c) {
-                container = c;
-                stateFile = Path.of(System.getProperty("user.home"),
-                    ".free-harness/runtime/scheduler.json");
+                c.get(SchedulerAdmin.class).attach(c);
+                stateFile = com.jujin.harness.data.DataLayout.runtimeDir()
+                    .resolve("scheduler.json");
                 loadState();
 
                 exec = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -173,40 +176,51 @@ public final class SchedulerModule implements ModuleEx {
                 ctx.sendJson(200, m);
             })
         );
-        // Manual trigger route
+        // Manual trigger route — handler 类 + 构造注入（freeway 规则 9）
         b.contribute(Route.class).add(
-            Route.post("/api/scheduler/trigger/{name}", ctx -> {
-                var name = ctx.pathVar("name").orElse("");
-                if (name.isBlank()) {
-                    ctx.sendJson(400, Map.of("error", "missing task name"));
-                    return;
-                }
-                LOG.info("Manual trigger requested: {} (container={})", name, container != null);
-                if (container == null) {
-                    taskStatus.put(name, "error: container not ready");
-                    ctx.sendJson(503, Map.of("error", "container not ready"));
-                    return;
-                }
-                // 与定时执行同一把互斥锁：撞车立即 409，而不是静默双跑（旧缺陷）
-                if (!beginTask(name)) {
-                    ctx.sendJson(409, Map.of("error", "task is running: " + name));
-                    return;
-                }
-                ctx.sendJson(202, Map.of("triggered", name));
-                Thread.ofVirtual().name("trigger-" + name).start(() -> {
-                    try {
-                        runTask(name);
-                        taskStatus.put(name, "manual-ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
-                    } catch (Throwable t) {
-                        taskStatus.put(name, "manual-error: " + DataUtils.errorMessage(t));
-                        LOG.warn("Manual trigger {} failed: {}", name, DataUtils.errorMessage(t));
-                    } finally {
-                        endTask(name);
-                        saveState();
-                    }
-                });
-            })
+            Route.post("/api/scheduler/trigger/{name}", TriggerHandler.class)
         );
+    }
+
+    /** 手动触发路由 — 注入 {@link SchedulerAdmin}，与定时任务共用互斥与状态语义。 */
+    public static final class TriggerHandler implements com.jujin.freeway.http.route.RouteHandler {
+        private final SchedulerAdmin admin;
+
+        public TriggerHandler(@com.jujin.freeway.ioc.annotation.Inject SchedulerAdmin admin) {
+            this.admin = admin;
+        }
+
+        @Override public void handle(com.jujin.freeway.http.HttpContext ctx) throws Exception {
+            var name = ctx.pathVar("name").orElse("");
+            if (name.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "missing task name"));
+                return;
+            }
+            LOG.info("Manual trigger requested: {} (container={})", name, admin.ready());
+            if (!admin.ready()) {
+                taskStatus.put(name, "error: container not ready");
+                ctx.sendJson(503, Map.of("error", "container not ready"));
+                return;
+            }
+            // 与定时执行同一把互斥锁：撞车立即 409，而不是静默双跑（旧缺陷）
+            if (!beginTask(name)) {
+                ctx.sendJson(409, Map.of("error", "task is running: " + name));
+                return;
+            }
+            ctx.sendJson(202, Map.of("triggered", name));
+            Thread.ofVirtual().name("trigger-" + name).start(() -> {
+                try {
+                    admin.runTask(name);
+                    taskStatus.put(name, "manual-ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                } catch (Throwable t) {
+                    taskStatus.put(name, "manual-error: " + DataUtils.errorMessage(t));
+                    LOG.warn("Manual trigger {} failed: {}", name, DataUtils.errorMessage(t));
+                } finally {
+                    endTask(name);
+                    saveState();
+                }
+            });
+        }
     }
 
     // ── task bodies ──────────────────────────────────────────
@@ -466,9 +480,7 @@ public final class SchedulerModule implements ModuleEx {
         }
     }
 
-    static void runTask(String name) {
-        var c = container;
-        if (c == null) throw new IllegalStateException("container not ready");
+    static void runTask(String name, Container c) {
         switch (name) {
             case "data_collect" -> collect(c);
             case "auto_diag"    -> diagnose(c);

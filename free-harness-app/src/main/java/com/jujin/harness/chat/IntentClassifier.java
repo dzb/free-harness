@@ -17,24 +17,22 @@ public final class IntentClassifier {
 
     private static final Logger LOG = LoggerFactory.getLogger(IntentClassifier.class);
 
-    // 股票代码模式
-    private static final Pattern STOCK_CODE_PATTERN = Pattern.compile(
-        "\\b([0-9]{6}|[A-Z]{2,5})\\b"
-    );
+    // 股票代码模式 — 仅 6 位 A 股代码（2026-11-07 清理：[A-Z]{2,5} 美股残留是
+    // "TUI测试" 误路由事故的根源模式，A 股单市场后已无用；诊股另有 \d{6} 白名单）
+    private static final Pattern STOCK_CODE_PATTERN = Pattern.compile("\\b[0-9]{6}\\b");
 
     /**
-     * 意图类型
+     * 意图类型 — 只有真路由的四个：诊股/画像引导/荐股进专用 handler，
+     * 其余（行情/新闻/搜索/自选/闲聊）统一 CHAT 由 chat agent 工具循环处理
+     * （2026-11-07 清理：原 SEARCH_NEWS/SEARCH_STOCK/GET_QUOTE/MANAGE_WATCHLIST
+     * 四个意图与 CHAT 路由到同一 handler，是死区分，降为 CHAT 的前置守卫）。
      */
     public enum Intent {
         DIAGNOSIS,              // 诊股
         PROFILE_GUIDANCE,       // 画像引导
         STOCK_RECOMMENDATION,   // 股票推荐
-        SEARCH_NEWS,           // 搜索新闻
-        SEARCH_STOCK,          // 搜索股票
-        GET_QUOTE,             // 查询行情
-        MANAGE_WATCHLIST,      // 管理自选
-        CHAT,                  // 一般对话
-        CLARIFICATION_NEEDED   // 需要澄清
+        CHAT,                   // 一般对话（含行情/新闻/搜索/自选——工具循环自主处理）
+        CLARIFICATION_NEEDED    // 需要澄清
     }
 
     /**
@@ -79,32 +77,17 @@ public final class IntentClassifier {
             return new Classification(Intent.CHAT, 0.75, entities);
         }
 
-        // 3. 行情/自选/搜索新闻意图先于诊股 —— 这些问法比"出现股票名"更具体，
-        //    且由 chat 工具循环处理（LLM 自主 search_stock→get_quote/watchlist_add）
+        // 3. 行情/自选/新闻/搜索问法先于诊股 —— 这些问法比"出现股票名"更具体，
+        //    统一归 CHAT（chat agent 工具循环里 LLM 自主 search_stock→get_quote/
+        //    watchlist_add/web 检索）。它们存在的意义是把请求挡在诊断流之外。
         if (isGetQuoteIntent(normalized)) {
-            entities.put("code", stockCode != null ? stockCode : "");
-            return new Classification(Intent.GET_QUOTE, 0.85, entities);
+            return new Classification(Intent.CHAT, 0.85, entities);
         }
         if (isManageWatchlistIntent(normalized)) {
-            entities.put("action", extractWatchlistAction(normalized));
-            if (stockCode != null) entities.put("code", stockCode);
-            return new Classification(Intent.MANAGE_WATCHLIST, 0.8, entities);
+            return new Classification(Intent.CHAT, 0.8, entities);
         }
-        if (isSearchNewsIntent(normalized)) {
-            String keyword = extractKeyword(normalized, "新闻|消息|资讯");
-            if (keyword != null) {
-                entities.put("keyword", keyword);
-                return new Classification(Intent.SEARCH_NEWS, 0.8, entities);
-            }
-            return new Classification(Intent.CHAT, 0.6, entities);
-        }
-        if (isSearchStockIntent(normalized)) {
-            String keyword = extractKeyword(normalized, "搜索|查找|找");
-            if (keyword != null) {
-                entities.put("keyword", keyword);
-                return new Classification(Intent.SEARCH_STOCK, 0.8, entities);
-            }
-            return new Classification(Intent.CHAT, 0.6, entities);
+        if (isSearchNewsIntent(normalized) || isSearchStockIntent(normalized)) {
+            return new Classification(Intent.CHAT, 0.8, entities);
         }
 
         // 4. 诊股意图 —— 只认明确信号：裸 6 位代码 或 诊股动词。
@@ -206,7 +189,7 @@ public final class IntentClassifier {
     private String extractStockCode(String message) {
         Matcher matcher = STOCK_CODE_PATTERN.matcher(message);
         if (matcher.find()) {
-            return matcher.group(1);
+            return matcher.group(0);
         }
         return null;
     }
@@ -238,28 +221,7 @@ public final class IntentClassifier {
     }
 
     /**
-     * 提取关键词
-     */
-    private String extractKeyword(String message, String removePattern) {
-        String keyword = message.replaceAll(removePattern, "").trim();
-        return keyword.isBlank() ? null : keyword;
-    }
-
-    /**
-     * 提取自选操作
-     */
-    private String extractWatchlistAction(String message) {
-        if (message.contains("加入") || message.contains("添加")) {
-            return "add";
-        } else if (message.contains("删除") || message.contains("移除")) {
-            return "remove";
-        } else {
-            return "list";
-        }
-    }
-
-    /**
-     * 分类结果
+     * 提取股票代码（6 位 A 股代码）
      */
     public record Classification(
         Intent intent,
