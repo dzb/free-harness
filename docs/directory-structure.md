@@ -1,14 +1,13 @@
 # 目录结构与架构设计
 
 > ⚠️ **本文件已过时**（2026-07-23 版，描述旧 9 模块结构）。当前为 6 模块四合一
-> 结构，以 `CLAUDE.md` / `AGENTS.md` 为准；本文件仅保留作历史参考。
+> 结构，以 `AGENTS.md` 为准；本文件仅保留作历史参考。
 
 ## 一、项目根目录
 
 ```
 free-harness/
 ├── pom.xml                    Maven 父 POM，聚合所有子模块
-├── CLAUDE.md                  项目指引（供 Claude Code 使用）
 ├── HANDOFF.md                 会话交接文档
 ├── RETRO.md                   协作复盘记录
 ├── STORAGE.md                 存储层数据模型说明

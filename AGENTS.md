@@ -7,7 +7,27 @@
 - **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.3` (Maven multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule` + `SchedulerModule` + `FlowModule` + `HttpModule`
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
-- **Config:** `~/.free-harness/config.json` (loaded by `AgentConfigLoader`)
+- **Config:** `~/.free-harness/config.json`（经 `AgentConfigLoader` 装配，缺省 `HARNESS_DATA_DIR` 可重定向）
+
+## Config
+
+```bash
+# LLM（诊断必需其一；其余可选）
+LLM_API_KEY | DEEPSEEK_API_KEY   # LLM key（DEEPSEEK→LLM 自动补全）
+LLM_BASE_URL                     # default https://api.deepseek.com/v1
+LLM_FAST_MODEL | LLM_DEEP_MODEL  # default deepseek-v4-flash / deep-v4
+LLM_FAST_TEMPERATURE             # analyst/debate 采样温度 (0.4)
+LLM_FAST_MAX_TOKENS              # fast 模型输出上限含 reasoning (16384)
+LLM_THINKING_MAX_TOKENS          # PM 决策输出上限 (32768)
+LLM_MAX_CONCURRENCY              # 进程级并发闸门 (4)
+DIAGNOSIS_DEBATE_ROUNDS          # bull/bear 辩论轮数 0-4 (0 = 跳过辩论)
+DIAGNOSIS_TIMEOUT_MINUTES        # 整跑预算 (25)
+NOTIFY_WEBHOOK_URL               # 企业微信通知（WebhookClient）
+HITHINK_FINANCE_API_KEY          # 同花顺官方源（2s 限流）
+MCP_APPROVAL                     # MCP 外部工具审批语义 (ask|allow)
+```
+
+**Config provider = app entry point.** `AgentConfigLoader`（`AgentApp.main` 经 `.config(...)` 接入）是唯一 provider：产出完整 `AppConfig`——合并 `~/.free-harness/config.json`（嵌套键摊平 + UPPER_SNAKE 别名）、框架级联（profiles → `FREEWAY_*` env → CLI）与 api-key 补全。所有层经 `@Value`/注入消费容器配置，**没有任何层 import 配置类**。解析级联在 `app/ConfigBootstrap`（`sysprop → FREEWAY_` sysprop → env → `FREEWAY_` env → config.json`），供 `AgentConfigLoader` 与容器装配前的预检门（`AppModule`/`AnalysisModule`/`AgentApp`）共用。
 
 ## Commands
 
@@ -36,11 +56,9 @@ mvn -pl free-harness-data compile       # build the data module alone
 
 **Dependency chain:** `data ← strategy` · `data ← analyst`（技术指标工具在 `data.indicator`，analyst 不依赖 strategy） · `data+backtest ← strategy`（内置插件驻留 strategy 模块，backtest 不依赖 strategy） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/analysis）。策略插件经 `b.contribute(StrategyPlugin.class)` 注册，`AnalysisModule` 显式委托 `new BuiltinStrategyModule().bind(b)`——**不能用 `@SubModule`**（freeway 1.5.7 实测子模块的 `b.contribute(...)` 不排空，registry 注入空表，2026-11-06 回测 Job 化时发现）。
 
-**Data layer:** 统一 HTTP 门面 = `com.jujin.harness.data.http.AgentHttpClient`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。20 adapters registered in `DataModule`（`TickFlowKLineAdapter` commented out, needs API key; `Mootdx` removed — TDX public servers 半废空返回; `FuyaoClient` removed — source 403/404, concepts 由东财 `ConceptBlocksAdapter` 接管; `HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财; `HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补; 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（V2，见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 用腾讯 day(raw) 写入 NONE 口径，切换时用存量 qfq 比值生成每日因子（`factor=qfq/raw`，与腾讯/同花顺官方 forward 实测 100% 一致）；读取侧 `KlineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；存量 QFQ 双轨直读过渡。腾讯封禁时对无基准代码回退 Baidu（前复权标 QFQ）；周/月线 100% 由日线派生。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 用官方交易日历同步 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
+**Data layer:** 统一 HTTP 门面 = `com.jujin.harness.data.http.AgentHttpClient`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。20 adapters registered in `DataModule`（`TickFlowKLineAdapter` commented out, needs API key; `Mootdx` removed — TDX public servers 半废空返回; `FuyaoClient` removed — source 403/404, concepts 由东财 `ConceptBlocksAdapter` 接管; `HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财; `HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补; 需 `HITHINK_FINANCE_API_KEY`/`hithink.apiKey`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（V2，见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 用腾讯 day(raw) 写入 NONE 口径，切换时用存量 qfq 比值生成每日因子（`factor=qfq/raw`，与腾讯/同花顺官方 forward 实测 100% 一致）；读取侧 `KlineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；存量 QFQ 双轨直读过渡。腾讯封禁时对无基准代码回退 Baidu（前复权标 QFQ）；周/月线 100% 由日线派生。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 用官方交易日历同步 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。东财 `push2.*` 子域间歇被 CDN 拦——所有东财客户端走 `EmRateLimiter`(1s)；板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推，作为可靠兜底。
 
-**Diagnosis:** DAG from `stock-diagnosis.json` (35 graph nodes; executed: light 23, full 26 at default debate rounds 0 / 31 at 2). 2 modes: light (23 nodes — collect → 7 analysts (low-weight roles pruned per style) → quality_gate → manager → assumptions → observer → plan → trader → completeness → pm) and full (26 nodes at default: adds catalyst + 2 risk rounds; debate rounds 1-4 add bull/bear pairs + the neutral referee). Observer runs in BOTH modes (too valuable to drop in light). Each risk round is ONE call producing all three stances (aggressive/conservative/neutral), not three calls. Mode is `light` or `full`; any other value runs full. 7 role analysts (`AnalystRegistry`) + `DebateBullBear` + `DebateNeutral` + `DebateRisk` + `CatalystHunter` + `Observer`. The per-node key contract lives in `dag/PipelineContract` — mode-aware and the single source of truth for what each node writes; `CompletenessGate` measures a run against its own mode's expectations. Debate rounds are configurable (`DIAGNOSIS_DEBATE_ROUNDS`, 0–4, **default 0 = bull/bear debate and neutral referee skipped**; the graph defines 4 gated rounds, mode_gate_1 routes rounds=0 straight to the observer). Observer runs in every mode/round config; risk rounds are fixed at 2 (`PipelineContract.RISK_ROUNDS`).
-
-**Config provider:** `AgentConfigLoader` → `ConfigBootstrap` cascade: sysprop → `FREEWAY_` sysprop → env → `FREEWAY_` env → `~/.free-harness/config.json`. All layers consume via `@Value`/injection.
+**Diagnosis:** DAG from `stock-diagnosis.json` (35 graph nodes; executed: light 23, full 26 at default debate rounds 0 / 31 at 2). 2 modes: light (23 nodes — collect → 7 analysts (low-weight roles pruned per style) → quality_gate → manager → assumptions → observer → plan → trader → completeness → pm) and full (26 nodes at default: adds catalyst + 2 risk rounds; debate rounds 1-4 add bull/bear pairs + the neutral referee). Observer runs in BOTH modes (too valuable to drop in light). Each risk round is ONE call producing all three stances (aggressive/conservative/neutral), not three calls. Mode is `light` or `full`; any other value runs full. 7 role analysts（`AnalystRegistry`）：Market(技术) / Fundamentals(基本面) / Sentiment(情绪) / News(新闻) / Policy(政策, CN) / Lockup(解禁, CN) / HotMoney(游资, CN)，另有 CatalystHunter/AssumptionExtractor 辅助节点。The per-node key contract lives in `dag/PipelineContract` — mode-aware and the single source of truth for what each node writes; `CompletenessGate` measures a run against its own mode's expectations. Debate rounds are configurable (`DIAGNOSIS_DEBATE_ROUNDS`, 0–4, **default 0 = bull/bear debate and neutral referee skipped**; the graph defines 4 gated rounds, mode_gate_1 routes rounds=0 straight to the observer). Observer runs in every mode/round config; risk rounds are fixed at 2 (`PipelineContract.RISK_ROUNDS`).
 
 ## Concept model（agent 概念，2026-11-05 起）
 
@@ -53,19 +71,89 @@ mvn -pl free-harness-data compile       # build the data module alone
 
 新能力接入：实现 `Ability`（id/title/whenToUse/tools）→ DataModule contribute → 需要它的 AgentSpec 加 id。工具调用一律走 `ToolRuntime.dispatch`，不要自己 if/else 分发。详见 `docs/agent-upgrade-assessment.md` 五·补4。
 
+## Package Map
+
+```text
+free-harness-data/src/main/java/com/jujin/harness/data/
+├── *.java        POJO/值类型门面 (Market, StockIdentity, TickerNormalizer/Resolver, KLineBar,
+│                 GlobalQuote, DataLayout, AtomicWrite, TradingCalendar…) + 编排 (DataModule, DataFeed)
+├── model/        DataTopic/DataItem/DataCategory
+├── spi/          SourceAdapter/DataSpec
+├── client/       数据源客户端 + 限流器 (Tencent/Sina/Baidu/EastMoney/HiThink/TickFlow/Cninfo…)
+├── http/         统一 HTTP 门面 (AgentHttpClient + RequestOptions)
+├── adapter/      20 个 SourceAdapter（fallback 优先级注册）
+├── service/      业务服务 (AlertService, StockInfoIndex, QuoteService, SectorDerivedService…)
+│                 + 数据能力 (QuotesAbility, MarketDataAbility, DataRouterAbility)
+├── db/           存储与采集 (KlineStore, DataCollector, AccountStore, AgentDatabases, 迁移类…)
+│                 + 账户能力 (PortfolioAbility, InvalidationAbility)
+├── ability/      Ability SPI + AgentSpec + 两能力池
+├── tools/        ToolDef/ToolRuntime/PermissionEngine/ToolLoopGuard（守卫调度）
+├── indicator/    技术指标工具 (TechnicalSummary, VolumeProfileEngine…)
+├── store/        LocalDataStore/DataSession
+├── memory/       MemoryStore/MemoryAbility（agent 长期记忆）
+├── web/          web 检索沉淀 (WebToolsService, SearchChain, SsrfGuard, DocumentKnowledgeIndex…)
+├── mcp/          MCP 外部工具 (McpToolsService/McpClientProvider)
+├── screener/     StockScreener 实现
+├── handler/      DataHandlers (HTTP 路由)
+└── bootstrap/    MarketDataBootstrapService/FirstBootInitializer
+
+free-harness-analyst/src/main/java/com/jujin/harness/analyst/
+├── *.java        引擎门面 (AnalyseGraph, DiagnosisResult, LlmClient/Default…)
+├── dag/          DAG 内部 (PipelineContract, CompletenessGate, DiagnosisInterceptor)
+├── store/        DiagnosisStoreV2, DiagnosisSearchIndex, DiagnosisHistoryAbility, DiagnosisBrief
+├── memory/       DiagnosisMemory（per-ticker 诊股复盘）
+├── ability/      ResearchOrchestrationAbility（编排工具面）
+├── prompt/       DiagnosisPrompts, ReportGenerator, SearchRouter, TokenCounter
+├── analyst/      7 分析师 + AnalystAnalysisAdapter（分析型能力适配） + CatalystHunter/AssumptionExtractor
+├── debate/       DebateBullBear, DebateNeutral, DebateRisk, Observer
+└── manager/      ResearchManager（orchestration 能力驻 ability/）
+
+free-harness-app/src/main/java/com/jujin/harness/
+├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, MetricsCollector
+├── analysis/     AnalysisModule + BacktestJobService/WeightCalibrationService/DataPackService
+│                 + handler/（~14 handler 组）
+├── chat/         ChatAgent, IntentClassifier, ChatSessionStore, ChatHitlStore, ChatHandlers
+├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
+├── scheduler/    SchedulerModule（6 个每日任务）+ SchedulerAdmin
+├── tui/          TuiMain（JLine 3 终端客户端）
+└── tools/        MigrateH2ToSqlite（运维工具）
+```
+
+## API Quick Reference
+
+路由分驻 DataModule / AnalysisModule / AppModule 三处 handler 组——精确参数以 grep `Route.get/post/delete` 为准：
+
+- **行情/数据（DataModule）**：`GET /api/quote/{code}`、`/api/quotes/batch`、`/api/quote/{code}/kline`、`/api/cn/indicator/{code}/{name}`、`/api/screen`、`/api/sectors/{trend,acceleration}`、`/api/datafeed`、`/api/alerts`（+POST、`/api/alerts/remove`）、`/api/watchlist/{market}`、`/api/watchlist/overview/{market}`
+- **数据运维（DataModule）**：`/api/data/{collect,stats,freshness,coverage,readiness}`、`POST /api/data/backfill`（+progress、DELETE）、`POST /api/data/periods/rebuild`、`POST /api/data/factors/{code}`、`/api/data/events/{sync,import,audit}`
+- **账户与工具面（DataModule）**：`/api/accounts`（+`/{id}`、`/{id}/watchlist`）、`/api/tools`（观测能力池/工具面）、`/api/tools/mcp/{servers,status,reload}`、`/api/scheduler/{status,trigger/{name}}`
+- **诊断（AnalysisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/latest`、`/{code}/history`、`/{code}/trend`、`/{code}/report`、`POST /{code}/rerun`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
+- **批量评分与回测（AnalysisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/jobs`（+`/{id}` 凭据跨重启）、`/api/backtest/latest`、`/api/backtest/calibrate`（+`/{id}`）、`/api/backtest/batch/{market}`
+- **组合与记忆（AnalysisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|latest|health`、`/api/health/all`
+- **对话与画像（AppModule）**：`POST /api/chat`、`/api/chat/history`、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（+`/api/profile/guidance/{start,answer,confirm}`）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`
+- 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）
+
 ## Conventions
 
-- **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`, `b.contribute(Route.class).add(Route.get(...))`, `b.contribute(RuntimeHook.class).add(...)`. `@Inject` constructors, `.to(Xxx.class)` only (no lambdas).
+- **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`, `b.contribute(Route.class).add(Route.get(...))`, `b.contribute(RuntimeHook.class).add(...)`. `@Inject` constructors；Binding 只有两态：`.to(Class)`（构造注入够用时的首选）与 provider `.to(c -> ...)`（混入普通值/按配置分支/已有实例/延迟装配——freeway **没有 `.to(instance)`**）。`List<T>`/`Map<String,T>` 消费 contribution（`Extension<T>` 不可注入）；`Container` 不可注入（只经 RuntimeHook/provider 获取）。经 `.to(Class)` 绑定的类构造器一律标 `@Inject`，不赌 freeway 的无参/最多参回退。
 - **Logging:** SLF4F → JUL (java.util.logging). Config file at `free-harness-app/src/main/resources/logging.properties`. Root INFO; `com.jujin.freeway`=WARNING; `com.jujin.harness`=INFO. DEBUG ↔ FINE.
 - **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-harness-app` (`app/`, `profile/`), `free-harness-analyst`, `free-harness-backtest`, `free-harness-strategy`, `free-harness-data`.
 - **Storage:** SQLite 多库（2026-11-07 layout 定稿 + registry.db 取消 + users/ 层摊平）+ **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / 用户级 `HARNESS_DATA_DIR` per-OS-user，缺省 `~/.free-harness`；所有路径经 `data.DataLayout` 单一真源）：**app 级 `<install>/data/market.db`**（公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage，1.9GB 不按 OS 用户复制）+ **app 级 `experiments.db`**（agent 级实验闭环：backtest_runs + invalidation_tickets——一个 agent 服务所有 OS 用户）+ **app 级 `backups/`**（fundamentals 等派生备份）+ **app 级 `memory/`**（agent 记忆分片）+ **用户级 `accounts/{id}.db`**（每账号**全态**：account_info 元数据（原 registry.db accounts 行）+ account_state 现金 + watchlist/holdings/trades——cindy 模式文件即账号，**目录扫描即注册表（`AccountDbManager.storedIds`），没有独立 registry.db，也没有 users/ 层**，原子性由同文件事务保证）+ **用户级 `sessions/`**（对话会话落盘，原名 chat/）+ **用户级 `diagnosis/search.db`**（诊断 FTS 派生索引，JSONL 是真源可重建）。改名/拆库/吸收迁移启动自动执行（migrateLayout 先于 initDataDirs——顺序反了 migrateDir 的"目标不存在"守卫会失效；ATTACH 逐表 DDL+数据复制→行数校验→旧库留档；registry.db 经 `RegistryAbsorbMigration` 分发后留档 .absorbed.bak，旧路径陈旧副本防复活）。路由：主库注入=market.db，实验库经 `AgentDatabases`，账号库经 `AccountDbManager`（直收 accounts 目录）。id 安全校验拒路径穿越。
 
-**Multi-account:** `AccountStore`（data 模块；账号库五表：account_info / account_state / account_watchlist / portfolio_holdings / portfolio_trades + market.db 的 universe）。账户绑定 investStyle（诊断风格随账户）；**universe（采集域，bootstrap 全市场同步）与 account_watchlist（用户自选）语义分离** — 采集/评分/新鲜度吃 universe，诊断面吃账户自选。`PortfolioService` 按账户记账，成交=trade+holdings+cash 单事务。API `?account=` 缺省 default 账户；账户 CRUD 走 `/api/accounts`。Scheduler `auto_diag` 逐账户×各自风格×各自自选。- **Release:** `scripts/build-release.sh vX.Y.Z` → 前端构建+jar+assembly 发行包（tar.gz/zip）+ 版本锚定 setup.sh；`curl|bash` 安装器含 java 检查/配置骨架/`--with-systemd` 可选注册。数据与程序分离（升级只覆盖 bin/）。
-- **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags). `TickerNormalizer` canonizes A-share (6-digit) codes; 港股/美股已移除。
+**Multi-account:** `AccountStore`（data 模块；账号库五表：account_info / account_state / account_watchlist / portfolio_holdings / portfolio_trades + market.db 的 universe）。账户绑定 investStyle（诊断风格随账户）；**universe（采集域，bootstrap 全市场同步）与 account_watchlist（用户自选）语义分离** — 采集/评分/新鲜度吃 universe，诊断面吃账户自选。`PortfolioService` 按账户记账，成交=trade+holdings+cash 单事务。API `?account=` 缺省 default 账户；账户 CRUD 走 `/api/accounts`。Scheduler `auto_diag` 逐账户×各自风格×各自自选。
+- **Release:** `scripts/build-release.sh vX.Y.Z` → 前端构建+jar+assembly 发行包（tar.gz/zip）+ 版本锚定 setup.sh；`curl|bash` 安装器含 java 检查/配置骨架/`--with-systemd` 可选注册。数据与程序分离（升级只覆盖 bin/）。
+- **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags)。`StockInfoIndex`（~6000 CN 股票，5 段式搜索）+ `StockInfoEnricher`（缓存/持久层；在线源已废，concepts 由东财 `ConceptBlocksAdapter` 提供）。`TickerNormalizer` canonizes A-share (6-digit) codes, `TickerResolver` 中文名/简称→代码; 港股/美股已移除。
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.
-- **LLM clients:** `FastLlmClient` (analysts + debate/risk + trader, default 16K output tokens), `DeepLlmClient` (plan/catalyst/observer/neutral, 16K), `ThinkingLlmClient` (PM final, 32K + reasoning). Shared process-wide concurrency gate + 429/5xx backoff via `LLM_MAX_CONCURRENCY` (default 4). Configurable via `LLM_API_KEY` (fallback `DEEPSEEK_API_KEY`), `LLM_BASE_URL`, `LLM_FAST_MODEL`, `LLM_DEEP_MODEL`. Unparseable/truncated LLM output fails loudly; collect/plan/trader/pm failure aborts the run (never persisted/cached).
+- **LLM clients:** `FastLlmClient` (analysts + debate/risk + trader, default 16K output tokens), `DeepLlmClient` (plan/catalyst/observer/neutral, 16K), `ThinkingLlmClient` (PM final, 32K + reasoning). Shared process-wide concurrency gate + 429/5xx backoff via `LLM_MAX_CONCURRENCY` (default 4). Retries centralized in `LlmClientDefault`（429/408/5xx 指数退避 + Retry-After + 空/解析失败重试，单次调用最多 3 发；analyst 节点不再各自重试——审计 2.3 叠加重试放大最坏成本；失败文案"暂不可用"）。Configurable via `LLM_API_KEY` (fallback `DEEPSEEK_API_KEY`), `LLM_BASE_URL`, `LLM_FAST_MODEL`, `LLM_DEEP_MODEL`. Unparseable/truncated LLM output fails loudly; collect/plan/trader/pm failure aborts the run (never persisted/cached).
 - **No secrets in code.** All API keys and URLs via env vars or `~/.free-harness/config.json`.
-- **Frontend:** Vue 3 Composable API + TypeScript. 4 Pinia stores (market, diagnosis, ui, notification). 6 routed views (Home/Chat/Backtest/Batch/Sector/Settings, lazy-loaded). 6 components. Dev server proxies `/api` → discovered backend port (`runtime/http.port`).
+- **Frontend:** Vue 3 Composable API + TypeScript（naive-ui / lightweight-charts / pinia / vue-router）。4 Pinia stores (market, diagnosis, ui, notification). 6 routed views (Home/Chat/Backtest/Batch/Sector/Settings, lazy-loaded)；个股诊断不是独立路由——HomeView 内嵌 `DiagnosisPanel.vue`。Dev server proxies `/api` → discovered backend port (`runtime/http.port`)。
+
+## Supplemental Documentation
+
+- `STORAGE.md` — 数据模型全貌：目录布局、SQLite schema、缓存 JSONL 格式、文件生命周期
+- `docs/data-layer-v2.md` — CN 日线 raw+复权因子 V2 设计
+- `docs/strategy-design.md` — 策略与回测架构：三策略、因子体系、标定流程
+- `docs/configuration.md` — 全量配置参考（LLM/诊断/HTTP）、默认值与 provider 解析
+- `docs/agent-upgrade-assessment.md` — agent 化路线评估与各阶段落点
 
 ## Notes
 
