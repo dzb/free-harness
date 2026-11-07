@@ -42,6 +42,14 @@ public class LlmClientDefault implements LlmClient {
     private static final java.util.concurrent.ConcurrentHashMap<String, long[]> RUN_TOKENS =
         new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** per-run token 预算上限（0 = 不限）。agent 自由模式必设——自由循环的 token 消耗方差是固定 DAG 的 3-20 倍。 */
+    private static volatile long tokenBudget = 0;
+
+    /** 设置 token 预算（进程级，所有 run 共享；0 = 不限）。 */
+    public static void setTokenBudget(long maxTokens) { tokenBudget = maxTokens; }
+    public static long tokenBudget() { return tokenBudget; }
+
+
     /** 取走并移除本次 run 的 token 账（无数据返回 null）。 */
     public static long[] drainRunTokens(String diagId) {
         return diagId == null ? null : RUN_TOKENS.remove(diagId);
@@ -50,13 +58,26 @@ public class LlmClientDefault implements LlmClient {
     static void creditRunTokens(long prompt, long completion) {
         var diagId = com.jujin.harness.data.DiagnosticContext.getDiagnosisId();
         if (diagId == null) return;
-        RUN_TOKENS.compute(diagId, (k, v) -> {
+        long[] result = RUN_TOKENS.compute(diagId, (k, v) -> {
             var a = v == null ? new long[3] : v;
             a[0] += prompt;
             a[1] += completion;
             a[2]++;
             return a;
         });
+        long budget = tokenBudget;
+        if (budget > 0 && result != null) {
+            long total = result[0] + result[1];
+            if (total > budget) {
+                throw new TokenBudgetExceededException(
+                    "token 预算超限: " + total + " > " + budget + "（run " + diagId + "）");
+            }
+        }
+    }
+
+    /** token 预算超限 — 终止当前诊断 run（上层按"失败即弃不落缓存"处理）。 */
+    public static class TokenBudgetExceededException extends RuntimeException {
+        public TokenBudgetExceededException(String message) { super(message); }
     }
 
     /** Cumulative prompt tokens consumed since process start. */

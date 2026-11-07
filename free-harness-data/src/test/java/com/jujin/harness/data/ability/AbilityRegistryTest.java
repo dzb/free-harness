@@ -68,7 +68,7 @@ class AbilityRegistryTest {
     void deniedToolsNarrowTheFace() {
         var registry = new AbilityRegistry(List.of(ability("a", tool("t1"), tool("t2"))));
         var spec = new AgentSpec("ag", "Agent", List.of("a"),
-            java.util.Set.of("t2"));
+            java.util.Set.of("t2"), "", "");
         var face = registry.resolve(spec, Ability.Bindings.NONE);
         assertEquals(List.of("t1"), face.tools().stream().map(ToolDef::name).toList());
     }

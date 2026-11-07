@@ -594,8 +594,11 @@ web-research；DataSession 进 chat 绑定——有 code 时 deepen_data 解锁�
 + import 自动备份 + WAL sidecar 清理 + ZIP Slip 防护；实测抓出旧 WAL 覆盖新 db 的
 malformed 并修复）；`check_data` 工具入 quotes ability；`bin/free.sh` 进发行包。
 
-**待做（阶段 4）**：agent 自由模式（DIAGNOSIS_MODE=agent + token 预算 + TaskContract）；
-DataRouter 路由原则进一步代码化（目前 check_data 是探针，将来可升级为自动路由）。
+**阶段 4 已实施（2026-11-07）**：`DIAGNOSIS_MODE=agent` opt-in 自由循环 +
+token 预算闸（`DIAGNOSIS_TOKEN_BUDGET`）+ TaskContract 进 AgentSpec
+（objective/successCriteria）。DAG 仍是默认——agent 模式只替换 manager 节点内部，
+DAG 骨架（collect/gate/assumptions/observer/plan/trader/completeness/pm）照跑。
+DataRouter 进一步代码化（自动路由）留后续。
 
 ### 诊股 agent 化（路线 B 阶段 1+2 已实施，2026-11-06）
 

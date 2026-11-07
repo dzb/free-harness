@@ -102,6 +102,7 @@ public final class AnalyseGraph {
      *  本预算兜底所有模式：超时 → ctx.stop() + 中断引擎等待体 → run 以失败收场
      *  （不落缓存、不写记忆），在途 LLM 调用由各自 120s HTTP 超时自然收敛。 */
     @Symbol("${DIAGNOSIS_TIMEOUT_MINUTES:25}") private int diagnosisTimeoutMin;
+    @Symbol("${DIAGNOSIS_TOKEN_BUDGET:0}") private long diagnosisTokenBudget;
     private static final int RISK_ROUNDS = PipelineContract.RISK_ROUNDS;
     /**
      * Per-report caps when feeding raw analyst reports to the PM, split by the
@@ -799,6 +800,7 @@ public final class AnalyseGraph {
 
     /** 引擎求值 + 总预算：超时停整棵分支树（stop 是 run 级）并取消等待体。 */
     private void evalWithBudget(Graph graph, FlowContext ctx) {
+        LlmClientDefault.setTokenBudget(diagnosisTokenBudget);
         long budgetMin = diagnosisTimeoutMin > 0 ? diagnosisTimeoutMin : 25;
         try (var oneShot = java.util.concurrent.Executors.newSingleThreadExecutor(
                 r -> Thread.ofVirtual().name("diag-eval").unstarted(r))) {

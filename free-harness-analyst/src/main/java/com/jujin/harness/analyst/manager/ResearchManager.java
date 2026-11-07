@@ -44,6 +44,19 @@ public final class ResearchManager {
     static final AgentSpec SPEC = AgentSpec.of("research-manager", "研究经理",
         List.of("orchestration", "market-data", "web-research", "mcp-external"));
 
+    /** agent 自由模式 SPEC — TaskContract 约束（objective/successCriteria），更高自治。 */
+    static final AgentSpec AGENT_SPEC = AgentSpec.of("research-manager", "研究经理（agent 模式）",
+        List.of("orchestration", "market-data", "quotes", "web-research", "mcp-external"),
+        "综合 7 位分析师的研究报告，通过工具核验关键论断、消除矛盾、量化影响，产出一份有证据链的中文投资论点。",
+        "论点包含：因果链（外部事件→行业→公司→股价）、三模型估值区间、"
+        + "矛盾裁决（ask_analyst）、失效条件（可观测/可量化）、"
+        + "每条引用注明来源。使用 ask_analyst ≤3 次消除分歧后才允许收敛。");
+
+    /** DIAGNOSIS_MODE=agent → 自由循环（opt-in；缺省 light/full 走 DAG 骨架）。 */
+    private static final boolean AGENT_MODE =
+        "agent".equalsIgnoreCase(System.getProperty("DIAGNOSIS_MODE",
+            System.getenv("DIAGNOSIS_MODE") != null ? System.getenv("DIAGNOSIS_MODE") : ""));
+
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
     private final AbilityRegistry abilities;
@@ -100,7 +113,90 @@ public final class ResearchManager {
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
 
-        LOG.info("Research manager synthesizing for {}@{}", code, market);
+        LOG.info("Research manager synthesizing for {}@{} (mode={})", code, market,
+            AGENT_MODE ? "agent" : "dag");
+        if (AGENT_MODE) { synthesizeAgent(ctx, code, market); return; }
+        synthesizeDag(ctx, code, market, t0);
+    }
+
+    /** agent 自由循环 — TaskContract + 工具面 + token 预算，无固定 STEPS。 */
+    private void synthesizeAgent(FlowContext ctx, String code, Market market) {
+        long t0 = System.currentTimeMillis();
+        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        String memCtx = memory != null ? memory.getAnalystContextForPrompt(code, "manager") : "";
+
+        toolRuntime.resetRun();
+        var run = Ability.Bindings.of(java.util.Map.of(
+            "code", code != null ? code : "",
+            "market", market != null ? market : Market.CN,
+            "session", session,
+            "reports", buildReportsMap(ctx),
+            "listener", ctx.<com.jujin.harness.analyst.DiagnosisEvent.Listener>getAs(KEY.LISTENER),
+            "styleCtx", ctx.<String>getAs(KEY.INVEST_STYLE_CTX) != null
+                ? ctx.<String>getAs(KEY.INVEST_STYLE_CTX) : "",
+            "marketLabel", com.jujin.harness.analyst.prompt.MarketLabels.marketLabel(market)));
+        ToolFace face = abilities.resolve(AGENT_SPEC, run);
+
+        try {
+            LlmClient.ToolExecutor executor = (toolName, args) ->
+                toolRuntime.dispatch(face, toolName, args);
+            JsonObject t = deepLlm.chatWithTools(
+                agentPrompt(face), buildSynthesisInput(ctx), face.tools(), executor, 8);
+            String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, buildSynthesisInput(ctx));
+            ctx.put(KEY.THESIS, thesisText);
+            if (t.get(KEY.LLM_CONFLICTS) != null)
+                ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
+            NodeOutput.put(ctx, "manager", thesisText,
+                com.jujin.harness.analyst.dag.Sentiments
+                    .canonical(NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral")));
+            LOG.info("Agent manager done for {} ({} ms, {} tools)", code,
+                System.currentTimeMillis() - t0, face.tools().size());
+        } catch (LlmClient.ChatSuspendedException e) {
+            LOG.warn("Agent manager suspended: {}", e.getMessage());
+            NodeOutput.put(ctx, "manager", "agent 模式挂起（不应发生——诊断不可恢复）", "neutral");
+        } catch (Exception e) {
+            LOG.error("Agent manager failed for {}: {}", code, e.getMessage(), e);
+            NodeOutput.put(ctx, "manager", "agent 异常: " + e.getMessage(), "neutral");
+            ctx.put(KEY.ERROR_MANAGER, e.getMessage());
+        }
+    }
+
+    /** 收集全部分析师报告（role → text），供 agent/binding 复用。 */
+    private java.util.Map<String, String> buildReportsMap(FlowContext ctx) {
+        var reports = new java.util.LinkedHashMap<String, String>();
+        for (var a : com.jujin.harness.analyst.AnalystRegistry.ALL) {
+            String report = NodeOutput.output(ctx, a.role());
+            if (report != null && !report.isBlank())
+                reports.put("analyst-" + a.role().replace("role_", ""), report);
+        }
+        return reports;
+    }
+
+    /** agent 模式 prompt — TaskContract 驱动，非固定 STEPS。 */
+    private String agentPrompt(ToolFace face) {
+        var sb = new StringBuilder();
+        sb.append("You are a senior investment research agent covering ")
+          .append(com.jujin.harness.analyst.prompt.MarketLabels.marketLabel(Market.CN)).append(".\n\n");
+        sb.append("## Objective\n").append(AGENT_SPEC.objective()).append("\n\n");
+        sb.append("## Success Criteria\n").append(AGENT_SPEC.successCriteria()).append("\n\n");
+        sb.append("## Rules\n");
+        sb.append("- Use tools to verify claims, resolve contradictions, quantify impacts.\n");
+        sb.append("- You have full autonomy in HOW to research — but the success criteria above define DONE.\n");
+        sb.append("- Every cited claim must have a source (tool output or analyst report).\n");
+        sb.append("- Output the thesis in Chinese.\n\n");
+        sb.append("## Available tools\n");
+        for (ToolDef t : face.tools())
+            sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');
+        sb.append("\nOutput as JSON: {\n");
+        sb.append("  \"llm_thesis\":\"<thesis>\",\n");
+        sb.append("  \"llm_bull_points\":[],\n  \"llm_bear_points\":[],\n");
+        sb.append("  \"llm_overall_sentiment\":\"bullish|neutral|bearish\",\n");
+        sb.append("  \"llm_conflicts\":[{...}]\n}\n");
+        return sb.toString();
+    }
+
+    /** DAG 模式（原有逻辑不变）。 */
+    private void synthesizeDag(FlowContext ctx, String code, Market market, long t0) {
 
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         String memCtx = "";
