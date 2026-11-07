@@ -88,7 +88,7 @@ public final class ToolRuntime {
         boolean preAllow = preDecision == PermissionEngine.Decision.ALLOW;
         boolean preDeny = preDecision == PermissionEngine.Decision.DENY;
         if (preDeny) {
-            // 用户显式拒绝 — 即便只读也拦（与 HitlBatchGate 预决策覆盖引擎同语义）
+            // 用户显式拒绝 — 即便只读也拦（预决策压过 owner 与用户规则层）
             LOG.info("Tool {} denied by HITL pre-decision DENY", toolName);
             return "用户拒绝执行该工具: " + toolName;
         }

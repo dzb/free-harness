@@ -128,7 +128,6 @@ public final class DataLayout {
     /** 对话会话落盘目录（sess_*.json + {userId}.session；原名 chat/）。 */
     public static Path sessionsDir() { return dataRoot().resolve("sessions"); }
 
-    /** 对话记忆落盘目录（per-user）。 */
     /** 诊断历史/记忆 JSONL。 */
     public static Path diagnosisDir() { return dataRoot().resolve("diagnosis"); }
 

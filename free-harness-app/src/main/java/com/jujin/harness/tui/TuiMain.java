@@ -26,11 +26,16 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import com.jujin.harness.chat.ChatAgent;
+import com.jujin.harness.data.DataLayout;
+
 /**
  * free-harness TUI — JLine 3 终端客户端（agent 全流程交互面）。
  *
  * <p>布局：彩色状态栏 + 命令补全 + 历史记录 + 行编辑。
  * 纯 HTTP 客户端零业务逻辑——后端是唯一真源。
+ * 端口发现/历史文件走 {@link DataLayout}（尊重 HARNESS_DATA_DIR，2026-11-07 前
+ * 硬编码 ~/.free-harness 与后端写入路径不同源）。
  */
 public final class TuiMain {
 
@@ -71,7 +76,7 @@ public final class TuiMain {
             .terminal(terminal)
             .completer(tui.completer())
             .variable(LineReader.HISTORY_FILE,
-                Path.of(System.getProperty("user.home"), ".free-harness/tui_history"))
+                DataLayout.dataRoot().resolve("tui_history"))
             .build();
 
         banner(terminal);
@@ -109,7 +114,7 @@ public final class TuiMain {
 
     static String discoverBaseUrl() {
         try {
-            Path f = Path.of(System.getProperty("user.home"), ".free-harness/runtime/http.port");
+            Path f = DataLayout.runtimeDir().resolve("http.port");
             if (Files.exists(f)) return "http://127.0.0.1:" + Files.readString(f).strip();
         } catch (Exception ignored) { }
         return "http://127.0.0.1:8080";
@@ -215,8 +220,9 @@ public final class TuiMain {
     // ── chat（含 HITL）──
 
     private void chat(String message, Terminal terminal) throws Exception {
+        // userId 与 web chat 同源（ChatAgent.DEFAULT_USER_ID）——用户画像不因客户端分叉
         Map<String, Object> resp = postJson("/api/chat",
-            Map.of("userId", "default", "message", message));
+            Map.of("userId", ChatAgent.DEFAULT_USER_ID, "message", message));
         renderChat(resp, terminal);
     }
 
