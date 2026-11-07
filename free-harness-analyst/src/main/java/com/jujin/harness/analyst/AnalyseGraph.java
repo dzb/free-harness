@@ -125,6 +125,7 @@ public final class AnalyseGraph {
     @Inject private AnalystHotMoney hotMoneyAnalyst;
     @Inject private ResearchManager researchManager;
     @Inject private com.jujin.harness.analyst.DiagnosisCloser diagnosisCloser;
+    @Inject private com.jujin.harness.data.memory.MemoryStore memoryStore;
     @Inject private DebateBullBear debateManager;
     @Inject private DebateRisk riskDebate;
     @Inject private DebateNeutral neutralDebate;
@@ -939,6 +940,23 @@ public final class AnalyseGraph {
                     result.decision() != null ? result.decision().name() : "HOLD",
                     result.confidence() != null ? result.confidence().intValue() : 0,
                     result.invalidation());
+            }
+            // 路线 B 记忆机制：诊断完成后自动写 stock 认知 + digest 摘要
+            if (result != null && memoryStore != null) {
+                try {
+                    var reasoning = result.reasoning() != null ? result.reasoning() : "";
+                    memoryStore.write("stock", "stock_" + code + "_" + activeStyle.id(),
+                        (result.tickerName() != null ? result.tickerName() : code) + " " + result.decision(),
+                        reasoning, Math.min(6, Math.max(1,
+                            result.confidence() != null ? result.confidence().intValue() / 10 : 5)),
+                        activeStyle.id());
+                    memoryStore.write("digest", "digest_" + code + "_" + result.date(),
+                        code + " " + result.date() + " " + result.decision(),
+                        reasoning.length() > 500 ? reasoning.substring(0, 500) : reasoning,
+                        3, activeStyle.id());
+                } catch (Exception e) {
+                    LOG.warn("记忆写入失败 {}: {}", code, e.getMessage());
+                }
             }
 
             long durationMs = (System.nanoTime() - t0) / 1_000_000;

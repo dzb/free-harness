@@ -430,6 +430,23 @@ assessment 五·补6 路由决策表的代码化——agent 数据自感知从"�
   "600036 本地有什么数据" → chat → resolve_data（不再被代码劫持进诊断流）
 - 单测 IntentClassifierTest +2（数据/回测问法→chat）；全量五模块全绿
 
+### 记忆系统：五类型 + TTL + FTS + agent 读写（2026-11-07）
+
+cindy 四分类 + solon-ai TTL by importance 的融合设计（探查实读 → 完整分析报告）：
+
+- **五类型分类**：`user`(偏好/永久) / `feedback`(纠错/永久) / `stock`(个股认知/30d) /
+  `pattern`(跨票模式/30d) / `digest`(诊断摘要/7d, 内部不注入策展索引)
+- **`MemoryStore`**（data/memory）：markdown shard 文件为真源（人可读可编辑）+
+  SQLite FTS5 派生索引（可重建）+ TTL 过滤（expires_at 排除搜索/列表）
+- **`MemoryAbility`**（chat 工具面十一组）：memory_search / memory_write /
+  memory_list——agent 自主读写长期记忆；key 语义化防碎片化
+- **诊断管线接线**：诊断完成后自动写 stock 认知 + digest 摘要（confidence→
+  importance 映射，styleTag 标注来源风格——不隔离检索但标注视角）
+- **记忆本体共享不挂 account_id**："茅台批价 1800" 不因哪个账户提问而改变；
+  风格差异通过 styleTag 标注（跨风格检索发现盲点）；交易决策/偏好留在账号库
+- 端到端：诊断完成后 stock + digest 记忆自动写入；chat memory_search 命中
+- 全量五模块 306/55/15/52/106 全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册
