@@ -392,6 +392,28 @@ web 结果不再纯透传——fetch 全文沉淀为可检索资产：
 - 单测：BuiltinAbilitiesTest 更新（check_data 面 + null 防御）；
   全量 data 306 / strategy 55 / backtest 15 / analyst 52 / app 105 全绿
 
+### 路线 B 阶段 4：agent 自由模式 + token 预算 + TaskContract（2026-11-07）
+
+DAG 仍是默认（light/full）；`DIAGNOSIS_MODE=agent` opt-in 自由循环：
+
+- **token 预算闸**：`LlmClientDefault.setTokenBudget()` + `creditRunTokens` 超限抛
+  `TokenBudgetExceededException`（终止当前 run，上层按"失败即弃不落缓存"处理）。
+  `DIAGNOSIS_TOKEN_BUDGET` 配置（0=不限）。agent 模式必设——自由循环 token 方差
+  是固定 DAG 的 3-20 倍
+- **TaskContract 进 AgentSpec**（Tianshu TaskContract 精髓）：`objective`（目标声明，
+  防跑偏）+ `successCriteria`（完成判据，agent 据此判断何时收敛）。
+  约束自由循环的行为边界——"HOW 自主、DONE 由契约定义"
+- **`DIAGNOSIS_MODE=agent`**：manager 节点从固定 STEPS prompt 切到 TaskContract
+  驱动自由循环（maxTurns=8，quotes ability 加入工具面）；DAG 的 collect/quality_gate/
+  assumptions/observer/plan/trader/completeness/pm 节点照跑——自由循环只替换
+  manager 节点内部，骨架保留
+- agent 模式 prompt：TaskContract（objective/successCriteria）+ 全工具面动态列表 +
+  输出 JSON 契约（与 DAG 模式同 schema，兼容 buildResult/缓存/SSE）
+- **真实 MiMo 端到端**：`-DDIAGNOSIS_MODE=agent` 600519 light 诊股 →
+  `mode=agent` 正确路由 → ask_analyst 被自主调用 3 次 → 自由循环在 maxTurns 内
+  收敛（耗时较长符合预期——更高自治 = 更多工具轮次）
+- 单测全量全绿（token 预算不影响固定 DAG 路径——budget=0 跳过判定）
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册
