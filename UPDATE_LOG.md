@@ -414,6 +414,22 @@ DAG 仍是默认（light/full）；`DIAGNOSIS_MODE=agent` opt-in 自由循环：
   收敛（耗时较长符合预期——更高自治 = 更多工具轮次）
 - 单测全量全绿（token 预算不影响固定 DAG 路径——budget=0 跳过判定）
 
+### DataRouter：路由原则代码化（2026-11-07）
+
+assessment 五·补6 路由决策表的代码化——agent 数据自感知从"撞了才知道"升级为"先问路"：
+
+- **`DataRouterAbility`**（data/service，id=data-catalog）：
+  `resolve_data`（K线日线深度/基本面记录数 → 结构化"该走哪条路"建议：
+  本地命中/需采集/web_search 兜底）+ `request_collection`（触发单码采集，
+  single-flight 感知，60s 超时）
+- **意图分类器加数据/回测路由规则**："回测""数据覆盖""够不够""本地库"等
+  问法 → CHAT（不劫持进诊断流）——chat 工具循环的 resolve_data /
+  submit_backtest / request_collection 处理
+- chat AgentSpec 扩至十组 ability（加 data-catalog）
+- 端到端：/api/tools data-catalog 组两工具在面；
+  "600036 本地有什么数据" → chat → resolve_data（不再被代码劫持进诊断流）
+- 单测 IntentClassifierTest +2（数据/回测问法→chat）；全量五模块全绿
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册

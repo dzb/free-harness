@@ -598,7 +598,9 @@ malformed 并修复）；`check_data` 工具入 quotes ability；`bin/free.sh` �
 token 预算闸（`DIAGNOSIS_TOKEN_BUDGET`）+ TaskContract 进 AgentSpec
 （objective/successCriteria）。DAG 仍是默认——agent 模式只替换 manager 节点内部，
 DAG 骨架（collect/gate/assumptions/observer/plan/trader/completeness/pm）照跑。
-DataRouter 进一步代码化（自动路由）留后续。
+DataRouter 已代码化（2026-11-07）：`DataRouterAbility`（resolve_data +
+request_collection 工具）——agent 先问路再取数，不再撞了"无数据"才回头；
+意图分类器加数据/回测路由规则（不劫持进诊断流）。
 
 ### 诊股 agent 化（路线 B 阶段 1+2 已实施，2026-11-06）
 
