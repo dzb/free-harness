@@ -459,6 +459,16 @@ TuiMain 从裸 BufferedReader 重写为 JLine 3（3.26.3）：
   renderResult()（决策/置信/仓位/依据结构化展示）
 - free.sh 启动脚本自动发现后端端口 + JLine 历史持久化
 
+### 数据层剩余缺口清理（2026-11-07）
+
+- **定期清理接线**：SchedulerModule cleanup 任务加 purgeExpiredMemories()——
+  过期记忆（stock/pattern/digest TTL 到期）物理删除（purgeExpired 已有，此前无人调用）
+- **PRAGMA 套装**：AgentApp SQLite URL 加 `foreign_keys=ON`（外键约束兜底）
+- **原子写**（soloncode 纪律）：UserProfileStore / McpToolsService mcp.json
+  改为 tmp+ATOMIC_MOVE——防崩溃写一半（SchedulerModule taskStatus 已有原子写）
+- **评估修正**：诊断历史/缓存 JSONL 的 layout 实际已一致（appDir=DataLayout.dataRoot()，
+  无需额外迁移）——此前误报为缺口
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册
