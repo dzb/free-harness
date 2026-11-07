@@ -22,12 +22,14 @@ public final class AgentApp {
         // ── 首次启动初始化 — 一次性创建完整目录树 + 初始化数据库 ──
         initDataDirs();
 
-        // ── 存量迁移（freeway.db → harness.db → 拆库）──────────
+        // ── 存量迁移（freeway.db → harness.db → 拆库 → registry 吸收）──
         renameLegacyDb(DataLayout.sqliteDir());
         if (com.jujin.harness.data.db.DatabaseSplitMigration.needed(DataLayout.sqliteDir())) {
             com.jujin.harness.data.db.DatabaseSplitMigration.run(DataLayout.sqliteDir());
         }
         migrateLayout();
+        // registry.db 取消：accounts 行并入账号库 account_info，实验数据并入 experiments.db
+        com.jujin.harness.data.db.RegistryAbsorbMigration.run();
 
         // ── 数据库路由 ──
         setDefault("freeway.db.url",
@@ -65,9 +67,9 @@ public final class AgentApp {
      * <p>调用本方法后，以下目录/文件保证存在：
      * <pre>
      *   $DATA/shared/market.db        # 公共库（由 ensureTables 建表）
-     *   $DATA/users/registry.db       # 用户注册库
-     *   $DATA/users/accounts/         # 每账号交易态
-     *   $DATA/diagnosis/              # 诊断历史
+     *   $DATA/users/accounts/{id}.db  # 每账号全态（account_info + 交易态，无注册表）
+     *   $DATA/experiments.db          # agent 级实验库（回测 runs + 验证账本）
+     *   $DATA/diagnosis/              # 诊断历史 JSONL + search.db FTS 索引
      *   $DATA/chat/                   # 对话记忆
      *   $DATA/cache/                  # 公共缓存
      *   $DATA/memory/                 # agent 记忆

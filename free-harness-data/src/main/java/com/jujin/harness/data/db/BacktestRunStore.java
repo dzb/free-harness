@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 回测运行历史 — job 凭据跨重启有效 + 历史结构化可查（freeway.db/harness.db）。
+ * 回测运行历史 — job 凭据跨重启有效 + 历史结构化可查（experiments.db，agent 级）。
  *
  * <p>写时机：job 状态每次变更 upsert 一行（queued/running/completed/failed/cancelled）；
  * completed 行带指标列与结果文件路径（完整 JSON 仍由 BacktestSerializer 落
@@ -24,8 +24,13 @@ public final class BacktestRunStore {
     private final Database db;
 
     @Inject
-    public BacktestRunStore(UserDatabases users) {
-        this.db = users.registry();
+    public BacktestRunStore(AgentDatabases agent) {
+        this(agent.experiments());
+    }
+
+    /** 测试/迁移用直接构造。 */
+    public BacktestRunStore(Database db) {
+        this.db = db;
         ensureTable();
     }
 

@@ -20,9 +20,8 @@ import java.nio.file.Path;
  *   $HOME/.free-harness/               # 用户级（HARNESS_DATA_DIR 可重定向）
  *   ├── config.json / mcp.json         # 配置（LLM key 等 per-user）
  *   ├── users/
- *   │   ├── registry.db                # accounts 注册表
- *   │   └── accounts/{id}.db           # 每账号交易态
- *   ├── diagnosis/                     # 诊断历史 JSONL
+ *   │   └── accounts/{id}.db           # 每账号全态（account_info 元数据 + 交易态）
+ *   ├── diagnosis/                     # 诊断历史 JSONL + search.db FTS 派生索引
  *   ├── chat/                          # 对话记忆落盘
  *   ├── outputs/                       # 实验产物（可再生）
  *   ├── runtime/                       # port/pid/progress（易失）
@@ -81,6 +80,9 @@ public final class DataLayout {
     /** web 沉淀知识层。 */
     public static Path documentsDb() { return appDataDir().resolve("documents.db"); }
 
+    /** 实验库（回测 runs + 假设验证账本）— agent 级，跨 OS 用户共享。 */
+    public static Path experimentsDb() { return appDataDir().resolve("experiments.db"); }
+
     /** agent 记忆（五类型 + FTS）— 跨 OS 用户共享。 */
     public static Path memoryDir() { return appDataDir().resolve("memory"); }
 
@@ -106,8 +108,16 @@ public final class DataLayout {
 
     public static Path mcpJson() { return dataRoot().resolve("mcp.json"); }
 
-    /** 用户注册库（accounts 表 + 验证账本 + 回测 runs + 诊断 FTS）。 */
+    /**
+     * 旧用户注册库路径（仅迁移引用 — 2026-11-07 registry.db 已取消：
+     * accounts 行并入 accounts/{id}.db 的 account_info 表，验证账本/回测 runs
+     * 并入 experiments.db，诊断 FTS 由 JSONL 重建）。存量文件由
+     * {@code RegistryAbsorbMigration} 分发后改名 .absorbed.bak。
+     */
     public static Path userDb() { return dataRoot().resolve("users/registry.db"); }
+
+    /** users 目录（AccountDbManager 的 storeDir 语义 — 账号库在 users/accounts/）。 */
+    public static Path usersDir() { return dataRoot().resolve("users"); }
 
     /** 每账号交易态目录。 */
     public static Path accountsDir() { return dataRoot().resolve("users/accounts"); }
@@ -117,6 +127,9 @@ public final class DataLayout {
 
     /** 诊断历史/记忆 JSONL。 */
     public static Path diagnosisDir() { return dataRoot().resolve("diagnosis"); }
+
+    /** 诊断 FTS 派生索引（JSONL 是真源，索引可重建 — 与真源同目录同所有权）。 */
+    public static Path diagnosisIndexDb() { return diagnosisDir().resolve("search.db"); }
 
     /** 实验产物（可再生）。 */
     public static Path outputsDir() { return dataRoot().resolve("outputs"); }

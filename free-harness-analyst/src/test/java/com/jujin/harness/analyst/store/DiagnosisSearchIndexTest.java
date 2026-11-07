@@ -26,10 +26,8 @@ class DiagnosisSearchIndexTest {
         dir = d;
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + d.resolve("t.db") + "?busy_timeout=10000", "sa", ""));
-        index = new DiagnosisSearchIndex(new com.jujin.harness.data.db.UserDatabases() {
-            @Override public Database registry() { return db; }
-        }, d);
-        store = new DiagnosisStoreV2(d, index);
+        index = new DiagnosisSearchIndex(db, d.resolve("store/diagnosis"));
+        store = new DiagnosisStoreV2(d.resolve("store/diagnosis"), index);
     }
 
     @AfterAll
@@ -96,9 +94,7 @@ class DiagnosisSearchIndexTest {
         db.execute("DELETE FROM diagnosis_fts");
         db.execute("DELETE FROM diagnosis_fts_meta");
 
-        var reopened = new DiagnosisSearchIndex(new com.jujin.harness.data.db.UserDatabases() {
-            @Override public Database registry() { return db; }
-        }, dir);
+        var reopened = new DiagnosisSearchIndex(db, dir.resolve("store/diagnosis"));
         var hits = reopened.search("零售不良", 5);
         assertFalse(hits.isEmpty(), "count 校验应触发全量重建并命中");
         assertEquals("600036", hits.get(0).get("code"));
@@ -113,9 +109,7 @@ class DiagnosisSearchIndexTest {
         db.execute("DELETE FROM diagnosis_fts");
         db.execute("DELETE FROM diagnosis_fts_meta");
         // 新实例（等价重启）——文件为真源，搜索自愈
-        var reopened = new DiagnosisSearchIndex(new com.jujin.harness.data.db.UserDatabases() {
-            @Override public Database registry() { return db; }
-        }, dir);
+        var reopened = new DiagnosisSearchIndex(db, dir.resolve("store/diagnosis"));
         assertFalse(reopened.search("空调外销", 5).isEmpty());
     }
 

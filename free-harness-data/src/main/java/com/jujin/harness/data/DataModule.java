@@ -106,13 +106,19 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.data.db.PeriodsRebuildService.class).to(com.jujin.harness.data.db.PeriodsRebuildService.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
+        // AccountDbManager 语义 = users 目录（账号库在其下 accounts/ 子目录）——
+        // 2026-11-07 修复：曾传 accountsDir() 导致嵌套 users/accounts/accounts/
         b.bind(com.jujin.harness.data.db.AccountDbManager.class).to(c ->
             new com.jujin.harness.data.db.AccountDbManager(
-                com.jujin.harness.data.DataLayout.accountsDir()));
-        b.bind(com.jujin.harness.data.db.UserDatabases.class).to(com.jujin.harness.data.db.UserDatabases.class);
+                com.jujin.harness.data.DataLayout.usersDir()));
+        b.bind(com.jujin.harness.data.db.AgentDatabases.class)
+            .to(com.jujin.harness.data.db.AgentDatabases.class);
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.data.db.BacktestRunStore.class).to(com.jujin.harness.data.db.BacktestRunStore.class);
-        b.bind(com.jujin.harness.data.db.InvalidationTracker.class).to(com.jujin.harness.data.db.InvalidationTracker.class);
+        // 验证账本落 experiments.db（agent 级，非 market.db 非注册表）
+        b.bind(com.jujin.harness.data.db.InvalidationTracker.class).to(c ->
+            new com.jujin.harness.data.db.InvalidationTracker(
+                c.get(com.jujin.harness.data.db.AgentDatabases.class).experiments()));
         b.bind(com.jujin.harness.data.memory.MemoryStore.class).to(com.jujin.harness.data.memory.MemoryStore.class);
         b.bind(com.jujin.harness.data.web.DocumentKnowledgeIndex.class).to(c ->
             new com.jujin.harness.data.web.DocumentKnowledgeIndex(c.get(Database.class)));
@@ -426,7 +432,7 @@ public final class DataModule implements ModuleEx {
                 // 账号库连接先关（EBUSY 教训：未关句柄卡文件删除）
                 try { c.get(AccountStore.class).closeAccountDbs(); }
                 catch (Exception ignored) { }
-                try { c.get(com.jujin.harness.data.db.UserDatabases.class).close(); }
+                try { c.get(com.jujin.harness.data.db.AgentDatabases.class).close(); }
                 catch (Exception ignored) { }
                 // MCP stdio 子进程必须先杀，否则 JVM 退出会挂住等子进程
                 try { c.get(com.jujin.harness.data.mcp.McpToolsService.class).close(); }

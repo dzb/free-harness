@@ -23,9 +23,7 @@ class BacktestRunStoreTest {
     static void setUp(@TempDir Path dir) {
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + dir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
-        store = new BacktestRunStore(new UserDatabases() {
-            @Override public Database registry() { return db; }
-        });
+        store = new BacktestRunStore(db);
     }
 
     @AfterAll
@@ -59,9 +57,7 @@ class BacktestRunStoreTest {
             new BacktestRunStore.Metrics(0.32, -0.15, 0.9, 0.55, 40), "/x/r2.json", null);
 
         // 模拟重启：同一文件新建 store 实例（内存态全新）
-        var reopened = new BacktestRunStore(new UserDatabases() {
-            @Override public Database registry() { return db; }
-        });
+        var reopened = new BacktestRunStore(db);
         var row = reopened.findById("bt-2").orElseThrow();
         assertEquals("completed", row.get("status"));
         assertEquals("momentum", row.get("strategy_id"));
