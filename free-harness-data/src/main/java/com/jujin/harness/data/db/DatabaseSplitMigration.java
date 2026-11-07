@@ -41,7 +41,8 @@ public final class DatabaseSplitMigration {
     /** 是否需要拆库。 */
     public static boolean needed(Path sqliteDir) {
         return Files.exists(sqliteDir.resolve("harness.db"))
-            && !Files.exists(sqliteDir.resolve("market.db"));
+            && (!Files.exists(sqliteDir.resolve("market.db"))
+                || !Files.exists(sqliteDir.resolve("registry.db")));
     }
 
     /** 执行拆库。失败删除半成品目标库并原样保留旧库（下次启动重试）。 */
@@ -88,7 +89,7 @@ public final class DatabaseSplitMigration {
                     st.execute(ddl);
                     try (Statement ins = old.createStatement()) {
                         int n = ins.executeUpdate(
-                            "INSERT INTO " + target + ".\"" + name + "\" "
+                            "INSERT OR REPLACE INTO " + target + ".\"" + name + "\" "
                             + "SELECT * FROM main.\"" + name + "\"");
                         LOG.info("拆库: {} → {} ({} 行)", name, target, n);
                     }
@@ -128,7 +129,7 @@ public final class DatabaseSplitMigration {
                          ResultSet before = v.executeQuery("SELECT COUNT(*) FROM main.\"" + name + "\"");
                          ResultSet after = v.executeQuery("SELECT COUNT(*) FROM " + target + ".\"" + name + "\"")) {
                         before.next(); after.next();
-                        if (before.getLong(1) != after.getLong(1)) {
+                        if (before.getLong(1) > 0 && before.getLong(1) != after.getLong(1)) {
                             throw new IllegalStateException("拆库校验失败 " + name
                                 + ": old=" + before.getLong(1) + " new=" + after.getLong(1));
                         }
@@ -150,8 +151,9 @@ public final class DatabaseSplitMigration {
      */
     static String qualify(String ddl, String target, String table) {
         String quotedName = java.util.regex.Pattern.quote(table);
+        // 1. 先把原始表名换成 target 限定的表名（加 IF NOT EXISTS 保证幂等）
         return ddl.replaceFirst(
-            "(?i)(CREATE (?:VIRTUAL )?TABLE (?:IF NOT EXISTS )?)(?:\")?" + quotedName + "(?:\")?",
-            "$1" + target + ".\"" + table + "\"");
+            "(?i)(CREATE (?:VIRTUAL )?TABLE )(?:IF NOT EXISTS )?(?:\")?" + quotedName + "(?:\")?",
+            "$1IF NOT EXISTS " + target + ".\"" + table + "\"");
     }
 }
