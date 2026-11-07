@@ -70,6 +70,15 @@ public final class IntentClassifier {
             return new Classification(Intent.STOCK_RECOMMENDATION, 0.85, entities);
         }
 
+        // 2.5 数据/回测相关问法 → CHAT（工具循环的 resolve_data/submit_backtest 处理）
+        //     "600036 本地有什么数据""够不够做回测""K线覆盖"——比诊股更具体
+        if (normalized.contains("回测") || normalized.contains("backtest")
+                || normalized.contains("数据覆盖") || normalized.contains("数据就绪")
+                || normalized.contains("本地库") || normalized.contains("够不够")
+                || normalized.contains("数据源")) {
+            return new Classification(Intent.CHAT, 0.75, entities);
+        }
+
         // 3. 行情/自选/搜索新闻意图先于诊股 —— 这些问法比"出现股票名"更具体，
         //    且由 chat 工具循环处理（LLM 自主 search_stock→get_quote/watchlist_add）
         if (isGetQuoteIntent(normalized)) {
