@@ -25,7 +25,8 @@ public final class AgentApp {
         Files.createDirectories(agentDir.resolve("store/sqlite"));
 
         // Write PID file
-        Files.writeString(agentDir.resolve("runtime/harness.pid"),
+        com.jujin.harness.data.AtomicWrite.write(
+            agentDir.resolve("runtime/harness.pid"),
             String.valueOf(ProcessHandle.current().pid()));
 
         // Register shutdown hook to delete PID file + discovered port
@@ -49,7 +50,7 @@ public final class AgentApp {
         }
         setDefault("freeway.db.url",
             "jdbc:sqlite:" + com.jujin.harness.data.DataLayout.marketDb()
-                + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000");
+                + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000&foreign_keys=ON");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
         // HTTP 默认随机端口（port=0 由 OS 分配 ephemeral），仍可经 cascade 指定固定端口；

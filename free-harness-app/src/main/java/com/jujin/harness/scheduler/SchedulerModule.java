@@ -122,7 +122,7 @@ public final class SchedulerModule implements ModuleEx {
                 schedule(c, "batch_score",   minutesUntil(20, 30), 20, 30, () -> batchScore(c));
                 schedule(c, "auto_reflect",   minutesUntil(6, 0), 6, 0, () -> reflect(c));
                 schedule(c, "pre_market",    minutesUntil(9, 0), 9, 0, () -> preMarket(c));
-                schedule(c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); });
+                schedule(c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); });
 
                 LOG.info("Scheduler started: 6 tasks registered");
                 taskStatus.put("_status", "running");
@@ -350,6 +350,14 @@ public final class SchedulerModule implements ModuleEx {
                 }
             }
         } catch (Exception e) { LOG.warn("SQLite backup failed: {}", e.getMessage()); }
+    }
+
+    /** 清理过期记忆（TTL 到期的 stock/pattern/digest 条目）。 */
+    static void purgeExpiredMemories(Container c) {
+        try {
+            int n = c.get(com.jujin.harness.data.memory.MemoryStore.class).purgeExpired();
+            if (n > 0) LOG.info("Expired memory purge: {} rows removed", n);
+        } catch (Exception e) { LOG.warn("Memory purge failed: {}", e.getMessage()); }
     }
 
     static void cleanupOldOutputs() {
