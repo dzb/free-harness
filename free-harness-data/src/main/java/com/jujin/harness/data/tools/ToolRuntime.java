@@ -53,6 +53,7 @@ public final class ToolRuntime {
     private final ThreadLocal<ToolLoopGuard> guard = ThreadLocal.withInitial(ToolLoopGuard::new);
     private final ThreadLocal<Boolean> aborted = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public ToolRuntime(PermissionEngine userRules) {
         this.userRules = userRules;
     }

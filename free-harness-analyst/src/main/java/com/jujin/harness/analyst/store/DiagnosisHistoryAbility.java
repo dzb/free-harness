@@ -53,21 +53,8 @@ public final class DiagnosisHistoryAbility implements Ability {
             .build());
     }
 
-    /** 诊断记录 → 可读摘要（与 chat 里的格式化保持同一字段口径）。 */
+    /** 诊断记录 → 可读摘要（单一口径 = DiagnosisBrief）。 */
     private static String format(Map<String, Object> diag) {
-        var sb = new StringBuilder();
-        sb.append("股票：").append(diag.get("name")).append(" (").append(diag.get("code")).append(")\n");
-        sb.append("诊断日期：").append(diag.get("date")).append("\n");
-        sb.append("决策：").append(diag.get("decision")).append("\n");
-        sb.append("置信度：").append(diag.get("confidence")).append("%\n");
-        Object position = diag.get("position");
-        if (position instanceof Number n && n.intValue() > 0) {
-            sb.append("建议仓位：").append(n.intValue()).append("%\n");
-        }
-        Object reasoning = diag.get("reasoning");
-        if (reasoning instanceof String s && !s.isBlank()) {
-            sb.append("\n诊断摘要：").append(s.length() > 400 ? s.substring(0, 400) + "…" : s).append('\n');
-        }
-        return sb.toString();
+        return DiagnosisBrief.format(diag, 400);
     }
 }

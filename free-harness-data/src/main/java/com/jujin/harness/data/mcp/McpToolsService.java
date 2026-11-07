@@ -276,11 +276,7 @@ public class McpToolsService {
             Files.createDirectories(f.getParent());
             var arr = new java.util.ArrayList<Map<String, Object>>();
             for (McpServerConfig c : list) arr.add(c.toMap());
-            Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
-            Files.writeString(tmp, JsonUtils.stringifyPretty(arr) + "\n",
-                StandardCharsets.UTF_8);
-            Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            com.jujin.harness.data.AtomicWrite.write(f, JsonUtils.stringifyPretty(arr) + "\n");
         } catch (Exception e) {
             throw new IllegalStateException("写 mcp.json 失败: " + e.getMessage(), e);
         }

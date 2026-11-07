@@ -12,24 +12,26 @@ import org.slf4j.LoggerFactory;
 
 
 /**
- * 对话历史管理
+ * 对话会话存储 — 原始对话流（sess_*.json 落盘 + 内存滚动窗口）。
  *
- * <p>管理用户的对话会话和消息历史。
+ * <p>与 agent 长期记忆（data/memory/MemoryStore，沉淀认知）语义不同类：
+ * 这里存的是逐条消息历史，2026-11-07 审计后由 ChatMemory 更名以免
+ * "memory" 一词三义（另两义：MemoryStore / DiagnosisMemory）。
  */
-public final class ChatMemory {
+public final class ChatSessionStore {
 
-    private static final Logger LOG = LoggerFactory.getLogger(ChatMemory.class);
+    private static final Logger LOG = LoggerFactory.getLogger(ChatSessionStore.class);
 
     private static final int MAX_MESSAGES_PER_SESSION = 100;
 
     // userId -> sessionId
     private final Map<String, String> userSessions = new ConcurrentHashMap<>();
 
-    public ChatMemory() { this.persistDir = null; }
+    public ChatSessionStore() { this.persistDir = null; }
 
     /** @param persist 会话是否落盘（DataLayout.sessionsDir()；false = 不落盘） */
     @com.jujin.freeway.ioc.annotation.Inject
-    public ChatMemory(@com.jujin.freeway.ioc.annotation.Symbol("${chat.memory.persist:true}") boolean persist) {
+    public ChatSessionStore(@com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean persist) {
         // 2026-11-07 布局：原硬编码 appDir/users/chat 与 DataLayout 分裂（chat/ 永远是空目录）
         this.persistDir = persist ? com.jujin.harness.data.DataLayout.sessionsDir() : null;
     }
@@ -113,7 +115,7 @@ public final class ChatMemory {
         }
     }
 
-    // ── 落盘（soloncode 纪律：tmp + ATOMIC_MOVE；先内存后文件，单一写入口=本类）──
+    // ── 落盘（AtomicWrite 原子替换；先内存后文件，单一写入口=本类）──
 
     private void persistSession(String sessionId, List<ChatMessage> messages) {
         if (persistDir == null) return;
@@ -129,13 +131,8 @@ public final class ChatMemory {
                 rows.add(row);
             }
             Path file = persistDir.resolve(sessionId + ".json");
-            Path tmp = persistDir.resolve(sessionId + ".json.tmp");
-            java.nio.file.Files.writeString(tmp,
-                com.jujin.freeway.commons.json.JsonUtils.stringify(rows),
-                java.nio.charset.StandardCharsets.UTF_8);
-            java.nio.file.Files.move(tmp, file,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            com.jujin.harness.data.AtomicWrite.write(file,
+                com.jujin.freeway.commons.json.JsonUtils.stringify(rows));
         } catch (Exception e) {
             LOG.warn("会话 {} 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
         }

@@ -23,16 +23,13 @@ import org.slf4j.LoggerFactory;
 public final class AccountDbManager {
 
     private static final Logger LOG = LoggerFactory.getLogger(AccountDbManager.class);
-    /** 账号库连接参数与主库一致（WAL/NORMAL/busy_timeout，见 AgentApp）。 */
-    private static final String URL_SUFFIX = "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000";
-
     private final Path accountsDir;
     private final Map<String, Database> open = new LinkedHashMap<>();
 
     public AccountDbManager(Path accountsDir) {
         this.accountsDir = accountsDir;
         liftNestedAccountsDir(this.accountsDir);
-        renameDefaultToLocal(this.accountsDir);
+        renameLocalToDefault(this.accountsDir);
     }
 
     /**
@@ -63,7 +60,7 @@ public final class AccountDbManager {
     }
 
     /** 2026-11-07 回退：上一版曾改名 default→local——这里反改名回 default（文件+sidecar）。 */
-    private void renameDefaultToLocal(Path dir) {
+    private void renameLocalToDefault(Path dir) {
         Path localF = dir.resolve("local.db");
         Path defaultF = dir.resolve("default.db");
         if (!Files.exists(localF) || Files.exists(defaultF)) return;
@@ -95,7 +92,7 @@ public final class AccountDbManager {
         }
         Path file = accountsDir.resolve(safe + ".db");
         Database d = Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + file + URL_SUFFIX, "sa", ""));
+            com.jujin.harness.data.DataLayout.sqliteUrl(file), "sa", ""));
         ensureAccountTables(d);
         open.put(safe, d);
         LOG.info("账号库打开: {}（当前缓存 {} 个连接）", file.getFileName(), open.size());

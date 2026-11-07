@@ -142,6 +142,11 @@ public final class DataLayout {
 
     public static Path logsDir() { return dataRoot().resolve("logs"); }
 
+    /** SQLite 连接参数单一口径（WAL/NORMAL/busy_timeout）— 各库连接串由此拼出。 */
+    public static String sqliteUrl(Path dbFile) {
+        return "jdbc:sqlite:" + dbFile + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000";
+    }
+
     // ── 迁移辅助 ────────────────────────────────────────────
 
     /** 单文件迁移：旧路径存在且新路径不存在 → 移动。返回是否移动了。 */

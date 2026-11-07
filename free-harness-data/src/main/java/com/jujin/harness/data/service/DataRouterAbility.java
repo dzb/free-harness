@@ -22,6 +22,9 @@ import java.util.List;
  * <p>agent 通过 {@code resolve_data} 工具调用本路由器：给它一个 code + 数据需求，
  * 它返回结构化的"该走哪条路"决策 + 每条路径的当前状态——让 agent **带着数据自知
  * 做规划**（Tianshu Sensorium 精髓），而不是撞了"无数据"才回头。
+ *
+ * <p>id 与类名统一为 data-router（2026-11-07 审计：原 id=data-catalog 与类名
+ * 两个隐喻并存；工具返回的既是本地数据目录也是路由决策，以路由为准）。
  */
 public final class DataRouterAbility implements Ability {
 
@@ -37,7 +40,7 @@ public final class DataRouterAbility implements Ability {
         this.finDataStore = finDataStore;
     }
 
-    @Override public String id() { return "data-catalog"; }
+    @Override public String id() { return "data-router"; }
 
     @Override public String title() { return "数据路由"; }
 

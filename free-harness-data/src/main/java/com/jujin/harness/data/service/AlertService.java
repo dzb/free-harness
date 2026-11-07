@@ -114,15 +114,8 @@ public final class AlertService {
                     "target", a.targetPrice().toString(), "direction", a.direction(),
                     "triggered", a.triggered()));
             }
-            // temp + rename 原子替换 — 并发窗口读者恒见完整文件（审计 F-31 撕裂丢告警）
-            var tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, JsonUtils.stringify(list));
-            try {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            // 原子替换（AtomicWrite 单一真源）— 并发窗口读者恒见完整文件（审计 F-31）
+            com.jujin.harness.data.AtomicWrite.write(file, JsonUtils.stringify(list));
         } catch (IOException ignored) {}
     }
 }

@@ -19,6 +19,9 @@ import org.slf4j.LoggerFactory;
  * 记忆存储 — cindy 模式：markdown shard 文件为真源 + SQLite FTS5 派生索引。
  *
  * <p>记忆本体是**共享的**（不挂 account_id）——市场认知不因账户隔离。
+ * 边界：本类是 agent 的**长期沉淀记忆**（五类型/ TTL）；对话原始流在
+ * ChatSessionStore（app/chat），诊股 per-ticker 复盘在
+ * analyst/memory/DiagnosisMemory——三套系统各管一类"记忆"。
  * shard 文件人可读可编辑；FTS 索引可重建（count 校验）；索引失败不阻塞写路径。
  *
  * <p>写路径：诊断收尾自动写（feedback/stock/digest）+ chat agent 经 memory_write 工具写。

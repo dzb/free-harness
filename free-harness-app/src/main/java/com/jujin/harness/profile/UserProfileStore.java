@@ -52,11 +52,7 @@ public final class UserProfileStore {
 
         Path file = fileFor(profile.userId());
         try {
-            String json = JsonUtils.stringify(profile);
-            Path tmpFile = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmpFile, json);
-            Files.move(tmpFile, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            com.jujin.harness.data.AtomicWrite.write(file, JsonUtils.stringify(profile));
             LOG.info("Profile saved for user: {}", profile.userId());
         } catch (IOException e) {
             LOG.error("Failed to save profile for {}: {}", profile.userId(), e.getMessage(), e);
