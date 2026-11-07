@@ -51,8 +51,15 @@ public final class DiagnosisStoreV2 {
     private final Path indexDir;
     private final DiagnosisSearchIndex searchIndex;
 
-    public DiagnosisStoreV2(@Inject("appDir") Path baseDir, @Inject DiagnosisSearchIndex searchIndex) {
-        this.baseDir = baseDir.resolve("store/diagnosis");
+    /** 生产构造：诊断域 = DataLayout.diagnosisDir()（dataRoot/diagnosis，单一真源）。 */
+    @Inject
+    public DiagnosisStoreV2(@Inject DiagnosisSearchIndex searchIndex) {
+        this(com.jujin.harness.data.DataLayout.diagnosisDir(), searchIndex);
+    }
+
+    /** 诊断目录直指构造（迁移/工具用）。 */
+    public DiagnosisStoreV2(Path diagnosisDir, DiagnosisSearchIndex searchIndex) {
+        this.baseDir = diagnosisDir;
         this.historyDir = this.baseDir.resolve("history");
         this.indexDir = this.baseDir.resolve("index");
         this.searchIndex = searchIndex;
@@ -64,9 +71,9 @@ public final class DiagnosisStoreV2 {
         }
     }
 
-    /** 测试用便捷构造（无 FTS 索引）。 */
+    /** 测试用便捷构造（无 FTS 索引；入参语义 = 旧版上级目录）。 */
     public DiagnosisStoreV2(Path baseDir) {
-        this(baseDir, null);
+        this(baseDir.resolve("store/diagnosis"), null);
     }
 
     // ═══════════════════════════════════════════════════════════════

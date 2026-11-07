@@ -3,7 +3,6 @@ package com.jujin.harness.analyst.store;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.db.Database;
-import com.jujin.harness.data.db.UserDatabases;
 import com.jujin.freeway.db.Row;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.nio.charset.StandardCharsets;
@@ -39,9 +38,14 @@ public final class DiagnosisSearchIndex {
     private volatile boolean checked;
 
     @Inject
-    public DiagnosisSearchIndex(UserDatabases users, @Inject("appDir") Path appDir) {
-        this.db = users.registry();
-        this.historyDir = appDir.resolve("store/diagnosis/history");
+    public DiagnosisSearchIndex(com.jujin.harness.data.db.AgentDatabases agent) {
+        this(agent.diagnosisIndex(), com.jujin.harness.data.DataLayout.diagnosisDir());
+    }
+
+    /** 测试用直接构造：historyDir 为 JSONL 真源目录（其下 history/ 存条目文件）。 */
+    public DiagnosisSearchIndex(Database db, Path baseDir) {
+        this.db = db;
+        this.historyDir = baseDir.resolve("history");
     }
 
     private void ensureTable() {

@@ -29,8 +29,7 @@ class AccountStoreTest {
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + dir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
         // 空 appDir：无旧 JSON，迁移应为 no-op
-        store = new AccountStore(db, dir, new AccountDbManager(dir.resolve("store/sqlite")),
-            new UserDatabases() { @Override public Database registry() { return db; } });
+        store = new AccountStore(db, dir, new AccountDbManager(dir.resolve("store/sqlite")));
     }
 
     @AfterAll
@@ -144,8 +143,7 @@ class AccountStoreTest {
               "decision":"BUY","position":5,"price":"1260.00","shares":100,"fee":"35.00","reason":"旧"}],
              "holdings":[{"code":"600519","name":"贵州茅台","shares":100,"costBasis":"1260.00"}]}""");
 
-        AccountStore migrated = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite")),
-            new UserDatabases() { @Override public Database registry() { return freshDb; } });
+        AccountStore migrated = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite")));
 
         var def = migrated.account(AccountStore.DEFAULT_ID);
         assertEquals(Set.of("600519", "000858"), migrated.watchlist(AccountStore.DEFAULT_ID));
@@ -159,9 +157,8 @@ class AccountStoreTest {
         assertTrue(Files.exists(dir.resolve("portfolio.json.bak-migrated")));
         assertFalse(Files.exists(wl));
 
-        // 再建一个实例 = 幂等（accounts 非空不再迁移，也不重复灌）
-        AccountStore second = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite")),
-            new UserDatabases() { @Override public Database registry() { return freshDb; } });
+        // 再建一个实例 = 幂等（账号库已存在不再迁移，也不重复灌）
+        AccountStore second = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite")));
         assertEquals(Set.of("600519", "000858"), second.watchlist(AccountStore.DEFAULT_ID));
         assertEquals(1, second.accounts().stream().filter(a -> a.id().equals(AccountStore.DEFAULT_ID)).count());
     }

@@ -25,8 +25,7 @@ class AccountSplitTest {
         dir = d;
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + d.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
-        store = new AccountStore(db, d, new AccountDbManager(d.resolve("store/sqlite")),
-            new UserDatabases() { @Override public Database registry() { return db; } });
+        store = new AccountStore(db, d, new AccountDbManager(d.resolve("store/sqlite")));
     }
 
     @AfterAll
@@ -69,32 +68,64 @@ class AccountSplitTest {
     }
 
     @Test
-    void legacyMainDbRowsMigrateIntoAccountFiles() {
-        // 预置"旧部署"：主库里有账号域行（模拟分库前的库）
-        db.execute("INSERT OR IGNORE INTO accounts(id, name, invest_style, initial_cash, created_at) "
+    void legacyRegistryRowsAbsorbIntoAccountFiles(@TempDir Path migDir) throws Exception {
+        // 预置"旧部署"：registry.db 里有 accounts 行 + 遗留账号域行 + 回测 runs
+        Path regFile = migDir.resolve("registry.db");
+        Database reg = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + regFile + "?busy_timeout=10000", "sa", ""));
+        reg.execute("CREATE TABLE accounts(id TEXT PRIMARY KEY, name TEXT NOT NULL, "
+            + "invest_style TEXT NOT NULL DEFAULT 'value', initial_cash TEXT NOT NULL, created_at TEXT NOT NULL)");
+        reg.execute("INSERT INTO accounts(id, name, invest_style, initial_cash, created_at) "
             + "VALUES('legacy', '旧账号', 'value', '800000', '2026-01-01')");
-        db.execute("INSERT OR IGNORE INTO account_watchlist(account_id, code, added_at) "
-            + "VALUES('legacy', '601318', '2026-01-02')");
-        db.execute("INSERT OR IGNORE INTO portfolio_holdings(account_id, code, name, shares, cost_basis, created_at) "
+        reg.execute("CREATE TABLE account_watchlist(account_id TEXT NOT NULL, code TEXT NOT NULL, "
+            + "added_at TEXT NOT NULL, PRIMARY KEY(account_id, code))");
+        reg.execute("INSERT INTO account_watchlist(account_id, code, added_at) VALUES('legacy', '601318', '2026-01-02')");
+        reg.execute("CREATE TABLE portfolio_holdings(id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL, "
+            + "code TEXT NOT NULL, name TEXT NOT NULL, shares INTEGER NOT NULL, cost_basis TEXT NOT NULL, created_at TEXT NOT NULL)");
+        reg.execute("INSERT INTO portfolio_holdings(account_id, code, name, shares, cost_basis, created_at) "
             + "VALUES('legacy', '600036', '招商银行', 1000, '35.00', '2026-01-03')");
-        db.execute("INSERT INTO portfolio_trades(account_id, trade_date, code, name, decision, "
-            + "position, price, shares, fee, reason, created_at) "
+        reg.execute("CREATE TABLE portfolio_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL, "
+            + "trade_date TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, decision TEXT NOT NULL, "
+            + "position INTEGER NOT NULL, price TEXT NOT NULL, shares INTEGER NOT NULL, fee TEXT NOT NULL, "
+            + "reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)");
+        reg.execute("INSERT INTO portfolio_trades(account_id, trade_date, code, name, decision, position, price, shares, fee, reason, created_at) "
             + "VALUES('legacy', '2026-01-04', '600036', '招商银行', 'BUY', 50, '35.00', 1000, '5.00', '', '2026-01-04')");
+        reg.execute("CREATE TABLE backtest_runs(id TEXT PRIMARY KEY, strategy_id TEXT NOT NULL, "
+            + "start_date TEXT NOT NULL, end_date TEXT NOT NULL, capital TEXT NOT NULL, status TEXT NOT NULL, "
+            + "submitted_at TEXT NOT NULL)");
+        reg.execute("INSERT INTO backtest_runs(id, strategy_id, start_date, end_date, capital, status, submitted_at) "
+            + "VALUES('bt-absorb', 'value', '2025-01-01', '2025-06-30', '1000000', 'completed', '2026-11-01')");
+        reg.close();
 
-        // 新 store 实例（同主库）触发迁移
-        var migrated = new AccountStore(db, dir,
-            new AccountDbManager(dir.resolve("store/sqlite/migrated")),
-            new UserDatabases() { @Override public Database registry() { return db; } });
-        var a = migrated.account("legacy");
-        assertNotNull(a);
-        assertEquals(List.of("601318"), List.copyOf(migrated.watchlist("legacy")));
-        assertEquals(1, migrated.holdings("legacy").size());
-        assertEquals(1, migrated.trades("legacy", 10).size());
+        Path expFile = migDir.resolve("experiments.db");
+        RegistryAbsorbMigration.run(regFile, new AccountDbManager(dir.resolve("store/sqlite")), expFile);
 
-        // 主库旧行已清
-        Integer left = db.query("SELECT COUNT(*) AS n FROM account_watchlist WHERE account_id='legacy'")
-            .one(com.jujin.freeway.db.Row.class).map(r -> r.integer("n")).orElse(0);
-        assertEquals(0, left, "主库旧行应被清空");
+        // registry.db 已归档删除（快照即留档）
+        assertFalse(Files.exists(regFile), "registry.db 应被归档删除");
+        assertTrue(Files.exists(migDir.resolve("registry.db.absorbed.bak")), "快照留档必须存在");
+
+        // AccountStore（同账号库目录）看到 legacy 账户及其全部账号态
+        var a = store.account("legacy");
+        assertNotNull(a, "accounts 行应吸收为账号库 account_info");
+        assertEquals(List.of("601318"), List.copyOf(store.watchlist("legacy")));
+        assertEquals(1, store.holdings("legacy").size());
+        assertEquals(1, store.trades("legacy", 10).size());
+
+        // 实验数据落 experiments.db
+        try (Database exp = Database.create(PoolConfig.defaults(
+                "jdbc:sqlite:" + expFile + "?busy_timeout=10000", "sa", ""))) {
+            Integer n = exp.query("SELECT COUNT(*) AS n FROM backtest_runs WHERE id='bt-absorb'")
+                .one(com.jujin.freeway.db.Row.class).map(r -> r.integer("n")).orElse(0);
+            assertEquals(1, n, "backtest_runs 应并入 experiments.db");
+        }
+    }
+
+    @Test
+    void absorbMigrationIsNoOpWithoutRegistry(@TempDir Path migDir) {
+        Path regFile = migDir.resolve("registry.db");
+        RegistryAbsorbMigration.run(regFile, new AccountDbManager(migDir.resolve("store")),
+            migDir.resolve("experiments.db"));
+        assertFalse(Files.exists(regFile));
     }
 
     @Test

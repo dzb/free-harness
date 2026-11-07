@@ -31,7 +31,35 @@ public final class AccountDbManager {
 
     public AccountDbManager(Path storeDir) {
         this.accountsDir = storeDir.resolve("accounts");
+        liftNestedAccountsDir(this.accountsDir);
         renameDefaultToLocal(this.accountsDir);
+    }
+
+    /**
+     * 2026-11-07 修复迁移：DataModule 曾把 DataLayout.accountsDir()（已是 accounts 目录）
+     * 再传给本类 → 实际文件落在 users/accounts/accounts/。把嵌套目录的库文件上提一层。
+     */
+    private void liftNestedAccountsDir(Path dir) {
+        Path nested = dir.resolve("accounts");
+        if (!Files.isDirectory(nested)) return;
+        try {
+            boolean moved = false;
+            try (var s = Files.list(nested)) {
+                for (Path f : s.toList()) {
+                    Path target = dir.resolve(f.getFileName());
+                    if (!Files.exists(target)) {
+                        Files.move(f, target);
+                        moved = true;
+                    }
+                }
+            }
+            try (var s = Files.list(nested)) {
+                if (s.findAny().isEmpty()) Files.deleteIfExists(nested);
+            }
+            if (moved) LOG.info("账号库目录修复: {}/*.db → {}", nested.getFileName(), dir.getFileName());
+        } catch (Exception e) {
+            LOG.warn("账号库嵌套目录上提失败（不影响新库创建）: {}", e.getMessage());
+        }
     }
 
     /** 2026-11-07 回退：上一版曾改名 default→local——这里反改名回 default（文件+sidecar）。 */
@@ -79,6 +107,29 @@ public final class AccountDbManager {
         return Files.isRegularFile(accountsDir.resolve(safeId(id) + ".db"));
     }
 
+    /**
+     * 已落盘的账号 id（目录扫描 = 注册表）— 文件名即账号，按创建时间无据可查，
+     * 返回文件名字典序；展示排序由 AccountStore 按 created_at 处理。
+     */
+    public synchronized java.util.List<String> storedIds() {
+        var out = new java.util.ArrayList<String>();
+        if (!Files.isDirectory(accountsDir)) return out;
+        try (var s = Files.list(accountsDir)) {
+            for (Path f : s.toList()) {
+                String name = f.getFileName().toString();
+                if (!name.endsWith(".db")) continue;   // 排除 -wal/-shm
+                String id = name.substring(0, name.length() - 3);
+                try {
+                    out.add(safeId(id));
+                } catch (IllegalArgumentException ignored) { }   // 非法文件名不进注册表
+            }
+        } catch (Exception e) {
+            LOG.warn("扫描账号库目录失败: {}", e.getMessage());
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+
     /** 账号库文件路径（迁移/备份用）。 */
     public Path fileOf(String id) {
         return accountsDir.resolve(safeId(id) + ".db");
@@ -111,8 +162,16 @@ public final class AccountDbManager {
         if (n > 0) LOG.info("账号库全部关闭（{} 个）", n);
     }
 
-    /** 账号域四表（无 account_id 列——文件即隔离）。 */
+    /** 账号域五表（无 account_id 列——文件即隔离）。account_info = 账户元数据（原 registry.db accounts 行）。 */
     private void ensureAccountTables(Database d) {
+        d.execute("""
+            CREATE TABLE IF NOT EXISTS account_info (
+              id           TEXT PRIMARY KEY,
+              name         TEXT NOT NULL,
+              invest_style TEXT NOT NULL DEFAULT 'value',
+              initial_cash TEXT NOT NULL,
+              created_at   TEXT NOT NULL
+            )""");
         d.execute("""
             CREATE TABLE IF NOT EXISTS account_watchlist (
               code       TEXT PRIMARY KEY,

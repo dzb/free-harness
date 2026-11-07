@@ -47,10 +47,10 @@ public final class DiagnosisMemory {
     /** Outcome of a resolved decision. */
     public record Outcome(double rawReturn, double alphaReturn, int holdingDays, String reflection) {}
 
-    public DiagnosisMemory(@Inject("appDir") Path baseDir,
-                           @Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
+    public DiagnosisMemory(@Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
-        this.baseDir = baseDir.resolve("store/diagnosis/memory");
+        // 2026-11-07 layout：诊断域单一真源 = dataRoot/diagnosis（原 store/diagnosis 已迁移）
+        this.baseDir = com.jujin.harness.data.DataLayout.diagnosisDir().resolve("memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
         this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections);
         io.loadAll();
