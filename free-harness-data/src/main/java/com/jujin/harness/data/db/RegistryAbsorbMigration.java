@@ -64,7 +64,7 @@ public final class RegistryAbsorbMigration {
             }
             DataLayout.migrateFile(oldLayout, userDb);
         }
-        run(userDb, new AccountDbManager(DataLayout.usersDir()), DataLayout.experimentsDb());
+        run(userDb, new AccountDbManager(DataLayout.accountsDir()), DataLayout.experimentsDb());
     }
 
     /**

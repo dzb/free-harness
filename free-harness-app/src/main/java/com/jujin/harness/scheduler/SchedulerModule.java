@@ -317,7 +317,8 @@ public final class SchedulerModule implements ModuleEx {
         var storeDir = com.jujin.harness.data.DataLayout.sqliteDir();
         var dbFile = storeDir.resolve("harness.db");
         if (!java.nio.file.Files.exists(dbFile)) dbFile = storeDir.resolve("freeway.db"); // 旧部署
-        var backupDir = com.jujin.harness.data.DataLayout.dataRoot().resolve("db/backup");
+        // 2026-11-07 布局：备份收编 DataLayout（原游离路径 dataRoot/db/backup 由 migrateLayout 搬运）
+        var backupDir = com.jujin.harness.data.DataLayout.backupsDir();
         try {
             if (!Files.exists(dbFile)) return;
             Files.createDirectories(backupDir);

@@ -25,7 +25,7 @@ class AccountSplitTest {
         dir = d;
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + d.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
-        store = new AccountStore(db, d, new AccountDbManager(d.resolve("store/sqlite")));
+        store = new AccountStore(db, d, new AccountDbManager(d.resolve("store/sqlite/accounts")));
     }
 
     @AfterAll
@@ -98,7 +98,7 @@ class AccountSplitTest {
         reg.close();
 
         Path expFile = migDir.resolve("experiments.db");
-        RegistryAbsorbMigration.run(regFile, new AccountDbManager(dir.resolve("store/sqlite")), expFile);
+        RegistryAbsorbMigration.run(regFile, new AccountDbManager(dir.resolve("store/sqlite/accounts")), expFile);
 
         // registry.db 已归档删除（快照即留档）
         assertFalse(Files.exists(regFile), "registry.db 应被归档删除");
@@ -123,7 +123,7 @@ class AccountSplitTest {
     @Test
     void absorbMigrationIsNoOpWithoutRegistry(@TempDir Path migDir) {
         Path regFile = migDir.resolve("registry.db");
-        RegistryAbsorbMigration.run(regFile, new AccountDbManager(migDir.resolve("store")),
+        RegistryAbsorbMigration.run(regFile, new AccountDbManager(migDir.resolve("store/accounts")),
             migDir.resolve("experiments.db"));
         assertFalse(Files.exists(regFile));
     }

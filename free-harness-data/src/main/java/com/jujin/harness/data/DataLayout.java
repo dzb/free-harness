@@ -13,18 +13,18 @@ import java.nio.file.Path;
  *   &lt;install&gt;/data/                    # ★ app 级（机器共享；HARNESS_APP_DIR 可重定向）
  *   │   ├── market.db                  # 行情/因子/财务/事件/universe/覆盖账本 (1.9GB)
  *   │   ├── documents.db               # web 沉淀知识层
- *   │   ├── memory.db                  # agent 记忆（五类型 + FTS）— 跨 OS 用户共享
- *   │   ├── experiments.db             # 回测 runs + 验证账本
+ *   │   ├── experiments.db             # 回测 runs + 验证账本（agent 级实验闭环）
+ *   │   ├── backups/                   # fundamentals 等派生备份（可再生）
+ *   │   ├── memory/                    # agent 记忆（五类型分片 md）— 跨 OS 用户共享
  *   │   └── cache/                     # 新闻/资金流/板块 JSONL 滚动窗口
  *
  *   $HOME/.free-harness/               # 用户级（HARNESS_DATA_DIR 可重定向）
  *   ├── config.json / mcp.json         # 配置（LLM key 等 per-user）
- *   ├── users/
- *   │   └── accounts/{id}.db           # 每账号全态（account_info 元数据 + 交易态）
- *   ├── diagnosis/                     # 诊断历史 JSONL + search.db FTS 派生索引
- *   ├── chat/                          # 对话记忆落盘
+ *   ├── accounts/{id}.db               # 每账号全态（account_info + 交易态；目录即注册表）
+ *   ├── sessions/                      # 对话会话落盘（sess_*.json + {userId}.session）
+ *   ├── diagnosis/                     # 诊断历史 JSONL + search.db FTS 索引
  *   ├── outputs/                       # 实验产物（可再生）
- *   ├── runtime/                       # port/pid/progress（易失）
+ *   ├── runtime/                       # port/pid/progress/限流状态（易失）
  *   └── logs/
  * </pre>
  *
@@ -83,11 +83,14 @@ public final class DataLayout {
     /** 实验库（回测 runs + 假设验证账本）— agent 级，跨 OS 用户共享。 */
     public static Path experimentsDb() { return appDataDir().resolve("experiments.db"); }
 
-    /** agent 记忆（五类型 + FTS）— 跨 OS 用户共享。 */
+    /** agent 记忆分片目录（五类型 .md 分片）— 跨 OS 用户共享。 */
     public static Path memoryDir() { return appDataDir().resolve("memory"); }
 
     /** 公共缓存（新闻/资金流/板块 JSONL 滚动窗口）。 */
     public static Path cacheDir() { return appDataDir().resolve("cache"); }
+
+    /** 派生数据备份（fundamentals 快照等，可再生 — 跟随 market.db 的所有权）。 */
+    public static Path backupsDir() { return appDataDir().resolve("backups"); }
 
     /** 旧 SQLite 目录（迁移引用用——新路径已迁移到 appDataDir/ 和 users/）。 */
     public static Path sqliteDir() { return dataRoot().resolve("store/sqlite"); }
@@ -116,15 +119,16 @@ public final class DataLayout {
      */
     public static Path userDb() { return dataRoot().resolve("users/registry.db"); }
 
-    /** users 目录（AccountDbManager 的 storeDir 语义 — 账号库在 users/accounts/）。 */
+    /** 旧 users 层目录（仅迁移引用 — 2026-11-07 摊平：accounts 提到 dataRoot 顶层）。 */
     public static Path usersDir() { return dataRoot().resolve("users"); }
 
-    /** 每账号交易态目录。 */
-    public static Path accountsDir() { return dataRoot().resolve("users/accounts"); }
+    /** 每账号库目录（目录即注册表）。 */
+    public static Path accountsDir() { return dataRoot().resolve("accounts"); }
+
+    /** 对话会话落盘目录（sess_*.json + {userId}.session；原名 chat/）。 */
+    public static Path sessionsDir() { return dataRoot().resolve("sessions"); }
 
     /** 对话记忆落盘目录（per-user）。 */
-    public static Path chatDir() { return dataRoot().resolve("chat"); }
-
     /** 诊断历史/记忆 JSONL。 */
     public static Path diagnosisDir() { return dataRoot().resolve("diagnosis"); }
 
@@ -138,9 +142,6 @@ public final class DataLayout {
     public static Path runtimeDir() { return dataRoot().resolve("runtime"); }
 
     public static Path logsDir() { return dataRoot().resolve("logs"); }
-
-    /** 进程级状态文件（限流器等）。 */
-    public static Path stateDir() { return dataRoot().resolve("state"); }
 
     // ── 迁移辅助 ────────────────────────────────────────────
 

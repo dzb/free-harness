@@ -36,7 +36,7 @@ class StyleBasedStockPickerTest {
         // 真实 SQLite（内存级独立文件）+ AccountStore
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + tempDir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
-        accountStore = new AccountStore(db, tempDir, new AccountDbManager(tempDir.resolve("store/sqlite")));
+        accountStore = new AccountStore(db, tempDir, new AccountDbManager(tempDir.resolve("store/sqlite/accounts")));
 
         // 添加测试股票到评分候选池（universe）
         Set<String> testStocks = Set.of(
@@ -246,7 +246,7 @@ class StyleBasedStockPickerTest {
         // 空候选池（universe 无数据）
         Database emptyDb = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + emptyDir.resolve("empty.db") + "?busy_timeout=10000", "sa", ""));
-        AccountStore emptyStore = new AccountStore(emptyDb, emptyDir, new AccountDbManager(emptyDir.resolve("store/sqlite")));
+        AccountStore emptyStore = new AccountStore(emptyDb, emptyDir, new AccountDbManager(emptyDir.resolve("store/sqlite/accounts")));
 
         StyleBasedStockPicker emptyPicker = new StyleBasedStockPicker(emptyStore, null);
 

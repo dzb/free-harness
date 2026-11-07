@@ -19,15 +19,15 @@ public final class AgentApp {
     public static void main(String[] args) throws Exception {
         var dl = DataLayout.class;
 
-        // ── 首次启动初始化 — 一次性创建完整目录树 + 初始化数据库 ──
-        initDataDirs();
-
         // ── 存量迁移（freeway.db → harness.db → 拆库 → registry 吸收）──
+        // 注意顺序：目录迁移必须先于 initDataDirs（否则新目录先建出来，migrateDir
+        // 的"目标不存在"守卫永不触发，旧数据搬不过去）
         renameLegacyDb(DataLayout.sqliteDir());
         if (com.jujin.harness.data.db.DatabaseSplitMigration.needed(DataLayout.sqliteDir())) {
             com.jujin.harness.data.db.DatabaseSplitMigration.run(DataLayout.sqliteDir());
         }
         migrateLayout();
+        initDataDirs();
         // registry.db 取消：accounts 行并入账号库 account_info，实验数据并入 experiments.db
         com.jujin.harness.data.db.RegistryAbsorbMigration.run();
 
@@ -66,14 +66,15 @@ public final class AgentApp {
      *
      * <p>调用本方法后，以下目录/文件保证存在：
      * <pre>
-     *   $DATA/shared/market.db        # 公共库（由 ensureTables 建表）
-     *   $DATA/users/accounts/{id}.db  # 每账号全态（account_info + 交易态，无注册表）
+     *   &lt;install&gt;/data/market.db     # app 级公共库（由 ensureTables 建表）
+     *   &lt;install&gt;/data/backups/       # 派生备份（fundamentals 等）
+     *   &lt;install&gt;/data/memory/        # agent 记忆
+     *   &lt;install&gt;/data/cache/         # 公共缓存
+     *   $DATA/accounts/{id}.db        # 每账号全态（account_info + 交易态，无注册表）
+     *   $DATA/sessions/               # 对话会话落盘
      *   $DATA/experiments.db          # agent 级实验库（回测 runs + 验证账本）
      *   $DATA/diagnosis/              # 诊断历史 JSONL + search.db FTS 索引
-     *   $DATA/chat/                   # 对话记忆
-     *   $DATA/cache/                  # 公共缓存
-     *   $DATA/memory/                 # agent 记忆
-     *   $DATA/runtime/                # 运行时
+     *   $DATA/runtime/                # 运行时（port/pid/限流状态）
      *   $DATA/logs/                   # 日志
      *   $DATA/outputs/                # 实验产物
      * </pre>
@@ -83,15 +84,15 @@ public final class AgentApp {
         mk(DataLayout.appDataDir());
         mk(DataLayout.cacheDir());
         mk(DataLayout.memoryDir());
+        mk(DataLayout.backupsDir());
         // 用户级
         mk(DataLayout.dataRoot());
         mk(DataLayout.runtimeDir());
         mk(DataLayout.logsDir());
         mk(DataLayout.outputsDir());
         mk(DataLayout.diagnosisDir());
-        mk(DataLayout.chatDir());
+        mk(DataLayout.sessionsDir());
         mk(DataLayout.accountsDir());
-        mk(DataLayout.stateDir());
     }
 
     private static void mk(Path dir) {
@@ -128,8 +129,19 @@ public final class AgentApp {
             root.resolve("store/sqlite/market.db"), DataLayout.marketDb());
         moved |= DataLayout.migrateFile(
             root.resolve("store/sqlite/registry.db"), DataLayout.userDb());
+        // 账号库三代路径 → dataRoot/accounts/（2026-11-07 摊平，users/ 层取消）
         moved |= DataLayout.migrateDir(
             root.resolve("store/sqlite/accounts"), DataLayout.accountsDir());
+        moved |= DataLayout.migrateDir(
+            root.resolve("users/accounts"), DataLayout.accountsDir());
+        // 会话落盘 → sessions/（2026-11-07 改名，ChatMemory 原硬编码 users/chat）
+        moved |= DataLayout.migrateDir(
+            root.resolve("users/chat"), DataLayout.sessionsDir());
+        moved |= DataLayout.migrateDir(
+            root.resolve("chat"), DataLayout.sessionsDir());
+        // 派生备份 → app 级 backups/（2026-11-07 收编，原游离 dataRoot/db/backup）
+        moved |= DataLayout.migrateDir(
+            root.resolve("db/backup"), DataLayout.backupsDir());
         moved |= DataLayout.migrateDir(
             root.resolve("market"), DataLayout.cacheDir());
         moved |= DataLayout.migrateDir(

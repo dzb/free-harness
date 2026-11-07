@@ -52,9 +52,8 @@ public final class TencentRateLimiter {
     /** 解封后连续成功请求数 → 降一级。 */
     static final int RECOVERY_SUCCESSES = 20;
 
-    /** 状态文件（相对 user.home），重启保持熔断。 */
-    private static final String STATE_FILE =
-        ".free-harness/runtime/tencent_rate_limit.json";
+    /** 状态文件名（落在 runtimeDir，重启保持熔断；2026-11-07 前硬编码 user.home 不吃 HARNESS_DATA_DIR）。 */
+    private static final String STATE_FILE = "tencent_rate_limit.json";
 
     /** 冷却自旋分片（毫秒）— 响应 configure/恢复等状态变化。 */
     private static final long COOLDOWN_SLICE_MS = 250;
@@ -228,6 +227,6 @@ public final class TencentRateLimiter {
     }
 
     private static Path stateFile() {
-        return Path.of(System.getProperty("user.home"), STATE_FILE);
+        return com.jujin.harness.data.DataLayout.runtimeDir().resolve(STATE_FILE);
     }
 }

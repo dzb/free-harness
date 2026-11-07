@@ -27,11 +27,11 @@ public final class ChatMemory {
 
     public ChatMemory() { this.persistDir = null; }
 
-    /** @param persistDir 会话落盘目录（容器注入 DataLayout.chatDir()；null = 不落盘） */
+    /** @param persist 会话是否落盘（DataLayout.sessionsDir()；false = 不落盘） */
     @com.jujin.freeway.ioc.annotation.Inject
-    public ChatMemory(@com.jujin.freeway.ioc.annotation.Symbol("${chat.memory.persist:true}") boolean persist,
-                      @com.jujin.freeway.ioc.annotation.Inject("appDir") java.nio.file.Path appDir) {
-        this.persistDir = persist ? appDir.resolve("users/chat") : null;
+    public ChatMemory(@com.jujin.freeway.ioc.annotation.Symbol("${chat.memory.persist:true}") boolean persist) {
+        // 2026-11-07 布局：原硬编码 appDir/users/chat 与 DataLayout 分裂（chat/ 永远是空目录）
+        this.persistDir = persist ? com.jujin.harness.data.DataLayout.sessionsDir() : null;
     }
 
     // sessionId -> messages
@@ -40,14 +40,14 @@ public final class ChatMemory {
     // sessionId -> metadata
     private final Map<String, SessionMetadata> sessionMetadata = new ConcurrentHashMap<>();
 
-    /** 会话落盘目录（users/chat；null = 不落盘——旧构造兼容测试）。 */
+    /** 会话落盘目录（sessions/；null = 不落盘——测试用）。 */
     private final java.nio.file.Path persistDir;
 
     /**
      * 获取或创建用户会话
      */
     public String getOrCreateSession(String userId) {
-        // 重启续聊：userId → 最近 sessionId 的映射也落盘（users/chat/{userId}.session）
+        // 重启续聊：userId → 最近 sessionId 的映射也落盘（sessions/{userId}.session）
         if (persistDir != null && !userSessions.containsKey(userId)) {
             Path idx = persistDir.resolve(userId + ".session");
             if (java.nio.file.Files.exists(idx)) {
