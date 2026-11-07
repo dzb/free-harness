@@ -40,14 +40,16 @@ public final class AgentApp {
         // V3: 存储引擎换 SQLite（单文件 + WAL）。H2 旧库保留在 store/h2/ 作只读备份。
         // journal_mode/synchronous/busy_timeout 经 URL 属性在每次连接建立时应用；
         // busy_timeout 吸收并发写者的短暂锁冲突（各 store 写路径另有用户态锁串行化）。
-        // 2026-11-06: freeway.db 改名 harness.db（与项目同名）；存量部署首次启动自动迁移。
+        // 2026-11-06: freeway.db 改名 harness.db；2026-11-07: 拆库 + layout 迁移。
         renameLegacyDb(agentDir.resolve("store/sqlite"));
-        // 2026-11-07: layout 重构 — harness.db 拆库（公共表→market.db，用户表→registry.db）。
         if (com.jujin.harness.data.db.DatabaseSplitMigration.needed(
                 com.jujin.harness.data.DataLayout.sqliteDir())) {
             com.jujin.harness.data.db.DatabaseSplitMigration.run(
                 com.jujin.harness.data.DataLayout.sqliteDir());
         }
+        // layout 迁移：旧路径文件/目录 → 新 DataLayout 路径
+        migrateLayout();
+
         setDefault("freeway.db.url",
             "jdbc:sqlite:" + com.jujin.harness.data.DataLayout.marketDb()
                 + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000&foreign_keys=ON");
@@ -105,6 +107,49 @@ public final class AgentApp {
                 "数据库迁移失败（freeway.db → harness.db）: " + e.getMessage()
                     + " — 请手动改名或恢复备份", e);
         }
+    }
+
+    /**
+     * layout 迁移 — 旧路径（store/sqlite/、market/、store/diagnosis/）→ 新 DataLayout 路径。
+     * 幂等：新路径已存在则跳过。
+     */
+    private static void migrateLayout() {
+        var dl = com.jujin.harness.data.DataLayout.class;
+        var root = com.jujin.harness.data.DataLayout.dataRoot();
+        var appData = com.jujin.harness.data.DataLayout.appDataDir();
+        boolean moved = false;
+
+        // market.db: store/sqlite/market.db → appDataDir/market.db
+        moved |= com.jujin.harness.data.DataLayout.migrateFile(
+            root.resolve("store/sqlite/market.db"),
+            com.jujin.harness.data.DataLayout.marketDb());
+
+        // registry.db: store/sqlite/registry.db → users/registry.db
+        moved |= com.jujin.harness.data.DataLayout.migrateFile(
+            root.resolve("store/sqlite/registry.db"),
+            com.jujin.harness.data.DataLayout.userDb());
+
+        // accounts/: store/sqlite/accounts/ → users/accounts/
+        moved |= com.jujin.harness.data.DataLayout.migrateDir(
+            root.resolve("store/sqlite/accounts"),
+            com.jujin.harness.data.DataLayout.accountsDir());
+
+        // market/ 缓存: → appDataDir/cache/
+        moved |= com.jujin.harness.data.DataLayout.migrateDir(
+            root.resolve("market"),
+            com.jujin.harness.data.DataLayout.cacheDir());
+
+        // store/diagnosis/: → diagnosis/
+        moved |= com.jujin.harness.data.DataLayout.migrateDir(
+            root.resolve("store/diagnosis"),
+            com.jujin.harness.data.DataLayout.diagnosisDir());
+
+        // shared/memory/: → appDataDir/memory/
+        moved |= com.jujin.harness.data.DataLayout.migrateDir(
+            root.resolve("shared/memory"),
+            com.jujin.harness.data.DataLayout.memoryDir());
+
+        if (moved) System.out.println("数据目录已迁移到新 layout");
     }
 
     /** Set a system property only if no existing value in the config cascade. */
