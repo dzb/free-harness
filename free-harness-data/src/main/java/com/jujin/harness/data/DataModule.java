@@ -106,11 +106,11 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.data.db.PeriodsRebuildService.class).to(com.jujin.harness.data.db.PeriodsRebuildService.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
         b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
-        // AccountDbManager 语义 = users 目录（账号库在其下 accounts/ 子目录）——
-        // 2026-11-07 修复：曾传 accountsDir() 导致嵌套 users/accounts/accounts/
+        // AccountDbManager 直收 accounts 目录（目录即注册表）——
+        // 2026-11-07 摊平：users/ 层取消，accounts/{id}.db 在 dataRoot/accounts/
         b.bind(com.jujin.harness.data.db.AccountDbManager.class).to(c ->
             new com.jujin.harness.data.db.AccountDbManager(
-                com.jujin.harness.data.DataLayout.usersDir()));
+                com.jujin.harness.data.DataLayout.accountsDir()));
         b.bind(com.jujin.harness.data.db.AgentDatabases.class)
             .to(com.jujin.harness.data.db.AgentDatabases.class);
         b.bind(AccountStore.class).to(AccountStore.class);

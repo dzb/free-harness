@@ -34,9 +34,11 @@ public final class MemoryStore {
     private final Path memoryDir;
 
     @Inject
-    public MemoryStore(Database db, @Inject("appDir") Path appDir) {
+    public MemoryStore(Database db) {
         this.db = db;
-        this.memoryDir = DataLayout.dataRoot().resolve("shared/memory");
+        // 2026-11-07 布局：agent 记忆属 app 级共享（原硬编码 dataRoot/shared/memory 与
+        // DataLayout.memoryDir() 分裂——旧目录由 AgentApp.migrateLayout 搬运）
+        this.memoryDir = DataLayout.memoryDir();
         ensureTable();
     }
 

@@ -29,15 +29,15 @@ public final class AccountDbManager {
     private final Path accountsDir;
     private final Map<String, Database> open = new LinkedHashMap<>();
 
-    public AccountDbManager(Path storeDir) {
-        this.accountsDir = storeDir.resolve("accounts");
+    public AccountDbManager(Path accountsDir) {
+        this.accountsDir = accountsDir;
         liftNestedAccountsDir(this.accountsDir);
         renameDefaultToLocal(this.accountsDir);
     }
 
     /**
      * 2026-11-07 修复迁移：DataModule 曾把 DataLayout.accountsDir()（已是 accounts 目录）
-     * 再传给本类 → 实际文件落在 users/accounts/accounts/。把嵌套目录的库文件上提一层。
+     * 按 users 目录语义再拼一层 → 实际文件落在 accounts/accounts/。把嵌套目录的库文件上提一层。
      */
     private void liftNestedAccountsDir(Path dir) {
         Path nested = dir.resolve("accounts");

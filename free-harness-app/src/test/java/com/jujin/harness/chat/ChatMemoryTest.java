@@ -3,6 +3,7 @@ package com.jujin.harness.chat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,16 +13,27 @@ import static org.junit.jupiter.api.Assertions.*;
 /** ChatMemory 落盘 — 重启恢复会话、原子写无 .tmp 残留、不落盘模式零副作用。 */
 class ChatMemoryTest {
 
+    @AfterEach
+    void clearSandbox() {
+        System.clearProperty("harness.data.dir");
+    }
+
+    /** ChatMemory 直读 DataLayout.sessionsDir() —— 必须沙箱 dataRoot。 */
+    private static Path sandbox(Path dir) {
+        System.setProperty("harness.data.dir", dir.toString());
+        return dir.resolve("sessions");
+    }
+
     @Test
     void sessionSurvivesRestart(@TempDir Path dir) throws Exception {
-        Path persistDir = dir.resolve("users/chat");
-        var m1 = new ChatMemory(true, dir);
+        Path persistDir = sandbox(dir);
+        var m1 = new ChatMemory(true);
         String sessionId = m1.getOrCreateSession("userA");
         m1.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "你好", LocalDateTime.now()));
         m1.addMessage(sessionId, new ChatMessage(ChatMessage.Role.ASSISTANT, "你好，我是选股助手", LocalDateTime.now()));
 
         // 模拟重启：全新实例（内存空）
-        var m2 = new ChatMemory(true, dir);
+        var m2 = new ChatMemory(true);
         var restored = m2.getMessages(sessionId);
         assertEquals(2, restored.size(), "重启后应从落盘恢复");
         assertEquals("你好", restored.get(0).content());
@@ -35,16 +47,18 @@ class ChatMemoryTest {
 
     @Test
     void noPersistModeIsMemoryOnly(@TempDir Path dir) {
-        var m = new ChatMemory(false, dir);
+        sandbox(dir);
+        var m = new ChatMemory(false);
         String sessionId = m.getOrCreateSession("userB");
         m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "测试", LocalDateTime.now()));
-        assertFalse(Files.exists(dir.resolve("users/chat")), "不落盘模式零副作用");
+        assertFalse(Files.exists(dir.resolve("sessions")), "不落盘模式零副作用");
         assertEquals(1, m.getMessages(sessionId).size());
     }
 
     @Test
     void rollingWindowStillApplies(@TempDir Path dir) {
-        var m = new ChatMemory(true, dir);
+        sandbox(dir);
+        var m = new ChatMemory(true);
         String sessionId = m.getOrCreateSession("userC");
         for (int i = 0; i < 120; i++)
             m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "消息" + i, LocalDateTime.now()));
