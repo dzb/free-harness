@@ -46,14 +46,32 @@ public final class DataLayout {
     // ── app 级（机器共享）────────────────────────────────────
 
     /**
-     * app 数据目录 — 机器级共享数据（行情库/agent 认知/缓存）。
-     * 解析顺序：HARNESS_APP_DIR env → dataRoot()/shared（单机向后兼容）。
+     * app 数据目录 — 跟随 JAR 所在目录（自包含：拷贝整个安装目录 = 程序 + 数据一起走）。
+     *
+     * <p>解析顺序：
+     * <ol>
+     *   <li>{@code HARNESS_APP_DIR} env（显式覆盖）</li>
+     *   <li>JAR 所在目录的父级 + {@code /data/}（即 {@code <install>/data/}）</li>
+     *   <li>兜底：dataRoot()/shared（开发环境 IDE 运行时无 JAR 路径）</li>
+     * </ol>
      */
     public static Path appDataDir() {
+        // 1. 显式覆盖
         String env = System.getenv("HARNESS_APP_DIR");
+        if (env != null && !env.isBlank()) return Path.of(env);
         String prop = System.getProperty("harness.app.dir");
         if (prop != null && !prop.isBlank()) return Path.of(prop);
-        if (env != null && !env.isBlank()) return Path.of(env);
+        // 2. 从 JAR 位置推导：.../free-harness/bin/free-harness.jar → .../free-harness/data/
+        try {
+            var jarPath = Path.of(DataLayout.class.getProtectionDomain()
+                .getCodeSource().getLocation().toURI());
+            if (jarPath.getFileName() != null && jarPath.getFileName().toString().endsWith(".jar")) {
+                var binDir = jarPath.getParent();          // .../bin/
+                var installDir = binDir != null ? binDir.getParent() : null; // .../free-harness/
+                if (installDir != null) return installDir.resolve("data");
+            }
+        } catch (Exception ignored) { }
+        // 3. 兜底（IDE 开发环境）
         return dataRoot().resolve("shared");
     }
 
