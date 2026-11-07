@@ -27,6 +27,10 @@ import org.slf4j.LoggerFactory;
  * <p>Memory is keyed by ticker + investStyle so decisions made under
  * different investment styles (momentum, value, etc.) are
  * stored and reflected independently.
+ *
+ * <p>边界（2026-11-07）：本类是 per-ticker 诊股复盘（Phase A/B 延迟反思），
+ * 与 agent 长期记忆 data/memory/MemoryStore、对话原始流 ChatSessionStore
+ * 是三套独立系统，互不复用。
  */
 public final class DiagnosisMemory {
 

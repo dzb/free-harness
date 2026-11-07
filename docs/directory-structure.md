@@ -285,7 +285,7 @@ free-harness-app/               ───── 聚合层（含 HTTP、聊天、
 │   ├── chat/                        聊天代理
 │   │   ├── ChatAgent.java           对话 Agent
 │   │   ├── IntentClassifier.java    意图分类
-│   │   ├── ChatMemory.java          对话记忆
+│   │   ├── ChatSessionStore.java          对话记忆
 │   │   ├── ChatMessage.java         消息模型
 │   │   └── handler/ChatHandlers.java HTTP 路由
 │   │

@@ -10,15 +10,15 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 
-/** ChatMemory 落盘 — 重启恢复会话、原子写无 .tmp 残留、不落盘模式零副作用。 */
-class ChatMemoryTest {
+/** ChatSessionStore 落盘 — 重启恢复会话、原子写无 .tmp 残留、不落盘模式零副作用。 */
+class ChatSessionStoreTest {
 
     @AfterEach
     void clearSandbox() {
         System.clearProperty("harness.data.dir");
     }
 
-    /** ChatMemory 直读 DataLayout.sessionsDir() —— 必须沙箱 dataRoot。 */
+    /** ChatSessionStore 直读 DataLayout.sessionsDir() —— 必须沙箱 dataRoot。 */
     private static Path sandbox(Path dir) {
         System.setProperty("harness.data.dir", dir.toString());
         return dir.resolve("sessions");
@@ -27,13 +27,13 @@ class ChatMemoryTest {
     @Test
     void sessionSurvivesRestart(@TempDir Path dir) throws Exception {
         Path persistDir = sandbox(dir);
-        var m1 = new ChatMemory(true);
+        var m1 = new ChatSessionStore(true);
         String sessionId = m1.getOrCreateSession("userA");
         m1.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "你好", LocalDateTime.now()));
         m1.addMessage(sessionId, new ChatMessage(ChatMessage.Role.ASSISTANT, "你好，我是选股助手", LocalDateTime.now()));
 
         // 模拟重启：全新实例（内存空）
-        var m2 = new ChatMemory(true);
+        var m2 = new ChatSessionStore(true);
         var restored = m2.getMessages(sessionId);
         assertEquals(2, restored.size(), "重启后应从落盘恢复");
         assertEquals("你好", restored.get(0).content());
@@ -48,7 +48,7 @@ class ChatMemoryTest {
     @Test
     void noPersistModeIsMemoryOnly(@TempDir Path dir) {
         sandbox(dir);
-        var m = new ChatMemory(false);
+        var m = new ChatSessionStore(false);
         String sessionId = m.getOrCreateSession("userB");
         m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "测试", LocalDateTime.now()));
         assertFalse(Files.exists(dir.resolve("sessions")), "不落盘模式零副作用");
@@ -58,7 +58,7 @@ class ChatMemoryTest {
     @Test
     void rollingWindowStillApplies(@TempDir Path dir) {
         sandbox(dir);
-        var m = new ChatMemory(true);
+        var m = new ChatSessionStore(true);
         String sessionId = m.getOrCreateSession("userC");
         for (int i = 0; i < 120; i++)
             m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "消息" + i, LocalDateTime.now()));

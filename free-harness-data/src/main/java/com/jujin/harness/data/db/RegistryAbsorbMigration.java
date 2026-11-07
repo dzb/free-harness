@@ -35,9 +35,6 @@ public final class RegistryAbsorbMigration {
 
     private static final Logger LOG = LoggerFactory.getLogger(RegistryAbsorbMigration.class);
 
-    private static final String URL_SUFFIX =
-        "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000";
-
     private RegistryAbsorbMigration() {}
 
     /** AgentApp 入口：users/registry.db → 账号库 + experiments.db。 */
@@ -78,7 +75,7 @@ public final class RegistryAbsorbMigration {
         LOG.info("registry.db 吸收迁移开始: {}", registryDb);
 
         try (Database reg = Database.create(PoolConfig.defaults(
-                "jdbc:sqlite:" + registryDb + URL_SUFFIX, "sa", ""))) {
+                DataLayout.sqliteUrl(registryDb), "sa", ""))) {
             // 一致性快照（含 WAL 内容）；备份失败 = 无法回滚 = 中止（下次启动重试）
             Path bak = registryDb.resolveSibling(
                 registryDb.getFileName() + ".absorbed.bak");
@@ -130,7 +127,7 @@ public final class RegistryAbsorbMigration {
             boolean expMoved = false;
             if (tables.contains("backtest_runs") || tables.contains("invalidation_tickets")) {
                 try (Database exp = Database.create(PoolConfig.defaults(
-                        "jdbc:sqlite:" + experimentsDb + URL_SUFFIX, "sa", ""))) {
+                        DataLayout.sqliteUrl(experimentsDb), "sa", ""))) {
                     new BacktestRunStore(exp);          // ensureTable（构造即建表）
                     new InvalidationTracker(exp);
                     if (tables.contains("backtest_runs")) {

@@ -1,4 +1,4 @@
-package com.jujin.harness.analysis;
+package com.jujin.harness.data.db;
 
 import com.jujin.harness.data.ability.Ability;
 import com.jujin.harness.data.db.InvalidationTracker;
@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * 假设验证能力 — 把诊断结论的"失效条件账本"作为 agent 可查可结的工具面
- * （路线 B 阶段 3 的消费端）。
+ * （路线 B 阶段 3 的消费端；2026-11-07 审计后落 data/db——依赖全在 data，
+ * 与 {@link PortfolioAbility} 同例，原驻 app/analysis 属历史惯性）。
  *
  * <p>典型对话：<br>
  * "我之前诊的 600519 判断还成立吗？" → {@code list_invalidations(code)}<br>

@@ -101,7 +101,7 @@ free-harness-analyst/src/main/java/com/jujin/harness/analyst/
 free-harness-app/src/main/java/com/jujin/harness/
 ├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, ApiVersioning, MetricsCollector
 ├── analysis/     AnalysisModule + BatchDiagnosisService + PortfolioService + ~14 handler 组
-├── chat/         ChatAgent, IntentClassifier, ChatMemory, ChatHandlers
+├── chat/         ChatAgent, IntentClassifier, ChatSessionStore, ChatHandlers
 ├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
 ├── scheduler/    SchedulerModule (6 cron-like 任务)
 └── tools/        ReindexQfqRunner (运维工具)
@@ -173,7 +173,7 @@ per-role (audit 2.3: stacked retries multiplied worst-case cost).
 
 ### Chat Agent & Profile System
 
-- **Chat** (`chat/`): `ChatAgent`, `IntentClassifier`, `ChatMemory`, `ChatHandlers`
+- **Chat** (`chat/`): `ChatAgent`, `IntentClassifier`, `ChatSessionStore`, `ChatHandlers`
 - **Profile** (`profile/`): `ProfileGuidanceAgent`, `ProfileStore`, `StyleMatcher`, `StockPicker`
 
 

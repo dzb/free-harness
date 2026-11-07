@@ -33,8 +33,7 @@ public final class AgentApp {
 
         // ── 数据库路由 ──
         setDefault("freeway.db.url",
-            "jdbc:sqlite:" + DataLayout.marketDb()
-                + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000&foreign_keys=ON");
+            DataLayout.sqliteUrl(DataLayout.marketDb()) + "&foreign_keys=ON");
         setDefault("freeway.db.username", "sa");
         setDefault("freeway.db.password", "");
         setDefault("freeway.http.server.port", "0");
@@ -134,7 +133,7 @@ public final class AgentApp {
             root.resolve("store/sqlite/accounts"), DataLayout.accountsDir());
         moved |= DataLayout.migrateDir(
             root.resolve("users/accounts"), DataLayout.accountsDir());
-        // 会话落盘 → sessions/（2026-11-07 改名，ChatMemory 原硬编码 users/chat）
+        // 会话落盘 → sessions/（2026-11-07 改名，ChatSessionStore 原硬编码 users/chat）
         moved |= DataLayout.migrateDir(
             root.resolve("users/chat"), DataLayout.sessionsDir());
         moved |= DataLayout.migrateDir(

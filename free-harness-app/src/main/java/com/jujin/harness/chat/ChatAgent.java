@@ -46,7 +46,7 @@ public final class ChatAgent {
     private final StyleBasedStockPicker stockPicker;
     private final StyleMatcher styleMatcher;
     private final UserProfileStore profileStore;
-    private final ChatMemory chatMemory;
+    private final ChatSessionStore chatMemory;
     private final DiagnosisStoreV2 diagnosisStore;
     private final LlmClient chatLlm;
     private final AbilityRegistry abilities;
@@ -60,7 +60,7 @@ public final class ChatAgent {
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具/长期记忆。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
         List.of("quotes", "portfolio", "diagnosis-history", "invalidation", "backtest",
-            "data-catalog", "market-data", "web-research", "mcp-external", "memory"));
+            "data-router", "market-data", "web-research", "mcp-external", "memory"));
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
@@ -70,7 +70,7 @@ public final class ChatAgent {
         StyleBasedStockPicker stockPicker,
         StyleMatcher styleMatcher,
         UserProfileStore profileStore,
-        ChatMemory chatMemory,
+        ChatSessionStore chatMemory,
         DiagnosisStoreV2 diagnosisStore,
         @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
         AbilityRegistry abilities,
@@ -192,20 +192,9 @@ public final class ChatAgent {
      * 从已有诊断记录格式化显示文本
      */
     private String formatDiagnosisResultFromMap(String code, Map<String, Object> diag) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("股票：").append(diag.get("name")).append(" (").append(code).append(")\n");
-        sb.append("诊断日期：").append(diag.get("date")).append("\n");
-        sb.append("决策：").append(diag.get("decision")).append("\n");
-        sb.append("置信度：").append(diag.get("confidence")).append("%").append("\n");
-        if (diag.get("position") != null && ((Number) diag.get("position")).intValue() > 0) {
-            sb.append("建议仓位：").append(diag.get("position")).append("%\n");
-        }
-        if (diag.get("reasoning") != null) {
-            String reasoning = (String) diag.get("reasoning");
-            sb.append("\n诊断摘要：").append(reasoning.length() > 200 ? reasoning.substring(0, 200) + "..." : reasoning).append("\n");
-        }
-        sb.append("\n💡 如需重新诊断请回复：重新诊断 ").append(code);
-        return sb.toString();
+        // 单一口径 = DiagnosisBrief（chat 侧只追加重新诊断提示）
+        return com.jujin.harness.analyst.store.DiagnosisBrief.format(diag, 200)
+            + "\n💡 如需重新诊断请回复：重新诊断 " + code;
     }
 
     /**
@@ -289,11 +278,7 @@ public final class ChatAgent {
             };
             JsonObject t = chatLlm.chatWithTools(
                 chatPrompt(face), message, face.tools(), executor, 3);
-            String reply = t.getString("reply");
-            if (reply == null || reply.isBlank()) reply = t.getString("error");
-            if (reply == null || reply.isBlank()) reply = t.getString("content");
-            if (reply == null || reply.isBlank()) reply = longestString(t);
-            if (reply == null || reply.isBlank()) reply = t.toString();
+            String reply = extractReply(t);
             if (usedTools.stream().anyMatch(n -> n.startsWith("web_"))) {
                 reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
             }
@@ -351,11 +336,7 @@ public final class ChatAgent {
             messages.add(java.util.Map.of("role", "tool",
                 "tool_call_id", pend.toolCallId(), "content", result));
             JsonObject t = chatLlm.chatWithToolsResume(messages, pend.face().tools(), executor, 3);
-            String reply = t.getString("reply");
-            if (reply == null || reply.isBlank()) reply = t.getString("error");
-            if (reply == null || reply.isBlank()) reply = t.getString("content");
-            if (reply == null || reply.isBlank()) reply = longestString(t);
-            if (reply == null || reply.isBlank()) reply = t.toString();
+            String reply = extractReply(t);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
             if (usedTools.stream().anyMatch(n -> n.startsWith("web_"))) {
                 reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
@@ -379,6 +360,16 @@ public final class ChatAgent {
     }
 
     /** 网关可能把回答包进任意形状的 JSON —— 取最长的字符串值当回答。 */
+    /** LLM 网关回复四段兜底提取：reply → error → content → 最长字符串 → toString。 */
+    private static String extractReply(JsonObject t) {
+        String reply = t.getString("reply");
+        if (reply == null || reply.isBlank()) reply = t.getString("error");
+        if (reply == null || reply.isBlank()) reply = t.getString("content");
+        if (reply == null || reply.isBlank()) reply = longestString(t);
+        if (reply == null || reply.isBlank()) reply = t.toString();
+        return reply;
+    }
+
     private static String longestString(JsonObject t) {
         String best = null;
         for (String k : t.keySet()) {

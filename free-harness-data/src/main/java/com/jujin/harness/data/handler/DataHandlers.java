@@ -153,7 +153,7 @@ public final class DataHandlers {
                 return;
             }
             if (code != null && !code.isBlank()) {
-                String norm = com.jujin.harness.data.TickerNormalizer.normalize(
+                String norm = TickerNormalizer.normalize(
                     code.trim(), Market.detect(code.trim()));
                 if (norm.isEmpty()) {
                     ctx.sendJson(400, Map.of("error", "无法识别的股票代码: " + code)); return;
@@ -305,7 +305,7 @@ public final class DataHandlers {
             for (String item : raw.split(",")) {
                 String t = item.trim();
                 if (t.isEmpty()) continue;
-                String norm = com.jujin.harness.data.TickerNormalizer.normalize(t, m);
+                String norm = TickerNormalizer.normalize(t, m);
                 if (norm.isEmpty()) rejected.add(t); else codes.add(norm);
             }
             if (!rejected.isEmpty()) {
@@ -435,7 +435,7 @@ public final class DataHandlers {
                     for (String c : codesRaw.split(",")) {
                         String t = c.trim();
                         if (t.isEmpty()) continue;
-                        String n = com.jujin.harness.data.TickerNormalizer.normalize(t, Market.detect(t));
+                        String n = TickerNormalizer.normalize(t, Market.detect(t));
                         if (n.isEmpty()) bad.add(t); else list.add(n);
                     }
                     if (!bad.isEmpty()) {
@@ -563,7 +563,7 @@ public final class DataHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             String code = pathVar(ctx, "code");
-            String norm = com.jujin.harness.data.TickerNormalizer.normalize(code, Market.CN);
+            String norm = TickerNormalizer.normalize(code, Market.CN);
             if (norm.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码: " + code)); return;
             }
@@ -664,7 +664,7 @@ public final class DataHandlers {
                 ctx.sendJson(400, java.util.Map.of("error", "code required"));
                 return;
             }
-            int n = sync.syncFromHithink(com.jujin.harness.data.TickerNormalizer.normalize(code));
+            int n = sync.syncFromHithink(TickerNormalizer.normalize(code));
             ctx.sendJson(200, java.util.Map.of("code", code, "rebuiltFactors", n));
         }
     }
@@ -679,7 +679,7 @@ public final class DataHandlers {
                 ctx.sendJson(400, java.util.Map.of("error", "code required"));
                 return;
             }
-            ctx.sendJson(200, sync.evaluate(com.jujin.harness.data.TickerNormalizer.normalize(code)));
+            ctx.sendJson(200, sync.evaluate(TickerNormalizer.normalize(code)));
         }
     }
 

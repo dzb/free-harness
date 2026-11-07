@@ -4,7 +4,6 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.data.GlobalQuote;
 import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.data.db.SectorCache;
 import com.jujin.harness.data.indicator.IndicatorService;
 import com.jujin.harness.data.tools.ToolDef;

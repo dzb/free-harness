@@ -51,8 +51,7 @@ public class AgentDatabases {
             Files.createDirectories(file.getParent());
         } catch (Exception ignored) { }
         return Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + file + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000",
-            "sa", ""));
+            DataLayout.sqliteUrl(file), "sa", ""));
     }
 
     public void close() {

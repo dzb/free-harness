@@ -2,7 +2,6 @@ package com.jujin.harness.data.db;
 
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
-import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -37,7 +36,10 @@ public final class InvalidationTracker {
                          BigDecimal priceLevel, String direction, String createdAt,
                          String dueDate, String verdict, String note) {}
 
-    @Inject
+    /**
+     * 直接构造（测试/迁移用）。注意：不可标注 @Inject 供容器解析——主 Database 是
+     * market.db，而验证账本必须落 experiments.db（DataModule provider 显式装配）。
+     */
     public InvalidationTracker(Database db) {
         this.db = db;
         ensureTable();

@@ -136,7 +136,7 @@ public final class DataPackService {
     private void execSqlite(Path db, String sql) throws Exception {
         Class.forName("org.sqlite.JDBC");
         try (var conn = java.sql.DriverManager.getConnection(
-                "jdbc:sqlite:" + db + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000");
+                com.jujin.harness.data.DataLayout.sqliteUrl(db));
              var st = conn.createStatement()) {
             st.execute(sql);
         }

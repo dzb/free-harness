@@ -1,5 +1,6 @@
 package com.jujin.harness.data.db;
 
+import com.jujin.harness.data.TickerNormalizer;
 import com.jujin.harness.data.ability.Ability;
 import com.jujin.harness.data.service.AlertService;
 import com.jujin.harness.data.tools.ToolDef;
@@ -152,7 +153,7 @@ public final class PortfolioAbility implements Ability {
                 String price = args != null ? args.getString("target_price") : null;
                 String dir = args != null ? args.getString("direction") : null;
                 if (code == null || price == null || dir == null) return "参数缺失";
-                String norm = com.jujin.harness.data.TickerNormalizer.normalize(
+                String norm = TickerNormalizer.normalize(
                     code.trim(), com.jujin.harness.data.Market.CN);
                 if (norm.isEmpty()) return "非法代码: " + code;
                 try {
@@ -174,7 +175,7 @@ public final class PortfolioAbility implements Ability {
                 if (alerts == null) return "预警服务不可用";
                 String code = args != null ? args.getString("code") : null;
                 if (code == null) return "code 缺失";
-                String norm = com.jujin.harness.data.TickerNormalizer.normalize(
+                String norm = TickerNormalizer.normalize(
                     code.trim(), com.jujin.harness.data.Market.CN);
                 if (norm.isEmpty()) return "非法代码: " + code;
                 alerts.remove(norm);
@@ -194,7 +195,7 @@ public final class PortfolioAbility implements Ability {
         if (raw == null || raw.isBlank()) return List.of();
         var out = new ArrayList<String>();
         for (String part : raw.split("[,，;；\\s]+")) {
-            String norm = com.jujin.harness.data.TickerNormalizer.normalize(
+            String norm = TickerNormalizer.normalize(
                 part.trim(), com.jujin.harness.data.Market.CN);
             if (!norm.isEmpty() && !out.contains(norm)) out.add(norm);
         }

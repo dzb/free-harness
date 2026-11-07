@@ -191,8 +191,6 @@ public final class AnalysisModule implements ModuleEx {
             .add(com.jujin.harness.analyst.store.DiagnosisHistoryAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.analysis.BacktestAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
-            .add(com.jujin.harness.analysis.InvalidationAbility.class);
         b.bind(com.jujin.harness.analysis.DataPackService.class).to(com.jujin.harness.analysis.DataPackService.class);
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.data.ability.AnalysisAbility.class);

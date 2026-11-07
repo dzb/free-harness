@@ -498,15 +498,8 @@ public final class SchedulerModule implements ModuleEx {
         if (file == null) return;
         synchronized (STATE_LOCK) {
             try {
-                Files.createDirectories(file.getParent());
-                var tmp = file.resolveSibling(file.getFileName() + ".tmp");
-                Files.writeString(tmp, JsonUtils.stringify(new LinkedHashMap<>(taskStatus)));
-                try {
-                    Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                    Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
+                com.jujin.harness.data.AtomicWrite.write(file,
+                    JsonUtils.stringify(new LinkedHashMap<>(taskStatus)));
             } catch (Exception e) { /* best-effort */ }
         }
     }
