@@ -447,6 +447,18 @@ cindy 四分类 + solon-ai TTL by importance 的融合设计（探查实读 → 
 - 端到端：诊断完成后 stock + digest 记忆自动写入；chat memory_search 命中
 - 全量五模块 306/55/15/52/106 全绿
 
+### TUI 重写：JLine 3 终端客户端（2026-11-07）
+
+TuiMain 从裸 BufferedReader 重写为 JLine 3（3.26.3）：
+- **行编辑**：行内退格/光标移动不乱（旧实现中文输入退格易乱）
+- **↑↓ 历史翻阅**：会话命令历史持久化到 `~/.free-harness/tui_history`
+- **Tab 补全**：`/di` → Tab 补全为 `/diag`；全部 /命令可补全
+- **终端适配**：JLine 正确处理 Windows/Linux/macOS 差异（旧实现裸 ANSI 在部分终端乱码）
+- 布局优化：AttributedStringBuilder 替代手拼 ANSI 色码（类型安全）；backtest 结果
+  改为逐行 metric() 渲染（收益/年化/回撤/夏普/胜率/交易数）；诊断完成加
+  renderResult()（决策/置信/仓位/依据结构化展示）
+- free.sh 启动脚本自动发现后端端口 + JLine 历史持久化
+
 ### 发行与部署（借鉴 soloncode）
 - `maven-assembly` 产出 `free-harness-release.tar.gz/zip`：jar + start/stop/systemd + config 样例
 - `setup.sh`（`curl | bash`）安装器：java 版本检查、下载解压、配置骨架生成、`--with-systemd` 可选注册
