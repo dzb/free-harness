@@ -1,4 +1,4 @@
-package com.jujin.harness.data.memory;
+package com.jujin.harness.data;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

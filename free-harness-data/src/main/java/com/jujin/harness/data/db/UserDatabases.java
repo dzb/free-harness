@@ -23,7 +23,7 @@ public class UserDatabases {
         if (d != null) return d;
         synchronized (this) {
             if (registry == null) {
-                try { Files.createDirectories(DataLayout.sqliteDir()); } catch (Exception ignored) { }
+                try { Files.createDirectories(DataLayout.userDb().getParent()); } catch (Exception ignored) { }
                 registry = Database.create(PoolConfig.defaults(
                     "jdbc:sqlite:" + DataLayout.userDb()
                         + "?journal_mode=WAL&synchronous=NORMAL&busy_timeout=60000",

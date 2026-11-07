@@ -1,39 +1,80 @@
 package com.jujin.harness.data;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * 数据布局单一真源 — 所有目录/文件路径经此类解析，禁止散落 user.home 拼接。
+ * 数据布局单一真源 — 两层所有权：app 级（机器共享）+ 用户级（per-OS-user）。
  *
- * <p><b>所有权重构（2026-11-07）</b>：数据根默认 {@code ~/.free-harness}，可经
- * {@code HARNESS_DATA_DIR} 环境变量或 {@code harness.data.dir} 系统属性重定向
- * （便携部署/容器/多实例）。数据按所有权二分：
+ * <p><b>为什么两层</b>：行情库 1.9GB 不应按 OS 用户复制——dzb 和 alice 看到的是
+ * 同一个 A 股市场。用户数据（持仓/自选/偏好）则是 per-OS-user 私有的。
  *
  * <pre>
- *   $DATA/
- *   ├── config.json / mcp.json          # 配置
- *   ├── shared/                         # ★ 公共数据（可再生；采集管线写；可只读共享）
- *   │   ├── market.db                   # 行情/因子/财务/事件/universe/data_coverage
- *   │   └── documents.db                # web 沉淀知识层（规划中）
+ *   &lt;install&gt;/data/                    # ★ app 级（机器共享；HARNESS_APP_DIR 可重定向）
+ *   │   ├── market.db                  # 行情/因子/财务/事件/universe/覆盖账本 (1.9GB)
+ *   │   ├── documents.db               # web 沉淀知识层
+ *   │   ├── memory.db                  # agent 记忆（五类型 + FTS）— 跨 OS 用户共享
+ *   │   ├── experiments.db             # 回测 runs + 验证账本
+ *   │   └── cache/                     # 新闻/资金流/板块 JSONL 滚动窗口
+ *
+ *   $HOME/.free-harness/               # 用户级（HARNESS_DATA_DIR 可重定向）
+ *   ├── config.json / mcp.json         # 配置（LLM key 等 per-user）
  *   ├── users/
- *   │   ├── registry.db                 # accounts 注册表/验证账本/回测 runs/诊断 FTS
- *   │   ├── accounts/{id}.db            # 每账号交易态
-│   │   └── chat/                       # 对话记忆落盘
- *   ├── market/                         # 新闻/资金流/板块 JSONL 滚动缓存（现状保留）
- *   ├── store/diagnosis/                # 诊断历史 JSONL（现状保留）
- *   ├── outputs/                        # 实验产物（可再生）
- *   ├── runtime/                        # port/pid/progress（易失）
+ *   │   ├── registry.db                # accounts 注册表
+ *   │   └── accounts/{id}.db           # 每账号交易态
+ *   ├── diagnosis/                     # 诊断历史 JSONL
+ *   ├── chat/                          # 对话记忆落盘
+ *   ├── outputs/                       # 实验产物（可再生）
+ *   ├── runtime/                       # port/pid/progress（易失）
  *   └── logs/
  * </pre>
  *
- * <p>判据：**可再生性**——公共数据丢了重采/重下即可（可打 data-pack 分发），
- * 用户数据不可再生（备份只备 users/）。
+ * <p>判据：**所有权 + 可再生性**——
+ * <ul>
+ *   <li>app 级 = 公共/机器共享（行情库重采代价高但可再生成；agent 认知不可再生但
+ *       跨账户共享——一个 agent 服务所有 OS 用户）</li>
+ *   <li>用户级 = per-OS-user 私有（持仓真金白银；config 含 LLM key）</li>
+ * </ul>
+ *
+ * <p>单机单用户部署时两个目录都在 $HOME 下（缺省行为不变）；多 OS 用户时
+ * 设 {@code HARNESS_APP_DIR=/opt/free-harness/data} 一次，所有用户共享行情库。
  */
 public final class DataLayout {
 
     private DataLayout() {}
 
-    /** 数据根（环境变量 → 系统属性 → 默认 ~/.free-harness）。 */
+    // ── app 级（机器共享）────────────────────────────────────
+
+    /**
+     * app 数据目录 — 机器级共享数据（行情库/agent 认知/缓存）。
+     * 解析顺序：HARNESS_APP_DIR env → dataRoot()/shared（单机向后兼容）。
+     */
+    public static Path appDataDir() {
+        String env = System.getenv("HARNESS_APP_DIR");
+        String prop = System.getProperty("harness.app.dir");
+        if (prop != null && !prop.isBlank()) return Path.of(prop);
+        if (env != null && !env.isBlank()) return Path.of(env);
+        return dataRoot().resolve("shared");
+    }
+
+    /** 公共库（行情/因子/财务/事件/universe/data_coverage/documents）— 1.9GB，只此一份。 */
+    public static Path marketDb() { return appDataDir().resolve("market.db"); }
+
+    /** web 沉淀知识层。 */
+    public static Path documentsDb() { return appDataDir().resolve("documents.db"); }
+
+    /** agent 记忆（五类型 + FTS）— 跨 OS 用户共享。 */
+    public static Path memoryDir() { return appDataDir().resolve("memory"); }
+
+    /** 公共缓存（新闻/资金流/板块 JSONL 滚动窗口）。 */
+    public static Path cacheDir() { return appDataDir().resolve("cache"); }
+
+    /** 旧 SQLite 目录（迁移引用用——新路径已迁移到 appDataDir/ 和 users/）。 */
+    public static Path sqliteDir() { return dataRoot().resolve("store/sqlite"); }
+
+    // ── 用户级 ──────────────────────────────────────────────
+
+    /** 用户数据根（per-OS-user 私有）。 */
     public static Path dataRoot() {
         String env = System.getenv("HARNESS_DATA_DIR");
         String prop = System.getProperty("harness.data.dir");
@@ -43,33 +84,21 @@ public final class DataLayout {
         return Path.of(root);
     }
 
-    public static Path configDir() { return dataRoot(); }
+    public static Path configJson() { return dataRoot().resolve("config.json"); }
 
-    public static Path configJson() { return configDir().resolve("config.json"); }
+    public static Path mcpJson() { return dataRoot().resolve("mcp.json"); }
 
-    public static Path mcpJson() { return configDir().resolve("mcp.json"); }
-
-    // ── SQLite 分库 ─────────────────────────────────────────
-
-    public static Path sqliteDir() { return dataRoot().resolve("store/sqlite"); }
-
-    /** 公共库（行情/因子/财务/事件/universe/data_coverage）— 采集管线写，可再生。 */
-    public static Path marketDb() { return sqliteDir().resolve("market.db"); }
-
-
-    /** 用户库（accounts 注册表/验证账本/回测 runs/诊断 FTS）— 不可再生。 */
-    public static Path userDb() { return sqliteDir().resolve("registry.db"); }
+    /** 用户注册库（accounts 表 + 验证账本 + 回测 runs + 诊断 FTS）。 */
+    public static Path userDb() { return dataRoot().resolve("users/registry.db"); }
 
     /** 每账号交易态目录。 */
-    public static Path accountsDir() { return sqliteDir().resolve("accounts"); }
+    public static Path accountsDir() { return dataRoot().resolve("users/accounts"); }
 
-    // ── 目录 ────────────────────────────────────────────────
-
-    /** 公共缓存（新闻/资金流/板块 JSONL 滚动窗口）。 */
-    public static Path cacheDir() { return dataRoot().resolve("market"); }
+    /** 对话记忆落盘目录（per-user）。 */
+    public static Path chatDir() { return dataRoot().resolve("chat"); }
 
     /** 诊断历史/记忆 JSONL。 */
-    public static Path diagnosisDir() { return dataRoot().resolve("store/diagnosis"); }
+    public static Path diagnosisDir() { return dataRoot().resolve("diagnosis"); }
 
     /** 实验产物（可再生）。 */
     public static Path outputsDir() { return dataRoot().resolve("outputs"); }
@@ -79,9 +108,36 @@ public final class DataLayout {
 
     public static Path logsDir() { return dataRoot().resolve("logs"); }
 
-    /** 用户域杂项（限流器状态等进程级状态文件）。 */
+    /** 进程级状态文件（限流器等）。 */
     public static Path stateDir() { return dataRoot().resolve("state"); }
 
-    /** 对话记忆落盘目录。 */
-    public static Path chatDir() { return dataRoot().resolve("users/chat"); }
+    // ── 迁移辅助 ────────────────────────────────────────────
+
+    /** 单文件迁移：旧路径存在且新路径不存在 → 移动。返回是否移动了。 */
+    public static boolean migrateFile(Path from, Path to) {
+        try {
+            if (Files.exists(from) && !Files.exists(to)) {
+                Files.createDirectories(to.getParent());
+                Files.move(from, to);
+                return true;
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("迁移失败 " + from + " → " + to + ": " + e.getMessage(), e);
+        }
+        return false;
+    }
+
+    /** 目录迁移：递归移动（含子目录与文件）。 */
+    public static boolean migrateDir(Path from, Path to) {
+        try {
+            if (Files.isDirectory(from) && !Files.exists(to)) {
+                Files.createDirectories(to.getParent());
+                Files.move(from, to);
+                return true;
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("目录迁移失败 " + from + " → " + to + ": " + e.getMessage(), e);
+        }
+        return false;
+    }
 }
