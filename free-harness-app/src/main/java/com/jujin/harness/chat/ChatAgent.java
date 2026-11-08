@@ -49,6 +49,7 @@ public final class ChatAgent {
     private final ChatSessionStore chatMemory;
     private final DiagnosisStoreV2 diagnosisStore;
     private final LlmClient chatLlm;
+    private final com.jujin.harness.analyst.PmLoopDiagnosis pmLoopDiagnosis;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final com.jujin.harness.data.store.LocalDataStore localDataStore;
@@ -75,7 +76,8 @@ public final class ChatAgent {
         @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
         AbilityRegistry abilities,
         ToolRuntime toolRuntime,
-        com.jujin.harness.data.store.LocalDataStore localDataStore
+        com.jujin.harness.data.store.LocalDataStore localDataStore,
+        com.jujin.harness.analyst.PmLoopDiagnosis pmLoopDiagnosis
     ) {
         this.intentClassifier = intentClassifier;
         this.analyseGraph = analyseGraph;
@@ -89,6 +91,7 @@ public final class ChatAgent {
         this.abilities = abilities;
         this.toolRuntime = toolRuntime;
         this.localDataStore = localDataStore;
+        this.pmLoopDiagnosis = pmLoopDiagnosis;
     }
 
     /**
@@ -123,6 +126,18 @@ public final class ChatAgent {
                 return response;
             }
 
+            // 2.5 显式「深度诊断」→ 正式 DAG（落账本、含投资计划/仓位）
+            if (isDeepDiagnosisRequest(userMessage)
+                    && classification.intent() == IntentClassifier.Intent.DIAGNOSIS) {
+                String code = (String) classification.entities().get("code");
+                if (code != null && !code.isBlank()) {
+                    ChatResponse deep = handleDeepDiagnosis(code, determineMarket(code));
+                    if (deep.text() != null)
+                        chatMemory.addMessage(sessionId, ChatMessage.assistant(deep.text()));
+                    return deep;
+                }
+            }
+
             // 3. 路由到相应处理器
             ChatResponse response = routeIntent(userId, sessionId, classification);
 
@@ -146,7 +161,7 @@ public final class ChatAgent {
      */
     private ChatResponse routeIntent(String userId, String sessionId, IntentClassifier.Classification classification) {
         return switch (classification.intent()) {
-            case DIAGNOSIS -> handleDiagnosis(classification);
+            case DIAGNOSIS -> handleDiagnosis(userId, classification);
             case PROFILE_GUIDANCE -> handleProfileGuidance(userId, classification);
             case STOCK_RECOMMENDATION -> handleRecommendation(userId);
             // 行情/新闻/搜索/自选已在分类器归并为 CHAT（工具循环自主处理）
@@ -157,9 +172,15 @@ public final class ChatAgent {
     }
 
     /**
-     * 处理诊股请求 — 当日已诊断则直接返回结果，否则返回轻量流式诊断（light + trend）
+     * 处理诊股请求 — 当日已有正式诊断则回显；否则走 PM 编排（不跑 DAG、不落账本）。
+     *
+     * <p>路由原则（2026-11-08）：
+     * <ul>
+     *   <li>随口"分析下 X" → PM 编排：PM 自己决定查什么数据、问哪几个分析师</li>
+     *   <li>明确要"深度/完整诊断" → 正式 DAG（投资计划 + 仓位 + 复盘序列）</li>
+     * </ul>
      */
-    private ChatResponse handleDiagnosis(IntentClassifier.Classification classification) {
+    private ChatResponse handleDiagnosis(String userId, IntentClassifier.Classification classification) {
         String code = (String) classification.entities().get("code");
         if (code == null || code.isBlank()) {
             return ChatResponse.text("请问您想诊断哪只股票？请提供股票代码或名称。");
@@ -167,8 +188,9 @@ public final class ChatAgent {
 
         Market market = determineMarket(code);
 
-        // 检查当日是否已诊断 — 有则直接返回
-        Optional<Map<String, Object>> existing = diagnosisStore.loadLatest(code, market, "trend");
+        // 当日已有「正式诊断」才回显——历史结论（上周/上月）必须重新分析，
+        // 不能当成今天的结果（loadLatest 是"最近一次"语义，见 loadToday 注释）
+        Optional<Map<String, Object>> existing = diagnosisStore.loadToday(code, market, "trend");
         if (existing.isPresent()) {
             Map<String, Object> diag = existing.get();
             String report = formatDiagnosisResultFromMap(code, diag);
@@ -176,16 +198,62 @@ public final class ChatAgent {
             return ChatResponse.text("📊 " + code + " 的当日诊断结果：\n\n" + report);
         }
 
-        LOG.info("Streaming new diagnosis for {} ({})", code, market);
+        // 对话诊股 → PM 编排（不跑 DAG、不落正式账本）。
+        // 用户要的是"听听你怎么看"，不是一份 23 节点的正式诊断：PM 自己决定查什么数据、
+        // 问哪几个分析师，几秒到几十秒出结论。正式诊断（含投资计划/交易计划/仓位/
+        // 复盘序列）走 /api/analysis/{code} 或说"深度诊断"。
+        LOG.info("PM-loop diagnosis for {} ({})", code, market);
+        String styleCtx = intentStyleContext(userId);
+        var result = pmLoopDiagnosis.diagnose(code, market, styleCtx, null);
+        String body = com.jujin.harness.analyst.store.DiagnosisBrief.format(
+            toBriefMap(result), 400);
+        String footer = result.degraded()
+            ? "\n⚠️ 本次结果不完整（" + String.join(", ", result.failedNodes())
+              + "）——如需完整诊断请回复「深度诊断 " + code + "」"
+            : "\n💡 需要正式诊断（含投资计划/仓位/复盘跟踪）请回复「深度诊断 " + code + "」";
+        return ChatResponse.text("📊 " + code + " 的快速分析：\n\n" + body + footer);
+    }
 
-        // 对话诊股默认 light 模式 + 趋势风格，不等 full 模式的 5 分钟
-        String streamUrl = "/api/analysis/%s/stream?mode=light&investStyle=momentum".formatted(code);
+    /** 用户是否明确要正式诊断（深度/完整/出报告/带计划）——否则走 PM 编排。 */
+    private static boolean isDeepDiagnosisRequest(String message) {
+        if (message == null) return false;
+        return message.contains("深度诊断") || message.contains("完整诊断")
+            || message.contains("正式诊断") || message.contains("出报告")
+            || message.contains("投资计划") || message.contains("仓位建议");
+    }
+
+    /** 该用户的投资风格上下文（画像 → InvestStyleProfile）；无画像时回空（PM 用默认）。 */
+    private String intentStyleContext(String userId) {
+        try {
+            return profileStore.load(userId)
+                .map(p -> com.jujin.harness.analyst.InvestStyleProfile
+                    .of(p.style() != null ? p.style().name() : "value").toContext())
+                .orElse("");
+        } catch (Exception e) {
+            LOG.debug("风格上下文解析失败（用默认）: {}", e.getMessage());
+            return "";
+        }
+    }
+
+    /** DiagnosisResult → DiagnosisBrief 需要的 Map 形状（复用同一摘要口径）。 */
+    private static java.util.Map<String, Object> toBriefMap(
+            com.jujin.harness.analyst.DiagnosisResult r) {
+        var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("code", r.ticker());
+        m.put("name", r.tickerName());
+        m.put("date", r.date());
+        m.put("decision", r.decision() != null ? r.decision().name() : "HOLD");
+        m.put("confidence", r.confidence());
+        m.put("reasoning", r.reasoning());
+        return m;
+    }
+
+    /** 显式「深度诊断」意图 → 正式 DAG 诊断（落账本、有投资计划与仓位）。 */
+    private ChatResponse handleDeepDiagnosis(String code, Market market) {
+        String streamUrl = "/api/analysis/%s/stream?mode=full&investStyle=momentum".formatted(code);
         return ChatResponse.diagnosisStreaming(
-            "正在诊断 " + code + "，请稍候...",
-            code,
-            market,
-            streamUrl
-        );
+            "正在做完整诊断 " + code + "（含投资计划/仓位/复盘跟踪），请稍候...",
+            code, market, streamUrl);
     }
 
     /**
