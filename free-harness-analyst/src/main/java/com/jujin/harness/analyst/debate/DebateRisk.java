@@ -174,6 +174,7 @@ public final class DebateRisk {
             {"aggressive":{"llm_risk_argument":"<中文, ≤120字, 含数字>","llm_risk_position":"<仓位%%, 纯数字>","llm_risk_stop":"<止损价或%%>","llm_risk_confidence":"high|medium|low","llm_falsifier":"<证伪条件>"},
              "conservative":{"llm_risk_argument":"<中文, ≤120字, 含数字>","llm_risk_position":"<仓位%%, 纯数字>","llm_risk_stop":"<止损价或%%>","llm_risk_confidence":"high|medium|low","llm_falsifier":"<证伪条件>"},
              "neutral":{"llm_risk_argument":"<中文, ≤120字, 含数字>","llm_risk_position":"<仓位%%, 纯数字>","llm_risk_stop":"<止损价或%%>","llm_risk_confidence":"high|medium|low","llm_falsifier":"<证伪条件>"}}
-            """).formatted(label, round + 1);
+            """).formatted(label, round + 1)
+            + "\n" + com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity();
     }
 }

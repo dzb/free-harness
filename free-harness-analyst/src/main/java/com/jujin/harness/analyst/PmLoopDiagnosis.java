@@ -216,6 +216,8 @@ public final class PmLoopDiagnosis {
         for (ToolDef t : face.tools()) {
             sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');
         }
+        // 工具返回的新闻/公告原文属不可信外部数据
+        sb.append("\n").append(com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity());
         return sb.toString();
     }
 

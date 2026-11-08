@@ -1135,9 +1135,12 @@ public final class AnalyseGraph {
         Market market = ctx.getAs(KEY.MARKET);
         String debate = buildPlanContext(ctx);
         try {
+            // 从 ctx 解析本次运行的风格（API ?investStyle= 覆盖 > 注入默认），
+            // prompt 静态段里的止损容差/持仓周期必须与它一致
+            String activeStyleId = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, investStyle.id());
             String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
             JsonObject plan = deepLlm.chatStructured(
-                DiagnosisPrompts.plan(market), styleCtx + "\n\n" + debate);
+                DiagnosisPrompts.plan(market, activeStyleId), styleCtx + "\n\n" + debate);
             if (plan == null) throw new Exception("LLM returned null");
             String ip = NodeOutput.nv(plan, KEY.LLM_PLAN, "投资计划生成失败");
             ctx.put(KEY.INVESTMENT_PLAN, ip);
@@ -1181,9 +1184,10 @@ public final class AnalyseGraph {
 
         Market market = ctx.getAs(KEY.MARKET);
         String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, investStyle.toContext());
+        String activeStyleId = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, investStyle.id());
         String planCtx = styleCtx + "\n\n" + buildTraderInput(ctx);
         try {
-            JsonObject tr = fastLlm.chatStructured(DiagnosisPrompts.trader(market), planCtx);
+            JsonObject tr = fastLlm.chatStructured(DiagnosisPrompts.trader(market, activeStyleId), planCtx);
             if (tr == null) throw new Exception("LLM returned null");
             String tp = NodeOutput.nv(tr, KEY.LLM_TRADER_STRATEGY, "交易方案生成失败");
             ctx.put(KEY.TRADER_PLAN, tp);

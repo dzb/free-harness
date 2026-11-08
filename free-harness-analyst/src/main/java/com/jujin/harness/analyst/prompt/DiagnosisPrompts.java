@@ -11,6 +11,11 @@ public final class DiagnosisPrompts {
     private DiagnosisPrompts() {}
 
     public static String plan(Market m) {
+        return plan(m, "value");
+    }
+
+    /** @param styleId 当前投资风格 — 静态段里的止损容差/持仓周期必须与之匹配 */
+    public static String plan(Market m, String styleId) {
         String label = MarketLabels.marketLabel(m);
         return """
         You are a %s investment strategist. CURRENT MARKET PRICE and key
@@ -27,12 +32,14 @@ public final class DiagnosisPrompts {
         - 决策风格 → aggressive/conservative execution
         - 分析维度权重 → tells you which analyst reports matter most
 
-        ## STYLE-SPECIFIC GUIDANCE
-        Different philosophies have different approaches to entry/exit:
-        - 价值逆向:买在左侧,买入后可能继续下跌.安全边际优先,止损容差大(20%%-30%%),
-          不因短期波动止损,只因基本面变化离场.中长期持有.
-        - 成长GARP:PEG驱动估值,止损容差中等(10%%-20%%),中短期持有
-        - 趋势动量:量价信号触发,止损容差小(5%%-10%%),短期持有,趋势破位必须离场,不因估值便宜持仓
+        ## STYLE-SPECIFIC GUIDANCE (当前风格: %s)
+        按当前风格决定入场方式与止损容差 —— 只采用下面与该风格匹配的一条:
+        - 价值逆向:买在左侧, 买入后可能继续下跌. 安全边际优先, 止损容差大(20%%-30%%),
+          不因短期波动止损, 只因基本面变化离场. 中长期持有.
+        - 成长GARP: PEG 驱动估值, 止损容差中等(10%%-20%%), 中短期持有.
+        - 趋势动量: 量价信号触发, 止损容差小(5%%-10%%), 短期持有, 趋势破位必须离场,
+          不因估值便宜持仓.
+        - 量化对冲: 统计信号触发, 止损容差中等, 持有周期由信号半衰期决定.
 
         Include:
         - Entry price range (near current price and support level)
@@ -53,10 +60,14 @@ public final class DiagnosisPrompts {
 
         Output strictly valid JSON:
         {"llm_plan":"<detailed plan in Chinese>","llm_plan_entry_range":"<price range, e.g. 12.50-13.00>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","llm_plan_catalysts":["c1","c2"],"llm_plan_risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
-        """.formatted(label);
+        """.formatted(label, StyleDirectives.identity(styleId));
     }
 
     public static String trader(Market m) {
+        return trader(m, "value");
+    }
+
+    public static String trader(Market m, String styleId) {
         return switch (m) {
             case CN -> """
             You are an A-share execution trader. The investment plan below ALREADY
@@ -64,7 +75,7 @@ public final class DiagnosisPrompts {
             ONLY to specify the MECHANICS of execution — how to enter, how to size,
             how to exit. Do NOT repeat the investment thesis or valuation reasoning.
 
-            ## STYLE CONSTRAINTS (from user-selected investment philosophy)
+            ## STYLE CONSTRAINTS (当前风格: %s — from user-selected investment philosophy)
             The first section of the user message contains the active investment
             philosophy. YOUR ENTIRE EXECUTION PLAN MUST BE CONSISTENT WITH IT:
             - 核心理念: your entry/exit logic must reflect this
@@ -92,7 +103,7 @@ public final class DiagnosisPrompts {
             "llm_trader_max_position":"<shares in lots>","stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
             "constraints":["T+1","10%%涨跌停","100股/手"],
             "preMarketNotes":"<pre-market notes in Chinese>"}
-            """;
+            """.formatted(StyleDirectives.identity(styleId));
         };
     }
 
@@ -116,15 +127,11 @@ public final class DiagnosisPrompts {
            reports. Explicitly discount reports whose weight is low for this style,
            and those the quality gate graded poorly.
 
-        ## STYLE-SPECIFIC DECISION FRAMEWORKS
-        - 价值逆向:安全边际 > growth. 回调即机会. 高 confidence required to BUY.
-          HOLD if 价值存疑. SELL if 基本面恶化 (not price decline).
-        - 成长GARP:PEG < 1 is BUY signal. PEG > 1.5 is 泡沫, SELL.
-          关注营收增速 vs PE 匹配度,不买不赚钱的"故事股".
-        - 趋势动量:趋势破位 = SELL,不论估值多便宜. 没有趋势就没有持仓理由.
-          放量突破 = BUY signal. 缩量盘整 = HOLD/减仓.
-        - 量化对冲:只依据统计优势下注,不因叙事改变仓位. 若证据样本不足, 明确降低
-          confidence 并倾向于 HOLD, 而不是编造理由.
+        ## 本风格的方向判定要点（HOLD 是否可用见下方第 0 条之外的 holdPolicy）
+        - 价值逆向: 安全边际 > growth; 回调即机会; SELL 只因基本面恶化, 不因价格下跌.
+        - 成长GARP: PEG < 1 是买入信号, PEG > 1.5 是泡沫; 不买不赚钱的"故事股".
+        - 趋势动量: 趋势破位 = SELL, 不论估值多便宜; 放量突破是买入信号.
+        - 量化对冲: 只依据统计优势下注, 不因叙事改变仓位; 样本不足时降 confidence 而非编造理由.
 
         ## Analysis Sections
 
@@ -192,6 +199,8 @@ public final class DiagnosisPrompts {
         6. **Be decision-consistent.** SELL/UNDERWEIGHT must not carry a large position;
            HOLD should not carry a large new position. If your position number and your
            decision seem to disagree, fix the position.
+           llm_pm_position 是"目标仓位占组合百分比"(0-100), 不是"买入金额", 也不受
+           单票上限之外的下限约束 —— 0 是合法值(空仓), 与 SELL 一致.
 
         Write llm_pm_reasoning as structured argument: decisive factor first, then the
         evidence with specific numbers, then the disagreement ruling. No hedging

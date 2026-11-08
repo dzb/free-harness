@@ -267,7 +267,8 @@ public final class Observer {
           "llm_observer_quality": "必然|高概率|赌",
           "llm_observer_advice": "<一句给投资经理的忠告, 中文>"
         }
-        """.formatted(label);
+        """.formatted(label)
+            + "\n" + com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity();
     }
 
     private static String aiguPrompt(Market m) {
@@ -300,6 +301,7 @@ public final class Observer {
           "llm_observer_quality": "必然|高概率|赌",
           "llm_observer_advice": "<one sentence of Aigu-style trading advice, in Chinese>"
         }
-        """.formatted(label);
+        """.formatted(label)
+            + "\n" + com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity();
     }
 }

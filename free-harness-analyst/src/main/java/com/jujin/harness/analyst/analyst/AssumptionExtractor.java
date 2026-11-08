@@ -138,5 +138,5 @@ public final class AssumptionExtractor {
           "llm_assumption_key_risks": ["<risk if critical assumptions are wrong>", ...],
           "llm_assumption_quality": "rigorous|adequate|superficial"
         }
-        """;
+        """ + "\n" + com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity();
 }
