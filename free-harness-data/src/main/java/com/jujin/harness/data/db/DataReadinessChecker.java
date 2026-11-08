@@ -208,7 +208,7 @@ public final class DataReadinessChecker {
         summary.sectorSnapshots = new HashMap<>();
         var snapshotDir = Path.of(
             System.getProperty("user.home"),
-            ".free-harness/market/sectors");
+            "cache/sectors");
         if (Files.exists(snapshotDir)) {
             try {
                 var files = snapshotDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));
