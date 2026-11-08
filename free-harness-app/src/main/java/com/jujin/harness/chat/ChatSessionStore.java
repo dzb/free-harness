@@ -1,5 +1,6 @@
 package com.jujin.harness.chat;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -191,35 +192,81 @@ public final class ChatSessionStore {
         sessionMessages.remove(sessionId);
         sessionMetadata.remove(sessionId);
 
-        // 从userSessions中移除
-        userSessions.values().removeIf(sid -> sid.equals(sessionId));
+        // 从 userSessions 中移除，并删掉它对应的 userId 索引文件
+        userSessions.entrySet().removeIf(e -> {
+            if (!e.getValue().equals(sessionId)) return false;
+            deleteQuietly(persistDir == null ? null : persistDir.resolve(e.getKey() + ".session"));
+            return true;
+        });
+        // 删会话文件本身（不删 = 重启后从磁盘复活）
+        if (persistDir != null) deleteQuietly(persistDir.resolve(sessionId + ".json"));
 
         LOG.info("Cleared session {}", sessionId);
+    }
+
+    private static void deleteQuietly(Path p) {
+        if (p == null) return;
+        try { Files.deleteIfExists(p); } catch (Exception e) { LOG.debug("delete {} failed: {}", p, e.getMessage()); }
     }
 
     /**
      * 获取用户的所有会话
      */
-    public List<SessionInfo> getUserSessions(String userId) {
-        List<SessionInfo> sessions = new ArrayList<>();
+    /** 该用户当前活动会话 id（无则 null）。 */
+    public String currentSessionId(String userId) {
+        return userSessions.get(userId);
+    }
 
+    public List<SessionInfo> getUserSessions(String userId) {
+        var sessions = new ArrayList<SessionInfo>();
+
+        // 1) 内存态（本次进程内活跃的会话）
         String currentSessionId = userSessions.get(userId);
         if (currentSessionId != null) {
             SessionMetadata metadata = sessionMetadata.get(currentSessionId);
             List<ChatMessage> messages = sessionMessages.get(currentSessionId);
-
             if (metadata != null && messages != null) {
-                sessions.add(new SessionInfo(
-                    currentSessionId,
-                    metadata.userId,
-                    metadata.createdAt,
-                    metadata.lastActiveAt,
-                    messages.size()
-                ));
+                sessions.add(new SessionInfo(currentSessionId, metadata.userId,
+                    metadata.createdAt, metadata.lastActiveAt, messages.size()));
             }
         }
 
+        // 2) 磁盘态（重启后内存空 — 扫 sessions/*.json 认领该用户的会话）
+        if (persistDir != null && Files.isDirectory(persistDir)) {
+            String idxFile = userId + ".session";
+            String pointed = null;
+            Path idxPath = persistDir.resolve(idxFile);
+            if (Files.exists(idxPath)) {
+                try { pointed = Files.readString(idxPath).strip(); } catch (Exception ignored) { }
+            }
+            try (var files = Files.list(persistDir)) {
+                for (Path f : files.toList()) {
+                    String name = f.getFileName().toString();
+                    if (!name.endsWith(".json")) continue;
+                    String sid = name.substring(0, name.length() - 5);
+                    // 只认当前索引指向的会话（历史 orphan 会话归「清空」语义处理）
+                    if (pointed == null || !sid.equals(pointed)) continue;
+                    if (sessions.stream().anyMatch(x -> x.sessionId().equals(sid))) continue;
+                    List<ChatMessage> msgs = getMessages(sid);
+                    var m = sessionMetadata.get(sid);
+                    var created = m != null ? m.createdAt : java.time.LocalDateTime.now();
+                    var last = m != null ? m.lastActiveAt : ioLastModified(f);
+                    sessions.add(new SessionInfo(sid, userId, created, last, msgs.size()));
+                }
+            } catch (Exception e) {
+                LOG.warn("列会话失败: {}", e.getMessage());
+            }
+        }
         return sessions;
+    }
+
+    private static java.time.LocalDateTime ioLastModified(Path f) {
+        try {
+            return java.time.LocalDateTime.ofInstant(
+                Files.getLastModifiedTime(f).toInstant(), java.time.ZoneId.systemDefault());
+        } catch (Exception e) {
+            return java.time.LocalDateTime.now();
+        }
     }
 
     /**

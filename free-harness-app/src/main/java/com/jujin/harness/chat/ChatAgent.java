@@ -310,6 +310,21 @@ public final class ChatAgent {
      *
      * @return 续跑的最终回复；挂起单不存在/过期返回 null（调用方 404）
      */
+    /** 该用户的会话列表（HTTP /api/chat/history 面）— 内存 + 磁盘双源。 */
+    public java.util.List<ChatSessionStore.SessionInfo> sessions(String userId) {
+        return chatMemory.getUserSessions(userId);
+    }
+
+    /** 该用户当前活动会话 id（未建会话返回 null）。 */
+    public String currentSession(String userId) {
+        return chatMemory.currentSessionId(userId);
+    }
+
+    /** 清空一个会话（内存 + 磁盘）。 */
+    public void clearSession(String sessionId) {
+        chatMemory.clearSession(sessionId);
+    }
+
     public ChatResponse resume(String toolCallId, String decision) {
         var pend = hitlStore.get(toolCallId);
         if (pend == null) return null;

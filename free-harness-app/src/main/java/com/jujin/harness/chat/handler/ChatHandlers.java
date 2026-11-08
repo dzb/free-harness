@@ -73,10 +73,10 @@ public final class ChatHandlers {
                 return;
             }
 
-            // TODO: 实现历史获取
+            var sessions = chatAgent.sessions(userId);
             ctx.sendJson(200, Map.of(
                 "userId", userId,
-                "sessions", java.util.List.of()
+                "sessions", sessions
             ));
         }
     }
@@ -97,9 +97,19 @@ public final class ChatHandlers {
         public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String sessionId = ctx.queryParam("sessionId").orElse("");
-
-            // TODO: 实现会话清空
-            ctx.sendJson(200, Map.of("success", true));
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            // 未指定 sessionId → 清当前用户的活动会话
+            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId);
+            if (sessionId == null || sessionId.isBlank()) {
+                ctx.sendJson(200, Map.of("success", true, "cleared", ""));
+                return;
+            }
+            chatAgent.clearSession(sessionId);
+            ctx.sendJson(200, Map.of("success", true, "cleared", sessionId));
         }
     }
 
