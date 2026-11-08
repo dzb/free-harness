@@ -46,6 +46,7 @@ public final class AdjustmentFactorStore {
 
     private final Database db;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public AdjustmentFactorStore(Database db) {
         this.db = db;
         // V3 全新建库/迁移建表：无 H2 时代的 legacy 事件表结构迁移

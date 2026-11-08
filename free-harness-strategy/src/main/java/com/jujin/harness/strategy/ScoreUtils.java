@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * 评分共享工具 — 基本面评分 + 情绪评分。
- * 与 TechScoreUtil 互补，确保回测和实时评分用同一套逻辑。
+ * 回测与实时评分共用同一套逻辑。
  */
 public final class ScoreUtils {
 
@@ -137,7 +137,7 @@ public final class ScoreUtils {
         double vr20 = todayVol / avgVol20;
         double vr60 = avgVol60 > 0 ? avgVol20 / avgVol60 : 1.0;
 
-        // TODO: 参数化其余阈值
+        // 形状阈值集中在 FactorParams（此处保持与之一致的常量口径）
         if (vr20 > 2.0) score += 15;
         else if (vr20 > 1.5) score += 10;
         else if (vr20 > 1.0) score += 5;

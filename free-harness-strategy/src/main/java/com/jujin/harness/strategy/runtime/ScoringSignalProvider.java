@@ -512,14 +512,7 @@ public final class ScoringSignalProvider implements SignalProvider {
             for (var s : scores) {
                 sb.append(JsonUtils.stringify(s.toJson())).append('\n');
             }
-            var tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, sb.toString());
-            try {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            com.jujin.harness.data.AtomicWrite.write(file, sb.toString());
         } catch (IOException e) {
             LOG.warn("Failed to save score cache {}: {}", file, e.getMessage());
         }

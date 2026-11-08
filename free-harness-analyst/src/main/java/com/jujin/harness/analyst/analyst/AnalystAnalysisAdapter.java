@@ -20,6 +20,7 @@ public final class AnalystAnalysisAdapter implements AnalysisAbility {
     private final Analyst analyst;
     private final LlmClient fastLlm;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public AnalystAnalysisAdapter(Analyst analyst, LlmClient fastLlm) {
         this.analyst = analyst;
         this.fastLlm = fastLlm;

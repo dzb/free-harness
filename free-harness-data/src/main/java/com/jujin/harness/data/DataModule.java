@@ -17,7 +17,6 @@ import com.jujin.harness.data.adapter.NewsCacheAdapter;
 import com.jujin.harness.data.adapter.SignalDataAdapter;
 import com.jujin.harness.data.adapter.TencentQuoteAdapter;
 import com.jujin.harness.data.adapter.VolumePriceFundFlowAdapter;
-import com.jujin.harness.data.bootstrap.MarketDataBootstrapService;
 import com.jujin.harness.data.client.BaiduKLineClient;
 import com.jujin.harness.data.client.CailianPressClient;
 import com.jujin.harness.data.client.CninfoClient;
@@ -50,7 +49,6 @@ import com.jujin.harness.data.screener.StockScreener;
 import com.jujin.harness.data.service.AlertService;
 import com.jujin.harness.data.service.DataService;
 import com.jujin.harness.data.service.FundamentalsRefreshService;
-import com.jujin.harness.data.service.MarketStockListService;
 import com.jujin.harness.data.service.QuoteService;
 import com.jujin.harness.data.service.SectorAccelerationService;
 import com.jujin.harness.data.service.SectorDerivedService;
@@ -84,7 +82,6 @@ import org.slf4j.LoggerFactory;
 public final class DataModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataModule.class);
-    private static final LocalTime COLLECT_TIME = LocalTime.of(15, 30);
 
     @Override
     public void bind(Binder b) {
@@ -180,8 +177,6 @@ public final class DataModule implements ModuleEx {
         b.bind(DataCollector.class).to(DataCollector.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
         b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
-        b.bind(com.jujin.harness.data.service.MarketStockListService.class).to(com.jujin.harness.data.service.MarketStockListService.class);
-        b.bind(com.jujin.harness.data.bootstrap.MarketDataBootstrapService.class).to(com.jujin.harness.data.bootstrap.MarketDataBootstrapService.class);
         b.bind(com.jujin.harness.data.bootstrap.FirstBootInitializer.class).to(com.jujin.harness.data.bootstrap.FirstBootInitializer.class);
 
         // ── Cache/store bindings (shared singletons for adapters) ──
@@ -207,7 +202,6 @@ public final class DataModule implements ModuleEx {
         Contribution<SourceAdapter> a = b.contribute(SourceAdapter.class);
         a.add(TencentQuoteAdapter.class);
         a.add(DbKLineAdapter.class);
-        // a.add(TickFlowKLineAdapter.class); // requires API key
         a.add(BaiduKLineAdapter.class);
         a.add(CailianPressNewsAdapter.class);
         a.add(NewsCacheAdapter.class);
@@ -365,32 +359,6 @@ public final class DataModule implements ModuleEx {
                     return t;
                 });
 
-                Runnable dailyCollect = new Runnable() {
-                    @Override public void run() {
-                        try {
-                            int n = c.get(DataCollector.class).collectAllMarkets();
-                            LOG.info("Auto-collected {} K-line bars", n);
-                            try {
-                                int s = c.get(SectorCollector.class).collectAll();
-                                LOG.info("Auto-collected {} sector entries", s);
-                            } catch (Exception e) {
-                                LOG.warn("Sector collection failed: {}", e.getMessage());
-                            }
-                            try {
-                                int ix = c.get(IndexKLineCollector.class).collectAll();
-                                if (ix > 0) LOG.info("Auto-collected {} index bars", ix);
-                            } catch (Exception e) {
-                                LOG.warn("Index collection failed: {}", e.getMessage());
-                            }
-                        } catch (Throwable t) {
-                            LOG.warn("Scheduled collect failed: {}", DataUtils.errorMessage(t));
-                        } finally {
-                            exec.schedule(this, delayTo(COLLECT_TIME), TimeUnit.MINUTES);
-                        }
-                    }
-                };
-                exec.schedule(dailyCollect, delayTo(COLLECT_TIME), TimeUnit.MINUTES);
-
                 Runnable alertCheck = new Runnable() {
                     @Override public void run() {
                         try {
@@ -399,11 +367,11 @@ public final class DataModule implements ModuleEx {
                             for (var a : triggered) {
                                 String msg = "预警: " + a.name() + "(" + a.code() + ")"
                                     + a.direction() + " " + a.targetPrice();
+                                // 只发布事件；推送由 AppModule 的订阅方统一负责（旧实现在此
+                                // 再 send 一次 → 价格预警发两条，2026-11-08 审计修正）
                                 c.get(EventBus.class).publish(
                                     new AgentEvent.PriceAlert(a.code(), a.name(),
                                         a.direction(), a.targetPrice(), msg));
-                                c.get(WebhookClient.class).send("价格预警: " + a.name()
-                                    + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice());
                             }
                         } catch (Throwable t) {
                             LOG.warn("Alert check failed: {}", DataUtils.errorMessage(t));
@@ -455,8 +423,6 @@ public final class DataModule implements ModuleEx {
         }).after("data.scheduler");
     }
 
-    private static long delayTo(LocalTime target) { return TimeUtils.minutesUntil(target); }
-
     /**
      * FlowDriver 执行器包装（审计 F-28）：把提交线程的 MDC 快照传播到任务线程。
      * DAG fork 的分支任务由此继承 code/market/diagId — 全链路日志归因成立，
@@ -465,17 +431,13 @@ public final class DataModule implements ModuleEx {
     /**
      * 采集域（universe）自举 — 用已加载的股票索引把全市场灌进 universe。
      *
-     * <p><b>为什么需要</b>：universe 是"采集/评分/盘前刷新/事件因子"的消费面，但历史上唯一的
-     * 填充路径是 {@code MarketStockListService.syncToWatchlist}，它读 {@code stocks-cn.txt}
-     * —— 那个文件从来没有写入方（仓库里零 writer），于是 universe 新版永远是空表。老部署里
-     * 之所以有 13 只票，是历史 JSON 迁移进来的残留（旧 WatchlistStore 把"用户自选"当成了
-     * 采集域），不是自举结果。空/残缺 universe 的后果：盘前基本面刷新跑 0 只、每日事件因子
-     * 同步跑 0 只、手动"全量"补采只补 0 只、屏幕筛选/批量快照全空。
+     * <p><b>为什么需要</b>：universe 是"采集/评分/盘前刷新/事件因子"的消费面；没有自举
+     * 时它会是空表。空/残缺 universe 的后果：盘前基本面刷新跑 0 只、每日事件因子同步跑 0 只、
+     * 手动"全量"补采只补 0 只、屏幕筛选/批量快照全空。
      *
-     * <p><b>为什么是"按覆盖率补齐"而不是"空表才播种"</b>：老部署的 13 只不是用户有意收窄
-     * （没有任何 API 能缩小 universe，account_watchlist 才是用户自选），而是迁移残留，
-     * 所以必须能自愈。阈值取 90%：与既有 {@code MarketStockListService.checkAndSync}
-     * （同样是 90%，但从未被调用过）保持同一判据。
+     * <p><b>为什么是"按覆盖率补齐"而不是"空表才播种"</b>：老部署可能残留少量迁移遗留行
+     * （旧 WatchlistStore 曾把"用户自选"当采集域），没有任何 API 能缩小 universe，
+     * 所以必须能自愈。阈值取 90%（低于此值视为残缺，补齐到全量）。
      *
      * <p>只增不删：补进缺失代码，保留已有行（用户经 API 加进来的也不会丢）。
      */

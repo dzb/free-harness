@@ -52,12 +52,12 @@ public final class ChatSessionStore {
     public String getOrCreateSession(String userId) {
         // 重启续聊：userId → 最近 sessionId 的映射也落盘（sessions/{userId}.session）
         if (persistDir != null && !userSessions.containsKey(userId)) {
-            Path idx = persistDir.resolve(userId + ".session");
+            Path idx = persistDir.resolve(safeName(userId) + ".session");
             if (java.nio.file.Files.exists(idx)) {
                 try {
                     String prev = java.nio.file.Files.readString(idx).strip();
                     if (!prev.isEmpty() && java.nio.file.Files.exists(
-                            persistDir.resolve(prev + ".json"))) {
+                            persistDir.resolve(safeName(prev) + ".json"))) {
                         loadIfPersisted(prev);
                         userSessions.put(userId, prev);
                         LOG.info("用户 {} 续接历史会话 {}", userId, prev);
@@ -110,8 +110,8 @@ public final class ChatSessionStore {
                 String uid = sessionMetadata.get(sessionId) != null
                     ? sessionMetadata.get(sessionId).userId : null;
                 if (uid != null)
-                    java.nio.file.Files.writeString(persistDir.resolve(uid + ".session"),
-                        sessionId, java.nio.charset.StandardCharsets.UTF_8);
+                    java.nio.file.Files.writeString(persistDir.resolve(safeName(uid) + ".session"),
+                        safeName(sessionId), java.nio.charset.StandardCharsets.UTF_8);
             } catch (Exception ignored) { }
         }
     }
@@ -131,7 +131,7 @@ public final class ChatSessionStore {
                 row.put("timestamp", m.timestamp().toString());
                 rows.add(row);
             }
-            Path file = persistDir.resolve(sessionId + ".json");
+            Path file = persistDir.resolve(safeName(sessionId) + ".json");
             com.jujin.harness.data.AtomicWrite.write(file,
                 com.jujin.freeway.commons.json.JsonUtils.stringify(rows));
         } catch (Exception e) {
@@ -143,7 +143,7 @@ public final class ChatSessionStore {
     private void loadIfPersisted(String sessionId) {
         if (persistDir == null) return;
         if (sessionMessages.containsKey(sessionId)) return;
-        Path file = persistDir.resolve(sessionId + ".json");
+        Path file = persistDir.resolve(safeName(sessionId) + ".json");
         if (!java.nio.file.Files.exists(file)) return;
         try {
             var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(
@@ -195,13 +195,24 @@ public final class ChatSessionStore {
         // 从 userSessions 中移除，并删掉它对应的 userId 索引文件
         userSessions.entrySet().removeIf(e -> {
             if (!e.getValue().equals(sessionId)) return false;
-            deleteQuietly(persistDir == null ? null : persistDir.resolve(e.getKey() + ".session"));
+            deleteQuietly(persistDir == null ? null : persistDir.resolve(safeName(e.getKey()) + ".session"));
             return true;
         });
         // 删会话文件本身（不删 = 重启后从磁盘复活）
-        if (persistDir != null) deleteQuietly(persistDir.resolve(sessionId + ".json"));
+        if (persistDir != null) deleteQuietly(persistDir.resolve(safeName(sessionId) + ".json"));
 
         LOG.info("Cleared session {}", sessionId);
+    }
+
+    /**
+     * userId/sessionId 直接参与文件名拼接（sessions/{id}.json）——入口守卫。
+     * sessionId 由本类生成（UUID 十六进制），userId 来自 HTTP，两者都必须过白名单。
+     */
+    static String safeName(String id) {
+        if (!com.jujin.harness.data.DataUtils.isSafeId(id)) {
+            throw new IllegalArgumentException("非法标识（须匹配 [A-Za-z0-9._-]{1,64}）: " + id);
+        }
+        return id;
     }
 
     private static void deleteQuietly(Path p) {
@@ -233,9 +244,8 @@ public final class ChatSessionStore {
 
         // 2) 磁盘态（重启后内存空 — 扫 sessions/*.json 认领该用户的会话）
         if (persistDir != null && Files.isDirectory(persistDir)) {
-            String idxFile = userId + ".session";
+            Path idxPath = persistDir.resolve(safeName(userId) + ".session");
             String pointed = null;
-            Path idxPath = persistDir.resolve(idxFile);
             if (Files.exists(idxPath)) {
                 try { pointed = Files.readString(idxPath).strip(); } catch (Exception ignored) { }
             }

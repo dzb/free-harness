@@ -34,6 +34,16 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `LLM_DEEP_MAX_TOKENS` | plan/observer/catalyst 等深模型输出上限 | `16384` | 可选 |
 | `LLM_THINKING_MAX_TOKENS` | PM 最终决策输出上限 (thinking 模式推理耗 token) | `32768` | 可选 |
 
+### 1.5 并发 / 限流 / 会话(可选)
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `LLM_MAX_CONCURRENCY` | LLM 进程级并发闸门 | `4` |
+| `ratelimit.emMinIntervalMs` / `ratelimit.emMaxJitterMs` | 东财请求最小间隔与抖动上限 | 代码默认 |
+| `ratelimit.tencentMinIntervalMs` / `ratelimit.tencentMaxJitterMs` | 腾讯请求最小间隔与抖动上限 | 代码默认 |
+| `chat.session.persist` | 对话会话是否落盘 `sessions/` | `true` |
+| `backtest.job.keep` | 回测 job 内存保留条数 | 代码默认 |
+
 ### 2. 诊断行为(全可选,有默认)
 
 | 配置项 | 作用 | 默认 |
@@ -103,7 +113,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
-| `freeway.http.server.port` | 监听端口 | `8080` |
+| `freeway.http.server.port` | 监听端口 | `0`（随机；实际端口写入 `runtime/http.port`） |
 | `freeway.http.server.host` | 监听地址 | `127.0.0.1` |
 
 ### 4.1 数据层 HTTP 传输(统一门面,可选)
@@ -202,7 +212,7 @@ export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x
   "NOTIFY_WEBHOOK_URL": "",
   "diagnosis": {
     "debateRounds": 3,
-    "riskRounds": 2,
+    // "riskRounds": 2 — 该键不生效：risk rounds 是常量 PipelineContract.RISK_ROUNDS=2
     "debateCompress": false
   }
 }

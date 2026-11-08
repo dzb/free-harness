@@ -269,19 +269,9 @@ public abstract class JsonlCacheBase {
      * 原子整体重写：临时文件 + force + rename（崩溃/断电不丢整文件）。
      */
     private static void writeAtomic(Path file, List<String> lines) throws IOException {
-        String content = String.join("\n", lines) + "\n";
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        try (var ch = FileChannel.open(tmp,
-                StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
-            ch.write(StandardCharsets.UTF_8.encode(content));
-            ch.force(true);
-        }
-        try {
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        }
+        // 统一走 AtomicWrite（fsync 变体）— 旧实现是本类的私有副本
+        com.jujin.harness.data.AtomicWrite.writeForce(
+            file, String.join("\n", lines) + "\n");
     }
 
     /** 确保目标文件父目录存在（分片缓存桶目录首次写入时创建）。 */

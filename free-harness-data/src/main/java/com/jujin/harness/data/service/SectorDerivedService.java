@@ -39,6 +39,7 @@ public final class SectorDerivedService {
     private final StockInfoIndex stockInfoIndex;
     private final KlineStore klineStore;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public SectorDerivedService(StockInfoEnricher enricher, 
                                 SectorCache sectorCache, com.jujin.harness.data.http.AgentHttpClient http,
                                 StockInfoIndex stockInfoIndex, KlineStore klineStore) {

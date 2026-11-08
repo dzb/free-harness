@@ -64,6 +64,9 @@ public final class DataCollector {
         this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, eventBus, null);
     }
 
+    /** 容器装配用（全依赖）。@Inject 显式标注：另有 6/7 参便利构造器，
+     *  不能让框架的回退规则静默选中缺参数的版本（eventBus/factorSync 会为 null）。 */
+    @com.jujin.freeway.ioc.annotation.Inject
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus,
