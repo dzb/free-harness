@@ -40,12 +40,12 @@ public final class SectorCache extends JsonlCacheBase {
 
     private final Path dir;
 
-    @com.jujin.freeway.ioc.annotation.Inject
     /** 测试用：旧路径形状（baseDir/market/sectors），与既有测试断言对齐。 */
     public SectorCache(java.nio.file.Path baseDir) {
         this.dir = baseDir.resolve("market/sectors");
     }
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public SectorCache() {
         this.dir = com.jujin.harness.data.DataLayout.cacheDir().resolve("sectors");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
