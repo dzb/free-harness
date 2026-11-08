@@ -115,9 +115,6 @@ public final class DataLayout {
     /** 公共库（行情/因子/财务/事件/universe/data_coverage/documents）— 1.9GB，只此一份。 */
     public static Path marketDb() { return appDataDir().resolve("market.db"); }
 
-    /** web 沉淀知识层。 */
-    public static Path documentsDb() { return appDataDir().resolve("documents.db"); }
-
     /** 实验库（回测 runs + 假设验证账本）— agent 级，跨 OS 用户共享。 */
     public static Path experimentsDb() { return appDataDir().resolve("experiments.db"); }
 
@@ -156,9 +153,6 @@ public final class DataLayout {
      * {@code RegistryAbsorbMigration} 分发后改名 .absorbed.bak。
      */
     public static Path userDb() { return dataRoot().resolve("users/registry.db"); }
-
-    /** 旧 users 层目录（仅迁移引用 — 2026-11-07 摊平：accounts 提到 dataRoot 顶层）。 */
-    public static Path usersDir() { return dataRoot().resolve("users"); }
 
     /** 每账号库目录（目录即注册表）。 */
     public static Path accountsDir() { return dataRoot().resolve("accounts"); }

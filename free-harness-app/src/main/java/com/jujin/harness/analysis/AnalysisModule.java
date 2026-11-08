@@ -32,18 +32,14 @@ import com.jujin.harness.analyst.prompt.SearchRouter;
 import com.jujin.harness.analyst.QualityGateService;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.app.ConfigBootstrap;
-import com.jujin.harness.backtest.*;
 import com.jujin.harness.strategy.BuiltinStrategyModule;
-import com.jujin.harness.strategy.runtime.KlineMarketDataAccess;
 import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.strategy.*;
 import java.nio.file.Path;
 import com.jujin.freeway.flow.FlowInterceptor;
 import com.jujin.freeway.flow.TaskHandler;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
-import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
 import java.util.LinkedHashMap;
@@ -56,110 +52,18 @@ public final class AnalysisModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
         // ── IoC bindings (always available, no LLM dependency) ─
-        // 策略插件贡献 —— 显式委托 BuiltinStrategyModule。
-        // ⚠ 不能用 @SubModule：freeway 1.5.7 下子模块的 b.contribute(...) 不排空
-        // （实测 StrategyPluginRegistry 注入空表，2026-11-06 回测 Job 化时发现）。
-        new com.jujin.harness.strategy.BuiltinStrategyModule().bind(b);
+        // 策略插件委托（BuiltinStrategyModule）与评分/回测引擎绑定在 BacktestModule。
         b.bind(DiagnosisMemory.class).to(DiagnosisMemory.class);
         b.bind(DiagnosisStoreV2.class).to(DiagnosisStoreV2.class);
         b.bind(DiagnosisFreshness.class).to(DiagnosisFreshness.class);
-        b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
-        b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);
-        b.bind(FactorEngine.class).to(FactorEngine.class);
-        b.bind(BatchFactorPipeline.class).to(BatchFactorPipeline.class);
-        b.bind(RecommendationService.class).to(RecommendationService.class);
-        b.bind(SectorHeatService.class).to(SectorHeatService.class);
-        b.bind(BacktestEngine.class).to(BacktestEngine.class);
-        b.bind(StrategyPluginRegistry.class).to(StrategyPluginRegistry.class);
-        b.bind(BacktestSerializer.class).to(BacktestSerializer.class);
-        b.bind(BacktestJobService.class).to(BacktestJobService.class);
-        b.bind(WeightCalibrationService.class).to(WeightCalibrationService.class);
-        b.bind(KlineMarketDataAccess.class).to(KlineMarketDataAccess.class);
-        b.bind(PortfolioService.class).to(PortfolioService.class);
+        // 评分/回测/组合/数据包的绑定已拆至 BacktestModule / PortfolioModule / OpsModule
 
         // ═══════════════════════════════════════════════════════
         // Routes — always available (no LLM dependency)
         // ═══════════════════════════════════════════════════════
 
-        var routes = b.contribute(Route.class);
-
-        // Search
-        routes.add(Route.get("/api/search", AnalysisMetaHandlers.Search.class));
-        // 诊断历史全文搜索（FTS5 派生索引，CJK LIKE 兜底）
-        routes.add(Route.get("/api/diagnosis/search", AnalysisMetaHandlers.DiagnosisSearch.class));
-
-        // Memory API (list, get, delete — reflect needs AnalyseGraph)
-        routes.add(Route.get("/api/memory", AnalysisMemoryHandlers.MemoryList.class));
-        routes.add(Route.get("/api/memory/{code}", AnalysisMemoryHandlers.MemoryGet.class));
-        routes.add(Route.delete("/api/memory/{code}", AnalysisMemoryHandlers.MemoryDelete.class));
-
-        // History (V2 — not LLM-dependent)
-        routes.add(Route.get("/api/analysis/{code}/history", AnalysisCnDiagnosisHandlers.GetDiagnosisHistory.class));
-        routes.add(Route.get("/api/analysis/history", AnalysisHistoryHandlers.HistoryRange.class));
-
-        // System (stats, latest, full health)
-        routes.add(Route.get("/api/analysis/stats", AnalysisSystemHandlers.Stats.class));
-        routes.add(Route.get("/api/analysis/latest", AnalysisSystemHandlers.Latest.class));
-        routes.add(Route.get("/api/health/all", AnalysisSystemHandlers.FullHealth.class));
-
-        // Sentiment / Pulse / Watchlist overview
-        routes.add(Route.get("/api/accounts", AnalysisAccountHandlers.ListAccounts.class));
-        routes.add(Route.post("/api/accounts", AnalysisAccountHandlers.CreateAccount.class));
-        routes.add(Route.get("/api/accounts/{id}", AnalysisAccountHandlers.GetAccount.class));
-        routes.add(Route.put("/api/accounts/{id}", AnalysisAccountHandlers.UpdateAccount.class));
-        routes.add(Route.delete("/api/accounts/{id}", AnalysisAccountHandlers.DeleteAccount.class));
-        routes.add(Route.get("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlist.class));
-        routes.add(Route.post("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlistAdd.class));
-        routes.add(Route.delete("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlistRemove.class));
-        routes.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
-        routes.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));
-        routes.add(Route.get("/api/watchlist/overview/{market}", AnalysisOpsHandlers.WatchlistOverview.class));
-
-        // Portfolio (read-only state)
-        routes.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
-
-        // Tool surface (web + MCP) — 观测 agent 实际可见的工具
-        routes.add(Route.get("/api/tools", AnalysisToolHandlers.ListTools.class));
-        routes.add(Route.get("/api/tools/mcp/status", AnalysisToolHandlers.McpStatus.class));
-        routes.add(Route.post("/api/tools/mcp/reload", AnalysisToolHandlers.McpReload.class));
-        // AI 自举配置 — 运行时增删 MCP server（持久化 mcp.json + 热重载）
-        routes.add(Route.post("/api/tools/mcp/servers", AnalysisToolHandlers.McpAddServer.class));
-        routes.add(Route.delete("/api/tools/mcp/servers/{name}", AnalysisToolHandlers.McpRemoveServer.class));
-
-        // Batch scoring (no LLM required)
-        routes.add(Route.post("/api/batch/run", AnalysisBatchHandlers.BatchRun.class));
-        routes.add(Route.get("/api/batch/status", AnalysisBatchHandlers.BatchStatus.class));
-        routes.add(Route.get("/api/batch/scores", AnalysisBatchHandlers.BatchScores.class));
-        routes.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
-        routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
-        routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
-        routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
-        // 回测 Job — 提交/状态/取消（Harness 实验执行器的 agent 面）
-        routes.add(Route.post("/api/backtest/jobs", AnalysisBatchHandlers.BacktestJobSubmit.class));
-        routes.add(Route.get("/api/backtest/jobs", AnalysisBatchHandlers.BacktestJobList.class));
-        routes.add(Route.get("/api/backtest/jobs/{id}", AnalysisBatchHandlers.BacktestJobStatus.class));
-        routes.add(Route.delete("/api/backtest/jobs/{id}", AnalysisBatchHandlers.BacktestJobCancel.class));
-        // 判断验证账本（路线 B 阶段 3：诊断结论的失效条件账本）
-        routes.add(Route.get("/api/invalidations", AnalysisToolHandlers.Invalidations.class));
-        // 权重网格标定（旧 fa cal 的服务端重建）
-        routes.add(Route.post("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrate.class));
-        routes.add(Route.get("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrateList.class));
-        routes.add(Route.get("/api/backtest/calibrate/{id}", AnalysisBatchHandlers.BacktestCalibrateReport.class));
-        // data-pack 导出/导入（公共数据打包与还原——新装零等待）
-        routes.add(Route.post("/api/admin/export-datapack", AnalysisBatchHandlers.DataPackExport.class));
-        routes.add(Route.post("/api/admin/import-datapack", AnalysisBatchHandlers.DataPackImport.class));
-
-        // EventBus 订阅：回测事件 → BacktestLogger
-        b.contribute(RuntimeHook.class).add(
-            new RuntimeHook() {
-                @Override public void start(Container c) {
-                    c.get(EventBus.class).subscribe(BacktestEvent.DailyClosed.class, event -> {
-                        BacktestLogger.daily(event.date(), event.record().nav(),
-                            event.benchmarkNav(), event.record().positions().size(),
-                            event.record().cash());
-                    });
-                }
-            });
+        // 运维/账户/回测路由在 OpsModule / PortfolioModule / BacktestModule；
+        // 本模块只提供诊断编排面（下方 LLM-dependent routes）。
 
         // LLM-dependent endpoints are always bound — each handler answers 503
         // per-request via LlmReadiness (full AppConfig cascade, incl. CLI/profile
@@ -189,9 +93,6 @@ public final class AnalysisModule implements ModuleEx {
         // 诊断历史能力（驻 analyst——依赖 DiagnosisStoreV2，data 不依赖 analyst）
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.analyst.store.DiagnosisHistoryAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
-            .add(com.jujin.harness.analysis.BacktestAbility.class);
-        b.bind(com.jujin.harness.analysis.DataPackService.class).to(com.jujin.harness.analysis.DataPackService.class);
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.data.ability.AnalysisAbility.class);
         analysisAbilities.add("analyst-market",
@@ -287,10 +188,10 @@ public final class AnalysisModule implements ModuleEx {
 
         var r = b.contribute(Route.class);
 
-        // DAG (needs AnalyseGraph — registered here when LLM is ready)
+        // DAG（需要 AnalyseGraph）
         r.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
 
-        // Health
+        // LLM 就绪探针
         r.add(Route.get("/api/analysis/health", AnalysisMetaHandlers.Health.class));
 
         // Diagnosis — CN
@@ -302,22 +203,14 @@ public final class AnalysisModule implements ModuleEx {
         r.add(Route.get("/api/analysis/{code}/report", AnalysisReportHandlers.Report.class));
         r.add(Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class));
 
-        // Batch / Compare
+        // Batch diagnosis / Compare
         r.add(Route.get("/api/analysis/batch/{market}", AnalysisDiagnosisHandlers.BatchDiagnose.class));
         r.add(Route.get("/api/compare", AnalysisCompareHandlers.Compare.class));
 
-        // Backtest
-        r.add(Route.get("/api/backtest/{code}", AnalysisBacktestHandlers.Backtest.class));
-        r.add(Route.get("/api/backtest/batch/{market}", AnalysisBacktestHandlers.BatchBacktest.class));
-        r.add(Route.get("/api/backtest/batch/{market}/csv", AnalysisBacktestHandlers.BatchBacktestCsv.class));
-
-        // Portfolio execute (trade execution needs AnalyseGraph)
+        // 组合成交（需要 AnalyseGraph 出交易计划）
         r.add(Route.post("/api/portfolio/execute", AnalysisOpsHandlers.PortfolioExecute.class));
 
-        // Memory reflect (needs AnalyseGraph)
-        r.add(Route.post("/api/memory/{code}/reflect", AnalysisMemoryHandlers.MemoryReflect.class));
-
-        // DataFeed info
+        // DataFeed 观测
         r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
 
         // ── LLM health check (aggregated at /healthz) ────────
