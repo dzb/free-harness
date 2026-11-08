@@ -9,7 +9,9 @@
 
 ```
 <install>/data/                        # ★ app 级（机器共享；HARNESS_APP_DIR 可重定向；
-                                       #   生产 = 安装目录旁，开发 = JAR 旁或 dataRoot/shared）
+                                       #   自包含推导：部署态 JAR 在 <install>/bin/ → <install>/data；
+                                       #   开发哨兵：JAR 在 target//build/ 段下或无 JAR（IDE/mvn exec）
+                                       #   → dataRoot/shared，mvn clean 不会带走行情库）
 ├── market.db                          # 行情主库（~1.9GB，详见下文 Schema）
 ├── experiments.db                     # agent 实验库（回测 runs + 验证账本）
 ├── backups/                           # 派生备份（每日 VACUUM INTO 快照，留 7 份）
