@@ -182,6 +182,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 
 - `STORAGE.md` — 数据模型全貌：目录布局、SQLite schema、缓存 JSONL 格式、文件生命周期
 - `docs/data-layer-v2.md` — CN 日线 raw+复权因子 V2 设计
+- `docs/data-layer-v3.md` — 事实/派生分层 × 覆盖账本 × 事件驱动因子（事件法因子维护的设计依据）
 - `docs/strategy-design.md` — 策略与回测架构：三策略、因子体系、标定流程
 - `docs/configuration.md` — 全量配置参考（LLM/诊断/HTTP）、默认值与 provider 解析
 - `docs/agent-upgrade-assessment.md` — agent 化路线评估与各阶段落点
