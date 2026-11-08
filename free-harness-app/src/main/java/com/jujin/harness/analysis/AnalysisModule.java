@@ -128,6 +128,9 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(CompletenessGate.class).to(CompletenessGate.class);
 
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
+        // PM 编排诊断（不跑 DAG 的第二种执行策略；对话诊股走这条路）
+        b.bind(com.jujin.harness.analyst.PmLoopDiagnosis.class)
+            .to(com.jujin.harness.analyst.PmLoopDiagnosis.class);
 
         // ── Flow plane: interceptor + named task handlers (@name resolution) ──
         // The diagnosis graph references handlers by id ("@core:collect" etc.);

@@ -1,0 +1,234 @@
+package com.jujin.harness.analyst;
+
+import com.jujin.harness.analyst.ability.ResearchOrchestrationAbility;
+import com.jujin.harness.data.Market;
+import com.jujin.harness.data.StockInfo;
+import com.jujin.harness.data.ability.Ability;
+import com.jujin.harness.data.ability.AbilityRegistry;
+import com.jujin.harness.data.ability.AgentSpec;
+import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.data.tools.ToolRuntime;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.ioc.annotation.Inject;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * PM 编排诊断 — **不跑 DAG 的诊断执行策略**（2026-11-08）。
+ *
+ * <p>与 {@link AnalyseGraph}（23/26-31 节点的固定图）并列的第二种执行形态：
+ * 一次工具循环里，PM 自己决定要不要看数据、要不要问分析师、问几个、问谁，
+ * 然后直接给结论。没有 flow engine 求值、没有契约键、没有 completeness gate、
+ * 没有 plan/trader/observer 固定节点。
+ *
+ * <p><b>产出不落正式账本</b>：这是对话答案而非正式诊断记录 —— 同一只票一天里
+ * 可能有多次随口问询，落进 {@code DiagnosisMemory} 会污染复盘序列与置信度校准。
+ * 调用方拿到结果只回给用户（{@code DiagnosisResult.orchestration = "pm-loop"}）。
+ *
+ * <p><b>禁止用于回测/批量</b>：那两条路径必须逐日可复现，工具循环的不确定性
+ * 会让同一配置两次跑出不同结果。
+ *
+ * <p>与 DAG 路径共享的能力：{@code ask_analyst}（定向追问 7 个分析师）、
+ * {@code resolve_data}（本地数据目录）、{@code web_*}（联网核验）、
+ * {@code memory_search}（过往认知）。
+ */
+public final class PmLoopDiagnosis {
+
+    private static final Logger LOG = LoggerFactory.getLogger(PmLoopDiagnosis.class);
+
+    /** 工具循环轮数上限 — 追问 + 数据查询够用，防跑飞。 */
+    private static final int MAX_TURNS = 10;
+
+    /** PM 编排的工具面：只给"问人 + 查数据 + 收口"，不给写操作。 */
+    static final AgentSpec SPEC = AgentSpec.of("pm-loop", "PM 编排诊断",
+        List.of("orchestration", "market-data", "data-router", "memory"),
+        "判断这只股票当前是否值得买入/持有/卖出，并给出可证伪的失效条件。"
+            + "先用最少的数据和分析师问询建立证据链，矛盾处定向追问，不要为了完整而穷举。",
+        "结论必须包含：五档决策、置信度、关键依据（一句话）、失效条件（可观测/可量化）。"
+            + "至少查证一次数据或问询一次分析师；不确定时给 HOLD 并说明缺什么。");
+
+    private final AbilityRegistry abilities;
+    private final ToolRuntime toolRuntime;
+    private final LlmClient thinkingLlm;
+    private final com.jujin.harness.data.store.LocalDataStore dataStore;
+    private final com.jujin.harness.data.service.DataService dataService;
+
+    @Inject
+    public PmLoopDiagnosis(AbilityRegistry abilities,
+                           ToolRuntime toolRuntime,
+                           @Inject("thinking") LlmClient thinkingLlm,
+                           com.jujin.harness.data.store.LocalDataStore dataStore,
+                           com.jujin.harness.data.service.DataService dataService) {
+        this.abilities = abilities;
+        this.toolRuntime = toolRuntime;
+        this.thinkingLlm = thinkingLlm;
+        this.dataStore = dataStore;
+        this.dataService = dataService;
+    }
+
+    /**
+     * 跑一次 PM 编排诊断。
+     *
+     * @param code   已归一化的 6 位代码
+     * @param market 市场（当前恒 CN）
+     * @param styleCtx 投资风格上下文（可空）
+     * @param listener 进度事件（可空；对话路径通常传 null）
+     */
+    public DiagnosisResult diagnose(String code, Market market, String styleCtx,
+                                    DiagnosisEvent.Listener listener) {
+        long t0 = System.currentTimeMillis();
+        // dataService 可为 null（单测只验编排契约时不接数据面）
+        var identity = dataService != null
+            ? dataService.resolveIdentity(code, market)
+            : new com.jujin.harness.data.StockIdentity(code, code, market);
+        String name = identity.name() != null ? identity.name() : code;
+        StockInfo info = safeStockInfo(identity);
+
+        // 运行绑定：code/market 让数据类工具直接可用；session 供按需补数
+        var run = new java.util.LinkedHashMap<String, Object>();
+        run.put("code", code);
+        run.put("market", market);
+        run.put("styleCtx", styleCtx != null ? styleCtx : "");
+        try {
+            if (dataStore != null) run.put("session", dataStore.newSession(code, market, null));
+        } catch (Exception e) {
+            LOG.debug("DataSession 建立失败（忽略）: {}", e.getMessage());
+        }
+
+        toolRuntime.resetRun();
+        var face = abilities.resolve(SPEC, Ability.Bindings.of(run));
+        emit(listener, DiagnosisEvent.start("pm_loop", "PM 编排诊断", 5));
+
+        try {
+            LlmClient.ToolExecutor executor = (toolName, args) ->
+                toolRuntime.dispatch(face, toolName, args);
+
+            JsonObject out = thinkingLlm.chatWithTools(
+                prompt(face, info, name, code, market, styleCtx),
+                "请开始分析 " + code + "（" + name + "）。",
+                face.tools(), executor, MAX_TURNS);
+
+            var result = parseResult(code, name, info, out, face);
+            LOG.info("PM loop diagnosis done for {} in {} ms (tools={}, turns≤{})",
+                code, System.currentTimeMillis() - t0, face.tools().size(), MAX_TURNS);
+            emit(listener, DiagnosisEvent.done("pm_loop", "PM 编排诊断", 100,
+                result.decision().name(), result.reasoning()));
+            return result;
+        } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
+            LOG.warn("PM loop aborted by guard for {}: {}", code, e.getMessage());
+            return fallback(code, name, info, "工具循环被守卫中止: " + e.getMessage());
+        } catch (Exception e) {
+            LOG.error("PM loop failed for {}: {}", code, e.getMessage(), e);
+            return fallback(code, name, info, "PM 编排异常: " + e.getMessage());
+        }
+    }
+
+    private DiagnosisResult parseResult(String code, String name, StockInfo info,
+                                        JsonObject out, AbilityRegistry.ToolFace face) {
+        String rawDec = out.getString("decision");
+        var decision = DiagnosisResult.Decision.fromLlm(rawDec);
+        if (decision == null) {
+            LOG.warn("PM loop returned unrecognised decision \"{}\" — HOLD as degraded", rawDec);
+            decision = DiagnosisResult.Decision.HOLD;
+        }
+        int conf = out.getInt("confidence") != null ? out.getInt("confidence") : 50;
+        conf = Math.max(1, Math.min(100, conf));
+        String reasoning = firstNonBlank(out.getString("reasoning"), out.getString("reply"), "");
+        String keyFactor = firstNonBlank(out.getString("keyFactor"), out.getString("key_factor"), "");
+        String invalidation = firstNonBlank(out.getString("invalidation"), "");
+        String confidenceBasis = firstNonBlank(out.getString("confidenceBasis"), "");
+
+        if (invalidation.isBlank()) {
+            // 失效条件缺失 = 不可证伪 → 显式标记降级（不伪造）
+            LOG.info("PM loop produced no invalidation for {} — flagged degraded", code);
+        }
+
+        return new DiagnosisResult(code, name, LocalDate.now().toString(), decision,
+            BigDecimal.valueOf(conf), reasoning,
+            List.of(),              // 无固定分析师报告集（工具循环按需问询）
+            "",                     // 无辩论
+            "", "",                 // 无投资计划 / 交易计划（对话答案，非正式诊断）
+            "",                     // 无风险辩论
+            BigDecimal.ZERO,        // 无仓位建议（不落账本，不进组合）
+            info,
+            keyFactor,
+            "",                     // 无中立裁判
+            invalidation,
+            confidenceBasis,
+            // failedNodes：把"结果不完整"如实登记，调用方可见降级原因
+            invalidation.isBlank() ? List.of("pm_loop:missing_invalidation") : List.of(),
+            invalidation.isBlank());
+    }
+
+    private DiagnosisResult fallback(String code, String name, StockInfo info, String reason) {
+        return new DiagnosisResult(code, name, LocalDate.now().toString(),
+            DiagnosisResult.Decision.HOLD, BigDecimal.valueOf(0), reason,
+            List.of(), "", "", "", "", BigDecimal.ZERO, info,
+            "", "", "", "", List.of("pm_loop:failed"), true);
+    }
+
+    private StockInfo safeStockInfo(com.jujin.harness.data.StockIdentity identity) {
+        if (dataService == null) return null;
+        try { return dataService.getStockInfo(identity); }
+        catch (Exception e) { return null; }
+    }
+
+    private String prompt(AbilityRegistry.ToolFace face, StockInfo info, String name,
+                          String code, Market market, String styleCtx) {
+        var sb = new StringBuilder(2200);
+        sb.append("你是投资决策负责人（PM）。目标：对 ").append(name).append("(").append(code)
+          .append(") 给出当前是否值得买/持/卖，以及可证伪的失效条件。\n\n");
+
+        sb.append("## 你可以在本轮自主决定做什么\n")
+          .append("- 每个分析师只在必要时问询，抓住核心矛盾，不追求覆盖完整\n")
+          .append("- 数据查询优先本地库；本地没有再用联网工具\n")
+          .append("- ask_analyst 有次数上限，问之前想清楚要验证什么\n\n");
+
+        if (info != null) {
+            sb.append("## 已知道的基础信息\n");
+            appendIf(sb, "行业", info.industry());
+            appendIf(sb, "板块", info.board() != null ? info.board().name() : null);
+            appendIf(sb, "概念", info.conceptTags() != null && !info.conceptTags().isEmpty()
+                ? String.join("、", info.conceptTags()) : null);
+            sb.append('\n');
+        }
+        if (styleCtx != null && !styleCtx.isBlank()) {
+            sb.append("## 投资风格约束\n").append(styleCtx).append("\n\n");
+        }
+
+        sb.append("## Objective\n").append(SPEC.objective()).append("\n\n");
+        sb.append("## Success Criteria\n").append(SPEC.successCriteria()).append("\n\n");
+        sb.append("## 输出格式（必须是 JSON 对象，不要包 markdown 代码块）\n")
+          .append("{\n")
+          .append("  \"decision\": \"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL\",\n")
+          .append("  \"confidence\": 1-100,\n")
+          .append("  \"reasoning\": \"中文论证，含因果链与关键数据\",\n")
+          .append("  \"keyFactor\": \"决定判断的唯一最关键因素（一句话）\",\n")
+          .append("  \"invalidation\": \"何种可观测情况出现则本判断失效（价格/财报/事件，须可量化）\",\n")
+          .append("  \"confidenceBasis\": \"置信度锚点说明\"\n")
+          .append("}\n\n");
+        sb.append("## 可用工具\n");
+        for (ToolDef t : face.tools()) {
+            sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static void appendIf(StringBuilder sb, String label, String value) {
+        if (value != null && !value.isBlank()) sb.append("- ").append(label).append(": ").append(value).append('\n');
+    }
+
+    private static String firstNonBlank(String... vals) {
+        for (String v : vals) if (v != null && !v.isBlank()) return v;
+        return "";
+    }
+
+    private static void emit(DiagnosisEvent.Listener l, DiagnosisEvent e) {
+        if (l != null) { try { l.onEvent(e); } catch (Exception ignored) { } }
+    }
+}

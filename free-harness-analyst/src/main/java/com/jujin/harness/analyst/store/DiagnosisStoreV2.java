@@ -329,8 +329,25 @@ public final class DiagnosisStoreV2 {
      * Scans the per-stock history file from the end.
      */
     public Optional<Map<String, Object>> loadLatest(String code, Market market, String investStyle) {
+        return loadLatestInternal(code, market, investStyle, false);
+    }
+
+    /**
+     * 当日（今天）诊断 — 只认 {@code date == 今天} 的条目。
+     *
+     * <p>为什么单独一个方法：{@link #loadLatest} 是"最近一次"语义（可能是一个月前），
+     * 用来做"当日已有诊断就回显"会拿旧结论冒充今天 —— 对话里问"分析下 X"时
+     * 回显 9 月的评分是不可接受的（2026-11-08 审计发现）。
+     */
+    public Optional<Map<String, Object>> loadToday(String code, Market market, String investStyle) {
+        return loadLatestInternal(code, market, investStyle, true);
+    }
+
+    private Optional<Map<String, Object>> loadLatestInternal(String code, Market market,
+                                                             String investStyle, boolean todayOnly) {
         Path file = historyFile(market, code);
         var lines = readLines(file);
+        String today = LocalDate.now().toString();
         for (int i = lines.size() - 1; i >= 0; i--) {
             String line = lines.get(i).strip();
             if (line.isBlank()) continue;
@@ -340,6 +357,7 @@ public final class DiagnosisStoreV2 {
                 String style = obj.getString("investStyle");
                 if (investStyle == null || investStyle.equals(style)
                     || canonicalStyle(investStyle).equals(style)) {
+                    if (todayOnly && !today.equals(obj.getString("date"))) continue;
                     return Optional.of(parseEntry(obj));
                 }
             } catch (Exception e) {
