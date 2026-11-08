@@ -64,6 +64,7 @@ public final class StockInfoIndex {
     private final Path cacheFile;
     private final com.jujin.harness.data.http.AgentHttpClient http;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public StockInfoIndex(com.jujin.harness.data.http.AgentHttpClient http) {
         this.cacheFile = com.jujin.harness.data.DataLayout.cacheDir().resolve("stocks.jsonl");
         this.http = http;

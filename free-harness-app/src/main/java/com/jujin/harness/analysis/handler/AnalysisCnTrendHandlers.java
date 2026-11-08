@@ -35,7 +35,7 @@ public final class AnalysisCnTrendHandlers {
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");
             var result = graph.diagnose(code, market, null, investStyle);
-            String prevCtx = memory.getPastContextForPrompt(code);  // TODO: pass investStyle after memory update
+            String prevCtx = memory.getPastContextForPrompt(code, investStyle);
             boolean hasPrev = !prevCtx.isBlank();
             String trend = "首次诊股";
             if (hasPrev) {

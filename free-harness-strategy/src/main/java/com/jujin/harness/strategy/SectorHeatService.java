@@ -28,8 +28,6 @@ public final class SectorHeatService {
 
     private static final Logger LOG = LoggerFactory.getLogger(SectorHeatService.class);
 
-    private final StockInfoIndex stockInfoIndex;
-    private final StockInfoEnricher stockInfoEnricher;
     private final Path marketDir;
     private final Path infoFile;
 
@@ -40,14 +38,15 @@ public final class SectorHeatService {
     /** 概念标签缓存: code → List<tag>。懒加载，首次访问时全量读入内存。 */
     private final ConcurrentHashMap<String, List<String>> conceptTagsCache = new ConcurrentHashMap<>();
 
+    /**
+     * 读侧路径必须与写侧同源（SectorCache/StockInfoEnricher 写 {@code appDataDir/cache}）。
+     * 旧实现取 {@code @Inject("appDir")}（= dataRoot）再拼 {@code market/}，那是已废弃布局
+     * 的路径 —— 结果同时段读取恒空：板块热度因子缺失、概念标签恒空（2026-11-08 审计修复）。
+     */
     @Inject
-    public SectorHeatService(@Inject("appDir") Path baseDir,
-                              StockInfoIndex stockInfoIndex,
-                              StockInfoEnricher stockInfoEnricher) {
-        this.marketDir = baseDir.resolve("market/sectors");
-        this.infoFile = baseDir.resolve("market/stock_info.jsonl");
-        this.stockInfoIndex = stockInfoIndex;
-        this.stockInfoEnricher = stockInfoEnricher;
+    public SectorHeatService() {
+        this.marketDir = com.jujin.harness.data.DataLayout.cacheDir().resolve("sectors");
+        this.infoFile = com.jujin.harness.data.DataLayout.cacheDir().resolve("stock_info.jsonl");
     }
 
     // ═══════════════════════════════════════════════════════════════

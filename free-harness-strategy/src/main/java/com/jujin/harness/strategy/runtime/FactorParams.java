@@ -3,7 +3,7 @@ package com.jujin.harness.strategy.runtime;
 /**
  * 因子形状参数 — 四维基础分 + 特色因子(PEG/出版延迟) + 择时客观层的形状阈值。
  *
- * <p>数值镜像自 TechScoreUtil/TimingScoreUtil 的形状阈值,
+ * <p>形状阈值（原 TechScoreUtil/TimingScoreUtil 的数值现集中于此）,
  * 默认值严格等于现状 hardcode 值(回归保护: 改动后默认行为必须与现状一致)。
  * 每策略的具体取值由该策略自己的 params 提供。
  */

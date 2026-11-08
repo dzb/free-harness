@@ -50,6 +50,7 @@ public final class CorporateEventStore {
 
     private final Database db;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public CorporateEventStore(Database db) {
         this.db = db;
         db.execute(DDL);

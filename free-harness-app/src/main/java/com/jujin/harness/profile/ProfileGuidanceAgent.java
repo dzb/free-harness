@@ -29,6 +29,7 @@ public final class ProfileGuidanceAgent {
     private final UserProfileStore profileStore;
     private final Map<String, ConversationSession> activeSessions;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public ProfileGuidanceAgent(UserProfileStore profileStore) {
         this.profileStore = profileStore;
         this.activeSessions = new ConcurrentHashMap<>();

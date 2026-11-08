@@ -17,6 +17,7 @@ public final class QuoteService {
     private final TencentQuoteClient tencent;
     private final FundamentalsClient fundamentals;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public QuoteService(TencentQuoteClient tencent, FundamentalsClient fundamentals) {
         this.tencent = Objects.requireNonNull(tencent, "tencent");
         this.fundamentals = Objects.requireNonNull(fundamentals, "fundamentals");

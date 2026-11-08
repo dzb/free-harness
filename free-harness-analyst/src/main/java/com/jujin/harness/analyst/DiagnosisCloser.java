@@ -26,6 +26,7 @@ public final class DiagnosisCloser {
     private final InvalidationTracker tracker;
     private final AlertService alerts;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public DiagnosisCloser(InvalidationTracker tracker, AlertService alerts) {
         this.tracker = tracker;
         this.alerts = alerts;

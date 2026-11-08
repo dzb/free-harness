@@ -12,7 +12,7 @@
 
     <artifactId>free-harness-app</artifactId>
     <name>Freeway :: Harness :: App (Umbrella)</name>
-    <description>AI agent umbrella — HTTP handlers, chat, profile, app bootstrap. Depends on data/strategy/core/backtest.</description>
+    <description>AI agent umbrella — HTTP handlers, chat, TUI, scheduler, app bootstrap. Depends on data/strategy/analyst/backtest.</description>
 
     <dependencies>
         <!-- Internal modules -->
@@ -32,13 +32,10 @@
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-boot</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-flow</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-db</artifactId></dependency>
-        <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><version>2.3.232</version></dependency>
-        <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>3.53.2.1</version></dependency>
+                <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>3.53.2.1</version></dependency>
 
         <!-- Third-party -->
         <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId></dependency>
-        <dependency><groupId>com.belerweb</groupId><artifactId>pinyin4j</artifactId></dependency>
-        <dependency><groupId>com.github.ben-manes.caffeine</groupId><artifactId>caffeine</artifactId><version>3.1.8</version></dependency>
 
         <!-- Test -->
         <dependency><groupId>org.jline</groupId><artifactId>jline</artifactId><version>3.26.3</version></dependency>

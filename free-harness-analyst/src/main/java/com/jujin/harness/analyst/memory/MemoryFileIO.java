@@ -98,16 +98,9 @@ final class MemoryFileIO {
         } catch (IOException ignored) {}
     }
 
-    /** 临时文件 + force + rename 原子替换 — 并发诊断/崩溃不再撕裂主表与副表（审计 F-14）。 */
+    /** 原子替换 — 委托 AtomicWrite 单一真源（审计 F-14）。 */
     static void writeAtomic(Path file, String content) throws IOException {
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, content);
-        try {
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        }
+        com.jujin.harness.data.AtomicWrite.writeForce(file, content);
     }
 
     void save(String ticker, DiagnosisMemory.PastEntry entry) {
