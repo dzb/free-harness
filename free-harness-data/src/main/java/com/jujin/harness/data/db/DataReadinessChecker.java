@@ -206,9 +206,7 @@ public final class DataReadinessChecker {
 
         // 板块快照检查
         summary.sectorSnapshots = new HashMap<>();
-        var snapshotDir = Path.of(
-            System.getProperty("user.home"),
-            "cache/sectors");
+        var snapshotDir = com.jujin.harness.data.DataLayout.cacheDir().resolve("sectors");
         if (Files.exists(snapshotDir)) {
             try {
                 var files = snapshotDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));
