@@ -8,10 +8,12 @@
 ## 目录结构
 
 ```
-<install>/data/                        # ★ app 级（机器共享；HARNESS_APP_DIR 可重定向；
-                                       #   自包含推导：部署态 JAR 在 <install>/bin/ → <install>/data；
-                                       #   开发哨兵：JAR 在 target//build/ 段下或无 JAR（IDE/mvn exec）
-                                       #   → dataRoot/shared，mvn clean 不会带走行情库）
+<install>/data/                        # ★ app 级（机器共享；HARNESS_APP_DIR 可重定向）
+                                       #   启动自检设置数据路径变量：
+                                       #   部署态自身有 market.db → 用它（自包含）；
+                                       #   自身为空但 ~/.free-harness/data 有 → 加入用户池；
+                                       #   两边都空 → <install>/data（全新安装默认自包含）；
+                                       #   开发态恒 ~/.free-harness/data（构建目录会被清空）
 ├── market.db                          # 行情主库（~1.9GB，详见下文 Schema）
 ├── experiments.db                     # agent 实验库（回测 runs + 验证账本）
 ├── backups/                           # 派生备份（每日 VACUUM INTO 快照，留 7 份）
@@ -29,6 +31,8 @@
 
 $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重定向）
 ├── config.json                        # 统一配置（AgentConfigLoader 摊平 + 别名）
+├── data/                              # app 级池的用户级落点（开发态恒在此；
+                                       #   部署态自身无数据时也加入——与 <install>/data 同构）
 ├── accounts/{id}.db                   # 每账号全态（文件即账号，目录扫描即注册表）
 ├── sessions/                          # 对话会话（sess_*.json + {userId}.session）
 ├── profiles/{userId}.json             # 用户画像

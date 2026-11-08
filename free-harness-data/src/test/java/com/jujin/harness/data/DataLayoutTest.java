@@ -1,49 +1,98 @@
 package com.jujin.harness.data;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 
 /**
- * appDataDir 解析纪律 — 自包含不变量只在部署态生效：
- * release 安装（bin/ 旁）跟随 JAR；开发态（构建目录里的 JAR / classes 运行）
- * 落用户级 dev 目录，mvn clean 不得带走行情库。
+ * appDataDir 启动自检 — 一次设置路径变量，后续读写全走它：
+ * 部署态自身有数据优先 / 加入已有用户池（兼容）/ 全新安装默认自包含；
+ * 开发态恒用户级固定池（构建目录会被 mvn clean 清空）。
  */
 class DataLayoutTest {
 
-    @Test
-    void releaseJarFollowsInstallDir() {
-        var jar = Path.of("/opt/free-harness/bin/free-harness.jar");
-        assertEquals(Path.of("/opt/free-harness/data"),
-            DataLayout.resolveAppDataDir(jar), "部署态：数据跟安装目录走");
+    @TempDir
+    Path dataRoot;
+
+    private Path releaseJar;
+
+    @BeforeEach
+    void sandbox() throws Exception {
+        System.setProperty("harness.data.dir", dataRoot.toString());
+        releaseJar = dataRoot.resolve("install/bin/free-harness.jar");
+    }
+
+    @AfterEach
+    void clear() {
+        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.app.dir");
+    }
+
+    private Path installData() {
+        return dataRoot.resolve("install/data");
+    }
+
+    private Path userPool() {
+        return dataRoot.resolve("data");
     }
 
     @Test
-    void devJarUnderTargetFallsBackToUserDevDir() {
-        var jar = Path.of("/home/dzb/Projects/free-harness/free-harness-app/target/free-harness.jar");
-        assertEquals(DataLayout.dataRoot().resolve("shared"),
-            DataLayout.resolveAppDataDir(jar), "开发态：构建目录里的 JAR 不得持有数据");
+    void freshDeployDefaultsToSelfContained() {
+        // 两边都空 → 全新安装默认自包含
+        assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar));
     }
 
     @Test
-    void gradleBuildDirAlsoDetected() {
-        var jar = Path.of("/work/app/build/libs/free-harness.jar");
-        assertEquals(DataLayout.dataRoot().resolve("shared"),
-            DataLayout.resolveAppDataDir(jar));
+    void deployJoinsExistingUserPool() throws Exception {
+        // 兼容场景：dev 已在用户池建好 1.9GB → release 加入，不重新采集
+        Files.createDirectories(userPool());
+        Files.writeString(userPool().resolve("market.db"), "sqlite");
+        assertEquals(userPool(), DataLayout.resolveAppDataDir(releaseJar));
     }
 
     @Test
-    void installDirNamedTargetIsStillSelfContained() {
-        // 极端：安装根恰在名为 target 的路径下会被哨兵误判为开发态——
-        // 此时用 HARNESS_APP_DIR 显式覆盖（文档约定），这里只钉哨兵语义本身
+    void deployPrefersOwnData() throws Exception {
+        // 自身有数据优先（即使用户池也有）—— 自包含语义钉死
+        Files.createDirectories(installData());
+        Files.writeString(installData().resolve("market.db"), "sqlite");
+        Files.createDirectories(userPool());
+        Files.writeString(userPool().resolve("market.db"), "sqlite");
+        assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar));
+    }
+
+    @Test
+    void devAlwaysUsesUserPool() {
+        var devJar = Path.of("/home/dzb/Projects/free-harness/free-harness-app/target/free-harness.jar");
+        assertEquals(userPool(), DataLayout.resolveAppDataDir(devJar),
+            "构建目录会被 mvn clean 清空 — 数据永不落入 target/");
+    }
+
+    @Test
+    void classesRunUsesUserPool() {
+        // IDE / mvn exec：无 JAR → 用户级固定池
+        assertEquals(userPool(), DataLayout.resolveAppDataDir(null));
+    }
+
+    @Test
+    void selfCheckConverges() throws Exception {
+        // 收敛性：release 加入用户池后，下次自检结果不变（不存在摇摆）
+        Files.createDirectories(userPool());
+        Files.writeString(userPool().resolve("market.db"), "sqlite");
+        var first = DataLayout.resolveAppDataDir(releaseJar);
+        var second = DataLayout.resolveAppDataDir(releaseJar);
+        assertEquals(first, second);
+        assertEquals(userPool(), first);
+    }
+
+    @Test
+    void buildDirSentinelSemantics() {
         assertTrue(DataLayout.isBuildDir(Path.of("/tmp/target/x.jar")));
         assertFalse(DataLayout.isBuildDir(Path.of("/opt/free-harness/bin/free-harness.jar")));
-    }
-
-    @Test
-    void classesRunFallsBackToDevDir() {
-        // mvn exec / IDE 运行：classpath 是目录不是 jar → appDataDir 必须是 dev 兜底
-        assertEquals(DataLayout.dataRoot().resolve("shared"), DataLayout.appDataDir());
     }
 }

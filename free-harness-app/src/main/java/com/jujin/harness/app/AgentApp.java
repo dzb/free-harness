@@ -126,6 +126,13 @@ public final class AgentApp {
         boolean moved = false;
         moved |= DataLayout.migrateFile(
             root.resolve("store/sqlite/market.db"), DataLayout.marketDb());
+        // dev 旧池（数据池认领制之前 dev 落 shared/）收编进认领结果
+        moved |= DataLayout.migrateFile(
+            root.resolve("shared/market.db"), DataLayout.marketDb());
+        moved |= DataLayout.migrateFile(
+            root.resolve("shared/experiments.db"), DataLayout.experimentsDb());
+        moved |= DataLayout.migrateDir(
+            root.resolve("shared/cache"), DataLayout.cacheDir());
         moved |= DataLayout.migrateFile(
             root.resolve("store/sqlite/registry.db"), DataLayout.userDb());
         // 账号库三代路径 → dataRoot/accounts/（2026-11-07 摊平，users/ 层取消）
