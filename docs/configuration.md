@@ -1,6 +1,6 @@
 # free-harness 配置说明
 
-> 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`config-default.json`、CLI 与框架 HttpModule)。
+> 本文档由源码核对生成(`@Value`/`@Symbol` 注解、`config-default.json`、框架级联与 HttpModule)。
 > 配置架构见文末「配置提供机制」。
 
 ## 快速开始
@@ -156,7 +156,7 @@ com.jujin.harness.backtest.level = FINE
 
 | order | tier | 来源 |
 |---|---|---|
-| 0 | CLI | CLI 参数 `--key=value` |
+| 0 | 启动参数 | 框架级启动参数 `--key=value`（main args 直通，无子命令） |
 | 5 | 系统属性 | JVM `-D`(容器内置,对任意键直接生效,如 `-DLLM_FAST_MODEL=…`) |
 | 10 | 环境变量 | `FREEWAY_` 前缀映射进 `freeway.*` 命名空间(如 `FREEWAY_HTTP_SERVER_PORT` → `freeway.http.server.port`) |
 | 15 | 应用补全 | `LLM_API_KEY` / `NOTIFY_WEBHOOK_URL` 经 `ConfigBootstrap` 全级联解析(含 `DEEPSEEK_API_KEY` 回退) |

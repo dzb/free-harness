@@ -15,7 +15,7 @@
 # LLM（诊断必需其一；其余可选）
 LLM_API_KEY | DEEPSEEK_API_KEY   # LLM key（DEEPSEEK→LLM 自动补全）
 LLM_BASE_URL                     # default https://api.deepseek.com/v1
-LLM_FAST_MODEL | LLM_DEEP_MODEL  # default deepseek-v4-flash / deep-v4
+LLM_FAST_MODEL | LLM_DEEP_MODEL  # default deepseek-v4-flash / deepseek-v4-pro
 LLM_FAST_TEMPERATURE             # analyst/debate 采样温度 (0.4)
 LLM_FAST_MAX_TOKENS              # fast 模型输出上限含 reasoning (16384)
 LLM_THINKING_MAX_TOKENS          # PM 决策输出上限 (32768)
@@ -69,7 +69,7 @@ mvn -pl free-harness-data compile       # build the data module alone
 | **Tool**（对模型露出的动作，×M） | `data.tools.ToolDef` 唯一形状；`LlmClient.chatWithTools` 收 `List<ToolDef>` |
 | **Agent**（= 选择结果，非容器，M:N） | `data.ability.AgentSpec`（abilityIds + deniedTools + TaskContract）。实例：`chat`（ChatAgent）、`research-manager`（ResearchManager 经 `registry.resolve(spec, Bindings)` 取工具面）。词表外注：`*Manager`（ResearchManager=管线节点、AccountDbManager=文件连接器）不入 Ability/Tool 词表；"memory" 三义已划界（MemoryStore=长期沉淀 / ChatSessionStore=对话原始流 / DiagnosisMemory=per-ticker 复盘） |
 
-新能力接入：实现 `Ability`（id/title/whenToUse/tools）→ DataModule contribute → 需要它的 AgentSpec 加 id（漏选无报警——能力池只对重复 id 与未知 id fail-fast）。工具调用一律走 `ToolRuntime.dispatch`，不要自己 if/else 分发。详见 `docs/agent-upgrade-assessment.md`。
+新能力接入：实现 `Ability`（id/title/whenToUse/tools）→ DataModule contribute → 需要它的 AgentSpec 加 id（漏选无报警——能力池只对重复 id 与未知 id fail-fast）。工具调用一律走 `ToolRuntime.dispatch`，不要自己 if/else 分发。
 
 ## Package Map
 
@@ -184,5 +184,6 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `docs/data-layer-v2.md` — CN 日线 raw+复权因子 V2 设计
 - `docs/data-layer-v3.md` — 事实/派生分层 × 覆盖账本 × 事件驱动因子（事件法因子维护的设计依据）
 - `docs/strategy-design.md` — 策略与回测架构：三策略、因子体系、标定流程
+- `docs/strategy-plugin.md` — StrategyPlugin 插件宿主契约（第三方策略接入）
 - `docs/configuration.md` — 全量配置参考（LLM/诊断/HTTP）、默认值与 provider 解析
-- `docs/agent-upgrade-assessment.md` — agent 化路线评估与各阶段落点
+- `docs/aigu-theory-standard.md` / `aigu-pattern-standard.md` — aigu 策略判定标准（AiguStrategy 实现基线）
