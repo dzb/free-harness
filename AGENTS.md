@@ -136,7 +136,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 
 SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / 用户级 `HARNESS_DATA_DIR` per-OS-user，缺省 `~/.free-harness`；所有路径经 `data.DataLayout` 单一真源，SQLite 连接串单一口径 `DataLayout.sqliteUrl`）：
 
-- **app 级 `<install>/data/market.db`** — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage（~1.9GB，不按 OS 用户复制）
+- **app 级 `<install>/data/market.db`**（自包含推导带构建目录哨兵：JAR 在 target//build/ 段下或无 JAR = 开发态，落 `dataRoot/shared`，`mvn clean` 不会带走行情库） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage（~1.9GB，不按 OS 用户复制）
 - **app 级 `experiments.db`** — agent 级实验闭环：backtest_runs（回测 job 历史，凭据跨重启）+ invalidation_tickets（假设验证账本）
 - **app 级 `backups/`** — fundamentals 等派生备份（每日 VACUUM INTO 快照，留 7 份）
 - **app 级 `memory/`** — agent 记忆分片（markdown shard 真源 + FTS）

@@ -50,8 +50,11 @@ public final class DataLayout {
      * <p>解析顺序：
      * <ol>
      *   <li>{@code HARNESS_APP_DIR} env（显式覆盖）</li>
-     *   <li>JAR 所在目录的父级 + {@code /data/}（即 {@code <install>/data/}）</li>
-     *   <li>兜底：dataRoot()/shared（开发环境 IDE 运行时无 JAR 路径）</li>
+     *   <li>JAR 所在目录的父级 + {@code /data/}（即 {@code <install>/data/}）——
+     *       仅当 JAR 不在构建目录（{@code target/}/{@code build/} 段）之下：开发时
+     *       JAR 住在 Maven 构建产物里，{@code mvn clean} 会清空它，1.9GB 行情库
+     *       不能住在构建产物中 → 落用户级 dev 目录（第 3 级）</li>
+     *   <li>兜底：dataRoot()/shared（开发环境 IDE/mvn exec 运行时无 JAR 路径）</li>
      * </ol>
      */
     public static Path appDataDir() {
@@ -60,18 +63,37 @@ public final class DataLayout {
         if (env != null && !env.isBlank()) return Path.of(env);
         String prop = System.getProperty("harness.app.dir");
         if (prop != null && !prop.isBlank()) return Path.of(prop);
-        // 2. 从 JAR 位置推导：.../free-harness/bin/free-harness.jar → .../free-harness/data/
+        // 2. 从 JAR 位置推导（自包含；开发模式哨兵见 resolveAppDataDir）
         try {
             var jarPath = Path.of(DataLayout.class.getProtectionDomain()
                 .getCodeSource().getLocation().toURI());
             if (jarPath.getFileName() != null && jarPath.getFileName().toString().endsWith(".jar")) {
-                var binDir = jarPath.getParent();          // .../bin/
-                var installDir = binDir != null ? binDir.getParent() : null; // .../free-harness/
-                if (installDir != null) return installDir.resolve("data");
+                return resolveAppDataDir(jarPath);
             }
         } catch (Exception ignored) { }
         // 3. 兜底（IDE 开发环境）
         return dataRoot().resolve("shared");
+    }
+
+    /** JAR 路径 → app 数据目录（包可见：可测）。 */
+    static Path resolveAppDataDir(Path jarPath) {
+        // 开发哨兵扫完整 JAR 路径：target/ 段 = JAR 本体在构建产物目录里（binDir 即 target）
+        if (isBuildDir(jarPath)) {
+            return dataRoot().resolve("shared");
+        }
+        var binDir = jarPath.getParent();                              // .../bin/
+        var installDir = binDir != null ? binDir.getParent() : null;   // .../free-harness/
+        return installDir != null ? installDir.resolve("data")
+            : dataRoot().resolve("shared");
+    }
+
+    /** 构建产物目录哨兵 — 路径任一段名为 target/build（Maven/Gradle）= 开发模式。 */
+    static boolean isBuildDir(Path path) {
+        for (Path part : path) {
+            String name = part.toString();
+            if (name.equals("target") || name.equals("build")) return true;
+        }
+        return false;
     }
 
     /** 公共库（行情/因子/财务/事件/universe/data_coverage/documents）— 1.9GB，只此一份。 */
