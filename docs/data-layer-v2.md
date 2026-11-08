@@ -1,6 +1,6 @@
 # 数据层 V2 设计：通用数据模型 × 源收敛 × 复权因子
 
-> 状态: 设计定稿 | 日期: 2026-08-22 | 关联: docs/configuration.md, STORAGE.md
+> 状态: 现行架构（CN 日线 raw + 复权因子；落点见 STORAGE.md 与 docs/data-layer-v3.md）
 
 ## 1. 数据需求矩阵（回测 / 评分 / 诊断）
 

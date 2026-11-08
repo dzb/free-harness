@@ -152,8 +152,8 @@ same host modules plus `freeway-commons`.
 The plugin must not package these host classes. Private third-party libraries
 may be shaded, but host classes must remain supplied by the application.
 
-Do not depend on `free-harness-app`, `free-harness-analyst`,
-H2, frontend code, or internal database/client implementation packages.
+Do not depend on `free-harness-app`, `free-harness-analyst`, frontend code,
+or internal database/client implementation packages.
 
 ## Rules
 
