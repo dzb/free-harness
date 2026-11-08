@@ -45,17 +45,21 @@ public final class DataLayout {
     // ── app 级（机器共享）────────────────────────────────────
 
     /**
-     * app 数据目录 — 跟随 JAR 所在目录（自包含：拷贝整个安装目录 = 程序 + 数据一起走）。
+     * app 数据目录 — 启动自检设置路径变量（一次定死，后续读写全部走它）：
+     * dev/release 同机共用一份数据，自包含默认保持。
      *
      * <p>解析顺序：
      * <ol>
-     *   <li>{@code HARNESS_APP_DIR} env（显式覆盖）</li>
-     *   <li>JAR 所在目录的父级 + {@code /data/}（即 {@code <install>/data/}）——
-     *       仅当 JAR 不在构建目录（{@code target/}/{@code build/} 段）之下：开发时
-     *       JAR 住在 Maven 构建产物里，{@code mvn clean} 会清空它，1.9GB 行情库
-     *       不能住在构建产物中 → 落用户级 dev 目录（第 3 级）</li>
-     *   <li>兜底：dataRoot()/shared（开发环境 IDE/mvn exec 运行时无 JAR 路径）</li>
+     *   <li>{@code HARNESS_APP_DIR} / {@code harness.app.dir} 显式覆盖</li>
+     *   <li>开发态（JAR 在 target//build/ 段下，或无 JAR = IDE/mvn exec）→
+     *       {@code ~/.free-harness/data}（用户级固定池——构建产物会被 mvn clean
+     *       清空，1.9GB 行情库不住在里面）</li>
+     *   <li>部署态自检：{@code <install>/data/market.db} 存在 → 用它（自包含：
+     *       拷贝安装目录 = 程序 + 数据一起走）；否则 {@code ~/.free-harness/data/market.db}
+     *       存在 → 加入用户池（同机 dev 已建池的兼容场景）；两边都空 →
+     *       {@code <install>/data}（全新安装默认自包含）</li>
      * </ol>
+     * 结果由文件系统状态决定、天然收敛（有数据的一方持续被选中，不存在摇摆）。
      */
     public static Path appDataDir() {
         // 1. 显式覆盖
@@ -63,28 +67,40 @@ public final class DataLayout {
         if (env != null && !env.isBlank()) return Path.of(env);
         String prop = System.getProperty("harness.app.dir");
         if (prop != null && !prop.isBlank()) return Path.of(prop);
-        // 2. 从 JAR 位置推导（自包含；开发模式哨兵见 resolveAppDataDir）
+        // 2+3. 启动自检
         try {
-            var jarPath = Path.of(DataLayout.class.getProtectionDomain()
-                .getCodeSource().getLocation().toURI());
-            if (jarPath.getFileName() != null && jarPath.getFileName().toString().endsWith(".jar")) {
-                return resolveAppDataDir(jarPath);
-            }
-        } catch (Exception ignored) { }
-        // 3. 兜底（IDE 开发环境）
-        return dataRoot().resolve("shared");
+            return resolveAppDataDir(Path.of(DataLayout.class.getProtectionDomain()
+                .getCodeSource().getLocation().toURI()));
+        } catch (Exception e) {
+            return resolveAppDataDir(null);
+        }
     }
 
-    /** JAR 路径 → app 数据目录（包可见：可测）。 */
-    static Path resolveAppDataDir(Path jarPath) {
-        // 开发哨兵扫完整 JAR 路径：target/ 段 = JAR 本体在构建产物目录里（binDir 即 target）
-        if (isBuildDir(jarPath)) {
-            return dataRoot().resolve("shared");
+    /** 自检解析（包可见：可测）。 */
+    static Path resolveAppDataDir(Path codeSource) {
+        // 2. 开发态 → 用户级固定池
+        if (!isDeployCodeSource(codeSource)) {
+            return dataRoot().resolve("data");
         }
-        var binDir = jarPath.getParent();                              // .../bin/
-        var installDir = binDir != null ? binDir.getParent() : null;   // .../free-harness/
-        return installDir != null ? installDir.resolve("data")
-            : dataRoot().resolve("shared");
+        // 3. 部署态自检：自身有数据优先 → 用户池有数据则加入 → 全新安装默认自包含
+        var binDir = codeSource.getParent();                            // .../bin/
+        var installDir = binDir != null ? binDir.getParent() : null;    // .../free-harness/
+        if (installDir != null) {
+            Path installData = installDir.resolve("data");
+            if (Files.isRegularFile(installData.resolve("market.db"))) return installData;
+            if (Files.isRegularFile(dataRoot().resolve("data/market.db"))) {
+                return dataRoot().resolve("data");
+            }
+            return installData;
+        }
+        return dataRoot().resolve("data");
+    }
+
+    /** 部署态 codeSource：是 JAR 且不在构建目录（target//build/ 段）下。 */
+    static boolean isDeployCodeSource(Path codeSource) {
+        return codeSource != null && codeSource.getFileName() != null
+            && codeSource.getFileName().toString().endsWith(".jar")
+            && !isBuildDir(codeSource);
     }
 
     /** 构建产物目录哨兵 — 路径任一段名为 target/build（Maven/Gradle）= 开发模式。 */
