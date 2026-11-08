@@ -20,9 +20,14 @@ import java.util.Optional;
  */
 public final class ConsensusCache extends DateCacheBase {
 
+    /** 测试用：旧路径形状（baseDir/market/consensus），与既有测试断言对齐。 */
+    public ConsensusCache(java.nio.file.Path baseDir) {
+        super(baseDir.resolve("market"), "consensus");
+    }
+
     @com.jujin.freeway.ioc.annotation.Inject
-    public ConsensusCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        super(baseDir, "market/consensus");
+    public ConsensusCache() {
+        super(com.jujin.harness.data.DataLayout.cacheDir(), "consensus");
     }
 
     @Override protected String cacheId() { return "consensus"; }

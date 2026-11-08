@@ -16,15 +16,17 @@ import org.slf4j.LoggerFactory;
 /**
  * 投资者画像存储 - 持久化用户画像到本地文件
  *
- * <p>存储位置: ~/.free-harness/store/profiles/{userId}.json
+ * <p>存储位置: ~/.free-harness/profiles/{userId}.json
  */
 public final class UserProfileStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(UserProfileStore.class);
     private final Path profilesDir;
 
+    @Inject
     public UserProfileStore(@Inject("appDir") Path appDir) {
-        this.profilesDir = appDir.resolve("store/profiles");
+        // dataRoot/profiles/{userId}.json（2026-11-07 收编，原 store/profiles 遗留路径）
+        this.profilesDir = appDir.resolve("profiles");
         try {
             Files.createDirectories(this.profilesDir);
         } catch (IOException e) {

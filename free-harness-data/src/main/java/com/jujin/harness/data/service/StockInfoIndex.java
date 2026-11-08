@@ -64,8 +64,8 @@ public final class StockInfoIndex {
     private final Path cacheFile;
     private final com.jujin.harness.data.http.AgentHttpClient http;
 
-    public StockInfoIndex(@Inject("appDir") Path baseDir, com.jujin.harness.data.http.AgentHttpClient http) {
-        this.cacheFile = baseDir.resolve("market").resolve("stocks.jsonl");
+    public StockInfoIndex(com.jujin.harness.data.http.AgentHttpClient http) {
+        this.cacheFile = com.jujin.harness.data.DataLayout.cacheDir().resolve("stocks.jsonl");
         this.http = http;
     }
 

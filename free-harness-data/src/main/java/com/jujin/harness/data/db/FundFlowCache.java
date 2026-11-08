@@ -21,9 +21,14 @@ public final class FundFlowCache extends DateCacheBase {
     /** 每代码资金流缓存行数上限 — 快照语义，约 8 个月滚动窗口。 */
     private static final int MAX_FUNDFLOW_LINES = 200;
 
+    /** 测试用：旧路径形状（baseDir/market/fundflow），与既有测试断言对齐。 */
+    public FundFlowCache(java.nio.file.Path baseDir) {
+        super(baseDir.resolve("market"), "fundflow");
+    }
+
     @com.jujin.freeway.ioc.annotation.Inject
-    public FundFlowCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        super(baseDir, "market/fundflow");
+    public FundFlowCache() {
+        super(com.jujin.harness.data.DataLayout.cacheDir(), "fundflow");
     }
 
     @Override protected boolean sharded() { return true; }

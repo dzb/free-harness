@@ -23,9 +23,14 @@ public final class NewsCache extends DateCacheBase {
     /** 每代码新闻缓存行数上限 — 约 2 周滚动窗口（单次抓取 50 条 × 数次诊断）。 */
     private static final int MAX_NEWS_LINES = 200;
 
+    /** 测试用：旧路径形状（baseDir/market/news），与既有测试断言对齐。 */
+    public NewsCache(java.nio.file.Path baseDir) {
+        super(baseDir.resolve("market"), "news");
+    }
+
     @com.jujin.freeway.ioc.annotation.Inject
-    public NewsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        super(baseDir, "market/news");
+    public NewsCache() {
+        super(com.jujin.harness.data.DataLayout.cacheDir(), "news");
     }
 
     @Override protected boolean sharded() { return true; }
