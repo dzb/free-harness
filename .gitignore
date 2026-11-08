@@ -11,6 +11,9 @@ target/
 free-harness-frontend/dist/
 free-harness-frontend/node_modules/
 free-harness-frontend/.vite/
+.vite/
+.claude/
+.idea/
 .reasonix/
 reasonix.toml
 
