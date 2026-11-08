@@ -327,22 +327,23 @@ public final class SchedulerModule implements ModuleEx {
         LOG.info("Pre-market refresh: {} stocks", stocks.size());
     }
 
+    /**
+     * 行情库每日一致性快照 — {@code VACUUM INTO}（SQLite 官方 API），留最近 7 份。
+     * 先 VACUUM 到临时名、成功才原子改名：半成品永不冒充当日备份。
+     */
     static void backupDatabase() {
-        var storeDir = com.jujin.harness.data.DataLayout.sqliteDir();
-        var dbFile = storeDir.resolve("harness.db");
-        if (!java.nio.file.Files.exists(dbFile)) dbFile = storeDir.resolve("freeway.db"); // 旧部署
-        // 2026-11-07 布局：备份收编 DataLayout（原游离路径 dataRoot/db/backup 由 migrateLayout 搬运）
+        var dbFile = com.jujin.harness.data.DataLayout.marketDb();
         var backupDir = com.jujin.harness.data.DataLayout.backupsDir();
+        var ts = java.time.LocalDate.now().toString();
+        var backup = backupDir.resolve("market-" + ts + ".db");
         try {
-            if (!Files.exists(dbFile)) return;
+            if (!Files.exists(dbFile)) {
+                LOG.warn("SQLite backup skipped: 行情库不存在 {}", dbFile);
+                return;
+            }
             Files.createDirectories(backupDir);
-            var ts = java.time.LocalDate.now().toString();
-            var backup = backupDir.resolve("fundamentals-" + ts + ".db");
-            if (Files.exists(backup)) return;
-            // VACUUM INTO = SQLite 一致性快照 API（审计 F-24）— 旧实现 checkpoint+Files.copy
-            // 与并发写不原子，崩溃/竞态产生撕裂备份且当日被跳过。
-            // 先 VACUUM 到临时名，成功才 rename — 半成品永不冒充当日备份。
-            var tmp = backupDir.resolve(".fundamentals-" + ts + ".db.vacuuming");
+            if (Files.exists(backup)) return;   // 当日已备份
+            var tmp = backupDir.resolve(".market-" + ts + ".db.vacuuming");
             Files.deleteIfExists(tmp);
             try (var conn = java.sql.DriverManager.getConnection("jdbc:sqlite:" + dbFile);
                  var ps = conn.prepareStatement("VACUUM INTO ?")) {
@@ -354,11 +355,15 @@ public final class SchedulerModule implements ModuleEx {
             } catch (java.nio.file.AtomicMoveNotSupportedException e) {
                 Files.move(tmp, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
-            LOG.info("SQLite backup: {}", backup.getFileName());
-            // Keep last 7 backups
+            LOG.info("SQLite backup: {} ({}MB)", backup.getFileName(),
+                Files.size(backup) / 1024 / 1024);
+            // 保留最近 7 份（含旧命名 fundamentals-*，让存量自然轮转掉）
             try (var files = Files.list(backupDir)) {
                 var sorted = files
-                    .filter(p -> p.getFileName().toString().startsWith("fundamentals-"))
+                    .filter(p -> {
+                        String n = p.getFileName().toString();
+                        return n.startsWith("market-") || n.startsWith("fundamentals-");
+                    })
                     .sorted(java.util.Comparator.reverseOrder()).toList();
                 for (int i = 7; i < sorted.size(); i++) {
                     try { Files.delete(sorted.get(i)); } catch (IOException ignored) {}

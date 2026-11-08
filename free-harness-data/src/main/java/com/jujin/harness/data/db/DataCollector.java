@@ -79,8 +79,8 @@ public final class DataCollector {
     }
 
     /** "今日已跑过全市场 force 轮"标记文件 — 打断重启放大回路(封禁→重启→再 force→更深封禁)。 */
-    private static final java.nio.file.Path FULL_PASS_FILE = java.nio.file.Path.of(
-        System.getProperty("user.home"), ".free-harness", "runtime", "data_full_pass.date");
+    private static final java.nio.file.Path FULL_PASS_FILE =
+        com.jujin.harness.data.DataLayout.runtimeDir().resolve("data_full_pass.date");
 
     /** 纯谓词(可测): 上次 force 轮发生在今天或之后 → 自动路径跳过(手动 scope=all&force 不受限)。 */
     static boolean shouldSkipForcePass(java.time.LocalDate lastPass, java.time.LocalDate today) {

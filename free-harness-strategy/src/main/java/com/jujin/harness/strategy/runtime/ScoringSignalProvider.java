@@ -81,8 +81,8 @@ public final class ScoringSignalProvider implements SignalProvider {
     /** 批量管道最低可信覆盖数 — 低于此值视为基本面数据退化, 回退全市场序列评分。 */
     private static final int MIN_BATCH_COVERAGE = 400;
 
-    private static final Path SCORE_CACHE_DIR = Path.of(
-        System.getProperty("user.home"), ".free-harness", "outputs", "score-cache");
+    private static final Path SCORE_CACHE_DIR =
+        com.jujin.harness.data.DataLayout.outputsDir().resolve("score-cache");
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
     private static final String SCORE_CACHE_VERSION = "v7";
 
