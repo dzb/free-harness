@@ -5,7 +5,7 @@
 ## Project
 
 - **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.5` (Maven multi-module)
-- **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule` + `SchedulerModule` + `FlowModule` + `HttpModule`
+- **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `AnalysisModule`（诊断编排）+ `BacktestModule`（评分/回测）+ `PortfolioModule`（账户/组合）+ `OpsModule`（工具面/检索/运维）+ `SchedulerModule` + `FlowModule` + `HttpModule`
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
 - **Config:** `~/.free-harness/config.json`（经 `AgentConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
 
@@ -110,7 +110,10 @@ free-harness-analyst/src/main/java/com/jujin/harness/analyst/
 
 free-harness-app/src/main/java/com/jujin/harness/
 ├── app/          AgentApp, AgentConfigLoader, ConfigBootstrap, MetricsCollector
-├── analysis/     AnalysisModule + BacktestJobService/WeightCalibrationService/DataPackService
+├── analysis/     四域分装（2026-11-08 拆分，单一 Module → 四个）：
+│                 AnalysisModule（诊断编排/LLM）· BacktestModule（评分/回测/标定）
+│                 · PortfolioModule（账户/组合）· OpsModule（工具面/检索/运维）
+│                 + 服务（BacktestJobService/WeightCalibrationService/DataPackService）
 │                 + handler/（~14 handler 组）
 ├── chat/         ChatAgent, IntentClassifier, ChatSessionStore, ChatHitlStore, ChatHandlers
 ├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
@@ -186,4 +189,5 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `docs/strategy-design.md` — 策略与回测架构：三策略、因子体系、标定流程
 - `docs/strategy-plugin.md` — StrategyPlugin 插件宿主契约（第三方策略接入）
 - `docs/configuration.md` — 全量配置参考（LLM/诊断/HTTP）、默认值与 provider 解析
+- `free-harness-app/src/main/resources/db/migration/` — SQL schema 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只在主库 market.db 上跑，其余三库由各 Store 自带 ensureTable）
 - `docs/aigu-theory-standard.md` / `aigu-pattern-standard.md` — aigu 策略判定标准（AiguStrategy 实现基线）

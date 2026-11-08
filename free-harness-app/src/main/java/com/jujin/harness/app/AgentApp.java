@@ -1,6 +1,9 @@
 package com.jujin.harness.app;
 
 import com.jujin.harness.analysis.AnalysisModule;
+import com.jujin.harness.analysis.BacktestModule;
+import com.jujin.harness.analysis.OpsModule;
+import com.jujin.harness.analysis.PortfolioModule;
 import com.jujin.harness.data.DataLayout;
 import com.jujin.harness.data.DataModule;
 import com.jujin.harness.scheduler.SchedulerModule;
@@ -42,7 +45,11 @@ public final class AgentApp {
             new AppModule(),
             new DbModule(),
             new DataModule(),
+            // 分析域按关注点拆三块：诊断编排 / 回测评分 / 账户组合 / 运维观测
             new AnalysisModule(),
+            new BacktestModule(),
+            new PortfolioModule(),
+            new OpsModule(),
             new SchedulerModule(),
             new FlowModule(),
             new HttpModule()
