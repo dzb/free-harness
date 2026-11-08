@@ -1,19 +1,74 @@
 #!/usr/bin/env bash
-# free-harness TUI — agent 全流程终端客户端
-# 用法: bin/free.sh [--url http://host:port]
+# free-harness 一体化终端客户端 — 后端没起就自动拉起，就绪后进 TUI
+#
+# 用法: bin/free.sh [--url http://host:port] [--stop]
 #   直接输入文字 = 对话（工具循环；待审批时终端内 y/n）
 #   /diag <code> | /inv | /bt | /search | /alerts | /tools | /quit
+#
+# 行为：
+#   --stop        停止本脚本拉起的后端
+#   后端健康检查通过 → 直接进 TUI
+#   后端未运行   → nohup 拉起 bin/free-harness.jar → 轮询 /healthz（首次启动
+#                  含数据热身，30–60s）→ 就绪后进 TUI；退出 TUI 后端保持运行
+#   日志         → $HARNESS_DATA_DIR(默认 ~/.free-harness)/logs/backend.log
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 JAR="$(ls bin/free-harness.jar 2>/dev/null || ls ./free-harness.jar 2>/dev/null)"
 if [ -z "${JAR:-}" ]; then echo "free-harness.jar not found under bin/" >&2; exit 1; fi
 
-PORT_FILE="${HARNESS_DATA_DIR:-$HOME/.free-harness}/runtime/http.port"
-if [ -n "${1:-}" ] && [ "$1" != "--url" ]; then
-  : # 非 --url 参数（兼容未来）
+DATA_DIR="${HARNESS_DATA_DIR:-$HOME/.free-harness}"
+PORT_FILE="$DATA_DIR/runtime/http.port"
+PID_FILE="$DATA_DIR/runtime/app.pid"
+LOG_FILE="$DATA_DIR/logs/backend.log"
+
+healthy() { curl -sf -m 2 "$1/healthz" >/dev/null 2>&1; }
+
+discover_base() {
+  if [ -n "${URL:-}" ]; then echo "$URL"; return 0; fi
+  if [ -f "$PORT_FILE" ]; then echo "http://127.0.0.1:$(cat "$PORT_FILE")"; return 0; fi
+  return 1
+}
+
+# ── --stop：停掉本脚本拉起的后端 ──
+if [ "${1:-}" = "--stop" ]; then
+  if [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null; then
+    echo "✓ 后端已停止 (pid $(cat "$PID_FILE"))"
+    rm -f "$PID_FILE"
+  else
+    echo "无运行中的后端（$PID_FILE 不存在或进程已退出）"
+  fi
+  exit 0
 fi
-if [ -z "${URL:-}" ] && [ -f "$PORT_FILE" ]; then
-  exec java -cp "$JAR" com.jujin.harness.tui.TuiMain --url "http://127.0.0.1:$(cat "$PORT_FILE")" "$@"
+
+# ── 解析目标 URL（--url 透传给 TUI）──
+BASE=""
+if [ "${1:-}" = "--url" ] && [ -n "${2:-}" ]; then BASE="$2"; fi
+if [ -z "$BASE" ]; then BASE="$(discover_base || true)"; fi
+
+# ── 后端就绪检查 / 自动拉起 ──
+if [ -n "$BASE" ] && healthy "$BASE"; then
+  echo "✓ 后端已在运行: $BASE"
+else
+  echo "● 启动后端（首次启动含数据热身，约 30–60s）…"
+  mkdir -p "$DATA_DIR/logs" "$DATA_DIR/runtime"
+  nohup java -XX:+UseZGC -Xms512m -Xmx2g -jar "$JAR" >> "$LOG_FILE" 2>&1 &
+  echo $! > "$PID_FILE"
+  for i in $(seq 1 60); do
+    sleep 2
+    if [ -z "$BASE" ]; then BASE="$(discover_base || true)"; fi
+    if [ -n "$BASE" ] && healthy "$BASE"; then
+      echo "✓ 后端就绪: $BASE (pid $(cat "$PID_FILE"))"
+      break
+    fi
+    if [ "$i" -eq 60 ]; then
+      echo "✗ 后端 120s 未就绪 — 查日志: $LOG_FILE" >&2
+      tail -20 "$LOG_FILE" >&2 || true
+      exit 1
+    fi
+    [ $((i % 5)) -eq 0 ] && echo "  … 等待中 ($((i * 2))s)"
+  done
 fi
-exec java -cp "$JAR" com.jujin.harness.tui.TuiMain "$@"
+
+# ── 进 TUI ──
+exec java -cp "$JAR" com.jujin.harness.tui.TuiMain --url "$BASE"
