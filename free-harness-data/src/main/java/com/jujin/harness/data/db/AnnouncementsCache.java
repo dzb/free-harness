@@ -21,9 +21,14 @@ import java.util.Optional;
  */
 public final class AnnouncementsCache extends DateCacheBase {
 
+    /** 测试用：旧路径形状（baseDir/market/announcements），与既有测试断言对齐。 */
+    public AnnouncementsCache(java.nio.file.Path baseDir) {
+        super(baseDir.resolve("market"), "announcements");
+    }
+
     @com.jujin.freeway.ioc.annotation.Inject
-    public AnnouncementsCache(@com.jujin.freeway.ioc.annotation.Inject("appDir") Path baseDir) {
-        super(baseDir, "market/announcements");
+    public AnnouncementsCache() {
+        super(com.jujin.harness.data.DataLayout.cacheDir(), "announcements");
     }
 
     @Override protected String cacheId() { return "announcements"; }

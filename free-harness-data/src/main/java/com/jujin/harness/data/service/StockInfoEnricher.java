@@ -64,8 +64,8 @@ public final class StockInfoEnricher {
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     @Inject
-    public StockInfoEnricher(@Inject("appDir") Path baseDir, AgentHttpClient http) {
-        this.infoFile = baseDir.resolve("market").resolve("stock_info.jsonl");
+    public StockInfoEnricher(AgentHttpClient http) {
+        this.infoFile = com.jujin.harness.data.DataLayout.cacheDir().resolve("stock_info.jsonl");
         this.http = http;
     }
 

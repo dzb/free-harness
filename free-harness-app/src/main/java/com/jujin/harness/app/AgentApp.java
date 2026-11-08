@@ -141,6 +141,9 @@ public final class AgentApp {
         // 派生备份 → app 级 backups/（2026-11-07 收编，原游离 dataRoot/db/backup）
         moved |= DataLayout.migrateDir(
             root.resolve("db/backup"), DataLayout.backupsDir());
+        // 用户画像 → dataRoot/profiles/（原 store/profiles 遗留路径）
+        moved |= DataLayout.migrateDir(
+            root.resolve("store/profiles"), DataLayout.profilesDir());
         moved |= DataLayout.migrateDir(
             root.resolve("market"), DataLayout.cacheDir());
         moved |= DataLayout.migrateDir(
