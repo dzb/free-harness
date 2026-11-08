@@ -150,5 +150,5 @@ public final class CatalystHunter {
           ],
           "llm_catalyst_near_term": "<what to watch in the next month, in Chinese>"
         }
-        """;
+        """ + "\n" + com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity();
 }

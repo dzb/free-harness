@@ -284,6 +284,8 @@ public final class DebateBullBear {
             "No hedging (\"可能/或将/不排除\"). Use \"若 X 则 Y\" with observable X.\n\n" +
             "Output ONLY this compact JSON (no extra fields, no markdown fences):\n" +
             debateOutputSpec()
+            // 辩论吃的是分析师报告（含外部新闻原文）→ 必须同样受数据免疫纪律约束
+            + "\n" + com.jujin.harness.analyst.prompt.StyleDirectives.dataImmunity()
         );
     }
 
