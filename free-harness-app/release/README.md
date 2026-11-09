@@ -1,7 +1,7 @@
 # free-harness 发行包
 
 前后端一体的 AI 股票分析平台。`bin/free-harness.jar` 内含 HTTP 后端与 Web 前端，
-无需 Node 运行时。数据（SQLite/配置/日志）全部落在 `~/.free-harness/`，升级包只覆盖 jar 与脚本。
+无需 Node 运行时。升级包只覆盖 jar 与脚本，数据不受影响。
 
 ## 运行
 
@@ -27,10 +27,23 @@ systemctl --user daemon-reload && systemctl --user enable --now free-harness
 
 ## 数据布局
 
+两层所有权（细则见仓库 `STORAGE.md`）：
+
 ```
-~/.free-harness/
-├── config.json          # 配置（升级不覆盖）
-├── runtime/http.port    # 端口发现
-├── logs/app.log         # 日志
-└── store/sqlite/harness.db  # 全部业务数据（K线/财务/账户/自选/持仓/成交/回测历史）
+<install>/data/                  # app 级（机器共享，~1.9GB 行情库）
+├── market.db                    # 行情/因子/财务/事件/universe/覆盖账本
+├── experiments.db               # 回测 runs + 验证账本
+├── memory/  cache/  backups/
+
+~/.free-harness/                 # 用户级（per-OS-user 私有）
+├── config.json                  # 配置（升级不覆盖）
+├── accounts/{id}.db             # 账户 + 自选/持仓/成交
+├── sessions/  diagnosis/  outputs/
+├── runtime/http.port            # 端口发现
+└── logs/app.log                 # 日志
 ```
+
+启动自检决定 app 级数据池：安装目录自带 `market.db` → 用安装目录（自包含）；
+否则 `HARNESS_PUBLIC_DATA_DIR` 指定的公共数据池；再否则加入 `~/.free-harness/data`
+用户池；全新安装默认 `<install>/data`。`HARNESS_APP_DIR` 可强制覆盖。
+启动 banner 会打印实际落点（`data: app=… | user=…`）。

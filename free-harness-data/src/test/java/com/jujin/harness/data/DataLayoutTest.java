@@ -32,6 +32,7 @@ class DataLayoutTest {
     void clear() {
         System.clearProperty("harness.data.dir");
         System.clearProperty("harness.app.dir");
+        System.clearProperty("harness.public.data.dir");
     }
 
     private Path installData() {
@@ -94,5 +95,55 @@ class DataLayoutTest {
     void buildDirSentinelSemantics() {
         assertTrue(DataLayout.isBuildDir(Path.of("/tmp/target/x.jar")));
         assertFalse(DataLayout.isBuildDir(Path.of("/opt/free-harness/bin/free-harness.jar")));
+    }
+
+    // ── 公共数据池显式指向（HARNESS_PUBLIC_DATA_DIR / harness.public.data.dir）──
+
+    private Path publicPool() {
+        return dataRoot.resolve("public-pool");
+    }
+
+    @Test
+    void devUsesPublicPoolWhenSet() {
+        // 开发态：构建目录里的程序不该把 1.9GB 行情库拖进 target/ —
+        // 显式公共池优先于默认用户池
+        System.setProperty("harness.public.data.dir", publicPool().toString());
+        var devJar = Path.of("/home/dzb/Projects/free-harness/free-harness-app/target/free-harness.jar");
+        assertEquals(publicPool(), DataLayout.resolveAppDataDir(devJar));
+        assertEquals(publicPool(), DataLayout.resolveAppDataDir(null));
+    }
+
+    @Test
+    void deployUsesPublicPoolWhenOwnDataMissing() {
+        // 部署目录没有数据 → 用环境变量指向的公共池
+        System.setProperty("harness.public.data.dir", publicPool().toString());
+        assertEquals(publicPool(), DataLayout.resolveAppDataDir(releaseJar));
+    }
+
+    @Test
+    void deployPrefersOwnDataOverPublicPool() throws Exception {
+        // 自包含语义不变：安装目录自身有数据时，公共池配置不生效
+        System.setProperty("harness.public.data.dir", publicPool().toString());
+        Files.createDirectories(installData());
+        Files.writeString(installData().resolve("market.db"), "sqlite");
+        assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar));
+    }
+
+    @Test
+    void publicPoolBeatsExistingUserPool() throws Exception {
+        // 部署目录空、用户池有数据，但显式公共池仍然优先（显式 > 隐式）
+        System.setProperty("harness.public.data.dir", publicPool().toString());
+        Files.createDirectories(userPool());
+        Files.writeString(userPool().resolve("market.db"), "sqlite");
+        assertEquals(publicPool(), DataLayout.resolveAppDataDir(releaseJar));
+    }
+
+    @Test
+    void noPublicPoolKeepsLegacyResolution() throws Exception {
+        // 未配置公共池 → 行为与引入前一致（兼容性钉死）
+        assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar));
+        Files.createDirectories(userPool());
+        Files.writeString(userPool().resolve("market.db"), "sqlite");
+        assertEquals(userPool(), DataLayout.resolveAppDataDir(releaseJar));
     }
 }

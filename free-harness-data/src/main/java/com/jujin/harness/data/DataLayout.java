@@ -10,7 +10,8 @@ import java.nio.file.Path;
  * 同一个 A 股市场。用户数据（持仓/自选/偏好）则是 per-OS-user 私有的。
  *
  * <pre>
- *   &lt;install&gt;/data/                    # ★ app 级（机器共享；HARNESS_APP_DIR 可重定向）
+ *   &lt;install&gt;/data/                    # ★ app 级（机器共享；HARNESS_APP_DIR 强制重定向，
+ *                                       #   安装目录缺数据时用 HARNESS_PUBLIC_DATA_DIR 指向公共池）
  *   │   ├── market.db                  # 行情/因子/财务/事件/universe/覆盖账本 (1.9GB)
  *   │   ├── documents.db               # web 沉淀知识层
  *   │   ├── experiments.db             # 回测 runs + 验证账本（agent 级实验闭环）
@@ -50,14 +51,19 @@ public final class DataLayout {
      *
      * <p>解析顺序：
      * <ol>
-     *   <li>{@code HARNESS_APP_DIR} / {@code harness.app.dir} 显式覆盖</li>
+     *   <li>{@code HARNESS_APP_DIR} / {@code harness.app.dir} 显式覆盖（最高优先级，
+     *       运维重定向用——不再探查目录状态）</li>
+     *   <li>部署态且 {@code <install>/data/market.db} 存在 → 用它（自包含：
+     *       拷贝安装目录 = 程序 + 数据一起走）</li>
+     *   <li>{@code HARNESS_PUBLIC_DATA_DIR} / {@code harness.public.data.dir} →
+     *       指定的公共数据池（安装目录没有数据时的显式落点：开发调试、共享卷、
+     *       预置数据集都走这里；目录不存在则按全新池初始化）</li>
      *   <li>开发态（JAR 在 target//build/ 段下，或无 JAR = IDE/mvn exec）→
      *       {@code ~/.free-harness/data}（用户级固定池——构建产物会被 mvn clean
      *       清空，1.9GB 行情库不住在里面）</li>
-     *   <li>部署态自检：{@code <install>/data/market.db} 存在 → 用它（自包含：
-     *       拷贝安装目录 = 程序 + 数据一起走）；否则 {@code ~/.free-harness/data/market.db}
-     *       存在 → 加入用户池（同机 dev 已建池的兼容场景）；两边都空 →
-     *       {@code <install>/data}（全新安装默认自包含）</li>
+     *   <li>部署态且 {@code ~/.free-harness/data/market.db} 存在 → 加入用户池
+     *       （同机 dev 已建池的兼容场景）</li>
+     *   <li>全新安装 → {@code <install>/data}（自包含默认）</li>
      * </ol>
      * 结果由文件系统状态决定、天然收敛（有数据的一方持续被选中，不存在摇摆）。
      */
@@ -67,7 +73,7 @@ public final class DataLayout {
         if (env != null && !env.isBlank()) return Path.of(env);
         String prop = System.getProperty("harness.app.dir");
         if (prop != null && !prop.isBlank()) return Path.of(prop);
-        // 2+3. 启动自检
+        // 2-6. 启动自检
         try {
             return resolveAppDataDir(Path.of(DataLayout.class.getProtectionDomain()
                 .getCodeSource().getLocation().toURI()));
@@ -78,22 +84,47 @@ public final class DataLayout {
 
     /** 自检解析（包可见：可测）。 */
     static Path resolveAppDataDir(Path codeSource) {
-        // 2. 开发态 → 用户级固定池
-        if (!isDeployCodeSource(codeSource)) {
-            return dataRoot().resolve("data");
-        }
-        // 3. 部署态自检：自身有数据优先 → 用户池有数据则加入 → 全新安装默认自包含
+        Path userPool = dataRoot().resolve("data");
+        boolean deploy = isDeployCodeSource(codeSource);
+        Path installData = deploy ? installDataDir(codeSource) : null;
+
+        // 2. 自包含部署优先 — 安装目录里有数据就是这里
+        if (hasMarketDb(installData)) return installData;
+
+        // 3. 安装目录无数据 → 显式指定的公共数据池
+        Path publicDir = publicDataOverride();
+        if (publicDir != null) return publicDir;
+
+        // 4. 开发态 → 用户级固定池
+        if (!deploy) return userPool;
+
+        // 5. 已建池的用户目录 / 6. 全新安装自包含
+        if (hasMarketDb(userPool)) return userPool;
+        return installData != null ? installData : userPool;
+    }
+
+    /** 部署安装目录下的 data/（无法判定安装目录时返回 null）。 */
+    private static Path installDataDir(Path codeSource) {
         var binDir = codeSource.getParent();                            // .../bin/
         var installDir = binDir != null ? binDir.getParent() : null;    // .../free-harness/
-        if (installDir != null) {
-            Path installData = installDir.resolve("data");
-            if (Files.isRegularFile(installData.resolve("market.db"))) return installData;
-            if (Files.isRegularFile(dataRoot().resolve("data/market.db"))) {
-                return dataRoot().resolve("data");
-            }
-            return installData;
-        }
-        return dataRoot().resolve("data");
+        return installDir != null ? installDir.resolve("data") : null;
+    }
+
+    private static boolean hasMarketDb(Path dir) {
+        return dir != null && Files.isRegularFile(dir.resolve("market.db"));
+    }
+
+    /**
+     * 公共数据池显式指向（{@code HARNESS_PUBLIC_DATA_DIR} 优先，其次系统属性
+     * {@code harness.public.data.dir}）。与 {@code HARNESS_APP_DIR} 的区别：
+     * 后者压过一切；本项只在安装目录没有数据时生效，失效即回到目录自检。
+     */
+    private static Path publicDataOverride() {
+        String env = System.getenv("HARNESS_PUBLIC_DATA_DIR");
+        if (env != null && !env.isBlank()) return Path.of(env);
+        String prop = System.getProperty("harness.public.data.dir");
+        if (prop != null && !prop.isBlank()) return Path.of(prop);
+        return null;
     }
 
     /** 部署态 codeSource：是 JAR 且不在构建目录（target//build/ 段）下。 */
