@@ -12,7 +12,12 @@ import sys
 import time
 import urllib.request
 
-DB = '/home/dzb/.free-harness/store/sqlite/freeway.db'
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness_layout import market_db
+
+DB = str(market_db())
 UA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'}
 CODES = ['SH000001', 'SH000300', 'SH000905', 'SH000906', 'SZ399001']
 TARGET_DATE = sys.argv[1] if len(sys.argv) > 1 else '2026-10-30'

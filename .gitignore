@@ -20,3 +20,4 @@ reasonix.toml
 # 外部仓库调研/参考副本（HiThink Financial-API 等）
 .scratch/
 .zcode/
+__pycache__/
