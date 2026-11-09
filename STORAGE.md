@@ -8,12 +8,15 @@
 ## 目录结构
 
 ```
-<install>/data/                        # ★ app 级（机器共享；HARNESS_APP_DIR 可重定向）
-                                       #   启动自检设置数据路径变量：
-                                       #   部署态自身有 market.db → 用它（自包含）；
-                                       #   自身为空但 ~/.free-harness/data 有 → 加入用户池；
-                                       #   两边都空 → <install>/data（全新安装默认自包含）；
-                                       #   开发态恒 ~/.free-harness/data（构建目录会被清空）
+<install>/data/                        # ★ app 级（机器共享）
+                                       #   启动自检一次定死，优先级：
+                                       #   1. HARNESS_APP_DIR / harness.app.dir 强制覆盖
+                                       #   2. 安装目录自带 market.db → 用它（自包含）
+                                       #   3. HARNESS_PUBLIC_DATA_DIR / harness.public.data.dir
+                                       #      → 公共数据池（安装目录缺数据时的显式落点）
+                                       #   4. 开发态（无 JAR / target|build 下）→ ~/.free-harness/data
+                                       #   5. ~/.free-harness/data 已有 market.db → 加入用户池
+                                       #   6. 全新安装 → <install>/data（默认自包含）
 ├── market.db                          # 行情主库（~1.9GB，详见下文 Schema）
 ├── experiments.db                     # agent 实验库（回测 runs + 验证账本）
 ├── backups/                           # 派生备份（每日 VACUUM INTO 快照，留 7 份）

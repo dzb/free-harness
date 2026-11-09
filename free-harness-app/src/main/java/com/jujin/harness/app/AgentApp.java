@@ -62,6 +62,9 @@ public final class AgentApp {
         Files.writeString(DataLayout.runtimeDir().resolve("http.port"), String.valueOf(port));
 
         System.out.println("Freeway Harness started on http://localhost:" + port);
+        // 数据路径一次定死 — 打印出来便于确认自检落点（安装目录 / 公共池 / 用户池）
+        System.out.println("  data: app=" + DataLayout.appDataDir()
+            + " | user=" + DataLayout.dataRoot());
         var llmKey = app.get(SymbolSource.class).resolve("LLM_API_KEY", null);
         System.out.println("  LLM: " +
             (llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled"));
