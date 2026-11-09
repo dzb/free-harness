@@ -11,9 +11,11 @@ import time
 import urllib.request
 
 import os
-DB = os.path.expanduser('~/.free-harness/store/sqlite/harness.db')
-if not os.path.exists(DB):  # 2026-11-06 改名前的旧部署
-    DB = os.path.expanduser('~/.free-harness/store/sqlite/freeway.db')
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness_layout import market_db
+
+DB = str(market_db())
 TARGET_DATE = '2026-10-14'
 UA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'}
 
