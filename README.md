@@ -1,0 +1,70 @@
+# free-harness
+
+AI 驱动的 A 股分析平台：LLM 诊股、量化策略评分、组合回测。单机运行，数据全部落在本地
+SQLite，不依赖任何外部服务（LLM 网关除外）。
+
+> 终端客户端（TUI）是当前主入口；HTTP API 面向脚本化调用；Web 前端已可用，方向待定。
+
+## 能做什么
+
+- **诊股**：7 个角色分析师（技术/基本面/情绪/新闻/政策/解禁/游资）→ 多空辩论 → 风险评审
+  → PM 五档决策，产出投资计划、仓位与可观测的失效条件
+- **两种诊断形态**：对话诊股走 PM 编排（工具循环，不落账本）；正式诊断走固定 DAG（可复现，
+  用于批量与回测对照）
+- **策略回测**：momentum / value / garp / aigu 四个内置策略，组合级回测、权重标定、回测 job 历史
+- **批量评分与自选股每日诊断**；账户/持仓/成交；失效条件 → 验证账本 + 自动预警
+- **对话**：意图分流 + 工具循环 + 审批恢复（HITL），可调用行情、组合、诊断历史、联网检索、MCP
+
+## 技术栈
+
+Java 25 + Freeway IoC（多模块 Maven）· SQLite（WAL）· Vue 3 + Vite 8（Web）· JLine 3（TUI）
+
+模块：`free-harness-data`（数据/存储/能力池）· `free-harness-backtest`（回测基座）·
+`free-harness-analyst`（LLM 诊断）· `free-harness-strategy`（评分与策略插件）· `free-harness-app`（入口/HTTP/chat/TUI）
+
+## 构建与运行
+
+```bash
+mvn install -DskipTests                       # 构建全部模块
+mvn -pl free-harness-app exec:java \
+  -Dexec.mainClass=com.jujin.harness.app.AgentApp   # 启动后端（随机端口，见 ~/.free-harness/runtime/http.port）
+
+mvn -pl free-harness-app package -DskipTests  # 打 jar
+java -jar free-harness-app/target/free-harness.jar
+
+./scripts/build-frontend.sh                   # 前端 + 后端一体 jar
+free-harness-app/release/bin/free.sh          # TUI 终端客户端
+```
+
+开发前端：`cd free-harness-frontend && npm install && npm run dev`（:3000，自动代理到后端端口）。
+
+## 配置
+
+`~/.free-harness/config.json`（或环境变量）。最小可用只需一把 LLM key：
+
+```bash
+export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
+```
+
+其余项（模型、并发、辩论轮数、预算）见 [docs/configuration.md](docs/configuration.md)。
+
+## 数据目录
+
+两层所有权，路径由 `DataLayout` 在启动时探查一次：
+
+- **app 级**（机器共享，~1.9GB 行情/财务/因子）：安装目录 `data/`；开发态或安装目录无数据时
+  回落到 `~/.free-harness/data`
+- **用户级**（per-OS-user）：`~/.free-harness/` 下的 `accounts/`、`sessions/`、`diagnosis/`、
+  `outputs/`、`runtime/`、`logs/`
+
+可用环境变量重定向：`HARNESS_DATA_DIR`（用户级）、`HARNESS_APP_DIR`（app 级强制覆盖）、
+`HARNESS_PUBLIC_DATA_DIR`（安装目录无数据时的公共数据池）。细则见 [STORAGE.md](STORAGE.md)。
+
+## 文档
+
+| 文件 | 内容 |
+|---|---|
+| [AGENTS.md](AGENTS.md) | 工程现状：模块、架构、概念模型、包结构、API、存储、约定 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本变更史 |
+| [STORAGE.md](STORAGE.md) | 数据布局、SQLite schema、缓存格式与生命周期 |
+| [docs/](docs/) | 配置参考、数据层设计、策略与回测、aigu 判定标准与参数校准 |

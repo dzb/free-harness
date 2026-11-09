@@ -1,0 +1,102 @@
+# 变更日志
+
+> 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
+> 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
+
+## 未发布
+
+### 构建
+
+- freeway 依赖 `1.5.7-SNAPSHOT` → `1.5.7` 正式版（root + 五个模块 POM）。
+- 继承自 freeway-parent 的 GPG 签名默认跳过（`gpg.skip=true`）；需要签名时 `-Dgpg.skip=false`。
+
+### 数据布局
+
+- 新增 `HARNESS_PUBLIC_DATA_DIR`（系统属性 `harness.public.data.dir`）：安装目录没有
+  `market.db` 时，作为公共数据池的显式落点；安装目录自带数据时仍按自包含优先。
+- 启动 banner 打印解析后的 app / user 数据目录，便于确认自检落点。
+
+### 诊断
+
+- 对话诊股改走 PM 编排（工具循环、不落账本）；正式诊断、批量、回测对照仍走固定 DAG。
+- 各节点 prompt 审计修复：注入面、指令冲突、风格错配。
+
+### 文档
+
+- 新增 `README.md`、`CHANGELOG.md`；现状文档不再记录变更史。
+- 数据层实测/落地记录从 `data-layer-v3.md` 拆到 `data-layer-v3-log.md`。
+- aigu 参数校准记录从 `aigu-pattern-standard.md` 拆到 `aigu-parameter-calibration.md`。
+- 已完成的前端重构方案归档到 `docs/archive/`。
+
+## 0.1.5 — 2026-11-08
+
+**架构定稿**
+
+- 两层存储布局：app 级（机器共享）与用户级（per-OS-user），`DataLayout` 单一真源，
+  启动自检决定数据池；四库所有权清晰（`market.db` 行情 / `experiments.db` 实验 /
+  `accounts/{id}.db` 账户 / `diagnosis/search.db` 诊断索引）。
+- 取消 `registry.db`；账号文件即账号（`account_info` 并入账号库），回测 runs 与验证账本并入
+  `experiments.db`。
+- Agent 概念模型四件套：Ability 能力池、`ToolRuntime` 唯一工具出口、`AgentSpec` 选择结果、
+  Harness 装配。
+- 应用装配按域拆分：Data / Analysis / Backtest / Portfolio / Ops / Scheduler / Flow / Http / App / Db。
+
+**能力与闭环**
+
+- Chat 接入工具循环与 HITL 审批恢复；MCP 外部工具接入与审批语义（`MCP_APPROVAL`）。
+- 诊股路线 B：分析师入能力池、manager 定向追问、失效条件→验证账本+自动预警、
+  agent 自由模式 + token 预算。
+- 诊断历史 FTS5 搜索；辩论轮数可配置且默认关闭，observer 常在。
+- 长期记忆（五类型分片 + TTL + FTS）与 web 检索沉淀（documents 知识层）。
+- DataRouter：路由原则代码化，agent 数据自感知。
+- 回测 Job 化（凭据跨重启）+ 网格标定服务。
+- TUI 重写（JLine 3）；`free.sh` 一体化（后端未运行自动拉起）。
+
+**数据层**
+
+- 三类数据路径归一：DataLayout + 三库拆分 + 会话落盘。
+- 官方复权因子事件层（事件法生成因子）；启动补采自愈。
+- 只保留 A 股，移除港股/美股。
+
+**审计与收敛**
+
+- 修三处假成功端点（画像落库 / 会话历史磁盘发现 / 会话清空）。
+- 修 `SectorHeatService` 读侧路径失效（板块因子与行业标准化从未生效）。
+- 修双 Webhook、双 15:30 采集调度、9 处绑定类缺 `@Inject`。
+- 删死类/死装配/死方法（-1238 行）；`AtomicWrite` 收编三份副本；配置文档与代码对账。
+
+## 0.0.15 — 2026-08-21
+
+- 结构简化三阶段：删除 965 行死代码；四份限流器合并为 `IntervalRateLimiter` 基类；
+  策略插件宿主契约（`StrategyPlugin` 承接策略描述，插件并入 strategy 模块）。
+- JSONL 缓存 schema 版本标识：首行 header 统一读写，格式变更可检测、可作废。
+- 数据层增强：指数 K 线独立采集、就绪检查回放、回填/基本面/资金流韧性。
+- VALUE 策略迭代：越跌越买、仓位阶梯、估值回归退出、回撤减半门控、价值陷阱双确认。
+- AIGU 策略接入批量评分；多市场收敛为 A 股。
+
+## 0.0.5 – 0.0.8 — 2026-07-09
+
+- CLI 重构：对齐全量 API，新增 10+ 命令（板块、趋势、报告、批量、画像、数据运维）。
+- 月/周 K 线；DeepSeek 合规与 thinking 模式；板块加速。
+- 多源数据持久化与板块趋势分析；风格感知搜索缓存。
+- 规格审计与 IoC 收敛；诊断置信度与诊断缓存。
+
+## 0.0.4 — 2026-06-27
+
+- 数据层重构：DataSource/Adapter 架构、适配器信誉体系。
+- 日/周/月多周期 K 线（CN 走 mootdx，US 由日线聚合）。
+- 统一配置级联（sysprop → env → file → default）。
+- 新增 `/api/pulse`、诊断历史导出、数据源健康检查。
+
+## 0.0.3 — 2026-06-27
+
+- 多深度诊断、批量诊断、趋势分析、财务报表、行业排名、热门股。
+
+## 0.0.2 — 2026-06-27
+
+- 数据源 fallback、风险指标、股吧情绪、HTML 报告、价格预警。
+
+## 0.0.1 — 2026-06-27
+
+- 首个可用版本：A 股行情层、多分析师 DAG 诊断、Vue 3 前端、筛选引擎骨架、
+  TDX TCP 协议、SSE 进度。
