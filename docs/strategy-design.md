@@ -4,32 +4,11 @@
 
 ## 架构总览
 
-### 六模块拆分
+模块拓扑、路由与存储由 [AGENTS.md](../AGENTS.md) 维护，此处只保留与本体系相关的边界：
 
-```
-data (11.6K行) ← strategy (1.9K行 + 内置策略插件 + 回测桥接)
-data ← backtest (纯基座)
-data + backtest ← strategy (backtest 不依赖 strategy)
-data + analyst ← backend (7.2K行)
-全部 ← backend (5.6K行, 伞模块)
-```
-
-| 模块 | 职责 | 关键类型 |
-|------|------|----------|
-| **data** | 行情接入、存储、模型 | KlineStore, DataFeed, FundamentalsCache, 18 adapters |
-| **strategy** | 评分引擎、荐股、因子定义 + 内置策略插件(自包含) + 策略无关回测适配 | BatchScoreEngine, StrategyDef, ScoreUtils, TimingScoreUtil, GrowthScoreUtil, momentum/value/garp 插件(StrategyPlugin+StrategyDescriptor), 每策略 params record, ScoringSignalProvider, TradingStrategy+能力位, BacktestPlans, ExitRule, KlineMarketDataAccess |
-| **analyst** | LLM诊股 | AnalyseGraph, 7 analysts, 5 debate, DiagnosisMemory |
-| **backtest** | 回测引擎、插件宿主 (纯基座, 零策略知识) | BacktestEngine, PortfolioManager, StrategyPlugin, StrategyPluginRegistry, BacktestPlan |
-| **backend** | HTTP handler、chat、profile、app | AnalysisModule, handlers, AgentApp |
-
-### 依赖方向
-
-```
-data ← strategy (评分用数据层)
-data ← analyst (诊股用数据层)
-data + backtest ← strategy (backtest 不依赖 strategy, 策略经 contribute 注册)
-data + analyst + strategy ← backend (IoC组装)
-```
+- `free-harness-strategy`：评分引擎、因子定义、内置策略插件（momentum / value / garp / aigu，各自自包含参数），以及策略无关的回测适配层（`ScoringSignalProvider` / `TradingStrategy` / `ExitRule` / `KlineMarketDataAccess`）。
+- `free-harness-backtest`：纯基座——回测时钟、撮合、组合账户、指标，零策略知识；策略经 `StrategyPlugin` 注入。
+- 依赖方向：`data ← backtest`、`data ← strategy`、`data + backtest ← strategy`、`all ← app`。
 
 ---
 
@@ -73,7 +52,7 @@ interface TradingStrategy {
 
 ---
 
-## 三种交易策略
+## 交易策略
 
 ### 动量策略 (MomentumStrategy)
 
@@ -113,6 +92,12 @@ interface TradingStrategy {
 | **择时** | 1/2/3/5 档（永不空仓，保留1只底仓） |
 | **因子** | PEG / 营收增速 / 盈利增速 |
 | **topN** | 5 |
+
+### AIGU 策略 (AiguStrategy)
+
+核心：形态 + 理论双重确认的择时型策略。判定标准不在本文展开——语义见
+`docs/aigu-theory-standard.md`，形态阈值与参数定稿见 `docs/aigu-pattern-standard.md`；
+参数实现为 `AiguTradeParams`，插件入口 `AiguPlugin`。
 
 ---
 
