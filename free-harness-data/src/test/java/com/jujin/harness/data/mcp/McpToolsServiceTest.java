@@ -1,7 +1,7 @@
 package com.jujin.harness.data.mcp;
 
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -214,7 +214,7 @@ class McpToolsServiceTest {
             () -> svc.addServer(java.util.Map.of("name", "b", "command", "y")));
         assertTrue(e.getMessage().contains("只读"));
         assertEquals(java.util.Set.of(), java.util.Set.copyOf(svc.tools().stream()
-            .map(com.jujin.harness.data.tools.ToolDef::name).toList()));
+            .map(com.jujin.harness.agent.tool.ToolDef::name).toList()));
         svc.close();
     }
 

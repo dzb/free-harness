@@ -52,7 +52,7 @@ public final class BacktestModule implements ModuleEx {
         b.bind(KlineMarketDataAccess.class).to(KlineMarketDataAccess.class);
         b.bind(BatchDiagnosisService.class).to(BatchDiagnosisService.class);
         // 回测能力（agent 工具面）
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.analysis.BacktestAbility.class);
 
         // ── 路由：批量评分 ───────────────────────────────────

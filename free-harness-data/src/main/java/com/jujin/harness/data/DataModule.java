@@ -126,29 +126,29 @@ public final class DataModule implements ModuleEx {
         // 概念模型：Tool=ToolDef / Ability=领域本事 / Agent=AgentSpec 选择结果；
         // 能力池经 contribute 聚合，Agent 经 AbilityRegistry.resolve 取工具面，
         // 一切 LLM 工具调用经 ToolRuntime（权限裁决 + 循环守卫）。
-        b.bind(com.jujin.harness.data.tools.PermissionEngine.class).to(c ->
+        b.bind(com.jujin.harness.agent.tool.PermissionEngine.class).to(c ->
             // 用户规则层（缺省空规则=不干预）；审批缺省语义在 Ability.autoAllow（单一真源）
-            new com.jujin.harness.data.tools.PermissionEngine(
-                java.util.List.of(), com.jujin.harness.data.tools.PermissionEngine.Decision.ALLOW));
-        b.bind(com.jujin.harness.data.tools.ToolRuntime.class).to(com.jujin.harness.data.tools.ToolRuntime.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+            new com.jujin.harness.agent.tool.PermissionEngine(
+                java.util.List.of(), com.jujin.harness.agent.tool.PermissionEngine.Decision.ALLOW));
+        b.bind(com.jujin.harness.agent.tool.ToolRuntime.class).to(com.jujin.harness.agent.tool.ToolRuntime.class);
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.data.service.MarketDataAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.data.service.DataRouterAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.data.memory.MemoryAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.data.web.WebResearchAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.data.mcp.McpExternalAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.data.service.QuotesAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.data.ability.PortfolioAbility.class);
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.data.ability.InvalidationAbility.class);
-        b.bind(com.jujin.harness.data.ability.AbilityRegistry.class).to(com.jujin.harness.data.ability.AbilityRegistry.class);
-        b.bind(com.jujin.harness.data.ability.AnalysisAbilityRegistry.class).to(com.jujin.harness.data.ability.AnalysisAbilityRegistry.class);
+        b.bind(com.jujin.harness.agent.ability.AbilityRegistry.class).to(com.jujin.harness.agent.ability.AbilityRegistry.class);
+        b.bind(com.jujin.harness.agent.ability.AnalysisAbilityRegistry.class).to(com.jujin.harness.agent.ability.AnalysisAbilityRegistry.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);

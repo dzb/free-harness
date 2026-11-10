@@ -1,4 +1,4 @@
-package com.jujin.harness.data.ability;
+package com.jujin.harness.agent.ability;
 
 
 

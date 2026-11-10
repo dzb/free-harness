@@ -1,8 +1,8 @@
 package com.jujin.harness.analyst.store;
 
 import com.jujin.harness.data.Market;
-import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;

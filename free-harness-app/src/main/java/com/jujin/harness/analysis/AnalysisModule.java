@@ -91,10 +91,10 @@ public final class AnalysisModule implements ModuleEx {
                 c.get(com.jujin.harness.data.db.InvalidationTracker.class),
                 c.get(com.jujin.harness.data.service.AlertService.class)));
         // 诊断历史能力（驻 analyst——依赖 DiagnosisStoreV2，data 不依赖 analyst）
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.analyst.store.DiagnosisHistoryAbility.class);
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
-        var analysisAbilities = b.contribute(com.jujin.harness.data.ability.AnalysisAbility.class);
+        var analysisAbilities = b.contribute(com.jujin.harness.agent.ability.AnalysisAbility.class);
         analysisAbilities.add("analyst-market",
             c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
                 c.get(AnalystMarket.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
@@ -116,7 +116,7 @@ public final class AnalysisModule implements ModuleEx {
         analysisAbilities.add("analyst-hot_money",
             c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
                 c.get(AnalystHotMoney.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
-        b.contribute(com.jujin.harness.data.ability.Ability.class)
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.analyst.ability.ResearchOrchestrationAbility.class);
         b.bind(DebateBullBear.class).to(DebateBullBear.class);
         b.bind(DebateRisk.class).to(DebateRisk.class);

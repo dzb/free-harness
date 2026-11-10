@@ -1,10 +1,10 @@
 package com.jujin.harness.data.ability;
 
 import com.jujin.harness.data.TickerNormalizer;
-import com.jujin.harness.data.ability.Ability;
+import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.data.db.AccountStore;
 import com.jujin.harness.data.service.AlertService;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;

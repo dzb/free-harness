@@ -1,8 +1,8 @@
 package com.jujin.harness.analysis.handler;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.ability.AbilityRegistry;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.data.mcp.McpToolsService;
 import com.jujin.harness.data.web.WebToolsService;
 import com.jujin.freeway.http.HttpContext;

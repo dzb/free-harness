@@ -27,7 +27,7 @@ public final class ChatHitlStore {
     /** 挂起单。 */
     public record Pending(String sessionId, String toolCallId, String toolName,
                           String toolArgsJson, String reason,
-                          com.jujin.harness.data.ability.AbilityRegistry.ToolFace face,
+                          com.jujin.harness.agent.ability.AbilityRegistry.ToolFace face,
                           List<Map<String, Object>> messages,
                           Map<String, Object> run,
                           String createdAt) {

@@ -2,7 +2,7 @@ package com.jujin.harness.analyst;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.analyst.LlmClient.ToolExecutor;
 import org.junit.jupiter.api.Test;
 
@@ -64,7 +64,7 @@ class ToolLoopSuspendResumeTest {
         var llm = new ScriptedLlm();
         llm.script(TOOL_CALLS_1ST);   // 只剧本第一轮——挂起不应再请求上游
 
-        var pend = new com.jujin.harness.data.tools.ToolRuntime.PendingApprovalException(
+        var pend = new com.jujin.harness.agent.tool.ToolRuntime.PendingApprovalException(
             "mcp_x_echo", JsonUtils.parseObject("{\"text\":\"你好\"}"), "owner 拦截");
         ToolDef tool = echoTool();
         ToolExecutor suspending = (name, args) -> { throw pend; };
@@ -92,7 +92,7 @@ class ToolLoopSuspendResumeTest {
         String preExecuted = tool.execute(JsonUtils.parseObject("{\"text\":\"你好\"}"));
 
         // —— 第一次调用：挂起 ——
-        var pend = new com.jujin.harness.data.tools.ToolRuntime.PendingApprovalException(
+        var pend = new com.jujin.harness.agent.tool.ToolRuntime.PendingApprovalException(
             "mcp_x_echo", JsonUtils.parseObject("{\"text\":\"你好\"}"), "owner 拦截");
         ToolExecutor suspending = (name, args) -> { throw pend; };
         var ex = assertThrows(LlmClient.ChatSuspendedException.class,
@@ -124,7 +124,7 @@ class ToolLoopSuspendResumeTest {
 
         ToolDef tool = echoTool();
         ToolExecutor suspending = (name, args) -> {
-            throw new com.jujin.harness.data.tools.ToolRuntime.PendingApprovalException(
+            throw new com.jujin.harness.agent.tool.ToolRuntime.PendingApprovalException(
                 name, args, "owner 拦截");
         };
         var ex = assertThrows(LlmClient.ChatSuspendedException.class,

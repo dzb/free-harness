@@ -4,8 +4,8 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.prompt.MarketLabels;
 import com.jujin.harness.data.Market;
-import com.jujin.harness.data.ability.AnalysisAbility;
-import com.jujin.harness.data.ability.Ability;
+import com.jujin.harness.agent.ability.AnalysisAbility;
+import com.jujin.harness.agent.ability.Ability;
 
 /**
  * 分析师 → 分析型能力适配器 — 把诊股的 7 个角色分析师接入能力池

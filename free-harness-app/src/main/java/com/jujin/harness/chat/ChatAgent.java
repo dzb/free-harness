@@ -7,11 +7,11 @@ import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.TickerNormalizer;
-import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.ability.AbilityRegistry;
-import com.jujin.harness.data.ability.AbilityRegistry.ToolFace;
-import com.jujin.harness.data.ability.AgentSpec;
-import com.jujin.harness.data.tools.ToolRuntime;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
+import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.harness.profile.InvestorProfile;
 import com.jujin.harness.profile.ProfileGuidanceAgent;
 import com.jujin.harness.profile.StyleBasedStockPicker;
@@ -359,7 +359,7 @@ public final class ChatAgent {
                 face, e.messages, run, java.time.Instant.now().toString()));
             LOG.info("Chat suspended pending approval: {} (session {})", e.toolName, sessionId);
             return ChatResponse.approvalRequest(sessionId, e.toolCallId, e.toolName, toolArgs);
-        } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
+        } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
             LOG.warn("Chat tool loop aborted by guard: {}", e.getMessage());
             return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。请换个问法，或直接输入股票代码进行诊断。");
         } catch (Exception e) {
@@ -400,8 +400,8 @@ public final class ChatAgent {
 
         boolean allow = "allow".equalsIgnoreCase(decision) || "approve".equalsIgnoreCase(decision);
         var pre = allow
-            ? com.jujin.harness.data.tools.PermissionEngine.Decision.ALLOW
-            : com.jujin.harness.data.tools.PermissionEngine.Decision.DENY;
+            ? com.jujin.harness.agent.tool.PermissionEngine.Decision.ALLOW
+            : com.jujin.harness.agent.tool.PermissionEngine.Decision.DENY;
 
         var usedTools = new java.util.concurrent.ConcurrentLinkedQueue<String>();
         try {
@@ -433,7 +433,7 @@ public final class ChatAgent {
                 java.time.Instant.now().toString()));
             return ChatResponse.approvalRequest(pend.sessionId(), e.toolCallId,
                 e.toolName, e.args != null ? e.args.toString() : "{}");
-        } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
+        } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
             LOG.warn("Chat resume aborted by guard: {}", e.getMessage());
             return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。");
         } catch (Exception e) {
