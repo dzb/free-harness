@@ -1,8 +1,8 @@
-package com.jujin.harness.data.tools;
+package com.jujin.harness.agent.tool;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.ability.AbilityRegistry.ToolFace;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;

@@ -1,6 +1,6 @@
-package com.jujin.harness.data.ability;
+package com.jujin.harness.agent.ability;
 
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;

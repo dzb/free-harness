@@ -1,7 +1,7 @@
-package com.jujin.harness.data.ability;
+package com.jujin.harness.agent.ability;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

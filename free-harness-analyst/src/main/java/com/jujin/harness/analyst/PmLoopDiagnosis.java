@@ -3,11 +3,11 @@ package com.jujin.harness.analyst;
 import com.jujin.harness.analyst.ability.ResearchOrchestrationAbility;
 import com.jujin.harness.data.Market;
 import com.jujin.harness.data.StockInfo;
-import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.ability.AbilityRegistry;
-import com.jujin.harness.data.ability.AgentSpec;
-import com.jujin.harness.data.tools.ToolDef;
-import com.jujin.harness.data.tools.ToolRuntime;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
@@ -119,7 +119,7 @@ public final class PmLoopDiagnosis {
             emit(listener, DiagnosisEvent.done("pm_loop", "PM 编排诊断", 100,
                 result.decision().name(), result.reasoning()));
             return result;
-        } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
+        } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
             LOG.warn("PM loop aborted by guard for {}: {}", code, e.getMessage());
             return fallback(code, name, info, "工具循环被守卫中止: " + e.getMessage());
         } catch (Exception e) {

@@ -2,10 +2,10 @@ package com.jujin.harness.data.service;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.data.DataLayout;
-import com.jujin.harness.data.ability.Ability;
+import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.data.db.KlineStore;
 import com.jujin.harness.data.db.DataCollector;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.util.ArrayList;
 import java.util.List;
 

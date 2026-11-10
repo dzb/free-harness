@@ -1,10 +1,10 @@
 package com.jujin.harness.analyst;
 
 import com.jujin.harness.data.Market;
-import com.jujin.harness.data.ability.AbilityRegistry;
-import com.jujin.harness.data.tools.PermissionEngine;
+import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.agent.tool.PermissionEngine;
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.harness.data.tools.ToolRuntime;
+import com.jujin.harness.agent.tool.ToolRuntime;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,14 +25,14 @@ class PmLoopDiagnosisTest {
 
     /** PM 编排 SPEC 引用的四个能力 id — 用空工具面的桩满足 resolve（fail-fast 是设计意图）。 */
     private static AbilityRegistry stubAbilities() {
-        List<com.jujin.harness.data.ability.Ability> stubs = new java.util.ArrayList<>();
+        List<com.jujin.harness.agent.ability.Ability> stubs = new java.util.ArrayList<>();
         for (String id : PmLoopDiagnosis.SPEC.abilityIds()) {
-            stubs.add(new com.jujin.harness.data.ability.Ability() {
+            stubs.add(new com.jujin.harness.agent.ability.Ability() {
                 @Override public String id() { return id; }
                 @Override public String title() { return id; }
                 @Override public String whenToUse() { return ""; }
-                @Override public List<com.jujin.harness.data.tools.ToolDef> tools(
-                        com.jujin.harness.data.ability.Ability.Bindings run) { return List.of(); }
+                @Override public List<com.jujin.harness.agent.tool.ToolDef> tools(
+                        com.jujin.harness.agent.ability.Ability.Bindings run) { return List.of(); }
             });
         }
         return new AbilityRegistry(stubs);
@@ -110,12 +110,12 @@ class PmLoopDiagnosisTest {
                 throw new IllegalStateException("上游 500");
             }
             @Override public JsonObject chatWithTools(String systemPrompt, String userMessage,
-                    java.util.List<com.jujin.harness.data.tools.ToolDef> tools,
+                    java.util.List<com.jujin.harness.agent.tool.ToolDef> tools,
                     ToolExecutor executor, int maxTurns) {
                 throw new IllegalStateException("上游 500");
             }
             @Override public JsonObject chatWithToolsResume(java.util.List<java.util.Map<String, Object>> messages,
-                    java.util.List<com.jujin.harness.data.tools.ToolDef> tools,
+                    java.util.List<com.jujin.harness.agent.tool.ToolDef> tools,
                     ToolExecutor executor, int maxTurns) {
                 throw new IllegalStateException("上游 500");
             }

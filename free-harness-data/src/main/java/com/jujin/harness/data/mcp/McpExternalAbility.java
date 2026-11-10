@@ -1,8 +1,8 @@
 package com.jujin.harness.data.mcp;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;

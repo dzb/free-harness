@@ -1,7 +1,7 @@
 package com.jujin.harness.data.web;
 
-import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.util.List;
 
 /**

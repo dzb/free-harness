@@ -42,7 +42,7 @@ public interface LlmClient {
     JsonObject chatWithTools(
         String systemPrompt,
         String userMessage,
-        List<com.jujin.harness.data.tools.ToolDef> tools,
+        List<com.jujin.harness.agent.tool.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns
     ) throws IOException, InterruptedException;
@@ -53,7 +53,7 @@ public interface LlmClient {
      */
     JsonObject chatWithToolsResume(
         List<Map<String, Object>> messages,
-        List<com.jujin.harness.data.tools.ToolDef> tools,
+        List<com.jujin.harness.agent.tool.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns
     ) throws IOException, InterruptedException;

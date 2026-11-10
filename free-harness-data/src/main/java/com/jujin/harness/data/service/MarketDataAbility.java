@@ -3,7 +3,7 @@ package com.jujin.harness.data.service;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.data.Freshness;
 import com.jujin.harness.data.Market;
-import com.jujin.harness.data.ability.Ability;
+import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.data.model.DataItem;
 import com.jujin.harness.data.model.DataTopic;
 import com.jujin.harness.data.client.FundFlowClient;
@@ -11,7 +11,7 @@ import com.jujin.harness.data.client.NewsClient;
 import com.jujin.harness.data.spi.DataSpec;
 import com.jujin.harness.data.store.DataSession;
 import com.jujin.harness.data.store.LocalDataStore;
-import com.jujin.harness.data.tools.ToolDef;
+import com.jujin.harness.agent.tool.ToolDef;
 import java.util.List;
 import java.util.stream.Collectors;
 

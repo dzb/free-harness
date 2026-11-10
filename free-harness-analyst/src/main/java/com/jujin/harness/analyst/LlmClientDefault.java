@@ -216,7 +216,7 @@ public class LlmClientDefault implements LlmClient {
     public JsonObject chatWithTools(
         String systemPrompt,
         String userMessage,
-        List<com.jujin.harness.data.tools.ToolDef> tools,
+        List<com.jujin.harness.agent.tool.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns
     ) throws IOException, InterruptedException {
@@ -231,7 +231,7 @@ public class LlmClientDefault implements LlmClient {
     @Override
     public JsonObject chatWithToolsResume(
         List<Map<String, Object>> messages,
-        List<com.jujin.harness.data.tools.ToolDef> tools,
+        List<com.jujin.harness.agent.tool.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns
     ) throws IOException, InterruptedException {
@@ -247,7 +247,7 @@ public class LlmClientDefault implements LlmClient {
      */
     private JsonObject runToolLoop(
         List<Map<String, Object>> messages,
-        List<com.jujin.harness.data.tools.ToolDef> tools,
+        List<com.jujin.harness.agent.tool.ToolDef> tools,
         ToolExecutor executor,
         int maxTurns
     ) throws IOException, InterruptedException {
@@ -274,9 +274,9 @@ public class LlmClientDefault implements LlmClient {
                 String result;
                 try {
                     result = executor.execute(tc.name(), tc.args());
-                } catch (com.jujin.harness.data.tools.ToolRuntime.AbortedException e) {
+                } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
                     throw e;   // 守卫 HARD 判定 — 终止整轮循环，不得吞成工具消息
-                } catch (com.jujin.harness.data.tools.ToolRuntime.PendingApprovalException pend) {
+                } catch (com.jujin.harness.agent.tool.ToolRuntime.PendingApprovalException pend) {
                     // HITL 挂起 — 带完整对话状态抛出（最后一条 = 含本 tool_calls 的 assistant 消息）
                     throw new com.jujin.harness.analyst.LlmClient.ChatSuspendedException(new ArrayList<>(messages),
                         tc.id(), tc.name(), tc.args(), pend);
@@ -568,7 +568,7 @@ public class LlmClientDefault implements LlmClient {
     }
 
     private String buildBodyWithTools(List<Map<String, Object>> messages,
-                                      List<com.jujin.harness.data.tools.ToolDef> tools) {
+                                      List<com.jujin.harness.agent.tool.ToolDef> tools) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("messages", messages);
