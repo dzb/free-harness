@@ -31,7 +31,6 @@ MCP_APPROVAL                     # MCP 外部工具审批语义 (ask|allow)
 # 数据目录（见 Storage）
 HARNESS_DATA_DIR                 # 用户级数据根（default ~/.free-harness）
 HARNESS_APP_DIR                  # app 级数据目录强制覆盖（压过启动自检）
-HARNESS_PUBLIC_DATA_DIR          # 公共数据池：安装目录没有数据时的显式落点
 ```
 
 **Config provider = app entry point.** `AgentConfigLoader`（`AgentApp.main` 经 `.config(...)` 接入）是唯一 provider：产出完整 `AppConfig`——合并 `~/.free-harness/config.json`（嵌套键摊平 + UPPER_SNAKE 别名）、框架级联（profiles → `FREEWAY_*` env → CLI）与 api-key 补全。所有层经 `@Value`/注入消费容器配置，**没有任何层 import 配置类**。解析级联在 `app/ConfigBootstrap`（`sysprop → FREEWAY_` sysprop → env → `FREEWAY_` env → config.json`），供 `AgentConfigLoader` 与容器装配前的预检门（`AppModule`/`AnalysisModule`/`AgentApp`）共用。
@@ -158,7 +157,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 
 SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / 用户级 `HARNESS_DATA_DIR` per-OS-user，缺省 `~/.free-harness`；所有路径经 `data.DataLayout` 单一真源，SQLite 连接串单一口径 `DataLayout.sqliteUrl`）：
 
-- **app 级 `<install>/data/market.db`**（启动自检一次定死，优先级：`HARNESS_APP_DIR` 强制覆盖 → 安装目录自带 `market.db`（自包含）→ `HARNESS_PUBLIC_DATA_DIR` 公共数据池 → 开发态/已有用户池 `~/.free-harness/data` → 全新安装 `<install>/data`） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage/documents（~1.9GB，不按 OS 用户复制）
+- **app 级 `<install>/data/market.db`**（启动自检一次定死，谁有数据谁赢：`HARNESS_APP_DIR` 强制覆盖 → 安装目录自带 `market.db`（自包含）→ `$HARNESS_DATA_DIR/data` 池（开发固定池与已建池兼容同一条规则）→ 兜底：全新安装 `<install>/data` 自包含 / 开发态用户池） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage/documents（~1.9GB，不按 OS 用户复制）
 - **app 级 `experiments.db`** — agent 级实验闭环：backtest_runs（回测 job 历史，凭据跨重启）+ invalidation_tickets（假设验证账本）
 - **app 级 `backups/`** — fundamentals 等派生备份（每日 VACUUM INTO 快照，留 7 份）
 - **app 级 `memory/`** — agent 记忆分片（markdown shard 真源 + FTS）
@@ -191,7 +190,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - 长任务运维：`setsid` + 写 `~/.free-harness/logs/`——app 进程退出会带走同组子进程，`/tmp` 可能被系统重启清空
 
 **数据源与补数：**
-- 源恶化时的直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲手/股探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。脚本统一经 `scripts/harness_layout.py` 解析库路径（与 Java `data.DataLayout` 同一套优先级：`HARNESS_APP_DIR` → 安装目录 `data/market.db` → `HARNESS_PUBLIC_DATA_DIR` → `$HARNESS_DATA_DIR/data/market.db`；旧 `store/sqlite/*.db` 仅作只读回退并告警），**不要再写死路径** —— 2026-11-06~08 布局连改三版（`freeway.db`→`harness.db`→`<appDataDir>/market.db`），硬编码的 9 个脚本曾全部失效。补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 同路径轮询）
+- 源恶化时的直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲手/股探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。脚本统一经 `scripts/harness_layout.py` 解析库路径（与 Java `data.DataLayout` 同一套优先级：`HARNESS_APP_DIR` → 安装目录 `data/market.db` → `$HARNESS_DATA_DIR/data/market.db`；旧 `store/sqlite/*.db` 仅作只读回退并告警），**不要再写死路径** —— 2026-11-06~08 布局连改三版（`freeway.db`→`harness.db`→`<appDataDir>/market.db`），硬编码的 9 个脚本曾全部失效。补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 同路径轮询）
 - 新浪 money 接口有惩罚窗口：burst 并发（≥3 worker）后 ~10 分钟全返回空 json，慢速（1req/2s）可绕过；尾部 empty 大半是停牌/退市股，需 `sina最新<=db_max` 甄别
 - 已知缺口：920xxx（北交所）周/月线派生对 92 前缀无效；新日期无 factor_daily 行时 QFQ 读取降级（factor=1），由 `forceSyncFromRatio`/`syncFromEvents` 自愈
 
