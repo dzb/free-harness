@@ -64,6 +64,9 @@
 
 ### 文档
 
+- 新增 `docs/agent-autonomy-design.md`：下一周期实施方案基线——复核层（SUSPECTED 消费者）、
+  长自由循环（AgentRunner + 预算制 + 上下文工程）、经验闭环（复盘/验证/实验三子闭环）。
+
 - 新增 `README.md`、`CHANGELOG.md`；现状文档不再记录变更史。
 - 数据层实测/落地记录从 `data-layer-v3.md` 拆到 `data-layer-v3-log.md`。
 - aigu 参数校准记录从 `aigu-pattern-standard.md` 拆到 `aigu-parameter-calibration.md`。
