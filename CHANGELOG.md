@@ -26,7 +26,23 @@
 - freeway 依赖 `1.5.7-SNAPSHOT` → `1.5.7` 正式版（root + 五个模块 POM）。
 - 继承自 freeway-parent 的 GPG 签名默认跳过（`gpg.skip=true`）；需要签名时 `-Dgpg.skip=false`。
 
+### 审计收尾（批次 1-5 变动全量审计）
+
+- **P0**：恢复批次 4 拆分中丢失的 `POST /api/portfolio/execute` 路由注册（归位 PortfolioModule）；
+  修复 `rebuild_factors_from_events.py` 结果文件名字面量残留（审计结果此前从未真正落盘）。
+- agent 模块：ToolLoopGuard 只读判定改为 `ToolDef.readOnly` 驱动（删除硬编码工具名白名单，
+  消除对 market 模块的反向耦合）；ToolDef 手拼 schema 补全 JSON 转义（反斜杠/控制符），
+  `degraded()` 透传 timeoutMs；删除空文件 HitlBatchGate；`Decision2` → `Evaluation`；
+  两个无断言测试补真实断言。
+- app handler 拼装残留：7 文件清除 90 个未使用 import、双空行归一、params() javadoc 补回。
+- 脚本：harness_layout.py 补 APP_DIR_PROP 对称与部署态门控注释；smoke-boot.sh 清理补 wait；
+  rebuild 脚本端口读取失败友好退出。
+- 文档：AGENTS.md 补 agent 模块 Package Map 小节与依赖链 agent 层、修 `data.DataLayout`/
+  `data+backtest` 残留、MemoryTypes 归位 market 行；configuration.md/STORAGE.md 探查链与 4 步
+  实现对齐。
+
 ### 数据布局
+
 
 - 新增 `HARNESS_PUBLIC_DATA_DIR`（系统属性 `harness.public.data.dir`）：安装目录没有
   `market.db` 时，作为公共数据池的显式落点；安装目录自带数据时仍按自包含优先。

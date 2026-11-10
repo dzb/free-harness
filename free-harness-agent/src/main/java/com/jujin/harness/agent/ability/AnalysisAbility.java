@@ -1,7 +1,5 @@
 package com.jujin.harness.agent.ability;
 
-
-
 /**
  * 分析型能力 — 与 {@link Ability}（工具型）并列的第二个 SPI 变体。
  *

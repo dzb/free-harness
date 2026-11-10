@@ -3,8 +3,6 @@ package com.jujin.harness.analysis.handler;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.diagnosis.LlmClient;
-import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.service.StockInfoIndex;
 import java.util.Map;
 import static com.jujin.harness.market.DataUtils.queryParam;
@@ -33,7 +31,6 @@ public final class SearchHandlers {
                 "query", q, "count", results.size(), "results", results));
         }
     }
-
 
     public static final class Search implements RouteHandler {
         private final StockInfoIndex idx;

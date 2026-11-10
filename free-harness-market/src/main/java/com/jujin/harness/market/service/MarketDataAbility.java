@@ -17,7 +17,6 @@ import java.util.stream.Collectors;
 
 /**
  * 行情数据能力 — 原驻 ResearchManager.CORE_TOOLS 的三个研究工具迁入能力池
- * （依赖 NewsClient/FundFlowClient/LocalDataStore/DataSession 全在 data 模块）。
  *
  * <p>运行绑定（{@link Bindings}）：
  * <ul>

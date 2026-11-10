@@ -6,7 +6,6 @@ import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
 import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.client.TencentQuoteClient;
 import com.jujin.harness.market.DataFeed;
-import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataTopic;
 import com.jujin.harness.market.store.AccountStore;

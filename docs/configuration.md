@@ -139,11 +139,11 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 
 公共数据的探查顺序(`DataLayout.resolveAppDataDir`):
 
-1. `HARNESS_APP_DIR` / `harness.app.dir`
+1. `HARNESS_APP_DIR` / `harness.app.dir`(强制覆盖,压过以下全部探查)
 2. 安装目录自带 `market.db` → 用它(自包含:拷走安装目录 = 程序 + 数据)
-4. 开发态(无 JAR,或 JAR 在 `target/`、`build/` 下)→ `~/.free-harness/data`
-5. `~/.free-harness/data` 已有 `market.db` → 加入用户池
-6. 全新安装 → `<install>/data`
+3. `$HARNESS_DATA_DIR/data` 已有 `market.db` → 用它(开发固定池与已建池兼容同一条规则)
+4. 兜底 → 全新安装 `<install>/data`(自包含初始化);开发态(无 JAR,或 JAR 在 `target/`、
+   `build/` 下)→ `$HARNESS_DATA_DIR/data`
 
 开发调试典型用法:构建目录(`target/`)会被 `mvn clean` 清空,把行情库放别处并指过去:
 

@@ -16,9 +16,19 @@ import time
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_layout import market_db, runtime_dir  # noqa: E402
+from harness_layout import market_db, runtime_dir, outputs_dir  # noqa: E402
 
-PORT = (runtime_dir() / 'http.port').read_text().strip()
+
+def _audit_path():
+    out = outputs_dir() / 'audit' / 'factor-rebuild.json'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return out
+
+try:
+    PORT = (runtime_dir() / 'http.port').read_text().strip()
+except FileNotFoundError:
+    print('runtime/http.port 不存在 — 先启动应用（free.sh 或 java -jar free-harness.jar）', file=sys.stderr)
+    sys.exit(1)
 DB = str(market_db())
 SAMPLES = ('2022-01-04', '2024-01-02', '2026-09-04')
 
@@ -80,4 +90,4 @@ for w in sorted(worst, key=lambda x: -x[1])[:10]:
 json.dump({'stats': stats, 'drift_median': drifts[len(drifts)//2] if drifts else 0,
            'drift_max': drifts[-1] if drifts else 0,
            'worst': sorted(worst, key=lambda x: -x[1])[:50]},
-          open('os.path.expanduser("~/.free-harness/outputs/audit/factor-rebuild.json")', 'w'), ensure_ascii=False)
+          open(_audit_path(), 'w'), ensure_ascii=False)

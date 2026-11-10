@@ -10,9 +10,9 @@
 
 1. `HARNESS_APP_DIR`（最高优先级，运维重定向；不再探查目录状态）
 2. 安装/仓库目录自带 `data/market.db`（自包含部署）
-3. `$HARNESS_DATA_DIR/data/market.db` 存在 → 共享/用户池（缺省 `~/.free-harness/data/market.db`）
+3. `$HARNESS_DATA_DIR/data/market.db` 存在 → 共享/用户池（缺省 `~/.free-harness/data/market.db`；Java 侧本分支同样无部署态门控，语义一致）
 4. 兜底：全新安装自包含 `<install>/data`；脚本侧（仓库根 = 开发态）落用户级固定池
-5. 只读回退：旧库 `store/sqlite/{market,harness,freeway}.db`（存在才用，并打印告警）
+5. 只读回退：旧库 `store/sqlite/{market,harness,freeway}.db`（存在才用，并打印告警）——仅脚本侧有此分支，Java 无
 
 用法：
 
@@ -32,7 +32,7 @@ _DEFAULT_DATA_ROOT = Path.home() / ".free-harness"
 def data_root() -> Path:
     """用户级数据根（per-OS-user 私有）：`HARNESS_DATA_DIR` / 系统属性 > `~/.free-harness`。"""
     env = os.environ.get("HARNESS_DATA_DIR")
-    prop = os.environ.get("HARNESS_DATA_DIR_PROP")  # 供非 JVM 场景显式覆盖（脚本约定）
+    prop = os.environ.get("HARNESS_DATA_DIR_PROP")  # 对齐 Java harness.data.dir sysprop（脚本约定）
     root = prop or env
     return Path(root) if root else _DEFAULT_DATA_ROOT
 
@@ -45,8 +45,8 @@ def _install_data_dir() -> Path:
 
 def app_data_dir() -> Path:
     """app 级数据目录（机器共享），解析顺序见模块文档。"""
-    env = os.environ.get("HARNESS_APP_DIR")
-    if env:
+    env = os.environ.get("HARNESS_APP_DIR") or os.environ.get("HARNESS_APP_DIR_PROP")
+    if env and env.strip():
         return Path(env)
 
     install = _install_data_dir()
@@ -59,7 +59,7 @@ def app_data_dir() -> Path:
         return pool
 
     # 兜底：脚本侧仓库根 = 开发态 → 用户级固定池
-    # （部署态全新安装 Java 会自包含初始化 <install>/data，脚本不模拟该分支）
+    # （步骤 2 与部署态兜底分支均不模拟：脚本永远住仓库里 = 开发态，Java 侧由 isDeployCodeSource 判定）
     return pool
 
 

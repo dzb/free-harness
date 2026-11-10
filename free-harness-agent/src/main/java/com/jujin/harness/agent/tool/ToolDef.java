@@ -42,18 +42,31 @@ public final class ToolDef {
         this.executor = b.executor;
     }
 
-    /** fromRawSchema 专用（绕过 Builder 的 schema 累积）。 */
-    private ToolDef(String name, String description, String rawSchema, boolean readOnly, Executor executor) {
+    /** fromRawSchema / degraded 专用（绕过 Builder 的 schema 累积）。 */
+    private ToolDef(String name, String description, String rawSchema, boolean readOnly,
+                    long timeoutMs, Executor executor) {
         this.name = name;
         this.description = description;
         this.inputSchema = rawSchema;
         this.readOnly = readOnly;
-        this.timeoutMs = 0;
+        this.timeoutMs = timeoutMs;
         this.executor = executor;
     }
 
     public static Builder builder(String name) {
         return new Builder(name);
+    }
+
+    private static void validateName(String name) {
+        if (name == null || !name.matches("[a-z][a-z0-9_]{1,63}"))
+            throw new IllegalArgumentException(
+                "工具名必须小写字母开头、含小写字母/数字/下划线、2-64 字符: " + name);
+    }
+
+    /** 手拼 JSON Schema 片段的字符串转义（反斜杠最先，防二次转义）。 */
+    private static String escapeJson(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
     }
 
     /**
@@ -65,16 +78,14 @@ public final class ToolDef {
      */
     public static ToolDef fromRawSchema(String name, String description,
                                         String rawSchema, boolean readOnly, Executor executor) {
-        if (name == null || !name.matches("[a-z][a-z0-9_]{1,63}"))
-            throw new IllegalArgumentException(
-                "工具名必须小写字母开头、含小写字母/数字/下划线、2-64 字符: " + name);
+        validateName(name);
         if (rawSchema == null || rawSchema.isBlank())
             rawSchema = "{\"type\":\"object\"}";
         // 校验是合法 JSON 对象（防坏 schema 直接进 LLM 工具面）
         JsonObject parsed = JsonUtils.parseObject(rawSchema);
         if (parsed == null) throw new IllegalArgumentException("rawSchema 不是合法 JSON 对象");
         return new ToolDef(name, description != null ? description.strip() : "",
-            rawSchema, readOnly, executor);
+            rawSchema, readOnly, 0, executor);
     }
 
     public String name() { return name; }
@@ -101,7 +112,7 @@ public final class ToolDef {
      * 阶段 2 把完整 schema 换成空对象桩以省 token，细节经 {@code mcp_tool_detail} 取回。
      */
     public ToolDef degraded(String newDescription, String stubSchema) {
-        return new ToolDef(name, newDescription, stubSchema, readOnly, executor);
+        return new ToolDef(name, newDescription, stubSchema, readOnly, timeoutMs, executor);
     }
 
     // ── Builder ─────────────────────────────────────────────
@@ -120,9 +131,7 @@ public final class ToolDef {
         private record Prop(String type, boolean required, String description) {}
 
         private Builder(String name) {
-            if (name == null || !name.matches("[a-z][a-z0-9_]{1,63}"))
-                throw new IllegalArgumentException(
-                    "工具名必须小写字母开头、含小写字母/数字/下划线、2-64 字符: " + name);
+            validateName(name);
             this.name = name;
         }
 
@@ -198,11 +207,11 @@ public final class ToolDef {
                 for (var en : props.entrySet()) {
                     if (!first) schema.append(',');
                     first = false;
-                    schema.append('"').append(en.getKey()).append("\":{\"type\":\"")
+                    schema.append('"').append(escapeJson(en.getKey())).append("\":{\"type\":\"")
                           .append(en.getValue().type()).append('"');
                     if (!en.getValue().description().isEmpty())
                         schema.append(",\"description\":\"")
-                              .append(en.getValue().description().replace("\"", "\\\""))
+                              .append(escapeJson(en.getValue().description()))
                               .append('"');
                     schema.append('}');
                 }
