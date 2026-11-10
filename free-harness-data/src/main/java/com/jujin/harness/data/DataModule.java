@@ -102,7 +102,7 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.data.db.CorporateEventSyncService.class).to(com.jujin.harness.data.db.CorporateEventSyncService.class);
         b.bind(com.jujin.harness.data.db.PeriodsRebuildService.class).to(com.jujin.harness.data.db.PeriodsRebuildService.class);
         b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
-        b.bind(IndexKLineCollector.class).to(IndexKLineCollector.class);
+        b.bind(com.jujin.harness.data.db.IndexKLineCollector.class).to(com.jujin.harness.data.db.IndexKLineCollector.class);
         // AccountDbManager 直收 accounts 目录（目录即注册表）——
         // 2026-11-07 摊平：users/ 层取消，accounts/{id}.db 在 dataRoot/accounts/
         b.bind(com.jujin.harness.data.db.AccountDbManager.class).to(c ->
@@ -144,9 +144,9 @@ public final class DataModule implements ModuleEx {
         b.contribute(com.jujin.harness.data.ability.Ability.class)
             .add(com.jujin.harness.data.service.QuotesAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
-            .add(com.jujin.harness.data.db.PortfolioAbility.class);
+            .add(com.jujin.harness.data.ability.PortfolioAbility.class);
         b.contribute(com.jujin.harness.data.ability.Ability.class)
-            .add(com.jujin.harness.data.db.InvalidationAbility.class);
+            .add(com.jujin.harness.data.ability.InvalidationAbility.class);
         b.bind(com.jujin.harness.data.ability.AbilityRegistry.class).to(com.jujin.harness.data.ability.AbilityRegistry.class);
         b.bind(com.jujin.harness.data.ability.AnalysisAbilityRegistry.class).to(com.jujin.harness.data.ability.AnalysisAbilityRegistry.class);
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
@@ -174,7 +174,7 @@ public final class DataModule implements ModuleEx {
                 mdcPropagating()));
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
-        b.bind(DataCollector.class).to(DataCollector.class);
+        b.bind(com.jujin.harness.data.db.DataCollector.class).to(com.jujin.harness.data.db.DataCollector.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
         b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
         b.bind(com.jujin.harness.data.bootstrap.FirstBootInitializer.class).to(com.jujin.harness.data.bootstrap.FirstBootInitializer.class);
@@ -188,7 +188,7 @@ public final class DataModule implements ModuleEx {
         b.bind(ConsensusCache.class).to(ConsensusCache.class);
         b.bind(CailianPressClient.class).to(CailianPressClient.class);
         b.bind(SignalDataClient.class).to(SignalDataClient.class);
-        b.bind(SectorCollector.class).to(SectorCollector.class);
+        b.bind(com.jujin.harness.data.db.SectorCollector.class).to(com.jujin.harness.data.db.SectorCollector.class);
         b.bind(SectorAccelerationService.class).to(SectorAccelerationService.class);
         b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
         b.bind(SectorRSService.class).to(SectorRSService.class);
@@ -298,7 +298,7 @@ public final class DataModule implements ModuleEx {
                     // K 线走腾讯/百度，不同源不同限流器；串行会让首启等待数小时
                     // （腾讯被封时全市场 K 线单跑就要几小时）。
                     // 注意：本类只跑 fundamentals/news/fundflow/announcements —— 不跑
-                    // 回填自己的 kline 阶段，否则会与下面 DataCollector 同码双写。
+                    // 回填自己的 kline 阶段，否则会与下面 com.jujin.harness.data.db.DataCollector 同码双写。
                     Thread.ofVirtual().name("first-boot-init").start(() -> {
                         try {
                             c.get(com.jujin.harness.data.bootstrap.FirstBootInitializer.class)
@@ -308,19 +308,19 @@ public final class DataModule implements ModuleEx {
                         }
                     });
                     try {
-                        c.get(IndexKLineCollector.class).collectAll();
+                        c.get(com.jujin.harness.data.db.IndexKLineCollector.class).collectAll();
                     } catch (Exception e) {
                         LOG.debug("Index warm-up skipped: {}", e.getMessage());
                     }
                     try {
-                        c.get(DataCollector.class).collectIfStale(1);
+                        c.get(com.jujin.harness.data.db.DataCollector.class).collectIfStale(1);
                     } catch (Exception e) {
                         LOG.warn("Warm-up collect failed: {}", e.getMessage());
                     }
                     // 启动补采: 全市场落后最近交易日则后台追平(进程错过 15:30 的自愈路径)
                     if (!"false".equalsIgnoreCase(System.getProperty("freeway.data.catchupOnStart", "true"))) {
                         try {
-                            c.get(DataCollector.class).catchUpAllMarketsIfStale();
+                            c.get(com.jujin.harness.data.db.DataCollector.class).catchUpAllMarketsIfStale();
                         } catch (Exception e) {
                             LOG.warn("Startup catch-up check failed: {}", e.getMessage());
                         }
@@ -328,7 +328,7 @@ public final class DataModule implements ModuleEx {
                     // Also try collecting sector snapshots (daily, best-effort)
                     int sectorCount = 0;
                     try {
-                        sectorCount = c.get(SectorCollector.class).collectAll();
+                        sectorCount = c.get(com.jujin.harness.data.db.SectorCollector.class).collectAll();
                     } catch (Exception e) {
                         LOG.debug("Sector warm-up skipped: {}", e.getMessage());
                     }
