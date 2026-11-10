@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.jujin.harness.data.db.KlineStore;
 
 /**
  * 基准指数日线采集器 — 独立于个股采集链路。

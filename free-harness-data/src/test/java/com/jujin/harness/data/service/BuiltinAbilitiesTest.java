@@ -2,7 +2,7 @@ package com.jujin.harness.data.service;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.data.ability.Ability;
-import com.jujin.harness.data.db.PortfolioAbility;
+import com.jujin.harness.data.ability.PortfolioAbility;
 import com.jujin.harness.data.tools.ToolDef;
 import java.util.List;
 import org.junit.jupiter.api.Test;
