@@ -1,0 +1,188 @@
+# Agent 自主能力设计：复核层 / 长自由循环 / 经验闭环
+
+> 状态：**设计定稿，待实施**（下一周期主题）。本文是实施方案基线——实施时按此推进，
+> 偏离处回写本文。背景见 [AGENTS.md](../AGENTS.md) 概念模型节；参照系：cindy
+> `maker-core`（loop-guard / cortex 复核）、solon-ai（Talent 池 / FunctionTool）。
+
+## 0. 背景与定位
+
+架构重构（批次 1-5，见 CHANGELOG）后，agent 概念模型四件套（Harness/Ability/Tool/Agent）
+已有真实落点，结构面合格。能力面缺口收敛为三个，且是同一条主线的三段：
+
+```text
+长自由循环（跑起来） → 复核层（跑错能自纠） → 经验闭环（纠错能沉淀）
+```
+
+依赖关系决定实施顺序：复核层是长循环的安全网；经验闭环消费前两者的产物。
+现状锚点：
+
+- `ToolLoopGuard`（agent 模块）四层判定已接进 `ToolRuntime`，但 **SUSPECTED 无消费者**
+  （静默放过），`evidence()` 是死代码等主儿
+- 两个工具循环**手写**在 `ChatAgent.handleGeneralChat`（maxTurns=3）与
+  `ResearchManager.synthesizeAgent`（maxTurns=8），互不复用；DIAGNOSIS_MODE=agent 半接线
+- 经验原料全有但**靠人驱动**：MemoryStore（5 类型 TTL）、DiagnosisMemory、
+  InvalidationTracker、BacktestRunStore + WeightCalibrationService；reflect 是手动端点，
+  实验闭环（Route B Phase 3）未建
+
+## 1. 复核层 —— 给 SUSPECTED 一个消费者
+
+### 1.1 原则
+
+复核是**循环执行器**的职责，不是 ToolRuntime 的——ToolRuntime 保持纯判定器
+（判定与消费分离）。HARD 不复核，保持 abort（实锤红线）。
+
+### 1.2 类型设计（新包 `com.jujin.harness.agent.runner`，批次 1 预留位）
+
+```java
+public interface ReviewPolicy {
+    /** verdict 非 OK 时调用。evidence = guard.evidence() 最近调用旧→新。 */
+    Review review(ToolLoopGuard.Verdict verdict, List<ToolLoopGuard.Call> evidence, AgentSpec spec);
+}
+
+public record Review(
+    boolean falsePositive,      // 误报 → 豁免继续
+    String correctiveAction,    // 确认循环时给模型的纠正指令（注入上下文）
+    boolean giveUpSubgoal       // 连续确认 → 放弃当前子目标
+) {}
+
+/** 默认实现：fast model 结构化裁定 */
+public final class LlmReviewPolicy implements ReviewPolicy { ... }
+```
+
+`LlmReviewPolicy` prompt 要素：evidence（工具名 + 入参指纹 + 输出摘要）+
+`spec.successCriteria`；要求输出 JSON
+`{judgment: false_positive|loop_confirmed, action: "...", give_up: bool}`。
+全走 fast model，受 `LLM_MAX_CONCURRENCY` 全局闸门约束。
+
+### 1.3 接线改动（最小化）
+
+1. `ToolRuntime` 暴露判定：新增 `DispatchResult dispatchWithVerdict(face, name, args)`
+   （record：`output + Verdict`），旧 `dispatch` 委托它取 output——不破坏既有两个循环
+2. `ToolRuntime.beginRun()`：重置 guard ThreadLocal + aborted flag（对齐诊断
+   `resetRunCaches` 惯例）
+3. **裁定执行规则**（防复核自身死循环）：
+   - `falsePositive` → 同一 guard 实例该层豁免一次，继续；同一工具累计 3 次误报 →
+     不再复核，视为正常
+   - `loopConfirmed` → `correctiveAction` 以 system 消息注入上下文，继续循环；
+     **同一工具连续 2 次被确认** → giveUpSubgoal
+   - HARD → 直接 abort，不经复核
+
+### 1.4 验收
+
+- 单测：构造必然 SUSPECTED 的序列 → 复核被调用、falsePositive 路径继续且二次豁免、
+  giveUp 路径终止
+- 集成：真实诊断注入重复 `web_search`，观察纠正指令注入后行为变化
+
+## 2. 长自由循环 —— AgentRunner + 预算制 + 上下文工程
+
+### 2.1 原则
+
+循环执行器收敛为一处（`agent/runner/AgentRunner`），**不是第三个平行轮子**——
+ChatAgent 与 ResearchManager 的手写循环全部迁移过来。固定 maxTurns 的本质是
+"没有上下文管理，只能靠圈数兜底"，本设计用预算制 + 上下文工程替代。
+
+### 2.2 类型设计
+
+```java
+public final class AgentRunner {
+    public RunReport run(AgentSpec spec, Bindings bindings, String userMessage);
+}
+public record RunReport(String answer, String scratchpad, Stats stats, StopReason reason) {}
+public enum StopReason { CRITERIA_MET, BUDGET_EXHAUSTED, GAVE_UP_SUBGOAL, HARD_ABORT, HITL_SUSPENDED }
+public record RunBudget(int maxTurns, int maxTokens, long deadlineMs) {}
+```
+
+### 2.3 四个核心机制
+
+1. **预算制替代圈数制**：maxTurns 降为保险丝（长任务场景放宽到 24），主约束是
+   token 预算（复用诊断 `creditRunTokens` 先例，抽到 agent 模块）+ **无进展判定**
+   （连续 3 轮无 scratchpad 更新 → 触发复核）。
+2. **上下文工程**（长循环不迷路的关键）：
+   - **内置 `update_notes` 工具**：模型主动把中间结论写进 scratchpad；
+     compaction 时 scratchpad **永不摘要**——丢上下文只能丢工具结果，不能丢结论
+   - **compaction**：历史超阈值（60% token 预算）→ fast model 把旧工具结果摘要化，
+     保留最近 N 轮全文 + scratchpad 全文 + TaskContract
+   - **大结果降级**：工具输出超长 → 截断 + 提示"detail 方式取回"
+     （MCP 四阶段网关已有先例，泛化成 runner 服务）
+3. **TaskContract 驱动终止**：每 4 轮 fast model 对照 `successCriteria` 自检
+   （YES/NO + 缺什么），YES → 产出收尾。"何时停"从圈数变成目标语义。
+4. **plan-replan**：首轮要求产出计划（写 scratchpad 逐项打勾）；复核层
+   giveUpSubgoal 时触发一次 replan（重写剩余计划）。
+
+### 2.4 迁移与接线
+
+| 消费者 | 预算 | 复核 | 说明 |
+|---|---|---|---|
+| `ChatAgent.handleGeneralChat` | 小（maxTurns=3 不变） | 关（对话快进快出） | HITL 挂起/恢复语义上收到 runner（`SuspensionHandler`，泛化 ChatHitlStore 模式） |
+| `ResearchManager.synthesizeAgent` | 大（maxTurns=24 + token 预算） | `LlmReviewPolicy` | **同时完成 Route B Phase 4 遗留的 DIAGNOSIS_MODE=agent 完全接线** |
+
+SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
+
+### 2.5 验收
+
+- `DIAGNOSIS_MODE=agent` 真实跑通一例，结论与 DAG 路对照合理性
+- 长任务（如"研究某板块全部成分股资金面"）验证：compaction 触发后 scratchpad
+  结论保留、token 不超预算、criteria 提前收尾生效
+
+## 3. 经验闭环 —— 三个可独立交付的子闭环
+
+### 3.1 闭环 A：诊断复盘自动化（最小，先做）
+
+- **调度任务** `diagnosis-reflect`（进 `SchedulerModule`，复用 per-task 互斥 +
+  状态文件原子写惯例）：每日扫描 DiagnosisMemory 中 decision 与后续行情矛盾的
+  ticker → fast model 生成复盘条目 → 写回 MemoryStore（pattern 类型，30d TTL）
+- reflect 进工具面：`reflect_diagnosis` 加进 diagnosis-history 能力组——
+  调度批量 + agent 定向双通道
+
+### 3.2 闭环 B：假设验证巡检
+
+- **调度任务** `invalidation-check`：每日扫描到期 invalidation_tickets →
+  取行情/基本面数据自动判定 validated/invalidated → 结果写 DiagnosisMemory +
+  更新票据状态
+- invalidated 且账户有该持仓 → WebhookClient 通知（既有管道）
+- 本质：把 `/api/pulse/{code}` 单点查询变成 agent 主动巡检
+
+### 3.3 闭环 C：参数实验（Route B Phase 3）
+
+扩展 `BacktestAbility`（同组不新增能力组），四个工具：
+
+```text
+propose_experiment  从回测矩阵 + 复盘记忆提出标定假设（如 entryValueMin 45→50，预期 +5pp）
+run_experiment      调 WeightCalibrationService 跑网格子集，对照基线出 diff
+read_experiment     读矩阵（收益/回撤/夏普/覆盖度）
+save_calibration    提交参数变更建议 → experiments.db 新增 calibration_proposals 表
+```
+
+**安全栏（原则性）**：`-Dvalue.*` 产线参数**永远不自动改**——agent 只产出 proposal，
+人审批（HITL 语义）或下次标定会话采纳。**agent 拥有实验权，没有产线权。**
+
+### 3.4 验收
+
+- A/B：一份到期票据自动闭环（状态 + memory 条目 + 通知可查）
+- C：一次 propose→run→read 全链路出矩阵 diff，proposal 落库待审批
+
+## 4. 实施批次
+
+| 批次 | 内容 | 规模 | 依赖 |
+|---|---|---|---|
+| A | 复核层：ReviewPolicy + dispatchWithVerdict + beginRun + runner 包建立 | 小（~2 新文件 + 2 接线） | 无 |
+| B | AgentRunner：预算 / scratchpad / compaction / criteria 自检 + 两循环迁移 + MODE=agent 接线 | 中（核心 1 类 + 迁移 2 处） | A |
+| C1 | 闭环 A：diagnosis-reflect 调度任务 + reflect_diagnosis 工具 | 小 | 无（可与 A/B 并行） |
+| C2 | 闭环 B：invalidation-check 调度任务 | 小 | 无 |
+| C3 | 闭环 C：四实验工具 + calibration_proposals 表 | 中 | B（复用 runner 跑分析） |
+
+## 5. 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 复核 + criteria 自检增加 LLM 调用成本 | 全走 fast model；复用 `LLM_MAX_CONCURRENCY` 全局闸门 |
+| compaction 信息丢失导致长循环迷路 | scratchpad 不可摘要原则；摘要仅作用于工具结果 |
+| 自动巡检误报骚扰 | 判定带置信度，低置信只记录不通知 |
+| agent 自改参数破坏已标定策略 | 安全栏：proposal 制，产线参数人工审批 |
+
+## 6. 明确不做（本轮范围外）
+
+- `WebToolsService.LlmTool` 兼容桥拆除（已标注去向，等工具面稳定后单独做）
+- web 前端 agent 化（TUI 已是参照规格，另立批次）
+- 多 agent 协作 / 子 agent 委托（单循环跑稳后再议）
+- 上下文工程的跨会话持久化（scratchpad 先做 run 内）
