@@ -1,39 +1,20 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.harness.diagnosis.LlmClient;
-import com.jujin.harness.market.service.StockInfoIndex;
-import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-
+import com.jujin.harness.diagnosis.LlmClient;
+import com.jujin.harness.diagnosis.LlmReadiness;
+import com.jujin.harness.market.service.StockInfoIndex;
 import java.util.Map;
-
 import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
- * Basic health and search routes.
+ * 检索路由（股票检索 / 诊断历史 FTS，OpsModule）。
  */
-public final class AnalysisMetaHandlers {
+public final class SearchHandlers {
 
-    private AnalysisMetaHandlers() {}
-
-    public static final class Health implements RouteHandler {
-        private final LlmClient fast;
-        private final LlmReadiness llm;
-        public Health(@Inject("fast") LlmClient fast, @Inject LlmReadiness llm) {
-            this.llm = llm;
-            this.fast = fast;
-        }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            boolean ready = fast != null;
-            ctx.sendJson(200, Map.of(
-                "analysis", ready ? "ready" : "disabled",
-                "llm", ready ? "configured" : "missing",
-                "markets", "CN"));
-        }
-    }
+    private SearchHandlers() {}
 
     /** GET /api/diagnosis/search?q= — 诊断历史全文搜索（FTS5 + CJK LIKE 兜底）。 */
     public static final class DiagnosisSearch implements RouteHandler {
@@ -52,6 +33,7 @@ public final class AnalysisMetaHandlers {
                 "query", q, "count", results.size(), "results", results));
         }
     }
+
 
     public static final class Search implements RouteHandler {
         private final StockInfoIndex idx;

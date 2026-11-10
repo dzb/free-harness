@@ -28,9 +28,9 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 /**
  * CN diagnosis routes.
  */
-public final class AnalysisCnDiagnosisHandlers {
+public final class CnDiagnosisHandlers {
 
-    private AnalysisCnDiagnosisHandlers() {}
+    private CnDiagnosisHandlers() {}
 
     public static final class Diagnose implements RouteHandler {
         private final AnalyseGraph graph;
@@ -50,7 +50,7 @@ public final class AnalysisCnDiagnosisHandlers {
             // 审计修复 2026-09：mode/style 一律规范化 — mode 入指纹（防 light 结果喂 full 请求），
             // style 收敛 canonical id（防原始 query 值穿进存储文件名）。
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
-            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
@@ -105,7 +105,7 @@ public final class AnalysisCnDiagnosisHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
-            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
@@ -144,7 +144,7 @@ public final class AnalysisCnDiagnosisHandlers {
                 }, 15, 15, TimeUnit.SECONDS);
                 DiagnosisEvent.Listener listener = event -> {
                     synchronized (emitter) {
-                        try { emitter.send(JsonUtils.stringify(AnalysisSerialization.Serialize.eventMap(event))); }
+                        try { emitter.send(JsonUtils.stringify(Serialization.Serialize.eventMap(event))); }
                 catch (Exception disconnected) {
                     // 断连不再被吞 — 抛出信号让拦截器 ctx.stop()，停止继续烧 token（审计 F-27）
                     throw new ClientGoneException(disconnected);
@@ -187,7 +187,7 @@ public final class AnalysisCnDiagnosisHandlers {
         var ev = new DiagnosisEvent("", "result", "缓存命中",
             entry.getOrDefault("decision", "") + " " + entry.getOrDefault("confidence", "") + "%",
             100, Collections.unmodifiableMap(extra));
-        return AnalysisSerialization.Serialize.eventMap(ev);
+        return Serialization.Serialize.eventMap(ev);
     }
 
     /**
@@ -203,7 +203,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
 
             Optional<Map<String, Object>> diagnosis =
@@ -235,7 +235,7 @@ public final class AnalysisCnDiagnosisHandlers {
 
         @Override
         public void handle(HttpContext ctx) throws Exception {
-            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
             String limitStr = queryParam(ctx, "limit", "10");
             int limit = Integer.parseInt(limitStr);

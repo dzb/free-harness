@@ -10,9 +10,9 @@ import java.util.Map;
 /**
  * Shared serialization helpers for analysis handlers.
  */
-public final class AnalysisSerialization {
+public final class Serialization {
 
-    private AnalysisSerialization() {}
+    private Serialization() {}
 
     public static final class Serialize {
         public static Map<String, Object> eventMap(DiagnosisEvent e) {

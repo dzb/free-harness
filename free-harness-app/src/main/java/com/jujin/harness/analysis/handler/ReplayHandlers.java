@@ -15,17 +15,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.harness.analysis.handler.Serialization.Serialize.decode;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
- * Backtest routes for AnalysisModule.
+ * 诊断复盘回放路由（DiagnosisReplayService 对照回放，BacktestModule）。
  */
-public final class AnalysisBacktestHandlers {
+public final class ReplayHandlers {
 
-    private AnalysisBacktestHandlers() {}
+    private ReplayHandlers() {}
 
     public static final class Backtest implements RouteHandler {
         private final DiagnosisReplayService bt;

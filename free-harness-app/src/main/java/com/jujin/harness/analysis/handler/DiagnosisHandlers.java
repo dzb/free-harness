@@ -13,7 +13,7 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
 import java.util.Map;
-import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.harness.analysis.handler.Serialization.Serialize.decode;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
@@ -21,9 +21,9 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 /**
  * Batch diagnosis and rerun routes.
  */
-public final class AnalysisDiagnosisHandlers {
+public final class DiagnosisHandlers {
 
-    private AnalysisDiagnosisHandlers() {}
+    private DiagnosisHandlers() {}
 
     public static final class BatchDiagnose implements RouteHandler {
         private final AnalyseGraph graph;
@@ -101,4 +101,18 @@ public final class AnalysisDiagnosisHandlers {
             }
         }
     }
+
+    public static final class Dag implements RouteHandler {
+        private final AnalyseGraph graph;
+        private final LlmReadiness llm;
+        public Dag(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            var g = graph.buildGraph();
+            String puml = g.toPlantUml();
+            ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
+            ctx.send(200, puml);
+        }
+    }
+
 }

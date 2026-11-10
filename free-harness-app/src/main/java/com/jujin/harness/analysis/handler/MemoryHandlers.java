@@ -10,16 +10,16 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.harness.analysis.handler.Serialization.Serialize.decode;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
  * Memory management routes.
  */
-public final class AnalysisMemoryHandlers {
+public final class MemoryHandlers {
 
-    private AnalysisMemoryHandlers() {}
+    private MemoryHandlers() {}
 
     /** GET /api/memory — list all memory entries. */
     public static final class MemoryList implements RouteHandler {

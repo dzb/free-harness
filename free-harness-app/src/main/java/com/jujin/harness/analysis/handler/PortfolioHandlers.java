@@ -18,17 +18,17 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.harness.analysis.handler.Serialization.Serialize.decode;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
- * Operational routes for analysis-related monitoring and portfolio control.
+ * 组合与自选观测路由（持仓 / 交易执行 / 自选总览 / 市场情绪 / 个股脉搏，PortfolioModule）。
  */
-public final class AnalysisOpsHandlers {
+public final class PortfolioHandlers {
 
-    private AnalysisOpsHandlers() {}
+    private PortfolioHandlers() {}
 
     public static final class Sentiment implements RouteHandler {
         private final AccountStore accounts;
@@ -121,9 +121,9 @@ public final class AnalysisOpsHandlers {
         }
     }
 
-    public static final class PortfolioStateRoute implements RouteHandler {
+    public static final class PortfolioState implements RouteHandler {
         private final PortfolioService pf;
-        public PortfolioStateRoute(@Inject PortfolioService pf) { this.pf = pf; }
+        public PortfolioState(@Inject PortfolioService pf) { this.pf = pf; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var s = pf.state(account, 50);
