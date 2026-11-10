@@ -1,6 +1,6 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.analyst.prompt.StyleDirectives;
+import com.jujin.harness.diagnosis.prompt.StyleDirectives;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;

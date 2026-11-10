@@ -1,6 +1,6 @@
 package com.jujin.harness.profile;
 
-import com.jujin.harness.analyst.InvestStyleProfile;
+import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.profile.InvestorProfile.*;
 import com.jujin.harness.profile.StyleMatcher.*;
 import java.math.BigDecimal;

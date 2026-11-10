@@ -2,36 +2,36 @@ package com.jujin.harness.analysis;
 import com.jujin.harness.market.store.InvalidationTracker;
 
 import com.jujin.harness.analysis.handler.*;
-import com.jujin.harness.analyst.AnalyseGraph;
-import com.jujin.harness.analyst.LlmReadiness;
-import com.jujin.harness.analyst.analyst.*;
-import com.jujin.harness.analyst.analyst.AnalystFundamentals;
-import com.jujin.harness.analyst.analyst.AnalystHotMoney;
-import com.jujin.harness.analyst.analyst.AnalystLockup;
-import com.jujin.harness.analyst.analyst.AnalystMarket;
-import com.jujin.harness.analyst.analyst.AnalystNews;
-import com.jujin.harness.analyst.analyst.AnalystPolicy;
-import com.jujin.harness.analyst.analyst.AnalystSentiment;
-import com.jujin.harness.analyst.analyst.AssumptionExtractor;
-import com.jujin.harness.analyst.analyst.CatalystHunter;
-import com.jujin.harness.analyst.dag.CompletenessGate;
-import com.jujin.harness.analyst.dag.DiagnosisInterceptor;
-import com.jujin.harness.analyst.dag.KEY;
-import com.jujin.harness.analyst.dag.PipelineContract;
-import com.jujin.harness.analyst.debate.*;
-import com.jujin.harness.analyst.debate.DebateBullBear;
-import com.jujin.harness.analyst.debate.DebateNeutral;
-import com.jujin.harness.analyst.debate.DebateRisk;
-import com.jujin.harness.analyst.debate.Observer;
-import com.jujin.harness.analyst.DiagnosisFreshness;
-import com.jujin.harness.analyst.DiagnosisReplayService;
-import com.jujin.harness.analyst.LlmClient;
-import com.jujin.harness.analyst.LlmClientDefault;
-import com.jujin.harness.analyst.manager.ResearchManager;
-import com.jujin.harness.analyst.memory.DiagnosisMemory;
-import com.jujin.harness.analyst.prompt.SearchRouter;
-import com.jujin.harness.analyst.QualityGateService;
-import com.jujin.harness.analyst.store.DiagnosisStoreV2;
+import com.jujin.harness.diagnosis.AnalyseGraph;
+import com.jujin.harness.diagnosis.LlmReadiness;
+import com.jujin.harness.diagnosis.persona.*;
+import com.jujin.harness.diagnosis.persona.AnalystFundamentals;
+import com.jujin.harness.diagnosis.persona.AnalystHotMoney;
+import com.jujin.harness.diagnosis.persona.AnalystLockup;
+import com.jujin.harness.diagnosis.persona.AnalystMarket;
+import com.jujin.harness.diagnosis.persona.AnalystNews;
+import com.jujin.harness.diagnosis.persona.AnalystPolicy;
+import com.jujin.harness.diagnosis.persona.AnalystSentiment;
+import com.jujin.harness.diagnosis.persona.AssumptionExtractor;
+import com.jujin.harness.diagnosis.persona.CatalystHunter;
+import com.jujin.harness.diagnosis.dag.CompletenessGate;
+import com.jujin.harness.diagnosis.dag.DiagnosisInterceptor;
+import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.dag.PipelineContract;
+import com.jujin.harness.diagnosis.debate.*;
+import com.jujin.harness.diagnosis.debate.DebateBullBear;
+import com.jujin.harness.diagnosis.debate.DebateNeutral;
+import com.jujin.harness.diagnosis.debate.DebateRisk;
+import com.jujin.harness.diagnosis.debate.Observer;
+import com.jujin.harness.diagnosis.DiagnosisFreshness;
+import com.jujin.harness.diagnosis.DiagnosisReplayService;
+import com.jujin.harness.diagnosis.LlmClient;
+import com.jujin.harness.diagnosis.LlmClientDefault;
+import com.jujin.harness.diagnosis.manager.ResearchManager;
+import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
+import com.jujin.harness.diagnosis.prompt.SearchRouter;
+import com.jujin.harness.diagnosis.QualityGateService;
+import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
 import com.jujin.harness.app.ConfigBootstrap;
 import com.jujin.harness.strategy.BuiltinStrategyModule;
 import com.jujin.harness.market.store.KlineStore;
@@ -84,41 +84,41 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AnalystHotMoney.class).to(AnalystHotMoney.class);
         b.bind(ResearchManager.class).to(ResearchManager.class);
         // 诊断历史 FTS 派生索引（文件为真源，可重建）
-        b.bind(com.jujin.harness.analyst.store.DiagnosisSearchIndex.class)
-            .to(com.jujin.harness.analyst.store.DiagnosisSearchIndex.class);
+        b.bind(com.jujin.harness.diagnosis.store.DiagnosisSearchIndex.class)
+            .to(com.jujin.harness.diagnosis.store.DiagnosisSearchIndex.class);
         // 诊断闭环（路线 B 阶段 3）：失效条件→验证单 + 价格型自动预警
-        b.bind(com.jujin.harness.analyst.DiagnosisCloser.class).to(c ->
-            new com.jujin.harness.analyst.DiagnosisCloser(
+        b.bind(com.jujin.harness.diagnosis.DiagnosisCloser.class).to(c ->
+            new com.jujin.harness.diagnosis.DiagnosisCloser(
                 c.get(com.jujin.harness.market.store.InvalidationTracker.class),
                 c.get(com.jujin.harness.market.service.AlertService.class)));
         // 诊断历史能力（驻 analyst——依赖 DiagnosisStoreV2，data 不依赖 analyst）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.analyst.store.DiagnosisHistoryAbility.class);
+            .add(com.jujin.harness.diagnosis.store.DiagnosisHistoryAbility.class);
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.agent.ability.AnalysisAbility.class);
         analysisAbilities.add("analyst-market",
-            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
-                c.get(AnalystMarket.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+            c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
+                c.get(AnalystMarket.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         analysisAbilities.add("analyst-fundamentals",
-            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
-                c.get(AnalystFundamentals.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+            c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
+                c.get(AnalystFundamentals.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         analysisAbilities.add("analyst-sentiment",
-            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
-                c.get(AnalystSentiment.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+            c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
+                c.get(AnalystSentiment.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         analysisAbilities.add("analyst-news",
-            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
-                c.get(AnalystNews.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+            c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
+                c.get(AnalystNews.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         analysisAbilities.add("analyst-policy",
-            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
-                c.get(AnalystPolicy.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+            c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
+                c.get(AnalystPolicy.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         analysisAbilities.add("analyst-lockup",
-            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
-                c.get(AnalystLockup.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+            c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
+                c.get(AnalystLockup.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         analysisAbilities.add("analyst-hot_money",
-            c -> new com.jujin.harness.analyst.analyst.AnalystAnalysisAdapter(
-                c.get(AnalystHotMoney.class), c.get(com.jujin.harness.analyst.LlmClient.class, "fast")));
+            c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
+                c.get(AnalystHotMoney.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.analyst.ability.ResearchOrchestrationAbility.class);
+            .add(com.jujin.harness.diagnosis.ability.ResearchOrchestrationAbility.class);
         b.bind(DebateBullBear.class).to(DebateBullBear.class);
         b.bind(DebateRisk.class).to(DebateRisk.class);
         b.bind(DebateNeutral.class).to(DebateNeutral.class);
@@ -130,8 +130,8 @@ public final class AnalysisModule implements ModuleEx {
 
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
         // PM 编排诊断（不跑 DAG 的第二种执行策略；对话诊股走这条路）
-        b.bind(com.jujin.harness.analyst.PmLoopDiagnosis.class)
-            .to(com.jujin.harness.analyst.PmLoopDiagnosis.class);
+        b.bind(com.jujin.harness.diagnosis.PmLoopDiagnosis.class)
+            .to(com.jujin.harness.diagnosis.PmLoopDiagnosis.class);
 
         // ── Flow plane: interceptor + named task handlers (@name resolution) ──
         // The diagnosis graph references handlers by id ("@core:collect" etc.);

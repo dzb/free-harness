@@ -1,6 +1,6 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.harness.analyst.LlmReadiness;
+import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.freeway.http.HttpContext;

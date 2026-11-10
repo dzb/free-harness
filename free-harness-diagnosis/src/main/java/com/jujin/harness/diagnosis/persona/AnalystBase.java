@@ -1,0 +1,364 @@
+package com.jujin.harness.diagnosis.persona;
+
+import com.jujin.harness.diagnosis.AnalystRegistry;
+import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.dag.NodeOutput;
+import com.jujin.harness.diagnosis.LlmClient;
+import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
+import com.jujin.harness.diagnosis.prompt.StyleDirectives;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.model.DataItem;
+import com.jujin.harness.market.spi.DataSpec;
+import com.jujin.harness.market.store.DataSession;
+import com.jujin.harness.market.store.LocalDataStore;
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.flow.FlowContext;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Template-method base for analyst implementations.
+ *
+ * <p>Subclasses implement only the hook methods:
+ * {@link #buildContext}, {@link #callLlm}, {@link #prompt}, {@link #failMessage}.
+ * The analyze() skeleton (timing, ctx extraction, memory, error handling,
+ * NodeOutput.put) is handled here.
+ *
+ * <p><b>无实例可变状态</b>（审计修复 2026-09）：分析师 bean 是 IoC 单例，而 7 个角色
+ * 在 DAG fork 出的虚拟线程上并发运行，多个诊断（双会话、scheduler auto_diag 撞用户
+ * 请求、ReRun 撞流式）会交叉覆写旧实现的实例字段 — A 的 summary/session 可能落进
+ * B 的报告。全部 per-run 状态收进 {@link Run}，按执行线程持有：analyze() 调用栈上的
+ * 所有 hook（buildContext/callLlm/fetch/prompt）与 {@link NodeOutput#put} 读取都发生在
+ * 同一线程，Run 在 finally 中移除，因此线程间零共享。
+ */
+public abstract class AnalystBase implements Analyst {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AnalystBase.class);
+
+    protected final LlmClient fastLlm;
+    protected final DiagnosisMemory memory;
+
+    /** Per-run state for one analyze() invocation. Never shared across threads. */
+    protected static final class Run {
+        final DataSession session;
+        final LocalDataStore store;
+        final String investStyle;
+        String summary;
+        String sentiment;
+        int confidence = 50;
+
+        Run(DataSession session, LocalDataStore store, String investStyle) {
+            this.session = session;
+            this.store = store;
+            this.investStyle = investStyle;
+        }
+    }
+
+    private static final ThreadLocal<Run> CURRENT = new ThreadLocal<>();
+
+    /** 本次运行的会话数据（collect 节点注入）— analyze() 栈外为 null。 */
+    protected static DataSession dataSession() {
+        var r = CURRENT.get();
+        return r != null ? r.session : null;
+    }
+
+    /** 本次运行的数据仓储 — analyze() 栈外为 null。 */
+    protected static LocalDataStore dataStore() {
+        var r = CURRENT.get();
+        return r != null ? r.store : null;
+    }
+
+    /** 本次运行的投资风格 id — analyze() 栈外为 null。 */
+    protected static String investStyle() {
+        var r = CURRENT.get();
+        return r != null ? r.investStyle : null;
+    }
+
+    protected AnalystBase(LlmClient fastLlm, DiagnosisMemory memory) {
+        this.fastLlm = fastLlm;
+        this.memory = memory;
+    }
+
+    /** Marker so downstream consumers can tell a pruned role from a failed one. */
+    public static final String SKIP_LIGHT_PREFIX = "[浅度模式跳过] ";
+
+    /**
+     * Style-weight floor below which a role is dropped in light mode. Roles at or
+     * above this weight always run; below it the style has explicitly declared the
+     * dimension to be background (e.g. value → hot_money 0.3).
+     */
+    private static final double LIGHT_MODE_MIN_WEIGHT = 0.6;
+
+    /**
+     * Whether this role should be pruned for the current run. Only applies to light
+     * mode, and only when the active style down-weights the role. Read via the role's
+     * own weight so the rule stays in one place ({@code InvestStyleProfile}).
+     */
+    private boolean shouldSkipForLightMode(FlowContext ctx) {
+        String mode = ctx.<String>getAs(KEY.MODE);
+        if (!"light".equals(mode)) return false;
+        String styleCtx = ctx.<String>getAs(KEY.INVEST_STYLE_CTX);
+        if (styleCtx == null || styleCtx.isBlank()) return false;
+        return AnalystRegistry.weightFor(node(), styleCtx) < LIGHT_MODE_MIN_WEIGHT;
+    }
+
+    @Override public String summary()    { var r = CURRENT.get(); return r != null ? r.summary : null; }
+    @Override public String sentiment()  { var r = CURRENT.get(); return r != null ? r.sentiment : null; }
+    /** Analyst's self-assessed confidence (0-100), -1 outside a run. */
+    @Override public int confidence()    { var r = CURRENT.get(); return r != null ? r.confidence : -1; }
+
+    /* ── Template method ────────────────────────────────────── */
+
+    @Override
+    public void analyze(FlowContext ctx) {
+        long t0 = System.currentTimeMillis();
+        String code  = ctx.getAs(KEY.CODE);
+        String name  = ctx.<String>getAs(KEY.NAME);
+        Market market = ctx.getAs(KEY.MARKET);
+        var run = new Run(
+            ctx.<DataSession>getAs(KEY.DATA_SESSION),
+            ctx.<LocalDataStore>getAs(KEY.DATA_STORE),
+            ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value"));
+        CURRENT.set(run);
+        LOG.info("{} analyst starting for {}", label(), code);
+        try {
+            if (!supportsMarket(market)) {
+                run.sentiment = "neutral";
+                run.summary = skipMessage(market);
+                NodeOutput.put(ctx, this);
+                ctx.put(KEY.error(node()), "跳过");
+                return;
+            }
+
+            // Light mode prunes roles the active style treats as background: running all
+            // seven there made "light" cost almost as much as full while contributing
+            // little (a value run does not need hot-money seats, a momentum run does not
+            // need a valuation deep-dive). Contract keys are still written so the
+            // completeness gate stays mode-aware rather than reporting a false shortfall.
+            if (shouldSkipForLightMode(ctx)) {
+                run.sentiment = "neutral";
+                run.summary = SKIP_LIGHT_PREFIX + "该维度对当前流派的权重较低，浅度诊断中跳过";
+                NodeOutput.put(ctx, this);
+                ctx.put(KEY.error(node()), "浅度模式跳过");
+                LOG.info("{} analyst skipped in light mode for {} (style={}, weight<{})",
+                    label(), code, run.investStyle, LIGHT_MODE_MIN_WEIGHT);
+                return;
+            }
+
+            String context = buildContext(ctx, code, name, market);
+            if (memory != null) {
+                String hist = memory.getAnalystContextForPrompt(code, node());
+                if (!hist.isBlank())
+                    context = hist + "\n\n---\n\n" + context;
+            }
+
+            JsonObject r = (maxAttempts() > 1)
+                ? callLlmWithRetry(context, name, market)
+                : callLlmOnce(context, name, market);
+
+            if (r != null) {
+                run.sentiment = com.jujin.harness.diagnosis.dag.Sentiments
+                    .canonical(NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral"));
+                run.summary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "无分析");
+                run.confidence = parseConfidence(r.get(KEY.LLM_CONFIDENCE), run.confidence);
+                // Falsification signal — what would prove this analyst wrong.
+                String falsifier = NodeOutput.nv(r, "llm_falsifier", "");
+                if (!falsifier.isBlank()) ctx.put(KEY.falsifier(node()), falsifier);
+                captureStructuredEvidence(ctx, node(), r);
+            } else {
+                run.sentiment = "neutral";
+                run.summary  = failMessage();
+                run.confidence = 0;
+                ctx.put(KEY.error(node()), "retry exhausted");
+            }
+            NodeOutput.put(ctx, this);
+            LOG.info("{} analyst done for {} ({} ms)", label(), code, System.currentTimeMillis() - t0);
+        } finally {
+            CURRENT.remove();
+        }
+    }
+
+    /**
+     * 报告 JSON 里"四消费字段之外"的结构化字段（keyLevels/trendStage/内在价值估算…）
+     * 收入 evidence_ 槽 — 付费生成过的数值不再即生即弃，PM 先验表与计划核对可用（G2）。
+     */
+    static void captureStructuredEvidence(FlowContext ctx, String node, JsonObject r) {
+        var extras = new java.util.LinkedHashMap<String, Object>();
+        for (String k : r.keySet()) {
+            if (CONSUMED_KEYS.contains(k)) continue;
+            Object v = r.get(k);
+            if (v == null) continue;
+            String sv = String.valueOf(v);
+            if (sv.isBlank() || "null".equals(sv)) continue;
+            extras.put(k, v);
+        }
+        if (!extras.isEmpty()) {
+            ctx.put(KEY.evidence(node),
+                com.jujin.harness.diagnosis.prompt.PromptUtils.clip(
+                    com.jujin.freeway.commons.json.JsonUtils.stringify(extras), 600));
+        }
+    }
+
+    private static final java.util.Set<String> CONSUMED_KEYS = java.util.Set.of(
+        "llm_role", "llm_sentiment", "llm_summary", "llm_confidence", "llm_falsifier");
+
+    /** LLM 置信度宽松解析：容忍 "75%" / "85.5"，钳制 0-100，失败沿用前值。 */
+    static int parseConfidence(Object raw, int previous) {
+        if (raw == null) return previous;
+        var m = java.util.regex.Pattern.compile("-?\\d+(\\.\\d+)?").matcher(raw.toString());
+        if (!m.find()) return previous;
+        int v = (int) Math.round(Double.parseDouble(m.group()));
+        return Math.max(0, Math.min(100, v));
+    }
+
+    private JsonObject callLlmOnce(String context, String name, Market market) {
+        try {
+            return callLlm(context, name, market);
+        } catch (Exception e) {
+            LOG.warn("{} analysis failed: {}", label(), e.getMessage());
+            return null;
+        }
+    }
+
+    private JsonObject callLlmWithRetry(String context, String name, Market market) {
+        int attempts = maxAttempts();
+        for (int a = 0; a < attempts; a++) {
+            try {
+                return callLlm(context, name, market);
+            } catch (Exception e) {
+                if (a == 0)
+                    LOG.warn("{} retrying: {}", label(), e.getMessage());
+                else
+                    LOG.error("{} failed after {} attempts", label(), attempts, e);
+            }
+        }
+        return null;
+    }
+
+    /* ── Hook methods ───────────────────────────────────────── */
+
+    /** Build the LLM context string from raw ctx data. */
+    protected abstract String buildContext(FlowContext ctx, String code, String name, Market market);
+
+    /** Execute the LLM call and return the parsed JSON response. */
+    protected abstract JsonObject callLlm(String context, String name, Market market) throws Exception;
+
+    /**
+     * The role's own domain prompt. Do NOT include style/discipline boilerplate —
+     * {@link #prompt(Market)} composes that in automatically.
+     */
+    protected abstract String domainPrompt(Market m);
+
+    /**
+     * Final system prompt = style lens + role domain prompt + argument discipline.
+     *
+     * <p>Centralized so every analyst is style-aware and subject to the same
+     * evidence rules, instead of each one duplicating (or forgetting) them.
+     */
+    protected final String prompt(Market m) {
+        return StyleDirectives.analystLens(investStyle())
+            + "\n" + domainPrompt(m)
+            + "\n" + StyleDirectives.argumentDiscipline()
+            + "\n" + StyleDirectives.dataImmunity();
+    }
+
+    /** Fallback message when LLM call fails. */
+    protected abstract String failMessage();
+
+    /** Whether this analyst supports a given market (default true). */
+    protected boolean supportsMarket(Market m) { return true; }
+
+    /** Message when the market is not supported. */
+    protected String skipMessage(Market m) { return ""; }
+
+    /**
+     * Max LLM call attempts at the node level (default 1). 审计 2.3 收口：
+     * 重试统一由 {@code LlmClientDefault}（HTTP 状态退避 + 空包/解析重试）承担 —
+     * 节点级翻倍重试只会叠乘最坏延迟与 token 支出。此钩子保留给数据可得性重试需求。
+     */
+    protected int maxAttempts() { return 1; }
+
+    /**
+     * Declare data requirements for this analyst.
+     * Each DataSpec describes what topic, how fresh, and minimum items needed.
+     * Override in subclasses to declare per-analyst data contracts.
+     * Default: empty (no additional data requirements).
+     */
+    protected List<DataSpec> dataSpecs() { return List.of(); }
+
+    // ── Shared utilities for subclasses ────────────────────────
+
+    /**
+     * Fetch items for a declared data spec through the run's {@link DataSession}.
+     *
+     * <p>The session/store are established by the collect node before any analyst
+     * runs. If either is absent the pipeline is mis-wired, so this reports an
+     * error and returns no data rather than silently analysing an empty context.
+     */
+    protected List<DataItem> fetch(DataSpec spec) {
+        var session = dataSession();
+        var store = dataStore();
+        if (session == null || store == null) {
+            LOG.error("{}: DataSession/DataStore unavailable (collect node did not initialize them)"
+                + " — no data for topic {}", label(), spec.topic());
+            return List.of();
+        }
+        return store.query(session, spec);
+    }
+
+    /**
+     * Filter data items by stockCode, rejecting items that belong to a different stock.
+     * Items with null/blank stockCode are allowed through (legacy data, no identity).
+     * Logs a warning for each cross-stock item filtered out.
+     */
+    protected static List<DataItem> filterByCode(List<DataItem> items, String code) {
+        if (items == null || items.isEmpty()) return List.of();
+        if (code == null) return items; // no filter possible
+        return items.stream().filter(item -> {
+            String sc = item.stockCode();
+            if (sc == null || sc.isBlank()) return true; // legacy — let through
+            boolean match = sc.equals(code);
+            if (!match)
+                LOG.warn("Cross-stock data filtered: item for {} in diagnosis of {}", sc, code);
+            return match;
+        }).toList();
+    }
+
+    /**
+     * Prepend a stock identity anchor to the prompt context so the LLM knows
+     * exactly which stock the data belongs to.
+     */
+    protected static String anchor(String name, String code) {
+        if (name == null || name.isBlank()) return "";
+        return "分析对象: " + name + (code != null ? "(" + code + ")" : "") + "\n\n";
+    }
+
+    /**
+     * 增强版 anchor — 注入 StockInfo 分类元数据（行业/板块/概念）。
+     *
+     * <p>LLM 不仅知道分析的是哪只股票，还能直接获得行业归属、交易板块和概念标签，
+     * 无需从非结构化新闻中推断。生成格式：
+     * <pre>
+     * 分析对象: 贵州茅台(600519)
+     * 行业: 白酒 | 上交所主板 | 地区: 贵州
+     * 概念: 国企改革, 大消费, MSCI概念
+     * </pre>
+     */
+    protected static String anchor(com.jujin.harness.market.StockIdentity identity,
+                                   com.jujin.harness.market.StockInfo info) {
+        if (identity == null || identity.name() == null || identity.name().isBlank()) return "";
+        var sb = new StringBuilder("分析对象: ")
+            .append(identity.name()).append("(").append(identity.code()).append(")");
+        if (info != null) {
+            boolean hasIndustry = info.industry() != null && !info.industry().isBlank();
+            sb.append("\n行业: ").append(hasIndustry ? info.industry() : "未知");
+            sb.append(" | ").append(info.board().label());
+            if (!info.area().isBlank())
+                sb.append(" | 地区: ").append(info.area());
+            if (!info.conceptTags().isEmpty())
+                sb.append("\n概念: ").append(String.join(", ", info.conceptTags()));
+        }
+        return sb.append("\n\n").toString();
+    }
+}

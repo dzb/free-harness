@@ -1,6 +1,6 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.analyst.prompt.DiagnosisPrompts;
+import com.jujin.harness.diagnosis.prompt.DiagnosisPrompts;
 import com.jujin.harness.market.Market;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -79,7 +79,7 @@ class PmPromptTest {
      */
     @Test
     void riskDebatePromptRendersForEveryStyleAndRound() throws Exception {
-        var m = Class.forName("com.jujin.harness.analyst.debate.DebateRisk")
+        var m = Class.forName("com.jujin.harness.diagnosis.debate.DebateRisk")
             .getDeclaredMethod("allStancesPrompt", Market.class, String.class, int.class);
         m.setAccessible(true);
         for (String style : STYLES) {

@@ -20,7 +20,7 @@
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-strategy</artifactId>
             <version>${project.version}</version></dependency>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-analyst</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-diagnosis</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-backtest</artifactId>
             <version>${project.version}</version></dependency>

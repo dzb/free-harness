@@ -1,6 +1,6 @@
 package com.jujin.harness.profile;
 
-import com.jujin.harness.analyst.InvestStyleProfile;
+import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.profile.InvestorProfile.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

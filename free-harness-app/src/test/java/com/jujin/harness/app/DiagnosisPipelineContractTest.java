@@ -1,8 +1,8 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.analyst.AnalystRegistry;
-import com.jujin.harness.analyst.dag.KEY;
-import com.jujin.harness.analyst.dag.PipelineContract;
+import com.jujin.harness.diagnosis.AnalystRegistry;
+import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.Graph;
