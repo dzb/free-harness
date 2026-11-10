@@ -1,7 +1,8 @@
 package com.jujin.harness.analysis;
 
-import com.jujin.harness.analysis.handler.AnalysisBacktestHandlers;
-import com.jujin.harness.analysis.handler.AnalysisBatchHandlers;
+import com.jujin.harness.analysis.handler.ReplayHandlers;
+import com.jujin.harness.analysis.handler.BacktestHandlers;
+import com.jujin.harness.analysis.handler.BatchHandlers;
 import com.jujin.harness.backtest.BacktestEngine;
 import com.jujin.harness.backtest.BacktestEvent;
 import com.jujin.harness.backtest.BacktestLogger;
@@ -57,25 +58,25 @@ public final class BacktestModule implements ModuleEx {
 
         // ── 路由：批量评分 ───────────────────────────────────
         var routes = b.contribute(Route.class);
-        routes.add(Route.post("/api/batch/run", AnalysisBatchHandlers.BatchRun.class));
-        routes.add(Route.get("/api/batch/status", AnalysisBatchHandlers.BatchStatus.class));
-        routes.add(Route.get("/api/batch/scores", AnalysisBatchHandlers.BatchScores.class));
-        routes.add(Route.delete("/api/batch", AnalysisBatchHandlers.BatchStop.class));
-        routes.add(Route.get("/api/batch/recommendations", AnalysisBatchHandlers.BatchRecommendations.class));
+        routes.add(Route.post("/api/batch/run", BatchHandlers.BatchRun.class));
+        routes.add(Route.get("/api/batch/status", BatchHandlers.BatchStatus.class));
+        routes.add(Route.get("/api/batch/scores", BatchHandlers.BatchScores.class));
+        routes.add(Route.delete("/api/batch", BatchHandlers.BatchStop.class));
+        routes.add(Route.get("/api/batch/recommendations", BatchHandlers.BatchRecommendations.class));
 
         // ── 路由：回测 / job / 标定 ──────────────────────────
-        routes.add(Route.post("/api/backtest/run", AnalysisBatchHandlers.BacktestRun.class));
-        routes.add(Route.get("/api/backtest/latest", AnalysisBatchHandlers.BacktestLatest.class));
-        routes.add(Route.post("/api/backtest/jobs", AnalysisBatchHandlers.BacktestJobSubmit.class));
-        routes.add(Route.get("/api/backtest/jobs", AnalysisBatchHandlers.BacktestJobList.class));
-        routes.add(Route.get("/api/backtest/jobs/{id}", AnalysisBatchHandlers.BacktestJobStatus.class));
-        routes.add(Route.delete("/api/backtest/jobs/{id}", AnalysisBatchHandlers.BacktestJobCancel.class));
-        routes.add(Route.post("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrate.class));
-        routes.add(Route.get("/api/backtest/calibrate", AnalysisBatchHandlers.BacktestCalibrateList.class));
-        routes.add(Route.get("/api/backtest/calibrate/{id}", AnalysisBatchHandlers.BacktestCalibrateReport.class));
-        routes.add(Route.get("/api/backtest/{code}", AnalysisBacktestHandlers.Backtest.class));
-        routes.add(Route.get("/api/backtest/batch/{market}", AnalysisBacktestHandlers.BatchBacktest.class));
-        routes.add(Route.get("/api/backtest/batch/{market}/csv", AnalysisBacktestHandlers.BatchBacktestCsv.class));
+        routes.add(Route.post("/api/backtest/run", BacktestHandlers.BacktestRun.class));
+        routes.add(Route.get("/api/backtest/latest", BacktestHandlers.BacktestLatest.class));
+        routes.add(Route.post("/api/backtest/jobs", BacktestHandlers.BacktestJobSubmit.class));
+        routes.add(Route.get("/api/backtest/jobs", BacktestHandlers.BacktestJobList.class));
+        routes.add(Route.get("/api/backtest/jobs/{id}", BacktestHandlers.BacktestJobStatus.class));
+        routes.add(Route.delete("/api/backtest/jobs/{id}", BacktestHandlers.BacktestJobCancel.class));
+        routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
+        routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
+        routes.add(Route.get("/api/backtest/calibrate/{id}", BacktestHandlers.BacktestCalibrateReport.class));
+        routes.add(Route.get("/api/backtest/{code}", ReplayHandlers.Backtest.class));
+        routes.add(Route.get("/api/backtest/batch/{market}", ReplayHandlers.BatchBacktest.class));
+        routes.add(Route.get("/api/backtest/batch/{market}/csv", ReplayHandlers.BatchBacktestCsv.class));
 
         // 回测事件 → 交易日志（按日净值）
         b.contribute(RuntimeHook.class).add("analysis.backtest.log", new RuntimeHook() {

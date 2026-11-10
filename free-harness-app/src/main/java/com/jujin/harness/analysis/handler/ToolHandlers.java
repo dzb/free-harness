@@ -18,9 +18,9 @@ import java.util.Map;
  * 工具面观测路由 — 诊断 agent 实际能看到的工具（按能力分组），以及 MCP server
  * 的连接状态。配置坏掉时这里是第一现场。
  */
-public final class AnalysisToolHandlers {
+public final class ToolHandlers {
 
-    private AnalysisToolHandlers() {}
+    private ToolHandlers() {}
 
     public static final class ListTools implements RouteHandler {
         private final AbilityRegistry abilities;

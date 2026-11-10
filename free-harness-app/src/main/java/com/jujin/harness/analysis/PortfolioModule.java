@@ -1,8 +1,8 @@
 package com.jujin.harness.analysis;
 import com.jujin.harness.market.store.AccountStore;
 
-import com.jujin.harness.analysis.handler.AnalysisAccountHandlers;
-import com.jujin.harness.analysis.handler.AnalysisOpsHandlers;
+import com.jujin.harness.analysis.handler.AccountHandlers;
+import com.jujin.harness.analysis.handler.PortfolioHandlers;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.ModuleEx;
@@ -25,21 +25,21 @@ public final class PortfolioModule implements ModuleEx {
         var routes = b.contribute(Route.class);
 
         // 账户 CRUD + 自选
-        routes.add(Route.get("/api/accounts", AnalysisAccountHandlers.ListAccounts.class));
-        routes.add(Route.post("/api/accounts", AnalysisAccountHandlers.CreateAccount.class));
-        routes.add(Route.get("/api/accounts/{id}", AnalysisAccountHandlers.GetAccount.class));
-        routes.add(Route.put("/api/accounts/{id}", AnalysisAccountHandlers.UpdateAccount.class));
-        routes.add(Route.delete("/api/accounts/{id}", AnalysisAccountHandlers.DeleteAccount.class));
-        routes.add(Route.get("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlist.class));
-        routes.add(Route.post("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlistAdd.class));
-        routes.add(Route.delete("/api/accounts/{id}/watchlist", AnalysisAccountHandlers.AccountWatchlistRemove.class));
+        routes.add(Route.get("/api/accounts", AccountHandlers.ListAccounts.class));
+        routes.add(Route.post("/api/accounts", AccountHandlers.CreateAccount.class));
+        routes.add(Route.get("/api/accounts/{id}", AccountHandlers.GetAccount.class));
+        routes.add(Route.put("/api/accounts/{id}", AccountHandlers.UpdateAccount.class));
+        routes.add(Route.delete("/api/accounts/{id}", AccountHandlers.DeleteAccount.class));
+        routes.add(Route.get("/api/accounts/{id}/watchlist", AccountHandlers.AccountWatchlist.class));
+        routes.add(Route.post("/api/accounts/{id}/watchlist", AccountHandlers.AccountWatchlistAdd.class));
+        routes.add(Route.delete("/api/accounts/{id}/watchlist", AccountHandlers.AccountWatchlistRemove.class));
 
         // 组合状态 / 成交流水（执行路由在诊断模块——需要 AnalyseGraph）
-        routes.add(Route.get("/api/portfolio", AnalysisOpsHandlers.PortfolioStateRoute.class));
+        routes.add(Route.get("/api/portfolio", PortfolioHandlers.PortfolioState.class));
 
         // 市场面聚合
-        routes.add(Route.get("/api/sentiment/{market}", AnalysisOpsHandlers.Sentiment.class));
-        routes.add(Route.get("/api/pulse/{code}", AnalysisOpsHandlers.Pulse.class));
-        routes.add(Route.get("/api/watchlist/overview/{market}", AnalysisOpsHandlers.WatchlistOverview.class));
+        routes.add(Route.get("/api/sentiment/{market}", PortfolioHandlers.Sentiment.class));
+        routes.add(Route.get("/api/pulse/{code}", PortfolioHandlers.Pulse.class));
+        routes.add(Route.get("/api/watchlist/overview/{market}", PortfolioHandlers.WatchlistOverview.class));
     }
 }

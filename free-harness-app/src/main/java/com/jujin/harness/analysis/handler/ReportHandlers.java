@@ -15,9 +15,9 @@ import static com.jujin.harness.market.DataUtils.pathVar;
 /**
  * Report rendering route.
  */
-public final class AnalysisReportHandlers {
+public final class ReportHandlers {
 
-    private AnalysisReportHandlers() {}
+    private ReportHandlers() {}
 
     public static final class Report implements RouteHandler {
         private final AnalyseGraph graph;
@@ -26,7 +26,7 @@ public final class AnalysisReportHandlers {
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             ctx.sendJson(200, Map.of("html",
-                ReportGenerator.toHtml(graph.diagnose(AnalysisSerialization.Serialize.decode(pathVar(ctx, "code")), Market.CN))));
+                ReportGenerator.toHtml(graph.diagnose(Serialization.Serialize.decode(pathVar(ctx, "code")), Market.CN))));
         }
     }
 }

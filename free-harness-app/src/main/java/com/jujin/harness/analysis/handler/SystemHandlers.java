@@ -1,6 +1,12 @@
 package com.jujin.harness.analysis.handler;
 
+import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.diagnosis.AnalyseGraph;
+import com.jujin.harness.diagnosis.LlmClient;
+import com.jujin.harness.diagnosis.LlmReadiness;
+import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.persona.Analyst;
 import com.jujin.harness.diagnosis.persona.AnalystFundamentals;
 import com.jujin.harness.diagnosis.persona.AnalystHotMoney;
@@ -11,17 +17,13 @@ import com.jujin.harness.diagnosis.persona.AnalystPolicy;
 import com.jujin.harness.diagnosis.persona.AnalystSentiment;
 import com.jujin.harness.diagnosis.persona.AssumptionExtractor;
 import com.jujin.harness.diagnosis.persona.CatalystHunter;
-import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
-import com.jujin.harness.market.client.NewsClient;
 import com.jujin.harness.market.DataFeed;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.client.NewsClient;
 import com.jujin.harness.market.model.DataItem;
-import com.jujin.harness.diagnosis.LlmReadiness;
-import com.jujin.freeway.http.HttpContext;
-import com.jujin.freeway.http.route.RouteHandler;
-import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.market.service.StockInfoIndex;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,11 +31,29 @@ import java.util.Map;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
- * System-level routes for status, DAG, and diagnostics metadata.
+ * 系统面路由（health / 诊断总览统计）。
  */
-public final class AnalysisSystemHandlers {
+public final class SystemHandlers {
 
-    private AnalysisSystemHandlers() {}
+    private SystemHandlers() {}
+
+    public static final class Health implements RouteHandler {
+        private final LlmClient fast;
+        private final LlmReadiness llm;
+        public Health(@Inject("fast") LlmClient fast, @Inject LlmReadiness llm) {
+            this.llm = llm;
+            this.fast = fast;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            boolean ready = fast != null;
+            ctx.sendJson(200, Map.of(
+                "analysis", ready ? "ready" : "disabled",
+                "llm", ready ? "configured" : "missing",
+                "markets", "CN"));
+        }
+    }
+
 
     public static final class Latest implements RouteHandler {
         private final DiagnosisStoreV2 store;
@@ -54,6 +74,7 @@ public final class AnalysisSystemHandlers {
         }
     }
 
+
     public static final class Stats implements RouteHandler {
         private final DiagnosisMemory memory;
         public Stats(@Inject DiagnosisMemory memory) { this.memory = memory; }
@@ -64,6 +85,7 @@ public final class AnalysisSystemHandlers {
             ctx.sendJson(200, m);
         }
     }
+
 
     public static final class FullHealth implements RouteHandler {
         private final DiagnosisStoreV2 store;
@@ -82,35 +104,4 @@ public final class AnalysisSystemHandlers {
         }
     }
 
-    public static final class Dag implements RouteHandler {
-        private final AnalyseGraph graph;
-        private final LlmReadiness llm;
-        public Dag(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            var g = graph.buildGraph();
-            String puml = g.toPlantUml();
-            ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
-            ctx.send(200, puml);
-        }
-    }
-
-    public static final class DataFeedInfo implements RouteHandler {
-        private final DataFeed dataFeed;
-        private final LlmReadiness llm;
-        public DataFeedInfo(@Inject DataFeed dataFeed, @Inject LlmReadiness llm) { this.llm = llm; this.dataFeed = dataFeed; }
-        @Override public void handle(HttpContext ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            if ("adapters".equals(queryParam(ctx, "detail"))) {
-                ctx.sendJson(200, dataFeed.adapterHealth());
-                return;
-            }
-            var health = dataFeed.healthCheck();
-            var info = new LinkedHashMap<String, Object>();
-            info.put("markets", List.of("CN"));
-            info.put("adapterCount", health.size());
-            info.put("topics", health);
-            ctx.sendJson(200, info);
-        }
-    }
 }

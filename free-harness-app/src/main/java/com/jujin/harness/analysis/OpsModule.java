@@ -1,9 +1,10 @@
 package com.jujin.harness.analysis;
 
-import com.jujin.harness.analysis.handler.AnalysisMemoryHandlers;
-import com.jujin.harness.analysis.handler.AnalysisMetaHandlers;
-import com.jujin.harness.analysis.handler.AnalysisSystemHandlers;
-import com.jujin.harness.analysis.handler.AnalysisToolHandlers;
+import com.jujin.harness.analysis.handler.MemoryHandlers;
+import com.jujin.harness.analysis.handler.SearchHandlers;
+import com.jujin.harness.analysis.handler.OpsHandlers;
+import com.jujin.harness.analysis.handler.SystemHandlers;
+import com.jujin.harness.analysis.handler.ToolHandlers;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.ModuleEx;
@@ -29,31 +30,32 @@ public final class OpsModule implements ModuleEx {
         var routes = b.contribute(Route.class);
 
         // ── agent 工具面观测 / MCP 管理 ─────────────────────────
-        routes.add(Route.get("/api/tools", AnalysisToolHandlers.ListTools.class));
-        routes.add(Route.get("/api/tools/mcp/status", AnalysisToolHandlers.McpStatus.class));
-        routes.add(Route.post("/api/tools/mcp/reload", AnalysisToolHandlers.McpReload.class));
-        routes.add(Route.post("/api/tools/mcp/servers", AnalysisToolHandlers.McpAddServer.class));
-        routes.add(Route.delete("/api/tools/mcp/servers/{name}", AnalysisToolHandlers.McpRemoveServer.class));
+        routes.add(Route.get("/api/tools", ToolHandlers.ListTools.class));
+        routes.add(Route.get("/api/tools/mcp/status", ToolHandlers.McpStatus.class));
+        routes.add(Route.post("/api/tools/mcp/reload", ToolHandlers.McpReload.class));
+        routes.add(Route.post("/api/tools/mcp/servers", ToolHandlers.McpAddServer.class));
+        routes.add(Route.delete("/api/tools/mcp/servers/{name}", ToolHandlers.McpRemoveServer.class));
         // 验证账本（诊断结论的失效条件）
-        routes.add(Route.get("/api/invalidations", AnalysisToolHandlers.Invalidations.class));
+        routes.add(Route.get("/api/invalidations", ToolHandlers.Invalidations.class));
 
         // ── 记忆（读/删/反思）──────────────────────────────────
-        routes.add(Route.get("/api/memory", AnalysisMemoryHandlers.MemoryList.class));
-        routes.add(Route.get("/api/memory/{code}", AnalysisMemoryHandlers.MemoryGet.class));
-        routes.add(Route.delete("/api/memory/{code}", AnalysisMemoryHandlers.MemoryDelete.class));
-        routes.add(Route.post("/api/memory/{code}/reflect", AnalysisMemoryHandlers.MemoryReflect.class));
+        routes.add(Route.get("/api/memory", MemoryHandlers.MemoryList.class));
+        routes.add(Route.get("/api/memory/{code}", MemoryHandlers.MemoryGet.class));
+        routes.add(Route.delete("/api/memory/{code}", MemoryHandlers.MemoryDelete.class));
+        routes.add(Route.post("/api/memory/{code}/reflect", MemoryHandlers.MemoryReflect.class));
 
         // ── 检索（通用 + 诊断历史 FTS）────────────────────────
-        routes.add(Route.get("/api/search", AnalysisMetaHandlers.Search.class));
-        routes.add(Route.get("/api/diagnosis/search", AnalysisMetaHandlers.DiagnosisSearch.class));
+        routes.add(Route.get("/api/search", SearchHandlers.Search.class));
+        routes.add(Route.get("/api/diagnosis/search", SearchHandlers.DiagnosisSearch.class));
 
         // ── 系统统计 / 健康 ───────────────────────────────────
-        routes.add(Route.get("/api/analysis/stats", AnalysisSystemHandlers.Stats.class));
-        routes.add(Route.get("/api/analysis/latest", AnalysisSystemHandlers.Latest.class));
-        routes.add(Route.get("/api/health/all", AnalysisSystemHandlers.FullHealth.class));
+        routes.add(Route.get("/api/analysis/stats", SystemHandlers.Stats.class));
+        routes.add(Route.get("/api/analysis/latest", SystemHandlers.Latest.class));
+        routes.add(Route.get("/api/health/all", SystemHandlers.FullHealth.class));
+        routes.add(Route.get("/api/datafeed", OpsHandlers.DataFeedInfo.class));
 
         // ── data-pack（公共数据打包 / 还原）────────────────────
-        routes.add(Route.post("/api/admin/export-datapack", com.jujin.harness.analysis.handler.AnalysisBatchHandlers.DataPackExport.class));
-        routes.add(Route.post("/api/admin/import-datapack", com.jujin.harness.analysis.handler.AnalysisBatchHandlers.DataPackImport.class));
+        routes.add(Route.post("/api/admin/export-datapack", com.jujin.harness.analysis.handler.OpsHandlers.DataPackExport.class));
+        routes.add(Route.post("/api/admin/import-datapack", com.jujin.harness.analysis.handler.OpsHandlers.DataPackImport.class));
     }
 }

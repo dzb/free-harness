@@ -193,29 +193,27 @@ public final class AnalysisModule implements ModuleEx {
         var r = b.contribute(Route.class);
 
         // DAG（需要 AnalyseGraph）
-        r.add(Route.get("/api/dag", AnalysisSystemHandlers.Dag.class));
+        r.add(Route.get("/api/dag", DiagnosisHandlers.Dag.class));
 
         // LLM 就绪探针
-        r.add(Route.get("/api/analysis/health", AnalysisMetaHandlers.Health.class));
+        r.add(Route.get("/api/analysis/health", SystemHandlers.Health.class));
 
         // Diagnosis — CN
-        r.add(Route.get("/api/analysis/{code}", AnalysisCnDiagnosisHandlers.Diagnose.class));
-        r.add(Route.get("/api/analysis/{code}/stream", AnalysisCnDiagnosisHandlers.DiagnoseStream.class));
-        r.add(Route.get("/api/analysis/{code}/latest", AnalysisCnDiagnosisHandlers.GetLatestDiagnosis.class));
-        r.add(Route.post("/api/analysis/batch/status", AnalysisCnDiagnosisHandlers.BatchDiagnosisStatus.class));
-        r.add(Route.get("/api/analysis/{code}/trend", AnalysisCnTrendHandlers.Trend.class));
-        r.add(Route.get("/api/analysis/{code}/report", AnalysisReportHandlers.Report.class));
-        r.add(Route.post("/api/analysis/{code}/rerun", AnalysisDiagnosisHandlers.ReRun.class));
+        r.add(Route.get("/api/analysis/{code}", CnDiagnosisHandlers.Diagnose.class));
+        r.add(Route.get("/api/analysis/{code}/stream", CnDiagnosisHandlers.DiagnoseStream.class));
+        r.add(Route.get("/api/analysis/{code}/latest", CnDiagnosisHandlers.GetLatestDiagnosis.class));
+        r.add(Route.post("/api/analysis/batch/status", CnDiagnosisHandlers.BatchDiagnosisStatus.class));
+        r.add(Route.get("/api/analysis/{code}/trend", CnTrendHandlers.Trend.class));
+        r.add(Route.get("/api/analysis/{code}/report", ReportHandlers.Report.class));
+        r.add(Route.post("/api/analysis/{code}/rerun", DiagnosisHandlers.ReRun.class));
 
         // Batch diagnosis / Compare
-        r.add(Route.get("/api/analysis/batch/{market}", AnalysisDiagnosisHandlers.BatchDiagnose.class));
-        r.add(Route.get("/api/compare", AnalysisCompareHandlers.Compare.class));
+        r.add(Route.get("/api/analysis/batch/{market}", DiagnosisHandlers.BatchDiagnose.class));
+        r.add(Route.get("/api/compare", CompareHandlers.Compare.class));
 
         // 组合成交（需要 AnalyseGraph 出交易计划）
-        r.add(Route.post("/api/portfolio/execute", AnalysisOpsHandlers.PortfolioExecute.class));
 
         // DataFeed 观测
-        r.add(Route.get("/api/datafeed", AnalysisSystemHandlers.DataFeedInfo.class));
 
         // ── LLM health check (aggregated at /healthz) ────────
         // Evaluated per check, not bind-time: sees sysprop/env/config.json live

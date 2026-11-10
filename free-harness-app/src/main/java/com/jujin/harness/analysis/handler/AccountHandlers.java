@@ -10,16 +10,16 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
+import static com.jujin.harness.analysis.handler.Serialization.Serialize.decode;
 import static com.jujin.harness.market.DataUtils.pathVar;
 
 /**
  * 账户 CRUD 路由。账户绑定 investStyle（诊断风格与 TaskContract 约束的来源）；
  * 自选与持仓经账户隔离。资金安全：有持仓的账户拒绝删除。
  */
-public final class AnalysisAccountHandlers {
+public final class AccountHandlers {
 
-    private AnalysisAccountHandlers() {}
+    private AccountHandlers() {}
 
     private static Map<String, Object> view(AccountStore.Account a) {
         var m = new LinkedHashMap<String, Object>();
@@ -37,7 +37,7 @@ public final class AnalysisAccountHandlers {
         public ListAccounts(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
             ctx.sendJson(200, Map.of("accounts", accounts.accounts().stream()
-                .map(AnalysisAccountHandlers::view).toList()));
+                .map(AccountHandlers::view).toList()));
         }
     }
 

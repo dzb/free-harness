@@ -15,9 +15,9 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 /**
  * Cross-stock comparison route.
  */
-public final class AnalysisCompareHandlers {
+public final class CompareHandlers {
 
-    private AnalysisCompareHandlers() {}
+    private CompareHandlers() {}
 
     public static final class Compare implements RouteHandler {
         private final AnalyseGraph graph;

@@ -131,7 +131,9 @@ free-harness-app/src/main/java/com/jujin/harness/
 │                 AnalysisModule（诊断编排/LLM）· BacktestModule（评分/回测/标定）
 │                 · PortfolioModule（账户/组合）· OpsModule（工具面/检索/运维）
 │                 + 服务（BacktestJobService/WeightCalibrationService/DataPackService）
-│                 + handler/（~14 handler 组）
+│                 + handler/（按域分文件：Diagnosis/CnDiagnosis/CnTrend/Report/Compare/
+│                   Batch/Backtest/Replay/Portfolio/Account/Search/System/Ops/Memory/Tool
+│                   + Serialization——一个文件一个域，module 只接线自己域的路由）
 ├── chat/         ChatAgent, IntentClassifier, ChatSessionStore, ChatHitlStore, ChatHandlers
 ├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
 ├── scheduler/    SchedulerModule（6 个每日任务）+ SchedulerAdmin

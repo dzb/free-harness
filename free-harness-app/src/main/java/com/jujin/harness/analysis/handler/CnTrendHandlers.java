@@ -16,9 +16,9 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 /**
  * CN trend route.
  */
-public final class AnalysisCnTrendHandlers {
+public final class CnTrendHandlers {
 
-    private AnalysisCnTrendHandlers() {}
+    private CnTrendHandlers() {}
 
     public static final class Trend implements RouteHandler {
         private final AnalyseGraph graph;
@@ -30,7 +30,7 @@ public final class AnalysisCnTrendHandlers {
         }
         @Override public void handle(HttpContext ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
-            String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
+            String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");
             var result = graph.diagnose(code, market, null, investStyle);
