@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### 架构（agent 域重构，批次 1-5）
+
+- **批次 1**：新建 `free-harness-agent` 模块——agent 框架（域无关）从 data 模块移出：
+  Ability/AnalysisAbility SPI、`AgentSpec`、两能力池、`ToolDef`/`ToolRuntime`（PermissionEngine +
+  ToolLoopGuard）、记忆类型词表。
+- **批次 2**：`free-harness-data` → `free-harness-market`（模块 + Java 包 `harness.data` →
+  `harness.market`）；`db` 包按职责拆 `store`（持久真源）/`collector`（采集写入）/`cache`
+  （可再生缓存）/`migration`（启动迁移）；`DataHandlers` 按域拆 5 文件。
+- **批次 3**：`free-harness-analyst` → `free-harness-diagnosis`（模块 + 包）；`analyst.analyst`
+  → `persona`（7 角色分析师归口）。
+- **批次 4**：app handler 按域重组——大杂烩文件拆解（Batch/Backtest/Ops/Search/System/Portfolio/
+  Replay），剥离 `Analysis` 冗余前缀；一个文件一个域，module 只接线自己域的路由。
+
 ### 构建
 
 - freeway 依赖 `1.5.7-SNAPSHOT` → `1.5.7` 正式版（root + 五个模块 POM）。
