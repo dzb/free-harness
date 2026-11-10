@@ -1,13 +1,13 @@
 package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analysis.DiagnosisInFlight;
-import com.jujin.harness.analyst.AnalyseGraph;
-import com.jujin.harness.analyst.store.DiagnosisStoreV2;
+import com.jujin.harness.diagnosis.AnalyseGraph;
+import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
-import com.jujin.harness.analyst.LlmReadiness;
-import com.jujin.harness.analyst.dag.PipelineContract;
+import com.jujin.harness.diagnosis.LlmReadiness;
+import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;

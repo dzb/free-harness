@@ -1,8 +1,8 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.analyst.DiagnosisResult;
-import com.jujin.harness.analyst.DiagnosisResult.AnalystReport;
-import com.jujin.harness.analyst.store.DiagnosisStoreV2;
+import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.DiagnosisResult.AnalystReport;
+import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
 import com.jujin.harness.market.Board;
 import com.jujin.harness.market.Exchange;
 import com.jujin.harness.market.Market;

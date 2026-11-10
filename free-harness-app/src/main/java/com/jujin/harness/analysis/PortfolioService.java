@@ -1,7 +1,7 @@
 package com.jujin.harness.analysis;
 
-import com.jujin.harness.analyst.DiagnosisResult.Decision;
-import com.jujin.harness.analyst.DiagnosisResult;
+import com.jujin.harness.diagnosis.DiagnosisResult.Decision;
+import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.freeway.ioc.annotation.Inject;

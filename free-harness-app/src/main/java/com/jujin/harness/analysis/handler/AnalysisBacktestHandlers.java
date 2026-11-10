@@ -1,9 +1,9 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.harness.analyst.DiagnosisReplayService;
+import com.jujin.harness.diagnosis.DiagnosisReplayService;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
-import com.jujin.harness.analyst.LlmReadiness;
+import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;

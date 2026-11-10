@@ -1,8 +1,8 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.harness.analyst.LlmClient;
+import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.market.service.StockInfoIndex;
-import com.jujin.harness.analyst.LlmReadiness;
+import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -37,8 +37,8 @@ public final class AnalysisMetaHandlers {
 
     /** GET /api/diagnosis/search?q= — 诊断历史全文搜索（FTS5 + CJK LIKE 兜底）。 */
     public static final class DiagnosisSearch implements RouteHandler {
-        private final com.jujin.harness.analyst.store.DiagnosisSearchIndex index;
-        public DiagnosisSearch(@Inject com.jujin.harness.analyst.store.DiagnosisSearchIndex index) {
+        private final com.jujin.harness.diagnosis.store.DiagnosisSearchIndex index;
+        public DiagnosisSearch(@Inject com.jujin.harness.diagnosis.store.DiagnosisSearchIndex index) {
             this.index = index;
         }
         @Override public void handle(HttpContext ctx) throws Exception {

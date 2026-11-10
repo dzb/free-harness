@@ -1,10 +1,10 @@
 package com.jujin.harness.chat;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.harness.analyst.AnalyseGraph;
-import com.jujin.harness.analyst.DiagnosisResult;
-import com.jujin.harness.analyst.LlmClient;
-import com.jujin.harness.analyst.store.DiagnosisStoreV2;
+import com.jujin.harness.diagnosis.AnalyseGraph;
+import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.LlmClient;
+import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TickerNormalizer;
 import com.jujin.harness.agent.ability.Ability;
@@ -48,7 +48,7 @@ public final class ChatAgent {
     private final ChatSessionStore chatMemory;
     private final DiagnosisStoreV2 diagnosisStore;
     private final LlmClient chatLlm;
-    private final com.jujin.harness.analyst.PmLoopDiagnosis pmLoopDiagnosis;
+    private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoopDiagnosis;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final com.jujin.harness.market.store.LocalDataStore localDataStore;
@@ -76,7 +76,7 @@ public final class ChatAgent {
         AbilityRegistry abilities,
         ToolRuntime toolRuntime,
         com.jujin.harness.market.store.LocalDataStore localDataStore,
-        com.jujin.harness.analyst.PmLoopDiagnosis pmLoopDiagnosis
+        com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoopDiagnosis
     ) {
         this.intentClassifier = intentClassifier;
         this.analyseGraph = analyseGraph;
@@ -204,7 +204,7 @@ public final class ChatAgent {
         LOG.info("PM-loop diagnosis for {} ({})", code, market);
         String styleCtx = intentStyleContext(userId);
         var result = pmLoopDiagnosis.diagnose(code, market, styleCtx, null);
-        String body = com.jujin.harness.analyst.store.DiagnosisBrief.format(
+        String body = com.jujin.harness.diagnosis.store.DiagnosisBrief.format(
             toBriefMap(result), 400);
         String footer = result.degraded()
             ? "\n⚠️ 本次结果不完整（" + String.join(", ", result.failedNodes())
@@ -225,7 +225,7 @@ public final class ChatAgent {
     private String intentStyleContext(String userId) {
         try {
             return profileStore.load(userId)
-                .map(p -> com.jujin.harness.analyst.InvestStyleProfile
+                .map(p -> com.jujin.harness.diagnosis.InvestStyleProfile
                     .of(p.style() != null ? p.style().name() : "value").toContext())
                 .orElse("");
         } catch (Exception e) {
@@ -236,7 +236,7 @@ public final class ChatAgent {
 
     /** DiagnosisResult → DiagnosisBrief 需要的 Map 形状（复用同一摘要口径）。 */
     private static java.util.Map<String, Object> toBriefMap(
-            com.jujin.harness.analyst.DiagnosisResult r) {
+            com.jujin.harness.diagnosis.DiagnosisResult r) {
         var m = new java.util.LinkedHashMap<String, Object>();
         m.put("code", r.ticker());
         m.put("name", r.tickerName());
@@ -260,7 +260,7 @@ public final class ChatAgent {
      */
     private String formatDiagnosisResultFromMap(String code, Map<String, Object> diag) {
         // 单一口径 = DiagnosisBrief（chat 侧只追加重新诊断提示）
-        return com.jujin.harness.analyst.store.DiagnosisBrief.format(diag, 200)
+        return com.jujin.harness.diagnosis.store.DiagnosisBrief.format(diag, 200)
             + "\n💡 如需重新诊断请回复：重新诊断 " + code;
     }
 

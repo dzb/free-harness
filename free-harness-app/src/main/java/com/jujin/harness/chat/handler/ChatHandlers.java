@@ -1,7 +1,7 @@
 package com.jujin.harness.chat.handler;
 
 import com.jujin.harness.chat.ChatAgent;
-import com.jujin.harness.analyst.LlmReadiness;
+import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
