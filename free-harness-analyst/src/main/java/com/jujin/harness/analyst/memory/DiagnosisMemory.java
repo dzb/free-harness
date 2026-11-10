@@ -2,8 +2,8 @@ package com.jujin.harness.analyst.memory;
 
 import com.jujin.harness.analyst.analyst.Analyst;
 import com.jujin.harness.analyst.DiagnosisResult;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.StockIdentity;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.StockIdentity;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -15,7 +15,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * File-based diagnosis memory with Phase B deferred reflection.
@@ -54,7 +53,7 @@ public final class DiagnosisMemory {
     public DiagnosisMemory(@Symbol("${MEMORY_MAX_ENTRIES:50}") int maxEntries) {
         this.maxEntries = maxEntries;
         // 2026-11-07 layout：诊断域单一真源 = dataRoot/diagnosis（原 store/diagnosis 已迁移）
-        this.baseDir = com.jujin.harness.data.DataLayout.diagnosisDir().resolve("memory");
+        this.baseDir = com.jujin.harness.market.DataLayout.diagnosisDir().resolve("memory");
         try { Files.createDirectories(this.baseDir); } catch (IOException ignored) {}
         this.io = new MemoryFileIO(this.baseDir, this.cache, this.lastReflections);
         io.loadAll();

@@ -1,7 +1,7 @@
 package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analyst.LlmClient;
-import com.jujin.harness.data.service.StockInfoIndex;
+import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -9,7 +9,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.Map;
 
-import static com.jujin.harness.data.DataUtils.queryParam;
+import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
  * Basic health and search routes.

@@ -4,16 +4,15 @@ import com.jujin.harness.analyst.dag.KEY;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.analyst.prompt.MarketLabels;
-import com.jujin.harness.data.indicator.TechnicalSummary;
-import com.jujin.harness.data.KLineBar;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.StockIdentity;
-import com.jujin.harness.data.StockInfo;
+import com.jujin.harness.market.indicator.TechnicalSummary;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.StockInfo;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.List;
-
 
 public final class AnalystMarket extends AnalystBase {
 
@@ -27,7 +26,6 @@ public final class AnalystMarket extends AnalystBase {
 
     @Override public String role() { return ROLE; }
     @Override public String label() { return LABEL; }
-
 
     @Override
     @SuppressWarnings("unchecked")

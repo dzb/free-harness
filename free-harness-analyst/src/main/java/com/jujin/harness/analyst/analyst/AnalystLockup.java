@@ -3,20 +3,19 @@ package com.jujin.harness.analyst.analyst;
 import com.jujin.harness.analyst.dag.KEY;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
-import com.jujin.harness.data.Freshness;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.model.DataItem;
-import com.jujin.harness.data.model.DataTopic;
-import com.jujin.harness.data.spi.DataSpec;
-import com.jujin.harness.data.StockIdentity;
-import com.jujin.harness.data.StockInfo;
+import com.jujin.harness.market.Freshness;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.model.DataItem;
+import com.jujin.harness.market.model.DataTopic;
+import com.jujin.harness.market.spi.DataSpec;
+import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.StockInfo;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
-
 
 public final class AnalystLockup extends AnalystBase {
 

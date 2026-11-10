@@ -5,16 +5,15 @@ import com.jujin.harness.analyst.dag.NodeOutput;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.analyst.prompt.MarketLabels;
-import com.jujin.harness.data.indicator.CounterStrikeDetector;
-import com.jujin.harness.data.indicator.VolumeProfileEngine;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.indicator.CounterStrikeDetector;
+import com.jujin.harness.market.indicator.VolumeProfileEngine;
+import com.jujin.harness.market.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * 艾古理论观察员 — 用量价背离、反趋势、庄影识别的框架审视全部诊断结果。
@@ -145,8 +144,8 @@ public final class Observer {
     /** 从上下文推导艾古量化因子快照 — 用行情数据算出反者道之动/庄影/路线图的数值。 */
     private static String buildFactorSnapshot(FlowContext ctx) {
         try {
-            var bars = ctx.<List<com.jujin.harness.data.KLineBar>>getAs("bars");
-            var ts   = ctx.<com.jujin.harness.data.indicator.TechnicalSummary>getAs("technical_summary");
+            var bars = ctx.<List<com.jujin.harness.market.KLineBar>>getAs("bars");
+            var ts   = ctx.<com.jujin.harness.market.indicator.TechnicalSummary>getAs("technical_summary");
             if (ts == null && bars == null) return null;
             var sb = new StringBuilder();
 

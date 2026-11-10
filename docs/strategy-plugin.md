@@ -141,7 +141,7 @@ dependencies:
 ```text
 free-harness-backtest
 free-harness-strategy
-free-harness-data
+free-harness-market
 freeway-ioc
 slf4j-api
 ```

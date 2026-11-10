@@ -1,8 +1,9 @@
 package com.jujin.harness.strategy;
+import com.jujin.harness.market.cache.SectorCache;
 
-import com.jujin.harness.data.DataUtils;
-import com.jujin.harness.data.service.StockInfoEnricher;
-import com.jujin.harness.data.service.StockInfoIndex;
+import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.service.StockInfoEnricher;
+import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -15,7 +16,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * 板块热度服务 — 从 sector JSONL 快照中读取各板块涨跌幅，
@@ -45,8 +45,8 @@ public final class SectorHeatService {
      */
     @Inject
     public SectorHeatService() {
-        this.marketDir = com.jujin.harness.data.DataLayout.cacheDir().resolve("sectors");
-        this.infoFile = com.jujin.harness.data.DataLayout.cacheDir().resolve("stock_info.jsonl");
+        this.marketDir = com.jujin.harness.market.DataLayout.cacheDir().resolve("sectors");
+        this.infoFile = com.jujin.harness.market.DataLayout.cacheDir().resolve("stock_info.jsonl");
     }
 
     // ═══════════════════════════════════════════════════════════════

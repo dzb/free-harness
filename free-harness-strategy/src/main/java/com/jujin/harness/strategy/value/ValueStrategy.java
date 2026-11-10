@@ -5,10 +5,10 @@ import com.jujin.harness.backtest.Position;
 import com.jujin.harness.backtest.trade.AdjustType;
 import com.jujin.harness.backtest.trade.ExitReason;
 import com.jujin.harness.backtest.trade.Order;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.indicator.AiguSignalDetector;
-import com.jujin.harness.data.service.SectorRSService;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.indicator.AiguSignalDetector;
+import com.jujin.harness.market.service.SectorRSService;
 import com.jujin.harness.strategy.GateService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
@@ -18,7 +18,6 @@ import com.jujin.harness.strategy.runtime.TimingPolicy;
 import com.jujin.harness.strategy.runtime.TradingStrategy;
 import java.time.LocalDate;
 import java.util.*;
-
 
 /**
  * 价值型策略 V2 — 逆向 + 价值 + 月K大趋势状态机：等价值回归，底部区域左/右侧建仓，可空仓。
@@ -199,7 +198,6 @@ public final class ValueStrategy implements TradingStrategy {
     private double peakNav = 0;
     private boolean defenseOn = false;
     private int ddStage = 0;
-
 
     public ValueStrategy(ValueParams params, SectorRSService sectorRSService, KlineStore klineStore) {
         this.tp = params.trade();

@@ -15,7 +15,7 @@
     <description>Portfolio backtesting engine + strategy plugin host (StrategyPlugin/BacktestPlan)</description>
 
     <dependencies>
-        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-data</artifactId>
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-market</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-commons</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>

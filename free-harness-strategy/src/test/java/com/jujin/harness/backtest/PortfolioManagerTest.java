@@ -1,7 +1,7 @@
 package com.jujin.harness.backtest;
 
 import com.jujin.harness.backtest.trade.*;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.StrategyDef;
 import com.jujin.harness.strategy.runtime.ExitRule;
@@ -9,7 +9,6 @@ import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 class PortfolioManagerTest {
 

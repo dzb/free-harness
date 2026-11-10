@@ -1,4 +1,6 @@
 package com.jujin.harness.app;
+import com.jujin.harness.market.store.AccountStore;
+import com.jujin.harness.market.store.AgentDatabases;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
@@ -8,7 +10,7 @@ import com.jujin.freeway.http.HttpModule;
 import com.jujin.freeway.ioc.Freeway;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.harness.analysis.AnalysisModule;
-import com.jujin.harness.data.DataModule;
+import com.jujin.harness.market.DataModule;
 import com.jujin.harness.scheduler.SchedulerModule;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;

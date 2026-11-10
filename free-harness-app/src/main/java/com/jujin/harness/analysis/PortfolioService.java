@@ -2,8 +2,8 @@ package com.jujin.harness.analysis;
 
 import com.jujin.harness.analyst.DiagnosisResult.Decision;
 import com.jujin.harness.analyst.DiagnosisResult;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.db.AccountStore;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.AccountStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * Virtual portfolio with A-share transaction cost model — one portfolio per account.

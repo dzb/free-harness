@@ -1,6 +1,6 @@
 package com.jujin.harness.analyst;
 
-import com.jujin.harness.data.StockInfo;
+import com.jujin.harness.market.StockInfo;
 import com.jujin.freeway.commons.json.JsonUtils;
 import java.util.ArrayList;
 import java.util.Collections;

@@ -1,7 +1,7 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.data.AgentEvent;
-import com.jujin.harness.data.WebhookClient;
+import com.jujin.harness.market.AgentEvent;
+import com.jujin.harness.market.WebhookClient;
 import com.jujin.harness.profile.ProfileGuidanceAgent;
 import com.jujin.harness.profile.ProfileHandlers;
 import com.jujin.freeway.http.filter.ErrorHandler;
@@ -16,7 +16,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
 
 /**
  * Application facade module — cross-cutting concerns visible at the top level:

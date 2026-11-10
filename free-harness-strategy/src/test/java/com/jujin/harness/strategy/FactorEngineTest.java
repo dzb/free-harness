@@ -1,6 +1,6 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.data.KLineBar;
+import com.jujin.harness.market.KLineBar;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 
 class FactorEngineTest {
 

@@ -4,7 +4,7 @@ import com.jujin.harness.backtest.trade.AdjustType;
 import com.jujin.harness.backtest.trade.ExitReason;
 import com.jujin.harness.backtest.trade.Order;
 import com.jujin.harness.strategy.value.ValueStrategy;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.value.ValueParams;
 import java.time.LocalDate;
@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * 逆向价值 V2 — 月K状态机 / 阶梯补仓 / aigu右侧确认 / 2周重评 的单元测试。

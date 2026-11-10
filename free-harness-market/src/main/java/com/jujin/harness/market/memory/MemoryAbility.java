@@ -1,0 +1,110 @@
+package com.jujin.harness.market.memory;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.tool.ToolDef;
+import java.util.List;
+
+/**
+ * 记忆能力 — agent 的长期记忆读写面（chat agent 工具面成员之一，2026-11-07 审计补选）。
+ *
+ * <p>工具语义：
+ * <ul>
+ *   <li>{@code memory_search} — 全文搜索记忆（TTL 过滤，CJK 双路）</li>
+ *   <li>{@code memory_write} — 写入记忆（类型分类 + key 复用 + importance）</li>
+ *   <li>{@code memory_list} — 按类型列出（策展索引视角）</li>
+ * </ul>
+ *
+ * <p>写入是安全的（不改资金/持仓），显式放行。key 语义化防碎片化
+ * （solon-ai：同主题复用 key），近 key 探测由模型通过 memory_search 自行查重。
+ */
+public final class MemoryAbility implements Ability {
+
+    private final MemoryStore store;
+
+    @com.jujin.freeway.ioc.annotation.Inject
+    public MemoryAbility(MemoryStore store) { this.store = store; }
+
+    @Override public String id() { return "memory"; }
+
+    @Override public String title() { return "长期记忆"; }
+
+    @Override public String whenToUse() {
+        return "读写长期记忆：搜索过往诊断的认知/纠错/模式，写入新的个股认知或用户偏好。"
+            + "\"之前学到了什么\"\"记住这个\"\"上次犯的错\"类问题必用。"
+            + "类型: user(偏好) / feedback(纠错) / stock(个股认知) / pattern(跨票模式)。";
+    }
+
+    @Override
+    public boolean autoAllow(String toolName, boolean readOnly) {
+        return true;   // 读放行；写记忆不改资金/持仓，安全
+    }
+
+    @Override
+    public List<ToolDef> tools(Bindings run) {
+        var out = new java.util.ArrayList<ToolDef>();
+        out.add(ToolDef.builder("memory_search")
+            .description("搜索长期记忆（过往诊断的认知/纠错/模式）。回答\"之前学到了什么\"类问题必用。")
+            .param("query", "关键词（全文匹配）")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                String q = args != null ? args.getString("query") : null;
+                if (q == null || q.isBlank()) return "query 参数缺失";
+                var hits = store.search(q, 10);
+                if (hits.isEmpty()) return "无匹配记忆";
+                var sb = new StringBuilder();
+                for (var m : hits) {
+                    sb.append("- [").append(m.type()).append("/Imp").append(m.importance())
+                      .append("] ").append(m.key()).append("\\n  ")
+                      .append(m.content() != null && m.content().length() > 200
+                          ? m.content().substring(0, 200) + "…" : m.content()).append('\n');
+                }
+                return sb.toString();
+            })
+            .build());
+        out.add(ToolDef.builder("memory_write")
+            .description("写入长期记忆。类型: user(偏好)|feedback(纠错,含Why)|stock(个股认知)|pattern(跨票模式)。"
+                + "key 语义化防碎片（同主题复用 key）。写前先用 memory_search 查重。")
+            .param("type", "user|feedback|stock|pattern")
+            .param("key", "语义唯一 id，如 stock_600519_batch_price")
+            .param("title", "展示标题")
+            .param("content", "自包含事实/认知（含 Why 和 How to apply，如果 feedback）")
+            .param("importance", "integer", false, "重要性 1-10（默认 5；≥7 永久；拿不准 ≤6）")
+            .param("style_tag", "string", false, "来源风格标签（value|momentum|garp|aigu）")
+            .timeoutMs(5_000)
+            .executor(args -> {
+                if (store == null) return "记忆服务不可用";
+                String type = args != null ? args.getString("type") : null;
+                String key = args != null ? args.getString("key") : null;
+                String title = args != null ? args.getString("title") : null;
+                String content = args != null ? args.getString("content") : null;
+                if (type == null || key == null || content == null || content.isBlank())
+                    return "type/key/content 必填";
+                if (!MemoryTypes.isValid(type)) return "未知类型: " + type + "（可选: " + MemoryTypes.CURATED + "）";
+                int imp = 5;
+                if (args.get("importance") instanceof Number n) imp = Math.max(1, Math.min(10, n.intValue()));
+                String styleTag = args.getString("style_tag");
+                store.write(type, key.strip(), title, content, imp, styleTag);
+                return "记忆已写入: [" + type + "/Imp" + imp + "] " + key.strip();
+            })
+            .build());
+        out.add(ToolDef.builder("memory_list")
+            .description("按类型列出长期记忆（策展索引视角，新→旧）。")
+            .param("type", "user|feedback|stock|pattern|digest")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                if (store == null) return "记忆服务不可用";
+                String type = args != null ? args.getString("type") : "user";
+                var list = store.list(type, 15);
+                if (list.isEmpty()) return "类型 " + type + " 暂无记忆";
+                var sb = new StringBuilder();
+                for (var m : list) {
+                    sb.append("- ").append(m.key()).append(": ").append(m.title())
+                      .append(" [Imp").append(m.importance()).append("]\\n");
+                }
+                return sb.toString();
+            })
+            .build());
+        return List.copyOf(out);
+    }
+}

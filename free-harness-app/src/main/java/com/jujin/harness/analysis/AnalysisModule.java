@@ -1,4 +1,5 @@
 package com.jujin.harness.analysis;
+import com.jujin.harness.market.store.InvalidationTracker;
 
 import com.jujin.harness.analysis.handler.*;
 import com.jujin.harness.analyst.AnalyseGraph;
@@ -33,7 +34,7 @@ import com.jujin.harness.analyst.QualityGateService;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
 import com.jujin.harness.app.ConfigBootstrap;
 import com.jujin.harness.strategy.BuiltinStrategyModule;
-import com.jujin.harness.data.db.KlineStore;
+import com.jujin.harness.market.store.KlineStore;
 import java.nio.file.Path;
 import com.jujin.freeway.flow.FlowInterceptor;
 import com.jujin.freeway.flow.TaskHandler;
@@ -88,8 +89,8 @@ public final class AnalysisModule implements ModuleEx {
         // 诊断闭环（路线 B 阶段 3）：失效条件→验证单 + 价格型自动预警
         b.bind(com.jujin.harness.analyst.DiagnosisCloser.class).to(c ->
             new com.jujin.harness.analyst.DiagnosisCloser(
-                c.get(com.jujin.harness.data.db.InvalidationTracker.class),
-                c.get(com.jujin.harness.data.service.AlertService.class)));
+                c.get(com.jujin.harness.market.store.InvalidationTracker.class),
+                c.get(com.jujin.harness.market.service.AlertService.class)));
         // 诊断历史能力（驻 analyst——依赖 DiagnosisStoreV2，data 不依赖 analyst）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.analyst.store.DiagnosisHistoryAbility.class);

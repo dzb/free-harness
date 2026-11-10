@@ -1,6 +1,6 @@
 package com.jujin.harness.analyst;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.tool.PermissionEngine;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -9,7 +9,6 @@ import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * PM 编排诊断的不变量 — 不跑 DAG 的第二种执行策略（2026-11-08）。

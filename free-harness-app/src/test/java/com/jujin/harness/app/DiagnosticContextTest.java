@@ -1,6 +1,6 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.data.DiagnosticContext;
+import com.jujin.harness.market.DiagnosticContext;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

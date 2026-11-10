@@ -1,6 +1,6 @@
 package com.jujin.harness.analyst.store;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
 import java.util.List;
@@ -43,7 +43,7 @@ public final class DiagnosisHistoryAbility implements Ability {
             .executor(args -> {
                 String code = args != null ? args.getString("code") : null;
                 if (code == null) return "code 参数缺失";
-                String norm = com.jujin.harness.data.TickerNormalizer.normalize(
+                String norm = com.jujin.harness.market.TickerNormalizer.normalize(
                     code.trim(), Market.CN);
                 if (norm.isEmpty()) return "非法代码: " + code;
                 Optional<Map<String, Object>> diag = store.loadLatest(norm, Market.CN, "trend");

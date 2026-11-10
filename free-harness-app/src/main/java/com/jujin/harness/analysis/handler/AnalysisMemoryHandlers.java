@@ -2,8 +2,8 @@ package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
-import com.jujin.harness.data.DataUtils;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -11,9 +11,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
-import static com.jujin.harness.data.DataUtils.pathVar;
-import static com.jujin.harness.data.DataUtils.queryParam;
-
+import static com.jujin.harness.market.DataUtils.pathVar;
+import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
  * Memory management routes.

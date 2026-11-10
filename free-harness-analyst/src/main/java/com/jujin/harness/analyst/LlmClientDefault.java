@@ -20,7 +20,6 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
 /**
  * 默认 LLM 客户端 — 通过 HTTP 调用 DeepSeek/OpenAI 兼容 API。
  *
@@ -49,14 +48,13 @@ public class LlmClientDefault implements LlmClient {
     public static void setTokenBudget(long maxTokens) { tokenBudget = maxTokens; }
     public static long tokenBudget() { return tokenBudget; }
 
-
     /** 取走并移除本次 run 的 token 账（无数据返回 null）。 */
     public static long[] drainRunTokens(String diagId) {
         return diagId == null ? null : RUN_TOKENS.remove(diagId);
     }
 
     static void creditRunTokens(long prompt, long completion) {
-        var diagId = com.jujin.harness.data.DiagnosticContext.getDiagnosisId();
+        var diagId = com.jujin.harness.market.DiagnosticContext.getDiagnosisId();
         if (diagId == null) return;
         long[] result = RUN_TOKENS.compute(diagId, (k, v) -> {
             var a = v == null ? new long[3] : v;

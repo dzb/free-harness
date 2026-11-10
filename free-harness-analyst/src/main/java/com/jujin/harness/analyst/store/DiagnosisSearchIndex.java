@@ -1,4 +1,5 @@
 package com.jujin.harness.analyst.store;
+import com.jujin.harness.market.store.AgentDatabases;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -38,8 +39,8 @@ public final class DiagnosisSearchIndex {
     private volatile boolean checked;
 
     @Inject
-    public DiagnosisSearchIndex(com.jujin.harness.data.db.AgentDatabases agent) {
-        this(agent.diagnosisIndex(), com.jujin.harness.data.DataLayout.diagnosisDir());
+    public DiagnosisSearchIndex(com.jujin.harness.market.store.AgentDatabases agent) {
+        this(agent.diagnosisIndex(), com.jujin.harness.market.DataLayout.diagnosisDir());
     }
 
     /** 测试用直接构造：historyDir 为 JSONL 真源目录（其下 history/ 存条目文件）。 */

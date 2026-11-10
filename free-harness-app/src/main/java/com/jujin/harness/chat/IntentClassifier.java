@@ -7,7 +7,6 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
 /**
  * 意图识别器 - 基于规则的分类
  *
@@ -201,7 +200,7 @@ public final class IntentClassifier {
      * "茅台" → "贵州茅台" → 600519
      */
     private String resolveChineseStockName(String message) {
-        String resolved = com.jujin.harness.data.TickerResolver.resolve(message);
+        String resolved = com.jujin.harness.market.TickerResolver.resolve(message);
         if (resolved != null) {
             LOG.info("Resolved '{}' → code '{}'", message, resolved);
             return resolved;
@@ -210,7 +209,7 @@ public final class IntentClassifier {
         // 精简消息再试：去掉"怎么样"、"如何"、"多少"等常见后缀
         String stripped = message.replaceAll("怎么样|如何|多少|什么|吗|？|\\?|的", "").trim();
         if (!stripped.isEmpty() && !stripped.equals(message)) {
-            resolved = com.jujin.harness.data.TickerResolver.resolve(stripped);
+            resolved = com.jujin.harness.market.TickerResolver.resolve(stripped);
             if (resolved != null) {
                 LOG.info("Resolved '{}' (stripped from '{}') → code '{}'", stripped, message, resolved);
                 return resolved;

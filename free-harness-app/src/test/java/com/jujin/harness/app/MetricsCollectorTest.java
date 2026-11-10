@@ -1,12 +1,11 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.data.MetricEvent;
+import com.jujin.harness.market.MetricEvent;
 import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.freeway.ioc.Freeway;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * Test MetricsCollector event handling and report generation.

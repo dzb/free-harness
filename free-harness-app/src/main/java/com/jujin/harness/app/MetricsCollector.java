@@ -1,6 +1,6 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.data.MetricEvent;
+import com.jujin.harness.market.MetricEvent;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.event.EventBus;
 import java.time.Duration;
@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.TreeSet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * Centralized metrics collector — subscribes to MetricEvent via EventBus

@@ -1,11 +1,10 @@
 package com.jujin.harness.backtest;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import java.time.LocalDate;
 import java.util.function.Function;
 import java.util.List;
 import java.util.Map;
-
 
 /**
  * 某一交易日的市场全貌 — 策略信号层的唯一数据输入。

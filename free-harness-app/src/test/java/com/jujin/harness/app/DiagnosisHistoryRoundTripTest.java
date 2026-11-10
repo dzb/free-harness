@@ -3,11 +3,11 @@ package com.jujin.harness.app;
 import com.jujin.harness.analyst.DiagnosisResult;
 import com.jujin.harness.analyst.DiagnosisResult.AnalystReport;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
-import com.jujin.harness.data.Board;
-import com.jujin.harness.data.Exchange;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.StockIdentity;
-import com.jujin.harness.data.StockInfo;
+import com.jujin.harness.market.Board;
+import com.jujin.harness.market.Exchange;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.StockInfo;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.List;
@@ -15,7 +15,6 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * History must restore the whole report — not just the headline decision.

@@ -118,7 +118,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 
 ### 4.1 数据层 HTTP 传输(统一门面,可选)
 
-数据抓取客户端共享单例 `AgentHttpClient`(`com.jujin.harness.data.http`),连接超时与重试统一配置:
+数据抓取客户端共享单例 `AgentHttpClient`(`com.jujin.harness.market.http`),连接超时与重试统一配置:
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|

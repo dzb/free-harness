@@ -7,12 +7,12 @@ import com.jujin.harness.analyst.dag.NodeOutput;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.analyst.prompt.MarketLabels;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.agent.ability.AgentSpec;
-import com.jujin.harness.data.store.DataSession;
+import com.jujin.harness.market.store.DataSession;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -21,7 +21,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * 研究经理 — 诊断管线的综合节点，也是概念模型里第一个显式 Agent：

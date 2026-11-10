@@ -1,6 +1,6 @@
 package com.jujin.harness.analyst;
 
-import com.jujin.harness.data.StockInfo;
+import com.jujin.harness.market.StockInfo;
 
 import java.math.BigDecimal;
 import java.util.List;

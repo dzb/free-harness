@@ -1,4 +1,5 @@
 package com.jujin.harness.scheduler;
+import com.jujin.harness.market.collector.CorporateEventSyncService;
 
 import com.jujin.harness.analysis.BatchDiagnosisService;
 import com.jujin.harness.analyst.AnalyseGraph;
@@ -12,17 +13,17 @@ import com.jujin.harness.backtest.PortfolioManager;
 import com.jujin.harness.backtest.StrategyPluginRegistry;
 import com.jujin.harness.strategy.runtime.ScoringSignalProvider;
 import com.jujin.harness.strategy.runtime.StrategyDescriptor;
-import com.jujin.harness.data.DataUtils;
-import com.jujin.harness.data.db.DataCollector;
-import com.jujin.harness.data.db.FinDataStore;
-import com.jujin.harness.data.db.IndexKLineCollector;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.db.SectorCollector;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.service.FundamentalsRefreshService;
-import com.jujin.harness.data.service.SectorDerivedService;
-import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.db.AccountStore;
+import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.collector.DataCollector;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.collector.IndexKLineCollector;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.collector.SectorCollector;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.service.FundamentalsRefreshService;
+import com.jujin.harness.market.service.SectorDerivedService;
+import com.jujin.harness.market.service.StockInfoIndex;
+import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.strategy.FactorEngine;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -44,7 +45,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * Unified scheduler — single daemon thread, daily wall-clock tasks.
@@ -110,7 +110,7 @@ public final class SchedulerModule implements ModuleEx {
 
             @Override public void start(Container c) {
                 c.get(SchedulerAdmin.class).attach(c);
-                stateFile = com.jujin.harness.data.DataLayout.runtimeDir()
+                stateFile = com.jujin.harness.market.DataLayout.runtimeDir()
                     .resolve("scheduler.json");
                 loadState();
 
@@ -252,7 +252,7 @@ public final class SchedulerModule implements ModuleEx {
         var evCodes = new java.util.ArrayList<>(stocks);
         Thread.ofVirtual().name("event-sync").start(() -> {
             try {
-                var es = c.get(com.jujin.harness.data.db.CorporateEventSyncService.class);
+                var es = c.get(com.jujin.harness.market.collector.CorporateEventSyncService.class);
                 int done = 0;
                 for (String code : evCodes) done += es.syncFromHithink(code);
                 LOG.info("Event factor sync: {} watchlist codes processed", evCodes.size());
@@ -315,7 +315,7 @@ public final class SchedulerModule implements ModuleEx {
     static void preMarket(Container c) {
         // 官方交易日历每日重同步(全量替换覆盖层, 审计 19) — 常驻进程的未来交易日不再只剩静态表
         try {
-            c.get(com.jujin.harness.data.HiThinkCalendarSync.class).syncQuietly();
+            c.get(com.jujin.harness.market.HiThinkCalendarSync.class).syncQuietly();
         } catch (Exception e) {
             LOG.warn("calendar resync skipped: {}", DataUtils.errorMessage(e));
         }
@@ -332,8 +332,8 @@ public final class SchedulerModule implements ModuleEx {
      * 先 VACUUM 到临时名、成功才原子改名：半成品永不冒充当日备份。
      */
     static void backupDatabase() {
-        var dbFile = com.jujin.harness.data.DataLayout.marketDb();
-        var backupDir = com.jujin.harness.data.DataLayout.backupsDir();
+        var dbFile = com.jujin.harness.market.DataLayout.marketDb();
+        var backupDir = com.jujin.harness.market.DataLayout.backupsDir();
         var ts = java.time.LocalDate.now().toString();
         var backup = backupDir.resolve("market-" + ts + ".db");
         try {
@@ -375,13 +375,13 @@ public final class SchedulerModule implements ModuleEx {
     /** 清理过期记忆（TTL 到期的 stock/pattern/digest 条目）。 */
     static void purgeExpiredMemories(Container c) {
         try {
-            int n = c.get(com.jujin.harness.data.memory.MemoryStore.class).purgeExpired();
+            int n = c.get(com.jujin.harness.market.memory.MemoryStore.class).purgeExpired();
             if (n > 0) LOG.info("Expired memory purge: {} rows removed", n);
         } catch (Exception e) { LOG.warn("Memory purge failed: {}", e.getMessage()); }
     }
 
     static void cleanupOldOutputs() {
-        var base = com.jujin.harness.data.DataLayout.outputsDir();
+        var base = com.jujin.harness.market.DataLayout.outputsDir();
         try {
             if (!Files.exists(base)) return;
             var cutoff = java.time.LocalDate.now().minusDays(30);
@@ -503,7 +503,7 @@ public final class SchedulerModule implements ModuleEx {
         if (file == null) return;
         synchronized (STATE_LOCK) {
             try {
-                com.jujin.harness.data.AtomicWrite.write(file,
+                com.jujin.harness.market.AtomicWrite.write(file,
                     JsonUtils.stringify(new LinkedHashMap<>(taskStatus)));
             } catch (Exception e) { /* best-effort */ }
         }

@@ -2,9 +2,8 @@ package com.jujin.harness.analyst.analyst;
 
 import com.jujin.harness.analyst.InvestStyleProfile;
 import com.jujin.harness.analyst.prompt.SearchRouter;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.store.LocalDataStore;
-
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.LocalDataStore;
 
 /** Search-first model: pre-enrich context, then single chatStructured call. */
 final class Tools {

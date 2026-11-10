@@ -3,20 +3,19 @@ package com.jujin.harness.strategy.runtime;
 import com.jujin.harness.backtest.KLineCacheManager;
 import com.jujin.harness.backtest.MarketDataAccess;
 import com.jujin.harness.backtest.MarketSnapshot;
-import com.jujin.harness.data.IndexCode;
-import com.jujin.harness.data.db.IndexKlineStore;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.KLineBar;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.indicator.DistributionDayDetector;
-import com.jujin.harness.data.service.StockInfoIndex;
+import com.jujin.harness.market.IndexCode;
+import com.jujin.harness.market.store.IndexKlineStore;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.indicator.DistributionDayDetector;
+import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.harness.strategy.TimingScoreUtil;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-
 
 /**
  * 默认市场数据实现 — 基于 KlineStore + SectorHeatService + TradingCalendar。

@@ -1,14 +1,14 @@
 package com.jujin.harness.analyst;
 
 import com.jujin.harness.analyst.DiagnosisResult.Decision;
-import com.jujin.harness.data.client.FundamentalsClient;
-import com.jujin.harness.data.client.NewsClient;
-import com.jujin.harness.data.db.FinDataStore;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.db.NewsCache;
-import com.jujin.harness.data.KLineBar;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.StockIdentity;
+import com.jujin.harness.market.client.FundamentalsClient;
+import com.jujin.harness.market.client.NewsClient;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.cache.NewsCache;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -19,7 +19,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * Runs diagnosis as-of each historical date, using only data available
@@ -85,7 +84,7 @@ public final class DiagnosisReplayService {
 
         // Get all available K-line trading days in range + buffer
         var allBars = klineStore.query(code, market, from, to.plusDays(FORWARD_DAYS),
-            com.jujin.harness.data.db.KlineStore.ADJUST_QFQ); // V2 显式口径
+            com.jujin.harness.market.store.KlineStore.ADJUST_QFQ); // V2 显式口径
         if (allBars.isEmpty()) {
             LOG.warn("No K-line data for {} in range {}-{}", code, from, to);
             return new BacktestStats(0, 0, 0, 0, 0, 0, 0, List.of());

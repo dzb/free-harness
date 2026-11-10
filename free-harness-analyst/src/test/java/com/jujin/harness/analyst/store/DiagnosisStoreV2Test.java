@@ -1,7 +1,7 @@
 package com.jujin.harness.analyst.store;
 
 import com.jujin.harness.analyst.DiagnosisResult;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * DiagnosisStoreV2 审计回归（2026-09）：同日去重必须比对指纹（新数据重跑结果不得被吞）；

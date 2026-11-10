@@ -1,10 +1,11 @@
 package com.jujin.harness.analysis.handler;
+import com.jujin.harness.market.store.InvalidationTracker;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
-import com.jujin.harness.data.mcp.McpToolsService;
-import com.jujin.harness.data.web.WebToolsService;
+import com.jujin.harness.market.mcp.McpToolsService;
+import com.jujin.harness.market.web.WebToolsService;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -72,8 +73,8 @@ public final class AnalysisToolHandlers {
 
     /** GET /api/invalidations?code=xxx — 判断验证账本（待复核 or 某股全部）。 */
     public static final class Invalidations implements RouteHandler {
-        private final com.jujin.harness.data.db.InvalidationTracker tracker;
-        public Invalidations(@Inject com.jujin.harness.data.db.InvalidationTracker tracker) {
+        private final com.jujin.harness.market.store.InvalidationTracker tracker;
+        public Invalidations(@Inject com.jujin.harness.market.store.InvalidationTracker tracker) {
             this.tracker = tracker;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
@@ -139,7 +140,7 @@ public final class AnalysisToolHandlers {
         private final McpToolsService mcp;
         public McpRemoveServer(@Inject McpToolsService mcp) { this.mcp = mcp; }
         @Override public void handle(HttpContext ctx) throws Exception {
-            String name = com.jujin.harness.data.DataUtils.pathVar(ctx, "name");
+            String name = com.jujin.harness.market.DataUtils.pathVar(ctx, "name");
             try {
                 boolean removed = mcp.removeServer(name);
                 ctx.sendJson(removed ? 200 : 404, Map.of("removed", removed));

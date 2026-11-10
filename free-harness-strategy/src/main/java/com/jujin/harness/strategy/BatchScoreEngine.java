@@ -1,10 +1,10 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.data.db.FinDataStore;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.service.UniverseFilter;
-import com.jujin.harness.data.StockIdentity;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.service.StockInfoIndex;
+import com.jujin.harness.market.service.UniverseFilter;
+import com.jujin.harness.market.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -12,7 +12,6 @@ import java.time.LocalDate;
 import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * 全量A股量化评分引擎 — 无 LLM，基于多因子引擎 {@link FactorEngine} 对每只股票打分。
@@ -35,7 +34,7 @@ public final class BatchScoreEngine {
     private final FactorEngine factorEngine;
     private final KlineStore klineStore;
     private final FinDataStore finDataStore;
-    private final com.jujin.harness.data.service.StockInfoEnricher stockInfoEnricher;
+    private final com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher;
     // EMA smoothing: 40% weight on previous score → dampen daily noise
     private final java.util.concurrent.ConcurrentHashMap<String, Double> prevScoreCache = new java.util.concurrent.ConcurrentHashMap<>();
     private static final double SMOOTH_FACTOR = 0.6;
@@ -43,7 +42,7 @@ public final class BatchScoreEngine {
     @Inject
     public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
                             KlineStore klineStore, FinDataStore finDataStore,
-                            com.jujin.harness.data.service.StockInfoEnricher stockInfoEnricher) {
+                            com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
         this.klineStore = klineStore;

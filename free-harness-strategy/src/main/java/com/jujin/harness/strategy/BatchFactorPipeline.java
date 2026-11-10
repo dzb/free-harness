@@ -1,13 +1,13 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.data.db.FinDataStore;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.MetricEvent;
-import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.service.UniverseFilter;
-import com.jujin.harness.data.StockIdentity;
-import com.jujin.harness.data.TradingCalendar;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.MetricEvent;
+import com.jujin.harness.market.service.StockInfoIndex;
+import com.jujin.harness.market.service.UniverseFilter;
+import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.TradingCalendar;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.event.EventBus;
 import java.time.LocalDate;
@@ -17,7 +17,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * 批量因子管道 — 用批量 I/O + 并行计算替代逐股票顺序评分。

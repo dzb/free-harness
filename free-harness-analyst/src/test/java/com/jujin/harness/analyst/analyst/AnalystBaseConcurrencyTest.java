@@ -1,7 +1,7 @@
 package com.jujin.harness.analyst.analyst;
 
 import com.jujin.harness.analyst.dag.KEY;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.flow.FlowContext;
@@ -9,7 +9,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * AnalystBase 单例并发污染回归（审计 2026-09）。

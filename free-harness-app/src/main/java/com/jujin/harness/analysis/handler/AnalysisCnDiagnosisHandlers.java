@@ -9,9 +9,9 @@ import com.jujin.harness.analyst.DiagnosisResult;
 import com.jujin.harness.analyst.InvestStyleProfile;
 import com.jujin.harness.analyst.dag.PipelineContract;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
-import com.jujin.harness.data.DataUtils;
-import com.jujin.harness.data.db.FinDataStore;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -22,9 +22,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import static com.jujin.harness.data.DataUtils.pathVar;
-import static com.jujin.harness.data.DataUtils.queryParam;
-
+import static com.jujin.harness.market.DataUtils.pathVar;
+import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
  * CN diagnosis routes.
@@ -52,7 +51,7 @@ public final class AnalysisCnDiagnosisHandlers {
             // style 收敛 canonical id（防原始 query 值穿进存储文件名）。
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
-            code = com.jujin.harness.data.TickerNormalizer.normalize(code, Market.CN);
+            code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
             }
@@ -107,7 +106,7 @@ public final class AnalysisCnDiagnosisHandlers {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String code = AnalysisSerialization.Serialize.decode(pathVar(ctx, "code"));
-            code = com.jujin.harness.data.TickerNormalizer.normalize(code, Market.CN);
+            code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
             }

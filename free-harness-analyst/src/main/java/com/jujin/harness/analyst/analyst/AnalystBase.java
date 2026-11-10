@@ -6,17 +6,16 @@ import com.jujin.harness.analyst.dag.NodeOutput;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.analyst.prompt.StyleDirectives;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.model.DataItem;
-import com.jujin.harness.data.spi.DataSpec;
-import com.jujin.harness.data.store.DataSession;
-import com.jujin.harness.data.store.LocalDataStore;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.model.DataItem;
+import com.jujin.harness.market.spi.DataSpec;
+import com.jujin.harness.market.store.DataSession;
+import com.jujin.harness.market.store.LocalDataStore;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * Template-method base for analyst implementations.
@@ -346,8 +345,8 @@ public abstract class AnalystBase implements Analyst {
      * 概念: 国企改革, 大消费, MSCI概念
      * </pre>
      */
-    protected static String anchor(com.jujin.harness.data.StockIdentity identity,
-                                   com.jujin.harness.data.StockInfo info) {
+    protected static String anchor(com.jujin.harness.market.StockIdentity identity,
+                                   com.jujin.harness.market.StockInfo info) {
         if (identity == null || identity.name() == null || identity.name().isBlank()) return "";
         var sb = new StringBuilder("分析对象: ")
             .append(identity.name()).append("(").append(identity.code()).append(")");

@@ -10,7 +10,6 @@ import java.time.LocalTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
 /**
  * Dedicated backtest trading log — rotates to {DataLayout.logsDir()}/backtest-{strategy}-{date}.log.
  * Captures every position open/close, order execution, and daily portfolio state.
@@ -20,7 +19,7 @@ public final class BacktestLogger {
     private static final Logger LOG = LoggerFactory.getLogger(BacktestLogger.class);
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Path logDir() {
-        return com.jujin.harness.data.DataLayout.logsDir();
+        return com.jujin.harness.market.DataLayout.logsDir();
     }
 
     private static Path currentFile = logDir().resolve("backtest.log");

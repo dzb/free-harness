@@ -1,21 +1,20 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.data.db.FinDataStore;
-import com.jujin.harness.data.db.FundFlowCache;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.db.NewsCache;
-import com.jujin.harness.data.indicator.CounterStrikeDetector;
-import com.jujin.harness.data.indicator.VolumeProfileEngine;
-import com.jujin.harness.data.indicator.VolumePriceClassifier;
-import com.jujin.harness.data.KLineBar;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.service.FundamentalsRefreshService;
-import com.jujin.harness.data.StockIdentity;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.cache.FundFlowCache;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.cache.NewsCache;
+import com.jujin.harness.market.indicator.CounterStrikeDetector;
+import com.jujin.harness.market.indicator.VolumeProfileEngine;
+import com.jujin.harness.market.indicator.VolumePriceClassifier;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.service.FundamentalsRefreshService;
+import com.jujin.harness.market.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
-
 
 /**
  * 客观因子引擎 — 从本地缓存一次性算出 {@link StockFactors}(各因子 0-100 强度)。
@@ -108,7 +107,7 @@ public final class FactorEngine {
             double price = bars.get(bars.size() - 1).close().doubleValue();
             if (price > 0) {
                 if (bars.size() >= 20) {
-                    pricePos52w = com.jujin.harness.data.indicator.VolumePriceClassifier.calcPricePos52w(bars);
+                    pricePos52w = com.jujin.harness.market.indicator.VolumePriceClassifier.calcPricePos52w(bars);
                 }
 
                 if (bars.size() >= 120) {

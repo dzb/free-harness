@@ -1,8 +1,8 @@
 package com.jujin.harness.analyst;
 
 import com.jujin.harness.analyst.ability.ResearchOrchestrationAbility;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.StockInfo;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.StockInfo;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AgentSpec;
@@ -55,15 +55,15 @@ public final class PmLoopDiagnosis {
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final LlmClient thinkingLlm;
-    private final com.jujin.harness.data.store.LocalDataStore dataStore;
-    private final com.jujin.harness.data.service.DataService dataService;
+    private final com.jujin.harness.market.store.LocalDataStore dataStore;
+    private final com.jujin.harness.market.service.DataService dataService;
 
     @Inject
     public PmLoopDiagnosis(AbilityRegistry abilities,
                            ToolRuntime toolRuntime,
                            @Inject("thinking") LlmClient thinkingLlm,
-                           com.jujin.harness.data.store.LocalDataStore dataStore,
-                           com.jujin.harness.data.service.DataService dataService) {
+                           com.jujin.harness.market.store.LocalDataStore dataStore,
+                           com.jujin.harness.market.service.DataService dataService) {
         this.abilities = abilities;
         this.toolRuntime = toolRuntime;
         this.thinkingLlm = thinkingLlm;
@@ -85,7 +85,7 @@ public final class PmLoopDiagnosis {
         // dataService 可为 null（单测只验编排契约时不接数据面）
         var identity = dataService != null
             ? dataService.resolveIdentity(code, market)
-            : new com.jujin.harness.data.StockIdentity(code, code, market);
+            : new com.jujin.harness.market.StockIdentity(code, code, market);
         String name = identity.name() != null ? identity.name() : code;
         StockInfo info = safeStockInfo(identity);
 
@@ -172,7 +172,7 @@ public final class PmLoopDiagnosis {
             "", "", "", "", List.of("pm_loop:failed"), true);
     }
 
-    private StockInfo safeStockInfo(com.jujin.harness.data.StockIdentity identity) {
+    private StockInfo safeStockInfo(com.jujin.harness.market.StockIdentity identity) {
         if (dataService == null) return null;
         try { return dataService.getStockInfo(identity); }
         catch (Exception e) { return null; }

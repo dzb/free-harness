@@ -3,7 +3,7 @@ package com.jujin.harness.analyst.analyst;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.prompt.MarketLabels;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.agent.ability.AnalysisAbility;
 import com.jujin.harness.agent.ability.Ability;
 

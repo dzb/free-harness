@@ -8,13 +8,12 @@ import com.jujin.harness.analyst.memory.DiagnosisMemory;
 import com.jujin.harness.analyst.prompt.MarketLabels;
 import com.jujin.harness.analyst.prompt.PromptUtils;
 import com.jujin.harness.analyst.prompt.StyleDirectives;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * Three-way risk debate (aggressive / conservative / neutral) over the investment plan.

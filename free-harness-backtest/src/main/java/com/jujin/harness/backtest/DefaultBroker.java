@@ -1,6 +1,6 @@
 package com.jujin.harness.backtest;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 
 /**
  * 默认 Broker — A 股规则（±10% 涨跌停 + 标准费率）。

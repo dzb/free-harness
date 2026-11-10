@@ -12,7 +12,6 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
 /**
  * 投资者画像存储 - 持久化用户画像到本地文件
  *
@@ -54,7 +53,7 @@ public final class UserProfileStore {
 
         Path file = fileFor(profile.userId());
         try {
-            com.jujin.harness.data.AtomicWrite.write(file, JsonUtils.stringify(profile));
+            com.jujin.harness.market.AtomicWrite.write(file, JsonUtils.stringify(profile));
             LOG.info("Profile saved for user: {}", profile.userId());
         } catch (IOException e) {
             LOG.error("Failed to save profile for {}: {}", profile.userId(), e.getMessage(), e);

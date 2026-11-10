@@ -1,6 +1,7 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.market.store.KlineStore;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 
 import java.time.LocalDate;
 import java.util.OptionalDouble;

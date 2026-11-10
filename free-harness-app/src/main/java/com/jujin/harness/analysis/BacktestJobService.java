@@ -1,4 +1,5 @@
 package com.jujin.harness.analysis;
+import com.jujin.harness.market.store.BacktestRunStore;
 
 import com.jujin.harness.backtest.BacktestConfig;
 import com.jujin.harness.backtest.BacktestEngine;
@@ -61,7 +62,7 @@ public final class BacktestJobService {
     private final BacktestSerializer serializer;
     private final com.jujin.freeway.ioc.event.EventBus eventBus;
     private final StrategyPluginRegistry registry;
-    private final com.jujin.harness.data.db.BacktestRunStore runStore;
+    private final com.jujin.harness.market.store.BacktestRunStore runStore;
     private final ConcurrentHashMap<String, Job> jobs = new ConcurrentHashMap<>();
     private final int keepJobs;
 
@@ -70,7 +71,7 @@ public final class BacktestJobService {
                               BacktestSerializer serializer,
                               EventBus eventBus,
                               StrategyPluginRegistry registry,
-                              com.jujin.harness.data.db.BacktestRunStore runStore,
+                              com.jujin.harness.market.store.BacktestRunStore runStore,
                               @Symbol("${backtest.job.keep:20}") int keepJobs) {
         this.engine = engine;
         this.marketData = marketData;
@@ -176,7 +177,7 @@ public final class BacktestJobService {
             BacktestResult r = execute(p);
             String resultFile = serializer.persist(r);
             var m = r.metrics();
-            var metrics = new com.jujin.harness.data.db.BacktestRunStore.Metrics(
+            var metrics = new com.jujin.harness.market.store.BacktestRunStore.Metrics(
                 m != null ? m.totalReturn() : null,
                 m != null ? m.maxDrawdown() : null,
                 m != null ? m.sharpe() : null,

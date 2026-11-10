@@ -55,7 +55,7 @@ public final class AgentConfigLoader implements AppConfig {
 
     /** {@code ~/.free-harness/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
-        return com.jujin.harness.data.DataLayout.configJson();
+        return com.jujin.harness.market.DataLayout.configJson();
     }
 
     private final AppConfig standard;

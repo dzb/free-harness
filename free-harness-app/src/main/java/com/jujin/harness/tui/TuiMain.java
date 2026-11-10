@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.jujin.harness.chat.ChatAgent;
-import com.jujin.harness.data.DataLayout;
+import com.jujin.harness.market.DataLayout;
 
 /**
  * free-harness TUI — JLine 3 终端客户端（agent 全流程交互面）。

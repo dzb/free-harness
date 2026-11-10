@@ -6,15 +6,15 @@ import com.jujin.harness.backtest.SignalProvider;
 import com.jujin.harness.backtest.trade.AdjustType;
 import com.jujin.harness.backtest.trade.ExitReason;
 import com.jujin.harness.backtest.trade.Order;
-import com.jujin.harness.data.db.FinDataStore;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.indicator.CounterStrikeDetector;
-import com.jujin.harness.data.KLineBar;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.service.UniverseFilter;
-import com.jujin.harness.data.StockIdentity;
-import com.jujin.harness.data.TradingCalendar;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.indicator.CounterStrikeDetector;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.service.StockInfoIndex;
+import com.jujin.harness.market.service.UniverseFilter;
+import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.BatchFactorPipeline;
 import com.jujin.harness.strategy.FactorEngine;
 import com.jujin.harness.strategy.SectorHeatService;
@@ -31,7 +31,6 @@ import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * 评分驱动信号源 — 基于 {@link FactorEngine} 多因子模型生成选股信号。
@@ -82,7 +81,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     private static final int MIN_BATCH_COVERAGE = 400;
 
     private static final Path SCORE_CACHE_DIR =
-        com.jujin.harness.data.DataLayout.outputsDir().resolve("score-cache");
+        com.jujin.harness.market.DataLayout.outputsDir().resolve("score-cache");
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
     private static final String SCORE_CACHE_VERSION = "v7";
 
@@ -512,7 +511,7 @@ public final class ScoringSignalProvider implements SignalProvider {
             for (var s : scores) {
                 sb.append(JsonUtils.stringify(s.toJson())).append('\n');
             }
-            com.jujin.harness.data.AtomicWrite.write(file, sb.toString());
+            com.jujin.harness.market.AtomicWrite.write(file, sb.toString());
         } catch (IOException e) {
             LOG.warn("Failed to save score cache {}: {}", file, e.getMessage());
         }
