@@ -11,7 +11,7 @@ import java.util.function.BiPredicate;
  *
  * <p>规则按 priority 排序（数值大者优先）；同 priority 下命中规则按
  * DENY > ASK > ALLOW 收敛（防"一条规则放行掩盖另一条拒绝"）。无规则命中时
- * 返回 defaultDecision（调用方设）。内置规则优先于用户规则执行。</p>
+ * 返回 defaultDecision（调用方设）。内置 DENY 最优先；内置 ASK 仅作缺省兜底（用户规则可压过）。</p>
  *
  * <p>本引擎只判定、不执行（不弹 UI、不中断循环）——调用方拿 Decision 自行处置。
  * 与 {@link com.jujin.harness.agent.tool.ToolLoopGuard} 分工：Guard 管"循环是否空转"，
@@ -43,7 +43,7 @@ public final class PermissionEngine {
         }
     }
 
-    public record Decision2(Decision decision, String ruleName, String reason) {}
+    public record Evaluation(Decision decision, String ruleName, String reason) {}
 
     private final List<Rule> rules;       // 已按 priority DESC 排序
     private final Decision defaultDecision;
@@ -61,7 +61,7 @@ public final class PermissionEngine {
      * @param args LLM tool_call 的 arguments（参数匹配器输入；可为 null）
      * @param category 契约/类别输出槽（匹配器可写入说明，如命中的黑名单细节）；可传 null
      */
-    public Decision2 evaluate(String toolName, Map<String, Object> args, StringBuilder category) {
+    public Evaluation evaluate(String toolName, Map<String, Object> args, StringBuilder category) {
         // 内置规则优先：同 priority 下 DENY > ASK > ALLOW 收敛
         Decision builtin = Decision.ALLOW;
         String builtinReason = null;
@@ -76,18 +76,18 @@ public final class PermissionEngine {
             }
         }
         if (builtin == Decision.DENY)
-            return new Decision2(Decision.DENY, "内置防御规则", builtinReason);
+            return new Evaluation(Decision.DENY, "内置防御规则", builtinReason);
 
         // 用户规则段：第一条命中即返回（priority DESC 排序保证先高后低）
         for (Rule r : rules) {
             if (r.priority() >= 100) continue;
             if (!matches(r, toolName, args, category)) continue;
-            return new Decision2(r.behavior(), r.name(), r.reason());
+            return new Evaluation(r.behavior(), r.name(), r.reason());
         }
 
         if (builtin == Decision.ASK)
-            return new Decision2(Decision.ASK, "内置防御规则", builtinReason);
-        return new Decision2(defaultDecision, null, null);
+            return new Evaluation(Decision.ASK, "内置防御规则", builtinReason);
+        return new Evaluation(defaultDecision, null, null);
     }
 
     private boolean matches(Rule r, String toolName, Map<String, Object> args, StringBuilder category) {

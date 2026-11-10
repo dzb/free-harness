@@ -1,6 +1,7 @@
 package com.jujin.harness.agent.tool;
 
 import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import java.util.Map;
@@ -53,7 +54,7 @@ public final class ToolRuntime {
     private final ThreadLocal<ToolLoopGuard> guard = ThreadLocal.withInitial(ToolLoopGuard::new);
     private final ThreadLocal<Boolean> aborted = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-    @com.jujin.freeway.ioc.annotation.Inject
+    @Inject
     public ToolRuntime(PermissionEngine userRules) {
         this.userRules = userRules;
     }

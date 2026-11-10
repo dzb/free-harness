@@ -20,7 +20,7 @@ JAR="${1:-$ROOT/free-harness-app/target/free-harness.jar}"
 SB="$(mktemp -d /tmp/fh-smoke.XXXXXX)"
 DATA="$SB/data"; APP="$SB/app"; mkdir -p "$DATA" "$APP"
 LOG="$SB/boot.log"
-cleanup() { [ -n "${JPID:-}" ] && kill "$JPID" 2>/dev/null || true; }
+cleanup() { [ -n "${JPID:-}" ] && { kill "$JPID" 2>/dev/null || true; wait "$JPID" 2>/dev/null || true; }; }
 trap cleanup EXIT
 
 echo "[1/3] 沙箱启动 $JAR（data=$DATA app=$APP）"

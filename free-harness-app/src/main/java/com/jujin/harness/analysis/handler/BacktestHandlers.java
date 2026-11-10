@@ -4,29 +4,16 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.event.EventBus;
 import com.jujin.harness.analysis.BacktestJobService;
-import com.jujin.harness.analysis.BatchDiagnosisService;
 import com.jujin.harness.analysis.WeightCalibrationService;
-import com.jujin.harness.backtest.BacktestConfig;
-import com.jujin.harness.backtest.BacktestEngine;
 import com.jujin.harness.backtest.BacktestGuard;
 import com.jujin.harness.backtest.BacktestSerializer;
-import com.jujin.harness.backtest.PortfolioManager;
-import com.jujin.harness.backtest.StrategyPluginRegistry;
-import com.jujin.harness.strategy.RecommendationService;
-import com.jujin.harness.strategy.StrategyDef;
-import com.jujin.harness.strategy.momentum.MomentumStrategy;
-import com.jujin.harness.strategy.runtime.KlineMarketDataAccess;
-import com.jujin.harness.strategy.runtime.StrategyDescriptor;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import static com.jujin.harness.market.DataUtils.errorMessage;
-import static com.jujin.harness.market.DataUtils.intParam;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
@@ -49,7 +36,6 @@ public final class BacktestHandlers {
         }
         return p;
     }
-
 
     /** POST /api/backtest/run — 同步回测（前端兼容入口；内部与 job 同一执行构造）。 */
     public static final class BacktestRun implements RouteHandler {
@@ -77,7 +63,6 @@ public final class BacktestHandlers {
             }
         }
     }
-
 
     /** GET /api/backtest/latest — 读取最近回测结果。 */
     public static final class BacktestLatest implements RouteHandler {
@@ -131,7 +116,6 @@ public final class BacktestHandlers {
         }
     }
 
-
     /** GET /api/backtest/jobs — 最近 job 列表。 */
     public static final class BacktestJobList implements RouteHandler {
         private final BacktestJobService jobs;
@@ -141,7 +125,6 @@ public final class BacktestHandlers {
                 .map(BacktestJobService.Job::toJson).toList()));
         }
     }
-
 
     /** GET /api/backtest/jobs/{id} — 单个 job 状态/结果。 */
     public static final class BacktestJobStatus implements RouteHandler {
@@ -154,7 +137,6 @@ public final class BacktestHandlers {
             else ctx.sendJson(200, job.get().toJson());
         }
     }
-
 
     /** DELETE /api/backtest/jobs/{id} — 取消（仅 queued 可取消；running 无中断点）。 */
     public static final class BacktestJobCancel implements RouteHandler {
@@ -171,7 +153,6 @@ public final class BacktestHandlers {
             }
         }
     }
-
 
     /** POST /api/backtest/calibrate — 网格标定（同步长任务：后台线程执行，立即返回 202+id）。 */
     public static final class BacktestCalibrate implements RouteHandler {
@@ -213,7 +194,6 @@ public final class BacktestHandlers {
         }
     }
 
-
     /** GET /api/backtest/calibrate — 已落盘的标定报告 id 列表。 */
     public static final class BacktestCalibrateList implements RouteHandler {
         private final WeightCalibrationService calib;
@@ -223,7 +203,6 @@ public final class BacktestHandlers {
                 "reports", calib.listReports()));
         }
     }
-
 
     /** GET /api/backtest/calibrate/{id} — 单份标定报告（内存或磁盘回读）。 */
     public static final class BacktestCalibrateReport implements RouteHandler {

@@ -68,7 +68,7 @@ public final class DataLayout {
         if (env != null && !env.isBlank()) return Path.of(env);
         String prop = System.getProperty("harness.app.dir");
         if (prop != null && !prop.isBlank()) return Path.of(prop);
-        // 2-6. 启动自检
+        // 2-4. 启动自检
         try {
             return resolveAppDataDir(Path.of(DataLayout.class.getProtectionDomain()
                 .getCodeSource().getLocation().toURI()));

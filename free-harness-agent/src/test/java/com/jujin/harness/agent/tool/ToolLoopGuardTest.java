@@ -42,12 +42,12 @@ class ToolLoopGuardTest {
 
     @Test
     void outputChangeBreaksLayer1() {
-        // output 每次都变 → 第 1 层不触发（第 2 层负责）
+        // 第 1 层判据是 name+input+output 三元组一字不差；
+        // input/output 都变 → 指纹恒新，第 1/2/3 层都不触发
+        ToolLoopGuard.Verdict v = ToolLoopGuard.Verdict.OK;
         for (int i = 0; i < 10; i++)
-            guard.onResult(ok("grep", "茅台", "结果" + i));
-        // 全部 OK——第 2 层要求 distinct ≤2，这里指纹恒同但窗口只有 12 满… 
-        // 实际上指纹恒同意味着 distinct=1，第 2 层会触发。但第 1 层不触发。
-        // 此断言只证明"第 1 层没触发"——用一个新 guard 验证第 2 层单独生效：
+            v = guard.onResult(ok("grep", "查询" + i, "结果" + i));
+        assertEquals(ToolLoopGuard.Kind.OK, v.kind());
     }
 
     @Test
@@ -153,17 +153,14 @@ class ToolLoopGuardTest {
 
     @Test
     void stableReadInvestigationExemptFromLayer2() {
-        // 128 次只读、distinct=4（≤32）、有指纹重复 ≥4 次、无写入 → 第 2 层豁免
-        // 注意：distinct=4 ≤ ROTATION_DISTINCT_LIMIT=4，第 3 层会判——
-        // cindy 原设计中白名单只豁免 1-2 层，第 3 层轮转照判。
-        // 因此这里用 distinct=5（>4）验证白名单在轮转线下的防误判价值：
+        // 只读（isWrite=false）+ distinct=2 ≤32 + 重复指纹 ≥4 + 无写入：
+        // 前 127 次第 2 层照判（滑窗 distinct=2）；readCalls 达到 128 后白名单接管 → OK
+        ToolLoopGuard.Verdict mid = ToolLoopGuard.Verdict.OK;
+        for (int i = 0; i < 100; i++) mid = guard.onResult(ok("grep", i % 2 == 0 ? "A" : "B", "结果" + i));
+        assertEquals(ToolLoopGuard.Kind.SUSPECTED, mid.kind(), "白名单未生效前，distinct=2 照判第 2 层");
         ToolLoopGuard.Verdict last = ToolLoopGuard.Verdict.OK;
-        String[] codes = {"600519", "000858", "300750", "601318", "600036"};
-        for (int i = 0; i < 130; i++) {
-            last = guard.onResult(ok("grep", codes[i % 5] + "-" + (i / 5), "结果" + i));
-        }
-        // distinct=130 个不同指纹？不对——指纹 = tool+input，input 含 i 使每次都新。
-        // 要构造 distinct≤32 需重复 input。改用轮转模式验证：
+        for (int i = 100; i < 130; i++) last = guard.onResult(ok("grep", i % 2 == 0 ? "A" : "B", "结果" + i));
+        assertEquals(ToolLoopGuard.Kind.OK, last.kind(), "128+ 只读 + 低 distinct = 合法深度排查，豁免第 2 层");
     }
 
     @Test

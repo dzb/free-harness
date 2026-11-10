@@ -60,10 +60,6 @@ public final class ToolLoopGuard {
     /** 参与契约错误分类的输出长度上限（长成功输出可能恰好含错误文案，长度门防误判）。 */
     public static final int CONTRACT_ERROR_MAX_OUTPUT_LENGTH = 600;
 
-    /** 只读工具名 — 纯读侦查白名单的成员判定（小写比较）。 */
-    private static final Set<String> READ_ONLY_TOOLS = Set.of(
-        "read", "grep", "glob", "ls", "find", "data_catalog", "data_query", "web_search");
-
     // ── 判定 ────────────────────────────────────────────────
 
     public enum Kind { OK, SUSPECTED, HARD }
@@ -117,7 +113,7 @@ public final class ToolLoopGuard {
         String fullFp = call.tool() + "\u0000" + call.input() + "\u0000"
             + (call.output() != null ? call.output() : "");
         String inputFp = call.tool() + "\u0000" + call.input();
-        boolean read = READ_ONLY_TOOLS.contains(call.tool().toLowerCase());
+        boolean read = !call.isWrite();   // 只读 = ToolDef.readOnly（由 ToolRuntime 传入），不再按名字猜
 
         // ── 节奏判定（先于 1-3 层；最终上限不受节奏豁免）──
         boolean paced = lastResultAtMs != Long.MIN_VALUE

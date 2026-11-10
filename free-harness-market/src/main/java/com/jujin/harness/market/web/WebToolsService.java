@@ -94,7 +94,7 @@ public final class WebToolsService {
                     "required", List.of("url"))));
     }
 
-    /** LlmClient.Tool 形状的最小载体 — 避免data模块依赖 analyst 模块。 */
+    /** LlmClient.Tool 形状的最小载体 — 统一工具形状前的兼容桥——调用方一律经 ToolDef.fromLegacy 转换。 */
     public record LlmTool(String name, String description, Map<String, Object> parameters) {}
 
     // ── 执行（ghost 网关的 tool_call 分发目标）──────────────

@@ -1,33 +1,15 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.event.EventBus;
-import com.jujin.harness.analysis.BacktestJobService;
 import com.jujin.harness.analysis.BatchDiagnosisService;
-import com.jujin.harness.analysis.WeightCalibrationService;
-import com.jujin.harness.backtest.BacktestConfig;
-import com.jujin.harness.backtest.BacktestEngine;
-import com.jujin.harness.backtest.BacktestGuard;
-import com.jujin.harness.backtest.BacktestSerializer;
-import com.jujin.harness.backtest.PortfolioManager;
-import com.jujin.harness.backtest.StrategyPluginRegistry;
 import com.jujin.harness.strategy.RecommendationService;
-import com.jujin.harness.strategy.StrategyDef;
-import com.jujin.harness.strategy.momentum.MomentumStrategy;
-import com.jujin.harness.strategy.runtime.KlineMarketDataAccess;
-import com.jujin.harness.strategy.runtime.StrategyDescriptor;
-import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.intParam;
-import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
@@ -55,7 +37,6 @@ public final class BatchHandlers {
         }
     }
 
-
     /** GET /api/batch/status — 查看运行状态。 */
     public static final class BatchStatus implements RouteHandler {
         private final BatchDiagnosisService service;
@@ -71,7 +52,6 @@ public final class BatchHandlers {
             }
         }
     }
-
 
     /** GET /api/batch/scores — 查询评分结果。 */
     public static final class BatchScores implements RouteHandler {
@@ -96,7 +76,6 @@ public final class BatchHandlers {
         }
     }
 
-
     /** DELETE /api/batch — 取消运行中的评分。 */
     public static final class BatchStop implements RouteHandler {
         private final BatchDiagnosisService service;
@@ -106,7 +85,6 @@ public final class BatchHandlers {
             ctx.sendJson(200, Map.of("status", "cancelling"));
         }
     }
-
 
     /** GET /api/batch/recommendations — 查看荐股。 */
     public static final class BatchRecommendations implements RouteHandler {

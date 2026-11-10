@@ -34,8 +34,9 @@ public final class PortfolioModule implements ModuleEx {
         routes.add(Route.post("/api/accounts/{id}/watchlist", AccountHandlers.AccountWatchlistAdd.class));
         routes.add(Route.delete("/api/accounts/{id}/watchlist", AccountHandlers.AccountWatchlistRemove.class));
 
-        // 组合状态 / 成交流水（执行路由在诊断模块——需要 AnalyseGraph）
+        // 组合状态 / 成交流水（execute 需 AnalyseGraph 产交易计划，依赖诊断模块绑定，容器解析）
         routes.add(Route.get("/api/portfolio", PortfolioHandlers.PortfolioState.class));
+        routes.add(Route.post("/api/portfolio/execute", PortfolioHandlers.PortfolioExecute.class));
 
         // 市场面聚合
         routes.add(Route.get("/api/sentiment/{market}", PortfolioHandlers.Sentiment.class));
