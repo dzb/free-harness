@@ -15,6 +15,9 @@
   （可再生缓存）/`migration`（启动迁移）；`DataHandlers` 按域拆 5 文件。
 - **批次 3**：`free-harness-analyst` → `free-harness-diagnosis`（模块 + 包）；`analyst.analyst`
   → `persona`（7 角色分析师归口）。
+- **批次 5**：收尾验证——新增 `scripts/smoke-boot.sh` 沙箱冒烟验收（`-Dharness.data.dir`/
+  `harness.app.dir` 系统属性隔离路径，校验两层数据布局落点与 Python/Java 路径解析对齐；
+  注意 `$HOME` 环境变量不在 freeway 路径解析链内，设它隔离无效）。
 - **批次 4**：app handler 按域重组——大杂烩文件拆解（Batch/Backtest/Ops/Search/System/Portfolio/
   Replay），剥离 `Analysis` 冗余前缀；一个文件一个域，module 只接线自己域的路由。
 
