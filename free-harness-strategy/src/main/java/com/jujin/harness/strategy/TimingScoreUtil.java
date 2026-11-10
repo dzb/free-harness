@@ -1,6 +1,6 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.data.KLineBar;
+import com.jujin.harness.market.KLineBar;
 
 import java.util.List;
 
@@ -135,7 +135,6 @@ public final class TimingScoreUtil {
         }
         return count > 0 ? sum / count : 0;
     }
-
 
     // ═══════════════════════════════════════════════════════════════
     // 趋势研判 — 大周期方向判断(用于MOMENTUM择时空仓决策)

@@ -4,8 +4,8 @@ import com.jujin.harness.backtest.MarketSnapshot;
 import com.jujin.harness.backtest.Position;
 import com.jujin.harness.backtest.trade.ExitReason;
 import com.jujin.harness.backtest.trade.Order;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.TradingCalendar;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.GateService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
@@ -15,7 +15,6 @@ import com.jujin.harness.strategy.runtime.TimingPolicy;
 import com.jujin.harness.strategy.runtime.TradingStrategy;
 import java.time.LocalDate;
 import java.util.*;
-
 
 /**
  * 动量型策略 — 趋势在哪就持有多久。

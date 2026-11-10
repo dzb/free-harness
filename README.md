@@ -19,7 +19,7 @@ SQLite，不依赖任何外部服务（LLM 网关除外）。
 
 Java 25 + Freeway IoC（多模块 Maven）· SQLite（WAL）· Vue 3 + Vite 8（Web）· JLine 3（TUI）
 
-模块：`free-harness-data`（数据/存储/能力池）· `free-harness-backtest`（回测基座）·
+模块：`free-harness-market`（数据/存储/能力池）· `free-harness-backtest`（回测基座）·
 `free-harness-analyst`（LLM 诊断）· `free-harness-strategy`（评分与策略插件）· `free-harness-app`（入口/HTTP/chat/TUI）
 
 ## 构建与运行

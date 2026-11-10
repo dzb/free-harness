@@ -9,17 +9,20 @@
 并记录重建前后在固定采样日的因子变化，供判断"历史是否被改写"。
 """
 import json
-import os
+from pathlib import Path
 import sqlite3
 import sys
 import time
 import urllib.request
 
-PORT = open('/home/dzb/.free-harness/runtime/http.port').read().strip()
-DB = '/home/dzb/.free-harness/data/market.db'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from harness_layout import market_db, runtime_dir  # noqa: E402
+
+PORT = (runtime_dir() / 'http.port').read_text().strip()
+DB = str(market_db())
 SAMPLES = ('2022-01-04', '2024-01-02', '2026-09-04')
 
-codes = json.load(open('sys.argv[1] if len(sys.argv)>1 else "/tmp/A_codes.json"'))
+codes = json.load(open(sys.argv[1] if len(sys.argv) > 1 else '/tmp/A_codes.json'))
 conn = sqlite3.connect(DB, timeout=300)
 cur = conn.cursor()
 

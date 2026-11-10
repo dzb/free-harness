@@ -1,9 +1,8 @@
 package com.jujin.harness.analyst.prompt;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * Prompt 完整性 — 每个吃外部文本的节点都必须织入数据免疫纪律；

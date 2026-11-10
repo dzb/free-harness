@@ -1,4 +1,5 @@
 package com.jujin.harness.analysis;
+import com.jujin.harness.market.store.AccountStore;
 
 import com.jujin.harness.analysis.handler.AnalysisAccountHandlers;
 import com.jujin.harness.analysis.handler.AnalysisOpsHandlers;

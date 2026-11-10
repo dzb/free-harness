@@ -1,11 +1,10 @@
 package com.jujin.harness.chat;
 
-import com.jujin.harness.data.TickerResolver;
+import com.jujin.harness.market.TickerResolver;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * 意图分类器路由回归 — agent 时代的路由语义钉：
@@ -39,8 +38,8 @@ class IntentClassifierTest {
     @Test
     void tickerNormalizerRejectsSixCharChinese() {
         // 回归（2026-11-07）：normalize 只查长度，"诊断一下茅台"（6 个汉字）曾被当成代码
-        assertEquals("", com.jujin.harness.data.TickerNormalizer.normalize("诊断一下茅台"));
-        assertEquals("600519", com.jujin.harness.data.TickerNormalizer.normalize("600519"));
+        assertEquals("", com.jujin.harness.market.TickerNormalizer.normalize("诊断一下茅台"));
+        assertEquals("600519", com.jujin.harness.market.TickerNormalizer.normalize("600519"));
     }
 
     @Test

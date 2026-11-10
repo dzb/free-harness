@@ -1,8 +1,8 @@
 package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analyst.LlmReadiness;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.db.AccountStore;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.AccountStore;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -11,7 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
-import static com.jujin.harness.data.DataUtils.pathVar;
+import static com.jujin.harness.market.DataUtils.pathVar;
 
 /**
  * 账户 CRUD 路由。账户绑定 investStyle（诊断风格与 TaskContract 约束的来源）；
@@ -119,14 +119,14 @@ public final class AnalysisAccountHandlers {
         public AccountWatchlistAdd(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String id = decode(pathVar(ctx, "id"));
-            String raw = com.jujin.harness.data.DataUtils.queryParam(ctx, "stocks");
+            String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "stocks");
             if (raw == null) { ctx.sendJson(400, Map.of("error", "stocks required")); return; }
             var codes = new java.util.LinkedHashSet<String>();
             var rejected = new java.util.ArrayList<String>();
             for (String item : raw.split(",")) {
                 String t = item.trim();
                 if (t.isEmpty()) continue;
-                String norm = com.jujin.harness.data.TickerNormalizer.normalize(t, Market.CN);
+                String norm = com.jujin.harness.market.TickerNormalizer.normalize(t, Market.CN);
                 if (norm.isEmpty()) rejected.add(t); else codes.add(norm);
             }
             if (!rejected.isEmpty()) {
@@ -142,7 +142,7 @@ public final class AnalysisAccountHandlers {
         public AccountWatchlistRemove(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpContext ctx) throws Exception {
             String id = decode(pathVar(ctx, "id"));
-            String raw = com.jujin.harness.data.DataUtils.queryParam(ctx, "stocks");
+            String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "stocks");
             if (raw == null) { ctx.sendJson(400, Map.of("error", "stocks required")); return; }
             var codes = new java.util.LinkedHashSet<String>();
             for (String item : raw.split(",")) {

@@ -1,19 +1,18 @@
 package com.jujin.harness.analyst;
 
-import com.jujin.harness.data.db.AnnouncementsCache;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.db.NewsCache;
-import com.jujin.harness.data.db.SectorCache;
+import com.jujin.harness.market.cache.AnnouncementsCache;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.cache.NewsCache;
+import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.analyst.prompt.DiagnosisPrompts;
 import com.jujin.harness.analyst.prompt.StyleDirectives;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.Optional;
-
 
 /**
  * Computes a change fingerprint for diagnosis caching.

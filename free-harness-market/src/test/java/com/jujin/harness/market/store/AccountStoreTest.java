@@ -1,0 +1,166 @@
+package com.jujin.harness.market.store;
+import com.jujin.harness.market.store.AccountDbManager;
+import com.jujin.harness.market.store.AccountStore;
+
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.PoolConfig;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * AccountStore 真实 SQLite 集成测试 — 账户 CRUD、自选、universe、
+ * 事务化成交落库、旧 JSON 幂等迁移。
+ */
+class AccountStoreTest {
+
+    private static Database db;
+    private static AccountStore store;
+
+    @BeforeAll
+    static void setUp(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir);
+        db = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + dir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
+        // 空 appDir：无旧 JSON，迁移应为 no-op
+        store = new AccountStore(db, dir, new AccountDbManager(dir.resolve("store/sqlite/accounts")));
+    }
+
+    @AfterAll
+    static void tearDown() { db.close(); }
+
+    @Test
+    void defaultAccountSeededOnFirstAccess() {
+        var a = store.account(AccountStore.DEFAULT_ID);
+        assertNotNull(a, "default account must exist");
+        assertEquals("value", a.investStyle());
+        assertEquals(0, new BigDecimal("1000000").compareTo(a.initialCash()));
+        assertEquals(1, store.accounts().size());
+    }
+
+    @Test
+    void createListUpdateDeleteRoundTrip() {
+        var a = store.createAccount("价值主力", "garp", new BigDecimal("500000"));
+        assertNotNull(a);
+        // 共享静态 db 下各测试会累积账户 — 只断言本账户出现且删除后消失
+        assertTrue(store.accounts().stream().anyMatch(x -> x.id().equals(a.id())));
+
+        store.updateAccount(a.id(), "价值主力二号", "value");
+        var updated = store.account(a.id());
+        assertEquals("价值主力二号", updated.name());
+        assertEquals("value", updated.investStyle());
+        // 初始资金不随 update 变
+        assertEquals(0, new BigDecimal("500000").compareTo(updated.initialCash()));
+
+        store.deleteAccount(a.id());
+        assertNull(store.account(a.id()));
+    }
+
+    @Test
+    void deleteRejectedWhileHoldingLots() {
+        var a = store.createAccount("持仓户", "value", null);
+        store.recordTradeTx(a.id(),
+            new AccountStore.TradeRow("2026-11-05", "600519", "贵州茅台", "BUY",
+                10, new BigDecimal("1200"), 100, new BigDecimal("35"), "测试建仓"),
+            List.of(new AccountStore.Lot(0, "600519", "贵州茅台", 100, new BigDecimal("1200"))),
+            new BigDecimal("879965"));
+        assertThrows(IllegalStateException.class, () -> store.deleteAccount(a.id()));
+    }
+
+    @Test
+    void watchlistAddRemoveReplace() {
+        var a = store.createAccount("自选户", "momentum", null);
+        store.watchlistAdd(a.id(), Set.of("600519", "000858"));
+        assertEquals(Set.of("600519", "000858"), store.watchlist(a.id()));
+
+        store.watchlistRemove(a.id(), Set.of("600519"));
+        assertEquals(Set.of("000858"), store.watchlist(a.id()));
+
+        store.watchlistReplace(a.id(), Set.of("300750"));
+        assertEquals(Set.of("300750"), store.watchlist(a.id()));
+        // default 账户的自选不受影响（账户隔离）
+        assertNotEquals(store.watchlist(a.id()), store.watchlist(AccountStore.DEFAULT_ID));
+    }
+
+    @Test
+    void universeIsolatedFromAccountWatchlist() {
+        store.universeAdd(Set.of("688017"));
+        assertTrue(store.universe().contains("688017"));
+        // universe 不是任何账户的自选
+        for (var a : store.accounts())
+            assertFalse(store.watchlist(a.id()).contains("688017"),
+                "universe codes must not leak into account watchlists");
+    }
+
+    @Test
+    void tradeTxIsAtomicAndFifo() {
+        var a = store.createAccount("交易户", "value", new BigDecimal("1000000"));
+
+        // 买入两批
+        var lots1 = List.of(new AccountStore.Lot(0, "600519", "贵州茅台", 100, new BigDecimal("1200")));
+        store.recordTradeTx(a.id(),
+            new AccountStore.TradeRow("2026-11-05", "600519", "贵州茅台", "BUY",
+                10, new BigDecimal("1200"), 100, new BigDecimal("35"), "首仓"),
+            lots1, new BigDecimal("879965"));
+        var lots2 = List.of(new AccountStore.Lot(0, "600519", "贵州茅台", 100, new BigDecimal("1200")),
+                            new AccountStore.Lot(0, "600519", "贵州茅台", 50, new BigDecimal("1180")));
+        store.recordTradeTx(a.id(),
+            new AccountStore.TradeRow("2026-11-05", "600519", "贵州茅台", "BUY",
+                5, new BigDecimal("1180"), 50, new BigDecimal("30"), "加仓"),
+            lots2, new BigDecimal("819935"));
+
+        var holdings = store.holdings(a.id());
+        assertEquals(2, holdings.size(), "two FIFO lots");
+        assertEquals("1200", holdings.get(0).costBasis().toPlainString());
+        assertEquals("1180", holdings.get(1).costBasis().toPlainString());
+
+        var trades = store.trades(a.id(), 10);
+        assertEquals(2, trades.size());
+        assertEquals("BUY", trades.get(0).decision());  // DESC: 最新在前
+
+        assertEquals(0, new BigDecimal("819935").compareTo(store.cashOf(a.id())));
+    }
+
+    @Test
+    void legacyJsonMigratesIdempotently(@TempDir Path dir) throws Exception {
+        // 独立 db：迁移守卫（accounts 空才执行）才能在此触发
+        Database freshDb = Database.create(PoolConfig.defaults(
+            "jdbc:sqlite:" + dir.resolve("migrate.db") + "?busy_timeout=10000", "sa", ""));
+        // 旧自选 + 旧持仓
+        Path wl = dir.resolve("store/watchlist/cn.json");
+        Files.createDirectories(wl.getParent());
+        Files.writeString(wl, """
+            {"market":"CN","stocks":["600519","000858"]}""");
+        Files.writeString(dir.resolve("portfolio.json"),
+            """
+            {"cash":"900000","trades":[{"date":"2026-09-01","code":"600519","name":"贵州茅台",
+              "decision":"BUY","position":5,"price":"1260.00","shares":100,"fee":"35.00","reason":"旧"}],
+             "holdings":[{"code":"600519","name":"贵州茅台","shares":100,"costBasis":"1260.00"}]}""");
+
+        AccountStore migrated = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite/accounts")));
+
+        var def = migrated.account(AccountStore.DEFAULT_ID);
+        assertEquals(Set.of("600519", "000858"), migrated.watchlist(AccountStore.DEFAULT_ID));
+        assertTrue(migrated.universe().contains("600519"));
+        assertEquals(0, new BigDecimal("900000").compareTo(def.cash()));
+        assertEquals(1, migrated.holdings(AccountStore.DEFAULT_ID).size());
+        assertEquals(1, migrated.trades(AccountStore.DEFAULT_ID, 10).size());
+
+        // 旧文件已归档
+        assertTrue(Files.exists(dir.resolve("store/watchlist/cn.json.bak-migrated")));
+        assertTrue(Files.exists(dir.resolve("portfolio.json.bak-migrated")));
+        assertFalse(Files.exists(wl));
+
+        // 再建一个实例 = 幂等（账号库已存在不再迁移，也不重复灌）
+        AccountStore second = new AccountStore(freshDb, dir, new AccountDbManager(dir.resolve("store/sqlite/accounts")));
+        assertEquals(Set.of("600519", "000858"), second.watchlist(AccountStore.DEFAULT_ID));
+        assertEquals(1, second.accounts().stream().filter(a -> a.id().equals(AccountStore.DEFAULT_ID)).count());
+    }
+}

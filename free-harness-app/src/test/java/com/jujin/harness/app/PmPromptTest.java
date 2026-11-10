@@ -1,11 +1,10 @@
 package com.jujin.harness.app;
 
 import com.jujin.harness.analyst.prompt.DiagnosisPrompts;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * The PM prompt is the last gate on decision quality. Two properties matter and

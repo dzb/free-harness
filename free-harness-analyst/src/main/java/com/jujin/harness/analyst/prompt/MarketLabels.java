@@ -2,8 +2,7 @@ package com.jujin.harness.analyst.prompt;
 
 import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.analyst.Analyst;
-import com.jujin.harness.data.Market;
-
+import com.jujin.harness.market.Market;
 
 /**
  * Shared prompt helpers used across multiple nodes.

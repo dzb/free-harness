@@ -1,11 +1,13 @@
 package com.jujin.harness.app;
+import com.jujin.harness.market.migration.DatabaseSplitMigration;
+import com.jujin.harness.market.migration.RegistryAbsorbMigration;
 
 import com.jujin.harness.analysis.AnalysisModule;
 import com.jujin.harness.analysis.BacktestModule;
 import com.jujin.harness.analysis.OpsModule;
 import com.jujin.harness.analysis.PortfolioModule;
-import com.jujin.harness.data.DataLayout;
-import com.jujin.harness.data.DataModule;
+import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.market.DataModule;
 import com.jujin.harness.scheduler.SchedulerModule;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.db.DbModule;
@@ -26,13 +28,13 @@ public final class AgentApp {
         // 注意顺序：目录迁移必须先于 initDataDirs（否则新目录先建出来，migrateDir
         // 的"目标不存在"守卫永不触发，旧数据搬不过去）
         renameLegacyDb(DataLayout.sqliteDir());
-        if (com.jujin.harness.data.db.DatabaseSplitMigration.needed(DataLayout.sqliteDir())) {
-            com.jujin.harness.data.db.DatabaseSplitMigration.run(DataLayout.sqliteDir());
+        if (com.jujin.harness.market.migration.DatabaseSplitMigration.needed(DataLayout.sqliteDir())) {
+            com.jujin.harness.market.migration.DatabaseSplitMigration.run(DataLayout.sqliteDir());
         }
         migrateLayout();
         initDataDirs();
         // registry.db 取消：accounts 行并入账号库 account_info，实验数据并入 experiments.db
-        com.jujin.harness.data.db.RegistryAbsorbMigration.run();
+        com.jujin.harness.market.migration.RegistryAbsorbMigration.run();
 
         // ── 数据库路由 ──
         setDefault("freeway.db.url",

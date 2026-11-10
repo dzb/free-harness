@@ -1,12 +1,11 @@
 package com.jujin.harness.backtest;
 
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.KLineBar;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.KLineBar;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * KLineCacheManager LRU 行为（审计 F-5：旧 CHM"最旧一半"注释与真实驱逐语义不符，

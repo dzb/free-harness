@@ -1,7 +1,7 @@
 package com.jujin.harness.analyst;
 
-import com.jujin.harness.data.service.AlertService;
-import com.jujin.harness.data.db.InvalidationTracker;
+import com.jujin.harness.market.service.AlertService;
+import com.jujin.harness.market.store.InvalidationTracker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

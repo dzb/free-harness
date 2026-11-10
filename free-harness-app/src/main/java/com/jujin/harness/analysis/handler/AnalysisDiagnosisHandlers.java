@@ -3,9 +3,9 @@ package com.jujin.harness.analysis.handler;
 import com.jujin.harness.analysis.DiagnosisInFlight;
 import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
-import com.jujin.harness.data.DataUtils;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.db.AccountStore;
+import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.analyst.LlmReadiness;
 import com.jujin.harness.analyst.dag.PipelineContract;
 import com.jujin.freeway.http.HttpContext;
@@ -14,10 +14,9 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
 import java.util.Map;
 import static com.jujin.harness.analysis.handler.AnalysisSerialization.Serialize.decode;
-import static com.jujin.harness.data.DataUtils.errorMessage;
-import static com.jujin.harness.data.DataUtils.pathVar;
-import static com.jujin.harness.data.DataUtils.queryParam;
-
+import static com.jujin.harness.market.DataUtils.errorMessage;
+import static com.jujin.harness.market.DataUtils.pathVar;
+import static com.jujin.harness.market.DataUtils.queryParam;
 
 /**
  * Batch diagnosis and rerun routes.
@@ -81,7 +80,7 @@ public final class AnalysisDiagnosisHandlers {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
-            code = com.jujin.harness.data.TickerNormalizer.normalize(code, market);
+            code = com.jujin.harness.market.TickerNormalizer.normalize(code, market);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
             }

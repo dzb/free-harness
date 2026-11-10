@@ -1,14 +1,13 @@
 package com.jujin.harness.backtest;
 
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.KLineBar;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
 
 /**
  * 进程级 K 线缓存管理器 — 由 KlineMarketDataAccess 和 ScoringSignalProvider 共享。

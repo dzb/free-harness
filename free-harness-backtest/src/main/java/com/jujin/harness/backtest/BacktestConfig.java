@@ -1,6 +1,6 @@
 package com.jujin.harness.backtest;
 
-import com.jujin.harness.data.IndexCode;
+import com.jujin.harness.market.IndexCode;
 
 import java.time.LocalDate;
 import java.util.LinkedHashMap;

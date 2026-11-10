@@ -12,7 +12,6 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
 /**
  * 记忆文件的 IO 与迁移。
  */
@@ -100,7 +99,7 @@ final class MemoryFileIO {
 
     /** 原子替换 — 委托 AtomicWrite 单一真源（审计 F-14）。 */
     static void writeAtomic(Path file, String content) throws IOException {
-        com.jujin.harness.data.AtomicWrite.writeForce(file, content);
+        com.jujin.harness.market.AtomicWrite.writeForce(file, content);
     }
 
     void save(String ticker, DiagnosisMemory.PastEntry entry) {

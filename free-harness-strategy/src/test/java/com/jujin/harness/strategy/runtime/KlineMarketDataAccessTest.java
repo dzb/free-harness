@@ -1,10 +1,10 @@
 package com.jujin.harness.strategy.runtime;
 
 import com.jujin.harness.backtest.KLineCacheManager;
-import com.jujin.harness.data.KLineBar;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.db.AdjustmentFactorStore;
-import com.jujin.harness.data.db.KlineStore;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.store.AdjustmentFactorStore;
+import com.jujin.harness.market.store.KlineStore;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import java.math.BigDecimal;
@@ -14,7 +14,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * 回测未来数据泄漏回归 — barsThrough 复用价格缓存（窗口含 date+10）时必须截断到决策日。

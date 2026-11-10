@@ -2,7 +2,7 @@ package com.jujin.harness.chat.handler;
 
 import com.jujin.harness.chat.ChatAgent;
 import com.jujin.harness.analyst.LlmReadiness;
-import com.jujin.harness.data.DataUtils;
+import com.jujin.harness.market.DataUtils;
 import com.jujin.freeway.http.HttpContext;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;

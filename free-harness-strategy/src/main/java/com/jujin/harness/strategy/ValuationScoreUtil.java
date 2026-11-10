@@ -1,6 +1,7 @@
 package com.jujin.harness.strategy;
+import com.jujin.harness.market.store.FinDataStore;
 
-import com.jujin.harness.data.KLineBar;
+import com.jujin.harness.market.KLineBar;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -77,7 +78,6 @@ public final class ValuationScoreUtil {
         if (valuationWeight <= 0) return ScoreUtils.clamp(baseStyleScore);
         return ScoreUtils.clamp(baseStyleScore * (1 - valuationWeight) + valuationScore * valuationWeight);
     }
-
 
     // ═══════════════════════════════════════════════════
     // 由本地数据解析估值输入（point-in-time）

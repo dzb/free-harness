@@ -28,11 +28,10 @@ import java.util.Map;
 import com.jujin.harness.analysis.BacktestJobService;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.analysis.WeightCalibrationService;
-import static com.jujin.harness.data.DataUtils.intParam;
-import static com.jujin.harness.data.DataUtils.pathVar;
-import static com.jujin.harness.data.DataUtils.queryParam;
-import static com.jujin.harness.data.DataUtils.errorMessage;
-
+import static com.jujin.harness.market.DataUtils.intParam;
+import static com.jujin.harness.market.DataUtils.pathVar;
+import static com.jujin.harness.market.DataUtils.queryParam;
+import static com.jujin.harness.market.DataUtils.errorMessage;
 
 /**
  * Batch diagnosis route handlers — scoring, status, and query.
@@ -224,7 +223,6 @@ public final class AnalysisBatchHandlers {
             }
         }
     }
-
 
     /** POST /api/backtest/calibrate — 网格标定（同步长任务：后台线程执行，立即返回 202+id）。 */
     public static final class BacktestCalibrate implements RouteHandler {

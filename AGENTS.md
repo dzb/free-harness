@@ -48,14 +48,14 @@ mvn -pl free-harness-app package -DskipTests && java -jar target/free-harness.ja
 free-harness-app/release/bin/free.sh  # TUI 终端客户端（发行包内，或 java -cp jar tui.TuiMain）
 cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
 ./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar
-mvn -pl free-harness-data compile       # build the data module alone
+mvn -pl free-harness-market compile       # build the data module alone
 ```
 
 ## Architecture
 
 | Module | Role |
 |---|---|
-| `free-harness-data` | Unified data layer (POJO/SPI + HTTP clients + storage + adapters + orchestration + agent 能力池/工具守卫) |
+| `free-harness-market` | Unified data layer (POJO/SPI + HTTP clients + storage + adapters + orchestration + agent 能力池/工具守卫) |
 | `free-harness-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, StrategyDef) + built-in strategy plugins (momentum/value/garp/aigu, self-contained params) + strategy-agnostic runtime (`ScoringSignalProvider`, `TradingStrategy`+capabilities, `StrategyDescriptor`, `BacktestPlans`, `ExitRule`, `KlineMarketDataAccess`) |
 | `free-harness-analyst` | LLM diagnosis engine: 7 role analysts, debates, DAG (35 nodes — light runs 23; full runs 26 at default debate rounds 0, 31 at 2) |
 | `free-harness-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestPlan`) |
@@ -63,7 +63,7 @@ mvn -pl free-harness-data compile       # build the data module alone
 
 **Dependency chain:** `data ← strategy` · `data ← analyst`（技术指标工具在 `data.indicator`，analyst 不依赖 strategy） · `data+backtest ← strategy`（内置插件驻留 strategy 模块） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/analysis）。策略插件经 `b.contribute(StrategyPlugin.class)` 注册，`AnalysisModule` 显式委托 `new BuiltinStrategyModule().bind(b)`——**不能用 `@SubModule`**（freeway 1.5.7 子模块的 `b.contribute(...)` 不排空，registry 注入空表）。
 
-**Data layer:** 统一 HTTP 门面 = `com.jujin.harness.data.http.AgentHttpClient`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。`DataModule` 注册 17 个 adapter（`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补, 需 `HITHINK_FINANCE_API_KEY`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KlineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。东财 `push2.*` 子域间歇被 CDN 拦——所有东财客户端走 `EmRateLimiter`(1s)；板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
+**Data layer:** 统一 HTTP 门面 = `com.jujin.harness.market.http.AgentHttpClient`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。`DataModule` 注册 17 个 adapter（`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补, 需 `HITHINK_FINANCE_API_KEY`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KlineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。东财 `push2.*` 子域间歇被 CDN 拦——所有东财客户端走 `EmRateLimiter`(1s)；板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
 
 **Diagnosis 两条执行策略：**
 - **PM 编排**（`PmLoopDiagnosis`）— **不跑 DAG**：一次工具循环里 PM 自己决定查什么数据、问哪几个分析师（`ask_analyst` 有次数上限），直接给结论。用于对话诊股（"分析下 X"）。产出 `orchestration=pm-loop`，**不落诊断账本**（对话答案不是正式记录，落了会污染复盘序列与置信度校准），无投资计划/仓位，缺失效条件 → `degraded`。**禁止用于回测/批量**（必须逐日可复现）。
@@ -75,17 +75,17 @@ mvn -pl free-harness-data compile       # build the data module alone
 
 | 概念 | 落点 |
 |---|---|
-| **Harness**（怎么跑 + 持有能力池，×1） | freeway 容器+既有装配；能力池=`data.ability.AbilityRegistry`，守卫调度=`data.tools.ToolRuntime`（PermissionEngine 裁决 + ToolLoopGuard 循环守卫，唯一工具出口） |
-| **Ability**（领域本事 + 何时用，×N） | 工具型 `data.ability.Ability`（tools()，进 LLM 工具面）+ **分析型 `data.ability.AnalysisAbility`**（analyze()，可被定向追问）。工具池 11 组：quotes/portfolio/diagnosis-history/backtest/invalidation/data-router/market-data/web-research/mcp-external/memory/orchestration；分析池：7 个角色分析师（`AnalystAnalysisAdapter`）。chat 选 10 组（含 memory），research-manager 选 orchestration+三组（agent 模式另加 quotes） |
-| **Tool**（对模型露出的动作，×M） | `data.tools.ToolDef` 唯一形状；`LlmClient.chatWithTools` 收 `List<ToolDef>` |
-| **Agent**（= 选择结果，非容器，M:N） | `data.ability.AgentSpec`（abilityIds + deniedTools + TaskContract）。实例：`chat`（ChatAgent）、`research-manager`（ResearchManager 经 `registry.resolve(spec, Bindings)` 取工具面）。词表外注：`*Manager`（ResearchManager=管线节点、AccountDbManager=文件连接器）不入 Ability/Tool 词表；"memory" 三义已划界（MemoryStore=长期沉淀 / ChatSessionStore=对话原始流 / DiagnosisMemory=per-ticker 复盘） |
+| **Harness**（怎么跑 + 持有能力池，×1） | freeway 容器+既有装配；能力池=`agent.ability.AbilityRegistry`，守卫调度=`agent.tool.ToolRuntime`（PermissionEngine 裁决 + ToolLoopGuard 循环守卫，唯一工具出口） |
+| **Ability**（领域本事 + 何时用，×N） | 工具型 `agent.ability.Ability`（tools()，进 LLM 工具面）+ **分析型 `agent.ability.AnalysisAbility`**（analyze()，可被定向追问）。工具池 11 组：quotes/portfolio/diagnosis-history/backtest/invalidation/data-router/market-data/web-research/mcp-external/memory/orchestration；分析池：7 个角色分析师（`AnalystAnalysisAdapter`）。chat 选 10 组（含 memory），research-manager 选 orchestration+三组（agent 模式另加 quotes） |
+| **Tool**（对模型露出的动作，×M） | `agent.tool.ToolDef` 唯一形状；`LlmClient.chatWithTools` 收 `List<ToolDef>` |
+| **Agent**（= 选择结果，非容器，M:N） | `agent.ability.AgentSpec`（abilityIds + deniedTools + TaskContract）。实例：`chat`（ChatAgent）、`research-manager`（ResearchManager 经 `registry.resolve(spec, Bindings)` 取工具面）。词表外注：`*Manager`（ResearchManager=管线节点、AccountDbManager=文件连接器）不入 Ability/Tool 词表；"memory" 三义已划界（MemoryStore=长期沉淀 / ChatSessionStore=对话原始流 / DiagnosisMemory=per-ticker 复盘） |
 
 新能力接入：实现 `Ability`（id/title/whenToUse/tools）→ DataModule contribute → 需要它的 AgentSpec 加 id（漏选无报警——能力池只对重复 id 与未知 id fail-fast）。工具调用一律走 `ToolRuntime.dispatch`，不要自己 if/else 分发。
 
 ## Package Map
 
 ```text
-free-harness-data/src/main/java/com/jujin/harness/data/
+free-harness-market/src/main/java/com/jujin/harness/market/
 ├── *.java        POJO/值类型门面 (Market, StockIdentity, TickerNormalizer/Resolver, KLineBar,
 │                 GlobalQuote, DataLayout, AtomicWrite, TradingCalendar…) + 编排 (DataModule, DataFeed)
 ├── model/        DataTopic/DataItem/DataCategory
@@ -95,17 +95,21 @@ free-harness-data/src/main/java/com/jujin/harness/data/
 ├── adapter/      17 个 SourceAdapter（fallback 优先级注册）
 ├── service/      业务服务 (AlertService, StockInfoIndex, QuoteService, SectorDerivedService…)
 │                 + 数据能力 (QuotesAbility, MarketDataAbility, DataRouterAbility)
-├── db/           存储与采集 (KlineStore, DataCollector, AccountStore, AgentDatabases, 迁移类…)
-│                 + 账户能力 (PortfolioAbility, InvalidationAbility)
-├── ability/      Ability SPI + AgentSpec + 两能力池
-├── tools/        ToolDef/ToolRuntime/PermissionEngine/ToolLoopGuard（守卫调度）
+├── store/        本地持久真源：SQLite 表门面 (KlineStore/AccountStore/FinDataStore/AdjustmentFactorStore/
+│                 CorporateEventStore/BacktestRunStore/InvalidationTracker…) + 库连接 (AgentDatabases,
+│                 AccountDbManager, DbWriteGate) + 本地文件库 (LocalDataStore/DataSession)
+├── collector/    采集写入编排 (DataCollector, DataBackfillService, IndexKLineCollector, SectorCollector,
+│                 各 SyncService, PeriodKlineDeriver/PeriodsRebuildService)
+├── cache/        JSONL 可再生缓存基类与实现 (JsonlCacheBase, NewsCache, SectorCache, FundFlowCache…)
+├── migration/    启动迁移 (DatabaseSplitMigration, RegistryAbsorbMigration)
+├── ability/      市场域账户能力 (PortfolioAbility, InvalidationAbility)——Ability SPI 在 agent 模块
 ├── indicator/    技术指标工具 (TechnicalSummary, VolumeProfileEngine…)
-├── store/        LocalDataStore/DataSession
 ├── memory/       MemoryStore/MemoryAbility（agent 长期记忆）
 ├── web/          web 检索沉淀 (WebToolsService, SearchChain, SsrfGuard, DocumentKnowledgeIndex…)
 ├── mcp/          MCP 外部工具 (McpToolsService/McpClientProvider)
 ├── screener/     StockScreener 实现
-├── handler/      DataHandlers（HTTP 路由）
+├── handler/      HTTP 路由按域分文件 (QuoteHandlers/DataOpsHandlers/FactorEventHandlers/
+│                 SectorHandlers/WatchlistHandlers)
 └── bootstrap/    MarketDataBootstrapService/FirstBootInitializer
 
 free-harness-analyst/src/main/java/com/jujin/harness/analyst/
@@ -164,7 +168,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 
 - **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`, `b.contribute(Type).add(...)`. `@Inject` constructors；Binding 只有两态：`.to(Class)`（构造注入够用时的首选）与 provider `.to(c -> ...)`（混入普通值/按配置分支/已有实例/延迟装配——freeway **没有 `.to(instance)`**）。`List<T>`/`Map<String,T>` 消费 contribution（`Extension<T>` 不可注入）；`Container` 不可注入（只经 RuntimeHook/provider 获取，hook 交付落实例字段如 `SchedulerAdmin`）。经 `.to(Class)` 绑定的类构造器一律标 `@Inject`（freeway 构造器选择：@Inject 优先 → 无参 → 最多参，不赌回退）。跨模块 hook 排序用 `beforeIfPresent/afterIfPresent`（严格校验下 before/after 指向未安装 id 会启动失败）。
 - **Logging:** SLF4J → JUL。Config file at `free-harness-app/src/main/resources/logging.properties`. Root INFO; `com.jujin.freeway`=WARNING; `com.jujin.harness`=INFO. DEBUG ↔ FINE。
-- **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-harness-app`, `free-harness-analyst`, `free-harness-backtest`, `free-harness-strategy`, `free-harness-data`。整容器启动的测试必须设 `harness.data.dir`/`harness.app.dir` 沙箱，否则会写进真实数据目录。
+- **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-harness-app`, `free-harness-analyst`, `free-harness-backtest`, `free-harness-strategy`, `free-harness-market`。整容器启动的测试必须设 `harness.data.dir`/`harness.app.dir` 沙箱，否则会写进真实数据目录。
 - **Multi-account:** `AccountStore`；账户绑定 investStyle（诊断风格随账户）；**universe（采集域，bootstrap 全市场同步）与 account_watchlist（用户自选）语义分离** — 采集/评分/新鲜度吃 universe，诊断面吃账户自选。API `?account=` 缺省 default 账户。chat 用户 id 与 web/TUI 同源（`ChatAgent.DEFAULT_USER_ID`）。
 - **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags)。`StockInfoIndex`（~6000 CN 股票，5 段式搜索）+ `StockInfoEnricher`（缓存/持久层；concepts 由东财 `ConceptBlocksAdapter` 提供）。`TickerNormalizer` 6 位 A 股归一，`TickerResolver` 中文名/简称→代码。
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.

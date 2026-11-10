@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
-
 /** 诊断 FTS 派生索引 — CJK 双路搜索、count 校验触发重建、索引失败不影响真源。 */
 class DiagnosisSearchIndexTest {
 
@@ -55,7 +54,7 @@ class DiagnosisSearchIndexTest {
             List.of(), "", "", "", "",
             new java.math.BigDecimal("15"), null, "", "", "", "",
             List.of(), false);
-        store.save(r, com.jujin.harness.data.Market.CN, "value");
+        store.save(r, com.jujin.harness.market.Market.CN, "value");
     }
 
     @Test

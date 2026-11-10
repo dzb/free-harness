@@ -114,7 +114,7 @@ public final class ScoreUtils {
     /**
      * 流动性评分 (0-100, 基准 50)，使用默认阈值。
      */
-    public static double scoreLiquidity(List<? extends com.jujin.harness.data.KLineBar> bars) {
+    public static double scoreLiquidity(List<? extends com.jujin.harness.market.KLineBar> bars) {
         return scoreLiquidity(bars, 0.3);
     }
 
@@ -124,7 +124,7 @@ public final class ScoreUtils {
      *
      * @param liquidityFloor 缩量地板阈值 (默认 0.3, 低于此值扣流动性)
      */
-    public static double scoreLiquidity(List<? extends com.jujin.harness.data.KLineBar> bars,
+    public static double scoreLiquidity(List<? extends com.jujin.harness.market.KLineBar> bars,
                                          double liquidityFloor) {
         if (bars == null || bars.size() < 20) return 50;
         int n = bars.size();
@@ -150,7 +150,7 @@ public final class ScoreUtils {
         return clamp(score);
     }
 
-    private static double avgVolume(List<? extends com.jujin.harness.data.KLineBar> bars, int period) {
+    private static double avgVolume(List<? extends com.jujin.harness.market.KLineBar> bars, int period) {
         int n = bars.size();
         double sum = 0; int count = 0;
         for (int i = Math.max(0, n - period); i < n; i++) {

@@ -8,9 +8,9 @@ import com.jujin.harness.strategy.momentum.MomentumStrategy;
 import com.jujin.harness.backtest.trade.Order;
 import com.jujin.harness.strategy.value.ValueParams;
 import com.jujin.harness.strategy.value.ValueStrategy;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.KLineBar;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.StrategyDef;
 import com.jujin.harness.strategy.runtime.ScoringSignalProvider;
@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * 策略定义、权重、校准生成器单元测试。

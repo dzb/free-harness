@@ -1,18 +1,17 @@
 package com.jujin.harness.profile;
 
-import com.jujin.harness.data.Board;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.service.StockInfoIndex;
-import com.jujin.harness.data.db.AccountStore;
-import com.jujin.harness.data.StockIdentity;
-import com.jujin.harness.data.StockInfo;
+import com.jujin.harness.market.Board;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.service.StockInfoIndex;
+import com.jujin.harness.market.store.AccountStore;
+import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.StockInfo;
 import com.jujin.harness.profile.InvestorProfile.*;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * 基于风格的股票推荐器 — 使用 StockInfo 真实分类数据替代代码前缀启发式。

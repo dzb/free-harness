@@ -1,12 +1,11 @@
 package com.jujin.harness.analyst.prompt;
-import com.jujin.harness.data.client.NewsClient;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.client.NewsClient;
+import com.jujin.harness.market.Market;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * Fetches news for an analyst search via East Money, deduplicates across

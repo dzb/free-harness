@@ -1,14 +1,14 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.market.store.KlineStore;
 
 import com.jujin.harness.strategy.momentum.MomentumStrategy;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.StrategyDef;
 import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * BacktestEngine 行为测试 — 验证主循环、记录生成、指标计算。

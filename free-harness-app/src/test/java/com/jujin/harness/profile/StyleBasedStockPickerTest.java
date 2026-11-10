@@ -1,10 +1,10 @@
 package com.jujin.harness.profile;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
-import com.jujin.harness.data.db.AccountDbManager;
-import com.jujin.harness.data.db.AccountStore;
+import com.jujin.harness.market.store.AccountDbManager;
+import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.profile.InvestorProfile.*;
 import com.jujin.harness.profile.StyleBasedStockPicker.StockRecommendation;
 import com.jujin.freeway.ioc.Freeway;
@@ -17,7 +17,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * StyleBasedStockPicker单元测试

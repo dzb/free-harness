@@ -5,8 +5,8 @@ import com.jujin.harness.analyst.AnalyseGraph;
 import com.jujin.harness.analyst.DiagnosisResult;
 import com.jujin.harness.analyst.LlmClient;
 import com.jujin.harness.analyst.store.DiagnosisStoreV2;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.TickerNormalizer;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.TickerNormalizer;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * ChatAgent v2 - 对话式Agent（重建版）
@@ -52,7 +51,7 @@ public final class ChatAgent {
     private final com.jujin.harness.analyst.PmLoopDiagnosis pmLoopDiagnosis;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
-    private final com.jujin.harness.data.store.LocalDataStore localDataStore;
+    private final com.jujin.harness.market.store.LocalDataStore localDataStore;
     private final ChatHitlStore hitlStore = new ChatHitlStore();
 
     /** 缺省 chat 用户——没显式 userId 的请求都归到 local（对应 account_store 同名账户）。 */
@@ -76,7 +75,7 @@ public final class ChatAgent {
         @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
         AbilityRegistry abilities,
         ToolRuntime toolRuntime,
-        com.jujin.harness.data.store.LocalDataStore localDataStore,
+        com.jujin.harness.market.store.LocalDataStore localDataStore,
         com.jujin.harness.analyst.PmLoopDiagnosis pmLoopDiagnosis
     ) {
         this.intentClassifier = intentClassifier;

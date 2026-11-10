@@ -11,7 +11,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-
 /**
  * 对话会话存储 — 原始对话流（sess_*.json 落盘 + 内存滚动窗口）。
  *
@@ -34,7 +33,7 @@ public final class ChatSessionStore {
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatSessionStore(@com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean persist) {
         // 2026-11-07 布局：原硬编码 appDir/users/chat 与 DataLayout 分裂（chat/ 永远是空目录）
-        this.persistDir = persist ? com.jujin.harness.data.DataLayout.sessionsDir() : null;
+        this.persistDir = persist ? com.jujin.harness.market.DataLayout.sessionsDir() : null;
     }
 
     // sessionId -> messages
@@ -132,7 +131,7 @@ public final class ChatSessionStore {
                 rows.add(row);
             }
             Path file = persistDir.resolve(safeName(sessionId) + ".json");
-            com.jujin.harness.data.AtomicWrite.write(file,
+            com.jujin.harness.market.AtomicWrite.write(file,
                 com.jujin.freeway.commons.json.JsonUtils.stringify(rows));
         } catch (Exception e) {
             LOG.warn("会话 {} 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
@@ -209,7 +208,7 @@ public final class ChatSessionStore {
      * sessionId 由本类生成（UUID 十六进制），userId 来自 HTTP，两者都必须过白名单。
      */
     static String safeName(String id) {
-        if (!com.jujin.harness.data.DataUtils.isSafeId(id)) {
+        if (!com.jujin.harness.market.DataUtils.isSafeId(id)) {
             throw new IllegalArgumentException("非法标识（须匹配 [A-Za-z0-9._-]{1,64}）: " + id);
         }
         return id;

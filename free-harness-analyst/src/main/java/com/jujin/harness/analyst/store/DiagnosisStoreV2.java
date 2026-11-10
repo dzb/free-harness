@@ -2,8 +2,8 @@ package com.jujin.harness.analyst.store;
 
 import com.jujin.harness.analyst.analyst.Analyst;
 import com.jujin.harness.analyst.DiagnosisResult;
-import com.jujin.harness.data.Market;
-import com.jujin.harness.data.StockIdentity;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.StockIdentity;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -18,7 +18,6 @@ import java.time.LocalDate;
 import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
 
 /**
  * JSONL storage for diagnosis history with per-stock partitioning + style-based index.
@@ -54,7 +53,7 @@ public final class DiagnosisStoreV2 {
     /** 生产构造：诊断域 = DataLayout.diagnosisDir()（dataRoot/diagnosis，单一真源）。 */
     @Inject
     public DiagnosisStoreV2(@Inject DiagnosisSearchIndex searchIndex) {
-        this(com.jujin.harness.data.DataLayout.diagnosisDir(), searchIndex);
+        this(com.jujin.harness.market.DataLayout.diagnosisDir(), searchIndex);
     }
 
     /** 诊断目录直指构造（迁移/工具用）。 */

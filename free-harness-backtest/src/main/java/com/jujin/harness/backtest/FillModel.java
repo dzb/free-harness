@@ -1,6 +1,6 @@
 package com.jujin.harness.backtest;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 
 import java.time.LocalDate;
 

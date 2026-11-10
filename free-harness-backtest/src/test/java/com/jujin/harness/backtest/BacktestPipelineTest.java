@@ -1,12 +1,11 @@
 package com.jujin.harness.backtest;
 
 import com.jujin.harness.backtest.trade.Order;
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-
 
 /**
  * BacktestPipeline 回归测试 — 历史记录隔离、缺价订单作废。

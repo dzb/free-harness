@@ -4,13 +4,13 @@ import com.jujin.harness.backtest.PortfolioManager;
 import com.jujin.harness.strategy.runtime.ScoringSignalProvider;
 import com.jujin.harness.strategy.runtime.StrategyDescriptor;
 import com.jujin.harness.strategy.runtime.TradingStrategy;
-import com.jujin.harness.data.db.FinDataStore;
-import com.jujin.harness.data.db.KlineStore;
-import com.jujin.harness.data.service.StockInfoIndex;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.strategy.BatchFactorPipeline;
 import com.jujin.harness.strategy.FactorEngine;
 import com.jujin.harness.strategy.SectorHeatService;
-import com.jujin.harness.data.service.SectorRSService;
+import com.jujin.harness.market.service.SectorRSService;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 /** Built-in value strategy contribution. */

@@ -1,6 +1,6 @@
 package com.jujin.harness.analyst.prompt;
 
-import com.jujin.harness.data.Market;
+import com.jujin.harness.market.Market;
 
 /**
  * Prompt templates for the plan, trader, and PM stages of the diagnosis DAG.
