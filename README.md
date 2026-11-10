@@ -58,7 +58,7 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
   `outputs/`、`runtime/`、`logs/`
 
 可用环境变量重定向：`HARNESS_DATA_DIR`（用户级）、`HARNESS_APP_DIR`（app 级强制覆盖）、
-`HARNESS_PUBLIC_DATA_DIR`（安装目录无数据时的公共数据池）。细则见 [STORAGE.md](STORAGE.md)。
+`HARNESS_DATA_DIR`（数据根重定向）。细则见 [STORAGE.md](STORAGE.md)。
 
 ## 文档
 

@@ -10,9 +10,9 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * appDataDir 启动自检 — 一次设置路径变量，后续读写全走它：
- * 部署态自身有数据优先 / 加入已有用户池（兼容）/ 全新安装默认自包含；
- * 开发态恒用户级固定池（构建目录会被 mvn clean 清空）。
+ * appDataDir 启动自检 — 谁有数据谁赢，天然收敛：
+ * 显式覆盖 > 安装目录自带（自包含）> $HARNESS_DATA_DIR/data 池（开发与兼容同一条规则）
+ * > 兜底（部署态自包含初始化 / 开发态固定池）。
  */
 class DataLayoutTest {
 
@@ -31,7 +31,6 @@ class DataLayoutTest {
     void clear() {
         System.clearProperty("harness.data.dir");
         System.clearProperty("harness.app.dir");
-        System.clearProperty("harness.public.data.dir");
     }
 
     private Path installData() {
@@ -96,53 +95,36 @@ class DataLayoutTest {
         assertFalse(DataLayout.isBuildDir(Path.of("/opt/free-harness/bin/free-harness.jar")));
     }
 
-    // ── 公共数据池显式指向（HARNESS_PUBLIC_DATA_DIR / harness.public.data.dir）──
-
-    private Path publicPool() {
-        return dataRoot.resolve("public-pool");
-    }
+    // ── 共享/用户池（HARNESS_DATA_DIR/data）— 开发固定池与已建池兼容同一条规则 ──
 
     @Test
-    void devUsesPublicPoolWhenSet() {
-        // 开发态：构建目录里的程序不该把 1.9GB 行情库拖进 target/ —
-        // 显式公共池优先于默认用户池
-        System.setProperty("harness.public.data.dir", publicPool().toString());
+    void devUsesDataDirPoolWhenSet() {
+        // HARNESS_DATA_DIR 重定向：开发态的池跟着走（原公共数据池职责并入）
+        System.setProperty("harness.data.dir", dataRoot.resolve("shared").toString());
         var devJar = Path.of("/home/dzb/Projects/free-harness/free-harness-app/target/free-harness.jar");
-        assertEquals(publicPool(), DataLayout.resolveAppDataDir(devJar));
-        assertEquals(publicPool(), DataLayout.resolveAppDataDir(null));
+        assertEquals(dataRoot.resolve("shared/data"), DataLayout.resolveAppDataDir(devJar));
+        assertEquals(dataRoot.resolve("shared/data"), DataLayout.resolveAppDataDir(null));
     }
 
     @Test
-    void deployUsesPublicPoolWhenOwnDataMissing() {
-        // 部署目录没有数据 → 用环境变量指向的公共池
-        System.setProperty("harness.public.data.dir", publicPool().toString());
-        assertEquals(publicPool(), DataLayout.resolveAppDataDir(releaseJar));
+    void deployUsesDataDirPoolWhenOwnDataMissing() throws Exception {
+        // 部署目录没有数据、HARNESS_DATA_DIR 重定向的池已建库 → 加入它
+        System.setProperty("harness.data.dir", dataRoot.resolve("shared").toString());
+        Path shared = dataRoot.resolve("shared/data");
+        Files.createDirectories(shared);
+        Files.writeString(shared.resolve("market.db"), "sqlite");
+        assertEquals(shared, DataLayout.resolveAppDataDir(releaseJar));
     }
 
     @Test
-    void deployPrefersOwnDataOverPublicPool() throws Exception {
-        // 自包含语义不变：安装目录自身有数据时，公共池配置不生效
-        System.setProperty("harness.public.data.dir", publicPool().toString());
+    void deployPrefersOwnDataOverDataDirPool() throws Exception {
+        // 自包含语义不变：安装目录自身有数据时，HARNESS_DATA_DIR 池不生效
+        System.setProperty("harness.data.dir", dataRoot.resolve("shared").toString());
+        Path shared = dataRoot.resolve("shared/data");
+        Files.createDirectories(shared);
+        Files.writeString(shared.resolve("market.db"), "sqlite");
         Files.createDirectories(installData());
         Files.writeString(installData().resolve("market.db"), "sqlite");
         assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar));
-    }
-
-    @Test
-    void publicPoolBeatsExistingUserPool() throws Exception {
-        // 部署目录空、用户池有数据，但显式公共池仍然优先（显式 > 隐式）
-        System.setProperty("harness.public.data.dir", publicPool().toString());
-        Files.createDirectories(userPool());
-        Files.writeString(userPool().resolve("market.db"), "sqlite");
-        assertEquals(publicPool(), DataLayout.resolveAppDataDir(releaseJar));
-    }
-
-    @Test
-    void noPublicPoolKeepsLegacyResolution() throws Exception {
-        // 未配置公共池 → 行为与引入前一致（兼容性钉死）
-        assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar));
-        Files.createDirectories(userPool());
-        Files.writeString(userPool().resolve("market.db"), "sqlite");
-        assertEquals(userPool(), DataLayout.resolveAppDataDir(releaseJar));
     }
 }

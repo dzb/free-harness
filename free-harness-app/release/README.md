@@ -44,6 +44,6 @@ systemctl --user daemon-reload && systemctl --user enable --now free-harness
 ```
 
 启动自检决定 app 级数据池：安装目录自带 `market.db` → 用安装目录（自包含）；
-否则 `HARNESS_PUBLIC_DATA_DIR` 指定的公共数据池；再否则加入 `~/.free-harness/data`
+否则加入 `$HARNESS_DATA_DIR/data` 池（缺省 `~/.free-harness/data`）
 用户池；全新安装默认 `<install>/data`。`HARNESS_APP_DIR` 可强制覆盖。
 启动 banner 会打印实际落点（`data: app=… | user=…`）。

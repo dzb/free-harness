@@ -136,13 +136,11 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 |---|---|---|
 | `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/运行态) | `~/.free-harness` |
 | `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查 | 不设 |
-| `HARNESS_PUBLIC_DATA_DIR` | 公共数据池**显式落点**:安装目录没有 `market.db` 时生效 | 不设 |
 
 公共数据的探查顺序(`DataLayout.resolveAppDataDir`):
 
 1. `HARNESS_APP_DIR` / `harness.app.dir`
 2. 安装目录自带 `market.db` → 用它(自包含:拷走安装目录 = 程序 + 数据)
-3. `HARNESS_PUBLIC_DATA_DIR` / `harness.public.data.dir`
 4. 开发态(无 JAR,或 JAR 在 `target/`、`build/` 下)→ `~/.free-harness/data`
 5. `~/.free-harness/data` 已有 `market.db` → 加入用户池
 6. 全新安装 → `<install>/data`
@@ -150,7 +148,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 开发调试典型用法:构建目录(`target/`)会被 `mvn clean` 清空,把行情库放别处并指过去:
 
 ```bash
-export HARNESS_PUBLIC_DATA_DIR=/Volumes/data/free-harness
+export HARNESS_DATA_DIR=/Volumes/data/free-harness
 ```
 
 启动 banner 会打印最终落点(`data: app=… | user=…`),可用于确认命中了哪一级。

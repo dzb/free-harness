@@ -10,8 +10,8 @@
 
 1. `HARNESS_APP_DIR`（最高优先级，运维重定向；不再探查目录状态）
 2. 安装/仓库目录自带 `data/market.db`（自包含部署）
-3. `HARNESS_PUBLIC_DATA_DIR`（公共数据池显式落点）
-4. 用户级固定池 `$HARNESS_DATA_DIR/data/market.db`（缺省 `~/.free-harness/data/market.db`）
+3. `$HARNESS_DATA_DIR/data/market.db` 存在 → 共享/用户池（缺省 `~/.free-harness/data/market.db`）
+4. 兜底：全新安装自包含 `<install>/data`；脚本侧（仓库根 = 开发态）落用户级固定池
 5. 只读回退：旧库 `store/sqlite/{market,harness,freeway}.db`（存在才用，并打印告警）
 
 用法：
@@ -53,15 +53,13 @@ def app_data_dir() -> Path:
     if (install / "market.db").is_file():
         return install
 
-    public = os.environ.get("HARNESS_PUBLIC_DATA_DIR")
-    if public:
-        return Path(public)
-
+    # 共享/用户池 — 与 Java 侧同一条"谁有数据谁赢"探测
     pool = data_root() / "data"
     if (pool / "market.db").is_file():
         return pool
 
-    # 全新环境（尚未建池）— 与 Java 侧一致：dev 态落到用户级固定池
+    # 兜底：脚本侧仓库根 = 开发态 → 用户级固定池
+    # （部署态全新安装 Java 会自包含初始化 <install>/data，脚本不模拟该分支）
     return pool
 
 

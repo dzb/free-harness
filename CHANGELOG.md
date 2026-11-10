@@ -32,7 +32,16 @@
   `market.db` 时，作为公共数据池的显式落点；安装目录自带数据时仍按自包含优先。
 - 启动 banner 打印解析后的 app / user 数据目录，便于确认自检落点。
 
+### 数据布局
+
+- **app 数据目录解析简化**（谁有数据谁赢，4 步收敛）：`HARNESS_APP_DIR` 强制覆盖 →
+  `<install>/data/market.db` 自包含 → `$HARNESS_DATA_DIR/data/market.db` 池（开发固定池
+  与"已建池兼容"合并为同一条探测）→ 兜底（全新安装自包含 / 开发态用户池）。
+  `HARNESS_PUBLIC_DATA_DIR` / `harness.public.data.dir` 删除，其职责由 `HARNESS_DATA_DIR`
+  吸收（一个 env 定位整棵数据树）。脚本侧 `harness_layout.py` 同步。
+
 ### 诊断
+
 
 - 对话诊股改走 PM 编排（工具循环、不落账本）；正式诊断、批量、回测对照仍走固定 DAG。
 - 各节点 prompt 审计修复：注入面、指令冲突、风格错配。
