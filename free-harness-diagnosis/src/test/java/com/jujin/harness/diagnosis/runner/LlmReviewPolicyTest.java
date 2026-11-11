@@ -61,10 +61,6 @@ class LlmReviewPolicyTest {
             @Override public com.jujin.freeway.commons.json.JsonObject chatWithTools(String sp, String um,
                     java.util.List<com.jujin.harness.agent.tool.ToolDef> tools,
                     ToolExecutor executor, int maxTurns) throws IOException { throw new IOException("上游 500"); }
-            @Override public com.jujin.freeway.commons.json.JsonObject chatWithToolsResume(
-                    java.util.List<java.util.Map<String, Object>> messages,
-                    java.util.List<com.jujin.harness.agent.tool.ToolDef> tools,
-                    ToolExecutor executor, int maxTurns) throws IOException { throw new IOException("上游 500"); }
         });
         assertTrue(p.review(suspected(), EVIDENCE, SPEC).falsePositive(),
             "复核层永不比无复核层更激进");

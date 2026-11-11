@@ -60,17 +60,6 @@ public interface LlmClient {
     /** 单轮回执 — content 为模型文本，toolCalls 为空即最终回答候选。 */
     record TurnReply(String content, List<ToolCall> toolCalls, Object rawToolCalls) {}
 
-    /**
-     * 从挂起点恢复工具循环 — messages 已含被批准/拒绝调用的 tool 结果，
-     * 循环从该状态继续（不重播已完成的轮次）。
-     */
-    JsonObject chatWithToolsResume(
-        List<Map<String, Object>> messages,
-        List<com.jujin.harness.agent.tool.ToolDef> tools,
-        ToolExecutor executor,
-        int maxTurns
-    ) throws IOException, InterruptedException;
-
     /** 工具调用回执 — LLM 返回的调用记录。 */
     record ToolCall(String id, String name, JsonObject args) {}
 

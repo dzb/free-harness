@@ -31,8 +31,10 @@ import org.slf4j.LoggerFactory;
  *       （纠正注入 / 弃子目标），无进展连续多轮 → 笔记提醒</li>
  * </ol>
  *
- * <p>工具执行一律经 {@link ToolRuntime#dispatchWithVerdict}（权限 + 守卫 + 预算唯一出口）；
- * HARD 判定即停（红线，不复核）。实例非线程安全——每个 run 新建或串行复用。
+ * <p>工具执行一律经 {@link ToolRuntime}（权限 + 守卫 + 预算唯一出口）；HARD 判定即停
+ * （红线，不复核）。挂起语义（HITL）：{@link Options#suspendOnAsk()} 为真时，待审批
+ * 以 {@link Suspended} 抛出（携带续跑所需全部状态），消费方批准后经
+ * {@link #resume} 续跑——ChatAgent 的挂起/恢复流由此上收，LlmClient 不再管循环。
  */
 public final class AgentRunner {
 
@@ -55,10 +57,46 @@ public final class AgentRunner {
         ERROR              // 未预期运行时异常（答案为 null）
     }
 
-    public record RunReport(String answer, String scratchpad, StopReason reason, int turns) {}
+    public record RunReport(String answer, String scratchpad, StopReason reason, int turns,
+                            List<String> toolsUsed) {}
 
-    /** 消费方注入的 prompt 片段（领域语气与输出格式约定——runner 不替消费者发明）。 */
-    public record Options(String systemPreamble, String outputInstruction) {}
+    /**
+     * 消费方注入的 prompt 片段（领域语气与输出格式约定——runner 不替消费者发明）。
+     *
+     * @param suspendOnAsk 待审批是否可挂起（chat 会话=可恢复→true；诊断=不可恢复→false）
+     */
+    public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
+        public Options(String systemPreamble, String outputInstruction) {
+            this(systemPreamble, outputInstruction, false);
+        }
+    }
+
+    /**
+     * HITL 挂起 — 携带续跑所需全部状态（messages 最后一条 = 含本 tool_calls 的
+     * assistant 消息；批准后由消费方复用原 call id 执行并追加 tool 消息，
+     * 再经 {@link #resume} 续跑）。
+     */
+    public static final class Suspended extends RuntimeException {
+        public final List<Map<String, Object>> messages;
+        public final String toolCallId;
+        public final String toolName;
+        public final JsonObject args;
+        public final String scratchpad;
+        public final List<String> toolsUsed;
+        public final boolean gaveUp;
+
+        Suspended(List<Map<String, Object>> messages, String toolCallId, String toolName,
+                  JsonObject args, String scratchpad, List<String> toolsUsed, boolean gaveUp) {
+            super("工具调用待人工审批: " + toolName);
+            this.messages = messages;
+            this.toolCallId = toolCallId;
+            this.toolName = toolName;
+            this.args = args;
+            this.scratchpad = scratchpad;
+            this.toolsUsed = toolsUsed;
+            this.gaveUp = gaveUp;
+        }
+    }
 
     // ── 可调常量（对齐设计文档 §2）────────────────────────────
     /** 每 N 轮做一次 successCriteria 进度自检。 */
@@ -87,26 +125,47 @@ public final class AgentRunner {
     }
 
     /**
-     * 跑一个自由循环任务。工具调用经 ToolRuntime（权限/守卫/预算唯一出口），
-     * 审批语义沿用 dispatch 缺省（不可挂起——待审批返回文本）。
+     * 跑一个自由循环任务。工具调用经 ToolRuntime（权限/守卫/预算唯一出口）。
      *
      * @throws IOException LLM 通信失败（原样上抛，调用方走失败路径——不落缓存约定）
      */
     public RunReport run(AgentSpec spec, Ability.Bindings bindings, String userMessage,
                          Options opts) throws IOException, InterruptedException {
-        long t0 = System.currentTimeMillis();
         var face = abilities.resolve(spec, bindings);
-        var tools = new ArrayList<>(face.tools());
-        tools.add(notesTool());
-
+        var tools = withNotesTool(face);
         var messages = new ArrayList<Map<String, Object>>();
         messages.add(Map.of("role", "system", "content", systemPrompt(spec, face, opts)));
         messages.add(Map.of("role", "user", "content", userMessage));
+        return drive(spec, face, tools, messages, "", new ArrayList<>(), false, opts);
+    }
 
-        String scratchpad = "";
-        int turnsSinceNotes = 0;
-        boolean gaveUp = false;
+    /**
+     * 从 {@link Suspended} 挂起点续跑 — 消费方已批准/拒绝挂起的那次调用并把
+     * tool 结果（复用原 call id）追加进 messages。scratchpad/toolsUsed/gaveUp
+     * 由消费方透传（挂起时随异常带出），进度自检与压缩在新一轮预算里继续。
+     */
+    public RunReport resume(AgentSpec spec, Ability.Bindings bindings, Options opts,
+                            List<Map<String, Object>> messages, String scratchpad,
+                            List<String> toolsUsed, boolean gaveUp)
+        throws IOException, InterruptedException {
+        var face = abilities.resolve(spec, bindings);
+        var tools = withNotesTool(face);
+        return drive(spec, face, tools, new ArrayList<>(messages), scratchpad,
+            new ArrayList<>(toolsUsed), gaveUp, opts);
+    }
+
+    // ── 循环本体 ────────────────────────────────────────────
+
+    private RunReport drive(AgentSpec spec, AbilityRegistry.ToolFace face, List<ToolDef> tools,
+                            List<Map<String, Object>> messages, String scratchpad0,
+                            List<String> toolsUsed, boolean gaveUp0, Options opts)
+        throws IOException, InterruptedException {
+        long t0 = System.currentTimeMillis();
+        boolean suspendOnAsk = opts != null && opts.suspendOnAsk();
+        String scratchpad = scratchpad0;
+        boolean gaveUp = gaveUp0;
         boolean criteriaNudged = false;
+        int turnsSinceNotes = 0;
         int turn = 0;
         try {
             for (turn = 1; turn <= budget.maxTurns(); turn++) {
@@ -119,7 +178,7 @@ public final class AgentRunner {
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
                     LOG.info("AgentRunner done: turn={} reason={} chars={}", turn, reason,
                         content.length());
-                    return new RunReport(content, scratchpad, reason, turn);
+                    return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed));
                 }
 
                 messages.add(assistantMsg(reply));
@@ -134,11 +193,16 @@ public final class AgentRunner {
                     }
                     ToolRuntime.DispatchResult dr;
                     try {
-                        dr = toolRuntime.dispatchWithVerdict(face, tc.name(), tc.args());
+                        dr = toolRuntime.dispatchWithVerdict(face, tc.name(), tc.args(), suspendOnAsk);
                     } catch (ToolRuntime.AbortedException e) {
                         LOG.warn("AgentRunner HARD abort at turn {}: {}", turn, e.getMessage());
-                        return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn);
+                        return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn,
+                            List.copyOf(toolsUsed));
+                    } catch (ToolRuntime.PendingApprovalException pend) {
+                        throw new Suspended(new ArrayList<>(messages), tc.id(), tc.name(),
+                            tc.args(), scratchpad, List.copyOf(toolsUsed), gaveUp);
                     }
+                    toolsUsed.add(tc.name());
                     String out = dr.output();
                     if (dr.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
                         var ruling = reviewGate.judge(dr.verdict(), toolRuntime.evidence(), spec);
@@ -183,9 +247,11 @@ public final class AgentRunner {
             }
         } catch (IOException | InterruptedException e) {
             throw e;   // LLM 失败原样上抛——调用方失败路径，不落缓存
+        } catch (Suspended e) {
+            throw e;   // 挂起原样上抛——消费方走审批流
         } catch (RuntimeException e) {
             LOG.error("AgentRunner unexpected failure at turn {}: {}", turn, e.getMessage(), e);
-            return new RunReport(null, scratchpad, StopReason.ERROR, turn);
+            return new RunReport(null, scratchpad, StopReason.ERROR, turn, List.copyOf(toolsUsed));
         }
 
         // 保险丝熔断 → 强制收尾（空工具面逼出最终回答）
@@ -193,7 +259,8 @@ public final class AgentRunner {
             "预算即将耗尽。请基于已获得的信息直接给出最终结论（不要再调用工具），"
                 + "并注明哪些部分证据不足。"));
         var finalReply = llm.turn(messages, List.of());
-        return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn);
+        return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
+            List.copyOf(toolsUsed));
     }
 
     // ── 系统提示 ────────────────────────────────────────────
@@ -230,6 +297,12 @@ public final class AgentRunner {
             .readOnly()
             .executor(args -> "saved")
             .build();
+    }
+
+    private static List<ToolDef> withNotesTool(AbilityRegistry.ToolFace face) {
+        var tools = new ArrayList<>(face.tools());
+        tools.add(notesTool());
+        return tools;
     }
 
     // ── 消息装配 ────────────────────────────────────────────
