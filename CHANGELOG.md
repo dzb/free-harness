@@ -55,6 +55,21 @@
   两例覆盖）——循环执行器收敛一处完成。
 - 测试：挂起状态完整性与恢复续跑 2 例（挂起调用不计 toolsUsed 语义钉死）。
 
+### 自主能力批次 C1/C2：经验闭环（矛盾复盘 + 票据巡检）
+
+- `diagnosis/experience/ExperienceLoop`（agent-autonomy-design §3.1/3.2）：
+  **C1** `reflectContradictions`——扫描 DiagnosisMemory 已结算条目，决策方向与行情
+  矛盾（买入亏/卖出踏空，阈值 3%）→ fast model 提炼跨情景 pattern → MemoryStore
+  （pattern 类型 30d TTL，key per ticker+style 刷新不堆积；LLM 失败降级模板不丢经验）。
+  **C2** `checkInvalidations`——pending 验证单巡检：价格型按最新 RAW 收盘 vs level 判定
+  （below/above 语义与 DiagnosisCloser 同源）应验即 invalidated；到期未应验 held；
+  语义型到期后 fast model 判定（不可判定留待下次）。invalidated → pattern 记忆 + 
+  持仓账户 Webhook 通知。全链 fail-soft，幂等可重入。
+- 接线：调度器既有 `auto_reflect`（06:00）追加 C1；新增 `invalidation_check`（06:30，
+  per-task 互斥 + trigger 路由对齐惯例）；`reflect_diagnosis` 工具进 diagnosis-history
+  能力组（复用手动端点的 resolvePending 路径）。
+- 测试：判定函数矩阵（矛盾阈值/价格 below-above/到期语义含坏数据 fail-soft）。
+
 ### 自主能力批次 A：复核层
 
 - `agent/runner/` 包建立（批次 1 预留位）：`ReviewPolicy` SPI（判定与消费分离）+

@@ -20,8 +20,11 @@ public final class DiagnosisHistoryAbility implements Ability {
 
     private final DiagnosisStoreV2 store;
 
-    @com.jujin.freeway.ioc.annotation.Inject
-    public DiagnosisHistoryAbility(DiagnosisStoreV2 store) {
+    private final com.jujin.harness.diagnosis.experience.ExperienceLoop experience;
+
+    public DiagnosisHistoryAbility(DiagnosisStoreV2 store,
+                                   com.jujin.harness.diagnosis.experience.ExperienceLoop experience) {
+        this.experience = experience;
         this.store = store;
     }
 
@@ -49,6 +52,20 @@ public final class DiagnosisHistoryAbility implements Ability {
                 Optional<Map<String, Object>> diag = store.loadLatest(norm, Market.CN, "trend");
                 if (diag.isEmpty()) return norm + " 近期未诊断过 — 请用户直接输入股票代码发起诊断";
                 return format(diag.get());
+            })
+            .build(),
+        ToolDef.builder("reflect_diagnosis")
+            .description("对一只股票的既往诊断做复盘：决策 vs 后续行情对照，生成反思与经验沉淀。"
+                + "仅当该股有诊断记忆时有效；没有则提示先诊断。")
+            .param("code", "6 位股票代码")
+            .timeoutMs(30_000)
+            .executor(args -> {
+                String code = args != null ? args.getString("code") : null;
+                if (code == null) return "code 参数缺失";
+                String norm = com.jujin.harness.market.TickerNormalizer.normalize(
+                    code.trim(), Market.CN);
+                if (norm.isEmpty()) return "非法代码: " + code;
+                return experience.reflectNow(norm);
             })
             .build());
     }
