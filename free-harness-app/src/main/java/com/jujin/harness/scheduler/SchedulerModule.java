@@ -128,6 +128,25 @@ public final class SchedulerModule implements ModuleEx {
                 schedule(c, "pre_market",    minutesUntil(9, 0), 9, 0, () -> preMarket(c));
                 schedule(c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); });
 
+                // 心跳：5 分钟 tick —— 调度器只当闹钟，节拍判定在 HeartbeatClock（§7.2）；
+                // tick 本体快（时钟判定），触发后的确定性扫描 + LLM 决策在虚拟线程异步跑
+                var heartbeat = c.get(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class);
+                exec.scheduleAtFixedRate(() -> {
+                    if (!beginTask("agent_heartbeat")) {
+                        taskStatus.put("agent_heartbeat", "skipped-overlap");
+                        return;
+                    }
+                    try {
+                        taskStatus.put("agent_heartbeat", heartbeat.tick());
+                    } catch (Throwable t) {
+                        LOG.error("[scheduler] agent_heartbeat tick failed: {}", DataUtils.errorMessage(t));
+                        taskStatus.put("agent_heartbeat", "error: " + DataUtils.errorMessage(t));
+                    } finally {
+                        endTask("agent_heartbeat");
+                        saveState();
+                    }
+                }, 5, 5, TimeUnit.MINUTES);
+
                 LOG.info("Scheduler started: 6 tasks registered");
                 taskStatus.put("_status", "running");
                 taskStatus.put("_since", Instant.now().toString());
@@ -500,6 +519,7 @@ public final class SchedulerModule implements ModuleEx {
             case "batch_score"  -> batchScore(c);
             case "auto_reflect" -> reflect(c);
             case "invalidation_check" -> invalidationCheck(c);
+            case "agent_heartbeat" -> c.get(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class).tick(true);
             case "pre_market"   -> preMarket(c);
             case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); }
             case "run_backtest" -> runBacktest(c);

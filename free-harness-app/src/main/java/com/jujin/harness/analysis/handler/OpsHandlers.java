@@ -54,6 +54,17 @@ public final class OpsHandlers {
         }
     }
 
+    /** GET /api/heartbeat/status — 心跳观测面（状态文件快照 + in-flight）。 */
+    public static final class HeartbeatStatus implements RouteHandler {
+        private final com.jujin.harness.diagnosis.experience.AgentHeartbeat heartbeat;
+        public HeartbeatStatus(@Inject com.jujin.harness.diagnosis.experience.AgentHeartbeat heartbeat) {
+            this.heartbeat = heartbeat;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            ctx.sendJson(200, heartbeat.status());
+        }
+    }
+
     public static final class DataFeedInfo implements RouteHandler {
         private final DataFeed dataFeed;
         private final LlmReadiness llm;

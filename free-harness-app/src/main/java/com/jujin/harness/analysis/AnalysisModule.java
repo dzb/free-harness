@@ -87,6 +87,8 @@ public final class AnalysisModule implements ModuleEx {
             .to(com.jujin.harness.diagnosis.runner.LlmReviewPolicy.class);
         b.bind(com.jujin.harness.diagnosis.experience.ExperienceLoop.class)
             .to(com.jujin.harness.diagnosis.experience.ExperienceLoop.class);
+        b.bind(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class)
+            .to(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class);
         // 诊断历史 FTS 派生索引（文件为真源，可重建）
         b.bind(com.jujin.harness.diagnosis.store.DiagnosisSearchIndex.class)
             .to(com.jujin.harness.diagnosis.store.DiagnosisSearchIndex.class);

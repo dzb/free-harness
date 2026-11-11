@@ -121,6 +121,9 @@ free-harness-diagnosis/src/main/java/com/jujin/harness/diagnosis/
 ├── dag/          DAG 内部 (PipelineContract, CompletenessGate, DiagnosisInterceptor)
 ├── store/        DiagnosisStoreV2, DiagnosisSearchIndex, DiagnosisHistoryAbility, DiagnosisBrief
 ├── memory/       DiagnosisMemory（per-ticker 诊股复盘）
+├── experience/   ExperienceLoop（经验闭环 C1/C2：矛盾复盘/票据巡检）+ AgentHeartbeat/
+│                 HeartbeatClock（心跳 §7：四相节拍/StateDigest/no-op 空转/行动白名单）
+├── runner/       LlmTurnChat（TurnChat 端口适配）+ LlmReviewPolicy（复核裁定，fail-open）
 ├── ability/      ResearchOrchestrationAbility（编排工具面）
 ├── prompt/       DiagnosisPrompts, ReportGenerator, SearchRouter, TokenCounter
 ├── persona/      7 分析师 (AnalystMarket/Fundamentals/Sentiment/News/Policy/Lockup/HotMoney)
@@ -139,7 +142,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 │                   + Serialization——一个文件一个域，module 只接线自己域的路由）
 ├── chat/         ChatAgent, IntentClassifier, ChatSessionStore, ChatHitlStore, ChatHandlers
 ├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
-├── scheduler/    SchedulerModule（6 个每日任务）+ SchedulerAdmin
+├── scheduler/    SchedulerModule（7 个每日任务 + 心跳 5 分钟 tick）+ SchedulerAdmin
 ├── tui/          TuiMain（JLine 3 终端客户端）
 └── tools/        MigrateH2ToSqlite（运维工具）
 ```
