@@ -124,6 +124,7 @@ public final class SchedulerModule implements ModuleEx {
                 schedule(c, "auto_diag",     minutesUntil(17, 0), 17, 0, () -> diagnose(c));
                 schedule(c, "batch_score",   minutesUntil(20, 30), 20, 30, () -> batchScore(c));
                 schedule(c, "auto_reflect",   minutesUntil(6, 0), 6, 0, () -> reflect(c));
+                schedule(c, "invalidation_check", minutesUntil(6, 30), 6, 30, () -> invalidationCheck(c));
                 schedule(c, "pre_market",    minutesUntil(9, 0), 9, 0, () -> preMarket(c));
                 schedule(c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); });
 
@@ -310,6 +311,13 @@ public final class SchedulerModule implements ModuleEx {
 
     static void reflect(Container c) {
         c.get(AnalyseGraph.class).resolveAllPending();
+        // C1（经验闭环）：矛盾复盘提炼 → 长期记忆 pattern（agent-autonomy-design §3.1）
+        c.get(com.jujin.harness.diagnosis.experience.ExperienceLoop.class).reflectContradictions();
+    }
+
+    /** C2（经验闭环）：验证单巡检——价格/语义条件结算 + 记忆 + 持仓通知。 */
+    static void invalidationCheck(Container c) {
+        c.get(com.jujin.harness.diagnosis.experience.ExperienceLoop.class).checkInvalidations();
     }
 
     static void preMarket(Container c) {
@@ -491,6 +499,7 @@ public final class SchedulerModule implements ModuleEx {
             case "auto_diag"    -> diagnose(c);
             case "batch_score"  -> batchScore(c);
             case "auto_reflect" -> reflect(c);
+            case "invalidation_check" -> invalidationCheck(c);
             case "pre_market"   -> preMarket(c);
             case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); }
             case "run_backtest" -> runBacktest(c);

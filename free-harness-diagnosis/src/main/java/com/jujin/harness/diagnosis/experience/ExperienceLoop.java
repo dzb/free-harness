@@ -1,0 +1,295 @@
+package com.jujin.harness.diagnosis.experience;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.harness.diagnosis.AnalyseGraph;
+import com.jujin.harness.diagnosis.LlmClient;
+import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.WebhookClient;
+import com.jujin.harness.market.memory.MemoryStore;
+import com.jujin.harness.market.store.AccountStore;
+import com.jujin.harness.market.store.InvalidationTracker;
+import com.jujin.harness.market.store.KlineStore;
+import com.jujin.freeway.ioc.annotation.Inject;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 经验闭环 — agent-autonomy-design §3 的 C1/C2（消费既有账本，自主驱动沉淀）。
+ *
+ * <p><b>C1 矛盾复盘</b>（{@link #reflectContradictions}）：扫描 DiagnosisMemory 已结算
+ * 条目，决策方向与后续行情矛盾（买入但显著亏损/卖出但显著踏空）→ fast model 提炼
+ * 跨情景 pattern → MemoryStore（pattern 类型，30d TTL）。既往 resolvePending 只写
+ * per-entry reflection；本方法把矛盾提炼成 agent 长期记忆里可复用的规律。
+ *
+ * <p><b>C2 票据巡检</b>（{@link #checkInvalidations}）：扫描 pending 验证单——
+ * 价格型：最新收盘 vs priceLevel 判定应验（invalidated）/ 到期未应验（held）；
+ * 语义型：到期后 fast model 判定（失败留待下次）。invalidated → 写 pattern 记忆 +
+ * 持仓账户 Webhook 通知。调度触发（SchedulerModule），幂等可重入。
+ *
+ * <p>判定失败永不抛出（fail-soft）——巡检任务不能被单张坏票杀死。
+ */
+public final class ExperienceLoop {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ExperienceLoop.class);
+
+    /** 决策-行情矛盾的判定阈值（|rawReturn| 超过此值才算显著）。 */
+    public static final double CONTRADICTION_THRESHOLD = 0.03;
+    /** 单轮巡检处理的票据上限。 */
+    public static final int TICKET_BATCH = 200;
+
+    private final AnalyseGraph graph;
+    private final DiagnosisMemory memory;
+    private final MemoryStore memories;
+    private final InvalidationTracker tracker;
+    private final KlineStore klines;
+    private final LlmClient fast;
+    private final AccountStore accounts;
+    private final WebhookClient webhook;
+
+    @Inject
+    public ExperienceLoop(AnalyseGraph graph, DiagnosisMemory memory, MemoryStore memories,
+                          InvalidationTracker tracker, KlineStore klines,
+                          @Inject("fast") LlmClient fast, AccountStore accounts,
+                          WebhookClient webhook) {
+        this.graph = graph;
+        this.memory = memory;
+        this.memories = memories;
+        this.tracker = tracker;
+        this.klines = klines;
+        this.fast = fast;
+        this.accounts = accounts;
+        this.webhook = webhook;
+    }
+
+    // ── C1：矛盾复盘 → 长期记忆 pattern ─────────────────────
+
+    /**
+     * 扫描已结算诊断条目，提炼决策-行情矛盾为 pattern 记忆。
+     *
+     * @return 本轮写入/刷新的 pattern 条数
+     */
+    public int reflectContradictions() {
+        int written = 0;
+        for (var entry : memory.listEntries()) {
+            try {
+                if (entry.pending() || entry.reflection() == null || entry.reflection().isBlank())
+                    continue;
+                double raw = parseReturn(entry.rawReturn());
+                if (!contradicts(entry.decision(), raw)) continue;
+                // key 固定 per ticker+style：重复矛盾 = 刷新内容与 TTL（不堆积）
+                String key = "diag-contradiction-" + entry.ticker()
+                    + "-" + (entry.investStyle() != null ? entry.investStyle() : "default");
+                String content = patternText(entry, raw);
+                if (content == null) continue;
+                memories.write("pattern", key,
+                    "决策复盘: " + entry.ticker() + " " + entry.decision(),
+                    content, 3, entry.investStyle());
+                written++;
+            } catch (Exception e) {
+                LOG.warn("reflectContradictions skip {}: {}", entry.ticker(), e.getMessage());
+            }
+        }
+        if (written > 0) LOG.info("ExperienceLoop C1: {} contradiction patterns written", written);
+        return written;
+    }
+
+    /** 决策方向与行情矛盾：买入但显著亏损 / 卖出但显著踏空。 */
+    static boolean contradicts(String decision, double rawReturn) {
+        if (decision == null) return false;
+        String d = decision.toUpperCase();
+        boolean bullish = d.equals("BUY") || d.equals("OVERWEIGHT");
+        boolean bearish = d.equals("SELL") || d.equals("UNDERWEIGHT");
+        return (bullish && rawReturn <= -CONTRADICTION_THRESHOLD)
+            || (bearish && rawReturn >= CONTRADICTION_THRESHOLD);
+    }
+
+    private double parseReturn(String raw) {
+        if (raw == null || raw.isBlank()) return 0;
+        try { return Double.parseDouble(raw.replace("%", "").trim()); }
+        catch (NumberFormatException e) { return 0; }
+    }
+
+    /** fast model 把单次矛盾提炼成可复用规律；失败降级为模板文本（不丢经验）。 */
+    private String patternText(DiagnosisMemory.PastEntry entry, double raw) {
+        String fallback = "在" + (entry.investStyle() != null ? entry.investStyle() : "default")
+            + "风格下，" + entry.date() + " 对 " + entry.ticker() + " 给出 " + entry.decision()
+            + "（置信 " + entry.confidence() + "），最终收益 " + String.format("%+.1f%%", raw * 100)
+            + " —— 与决策方向矛盾。原反思：" + entry.reflection();
+        try {
+            var r = fast.chatStructured(
+                "你是投资复盘提炼员。把一次失败的诊断决策提炼成一条可复用的经验规律（不引用具体日期，"
+                    + "聚焦「什么样的情境+什么信号组合容易误判+下次先验证什么」。50 字以内。"
+                    + "回复 JSON: {\"pattern\": \"...\"}",
+                "决策: " + entry.decision() + "（置信 " + entry.confidence() + "）\n"
+                    + "结果: 收益 " + String.format("%+.1f%%", raw * 100) + "\n"
+                    + "原诊断理由: " + truncate(entry.reasoning(), 400) + "\n"
+                    + "原反思: " + truncate(entry.reflection(), 400));
+            String p = r != null ? r.getString("pattern") : null;
+            return p != null && !p.isBlank() ? p : fallback;
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    /**
+     * 单只股票立即复盘（工具面入口 reflect_diagnosis）— 复用手动端点同款路径：
+     * 取 pending 条目 → resolvePending（行情对照 + LLM 反思）→ 返回摘要。
+     */
+    public String reflectNow(String code) {
+        String norm = code == null ? "" : code.trim();
+        var pending = memory.getPending(norm).orElse(null);
+        if (pending == null) return norm + " 无待复盘的诊断记忆";
+        Market market = pending.market() != null ? Market.parse(pending.market()) : Market.CN;
+        graph.resolvePending(norm, market, pending, pending.investStyle());
+        var resolved = memory.getPending(norm).orElse(null);
+        if (resolved != null && !resolved.pending())
+            return norm + " 复盘完成: 收益 " + resolved.rawReturn() + "，反思: "
+                + truncate(resolved.reflection(), 300);
+        return norm + " 复盘未完成（行情数据可能不足，下次再试）";
+    }
+
+    // ── C2：验证单巡检 ──────────────────────────────────────
+
+    /**
+     * 巡检 pending 验证单：价格条件应验/到期结算 + 记忆沉淀 + 持仓通知。
+     *
+     * @return 本轮结算（invalidated/held）的票据数
+     */
+    public int checkInvalidations() {
+        int settled = 0;
+        LocalDate today = LocalDate.now();
+        for (var t : tracker.pending(TICKET_BATCH)) {
+            try {
+                if ("price".equals(t.conditionType()) && t.priceLevel() != null) {
+                    BigDecimal close = latestClose(t.code());
+                    if (close == null) continue;   // 无行情（停牌/未采集）→ 下次再看
+                    if (priceConditionMet(t, close)) {
+                        settleAndMemorialize(t, "invalidated",
+                            "价格条件应验: close=" + close + " vs level=" + t.priceLevel());
+                        settled++;
+                    } else if (isDue(t, today)) {
+                        if (tracker.settle(t.id(), "held",
+                            "观察期到期（" + t.dueDate() + "），价格条件未应验")) settled++;
+                    }
+                } else if (isDue(t, today)) {
+                    // 语义型 → fast model 判定（不可判定则留待下次）
+                    var verdict = semanticJudge(t);
+                    if (verdict == null) continue;
+                    if (tracker.settle(t.id(), verdict.verdict(), verdict.note())) {
+                        if ("invalidated".equals(verdict.verdict())) {
+                            memorializeInvalidation(t, verdict.note());
+                            notifyHoldings(t);
+                        }
+                        settled++;
+                    }
+                }
+            } catch (Exception e) {
+                LOG.warn("checkInvalidations skip ticket #{}: {}", t.id(), e.getMessage());
+            }
+        }
+        if (settled > 0) LOG.info("ExperienceLoop C2: {} tickets settled", settled);
+        return settled;
+    }
+
+    /** 价格条件语义（DiagnosisCloser 同源）："跌破 X" → below，close ≤ level 应验。 */
+    static boolean priceConditionMet(InvalidationTracker.Ticket t, BigDecimal close) {
+        boolean below = t.direction() == null || "below".equalsIgnoreCase(t.direction());
+        int cmp = close.compareTo(t.priceLevel());
+        return below ? cmp <= 0 : cmp >= 0;
+    }
+
+    static boolean isDue(InvalidationTracker.Ticket t, LocalDate today) {
+        if (t.dueDate() == null || t.dueDate().isBlank()) return false;
+        try { return !LocalDate.parse(t.dueDate()).isAfter(today); }
+        catch (Exception e) { return false; }
+    }
+
+    /** 最新收盘价（RAW 口径——失效条件按真实成交价判定，不随复权口径漂移）。 */
+    private BigDecimal latestClose(String code) {
+        var bars = klines.query(code, LocalDate.now().minusDays(14), LocalDate.now(),
+            KlineStore.ADJUST_NONE);
+        return bars.isEmpty() ? null : bars.get(bars.size() - 1).close();
+    }
+
+    /** 语义型失效条件判定 — fail-soft（返回 null = 本轮不结算）。 */
+    private record Verdict(String verdict, String note) {}
+
+    private Verdict semanticJudge(InvalidationTracker.Ticket t) {
+        try {
+            var r = fast.chatStructured(
+                "你是失效条件核验员。给定的诊断失效条件（语义描述）与该股近期行情/基本面摘要，"
+                    + "判定失效条件是否应验。应验=invalidated，未应验=held，证据不足=null。"
+                    + "回复 JSON: {\"verdict\":\"invalidated|held|null\",\"note\":\"判定依据，中文一句\"}",
+                "失效条件: " + t.invalidation() + "\n"
+                    + "原决策: " + t.decision() + "（" + t.createdAt() + "）\n"
+                    + "近期行情: " + recentBarsSummary(t.code()));
+            String v = r != null ? r.getString("verdict") : null;
+            if (v == null || "null".equals(v)) return null;
+            if (!"invalidated".equals(v) && !"held".equals(v)) return null;
+            String note = r.getString("note") != null ? r.getString("note") : "语义判定";
+            return new Verdict(v, note);
+        } catch (Exception e) {
+            LOG.debug("semanticJudge failed for #{}: {}", t.id(), e.getMessage());
+            return null;
+        }
+    }
+
+    private String recentBarsSummary(String code) {
+        var bars = klines.query(code, LocalDate.now().minusDays(30), LocalDate.now(),
+            KlineStore.ADJUST_NONE);
+        if (bars.isEmpty()) return "（无本地行情）";
+        var last = bars.get(bars.size() - 1);
+        return bars.size() + " 根日线，最新 " + last.date() + " 收盘 " + last.close();
+    }
+
+    // ── 结算副作用 ──────────────────────────────────────────
+
+    /** 价格型应验：结算 + 记忆 + 通知（一条龙，settle 失败则不做副作用）。 */
+    private void settleAndMemorialize(InvalidationTracker.Ticket t, String verdict, String note) {
+        if (!tracker.settle(t.id(), verdict, note)) return;
+        if ("invalidated".equals(verdict)) {
+            memorializeInvalidation(t, note);
+            notifyHoldings(t);
+        }
+    }
+
+    private void memorializeInvalidation(InvalidationTracker.Ticket t, String note) {
+        try {
+            memories.write("pattern",
+                "diag-invalidated-" + t.code() + "-" + t.investStyle(),
+                "失效应验: " + t.code() + " " + t.decision(),
+                "诊断决策 " + t.decision() + "（" + t.createdAt() + "，置信 " + t.confidence()
+                    + "）的失效条件应验：" + t.invalidation() + "。判定依据：" + note,
+                4, t.investStyle());
+        } catch (Exception e) {
+            LOG.debug("memorialize failed: {}", e.getMessage());
+        }
+    }
+
+    /** 持仓账户通知 — 持有该股的每个账户一条（Webhook 未配置时 send 内部静默）。 */
+    private void notifyHoldings(InvalidationTracker.Ticket t) {
+        if (webhook == null) return;
+        try {
+            for (var a : accounts.accounts()) {
+                boolean holding = accounts.holdings(a.id()).stream()
+                    .anyMatch(l -> t.code().equals(l.code()));
+                if (holding) {
+                    webhook.send("⚠️ 失效条件应验 [" + t.code() + " " + t.name() + "]："
+                        + t.invalidation() + " —— 账户 " + a.id() + " 当前持有，请复核"
+                        + "（原决策 " + t.decision() + "）");
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("notifyHoldings failed: {}", e.getMessage());
+        }
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() > max ? s.substring(0, max) + "…" : s;
+    }
+}
