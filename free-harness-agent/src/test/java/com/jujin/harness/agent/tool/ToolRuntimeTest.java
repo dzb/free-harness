@@ -236,4 +236,37 @@ class ToolRuntimeTest {
                 JsonUtils.parseObject("{\"q\":\"x\"}")).contains("守卫终止");
         } catch (ToolRuntime.AbortedException e) { return true; }
     }
+
+    // ── dispatchWithVerdict：复核层入口（批次 A）─────────────
+
+    @Test
+    void dispatchWithVerdictExposesSuspectedWithoutLegacyDecoration() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var f = face(tool("t1", true));
+        ToolRuntime.DispatchResult r = null;
+        for (int i = 0; i < 5; i++) r = rt.dispatchWithVerdict(f, "t1", JsonUtils.parseObject("{}"));
+        // 5 次一字不差 → 守卫第 1 层 SUSPECTED；原始结果不带 legacy ⚠️ 装饰
+        assertEquals(ToolLoopGuard.Kind.SUSPECTED, r.verdict().kind());
+        assertFalse(r.output().contains("循环守卫"), "原始结果不应含 legacy 警告");
+        assertTrue(r.output().startsWith("ran:t1"));
+    }
+
+    @Test
+    void legacyDispatchKeepsSuspectedDecoration() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var f = face(tool("t1", true));
+        String out = null;
+        for (int i = 0; i < 5; i++) out = rt.dispatch(f, "t1", JsonUtils.parseObject("{}"));
+        assertTrue(out.contains("⚠️ [循环守卫]"), "legacy dispatch 行为保持：SUSPECTED 注入警告");
+    }
+
+    @Test
+    void resetRunClearsGuardAndAbortedFlag() {
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var f = face(tool("t1", true));
+        for (int i = 0; i < 5; i++) rt.dispatchWithVerdict(f, "t1", JsonUtils.parseObject("{}"));
+        rt.resetRun();
+        var r = rt.dispatchWithVerdict(f, "t1", JsonUtils.parseObject("{}"));
+        assertEquals(ToolLoopGuard.Kind.OK, r.verdict().kind(), "reset 后同一调用重新计数");
+    }
 }

@@ -37,6 +37,13 @@ public final class ToolRuntime {
         public AbortedException(String message) { super(message); }
     }
 
+    /**
+     * 一次工具分发的原始产物 — 供自由循环执行器（AgentRunner/复核层）消费 verdict。
+     * {@code output} 为未装饰的原始结果（SUSPECTED 警告注入是 legacy dispatch 的行为，
+     * 不在此处）。
+     */
+    public record DispatchResult(String output, ToolLoopGuard.Verdict verdict) {}
+
     /** 审批挂起 — 调用方声明 suspendOnAsk 时抛出（chat 有会话可恢复；诊断循环不可挂起走文本）。 */
     public static final class PendingApprovalException extends RuntimeException {
         public final String toolName;
@@ -69,6 +76,11 @@ public final class ToolRuntime {
         return dispatch(face, toolName, args, suspendOnAsk, null);
     }
 
+    /** 分发并透出守卫判定 — AgentRunner/复核层的入口（legacy 警告注入由消费方自理）。 */
+    public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args) {
+        return dispatchCore(face, toolName, args, false, null);
+    }
+
     /**
      * 分发一次工具调用。永远返回文本（结果直接进 LLM 上下文）；两条例外：
      * 守卫 HARD → {@link AbortedException}；审批待决且调用方声明可挂起 →
@@ -80,11 +92,23 @@ public final class ToolRuntime {
      */
     public String dispatch(ToolFace face, String toolName, JsonObject args,
                            boolean suspendOnAsk, PermissionEngine.Decision preDecision) {
+        var raw = dispatchCore(face, toolName, args, suspendOnAsk, preDecision);
+        // legacy 行为保持：SUSPECTED 把静态警告注入结果让 LLM 自纠（复核层接线前缺省）
+        if (raw.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
+            return raw.output() + "\n\n⚠️ [循环守卫] " + raw.verdict().reason()
+                + " — 若你在重复相同调用，请停止重试并改换策略或直接给出结论。";
+        }
+        return raw.output();
+    }
+
+    /** 分发核心 — 产出未装饰结果 + 守卫判定；HARD 抛 {@link AbortedException}（红线不变）。 */
+    private DispatchResult dispatchCore(ToolFace face, String toolName, JsonObject args,
+                                        boolean suspendOnAsk, PermissionEngine.Decision preDecision) {
         if (aborted.get()) {
-            return "工具循环已被守卫终止（先前触发死循环判定）— 请直接给出结论";
+            return raw("工具循环已被守卫终止（先前触发死循环判定）— 请直接给出结论");
         }
         ToolDef def = face.tool(toolName);
-        if (def == null) return "Unknown tool: " + toolName;
+        if (def == null) return raw("Unknown tool: " + toolName);
 
         Map<String, Object> argsMap = args != null ? args.toMap() : Map.of();
         boolean preAllow = preDecision == PermissionEngine.Decision.ALLOW;
@@ -92,7 +116,7 @@ public final class ToolRuntime {
         if (preDeny) {
             // 用户显式拒绝 — 即便只读也拦（预决策压过 owner 与用户规则层）
             LOG.info("Tool {} denied by HITL pre-decision DENY", toolName);
-            return "用户拒绝执行该工具: " + toolName;
+            return raw("用户拒绝执行该工具: " + toolName);
         }
 
         // 1) 用户规则层（显式 DENY/ASK 压过 ability 缺省；预决策 ALLOW 压过一切）
@@ -101,9 +125,9 @@ public final class ToolRuntime {
             switch (d.decision()) {
                 case DENY:
                     LOG.info("Tool {} denied by user rule [{}]: {}", toolName, d.ruleName(), d.reason());
-                    return "工具调用被拒绝（" + d.ruleName() + "）: " + d.reason();
+                    return raw("工具调用被拒绝（" + d.ruleName() + "）: " + d.reason());
                 case ASK:
-                    return awaitApproval(face, toolName, args, d.reason(), suspendOnAsk);
+                    return raw(awaitApproval(face, toolName, args, d.reason(), suspendOnAsk));
                 default:
                     break;
             }
@@ -118,7 +142,7 @@ public final class ToolRuntime {
             if (!allowed) {
                 String why = "owner=" + (owner != null ? owner.id() : "unknown")
                     + " readOnly=" + def.readOnly();
-                return awaitApproval(face, toolName, args, why, suspendOnAsk);
+                return raw(awaitApproval(face, toolName, args, why, suspendOnAsk));
             }
         }
 
@@ -137,21 +161,19 @@ public final class ToolRuntime {
         var verdict = guard.get().onResult(new ToolLoopGuard.Call(
             toolName, String.valueOf(argsMap), result,
             System.currentTimeMillis(), !def.readOnly(), errorCategory));
-        switch (verdict.kind()) {
-            case HARD -> {
-                aborted.set(Boolean.TRUE);
-                LOG.warn("ToolLoopGuard HARD stop: {} — 后续工具调用全部拒绝", verdict.reason());
-                throw new AbortedException("工具循环守卫中止: " + verdict.reason());
-            }
-            case SUSPECTED -> {
-                // 疑似循环：不中断，把警告注入结果让 LLM 自纠（复核层是后续批次）
-                LOG.info("ToolLoopGuard suspected: {}", verdict.reason());
-                result = result + "\n\n⚠️ [循环守卫] " + verdict.reason()
-                    + " — 若你在重复相同调用，请停止重试并改换策略或直接给出结论。";
-            }
-            default -> { }
+        if (verdict.kind() == ToolLoopGuard.Kind.HARD) {
+            aborted.set(Boolean.TRUE);
+            LOG.warn("ToolLoopGuard HARD stop: {} — 后续工具调用全部拒绝", verdict.reason());
+            throw new AbortedException("工具循环守卫中止: " + verdict.reason());
         }
-        return result;
+        if (verdict.kind() == ToolLoopGuard.Kind.SUSPECTED) {
+            LOG.info("ToolLoopGuard suspected: {}", verdict.reason());
+        }
+        return new DispatchResult(result, verdict);
+    }
+
+    private DispatchResult raw(String output) {
+        return new DispatchResult(output, ToolLoopGuard.Verdict.OK);
     }
 
     /** 预算内执行 — 超时放弃等待并返回错误文本（虚拟线程继续跑完但结果被弃）。 */

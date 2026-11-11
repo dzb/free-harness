@@ -49,6 +49,10 @@ public record Review(
 public final class LlmReviewPolicy implements ReviewPolicy { ... }
 ```
 
+> 落地注（批次 A 实施校准）：`LlmReviewPolicy` 驻 **diagnosis 模块**（`LlmClient` 所在地），
+> agent 模块保持域无关只含 SPI；行为保持缺省为 `LenientReviewPolicy`（一律判误报）。
+> `ToolRuntime` 已有 `resetRun()`（即本文 beginRun 语义），批次 A 直接复用不改名。
+
 `LlmReviewPolicy` prompt 要素：evidence（工具名 + 入参指纹 + 输出摘要）+
 `spec.successCriteria`；要求输出 JSON
 `{judgment: false_positive|loop_confirmed, action: "...", give_up: bool}`。

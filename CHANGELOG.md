@@ -26,6 +26,16 @@
 - freeway 依赖 `1.5.7-SNAPSHOT` → `1.5.7` 正式版（root + 五个模块 POM）。
 - 继承自 freeway-parent 的 GPG 签名默认跳过（`gpg.skip=true`）；需要签名时 `-Dgpg.skip=false`。
 
+### 自主能力批次 A：复核层
+
+- `agent/runner/` 包建立（批次 1 预留位）：`ReviewPolicy` SPI（判定与消费分离）+
+  `Review` 裁定 record + `ReviewGate` 执行规则（同工具 3 次误报熔断复核 / 连续 2 次确认
+  弃子目标，"连续"语义中间被打断即清零）+ `LenientReviewPolicy` 行为保持缺省；
+  LLM 裁定实现（LlmReviewPolicy）批次 B 驻 diagnosis 模块（LlmClient 所在地）。
+- `ToolRuntime.dispatchWithVerdict`：守卫判定透出（AgentRunner/复核层入口）；
+  legacy `dispatch` 行为保持（SUSPECTED 静态警告注入不变）；HARD 中止红线不变。
+- 设计文档 §1 落地校准注。
+
 ### 审计收尾（批次 1-5 变动全量审计）
 
 - **P0**：恢复批次 4 拆分中丢失的 `POST /api/portfolio/execute` 路由注册（归位 PortfolioModule）；
