@@ -170,6 +170,9 @@ save_calibration    提交参数变更建议 → experiments.db 新增 calibrati
 | C1 | 闭环 A：diagnosis-reflect 调度任务 + reflect_diagnosis 工具 | 小 | 无（可与 A/B 并行） |
 | C2 | 闭环 B：invalidation-check 调度任务 | 小 | 无 |
 | C3 | 闭环 C：四实验工具 + calibration_proposals 表 | 中 | B（复用 runner 跑分析） |
+| H1 | 心跳骨架：AgentHeartbeat + StateDigest + Phase 判定 + no-op 空转 | 小 | B |
+| H2 | 行动菜单 + 心跳 AgentSpec + 票据验证/新鲜度补采两类行动 | 小 | H1 |
+| H3 | 判断性推送（复合信号）+ pendingSubgoals 跨心跳续跑 | 小 | H2 |
 
 ## 5. 风险与对策
 
@@ -186,3 +189,89 @@ save_calibration    提交参数变更建议 → experiments.db 新增 calibrati
 - web 前端 agent 化（TUI 已是参照规格，另立批次）
 - 多 agent 协作 / 子 agent 委托（单循环跑稳后再议）
 - 上下文工程的跨会话持久化（scratchpad 先做 run 内）
+
+## 7. 心跳（B+C 交付后的收束形态）
+
+> 定位：**调度器保持笨（只当闹钟），agent 模块持有节拍与决策**。唤醒时机是运维问题
+> （SchedulerModule 惯例），唤醒后做什么才是心跳本体。心跳 = Part 2 的 AgentRunner
+> 自主决策 + Part 3 的行动菜单 + 交易历节拍——不单独立项，是 B+C 的自然合体。
+
+### 7.1 类型设计（`agent/runner/`）
+
+```java
+public final class AgentHeartbeat {
+    /** 每次唤醒 = 一次受限的 AgentRunner.run（心跳专用 spec + 小预算）。 */
+    public HeartbeatReport tick(HeartbeatContext ctx);
+}
+public record HeartbeatContext(Phase phase, ZonedDateTime now, StateDigest digest) {}
+public enum Phase { PRE_MARKET, INTRADAY, POST_MARKET, IDLE_DAY }   // 对齐 TradingCalendar（含补班日）
+public record StateDigest(
+    List<InvalidationTracker.Ticket> dueTickets,   // 到期/关键价逼近票据
+    List<String> freshnessGaps,                    // DataReadinessChecker 缺口
+    List<MemoryBrief> contradictions,              // DiagnosisMemory 决策-行情矛盾候选
+    List<QueuedSubgoal> pendingSubgoals,           // 上次心跳未竟任务（跨心跳续跑）
+    MarketPulse market                             // 指数/板块脉搏（QuotesAbility 现成）
+) {}
+public record HeartbeatReport(Phase phase, String action, String summary, boolean noop) {}
+```
+
+**StateDigest 拼装是确定性的、零 LLM**——票据/新鲜度/矛盾全部来自既有账本查询。
+digest 为空且无 pendingSubgoals → **直接 no-op 返回，不调 LLM**（多数心跳应是空转，
+这是成本大头）。
+
+### 7.2 节拍
+
+| Phase | 触发 | 说明 |
+|---|---|---|
+| PRE_MARKET | 交易日 08:30 | 隔夜消息 + 自选晨报热身 |
+| INTRADAY | 盘中每 `HEARTBEAT_INTERVAL_MINUTES`（default 30，9:30-15:00） | 异动巡检 + 关键价验证 |
+| POST_MARKET | 交易日 15:30 | 复盘 + 次日观察清单 |
+| IDLE_DAY | 非交易日每日一次 | 数据自愈类轻巡检 |
+
+**调度接线**：注册单个 `agent-heartbeat` 调度任务（5 分钟 fixed tick），tick 内由
+`TradingCalendar` 判定 phase 与去抖——调度器不持有节拍表，agent 模块的
+`HeartbeatClock` 持有（节拍逻辑与触发机制分离，换调度器不动决策）。
+
+### 7.3 行动菜单分级（安全栏落点）
+
+心跳**不是新权限系统**——是既有 AgentSpec 选择机制的一个实例：
+
+```text
+心跳专用 AgentSpec（heartbeat）：quotes + market-data + data-router + diagnosis-history
+  + memory + invalidation 能力组子集；deniedTools 排除正式诊断/回测提交/组合执行。
+行动三档：
+  READ（查/算/写 memory）            → 自由
+  WRITE_WHITELIST（更新票据状态/发通知/触发采集）→ 配置开启，默认开
+  FORBIDDEN（改产线参数/删数据/正式诊断账本）     → 心跳永不触及
+```
+
+心跳产出仍是"非正式记录"——落 memory 不落诊断账本（PM 编排先例延续）。
+
+### 7.4 预算与延续
+
+- 单次心跳 `RunBudget(maxTurns=6, 小 token 预算, deadline)`——**一个心跳一个主行动**，
+  做不完写 pendingSubgoals 落盘（`<dataRoot>/state/heartbeat.json`，AtomicWrite 惯例）
+  下次心跳续跑（Part 2 的 checkpoint/resume 语义）
+- 每日心跳 LLM token 总闸（复用 creditRunTokens）
+- 每次 tick 幂等：票据验证、补采触发等动作幂等设计，心跳崩溃安全
+
+### 7.5 可观测
+
+心跳结果原子写状态文件；`GET /api/heartbeat/status`（最近 N 次报告 + 下一节拍）；
+MetricsCollector 发 MetricEvent；`/api/events/stream` 可选推送心跳摘要事件。
+
+### 7.6 实施与验收
+
+- **H1**：AgentHeartbeat 骨架 + StateDigest 拼装 + HeartbeatClock + no-op 空转
+- **H2**：心跳 AgentSpec + 行动白名单 + 两类行动（票据验证、新鲜度补采）
+- **H3**：复合信号判断性推送（WebhookClient）+ pendingSubgoals 续跑
+- 验收：单测钉死 phase 判定（含补班日）、空 digest 零 LLM 调用、预算截断写 pending；
+  集成沙箱模拟盘中 tick → 到期票据被验证 → memory 写入 → /api/heartbeat/status 可查
+
+### 7.7 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 心跳风暴（每次唤醒大兴土木） | 单次一个主行动 + 5min tick 去抖 + 每日 token 总闸 |
+| 判断性推送误报骚扰 | 复合信号置信度门槛，低置信只记 memory 不通知 |
+| 无人监督错误行动 | 行动三档 + deniedTools + 产出不落正式账本 |
