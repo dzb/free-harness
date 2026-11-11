@@ -41,6 +41,26 @@ public final class MemoryTypes {
         return CURATED.contains(type);
     }
 
+    /**
+     * 身份域（memory-design §2.1）：user/feedback 天然 per-account（偏好/纠错属于人），
+     * 其余类型是 harness 的市场经验（跨账户共享）。MemoryStore.write 按此强制落桶——
+     * 身份域是架构保证，不是调用方约定。
+     */
+    public static boolean isAccountScoped(String type) {
+        return "user".equals(type) || "feedback".equals(type);
+    }
+
+    /** 读路径排序的时效半衰期（天）——TTL 是硬过期，衰减是软排序（§2.2）。 */
+    public static int halfLifeDays(String type) {
+        return switch (type) {
+            case "user", "feedback" -> 180;
+            case "pattern" -> 60;
+            case "stock" -> 30;
+            case "digest" -> 7;
+            default -> 30;
+        };
+    }
+
     /** 计算过期时间；-1 = 永久（返回 null）。 */
     public static Instant expiresAt(String type, Instant now) {
         long days = ttlDays(type);

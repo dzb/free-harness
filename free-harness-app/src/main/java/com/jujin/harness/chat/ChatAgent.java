@@ -47,6 +47,7 @@ public final class ChatAgent {
     private final StyleMatcher styleMatcher;
     private final UserProfileStore profileStore;
     private final ChatSessionStore chatMemory;
+    private final com.jujin.harness.market.memory.MemoryStore memoryStore;
     private final DiagnosisStoreV2 diagnosisStore;
     private final LlmClient chatLlm;
     private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoopDiagnosis;
@@ -72,6 +73,7 @@ public final class ChatAgent {
         StyleMatcher styleMatcher,
         UserProfileStore profileStore,
         ChatSessionStore chatMemory,
+        com.jujin.harness.market.memory.MemoryStore memoryStore,
         DiagnosisStoreV2 diagnosisStore,
         @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
         AbilityRegistry abilities,
@@ -86,6 +88,7 @@ public final class ChatAgent {
         this.styleMatcher = styleMatcher;
         this.profileStore = profileStore;
         this.chatMemory = chatMemory;
+        this.memoryStore = memoryStore;
         this.diagnosisStore = diagnosisStore;
         this.chatLlm = chatLlm;
         this.abilities = abilities;
@@ -339,8 +342,13 @@ public final class ChatAgent {
         }
 
         try {
+            // 记忆上下文注入（memory-design §2.3 M1 接线）——注入而非靠模型自觉检索
+            String memCtx = com.jujin.harness.market.memory.MemoryContextBuilder.build(
+                memoryStore, com.jujin.harness.market.store.AccountStore.DEFAULT_ID, message, 900);
+            var preamble = chatPrompt(face)
+                + (memCtx.isBlank() ? "" : "\n\n## 长期记忆（自动注入，可直接引用）\n" + memCtx);
             var report = chatRunner().run(SPEC, Ability.Bindings.of(run), message,
-                new com.jujin.harness.agent.runner.AgentRunner.Options(chatPrompt(face), null, true));
+                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble, null, true));
             return chatReply(report, "");
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e) {
             // HITL 挂起（语义已上收 AgentRunner）— 存恢复态，返回审批卡片
