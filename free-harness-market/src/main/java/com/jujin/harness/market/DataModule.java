@@ -124,6 +124,7 @@ public final class DataModule implements ModuleEx {
             .to(com.jujin.harness.market.store.AgentDatabases.class);
         b.bind(AccountStore.class).to(AccountStore.class);
         b.bind(com.jujin.harness.market.store.BacktestRunStore.class).to(com.jujin.harness.market.store.BacktestRunStore.class);
+        b.bind(com.jujin.harness.market.store.CalibrationProposalStore.class).to(com.jujin.harness.market.store.CalibrationProposalStore.class);
         // 验证账本落 experiments.db（agent 级，非 market.db 非注册表）
         b.bind(com.jujin.harness.market.store.InvalidationTracker.class).to(c ->
             new com.jujin.harness.market.store.InvalidationTracker(

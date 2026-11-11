@@ -70,6 +70,19 @@
   能力组（复用手动端点的 resolvePending 路径）。
 - 测试：判定函数矩阵（矛盾阈值/价格 below-above/到期语义含坏数据 fail-soft）。
 
+### 自主能力批次 C3：标定实验闭环（propose → run → read → save）
+
+- `market/store/CalibrationProposalStore`（experiments.db）：标定提案账本——
+  状态机 proposed → approved|rejected（一次定型），基线/候选指标快照随提案落库。
+- `BacktestAbility` 新增三工具（+ 既有 submit_calibration 构成四件套）：
+  · `propose_experiment`——单旋钮假设 → 白名单校验（ALLOWED_KNOBS：value.* 十个标定旋钮）
+    → 提交当前值 vs 提议值对照网格（含基线格）
+  · `read_experiment`——读矩阵：每格 knobs→指标紧凑文本 + 收益最优格标注；磁盘回读跨重启
+  · `save_calibration`——结论落提案（从矩阵提取基线/候选格指标快照；提议值须与网格一致）；
+    **产线参数不自动修改**——安全栏持久化形态，人工审批后才可能采纳
+- 绑定：CalibrationProposalStore 入 DataModule（BacktestRunStore 旁）。
+- 测试：store 状态机 4 例（提案/按状态过滤/一次定型/坏动词拒绝）。
+
 ### 自主能力批次 A：复核层
 
 - `agent/runner/` 包建立（批次 1 预留位）：`ReviewPolicy` SPI（判定与消费分离）+
