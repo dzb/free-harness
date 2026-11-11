@@ -18,6 +18,7 @@ import com.jujin.harness.profile.StyleBasedStockPicker;
 import com.jujin.harness.profile.StyleMatcher;
 import com.jujin.harness.profile.UserProfileStore;
 import java.util.ArrayList;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -337,35 +338,62 @@ public final class ChatAgent {
                 "3. 获取推荐 - 说\"推荐股票\"");
         }
 
-        var usedTools = new java.util.concurrent.ConcurrentLinkedQueue<String>();
         try {
-            LlmClient.ToolExecutor executor = (toolName, args) -> {
-                usedTools.add(toolName);
-                return toolRuntime.dispatch(face, toolName, args, true);
-            };
-            JsonObject t = chatLlm.chatWithTools(
-                chatPrompt(face), message, face.tools(), executor, 3);
-            String reply = extractReply(t);
-            if (usedTools.stream().anyMatch(n -> n.startsWith("web_"))) {
-                reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
-            }
-            return ChatResponse.text(reply);
-        } catch (LlmClient.ChatSuspendedException e) {
-            // HITL 挂起 — 存恢复态，返回审批卡片
+            var report = chatRunner().run(SPEC, Ability.Bindings.of(run), message,
+                new com.jujin.harness.agent.runner.AgentRunner.Options(chatPrompt(face), null, true));
+            return chatReply(report, "");
+        } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e) {
+            // HITL 挂起（语义已上收 AgentRunner）— 存恢复态，返回审批卡片
             String toolArgs = e.args != null ? e.args.toString() : "{}";
             hitlStore.put(new ChatHitlStore.Pending(
                 sessionId, e.toolCallId, e.toolName, toolArgs, e.getMessage(),
-                face, e.messages, run, java.time.Instant.now().toString()));
+                face, e, run, java.time.Instant.now().toString()));
             LOG.info("Chat suspended pending approval: {} (session {})", e.toolName, sessionId);
             return ChatResponse.approvalRequest(sessionId, e.toolCallId, e.toolName, toolArgs);
-        } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
-            LOG.warn("Chat tool loop aborted by guard: {}", e.getMessage());
-            return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。请换个问法，或直接输入股票代码进行诊断。");
-        } catch (Exception e) {
+        } catch (IOException | InterruptedException e) {
             LOG.error("General chat failed: {}", e.getMessage());
             return ChatResponse.text("抱歉，这次没能好好回答您（" + e.getMessage() + "）。"
                 + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
         }
+    }
+
+    /** chat 的自由循环执行器 — 小预算（maxTurns=3）、复核关（快进快出）、可挂起。 */
+    private com.jujin.harness.agent.runner.AgentRunner chatRunner() {
+        return new com.jujin.harness.agent.runner.AgentRunner(
+            new com.jujin.harness.diagnosis.runner.LlmTurnChat(chatLlm),
+            toolRuntime, abilities,
+            new com.jujin.harness.agent.runner.ReviewGate(
+                (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
+            com.jujin.harness.agent.runner.AgentRunner.RunBudget.of(3));
+    }
+
+    /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */
+    private ChatResponse chatReply(com.jujin.harness.agent.runner.AgentRunner.RunReport r,
+                                   String prefix) {
+        if (r.answer() == null) {
+            if (r.reason() == com.jujin.harness.agent.runner.AgentRunner.StopReason.HARD_ABORT) {
+                LOG.warn("Chat tool loop aborted by guard");
+                return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。请换个问法，或直接输入股票代码进行诊断。");
+            }
+            return ChatResponse.text("抱歉，这次没能好好回答您。"
+                + "您可以输入股票代码进行诊断，或说\"帮我设置投资画像\"。");
+        }
+        String reply = extractReplyText(r.answer());
+        if (r.toolsUsed().stream().anyMatch(n -> n.startsWith("web_"))) {
+            reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
+        }
+        return ChatResponse.text(prefix + reply);
+    }
+
+    /** 最终回答提取——模型若把回答包成 JSON（reply/最长字符串字段），保持旧提取行为。 */
+    private static String extractReplyText(String answer) {
+        if (answer == null) return null;
+        String a = answer.strip();
+        if (a.startsWith("{")) {
+            var t = com.jujin.freeway.commons.json.JsonUtils.parseObject(a);
+            if (t != null && !t.isEmpty() && t.get("choices") == null) return extractReply(t);
+        }
+        return answer;
     }
 
     /**
@@ -402,42 +430,33 @@ public final class ChatAgent {
             ? com.jujin.harness.agent.tool.PermissionEngine.Decision.ALLOW
             : com.jujin.harness.agent.tool.PermissionEngine.Decision.DENY;
 
-        var usedTools = new java.util.concurrent.ConcurrentLinkedQueue<String>();
         try {
-            LlmClient.ToolExecutor executor = (toolName, args) -> {
-                usedTools.add(toolName);
-                return toolRuntime.dispatch(pend.face(), toolName, args, true);
-            };
-            // 1) 执行被批准/拒绝的那次调用（复用原 call id）
+            var e = pend.suspension();
+            // 1) 执行被批准/拒绝的那次调用（复用原 call id——预决策压过一切审批）
             String result = toolRuntime.dispatch(pend.face(), pend.toolName(),
                 pend.toolArgsJson() != null && !pend.toolArgsJson().isBlank()
                     ? com.jujin.freeway.commons.json.JsonUtils.parseObject(pend.toolArgsJson())
                     : null, false, pre);
-            // 2) 续跑循环（消息里最后一条 = 原 assistant tool_calls）
-            var messages = new java.util.ArrayList<>(pend.messages());
+            // 2) 续跑循环（消息里最后一条 = 原 assistant tool_calls + 本次 tool 结果）
+            var messages = new java.util.ArrayList<>(e.messages);
             messages.add(java.util.Map.of("role", "tool",
                 "tool_call_id", pend.toolCallId(), "content", result));
-            JsonObject t = chatLlm.chatWithToolsResume(messages, pend.face().tools(), executor, 3);
-            String reply = extractReply(t);
+            var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
+                new com.jujin.harness.agent.runner.AgentRunner.Options(chatPrompt(pend.face()), null, true),
+                messages, e.scratchpad, new java.util.ArrayList<>(e.toolsUsed), e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
-            if (usedTools.stream().anyMatch(n -> n.startsWith("web_"))) {
-                reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
-            }
-            return ChatResponse.text(prefix + reply);
-        } catch (LlmClient.ChatSuspendedException e) {
+            return chatReply(report, prefix);
+        } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e2) {
+            // 续跑中再次挂起 — 更新恢复态
             hitlStore.put(new ChatHitlStore.Pending(
-                pend.sessionId(), e.toolCallId, e.toolName,
-                e.args != null ? e.args.toString() : "{}", e.getMessage(),
-                pend.face(), e.messages, pend.run(),
-                java.time.Instant.now().toString()));
-            return ChatResponse.approvalRequest(pend.sessionId(), e.toolCallId,
-                e.toolName, e.args != null ? e.args.toString() : "{}");
-        } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
-            LOG.warn("Chat resume aborted by guard: {}", e.getMessage());
-            return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。");
-        } catch (Exception e) {
-            LOG.error("Chat resume failed: {}", e.getMessage(), e);
-            return ChatResponse.text("恢复对话时出错（" + e.getMessage() + "）。");
+                pend.sessionId(), e2.toolCallId, e2.toolName,
+                e2.args != null ? e2.args.toString() : "{}", e2.getMessage(),
+                pend.face(), e2, pend.run(), java.time.Instant.now().toString()));
+            return ChatResponse.approvalRequest(pend.sessionId(), e2.toolCallId,
+                e2.toolName, e2.args != null ? e2.args.toString() : "{}");
+        } catch (IOException | InterruptedException ex) {
+            LOG.error("Chat resume failed: {}", ex.getMessage(), ex);
+            return ChatResponse.text("恢复对话时出错（" + ex.getMessage() + "）。");
         }
     }
 

@@ -78,7 +78,13 @@ public final class ToolRuntime {
 
     /** 分发并透出守卫判定 — AgentRunner/复核层的入口（legacy 警告注入由消费方自理）。 */
     public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args) {
-        return dispatchCore(face, toolName, args, false, null);
+        return dispatchWithVerdict(face, toolName, args, false);
+    }
+
+    /** 同上（可挂起）— AgentRunner 的 HITL 语义经由本入口（suspendOnAsk=true 抛 PendingApproval）。 */
+    public DispatchResult dispatchWithVerdict(ToolFace face, String toolName, JsonObject args,
+                                              boolean suspendOnAsk) {
+        return dispatchCore(face, toolName, args, suspendOnAsk, null);
     }
 
     /**

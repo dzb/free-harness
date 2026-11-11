@@ -44,6 +44,12 @@ class AgentRunnerTest {
             .executor(args -> "ran:" + name).build();
     }
 
+    /** 写工具（readOnly=false）——缺省 owner autoAllow 拒绝 → 走待审批路径。 */
+    private static ToolDef writeTool(String name) {
+        return ToolDef.builder(name).description("d")
+            .executor(args -> "ran:" + name).build();
+    }
+
     private record TurnCall(List<Map<String, Object>> messages, List<ToolDef> tools) {}
 
     /** 脚本化端口：turn 按序出队；structured 走独立队列。 */
@@ -165,5 +171,52 @@ class AgentRunnerTest {
         c.chat.structured.add(JsonUtils.parseObject("{\"met\":true}"));
         var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
         assertEquals(AgentRunner.StopReason.CRITERIA_MET, r.reason());
+    }
+
+
+    // ── HITL 挂起 / 恢复（批次 B2）──────────────────────────
+
+    @Test
+    void suspensionCarriesFullStateWhenSuspendOnAsk() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c1", "w1", "data"));
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        assertEquals("w1", ex.toolName);
+        assertEquals("c1", ex.toolCallId);
+        // messages 最后一条 = 含本 tool_calls 的 assistant 消息
+        var last = ex.messages.get(ex.messages.size() - 1);
+        assertEquals("assistant", last.get("role"));
+        assertNotNull(last.get("tool_calls"));
+    }
+
+    @Test
+    void resumeContinuesFromSuspension() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c0", "t1", "先查一次"));   // 挂起前成功执行 → toolsUsed=[t1]
+        chat.turns.add(toolTurn("c1", "w1", "data"));       // 写工具 → 挂起
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        assertFalse(ex.toolsUsed.contains("w1"), "挂起的那次调用未执行，不算 used");
+        // 消费方批准：直接把批准结果作为 tool 消息追加（等价于 preDecision ALLOW 执行）
+        var messages = new ArrayList<>(ex.messages);
+        messages.add(Map.of("role", "tool", "tool_call_id", "c1", "content", "ran:w1"));
+        chat.turns.add(reply("恢复后结论"));
+        var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
+            new AgentRunner.Options("preamble", null, true),
+            messages, ex.scratchpad, new ArrayList<>(ex.toolsUsed), ex.gaveUp);
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertEquals("恢复后结论", r.answer());
+        assertTrue(r.toolsUsed().contains("t1"), "挂起前用过的工具应透传累计");
     }
 }

@@ -69,13 +69,4 @@ public class LlmClientFake implements LlmClient {
         return new TurnReply(toolsResponse.getString("content"), List.of(), null);
     }
 
-    @Override
-    public JsonObject chatWithToolsResume(
-        List<Map<String, Object>> messages,
-        List<com.jujin.harness.agent.tool.ToolDef> tools,
-        ToolExecutor executor,
-        int maxTurns
-    ) throws IOException, InterruptedException {
-        return toolsResponse;
-    }
 }

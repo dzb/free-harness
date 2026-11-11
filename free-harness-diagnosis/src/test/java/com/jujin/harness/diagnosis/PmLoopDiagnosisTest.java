@@ -113,11 +113,6 @@ class PmLoopDiagnosisTest {
                     ToolExecutor executor, int maxTurns) {
                 throw new IllegalStateException("上游 500");
             }
-            @Override public JsonObject chatWithToolsResume(java.util.List<java.util.Map<String, Object>> messages,
-                    java.util.List<com.jujin.harness.agent.tool.ToolDef> tools,
-                    ToolExecutor executor, int maxTurns) {
-                throw new IllegalStateException("上游 500");
-            }
         };
         var loop = new PmLoopDiagnosis(abilities, runtime, boom, null, null);
         var r = loop.diagnose("600519", Market.CN, "", null);

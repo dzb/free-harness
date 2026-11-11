@@ -28,7 +28,7 @@ public final class ChatHitlStore {
     public record Pending(String sessionId, String toolCallId, String toolName,
                           String toolArgsJson, String reason,
                           com.jujin.harness.agent.ability.AbilityRegistry.ToolFace face,
-                          List<Map<String, Object>> messages,
+                          com.jujin.harness.agent.runner.AgentRunner.Suspended suspension,
                           Map<String, Object> run,
                           String createdAt) {
         public boolean expired() {

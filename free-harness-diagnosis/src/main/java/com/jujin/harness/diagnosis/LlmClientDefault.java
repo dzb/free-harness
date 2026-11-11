@@ -226,17 +226,6 @@ public class LlmClientDefault implements LlmClient {
         return runToolLoop(messages, tools, executor, maxTurns);
     }
 
-    @Override
-    public JsonObject chatWithToolsResume(
-        List<Map<String, Object>> messages,
-        List<com.jujin.harness.agent.tool.ToolDef> tools,
-        ToolExecutor executor,
-        int maxTurns
-    ) throws IOException, InterruptedException {
-        if (tools == null || tools.isEmpty() || messages == null || messages.isEmpty())
-            return JsonUtils.parseObject("{}");
-        return runToolLoop(new ArrayList<>(messages), tools, executor, maxTurns);
-    }
 
     /**
      * 工具循环主体 — chatWithTools（全新对话）与 chatWithToolsResume（HITL 恢复）

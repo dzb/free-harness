@@ -42,6 +42,19 @@
 - 测试：AgentRunnerTest 7 场景（直答/工具执行/scratchpad/纠正/弃子目标/保险丝空工具面/
   自检提前收尾）+ LlmReviewPolicyTest 5 例。
 
+### 自主能力批次 B2：ChatAgent 迁移 AgentRunner，挂起语义上收
+
+- `AgentRunner.Suspended`：HITL 挂起异常携带续跑全部状态（messages/scratchpad/toolsUsed/
+  gaveUp）；`resume(spec, bindings, opts, messages, ...)` 从挂起点续跑（进度自检与压缩
+  在新一轮预算继续）；`Options.suspendOnAsk` 区分可恢复（chat）与不可恢复（诊断）语义。
+- `ChatAgent.handleGeneralChat/resume` 迁移 AgentRunner（maxTurns=3 不变、复核关、
+  可挂起）；批准调用仍由 ChatAgent 以 preDecision 复用原 call id 执行；回答提取
+  （reply/最长字符串兜底）与联网核验标注（按 toolsUsed）行为保持。
+- 孤儿退役：`LlmClient.chatWithToolsResume`（唯一调用方 ChatAgent 已迁移）及其
+  LlmClientDefault 实现、`ToolLoopSuspendResumeTest`（场景由 AgentRunnerTest 挂起/恢复
+  两例覆盖）——循环执行器收敛一处完成。
+- 测试：挂起状态完整性与恢复续跑 2 例（挂起调用不计 toolsUsed 语义钉死）。
+
 ### 自主能力批次 A：复核层
 
 - `agent/runner/` 包建立（批次 1 预留位）：`ReviewPolicy` SPI（判定与消费分离）+
