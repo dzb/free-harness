@@ -48,6 +48,8 @@ public final class AppModule implements ModuleEx {
         binder.bind(com.jujin.harness.chat.ChatSessionStore.class).to(com.jujin.harness.chat.ChatSessionStore.class);
         binder.bind(com.jujin.harness.chat.ChatAgent.class)
             .to(com.jujin.harness.chat.ChatAgent.class);
+        binder.bind(com.jujin.harness.chat.SessionConsolidator.class)
+            .to(com.jujin.harness.chat.SessionConsolidator.class);
 
         var routes = binder.contribute(Route.class);
         routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
