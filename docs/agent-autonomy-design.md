@@ -118,6 +118,9 @@ public record RunBudget(int maxTurns, int maxTokens, long deadlineMs) {}
 | 消费者 | 预算 | 复核 | 说明 |
 |---|---|---|---|
 | `ChatAgent.handleGeneralChat` | 小（maxTurns=3 不变） | 关（对话快进快出） | HITL 挂起/恢复语义上收到 runner（`SuspensionHandler`，泛化 ChatHitlStore 模式） |
+
+> 落地注（批次 B1）：ResearchManager 已迁移；ChatAgent 迁移含 HITL 挂起语义上收
+> （SuspensionHandler 泛化），单列为 **批次 B2**——恢复流敏感，独立交付。
 | `ResearchManager.synthesizeAgent` | 大（maxTurns=24 + token 预算） | `LlmReviewPolicy` | **同时完成 Route B Phase 4 遗留的 DIAGNOSIS_MODE=agent 完全接线** |
 
 SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。

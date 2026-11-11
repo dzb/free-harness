@@ -1,0 +1,169 @@
+package com.jujin.harness.agent.runner;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.tool.PermissionEngine;
+import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolRuntime;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * AgentRunner 场景单测 — 脚本化 TurnChat 驱动真实 Registry/Runtime/ReviewGate：
+ * 直答 / 工具执行 / scratchpad / 复核纠正 / 弃子目标 / 保险丝 / 进度自检。
+ */
+class AgentRunnerTest {
+
+    private static final AgentSpec SPEC =
+        AgentSpec.of("ag", "测试 Agent", List.of("test"));
+
+    /** 提供 1 个只读工具的能力（能力池消费路径真实走一遍）。 */
+    private static Ability ability(ToolDef... tools) {
+        return new Ability() {
+            @Override public String id() { return "test"; }
+            @Override public String title() { return "T"; }
+            @Override public String whenToUse() { return "W"; }
+            @Override public List<ToolDef> tools(Bindings run) { return List.of(tools); }
+        };
+    }
+
+    private static ToolDef tool(String name) {
+        return ToolDef.builder(name).description("d").readOnly()
+            .executor(args -> "ran:" + name).build();
+    }
+
+    private record TurnCall(List<Map<String, Object>> messages, List<ToolDef> tools) {}
+
+    /** 脚本化端口：turn 按序出队；structured 走独立队列。 */
+    private static final class ScriptedChat implements TurnChat {
+        final Deque<TurnReply> turns = new ArrayDeque<>();
+        final Deque<JsonObject> structured = new ArrayDeque<>();
+        final List<TurnCall> turnCalls = new ArrayList<>();
+
+        @Override
+        public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools) {
+            turnCalls.add(new TurnCall(List.copyOf(messages), List.copyOf(tools)));
+            return turns.removeFirst();
+        }
+
+        @Override
+        public JsonObject structured(String systemPrompt, String userMessage) {
+            return structured.isEmpty() ? JsonUtils.parseObject("{\"met\":false}")
+                : structured.removeFirst();
+        }
+    }
+
+    private static TurnChat.TurnReply reply(String content) {
+        return new TurnChat.TurnReply(content, List.of(), null);
+    }
+
+    private static TurnChat.TurnReply toolTurn(String id, String name, String arg) {
+        var args = JsonUtils.parseObject("{\"q\":\"" + arg + "\"}");
+        return new TurnChat.TurnReply(null, List.of(new TurnChat.ToolCall(id, name, args)), null);
+    }
+
+    private record Ctx(ScriptedChat chat, AgentRunner runner) {}
+
+    private static Ctx runner(ReviewPolicy policy, AgentRunner.RunBudget budget) {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        return new Ctx(chat, new AgentRunner(chat, runtime, registry,
+            new ReviewGate(policy), budget));
+    }
+
+    @Test
+    void directAnswerReturnsAnswered() throws Exception {
+        var c = runner((v, e, s) -> { fail("无工具调用不应复核"); return null; }, AgentRunner.RunBudget.of(4));
+        c.chat.turns.add(reply("{\"answer\":\"结论\"}"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertEquals("{\"answer\":\"结论\"}", r.answer());
+        assertEquals(1, r.turns());
+    }
+
+    @Test
+    void toolCallExecutesViaRuntimeThenAnswers() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c.chat.turns.add(toolTurn("c1", "t1", "茅台"));
+        c.chat.turns.add(reply("done"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        // 第二轮消息里应含工具结果（真实经 ToolRuntime 执行）
+        var second = c.chat.turnCalls.get(1).messages();
+        assertTrue(second.stream().anyMatch(m ->
+            "tool".equals(m.get("role")) && String.valueOf(m.get("content")).contains("ran:t1")),
+            () -> "工具结果应进对话: " + second);
+    }
+
+    @Test
+    void scratchpadCapturedFromNotesTool() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c.chat.turns.add(new TurnChat.TurnReply(null,
+            List.of(new TurnChat.ToolCall("n1", "update_notes",
+                JsonUtils.parseObject("{\"notes\":\"已确认 ROE>15%\"}"))), null));
+        c.chat.turns.add(reply("done"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals("已确认 ROE>15%", r.scratchpad());
+    }
+
+    @Test
+    void suspectedVerdictInjectsCorrection() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.confirm("改用 deepen_data"),
+            AgentRunner.RunBudget.of(12));
+        // 4 次完全相同调用（第 1 层阈值 4）→ 恰一次 SUSPECTED；第 5 轮直答
+        for (int i = 0; i < 4; i++) c.chat.turns.add(toolTurn("c" + i, "t1", "same"));
+        c.chat.turns.add(reply("done"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        boolean injected = c.chat.turnCalls.stream()
+            .flatMap(t -> t.messages().stream())
+            .anyMatch(m -> String.valueOf(m.get("content")).contains("[复核裁定] 改用 deepen_data"));
+        assertTrue(injected, "纠正指令应注入对话");
+    }
+
+    @Test
+    void giveUpYieldsGaveUpSubgoal() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.giveUp("该方向无新信息"),
+            AgentRunner.RunBudget.of(12));
+        for (int i = 0; i < 5; i++) c.chat.turns.add(toolTurn("c" + i, "t1", "same"));
+        c.chat.turns.add(reply("结论（部分存疑）"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.GAVE_UP_SUBGOAL, r.reason());
+    }
+
+    @Test
+    void budgetFuseForcesFinalAnswerWithEmptyTools() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c.chat.turns.add(toolTurn("c2", "t1", "a"));
+        c.chat.turns.add(reply("强制收尾结论"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+        assertEquals("强制收尾结论", r.answer());
+        var last = c.chat.turnCalls.get(2);
+        assertTrue(last.tools().isEmpty(), "强制收尾轮不应给工具面");
+    }
+
+    @Test
+    void criteriaCheckTriggersEarlyFinish() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(12));
+        for (int i = 0; i < 4; i++) c.chat.turns.add(toolTurn("c" + i, "t1", "q" + i));
+        c.chat.turns.add(reply("达成后结论"));
+        c.chat.structured.add(JsonUtils.parseObject("{\"met\":true}"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.CRITERIA_MET, r.reason());
+    }
+}

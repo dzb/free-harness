@@ -26,6 +26,22 @@
 - freeway 依赖 `1.5.7-SNAPSHOT` → `1.5.7` 正式版（root + 五个模块 POM）。
 - 继承自 freeway-parent 的 GPG 签名默认跳过（`gpg.skip=true`）；需要签名时 `-Dgpg.skip=false`。
 
+### 自主能力批次 B1：AgentRunner 自由循环执行器
+
+- `agent/runner/TurnChat` 端口（LLM 依赖倒置，agent 模块保持域无关）+ `AgentRunner`：
+  预算制替代圈数制（maxTurns 降为保险丝 24 + 历史体量估算 + 时限）、内置 `update_notes`
+  scratchpad（压缩时笔记永不摘要）、上下文压缩（干净重建不产生悬空 tool_call id）、
+  每 4 轮 successCriteria 进度自检（达成即注入收尾指令）、无进展笔记提醒、
+  SUSPECTED → ReviewGate 裁定接线（纠正注入/弃子目标）。
+- `LlmClient.chatTurn` 单轮原语（default 方法，仅 AgentRunner 路径需实现）+
+  `LlmTurnChat` 适配器；`LlmReviewPolicy`（fast model 结构化裁定，fail-open：
+  只有显式 loop_confirmed 才判实锤）；AnalysisModule 绑定 ReviewPolicy。
+- `ResearchManager.synthesizeAgent` 迁移 AgentRunner——DIAGNOSIS_MODE=agent 完全接线
+  （maxTurns 8→24 保险丝 + 复核 + 自检）。
+- ChatAgent 迁移（含 HITL 挂起语义上收）留批次 B2。
+- 测试：AgentRunnerTest 7 场景（直答/工具执行/scratchpad/纠正/弃子目标/保险丝空工具面/
+  自检提前收尾）+ LlmReviewPolicyTest 5 例。
+
 ### 自主能力批次 A：复核层
 
 - `agent/runner/` 包建立（批次 1 预留位）：`ReviewPolicy` SPI（判定与消费分离）+

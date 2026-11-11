@@ -64,6 +64,12 @@ public class LlmClientFake implements LlmClient {
         return toolsResponse;
     }
     @Override
+    public TurnReply chatTurn(List<Map<String, Object>> messages,
+                              List<com.jujin.harness.agent.tool.ToolDef> tools) {
+        return new TurnReply(toolsResponse.getString("content"), List.of(), null);
+    }
+
+    @Override
     public JsonObject chatWithToolsResume(
         List<Map<String, Object>> messages,
         List<com.jujin.harness.agent.tool.ToolDef> tools,

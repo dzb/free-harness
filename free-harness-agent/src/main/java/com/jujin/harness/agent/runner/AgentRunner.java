@@ -1,0 +1,335 @@
+package com.jujin.harness.agent.runner;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.tool.ToolLoopGuard;
+import com.jujin.harness.agent.tool.ToolRuntime;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 自由循环执行器 — 概念模型里"agent 跑起来"的本体（agent-autonomy-design §2）。
+ *
+ * <p>替代固定 maxTurns 圈数制：主约束是 {@link RunBudget}（token 估算 + 时限 +
+ * maxTurns 保险丝），四个机制保证长循环不迷路：
+ * <ol>
+ *   <li><b>scratchpad</b>：内置 {@code update_notes} 工具，模型主动固化中间结论；
+ *       压缩时笔记永不摘要（丢上下文只能丢工具结果，不能丢结论）</li>
+ *   <li><b>compaction</b>：历史超预算 60% → 旧对话整体压缩成摘要（从干净的
+ *       system+user 重建，不产生悬空 tool_call id）</li>
+ *   <li><b>进度自检</b>：每 {@link #CRITERIA_CHECK_EVERY} 轮对照 successCriteria，
+ *       达成 → 注入"立即收尾"指令（"何时停"从圈数变目标语义）</li>
+ *   <li><b>复核接线</b>：工具 SUSPECTED → {@link ReviewGate} 裁定
+ *       （纠正注入 / 弃子目标），无进展连续多轮 → 笔记提醒</li>
+ * </ol>
+ *
+ * <p>工具执行一律经 {@link ToolRuntime#dispatchWithVerdict}（权限 + 守卫 + 预算唯一出口）；
+ * HARD 判定即停（红线，不复核）。实例非线程安全——每个 run 新建或串行复用。
+ */
+public final class AgentRunner {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AgentRunner.class);
+
+    /** 运行预算 — maxTurns 是保险丝；主约束是 maxChars（历史体量估算）与 deadlineMs。 */
+    public record RunBudget(int maxTurns, int maxChars, long deadlineMs) {
+        /** 缺省：24 轮保险丝 + 30 万字符历史体量 + 不限时（外层超时兜底）。 */
+        public static RunBudget of(int maxTurns) {
+            return new RunBudget(maxTurns, 300_000, 0);
+        }
+    }
+
+    public enum StopReason {
+        ANSWERED,          // 模型自行给出最终回答
+        CRITERIA_MET,      // 进度自检判定达成后收尾
+        GAVE_UP_SUBGOAL,   // 复核裁定放弃子目标后收尾
+        BUDGET_EXHAUSTED,  // 预算耗尽，强制收尾
+        HARD_ABORT,        // 守卫 HARD（红线，答案为 null）
+        ERROR              // 未预期运行时异常（答案为 null）
+    }
+
+    public record RunReport(String answer, String scratchpad, StopReason reason, int turns) {}
+
+    /** 消费方注入的 prompt 片段（领域语气与输出格式约定——runner 不替消费者发明）。 */
+    public record Options(String systemPreamble, String outputInstruction) {}
+
+    // ── 可调常量（对齐设计文档 §2）────────────────────────────
+    /** 每 N 轮做一次 successCriteria 进度自检。 */
+    public static final int CRITERIA_CHECK_EVERY = 4;
+    /** 连续 N 轮无笔记更新 → 注入提醒。 */
+    public static final int NO_PROGRESS_NUDGE_AFTER = 3;
+    /** 历史体量超过预算此比例 → 触发压缩。 */
+    public static final double COMPACTION_THRESHOLD = 0.6;
+    /** 压缩后保留的最近消息轮数下限（防压过头）。 */
+    public static final int COMPACTION_KEEP_RECENT = 8;
+    private static final String NOTES_TOOL = "update_notes";
+
+    private final TurnChat llm;
+    private final ToolRuntime toolRuntime;
+    private final AbilityRegistry abilities;
+    private final ReviewGate reviewGate;
+    private final RunBudget budget;
+
+    public AgentRunner(TurnChat llm, ToolRuntime toolRuntime, AbilityRegistry abilities,
+                       ReviewGate reviewGate, RunBudget budget) {
+        this.llm = llm;
+        this.toolRuntime = toolRuntime;
+        this.abilities = abilities;
+        this.reviewGate = reviewGate;
+        this.budget = budget;
+    }
+
+    /**
+     * 跑一个自由循环任务。工具调用经 ToolRuntime（权限/守卫/预算唯一出口），
+     * 审批语义沿用 dispatch 缺省（不可挂起——待审批返回文本）。
+     *
+     * @throws IOException LLM 通信失败（原样上抛，调用方走失败路径——不落缓存约定）
+     */
+    public RunReport run(AgentSpec spec, Ability.Bindings bindings, String userMessage,
+                         Options opts) throws IOException, InterruptedException {
+        long t0 = System.currentTimeMillis();
+        var face = abilities.resolve(spec, bindings);
+        var tools = new ArrayList<>(face.tools());
+        tools.add(notesTool());
+
+        var messages = new ArrayList<Map<String, Object>>();
+        messages.add(Map.of("role", "system", "content", systemPrompt(spec, face, opts)));
+        messages.add(Map.of("role", "user", "content", userMessage));
+
+        String scratchpad = "";
+        int turnsSinceNotes = 0;
+        boolean gaveUp = false;
+        boolean criteriaNudged = false;
+        int turn = 0;
+        try {
+            for (turn = 1; turn <= budget.maxTurns(); turn++) {
+                var reply = llm.turn(messages, tools);
+
+                if (reply.toolCalls().isEmpty()) {
+                    String content = reply.content();
+                    if (content == null || content.isBlank()) break;   // 空回复按耗尽处理走强制收尾
+                    StopReason reason = gaveUp ? StopReason.GAVE_UP_SUBGOAL
+                        : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
+                    LOG.info("AgentRunner done: turn={} reason={} chars={}", turn, reason,
+                        content.length());
+                    return new RunReport(content, scratchpad, reason, turn);
+                }
+
+                messages.add(assistantMsg(reply));
+                String giveUpInstruction = null;
+                for (var tc : reply.toolCalls()) {
+                    if (NOTES_TOOL.equals(tc.name())) {
+                        scratchpad = tc.args() != null && tc.args().get("notes") != null
+                            ? tc.args().get("notes").toString() : "";
+                        turnsSinceNotes = 0;
+                        messages.add(toolMsg(tc.id(), "saved"));
+                        continue;
+                    }
+                    ToolRuntime.DispatchResult dr;
+                    try {
+                        dr = toolRuntime.dispatchWithVerdict(face, tc.name(), tc.args());
+                    } catch (ToolRuntime.AbortedException e) {
+                        LOG.warn("AgentRunner HARD abort at turn {}: {}", turn, e.getMessage());
+                        return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn);
+                    }
+                    String out = dr.output();
+                    if (dr.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
+                        var ruling = reviewGate.judge(dr.verdict(), toolRuntime.evidence(), spec);
+                        switch (ruling.outcome()) {
+                            case CORRECT -> out = out + "\n\n[复核裁定] " + ruling.instruction();
+                            case GIVE_UP_SUBGOAL -> {
+                                gaveUp = true;
+                                giveUpInstruction = ruling.instruction();
+                                out = out + "\n\n[复核裁定] 放弃当前子目标：" + ruling.instruction();
+                            }
+                            default -> { }
+                        }
+                    }
+                    messages.add(toolMsg(tc.id(), out));
+                }
+                if (giveUpInstruction != null) {
+                    messages.add(Map.of("role", "user", "content",
+                        "复核层裁定放弃当前子目标。请基于已获得的信息直接产出最终结论，"
+                            + "不要再尝试该方向；结论中注明哪些部分因放弃而存疑。"));
+                    continue;
+                }
+                if (++turnsSinceNotes > NO_PROGRESS_NUDGE_AFTER) {
+                    messages.add(Map.of("role", "user", "content",
+                        "提示：已连续多轮未更新研究笔记。请先用 update_notes 固化当前关键结论"
+                            + "（事实/假设/下一步），再继续研究。"));
+                    turnsSinceNotes = 0;
+                }
+                if (turn % CRITERIA_CHECK_EVERY == 0 && !criteriaNudged
+                    && criteriaMet(spec, scratchpad)) {
+                    criteriaNudged = true;
+                    messages.add(Map.of("role", "user", "content",
+                        "进度自检判定 successCriteria 已达成。请立即停止工具调用，"
+                            + "直接给出最终结论（按约定的输出格式）。"));
+                }
+                if (charsOf(messages) > budget.maxChars() * COMPACTION_THRESHOLD) {
+                    compact(messages, scratchpad);
+                }
+                if (budget.deadlineMs() > 0 && System.currentTimeMillis() - t0 > budget.deadlineMs()) {
+                    LOG.info("AgentRunner deadline hit at turn {}", turn);
+                    break;
+                }
+            }
+        } catch (IOException | InterruptedException e) {
+            throw e;   // LLM 失败原样上抛——调用方失败路径，不落缓存
+        } catch (RuntimeException e) {
+            LOG.error("AgentRunner unexpected failure at turn {}: {}", turn, e.getMessage(), e);
+            return new RunReport(null, scratchpad, StopReason.ERROR, turn);
+        }
+
+        // 保险丝熔断 → 强制收尾（空工具面逼出最终回答）
+        messages.add(Map.of("role", "user", "content",
+            "预算即将耗尽。请基于已获得的信息直接给出最终结论（不要再调用工具），"
+                + "并注明哪些部分证据不足。"));
+        var finalReply = llm.turn(messages, List.of());
+        return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn);
+    }
+
+    // ── 系统提示 ────────────────────────────────────────────
+
+    private String systemPrompt(AgentSpec spec, AbilityRegistry.ToolFace face, Options opts) {
+        var sb = new StringBuilder();
+        if (opts != null && opts.systemPreamble() != null && !opts.systemPreamble().isBlank())
+            sb.append(opts.systemPreamble()).append("\n\n");
+        if (spec.objective() != null && !spec.objective().isBlank())
+            sb.append("## Objective\n").append(spec.objective()).append("\n\n");
+        if (spec.successCriteria() != null && !spec.successCriteria().isBlank())
+            sb.append("## Success Criteria\n").append(spec.successCriteria()).append("\n\n");
+        sb.append("## Rules\n");
+        sb.append("- Use tools to verify claims, resolve contradictions, quantify impacts.\n");
+        sb.append("- You have full autonomy in HOW to work — the success criteria above define DONE.\n");
+        sb.append("- Every cited claim must have a source (tool output).\n");
+        sb.append("- 定期用 ").append(NOTES_TOOL)
+          .append(" 固化关键结论——笔记在上下文压缩时不会丢失，工具结果会。\n\n");
+        sb.append("## Available tools\n");
+        for (ToolDef t : face.tools())
+            sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');
+        if (opts != null && opts.outputInstruction() != null && !opts.outputInstruction().isBlank())
+            sb.append('\n').append(opts.outputInstruction()).append('\n');
+        return sb.toString();
+    }
+
+    /** 内置 scratchpad 工具 — 只读标记（写的是 runner 自己的内存，无外部副作用）。 */
+    private static ToolDef notesTool() {
+        return ToolDef.builder(NOTES_TOOL)
+            .description("把当前工作的关键中间结论写入工作笔记（覆盖式全量更新）。"
+                + "长任务务必定期更新：已确认的事实、待验证假设、矛盾点、下一步计划。"
+                + "上下文压缩时笔记不会丢失。")
+            .param("notes", "笔记全文（覆盖式）")
+            .readOnly()
+            .executor(args -> "saved")
+            .build();
+    }
+
+    // ── 消息装配 ────────────────────────────────────────────
+
+    private static Map<String, Object> assistantMsg(TurnChat.TurnReply reply) {
+        var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("role", "assistant");
+        if (reply.rawToolCalls() != null) {
+            m.put("tool_calls", reply.rawToolCalls());   // 原样透传（runToolLoop 同款，防兼容坑）
+        } else {
+            var calls = new ArrayList<Map<String, Object>>();
+            for (var tc : reply.toolCalls()) {
+                var c = new java.util.LinkedHashMap<String, Object>();
+                c.put("id", tc.id());
+                c.put("type", "function");
+                c.put("function", Map.of("name", tc.name(),
+                    "arguments", tc.args() != null ? JsonUtils.stringify(tc.args()) : "{}"));
+                calls.add(c);
+            }
+            m.put("tool_calls", calls);
+        }
+        if (reply.content() != null && !reply.content().isBlank())
+            m.put("content", reply.content());
+        return m;
+    }
+
+    private static Map<String, Object> toolMsg(String id, String content) {
+        return Map.of("role", "tool", "tool_call_id", id,
+            "content", content != null ? content : "");
+    }
+
+    private static int charsOf(List<Map<String, Object>> messages) {
+        int n = 0;
+        for (var m : messages) {
+            Object c = m.get("content");
+            if (c instanceof String s) n += s.length();
+            n += String.valueOf(m.get("tool_calls")).length();
+        }
+        return n;
+    }
+
+    // ── 进度自检 / 压缩 ─────────────────────────────────────
+
+    private boolean criteriaMet(AgentSpec spec, String scratchpad)
+        throws IOException, InterruptedException {
+        try {
+            var r = llm.structured(
+                "你是研究进度评估员。只依据工作笔记判断任务是否已达成成功标准。"
+                    + "宁可保守：证据不足时判未达成。回复 JSON: {\"met\": true|false, \"missing\": \"...\"}",
+                "## Success Criteria\n" + spec.successCriteria()
+                    + "\n\n## 工作笔记\n" + (scratchpad.isBlank() ? "（尚无笔记）" : scratchpad));
+            return r != null && Boolean.TRUE.equals(r.get("met"));
+        } catch (Exception e) {
+            LOG.debug("Criteria check failed (treat as not met): {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 压缩：旧对话整体摘要，从干净的 system+user 重建（不产生悬空 tool_call id）。
+     * 保留最近 {@link #COMPACTION_KEEP_RECENT} 条不压缩；摘要失败则放弃本次压缩。
+     */
+    private void compact(List<Map<String, Object>> messages, String scratchpad)
+        throws IOException, InterruptedException {
+        int keep = Math.min(COMPACTION_KEEP_RECENT, messages.size() - 1);
+        var oldPart = messages.subList(1, messages.size() - keep);
+        if (oldPart.isEmpty()) return;
+        try {
+            var r = llm.structured(
+                "你是研究过程记录员。把以下研究对话压缩成关键发现摘要，必须保留："
+                    + "已确认的事实与数据（含数字）、未验证的假设、矛盾点、已放弃的方向。回复 JSON: {\"summary\": \"...\"}",
+                dump(oldPart));
+            String summary = r != null && r.get("summary") != null
+                ? r.get("summary").toString() : null;
+            if (summary == null || summary.isBlank()) return;
+            var system = messages.get(0);
+            var recent = new ArrayList<>(messages.subList(messages.size() - keep, messages.size()));
+            messages.clear();
+            messages.add(system);
+            messages.add(Map.of("role", "user", "content",
+                "（上下文已压缩）此前研究过程摘要：\n" + summary
+                    + "\n\n工作笔记（最新中间结论，以此为准）：\n"
+                    + (scratchpad.isBlank() ? "（无）" : scratchpad)));
+            messages.addAll(recent);
+            LOG.info("AgentRunner compacted: {} -> {} messages", oldPart.size() + 1, messages.size());
+        } catch (Exception e) {
+            LOG.debug("Compaction failed (skip): {}", e.getMessage());
+        }
+    }
+
+    private static String dump(List<Map<String, Object>> messages) {
+        var sb = new StringBuilder();
+        for (var m : messages) {
+            sb.append('[').append(m.get("role")).append("] ");
+            Object c = m.get("content");
+            if (c instanceof String s && !s.isBlank()) sb.append(s, 0, Math.min(s.length(), 800));
+            Object tc = m.get("tool_calls");
+            if (tc != null) sb.append("(tool_calls)");
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+}

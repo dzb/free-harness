@@ -204,6 +204,11 @@ public final class ToolRuntime {
             + " — 请改用其他数据源或直接给出结论";
     }
 
+    /** 当前线程守卫的调用证据（旧→新）——复核层（ReviewPolicy）消费。 */
+    public java.util.List<ToolLoopGuard.Call> evidence() {
+        return guard.get().evidence();
+    }
+
     /** 新 agent 运行开始时重置当前线程的守卫状态（线程局部 = 按 run 隔离）。 */
     public void resetRun() {
         aborted.set(Boolean.FALSE);
