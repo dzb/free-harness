@@ -4,6 +4,22 @@
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
 ## 未发布
+## 未发布
+
+### 记忆线 M1：身份域 + 混合排序（memory-design.md 新增）
+
+- **身份域（§2.1）**：`memories` 表加 `principal` 列——user/feedback 按账户隔离
+  （写入口 `write(account, type, ...)` 按类型强制落桶，架构保证而非 prompt 约定），
+  stock/pattern/digest 保持 harness 全局；检索按账户 ∪ harness 并集。
+- **读路径（§2.2）**：`searchRanked` 四因子混合排序——0.45·文本（per-term 匹配，
+  多词 OR 语义，textScore=命中率）+ 0.25·时效衰减（half-life 按类型：user 180d /
+  pattern 60d / stock 30d / digest 7d）+ 0.20·importance + 0.10·hits 强化
+  （召回即 +1，spaced repetition）。不引入向量库（FTS+衰减拿 80%）。
+- **注入收口（§2.3）**：`MemoryContextBuilder` 三段式带预算上下文块——chat preamble
+  首个消费方接入（M2/M3 归口诊断与心跳）。
+- MemoryAbility：memory_search 走排序检索（score 展示）、memory_write 账户自动落桶。
+- 测试：MemoryStoreM1Test 7 例（账户隔离 / 排序序 / hits 强化 / builder 三段格式 /
+  预算截断 / 空记忆零成本）。
 
 ### 架构（agent 域重构，批次 1-5）
 

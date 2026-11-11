@@ -43,6 +43,9 @@ public final class MemoryAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         var out = new java.util.ArrayList<ToolDef>();
+        // 身份域绑定（memory-design §2.1）：user/feedback 落当前账户，其余强制 harness
+        String account = run != null && run.get("account") instanceof String a && !a.isBlank()
+            ? a : null;
         out.add(ToolDef.builder("memory_search")
             .description("搜索长期记忆（过往诊断的认知/纠错/模式）。回答\"之前学到了什么\"类问题必用。")
             .param("query", "关键词（全文匹配）")
@@ -50,11 +53,12 @@ public final class MemoryAbility implements Ability {
             .executor(args -> {
                 String q = args != null ? args.getString("query") : null;
                 if (q == null || q.isBlank()) return "query 参数缺失";
-                var hits = store.search(q, 10);
-                if (hits.isEmpty()) return "无匹配记忆";
+                var ranked = store.searchRanked(q, account, 10);
+                if (ranked.isEmpty()) return "无匹配记忆";
                 var sb = new StringBuilder();
-                for (var m : hits) {
-                    sb.append("- [").append(m.type()).append("/Imp").append(m.importance())
+                for (var hit : ranked) {
+                    var m = hit.rec();
+                    sb.append("- [").append(m.type()).append("/Imp").append("/score ").append(String.format("%.2f", hit.score())).append(m.importance())
                       .append("] ").append(m.key()).append("\\n  ")
                       .append(m.content() != null && m.content().length() > 200
                           ? m.content().substring(0, 200) + "…" : m.content()).append('\n');
@@ -84,7 +88,7 @@ public final class MemoryAbility implements Ability {
                 int imp = 5;
                 if (args.get("importance") instanceof Number n) imp = Math.max(1, Math.min(10, n.intValue()));
                 String styleTag = args.getString("style_tag");
-                store.write(type, key.strip(), title, content, imp, styleTag);
+                store.write(account, type, key.strip(), title, content, imp, styleTag);
                 return "记忆已写入: [" + type + "/Imp" + imp + "] " + key.strip();
             })
             .build());
@@ -95,7 +99,10 @@ public final class MemoryAbility implements Ability {
             .executor(args -> {
                 if (store == null) return "记忆服务不可用";
                 String type = args != null ? args.getString("type") : "user";
-                var list = store.list(type, 15);
+                var list = store.list(type, 15).stream()
+                    .filter(m -> !MemoryTypes.isAccountScoped(type)
+                        || m.principal().equals(accountOr(account)))
+                    .toList();
                 if (list.isEmpty()) return "类型 " + type + " 暂无记忆";
                 var sb = new StringBuilder();
                 for (var m : list) {
@@ -106,5 +113,9 @@ public final class MemoryAbility implements Ability {
             })
             .build());
         return List.copyOf(out);
+    }
+
+    private static String accountOr(String account) {
+        return account != null && !account.isBlank() ? account : "default";
     }
 }

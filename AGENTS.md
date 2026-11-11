@@ -108,7 +108,9 @@ free-harness-market/src/main/java/com/jujin/harness/market/
 ├── migration/    启动迁移 (DatabaseSplitMigration, RegistryAbsorbMigration)
 ├── ability/      市场域账户能力 (PortfolioAbility, InvalidationAbility)——Ability SPI 在 agent 模块
 ├── indicator/    技术指标工具 (TechnicalSummary, VolumeProfileEngine…)
-├── memory/       MemoryStore/MemoryAbility/MemoryTypes（agent 长期记忆 + 记忆类型词表 TTL）
+├── memory/       MemoryStore/MemoryAbility/MemoryTypes/MemoryContextBuilder
+│                 （agent 长期记忆：principal 身份域 user/feedback per-account、四因子混合排序、
+│                  hits 召回强化、注入收口——memory-design.md）
 ├── web/          web 检索沉淀 (WebToolsService, SearchChain, SsrfGuard, DocumentKnowledgeIndex…)
 ├── mcp/          MCP 外部工具 (McpToolsService/McpClientProvider)
 ├── screener/     StockScreener 实现
@@ -214,8 +216,10 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `docs/data-layer-v2.md` — CN 日线 raw+复权因子 V2 设计
 - `docs/data-layer-v3.md` — 事实/派生分层 × 覆盖账本 × 事件驱动因子（现行契约）
 - `docs/data-layer-v3-log.md` — V3 事故复盘、实测数据与实施记录（非规范）
-- `docs/agent-autonomy-design.md` — agent 自主能力设计（待实施）：复核层 / 长自由循环 /
-  经验闭环——下一周期的实施方案基线
+- `docs/agent-autonomy-design.md` — agent 自主能力设计（已实施）：复核层 / 长自由循环 /
+  经验闭环 / 心跳
+- `docs/memory-design.md` — 记忆线设计（M1 已实施 / M2-M3 待实施）：身份域 principal /
+  四因子混合排序 / 会话收尾巩固两级管线
 - `docs/strategy-design.md` — 策略与回测架构：策略、因子体系、标定流程
 - `docs/strategy-plugin.md` — StrategyPlugin 插件宿主契约（第三方策略接入）
 - `docs/configuration.md` — 全量配置参考（LLM/诊断/HTTP/数据目录）、默认值与 provider 解析
