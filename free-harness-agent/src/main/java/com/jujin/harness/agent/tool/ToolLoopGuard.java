@@ -59,6 +59,8 @@ public final class ToolLoopGuard {
 
     /** 参与契约错误分类的输出长度上限（长成功输出可能恰好含错误文案，长度门防误判）。 */
     public static final int CONTRACT_ERROR_MAX_OUTPUT_LENGTH = 600;
+    /** evidence() 保留的原始调用条数上限（复核 prompt 体量护栏）。 */
+    public static final int EVIDENCE_TRAIL_SIZE = 12;
 
     // ── 判定 ────────────────────────────────────────────────
 
@@ -88,6 +90,8 @@ public final class ToolLoopGuard {
 
     // ── 状态 ────────────────────────────────────────────────
     private final Deque<Fingerprint> window = new ArrayDeque<>();
+    /** 原始调用证据（有界，evidence() 用——复核层要看真实 input/output，不是指纹串）。 */
+    private final ArrayDeque<Call> evidenceTrail = new ArrayDeque<>();
     private final Map<String, Integer> fingerprintCounts = new HashMap<>();
     private final Set<String> seenReadFingerprints = new HashSet<>();
     private int readCallsTotal;
@@ -110,6 +114,8 @@ public final class ToolLoopGuard {
      *                      认不出的类别传 "other"——不参与契约熔断，防误伤。
      */
     public Verdict onResult(Call call) {
+        evidenceTrail.addLast(call);
+        while (evidenceTrail.size() > EVIDENCE_TRAIL_SIZE) evidenceTrail.removeFirst();
         String fullFp = call.tool() + "\u0000" + call.input() + "\u0000"
             + (call.output() != null ? call.output() : "");
         String inputFp = call.tool() + "\u0000" + call.input();
@@ -205,15 +211,15 @@ public final class ToolLoopGuard {
         return false;
     }
 
-    /** 证据包（复核层用）：最近调用的旧→新列表。 */
+    /** 证据包（复核层用）：最近原始调用旧→新（真实 tool/input/output，非指纹串）。 */
     public List<Call> evidence() {
-        return new ArrayList<>(window.stream()
-            .map(f -> new Call(f.fp(), "", "", f.atMs(), false, null)).toList());
+        return new ArrayList<>(evidenceTrail);
     }
 
     /** 重置全部状态（新任务/新 turn）。 */
     public void reset() {
         window.clear();
+        evidenceTrail.clear();
         fingerprintCounts.clear();
         seenReadFingerprints.clear();
         readCallsTotal = 0;

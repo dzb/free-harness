@@ -101,6 +101,28 @@
 - 教训回写：freeway 配置注入是 @Symbol 不是 @Inject（冒烟抓出容器装配失败）。
 - 测试：HeartbeatClockTest 5 例（窗口/去抖/相位互斥/非交易日/非法间隔回落）。
 
+### 自主能力全量审计与打磨（批次 A/B/C/H 之后）
+
+- **P0 修正**：AgentRunner 挂起时同 reply 兄弟 tool_call 补占位 tool 结果（此前挂起快照
+  尾部悬空 tool_call，恢复请求必 400——单调用测试掩盖的 HITL 主流程真实路径，+回归测试）。
+- P1：ToolLoopGuard.evidence() 改返回有界原始 Call 队列（复核 LLM 此前看到的是指纹拼接串
+  且无工具输出）；criteriaMet/compact 重抛 InterruptedException（取消语义）；
+  ChatAgent.resume 补 AbortedException/RuntimeException 防护（此前守卫中止穿透为 HTTP 500）
+  + resetRun + 批准调用计入 toolsUsed；心跳 tick 移独立调度线程（POST_MARKET 窗口不再被
+  分钟级每日任务吞掉）；batch_score 在标定运行期自动跳过（标定经 System.setProperty 全局改
+  value.* 旋钮）；request_collection 显式 autoAllow（心跳"补采"行动此前永远到不了执行层）。
+- P2 一批：HEARTBEAT_SPEC deniedTools 结构化排除 reflect_diagnosis；digest 只放语义型票据；
+  force 触发不污染去抖状态；error 报告 noop 语义；reflectNow fail-soft；矛盾反思当日
+  新鲜度门；update_notes 缺参保留原笔记；criteria 空白短路；giveUp 收尾轮查 deadline；
+  强制收尾轮入 try；标定 id 白名单防路径注入；save_calibration obj 判空与死代码清理；
+  index 常量替换硬编码；未用 import ×3；陈旧 javadoc（chatWithToolsResume/ChatHitlStore/
+  DiagnosisHistoryAbility）；scheduler 任务计数与类头表。
+- 测试 +7：挂起兄弟调用快照闭合（P0 回归）/ compaction 触发与保留边界 / ERROR 分支 /
+  节拍窗口边界（08:30/09:30/15:00/15:30 整点）+ 补班日。
+- 文档：设计文档 §2.3/§3/§7 落地注补全（大结果降级未实现、字符预算替代 token 预算、
+  plan-replan 简化、run_experiment 并入、token 总闸未接线等六处如实回写）；
+  AGENTS.md API 表与 experiments.db 行补齐。
+
 ### 自主能力批次 A：复核层
 
 - `agent/runner/` 包建立（批次 1 预留位）：`ReviewPolicy` SPI（判定与消费分离）+

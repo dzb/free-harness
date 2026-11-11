@@ -11,7 +11,7 @@ import java.util.Map;
  * <p>保留的是**恢复所需全部状态**（cindy 防御细节 #1：恢复必须复用原 assistant
  * 消息的 tool_call id，不重播已完成轮次）：
  * <ul>
- *   <li>{@code messages} — 到挂起点为止的完整 LLM 对话（最后一条 = 含 tool_calls 的
+ *   <li>{@code suspension} — 到挂起点为止的完整 LLM 对话（最后一条 = 含 tool_calls 的
  *       assistant 消息），恢复时在其上追加 tool 结果续跑</li>
  *   <li>{@code face} — 挂起时解析出的工具面（含执行闭包，内存引用直接复用，
  *       免去重新解析与序列化难题）</li>

@@ -54,8 +54,10 @@ import org.slf4j.LoggerFactory;
  * 15:30  data_collect   收盘采集 (K线+板块+基本面)
  * 17:00  auto_diag      自动诊股
  * 20:30  batch_score    批量评分
- * 06:00  auto_reflect   记忆反思
+ * 06:00  auto_reflect   记忆反思（含经验闭环 C1 矛盾复盘）
+ * 06:30  invalidation_check 验证单巡检（经验闭环 C2）
  * 04:00  cleanup        输出清理 + DB 备份
+ * 5min   agent_heartbeat 心跳 tick（独立线程；节拍判定在 HeartbeatClock）
  * </pre>
  *
  * <p><b>调度纪律</b>（审计 2026-09）：
@@ -131,7 +133,11 @@ public final class SchedulerModule implements ModuleEx {
                 // 心跳：5 分钟 tick —— 调度器只当闹钟，节拍判定在 HeartbeatClock（§7.2）；
                 // tick 本体快（时钟判定），触发后的确定性扫描 + LLM 决策在虚拟线程异步跑
                 var heartbeat = c.get(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class);
-                exec.scheduleAtFixedRate(() -> {
+                // 心跳 tick 用独立线程：单线程 exec 会被分钟级每日任务（如 15:30 全市场采集）
+                // 占满，POST_MARKET 窗口（15:30-16:30）会被系统性吞掉（审计 P1-2）
+                var heartbeatExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                    r -> { var t = new Thread(r, "agent-heartbeat-clock"); t.setDaemon(true); return t; });
+                heartbeatExec.scheduleAtFixedRate(() -> {
                     if (!beginTask("agent_heartbeat")) {
                         taskStatus.put("agent_heartbeat", "skipped-overlap");
                         return;
@@ -147,7 +153,7 @@ public final class SchedulerModule implements ModuleEx {
                     }
                 }, 5, 5, TimeUnit.MINUTES);
 
-                LOG.info("Scheduler started: 6 tasks registered");
+                LOG.info("Scheduler started: 7 daily tasks + heartbeat clock");
                 taskStatus.put("_status", "running");
                 taskStatus.put("_since", Instant.now().toString());
                 saveState();
@@ -323,6 +329,14 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void batchScore(Container c) {
+        // 标定运行期经 System.setProperty 全局改 value.* 旋钮（分钟级窗口）——
+        // 并发批量评分会读到实验值，跳过本轮（审计 P1-3）
+        var cal = c.get(com.jujin.harness.analysis.WeightCalibrationService.class);
+        if (cal.isRunning()) {
+            LOG.warn("Batch scoring skipped — calibration in flight (global value.* knobs mutating)");
+            taskStatus.put("batch_score", "skipped: calibration running");
+            return;
+        }
         var svc = c.get(BatchDiagnosisService.class);
         if (!svc.isRunning()) svc.run();
         LOG.info("Batch scoring triggered");

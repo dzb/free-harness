@@ -42,6 +42,14 @@ public final class DataRouterAbility implements Ability {
     }
 
     @Override public String id() { return "data-router"; }
+    /**
+     * 触发采集 = 幂等的后台任务触发（采集器自带 single-flight + 限流护栏），
+     * 无持仓副作用 → 显式放行（心跳"新鲜度补采"行动依赖此语义，审计 P1）。
+     */
+    @Override public boolean autoAllow(String toolName, boolean readOnly) {
+        return "request_collection".equals(toolName);
+    }
+
 
     @Override public String title() { return "数据路由"; }
 

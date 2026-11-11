@@ -203,6 +203,7 @@ public final class BacktestAbility implements Ability {
             .executor(args -> {
                 String id = args != null ? args.getString("id") : null;
                 if (id == null || id.isBlank()) return "id 参数缺失";
+                if (!id.strip().matches("[A-Za-z0-9-]+")) return "非法 id（防路径注入）: " + id;
                 var f = appDir.resolve("outputs/backtest/calibration").resolve(id.strip())
                     .resolve("matrix.json");
                 if (!Files.isRegularFile(f)) {
@@ -236,6 +237,7 @@ public final class BacktestAbility implements Ability {
                 String conclusion = args != null ? args.getString("conclusion") : null;
                 if (matrixId == null || knob == null || proposed == null || proposed.isBlank())
                     return "matrix_id / knob / proposed_value 必填";
+                if (!matrixId.strip().matches("[A-Za-z0-9-]+")) return "非法 matrix_id（防路径注入）";
                 if (!ALLOWED_KNOBS.contains(knob))
                     return "旋钮不在白名单内: " + knob;
                 var f = appDir.resolve("outputs/backtest/calibration").resolve(matrixId.strip())
@@ -244,9 +246,8 @@ public final class BacktestAbility implements Ability {
                 try {
                     var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(
                         Files.readString(f, StandardCharsets.UTF_8));
-                    var rows = obj != null && obj.get("rows") != null
-                        ? obj.get("rows").toString() : null;
-                    var arr = obj != null ? obj.getArray("rows") : null;
+                    if (obj == null) return "矩阵 JSON 解析失败: " + matrixId;
+                    var arr = obj.getArray("rows");
                     Map<String, Object> baseline = null, candidate = null;
                     String current = System.getProperty(knob);
                     if (arr != null) {
@@ -270,8 +271,7 @@ public final class BacktestAbility implements Ability {
                     return "提案已落账: id=" + id + "（status=proposed，待人工审批）\n"
                         + "基线格指标: " + (baseline != null ? baseline : "（当前值不在网格中，无基线）")
                         + "\n候选格指标: " + candidate
-                        + "\n结论: " + (conclusion != null ? conclusion : "（未填）")
-                        + (rows != null ? "" : "");
+                        + "\n结论: " + (conclusion != null ? conclusion : "（未填）");
                 } catch (Exception e) {
                     return "落账失败: " + e.getMessage();
                 }

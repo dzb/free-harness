@@ -13,7 +13,7 @@ import java.util.Map;
  * （diagnosis 的 {@code LlmTurnChat} 包装 {@code LlmClient}）。
  *
  * <p>messages 为 LLM 消息线格式（role/content/tool_calls/tool_call_id 的 Map——
- * 与 {@code LlmClient.chatWithToolsResume} 同一契约，该格式已因恢复流跨模块）。
+ * 与 {@code LlmClient.chatWithToolsResume}（已退役，恢复流改经 AgentRunner.resume）同一线格式。）
  */
 public interface TurnChat {
 

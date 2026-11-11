@@ -80,6 +80,33 @@ class HeartbeatClockTest {
     }
 
     @Test
+    void windowBoundaries() {
+        // 08:30:00 整点进盘前；09:30:00 整点归盘中（盘前窗口右开）
+        assertEquals(HeartbeatClock.Phase.PRE_MARKET,
+            clock.decide(at(WED, "08:30"), null, null, null, null).phase());
+        assertEquals(HeartbeatClock.Phase.INTRADAY,
+            clock.decide(at(WED, "09:30"), null, null, null, null).phase());
+        // 15:00:00 整点离盘中（SILENT，15:00-15:30 无节拍）；15:30:00 整点进盘后
+        assertFalse(clock.decide(at(WED, "15:00"), null, at(WED, "14:00"), null, null).fire());
+        assertEquals(HeartbeatClock.Phase.POST_MARKET,
+            clock.decide(at(WED, "15:30"), null, at(WED, "14:00"), null, null).phase());
+    }
+
+    @Test
+    void makeUpTradingDayIsTradingDay() {
+        // 补班日（2026-10-10 周六为调休工作日——静态表覆盖）；若当日非补班则该例退化为非交易日断言
+        boolean trading = com.jujin.harness.market.TradingCalendar
+            .isTradingDay(LocalDate.parse("2026-10-10"), com.jujin.harness.market.Market.CN);
+        var d = clock.decide(at("2026-10-10", "10:00"), null, null, null, null);
+        if (trading) {
+            // 补班日走盘中节拍而非 IDLE_DAY
+            assertEquals(HeartbeatClock.Phase.INTRADAY, d.phase());
+        } else {
+            assertEquals(HeartbeatClock.Phase.IDLE_DAY, d.phase());
+        }
+    }
+
+    @Test
     void invalidIntervalFallsBackToDefault() {
         // 间隔 1 分钟：< 缺省 30 → 不触发（若非法负值未守卫，会立即触发）
         var guarded = new HeartbeatClock(-5).decide(at(WED, "09:36"), null, at(WED, "09:35"), null, null);

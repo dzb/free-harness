@@ -27,9 +27,81 @@ import static org.junit.jupiter.api.Assertions.*;
 class AgentRunnerTest {
 
     private static final AgentSpec SPEC =
-        AgentSpec.of("ag", "测试 Agent", List.of("test"));
+        AgentSpec.of("ag", "测试 Agent", List.of("test"), "完成任务", "工具回执齐备后给出结论");
 
     /** 提供 1 个只读工具的能力（能力池消费路径真实走一遍）。 */
+    // ── P0 回归：同 reply 多工具调用挂起，快照必须闭合（无悬空 tool_call）──
+
+    @Test
+    void suspensionWithSiblingCallsLeavesNoDanglingToolCall() throws Exception {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"), writeTool("w2"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        // 单 reply 带三个调用：t1（读，执行）→ w1（写，挂起）→ w2（写，未派发）
+        var multi = new TurnChat.TurnReply(null, List.of(
+            new TurnChat.ToolCall("c1", "t1", JsonUtils.parseObject("{}")),
+            new TurnChat.ToolCall("c2", "w1", JsonUtils.parseObject("{}")),
+            new TurnChat.ToolCall("c3", "w2", JsonUtils.parseObject("{}"))), null);
+        chat.turns.add(multi);
+        var ex = assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true)));
+        // 快照里每个 tool_call id 都有对应 tool 消息（c1=真实结果，c3=占位；c2 由消费方补）
+        var ids = new java.util.HashSet<String>();
+        for (var m : ex.messages) {
+            if ("tool".equals(m.get("role"))) ids.add(String.valueOf(m.get("tool_call_id")));
+        }
+        assertTrue(ids.contains("c1"), "先执行的兄弟调用有真实结果");
+        assertTrue(ids.contains("c3"), "未派发的兄弟调用有占位结果（防悬空 tool_call）");
+        assertFalse(ids.contains("c2"), "被挂起的调用由消费方批准后补结果");
+    }
+
+    @Test
+    void compactionTriggersAndKeepsRecent() throws Exception {
+        var chat = new ScriptedChat();
+        var longTool = ToolDef.builder("t1").description("d").readOnly()
+            .executor(args -> "X".repeat(500)).build();
+        var registry = new AbilityRegistry(List.of(ability(longTool)));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        // maxChars=1200（阈值 720）：每轮工具结果 500 字符；COMPACTION_KEEP_RECENT=8
+        // → 消息数 > 9 后 oldPart 才非空，故跑 8 轮工具
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), new AgentRunner.RunBudget(20, 1200, 0));
+        // turn4 criteria 自检 / turn5 起每轮压缩都会 poll structured——多备几份
+        for (int i = 0; i < 6; i++)
+            chat.structured.add(JsonUtils.parseObject("{\"summary\":\"旧对话已压缩\"}"));
+        for (int i = 0; i < 8; i++) chat.turns.add(toolTurn("c" + i, "t1", "q" + i));
+        chat.turns.add(reply("done"));
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        // 压缩发生了：某轮请求里出现"上下文已压缩"用户消息
+        boolean compacted = chat.turnCalls.stream()
+            .flatMap(t -> t.messages().stream())
+            .anyMatch(m -> String.valueOf(m.get("content")).contains("上下文已压缩"));
+        assertTrue(compacted, "超过 60% 预算且消息数超保留下限应触发压缩");
+    }
+
+    @Test
+    void runtimeErrorYieldsErrorReport() throws Exception {
+        var boom = new TurnChat() {
+            @Override public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools) {
+                throw new RuntimeException("模拟崩溃");
+            }
+            @Override public JsonObject structured(String systemPrompt, String userMessage) {
+                return JsonUtils.parseObject("{}");
+            }
+        };
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(boom, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        var r = runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+        assertEquals(AgentRunner.StopReason.ERROR, r.reason());
+        assertNull(r.answer());
+    }
+
     private static Ability ability(ToolDef... tools) {
         return new Ability() {
             @Override public String id() { return "test"; }

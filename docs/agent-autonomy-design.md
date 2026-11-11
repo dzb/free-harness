@@ -113,6 +113,14 @@ public record RunBudget(int maxTurns, int maxTokens, long deadlineMs) {}
 4. **plan-replan**：首轮要求产出计划（写 scratchpad 逐项打勾）；复核层
    giveUpSubgoal 时触发一次 replan（重写剩余计划）。
 
+> 落地注（审计 2026-11-12）：
+> ① 大结果降级未实现（第三道防线暂缺）——留后续批次；
+> ② token 预算以 `maxChars` 字符估算替代（agent 模块不接 token 计量，全局闸门仍在
+>    LlmClientDefault）；③ plan-replan 简化：giveUpSubgoal = 注入"就地收尾"而非重写
+>    计划（换路重写留后续）；④ 无进展检测落地为笔记提醒（非触发复核）；
+> ⑤ HITL 挂起类型为 `AgentRunner.Suspended`（非 SuspensionHandler）；
+> ⑥ P0 修正：挂起时同 reply 兄弟 tool_call 补占位结果（防恢复请求悬空 tool_call 400）。
+
 ### 2.4 迁移与接线
 
 | 消费者 | 预算 | 复核 | 说明 |
@@ -168,6 +176,12 @@ save_calibration    提交参数变更建议 → experiments.db 新增 calibrati
 - A/B：一份到期票据自动闭环（状态 + memory 条目 + 通知可查）
 - C：一次 propose→run→read 全链路出矩阵 diff，proposal 落库待审批
 
+> 落地注（审计 2026-11-12）：① C1 挂靠既有 `auto_reflect` 调度（新增的是经验提炼层）；
+> ② C2 巡检结果写 MemoryStore pattern（非 DiagnosisMemory——跨情景可复用，属改进）；
+> ③ C3 `run_experiment` 并入 `propose_experiment`（后者=白名单校验+假设+对照网格提交）；
+> ④ 标定运行期批量评分任务自动跳过（标定经 System.setProperty 全局改 value.* 旋钮）；
+> ⑤ reflectContradictions 加当日新鲜度门（不重复烧 fast model）。
+
 ## 4. 实施批次
 
 | 批次 | 内容 | 规模 | 依赖 |
@@ -199,10 +213,17 @@ save_calibration    提交参数变更建议 → experiments.db 新增 calibrati
 
 ## 7. 心跳（B+C 交付后的收束形态）
 
-> 落地注（批次 H）：`HeartbeatClock`/`AgentHeartbeat` 驻 **diagnosis/experience**（与
-> ExperienceLoop 同包）——StateDigest 需要市场/诊断类型，agent 模块保持域无关；
-> 配置注入用 `@Symbol("${HEARTBEAT_INTERVAL_MINUTES:30}")`（@Inject 是具名绑定不是配置）。
-> 状态文件落 `runtimeDir()/heartbeat.json`（易失域）。实测：空待办 no-op 仅 4ms 零 LLM。
+> 落地注（批次 H + 审计 2026-11-12）：`HeartbeatClock`/`AgentHeartbeat` 驻
+> **diagnosis/experience**（与 ExperienceLoop 同包）——StateDigest 需要市场/诊断类型，
+> agent 模块保持域无关；配置注入用 `@Symbol("${HEARTBEAT_INTERVAL_MINUTES:30}")`
+> （@Inject 是具名绑定不是配置——冒烟抓出的容器装配教训）。状态文件落
+> `runtimeDir()/heartbeat.json`（易失域）。实测：空待办 no-op 仅 4ms 零 LLM。
+> 折扣项：① 每日 token 总闸未接线（creditRunTokens 需 diagId，心跳暂无）；② 可观测
+> 只有 lastReport（无最近 N 次历史/真实下一节拍计算）；③ StateDigest.contradictions
+> 并入"未竟工作笔记"块；④ 心跳 tick 走独立单线程调度（主调度线程会被分钟级每日任务
+> 占满，POST_MARKET 窗口会被吞——审计修正）；⑤ request_collection 显式 autoAllow
+> （否则心跳"补采"行动永远到不了执行层）；⑥ reflect_diagnosis 经 deniedTools 结构化
+> 排除（正式复盘账本不归心跳）。
 >
 > 定位：**调度器保持笨（只当闹钟），agent 模块持有节拍与决策**。唤醒时机是运维问题
 > （SchedulerModule 惯例），唤醒后做什么才是心跳本体。心跳 = Part 2 的 AgentRunner
