@@ -1,6 +1,5 @@
 package com.jujin.harness.diagnosis.experience;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.diagnosis.AnalyseGraph;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
@@ -83,6 +82,13 @@ public final class ExperienceLoop {
                 // key 固定 per ticker+style：重复矛盾 = 刷新内容与 TTL（不堆积）
                 String key = "diag-contradiction-" + entry.ticker()
                     + "-" + (entry.investStyle() != null ? entry.investStyle() : "default");
+                // 新鲜度门：当日已提炼过就跳过（防同一矛盾每天重复烧 fast model，审计 P2-6）
+                var existing = memories.read(key);
+                if (existing != null && existing.updatedAt() != null
+                    && existing.updatedAt().atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                        .equals(LocalDate.now())) {
+                    continue;
+                }
                 String content = patternText(entry, raw);
                 if (content == null) continue;
                 memories.write("pattern", key,
@@ -140,16 +146,20 @@ public final class ExperienceLoop {
      * 取 pending 条目 → resolvePending（行情对照 + LLM 反思）→ 返回摘要。
      */
     public String reflectNow(String code) {
-        String norm = code == null ? "" : code.trim();
-        var pending = memory.getPending(norm).orElse(null);
-        if (pending == null) return norm + " 无待复盘的诊断记忆";
-        Market market = pending.market() != null ? Market.parse(pending.market()) : Market.CN;
-        graph.resolvePending(norm, market, pending, pending.investStyle());
-        var resolved = memory.getPending(norm).orElse(null);
-        if (resolved != null && !resolved.pending())
-            return norm + " 复盘完成: 收益 " + resolved.rawReturn() + "，反思: "
-                + truncate(resolved.reflection(), 300);
-        return norm + " 复盘未完成（行情数据可能不足，下次再试）";
+        try {
+            String norm = code == null ? "" : code.trim();
+            var pending = memory.getPending(norm).orElse(null);
+            if (pending == null) return norm + " 无待复盘的诊断记忆";
+            Market market = pending.market() != null ? Market.parse(pending.market()) : Market.CN;
+            graph.resolvePending(norm, market, pending, pending.investStyle());
+            var resolved = memory.getPending(norm).orElse(null);
+            if (resolved != null && !resolved.pending())
+                return norm + " 复盘完成: 收益 " + resolved.rawReturn() + "，反思: "
+                    + truncate(resolved.reflection(), 300);
+            return norm + " 复盘未完成（行情数据可能不足，下次再试）";
+        } catch (Exception e) {
+            return "复盘失败: " + e.getMessage();   // fail-soft（resolvePending 可抛坏日期等）
+        }
     }
 
     // ── C2：验证单巡检 ──────────────────────────────────────

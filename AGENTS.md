@@ -156,7 +156,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 - **账户与工具面（DataModule）**：`/api/accounts`（+`/{id}`、`/{id}/watchlist`）、`/api/tools`（观测能力池/工具面）、`/api/tools/mcp/{servers,status,reload}`、`/api/scheduler/{status,trigger/{name}}`
 - **诊断（AnalysisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/latest`、`/{code}/history`、`/{code}/trend`、`/{code}/report`、`POST /{code}/rerun`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
 - **批量评分与回测（AnalysisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/jobs`（+`/{id}` 凭据跨重启）、`/api/backtest/latest`、`/api/backtest/calibrate`（+`/{id}`）、`/api/backtest/batch/{market}`
-- **组合与记忆（AnalysisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|latest|health`、`/api/health/all`
+- **组合与记忆（AnalysisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|latest|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）
 - **对话与画像（AppModule）**：`POST /api/chat`、`/api/chat/history`、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（+`/api/profile/guidance/{start,answer,confirm}`）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`
 - 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）
 
@@ -165,7 +165,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / 用户级 `HARNESS_DATA_DIR` per-OS-user，缺省 `~/.free-harness`；所有路径经 `market.DataLayout` 单一真源，SQLite 连接串单一口径 `DataLayout.sqliteUrl`）：
 
 - **app 级 `<install>/data/market.db`**（启动自检一次定死，谁有数据谁赢：`HARNESS_APP_DIR` 强制覆盖 → 安装目录自带 `market.db`（自包含）→ `$HARNESS_DATA_DIR/data` 池（开发固定池与已建池兼容同一条规则）→ 兜底：全新安装 `<install>/data` 自包含 / 开发态用户池） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage/documents（~1.9GB，不按 OS 用户复制）
-- **app 级 `experiments.db`** — agent 级实验闭环：backtest_runs（回测 job 历史，凭据跨重启）+ invalidation_tickets（假设验证账本）
+- **app 级 `experiments.db`** — agent 级实验闭环：backtest_runs（回测 job 历史，凭据跨重启）+ invalidation_tickets（假设验证账本）+ calibration_proposals（标定提案账本：proposed→approved|rejected 一次定型，agent 有实验权无产线权）
 - **app 级 `backups/`** — fundamentals 等派生备份（每日 VACUUM INTO 快照，留 7 份）
 - **app 级 `memory/`** — agent 记忆分片（markdown shard 真源 + FTS）
 - **用户级 `accounts/{id}.db`** — 每账号全态：account_info（元数据）+ account_state（现金）+ watchlist/holdings/trades。文件即账号，**目录扫描即注册表（`AccountDbManager.storedIds`）**；成交=trade+holdings+cash 单文件事务

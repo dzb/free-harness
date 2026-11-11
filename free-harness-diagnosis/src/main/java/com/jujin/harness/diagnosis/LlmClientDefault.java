@@ -228,7 +228,7 @@ public class LlmClientDefault implements LlmClient {
 
 
     /**
-     * 工具循环主体 — chatWithTools（全新对话）与 chatWithToolsResume（HITL 恢复）
+     * 工具循环主体 — chatWithTools（固定圈数场景：DAG manager/PM 编排；自由循环已迁 AgentRunner）
      * 共用。挂起时把到挂起点为止的完整对话 + 原 tool_call id 抛给上层，
      * 恢复后从该状态续跑（复用原 call id，不重播已完成轮次）。
      */

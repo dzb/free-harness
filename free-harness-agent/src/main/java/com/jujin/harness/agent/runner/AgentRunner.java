@@ -72,9 +72,9 @@ public final class AgentRunner {
     }
 
     /**
-     * HITL 挂起 — 携带续跑所需全部状态（messages 最后一条 = 含本 tool_calls 的
-     * assistant 消息；批准后由消费方复用原 call id 执行并追加 tool 消息，
-     * 再经 {@link #resume} 续跑）。
+     * HITL 挂起 — 携带续跑所需全部状态。messages 已闭合：assistant tool_calls 的
+     * 每个 id 都有对应 tool 消息（已执行的为真实结果、同批未派发的为占位文本）；
+     * 被挂起的这一个由消费方批准后复用原 call id 补真实结果，再经 {@link #resume} 续跑。
      */
     public static final class Suspended extends RuntimeException {
         public final List<Map<String, Object>> messages;
@@ -185,9 +185,10 @@ public final class AgentRunner {
                 String giveUpInstruction = null;
                 for (var tc : reply.toolCalls()) {
                     if (NOTES_TOOL.equals(tc.name())) {
-                        scratchpad = tc.args() != null && tc.args().get("notes") != null
-                            ? tc.args().get("notes").toString() : "";
-                        turnsSinceNotes = 0;
+                        if (tc.args() != null && tc.args().get("notes") != null) {
+                            scratchpad = tc.args().get("notes").toString();   // 缺参保留原笔记（防畸形调用清空）
+                            turnsSinceNotes = 0;
+                        }
                         messages.add(toolMsg(tc.id(), "saved"));
                         continue;
                     }
@@ -199,6 +200,13 @@ public final class AgentRunner {
                         return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn,
                             List.copyOf(toolsUsed));
                     } catch (ToolRuntime.PendingApprovalException pend) {
+                        // P0（审计 2026-11-12）：同 reply 的兄弟 tool_call 必须各有 tool 消息，
+                        // 否则挂起快照尾部悬空 tool_call，恢复请求必 400。未派发的补占位；
+                        // 被挂起的这一个由消费方批准后补真实结果。
+                        for (var rest : reply.toolCalls().stream()
+                                .skip(reply.toolCalls().indexOf(tc) + 1L).toList()) {
+                            messages.add(toolMsg(rest.id(), "（本轮未派发——前序工具调用待审批，未执行）"));
+                        }
                         throw new Suspended(new ArrayList<>(messages), tc.id(), tc.name(),
                             tc.args(), scratchpad, List.copyOf(toolsUsed), gaveUp);
                     }
@@ -222,6 +230,8 @@ public final class AgentRunner {
                     messages.add(Map.of("role", "user", "content",
                         "复核层裁定放弃当前子目标。请基于已获得的信息直接产出最终结论，"
                             + "不要再尝试该方向；结论中注明哪些部分因放弃而存疑。"));
+                    // （故意的）giveUp 收尾轮跳过笔记提醒/criteria 自检——但 deadline 不跳
+                    if (budget.deadlineMs() > 0 && System.currentTimeMillis() - t0 > budget.deadlineMs()) break;
                     continue;
                 }
                 if (++turnsSinceNotes > NO_PROGRESS_NUDGE_AFTER) {
@@ -255,12 +265,17 @@ public final class AgentRunner {
         }
 
         // 保险丝熔断 → 强制收尾（空工具面逼出最终回答）
-        messages.add(Map.of("role", "user", "content",
-            "预算即将耗尽。请基于已获得的信息直接给出最终结论（不要再调用工具），"
-                + "并注明哪些部分证据不足。"));
-        var finalReply = llm.turn(messages, List.of());
-        return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
-            List.copyOf(toolsUsed));
+        try {
+            messages.add(Map.of("role", "user", "content",
+                "预算即将耗尽。请基于已获得的信息直接给出最终结论（不要再调用工具），"
+                    + "并注明哪些部分证据不足。"));
+            var finalReply = llm.turn(messages, List.of());
+            return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
+                List.copyOf(toolsUsed));
+        } catch (RuntimeException e) {
+            LOG.error("AgentRunner final-answer turn failed: {}", e.getMessage(), e);
+            return new RunReport(null, scratchpad, StopReason.ERROR, turn, List.copyOf(toolsUsed));
+        }
     }
 
     // ── 系统提示 ────────────────────────────────────────────
@@ -348,6 +363,7 @@ public final class AgentRunner {
 
     private boolean criteriaMet(AgentSpec spec, String scratchpad)
         throws IOException, InterruptedException {
+        if (spec.successCriteria() == null || spec.successCriteria().isBlank()) return false;
         try {
             var r = llm.structured(
                 "你是研究进度评估员。只依据工作笔记判断任务是否已达成成功标准。"
@@ -355,6 +371,8 @@ public final class AgentRunner {
                 "## Success Criteria\n" + spec.successCriteria()
                     + "\n\n## 工作笔记\n" + (scratchpad.isBlank() ? "（尚无笔记）" : scratchpad));
             return r != null && Boolean.TRUE.equals(r.get("met"));
+        } catch (InterruptedException e) {
+            throw e;   // 取消语义不吞
         } catch (Exception e) {
             LOG.debug("Criteria check failed (treat as not met): {}", e.getMessage());
             return false;
@@ -388,6 +406,8 @@ public final class AgentRunner {
                     + (scratchpad.isBlank() ? "（无）" : scratchpad)));
             messages.addAll(recent);
             LOG.info("AgentRunner compacted: {} -> {} messages", oldPart.size() + 1, messages.size());
+        } catch (InterruptedException e) {
+            throw e;   // 取消语义不吞
         } catch (Exception e) {
             LOG.debug("Compaction failed (skip): {}", e.getMessage());
         }

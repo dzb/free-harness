@@ -14,7 +14,7 @@ import java.util.Optional;
  * 缓存没有时工具明说"未诊断过"，由 LLM 引导用户发起诊断。
  *
  * <p>驻 analyst 模块：依赖 {@link DiagnosisStoreV2}（data 不依赖 analyst）。
- * 本能力只读。
+ * 查询只读；reflect_diagnosis 为写副作用（复盘写入）。
  */
 public final class DiagnosisHistoryAbility implements Ability {
 
@@ -22,6 +22,7 @@ public final class DiagnosisHistoryAbility implements Ability {
 
     private final com.jujin.harness.diagnosis.experience.ExperienceLoop experience;
 
+    @com.jujin.freeway.ioc.annotation.Inject
     public DiagnosisHistoryAbility(DiagnosisStoreV2 store,
                                    com.jujin.harness.diagnosis.experience.ExperienceLoop experience) {
         this.experience = experience;

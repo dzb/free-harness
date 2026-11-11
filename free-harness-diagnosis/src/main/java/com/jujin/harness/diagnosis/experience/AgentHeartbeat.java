@@ -37,8 +37,8 @@ import org.slf4j.LoggerFactory;
  * 预算）。分层职责：
  * <ol>
  *   <li><b>节拍判定</b>（{@link HeartbeatClock}，纯函数）——调度器只当闹钟，本类持有节拍表</li>
- *   <li><b>确定性先手</b>——价格型票据结算委托 {@link ExperienceLoop#checkInvalidations()}
- *       （零 LLM，幂等）；它本身就是心跳的第一行动</li>
+ *   <li><b>确定性先手</b>——票据结算委托 {@link ExperienceLoop#checkInvalidations()}
+ *       （价格型零 LLM 幂等；语义型到期走 fast model 判定）；它本身就是心跳的第一行动</li>
  *   <li><b>StateDigest 确定性拼装</b>（零 LLM）——待办票据 / 数据新鲜度缺口 /
  *       上轮未竟子目标 / 市场脉搏；<b>空 digest 且无结算 → no-op 不调 LLM</b>（成本大头）</li>
  *   <li><b>自主决策</b>——digest 非空才喂 AgentRunner：结算票据（settle_invalidation）/
@@ -56,8 +56,9 @@ public final class AgentHeartbeat {
     private static final Logger LOG = LoggerFactory.getLogger(AgentHeartbeat.class);
 
     /** 心跳专用选择 — 纳入式白名单（看不到的能力调不到）。 */
-    static final AgentSpec HEARTBEAT_SPEC = AgentSpec.of("agent-heartbeat", "心跳巡检",
+    static final AgentSpec HEARTBEAT_SPEC = new AgentSpec("agent-heartbeat", "心跳巡检",
         List.of("quotes", "market-data", "data-router", "invalidation", "memory", "diagnosis-history"),
+        java.util.Set.of("reflect_diagnosis"),   // 结构化护栏：正式复盘账本不归心跳（§7.3 FORBIDDEN 档）
         "执行一轮心跳巡检：依据待办摘要采取一个最有价值的行动"
             + "（结算应验票据 / 触发缺口数据补采 / 沉淀一条经验记忆），或判定无事可做。",
         "采取的行动有可验证回执（结算回执/采集回执/记忆写入回执）；"
@@ -200,6 +201,7 @@ public final class AgentHeartbeat {
 
     private void runPhase(HeartbeatClock.Phase phase, State st, ZonedDateTime now, boolean force) {
         long t0 = System.currentTimeMillis();
+        // force = 手动触发：不 markFired——去抖状态只归节拍路径所有
         // 1) 确定性先手：价格型票据结算（零 LLM，幂等——盘中每跳都会复核）
         int settled = 0;
         try { settled = experience.checkInvalidations(); }
@@ -207,14 +209,15 @@ public final class AgentHeartbeat {
 
         // 2) StateDigest 确定性拼装（零 LLM）
         String digest = buildDigest(st);
-        boolean hasWork = settled > 0 || !digest.isBlank();
 
-        // 3) 空转短路 — 空 digest 且无结算：一个 token 都不花
-        if (!hasWork) {
-            st = markFired(st, phase, now);
-            save(st, new HeartbeatReport(phase, "no-op", "无待办（无结算/无缺口/无未竟子目标）",
+        // 3) 空转短路 — 无待办（有结算但 digest 空也归 no-op：先手已完成本轮工作）
+        if (digest.isBlank()) {
+            if (!force) st = markFired(st, phase, now);
+            save(st, new HeartbeatReport(phase, "no-op",
+                settled > 0 ? "先手已结算 " + settled + " 张价格票据，无其他待办" 
+                    : "无待办（无结算/无缺口/无未竟子目标）",
                 true, 0, System.currentTimeMillis() - t0));
-            LOG.info("heartbeat {}: no-op（零 LLM）", phase);
+            LOG.info("heartbeat {}: no-op（settled={}，零自主决策 LLM）", phase, settled);
             return;
         }
 
@@ -222,6 +225,7 @@ public final class AgentHeartbeat {
         HeartbeatReport report;
         try {
             toolRuntime.resetRun();
+            // 复核关（故意的）：maxTurns=6 的单行动心跳不值得复核开销（与 ChatAgent 同理）
             var runner = new AgentRunner(new LlmTurnChat(fast), toolRuntime, abilities,
                 new com.jujin.harness.agent.runner.ReviewGate(
                     (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
@@ -232,14 +236,14 @@ public final class AgentHeartbeat {
                 r.reason() == AgentRunner.StopReason.ANSWERED ? "acted" : r.reason().name().toLowerCase(),
                 r.answer() != null ? truncate(r.answer(), 600) : "runner 异常终止（" + r.reason() + "）",
                 r.answer() == null, r.turns(), System.currentTimeMillis() - t0);
-            st = markFired(st, phase, now);
+            if (!force) st = markFired(st, phase, now);
             st = new State(st.lastPreMarket(), st.lastIntraday(), st.lastPostMarket(), st.lastIdle(),
                 r.scratchpad() != null ? r.scratchpad() : st.scratchpad(), st.lastReport());
         } catch (Exception e) {
             LOG.error("heartbeat runner failed: {}", e.getMessage(), e);
-            report = new HeartbeatReport(phase, "error", truncate(e.getMessage(), 200), false,
-                0, System.currentTimeMillis() - t0);
-            st = markFired(st, phase, now);
+            report = new HeartbeatReport(phase, "error", truncate(e.getMessage(), 200), true,
+                0, System.currentTimeMillis() - t0);   // error = 未执行任何行动，noop 语义成立（审计 P2-17）
+            if (!force) st = markFired(st, phase, now);
         }
         save(st, report);
         LOG.info("heartbeat {}: {}（{} ms）", phase, report.action(), report.elapsedMs());
@@ -293,6 +297,7 @@ public final class AgentHeartbeat {
         LocalDate today = LocalDate.now();
         var due = tracker.pending(20).stream()
             .filter(t -> ExperienceLoop.isDue(t, today))
+            .filter(t -> !"price".equals(t.conditionType()))   // 价格型先手已结；无行情价格票不诱导盲结
             .limit(5).toList();
         if (!due.isEmpty()) {
             sb.append("## 到期未决验证单\n");
@@ -340,7 +345,7 @@ public final class AgentHeartbeat {
 
     private String marketPulse() {
         try {
-            var bars = klines.query("SH000001", LocalDate.now().minusDays(7), LocalDate.now(),
+            var bars = klines.query(com.jujin.harness.market.IndexCode.SHCOMP, LocalDate.now().minusDays(7), LocalDate.now(),
                 KlineStore.ADJUST_NONE);
             if (bars.size() < 2) return null;
             var last = bars.get(bars.size() - 1);

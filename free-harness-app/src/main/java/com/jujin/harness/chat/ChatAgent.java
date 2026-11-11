@@ -390,8 +390,12 @@ public final class ChatAgent {
         if (answer == null) return null;
         String a = answer.strip();
         if (a.startsWith("{")) {
-            var t = com.jujin.freeway.commons.json.JsonUtils.parseObject(a);
-            if (t != null && !t.isEmpty() && t.get("choices") == null) return extractReply(t);
+            try {
+                var t = com.jujin.freeway.commons.json.JsonUtils.parseObject(a);
+                if (t != null && !t.isEmpty() && t.get("choices") == null) return extractReply(t);
+            } catch (Exception ignored) {
+                // 非法 JSON 回答原样给用户（与旧 parseJsonSafely 同形）
+            }
         }
         return answer;
     }
@@ -430,6 +434,7 @@ public final class ChatAgent {
             ? com.jujin.harness.agent.tool.PermissionEngine.Decision.ALLOW
             : com.jujin.harness.agent.tool.PermissionEngine.Decision.DENY;
 
+        toolRuntime.resetRun();   // resume 是新 run——ThreadLocal 守卫/aborted 不串（审计 P2-6）
         try {
             var e = pend.suspension();
             // 1) 执行被批准/拒绝的那次调用（复用原 call id——预决策压过一切审批）
@@ -441,9 +446,11 @@ public final class ChatAgent {
             var messages = new java.util.ArrayList<>(e.messages);
             messages.add(java.util.Map.of("role", "tool",
                 "tool_call_id", pend.toolCallId(), "content", result));
+            var carried = new java.util.ArrayList<>(e.toolsUsed);
+            if (allow) carried.add(pend.toolName());   // 批准执行的调用计入 toolsUsed（核验标注口径）
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
                 new com.jujin.harness.agent.runner.AgentRunner.Options(chatPrompt(pend.face()), null, true),
-                messages, e.scratchpad, new java.util.ArrayList<>(e.toolsUsed), e.gaveUp);
+                messages, e.scratchpad, carried, e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
             return chatReply(report, prefix);
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e2) {
@@ -454,7 +461,10 @@ public final class ChatAgent {
                 pend.face(), e2, pend.run(), java.time.Instant.now().toString()));
             return ChatResponse.approvalRequest(pend.sessionId(), e2.toolCallId,
                 e2.toolName, e2.args != null ? e2.args.toString() : "{}");
-        } catch (IOException | InterruptedException ex) {
+        } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException ex) {
+            LOG.warn("Chat resume aborted by guard: {}", ex.getMessage());
+            return ChatResponse.text("检测到工具调用异常循环，已中止本次回答。");
+        } catch (IOException | InterruptedException | RuntimeException ex) {
             LOG.error("Chat resume failed: {}", ex.getMessage(), ex);
             return ChatResponse.text("恢复对话时出错（" + ex.getMessage() + "）。");
         }
