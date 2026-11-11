@@ -1,7 +1,7 @@
 # Agent 自主能力设计：复核层 / 长自由循环 / 经验闭环
 
-> 状态：**设计定稿，待实施**（下一周期主题）。本文是实施方案基线——实施时按此推进，
-> 偏离处回写本文。背景见 [AGENTS.md](../AGENTS.md) 概念模型节；参照系：cindy
+> 状态：**已实施**（批次 A/B1/B2/C1-C3/H 于本周期完成）。本文保留为设计基线，
+> 偏离处以"落地注"回写各节。背景见 [AGENTS.md](../AGENTS.md) 概念模型节；参照系：cindy
 > `maker-core`（loop-guard / cortex 复核）、solon-ai（Talent 池 / FunctionTool）。
 
 ## 0. 背景与定位
@@ -199,6 +199,11 @@ save_calibration    提交参数变更建议 → experiments.db 新增 calibrati
 
 ## 7. 心跳（B+C 交付后的收束形态）
 
+> 落地注（批次 H）：`HeartbeatClock`/`AgentHeartbeat` 驻 **diagnosis/experience**（与
+> ExperienceLoop 同包）——StateDigest 需要市场/诊断类型，agent 模块保持域无关；
+> 配置注入用 `@Symbol("${HEARTBEAT_INTERVAL_MINUTES:30}")`（@Inject 是具名绑定不是配置）。
+> 状态文件落 `runtimeDir()/heartbeat.json`（易失域）。实测：空待办 no-op 仅 4ms 零 LLM。
+>
 > 定位：**调度器保持笨（只当闹钟），agent 模块持有节拍与决策**。唤醒时机是运维问题
 > （SchedulerModule 惯例），唤醒后做什么才是心跳本体。心跳 = Part 2 的 AgentRunner
 > 自主决策 + Part 3 的行动菜单 + 交易历节拍——不单独立项，是 B+C 的自然合体。

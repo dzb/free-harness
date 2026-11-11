@@ -53,6 +53,7 @@ public final class OpsModule implements ModuleEx {
         routes.add(Route.get("/api/analysis/latest", SystemHandlers.Latest.class));
         routes.add(Route.get("/api/health/all", SystemHandlers.FullHealth.class));
         routes.add(Route.get("/api/datafeed", OpsHandlers.DataFeedInfo.class));
+        routes.add(Route.get("/api/heartbeat/status", OpsHandlers.HeartbeatStatus.class));
 
         // ── data-pack（公共数据打包 / 还原）────────────────────
         routes.add(Route.post("/api/admin/export-datapack", com.jujin.harness.analysis.handler.OpsHandlers.DataPackExport.class));

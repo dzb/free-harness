@@ -83,6 +83,24 @@
 - 绑定：CalibrationProposalStore 入 DataModule（BacktestRunStore 旁）。
 - 测试：store 状态机 4 例（提案/按状态过滤/一次定型/坏动词拒绝）。
 
+### 自主能力批次 H：心跳（自主性的时间结构，主线收官）
+
+- `diagnosis/experience/HeartbeatClock`：四相节拍纯函数（盘前 08:30-09:30 / 盘中每
+  HEARTBEAT_INTERVAL_MINUTES=30 / 盘后 15:30-16:30 / 非交易日 09:00-17:00 轻巡检），
+  相位互斥按窗口先后判定， TradingCalendar.isTradingDay 对齐（含补班日）。
+- `diagnosis/experience/AgentHeartbeat.tick`：调度器 5 分钟 tick 只当闹钟（per-task 互斥），
+  触发放虚拟线程异步——分层：①确定性先手（价格票据结算委托 ExperienceLoop，零 LLM 幂等）
+  ②StateDigest 确定性拼装（到期语义票据/自选新鲜度缺口/上轮未竟子目标/市场脉搏）
+  ③**空待办 no-op 不调 LLM**（实测 4ms）④digest 非空才喂 AgentRunner（心跳专用 spec
+  纳入式白名单：quotes/market-data/data-router/invalidation/memory/diagnosis-history；
+  maxTurns=6，一个心跳一个主行动）。
+- 跨心跳续跑：runner scratchpad → runtimeDir()/heartbeat.json（AtomicWrite）→ 下轮
+  digest.pendingSubgoals。盘后摘要推送（WebhookClient，有实质内容才发）。
+- 观测：GET /api/heartbeat/status（状态快照 + in-flight + 节拍窗口）；手动 trigger
+  绕过窗口仍走完整流程。
+- 教训回写：freeway 配置注入是 @Symbol 不是 @Inject（冒烟抓出容器装配失败）。
+- 测试：HeartbeatClockTest 5 例（窗口/去抖/相位互斥/非交易日/非法间隔回落）。
+
 ### 自主能力批次 A：复核层
 
 - `agent/runner/` 包建立（批次 1 预留位）：`ReviewPolicy` SPI（判定与消费分离）+

@@ -1,0 +1,367 @@
+package com.jujin.harness.diagnosis.experience;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.agent.ability.AgentSpec;
+import com.jujin.harness.agent.runner.AgentRunner;
+import com.jujin.harness.agent.tool.ToolRuntime;
+import com.jujin.harness.diagnosis.LlmClient;
+import com.jujin.harness.diagnosis.runner.LlmTurnChat;
+import com.jujin.harness.market.AtomicWrite;
+import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.WebhookClient;
+import com.jujin.harness.market.store.AccountStore;
+import com.jujin.harness.market.store.InvalidationTracker;
+import com.jujin.harness.market.store.KlineStore;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 心跳 — 自主性的时间结构（agent-autonomy-design §7）。
+ *
+ * <p>每次 tick = 一次受限的 {@link AgentRunner} 自主决策（心跳专用 spec + maxTurns=6
+ * 预算）。分层职责：
+ * <ol>
+ *   <li><b>节拍判定</b>（{@link HeartbeatClock}，纯函数）——调度器只当闹钟，本类持有节拍表</li>
+ *   <li><b>确定性先手</b>——价格型票据结算委托 {@link ExperienceLoop#checkInvalidations()}
+ *       （零 LLM，幂等）；它本身就是心跳的第一行动</li>
+ *   <li><b>StateDigest 确定性拼装</b>（零 LLM）——待办票据 / 数据新鲜度缺口 /
+ *       上轮未竟子目标 / 市场脉搏；<b>空 digest 且无结算 → no-op 不调 LLM</b>（成本大头）</li>
+ *   <li><b>自主决策</b>——digest 非空才喂 AgentRunner：结算票据（settle_invalidation）/
+ *       补采（request_collection）/ 沉淀记忆（memory_write），一次心跳一个主行动；
+ *       scratchpad → 状态文件 → 下轮 digest.pendingSubgoals（跨心跳续跑）</li>
+ * </ol>
+ *
+ * <p>安全栏：心跳专用 spec 按<b>纳入式白名单</b>选能力组（quotes/market-data/data-router/
+ * invalidation/memory/diagnosis-history）——orchestration/backtest/portfolio/mcp/web
+ * 不在视野里，agent 无从调用；产出落 memory 不落诊断账本（PM 编排先例）。
+ * 状态文件 {@code runtimeDir()/heartbeat.json}（易失域，AtomicWrite 原子写）。
+ */
+public final class AgentHeartbeat {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AgentHeartbeat.class);
+
+    /** 心跳专用选择 — 纳入式白名单（看不到的能力调不到）。 */
+    static final AgentSpec HEARTBEAT_SPEC = AgentSpec.of("agent-heartbeat", "心跳巡检",
+        List.of("quotes", "market-data", "data-router", "invalidation", "memory", "diagnosis-history"),
+        "执行一轮心跳巡检：依据待办摘要采取一个最有价值的行动"
+            + "（结算应验票据 / 触发缺口数据补采 / 沉淀一条经验记忆），或判定无事可做。",
+        "采取的行动有可验证回执（结算回执/采集回执/记忆写入回执）；"
+            + "判定无事可做时明确说明理由。单次心跳只做一个主行动。");
+
+    private static final ZoneId ZONE = ZoneId.systemDefault();
+
+    private final AbilityRegistry abilities;
+    private final ToolRuntime toolRuntime;
+    private final LlmClient fast;
+    private final InvalidationTracker tracker;
+    private final KlineStore klines;
+    private final AccountStore accounts;
+    private final ExperienceLoop experience;
+    private final WebhookClient webhook;
+    private final HeartbeatClock clock;
+    private final int intervalMinutes;
+    private final Path stateFile;
+    private final AtomicBoolean inFlight = new AtomicBoolean(false);
+
+    @Inject
+    public AgentHeartbeat(AbilityRegistry abilities, ToolRuntime toolRuntime,
+                          @Inject("fast") LlmClient fast, InvalidationTracker tracker,
+                          KlineStore klines, AccountStore accounts, ExperienceLoop experience,
+                          WebhookClient webhook,
+                          @com.jujin.freeway.ioc.annotation.Symbol("${HEARTBEAT_INTERVAL_MINUTES:30}")
+                          int intervalMinutes) {
+        this.abilities = abilities;
+        this.toolRuntime = toolRuntime;
+        this.fast = fast;
+        this.tracker = tracker;
+        this.klines = klines;
+        this.accounts = accounts;
+        this.experience = experience;
+        this.webhook = webhook;
+        this.clock = new HeartbeatClock(intervalMinutes);
+        this.intervalMinutes = intervalMinutes;
+        this.stateFile = DataLayout.runtimeDir().resolve("heartbeat.json");
+    }
+
+    // ── 状态（易失域，原子写）────────────────────────────────
+
+    private record State(String lastPreMarket, String lastIntraday, String lastPostMarket,
+                         String lastIdle, String scratchpad, String lastReport) {
+        static final State EMPTY = new State(null, null, null, null, "", "");
+
+        ZonedDateTime at(String s) {
+            try { return s != null ? Instant.parse(s).atZone(ZONE) : null; }
+            catch (Exception e) { return null; }
+        }
+    }
+
+    private State load() {
+        if (!Files.isRegularFile(stateFile)) return State.EMPTY;
+        try {
+            var o = JsonUtils.parseObject(Files.readString(stateFile));
+            if (o == null) return State.EMPTY;
+            return new State(o.getString("lastPreMarket"), o.getString("lastIntraday"),
+                o.getString("lastPostMarket"), o.getString("lastIdle"),
+                o.getString("scratchpad") != null ? o.getString("scratchpad") : "",
+                o.getString("lastReport"));
+        } catch (Exception e) {
+            LOG.warn("heartbeat state read failed (reset): {}", e.getMessage());
+            return State.EMPTY;
+        }
+    }
+
+    private void save(State s, HeartbeatReport report) {
+        try {
+            var o = JsonUtils.parseObject("{}");
+            o.put("lastPreMarket", s.lastPreMarket);
+            o.put("lastIntraday", s.lastIntraday);
+            o.put("lastPostMarket", s.lastPostMarket);
+            o.put("lastIdle", s.lastIdle);
+            o.put("scratchpad", s.scratchpad);
+            o.put("lastReport", report != null ? report.toJson() : s.lastReport);
+            AtomicWrite.write(stateFile, o.toString());
+        } catch (Exception e) {
+            LOG.warn("heartbeat state write failed: {}", e.getMessage());
+        }
+    }
+
+    /** 观测面（GET /api/heartbeat/status）—— 状态文件快照 + in-flight 标记。 */
+    public Map<String, Object> status() {
+        State s = load();
+        var m = new java.util.LinkedHashMap<String, Object>();
+        m.put("lastPreMarket", s.lastPreMarket());
+        m.put("lastIntraday", s.lastIntraday());
+        m.put("lastPostMarket", s.lastPostMarket());
+        m.put("lastIdle", s.lastIdle());
+        m.put("inFlight", inFlight.get());
+        m.put("scratchpad", s.scratchpad() != null && !s.scratchpad().isBlank()
+            ? truncate(s.scratchpad(), 300) : null);
+        m.put("lastReport", s.lastReport());
+        m.put("nextWindows", "交易日 08:30-09:30 盘前 / 09:30-15:00 盘中（每 "
+            + intervalMinutes + " 分钟）/ 15:30-16:30 盘后；非交易日 09:00-17:00");
+        return m;
+    }
+
+    // ── 节拍入口 ────────────────────────────────────────────
+
+    /**
+     * 调度器 5 分钟 tick — 只做时钟判定（快），触发后放虚拟线程异步执行
+     * （确定性扫描 + LLM 决策在虚拟线程，不阻塞调度线程）。
+     *
+     * @return 本 tick 的处置说明（no-fire / 已触发 / in-flight 跳过）
+     */
+    public String tick() {
+        return tick(false);
+    }
+
+    /** 手动触发（trigger 路由）——绕过节拍窗口，仍走互斥与完整流程。 */
+    public String tick(boolean force) {
+        State st = load();
+        ZonedDateTime now = ZonedDateTime.now(ZONE);
+        var decision = force
+            ? new HeartbeatClock.Decision(HeartbeatClock.Phase.INTRADAY, true, "手动触发")
+            : clock.decide(now, st.at(st.lastPreMarket()), st.at(st.lastIntraday()),
+                st.at(st.lastPostMarket()), st.at(st.lastIdle()));
+        if (!decision.fire()) {
+            LOG.debug("heartbeat: no fire — {}", decision.reason());
+            return "no-fire: " + decision.reason();
+        }
+        if (!inFlight.compareAndSet(false, true)) {
+            return "skipped: 上一次心跳仍在执行";
+        }
+        Thread.ofVirtual().name("heartbeat-" + decision.phase()).start(() -> {
+            try {
+                runPhase(decision.phase(), st, now, force);
+            } catch (Throwable t) {
+                LOG.error("heartbeat phase {} failed: {}", decision.phase(), t.getMessage(), t);
+            } finally {
+                inFlight.set(false);
+            }
+        });
+        return "fired: " + decision.phase() + "（" + decision.reason() + "）";
+    }
+
+    // ── 单次心跳本体（虚拟线程）──────────────────────────────
+
+    private void runPhase(HeartbeatClock.Phase phase, State st, ZonedDateTime now, boolean force) {
+        long t0 = System.currentTimeMillis();
+        // 1) 确定性先手：价格型票据结算（零 LLM，幂等——盘中每跳都会复核）
+        int settled = 0;
+        try { settled = experience.checkInvalidations(); }
+        catch (Exception e) { LOG.warn("heartbeat deterministic sweep failed: {}", e.getMessage()); }
+
+        // 2) StateDigest 确定性拼装（零 LLM）
+        String digest = buildDigest(st);
+        boolean hasWork = settled > 0 || !digest.isBlank();
+
+        // 3) 空转短路 — 空 digest 且无结算：一个 token 都不花
+        if (!hasWork) {
+            st = markFired(st, phase, now);
+            save(st, new HeartbeatReport(phase, "no-op", "无待办（无结算/无缺口/无未竟子目标）",
+                true, 0, System.currentTimeMillis() - t0));
+            LOG.info("heartbeat {}: no-op（零 LLM）", phase);
+            return;
+        }
+
+        // 4) 自主决策 — 一次心跳一个主行动
+        HeartbeatReport report;
+        try {
+            toolRuntime.resetRun();
+            var runner = new AgentRunner(new LlmTurnChat(fast), toolRuntime, abilities,
+                new com.jujin.harness.agent.runner.ReviewGate(
+                    (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
+                AgentRunner.RunBudget.of(6));
+            var r = runner.run(HEARTBEAT_SPEC, Ability.Bindings.of(Map.of("market", Market.CN.name())),
+                digest, new AgentRunner.Options(heartbeatPreamble(phase), null));
+            report = new HeartbeatReport(phase,
+                r.reason() == AgentRunner.StopReason.ANSWERED ? "acted" : r.reason().name().toLowerCase(),
+                r.answer() != null ? truncate(r.answer(), 600) : "runner 异常终止（" + r.reason() + "）",
+                r.answer() == null, r.turns(), System.currentTimeMillis() - t0);
+            st = markFired(st, phase, now);
+            st = new State(st.lastPreMarket(), st.lastIntraday(), st.lastPostMarket(), st.lastIdle(),
+                r.scratchpad() != null ? r.scratchpad() : st.scratchpad(), st.lastReport());
+        } catch (Exception e) {
+            LOG.error("heartbeat runner failed: {}", e.getMessage(), e);
+            report = new HeartbeatReport(phase, "error", truncate(e.getMessage(), 200), false,
+                0, System.currentTimeMillis() - t0);
+            st = markFired(st, phase, now);
+        }
+        save(st, report);
+        LOG.info("heartbeat {}: {}（{} ms）", phase, report.action(), report.elapsedMs());
+
+        // 5) 盘后摘要推送（H3）——有实质内容才发（Webhook 未配置时内部静默）
+        if (phase == HeartbeatClock.Phase.POST_MARKET && webhook != null
+            && report.summary() != null && !"no-op".equals(report.action())) {
+            try { webhook.send("📋 心跳盘后摘要 [" + LocalDate.now() + "]：" + report.summary()); }
+            catch (Exception e) { LOG.debug("heartbeat push failed: {}", e.getMessage()); }
+        }
+    }
+
+    private record HeartbeatReport(HeartbeatClock.Phase phase, String action, String summary,
+                                   boolean noop, int turns, long elapsedMs) {
+        Map<String, Object> toJson() {
+            var m = new java.util.LinkedHashMap<String, Object>();
+            m.put("phase", phase.name());
+            m.put("action", action);
+            m.put("summary", summary);
+            m.put("noop", noop);
+            m.put("turns", turns);
+            m.put("elapsedMs", elapsedMs);
+            m.put("at", Instant.now().toString());
+            return m;
+        }
+    }
+
+    private State markFired(State s, HeartbeatClock.Phase phase, ZonedDateTime now) {
+        String ts = now.toInstant().toString();
+        return switch (phase) {
+            case PRE_MARKET -> new State(ts, s.lastIntraday(), s.lastPostMarket(), s.lastIdle(),
+                s.scratchpad(), s.lastReport());
+            case INTRADAY -> new State(s.lastPreMarket(), ts, s.lastPostMarket(), s.lastIdle(),
+                s.scratchpad(), s.lastReport());
+            case POST_MARKET -> new State(s.lastPreMarket(), s.lastIntraday(), ts, s.lastIdle(),
+                s.scratchpad(), s.lastReport());
+            case IDLE_DAY -> new State(s.lastPreMarket(), s.lastIntraday(), s.lastPostMarket(), ts,
+                s.scratchpad(), s.lastReport());
+        };
+    }
+
+    // ── StateDigest 确定性拼装（零 LLM）──────────────────────
+
+    /**
+     * 非空返回待办文本；空白 = 无待办（no-op 短路）。
+     * 块：未决到期票据（语义型——价格型已由确定性先手结算）/ 新鲜度缺口 / 上轮未竟子目标 / 市场脉搏。
+     */
+    private String buildDigest(State st) {
+        var sb = new StringBuilder();
+        // 待办票据（到期未决 = 确定性先手没结掉的语义型）
+        LocalDate today = LocalDate.now();
+        var due = tracker.pending(20).stream()
+            .filter(t -> ExperienceLoop.isDue(t, today))
+            .limit(5).toList();
+        if (!due.isEmpty()) {
+            sb.append("## 到期未决验证单\n");
+            for (var t : due)
+                sb.append("- #").append(t.id()).append(' ').append(t.code()).append(' ')
+                  .append(t.name() != null ? t.name() : "").append("（").append(t.decision())
+                  .append("）失效条件: ").append(truncate(t.invalidation(), 120))
+                  .append("，到期 ").append(t.dueDate()).append("——可用 settle_invalidation 结算。\n");
+        }
+        // 数据新鲜度缺口（自选股最新日线落后于最近交易日）
+        var gaps = freshnessGaps();
+        if (!gaps.isEmpty()) {
+            sb.append("## 数据新鲜度缺口\n");
+            for (String g : gaps) sb.append("- ").append(g).append("——可用 request_collection 补采。\n");
+        }
+        // 上轮未竟子目标（scratchpad 跨心跳续跑）
+        if (st.scratchpad() != null && !st.scratchpad().isBlank()) {
+            sb.append("## 上轮未竟工作笔记（若有剩余价值请续做或收尾，否则更新）\n")
+              .append(truncate(st.scratchpad(), 500)).append('\n');
+        }
+        // 市场脉搏
+        String pulse = marketPulse();
+        if (pulse != null) sb.append("## 市场脉搏\n- ").append(pulse).append('\n');
+        return sb.toString().strip();
+    }
+
+    /** 自选股日线新鲜度缺口（≤5 条，控制 digest 体量）。 */
+    private List<String> freshnessGaps() {
+        var out = new ArrayList<String>();
+        try {
+            LocalDate lastTrading = com.jujin.harness.market.TradingCalendar
+                .adjustToLastTradingDay(LocalDate.now(), Market.CN);
+            for (String code : accounts.watchlist(AccountStore.DEFAULT_ID)) {
+                var last = klines.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+                if (last.isEmpty() || last.get().isBefore(lastTrading)) {
+                    out.add(code + " 最新日线 " + last.map(LocalDate::toString).orElse("无"));
+                    if (out.size() >= 5) break;
+                }
+            }
+        } catch (Exception e) {
+            LOG.debug("freshnessGaps failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    private String marketPulse() {
+        try {
+            var bars = klines.query("SH000001", LocalDate.now().minusDays(7), LocalDate.now(),
+                KlineStore.ADJUST_NONE);
+            if (bars.size() < 2) return null;
+            var last = bars.get(bars.size() - 1);
+            var prev = bars.get(bars.size() - 2);
+            double pct = prev.close().signum() == 0 ? 0 : last.close().subtract(prev.close())
+                .doubleValue() / prev.close().doubleValue() * 100;
+            return "上证指数 " + last.date() + " 收盘 " + last.close()
+                + String.format("（%+.2f%%）", pct);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String heartbeatPreamble(HeartbeatClock.Phase phase) {
+        return "你是 free-harness 的心跳巡检 agent（相位：" + phase + "）。"
+            + "你只做一个主行动：从待办里挑最有价值的一项执行，或判定无事可做。"
+            + "不要展开研究，不要连续调用多个工具。结论用中文一句话。";
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() > max ? s.substring(0, max) + "…" : s;
+    }
+}
