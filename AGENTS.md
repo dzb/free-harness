@@ -142,7 +142,8 @@ free-harness-app/src/main/java/com/jujin/harness/
 │                 + handler/（按域分文件：Diagnosis/CnDiagnosis/CnTrend/Report/Compare/
 │                   Batch/Backtest/Replay/Portfolio/Account/Search/System/Ops/Memory/Tool
 │                   + Serialization——一个文件一个域，module 只接线自己域的路由）
-├── chat/         ChatAgent, IntentClassifier, ChatSessionStore, ChatHitlStore, ChatHandlers
+├── chat/         ChatAgent, IntentClassifier, ChatSessionStore, ChatHitlStore, ChatHandlers,
+│                 SessionConsolidator（记忆线 M2：会话收尾巩固 L1 提炼/L2 升格——memory-design.md）
 ├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
 ├── scheduler/    SchedulerModule（7 个每日任务 + 心跳 5 分钟 tick）+ SchedulerAdmin
 ├── tui/          TuiMain（JLine 3 终端客户端）

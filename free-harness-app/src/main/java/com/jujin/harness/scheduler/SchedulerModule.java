@@ -346,6 +346,10 @@ public final class SchedulerModule implements ModuleEx {
         c.get(AnalyseGraph.class).resolveAllPending();
         // C1（经验闭环）：矛盾复盘提炼 → 长期记忆 pattern（agent-autonomy-design §3.1）
         c.get(com.jujin.harness.diagnosis.experience.ExperienceLoop.class).reflectContradictions();
+        // M2（memory-design §3）：L1 闲置会话扫荡（>12h 未活跃）+ L2 digest 升格
+        var cons = c.get(com.jujin.harness.chat.SessionConsolidator.class);
+        cons.consolidateIdle(720, 10);
+        cons.upgradeDigests();
     }
 
     /** C2（经验闭环）：验证单巡检——价格/语义条件结算 + 记忆 + 持仓通知。 */

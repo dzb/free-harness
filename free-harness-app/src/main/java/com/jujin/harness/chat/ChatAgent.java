@@ -48,6 +48,7 @@ public final class ChatAgent {
     private final UserProfileStore profileStore;
     private final ChatSessionStore chatMemory;
     private final com.jujin.harness.market.memory.MemoryStore memoryStore;
+    private final SessionConsolidator consolidator;
     private final DiagnosisStoreV2 diagnosisStore;
     private final LlmClient chatLlm;
     private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoopDiagnosis;
@@ -74,6 +75,7 @@ public final class ChatAgent {
         UserProfileStore profileStore,
         ChatSessionStore chatMemory,
         com.jujin.harness.market.memory.MemoryStore memoryStore,
+        SessionConsolidator consolidator,
         DiagnosisStoreV2 diagnosisStore,
         @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
         AbilityRegistry abilities,
@@ -88,6 +90,7 @@ public final class ChatAgent {
         this.styleMatcher = styleMatcher;
         this.profileStore = profileStore;
         this.chatMemory = chatMemory;
+        this.consolidator = consolidator;
         this.memoryStore = memoryStore;
         this.diagnosisStore = diagnosisStore;
         this.chatLlm = chatLlm;
@@ -429,6 +432,13 @@ public final class ChatAgent {
 
     /** 清空一个会话（内存 + 磁盘）。 */
     public void clearSession(String sessionId) {
+        // 会话收尾巩固（memory-design §3 M2 L1）：文件即将删除 = 提炼的最后机会
+        // fail-soft：提炼失败不阻塞清空（下次闲置扫荡已无文件——宁丢不阻）
+        try {
+            consolidator.consolidate(sessionId);
+        } catch (Exception e) {
+            LOG.warn("Session consolidation on clear failed: {}", e.getMessage());
+        }
         chatMemory.clearSession(sessionId);
     }
 

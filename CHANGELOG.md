@@ -5,6 +5,22 @@
 
 ## 未发布
 
+### 记忆线 M2：会话收尾巩固（L1 提炼 + L2 升格）
+
+- `app/chat/SessionConsolidator`（memory-design §3 L1）——"对话 → 长期记忆"从模型
+  自觉变管线：fast model 保守提炼（寒暄/过程性内容一律丢弃）→ preferences/facts 落
+  user（per-account 永久）→ conclusions 落 digest（7d）；digested sidecar 标记
+  （零格式迁移——会话文件保持纯消息数组）；LLM 失败不标记可重试，成功但空提取标记
+  （避免重复烧 LLM）；每会话 ≤5 条 + slug 白名单（key 注入防护）双护栏。
+- 触发接线：① ChatAgent.clearSession 提炼前置（会话文件删除前的最后机会，fail-soft
+  不阻塞清空）；② auto_reflect（06:00）闲置扫荡（>12h 未活跃会话，单次 ≤10 个）。
+- L2 升格：近 24h digest ≥2 条才触发（跨会话语义）→ 模式识别 → 升格 pattern
+  （harness 域，单次 ≤3 条）；无新 digest 零 LLM 短路。
+- userId→account 映射：local↔default（chat 用户 id 与 account id 当前唯一接线点）。
+- ChatSessionStore 配套：userIdOf/allSessionIds/isDigested/markDigested（sidecar）。
+- 测试：SessionConsolidatorTest 7 例（落桶正确/幂等/过少跳过/失败可重试/slug 防注入/
+  L2 门槛+升格/idle 窗口）。
+
 ### 记忆线 M1：身份域 + 混合排序（memory-design.md 新增）
 
 - **身份域（§2.1）**：`memories` 表加 `principal` 列——user/feedback 按账户隔离

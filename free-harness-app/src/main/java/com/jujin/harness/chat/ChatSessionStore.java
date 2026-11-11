@@ -187,6 +187,62 @@ public final class ChatSessionStore {
     /**
      * 清空会话历史
      */
+    // ── 巩固配套（memory-design §3 M2：SessionConsolidator 持久层）──────────
+
+    /** 会话归属用户（未知返回 null）。 */
+    public String userIdOf(String sessionId) {
+        var md = sessionMetadata.get(sessionId);
+        if (md != null) return md.userId;
+        // 重启后 metadata 空：从 userId 索引反查
+        if (persistDir != null) {
+            for (var idx : listDirSafe()) {
+                if (idx.endsWith(".session")) {
+                    try {
+                        String sid = java.nio.file.Files.readString(idx).strip();
+                        if (sid.equals(sessionId)) {
+                            String name = idx.getFileName().toString();
+                            return name.substring(0, name.length() - ".session".length());
+                        }
+                    } catch (Exception ignored) { }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 全部已知会话 id（内存 ∪ 落盘文件）。 */
+    public List<String> allSessionIds() {
+        var ids = new java.util.LinkedHashSet<>(sessionMessages.keySet());
+        if (persistDir != null) {
+            for (var f : listDirSafe()) {
+                String name = f.getFileName().toString();
+                if (name.startsWith("sess_") && name.endsWith(".json"))
+                    ids.add(name.substring("sess_".length(), name.length() - ".json".length()));
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    private List<java.nio.file.Path> listDirSafe() {
+        try { return persistDir != null ? java.nio.file.Files.list(persistDir).toList() : List.of(); }
+        catch (Exception e) { return List.of(); }
+    }
+
+    /** digested sidecar：sess_{id}.digested——零格式迁移（会话文件保持纯消息数组）。 */
+    public boolean isDigested(String sessionId) {
+        return persistDir != null
+            && java.nio.file.Files.exists(persistDir.resolve(safeName(sessionId) + ".digested"));
+    }
+
+    public void markDigested(String sessionId, String at) {
+        if (persistDir == null) return;
+        try {
+            java.nio.file.Files.writeString(persistDir.resolve(safeName(sessionId) + ".digested"), at);
+        } catch (Exception e) {
+            LOG.warn("digested 标记失败 {}: {}", sessionId, e.getMessage());
+        }
+    }
+
     public void clearSession(String sessionId) {
         sessionMessages.remove(sessionId);
         sessionMetadata.remove(sessionId);
