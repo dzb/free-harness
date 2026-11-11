@@ -83,6 +83,8 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(AnalystLockup.class).to(AnalystLockup.class);
         b.bind(AnalystHotMoney.class).to(AnalystHotMoney.class);
         b.bind(ResearchManager.class).to(ResearchManager.class);
+        b.bind(com.jujin.harness.agent.runner.ReviewPolicy.class)
+            .to(com.jujin.harness.diagnosis.runner.LlmReviewPolicy.class);
         // 诊断历史 FTS 派生索引（文件为真源，可重建）
         b.bind(com.jujin.harness.diagnosis.store.DiagnosisSearchIndex.class)
             .to(com.jujin.harness.diagnosis.store.DiagnosisSearchIndex.class);

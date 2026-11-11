@@ -48,6 +48,19 @@ public interface LlmClient {
     ) throws IOException, InterruptedException;
 
     /**
+     * 单轮工具对话 — AgentRunner 的每轮原语（循环控制权在调用方，
+     * 见 agent/runner/AgentRunner）。与 {@link #chatWithTools} 共用并发闸门与重试。
+     */
+    default TurnReply chatTurn(List<Map<String, Object>> messages,
+                               List<com.jujin.harness.agent.tool.ToolDef> tools)
+        throws IOException, InterruptedException {
+        throw new UnsupportedOperationException("chatTurn 仅 AgentRunner 消费路径需要实现");
+    }
+
+    /** 单轮回执 — content 为模型文本，toolCalls 为空即最终回答候选。 */
+    record TurnReply(String content, List<ToolCall> toolCalls, Object rawToolCalls) {}
+
+    /**
      * 从挂起点恢复工具循环 — messages 已含被批准/拒绝调用的 tool 结果，
      * 循环从该状态继续（不重播已完成的轮次）。
      */

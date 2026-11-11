@@ -15,6 +15,9 @@ import com.jujin.harness.agent.ability.AgentSpec;
 import com.jujin.harness.market.store.DataSession;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolRuntime;
+import com.jujin.harness.agent.runner.AgentRunner;
+import com.jujin.harness.agent.runner.ReviewGate;
+import com.jujin.harness.agent.runner.ReviewPolicy;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -60,14 +63,17 @@ public final class ResearchManager {
     private final DiagnosisMemory memory;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
+    private final ReviewPolicy reviewPolicy;
 
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory,
-                           AbilityRegistry abilities, ToolRuntime toolRuntime) {
+                           AbilityRegistry abilities, ToolRuntime toolRuntime,
+                           ReviewPolicy reviewPolicy) {
         this.deepLlm = deepLlm;
         this.memory = memory;
         this.abilities = abilities;
         this.toolRuntime = toolRuntime;
+        this.reviewPolicy = reviewPolicy;
     }
 
     private static String buildSynthesisInput(FlowContext ctx) {
@@ -137,10 +143,14 @@ public final class ResearchManager {
         ToolFace face = abilities.resolve(AGENT_SPEC, run);
 
         try {
-            LlmClient.ToolExecutor executor = (toolName, args) ->
-                toolRuntime.dispatch(face, toolName, args);
-            JsonObject t = deepLlm.chatWithTools(
-                agentPrompt(face), buildSynthesisInput(ctx), face.tools(), executor, 8);
+            // 自由循环执行器（批次 B）：预算制 + scratchpad + compaction + 进度自检 + 复核接线
+            var runner = new AgentRunner(new com.jujin.harness.diagnosis.runner.LlmTurnChat(deepLlm),
+                toolRuntime, abilities, new ReviewGate(reviewPolicy), AgentRunner.RunBudget.of(24));
+            String answer = runner.run(AGENT_SPEC, run, buildSynthesisInput(ctx),
+                new AgentRunner.Options(agentPreamble(), outputInstruction())).answer();
+            if (answer == null)
+                throw new IllegalStateException("agent 循环被守卫 HARD 中止或异常终止");
+            JsonObject t = parseAnswer(answer);
             String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, buildSynthesisInput(ctx));
             ctx.put(KEY.THESIS, thesisText);
             if (t.get(KEY.LLM_CONFLICTS) != null)
@@ -171,27 +181,33 @@ public final class ResearchManager {
         return reports;
     }
 
-    /** agent 模式 prompt — TaskContract 驱动，非固定 STEPS。 */
-    private String agentPrompt(ToolFace face) {
-        var sb = new StringBuilder();
-        sb.append("You are a senior investment research agent covering ")
-          .append(com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(Market.CN)).append(".\n\n");
-        sb.append("## Objective\n").append(AGENT_SPEC.objective()).append("\n\n");
-        sb.append("## Success Criteria\n").append(AGENT_SPEC.successCriteria()).append("\n\n");
-        sb.append("## Rules\n");
-        sb.append("- Use tools to verify claims, resolve contradictions, quantify impacts.\n");
-        sb.append("- You have full autonomy in HOW to research — but the success criteria above define DONE.\n");
-        sb.append("- Every cited claim must have a source (tool output or analyst report).\n");
-        sb.append("- Output the thesis in Chinese.\n\n");
-        sb.append("## Available tools\n");
-        for (ToolDef t : face.tools())
-            sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');
-        sb.append("\nOutput as JSON: {\n");
-        sb.append("  \"llm_thesis\":\"<thesis>\",\n");
-        sb.append("  \"llm_bull_points\":[],\n  \"llm_bear_points\":[],\n");
-        sb.append("  \"llm_overall_sentiment\":\"bullish|neutral|bearish\",\n");
-        sb.append("  \"llm_conflicts\":[{...}]\n}\n");
-        return sb.toString();
+    /** agent 模式 system 前言（Objective/Criteria/Rules/工具面由 AgentRunner 统一组装）。 */
+    private String agentPreamble() {
+        return "You are a senior investment research agent covering "
+            + com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(Market.CN)
+            + ". Every cited claim must have a source (tool output or analyst report)."
+            + " Output the thesis in Chinese.";
+    }
+
+    /** agent 模式输出格式约定（AgentRunner 原样追加到 system prompt 尾部）。 */
+    private String outputInstruction() {
+        return "Output as JSON:\n{\n"
+            + "  \"llm_thesis\":\"<thesis>\",\n"
+            + "  \"llm_bull_points\":[],\n  \"llm_bear_points\":[],\n"
+            + "  \"llm_overall_sentiment\":\"bullish|neutral|bearish\",\n"
+            + "  \"llm_conflicts\":[{...}]\n}";
+    }
+
+    /** 最终回答解析——优先 JSON 对象，纯文本包成 reply（与旧 runToolLoop 收尾同款）。 */
+    private static JsonObject parseAnswer(String answer) {
+        if (answer == null || answer.isBlank()) return com.jujin.freeway.commons.json.JsonUtils.parseObject("{}");
+        String a = answer.strip();
+        if (a.startsWith("{")) {
+            JsonObject parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(a);
+            if (parsed != null && !parsed.isEmpty()) return parsed;
+        }
+        return com.jujin.freeway.commons.json.JsonUtils.parseObject(
+            "{\"reply\":" + com.jujin.freeway.commons.json.JsonUtils.stringify(answer) + "}");
     }
 
     /** DAG 模式（原有逻辑不变）。 */

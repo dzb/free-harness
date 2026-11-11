@@ -243,6 +243,16 @@ public class LlmClientDefault implements LlmClient {
      * 共用。挂起时把到挂起点为止的完整对话 + 原 tool_call id 抛给上层，
      * 恢复后从该状态续跑（复用原 call id，不重播已完成轮次）。
      */
+    @Override
+    public TurnReply chatTurn(List<Map<String, Object>> messages,
+                              List<com.jujin.harness.agent.tool.ToolDef> tools)
+        throws IOException, InterruptedException {
+        var body = buildBodyWithTools(messages, tools);
+        var resp = callWithRetry(body);
+        return new TurnReply(resp.getString("content"), extractToolCalls(resp),
+            resp.raw().get("tool_calls"));
+    }
+
     private JsonObject runToolLoop(
         List<Map<String, Object>> messages,
         List<com.jujin.harness.agent.tool.ToolDef> tools,
