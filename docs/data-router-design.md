@@ -1,6 +1,6 @@
 # DataRouter 自动路由深化设计
 
-> 状态：**R1 实施中**。膨胀周期第二条线。上游：assessment 五·补6（路由决策表）、
+> 状态：**R1/R2 已实施，R3 审计修正完成**。膨胀周期第二条线。上游：assessment 五·补6（路由决策表）、
 > agent-autonomy-design（心跳行动菜单依赖 request_collection）。
 
 ## 0. 现状与缺口
@@ -31,7 +31,8 @@ public final class DataRouter {
     public record Decision(Topic topic, Status status, Path path,
                            Optional<LocalDate> freshest, long localCount, String advice) {}
 
-    /** 单 topic 决策——新鲜度阈值单一真源（与 DataCollector stale 同源 3 天）。 */
+    /** 单 topic 决策——新鲜度阈值单一真源（KLINE 3 天为路由语义；采集器 stale
+     *  判定走覆盖账本 lastTd，不同维度非重复——审计校准）。 */
     public Decision decide(String code, Topic topic);
 
     /** 全 topic 决策（resolve_data 的数据源）。 */

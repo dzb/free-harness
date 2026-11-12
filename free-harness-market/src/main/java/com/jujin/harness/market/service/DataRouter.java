@@ -47,7 +47,7 @@ public final class DataRouter {
     public record Decision(Topic topic, Status status, Path path,
                            Optional<LocalDate> freshest, long localCount, String advice) {}
 
-    /** K线新鲜度阈值——与 DataCollector stale 判定同源（3 天）。 */
+    /** K线新鲜度阈值——路由语义（3 天）；采集器 stale 判定走覆盖账本 lastTd，不同维度。 */
     public static final int KLINE_STALE_DAYS = 3;
     /** 季报节奏：按发布期 120 天内有一条记录即视为命中（报告期≠发布期，年报→Q1 空档+发布延迟）。 */
     public static final int FUNDAMENTALS_STALE_DAYS = 120;
