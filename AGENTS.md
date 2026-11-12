@@ -152,7 +152,9 @@ free-harness-app/src/main/java/com/jujin/harness/
 
 ## API Quick Reference
 
-路由分驻 DataModule / AnalysisModule / AppModule 三处 handler 组——精确参数以 grep `Route.get/post/delete` 为准：
+路由分驻 DataModule / AnalysisModule / AppModule 三处 handler 组——精确参数以 grep `Route.get/post/delete` 为准。
+
+**契约真源 = 本节速查（人读）+ Route 注册（机器精确）**。**不建 openapi.yaml**（2026-11-12 评估关闭）：API 消费者全在仓内（Vue 前端手写 fetch / TUI / 脚本），无跨边界契约需求；freeway `Route` record 无 schema 元信息（自动生成不可能，手写必与代码漂移——失真契约比没有更危险）。若未来对外开放 API 或需要生成前端 TS 类型，届时基于真需求再评估。
 
 - **行情/数据（DataModule）**：`GET /api/quote/{code}`、`/api/quotes/batch`、`/api/quote/{code}/kline`、`/api/cn/indicator/{code}/{name}`、`/api/screen`、`/api/sectors/{trend,acceleration}`、`/api/datafeed`、`/api/alerts`（+POST、`/api/alerts/remove`）、`/api/watchlist/{market}`、`/api/watchlist/overview/{market}`
 - **数据运维（DataModule）**：`/api/data/{collect,stats,freshness,coverage,readiness}`、`POST /api/data/backfill`（+progress、DELETE）、`POST /api/data/periods/rebuild`、`POST /api/data/factors/{code}`、`/api/data/events/{sync,import,audit}`
