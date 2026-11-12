@@ -10,6 +10,7 @@
         </NSpace>
       </div>
     </template>
+    <NButton size="small" secondary class="ask-agent" @click="askAgent">🤖 问 Agent 解读</NButton>
     <div v-if="btResult" class="bt-metrics">
       <div class="bt-metric"><span class="bt-label">总收益</span><span class="bt-val" :class="btResult.metrics?.totalReturn >= 0 ? 'up' : 'down'">{{ fmtPct(btResult.metrics?.totalReturn) }}</span></div>
       <div class="bt-metric"><span class="bt-label">基准</span><span class="bt-val">{{ fmtPct(btResult.metrics?.benchmarkReturn) }}</span></div>
@@ -29,6 +30,8 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useUiStore } from '../stores/ui'
 import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import BacktestNavChart from '../components/BacktestNavChart.vue'
@@ -41,6 +44,18 @@ const btStrategyOptions = [
 ]
 const btLoading = ref(false)
 const btResult = ref<any>(null)
+const uiStore = useUiStore()
+const router = useRouter()
+
+/** F3：把当前回测状态作为上下文带进对话（frontend-agent-design §3） */
+function askAgent() {
+  const m = btResult.value?.metrics
+  const ctx = m
+    ? `我刚跑完一轮回测（策略 ${btStrategy.value}，2025-10-01 起）：总收益 ${fmtPct(m.totalReturn)}、夏普 ${m.sharpe?.toFixed?.(2) ?? '?'}、回撤 ${fmtPct(m.maxDrawdown)}。帮我解读这份结果：有什么风险点？下一步该看什么数据？`
+    : `帮我分析一下 ${btStrategy.value} 策略现在适不适合回测，需要什么数据？`
+  uiStore.setChatDraft(ctx)
+  router.push('/chat')
+}
 
 const btPeriodColumns: DataTableColumns = [
   { title: '日期', key: 'date', width: 96 },
@@ -74,6 +89,9 @@ async function runBacktest() {
   }
 }
 </script>
+<style scoped>
+@import '../components/agent/agent.css';
+</style>
 <style scoped>
 .card-hdr { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 .bt-metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }

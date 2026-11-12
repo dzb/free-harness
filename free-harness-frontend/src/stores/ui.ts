@@ -31,6 +31,11 @@ const warmLight = {
 export const useUiStore = defineStore('ui', () => {
   const isLight = ref(false)
 
+  // 跨视图"问 Agent"上下文通道（frontend-agent-design §3 F3）：
+  // 视图把当前状态摘要写入 draft，ChatView 挂载时预填输入框
+  const chatDraft = ref('')
+  function setChatDraft(d: string) { chatDraft.value = d }
+
   // localStorage 值做白名单校验 — 手改任意字符串不得穿透类型（审计 B3）
   const savedMarket = localStorage.getItem('defaultMarket')
   const defaultMarket = ref<'CN'>(
@@ -55,6 +60,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
+    chatDraft, setChatDraft,
     isLight,
     currentTheme,
     toggleTheme,

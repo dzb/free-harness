@@ -118,6 +118,7 @@
 <script setup lang="ts">
 import { ref, reactive, nextTick, onMounted, onBeforeUnmount} from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
+import { useUiStore } from '../stores/ui'
 
 interface ToolUseItem {
   tool: string
@@ -156,6 +157,7 @@ if (sessionId.value && !localStorage.getItem('chat_session')) {
 }
 const msgContainer = ref<HTMLElement>()
 const showExamples = ref(false)
+const uiStore = useUiStore()
 const messageApi = useMessage()
 
 const diagProgress = reactive<DiagProgress>({
@@ -185,6 +187,11 @@ onMounted(() => {
     content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
     timestamp: Date.now()
   })
+  // F3：跨视图"问 Agent"上下文——预填输入框（用户确认后发送）
+  if (uiStore.chatDraft) {
+    inputText.value = uiStore.chatDraft
+    uiStore.setChatDraft('')
+  }
 })
 
 function quickSend(text: string) {
