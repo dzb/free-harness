@@ -61,19 +61,37 @@ public final class ResearchManager {
 
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
+    private final com.jujin.harness.market.memory.MemoryStore memories;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final ReviewPolicy reviewPolicy;
 
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory,
+                           com.jujin.harness.market.memory.MemoryStore memories,
                            AbilityRegistry abilities, ToolRuntime toolRuntime,
                            ReviewPolicy reviewPolicy) {
         this.deepLlm = deepLlm;
         this.memory = memory;
+        this.memories = memories;
         this.abilities = abilities;
         this.toolRuntime = toolRuntime;
         this.reviewPolicy = reviewPolicy;
+    }
+
+    /**
+     * 记忆上下文块（memory-design §2.3 M3 归口）：长期沉淀里与本股相关的
+     * 个股认知/教训模式注入研究经理 prompt。诊断目前无账户上下文——取
+     * default ∪ harness 并集（多账户接线留后续）。
+     */
+    private String memoryContext(String code) {
+        try {
+            return com.jujin.harness.market.memory.MemoryContextBuilder
+                .build(memories, null, code, 700);
+        } catch (Exception e) {
+            LOG.debug("memory context failed (skip): {}", e.getMessage());
+            return "";
+        }
     }
 
     private static String buildSynthesisInput(FlowContext ctx) {
@@ -146,7 +164,10 @@ public final class ResearchManager {
             // 自由循环执行器（批次 B）：预算制 + scratchpad + compaction + 进度自检 + 复核接线
             var runner = new AgentRunner(new com.jujin.harness.diagnosis.runner.LlmTurnChat(deepLlm),
                 toolRuntime, abilities, new ReviewGate(reviewPolicy), AgentRunner.RunBudget.of(24));
-            String answer = runner.run(AGENT_SPEC, run, buildSynthesisInput(ctx),
+            String memBlock = memoryContext(code);
+            String userInput = (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
+                + buildSynthesisInput(ctx);
+            String answer = runner.run(AGENT_SPEC, run, userInput,
                 new AgentRunner.Options(agentPreamble(), outputInstruction())).answer();
             if (answer == null)
                 throw new IllegalStateException("agent 循环被守卫 HARD 中止或异常终止");
@@ -219,7 +240,9 @@ public final class ResearchManager {
             String hist = memory.getAnalystContextForPrompt(code, "manager");
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
-        String ctx2 = memCtx + buildSynthesisInput(ctx);
+        String memBlock = memoryContext(code);
+        String ctx2 = memCtx + (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
+            + buildSynthesisInput(ctx);
 
         // Agent(选择结果) + 本次运行绑定 → 工具面
         toolRuntime.resetRun();   // 守卫经 ToolRuntime 按 run（ThreadLocal）隔离，状态不跨 run 串

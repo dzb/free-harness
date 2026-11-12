@@ -42,6 +42,22 @@ public final class MemoryHandlers {
         }
     }
 
+    /**
+     * GET /api/memory/stats — 长期记忆观测面（memory-design §4 M3）：
+     * 类型存量 / principal 分布 / hits 榜 / 过期未清存量。
+     * 注意与 {@link MemoryList} 区分：那是 DiagnosisMemory（诊股复盘），
+     * 这里是 MemoryStore（长期沉淀）。
+     */
+    public static final class MemoryStoreStats implements RouteHandler {
+        private final com.jujin.harness.market.memory.MemoryStore store;
+        public MemoryStoreStats(@Inject com.jujin.harness.market.memory.MemoryStore store) {
+            this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            ctx.sendJson(200, store.stats());
+        }
+    }
+
     /** GET /api/memory/{code} — view a single memory entry. */
     public static final class MemoryGet implements RouteHandler {
         private final DiagnosisMemory memory;
