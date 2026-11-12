@@ -41,6 +41,15 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### DataRouter R2：叙事性数据 ensure 接通
+
+- ensure 的 NEWS/FUND_FLOW 分支接通 `DataFeed.fetch`——发现**无需新增采集方法**：
+  采集本就走 adapter 路由（EastMoneyNews/FundFlow/VolumePriceFundFlow 的 fetch
+  自写缓存 per-code append）；空返回 = 源无数据（决策维持 + advice 说明）。
+  设计文档原计划的 DataCollector 新增方法取消（重复建设，落地注回写）。
+- 路由四 topic 全部可执行；测试 +1（narrative ensure 的 DataFeed 不可用路径）；
+  回归 market 279 + agent 74 + diagnosis 73 + app 115 全绿。
+
 ### DataRouter 自动路由深化 R1（docs/data-router-design.md 新增）
 
 - **路由决策表单一真源**：`market/service/DataRouter` 服务（decide/decideAll/ensure）——

@@ -60,17 +60,20 @@ public final class DataRouter {
     private final FundamentalsRefreshService fundamentalsRefresh;
     private final NewsCache newsCache;
     private final FundFlowCache fundFlowCache;
+    private final com.jujin.harness.market.DataFeed dataFeed;
 
     @Inject
     public DataRouter(KlineStore klineStore, FinDataStore finDataStore,
                       DataCollector collector, FundamentalsRefreshService fundamentalsRefresh,
-                      NewsCache newsCache, FundFlowCache fundFlowCache) {
+                      NewsCache newsCache, FundFlowCache fundFlowCache,
+                      com.jujin.harness.market.DataFeed dataFeed) {
         this.klineStore = klineStore;
         this.finDataStore = finDataStore;
         this.collector = collector;
         this.fundamentalsRefresh = fundamentalsRefresh;
         this.newsCache = newsCache;
         this.fundFlowCache = fundFlowCache;
+        this.dataFeed = dataFeed;
     }
 
     /** 单 topic 路由决策。 */
@@ -102,7 +105,24 @@ public final class DataRouter {
             switch (topic) {
                 case KLINE -> collector.collectOne(code);
                 case FUNDAMENTALS -> fundamentalsRefresh.ensureFresh(code);
-                case NEWS, FUND_FLOW -> { return before; }   // R2：单码采集入口
+                // R2 接通：adapter fetch 自写缓存（EastMoneyNews/FundFlow 等按码 append）；
+                // 空返回 = 源无数据（决策维持 MISSING，advice 说明）
+                case NEWS -> {
+                    if (dataFeed == null) return withAdvice(before, "DataFeed 不可用");
+                    var items = dataFeed.fetch(com.jujin.harness.market.model.DataTopic.NEWS,
+                        code, Market.CN);
+                    var after = decide(code, topic);
+                    return withAdvice(after, items.isEmpty()
+                        ? "源无新数据（决策维持）" : "已采集 " + items.size() + " 条入缓存");
+                }
+                case FUND_FLOW -> {
+                    if (dataFeed == null) return withAdvice(before, "DataFeed 不可用");
+                    var items = dataFeed.fetch(com.jujin.harness.market.model.DataTopic.FUND_FLOW,
+                        code, Market.CN);
+                    var after = decide(code, topic);
+                    return withAdvice(after, items.isEmpty()
+                        ? "源无新数据（决策维持）" : "已采集 " + items.size() + " 条入缓存");
+                }
             }
         } catch (IOException e) {
             LOG.warn("ensure {} {} collect busy: {}", code, topic, e.getMessage());
@@ -149,7 +169,7 @@ public final class DataRouter {
                                      Optional<LocalDate> latest, long count) {
         if (count == 0 || latest.isEmpty())
             return new Decision(topic, Status.MISSING, Path.COLLECT, latest, count,
-                topic + " 缓存缺失——批量采集归调度器（单码入口 R2 接通）；web_search 可临时补充");
+                topic + " 缓存缺失——ensure 触发单码采集；web_search 可临时补充");
         if (latest.get().isBefore(LocalDate.now().minusDays(NARRATIVE_STALE_DAYS)))
             return new Decision(topic, Status.STALE, Path.COLLECT, latest, count,
                 topic + " 滞后（最新 " + latest.get() + "）——等待批量采集或 web_search 临时补充");

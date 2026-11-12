@@ -60,14 +60,13 @@ public final class DataRouter {
 - 心跳 digest 的 freshnessGaps 改走 `decideAll`（单一真源）
 - ensure_data 进心跳行动菜单（data-router 组已在其 spec 内，自动生效）
 
-## 2. R2——叙事性数据的单码采集入口
+## 2. R2——叙事性数据的单码采集入口（已实施）
 
-NEWS/FUND_FLOW 现状是全市场批量采集（调度器）。单码即时采集入口：
-
-- NewsCache/FundFlowCache 的写入口确认（collector 哪个方法写它们）
-- `DataCollector.collectNewsFor(code)` / `collectFundFlowFor(code)` 若不存在则新增
-  （复用既有 client，单码维度）
-- ensure 的 NEWS/FUND_FLOW 分支接通
+> 落地注：**无需新增采集方法**——NEWS/FUND_FLOW 采集本就走 DataFeed adapter 路由
+> （EastMoneyNews/FundFlow/VolumePriceFundFlow adapter 的 fetch 自写缓存 per-code append）。
+> ensure 的叙事性分支直接调 `dataFeed.fetch(topic, code, CN)`：空返回 = 源无数据
+> （决策维持 + advice 说明）；DataFeed 不可用同样返回原决策。设计文档原计划的
+> `DataCollector.collectNewsFor` 新增方法取消（重复建设）。
 
 ## 3. R3——测试与审计
 
