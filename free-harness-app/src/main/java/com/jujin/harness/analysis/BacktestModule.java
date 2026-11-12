@@ -74,6 +74,9 @@ public final class BacktestModule implements ModuleEx {
         routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
         routes.add(Route.get("/api/backtest/calibrate/{id}", BacktestHandlers.BacktestCalibrateReport.class));
+        routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));
+        routes.add(Route.post("/api/calibration/proposals/{id}/decide",
+            BacktestHandlers.CalibrationProposalDecide.class));
         routes.add(Route.get("/api/backtest/{code}", ReplayHandlers.Backtest.class));
         routes.add(Route.get("/api/backtest/batch/{market}", ReplayHandlers.BatchBacktest.class));
         routes.add(Route.get("/api/backtest/batch/{market}/csv", ReplayHandlers.BatchBacktestCsv.class));

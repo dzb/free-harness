@@ -1,0 +1,207 @@
+<script setup lang="ts">
+/**
+ * Agent 状态面（前端 agent 化 F2，frontend-agent-design §2）——
+ * agent 自主性在 web 上的可见性：能力池 / 心跳 / 任务表 / 长期记忆 / 标定提案审批。
+ * 全部消费既有观测面 API，零后端逻辑。
+ */
+import { onMounted, ref } from 'vue'
+import {
+  NButton, NCard, NTabPane, NTabs, NTag, useMessage,
+} from 'naive-ui'
+import { fetchAbilities, type AbilityMeta } from '../api/agent'
+
+const message = useMessage()
+const tab = ref('abilities')
+
+// ── 能力池 ──
+const abilities = ref<AbilityMeta[]>([])
+const abilitiesLoading = ref(false)
+async function loadAbilities() {
+  abilitiesLoading.value = true
+  try { abilities.value = await fetchAbilities() } catch (e: any) { message.error(e.message) }
+  finally { abilitiesLoading.value = false }
+}
+
+// ── 心跳 ──
+const heartbeat = ref<Record<string, any> | null>(null)
+async function loadHeartbeat() {
+  try { heartbeat.value = await (await fetch('/api/heartbeat/status')).json() } catch { heartbeat.value = null }
+}
+
+// ── 任务表 ──
+const scheduler = ref<Record<string, any> | null>(null)
+const triggering = ref('')
+async function loadScheduler() {
+  try { scheduler.value = await (await fetch('/api/scheduler/status')).json() } catch { scheduler.value = null }
+}
+async function trigger(name: string) {
+  triggering.value = name
+  try {
+    const r = await fetch(`/api/scheduler/trigger/${name}`, { method: 'POST' })
+    if (r.ok) { message.success(`已触发 ${name}`); await loadScheduler() } else message.error(`触发失败 ${r.status}`)
+  } finally { triggering.value = '' }
+}
+
+// ── 长期记忆 ──
+const memStats = ref<Record<string, any> | null>(null)
+const memTopHits = ref<any[]>([])
+async function loadMemory() {
+  try {
+    const d = await (await fetch('/api/memory/stats')).json()
+    memStats.value = d
+    memTopHits.value = d.topHits ?? []
+  } catch { memStats.value = null }
+}
+
+// ── 标定提案 ──
+interface Proposal { id: string; strategy_id: string; knob: string; current_value?: string;
+  proposed_value: string; hypothesis?: string; status: string; baseline_metrics?: string;
+  candidate_metrics?: string; note?: string }
+const proposals = ref<Proposal[]>([])
+const proposalsLoading = ref(false)
+async function loadProposals() {
+  proposalsLoading.value = true
+  try {
+    const d = await (await fetch('/api/calibration/proposals')).json()
+    proposals.value = d.proposals ?? []
+  } catch { proposals.value = [] } finally { proposalsLoading.value = false }
+}
+async function decideProposal(id: string, decision: 'approved' | 'rejected') {
+  try {
+    const r = await fetch(`/api/calibration/proposals/${id}/decide`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, note: `web 审批 ${new Date().toLocaleString()}` }),
+    })
+    if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? `HTTP ${r.status}`) }
+    message.success(`提案 ${decision === 'approved' ? '已批准' : '已拒绝'}`)
+    await loadProposals()
+  } catch (e: any) { message.error(e.message) }
+}
+
+function parseMetrics(s?: string): Record<string, unknown> | null {
+  if (!s) return null
+  try { return JSON.parse(s) } catch { return null }
+}
+
+onMounted(() => {
+  loadAbilities(); loadHeartbeat(); loadScheduler(); loadMemory(); loadProposals()
+})
+</script>
+
+<template>
+  <div class="agent-view">
+    <NTabs v-model:value="tab" type="line" animated>
+      <!-- 能力池 -->
+      <NTabPane name="abilities" tab="能力池">
+        <NSpace vertical>
+          <NButton size="small" @click="loadAbilities" :loading="abilitiesLoading">刷新</NButton>
+          <NCard v-for="a in abilities" :key="a.id" size="small" :title="`${a.title} (${a.id})`">
+            <div class="when">{{ a.whenToUse }}</div>
+            <div v-for="t in a.tools" :key="t.name" class="tool-line">
+              <NTag size="small" :bordered="false">{{ t.name }}</NTag>
+              <span class="tool-desc">{{ t.description }}</span>
+            </div>
+          </NCard>
+        </NSpace>
+      </NTabPane>
+
+      <!-- 心跳 -->
+      <NTabPane name="heartbeat" tab="心跳">
+        <NSpace vertical>
+          <NButton size="small" @click="loadHeartbeat">刷新</NButton>
+          <NCard v-if="heartbeat" size="small" title="节拍与最近报告">
+            <div>下次窗口：{{ heartbeat.nextWindows }}</div>
+            <div>执行中：{{ heartbeat.inFlight ? '是' : '否' }}</div>
+            <div v-if="heartbeat.lastReport" class="report">
+              {{ heartbeat.lastReport }}
+            </div>
+            <div v-if="heartbeat.scratchpad" class="scratch">📝 未竟笔记：{{ heartbeat.scratchpad }}</div>
+          </NCard>
+        </NSpace>
+      </NTabPane>
+
+      <!-- 任务表 -->
+      <NTabPane name="scheduler" tab="任务表">
+        <NSpace vertical>
+          <NButton size="small" @click="loadScheduler">刷新</NButton>
+          <NCard v-for="(st, name) in scheduler?.tasks ?? {}" :key="name" size="small">
+            <div class="task-row">
+              <b>{{ name }}</b>
+              <span class="task-status">{{ st }}</span>
+              <NButton size="tiny" :loading="triggering === name" @click="trigger(String(name))">
+                手动触发
+              </NButton>
+            </div>
+          </NCard>
+        </NSpace>
+      </NTabPane>
+
+      <!-- 长期记忆 -->
+      <NTabPane name="memory" tab="长期记忆">
+        <NSpace vertical>
+          <NButton size="small" @click="loadMemory">刷新</NButton>
+          <NCard v-if="memStats" size="small" title="存量与强化">
+            <div>总计 {{ memStats.total }} 条（过期待清 {{ memStats.expiredPendingPurge }}）</div>
+            <div class="byline">
+              <NTag v-for="(n, t) in memStats.byType" :key="t" size="small" :bordered="false">
+                {{ t }}: {{ n }}
+              </NTag>
+            </div>
+            <div class="byline">
+              <NTag v-for="(n, p) in memStats.byPrincipal" :key="p" size="small" type="info" :bordered="false">
+                {{ p }}: {{ n }}
+              </NTag>
+            </div>
+            <div class="hits-title">召回强化榜（hits）：</div>
+            <div v-for="h in memTopHits" :key="h.key" class="hit-row">
+              <NTag size="tiny" :bordered="false">{{ h.type }}</NTag>
+              {{ h.key }} — {{ h.hits }} 次
+            </div>
+          </NCard>
+        </NSpace>
+      </NTabPane>
+
+      <!-- 标定提案 -->
+      <NTabPane name="proposals" tab="标定提案">
+        <NSpace vertical>
+          <NButton size="small" @click="loadProposals" :loading="proposalsLoading">刷新</NButton>
+          <NCard v-for="p in proposals" :key="p.id" size="small"
+            :title="`${p.knob}: ${p.current_value ?? '?'} → ${p.proposed_value}`">
+            <div class="prop-meta">{{ p.strategy_id }} · {{ p.id }} · {{ p.status }}</div>
+            <div v-if="p.hypothesis" class="prop-hypo">{{ p.hypothesis }}</div>
+            <div v-if="parseMetrics(p.baseline_metrics)" class="prop-metrics">
+              基线：{{ JSON.stringify(parseMetrics(p.baseline_metrics)) }}
+            </div>
+            <div v-if="parseMetrics(p.candidate_metrics)" class="prop-metrics">
+              候选：{{ JSON.stringify(parseMetrics(p.candidate_metrics)) }}
+            </div>
+            <div v-if="p.status === 'proposed'" class="prop-actions">
+              <NButton size="small" type="primary" @click="decideProposal(p.id, 'approved')">批准</NButton>
+              <NButton size="small" type="warning" secondary @click="decideProposal(p.id, 'rejected')">
+                拒绝
+              </NButton>
+            </div>
+            <div v-else class="prop-decided">已裁定：{{ p.status }}</div>
+          </NCard>
+        </NSpace>
+      </NTabPane>
+    </NTabs>
+  </div>
+</template>
+
+<style scoped>
+.agent-view { max-width: 860px; margin: 0 auto; }
+.when { font-size: 12px; color: #888; margin-bottom: 8px; }
+.tool-line { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
+.tool-desc { font-size: 12px; color: #666; }
+.report, .scratch { font-size: 13px; margin-top: 6px; white-space: pre-wrap; }
+.task-row { display: flex; gap: 12px; align-items: center; }
+.task-status { flex: 1; font-size: 12px; color: #666; }
+.byline { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.hits-title { font-size: 13px; margin-top: 8px; }
+.hit-row { font-size: 12px; padding: 2px 0; display: flex; gap: 6px; align-items: center; }
+.prop-meta { font-size: 12px; color: #888; }
+.prop-hypo, .prop-metrics { font-size: 13px; margin: 4px 0; white-space: pre-wrap; }
+.prop-actions { display: flex; gap: 8px; margin-top: 8px; }
+.prop-decided { font-size: 12px; color: #888; margin-top: 8px; }
+</style>

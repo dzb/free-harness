@@ -24,6 +24,46 @@ public final class BacktestHandlers {
 
     private BacktestHandlers() {}
 
+    // ── 标定提案审批（前端 agent 化 F2：C3 安全栏的 web 落地）─────────
+
+    /** GET /api/calibration/proposals[?status=proposed] — 提案列表（新→旧）。 */
+    public static final class CalibrationProposalsList implements RouteHandler {
+        private final com.jujin.harness.market.store.CalibrationProposalStore store;
+        public CalibrationProposalsList(
+                @Inject com.jujin.harness.market.store.CalibrationProposalStore store) {
+            this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String status = queryParam(ctx, "status");
+            var list = status != null && !status.isBlank()
+                ? store.listByStatus(status.strip(), 50)
+                : store.listRecent(50);
+            ctx.sendJson(200, Map.of("count", list.size(), "proposals", list));
+        }
+    }
+
+    /** POST /api/calibration/proposals/{id}/decide — 审批裁定（approved|rejected，一次定型）。 */
+    public static final class CalibrationProposalDecide implements RouteHandler {
+        private final com.jujin.harness.market.store.CalibrationProposalStore store;
+        public CalibrationProposalDecide(
+                @Inject com.jujin.harness.market.store.CalibrationProposalStore store) {
+            this.store = store;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            String id = pathVar(ctx, "id");
+            var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
+            String decision = body != null ? body.getString("decision") : null;
+            String note = body != null ? body.getString("note") : null;
+            if (decision == null || !List.of("approved", "rejected").contains(decision)) {
+                ctx.sendJson(400, Map.of("error", "decision 必须是 approved|rejected"));
+                return;
+            }
+            boolean ok = store.decide(id, decision, "web", note);
+            if (!ok) { ctx.sendJson(409, Map.of("error", "提案不存在或已裁定（一次定型）")); return; }
+            ctx.sendJson(200, store.findById(id).orElse(Map.of()));
+        }
+    }
+
     private static Map<String, Object> params(HttpContext ctx) {
         var p = new java.util.LinkedHashMap<String, Object>();
         for (String k : List.of("strategy", "start", "end", "capital", "warmupDays",
