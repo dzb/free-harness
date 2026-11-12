@@ -29,8 +29,9 @@ import org.slf4j.LoggerFactory;
  * shard 文件人可读可编辑；FTS 索引可重建（count 校验）；索引失败不阻塞写路径。
  *
  * <p>写路径：诊断收尾自动写（feedback/stock/digest）+ chat agent 经 memory_write 工具写。
- * 读路径：策展索引注入（user/feedback）+ FTS 按需搜索 + 按 ticker 匹配。
- * TTL：过期记录搜索/列表排除；物理清理由定期任务。
+ * 读路径：searchRanked 四因子排序（memory-design §2.2）+ curatedIndex 策展索引。
+ * TTL：过期记录搜索/列表排除；物理清理由每日 04:00 purgeExpired（行删除）。
+ * SQLite 行为检索真源；shard 文件是人可读导出（改文件不会回灌库）。
  */
 public final class MemoryStore {
 
@@ -67,6 +68,13 @@ public final class MemoryStore {
         catch (Exception ignored) { }   // 已存在
         try { db.execute("ALTER TABLE memories ADD COLUMN hits INTEGER NOT NULL DEFAULT 0"); }
         catch (Exception ignored) { }   // 已存在
+        // 迁移校验——ALTER 真失败（locked 等）时后续 INSERT 会静默丢写，必须告警（审计 P2-4）
+        try {
+            var cols = db.query("PRAGMA table_info(memories)").list(Row.class).stream()
+                .map(r -> r.string("name")).toList();
+            if (!cols.contains("principal") || !cols.contains("hits"))
+                LOG.error("memories 表迁移未完成（缺 principal/hits 列）——记忆写入将失败！");
+        } catch (Exception e) { LOG.warn("memories 迁移校验失败: {}", e.getMessage()); }
         db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5("
             + "key UNINDEXED, title, content, tokenize='unicode61')");
     }
@@ -88,9 +96,9 @@ public final class MemoryStore {
     }
 
     /** 写入（旧签名委托——account-scoped 类型落 default 账户）。 */
-    public void write(String type, String key, String title, String content,
+    public boolean write(String type, String key, String title, String content,
                       int importance, String styleTag) {
-        write(null, type, key, title, content, importance, styleTag);
+        return write(null, type, key, title, content, importance, styleTag);
     }
 
     /**
@@ -98,7 +106,7 @@ public final class MemoryStore {
      * account（null → default），其余强制 harness——调用方无法写错桶。
      * key 重复 = 刷新内容/importance/TTL。fail-soft：文件写失败不抛。
      */
-    public void write(String account, String type, String key, String title, String content,
+    public boolean write(String account, String type, String key, String title, String content,
                       int importance, String styleTag) {
         if (!MemoryTypes.isValid(type)) throw new IllegalArgumentException("未知类型: " + type);
         if (key == null || key.isBlank()) throw new IllegalArgumentException("key 必填");
@@ -108,7 +116,7 @@ public final class MemoryStore {
         String trimmed = content != null && content.length() > MAX_CONTENT
             ? content.substring(0, MAX_CONTENT) + "…（截断）" : content;
         String now = Instant.now().toString();
-        Instant expires = MemoryTypes.expiresAt(type, Instant.now());
+        Instant expires = MemoryTypes.expiresAt(type, importance, Instant.now());
         String hash = sha256Short(key);
 
         try {
@@ -139,8 +147,10 @@ public final class MemoryStore {
             db.execute("DELETE FROM memory_fts WHERE key = ?", key);
             db.execute("INSERT INTO memory_fts(key, title, content) VALUES(?,?,?)",
                 key, title != null ? title : "", trimmed != null ? trimmed : "");
+            return true;
         } catch (Exception e) {
             LOG.warn("记忆写入失败 {}: {}", key, e.getMessage());
+            return false;
         }
     }
 
@@ -153,30 +163,33 @@ public final class MemoryStore {
         return rec;
     }
 
+    /** 存在性检查（不强化 hits——内部逻辑探存在性不得污染 spaced-repetition 信号，审计 P2-9）。 */
+    public boolean exists(String key) {
+        var rows = db.query("SELECT key FROM memories WHERE key = ?", key).list(Row.class);
+        return !rows.isEmpty();
+    }
+
     private void reinforce(String key) {
         try { db.execute("UPDATE memories SET hits = hits + 1 WHERE key = ?", key); }
         catch (Exception ignored) { }   // 强化失败不影响读
     }
 
-    /** 按类型列出（TTL 未过期的，新→旧）。 */
-    public List<MemoryRecord> list(String type, int limit) {
+    /** 按类型列出（TTL 未过期的，新→旧）——账户域类型过滤 principal（审计 P1：先过滤后 LIMIT）。 */
+    public List<MemoryRecord> list(String type, String account, int limit) {
         String now = Instant.now().toString();
-        return db.query("SELECT * FROM memories WHERE type = ? "
+        String scope = MemoryTypes.isAccountScoped(type)
+            ? "AND (principal = ? OR principal = 'harness') "
+            : "AND principal = 'harness' ";
+        String acct = account != null && !account.isBlank() ? account : "default";
+        boolean scoped = MemoryTypes.isAccountScoped(type);
+        Object[] params = scoped ? new Object[]{type, acct, now, limit}
+            : new Object[]{type, now, limit};
+        return db.query("SELECT * FROM memories WHERE type = ? " + scope
                 + "AND (expires_at IS NULL OR expires_at > ?) "
-                + "ORDER BY updated_at DESC LIMIT ?", type, now, limit)
+                + "ORDER BY updated_at DESC LIMIT ?", params)
             .list(Row.class).stream().map(MemoryStore::map).toList();
     }
 
-    /** 按 ticker 匹配 stock 类型记忆（key 含 ticker 或 content 含 ticker）。 */
-    public List<MemoryRecord> byTicker(String code, int limit) {
-        String now = Instant.now().toString();
-        String pattern = "%" + code + "%";
-        return db.query("SELECT * FROM memories WHERE type IN ('stock','feedback') "
-                + "AND (key LIKE ? OR content LIKE ?) "
-                + "AND (expires_at IS NULL OR expires_at > ?) "
-                + "ORDER BY updated_at DESC LIMIT ?", pattern, pattern, now, limit)
-            .list(Row.class).stream().map(MemoryStore::map).toList();
-    }
 
     /** 策展索引注入（账户并集：user/feedback 取 account+harness，其余 harness）。 */
     public List<MemoryRecord> curatedIndex(String account, int maxPerType) {
@@ -184,29 +197,18 @@ public final class MemoryStore {
         String now = Instant.now().toString();
         String acct = accountOr(account);
         for (String type : MemoryTypes.CURATED) {
-            String scope = MemoryTypes.isAccountScoped(type)
-                ? "AND (principal = '" + acct + "' OR principal = 'harness')"
-                : "AND principal = 'harness'";
-            out.addAll(db.query("SELECT * FROM memories WHERE type = ? " + scope
+            boolean scoped = MemoryTypes.isAccountScoped(type);
+            out.addAll(db.query("SELECT * FROM memories WHERE type = ? "
+                    + (scoped ? "AND (principal = ? OR principal = 'harness') " : "AND principal = 'harness' ")
                     + "AND (expires_at IS NULL OR expires_at > ?) "
                     + "ORDER BY importance DESC, updated_at DESC LIMIT ?",
-                type, now, maxPerType).list(Row.class).stream().map(MemoryStore::map).toList());
+                scoped ? new Object[]{type, acct, now, maxPerType}
+                    : new Object[]{type, now, maxPerType})
+                .list(Row.class).stream().map(MemoryStore::map).toList());
         }
         return out;
     }
 
-    /** 策展索引注入 — 全部 user + feedback + type='stock' 的 top N（TTL 未过期）。 */
-    public List<MemoryRecord> curatedIndex(int maxPerType) {
-        var out = new ArrayList<MemoryRecord>();
-        String now = Instant.now().toString();
-        for (String type : MemoryTypes.CURATED) {
-            out.addAll(db.query("SELECT * FROM memories WHERE type = ? "
-                    + "AND (expires_at IS NULL OR expires_at > ?) "
-                    + "ORDER BY importance DESC, updated_at DESC LIMIT ?",
-                type, now, maxPerType).list(Row.class).stream().map(MemoryStore::map).toList());
-        }
-        return out;
-    }
 
     /** 排序权重（memory-design §2.2）。 */
     static final double W_TEXT = 0.45, W_RECENCY = 0.25, W_IMPORTANCE = 0.20, W_REINFORCE = 0.10;
@@ -227,7 +229,7 @@ public final class MemoryStore {
         var merged = new LinkedHashMap<String, MemoryRecord>();
         var textScores = new java.util.HashMap<String, Double>();
 
-        // per-term 匹配（多词查询 = OR 语义：任一词命中即候选，textScore = 命中率）
+        // per-term 匹配（多词查询 = OR 语义：任一词命中即候选，textScore = 命中率累加封顶 1.0）
         var terms = java.util.Arrays.stream(query.strip().split("\\s+"))
             .map(String::strip).filter(t -> !t.isEmpty()).distinct().limit(6).toList();
         try {
@@ -238,7 +240,7 @@ public final class MemoryStore {
                     escapePhrase(term), now, accountOr(account), limit * 3).list(Row.class)) {
                     var rec = map(r);
                     merged.putIfAbsent(rec.key(), rec);
-                    textScores.merge(rec.key(), 1.0 / terms.size(), Math::max);
+                    textScores.merge(rec.key(), 1.0 / terms.size(), Double::sum);
                 }
             }
         } catch (Exception ignored) { }
@@ -254,17 +256,17 @@ public final class MemoryStore {
                     merged.putIfAbsent(rec.key(), rec);
                     boolean titleHit = rec.title() != null && rec.title().toLowerCase()
                         .contains(term.toLowerCase());
-                    textScores.merge(rec.key(), (titleHit ? 0.8 : 0.6) / terms.size(), Math::max);
+                    textScores.merge(rec.key(), (titleHit ? 0.8 : 0.6) / terms.size(), Double::sum);
                 }
             }
         } catch (Exception ignored) { }
 
         var scored = new ArrayList<Scored>();
         for (var rec : merged.values()) {
-            double text = textScores.getOrDefault(rec.key(), 0.0);
+            double text = Math.min(1.0, textScores.getOrDefault(rec.key(), 0.0));
             double halfLife = Math.max(1, MemoryTypes.halfLifeDays(rec.type()));
-            double days = rec.updatedAt() == null ? 365
-                : Duration.between(rec.updatedAt(), Instant.now()).toHours() / 24.0;
+            double days = Math.max(0, rec.updatedAt() == null ? 365
+                : Duration.between(rec.updatedAt(), Instant.now()).toHours() / 24.0);   // 时钟回拨 clamp
             double recency = Math.exp(-days * Math.log(2) / halfLife);
             double importance = Math.min(1.0, rec.importance() / 5.0);
             double reinforcement = Math.min(1.0, Math.log1p(rec.hits()) / 3.0);
@@ -282,35 +284,6 @@ public final class MemoryStore {
         return account != null && !account.isBlank() ? account : "default";
     }
 
-    /** 全文搜索 — FTS MATCH + LIKE 兜底，TTL 过滤。 */
-    public List<MemoryRecord> search(String query, int limit) {
-        if (query == null || query.isBlank() || limit <= 0) return List.of();
-        ensureTable();
-        String now = Instant.now().toString();
-        var merged = new LinkedHashMap<String, MemoryRecord>();
-
-        try {
-            String phrase = escapePhrase(query.strip());
-            for (Row r : db.query("SELECT m.* FROM memory_fts f JOIN memories m ON m.key = f.key "
-                    + "WHERE memory_fts MATCH ? AND (m.expires_at IS NULL OR m.expires_at > ?) "
-                    + "LIMIT ?", phrase, now, limit).list(Row.class)) {
-                var rec = map(r);
-                merged.putIfAbsent(rec.key(), rec);
-            }
-        } catch (Exception ignored) { }
-        try {
-            String like = "%" + likeEscape(query.strip()) + "%";
-            for (Row r : db.query("SELECT * FROM memories WHERE "
-                    + "(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\') "
-                    + "AND (expires_at IS NULL OR expires_at > ?) LIMIT ?",
-                like, like, now, limit).list(Row.class)) {
-                var rec = map(r);
-                merged.putIfAbsent(rec.key(), rec);
-            }
-        } catch (Exception ignored) { }
-
-        return List.copyOf(merged.values()).stream().limit(limit).toList();
-    }
 
     /**
      * 观测统计（memory-design §4 M3）：类型存量 / principal 分布 / hits 榜 /

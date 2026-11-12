@@ -6,6 +6,7 @@ import java.util.List;
 
 /**
  * 记忆系统 — cindy 四分类 + solon-ai TTL by importance 的融合设计。
+ * 身份域见 isAccountScoped（§2.1：user/feedback per-account，其余 harness 共享）。
  *
  * <p>记忆本体是**共享的**（不挂 account_id）——"茅台批价 1800" 不因哪个账户提问而改变。
  * 风格差异通过 {@code styleTag} 标注（不是隔离键），跨风格检索反而能发现盲点。
@@ -63,7 +64,12 @@ public final class MemoryTypes {
 
     /** 计算过期时间；-1 = 永久（返回 null）。 */
     public static Instant expiresAt(String type, Instant now) {
-        long days = ttlDays(type);
+        return expiresAt(type, 0, now);
+    }
+
+    /** 计算过期时间（importance 感知——memory_write 契约"≥7 永久"的实现，审计 P1）。 */
+    public static Instant expiresAt(String type, int importance, Instant now) {
+        long days = importance >= 7 ? -1 : ttlDays(type);
         return days < 0 ? null : now.plus(days, ChronoUnit.DAYS);
     }
 

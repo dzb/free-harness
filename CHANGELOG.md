@@ -33,6 +33,28 @@
 - 测试：stats 聚合 + hits 榜降序；回归 market 271 + agent 74 + diagnosis 73
   + app 113 全绿。记忆线三批次（M1/M2/M3）收官。
 
+### 记忆线审计与打磨（M1/M2/M3 后）
+
+- **P1 修正**：digested sidecar 升水位线语义（重启续聊后新内容不再丢失——原会话级布尔
+  使新对话永不提炼）；提炼对活消息列表 synchronized 快照（防 CME 打死当天 L2 升格）；
+  clearSession 提炼异步化（同步 fast model 拖住 HTTP DELETE 数分钟）；account 贯通
+  （chat 注入与 memory 工具绑定共用 userId→account 同一映射，原两端不一致）；
+  MemoryStore.write 返回布尔（写入全失败时水位不推进，原实现写失败也标记=永久丢数据）。
+- **P1 修正（存储）**：curatedIndex SQL 参数化（原字符串拼接 principal——public API
+  的注入沉点）；memory_list 先过滤后 LIMIT（原 LIMIT 后 stream filter，多账户视图可空）；
+  textScore per-term 累加封顶（原 Math::max 使匹配 1 词与 2 词同分）；memory_search
+  输出 score 与 importance 粘连修复。
+- **契约兑现**：`importance ≥7 永久`不再只是工具描述（MemoryTypes.expiresAt 按
+  importance 重载）；recency 时钟回拨 clamp；`exists()` 不强化 hits（内部探存在性
+  不污染 spaced-repetition）；ALTER 迁移后 PRAGMA 校验列存在（失败告警）。
+- **护栏**：无账户上下文的调用方禁止写 user/feedback（心跳等非用户产物不污染
+  default 用户桶）；闲置阈值 720→420 分钟（06:00 覆盖前一晚盘后）；完整 UUID sid
+  （防截断碰撞旧 sidecar）；clearSession 删水位 sidecar；listDirSafe try-with-resources。
+- **清理**：删死代码（byTicker/curatedIndex(int)/search(String,int)/cleanupExpiredSessions）；
+  语义校准 javadoc（shard 是导出非真源、TTL 物理清理时机）。
+- 测试 +3：水位延续（续聊新内容再提炼）/ 写失败不推水位 / TTL importance 契约；
+  噪声断言清理。回归 market 272 + agent 74 + diagnosis 73 + app 114 全绿。
+
 ### 记忆线 M1：身份域 + 混合排序（memory-design.md 新增）
 
 - **身份域（§2.1）**：`memories` 表加 `principal` 列——user/feedback 按账户隔离

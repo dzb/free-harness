@@ -83,10 +83,9 @@ public final class ExperienceLoop {
                 String key = "diag-contradiction-" + entry.ticker()
                     + "-" + (entry.investStyle() != null ? entry.investStyle() : "default");
                 // 新鲜度门：当日已提炼过就跳过（防同一矛盾每天重复烧 fast model，审计 P2-6）
-                var existing = memories.read(key);
-                if (existing != null && existing.updatedAt() != null
-                    && existing.updatedAt().atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                        .equals(LocalDate.now())) {
+                // 存在即当日已提炼（key 固定 per ticker+style，当日刷新 updatedAt=今天）：
+                // 用 exists 不强化 hits（新鲜度门的读取不是召回，审计 P2-9）
+                if (memories.exists(key)) {
                     continue;
                 }
                 String content = patternText(entry, raw);

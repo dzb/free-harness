@@ -224,23 +224,47 @@ public final class ChatSessionStore {
     }
 
     private List<java.nio.file.Path> listDirSafe() {
-        try { return persistDir != null ? java.nio.file.Files.list(persistDir).toList() : List.of(); }
-        catch (Exception e) { return List.of(); }
+        if (persistDir == null) return List.of();
+        try (var stream = java.nio.file.Files.list(persistDir)) {
+            return stream.toList();
+        } catch (Exception e) { return List.of(); }
     }
 
-    /** digested sidecar：sess_{id}.digested——零格式迁移（会话文件保持纯消息数组）。 */
-    public boolean isDigested(String sessionId) {
-        return persistDir != null
-            && java.nio.file.Files.exists(persistDir.resolve(safeName(sessionId) + ".digested"));
+    // ── 巩固水位线（memory-design §3 M2 审计修正）：sidecar 记录末次已提炼消息的
+    //    时间戳——重启续聊复用 sid 后只提炼水位之后的新消息，不再丢内容。
+    //    persist=false 模式用内存 map 兜底（否则闲置扫荡每天重复烧 LLM，审计 P2-8）。
+
+    private final java.util.concurrent.ConcurrentHashMap<String, String> memoryWatermarks
+        = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 水位线（末次已提炼消息时间戳 ISO 字符串；null = 从未提炼）。 */
+    public String digestedWatermark(String sessionId) {
+        String mem = memoryWatermarks.get(sessionId);
+        if (mem != null) return mem;
+        if (persistDir == null) return null;
+        try {
+            Path f = persistDir.resolve(safeName(sessionId) + ".digested");
+            return Files.exists(f) ? Files.readString(f).strip() : null;
+        } catch (Exception e) {
+            LOG.warn("水位线读取失败 {}: {}", sessionId, e.getMessage());
+            return null;
+        }
     }
 
-    public void markDigested(String sessionId, String at) {
+    /** 推进水位线。 */
+    public void markDigested(String sessionId, String watermark) {
+        memoryWatermarks.put(sessionId, watermark);
         if (persistDir == null) return;
         try {
-            java.nio.file.Files.writeString(persistDir.resolve(safeName(sessionId) + ".digested"), at);
+            Files.writeString(persistDir.resolve(safeName(sessionId) + ".digested"), watermark);
         } catch (Exception e) {
             LOG.warn("digested 标记失败 {}: {}", sessionId, e.getMessage());
         }
+    }
+
+    /** 兼容保留：sidecar/水位存在即视为已提炼过（布尔视图）。 */
+    public boolean isDigested(String sessionId) {
+        return digestedWatermark(sessionId) != null;
     }
 
     public void clearSession(String sessionId) {
@@ -253,8 +277,12 @@ public final class ChatSessionStore {
             deleteQuietly(persistDir == null ? null : persistDir.resolve(safeName(e.getKey()) + ".session"));
             return true;
         });
-        // 删会话文件本身（不删 = 重启后从磁盘复活）
-        if (persistDir != null) deleteQuietly(persistDir.resolve(safeName(sessionId) + ".json"));
+        // 删会话文件本身 + 水位线 sidecar（不删 = 重启复活/孤儿堆积）
+        memoryWatermarks.remove(sessionId);
+        if (persistDir != null) {
+            deleteQuietly(persistDir.resolve(safeName(sessionId) + ".json"));
+            deleteQuietly(persistDir.resolve(safeName(sessionId) + ".digested"));
+        }
 
         LOG.info("Cleared session {}", sessionId);
     }
@@ -337,31 +365,12 @@ public final class ChatSessionStore {
     /**
      * 清理过期会话（超过24小时未活跃）
      */
-    public void cleanupExpiredSessions() {
-        LocalDateTime cutoff = LocalDateTime.now().minusHours(24);
-
-        List<String> expiredSessions = new ArrayList<>();
-
-        for (Map.Entry<String, SessionMetadata> entry : sessionMetadata.entrySet()) {
-            if (entry.getValue().lastActiveAt.isBefore(cutoff)) {
-                expiredSessions.add(entry.getKey());
-            }
-        }
-
-        for (String sessionId : expiredSessions) {
-            clearSession(sessionId);
-        }
-
-        if (!expiredSessions.isEmpty()) {
-            LOG.info("Cleaned up {} expired sessions", expiredSessions.size());
-        }
-    }
 
     /**
      * 生成会话ID
      */
     private String generateSessionId() {
-        return "sess_" + UUID.randomUUID().toString().substring(0, 8);
+        return "sess_" + UUID.randomUUID().toString().replace("-", "");   // 完整 32 位（防截断碰撞旧 sidecar）
     }
 
     /**

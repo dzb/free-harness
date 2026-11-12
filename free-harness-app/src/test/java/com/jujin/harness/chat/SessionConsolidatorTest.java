@@ -112,7 +112,7 @@ class SessionConsolidatorTest {
     }
 
     @Test
-    void idempotentViaDigestedMarker() {
+    void noNewMessagesMeansNoRewrite() {
         var c = consolidator(GOOD);
         String sid = sessionId("local",
             "user|再说一下量价背离",
@@ -121,6 +121,27 @@ class SessionConsolidatorTest {
             "assistant|暂无固定阈值…");
         assertEquals(3, c.consolidate(sid));
         assertEquals(0, c.consolidate(sid), "已 digested 不重复提炼");
+    }
+
+    @Test
+    void watermarkContinuationAfterRestartedChat() throws Exception {
+        // 审计 P1 回归：重启续聊复用 sid，水位线保证新内容仍被提炼（会话级布尔会永久丢失）
+        var c = consolidator(GOOD);
+        String sid = sessionId("local",
+            "user|第一轮对话", "assistant|好", "user|看看 600519", "assistant|资金面数据…");
+        assertEquals(3, c.consolidate(sid));
+        // 用户继续在同一 sid 聊（重启续聊场景：无 clear，sid 不变）
+        sessions.addMessage(sid, new ChatMessage(ChatMessage.Role.USER,
+            "其实我偏好先看龙虎榜", java.time.LocalDateTime.now().plusMinutes(30)));
+        sessions.addMessage(sid, new ChatMessage(ChatMessage.Role.ASSISTANT,
+            "龙虎榜数据如下", java.time.LocalDateTime.now().plusMinutes(31)));
+        sessions.addMessage(sid, new ChatMessage(ChatMessage.Role.USER,
+            "记住这个习惯", java.time.LocalDateTime.now().plusMinutes(32)));
+        sessions.addMessage(sid, new ChatMessage(ChatMessage.Role.ASSISTANT,
+            "已理解", java.time.LocalDateTime.now().plusMinutes(33)));
+        // GOOD fake 再次返回偏好提取 → 水位后新内容被处理
+        assertEquals(3, c.consolidate(sid), "水位后的新消息应再次提炼（而非被布尔标记拦截）");
+        assertTrue(sessions.digestedWatermark(sid) != null);
     }
 
     @Test
@@ -176,6 +197,24 @@ class SessionConsolidatorTest {
         assertNotNull(p);
         assertEquals("pattern", p.type());
         assertEquals("harness", p.principal());
+    }
+
+    @Test
+    void writeFailureDoesNotAdvanceWatermark() throws Exception {
+        // 审计 P2-5 回归：记忆写入全失败时水位不推进（否则数据永久丢失）
+        // 写失败注入：正常建库后把表删掉 → 后续 write 的 INSERT 抛异常
+        var failDb = com.jujin.freeway.db.Database.create(
+            com.jujin.freeway.db.PoolConfig.defaults(
+                "jdbc:sqlite:" + java.nio.file.Files.createTempDirectory("memfail")
+                    .resolve("x.db") + "?busy_timeout=10000", "sa", ""));
+        var failingStore = new MemoryStore(failDb);
+        failDb.execute("DROP TABLE memories");
+        failDb.execute("DROP TABLE memory_fts");
+        var c = new SessionConsolidator(sessions, failingStore, fakeLlm(GOOD));
+        String sid = sessionId("wfail",
+            "user|a", "assistant|b", "user|c", "assistant|d");
+        assertEquals(0, c.consolidate(sid));
+        assertNull(sessions.digestedWatermark(sid), "写失败不推进水位（下次重试）");
     }
 
     @Test

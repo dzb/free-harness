@@ -343,13 +343,19 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void reflect(Container c) {
-        c.get(AnalyseGraph.class).resolveAllPending();
-        // C1（经验闭环）：矛盾复盘提炼 → 长期记忆 pattern（agent-autonomy-design §3.1）
-        c.get(com.jujin.harness.diagnosis.experience.ExperienceLoop.class).reflectContradictions();
-        // M2（memory-design §3）：L1 闲置会话扫荡（>12h 未活跃）+ L2 digest 升格
-        var cons = c.get(com.jujin.harness.chat.SessionConsolidator.class);
-        cons.consolidateIdle(720, 10);
-        cons.upgradeDigests();
+        // 各步独立 catch（审计 P1：一步失败不打死当天其余记忆工作）
+        try { c.get(AnalyseGraph.class).resolveAllPending(); }
+        catch (Exception e) { LOG.error("reflect resolveAllPending failed: {}", e.getMessage()); }
+        try {
+            // C1（经验闭环）：矛盾复盘提炼 → 长期记忆 pattern（agent-autonomy-design §3.1）
+            c.get(com.jujin.harness.diagnosis.experience.ExperienceLoop.class).reflectContradictions();
+        } catch (Exception e) { LOG.error("reflect contradictions failed: {}", e.getMessage()); }
+        try {
+            // M2（memory-design §3）：L1 闲置会话扫荡（>12h 未活跃）+ L2 digest 升格
+            var cons = c.get(com.jujin.harness.chat.SessionConsolidator.class);
+            cons.consolidateIdle(420, 10);   // 06:00 - 7h = 覆盖前一晚 23:00 起（盘后时段）
+            cons.upgradeDigests();
+        } catch (Exception e) { LOG.error("reflect consolidation failed: {}", e.getMessage()); }
     }
 
     /** C2（经验闭环）：验证单巡检——价格/语义条件结算 + 记忆 + 持仓通知。 */

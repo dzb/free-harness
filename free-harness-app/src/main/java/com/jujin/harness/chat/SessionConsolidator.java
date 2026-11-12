@@ -1,7 +1,6 @@
 package com.jujin.harness.chat;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.market.memory.MemoryStore;
@@ -70,41 +69,64 @@ public final class SessionConsolidator {
      * @return 写入记忆条数（0 = 无可提取或已处理）
      */
     public int consolidate(String sessionId) {
-        if (sessionId == null || sessions.isDigested(sessionId)) return 0;
-        var messages = sessions.getMessages(sessionId);
-        if (messages == null || messages.size() < MIN_MESSAGES) return 0;
+        if (sessionId == null) return 0;
+        String watermark = sessions.digestedWatermark(sessionId);
+        List<ChatMessage> all;
+        var live = sessions.getMessages(sessionId);
+        if (live == null) return 0;
+        synchronized (live) {
+            all = new java.util.ArrayList<>(live);   // 快照防 CME（审计 P1：并发 addMessage）
+        }
+        if (all.size() < MIN_MESSAGES) return 0;
+        // 只取水位之后的新消息
+        List<ChatMessage> messages = all.stream()
+            .filter(m -> watermark == null || watermark.isBlank()
+                || m.timestamp().atZone(java.time.ZoneId.systemDefault()).toInstant()
+                    .isAfter(Instant.parse(watermark)))
+            .toList();
+        if (messages.isEmpty()) return 0;
         String userId = sessions.userIdOf(sessionId);
         if (userId == null) userId = "local";
         String account = accountOf(userId);
 
+        // transcript 保尾弃头（审计 P2-4：偏好通常在会话后段）
         var transcript = new StringBuilder();
         for (var m : messages) {
             String c = m.content() != null ? m.content() : "";
             transcript.append(m.role()).append(": ").append(c, 0, Math.min(c.length(), 400)).append('\n');
         }
+        if (transcript.length() > 6000)
+            transcript.delete(0, transcript.length() - 6000);
 
         var extraction = extract(transcript.toString());
-        if (extraction == null) return 0;   // LLM 失败：不标记 digested，下次触发重试
-        int written = 0;
+        if (extraction == null) return 0;   // LLM 失败：不推进水位，下次触发重试
+        int written = 0, failed = 0;
         // ① 会话级 digest（结论/背景，7d 自然过期——上下文回收用）
         if (!extraction.conclusions().isBlank()) {
-            memories.write("digest", "sess_digest_" + sessionId,
-                "会话结论 " + sessionId.substring(0, Math.min(8, sessionId.length())),
-                extraction.conclusions(), 4, null);
-            written++;
+            if (memories.write("digest", "sess_digest_" + sessionId,
+                    "会话结论 " + sessionId.substring(0, Math.min(8, sessionId.length())),
+                    extraction.conclusions(), 4, null)) written++;
+            else failed++;
         }
         // ② preferences/facts → user（per-account 永久）
         for (var e : extraction.preferences()) {
-            memories.write(account, "user", "user_pref_" + e.slug(),
-                e.title(), e.content(), 7, null);
-            written++;
+            if (memories.write(account, "user", "user_pref_" + e.slug(),
+                    e.title(), e.content(), 7, null)) written++;
+            else failed++;
         }
         for (var e : extraction.facts()) {
-            memories.write(account, "user", "user_fact_" + e.slug(),
-                e.title(), e.content(), 6, null);
-            written++;
+            if (memories.write(account, "user", "user_fact_" + e.slug(),
+                    e.title(), e.content(), 6, null)) written++;
+            else failed++;
         }
-        sessions.markDigested(sessionId, Instant.now().toString());
+        // 水位推进仅在全部写入成功时（审计 P2-5：写失败还标记 = 数据永久丢失）
+        if (failed > 0 && written == 0) {
+            LOG.warn("Session {} consolidation writes all failed ({}), watermark not advanced", sessionId, failed);
+            return 0;
+        }
+        String newWatermark = messages.get(messages.size() - 1).timestamp()
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toString();
+        sessions.markDigested(sessionId, newWatermark);
         if (written > 0)
             LOG.info("Session {} consolidated: {} entries（{} prefs/facts + digest）",
                 sessionId, written, written - (extraction.conclusions().isBlank() ? 0 : 1));
@@ -175,21 +197,86 @@ public final class SessionConsolidator {
      *
      * @return 写入记忆总条数
      */
+    /** 闲置扫荡（调用方传 420 = 06:00 覆盖前一晚 23:00 起——盘后时段不再顺延 T+34h）。 */
     public int consolidateIdle(long idleMinutes, int cap) {
         int written = 0;
         int handled = 0;
         Instant now = Instant.now();
         for (String sid : sessions.allSessionIds()) {
-            if (sessions.isDigested(sid)) continue;
-            var msgs = sessions.getMessages(sid);
-            if (msgs == null || msgs.isEmpty()) continue;
-            Instant last = msgs.get(msgs.size() - 1).timestamp()
-                .atZone(java.time.ZoneId.systemDefault()).toInstant();
-            if (Duration.between(last, now).toMinutes() < idleMinutes) continue;
-            written += consolidate(sid);
-            if (++handled >= cap) break;
+            try {
+                List<ChatMessage> msgs;
+                var live = sessions.getMessages(sid);
+                if (live == null || live.isEmpty()) continue;
+                synchronized (live) {
+                    if (live.isEmpty()) continue;
+                    msgs = List.copyOf(live);   // 尾元素读取快照（并发 remove(0) 窄窗口，审计 P2-14）
+                }
+                Instant last = msgs.get(msgs.size() - 1).timestamp()
+                    .atZone(java.time.ZoneId.systemDefault()).toInstant();
+                if (Duration.between(last, now).toMinutes() < idleMinutes) continue;
+                try { written += consolidate(sid); }   // 逐会话隔离（审计 P1：单会话失败不打死扫荡）
+                catch (Exception e) { LOG.warn("idle consolidate {} failed: {}", sid, e.getMessage()); }
+                if (++handled >= cap) break;
+            } catch (Exception e) {
+                LOG.warn("idle scan {} failed: {}", sid, e.getMessage());
+            }
         }
         if (written > 0) LOG.info("Idle consolidation: {} sessions → {} entries", handled, written);
+        return written;
+    }
+
+    // ── clearSession 异步提炼（审计 P1：同步 fast model 在 HTTP DELETE 线程可拖数分钟）──
+
+    /**
+     * 会话删除前的异步提炼：同步捕获快照（消息 + 归属账户），虚拟线程内提炼写库。
+     * 快照后失败仅日志（会话文件已删，sidecar 无意义）——宁丢不阻。
+     */
+    public void consolidateInBackground(String sessionId) {
+        if (sessionId == null) return;
+        List<ChatMessage> snapshot;
+        String account;
+        try {
+            var live = sessions.getMessages(sessionId);
+            if (live == null || live.size() < MIN_MESSAGES) return;
+            synchronized (live) { snapshot = List.copyOf(live); }
+            String userId = sessions.userIdOf(sessionId);
+            if (userId == null) userId = "local";
+            account = accountOf(userId);
+        } catch (Exception e) {
+            LOG.warn("consolidate snapshot for clear failed: {}", e.getMessage());
+            return;
+        }
+        Thread.ofVirtual().name("consolidate-on-clear").start(() -> {
+            try {
+                int n = consolidateSnapshot(sessionId, account, snapshot);
+                if (n > 0) LOG.info("on-clear consolidation: {} entries", n);
+            } catch (Exception e) {
+                LOG.warn("on-clear consolidation failed: {}", e.getMessage());
+            }
+        });
+    }
+
+    /** 从快照提炼（水位线不适用——会话已删除；直接全量提炼）。 */
+    int consolidateSnapshot(String sessionId, String account, List<ChatMessage> messages)
+        throws java.io.IOException, InterruptedException {
+        if (messages.size() < MIN_MESSAGES) return 0;
+        var transcript = new StringBuilder();
+        for (var m : messages) {
+            String c = m.content() != null ? m.content() : "";
+            transcript.append(m.role()).append(": ").append(c, 0, Math.min(c.length(), 400)).append('\n');
+        }
+        if (transcript.length() > 6000) transcript.delete(0, transcript.length() - 6000);
+        var extraction = extract(transcript.toString());
+        if (extraction == null) return 0;
+        int written = 0;
+        if (!extraction.conclusions().isBlank()
+            && memories.write("digest", "sess_digest_" + sessionId,
+                "会话结论 " + sessionId.substring(0, Math.min(8, sessionId.length())),
+                extraction.conclusions(), 4, null)) written++;
+        for (var e : extraction.preferences())
+            if (memories.write(account, "user", "user_pref_" + e.slug(), e.title(), e.content(), 7, null)) written++;
+        for (var e : extraction.facts())
+            if (memories.write(account, "user", "user_fact_" + e.slug(), e.title(), e.content(), 6, null)) written++;
         return written;
     }
 
@@ -200,7 +287,7 @@ public final class SessionConsolidator {
      * 单次最多 {@link #MAX_UPGRADE} 条；无新 digest 零 LLM（读列表即短路）。
      */
     public int upgradeDigests() {
-        var recent = memories.list("digest", 20).stream()
+        var recent = memories.list("digest", null, 20).stream()   // digest=harness 域，principal 无关
             .filter(d -> d.key().startsWith("sess_digest_"))
             .filter(d -> d.updatedAt() != null
                 && d.updatedAt().isAfter(Instant.now().minus(Duration.ofHours(24))))
