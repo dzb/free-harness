@@ -41,6 +41,23 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### 前端 Agent 化 F1/U1：组件升级 + invoke 端点 + 首个按钮=工具投影
+
+- **前端组件全量升级**：vue 3.5.45 / vite 8.3.8 / lightweight-charts 5.3.0 / naive-ui
+  钉 2.45.2（2.45.3 的 Flex.mjs 与 vite 8 rolldown 有 PARSE_ERROR 回归，bisect 定位后
+  精确钉版）；eslint/typescript-eslint/vue-tsc 同步 wanted。构建验证通过。
+- **设计文档**：docs/frontend-agent-design.md（三层：F1 会话层升级 / F2 Agent 状态面 /
+  F3 传统视图 agent 入口；明确不做 generative UI 框架、浏览器端第二 agent）。
+- **U1 后端**：`POST /api/tools/invoke {tool, args}`——前端按钮 = agent 工具的 UI
+  投影（动作域统一 ToolRuntime：用户显式点击 = 授权跳过 owner 审批，PermissionEngine
+  DENY 规则仍拦截；返回 result + parsedJson 双通道供图表/表格消费）。
+- **U1 前端**：`api/agent.ts` client（invokeTool/fetchAbilities）+ `NToolInvoke`
+  通用组件 + **首个试点**——AppHeader"采集"按钮（原直调 REST /api/data/collect）
+  替换为 `ensure_data` 工具投影（数据就绪徽标 = resolve_data 决策）。
+- 效果：新能力上线一次（Ability + tools()），对话/心跳/按钮三处生效——一处定义
+  四处生效的 agent 化本质收益开始兑现。
+- 回归：market 281 + agent 74 + diagnosis 73 + app 115 全绿；前端构建通过。
+
 ### DataRouter R3：审计修正（P0 ensure 真闭环 + P1×5）
 
 - **P0**：ensure(FUNDAMENTALS) 的 before/after 闭环原为假——ensureFresh 异步

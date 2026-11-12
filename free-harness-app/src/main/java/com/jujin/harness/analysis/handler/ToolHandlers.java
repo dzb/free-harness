@@ -53,6 +53,64 @@ public final class ToolHandlers {
         }
     }
 
+    /**
+     * POST /api/tools/invoke — 前端按钮 = agent 工具的 UI 投影（前端 agent 化 F1/U1）。
+     * body: {ability, tool, args}。语义：用户显式点击 = 授权（preAllow 跳过 owner 审批），
+     * 但 PermissionEngine 的用户 DENY 规则仍先查——管理员可禁某工具的 UI 触发。
+     * 返回 {tool, result, parsedJson?, elapsedMs}——result 为工具文本；若文本是合法
+     * JSON 对象则同时给 parsedJson（前端图表/表格消费）。
+     */
+    public static final class Invoke implements RouteHandler {
+        private final AbilityRegistry abilities;
+        private final com.jujin.harness.agent.tool.ToolRuntime toolRuntime;
+        private final com.jujin.harness.agent.tool.PermissionEngine userRules;
+        public Invoke(@Inject AbilityRegistry abilities,
+                      @Inject com.jujin.harness.agent.tool.ToolRuntime toolRuntime,
+                      @Inject com.jujin.harness.agent.tool.PermissionEngine userRules) {
+            this.abilities = abilities;
+            this.toolRuntime = toolRuntime;
+            this.userRules = userRules;
+        }
+        @Override public void handle(HttpContext ctx) throws Exception {
+            var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
+            String tool = body != null ? body.getString("tool") : null;
+            if (tool == null || tool.isBlank()) { ctx.sendJson(400, Map.of("error", "tool required")); return; }
+            var args = body.get("args") instanceof JsonObject o ? o : null;
+
+            // 全能力组一次 resolve，face.ownerOf 找属主（工具名先注册者胜语义与 dispatch 一致）
+            var allIds = abilities.all().stream().map(a -> a.id()).toList();
+            var face = abilities.resolve(
+                com.jujin.harness.agent.ability.AgentSpec.of("ui-operator", "UI 操作", allIds),
+                com.jujin.harness.agent.ability.Ability.Bindings.NONE);
+            var ownerFace = face.ownerOf(tool);
+            if (ownerFace == null) { ctx.sendJson(404, Map.of("error", "未知工具: " + tool)); return; }
+            var owner = ownerFace;
+
+            // 用户 DENY 规则优先于点击授权（管理员禁用语义）
+            var decision = userRules.evaluate(tool,
+                args != null ? args.toMap() : Map.of(), new StringBuilder());
+            if (decision.decision() == com.jujin.harness.agent.tool.PermissionEngine.Decision.DENY) {
+                ctx.sendJson(403, Map.of("error", "工具被禁用", "rule", decision.ruleName()));
+                return;
+            }
+
+            long t0 = System.currentTimeMillis();
+            try {
+                var dr = toolRuntime.dispatchWithVerdict(face, tool, args, false);
+                String result = dr.output();
+                var parsed = result != null && result.strip().startsWith("{")
+                    ? com.jujin.freeway.commons.json.JsonUtils.parseObject(result.strip()) : null;
+                ctx.sendJson(200, Map.of("tool", tool, "ability", owner.id(),
+                    "result", result != null ? result : "", "elapsedMs", System.currentTimeMillis() - t0,
+                    "parsedJson", parsed != null ? parsed : Map.of()));
+            } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
+                ctx.sendJson(409, Map.of("tool", tool, "error", "守卫中止: " + e.getMessage()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("tool", tool, "error", String.valueOf(e.getMessage())));
+            }
+        }
+    }
+
     public static final class McpStatus implements RouteHandler {
         private final McpToolsService mcp;
         public McpStatus(@Inject McpToolsService mcp) { this.mcp = mcp; }

@@ -31,6 +31,7 @@ public final class OpsModule implements ModuleEx {
 
         // ── agent 工具面观测 / MCP 管理 ─────────────────────────
         routes.add(Route.get("/api/tools", ToolHandlers.ListTools.class));
+        routes.add(Route.post("/api/tools/invoke", ToolHandlers.Invoke.class));
         routes.add(Route.get("/api/tools/mcp/status", ToolHandlers.McpStatus.class));
         routes.add(Route.post("/api/tools/mcp/reload", ToolHandlers.McpReload.class));
         routes.add(Route.post("/api/tools/mcp/servers", ToolHandlers.McpAddServer.class));

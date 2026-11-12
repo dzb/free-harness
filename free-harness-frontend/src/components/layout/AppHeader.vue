@@ -32,7 +32,10 @@
           <NButton size="small" secondary>对话</NButton>
         </router-link>
         <NButton @click="refresh" :loading="marketStore.loading" :disabled="diagStore.diagLoading" size="small">刷新</NButton>
-        <NButton @click="collect" size="small" secondary :disabled="diagStore.diagLoading">采集</NButton>
+        <NToolInvoke tool="ensure_data" :label="dataReady ? '数据 ✓' : '数据就绪'"
+          :args="diagCode ? { code: diagCode, topics: 'kline,fundamentals' } : {}"
+          :type="dataReady ? 'success' : 'warning'" :disabled="diagStore.diagLoading"
+          style="align-self:center" />
         <router-link to="/batch">
           <NButton size="small" type="primary" secondary :disabled="diagStore.diagLoading">
             批量评分
@@ -59,6 +62,7 @@ import { useMarketStore } from '../../stores/market'
 import { useDiagnosisStore } from '../../stores/diagnosis'
 import { useNotificationStore } from '../../stores/notification'
 import { useUiStore } from '../../stores/ui'
+import NToolInvoke from '../agent/NToolInvoke.vue'
 import { useAccountStore } from '../../stores/account'
 
 const marketStore = useMarketStore()
@@ -119,11 +123,17 @@ function topicLabel(t: string) {
 }
 
 function refresh() { marketStore.fetchQuotes() }
-async function collect() {
-  const r = await fetch('/api/data/collect', { method: 'POST' })
-  const data = await r.json()
-  alert('采集: ' + data.collected + ' 条')
+// 数据就绪徽标：resolve_data 只读决策（按钮渲染为工具投影的入口态）
+import { invokeTool } from '../../api/agent'
+const dataReady = ref<boolean | null>(null)
+async function checkDataReady() {
+  if (!diagCode.value) { dataReady.value = null; return }
+  try {
+    const r = await invokeTool('resolve_data', { code: diagCode.value })
+    dataReady.value = !(r.result.includes('MISSING') || r.result.includes('STALE'))
+  } catch { dataReady.value = null }
 }
+watch(diagCode, () => { dataReady.value = null; checkDataReady() })
 
-onMounted(() => { accountStore.load(); fetchHealth() })
+onMounted(() => { accountStore.load(); fetchHealth(); checkDataReady() })
 </script>
