@@ -119,6 +119,8 @@
 import { ref, reactive, nextTick, onMounted, onBeforeUnmount} from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
 import { useUiStore } from '../stores/ui'
+import NToolTrace from './agent/NToolTrace.vue'
+import NApprovalCard from './agent/NApprovalCard.vue'
 
 interface ToolUseItem {
   tool: string

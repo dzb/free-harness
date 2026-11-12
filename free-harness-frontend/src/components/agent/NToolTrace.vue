@@ -13,12 +13,12 @@ export interface ToolUseItem {
 }
 
 defineProps<{ tools: ToolUseItem[] }>()
-const open = ref(false)
+const openNames = ref<string[]>([])
 </script>
 
 <template>
-  <NCollapse v-if="tools?.length" v-model:expanded-names="open ? ['t'] : []"
-    display-directive="show" class="tool-trace" @item-click="open = !open">
+  <NCollapse v-if="tools?.length" v-model:expanded-names="openNames"
+    display-directive="show" class="tool-trace">
     <NCollapseItem :title="`🔧 工具轨迹（${tools.length} 次调用）`" name="t">
       <div v-for="(t, i) in tools" :key="i" class="trace-item">
         <div class="trace-head">

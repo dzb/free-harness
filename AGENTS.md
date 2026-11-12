@@ -143,8 +143,9 @@ free-harness-app/src/main/java/com/jujin/harness/
 │                 + handler/（按域分文件：Diagnosis/CnDiagnosis/CnTrend/Report/Compare/
 │                   Batch/Backtest/Replay/Portfolio/Account/Search/System/Ops/Memory/Tool
 │                   + Serialization——一个文件一个域，module 只接线自己域的路由）
-├── chat/         ChatAgent, IntentClassifier, ChatSessionStore, ChatHitlStore, ChatHandlers,
+├── chat/         ChatAgent, IntentClassifier, ChatMessage, ChatSessionStore, ChatHitlStore,
 │                 SessionConsolidator（记忆线 M2：会话收尾巩固 L1 提炼/L2 升格——memory-design.md）
+│                 + handler/ChatHandlers（对话路由）
 ├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
 ├── scheduler/    SchedulerModule（7 个每日任务 + 心跳 5 分钟 tick）+ SchedulerAdmin
 ├── tui/          TuiMain（JLine 3 终端客户端）
@@ -159,9 +160,9 @@ free-harness-app/src/main/java/com/jujin/harness/
 
 - **行情/数据（DataModule）**：`GET /api/quote/{code}`、`/api/quotes/batch`、`/api/quote/{code}/kline`、`/api/cn/indicator/{code}/{name}`、`/api/screen`、`/api/sectors/{trend,acceleration}`、`/api/datafeed`、`/api/alerts`（+POST、`/api/alerts/remove`）、`/api/watchlist/{market}`、`/api/watchlist/overview/{market}`
 - **数据运维（DataModule）**：`/api/data/{collect,stats,freshness,coverage,readiness}`、`POST /api/data/backfill`（+progress、DELETE）、`POST /api/data/periods/rebuild`、`POST /api/data/factors/{code}`、`/api/data/events/{sync,import,audit}`
-- **账户与工具面（DataModule）**：`/api/accounts`（+`/{id}`、`/{id}/watchlist`）、`/api/tools`（观测能力池/工具面）、`/api/tools/mcp/{servers,status,reload}`、`/api/scheduler/{status,trigger/{name}}`
+- **账户与工具面（DataModule）**：`/api/accounts`（+`/{id}`、`/{id}/watchlist`）、`/api/tools`（观测能力池/工具面）、`/api/tools/mcp/{servers,status,reload}`、`/api/scheduler/{status,trigger/{name}}`、`POST /api/tools/invoke`（前端按钮 = 工具投影）
 - **诊断（AnalysisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/latest`、`/{code}/history`、`/{code}/trend`、`/{code}/report`、`POST /{code}/rerun`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
-- **批量评分与回测（AnalysisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/jobs`（+`/{id}` 凭据跨重启）、`/api/backtest/latest`、`/api/backtest/calibrate`（+`/{id}`）、`/api/backtest/batch/{market}`
+- **批量评分与回测（AnalysisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/jobs`（+`/{id}` 凭据跨重启）、`/api/backtest/latest`、`/api/backtest/calibrate`（+`/{id}`）、`/api/backtest/batch/{market}`；`GET /api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）
 - **组合与记忆（AnalysisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|latest|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）、`/api/memory/stats`（长期记忆观测面——`/api/memory` 家族是 DiagnosisMemory 诊股复盘）
 - **对话与画像（AppModule）**：`POST /api/chat`、`/api/chat/history`、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（+`/api/profile/guidance/{start,answer,confirm}`）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`
 - 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）

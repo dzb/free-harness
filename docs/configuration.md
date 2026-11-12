@@ -42,6 +42,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `ratelimit.emMinIntervalMs` / `ratelimit.emMaxJitterMs` | 东财请求最小间隔与抖动上限 | 代码默认 |
 | `ratelimit.tencentMinIntervalMs` / `ratelimit.tencentMaxJitterMs` | 腾讯请求最小间隔与抖动上限 | 代码默认 |
 | `chat.session.persist` | 对话会话是否落盘 `sessions/` | `true` |
+| `HEARTBEAT_INTERVAL_MINUTES` | 心跳盘中节拍间隔（分钟），`@Symbol` 注入 | `30` |
 | `backtest.job.keep` | 回测 job 内存保留条数 | 代码默认 |
 
 ### 2. 诊断行为(全可选,有默认)
@@ -258,3 +259,4 @@ free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置�
   (`AppModule` / `AnalysisModule` / `AgentApp` 判断 LLM key 是否就绪)。
 
 > 历史上的 `ConfigStore`(data-store)与 `Config`(app)已移除;配置权威统一收归 app 入口。
+

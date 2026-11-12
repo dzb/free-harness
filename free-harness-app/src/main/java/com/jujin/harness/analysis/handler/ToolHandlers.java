@@ -55,10 +55,11 @@ public final class ToolHandlers {
 
     /**
      * POST /api/tools/invoke — 前端按钮 = agent 工具的 UI 投影（前端 agent 化 F1/U1）。
-     * body: {ability, tool, args}。语义：用户显式点击 = 授权（preAllow 跳过 owner 审批），
-     * 但 PermissionEngine 的用户 DENY 规则仍先查——管理员可禁某工具的 UI 触发。
-     * 返回 {tool, result, parsedJson?, elapsedMs}——result 为工具文本；若文本是合法
-     * JSON 对象则同时给 parsedJson（前端图表/表格消费）。
+     * body: {tool, args}。语义（审计纠偏）：走正常 dispatch——非 autoAllow 写工具在
+     * owner 审批层返回"待人工审批"文本（fail-closed，前端渲染非成功态）；
+     * PermissionEngine 的用户 DENY 规则仍先查——管理员可禁某工具的 UI 触发。
+     * 返回 {tool, result, parsedJson?, elapsedMs}——result 为工具文本；合法 JSON 对象
+     * 同时给 parsedJson（前端图表/表格消费），解析失败降级原文不 500。
      */
     public static final class Invoke implements RouteHandler {
         private final AbilityRegistry abilities;
@@ -72,6 +73,7 @@ public final class ToolHandlers {
             this.userRules = userRules;
         }
         @Override public void handle(HttpContext ctx) throws Exception {
+            toolRuntime.resetRun();   // keep-alive 连接单线程——守卫/aborted 状态不得跨请求累积（审计 P1-5）
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String tool = body != null ? body.getString("tool") : null;
             if (tool == null || tool.isBlank()) { ctx.sendJson(400, Map.of("error", "tool required")); return; }
@@ -98,8 +100,12 @@ public final class ToolHandlers {
             try {
                 var dr = toolRuntime.dispatchWithVerdict(face, tool, args, false);
                 String result = dr.output();
-                var parsed = result != null && result.strip().startsWith("{")
-                    ? com.jujin.freeway.commons.json.JsonUtils.parseObject(result.strip()) : null;
+                // parsedJson 双通道——解析失败降级原文（不 500，审计 P2-10）
+                Object parsed = null;
+                if (result != null && result.strip().startsWith("{")) {
+                    try { parsed = com.jujin.freeway.commons.json.JsonUtils.parseObject(result.strip()); }
+                    catch (Exception ignored) { }
+                }
                 ctx.sendJson(200, Map.of("tool", tool, "ability", owner.id(),
                     "result", result != null ? result : "", "elapsedMs", System.currentTimeMillis() - t0,
                     "parsedJson", parsed != null ? parsed : Map.of()));

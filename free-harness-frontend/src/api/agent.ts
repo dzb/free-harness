@@ -1,7 +1,7 @@
 /**
  * Agent 工具面 client（前端 agent 化 F1/U1）——按钮 = agent 工具的 UI 投影。
  *
- * invoke：POST /api/tools/invoke {ability, tool, args}
+ * invoke：POST /api/tools/invoke {tool, args}
  *   用户显式点击 = 授权（跳过 owner 审批）；PermissionEngine DENY 规则仍拦截。
  *   返回 { tool, ability, result, parsedJson?, elapsedMs }——parsedJson 供图表/表格消费。
  */
@@ -16,7 +16,6 @@ export interface InvokeResult {
 export interface ToolMeta {
   name: string
   description: string
-  params: { name: string; type: string; required: boolean; description?: string }[]
 }
 
 export interface AbilityMeta {

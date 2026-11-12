@@ -201,6 +201,7 @@ public final class AgentRunner {
                         continue;
                     }
                     ToolRuntime.DispatchResult dr;
+                    long toolCallStart = System.currentTimeMillis();
                     try {
                         dr = toolRuntime.dispatchWithVerdict(face, tc.name(), tc.args(), suspendOnAsk);
                     } catch (ToolRuntime.AbortedException e) {
@@ -222,7 +223,7 @@ public final class AgentRunner {
                     toolsUsed.add(tc.name());
                     toolTrace.add(new ToolUse(tc.name(),
                         truncate(String.valueOf(tc.args()), 120),
-                        truncate(dr.output(), 200), System.currentTimeMillis() - t0));
+                        truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart));
                     String out = dr.output();
                     if (dr.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
                         var ruling = reviewGate.judge(dr.verdict(), toolRuntime.evidence(), spec);

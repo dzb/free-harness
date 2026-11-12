@@ -41,6 +41,28 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### 自主轮审计：前端线 P0×2 + P1×6 + 文档一致性 11 处
+
+- **P0**：① ChatView 缺 NToolTrace/NApprovalCard import——F1 核心交付（审批卡/轨迹卡）
+  实际不渲染，web HITL 仍是断的；② NToolTrace 的 `v-model:expanded-names` 三元表达式
+  非法（补上 import 后构建必炸）。两处修复 + 前端构建验证。
+- **P1**：invoke 端点缺 resetRun（keep-alive 单线程上守卫状态跨请求累积，30 次相同
+  调用即永久 409）；invoke"点击=授权"注释与实现不符（实际 fail-closed，注释为准 +
+  NToolInvoke 待审批渲染非成功态）；AgentView NSpace 未 import + scheduler 形状错配
+  （扁平 map）+ 错误处理统一 toast；AppHeader 就绪徽标防抖 + 乱序守卫 + 口径对齐
+  （KLINE/FUNDAMENTALS 与 ensure_data 按钮一致）；AgentHeartbeat 未用 import。
+- **冒烟抓出**：DataRouterAbility.autoAllow 覆写漏掉缺省"只读放行"——resolve_data 被
+  拦进审批（invoke 端点全通验证时实测抓出，已修 + 其余 5 处覆写核查无同类问题）。
+- **文档一致性 11 处**：STORAGE.md（memories 表+principal/hits、calibration_proposals、
+  heartbeat.json、*.digested 水位线、/api/memory/stats、shard=导出非真源语义）；
+  configuration.md（HEARTBEAT_INTERVAL_MINUTES）；AGENTS.md（/api/tools/invoke 与
+  calibration/proposals 路由、chat/ 条目子目录）；frontend-agent-design.md（八形态/
+  五面板/路由已落地）。
+- **孤儿收编**：AnalystBaseConcurrencyTest 留旧 analyst/ 目录（批次 3 遗漏，
+  target 陈旧 class 间歇引爆 3 errors）→ 归位 persona/。
+- 回归：market 281 + agent 74 + diagnosis 73 + app 115 全绿；前端构建通过；
+  冒烟：invoke resolve_data 结构化返回 + ensure_data busy 预检 fail-closed 验证。
+
 ### 前端 Agent 化 F3：传统视图 agent 入口（收官）
 
 - `uiStore.chatDraft` 跨视图上下文通道：视图把当前状态摘要写入 draft →
