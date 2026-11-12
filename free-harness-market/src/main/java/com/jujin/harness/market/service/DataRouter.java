@@ -1,0 +1,163 @@
+package com.jujin.harness.market.service;
+
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.cache.FundFlowCache;
+import com.jujin.harness.market.cache.NewsCache;
+import com.jujin.harness.market.collector.DataCollector;
+import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.KlineStore;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 数据路由决策表 —— 路由原则的**单一代码真源**（data-router-design §1.1；
+ * 原 DataRouterAbility javadoc 注释里的四行原则 + resolve_data 里的 if 合并归口）。
+ *
+ * <pre>
+ *   结构化行情/财务 → 本地库 → 源 API 采集（web_search 永远做不了 OHLCV）
+ *   实时报价        → 源 API 直连（不入路由——无本地态）
+ *   叙事性信息      → 本地缓存 → 源 API（批量采集归调度器）
+ *   一次性核验      → web_search + fetch（agent 判断职责，路由只管结构化数据）
+ * </pre>
+ *
+ * <p>新鲜度阈值单一真源：KLINE 3 天（与 DataCollector stale 判定同源），
+ * FUNDAMENTALS 按季报节奏 90 天，NEWS/FUND_FLOW 1 天。
+ *
+ * <p>{@link #ensure} 是"执行式"路由：STALE/MISSING 且可本地采集 → 触发 → 复核 →
+ * 返回 after 决策（采集失败返回失败态决策，不重试——采集器自身有限流/单飞护栏）。
+ * resolve_data（只读）与 ensure_data（执行）共用本类——消双真源。
+ */
+public final class DataRouter {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DataRouter.class);
+
+    public enum Topic { KLINE, FUNDAMENTALS, NEWS, FUND_FLOW }
+
+    public enum Status { LOCAL_HIT, STALE, MISSING }
+
+    public enum Path { LOCAL, COLLECT, WEB_ONLY }
+
+    /** 单 topic 路由决策。 */
+    public record Decision(Topic topic, Status status, Path path,
+                           Optional<LocalDate> freshest, long localCount, String advice) {}
+
+    /** K线新鲜度阈值——与 DataCollector stale 判定同源（3 天）。 */
+    public static final int KLINE_STALE_DAYS = 3;
+    /** 季报节奏：90 天内有一条记录即视为命中。 */
+    public static final int FUNDAMENTALS_STALE_DAYS = 90;
+    /** 叙事性数据隔日即旧。 */
+    public static final int NARRATIVE_STALE_DAYS = 1;
+
+    private final KlineStore klineStore;
+    private final FinDataStore finDataStore;
+    private final DataCollector collector;
+    private final FundamentalsRefreshService fundamentalsRefresh;
+    private final NewsCache newsCache;
+    private final FundFlowCache fundFlowCache;
+
+    @Inject
+    public DataRouter(KlineStore klineStore, FinDataStore finDataStore,
+                      DataCollector collector, FundamentalsRefreshService fundamentalsRefresh,
+                      NewsCache newsCache, FundFlowCache fundFlowCache) {
+        this.klineStore = klineStore;
+        this.finDataStore = finDataStore;
+        this.collector = collector;
+        this.fundamentalsRefresh = fundamentalsRefresh;
+        this.newsCache = newsCache;
+        this.fundFlowCache = fundFlowCache;
+    }
+
+    /** 单 topic 路由决策。 */
+    public Decision decide(String code, Topic topic) {
+        return switch (topic) {
+            case KLINE -> decideKline(code);
+            case FUNDAMENTALS -> decideFundamentals(code);
+            case NEWS -> decideNarrative(code, topic, newsCache.latestDate(code), newsCache.count(code));
+            case FUND_FLOW -> decideNarrative(code, topic, fundFlowCache.latestDate(code), fundFlowCache.count(code));
+        };
+    }
+
+    /** 全 topic 决策（resolve_data 数据源）。 */
+    public List<Decision> decideAll(String code) {
+        var out = new ArrayList<Decision>();
+        for (Topic t : Topic.values()) out.add(decide(code, t));
+        return out;
+    }
+
+    /**
+     * 执行式路由：STALE/MISSING 且采集路径可达 → 触发采集 → 复核返回 after 决策。
+     * LOCAL_HIT 直接返回（无副作用）；NEWS/FUND_FLOW 单码采集入口在 R2 接通——
+     * 当前返回原决策 + advice 指向批量采集。
+     */
+    public Decision ensure(String code, Topic topic) throws IOException {
+        var before = decide(code, topic);
+        if (before.status() == Status.LOCAL_HIT) return before;
+        try {
+            switch (topic) {
+                case KLINE -> collector.collectOne(code);
+                case FUNDAMENTALS -> fundamentalsRefresh.ensureFresh(code);
+                case NEWS, FUND_FLOW -> { return before; }   // R2：单码采集入口
+            }
+        } catch (IOException e) {
+            LOG.warn("ensure {} {} collect busy: {}", code, topic, e.getMessage());
+            return withAdvice(before, "采集繁忙: " + e.getMessage() + " — 稍后重试");
+        } catch (Exception e) {
+            LOG.warn("ensure {} {} collect failed: {}", code, topic, e.getMessage());
+            return withAdvice(before, "采集失败: " + e.getMessage());
+        }
+        var after = decide(code, topic);
+        return withAdvice(after, after.status() == Status.LOCAL_HIT
+            ? "采集后复核命中（before: " + before.status() + "）"
+            : "采集已执行但仍 " + after.status() + "（源可能无数据或滞后）");
+    }
+
+    // ── 决策实现 ────────────────────────────────────────────
+
+    private Decision decideKline(String code) {
+        var last = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+        long bars = klineStore.count(code, Market.CN, KlineStore.Period.DAILY);
+        if (bars == 0 || last.isEmpty())
+            return new Decision(Topic.KLINE, Status.MISSING, Path.COLLECT, last, bars,
+                "K线缺失——采集入库（web_search 不能提供结构化 OHLCV）");
+        if (last.get().isBefore(LocalDate.now().minusDays(KLINE_STALE_DAYS)))
+            return new Decision(Topic.KLINE, Status.STALE, Path.COLLECT, last, bars,
+                "K线滞后（最新 " + last.get() + "）——增量补采；web_search 可查最新收盘价作临时参考");
+        return new Decision(Topic.KLINE, Status.LOCAL_HIT, Path.LOCAL, last, bars,
+            "本地命中且新鲜（截至 " + last.get() + "）");
+    }
+
+    private Decision decideFundamentals(String code) {
+        int rows = finDataStore != null ? finDataStore.count(code) : 0;
+        if (rows == 0)
+            return new Decision(Topic.FUNDAMENTALS, Status.MISSING, Path.COLLECT, Optional.empty(), rows,
+                "基本面缺失——源 API 采集（FundamentalsRefresh）；web_search 不可替代结构化数据");
+        var latest = finDataStore.latestReportDate(code);
+        if (latest.isPresent() && latest.get().isBefore(LocalDate.now().minusDays(FUNDAMENTALS_STALE_DAYS)))
+            return new Decision(Topic.FUNDAMENTALS, Status.STALE, Path.COLLECT, latest, rows,
+                "基本面陈旧（最新报告 " + latest.get() + "）——ensureFresh 刷新");
+        return new Decision(Topic.FUNDAMENTALS, Status.LOCAL_HIT, Path.LOCAL, latest, rows,
+            "本地命中（" + rows + " 行" + latest.map(d -> "，最新 " + d).orElse("") + "）");
+    }
+
+    private Decision decideNarrative(String code, Topic topic,
+                                     Optional<LocalDate> latest, long count) {
+        if (count == 0 || latest.isEmpty())
+            return new Decision(topic, Status.MISSING, Path.COLLECT, latest, count,
+                topic + " 缓存缺失——批量采集归调度器（单码入口 R2 接通）；web_search 可临时补充");
+        if (latest.get().isBefore(LocalDate.now().minusDays(NARRATIVE_STALE_DAYS)))
+            return new Decision(topic, Status.STALE, Path.COLLECT, latest, count,
+                topic + " 滞后（最新 " + latest.get() + "）——等待批量采集或 web_search 临时补充");
+        return new Decision(topic, Status.LOCAL_HIT, Path.LOCAL, latest, count,
+            "缓存命中（最新 " + latest.get() + "）");
+    }
+
+    private Decision withAdvice(Decision d, String advice) {
+        return new Decision(d.topic(), d.status(), d.path(), d.freshest(), d.localCount(), advice);
+    }
+}
