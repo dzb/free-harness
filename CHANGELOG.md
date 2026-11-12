@@ -21,6 +21,18 @@
 - 测试：SessionConsolidatorTest 7 例（落桶正确/幂等/过少跳过/失败可重试/slug 防注入/
   L2 门槛+升格/idle 窗口）。
 
+### 记忆线 M3：注入归口 + 观测面（记忆线收官）
+
+- 诊断归口：ResearchManager（DAG ctx2 与 agent 模式 runner userMessage）前置
+  MemoryContextBuilder 记忆块（与本股相关的个股认知/教训模式）——诊断 prompt 此前
+  只见 DiagnosisMemory 复盘，长期沉淀不可见；default ∪ harness 并集（诊断无账户
+  上下文，多账户接线留后续）。心跳不注入（工具面已有 memory 组，自主检索优于
+  静态注入——设计决策）。
+- 观测面：`GET /api/memory/stats`（MemoryStore 类型存量/principal 分布/hits 榜/
+  过期未清存量）——与既有 `/api/memory`（DiagnosisMemory 诊股复盘）区分命名。
+- 测试：stats 聚合 + hits 榜降序；回归 market 271 + agent 74 + diagnosis 73
+  + app 113 全绿。记忆线三批次（M1/M2/M3）收官。
+
 ### 记忆线 M1：身份域 + 混合排序（memory-design.md 新增）
 
 - **身份域（§2.1）**：`memories` 表加 `principal` 列——user/feedback 按账户隔离

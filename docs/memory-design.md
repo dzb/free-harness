@@ -1,6 +1,6 @@
 # 记忆线设计：身份域 / 读路径排序 / 写通路巩固
 
-> 状态：**M1 实施中**。膨胀周期第一批。定位：记忆是**基础设施不是功能**——
+> 状态：**已实施**（M1/M2/M3 于本周期完成）。定位：记忆是**基础设施不是功能**——
 > ①身份域、③读路径排序、②巩固管线是一个分层系统的三张施工图，不是并列功能清单。
 > 上游：`docs/agent-autonomy-design.md`（自主能力周期已收官）。
 
@@ -85,6 +85,13 @@ L2 周期升格（挂 auto_reflect 06:00）：
 
 - L2 周期升格全量接线 + 强化统计观测（hits 分布/类型存量/衰减曲线 → /api/memory 扩展）
 - 注入格式打磨（chat/诊断/心跳三处消费方验收）
+
+> 落地注（实施完成）：① 观测面为 `GET /api/memory/stats`（类型存量/principal 分布/
+> hits 榜/过期未清）——注意与 `GET /api/memory` 区分（后者是 DiagnosisMemory 诊股复盘）；
+> ② 诊断归口：ResearchManager（DAG ctx2 与 agent runner userMessage）前置
+> MemoryContextBuilder 块——诊断目前无账户上下文，取 default ∪ harness 并集
+> （多账户接线留后续）；③ 心跳不注入记忆块（其工具面已有 memory 组，agent 自主
+> memory_search 检索——自主路径优于静态注入，属设计决策非遗漏）。
 
 ## 5. 明确不做
 

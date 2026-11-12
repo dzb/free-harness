@@ -312,6 +312,38 @@ public final class MemoryStore {
         return List.copyOf(merged.values()).stream().limit(limit).toList();
     }
 
+    /**
+     * 观测统计（memory-design §4 M3）：类型存量 / principal 分布 / hits 榜 /
+     * 过期未清存量——GET /api/memory/stats 消费。
+     */
+    public Map<String, Object> stats() {
+        var now = Instant.now().toString();
+        var out = new LinkedHashMap<String, Object>();
+        var byType = new LinkedHashMap<String, Integer>();
+        var byPrincipal = new LinkedHashMap<String, Integer>();
+        int total = 0, expired = 0;
+        for (Row r : db.query("SELECT type, principal, expires_at, hits, key, title FROM memories")
+                .list(Row.class)) {
+            total++;
+            byType.merge(r.string("type"), 1, Integer::sum);
+            byPrincipal.merge(r.string("principal") != null ? r.string("principal") : "harness",
+                1, Integer::sum);
+            String exp = r.string("expires_at");
+            if (exp != null && exp.compareTo(now) <= 0) expired++;
+        }
+        out.put("total", total);
+        out.put("byType", byType);
+        out.put("byPrincipal", byPrincipal);
+        out.put("expiredPendingPurge", expired);
+        var topHits = db.query("SELECT key, type, hits FROM memories ORDER BY hits DESC LIMIT 10")
+            .list(Row.class).stream().map(r -> Map.of(
+                "key", r.string("key") != null ? r.string("key") : "",
+                "type", r.string("type") != null ? r.string("type") : "",
+                "hits", r.integer("hits") != null ? r.integer("hits") : 0)).toList();
+        out.put("topHits", topHits);
+        return out;
+    }
+
     /** 删除记忆（物理删 shard + 行 + FTS）。 */
     public void delete(String key) {
         String hash = sha256Short(key);

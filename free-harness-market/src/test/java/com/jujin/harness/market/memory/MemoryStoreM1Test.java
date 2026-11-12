@@ -131,6 +131,33 @@ class MemoryStoreM1Test {
     }
 
     @Test
+    void statsAggregatesAndRanksHits() {
+        store.write("harness", "pattern", "stat_p1", "统计", "统计测试", 6, null);
+        store.read("stat_p1");
+        store.read("stat_p1");
+        store.write("default", "user", "stat_u1", "统计", "统计测试 user", 6, null);
+
+        var st = store.stats();
+        assertTrue((Integer) st.get("total") >= 3);
+        var byType = (java.util.Map<?, ?>) st.get("byType");
+        assertTrue((Integer) byType.get("pattern") >= 1);
+        assertTrue((Integer) byType.get("user") >= 1);
+        var byPrincipal = (java.util.Map<?, ?>) st.get("byPrincipal");
+        assertTrue((Integer) byPrincipal.get("harness") >= 1);
+        assertTrue((Integer) byPrincipal.get("default") >= 1);
+        assertTrue(store.read("stat_p1").hits() >= 2, "两次 read 各强化一次");
+        var top = (java.util.List<?>) st.get("topHits");
+        assertFalse(top.isEmpty());
+        // 榜单按 hits 降序（跨测试共享 db，其他 key 可能更高——只验证降序与字段完整）
+        int prev = Integer.MAX_VALUE;
+        for (var e : top) {
+            int h = ((Number) ((java.util.Map<?, ?>) e).get("hits")).intValue();
+            assertTrue(h <= prev, "hits 榜应降序");
+            prev = h;
+        }
+    }
+
+    @Test
     void builderEmptyWhenNoMemory() {
         // 独立 key 空间确认：无记忆账户 → 空串（调用方零成本跳过）
         String ctx = MemoryContextBuilder.build(store, "nobody", "任意查询", 500);
