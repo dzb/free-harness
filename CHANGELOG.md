@@ -41,6 +41,24 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### DataRouter R3：审计修正（P0 ensure 真闭环 + P1×5）
+
+- **P0**：ensure(FUNDAMENTALS) 的 before/after 闭环原为假——ensureFresh 异步
+  fire-and-forget 且有 1h 冷却/批次门控，复核恒等于 before 却谎报"源无数据"。
+  修正：有界轮询（3×2s 观察 fin_data 变化）+ 门控如实措辞（"已触发（可能被门控
+  跳过）——稍后复核"）。
+- P1：FUNDAMENTALS 阈值判发布期（COALESCE(publish_date, report_date)）120 天
+  （原判报告期 90 天，年报→Q1 空档使 1-2 月/7-9 月常年误报 STALE）；采集闸预检
+  （120s 工具超时不回收 collectOne 的 CAS 闸）；IOException 重分类（busy 走
+  入口预检，catch 即真失败）；ensure_data 文案四 topic（原停在 R1 的
+  "新闻/资金流暂只做决策"）；QuotesAbility 3 天字面量归口
+  DataRouter.KLINE_STALE_DAYS。
+- P2：WEB_ONLY 死枚举删除；ensure_data 输出 before→after + 保留 after 自身建议
+  （原 advice 覆盖）；NewsCache/FundFlowCache.count asOf 语义修正（原 now+1 混入
+  未来行）+ javadoc 归位；心跳 digest 文案改 ensure_data；文档状态与引用修正。
+- 测试 +2（FUND_FLOW decide / KLINE busy 预检路径）+ 120d 阈值适配；回归
+  market 280 + agent 74 + diagnosis 73 + app 115 全绿。
+
 ### DataRouter R2：叙事性数据 ensure 接通
 
 - ensure 的 NEWS/FUND_FLOW 分支接通 `DataFeed.fetch`——发现**无需新增采集方法**：

@@ -41,7 +41,7 @@ public final class DataRouter {
 
     public enum Status { LOCAL_HIT, STALE, MISSING }
 
-    public enum Path { LOCAL, COLLECT, WEB_ONLY }
+    public enum Path { LOCAL, COLLECT }   // WEB_ONLY 删除：叙事性 MISSING 由 ensure 采集（R2），web_search 是 agent 职责
 
     /** 单 topic 路由决策。 */
     public record Decision(Topic topic, Status status, Path path,
@@ -49,8 +49,8 @@ public final class DataRouter {
 
     /** K线新鲜度阈值——与 DataCollector stale 判定同源（3 天）。 */
     public static final int KLINE_STALE_DAYS = 3;
-    /** 季报节奏：90 天内有一条记录即视为命中。 */
-    public static final int FUNDAMENTALS_STALE_DAYS = 90;
+    /** 季报节奏：按发布期 120 天内有一条记录即视为命中（报告期≠发布期，年报→Q1 空档+发布延迟）。 */
+    public static final int FUNDAMENTALS_STALE_DAYS = 120;
     /** 叙事性数据隔日即旧。 */
     public static final int NARRATIVE_STALE_DAYS = 1;
 
@@ -101,40 +101,75 @@ public final class DataRouter {
     public Decision ensure(String code, Topic topic) throws IOException {
         var before = decide(code, topic);
         if (before.status() == Status.LOCAL_HIT) return before;
+        // 采集闸预检（审计 P1-6）：占闸时快速返回 busy 决策，不让 120s 工具超时
+        // 白等一轮（ToolRuntime 超时不回收 collectOne 的 CAS 闸）
+        if (topic == Topic.KLINE && collector != null && collector.isCollecting())
+            return withAdvice(before, before, "采集繁忙（全局采集闸占用）— 稍后重试");
         try {
             switch (topic) {
                 case KLINE -> collector.collectOne(code);
-                case FUNDAMENTALS -> fundamentalsRefresh.ensureFresh(code);
-                // R2 接通：adapter fetch 自写缓存（EastMoneyNews/FundFlow 等按码 append）；
-                // 空返回 = 源无数据（决策维持 MISSING，advice 说明）
+                // P0 修正（审计）：ensureFresh 是异步 fire-and-forget 且有 1h 冷却/批次门控——
+                // 有界轮询观察 fin_data 变化，未变化时如实报告"已触发（可能被门控跳过）"，
+                // 不再谎报"源无数据"
+                case FUNDAMENTALS -> {
+                    fundamentalsRefresh.ensureFresh(code);
+                    var polled = pollFundamentals(code, before);
+                    if (polled != null) return polled;
+                    return withAdvice(before, before, "基本面刷新已触发（异步；可能处于 1h 冷却或批次满被跳过）"
+                        + "——稍后 resolve_data 复核");
+                }
+                // R2：adapter fetch 自写缓存（EastMoneyNews/FundFlow 等按码 append）；
+                // 空返回 = 源无数据（决策维持 + advice 说明）
                 case NEWS -> {
-                    if (dataFeed == null) return withAdvice(before, "DataFeed 不可用");
+                    if (dataFeed == null) return withAdvice(before, before, "DataFeed 不可用");
                     var items = dataFeed.fetch(com.jujin.harness.market.model.DataTopic.NEWS,
                         code, Market.CN);
                     var after = decide(code, topic);
-                    return withAdvice(after, items.isEmpty()
-                        ? "源无新数据（决策维持）" : "已采集 " + items.size() + " 条入缓存");
+                    return withAdvice(after, before, items.isEmpty()
+                        ? "源无新数据（" + after.status() + " 维持）" : "已采集 " + items.size() + " 条入缓存");
                 }
                 case FUND_FLOW -> {
-                    if (dataFeed == null) return withAdvice(before, "DataFeed 不可用");
+                    if (dataFeed == null) return withAdvice(before, before, "DataFeed 不可用");
                     var items = dataFeed.fetch(com.jujin.harness.market.model.DataTopic.FUND_FLOW,
                         code, Market.CN);
                     var after = decide(code, topic);
-                    return withAdvice(after, items.isEmpty()
-                        ? "源无新数据（决策维持）" : "已采集 " + items.size() + " 条入缓存");
+                    return withAdvice(after, before, items.isEmpty()
+                        ? "源无新数据（" + after.status() + " 维持）" : "已采集 " + items.size() + " 条入缓存");
                 }
             }
         } catch (IOException e) {
-            LOG.warn("ensure {} {} collect busy: {}", code, topic, e.getMessage());
-            return withAdvice(before, "采集繁忙: " + e.getMessage() + " — 稍后重试");
+            LOG.warn("ensure {} {} collect failed: {}", code, topic, e.getMessage());
+            // 采集闸 busy 已在入口预检——此处的 IOException 是真失败（审计 P1-5）
+            return withAdvice(before, before, "采集失败: " + e.getMessage());
         } catch (Exception e) {
             LOG.warn("ensure {} {} collect failed: {}", code, topic, e.getMessage());
-            return withAdvice(before, "采集失败: " + e.getMessage());
+            return withAdvice(before, before, "采集失败: " + e.getMessage());
         }
         var after = decide(code, topic);
-        return withAdvice(after, after.status() == Status.LOCAL_HIT
-            ? "采集后复核命中（before: " + before.status() + "）"
-            : "采集已执行但仍 " + after.status() + "（源可能无数据或滞后）");
+        return withAdvice(after, before, after.status() == Status.LOCAL_HIT
+            ? "采集后复核命中" : "采集已执行但仍 " + after.status() + "（源可能无数据或滞后）");
+    }
+
+    /** 有界轮询基本面变化（3×2s）——变化则返回复核决策，未变化返回 null。 */
+    private Decision pollFundamentals(String code, Decision before) throws InterruptedException {
+        for (int i = 0; i < 3; i++) {
+            Thread.sleep(2000);
+            var after = decide(code, Topic.FUNDAMENTALS);
+            if (after.localCount() != before.localCount()
+                || !after.freshest().equals(before.freshest())) {
+                return withAdvice(after, before, "基本面已刷新（复核命中）");
+            }
+        }
+        return null;
+    }
+
+    /** advice 拼接（保留 after 自身建议 + 前置 before 对比——不覆盖，审计 P2-14）。 */
+    private Decision withAdvice(Decision after, Decision before, String extra) {
+        String base = after.advice() != null && !after.advice().isBlank() ? after.advice() : "";
+        String combined = base.isBlank() ? extra : extra + "；" + base;
+        return new Decision(after.topic(), after.status(), after.path(), after.freshest(),
+            after.localCount(), "before: " + before.status() + " → after: " + after.status()
+                + "。" + combined);
     }
 
     // ── 决策实现 ────────────────────────────────────────────

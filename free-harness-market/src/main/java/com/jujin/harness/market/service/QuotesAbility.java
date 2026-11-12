@@ -68,7 +68,8 @@ public final class QuotesAbility implements Ability {
                     sb.append("→ 本地无 K 线数据。可建议用户触发采集（/api/data/collect?code=").append(c).append("），或用 web_search 搜索近期行情。\n");
                 else {
                     var lastDate = last.orElse(null);
-                    if (lastDate != null && lastDate.isBefore(java.time.LocalDate.now().minusDays(3)))
+                    if (lastDate != null && lastDate.isBefore(java.time.LocalDate.now().minusDays(
+                        com.jujin.harness.market.service.DataRouter.KLINE_STALE_DAYS)))
                         sb.append("→ K线数据滞后（最新 ").append(lastDate).append("），可能需要补采。\n");
                 }
                 return sb.toString();
