@@ -93,11 +93,6 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   // ── Data collection ───────────────────────────────────
-  async function collectData() {
-    const r = await fetch(`${apiBase}/data/collect`, { method: 'POST' })
-    return await r.json()
-  }
-
   // ── Watchlist management ─────────────────────────────
   async function postWatchlist(market: Market, codes: string[]): Promise<boolean> {
     // 先远端后本地（审计 B1）：POST 失败不得污染内存缓存 — 否则 UI 与服务端永久分叉
@@ -149,7 +144,7 @@ export const useMarketStore = defineStore('market', () => {
 
   return {
     quotes, kline, signals, loading, activeMarket, selectedCode, searchResults,
-    loadWatchlist, fetchQuotes, fetchKLine, runScreener, collectData, switchMarket,
+    loadWatchlist, fetchQuotes, fetchKLine, runScreener, switchMarket,
     addToWatchlist, removeFromWatchlist, searchStocks,
   }
 })
