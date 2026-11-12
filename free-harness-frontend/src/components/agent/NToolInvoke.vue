@@ -4,7 +4,7 @@
  * 点击 → POST /api/tools/invoke → 结果折叠卡片（JSON 优雅展示 / 文本）。
  * 用户显式点击 = 授权；PermissionEngine DENY 规则服务端仍拦截。
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { NButton, NCollapse, NCollapseItem, useMessage } from 'naive-ui'
 import { invokeTool, type InvokeResult } from '../../api/agent'
 
@@ -17,15 +17,22 @@ const props = defineProps<{
 }>()
 
 const message = useMessage()
+const resultTitle = computed(() => {
+  if (!result.value) return ''
+  return `${result.value.tool} ${pendingApproval.value ? '⏸ 待人工审批' : '✓'} ${result.value.elapsedMs}ms`
+})
 const loading = ref(false)
 const result = ref<InvokeResult | null>(null)
 const showResult = ref(false)
+/** fail-closed 语义：写工具返回"待人工审批"文本 = 未执行，标题不给 ✓（审计 P1-3） */
+const pendingApproval = ref(false)
 
 async function run() {
   loading.value = true
   showResult.value = false
   try {
     result.value = await invokeTool(props.tool, props.args ?? {})
+    pendingApproval.value = (result.value.result ?? '').startsWith('待人工审批')
     showResult.value = true
   } catch (e) {
     message.error(e instanceof Error ? e.message : String(e))
@@ -41,7 +48,7 @@ async function run() {
       {{ label }}
     </NButton>
     <NCollapse v-if="showResult && result" display-directive="show" class="result">
-      <NCollapseItem :title="`${result.tool} ✓ ${result.elapsedMs}ms`" name="r">
+      <NCollapseItem :title="resultTitle" name="r">
         <pre v-if="result.parsedJson && Object.keys(result.parsedJson).length" class="json">{{
           JSON.stringify(result.parsedJson, null, 2)
         }}</pre>

@@ -35,7 +35,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── data/                              # app 级池的用户级落点（开发态恒在此；
                                        #   部署态自身无数据时也加入——与 <install>/data 同构）
 ├── accounts/{id}.db                   # 每账号全态（文件即账号，目录扫描即注册表）
-├── sessions/                          # 对话会话（sess_*.json + {userId}.session）
+├── sessions/                          # 对话会话（sess_*.json + {userId}.session + sess_*.digested 水位线）
 ├── profiles/{userId}.json             # 用户画像
 ├── alerts.json                        # 预警（根目录单例，AtomicWrite）
 ├── tui_history                        # TUI 命令历史
@@ -54,6 +54,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── runtime/                           # 易失运行态（重启可重建）
 │   ├── http.port / harness.pid
 │   ├── scheduler.json                 #   调度任务状态（AtomicWrite）
+│   ├── heartbeat.json                 #   心跳水位线 + 最近报告（AgentHeartbeat，AtomicWrite）
 │   ├── tencent_rate_limit.json        #   腾讯熔断状态（重启保持）
 │   ├── backfill/progress.json
 │   └── checkpoint/{code}_{market}.json
@@ -77,6 +78,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 | `corporate_events` | 开放事件表（hithink 同步 / 手动 POST `/api/data/factors/{code}`），事件法生成因子 | — |
 | `universe` | 采集全域（bootstrap 全市场同步，与账户自选语义分离） | PK `code` |
 | `data_coverage` | 采集覆盖账本（per-topic 最新日期，DataCollector/readiness 消费） | — |
+| `memories` | agent 长期记忆（memory-design.md：五类型 TTL、principal 身份域 user/feedback per-account、hits 召回强化；FTS 派生索引 `memory_fts` 可重建；`memory/` md shard 是人可读导出非真源） | PK `key` |
 
 **复权口径**：库内只存 raw（NONE）；读取侧 `KlineStore.query(..., adjust)` 用 factor_daily 本地计算 QFQ/HFQ（HFQ = raw×factor(t)/factor(t₀)）。新日期无因子行时降级 factor=1，由 `forceSyncFromRatio`/`syncFromEvents` 自愈。两条评分/回测入口的口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）。
 
@@ -96,6 +98,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 
 - `backtest_runs` — 回测 job 历史（id/strategy/区间/状态/指标/result_file），**凭据跨重启**；完整 JSON 在 outputs/backtest/
 - `invalidation_tickets` — 假设验证账本（PM 失效条件 → 可观测验证单 + 价格型自动预警）
+- `calibration_proposals` — 标定提案账本（agent 有实验权无产线权：proposed→approved|rejected 一次定型，基线/候选指标快照随账）
 
 ---
 
@@ -110,7 +113,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 | 缓存 | `cache/{topic}/{CODE}.jsonl` | `cache/news/600519.jsonl` |
 | 板块快照 | `cache/sectors/{source}_{type}.jsonl` | `sectors/eastmoney_concept.jsonl` |
 | 评分缓存 | `outputs/score-cache/{sid}_{ver}_{date}.jsonl` | 版本内嵌文件名 |
-| 会话 | `sessions/sess_{id}.json` + `sessions/{userId}.session` | — |
+| 会话 | `sessions/sess_{id}.json` + `sessions/{userId}.session` + `sess_{id}.digested`（巩固水位线） | — |
 
 **CODE 规范化**：大写去前后缀，与 `TickerNormalizer.normalize()` 一致——仅 6 位 A 股（`600519`）；非 6 位 = 无效代码。
 **MARKET**：仅 `CN`（`Market.detect` 恒 CN）。
@@ -179,6 +182,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 |---|---|---|
 | GET | `/api/memory`、`/api/memory/{code}` | 列出 / 查看完整反思记录 |
 | POST | `/api/memory/{code}/reflect` | 手动触发反思 |
+| GET | `/api/memory/stats` | 长期记忆观测（类型存量/principal/hits 榜/过期待清）——与 `/api/memory` 家族区分 |
 | DELETE | `/api/memory/{code}` | 清除某股票记忆 |
 
 ---

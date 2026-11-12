@@ -13,7 +13,7 @@
 ## 0. 现状与地基
 
 **后端协议基础已齐**（本周期自主能力线的副产品）：
-- `ChatResponse` = sealed 接口六形态（Text / Diagnosis(含结果) /
+- `ChatResponse` = sealed 接口八形态（Text / Diagnosis(含结果) /
   **DiagnosisStreaming(含 SSE url)** / **Approval(含 toolCallId/toolName/参数)** /
   ProfileGuidance / Error）——类型判别渲染的地基
 - HITL 回传：`POST /api/chat/hitl/respond`
@@ -63,7 +63,7 @@ record ToolUse(String tool, String argsSummary, String resultSummary, long elaps
 - **任务表**：/api/scheduler/status + 手动 trigger
 - **记忆**：/api/memory/stats（类型存量/hits 榜）+ /api/memory 列表浏览
 - **标定提案**：calibration_proposals（proposed 列表 + approve/reject）——
-  C3"人审批"的 web 落地（需后端补 GET/POST 提案路由）
+  C3"人审批"的 web 落地（提案路由已落地：GET /api/calibration/proposals + POST .../{id}/decide）
 
 ## 3. F3——传统视图的 agent 入口
 

@@ -129,14 +129,29 @@ function refresh() { marketStore.fetchQuotes() }
 // 数据就绪徽标：resolve_data 只读决策（按钮渲染为工具投影的入口态）
 import { invokeTool } from '../../api/agent'
 const dataReady = ref<boolean | null>(null)
-async function checkDataReady() {
-  if (!diagCode.value) { dataReady.value = null; return }
-  try {
-    const r = await invokeTool('resolve_data', { code: diagCode.value })
-    dataReady.value = !(r.result.includes('MISSING') || r.result.includes('STALE'))
-  } catch { dataReady.value = null }
+let readySeq = 0
+let readyTimer: ReturnType<typeof setTimeout> | null = null
+function checkDataReady() {
+  const code = diagCode.value
+  if (!code) { dataReady.value = null; return }
+  const seq = ++readySeq
+  invokeTool('resolve_data', { code })
+    .then((r) => {
+      if (seq !== readySeq) return   // 乱序响应丢弃（仅最后一次生效）
+      // 只看 KLINE/FUNDAMENTALS 口径（与 ensure_data 按钮一致，审计 P2-11）
+      const klineBad = r.result.includes('KLINE') &&
+        (r.result.split('KLINE')[1] ?? '').match(/MISSING|STALE/)
+      const fundBad = r.result.includes('FUNDAMENTALS') &&
+        (r.result.split('FUNDAMENTALS')[1] ?? '').match(/MISSING|STALE/)
+      dataReady.value = !(klineBad || fundBad)
+    })
+    .catch(() => { if (seq === readySeq) dataReady.value = null })
 }
-watch(diagCode, () => { dataReady.value = null; checkDataReady() })
+watch(diagCode, () => {
+  dataReady.value = null
+  if (readyTimer) clearTimeout(readyTimer)
+  readyTimer = setTimeout(checkDataReady, 400)   // 防抖：每字符一次 invoke 太重（审计 P1-8）
+})
 
 onMounted(() => { accountStore.load(); fetchHealth(); checkDataReady() })
 </script>

@@ -6,7 +6,7 @@
  */
 import { onMounted, ref } from 'vue'
 import {
-  NButton, NCard, NTabPane, NTabs, NTag, useMessage,
+  NButton, NCard, NSpace, NTabPane, NTabs, NTag, useMessage,
 } from 'naive-ui'
 import { fetchAbilities, type AbilityMeta } from '../api/agent'
 
@@ -25,21 +25,23 @@ async function loadAbilities() {
 // ── 心跳 ──
 const heartbeat = ref<Record<string, any> | null>(null)
 async function loadHeartbeat() {
-  try { heartbeat.value = await (await fetch('/api/heartbeat/status')).json() } catch { heartbeat.value = null }
+  try { heartbeat.value = await (await fetch('/api/heartbeat/status')).json() }
+  catch (e: any) { heartbeat.value = null; message.error('心跳状态加载失败: ' + e.message) }
 }
 
 // ── 任务表 ──
 const scheduler = ref<Record<string, any> | null>(null)
 const triggering = ref('')
 async function loadScheduler() {
-  try { scheduler.value = await (await fetch('/api/scheduler/status')).json() } catch { scheduler.value = null }
+  try { scheduler.value = await (await fetch('/api/scheduler/status')).json() }
+  catch (e: any) { scheduler.value = null; message.error('任务表加载失败: ' + e.message) }
 }
 async function trigger(name: string) {
   triggering.value = name
   try {
     const r = await fetch(`/api/scheduler/trigger/${name}`, { method: 'POST' })
     if (r.ok) { message.success(`已触发 ${name}`); await loadScheduler() } else message.error(`触发失败 ${r.status}`)
-  } finally { triggering.value = '' }
+  } catch (e: any) { message.error('触发失败: ' + e.message) } finally { triggering.value = '' }
 }
 
 // ── 长期记忆 ──
@@ -50,7 +52,7 @@ async function loadMemory() {
     const d = await (await fetch('/api/memory/stats')).json()
     memStats.value = d
     memTopHits.value = d.topHits ?? []
-  } catch { memStats.value = null }
+  } catch (e: any) { memStats.value = null; message.error('记忆统计加载失败: ' + e.message) }
 }
 
 // ── 标定提案 ──
@@ -64,7 +66,7 @@ async function loadProposals() {
   try {
     const d = await (await fetch('/api/calibration/proposals')).json()
     proposals.value = d.proposals ?? []
-  } catch { proposals.value = [] } finally { proposalsLoading.value = false }
+  } catch (e: any) { proposals.value = []; message.error('提案加载失败: ' + e.message) } finally { proposalsLoading.value = false }
 }
 async function decideProposal(id: string, decision: 'approved' | 'rejected') {
   try {
@@ -124,7 +126,7 @@ onMounted(() => {
       <NTabPane name="scheduler" tab="任务表">
         <NSpace vertical>
           <NButton size="small" @click="loadScheduler">刷新</NButton>
-          <NCard v-for="(st, name) in scheduler?.tasks ?? {}" :key="name" size="small">
+          <NCard v-for="(st, name) in scheduler ?? {}" :key="name" size="small">
             <div class="task-row">
               <b>{{ name }}</b>
               <span class="task-status">{{ st }}</span>

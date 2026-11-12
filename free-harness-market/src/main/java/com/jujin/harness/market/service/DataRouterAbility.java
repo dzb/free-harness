@@ -34,7 +34,9 @@ public final class DataRouterAbility implements Ability {
      * 无持仓副作用 → 显式放行（心跳"新鲜度补采"行动依赖此语义）。
      */
     @Override public boolean autoAllow(String toolName, boolean readOnly) {
-        return "request_collection".equals(toolName) || "ensure_data".equals(toolName);
+        // 缺省语义（只读放行）必须保留——覆写时仅显式加宽写路径（采集触发幂等安全）；
+        // 漏掉 readOnly 会把 resolve_data 也拦进审批（冒烟 2026-11-13 实测抓出）
+        return readOnly || "request_collection".equals(toolName) || "ensure_data".equals(toolName);
     }
 
     @Override public String title() { return "数据路由"; }
