@@ -286,7 +286,7 @@ class AgentRunnerTest {
         chat.turns.add(reply("恢复后结论"));
         var r = runner.resume(SPEC, Ability.Bindings.of(Map.of()),
             new AgentRunner.Options("preamble", null, true),
-            messages, ex.scratchpad, new ArrayList<>(ex.toolsUsed), ex.gaveUp);
+            messages, ex.scratchpad, new ArrayList<>(ex.toolsUsed), ex.toolTrace, ex.gaveUp);
         assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
         assertEquals("恢复后结论", r.answer());
         assertTrue(r.toolsUsed().contains("t1"), "挂起前用过的工具应透传累计");

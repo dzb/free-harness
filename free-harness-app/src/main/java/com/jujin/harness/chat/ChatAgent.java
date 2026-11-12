@@ -357,7 +357,7 @@ public final class ChatAgent {
                 + (memCtx.isBlank() ? "" : "\n\n## 长期记忆（自动注入，可直接引用）\n" + memCtx);
             var report = chatRunner().run(SPEC, Ability.Bindings.of(run), message,
                 new com.jujin.harness.agent.runner.AgentRunner.Options(preamble, null, true));
-            return chatReply(report, "");
+            return chatReply(report, "", sessionId);
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e) {
             // HITL 挂起（语义已上收 AgentRunner）— 存恢复态，返回审批卡片
             String toolArgs = e.args != null ? e.args.toString() : "{}";
@@ -385,7 +385,7 @@ public final class ChatAgent {
 
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */
     private ChatResponse chatReply(com.jujin.harness.agent.runner.AgentRunner.RunReport r,
-                                   String prefix) {
+                                   String prefix, String sessionId) {
         if (r.answer() == null) {
             if (r.reason() == com.jujin.harness.agent.runner.AgentRunner.StopReason.HARD_ABORT) {
                 LOG.warn("Chat tool loop aborted by guard");
@@ -397,6 +397,10 @@ public final class ChatAgent {
         String reply = extractReplyText(r.answer());
         if (r.toolsUsed().stream().anyMatch(n -> n.startsWith("web_"))) {
             reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
+        }
+        // 有工具轨迹 → ToolTraceResponse（前端轨迹卡）；纯文本回复保持 TextResponse
+        if (!r.toolTrace().isEmpty()) {
+            return new ChatResponse.ToolTraceResponse(prefix + reply, sessionId, r.toolTrace());
         }
         return ChatResponse.text(prefix + reply);
     }
@@ -478,9 +482,9 @@ public final class ChatAgent {
                 + (memCtx2.isBlank() ? "" : "\n\n## 长期记忆（自动注入，可直接引用）\n" + memCtx2);
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
                 new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true),
-                messages, e.scratchpad, carried, e.gaveUp);
+                messages, e.scratchpad, carried, e.toolTrace, e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
-            return chatReply(report, prefix);
+            return chatReply(report, prefix, pend.sessionId());
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e2) {
             // 续跑中再次挂起 — 更新恢复态
             hitlStore.put(new ChatHitlStore.Pending(
@@ -640,6 +644,11 @@ public final class ChatAgent {
         ) implements ChatResponse {}
 
         record ErrorResponse(String text) implements ChatResponse {}
+
+        /** 工具轨迹 — agent 用了什么工具/参数/结果摘要（前端 agent 化 F1 工具轨迹卡）。 */
+        record ToolTraceResponse(String text, String sessionId,
+                                 List<com.jujin.harness.agent.runner.AgentRunner.ToolUse> tools)
+                implements ChatResponse {}
 
         /** 审批请求 — 工具调用待人工批准；前端渲染批准/拒绝卡片，经
          *  POST /api/chat/hitl/respond 回传决定后恢复对话。 */

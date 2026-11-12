@@ -163,6 +163,16 @@ public final class ChatHandlers {
                 "text", guidance.text(),
                 "guidance", guidance.guidance()
             );
+            case ChatAgent.ChatResponse.ToolTraceResponse trace -> Map.of(
+                "type", "TOOL_TRACE",
+                "text", trace.text(),
+                "sessionId", trace.sessionId(),
+                "tools", trace.tools().stream().map(t -> Map.of(
+                    "tool", t.tool(),
+                    "argsSummary", t.argsSummary() != null ? t.argsSummary() : "",
+                    "resultSummary", t.resultSummary() != null ? t.resultSummary() : "",
+                    "elapsedMs", t.elapsedMs())).toList()
+            );
             case ChatAgent.ChatResponse.ApprovalResponse appr -> Map.of(
                 "type", "APPROVAL_REQUEST",
                 "text", appr.text(),
