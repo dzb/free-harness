@@ -31,6 +31,9 @@
         <router-link to="/chat">
           <NButton size="small" secondary>对话</NButton>
         </router-link>
+        <router-link to="/agent">
+          <NButton size="small" secondary>Agent</NButton>
+        </router-link>
         <NButton @click="refresh" :loading="marketStore.loading" :disabled="diagStore.diagLoading" size="small">刷新</NButton>
         <NToolInvoke tool="ensure_data" :label="dataReady ? '数据 ✓' : '数据就绪'"
           :args="diagCode ? { code: diagCode, topics: 'kline,fundamentals' } : {}"

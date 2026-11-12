@@ -41,6 +41,17 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### 前端 Agent 化 F2：Agent 状态面（五面板 + 标定提案审批落地）
+
+- **后端**：标定提案路由——`GET /api/calibration/proposals[?status=]`（列表）+
+  `POST /api/calibration/proposals/{id}/decide`（approved|rejected，一次定型）——
+  C3 安全栏的"人审批"在 web 上落地。
+- **前端 AgentView**（新路由 /agent + 导航）：五面板全部消费既有观测面 API——
+  能力池（/api/tools 分组渲染）、心跳（节拍窗口/最近报告/未竟笔记）、任务表
+  （scheduler status + 手动 trigger）、长期记忆（/api/memory/stats 存量/强化榜）、
+  标定提案（基线/候选指标对比 + 批准/拒绝）。
+- 回归：market 281 + agent 74 + diagnosis 73 + app 115 全绿；前端构建通过。
+
 ### 前端 Agent 化 F1 完成：审批卡 + 工具轨迹卡（web 端 HITL 打通）
 
 - **后端 ToolTrace**：AgentRunner per-tool 轨迹（ToolUse：tool/argsSummary/resultSummary/
