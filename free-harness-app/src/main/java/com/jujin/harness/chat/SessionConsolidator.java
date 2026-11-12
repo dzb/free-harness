@@ -78,11 +78,17 @@ public final class SessionConsolidator {
             all = new java.util.ArrayList<>(live);   // 快照防 CME（审计 P1：并发 addMessage）
         }
         if (all.size() < MIN_MESSAGES) return 0;
-        // 只取水位之后的新消息
+        // 只取水位之后的新消息（水位解析失败按"从未提炼"处理——可重试而非永久卡死）
+        Instant watermarkTs = null;
+        if (watermark != null && !watermark.isBlank()) {
+            try { watermarkTs = Instant.parse(watermark); }
+            catch (Exception e) { LOG.warn("水位线损坏（{}），按从未提炼处理: {}", watermark, e.getMessage()); }
+        }
+        final Instant watermarkFinal = watermarkTs;   // lambda 捕获需 effectively final
         List<ChatMessage> messages = all.stream()
-            .filter(m -> watermark == null || watermark.isBlank()
+            .filter(m -> watermarkFinal == null
                 || m.timestamp().atZone(java.time.ZoneId.systemDefault()).toInstant()
-                    .isAfter(Instant.parse(watermark)))
+                    .isAfter(watermarkFinal))
             .toList();
         if (messages.isEmpty()) return 0;
         String userId = sessions.userIdOf(sessionId);
