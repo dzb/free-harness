@@ -177,7 +177,8 @@ public final class DataCollector {
         return latest.isEmpty() || laggingCodes > 0;
     }
 
-    /** Collect K-line for all CN stocks — only fetches if stale (>3 days). */
+    /** Collect K-line for all CN stocks — only fetches if stale（覆盖账本 lastTd 维度；
+ *  agent 路由的 3 天新鲜度阈值在 DataRouter.KLINE_STALE_DAYS，两者语义不同）。 */
     public int collectAll() {
         var stocks = new java.util.HashSet<>(stockInfoIndex.allCnCodes());
         return collectIfStale(Market.CN, stocks, 3);

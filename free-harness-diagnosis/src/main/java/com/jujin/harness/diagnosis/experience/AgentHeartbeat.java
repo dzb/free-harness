@@ -1,6 +1,5 @@
 package com.jujin.harness.diagnosis.experience;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
@@ -314,7 +313,7 @@ public final class AgentHeartbeat {
         var gaps = freshnessGaps();
         if (!gaps.isEmpty()) {
             sb.append("## 数据新鲜度缺口\n");
-            for (String g : gaps) sb.append("- ").append(g).append("——可用 request_collection 补采。\n");
+            for (String g : gaps) sb.append("- ").append(g).append("——可用 ensure_data 补采。\n");
         }
         // 上轮未竟子目标（scratchpad 跨心跳续跑）
         if (st.scratchpad() != null && !st.scratchpad().isBlank()) {

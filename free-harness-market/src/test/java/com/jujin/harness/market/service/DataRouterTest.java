@@ -20,8 +20,8 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * R1 验收（data-router-design §6）：决策矩阵 LOCAL_HIT/STALE/MISSING × topic、
- * ensure 幂等与失败路径。
+ * R1/R2 验收：决策矩阵 LOCAL_HIT/STALE/MISSING × topic（120d 季报阈值）、
+ * ensure 防护与叙事性分支。
  */
 class DataRouterTest {
 
@@ -88,8 +88,8 @@ class DataRouterTest {
 
     @Test
     void fundamentalsStaleBeyondQuarter() {
-        // 120 天前的报告 → STALE（季报节奏阈值 90 天）
-        fin.upsert("600300", List.of(ind(LocalDate.now().minusDays(120))));
+        // 150 天前的发布期 → STALE（季报阈值 120 天，含发布延迟余量）
+        fin.upsert("600300", List.of(ind(LocalDate.now().minusDays(150))));
         var d = router.decide("600300", DataRouter.Topic.FUNDAMENTALS);
         assertEquals(DataRouter.Status.STALE, d.status());
         // 30 天前 → LOCAL_HIT
@@ -102,6 +102,22 @@ class DataRouterTest {
         return new com.jujin.harness.market.client.FundamentalsClient.FinIndicator(
             d.toString(), d.plusDays(15).toString(), "Q",
             1e9, 0.1, 1e8, 0.1, 0.3, 0.1, 0.12, 0.05, 1.5, 9.0, 0.4, 1.8, 0.5, 2e9, 1.5e9);
+    }
+
+    @Test
+    void fundFlowDecision() {
+        var d = router.decide("600999", DataRouter.Topic.FUND_FLOW);
+        assertEquals(DataRouter.Status.MISSING, d.status());
+        assertEquals(DataRouter.Path.COLLECT, d.path());
+    }
+
+    @Test
+    void ensureKlineBusyPreCheckPath() {
+        // collector=null → isCollecting 预检跳过 → collectOne NPE 防护路径返回失败建议而非异常
+        assertDoesNotThrow(() -> {
+            var d = router.ensure("600999", DataRouter.Topic.KLINE);
+            assertTrue(d.advice().contains("采集失败") || d.advice().contains("繁忙"));
+        });
     }
 
     @Test

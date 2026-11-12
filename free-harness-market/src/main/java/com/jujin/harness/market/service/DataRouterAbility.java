@@ -80,11 +80,11 @@ public final class DataRouterAbility implements Ability {
     /** 执行式路由：STALE/MISSING → 采集 → 复核，一次调用闭环（data-router-design §1.2）。 */
     private ToolDef ensureDataTool() {
         return ToolDef.builder("ensure_data")
-            .description("数据就绪保障——对指定数据类（kline|fundamentals，缺省全部）执行"
-                + "「缺失/陈旧 → 采集 → 复核」闭环，返回 before/after 对比。"
-                + "回测前、深度诊断前、指标计算前的标准动作；新闻/资金流暂只做决策（批量采集归调度器）。")
+            .description("数据就绪保障——对指定数据类（kline|fundamentals|news|fund_flow，缺省 kline+fundamentals）"
+                + "执行「缺失/陈旧 → 采集 → 复核」闭环，返回 before→after 决策对比。"
+                + "回测前、深度诊断前、指标计算前的标准动作。")
             .param("code", "6 位股票代码")
-            .param("topics", "string", false, "逗号分隔: kline,fundamentals（缺省全部可采集类）")
+            .param("topics", "string", false, "逗号分隔: kline,fundamentals,news,fund_flow（缺省 kline,fundamentals）")
             .timeoutMs(120_000)
             .executor(args -> {
                 String code = code(args);
@@ -94,7 +94,7 @@ public final class DataRouterAbility implements Ability {
                 if (t != null && !t.isBlank()) {
                     for (String name : t.split(",")) {
                         try { topics.add(DataRouter.Topic.valueOf(name.strip().toUpperCase())); }
-                        catch (Exception e) { return "未知 topic: " + name + "（可选 kline,fundamentals）"; }
+                        catch (Exception e) { return "未知 topic: " + name + "（可选 kline,fundamentals,news,fund_flow）"; }
                     }
                 } else {
                     topics.add(DataRouter.Topic.KLINE);
@@ -105,8 +105,9 @@ public final class DataRouterAbility implements Ability {
                     try {
                         var d = router.ensure(code, topic);
                         sb.append("- ").append(d.topic()).append(": ").append(d.status())
-                          .append("（").append(d.localCount()).append(" 条）→ ")
-                          .append(d.advice()).append('\n');
+                          .append("（").append(d.localCount()).append(" 条")
+                          .append(d.freshest().map(f -> "，最新 " + f).orElse(""))
+                          .append("）\n  ").append(d.advice()).append('\n');
                     } catch (Exception e) {
                         sb.append("- ").append(topic).append(": ensure 失败 — ").append(e.getMessage()).append('\n');
                     }
