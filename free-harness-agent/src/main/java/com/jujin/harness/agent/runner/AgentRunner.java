@@ -58,7 +58,10 @@ public final class AgentRunner {
     }
 
     public record RunReport(String answer, String scratchpad, StopReason reason, int turns,
-                            List<String> toolsUsed) {}
+                            List<String> toolsUsed, List<ToolUse> toolTrace) {}
+
+    /** 单次工具调用的轨迹（前端 agent 化 F1：工具轨迹卡渲染数据）。 */
+    public record ToolUse(String tool, String argsSummary, String resultSummary, long elapsedMs) {}
 
     /**
      * 消费方注入的 prompt 片段（领域语气与输出格式约定——runner 不替消费者发明）。
@@ -83,10 +86,12 @@ public final class AgentRunner {
         public final JsonObject args;
         public final String scratchpad;
         public final List<String> toolsUsed;
+        public final List<ToolUse> toolTrace;
         public final boolean gaveUp;
 
         Suspended(List<Map<String, Object>> messages, String toolCallId, String toolName,
-                  JsonObject args, String scratchpad, List<String> toolsUsed, boolean gaveUp) {
+                  JsonObject args, String scratchpad, List<String> toolsUsed,
+                  List<ToolUse> toolTrace, boolean gaveUp) {
             super("工具调用待人工审批: " + toolName);
             this.messages = messages;
             this.toolCallId = toolCallId;
@@ -94,6 +99,7 @@ public final class AgentRunner {
             this.args = args;
             this.scratchpad = scratchpad;
             this.toolsUsed = toolsUsed;
+            this.toolTrace = toolTrace;
             this.gaveUp = gaveUp;
         }
     }
@@ -136,7 +142,7 @@ public final class AgentRunner {
         var messages = new ArrayList<Map<String, Object>>();
         messages.add(Map.of("role", "system", "content", systemPrompt(spec, face, opts)));
         messages.add(Map.of("role", "user", "content", userMessage));
-        return drive(spec, face, tools, messages, "", new ArrayList<>(), false, opts);
+        return drive(spec, face, tools, messages, "", new ArrayList<>(), new ArrayList<>(), false, opts);
     }
 
     /**
@@ -146,21 +152,23 @@ public final class AgentRunner {
      */
     public RunReport resume(AgentSpec spec, Ability.Bindings bindings, Options opts,
                             List<Map<String, Object>> messages, String scratchpad,
-                            List<String> toolsUsed, boolean gaveUp)
+                            List<String> toolsUsed, List<ToolUse> toolTrace, boolean gaveUp)
         throws IOException, InterruptedException {
         var face = abilities.resolve(spec, bindings);
         var tools = withNotesTool(face);
         return drive(spec, face, tools, new ArrayList<>(messages), scratchpad,
-            new ArrayList<>(toolsUsed), gaveUp, opts);
+            new ArrayList<>(toolsUsed), new ArrayList<>(toolTrace), gaveUp, opts);
     }
 
     // ── 循环本体 ────────────────────────────────────────────
 
     private RunReport drive(AgentSpec spec, AbilityRegistry.ToolFace face, List<ToolDef> tools,
                             List<Map<String, Object>> messages, String scratchpad0,
-                            List<String> toolsUsed, boolean gaveUp0, Options opts)
+                            List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
+                            Options opts)
         throws IOException, InterruptedException {
         long t0 = System.currentTimeMillis();
+        var toolTrace = new ArrayList<>(toolTrace0);
         boolean suspendOnAsk = opts != null && opts.suspendOnAsk();
         String scratchpad = scratchpad0;
         boolean gaveUp = gaveUp0;
@@ -178,7 +186,7 @@ public final class AgentRunner {
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
                     LOG.info("AgentRunner done: turn={} reason={} chars={}", turn, reason,
                         content.length());
-                    return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed));
+                    return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace));
                 }
 
                 messages.add(assistantMsg(reply));
@@ -198,7 +206,7 @@ public final class AgentRunner {
                     } catch (ToolRuntime.AbortedException e) {
                         LOG.warn("AgentRunner HARD abort at turn {}: {}", turn, e.getMessage());
                         return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn,
-                            List.copyOf(toolsUsed));
+                            List.copyOf(toolsUsed), List.copyOf(toolTrace));
                     } catch (ToolRuntime.PendingApprovalException pend) {
                         // P0（审计 2026-11-12）：同 reply 的兄弟 tool_call 必须各有 tool 消息，
                         // 否则挂起快照尾部悬空 tool_call，恢复请求必 400。未派发的补占位；
@@ -208,9 +216,13 @@ public final class AgentRunner {
                             messages.add(toolMsg(rest.id(), "（本轮未派发——前序工具调用待审批，未执行）"));
                         }
                         throw new Suspended(new ArrayList<>(messages), tc.id(), tc.name(),
-                            tc.args(), scratchpad, List.copyOf(toolsUsed), gaveUp);
+                            tc.args(), scratchpad, List.copyOf(toolsUsed),
+                            List.copyOf(toolTrace), gaveUp);
                     }
                     toolsUsed.add(tc.name());
+                    toolTrace.add(new ToolUse(tc.name(),
+                        truncate(String.valueOf(tc.args()), 120),
+                        truncate(dr.output(), 200), System.currentTimeMillis() - t0));
                     String out = dr.output();
                     if (dr.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
                         var ruling = reviewGate.judge(dr.verdict(), toolRuntime.evidence(), spec);
@@ -261,7 +273,7 @@ public final class AgentRunner {
             throw e;   // 挂起原样上抛——消费方走审批流
         } catch (RuntimeException e) {
             LOG.error("AgentRunner unexpected failure at turn {}: {}", turn, e.getMessage(), e);
-            return new RunReport(null, scratchpad, StopReason.ERROR, turn, List.copyOf(toolsUsed));
+            return new RunReport(null, scratchpad, StopReason.ERROR, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace));
         }
 
         // 保险丝熔断 → 强制收尾（空工具面逼出最终回答）
@@ -271,10 +283,11 @@ public final class AgentRunner {
                     + "并注明哪些部分证据不足。"));
             var finalReply = llm.turn(messages, List.of());
             return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
-                List.copyOf(toolsUsed));
+                List.copyOf(toolsUsed), List.copyOf(toolTrace));
         } catch (RuntimeException e) {
             LOG.error("AgentRunner final-answer turn failed: {}", e.getMessage(), e);
-            return new RunReport(null, scratchpad, StopReason.ERROR, turn, List.copyOf(toolsUsed));
+            return new RunReport(null, scratchpad, StopReason.ERROR, turn,
+                List.copyOf(toolsUsed), List.copyOf(toolTrace));
         }
     }
 
@@ -347,6 +360,11 @@ public final class AgentRunner {
     private static Map<String, Object> toolMsg(String id, String content) {
         return Map.of("role", "tool", "tool_call_id", id,
             "content", content != null ? content : "");
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() > max ? s.substring(0, max) + "…" : s;
     }
 
     private static int charsOf(List<Map<String, Object>> messages) {

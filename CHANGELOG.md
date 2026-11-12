@@ -41,6 +41,22 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### 前端 Agent 化 F1 完成：审批卡 + 工具轨迹卡（web 端 HITL 打通）
+
+- **后端 ToolTrace**：AgentRunner per-tool 轨迹（ToolUse：tool/argsSummary/resultSummary/
+  elapsedMs）随 RunReport 与 Suspended 携带（resume 透传不丢前段轨迹）；ChatResponse
+  新增 `ToolTraceResponse` 变体（有轨迹时取代 TextResponse）+ serializeResponse
+  TOOL_TRACE case。
+- **前端审批卡**（NApprovalCard）：ApprovalResponse 渲染为交互卡片（工具名/参数/
+  批准·拒绝）→ POST /api/chat/hitl/respond → respond 端点返回的**就是恢复后的续跑
+  结果**，前端直接以 applyChatResponse 消费（含二次挂起/轨迹/诊断流各形态）。
+  **web 端 HITL 从断裂到全通**。
+- **前端工具轨迹卡**（NToolTrace）：折叠时间线（工具/耗时/参数/结果摘要）。
+- ChatView：applyChatResponse 提取（sendMessage 与审批恢复共用）；ChatMsg 扩展
+  tool_trace/approval 类型 + resolved 标记（防重复提交）。
+- 测试：resume 签名适配；回归 market 281 + agent 74 + diagnosis 73 + app 115 全绿；
+  前端构建通过。
+
 ### 前端 Agent 化 F1/U1：组件升级 + invoke 端点 + 首个按钮=工具投影
 
 - **前端组件全量升级**：vue 3.5.45 / vite 8.3.8 / lightweight-charts 5.3.0 / naive-ui

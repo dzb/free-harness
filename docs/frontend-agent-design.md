@@ -1,6 +1,6 @@
 # 前端 Agent 化设计：从仪表盘到 Agent Rich Client
 
-> 状态：**U1 已实施，F1 剩余审批卡/工具轨迹卡待做**。膨胀周期第三条线。
+> 状态：**F1/U1 已实施，F2/F3 待做**。膨胀周期第三条线。
 >
 > 落地注（U1 + 组件升级）：① 用户补充需求"按钮和 tools 挂上"采纳为**动作域统一**——
 > `POST /api/tools/invoke`（用户点击=授权 preAllow，DENY 规则仍先查；parsedJson 双通道
@@ -40,6 +40,12 @@ record ToolUse(String tool, String argsSummary, String resultSummary, long elaps
 - ChatAgent 组装 response 时附带（AgentRunner.toolsUsed 已有 per-tool 名单，
   补 per-tool 摘要——ToolRuntime dispatch 处收集）
 - web 渲染折叠式时间线（学 TUI 的工具事件渲染）
+
+> 落地注（F1 完成）：① ToolTrace = `AgentRunner.ToolUse`（tool/argsSummary/
+> resultSummary/elapsedMs）随 RunReport 与 Suspended 携带（resume 透传不丢前段轨迹）；
+> ② `ChatResponse.ToolTraceResponse` 取代 TextResponse（有轨迹时）；③ 审批卡 respond
+> 端点返回的就是恢复后续跑结果——前端 applyChatResponse 直接消费（二次挂起/轨迹/
+> 诊断流各形态通吃）；④ ChatMsg.resolved 标记防审批卡重复提交。
 
 ### 1.2 前端：审批卡 + 工具轨迹卡 + 诊断流通用化
 

@@ -32,8 +32,18 @@
             </div>
           </div>
 
+          <!-- 工具轨迹卡 -->
+          <NToolTrace v-if="m.type === 'tool_trace' && m.tools?.length" :tools="m.tools" />
+
           <!-- 普通文本内容 -->
           <div v-if="m.content" class="chat-content" v-html="renderMarkdown(m.content)" />
+
+          <!-- HITL 审批卡 -->
+          <NApprovalCard
+            v-if="m.type === 'approval' && m.approval && !m.resolved"
+            v-bind="m.approval"
+            @responded="(payload: Record<string, any>) => { m.resolved = true; onApprovalResponded(payload) }"
+          />
         </div>
       </div>
 
@@ -109,12 +119,22 @@
 import { ref, reactive, nextTick, onMounted, onBeforeUnmount} from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
 
+interface ToolUseItem {
+  tool: string
+  argsSummary: string
+  resultSummary: string
+  elapsedMs: number
+}
+
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
   timestamp: number
-  type?: 'text' | 'recommendations'
+  type?: 'text' | 'recommendations' | 'tool_trace' | 'approval'
   recommendations?: { code: string; name: string; score: number; reason: string }[]
+  tools?: ToolUseItem[]
+  approval?: { sessionId: string; toolCallId: string; toolName: string; toolArgsJson: string }
+  resolved?: boolean
 }
 
 interface DiagProgress {
@@ -202,40 +222,7 @@ async function sendMessage() {
     }
 
     const data = await res.json()
-
-    switch (data.type) {
-      case 'TEXT':
-        assistantMsg.content = data.text
-        break
-
-      case 'DIAGNOSIS_STREAMING':
-        // 对话消息显示提示文字，进度条独立显示
-        assistantMsg.content = '正在诊断 ' + data.code + '，请稍候...'
-        startDiagnosisProgress(data.code, marketStreamUrl(data.market, data.streamUrl))
-        break
-
-      case 'DIAGNOSIS':
-        assistantMsg.content = formatDiagnosisReport(data.result)
-        break
-
-      case 'RECOMMENDATIONS':
-        assistantMsg.type = 'recommendations'
-        assistantMsg.recommendations = data.recommendations
-        assistantMsg.content = data.text
-        break
-
-      case 'PROFILE_GUIDANCE':
-        assistantMsg.content = data.text
-        break
-
-      case 'ERROR':
-        assistantMsg.content = '❌ ' + data.text
-        break
-
-      default:
-        assistantMsg.content = data.text || '收到响应（类型: ' + data.type + '）'
-    }
-
+    applyChatResponse(data, assistantMsg)
   } catch (err: any) {
     console.error('Chat error:', err)
     const lastMsg = messages.value[messages.value.length - 1]
@@ -246,6 +233,58 @@ async function sendMessage() {
     thinking.value = false
     scrollDown()
   }
+}
+
+/** 响应类型 → 消息渲染（sendMessage 与 HITL 恢复共用，前端 agent 化 F1）。 */
+function applyChatResponse(data: any, assistantMsg: ChatMsg) {
+  switch (data.type) {
+    case 'TEXT':
+      assistantMsg.content = data.text
+      break
+    case 'TOOL_TRACE':
+      assistantMsg.type = 'tool_trace'
+      assistantMsg.tools = data.tools
+      assistantMsg.content = data.text
+      break
+    case 'APPROVAL_REQUEST':
+      assistantMsg.type = 'approval'
+      assistantMsg.content = data.text
+      assistantMsg.approval = {
+        sessionId: data.sessionId,
+        toolCallId: data.toolCallId,
+        toolName: data.toolName,
+        toolArgsJson: data.toolArgsJson,
+      }
+      break
+    case 'DIAGNOSIS_STREAMING':
+      assistantMsg.content = '正在诊断 ' + data.code + '，请稍候...'
+      startDiagnosisProgress(data.code, marketStreamUrl(data.market, data.streamUrl))
+      break
+    case 'DIAGNOSIS':
+      assistantMsg.content = formatDiagnosisReport(data.result)
+      break
+    case 'RECOMMENDATIONS':
+      assistantMsg.type = 'recommendations'
+      assistantMsg.recommendations = data.recommendations
+      assistantMsg.content = data.text
+      break
+    case 'PROFILE_GUIDANCE':
+      assistantMsg.content = data.text
+      break
+    case 'ERROR':
+      assistantMsg.content = '❌ ' + data.text
+      break
+    default:
+      assistantMsg.content = data.text || '收到响应（类型: ' + data.type + '）'
+  }
+}
+
+/** HITL 审批响应 → 追加恢复消息（respond 端点返回的就是恢复后的续跑结果） */
+function onApprovalResponded(payload: Record<string, any>) {
+  const msg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
+  messages.value.push(msg)
+  applyChatResponse(payload, msg)
+  scrollDown()
 }
 
 /** 只有 A 股一条诊断管线，url 原样返回（港股/美股端点已移除）。 */
