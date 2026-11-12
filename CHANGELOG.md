@@ -33,6 +33,14 @@
 - 测试：stats 聚合 + hits 榜降序；回归 market 271 + agent 74 + diagnosis 73
   + app 113 全绿。记忆线三批次（M1/M2/M3）收官。
 
+### 决议：openapi.yaml 不建（悬置项关闭）
+
+- 评估结论：API 消费者全在仓内（Vue 前端 fetch / TUI / 脚本），无跨边界契约需求；
+  freeway `Route` record 无 schema 元信息，自动生成不可能、手写必漂移（102 路由无人守，
+  失真契约比没有更危险）；契约真源 = AGENTS.md API Quick Reference（人读）+ Route 注册
+  （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
+  前后端分团队。AGENTS.md API 节已写明。
+
 ### 记忆线审计与打磨（M1/M2/M3 后）
 
 - **P1 修正**：digested sidecar 升水位线语义（重启续聊后新内容不再丢失——原会话级布尔
