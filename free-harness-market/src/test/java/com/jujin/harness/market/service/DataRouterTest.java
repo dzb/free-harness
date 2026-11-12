@@ -40,7 +40,7 @@ class DataRouterTest {
         klines = new KlineStore(db, new com.jujin.harness.market.store.AdjustmentFactorStore(db));
         fin = new FinDataStore(db);
         router = new DataRouter(klines, fin, null, null,
-            new NewsCache(dir), new FundFlowCache(dir));
+            new NewsCache(dir), new FundFlowCache(dir), null);
     }
 
     @AfterAll
@@ -108,6 +108,16 @@ class DataRouterTest {
     void ensureWithNullCollectorReturnsAdviceNotThrow() {
         // collector=null（测试构造）→ KLINE ensure 走 NPE 防护路径返回建议而非异常
         assertDoesNotThrow(() -> router.ensure("600999", DataRouter.Topic.KLINE));
+    }
+
+    @Test
+    void narrativeEnsureWithNullDataFeedKeepsDecision() throws Exception {
+        // dataFeed=null（测试构造）→ NEWS/FUND_FLOW ensure 返回原决策 + DataFeed 不可用提示
+        var d = router.ensure("600999", DataRouter.Topic.NEWS);
+        assertEquals(DataRouter.Status.MISSING, d.status());
+        assertTrue(d.advice().contains("DataFeed 不可用"));
+        var ff = router.ensure("600999", DataRouter.Topic.FUND_FLOW);
+        assertTrue(ff.advice().contains("DataFeed 不可用"));
     }
 
     @Test
