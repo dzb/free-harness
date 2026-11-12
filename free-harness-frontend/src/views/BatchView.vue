@@ -1,4 +1,5 @@
 <template>
+  <NButton size="small" secondary class="ask-agent" @click="askAgent">🤖 问 Agent 解读</NButton>
   <NCard size="small">
     <template #header>
       <div class="card-hdr">
@@ -25,12 +26,26 @@
   </NCard>
 </template>
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
+import { useUiStore } from '../stores/ui'
 import { computed, h, ref } from 'vue'
 import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
 const batchLoading = ref(false)
 const batchResult = ref<any>(null)
+const uiStore = useUiStore()
+const router = useRouter()
+
+/** F3：批量评分状态 → 对话上下文 */
+function askAgent() {
+  const r = batchResult.value
+  const ctx = r
+    ? `批量评分刚跑完（策略 ${batchStrategy.value}）。综合结果：${JSON.stringify(r.overall ?? r.summary ?? {}).slice(0, 300)}。帮我解读哪些策略/标的值得关注？`
+    : `帮我解释一下批量评分的流程和怎么读结果。`
+  uiStore.setChatDraft(ctx)
+  router.push('/chat')
+}
 const batchStrategy = ref('all')
 const batchSummary = ref<any>(null)
 const batchDate = ref('')
@@ -86,6 +101,9 @@ async function runBatch() {
 // auto-run on mount
 runBatch()
 </script>
+<style scoped>
+@import '../components/agent/agent.css';
+</style>
 <style scoped>
 .card-hdr { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 </style>

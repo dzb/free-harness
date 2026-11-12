@@ -41,6 +41,17 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### 前端 Agent 化 F3：传统视图 agent 入口（收官）
+
+- `uiStore.chatDraft` 跨视图上下文通道：视图把当前状态摘要写入 draft →
+  ChatView 挂载时预填输入框（用户确认后发送——不自动发，人在回路）。
+- 三视图"🤖 问 Agent"按钮（frontend-agent-design §3）：
+  · BacktestView——带最新回测指标（收益/夏普/回撤）请求解读；
+  · BatchView——带批量评分综合结果请求解读；
+  · SectorView——板块轮动解读（板块数据 agent 侧工具可达，上下文只表达位置）。
+- 前端 Agent 化三批次（U1 动作域统一 / F1 会话层 / F2 状态面 / F3 视图入口）收官。
+- 回归：market 281 + agent 74 + diagnosis 73 + app 115 全绿；前端构建通过。
+
 ### 前端 Agent 化 F2：Agent 状态面（五面板 + 标定提案审批落地）
 
 - **后端**：标定提案路由——`GET /api/calibration/proposals[?status=]`（列表）+

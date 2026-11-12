@@ -1,6 +1,6 @@
 # 前端 Agent 化设计：从仪表盘到 Agent Rich Client
 
-> 状态：**F1/U1/F2 已实施，F3 待做**。膨胀周期第三条线。
+> 状态：**已实施**（U1/F1/F2/F3 全部完成）。膨胀周期第三条线。
 >
 > 落地注（U1 + 组件升级）：① 用户补充需求"按钮和 tools 挂上"采纳为**动作域统一**——
 > `POST /api/tools/invoke`（用户点击=授权 preAllow，DENY 规则仍先查；parsedJson 双通道
