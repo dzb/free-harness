@@ -70,6 +70,7 @@ public final class AgentHeartbeat {
     private final ToolRuntime toolRuntime;
     private final LlmClient fast;
     private final InvalidationTracker tracker;
+    private final com.jujin.harness.market.service.DataRouter dataRouter;
     private final KlineStore klines;
     private final AccountStore accounts;
     private final ExperienceLoop experience;
@@ -82,6 +83,7 @@ public final class AgentHeartbeat {
     @Inject
     public AgentHeartbeat(AbilityRegistry abilities, ToolRuntime toolRuntime,
                           @Inject("fast") LlmClient fast, InvalidationTracker tracker,
+                          com.jujin.harness.market.service.DataRouter dataRouter,
                           KlineStore klines, AccountStore accounts, ExperienceLoop experience,
                           WebhookClient webhook,
                           @com.jujin.freeway.ioc.annotation.Symbol("${HEARTBEAT_INTERVAL_MINUTES:30}")
@@ -90,6 +92,7 @@ public final class AgentHeartbeat {
         this.toolRuntime = toolRuntime;
         this.fast = fast;
         this.tracker = tracker;
+        this.dataRouter = dataRouter;
         this.klines = klines;
         this.accounts = accounts;
         this.experience = experience;
@@ -324,16 +327,15 @@ public final class AgentHeartbeat {
         return sb.toString().strip();
     }
 
-    /** 自选股日线新鲜度缺口（≤5 条，控制 digest 体量）。 */
+    /** 自选股日线新鲜度缺口（≤5 条）——归口 DataRouter 决策（单一真源，data-router-design §1.3）。 */
     private List<String> freshnessGaps() {
         var out = new ArrayList<String>();
         try {
-            LocalDate lastTrading = com.jujin.harness.market.TradingCalendar
-                .adjustToLastTradingDay(LocalDate.now(), Market.CN);
             for (String code : accounts.watchlist(AccountStore.DEFAULT_ID)) {
-                var last = klines.latestDate(code, Market.CN, KlineStore.Period.DAILY);
-                if (last.isEmpty() || last.get().isBefore(lastTrading)) {
-                    out.add(code + " 最新日线 " + last.map(LocalDate::toString).orElse("无"));
+                var d = dataRouter.decide(code, com.jujin.harness.market.service.DataRouter.Topic.KLINE);
+                if (d.status() != com.jujin.harness.market.service.DataRouter.Status.LOCAL_HIT) {
+                    out.add(code + " K线 " + d.status()
+                        + d.freshest().map(f -> "（最新 " + f + "）").orElse(""));
                     if (out.size() >= 5) break;
                 }
             }

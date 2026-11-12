@@ -276,6 +276,15 @@ public final class FinDataStore {
         return patched;
     }
 
+    /** 最新报告期（数据路由 freshness 判定用）。 */
+    public java.util.Optional<java.time.LocalDate> latestReportDate(String code) {
+        var rows = db.query("SELECT MAX(report_date) AS d FROM fin_data WHERE code = ?", code)
+            .list(Row.class);
+        var d = rows.isEmpty() ? null : rows.get(0).string("d");
+        try { return d == null ? java.util.Optional.empty() : java.util.Optional.of(java.time.LocalDate.parse(d)); }
+        catch (Exception e) { return java.util.Optional.empty(); }
+    }
+
     public int count(String code) {
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")

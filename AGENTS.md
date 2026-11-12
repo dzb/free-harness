@@ -97,7 +97,8 @@ free-harness-market/src/main/java/com/jujin/harness/market/
 ├── client/       数据源客户端 + 限流器 (Tencent/Sina/Baidu/EastMoney/HiThink/TickFlow/Cninfo…)
 ├── http/         统一 HTTP 门面 (AgentHttpClient + RequestOptions)
 ├── adapter/      17 个 SourceAdapter（fallback 优先级注册）
-├── service/      业务服务 (AlertService, StockInfoIndex, QuoteService, SectorDerivedService…)
+├── service/      业务服务 (AlertService, StockInfoIndex, QuoteService, SectorDerivedService,
+│                 DataRouter——路由决策表单一真源 decide/decideAll/ensure——data-router-design.md)
 │                 + 数据能力 (QuotesAbility, MarketDataAbility, DataRouterAbility)
 ├── store/        本地持久真源：SQLite 表门面 (KlineStore/AccountStore/FinDataStore/AdjustmentFactorStore/
 │                 CorporateEventStore/BacktestRunStore/InvalidationTracker…) + 库连接 (AgentDatabases,

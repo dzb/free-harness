@@ -41,6 +41,21 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### DataRouter 自动路由深化 R1（docs/data-router-design.md 新增）
+
+- **路由决策表单一真源**：`market/service/DataRouter` 服务（decide/decideAll/ensure）——
+  原四行路由原则只在 DataRouterAbility javadoc 注释里、实现是 resolve_data 里的一段 if，
+  现代码化归口。新鲜度阈值单一真源：KLINE 3 天（与 DataCollector stale 同源）/
+  FUNDAMENTALS 90 天（季报节奏）/ NEWS、FUND_FLOW 1 天。
+- **ensure_data 执行式路由**（新工具，autoAllow）："缺失/陈旧 → 采集 → 复核"一次调用
+  闭环，返回决策（原建议式路由要三步工具调用 + 空闲等待）；KLINE → collectOne、
+  FUNDAMENTALS → ensureFresh；NEWS/FUND_FLOW 只做决策（单码采集入口 R2）。
+- resolve_data 归口 decideAll（决策只读版）；request_collection 保留窄语义。
+- 心跳 freshnessGaps 归口 DataRouter.decide(KLINE)（消 3 天阈值双真源）。
+- FinDataStore.latestReportDate + NewsCache/FundFlowCache.count(code)（路由判定数据源）。
+- 测试：DataRouterTest 6 例（决策矩阵/ensure 防护/全 topic 覆盖）；回归 market 278
+  + agent 74 + diagnosis 73 + app 115 全绿。
+
 ### 记忆线审计与打磨（M1/M2/M3 后）
 
 - **P1 修正**：digested sidecar 升水位线语义（重启续聊后新内容不再丢失——原会话级布尔

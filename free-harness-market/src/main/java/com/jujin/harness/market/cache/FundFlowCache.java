@@ -59,6 +59,14 @@ public final class FundFlowCache extends DateCacheBase {
     }
 
     /** Latest stored fund-flow date (最大日期). */
+    /** 该股缓存条数（数据路由 coverage 判定用）。 */
+    public long count(String code) {
+        try {
+            var rows = query(code, LocalDate.now().plusDays(1));
+            return rows.size();
+        } catch (Exception e) { return 0; }
+    }
+
     public Optional<LocalDate> latestDate(String code) {
         return scanDates(code, (a, b) -> a.isAfter(b) ? a : b);
     }

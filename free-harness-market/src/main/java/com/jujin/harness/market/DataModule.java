@@ -206,6 +206,7 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
         b.bind(SectorRSService.class).to(SectorRSService.class);
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
+        b.bind(com.jujin.harness.market.service.DataRouter.class).to(com.jujin.harness.market.service.DataRouter.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(HiThinkClient.class).to(HiThinkClient.class);
         b.bind(WebhookClient.class).to(WebhookClient.class);
