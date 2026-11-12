@@ -86,6 +86,15 @@ L2 周期升格（挂 auto_reflect 06:00）：
 - L2 周期升格全量接线 + 强化统计观测（hits 分布/类型存量/衰减曲线 → /api/memory 扩展）
 - 注入格式打磨（chat/诊断/心跳三处消费方验收）
 
+> 落地注（审计修正 2026-11-12）：① digested sidecar 升级为**水位线**语义——重启续聊
+> 复用 sid 后只提炼水位之后的新消息（原会话级布尔会使新内容永不提炼）；② 提炼前
+> 对活消息列表做 synchronized 快照（防并发 addMessage 的 CME）；③ clearSession 的
+> 提炼改异步（同步 fast model 会拖住 HTTP DELETE 数分钟）；④ account 贯通：chat 注入
+> 与 memory 工具绑定共用 userId→account 同一映射（原注入钉死 default、写入按 userId，
+> 两端不一致）；⑤ 写入全失败时水位不推进（可重试，原实现写失败也标记=永久丢数据）；
+> ⑥ 无账户上下文的调用方（心跳）禁止写 user/feedback（防非用户产物污染 default 桶）；
+> ⑦ 闲置阈值 720→420 分钟（06:00 覆盖前一晚盘后时段）。
+>
 > 落地注（实施完成）：① 观测面为 `GET /api/memory/stats`（类型存量/principal 分布/
 > hits 榜/过期未清）——注意与 `GET /api/memory` 区分（后者是 DiagnosisMemory 诊股复盘）；
 > ② 诊断归口：ResearchManager（DAG ctx2 与 agent runner userMessage）前置

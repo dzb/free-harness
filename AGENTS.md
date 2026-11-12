@@ -219,7 +219,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `docs/data-layer-v3-log.md` — V3 事故复盘、实测数据与实施记录（非规范）
 - `docs/agent-autonomy-design.md` — agent 自主能力设计（已实施）：复核层 / 长自由循环 /
   经验闭环 / 心跳
-- `docs/memory-design.md` — 记忆线设计（M1 已实施 / M2-M3 待实施）：身份域 principal /
+- `docs/memory-design.md` — 记忆线设计（M1/M2/M3 已实施）：身份域 principal /
   四因子混合排序 / 会话收尾巩固两级管线
 - `docs/strategy-design.md` — 策略与回测架构：策略、因子体系、标定流程
 - `docs/strategy-plugin.md` — StrategyPlugin 插件宿主契约（第三方策略接入）

@@ -94,12 +94,22 @@ class MemoryStoreM1Test {
     @Test
     void hitsReinforceOnRead() {
         store.write("harness", "pattern", "hit_counter_test", "强化计数", "强化测试条目", 5, null);
-        int before = store.read("hit_counter_test").hits();
-        store.read("hit_counter_test");
-        store.read("hit_counter_test");
-        int after = store.read("hit_counter_test").hits();
-        assertEquals(before + 3, after - 0 + 3 - 3, "每次 read 强化一次");
-        assertTrue(after > before);
+        // read 返回强化前快照：三次 read → 返回 0/1/2，库里 hits 递增到 3
+        assertEquals(0, store.read("hit_counter_test").hits());
+        assertEquals(1, store.read("hit_counter_test").hits());
+        assertEquals(2, store.read("hit_counter_test").hits());
+        // exists 不强化（内部逻辑探存在性不污染 spaced-repetition 信号，审计 P2-9）
+        assertTrue(store.exists("hit_counter_test"));
+        assertEquals(3, store.read("hit_counter_test").hits(), "exists 不强化——上次 read 后库内 hits=3");
+    }
+
+    @Test
+    void ttlHonorsImportanceSevenPermanent() {
+        // memory_write 工具契约"importance ≥7 永久"（审计 P1：假契约修复）
+        store.write("harness", "stock", "ttl_imp8", "永久个股认知", "重要度 8 → 永久", 8, null);
+        store.write("harness", "stock", "ttl_imp5", "常规个股认知", "重要度 5 → 30d TTL", 5, null);
+        assertNull(store.read("ttl_imp8").expiresAt(), "importance 8 → 永久");
+        assertNotNull(store.read("ttl_imp5").expiresAt(), "importance 5 → 30d");
     }
 
     // ── 注入收口：MemoryContextBuilder ───────────────────────
@@ -158,10 +168,9 @@ class MemoryStoreM1Test {
     }
 
     @Test
-    void builderEmptyWhenNoMemory() {
-        // 独立 key 空间确认：无记忆账户 → 空串（调用方零成本跳过）
-        String ctx = MemoryContextBuilder.build(store, "nobody", "任意查询", 500);
-        assertTrue(ctx.isBlank() || !ctx.contains("nobody-only"),
-            "无该账户记忆时只可能含 harness 段或为空");
+    void builderEmptyWhenNoAccountMemoryStillShowsHarness() {
+        // 无账户记忆：注入只含 harness 段（harness 经验对全部账户可见，§2.1 并集语义）
+        String ctx = MemoryContextBuilder.build(store, "nobody", "signature_rank 排名测试", 2000);
+        assertFalse(ctx.contains("用户偏好"), "nobody 无偏好记忆");
     }
 }

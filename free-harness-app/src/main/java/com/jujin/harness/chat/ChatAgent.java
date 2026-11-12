@@ -345,9 +345,14 @@ public final class ChatAgent {
         }
 
         try {
+            // 账户域贯通（memory-design §2.1，审计 P1-4）：userId→account 唯一映射，
+            // 注入与 memory 工具绑定共用同一账户——读写两端一致
+            String userId = chatMemory.userIdOf(sessionId);
+            String account = SessionConsolidator.accountOf(userId);
+            run.put("account", account);
             // 记忆上下文注入（memory-design §2.3 M1 接线）——注入而非靠模型自觉检索
             String memCtx = com.jujin.harness.market.memory.MemoryContextBuilder.build(
-                memoryStore, com.jujin.harness.market.store.AccountStore.DEFAULT_ID, message, 900);
+                memoryStore, account, message, 900);
             var preamble = chatPrompt(face)
                 + (memCtx.isBlank() ? "" : "\n\n## 长期记忆（自动注入，可直接引用）\n" + memCtx);
             var report = chatRunner().run(SPEC, Ability.Bindings.of(run), message,
@@ -432,12 +437,12 @@ public final class ChatAgent {
 
     /** 清空一个会话（内存 + 磁盘）。 */
     public void clearSession(String sessionId) {
-        // 会话收尾巩固（memory-design §3 M2 L1）：文件即将删除 = 提炼的最后机会
-        // fail-soft：提炼失败不阻塞清空（下次闲置扫荡已无文件——宁丢不阻）
+        // 会话收尾巩固（memory-design §3 M2 L1）：同步快照（删文件前最后机会）+ 异步提炼——
+        // 同步 fast model 会拖住 DELETE 线程数分钟（审计 P1-3）
         try {
-            consolidator.consolidate(sessionId);
+            consolidator.consolidateInBackground(sessionId);
         } catch (Exception e) {
-            LOG.warn("Session consolidation on clear failed: {}", e.getMessage());
+            LOG.warn("Session consolidation dispatch failed: {}", e.getMessage());
         }
         chatMemory.clearSession(sessionId);
     }
@@ -466,8 +471,13 @@ public final class ChatAgent {
                 "tool_call_id", pend.toolCallId(), "content", result));
             var carried = new java.util.ArrayList<>(e.toolsUsed);
             if (allow) carried.add(pend.toolName());   // 批准执行的调用计入 toolsUsed（核验标注口径）
+            String memCtx2 = com.jujin.harness.market.memory.MemoryContextBuilder.build(
+                memoryStore, SessionConsolidator.accountOf(chatMemory.userIdOf(pend.sessionId())),
+                "", 600);
+            var preamble2 = chatPrompt(pend.face())
+                + (memCtx2.isBlank() ? "" : "\n\n## 长期记忆（自动注入，可直接引用）\n" + memCtx2);
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
-                new com.jujin.harness.agent.runner.AgentRunner.Options(chatPrompt(pend.face()), null, true),
+                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true),
                 messages, e.scratchpad, carried, e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
             return chatReply(report, prefix);

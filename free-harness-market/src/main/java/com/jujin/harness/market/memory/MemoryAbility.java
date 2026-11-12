@@ -1,6 +1,5 @@
 package com.jujin.harness.market.memory;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
 import java.util.List;
@@ -58,7 +57,7 @@ public final class MemoryAbility implements Ability {
                 var sb = new StringBuilder();
                 for (var hit : ranked) {
                     var m = hit.rec();
-                    sb.append("- [").append(m.type()).append("/Imp").append("/score ").append(String.format("%.2f", hit.score())).append(m.importance())
+                    sb.append("- [").append(m.type()).append("/Imp").append(m.importance()).append("/score ").append(String.format("%.2f", hit.score()))
                       .append("] ").append(m.key()).append("\\n  ")
                       .append(m.content() != null && m.content().length() > 200
                           ? m.content().substring(0, 200) + "…" : m.content()).append('\n');
@@ -85,6 +84,11 @@ public final class MemoryAbility implements Ability {
                 if (type == null || key == null || content == null || content.isBlank())
                     return "type/key/content 必填";
                 if (!MemoryTypes.isValid(type)) return "未知类型: " + type + "（可选: " + MemoryTypes.CURATED + "）";
+                // 身份域护栏（审计 P2-8）：无账户上下文的调用方（心跳等）不得写 user/feedback——
+                // 否则非用户交互产物污染 default 的"已知用户偏好"并经 preamble 注入每次对话
+                if (MemoryTypes.isAccountScoped(type) && (account == null || account.isBlank()))
+                    return type + " 类型需要账户上下文（当前调用方无账户）——"
+                        + "请改用 pattern/stock 类型记录跨账户经验";
                 int imp = 5;
                 if (args.get("importance") instanceof Number n) imp = Math.max(1, Math.min(10, n.intValue()));
                 String styleTag = args.getString("style_tag");
@@ -99,10 +103,7 @@ public final class MemoryAbility implements Ability {
             .executor(args -> {
                 if (store == null) return "记忆服务不可用";
                 String type = args != null ? args.getString("type") : "user";
-                var list = store.list(type, 15).stream()
-                    .filter(m -> !MemoryTypes.isAccountScoped(type)
-                        || m.principal().equals(accountOr(account)))
-                    .toList();
+                var list = store.list(type, account, 15);   // principal 在 SQL 内过滤（审计 P1：先过滤后 LIMIT）
                 if (list.isEmpty()) return "类型 " + type + " 暂无记忆";
                 var sb = new StringBuilder();
                 for (var m : list) {
