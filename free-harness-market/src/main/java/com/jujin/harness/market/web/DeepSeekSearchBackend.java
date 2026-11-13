@@ -62,7 +62,7 @@ public final class DeepSeekSearchBackend implements SearchBackend {
 
     @Override public List<SearchResult> search(String query, int count, long timeoutMs) throws Exception {
         if (apiKey == null) throw new ApiUnavailableException("no key");
-        String body = JsonUtils.stringify(new java.util.LinkedHashMap<String, Object>() {{
+        String body = JsonUtils.toJson(new java.util.LinkedHashMap<String, Object>() {{
             put("query", query);
             put("count", Math.max(1, Math.min(count, 50)));
         }});

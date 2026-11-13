@@ -1,7 +1,7 @@
 package com.jujin.harness.analysis.handler;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.analysis.BacktestJobService;
@@ -33,7 +33,7 @@ public final class BacktestHandlers {
                 @Inject com.jujin.harness.market.store.CalibrationProposalStore store) {
             this.store = store;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String status = queryParam(ctx, "status");
             var list = status != null && !status.isBlank()
                 ? store.listByStatus(status.strip(), 50)
@@ -49,7 +49,7 @@ public final class BacktestHandlers {
                 @Inject com.jujin.harness.market.store.CalibrationProposalStore store) {
             this.store = store;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String decision = body != null ? body.getString("decision") : null;
@@ -64,7 +64,7 @@ public final class BacktestHandlers {
         }
     }
 
-    private static Map<String, Object> params(HttpContext ctx) {
+    private static Map<String, Object> params(HttpExchange ctx) {
         var p = new java.util.LinkedHashMap<String, Object>();
         for (String k : List.of("strategy", "start", "end", "capital", "warmupDays",
                 "trailingStop", "reentryConfirmDays", "bearExitConfirmDays",
@@ -85,7 +85,7 @@ public final class BacktestHandlers {
                            @Inject com.jujin.harness.backtest.BacktestSerializer serializer) {
             this.jobs = jobs; this.serializer = serializer;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!BacktestGuard.begin()) {
                 ctx.sendJson(409, Map.of("error", "回测已在运行中 — 组合回测串行执行，请等待完成"));
                 return;
@@ -107,7 +107,7 @@ public final class BacktestHandlers {
     /** GET /api/backtest/latest — 读取最近回测结果。 */
     public static final class BacktestLatest implements RouteHandler {
         public BacktestLatest() {}
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 // BacktestSerializer 每次写一份 result_<时间戳>.json — 取目录中最新一份（排除 log.jsonl）
                 var dir = java.nio.file.Path.of(
@@ -141,7 +141,7 @@ public final class BacktestHandlers {
     public static final class BacktestJobSubmit implements RouteHandler {
         private final BacktestJobService jobs;
         public BacktestJobSubmit(@Inject BacktestJobService jobs) { this.jobs = jobs; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             var p = new java.util.LinkedHashMap<String, Object>();
             if (body != null) for (String k : body.keySet()) p.put(k, body.get(k));
@@ -160,7 +160,7 @@ public final class BacktestHandlers {
     public static final class BacktestJobList implements RouteHandler {
         private final BacktestJobService jobs;
         public BacktestJobList(@Inject BacktestJobService jobs) { this.jobs = jobs; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, Map.of("jobs", jobs.list().stream()
                 .map(BacktestJobService.Job::toJson).toList()));
         }
@@ -170,7 +170,7 @@ public final class BacktestHandlers {
     public static final class BacktestJobStatus implements RouteHandler {
         private final BacktestJobService jobs;
         public BacktestJobStatus(@Inject BacktestJobService jobs) { this.jobs = jobs; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             var job = jobs.get(id);
             if (job.isEmpty()) ctx.sendJson(404, Map.of("error", "job not found: " + id));
@@ -182,7 +182,7 @@ public final class BacktestHandlers {
     public static final class BacktestJobCancel implements RouteHandler {
         private final BacktestJobService jobs;
         public BacktestJobCancel(@Inject BacktestJobService jobs) { this.jobs = jobs; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             try {
                 if (jobs.cancel(id)) ctx.sendJson(200, Map.of("cancelled", true));
@@ -198,7 +198,7 @@ public final class BacktestHandlers {
     public static final class BacktestCalibrate implements RouteHandler {
         private final WeightCalibrationService calib;
         public BacktestCalibrate(@Inject WeightCalibrationService calib) { this.calib = calib; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             if (body == null) { ctx.sendJson(400, Map.of("error", "JSON body required")); return; }
             try {
@@ -238,7 +238,7 @@ public final class BacktestHandlers {
     public static final class BacktestCalibrateList implements RouteHandler {
         private final WeightCalibrationService calib;
         public BacktestCalibrateList(@Inject WeightCalibrationService calib) { this.calib = calib; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, Map.of("running", calib.isRunning(),
                 "reports", calib.listReports()));
         }
@@ -248,7 +248,7 @@ public final class BacktestHandlers {
     public static final class BacktestCalibrateReport implements RouteHandler {
         private final WeightCalibrationService calib;
         public BacktestCalibrateReport(@Inject WeightCalibrationService calib) { this.calib = calib; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = pathVar(ctx, "id");
             var report = calib.getReport(id);
             if (report.isEmpty()) ctx.sendJson(404, Map.of("error", "report not found: " + id));

@@ -86,12 +86,12 @@ public final class IndexKlineStore {
     var result = new ArrayList<KLineBar>(rows.size());
                 for (var r : rows) {
                     result.add(new Bar(
-                        r.date("trade_date"),
-                        r.decimal("open"),
-                        r.decimal("high"),
-                        r.decimal("low"),
-                        r.decimal("close"),
-                        r.longValue("volume")));
+                        r.asLocalDate("trade_date"),
+                        r.asBigDecimal("open"),
+                        r.asBigDecimal("high"),
+                        r.asBigDecimal("low"),
+                        r.asBigDecimal("close"),
+                        r.asLong("volume")));
                 }
                 return result;
             } catch (Exception e) {
@@ -106,7 +106,7 @@ public final class IndexKlineStore {
                 var row = db.query("SELECT MAX(trade_date) AS d FROM " + TABLE
                     + " WHERE code = :code", c).one(Row.class);
                 if (row.isEmpty()) return Optional.empty();
-                var d = row.get().date("d");
+                var d = row.get().asLocalDate("d");
                 return d != null ? Optional.of(d) : Optional.empty();
             } catch (Exception e) {
                 return Optional.empty();
@@ -119,7 +119,7 @@ public final class IndexKlineStore {
                 var row = db.query("SELECT COUNT(*) AS cnt FROM " + TABLE
                     + " WHERE code = :code", c).one(Row.class);
                 if (row.isEmpty()) return 0;
-                var cnt = row.get().integer("cnt");
+                var cnt = row.get().asInt("cnt");
                 return cnt != null ? cnt : 0;
             } catch (Exception e) {
                 return 0;

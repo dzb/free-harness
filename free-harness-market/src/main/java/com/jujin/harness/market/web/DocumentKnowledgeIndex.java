@@ -114,7 +114,7 @@ public final class DocumentKnowledgeIndex {
             for (Row r : db.query("SELECT d.url, d.title, d.source, d.fetched_at, d.content "
                     + "FROM documents_fts f JOIN documents d ON d.url_hash = f.url_hash "
                     + "WHERE documents_fts MATCH ? LIMIT ?", phrase, limit).list(Row.class)) {
-                merged.putIfAbsent(r.string("url"), row(r, 1.0));
+                merged.putIfAbsent(r.asString("url"), row(r, 1.0));
             }
         } catch (Exception e) {
             LOG.debug("documents MATCH 失败（转 LIKE）: {}", e.getMessage());
@@ -124,7 +124,7 @@ public final class DocumentKnowledgeIndex {
             for (Row r : db.query("SELECT url, title, source, fetched_at, content FROM documents "
                     + "WHERE content LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\'",
                     like, like, like).list(Row.class)) {
-                merged.putIfAbsent(r.string("url"), row(r, 0.5));
+                merged.putIfAbsent(r.asString("url"), row(r, 0.5));
             }
         } catch (Exception e) {
             LOG.warn("documents LIKE 兜底失败: {}", e.getMessage());
@@ -139,12 +139,12 @@ public final class DocumentKnowledgeIndex {
 
     private static Map<String, Object> row(Row r, double score) {
         var m = new LinkedHashMap<String, Object>();
-        m.put("url", r.string("url"));
-        m.put("title", r.string("title"));
-        m.put("source", r.string("source"));
-        String fetchedAt = r.string("fetched_at");
+        m.put("url", r.asString("url"));
+        m.put("title", r.asString("title"));
+        m.put("source", r.asString("source"));
+        String fetchedAt = r.asString("fetched_at");
         m.put("fetchedAt", fetchedAt);
-        String content = r.string("content");
+        String content = r.asString("content");
         String excerpt = content != null && content.length() > 240
             ? content.substring(0, 240) + "…" : content;
         // 时效标注 — 金融信息保质期短

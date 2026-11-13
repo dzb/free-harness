@@ -348,7 +348,7 @@ public final class AgentRunner {
                 c.put("id", tc.id());
                 c.put("type", "function");
                 c.put("function", Map.of("name", tc.name(),
-                    "arguments", tc.args() != null ? JsonUtils.stringify(tc.args()) : "{}"));
+                    "arguments", tc.args() != null ? JsonUtils.toJson(tc.args()) : "{}"));
                 calls.add(c);
             }
             m.put("tool_calls", calls);

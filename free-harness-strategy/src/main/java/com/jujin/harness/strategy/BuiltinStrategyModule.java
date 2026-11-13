@@ -13,9 +13,9 @@ public final class BuiltinStrategyModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        b.contribute(StrategyPlugin.class).add(MomentumPlugin.class);
-        b.contribute(StrategyPlugin.class).add(ValuePlugin.class);
-        b.contribute(StrategyPlugin.class).add(GarpPlugin.class);
-        b.contribute(StrategyPlugin.class).add(AiguPlugin.class);
+        b.contribute(StrategyPlugin.class).addDeferred(MomentumPlugin.class);
+        b.contribute(StrategyPlugin.class).addDeferred(ValuePlugin.class);
+        b.contribute(StrategyPlugin.class).addDeferred(GarpPlugin.class);
+        b.contribute(StrategyPlugin.class).addDeferred(AiguPlugin.class);
     }
 }

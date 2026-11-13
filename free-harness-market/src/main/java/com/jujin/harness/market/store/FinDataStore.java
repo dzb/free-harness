@@ -20,7 +20,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Uses Freeway {@link Database} (from DbModule) for all persistence.
  * The {@code fin_data} table is auto-created on first use.
- * Queries use named parameters ({@code :param} + {@code .param()}) for readability.
+ * Queries use named parameters ({@code :param} + {@code .bind()}) for readability.
  */
 public final class FinDataStore {
 
@@ -112,23 +112,23 @@ public final class FinDataStore {
                 for (var ind : indicators) {
                     if (ind.reportDate() == null) continue;
                     db.query(MERGE_SQL)
-                        .param("code", code)
-                        .param("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
-                        .param("publish_date", parseDate(ind.publishDate()))
-                        .param("revenue", ind.revenue())
-                        .param("net_profit", ind.netProfit())
-                        .param("roe", ind.roe())
-                        .param("eps", ind.eps())
-                        .param("bps", ind.bps())
-                        .param("gross_margin", ind.grossMargin())
-                        .param("net_margin", ind.netMargin())
-                        .param("debt_ratio", ind.debtRatio())
-                        .param("current_ratio", ind.currentRatio())
-                        .param("revenue_yoy", ind.revenueYoy())
-                        .param("profit_yoy", ind.netProfitYoy())
-                        .param("op_cf_ps", ind.opCashFlowPerShare())
-                        .param("total_assets", ind.totalAssets())
-                        .param("total_equity", ind.totalEquity())
+                        .bind("code", code)
+                        .bind("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
+                        .bind("publish_date", parseDate(ind.publishDate()))
+                        .bind("revenue", ind.revenue())
+                        .bind("net_profit", ind.netProfit())
+                        .bind("roe", ind.roe())
+                        .bind("eps", ind.eps())
+                        .bind("bps", ind.bps())
+                        .bind("gross_margin", ind.grossMargin())
+                        .bind("net_margin", ind.netMargin())
+                        .bind("debt_ratio", ind.debtRatio())
+                        .bind("current_ratio", ind.currentRatio())
+                        .bind("revenue_yoy", ind.revenueYoy())
+                        .bind("profit_yoy", ind.netProfitYoy())
+                        .bind("op_cf_ps", ind.opCashFlowPerShare())
+                        .bind("total_assets", ind.totalAssets())
+                        .bind("total_equity", ind.totalEquity())
                         .execute();
                 }
             } catch (Exception e) {
@@ -159,9 +159,9 @@ public final class FinDataStore {
             + " (SELECT MAX(report_date) FROM fin_data WHERE code = :code2)";
         var q = db.query(sql);
         for (var e : fields.entrySet()) {
-            if (e.getValue() != null) q.param(e.getKey(), e.getValue());
+            if (e.getValue() != null) q.bind(e.getKey(), e.getValue());
         }
-        q.param("code", code).param("code2", code);
+        q.bind("code", code).bind("code2", code);
         try { q.execute(); }
         catch (Exception ex) { LOG.debug("FinDataStore patchLatest skipped: {}", ex.getMessage()); }
     }
@@ -173,10 +173,10 @@ public final class FinDataStore {
     public List<String> queryHistory(String code, LocalDate asOf, int publishLagDays, int maxQuarters) {
         try {
             return db.query(HISTORY_SQL)
-                .param("code", code)
-                .param("cutoff", asOf.minusDays(publishLagDays).toString())
-                .param("as_of", asOf.toString())
-                .param("limit", maxQuarters)
+                .bind("code", code)
+                .bind("cutoff", asOf.minusDays(publishLagDays).toString())
+                .bind("as_of", asOf.toString())
+                .bind("limit", maxQuarters)
                 .list(FinDataEntity.class).stream()
                 .map(FinDataStore::formatAsJsonl)
                 .toList();
@@ -193,14 +193,14 @@ public final class FinDataStore {
     public String query(String code, LocalDate asOf, int publishLagDays) {
         try {
             return db.query(QUERY_LATEST_SQL)
-                .param("code", code)
-                .param("cutoff", asOf.minusDays(publishLagDays).toString())
-                .param("as_of", asOf.toString())
+                .bind("code", code)
+                .bind("cutoff", asOf.minusDays(publishLagDays).toString())
+                .bind("as_of", asOf.toString())
                 .one(Row.class)
-                .map(r -> "营收:" + nd(r.decimal("revenue"))
-                    + "亿 净利:" + nd(r.decimal("net_profit"))
-                    + "亿 ROE:" + nd(r.decimal("roe"))
-                    + "% EPS:" + nd(r.decimal("eps")))
+                .map(r -> "营收:" + nd(r.asBigDecimal("revenue"))
+                    + "亿 净利:" + nd(r.asBigDecimal("net_profit"))
+                    + "亿 ROE:" + nd(r.asBigDecimal("roe"))
+                    + "% EPS:" + nd(r.asBigDecimal("eps")))
                 .orElse("");
         } catch (Exception e) {
             LOG.warn("FinDataStore query failed for {}: {}", code, e.getMessage());
@@ -211,9 +211,9 @@ public final class FinDataStore {
     public Optional<LocalDate> earliestDate(String code) {
         try {
             return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = :code")
-                .param("code", code)
+                .bind("code", code)
                 .one(Row.class)
-                .map(r -> r.date("d"));
+                .map(r -> r.asLocalDate("d"));
         } catch (Exception e) { return Optional.empty(); }
     }
 
@@ -221,7 +221,7 @@ public final class FinDataStore {
     public Optional<Instant> latestFetchedAt(String code) {
         try {
             var row = db.query("SELECT MAX(fetched_at) AS fetched_at FROM fin_data WHERE code = :code")
-                .param("code", code)
+                .bind("code", code)
                 .one(Row.class)
                 .orElse(null);
             if (row == null) return Optional.empty();
@@ -234,9 +234,9 @@ public final class FinDataStore {
         try {
             return db.query("SELECT publish_date FROM fin_data WHERE code = :code"
                     + " ORDER BY report_date DESC LIMIT 1")
-                .param("code", code)
+                .bind("code", code)
                 .one(Row.class)
-                .map(r -> r.date("publish_date") != null)
+                .map(r -> r.asLocalDate("publish_date") != null)
                 .orElse(false);
         } catch (Exception e) {
             return false;
@@ -248,9 +248,9 @@ public final class FinDataStore {
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data"
                     + " WHERE code = :code AND publish_date IS NULL")
-                .param("code", code)
+                .bind("code", code)
                 .one(Row.class)
-                .map(r -> r.integer("c"))
+                .map(r -> r.asInt("c"))
                 .orElse(0);
         } catch (Exception e) {
             return 0;
@@ -265,9 +265,9 @@ public final class FinDataStore {
             for (var e : dates.entrySet()) {
                 patched += db.query("UPDATE fin_data SET publish_date = :publish_date"
                         + " WHERE code = :code AND report_date = :report_date")
-                    .param("publish_date", e.getValue())
-                    .param("code", code)
-                    .param("report_date", e.getKey())
+                    .bind("publish_date", e.getValue())
+                    .bind("code", code)
+                    .bind("report_date", e.getKey())
                     .execute().rows();
             }
         } catch (Exception ex) {
@@ -280,7 +280,7 @@ public final class FinDataStore {
     public java.util.Optional<java.time.LocalDate> latestReportDate(String code) {
         var rows = db.query("SELECT MAX(report_date) AS d FROM fin_data WHERE code = ?", code)
             .list(Row.class);
-        var d = rows.isEmpty() ? null : rows.get(0).string("d");
+        var d = rows.isEmpty() ? null : rows.get(0).asString("d");
         try { return d == null ? java.util.Optional.empty() : java.util.Optional.of(java.time.LocalDate.parse(d)); }
         catch (Exception e) { return java.util.Optional.empty(); }
     }
@@ -288,15 +288,15 @@ public final class FinDataStore {
     public int count(String code) {
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data WHERE code = :code")
-                .param("code", code)
-                .one(Row.class).map(r -> r.integer("c")).orElse(0);
+                .bind("code", code)
+                .one(Row.class).map(r -> r.asInt("c")).orElse(0);
         } catch (Exception e) { return 0; }
     }
 
     public int totalCount() {
         try {
             return db.query("SELECT COUNT(*) AS c FROM fin_data")
-                .one(Row.class).map(r -> r.integer("c")).orElse(0);
+                .one(Row.class).map(r -> r.asInt("c")).orElse(0);
         } catch (Exception e) { return 0; }
     }
 
@@ -306,7 +306,7 @@ public final class FinDataStore {
                 SELECT DISTINCT code FROM fin_data
                 WHERE (roe IS NULL OR roe = 0)
                 AND report_date = (SELECT MAX(report_date) FROM fin_data f2 WHERE f2.code = fin_data.code)
-                """).list(Row.class).stream().map(r -> r.string("code")).toList();
+                """).list(Row.class).stream().map(r -> r.asString("code")).toList();
         } catch (Exception e) { return List.of(); }
     }
 

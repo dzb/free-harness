@@ -2,7 +2,7 @@
 
 **AI-powered A-share stock analysis platform with LLM diagnosis, quantitative strategies, and portfolio backtesting.** Stack: Java 25+ (Freeway IoC), Vue 3 + Vite 8 + TS frontend。入口为 Web 前端与 TUI 终端客户端；脚本化走 HTTP API。
 
-> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。
+> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。运行于 **freeway 2.0.0-SNAPSHOT**（2026-11-13 适配：HttpContext→HttpExchange、Row asXxx 访问器、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult 契约；详见 freeway CHANGELOG 2.0.0 段）。
 
 ## Project
 
@@ -183,7 +183,8 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 
 ## Conventions
 
-- **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`, `b.contribute(Type).add(...)`. `@Inject` constructors；Binding 只有两态：`.to(Class)`（构造注入够用时的首选）与 provider `.to(c -> ...)`（混入普通值/按配置分支/已有实例/延迟装配——freeway **没有 `.to(instance)`**）。`List<T>`/`Map<String,T>` 消费 contribution（`Extension<T>` 不可注入）；`Container` 不可注入（只经 RuntimeHook/provider 获取，hook 交付落实例字段如 `SchedulerAdmin`）。经 `.to(Class)` 绑定的类构造器一律标 `@Inject`（freeway 构造器选择：@Inject 优先 → 无参 → 最多参，不赌回退）。跨模块 hook 排序用 `beforeIfPresent/afterIfPresent`（严格校验下 before/after 指向未安装 id 会启动失败）。
+- **Freeway IoC wiring:** `ModuleEx.bind(Binder)` — `b.bind(Iface.class).to(Impl.class)`, `b.contribute(Type).add(...)`。`@Inject` constructors；Binding 只有两态：`.to(Class)`（构造注入够用时的首选）与 provider `.to(c -> ...)`（freeway **没有 `.to(instance)`**）。**扩展点贡献分两态（2.0.0）**：实例 → `.add(value)` / `.add(id, value)`；类与工厂 → `.addDeferred(Class)` / `.addDeferred(id, factory)`（deferred drain 期构造——eager `List<T>` 构造参数此时会被拒，跨模块聚合用 `Supplier<List<T>>` 惰性读，见 DataFeed）。
+- **Freeway 2.0.0 HTTP**：handler 签名是 `HttpExchange`（原 HttpContext）；`ErrorMapper.map(ex) → Optional<ErrorResponse>`（mapper 只映射不写响应，服务器统一写出）；`HealthCheck.check() → HealthResult(ok()/unhealthy(detail))`；`DataFeed` 注入 `Supplier<List<SourceAdapter>>` 惰性取适配器。`List<T>`/`Map<String,T>` 消费 contribution（`Extension<T>` 不可注入）；`Container` 不可注入（只经 RuntimeHook/provider 获取，hook 交付落实例字段如 `SchedulerAdmin`）。经 `.to(Class)` 绑定的类构造器一律标 `@Inject`（freeway 构造器选择：@Inject 优先 → 无参 → 最多参，不赌回退）。跨模块 hook 排序用 `beforeIfPresent/afterIfPresent`（严格校验下 before/after 指向未安装 id 会启动失败）。
 - **Logging:** SLF4J → JUL。Config file at `free-harness-app/src/main/resources/logging.properties`. Root INFO; `com.jujin.freeway`=WARNING; `com.jujin.harness`=INFO. DEBUG ↔ FINE。
 - **Tests:** Real integration tests (live APIs, no mocks/stubs). Spread across modules: `free-harness-app`, `free-harness-diagnosis`, `free-harness-backtest`, `free-harness-strategy`, `free-harness-market`。整容器启动的测试必须设 `harness.data.dir`/`harness.app.dir` 沙箱，否则会写进真实数据目录。
 - **Multi-account:** `AccountStore`；账户绑定 investStyle（诊断风格随账户）；**universe（采集域，bootstrap 全市场同步）与 account_watchlist（用户自选）语义分离** — 采集/评分/新鲜度吃 universe，诊断面吃账户自选。API `?account=` 缺省 default 账户。chat 用户 id 与 web/TUI 同源（`ChatAgent.DEFAULT_USER_ID`）。

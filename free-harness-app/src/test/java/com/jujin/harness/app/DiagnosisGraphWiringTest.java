@@ -35,7 +35,7 @@ class DiagnosisGraphWiringTest {
              "links":[{"from":"start","to":"go"},{"from":"go","to":"end"}]}""";
         try (Container c = Freeway.create(
                 binder -> {
-                    binder.contribute(FlowDriver.class).add("default",
+                    binder.contribute(FlowDriver.class).addDeferred("default",
                         cc -> new FlowDriverDefault(cc,
                             Executors.newVirtualThreadPerTaskExecutor()));
                     binder.bind(TaskHandler.class)
@@ -45,7 +45,7 @@ class DiagnosisGraphWiringTest {
                 new FlowModule())) {
             FlowEngine engine = c.get(FlowEngine.class);
             engine.load(GraphSpec.fromText(json).create());
-            engine.eval("t", FlowContext.of());
+            engine.run("t", FlowContext.of());
             assertTrue(ran.get(),
                 "the contributed driver must resolve @tiny:ping via the container binding");
         }

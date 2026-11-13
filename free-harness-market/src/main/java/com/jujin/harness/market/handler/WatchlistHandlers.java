@@ -1,6 +1,6 @@
 package com.jujin.harness.market.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.market.Market;
@@ -22,7 +22,7 @@ public final class WatchlistHandlers {
     public static final class WatchlistGet implements RouteHandler {
         private final AccountStore accounts;
         public WatchlistGet(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             ctx.sendJson(200, Map.of("market", m.name(), "account", account,
@@ -33,7 +33,7 @@ public final class WatchlistHandlers {
     public static final class WatchlistSave implements RouteHandler {
         private final AccountStore accounts;
         public WatchlistSave(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));   // 只支持 CN
             String raw = queryParam(ctx, "stocks");
             if (raw == null) {
@@ -60,13 +60,13 @@ public final class WatchlistHandlers {
     public static final class AlertsList implements RouteHandler {
         private final AlertService alerts;
         public AlertsList(@Inject AlertService alerts) { this.alerts = alerts; }
-        @Override public void handle(HttpContext ctx) throws Exception { ctx.sendJson(200, alerts.list()); }
+        @Override public void handle(HttpExchange ctx) throws Exception { ctx.sendJson(200, alerts.list()); }
     }
 
     public static final class AlertsAdd implements RouteHandler {
         private final AlertService alerts;
         public AlertsAdd(@Inject AlertService alerts) { this.alerts = alerts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             String target = queryParam(ctx, "target");
             String dir = queryParam(ctx, "direction");
@@ -81,7 +81,7 @@ public final class WatchlistHandlers {
     public static final class AlertsRemove implements RouteHandler {
         private final AlertService alerts;
         public AlertsRemove(@Inject AlertService alerts) { this.alerts = alerts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code != null) alerts.remove(code);
             ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));

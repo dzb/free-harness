@@ -1,6 +1,6 @@
 package com.jujin.harness.market;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 
 import java.math.BigDecimal;
 import java.nio.charset.Charset;
@@ -55,19 +55,19 @@ public final class DataUtils {
     }
 
     /** Parse int query parameter with default. */
-    public static int intParam(HttpContext ctx, String name, int def) {
+    public static int intParam(HttpExchange ctx, String name, int def) {
         String v = queryParam(ctx, name);
         if (v == null || v.isBlank()) return def;
         try { return Integer.parseInt(v); } catch (NumberFormatException e) { return def; }
     }
 
     /** Read a query parameter as a nullable string. */
-    public static String queryParam(HttpContext ctx, String name) {
+    public static String queryParam(HttpExchange ctx, String name) {
         return ctx.queryParam(name).orElse(null);
     }
 
     /** Read a query parameter with a default value. */
-    public static String queryParam(HttpContext ctx, String name, String def) {
+    public static String queryParam(HttpExchange ctx, String name, String def) {
         return ctx.queryParam(name).filter(v -> !v.isBlank()).orElse(def);
     }
 
@@ -97,7 +97,7 @@ public final class DataUtils {
      * route/handler mismatch (programmer error), surfaced as 400 via the
      * {@code IllegalArgumentException} mapper, never a downstream NPE→500.
      */
-    public static String pathVar(HttpContext ctx, String name) {
+    public static String pathVar(HttpExchange ctx, String name) {
         return ctx.pathVar(name)
             .orElseThrow(() -> new IllegalArgumentException("missing path variable: " + name));
     }

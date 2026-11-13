@@ -509,7 +509,7 @@ public final class ScoringSignalProvider implements SignalProvider {
             Files.createDirectories(file.getParent());
             var sb = new StringBuilder();
             for (var s : scores) {
-                sb.append(JsonUtils.stringify(s.toJson())).append('\n');
+                sb.append(JsonUtils.toJson(s.toJson())).append('\n');
             }
             com.jujin.harness.market.AtomicWrite.write(file, sb.toString());
         } catch (IOException e) {

@@ -103,10 +103,10 @@ public final class BacktestRunStore {
         for (String k : List.of("id", "strategy_id", "start_date", "end_date", "capital",
                 "status", "submitted_at", "finished_at", "total_return", "max_drawdown",
                 "sharpe", "win_rate", "result_file", "error")) {
-            String v = r.string(k);
+            String v = r.asString(k);
             if (v != null) m.put(k, v);
         }
-        Integer trades = r.integer("trades");
+        Integer trades = r.asInt("trades");
         if (trades != null) m.put("trades", trades);
         return m;
     }

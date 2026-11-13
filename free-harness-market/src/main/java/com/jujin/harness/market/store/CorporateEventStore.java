@@ -128,10 +128,10 @@ public final class CorporateEventStore {
             market.name(), code).list(Row.class);
         var out = new ArrayList<CorporateEvent>(rows.size());
         for (var r : rows) {
-            out.add(new CorporateEvent(r.date("ex_date"),
-                r.decimal("dividend_per_share"), r.decimal("per_share_bonus"),
-                r.decimal("allotment_ratio"), r.decimal("allotment_price"),
-                r.string("source")));
+            out.add(new CorporateEvent(r.asLocalDate("ex_date"),
+                r.asBigDecimal("dividend_per_share"), r.asBigDecimal("per_share_bonus"),
+                r.asBigDecimal("allotment_ratio"), r.asBigDecimal("allotment_price"),
+                r.asString("source")));
         }
         return out;
     }
@@ -140,7 +140,7 @@ public final class CorporateEventStore {
     public int count(String code, Market market) {
         var row = db.query("SELECT COUNT(*) c FROM " + TABLE
             + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
-        return row.map(r -> r.integer("c")).orElse(0);
+        return row.map(r -> r.asInt("c")).orElse(0);
     }
 
     /** 删除单股全部事件（重新录入/清理用）。 */

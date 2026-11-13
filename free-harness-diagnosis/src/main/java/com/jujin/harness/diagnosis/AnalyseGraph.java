@@ -426,7 +426,7 @@ public final class AnalyseGraph {
         ctx.put(KEY.INVEST_STYLE_CTX, investStyle.toContext());
         ctx.put(KEY.INVEST_STYLE_ID, investStyle.id());
         ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, effectiveDebateRounds());
-        engine.eval(buildGraph(), ctx);
+        engine.run(buildGraph(), ctx);
         return buildResult(code, ctx, "full");
     }
 
@@ -810,7 +810,7 @@ public final class AnalyseGraph {
             var future = oneShot.submit(() -> {
                 DiagnosticContext.restore(mdc);
                 try {
-                    engine.eval(graph, ctx);
+                    engine.run(graph, ctx);
                     return null;
                 } finally {
                     DiagnosticContext.clear();

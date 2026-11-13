@@ -196,7 +196,7 @@ public abstract class AnalystBase implements Analyst {
         if (!extras.isEmpty()) {
             ctx.put(KEY.evidence(node),
                 com.jujin.harness.diagnosis.prompt.PromptUtils.clip(
-                    com.jujin.freeway.commons.json.JsonUtils.stringify(extras), 600));
+                    com.jujin.freeway.commons.json.JsonUtils.toJson(extras), 600));
         }
     }
 

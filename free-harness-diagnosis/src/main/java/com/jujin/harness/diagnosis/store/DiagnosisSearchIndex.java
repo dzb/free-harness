@@ -94,7 +94,7 @@ public final class DiagnosisSearchIndex {
                     + "FROM diagnosis_fts WHERE diagnosis_fts MATCH ? "
                     + "ORDER BY date DESC LIMIT ?", escapePhrase(q), limit)
                     .list(Row.class)) {
-                merged.putIfAbsent(r.string("code") + "|" + r.string("date"), rowToMap(r, 1.0));
+                merged.putIfAbsent(r.asString("code") + "|" + r.asString("date"), rowToMap(r, 1.0));
             }
         } catch (Exception e) {
             LOG.debug("FTS MATCH 失败（转 LIKE 兜底）: {}", e.getMessage());
@@ -107,7 +107,7 @@ public final class DiagnosisSearchIndex {
                     + "FROM diagnosis_fts WHERE content LIKE ? ESCAPE '\\' "
                     + "OR name LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\' "
                     + "ORDER BY date DESC", like, like, like).list(Row.class)) {
-                String key = r.string("code") + "|" + r.string("date");
+                String key = r.asString("code") + "|" + r.asString("date");
                 if (!merged.containsKey(key)) merged.put(key, rowToMap(r, 0.5));
             }
         } catch (Exception e) {
@@ -188,7 +188,7 @@ public final class DiagnosisSearchIndex {
 
     private String meta(String k, String def) {
         return db.query("SELECT v FROM diagnosis_fts_meta WHERE k = ?", k)
-            .one(Row.class).map(r -> r.string("v")).orElse(def);
+            .one(Row.class).map(r -> r.asString("v")).orElse(def);
     }
 
     private void setMeta(String k, String v) {
@@ -222,12 +222,12 @@ public final class DiagnosisSearchIndex {
 
     private static Map<String, Object> rowToMap(Row r, double score) {
         var m = new LinkedHashMap<String, Object>();
-        m.put("code", r.string("code"));
-        m.put("name", r.string("name"));
-        m.put("date", r.string("date"));
-        m.put("decision", r.string("decision"));
-        m.put("style", r.string("style"));
-        String content = r.string("content");
+        m.put("code", r.asString("code"));
+        m.put("name", r.asString("name"));
+        m.put("date", r.asString("date"));
+        m.put("decision", r.asString("decision"));
+        m.put("style", r.asString("style"));
+        String content = r.asString("content");
         m.put("excerpt", content != null && content.length() > 200
             ? content.substring(0, 200) + "…" : content);
         m.put("_score", score);

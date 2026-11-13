@@ -1,6 +1,6 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.diagnosis.LlmClient;
@@ -28,7 +28,7 @@ public final class SystemHandlers {
             this.llm = llm;
             this.fast = fast;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             boolean ready = fast != null;
             ctx.sendJson(200, Map.of(
@@ -41,7 +41,7 @@ public final class SystemHandlers {
     public static final class Latest implements RouteHandler {
         private final DiagnosisStoreV2 store;
         public Latest(@Inject DiagnosisStoreV2 store) { this.store = store; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String date = queryParam(ctx, "date");
             LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
             var results = store.queryRange(d.minusDays(1), d, 50);
@@ -60,7 +60,7 @@ public final class SystemHandlers {
     public static final class Stats implements RouteHandler {
         private final DiagnosisMemory memory;
         public Stats(@Inject DiagnosisMemory memory) { this.memory = memory; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var m = new LinkedHashMap<String, Object>();
             m.put("memoryEntries", memory.listEntries().size());
             m.put("markets", "CN");
@@ -74,7 +74,7 @@ public final class SystemHandlers {
         public FullHealth(@Inject DiagnosisStoreV2 store, @Inject NewsClient news) {
             this.store = store; this.news = news;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var h = new LinkedHashMap<String, Object>();
             h.put("server", "running");
             try { store.query("600519", 1); h.put("kline_store", "ok"); }

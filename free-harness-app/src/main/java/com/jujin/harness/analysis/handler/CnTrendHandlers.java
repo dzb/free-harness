@@ -6,7 +6,7 @@ import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.diagnosis.LlmReadiness;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.Map;
@@ -28,7 +28,7 @@ public final class CnTrendHandlers {
             this.llm = llm;
             this.graph = graph; this.memory = memory;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);

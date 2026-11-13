@@ -282,8 +282,8 @@ public final class AccountStore {
             Database adb = accountDbs.forAccount(e.id());
             var row = adb.query("SELECT value FROM account_state WHERE key = 'cash'")
                 .one(Row.class).orElse(null);
-            if (row != null && row.string("value") != null)
-                cash = new BigDecimal(row.string("value"));
+            if (row != null && row.asString("value") != null)
+                cash = new BigDecimal(row.asString("value"));
         } catch (Exception ex) {
             LOG.warn("读取账号 {} 现金失败（回退初始资金）: {}", e.id(), ex.getMessage());
         }
@@ -303,7 +303,7 @@ public final class AccountStore {
     public void deleteAccount(String id) {
         String aid = norm(id);
         Integer lots = adb(aid).query("SELECT COUNT(*) AS n FROM portfolio_holdings")
-            .one(Row.class).map(r -> r.integer("n")).orElse(0);
+            .one(Row.class).map(r -> r.asInt("n")).orElse(0);
         if (lots != null && lots > 0)
             throw new IllegalStateException("Account " + id + " still holds " + lots
                 + " lot(s); clear positions first");
@@ -325,7 +325,7 @@ public final class AccountStore {
     public Set<String> universe() {
         var out = new LinkedHashSet<String>();
         for (Row r : marketDb.query("SELECT code FROM universe").list(Row.class))
-            out.add(r.string("code"));
+            out.add(r.asString("code"));
         return out;
     }
 
@@ -345,7 +345,7 @@ public final class AccountStore {
         var out = new LinkedHashSet<String>();
         for (Row r : adb(accountId)
                 .query("SELECT code FROM account_watchlist ORDER BY added_at").list(Row.class))
-            out.add(r.string("code"));
+            out.add(r.asString("code"));
         return out;
     }
 

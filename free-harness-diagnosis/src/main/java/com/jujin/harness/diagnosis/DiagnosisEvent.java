@@ -76,7 +76,7 @@ public record DiagnosisEvent(
             rm.put("sentiment", ar.sentiment() != null ? ar.sentiment() : "");
             list.add(rm);
         }
-        return JsonUtils.stringify(list);
+        return JsonUtils.toJson(list);
     }
 
     /** Listener invoked as the diagnosis pipeline progresses. */

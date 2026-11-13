@@ -118,7 +118,7 @@ final class MemoryFileIO {
             if (entry.reflection() != null) m.put("reflection", entry.reflection());
             if (entry.reportsJson() != null) m.put("reports", entry.reportsJson());
             writeAtomic(baseDir.resolve(filename(entry.ticker(), entry.investStyle())),
-                JsonUtils.stringify(m));
+                JsonUtils.toJson(m));
         } catch (IOException e) {
             LOG.warn("Failed to save memory for {}", ticker, e);
         }
@@ -138,7 +138,7 @@ final class MemoryFileIO {
             for (var e : lastReflections.entrySet()) {
                 copy.put(e.getKey(), e.getValue());
             }
-            writeAtomic(lastReflectionsFile(), JsonUtils.stringify(copy));
+            writeAtomic(lastReflectionsFile(), JsonUtils.toJson(copy));
         } catch (IOException e) {
             LOG.warn("Failed to persist lastReflections: {}", e.getMessage());
         }

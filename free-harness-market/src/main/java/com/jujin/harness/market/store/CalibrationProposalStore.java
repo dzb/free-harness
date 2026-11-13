@@ -63,8 +63,8 @@ public final class CalibrationProposalStore {
                baseline_metrics, candidate_metrics, status, created_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             id, strategyId, knob, currentValue, proposedValue, hypothesis, matrixId,
-            baselineMetrics != null ? com.jujin.freeway.commons.json.JsonUtils.stringify(baselineMetrics) : null,
-            candidateMetrics != null ? com.jujin.freeway.commons.json.JsonUtils.stringify(candidateMetrics) : null,
+            baselineMetrics != null ? com.jujin.freeway.commons.json.JsonUtils.toJson(baselineMetrics) : null,
+            candidateMetrics != null ? com.jujin.freeway.commons.json.JsonUtils.toJson(candidateMetrics) : null,
             "proposed", java.time.Instant.now().toString());
         return id;
     }
@@ -102,7 +102,7 @@ public final class CalibrationProposalStore {
         for (String k : List.of("id", "strategy_id", "knob", "current_value", "proposed_value",
                 "hypothesis", "matrix_id", "baseline_metrics", "candidate_metrics",
                 "status", "created_at", "decided_at", "decided_by", "note")) {
-            String v = r.string(k);
+            String v = r.asString(k);
             if (v != null) m.put(k, v);
         }
         return m;

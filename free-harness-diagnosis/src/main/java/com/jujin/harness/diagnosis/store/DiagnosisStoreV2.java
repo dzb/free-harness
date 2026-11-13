@@ -122,11 +122,11 @@ public final class DiagnosisStoreV2 {
 
         // 1. Per-stock history entry (full)
         var full = serializeFull(result, style, fingerprint);
-        appendLine(histFile, JsonUtils.stringify(full));
+        appendLine(histFile, JsonUtils.toJson(full));
 
         // 2. Style index entry (minimal)
         var idx = serializeIndex(result, style, fingerprint);
-        appendLine(indexFile(market, style), JsonUtils.stringify(idx));
+        appendLine(indexFile(market, style), JsonUtils.toJson(idx));
 
         // 3. FTS 派生索引写穿透（cindy 纪律：索引失败不阻塞主路径）
         if (searchIndex != null) searchIndex.index(full);
@@ -234,7 +234,7 @@ public final class DiagnosisStoreV2 {
                     return rm;
                 })
                 .toList();
-            m.put("analystReports", JsonUtils.stringify(reports));
+            m.put("analystReports", JsonUtils.toJson(reports));
         }
         return m;
     }

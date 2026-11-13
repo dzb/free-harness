@@ -99,32 +99,32 @@ public final class AnalysisModule implements ModuleEx {
                 c.get(com.jujin.harness.market.service.AlertService.class)));
         // 诊断历史能力（驻 analyst——依赖 DiagnosisStoreV2，data 不依赖 analyst）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.diagnosis.store.DiagnosisHistoryAbility.class);
+            .addDeferred(com.jujin.harness.diagnosis.store.DiagnosisHistoryAbility.class);
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.agent.ability.AnalysisAbility.class);
-        analysisAbilities.add("analyst-market",
+        analysisAbilities.addDeferred("analyst-market",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
                 c.get(AnalystMarket.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
-        analysisAbilities.add("analyst-fundamentals",
+        analysisAbilities.addDeferred("analyst-fundamentals",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
                 c.get(AnalystFundamentals.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
-        analysisAbilities.add("analyst-sentiment",
+        analysisAbilities.addDeferred("analyst-sentiment",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
                 c.get(AnalystSentiment.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
-        analysisAbilities.add("analyst-news",
+        analysisAbilities.addDeferred("analyst-news",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
                 c.get(AnalystNews.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
-        analysisAbilities.add("analyst-policy",
+        analysisAbilities.addDeferred("analyst-policy",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
                 c.get(AnalystPolicy.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
-        analysisAbilities.add("analyst-lockup",
+        analysisAbilities.addDeferred("analyst-lockup",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
                 c.get(AnalystLockup.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
-        analysisAbilities.add("analyst-hot_money",
+        analysisAbilities.addDeferred("analyst-hot_money",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
                 c.get(AnalystHotMoney.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.diagnosis.ability.ResearchOrchestrationAbility.class);
+            .addDeferred(com.jujin.harness.diagnosis.ability.ResearchOrchestrationAbility.class);
         b.bind(DebateBullBear.class).to(DebateBullBear.class);
         b.bind(DebateRisk.class).to(DebateRisk.class);
         b.bind(DebateNeutral.class).to(DebateNeutral.class);
@@ -146,7 +146,7 @@ public final class AnalysisModule implements ModuleEx {
         // collaborators at realization, keeping declaration order irrelevant.
         // Handler bodies stay in AnalyseGraph / their owner services — this
         // block only names them.
-        b.contribute(FlowInterceptor.class).add(DiagnosisInterceptor.class);
+        b.contribute(FlowInterceptor.class).addDeferred(DiagnosisInterceptor.class);
         task(b, "core:collect", c -> (ctx, node) -> c.get(AnalyseGraph.class).collectData(ctx, node));
         task(b, "core:quality_gate", c -> (ctx, node) -> c.get(AnalyseGraph.class).qualityGate(ctx, node));
         task(b, "core:assumptions", c -> (ctx, node) -> c.get(AssumptionExtractor.class).extract(ctx));
@@ -224,12 +224,8 @@ public final class AnalysisModule implements ModuleEx {
         // ── LLM health check (aggregated at /healthz) ────────
         // Evaluated per check, not bind-time: sees sysprop/env/config.json live
         // (CLI-arg keys are visible to handlers via LlmReadiness, not here).
-        b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("llm", () -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("ready", ConfigBootstrap.resolveApiKey() != null);
-            m.put("markets", "CN,US,HK");
-            return m;
-        });
+        b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("llm",
+            () -> com.jujin.freeway.http.HealthResult.ok());
 
     }
 

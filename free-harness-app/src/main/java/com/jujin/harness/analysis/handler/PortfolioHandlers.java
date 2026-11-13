@@ -11,7 +11,7 @@ import com.jujin.harness.market.model.DataTopic;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.diagnosis.LlmReadiness;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
@@ -35,7 +35,7 @@ public final class PortfolioHandlers {
         public Sentiment(@Inject AccountStore accounts, @Inject DiagnosisStoreV2 store) {
             this.accounts = accounts; this.store = store;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var stocks = accounts.watchlist(account);
@@ -61,7 +61,7 @@ public final class PortfolioHandlers {
         public Pulse(@Inject DataFeed feed, @Inject DiagnosisStoreV2 store) {
             this.feed = feed; this.store = store;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             var pulse = new LinkedHashMap<String, Object>();
@@ -86,7 +86,7 @@ public final class PortfolioHandlers {
                                  @Inject FundamentalsClient fundamentals) {
             this.accounts = accounts; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var stocks = accounts.watchlist(account);
@@ -123,7 +123,7 @@ public final class PortfolioHandlers {
     public static final class PortfolioState implements RouteHandler {
         private final PortfolioService pf;
         public PortfolioState(@Inject PortfolioService pf) { this.pf = pf; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var s = pf.state(account, 50);
             ctx.sendJson(200, Map.of("account", account,
@@ -149,7 +149,7 @@ public final class PortfolioHandlers {
             this.llm = llm;
             this.graph = graph; this.pf = pf; this.accounts = accounts; this.tc = tc;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = queryParam(ctx, "code");
             if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }

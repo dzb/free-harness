@@ -214,15 +214,15 @@ public final class KlineStore {
             var result = new ArrayList<KLineBar>(rows.size());
             var seenAdjust = new LinkedHashSet<String>();
             for (var r : rows) {
-                var adj = r.string("adjust");
+                var adj = r.asString("adjust");
                 var bar = new Bar(
-                    r.date("trade_date"),
-                    r.decimal("open"),
-                    r.decimal("high"),
-                    r.decimal("low"),
-                    r.decimal("close"),
-                    r.longValue("volume"),
-                    r.decimal("amount"),
+                    r.asLocalDate("trade_date"),
+                    r.asBigDecimal("open"),
+                    r.asBigDecimal("high"),
+                    r.asBigDecimal("low"),
+                    r.asBigDecimal("close"),
+                    r.asLong("volume"),
+                    r.asBigDecimal("amount"),
                     adj);
                 if (!isValidBar(bar)) {
                     LOG.debug("KlineStore ignored invalid bar for {}:{}/{} on {}",
@@ -254,7 +254,7 @@ public final class KlineStore {
         try {
             var row = db.query(sql, market.name(), code).one(Row.class);
             if (row.isEmpty()) return Optional.empty();
-            var d = row.get().date("d");
+            var d = row.get().asLocalDate("d");
             return d != null ? Optional.of(d) : Optional.empty();
         } catch (Exception e) {
             return Optional.empty();
@@ -282,8 +282,8 @@ public final class KlineStore {
         var result = new LinkedHashMap<String, LocalDate>();
         try {
             for (var r : db.query(sql, market.name(), from).list(Row.class)) {
-                var d = r.date("d");
-                if (d != null) result.put(r.string("code"), d);
+                var d = r.asLocalDate("d");
+                if (d != null) result.put(r.asString("code"), d);
             }
         } catch (Exception e) {
             LOG.warn("KlineStore latestDatesByCode failed for {}: {}", market, e.getMessage());
@@ -297,7 +297,7 @@ public final class KlineStore {
         try {
             var row = db.query(sql, market.name(), code).one(Row.class);
             if (row.isEmpty()) return Optional.empty();
-            var d = row.get().date("d");
+            var d = row.get().asLocalDate("d");
             return d != null ? Optional.of(d) : Optional.empty();
         } catch (Exception e) {
             return Optional.empty();
@@ -310,7 +310,7 @@ public final class KlineStore {
         try {
             var row = db.query(sql, market.name(), code).one(Row.class);
             if (row.isEmpty()) return 0;
-            var cnt = row.get().integer("cnt");
+            var cnt = row.get().asInt("cnt");
             return cnt != null ? cnt : 0;
         } catch (Exception e) {
             return 0;
@@ -328,8 +328,8 @@ public final class KlineStore {
             for (var r : db.query("SELECT code, last_date FROM " + TABLE_COVERAGE
                 + " WHERE market = :m AND period = :p AND adjust = :a",
                 market.name(), period.name(), ADJUST_NONE).list(Row.class)) {
-                var d = r.date("last_date");
-                if (d != null) out.put(r.string("code"), d);
+                var d = r.asLocalDate("last_date");
+                if (d != null) out.put(r.asString("code"), d);
             }
             return out.isEmpty() ? null : out;
         } catch (Exception e) {
@@ -347,7 +347,7 @@ public final class KlineStore {
                 + " WHERE market = :m AND period = :p AND adjust = 'NONE'"
                 + " AND (last_date IS NULL OR last_date < :d)",
                 market.name(), period.name(), lastTd).one(Row.class);
-            return row.map(r -> r.integer("c")).orElse(0);
+            return row.map(r -> r.asInt("c")).orElse(0);
         } catch (Exception e) {
             LOG.warn("KlineStore staleCoverageCount failed: {}", e.getMessage());
             return 0;
@@ -366,10 +366,10 @@ public final class KlineStore {
                     + " factor_first_date, factor_last_date, factor_version FROM " + TABLE_COVERAGE
                     + " WHERE market = :m AND period = :p AND adjust = :a ORDER BY code",
                     market.name(), period.name(), adjust != null ? adjust : ADJUST_NONE).list(Row.class)) {
-                out.add(new CoverageRow(r.string("code"), r.date("first_date"), r.date("last_date"),
-                    r.integer("bars") != null ? r.integer("bars") : 0,
-                    r.date("factor_first_date"), r.date("factor_last_date"),
-                    r.longValue("factor_version")));
+                out.add(new CoverageRow(r.asString("code"), r.asLocalDate("first_date"), r.asLocalDate("last_date"),
+                    r.asInt("bars") != null ? r.asInt("bars") : 0,
+                    r.asLocalDate("factor_first_date"), r.asLocalDate("factor_last_date"),
+                    r.asLong("factor_version")));
             }
         } catch (Exception e) {
             LOG.warn("KlineStore coverageRows failed: {}", e.getMessage());
@@ -387,10 +387,10 @@ public final class KlineStore {
                     + " AND (last_date IS NULL OR last_date < :before)"
                     + " ORDER BY last_date NULLS FIRST, code",
                     market.name(), period.name(), ADJUST_NONE, before).list(Row.class)) {
-                out.add(new CoverageRow(r.string("code"), r.date("first_date"), r.date("last_date"),
-                    r.integer("bars") != null ? r.integer("bars") : 0,
-                    r.date("factor_first_date"), r.date("factor_last_date"),
-                    r.longValue("factor_version")));
+                out.add(new CoverageRow(r.asString("code"), r.asLocalDate("first_date"), r.asLocalDate("last_date"),
+                    r.asInt("bars") != null ? r.asInt("bars") : 0,
+                    r.asLocalDate("factor_first_date"), r.asLocalDate("factor_last_date"),
+                    r.asLong("factor_version")));
             }
         } catch (Exception e) {
             LOG.warn("KlineStore coverageMissingBefore failed: {}", e.getMessage());
@@ -404,7 +404,7 @@ public final class KlineStore {
         try {
             var row = db.query(sql, market.name()).one(Row.class);
             if (row.isEmpty()) return Optional.empty();
-            var d = row.get().date("d");
+            var d = row.get().asLocalDate("d");
             return d != null ? Optional.of(d) : Optional.empty();
         } catch (Exception e) {
             return Optional.empty();
@@ -418,7 +418,7 @@ public final class KlineStore {
         try {
             var row = db.query(sql, market.name(), from).one(Row.class);
             if (row.isEmpty()) return 0;
-            var c = row.get().integer("c");
+            var c = row.get().asInt("c");
             return c != null ? c : 0;
         } catch (Exception e) {
             return 0;
@@ -434,7 +434,7 @@ public final class KlineStore {
             + " OR low > open OR low > close)";
         writeLock.lock();
         try {
-            int n = db.query(sql).param("market", market.name()).param("code", code).execute().rows();
+            int n = db.query(sql).bind("market", market.name()).bind("code", code).execute().rows();
             if (n > 0) refreshCoverageLocked(code, market, period); // 账本同步（审计 2.4：此前虚高）
             return n;
         } catch (Exception e) {
@@ -488,7 +488,7 @@ public final class KlineStore {
         try {
             var row = db.query(sql, market.name(), code, date).one(Row.class);
             if (row.isEmpty()) return OptionalDouble.empty();
-            var c = row.get().decimal("close");
+            var c = row.get().asBigDecimal("close");
             return c != null ? OptionalDouble.of(c.doubleValue()) : OptionalDouble.empty();
         } catch (Exception e) {
             return OptionalDouble.empty();
@@ -553,29 +553,29 @@ public final class KlineStore {
             var minFactor = new HashMap<String, BigDecimal>();
             if (hfq) {
                 for (var r : rows) {
-                    var f = r.decimal("adj_factor");
+                    var f = r.asBigDecimal("adj_factor");
                     if (f == null || f.signum() <= 0) continue;
-                    minFactor.merge(r.string("code"), f, BigDecimal::min);
+                    minFactor.merge(r.asString("code"), f, BigDecimal::min);
                 }
             }
             for (var r : rows) {
-                var factor = r.decimal("adj_factor");
+                var factor = r.asBigDecimal("adj_factor");
                 if (factor == null || factor.signum() <= 0) factor = BigDecimal.ONE;
                 if (hfq) {
-                    var base = minFactor.getOrDefault(r.string("code"), BigDecimal.ONE);
+                    var base = minFactor.getOrDefault(r.asString("code"), BigDecimal.ONE);
                     if (base.signum() > 0) factor = factor.divide(base, 12, RoundingMode.HALF_UP);
                 }
                 var bar = new Bar(
-                    r.date("trade_date"),
-                    scale4(r.decimal("open"), factor),
-                    scale4(r.decimal("high"), factor),
-                    scale4(r.decimal("low"), factor),
-                    scale4(r.decimal("close"), factor),
-                    r.longValue("volume"),
-                    r.decimal("amount"),
+                    r.asLocalDate("trade_date"),
+                    scale4(r.asBigDecimal("open"), factor),
+                    scale4(r.asBigDecimal("high"), factor),
+                    scale4(r.asBigDecimal("low"), factor),
+                    scale4(r.asBigDecimal("close"), factor),
+                    r.asLong("volume"),
+                    r.asBigDecimal("amount"),
                     adjust);
                 if (isValidBar(bar)) {
-                    byCode.computeIfAbsent(r.string("code"), k -> new ArrayList<>()).add(bar);
+                    byCode.computeIfAbsent(r.asString("code"), k -> new ArrayList<>()).add(bar);
                 }
             }
         }
@@ -588,16 +588,16 @@ public final class KlineStore {
         BatchResult(List<Row> rows) {
             var adjustByCode = new HashMap<String, Set<String>>();
             for (var r : rows) {
-                var code = r.string("code");
-                var adj = r.string("adjust");
+                var code = r.asString("code");
+                var adj = r.asString("adjust");
                 var bar = new Bar(
-                    r.date("trade_date"),
-                    r.decimal("open"),
-                    r.decimal("high"),
-                    r.decimal("low"),
-                    r.decimal("close"),
-                    r.longValue("volume"),
-                    r.decimal("amount"),
+                    r.asLocalDate("trade_date"),
+                    r.asBigDecimal("open"),
+                    r.asBigDecimal("high"),
+                    r.asBigDecimal("low"),
+                    r.asBigDecimal("close"),
+                    r.asLong("volume"),
+                    r.asBigDecimal("amount"),
                     adj);
                 if (isValidBar(bar)) {
                     byCode.computeIfAbsent(code, k -> new ArrayList<>()).add(bar);
@@ -669,7 +669,7 @@ public final class KlineStore {
         try {
             int written;
             try {
-                db.batch(sql).rows(rows.toArray(new Object[0][])).execute();
+                db.batch(sql).rowsRaw(rows.toArray(new Object[0][])).execute();
                 written = rows.size();
             } catch (Exception e) {
                 LOG.warn("KlineStore batch upsert failed for {} ({} rows): {}", code, rows.size(), e.getMessage());
@@ -732,13 +732,13 @@ public final class KlineStore {
             // （失败冒泡 → 调用方事务整体回滚）。
             if (db.inTransaction()) {
                 deleteCodeLocked(code, market, period);
-                db.batch(insertSql).rows(rows.toArray(new Object[0][])).execute();
+                db.batch(insertSql).rowsRaw(rows.toArray(new Object[0][])).execute();
                 written = rows.size();
             } else {
                 try {
                     db.transaction(() -> {
                         deleteCodeLocked(code, market, period);
-                        db.batch(insertSql).rows(rows.toArray(new Object[0][])).execute();
+                        db.batch(insertSql).rowsRaw(rows.toArray(new Object[0][])).execute();
                     });
                     written = rows.size();
                 } catch (Exception e) {
@@ -859,8 +859,8 @@ public final class KlineStore {
         var result = new LinkedHashMap<LocalDate, BigDecimal>();
         try {
             for (var r : db.query(sql, market.name(), code).list(Row.class)) {
-                var d = r.date("trade_date");
-                var a = r.decimal("amount");
+                var d = r.asLocalDate("trade_date");
+                var a = r.asBigDecimal("amount");
                 if (d != null && a != null) result.put(d, a);
             }
         } catch (Exception e) {

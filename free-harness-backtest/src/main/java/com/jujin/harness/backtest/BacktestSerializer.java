@@ -28,7 +28,7 @@ public final class BacktestSerializer {
         try {
             Files.createDirectories(outputDir);
 
-            var json = JsonUtils.stringify(result.toJson());
+            var json = JsonUtils.toJson(result.toJson());
             var cfg = result.config();
             var now = LocalDateTime.now().format(TS_FMT);
             var metrics = result.metrics();

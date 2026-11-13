@@ -74,7 +74,7 @@ public final class AdjustmentFactorStore {
             }
             int n;
             try {
-                db.batch(sql).rows(rows.toArray(new Object[0][])).execute();
+                db.batch(sql).rowsRaw(rows.toArray(new Object[0][])).execute();
                 n = rows.size();
             } catch (Exception e) {
                 LOG.warn("Factor batch upsert failed for {} ({} rows): {}",
@@ -102,8 +102,8 @@ public final class AdjustmentFactorStore {
         try {
             var row = db.query("SELECT MIN(trade_date) AS a, MAX(trade_date) AS b FROM " + TABLE
                 + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
-            java.time.LocalDate first = row.isPresent() ? row.get().date("a") : null;
-            java.time.LocalDate last = row.isPresent() ? row.get().date("b") : null;
+            java.time.LocalDate first = row.isPresent() ? row.get().asLocalDate("a") : null;
+            java.time.LocalDate last = row.isPresent() ? row.get().asLocalDate("b") : null;
             db.execute("UPDATE " + KlineStore.TABLE_COVERAGE
                 + " SET factor_first_date = :a, factor_last_date = :b,"
                 + " factor_version = COALESCE(factor_version, 0) + 1,"
@@ -122,7 +122,7 @@ public final class AdjustmentFactorStore {
             market.name(), code).list(Row.class);
         var out = new ArrayList<Factor>(rows.size());
         for (var r : rows) {
-            out.add(new Factor(r.date("trade_date"), r.decimal("factor")));
+            out.add(new Factor(r.asLocalDate("trade_date"), r.asBigDecimal("factor")));
         }
         return out;
     }
@@ -146,7 +146,7 @@ public final class AdjustmentFactorStore {
     public int count(String code, Market market) {
         var row = db.query("SELECT COUNT(*) c FROM " + TABLE
             + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
-        return row.map(r -> r.integer("c")).orElse(0);
+        return row.map(r -> r.asInt("c")).orElse(0);
     }
 
     // ═══════════════════════════════════════════════════════════════

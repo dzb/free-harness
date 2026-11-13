@@ -76,6 +76,6 @@ public sealed interface AgentEvent {
                 m.put("message", a.message());
             }
         }
-        return JsonUtils.stringify(m);
+        return JsonUtils.toJson(m);
     }
 }

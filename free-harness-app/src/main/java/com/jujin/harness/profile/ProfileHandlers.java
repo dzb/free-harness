@@ -1,7 +1,7 @@
 package com.jujin.harness.profile;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -15,7 +15,7 @@ public final class ProfileHandlers {
     private ProfileHandlers() {}
 
     /** userId 来自任意 query/body，直接参与存储文件名拼接 — 入口强制白名单。 */
-    private static boolean validUserId(HttpContext ctx, String userId) throws Exception {
+    private static boolean validUserId(HttpExchange ctx, String userId) throws Exception {
         if (DataUtils.isSafeId(userId)) return true;
         ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
         return false;
@@ -32,7 +32,7 @@ public final class ProfileHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String userId = ctx.queryParam("userId").orElse("default");
             if (!validUserId(ctx, userId)) return;
 
@@ -58,7 +58,7 @@ public final class ProfileHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
 
             String userId = (String) body.get("userId");
@@ -147,7 +147,7 @@ public final class ProfileHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", "default");
             if (!validUserId(ctx, userId)) return;
@@ -169,7 +169,7 @@ public final class ProfileHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", "default");
             if (!validUserId(ctx, userId)) return;
@@ -197,7 +197,7 @@ public final class ProfileHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", "default");
             if (!validUserId(ctx, userId)) return;

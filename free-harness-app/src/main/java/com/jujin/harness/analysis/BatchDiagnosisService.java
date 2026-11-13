@@ -225,7 +225,7 @@ public final class BatchDiagnosisService {
     private void writeScores(Path file, List<StockScore> scores) throws IOException {
         var sb = new StringBuilder(Math.max(1, scores.size()) * 120);
         for (var s : scores)
-            sb.append(JsonUtils.stringify(s.toJson())).append('\n');
+            sb.append(JsonUtils.toJson(s.toJson())).append('\n');
         Files.writeString(file, sb.toString());
     }
 

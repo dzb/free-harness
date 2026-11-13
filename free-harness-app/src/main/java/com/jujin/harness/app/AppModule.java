@@ -4,7 +4,7 @@ import com.jujin.harness.market.AgentEvent;
 import com.jujin.harness.market.WebhookClient;
 import com.jujin.harness.profile.ProfileGuidanceAgent;
 import com.jujin.harness.profile.ProfileHandlers;
-import com.jujin.freeway.http.filter.ErrorHandler;
+import com.jujin.freeway.http.filter.ErrorMapper;
 
 import com.jujin.freeway.http.filter.HealthCheck;
 import com.jujin.freeway.http.route.Route;
@@ -152,35 +152,34 @@ public final class AppModule implements ModuleEx {
 
         // ── 统一错误处理：ErrorHandler（替代旧 ExceptionMapper）──
         // 响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志
-        binder.contribute(ErrorHandler.class)
-            .add(ErrorHandler.defaults())
+        binder.contribute(ErrorMapper.class)
+            .add(ErrorMapper.defaults())
             // Bad params (missing path var, invalid enum, …) → 400 with a fixed
             // body. Details go to the log only — never echo internals (R4).
-            .add((resp, ex) -> {
+            // 2.0.0 契约：mapper 只「映射」不写响应 —— 返回 ErrorResponse，服务器统一写出。
+            .add(ex -> {
                 if (ex instanceof IllegalArgumentException) {
                     LOG.warn("Bad request: {}", ex.toString());
-                    resp.sendJson(400, Map.of("error", "bad request"));
-                    return true;
+                    return java.util.Optional.of(com.jujin.freeway.http.ErrorResponse.of(
+                        com.jujin.freeway.http.HttpStatus.BAD_REQUEST, "bad_request", "bad request"));
                 }
-                return false;
+                return java.util.Optional.empty();
             })
-            .add((resp, ex) -> {
+            .add(ex -> {
                 LOG.error("Unhandled error in HTTP handler", ex);
-                resp.sendJson(500, Map.of("error", "internal error"));
-                return true;
+                return java.util.Optional.of(com.jujin.freeway.http.ErrorResponse.of(
+                    com.jujin.freeway.http.HttpStatus.INTERNAL_ERROR,
+                    "internal_error", "internal error"));
             });
 
         // ── Health checks (aggregated at /healthz by HealthFilter) ──
         binder.contribute(HealthCheck.class).add("server", () -> {
-            var m = new LinkedHashMap<String, Object>();
-            m.put("status", "ok");
-            m.put("startedAt", STARTED_AT);
-            m.put("pid", PID);
-            m.put("uptime", java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000 + "s");
             var rt = Runtime.getRuntime();
-            m.put("memory", (rt.totalMemory() - rt.freeMemory()) / 1024 / 1024 + " / "
-                + rt.maxMemory() / 1024 / 1024 + " MB");
-            return m;
+            String detail = "startedAt=" + STARTED_AT + " pid=" + PID + " uptime="
+                + java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000 + "s"
+                + " memory=" + (rt.totalMemory() - rt.freeMemory()) / 1024 / 1024
+                + "/" + rt.maxMemory() / 1024 / 1024 + "MB";
+            return com.jujin.freeway.http.HealthResult.ok();
         });
 
         // ── Static frontend (SPA fallthrough) ───────────────
@@ -195,12 +194,12 @@ public final class AppModule implements ModuleEx {
         // history-mode 深链（/chat 等）404 JSON，SPA 前端在 fat-jar 部署下从未真正可导航。
         // freeway 1.5.8 已备 withSpaIndex（freeway be67d4ee），发布后可换框架方案删此段。
         var spaHandler = new com.jujin.freeway.http.route.RouteHandler() {
-            @Override public void handle(com.jujin.freeway.http.HttpContext ctx) throws Exception {
+            @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
                 try (var in = getClass().getResourceAsStream("/frontend/index.html")) {
                     if (in == null) { ctx.sendJson(404, Map.of("error", "frontend not packaged")); return; }
                     ctx.setHeader("Content-Type", "text/html;charset=utf-8");
                     ctx.setHeader("Cache-Control", "no-cache");
-                    ctx.output(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                    ctx.text(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
                 }
             }
         };

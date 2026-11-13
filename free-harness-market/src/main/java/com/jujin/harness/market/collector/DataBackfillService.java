@@ -701,7 +701,7 @@ public final class DataBackfillService {
     private synchronized void saveProgress(BackfillProgress progress) {
         try {
             Files.createDirectories(progressFile.getParent());
-            com.jujin.harness.market.AtomicWrite.write(progressFile, JsonUtils.stringify(progress.toJson()));
+            com.jujin.harness.market.AtomicWrite.write(progressFile, JsonUtils.toJson(progress.toJson()));
         } catch (IOException e) {
             LOG.warn("Failed to save backfill progress: {}", e.getMessage());
         }
