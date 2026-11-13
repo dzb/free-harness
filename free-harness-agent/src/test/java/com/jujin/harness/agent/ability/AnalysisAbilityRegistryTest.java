@@ -21,8 +21,9 @@ class AnalysisAbilityRegistryTest {
 
     @Test
     void duplicateIdRejected() {
-        assertThrows(IllegalArgumentException.class,
-            () -> new AnalysisAbilityRegistry(List.of(ability("a", "A"), ability("a", "A2"))));
+        // 惰性契约：校验延迟到首次 all()/require()
+        var r = new AnalysisAbilityRegistry(List.of(ability("a", "A"), ability("a", "A2")));
+        assertThrows(IllegalArgumentException.class, r::all);
     }
 
     @Test
