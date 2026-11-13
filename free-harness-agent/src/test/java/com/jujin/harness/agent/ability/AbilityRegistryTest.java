@@ -29,14 +29,15 @@ class AbilityRegistryTest {
 
     @Test
     void duplicateAbilityIdRejected() {
-        assertThrows(IllegalArgumentException.class,
-            () -> new AbilityRegistry(List.of(ability("a", tool("t1")), ability("a", tool("t2")))));
+        // 惰性契约：校验延迟到首次 all()/require()（构造不炸，使用炸）
+        var r = new AbilityRegistry(List.of(ability("a", tool("t1")), ability("a", tool("t2"))));
+        assertThrows(IllegalArgumentException.class, r::all);
     }
 
     @Test
     void blankIdRejected() {
-        assertThrows(IllegalArgumentException.class,
-            () -> new AbilityRegistry(List.of(ability(" ", tool("t1")))));
+        var r = new AbilityRegistry(List.of(ability(" ", tool("t1"))));
+        assertThrows(IllegalArgumentException.class, r::all);
     }
 
     @Test
