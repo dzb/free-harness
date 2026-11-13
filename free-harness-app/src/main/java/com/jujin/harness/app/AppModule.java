@@ -173,6 +173,14 @@ public final class AppModule implements ModuleEx {
             });
 
         // ── Health checks (aggregated at /healthz by HealthFilter) ──
+        // freeway 2.0.0 agentic API：运行时描述交付（绑定在 OpsModule——路由面在同处）
+        binder.contribute(RuntimeHook.class).add("app.runtime.info", new RuntimeHook() {
+            @Override public void start(com.jujin.freeway.ioc.Container c) {
+                c.get(RuntimeInfoService.class).attach(c);
+            }
+            @Override public void stop(com.jujin.freeway.ioc.Container c) { }
+        });
+
         binder.contribute(HealthCheck.class).add("server", () -> {
             var rt = Runtime.getRuntime();
             String detail = "startedAt=" + STARTED_AT + " pid=" + PID + " uptime="

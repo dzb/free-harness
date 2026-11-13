@@ -61,6 +61,8 @@ public final class AgentApp {
             .start();
 
         int port = app.get(HttpServer.class).port();
+        // freeway 2.0.0 agentic API：运行时描述交付（F2 AgentView / 编码 agent 观测面）
+        app.get(RuntimeInfoService.class).attachRuntime(app);
         Files.writeString(DataLayout.runtimeDir().resolve("http.port"), String.valueOf(port));
 
         System.out.println("Freeway Harness started on http://localhost:" + port);
