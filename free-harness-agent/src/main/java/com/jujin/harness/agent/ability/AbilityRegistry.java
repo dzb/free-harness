@@ -36,26 +36,52 @@ public final class AbilityRegistry {
         }
     }
 
-    private final Map<String, Ability> abilities;
+    private final java.util.function.Supplier<List<Ability>> contributedSupplier;
+    private volatile Map<String, Ability> frozen;
 
     @Inject
     public AbilityRegistry(List<Ability> contributed) {
-        var map = new LinkedHashMap<String, Ability>();
-        for (var a : contributed) {
-            if (a == null || a.id() == null || a.id().isBlank()) {
-                throw new IllegalArgumentException("Ability id is required");
-            }
-            if (map.putIfAbsent(a.id(), a) != null) {
-                throw new IllegalArgumentException("Duplicate ability id: " + a.id());
-            }
-        }
-        this.abilities = Map.copyOf(map);
+        this(() -> contributed);
     }
 
-    public List<Ability> all() { return List.copyOf(abilities.values()); }
+    /**
+     * 惰性构造（memory 线收敛轮 E2E 实测）：Supplier 在**首次使用**时才求值——
+     * 容器把 contribute 聚合的 List 注入延迟到 seal 之后，规避 drain 顺序问题：
+     * 若在 bind/drain 中途急切实例化，跨模块（AnalysisModule/BacktestModule）的
+     * class contribution 尚未 realize，registry 会固化成残缺集合（实测 8/11）。
+     */
+    public AbilityRegistry(java.util.function.Supplier<List<Ability>> contributed) {
+        this.contributedSupplier = java.util.Objects.requireNonNull(contributed);
+    }
+
+
+    private Map<String, Ability> frozen() {
+        var f = frozen;
+        if (f == null) {
+            synchronized (this) {
+                f = frozen;
+                if (f == null) {
+                    var map = new LinkedHashMap<String, Ability>();
+                    for (var a : contributedSupplier.get()) {
+                        if (a == null || a.id() == null || a.id().isBlank()) {
+                            throw new IllegalArgumentException("Ability id is required");
+                        }
+                        var prev = map.putIfAbsent(a.id(), a);
+                        if (prev != null) {
+                            throw new IllegalArgumentException("Duplicate ability id: " + a.id());
+                        }
+                    }
+                    frozen = f = Map.copyOf(map);
+                }
+            }
+        }
+        return f;
+    }
+
+    public List<Ability> all() { return List.copyOf(frozen().values()); }
 
     public Ability require(String id) {
-        var a = abilities.get(id);
+        var a = frozen().get(id);
         if (a == null) throw new IllegalArgumentException("Unknown ability: " + id);
         return a;
     }
@@ -72,7 +98,7 @@ public final class AbilityRegistry {
         var owners = new LinkedHashMap<String, Ability>();
         var seen = new HashSet<String>();
         for (String abilityId : spec.abilityIds()) {
-            Ability a = abilities.get(abilityId);
+            Ability a = frozen().get(abilityId);
             if (a == null) throw new IllegalArgumentException(
                 "AgentSpec [" + spec.id() + "] 引用未知能力: " + abilityId);
             sources.add(a);

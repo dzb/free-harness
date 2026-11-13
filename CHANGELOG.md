@@ -41,6 +41,28 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### E2E 实测抓出并修复：跨模块 Ability 聚合断裂（P0，chat/心跳核心能力不可用）
+
+- **浏览器 E2E 实测**首次真实驱动对话（前端 Agent 化三批 UI 此前仅构建验证）——立即抓出
+  `AgentSpec [chat] 引用未知能力: diagnosis-history`：live registry 只有 DataModule 的
+  8 组，AnalysisModule/BacktestModule 的 3 组（diagnosis-history/orchestration/backtest）
+  全部丢失。
+- **根因**（插桩实证）：drain 逐条 realize 贡献时，FlowDriverDefault 的字段注入链拉取
+  AbilityRegistry——此刻 AnalysisModule/BacktestModule 的 class contribution 尚未
+  realize（extension.all() 仅返回已 realize 项），registry 单例固化 8 组。
+- **修复**：AbilityRegistry/AnalysisAbilityRegistry 惰性化——新增 Supplier 构造器，
+  List 在首次 all()/require()/resolve() 时才固化（首次使用发生在请求期 post-seal，
+  extension 全量就绪）；DataModule/AnalysisAbilityRegistry 绑定改传 Supplier。
+  诊断测试（整容器）断言 registry 11 组 + 二次 get 稳定。
+- **顺带修复**：① freeway `StaticResourceMount.withFallthrough` 缺 SPA index 回退
+  （history-mode 深链 /chat 在 fat-jar 部署 404 JSON——SPA 前端从未真正可导航），
+  withSpaIndex 已提交 freeway（be67d4ee，1.5.8-SNAPSHOT 线，发布后可切换）；free-harness
+  侧以显式 SPA 深链路由收敛（/chat 等六条 serve index.html，立即生效）。
+  ② DataRouterAbility.autoAllow 覆写漏掉缺省"只读放行"——resolve_data 被拦进审批
+  （冒烟 invoke 实测），修复。
+- 启动 config 注入修正：沙箱 config.json 须落 data 根（DataLayout.configJson =
+  dataRoot/config.json，非 home/.free-harness）。
+
 ### 自主轮审计：前端线 P0×2 + P1×6 + 文档一致性 11 处
 
 - **P0**：① ChatView 缺 NToolTrace/NApprovalCard import——F1 核心交付（审批卡/轨迹卡）

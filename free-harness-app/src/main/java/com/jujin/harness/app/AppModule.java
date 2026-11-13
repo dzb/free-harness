@@ -189,5 +189,24 @@ public final class AppModule implements ModuleEx {
             .add(
                 StaticResourceMount.classpath("/", "/frontend").withFallthrough(true)
             );
+
+        // ── SPA 深链显式路由（前端 agent 化 E2E 实测抓出）──────────
+        // StaticResourceMount 的 fallthrough 只把未命中让给路由链，无 index 回退——
+        // history-mode 深链（/chat 等）404 JSON，SPA 前端在 fat-jar 部署下从未真正可导航。
+        // freeway 1.5.8 已备 withSpaIndex（freeway be67d4ee），发布后可换框架方案删此段。
+        var spaHandler = new com.jujin.freeway.http.route.RouteHandler() {
+            @Override public void handle(com.jujin.freeway.http.HttpContext ctx) throws Exception {
+                try (var in = getClass().getResourceAsStream("/frontend/index.html")) {
+                    if (in == null) { ctx.sendJson(404, Map.of("error", "frontend not packaged")); return; }
+                    ctx.setHeader("Content-Type", "text/html;charset=utf-8");
+                    ctx.setHeader("Cache-Control", "no-cache");
+                    ctx.output(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        };
+        for (var deep : List.of("/chat", "/backtest", "/batch", "/sector", "/settings", "/agent")) {
+            binder.contribute(com.jujin.freeway.http.route.Route.class)
+                .add(com.jujin.freeway.http.route.Route.get(deep, spaHandler));
+        }
     }
 }
