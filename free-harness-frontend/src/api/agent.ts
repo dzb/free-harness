@@ -42,5 +42,6 @@ export async function fetchAbilities(): Promise<AbilityMeta[]> {
   const r = await fetch('/api/tools')
   if (!r.ok) throw new Error(`加载工具面失败 (${r.status})`)
   const d = await r.json()
-  return d.abilities ?? d
+  // 后端字段名 abilityId（ToolHandlers.ListTools）→ 前端 id
+  return (d.abilities ?? []).map((a: Record<string, unknown>) => ({ ...a, id: a.abilityId }))
 }

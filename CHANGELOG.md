@@ -41,6 +41,13 @@
   （机器精确），不造第三个真源。触发再评估的条件：对外开放 API / 前端 TS 类型生成 /
   前后端分团队。AGENTS.md API 节已写明。
 
+### E2E 复验：AgentView 形状修复 + 全面板验证通过
+
+- 修复 fetchAbilities 字段形状（后端 abilityId → 前端 id），能力池标题 undefined 消除。
+- 浏览器复验：/agent 五面板（能力池/心跳/任务表/长期记忆/标定提案）全渲染、
+  11 组能力工具明细全可见（含 ensure_data/propose_experiment/reflect_diagnosis）、
+  零 undefined。
+
 ### E2E 实测抓出并修复：跨模块 Ability 聚合断裂（P0，chat/心跳核心能力不可用）
 
 - **浏览器 E2E 实测**首次真实驱动对话（前端 Agent 化三批 UI 此前仅构建验证）——立即抓出
