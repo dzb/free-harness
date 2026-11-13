@@ -85,8 +85,24 @@ function parseMetrics(s?: string): Record<string, unknown> | null {
   try { return JSON.parse(s) } catch { return null }
 }
 
+// ── 容器装配（freeway 2.0.0 describe() API）──
+const runtimeDesc = ref<Record<string, any> | null>(null)
+const runtimeLoading = ref(false)
+async function loadRuntime() {
+  runtimeLoading.value = true
+  try { runtimeDesc.value = await (await fetch('/api/runtime/description')).json() }
+  catch (e: any) { runtimeDesc.value = null; message.error('运行时描述加载失败: ' + e.message) }
+  finally { runtimeLoading.value = false }
+}
+const routes = ref<{ method: string; path: string }[]>([])
+async function loadRoutes() {
+  try { routes.value = await (await fetch('/api/routes')).json() }
+  catch (e: any) { routes.value = [] }
+}
+
 onMounted(() => {
   loadAbilities(); loadHeartbeat(); loadScheduler(); loadMemory(); loadProposals()
+  loadRuntime(); loadRoutes()
 })
 </script>
 
@@ -187,6 +203,40 @@ onMounted(() => {
           </NCard>
         </NSpace>
       </NTabPane>
+      <!-- 容器装配（freeway 2.0.0 describe() API——元数据快照，无服务实例无配置值） -->
+      <NTabPane name="runtime" tab="容器装配">
+        <NSpace vertical>
+          <NButton size="small" @click="loadRuntime" :loading="runtimeLoading">刷新</NButton>
+          <NCard v-if="runtimeDesc" size="small"
+            :title="`应用：${runtimeDesc.application} · 状态：${runtimeDesc.state}`">
+            <div v-if="runtimeDesc.profiles?.length" class="byline">
+              <NTag v-for="p in runtimeDesc.profiles" :key="p" size="small" :bordered="false">{{ p }}</NTag>
+            </div>
+            <div class="prop-meta">配置键名（不含值）：{{ Object.keys(runtimeDesc.configKeys ?? {}).length }} 个 ·
+              绑定 {{ runtimeDesc.container?.bindings?.length ?? 0 }} 条 ·
+              模块 {{ runtimeDesc.container?.modules?.length ?? 0 }} 个</div>
+          </NCard>
+          <NCard v-if="runtimeDesc" size="small" title="模块树">
+            <div v-for="m in runtimeDesc.container?.modules ?? []" :key="m.type" class="prop-metrics">
+              {{ m.name }} <span class="prop-hypo">({{ m.type }})</span>
+            </div>
+          </NCard>
+          <NCard v-if="runtimeDesc" size="small" title="扩展点贡献（resolved order）">
+            <div v-for="ext in runtimeDesc.container?.extensions ?? []" :key="ext.entryType" class="prop-metrics">
+              <NTag size="small" type="info" :bordered="false">{{ ext.entryType }}</NTag>
+              <span v-for="(c, i) in ext.contributions" :key="i" class="prop-hypo">
+                {{ c.valueType?.split('.').pop() }}{{ c.id ? `#${c.id}` : '' }}</span>
+            </div>
+          </NCard>
+          <NCard size="small" :title="`路由清单（${routes.length}）`">
+            <div v-for="r in routes" :key="r.method + r.path" class="hit-row">
+              <NTag size="tiny" :bordered="false">{{ r.method }}</NTag>
+              {{ r.path }}
+            </div>
+          </NCard>
+        </NSpace>
+      </NTabPane>
+
     </NTabs>
   </div>
 </template>

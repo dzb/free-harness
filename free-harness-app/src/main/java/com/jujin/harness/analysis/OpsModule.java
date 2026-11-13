@@ -7,7 +7,10 @@ import com.jujin.harness.analysis.handler.SystemHandlers;
 import com.jujin.harness.analysis.handler.ToolHandlers;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.Binder;
+import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.ModuleEx;
+import com.jujin.freeway.ioc.RuntimeHook;
+import com.jujin.harness.app.RuntimeInfoService;
 
 /**
  * 运维与观测面 — 从 {@link AnalysisModule} 拆出的独立装配单元（2026-11-08 基石版）。
@@ -26,6 +29,19 @@ public final class OpsModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
         b.bind(DataPackService.class).to(DataPackService.class);
+
+        // freeway 2.0.0 agentic API：运行时描述交付（元数据快照——无服务实例无配置值）
+        b.bind(RuntimeInfoService.class).to(RuntimeInfoService.class);
+        b.contribute(RuntimeHook.class).add("ops.runtime.info", new RuntimeHook() {
+            @Override public void start(Container c) {
+                c.get(RuntimeInfoService.class).attach(c);
+            }
+            @Override public void stop(Container c) { }
+        });
+
+        var infoRoutes = b.contribute(Route.class);
+        infoRoutes.add(Route.get("/api/runtime/description", Description.class));
+        infoRoutes.add(Route.get("/api/routes", Routes.class));
 
         var routes = b.contribute(Route.class);
 
@@ -60,5 +76,23 @@ public final class OpsModule implements ModuleEx {
         // ── data-pack（公共数据打包 / 还原）────────────────────
         routes.add(Route.post("/api/admin/export-datapack", com.jujin.harness.analysis.handler.OpsHandlers.DataPackExport.class));
         routes.add(Route.post("/api/admin/import-datapack", com.jujin.harness.analysis.handler.OpsHandlers.DataPackImport.class));
+    }
+
+    /** GET /api/runtime/description — 应用级运行时描述（状态/profiles/配置键名/容器组合）。 */
+    public static final class Description implements com.jujin.freeway.http.route.RouteHandler {
+        private final RuntimeInfoService info;
+        public Description(@com.jujin.freeway.ioc.annotation.Inject RuntimeInfoService info) { this.info = info; }
+        @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
+            ctx.sendJson(200, info.appDescription());
+        }
+    }
+
+    /** GET /api/routes — 已注册路由身份清单（method+path，声明序）。 */
+    public static final class Routes implements com.jujin.freeway.http.route.RouteHandler {
+        private final RuntimeInfoService info;
+        public Routes(@com.jujin.freeway.ioc.annotation.Inject RuntimeInfoService info) { this.info = info; }
+        @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
+            ctx.sendJson(200, info.routes());
+        }
     }
 }
