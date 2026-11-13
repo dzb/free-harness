@@ -3,7 +3,7 @@ package com.jujin.harness.chat.handler;
 import com.jujin.harness.chat.ChatAgent;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.DataUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -30,7 +30,7 @@ public final class ChatHandlers {
 
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
 
@@ -65,7 +65,7 @@ public final class ChatHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             if (!DataUtils.isSafeId(userId)) {
@@ -94,7 +94,7 @@ public final class ChatHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String sessionId = ctx.queryParam("sessionId").orElse("");
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
@@ -119,7 +119,7 @@ public final class ChatHandlers {
         public RespondHitl(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
         @Override
         @SuppressWarnings("unchecked")
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String toolCallId = (String) body.get("toolCallId");
             String decision = (String) body.get("decision");

@@ -266,7 +266,7 @@ public final class RecommendationService {
         try {
             var dir = appDir.resolve("outputs/recommendations");
             Files.createDirectories(dir);
-            var json = JsonUtils.stringify(rec.toJson());
+            var json = JsonUtils.toJson(rec.toJson());
             Files.writeString(dir.resolve("daily.jsonl"),
                 json + "\n", java.nio.file.StandardOpenOption.CREATE,
                 java.nio.file.StandardOpenOption.APPEND);

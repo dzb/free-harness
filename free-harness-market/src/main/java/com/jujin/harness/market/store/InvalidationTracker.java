@@ -170,16 +170,16 @@ public final class InvalidationTracker {
     }
 
     private static Ticket map(Row r) {
-        String level = r.string("price_level");
+        String level = r.asString("price_level");
         return new Ticket(
             r.get("id", Long.class) != null ? r.get("id", Long.class) : 0L,
-            r.string("code"), r.string("name"), r.string("invest_style"),
-            r.string("decision"),
-            r.integer("confidence") != null ? r.integer("confidence") : 0,
-            r.string("invalidation"), r.string("condition_type"),
+            r.asString("code"), r.asString("name"), r.asString("invest_style"),
+            r.asString("decision"),
+            r.asInt("confidence") != null ? r.asInt("confidence") : 0,
+            r.asString("invalidation"), r.asString("condition_type"),
             level != null ? new BigDecimal(level) : null,
-            r.string("direction"),
-            r.string("created_at"), r.string("due_date"),
-            r.string("verdict"), r.string("note"));
+            r.asString("direction"),
+            r.asString("created_at"), r.asString("due_date"),
+            r.asString("verdict"), r.asString("note"));
     }
 }

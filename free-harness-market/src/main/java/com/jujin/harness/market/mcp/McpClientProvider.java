@@ -199,7 +199,7 @@ public final class McpClientProvider {
         if (js.properties() != null) m.put("properties", js.properties());
         if (js.required() != null && !js.required().isEmpty()) m.put("required", js.required());
         if (js.additionalProperties() != null) m.put("additionalProperties", js.additionalProperties());
-        return JsonUtils.stringify(m);
+        return JsonUtils.toJson(m);
     }
 
     // ── 工具调用（自动重连重放）──────────────────────────────

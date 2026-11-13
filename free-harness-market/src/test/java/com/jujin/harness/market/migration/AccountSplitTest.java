@@ -117,7 +117,7 @@ class AccountSplitTest {
         try (Database exp = Database.create(PoolConfig.defaults(
                 "jdbc:sqlite:" + expFile + "?busy_timeout=10000", "sa", ""))) {
             Integer n = exp.query("SELECT COUNT(*) AS n FROM backtest_runs WHERE id='bt-absorb'")
-                .one(com.jujin.freeway.db.Row.class).map(r -> r.integer("n")).orElse(0);
+                .one(com.jujin.freeway.db.Row.class).map(r -> r.asInt("n")).orElse(0);
             assertEquals(1, n, "backtest_runs 应并入 experiments.db");
         }
     }

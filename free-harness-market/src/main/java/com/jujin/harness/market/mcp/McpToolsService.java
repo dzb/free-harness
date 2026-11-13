@@ -276,7 +276,7 @@ public class McpToolsService {
             Files.createDirectories(f.getParent());
             var arr = new java.util.ArrayList<Map<String, Object>>();
             for (McpServerConfig c : list) arr.add(c.toMap());
-            com.jujin.harness.market.AtomicWrite.write(f, JsonUtils.stringifyPretty(arr) + "\n");
+            com.jujin.harness.market.AtomicWrite.write(f, JsonUtils.toPrettyJson(arr) + "\n");
         } catch (Exception e) {
             throw new IllegalStateException("写 mcp.json 失败: " + e.getMessage(), e);
         }

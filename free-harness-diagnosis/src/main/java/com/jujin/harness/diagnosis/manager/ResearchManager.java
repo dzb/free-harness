@@ -228,7 +228,7 @@ public final class ResearchManager {
             if (parsed != null && !parsed.isEmpty()) return parsed;
         }
         return com.jujin.freeway.commons.json.JsonUtils.parseObject(
-            "{\"reply\":" + com.jujin.freeway.commons.json.JsonUtils.stringify(answer) + "}");
+            "{\"reply\":" + com.jujin.freeway.commons.json.JsonUtils.toJson(answer) + "}");
     }
 
     /** DAG 模式（原有逻辑不变）。 */

@@ -259,7 +259,7 @@ public class LlmClientDefault implements LlmClient {
                     // 网关可能把上游原始响应体嵌进 content（实测 MiMo 网关偶发回
                     // gpt-* 的完整响应 JSON）——那不是答案，按纯文本回给上层
                     if (!r.isEmpty() && r.get("choices") == null) return r;
-                    return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
+                    return JsonUtils.parseObject("{\"reply\":" + JsonUtils.toJson(content) + "}");
                 }
                 break;
             }
@@ -291,7 +291,7 @@ public class LlmClientDefault implements LlmClient {
         if (content == null) return JsonUtils.parseObject("{}");
         JsonObject r = parseJsonSafely(content);
         if (r.isEmpty() && !content.isBlank()) {
-            return JsonUtils.parseObject("{\"reply\":" + JsonUtils.stringify(content) + "}");
+            return JsonUtils.parseObject("{\"reply\":" + JsonUtils.toJson(content) + "}");
         }
         return r;
     }
@@ -561,7 +561,7 @@ public class LlmClientDefault implements LlmClient {
             body.put("temperature", temperature);
         }
         body.put("max_tokens", maxTokens);
-        return JsonUtils.stringify(body);
+        return JsonUtils.toJson(body);
     }
 
     private String buildBodyWithTools(List<Map<String, Object>> messages,
@@ -588,7 +588,7 @@ public class LlmClientDefault implements LlmClient {
         }
         body.put("max_tokens", maxTokens);
         try {
-            return JsonUtils.stringify(body);
+            return JsonUtils.toJson(body);
         } catch (RuntimeException e) {
             LOG.warn("buildBody stringify failed model={} msgCount={} msg0Len={} error={}",
                 model, messages.size(),

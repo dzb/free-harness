@@ -1,6 +1,6 @@
 package com.jujin.harness.market.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.market.cache.SectorCache;
@@ -20,7 +20,7 @@ public final class SectorHandlers {
     public static final class SectorTrend implements RouteHandler {
         private final SectorCache cache;
         public SectorTrend(@Inject SectorCache cache) { this.cache = cache; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 String source = queryParam(ctx, "source", "eastmoney");
                 String type = queryParam(ctx, "type", "concept");
@@ -62,7 +62,7 @@ public final class SectorHandlers {
     public static final class SectorAcceleration implements RouteHandler {
         private final SectorAccelerationService service;
         public SectorAcceleration(@Inject SectorAccelerationService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 String source = queryParam(ctx, "source", "eastmoney");
                 String type = queryParam(ctx, "type", "concept");

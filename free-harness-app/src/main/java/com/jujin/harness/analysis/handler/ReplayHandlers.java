@@ -4,7 +4,7 @@ import com.jujin.harness.diagnosis.DiagnosisReplayService;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.diagnosis.LlmReadiness;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 
@@ -29,7 +29,7 @@ public final class ReplayHandlers {
         private final DiagnosisReplayService bt;
         private final LlmReadiness llm;
         public Backtest(@Inject DiagnosisReplayService bt, @Inject LlmReadiness llm) { this.llm = llm; this.bt = bt; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code"));
             String fromStr = queryParam(ctx, "from");
@@ -61,7 +61,7 @@ public final class ReplayHandlers {
             this.llm = llm;
             this.bt = bt; this.accounts = accounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Market m = Market.parse(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
@@ -115,7 +115,7 @@ public final class ReplayHandlers {
             this.llm = llm;
             this.bt = bt; this.accounts = accounts;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Market m = Market.parse(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");

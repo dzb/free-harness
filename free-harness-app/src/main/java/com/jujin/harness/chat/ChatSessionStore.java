@@ -132,7 +132,7 @@ public final class ChatSessionStore {
             }
             Path file = persistDir.resolve(safeName(sessionId) + ".json");
             com.jujin.harness.market.AtomicWrite.write(file,
-                com.jujin.freeway.commons.json.JsonUtils.stringify(rows));
+                com.jujin.freeway.commons.json.JsonUtils.toJson(rows));
         } catch (Exception e) {
             LOG.warn("会话 {} 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
         }

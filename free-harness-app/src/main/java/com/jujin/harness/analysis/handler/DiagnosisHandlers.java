@@ -8,7 +8,7 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.diagnosis.dag.PipelineContract;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
@@ -35,7 +35,7 @@ public final class DiagnosisHandlers {
             this.llm = llm;
             this.graph = graph; this.accounts = accounts; this.store = store;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
@@ -76,7 +76,7 @@ public final class DiagnosisHandlers {
             this.llm = llm;
             this.graph = graph; this.store = store;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
@@ -106,12 +106,12 @@ public final class DiagnosisHandlers {
         private final AnalyseGraph graph;
         private final LlmReadiness llm;
         public Dag(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             var g = graph.buildGraph();
             String puml = g.toPlantUml();
             ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
-            ctx.send(200, puml);
+            ctx.sendText(200, puml);
         }
     }
 

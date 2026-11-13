@@ -39,15 +39,39 @@ public final class DataFeed {
      */
     private static final String HEALTH_PROBE_CODE = "600519";
 
-    private final List<SourceAdapter> adapters;
+    /** 适配器清单 — 2.0.0 装配规则：addDeferred 的扩展点在 deferred drain 期才完整，
+     *  eager List 构造参数会被拒（partial view）。Supplier 延迟到首次使用时读取。 */
+    private final java.util.function.Supplier<List<SourceAdapter>> adaptersSupplier;
+    private volatile List<SourceAdapter> adaptersSnapshot;
+
+    /** 适配器清单 — 惰性解析：容器启动完成前 SourceAdapter 扩展点还在发布，
+     *  2.0.0 拒绝 eager List 注入（partial view），首次使用时才读取并缓存。 */
+    private List<SourceAdapter> adapters() {
+        List<SourceAdapter> snapshot = adaptersSnapshot;
+        if (snapshot == null) {
+            synchronized (this) {
+                snapshot = adaptersSnapshot;
+                if (snapshot == null) {
+                    snapshot = List.copyOf(adaptersSupplier.get());
+                    adaptersSnapshot = snapshot;
+                }
+            }
+        }
+        return snapshot;
+    }
     /** Adapter names disabled by health tracker. */
     private final Set<String> disabled = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, FailureRecord> failures = new ConcurrentHashMap<>();
     private final ScheduledExecutorService recoveryScheduler;
 
-    @com.jujin.freeway.ioc.annotation.Inject
+    /** 测试便捷构造：给确定清单（惰性包装，不影响 2.0.0 装配语义）。 */
     public DataFeed(List<SourceAdapter> adapters) {
-        this.adapters = List.copyOf(adapters);
+        this(() -> adapters);
+    }
+
+    @com.jujin.freeway.ioc.annotation.Inject
+    public DataFeed(java.util.function.Supplier<List<SourceAdapter>> adaptersSupplier) {
+        this.adaptersSupplier = adaptersSupplier;
         this.recoveryScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             var t = new Thread(r, "datafeed-recovery");
             t.setDaemon(true);
@@ -92,7 +116,7 @@ public final class DataFeed {
 
     /** Periodically re-enable disabled adapters to probe recovery. */
     void recoverAdapters() {
-        for (var a : adapters) {
+        for (var a : adapters()) {
             if (disabled.contains(a.name())) {
                 disabled.remove(a.name());
                 LOG.info("Adapter [{}] re-enabled for recovery probe", a.name());
@@ -103,7 +127,7 @@ public final class DataFeed {
     /** Get a snapshot of adapter health for diagnostics. */
     public Map<String, Object> adapterHealth() {
         var result = new LinkedHashMap<String, Object>();
-        for (var a : adapters) {
+        for (var a : adapters()) {
             var m = new LinkedHashMap<String, Object>();
             m.put("enabled", !disabled.contains(a.name()));
             m.put("topics", a.topics().stream().map(Enum::name).toList());
@@ -137,7 +161,7 @@ public final class DataFeed {
     static final int COLLECT_BUDGET_SECONDS = 12;
 
     public DataItem collect(DataTopic topic, String code, Market market, LocalDate asOfDate) {
-        var candidates = adapters.stream()
+        var candidates = adapters().stream()
             .filter(a -> !disabled.contains(a.name()) && a.topics().contains(topic) && a.markets().contains(market))
             .toList();
         if (candidates.isEmpty()) return TopicNormalizer.normalize(topic, List.of());
@@ -204,7 +228,7 @@ public final class DataFeed {
      */
     public List<DataItem> fetch(DataTopic topic, String code, Market market) {
         List<String> errors = new ArrayList<>();
-        for (var a : adapters) {
+        for (var a : adapters()) {
             if (disabled.contains(a.name()) || !a.topics().contains(topic) || !a.markets().contains(market))
                 continue;
             try {
@@ -279,9 +303,9 @@ public final class DataFeed {
         var result = new LinkedHashMap<String, Object>();
         for (var topic : DataTopic.values()) {
             String t = topic.name();
-            var enabled = adapters.stream()
+            var enabled = adapters().stream()
                 .anyMatch(a -> !disabled.contains(a.name()) && a.topics().contains(topic));
-            var registered = adapters.stream()
+            var registered = adapters().stream()
                 .anyMatch(a -> a.topics().contains(topic));
 
             if (!registered) {
@@ -296,7 +320,7 @@ public final class DataFeed {
 
             // Probe the markets this topic's enabled adapters actually support
             // (avoids false negatives for US/HK-only topics probed against CN).
-            var probeMarkets = adapters.stream()
+            var probeMarkets = adapters().stream()
                 .filter(a -> !disabled.contains(a.name()) && a.topics().contains(topic))
                 .flatMap(a -> a.markets().stream())
                 .distinct()

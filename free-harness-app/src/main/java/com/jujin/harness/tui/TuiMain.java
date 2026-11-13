@@ -449,7 +449,7 @@ public final class TuiMain {
             } catch (Exception e) { return new java.util.LinkedHashMap<>(); }
         }
         static String write(Object o) {
-            return com.jujin.freeway.commons.json.JsonUtils.stringify(o);
+            return com.jujin.freeway.commons.json.JsonUtils.toJson(o);
         }
     }
 

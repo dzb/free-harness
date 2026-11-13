@@ -3,7 +3,7 @@ package com.jujin.harness.analysis.handler;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
@@ -35,7 +35,7 @@ public final class AccountHandlers {
     public static final class ListAccounts implements RouteHandler {
         private final AccountStore accounts;
         public ListAccounts(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, Map.of("accounts", accounts.accounts().stream()
                 .map(AccountHandlers::view).toList()));
         }
@@ -44,7 +44,7 @@ public final class AccountHandlers {
     public static final class GetAccount implements RouteHandler {
         private final AccountStore accounts;
         public GetAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var a = accounts.account(decode(pathVar(ctx, "id")));
             if (a == null) ctx.sendJson(404, Map.of("error", "account not found"));
             else ctx.sendJson(200, view(a));
@@ -57,7 +57,7 @@ public final class AccountHandlers {
         public CreateAccount(@Inject AccountStore accounts, @Inject LlmReadiness llm) {
             this.accounts = accounts; this.llm = llm;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             // 账户管理不依赖 LLM，但保持与同组路由一致的就绪门槛语义
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
@@ -76,7 +76,7 @@ public final class AccountHandlers {
     public static final class UpdateAccount implements RouteHandler {
         private final AccountStore accounts;
         public UpdateAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = decode(pathVar(ctx, "id"));
             if (accounts.account(id) == null) {
                 ctx.sendJson(404, Map.of("error", "account not found")); return;
@@ -92,7 +92,7 @@ public final class AccountHandlers {
     public static final class DeleteAccount implements RouteHandler {
         private final AccountStore accounts;
         public DeleteAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = decode(pathVar(ctx, "id"));
             try {
                 accounts.deleteAccount(id);
@@ -108,7 +108,7 @@ public final class AccountHandlers {
     public static final class AccountWatchlist implements RouteHandler {
         private final AccountStore accounts;
         public AccountWatchlist(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = decode(pathVar(ctx, "id"));
             ctx.sendJson(200, Map.of("account", id, "stocks", accounts.watchlist(id)));
         }
@@ -117,7 +117,7 @@ public final class AccountHandlers {
     public static final class AccountWatchlistAdd implements RouteHandler {
         private final AccountStore accounts;
         public AccountWatchlistAdd(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = decode(pathVar(ctx, "id"));
             String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "stocks");
             if (raw == null) { ctx.sendJson(400, Map.of("error", "stocks required")); return; }
@@ -140,7 +140,7 @@ public final class AccountHandlers {
     public static final class AccountWatchlistRemove implements RouteHandler {
         private final AccountStore accounts;
         public AccountWatchlistRemove(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String id = decode(pathVar(ctx, "id"));
             String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "stocks");
             if (raw == null) { ctx.sendJson(400, Map.of("error", "stocks required")); return; }

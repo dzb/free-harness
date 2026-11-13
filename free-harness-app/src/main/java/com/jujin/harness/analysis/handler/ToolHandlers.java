@@ -6,7 +6,7 @@ import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.market.mcp.McpToolsService;
 import com.jujin.harness.market.web.WebToolsService;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
@@ -30,7 +30,7 @@ public final class ToolHandlers {
                          @Inject McpToolsService mcp) {
             this.abilities = abilities; this.web = web; this.mcp = mcp;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var groups = new ArrayList<Map<String, Object>>();
             for (Ability a : abilities.all()) {
                 var tools = new ArrayList<Map<String, Object>>();
@@ -72,7 +72,7 @@ public final class ToolHandlers {
             this.toolRuntime = toolRuntime;
             this.userRules = userRules;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             toolRuntime.resetRun();   // keep-alive 连接单线程——守卫/aborted 状态不得跨请求累积（审计 P1-5）
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String tool = body != null ? body.getString("tool") : null;
@@ -120,7 +120,7 @@ public final class ToolHandlers {
     public static final class McpStatus implements RouteHandler {
         private final McpToolsService mcp;
         public McpStatus(@Inject McpToolsService mcp) { this.mcp = mcp; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             List<McpToolsService.ServerStatus> ss = mcp.status();
             ctx.sendJson(200, Map.of(
                 "enabled", mcp.enabled(),
@@ -141,7 +141,7 @@ public final class ToolHandlers {
         public Invalidations(@Inject com.jujin.harness.market.store.InvalidationTracker tracker) {
             this.tracker = tracker;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = ctx.queryParam("code").orElse(null);
             var list = code != null && !code.isBlank()
                 ? tracker.byCode(code.trim(), 20)
@@ -171,7 +171,7 @@ public final class ToolHandlers {
     public static final class McpReload implements RouteHandler {
         private final McpToolsService mcp;
         public McpReload(@Inject McpToolsService mcp) { this.mcp = mcp; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             mcp.reload();
             ctx.sendJson(202, Map.of("reloading", true));
         }
@@ -185,7 +185,7 @@ public final class ToolHandlers {
     public static final class McpAddServer implements RouteHandler {
         private final McpToolsService mcp;
         public McpAddServer(@Inject McpToolsService mcp) { this.mcp = mcp; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             JsonObject body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             if (body == null) { ctx.sendJson(400, Map.of("error", "JSON body required")); return; }
             try {
@@ -203,7 +203,7 @@ public final class ToolHandlers {
     public static final class McpRemoveServer implements RouteHandler {
         private final McpToolsService mcp;
         public McpRemoveServer(@Inject McpToolsService mcp) { this.mcp = mcp; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String name = com.jujin.harness.market.DataUtils.pathVar(ctx, "name");
             try {
                 boolean removed = mcp.removeServer(name);

@@ -1,6 +1,6 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.analysis.BatchDiagnosisService;
@@ -23,7 +23,7 @@ public final class BatchHandlers {
     public static final class BatchRun implements RouteHandler {
         private final BatchDiagnosisService service;
         public BatchRun(@Inject BatchDiagnosisService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 if (service.isRunning()) {
                     ctx.sendJson(409, Map.of("error", "already running"));
@@ -41,7 +41,7 @@ public final class BatchHandlers {
     public static final class BatchStatus implements RouteHandler {
         private final BatchDiagnosisService service;
         public BatchStatus(@Inject BatchDiagnosisService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 var status = service.getLastStatus();
                 var m = status.toJson();
@@ -57,7 +57,7 @@ public final class BatchHandlers {
     public static final class BatchScores implements RouteHandler {
         private final BatchDiagnosisService service;
         public BatchScores(@Inject BatchDiagnosisService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
                 int topN = intParam(ctx, "topN", 50);
@@ -80,7 +80,7 @@ public final class BatchHandlers {
     public static final class BatchStop implements RouteHandler {
         private final BatchDiagnosisService service;
         public BatchStop(@Inject BatchDiagnosisService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             service.cancel();
             ctx.sendJson(200, Map.of("status", "cancelling"));
         }
@@ -90,7 +90,7 @@ public final class BatchHandlers {
     public static final class BatchRecommendations implements RouteHandler {
         private final RecommendationService service;
         public BatchRecommendations(@Inject RecommendationService service) { this.service = service; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 var rec = service.getLatest();
                 if (rec == null) {

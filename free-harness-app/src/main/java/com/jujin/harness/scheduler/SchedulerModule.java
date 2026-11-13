@@ -216,7 +216,7 @@ public final class SchedulerModule implements ModuleEx {
             this.admin = admin;
         }
 
-        @Override public void handle(com.jujin.freeway.http.HttpContext ctx) throws Exception {
+        @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
             var name = ctx.pathVar("name").orElse("");
             if (name.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "missing task name"));
@@ -557,7 +557,7 @@ public final class SchedulerModule implements ModuleEx {
         synchronized (STATE_LOCK) {
             try {
                 com.jujin.harness.market.AtomicWrite.write(file,
-                    JsonUtils.stringify(new LinkedHashMap<>(taskStatus)));
+                    JsonUtils.toJson(new LinkedHashMap<>(taskStatus)));
             } catch (Exception e) { /* best-effort */ }
         }
     }

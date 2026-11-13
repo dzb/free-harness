@@ -134,7 +134,7 @@ class McpToolsServiceTest {
         Path script = dir.resolve("server.py");
         Files.writeString(script, SERVER_PY, StandardCharsets.UTF_8);
 
-        String inline = JsonUtils.stringify(List.of(Map.of(
+        String inline = JsonUtils.toJson(List.of(Map.of(
             "name", "fixture",
             "command", "python3",
             "args", List.of("-u", script.toString()))));
@@ -166,7 +166,7 @@ class McpToolsServiceTest {
         Path dir = Files.createTempDirectory("mcp-cap");
         Path script = dir.resolve("server.py");
         Files.writeString(script, SERVER_PY, StandardCharsets.UTF_8);
-        String inline = JsonUtils.stringify(List.of(Map.of(
+        String inline = JsonUtils.toJson(List.of(Map.of(
             "name", "fixture", "command", "python3",
             "args", List.of("-u", script.toString()))));
 

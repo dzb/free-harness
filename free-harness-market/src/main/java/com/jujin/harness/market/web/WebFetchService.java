@@ -54,7 +54,7 @@ public final class WebFetchService {
 
     /** DeepSeek 服务端抓取：返回 markdown 正文，无 SSRF 暴露面。 */
     private FetchResult fetchViaDeepSeek(String url, long timeoutMs) throws Exception {
-        String body = JsonUtils.stringify(Map.of("url", url));
+        String body = JsonUtils.toJson(Map.of("url", url));
         var req = java.net.http.HttpRequest.newBuilder()
             .uri(java.net.URI.create(deepseekBase + "/tools/fetch"))
             .timeout(java.time.Duration.ofMillis(Math.max(1_000, timeoutMs)))

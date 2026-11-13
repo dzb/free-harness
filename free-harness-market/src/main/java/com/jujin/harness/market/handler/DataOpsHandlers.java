@@ -1,6 +1,6 @@
 package com.jujin.harness.market.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.market.DataLayout;
@@ -46,7 +46,7 @@ public final class DataOpsHandlers {
             this.col = col; this.secCol = secCol; this.derivedService = derivedService;
             this.fundamentalsRefresh = fundamentalsRefresh;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             String scope = queryParam(ctx, "scope");
             boolean force = "1".equalsIgnoreCase(queryParam(ctx, "force"))
@@ -124,7 +124,7 @@ public final class DataOpsHandlers {
         public DataStats(@Inject KlineStore repo, @Inject StockInfoIndex index) {
             this.repo = repo; this.index = index;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code != null && !code.isBlank()) {
                 ctx.sendJson(200, Map.of("code", code, "bars", repo.count(StockIdentity.of(code, Market.detect(code))),
@@ -149,7 +149,7 @@ public final class DataOpsHandlers {
                              @Inject StockInfoIndex index) {
             this.repo = repo; this.accounts = accounts; this.index = index;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             var codes = code != null && !code.isBlank()
                 ? List.of(TickerNormalizer.normalize(code))
@@ -170,7 +170,7 @@ public final class DataOpsHandlers {
     public static final class BackfillStart implements RouteHandler {
         private final DataBackfillService backfill;
         public BackfillStart(@Inject DataBackfillService backfill) { this.backfill = backfill; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 String phasesRaw = queryParam(ctx, "phases");
                 Set<String> phases = phasesRaw != null
@@ -218,7 +218,7 @@ public final class DataOpsHandlers {
     public static final class BackfillStatus implements RouteHandler {
         private final DataBackfillService backfill;
         public BackfillStatus(@Inject DataBackfillService backfill) { this.backfill = backfill; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 var progress = backfill.loadProgress();
                 var m = progress.toJson();
@@ -233,7 +233,7 @@ public final class DataOpsHandlers {
     public static final class BackfillStop implements RouteHandler {
         private final DataBackfillService backfill;
         public BackfillStop(@Inject DataBackfillService backfill) { this.backfill = backfill; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             backfill.cancel();
             ctx.sendJson(200, Map.of("status", "cancelling"));
         }
@@ -251,7 +251,7 @@ public final class DataOpsHandlers {
         public PeriodsRebuild(@Inject PeriodsRebuildService rebuild) {
             this.rebuild = rebuild;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 if ("GET".equalsIgnoreCase(ctx.method())) {
                     ctx.sendJson(200, rebuild.status());
@@ -273,7 +273,7 @@ public final class DataOpsHandlers {
     public static final class ReadinessStatus implements RouteHandler {
         private final DataReadinessChecker checker;
         public ReadinessStatus(@Inject DataReadinessChecker checker) { this.checker = checker; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 var report = checker.check();
                 ctx.sendJson(200, report.toJson());

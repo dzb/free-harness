@@ -5,7 +5,7 @@ import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.diagnosis.LlmReadiness;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.LinkedHashMap;
@@ -25,7 +25,7 @@ public final class MemoryHandlers {
     public static final class MemoryList implements RouteHandler {
         private final DiagnosisMemory memory;
         public MemoryList(@Inject DiagnosisMemory memory) { this.memory = memory; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var list = memory.listEntries().stream().map(e -> {
                 var m = new LinkedHashMap<String, Object>();
                 m.put("ticker", e.ticker()); m.put("investStyle", e.investStyle());
@@ -53,7 +53,7 @@ public final class MemoryHandlers {
         public MemoryStoreStats(@Inject com.jujin.harness.market.memory.MemoryStore store) {
             this.store = store;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, store.stats());
         }
     }
@@ -62,7 +62,7 @@ public final class MemoryHandlers {
     public static final class MemoryGet implements RouteHandler {
         private final DiagnosisMemory memory;
         public MemoryGet(@Inject DiagnosisMemory memory) { this.memory = memory; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
             var entry = memory.getEntry(code, investStyle);
@@ -93,7 +93,7 @@ public final class MemoryHandlers {
             this.llm = llm;
             this.memory = memory; this.graph = graph;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String marketStr = queryParam(ctx, "market");
@@ -123,7 +123,7 @@ public final class MemoryHandlers {
     public static final class MemoryDelete implements RouteHandler {
         private final DiagnosisMemory memory;
         public MemoryDelete(@Inject DiagnosisMemory memory) { this.memory = memory; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = decode(pathVar(ctx, "code")).toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
             boolean existed = memory.deleteEntry(code, investStyle);

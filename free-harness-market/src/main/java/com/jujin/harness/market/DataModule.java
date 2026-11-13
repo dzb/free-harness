@@ -145,21 +145,21 @@ public final class DataModule implements ModuleEx {
                 java.util.List.of(), com.jujin.harness.agent.tool.PermissionEngine.Decision.ALLOW));
         b.bind(com.jujin.harness.agent.tool.ToolRuntime.class).to(com.jujin.harness.agent.tool.ToolRuntime.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.market.service.MarketDataAbility.class);
+            .addDeferred(com.jujin.harness.market.service.MarketDataAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.market.service.DataRouterAbility.class);
+            .addDeferred(com.jujin.harness.market.service.DataRouterAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.market.memory.MemoryAbility.class);
+            .addDeferred(com.jujin.harness.market.memory.MemoryAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.market.web.WebResearchAbility.class);
+            .addDeferred(com.jujin.harness.market.web.WebResearchAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.market.mcp.McpExternalAbility.class);
+            .addDeferred(com.jujin.harness.market.mcp.McpExternalAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.market.service.QuotesAbility.class);
+            .addDeferred(com.jujin.harness.market.service.QuotesAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.market.ability.PortfolioAbility.class);
+            .addDeferred(com.jujin.harness.market.ability.PortfolioAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .add(com.jujin.harness.market.ability.InvalidationAbility.class);
+            .addDeferred(com.jujin.harness.market.ability.InvalidationAbility.class);
         // 惰性 provider（审计 2026-11-13 E2E 实测）：AbilityRegistry 若在 bind 阶段直接
         // .to(Class)，HttpModule 解析 route handler 会过早实例化它——此时跨模块
         // （AnalysisModule/BacktestModule）的 class contribution 尚未 realize，
@@ -191,7 +191,7 @@ public final class DataModule implements ModuleEx {
         // so `@name` task resolution works through container bindings (a null container
         // here would fail every task lookup at first eval — the old !marker table needed
         // no container, `@name` does).
-        b.contribute(com.jujin.freeway.flow.FlowDriver.class).add("default",
+        b.contribute(com.jujin.freeway.flow.FlowDriver.class).addDeferred("default",
             c -> new com.jujin.freeway.flow.FlowDriverDefault(c,
                 mdcPropagating()));
         b.bind(NewsClient.class).to(NewsClient.class);
@@ -223,23 +223,23 @@ public final class DataModule implements ModuleEx {
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
         Contribution<SourceAdapter> a = b.contribute(SourceAdapter.class);
-        a.add(TencentQuoteAdapter.class);
-        a.add(DbKLineAdapter.class);
-        a.add(BaiduKLineAdapter.class);
-        a.add(CailianPressNewsAdapter.class);
-        a.add(NewsCacheAdapter.class);
-        a.add(FundamentalsCacheAdapter.class);
-        a.add(EastMoneyNewsAdapter.class);
-        a.add(GubaSentimentAdapter.class);
-        a.add(EastMoneyFundamentalsAdapter.class);
-        a.add(FundFlowAdapter.class);
-        a.add(VolumePriceFundFlowAdapter.class);  // 降级: K线价量推导（东财 push2 不可用时兜底）
-        a.add(ConceptBlocksAdapter.class);    // 东财概念板块归属（替代已废 Fuyao）
-        a.add(SignalDataAdapter.class);
-        a.add(HiThinkSignalAdapter.class);    // 同花顺官方龙虎榜+异动（cred 8，正常时压过东财）
-        a.add(HiThinkQuoteAdapter.class);     // CN 行情替补（腾讯挂时兜底，cred 8）
-        a.add(HiThinkKLineAdapter.class);     // CN 日线读取替补（本地库缺数据/腾讯封禁兜底）
-        a.add(CninfoAnnouncementAdapter.class);
+        a.addDeferred(TencentQuoteAdapter.class);
+        a.addDeferred(DbKLineAdapter.class);
+        a.addDeferred(BaiduKLineAdapter.class);
+        a.addDeferred(CailianPressNewsAdapter.class);
+        a.addDeferred(NewsCacheAdapter.class);
+        a.addDeferred(FundamentalsCacheAdapter.class);
+        a.addDeferred(EastMoneyNewsAdapter.class);
+        a.addDeferred(GubaSentimentAdapter.class);
+        a.addDeferred(EastMoneyFundamentalsAdapter.class);
+        a.addDeferred(FundFlowAdapter.class);
+        a.addDeferred(VolumePriceFundFlowAdapter.class);  // 降级: K线价量推导（东财 push2 不可用时兜底）
+        a.addDeferred(ConceptBlocksAdapter.class);    // 东财概念板块归属（替代已废 Fuyao）
+        a.addDeferred(SignalDataAdapter.class);
+        a.addDeferred(HiThinkSignalAdapter.class);    // 同花顺官方龙虎榜+异动（cred 8，正常时压过东财）
+        a.addDeferred(HiThinkQuoteAdapter.class);     // CN 行情替补（腾讯挂时兜底，cred 8）
+        a.addDeferred(HiThinkKLineAdapter.class);     // CN 日线读取替补（本地库缺数据/腾讯封禁兜底）
+        a.addDeferred(CninfoAnnouncementAdapter.class);
 
         // ═══════════════════════════════════════════════════════
         // Routes — Class-based (container injects dependencies)
@@ -297,9 +297,9 @@ public final class DataModule implements ModuleEx {
         // afterIfPresent 而非 after：app.events 由 app 层（AppModule）拥有，本模块并不携带它，
         // 而 1.5.6 起 after() 的未知 id 是启动期硬失败（Extension.validateOrdering），
         // 单独安装 DataModule 的组合会直接起不来。分层引用一律用条件形式。
-        b.contribute(RuntimeHook.class).add(RateLimitApplier.class).afterIfPresent("app.events");
+        b.contribute(RuntimeHook.class).addDeferred(RateLimitApplier.class).afterIfPresent("app.events");
         b.bind(HiThinkCalendarSync.class).to(HiThinkCalendarSync.class);
-        b.contribute(RuntimeHook.class).add(HiThinkCalendarSync.class);
+        b.contribute(RuntimeHook.class).addDeferred(HiThinkCalendarSync.class);
 
         // Warm-up — stock name index is fast, keep synchronous (needed by search API immediately).
         // Data collection is deferred to a virtual thread so the HTTP server can start serving

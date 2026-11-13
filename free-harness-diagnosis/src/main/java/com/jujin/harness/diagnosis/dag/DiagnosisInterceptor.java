@@ -132,7 +132,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     /** Resolve progress: prefer Node.meta.progress (from v2 GraphSpec), fallback to default. */
     public static int resolveProgress(Node node) {
-        String prog = node.metaAsString("progress");
+        String prog = String.valueOf(node.metadata("progress"));
         if (prog != null) {
             try { return Integer.parseInt(prog); } catch (NumberFormatException ignored) {}
         }

@@ -71,7 +71,7 @@ public final class MemoryStore {
         // 迁移校验——ALTER 真失败（locked 等）时后续 INSERT 会静默丢写，必须告警（审计 P2-4）
         try {
             var cols = db.query("PRAGMA table_info(memories)").list(Row.class).stream()
-                .map(r -> r.string("name")).toList();
+                .map(r -> r.asString("name")).toList();
             if (!cols.contains("principal") || !cols.contains("hits"))
                 LOG.error("memories 表迁移未完成（缺 principal/hits 列）——记忆写入将失败！");
         } catch (Exception e) { LOG.warn("memories 迁移校验失败: {}", e.getMessage()); }
@@ -298,10 +298,10 @@ public final class MemoryStore {
         for (Row r : db.query("SELECT type, principal, expires_at, hits, key, title FROM memories")
                 .list(Row.class)) {
             total++;
-            byType.merge(r.string("type"), 1, Integer::sum);
-            byPrincipal.merge(r.string("principal") != null ? r.string("principal") : "harness",
+            byType.merge(r.asString("type"), 1, Integer::sum);
+            byPrincipal.merge(r.asString("principal") != null ? r.asString("principal") : "harness",
                 1, Integer::sum);
-            String exp = r.string("expires_at");
+            String exp = r.asString("expires_at");
             if (exp != null && exp.compareTo(now) <= 0) expired++;
         }
         out.put("total", total);
@@ -310,9 +310,9 @@ public final class MemoryStore {
         out.put("expiredPendingPurge", expired);
         var topHits = db.query("SELECT key, type, hits FROM memories ORDER BY hits DESC LIMIT 10")
             .list(Row.class).stream().map(r -> Map.of(
-                "key", r.string("key") != null ? r.string("key") : "",
-                "type", r.string("type") != null ? r.string("type") : "",
-                "hits", r.integer("hits") != null ? r.integer("hits") : 0)).toList();
+                "key", r.asString("key") != null ? r.asString("key") : "",
+                "type", r.asString("type") != null ? r.asString("type") : "",
+                "hits", r.asInt("hits") != null ? r.asInt("hits") : 0)).toList();
         out.put("topHits", topHits);
         return out;
     }
@@ -341,15 +341,15 @@ public final class MemoryStore {
     }
 
     private static MemoryRecord map(Row r) {
-        String exp = r.string("expires_at");
+        String exp = r.asString("expires_at");
         return new MemoryRecord(
-            r.string("key"), r.string("type"), r.string("title"), r.string("content"),
-            r.integer("importance") != null ? r.integer("importance") : 5,
-            r.string("style_tag"),
-            parseOr(r.string("created_at")), parseOr(r.string("updated_at")),
+            r.asString("key"), r.asString("type"), r.asString("title"), r.asString("content"),
+            r.asInt("importance") != null ? r.asInt("importance") : 5,
+            r.asString("style_tag"),
+            parseOr(r.asString("created_at")), parseOr(r.asString("updated_at")),
             exp != null ? Instant.parse(exp) : null,
-            r.string("principal") != null ? r.string("principal") : "harness",
-            r.integer("hits") != null ? r.integer("hits") : 0);
+            r.asString("principal") != null ? r.asString("principal") : "harness",
+            r.asInt("hits") != null ? r.asInt("hits") : 0);
     }
 
     private static Instant parseOr(String s) {

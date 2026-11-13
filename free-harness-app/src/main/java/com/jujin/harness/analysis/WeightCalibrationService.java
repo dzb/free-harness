@@ -240,7 +240,7 @@ public final class WeightCalibrationService {
             Path dir = appDir.resolve("outputs/backtest/calibration").resolve(id);
             Files.createDirectories(dir);
             Files.writeString(dir.resolve("matrix.json"),
-                com.jujin.freeway.commons.json.JsonUtils.stringifyPretty(report.toJson()),
+                com.jujin.freeway.commons.json.JsonUtils.toPrettyJson(report.toJson()),
                 StandardCharsets.UTF_8);
             LOG.info("标定矩阵已落盘: {}", dir.resolve("matrix.json"));
         } catch (Exception e) {

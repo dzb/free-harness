@@ -1,6 +1,6 @@
 package com.jujin.harness.market.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.market.indicator.IndicatorService;
@@ -27,7 +27,7 @@ public final class QuoteHandlers {
     public static final class CnQuote implements RouteHandler {
         private final QuoteService svc;
         public CnQuote(@Inject QuoteService svc) { this.svc = svc; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, svc.snapshot(pathVar(ctx, "code")));
         }
     }
@@ -35,7 +35,7 @@ public final class QuoteHandlers {
     public static final class CnBatchQuote implements RouteHandler {
         private final QuoteService svc;
         public CnBatchQuote(@Inject QuoteService svc) { this.svc = svc; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "codes required")); return;
@@ -47,7 +47,7 @@ public final class QuoteHandlers {
     public static final class CnKLine implements RouteHandler {
         private final KlineStore repo;
         public CnKLine(@Inject KlineStore repo) { this.repo = repo; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = pathVar(ctx, "code");
             int bars = intParam(ctx, "bars", 250);
             String adj = queryParam(ctx, "adjust");
@@ -60,7 +60,7 @@ public final class QuoteHandlers {
     public static final class CnIndicator implements RouteHandler {
         private final KlineStore repo;
         public CnIndicator(@Inject KlineStore repo) { this.repo = repo; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = pathVar(ctx, "code");
             int days = intParam(ctx, "days", 120);
             var bars = repo.query(code, LocalDate.now().minusDays(days), LocalDate.now(),
@@ -77,7 +77,7 @@ public final class QuoteHandlers {
                       @Inject("maGoldenCross") StockScreener screener) {
             this.svc = svc; this.accounts = accounts; this.screener = screener;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var quotes = svc.snapshotBatch(new ArrayList<>(accounts.universe()));
             ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
         }

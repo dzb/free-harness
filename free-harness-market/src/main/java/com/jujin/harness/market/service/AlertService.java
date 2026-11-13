@@ -114,7 +114,7 @@ public final class AlertService {
                     "triggered", a.triggered()));
             }
             // 原子替换（AtomicWrite 单一真源）— 并发窗口读者恒见完整文件（审计 F-31）
-            com.jujin.harness.market.AtomicWrite.write(file, JsonUtils.stringify(list));
+            com.jujin.harness.market.AtomicWrite.write(file, JsonUtils.toJson(list));
         } catch (IOException ignored) {}
     }
 }

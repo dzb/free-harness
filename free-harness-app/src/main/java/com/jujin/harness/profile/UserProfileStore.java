@@ -53,7 +53,7 @@ public final class UserProfileStore {
 
         Path file = fileFor(profile.userId());
         try {
-            com.jujin.harness.market.AtomicWrite.write(file, JsonUtils.stringify(profile));
+            com.jujin.harness.market.AtomicWrite.write(file, JsonUtils.toJson(profile));
             LOG.info("Profile saved for user: {}", profile.userId());
         } catch (IOException e) {
             LOG.error("Failed to save profile for {}: {}", profile.userId(), e.getMessage(), e);

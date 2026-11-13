@@ -1,6 +1,6 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.market.service.StockInfoIndex;
@@ -20,7 +20,7 @@ public final class SearchHandlers {
         public DiagnosisSearch(@Inject com.jujin.harness.diagnosis.store.DiagnosisSearchIndex index) {
             this.index = index;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String q = ctx.queryParam("q").orElse(null);
             if (q == null || q.isBlank()) {
                 ctx.sendJson(400, java.util.Map.of("error", "q required")); return;
@@ -35,7 +35,7 @@ public final class SearchHandlers {
     public static final class Search implements RouteHandler {
         private final StockInfoIndex idx;
         public Search(@Inject StockInfoIndex idx) { this.idx = idx; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String q = queryParam(ctx, "q");
             if (q == null || q.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "q required")); return;

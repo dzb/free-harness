@@ -1,6 +1,6 @@
 package com.jujin.harness.analysis.handler;
 
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.diagnosis.LlmReadiness;
@@ -22,7 +22,7 @@ public final class OpsHandlers {
     public static final class DataPackExport implements RouteHandler {
         private final com.jujin.harness.analysis.DataPackService svc;
         public DataPackExport(@Inject com.jujin.harness.analysis.DataPackService svc) { this.svc = svc; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 var pack = svc.export();
                 ctx.sendJson(200, Map.of("exported", true, "path", pack.toString(),
@@ -37,7 +37,7 @@ public final class OpsHandlers {
     public static final class DataPackImport implements RouteHandler {
         private final com.jujin.harness.analysis.DataPackService svc;
         public DataPackImport(@Inject com.jujin.harness.analysis.DataPackService svc) { this.svc = svc; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String path = body != null ? body.getString("path") : null;
             if (path == null || path.isBlank()) {
@@ -60,7 +60,7 @@ public final class OpsHandlers {
         public HeartbeatStatus(@Inject com.jujin.harness.diagnosis.experience.AgentHeartbeat heartbeat) {
             this.heartbeat = heartbeat;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             ctx.sendJson(200, heartbeat.status());
         }
     }
@@ -69,7 +69,7 @@ public final class OpsHandlers {
         private final DataFeed dataFeed;
         private final LlmReadiness llm;
         public DataFeedInfo(@Inject DataFeed dataFeed, @Inject LlmReadiness llm) { this.llm = llm; this.dataFeed = dataFeed; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             if ("adapters".equals(queryParam(ctx, "detail"))) {
                 ctx.sendJson(200, dataFeed.adapterHealth());

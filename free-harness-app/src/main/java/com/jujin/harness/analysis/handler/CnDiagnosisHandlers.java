@@ -15,7 +15,7 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -45,7 +45,7 @@ public final class CnDiagnosisHandlers {
             this.graph = graph; this.store = store; this.freshness = freshness;
             this.finDataStore = finDataStore;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             // 审计修复 2026-09：mode/style 一律规范化 — mode 入指纹（防 light 结果喂 full 请求），
             // style 收敛 canonical id（防原始 query 值穿进存储文件名）。
@@ -102,7 +102,7 @@ public final class CnDiagnosisHandlers {
             this.llm = llm;
             this.graph = graph; this.store = store; this.freshness = freshness;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
@@ -126,7 +126,7 @@ public final class CnDiagnosisHandlers {
                         // 浏览器判 fatal error，前端永远"连接中断"看不到已有结果（审计 A3）。
                         // 缓存条目按 result 事件形状经 SSE 下发。
                         try (SseEmitter em = ctx.sse()) {
-                            em.send(JsonUtils.stringify(cachedAsResultEvent(cached.get())));
+                            em.send(JsonUtils.toJson(cachedAsResultEvent(cached.get())));
                         }
                         return;
                     }
@@ -144,7 +144,7 @@ public final class CnDiagnosisHandlers {
                 }, 15, 15, TimeUnit.SECONDS);
                 DiagnosisEvent.Listener listener = event -> {
                     synchronized (emitter) {
-                        try { emitter.send(JsonUtils.stringify(Serialization.Serialize.eventMap(event))); }
+                        try { emitter.send(JsonUtils.toJson(Serialization.Serialize.eventMap(event))); }
                 catch (Exception disconnected) {
                     // 断连不再被吞 — 抛出信号让拦截器 ctx.stop()，停止继续烧 token（审计 F-27）
                     throw new ClientGoneException(disconnected);
@@ -202,7 +202,7 @@ public final class CnDiagnosisHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
 
@@ -234,7 +234,7 @@ public final class CnDiagnosisHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             String style = queryParam(ctx, "style", "value");
             String limitStr = queryParam(ctx, "limit", "10");
@@ -267,7 +267,7 @@ public final class CnDiagnosisHandlers {
         }
 
         @Override
-        public void handle(HttpContext ctx) throws Exception {
+        public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             @SuppressWarnings("unchecked")

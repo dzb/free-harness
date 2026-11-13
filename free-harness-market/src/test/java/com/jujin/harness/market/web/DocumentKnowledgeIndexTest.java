@@ -97,6 +97,6 @@ class DocumentKnowledgeIndexTest {
 
     private int countByUrl(String url) {
         return db.query("SELECT COUNT(*) AS n FROM documents WHERE url = ?", url)
-            .one(com.jujin.freeway.db.Row.class).map(r -> r.integer("n")).orElse(0);
+            .one(com.jujin.freeway.db.Row.class).map(r -> r.asInt("n")).orElse(0);
     }
 }

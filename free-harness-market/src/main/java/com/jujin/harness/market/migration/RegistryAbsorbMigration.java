@@ -103,20 +103,20 @@ public final class RegistryAbsorbMigration {
                 for (Row r : reg.query(
                         "SELECT id, name, invest_style, initial_cash, created_at FROM accounts")
                         .list(Row.class)) {
-                    String id = r.string("id");
+                    String id = r.asString("id");
                     // 上一版曾把 default 改名 local——吸收时归位 default
                     if ("local".equals(id) && !hasRow(reg, "accounts", "default")) id = "default";
                     Database adb = accounts.forAccount(id);
                     adb.execute("INSERT OR REPLACE INTO account_info"
                             + "(id, name, invest_style, initial_cash, created_at) VALUES(?,?,?,?,?)",
-                        id, r.string("name"), r.string("invest_style"),
-                        r.string("initial_cash"), r.string("created_at"));
+                        id, r.asString("name"), r.asString("invest_style"),
+                        r.asString("initial_cash"), r.asString("created_at"));
                     adb.execute("INSERT OR IGNORE INTO account_state(key, value) VALUES('cash', ?)",
-                        r.string("initial_cash"));
+                        r.asString("initial_cash"));
                     moved = true;
                 }
                 Integer n = reg.query("SELECT COUNT(*) AS n FROM accounts")
-                    .one(Row.class).map(x -> x.integer("n")).orElse(0);
+                    .one(Row.class).map(x -> x.asInt("n")).orElse(0);
                 LOG.info("registry 吸收: accounts {} 行 → 账号库 account_info", n);
             }
 
@@ -182,11 +182,11 @@ public final class RegistryAbsorbMigration {
             for (Row r : reg.query("SELECT code, added_at FROM account_watchlist WHERE account_id = ?", aid)
                     .list(Row.class)) {
                 adb.execute("INSERT OR IGNORE INTO account_watchlist(code, added_at) VALUES(?,?)",
-                    r.string("code"), r.string("added_at"));
+                    r.asString("code"), r.asString("added_at"));
                 n++;
             }
             Integer copied = adb.query("SELECT COUNT(*) AS n FROM account_watchlist")
-                .one(Row.class).map(x -> x.integer("n")).orElse(0);
+                .one(Row.class).map(x -> x.asInt("n")).orElse(0);
             if (copied < n) throw new IllegalStateException(
                 "自选迁移校验失败 " + aid + ": src=" + n + " dst=" + copied);
             reg.execute("DELETE FROM account_watchlist WHERE account_id = ?", aid);
@@ -206,8 +206,8 @@ public final class RegistryAbsorbMigration {
                     + "FROM portfolio_holdings WHERE account_id = ? ORDER BY id", aid).list(Row.class)) {
                 adb.execute("INSERT OR REPLACE INTO portfolio_holdings"
                         + "(id, code, name, shares, cost_basis, created_at) VALUES(?,?,?,?,?,?)",
-                    r.integer("id"), r.string("code"), r.string("name"), r.integer("shares"),
-                    r.string("cost_basis"), r.string("created_at"));
+                    r.asInt("id"), r.asString("code"), r.asString("name"), r.asInt("shares"),
+                    r.asString("cost_basis"), r.asString("created_at"));
                 n++;
             }
             Integer copied = countAll(adb, "portfolio_holdings");
@@ -232,9 +232,9 @@ public final class RegistryAbsorbMigration {
                 adb.execute("INSERT OR REPLACE INTO portfolio_trades"
                         + "(id, trade_date, code, name, decision, position, price, shares, fee, reason, created_at) "
                         + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    r.integer("id"), r.string("trade_date"), r.string("code"), r.string("name"),
-                    r.string("decision"), r.integer("position"), r.string("price"), r.integer("shares"),
-                    r.string("fee"), r.string("reason"), r.string("created_at"));
+                    r.asInt("id"), r.asString("trade_date"), r.asString("code"), r.asString("name"),
+                    r.asString("decision"), r.asInt("position"), r.asString("price"), r.asInt("shares"),
+                    r.asString("fee"), r.asString("reason"), r.asString("created_at"));
                 n++;
             }
             Integer copied = countAll(adb, "portfolio_trades");
@@ -250,7 +250,7 @@ public final class RegistryAbsorbMigration {
     /** 账号库无 account_id 列（文件即隔离）——校验时直接数全表。 */
     private static Integer countAll(Database adb, String table) {
         return adb.query("SELECT COUNT(*) AS n FROM " + table)
-            .one(Row.class).map(x -> x.integer("n")).orElse(0);
+            .one(Row.class).map(x -> x.asInt("n")).orElse(0);
     }
 
     // ── 实验库行 ──────────────────────────────────────────────
@@ -264,16 +264,16 @@ public final class RegistryAbsorbMigration {
                    submitted_at, finished_at, total_return, max_drawdown, sharpe,
                    win_rate, trades, result_file, error)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                r.string("id"), r.string("strategy_id"), r.string("start_date"),
-                r.string("end_date"), r.string("capital"), r.string("status"),
-                r.string("submitted_at"), r.string("finished_at"),
-                r.string("total_return"), r.string("max_drawdown"), r.string("sharpe"),
-                r.string("win_rate"), r.integer("trades"),
-                r.string("result_file"), r.string("error"));
+                r.asString("id"), r.asString("strategy_id"), r.asString("start_date"),
+                r.asString("end_date"), r.asString("capital"), r.asString("status"),
+                r.asString("submitted_at"), r.asString("finished_at"),
+                r.asString("total_return"), r.asString("max_drawdown"), r.asString("sharpe"),
+                r.asString("win_rate"), r.asInt("trades"),
+                r.asString("result_file"), r.asString("error"));
             n++;
         }
         Integer dst = exp.query("SELECT COUNT(*) AS n FROM backtest_runs")
-            .one(Row.class).map(x -> x.integer("n")).orElse(0);
+            .one(Row.class).map(x -> x.asInt("n")).orElse(0);
         if (dst < n) throw new IllegalStateException("backtest_runs 迁移校验失败: src=" + n + " dst=" + dst);
         LOG.info("registry 吸收: backtest_runs {} 行 → experiments.db", n);
         return n > 0;
@@ -287,14 +287,14 @@ public final class RegistryAbsorbMigration {
                   (id, code, name, invest_style, decision, confidence, invalidation,
                    condition_type, price_level, direction, created_at, due_date, verdict, note)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                r.integer("id"), r.string("code"), r.string("name"), r.string("invest_style"),
-                r.string("decision"), r.integer("confidence"), r.string("invalidation"),
-                r.string("condition_type"), r.string("price_level"), r.string("direction"),
-                r.string("created_at"), r.string("due_date"), r.string("verdict"), r.string("note"));
+                r.asInt("id"), r.asString("code"), r.asString("name"), r.asString("invest_style"),
+                r.asString("decision"), r.asInt("confidence"), r.asString("invalidation"),
+                r.asString("condition_type"), r.asString("price_level"), r.asString("direction"),
+                r.asString("created_at"), r.asString("due_date"), r.asString("verdict"), r.asString("note"));
             n++;
         }
         Integer dst = exp.query("SELECT COUNT(*) AS n FROM invalidation_tickets")
-            .one(Row.class).map(x -> x.integer("n")).orElse(0);
+            .one(Row.class).map(x -> x.asInt("n")).orElse(0);
         if (dst < n) throw new IllegalStateException(
             "invalidation_tickets 迁移校验失败: src=" + n + " dst=" + dst);
         LOG.info("registry 吸收: invalidation_tickets {} 行 → experiments.db", n);
@@ -308,19 +308,19 @@ public final class RegistryAbsorbMigration {
         for (Row r : db.query(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
                 .list(Row.class))
-            out.add(r.string("name"));
+            out.add(r.asString("name"));
         return out;
     }
 
     private static boolean hasRow(Database db, String table, String id) {
         return db.query("SELECT COUNT(*) AS n FROM " + table + " WHERE id = ?", id)
-            .one(Row.class).map(r -> r.integer("n") > 0).orElse(false);
+            .one(Row.class).map(r -> r.asInt("n") > 0).orElse(false);
     }
 
     private static Set<String> distinctIds(Database db, String table) {
         var out = new LinkedHashSet<String>();
         for (Row r : db.query("SELECT DISTINCT account_id FROM " + table).list(Row.class))
-            out.add(r.string("account_id"));
+            out.add(r.asString("account_id"));
         return out;
     }
 }

@@ -1,7 +1,7 @@
 package com.jujin.harness.market.handler;
 
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.freeway.http.HttpContext;
+import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.market.Market;
@@ -50,7 +50,7 @@ public final class FactorEventHandlers {
             this.factorSync = factorSync;
             this.factorStore = factorStore;
         }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = pathVar(ctx, "code");
             String norm = TickerNormalizer.normalize(code, Market.CN);
             if (norm.isEmpty()) {
@@ -115,7 +115,7 @@ public final class FactorEventHandlers {
     public static final class Coverage implements RouteHandler {
         private final KlineStore repo;
         public Coverage(@Inject KlineStore repo) { this.repo = repo; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String asOfRaw = queryParam(ctx, "asOf");
             LocalDate asOf = asOfRaw != null && !asOfRaw.isBlank()
                 ? LocalDate.parse(asOfRaw)
@@ -142,7 +142,7 @@ public final class FactorEventHandlers {
     public static final class EventSync implements RouteHandler {
         private final CorporateEventSyncService sync;
         public EventSync(@Inject CorporateEventSyncService sync) { this.sync = sync; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code == null || code.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "code required"));
@@ -157,7 +157,7 @@ public final class FactorEventHandlers {
     public static final class EventAudit implements RouteHandler {
         private final CorporateEventSyncService sync;
         public EventAudit(@Inject CorporateEventSyncService sync) { this.sync = sync; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
             if (code == null || code.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "code required"));
@@ -177,7 +177,7 @@ public final class FactorEventHandlers {
     public static final class EventsImport implements RouteHandler {
         private final CorporateEventStore eventStore;
         public EventsImport(@Inject CorporateEventStore eventStore) { this.eventStore = eventStore; }
-        @Override public void handle(HttpContext ctx) throws Exception {
+        @Override public void handle(HttpExchange ctx) throws Exception {
             String body = ctx.bodyText();
             if (body == null || body.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "body 为空"));
