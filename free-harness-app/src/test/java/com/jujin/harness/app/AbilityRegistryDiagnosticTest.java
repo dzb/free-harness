@@ -1,0 +1,62 @@
+package com.jujin.harness.app;
+
+import com.jujin.freeway.db.DbModule;
+import com.jujin.freeway.flow.FlowModule;
+import com.jujin.freeway.http.HttpModule;
+import com.jujin.freeway.ioc.Freeway;
+import com.jujin.freeway.ioc.RuntimeHook;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.analysis.AnalysisModule;
+import com.jujin.harness.analysis.BacktestModule;
+import com.jujin.harness.analysis.OpsModule;
+import com.jujin.harness.analysis.PortfolioModule;
+import com.jujin.harness.scheduler.SchedulerModule;
+import com.jujin.harness.market.DataModule;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** 诊断测试：整容器 AbilityRegistry 的实际内容（跨模块 contribute 聚合验证）。 */
+class AbilityRegistryDiagnosticTest {
+
+    @AfterEach
+    void clearSandbox() {
+        System.clearProperty("freeway.db.url");
+        System.clearProperty("freeway.db.username");
+        System.clearProperty("freeway.db.password");
+        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.app.dir");
+    }
+
+    @Test
+    void registryContainsAllCrossModuleAbilities(@TempDir Path dir) {
+        System.setProperty("harness.data.dir", dir.resolve("data").toString());
+        System.setProperty("harness.app.dir", dir.resolve("app").toString());
+        System.setProperty("freeway.db.url", "jdbc:sqlite:" + dir.resolve("m.db") + "?busy_timeout=10000");
+        System.setProperty("freeway.db.username", "sa");
+        System.setProperty("freeway.db.password", "");
+        try (var c = Freeway.create(
+                new AppModule(), new DbModule(), new DataModule(),
+                new AnalysisModule(), new BacktestModule(),
+                new com.jujin.harness.analysis.PortfolioModule(), new OpsModule(),
+                new com.jujin.harness.scheduler.SchedulerModule(),
+                new FlowModule(), new HttpModule())) {
+            var registry = c.get(AbilityRegistry.class);
+            List<String> ids = registry.all().stream().map(a -> a.id()).sorted().toList();
+            System.out.println(">>> registry ids = " + ids);
+            System.out.println(">>> extension(Ability) all = "
+                + c.extension(Ability.class).all().stream().map(a -> a.id()).sorted().toList());
+            assertTrue(ids.contains("diagnosis-history"), "AnalysisModule contribute 应聚合");
+            assertTrue(ids.contains("backtest"), "BacktestModule contribute 应聚合");
+            // 二次 get：验证单例固化 vs 惰性解析差异
+            var again = c.get(AbilityRegistry.class).all().stream().map(a -> a.id()).sorted().toList();
+            System.out.println(">>> second get ids = " + again);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+}

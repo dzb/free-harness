@@ -11,27 +11,40 @@ import java.util.Map;
  */
 public final class AnalysisAbilityRegistry {
 
-    private final Map<String, AnalysisAbility> abilities;
+    private final java.util.function.Supplier<List<AnalysisAbility>> contributedSupplier;
+    private volatile Map<String, AnalysisAbility> abilities;
 
     @Inject
-    public AnalysisAbilityRegistry(List<AnalysisAbility> contributed) {
-        var map = new LinkedHashMap<String, AnalysisAbility>();
-        for (var a : contributed) {
-            if (a == null || a.id() == null || a.id().isBlank()) {
-                throw new IllegalArgumentException("AnalysisAbility id is required");
-            }
-            if (map.putIfAbsent(a.id(), a) != null) {
-                throw new IllegalArgumentException("Duplicate analysis ability id: " + a.id());
-            }
-        }
-        this.abilities = Map.copyOf(map);
+    public AnalysisAbilityRegistry(java.util.function.Supplier<List<AnalysisAbility>> contributed) {
+        this.contributedSupplier = java.util.Objects.requireNonNull(contributed);
     }
 
-    public List<AnalysisAbility> all() { return List.copyOf(abilities.values()); }
+    public AnalysisAbilityRegistry(List<AnalysisAbility> contributed) {
+        this.contributedSupplier = () -> contributed;
+    }
+
+    private synchronized Map<String, AnalysisAbility> frozen() {
+        if (abilities == null) {
+            var map = new LinkedHashMap<String, AnalysisAbility>();
+            for (var a : contributedSupplier.get()) {
+                if (a == null || a.id() == null || a.id().isBlank()) {
+                    throw new IllegalArgumentException("AnalysisAbility id is required");
+                }
+                var prev = map.putIfAbsent(a.id(), a);
+                if (prev != null) {
+                    throw new IllegalArgumentException("Duplicate analysis ability id: " + a.id());
+                }
+            }
+            abilities = Map.copyOf(map);
+        }
+        return abilities;
+    }
+
+    public List<AnalysisAbility> all() { return List.copyOf(frozen().values()); }
 
     /** 按 id 取（fail-fast——AgentSpec/门面写错 id 是装配错误）。 */
     public AnalysisAbility require(String id) {
-        var a = abilities.get(id);
+        var a = frozen().get(id);
         if (a == null) throw new IllegalArgumentException("Unknown analysis ability: " + id);
         return a;
     }
@@ -40,7 +53,7 @@ public final class AnalysisAbilityRegistry {
     public AnalysisAbility findFlexible(String idOrRole) {
         if (idOrRole == null || idOrRole.isBlank()) return null;
         String s = idOrRole.strip().toLowerCase();
-        var direct = abilities.get(s.startsWith("analyst-") ? s : "analyst-" + s);
+        var direct = frozen().get(s.startsWith("analyst-") ? s : "analyst-" + s);
         if (direct != null) return direct;
         for (var a : abilities.values())
             if (a.title().equals(idOrRole.strip())) return a;

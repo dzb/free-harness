@@ -160,8 +160,17 @@ public final class DataModule implements ModuleEx {
             .add(com.jujin.harness.market.ability.PortfolioAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .add(com.jujin.harness.market.ability.InvalidationAbility.class);
-        b.bind(com.jujin.harness.agent.ability.AbilityRegistry.class).to(com.jujin.harness.agent.ability.AbilityRegistry.class);
-        b.bind(com.jujin.harness.agent.ability.AnalysisAbilityRegistry.class).to(com.jujin.harness.agent.ability.AnalysisAbilityRegistry.class);
+        // 惰性 provider（审计 2026-11-13 E2E 实测）：AbilityRegistry 若在 bind 阶段直接
+        // .to(Class)，HttpModule 解析 route handler 会过早实例化它——此时跨模块
+        // （AnalysisModule/BacktestModule）的 class contribution 尚未 realize，
+        // registry 固化 8 组丢 3 组。provider 在首次 get（seal 后）才读 extension store，
+        // 此时全量 11 组就绪。
+        b.bind(com.jujin.harness.agent.ability.AbilityRegistry.class).to(c ->
+            new com.jujin.harness.agent.ability.AbilityRegistry(
+                () -> c.extension(com.jujin.harness.agent.ability.Ability.class).all()));
+        b.bind(com.jujin.harness.agent.ability.AnalysisAbilityRegistry.class).to(c ->
+            new com.jujin.harness.agent.ability.AnalysisAbilityRegistry(
+                () -> c.extension(com.jujin.harness.agent.ability.AnalysisAbility.class).all()));
         b.bind(StockInfoIndex.class).to(StockInfoIndex.class);
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);
