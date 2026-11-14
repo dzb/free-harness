@@ -48,6 +48,17 @@ public interface LlmClient {
     ) throws IOException, InterruptedException;
 
     /**
+     * 流式单轮 — 答案 token 级流式（AgentRunner deltaObserver 路径）。
+     * delta 为 content 增量；缺省不支持（调用方回落非流式）。
+     */
+    default TurnReply chatTurnStream(java.util.List<Map<String, Object>> messages,
+                                     java.util.List<com.jujin.harness.agent.tool.ToolDef> tools,
+                                     java.util.function.Consumer<String> onDelta)
+        throws IOException, InterruptedException {
+        throw new UnsupportedOperationException("streaming not supported by this client");
+    }
+
+    /**
      * 单轮工具对话 — AgentRunner 的每轮原语（循环控制权在调用方，
      * 见 agent/runner/AgentRunner）。与 {@link #chatWithTools} 共用并发闸门与重试。
      */

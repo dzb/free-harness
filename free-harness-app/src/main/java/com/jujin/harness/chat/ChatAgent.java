@@ -133,6 +133,9 @@ public final class ChatAgent {
      */
     public interface ChatListener {
         void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use);
+
+        /** 答案 token 增量（流式渲染）；缺省忽略——实现方按需覆盖。 */
+        default void onDelta(String delta) { }
     }
 
     /**
@@ -483,6 +486,9 @@ public final class ChatAgent {
             var opts = new com.jujin.harness.agent.runner.AgentRunner.Options(preamble, null, true,
                 listener == null ? null : use -> {
                     try { listener.onToolUse(use); } catch (Exception ignored) { }
+                },
+                listener == null ? null : delta -> {
+                    try { listener.onDelta(delta); } catch (Exception ignored) { }
                 });
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {

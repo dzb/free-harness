@@ -7,6 +7,9 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
 import java.io.IOException;
 import java.net.http.HttpClient;
+import java.io.BufferedReader;
+import java.nio.charset.StandardCharsets;
+import java.io.InputStreamReader;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.concurrent.Semaphore;
@@ -240,6 +243,104 @@ public class LlmClientDefault implements LlmClient {
         var resp = callWithRetry(body);
         return new TurnReply(resp.getString("content"), extractToolCalls(resp),
             resp.raw().get("tool_calls"));
+    }
+
+    /**
+     * 流式单轮 — 网关 stream:true SSE（答案 token 级流式，2026-11-14）。
+     * delta 逐段回调（content 增量）；tool_calls 按 index 增量重组（id/name/arguments
+     * 分片拼接）。与 {@link #chatTurn} 的差异：不走 callWithRetry——delta 已外发后
+     * 重试会重复输出，故单次尝试（传输失败上抛 IOException，调用方走失败路径）。
+     * 不设 request timeout——流式响应可持续远超 120s，靠 TCP 层失败感知。
+     */
+    @Override
+    public TurnReply chatTurnStream(List<Map<String, Object>> messages,
+                                    List<com.jujin.harness.agent.tool.ToolDef> tools,
+                                    java.util.function.Consumer<String> onDelta)
+        throws IOException, InterruptedException {
+        var body = buildBodyMapWithTools(messages, tools);
+        body.put("stream", true);
+        var req = HttpRequest.newBuilder()
+            .uri(URI.create(baseUrl + "/chat/completions"))
+            .header("Content-Type", "application/json")
+            .header("Authorization", "Bearer " + apiKey)
+            .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
+            .build();
+        gate().acquire();
+        try {
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            if (resp.statusCode() != 200) {
+                String err = new String(resp.body().readAllBytes(), StandardCharsets.UTF_8);
+                throw new LlmStatusException(resp.statusCode(), -1,
+                    "LLM stream error " + resp.statusCode() + ": " + snippet(err));
+            }
+            var content = new StringBuilder();
+            var tcIds = new LinkedHashMap<Integer, String>();
+            var tcNames = new LinkedHashMap<Integer, String>();
+            var tcArgs = new LinkedHashMap<Integer, String>();
+            try (var reader = new BufferedReader(
+                    new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (!line.startsWith("data:")) continue;
+                    String payload = line.substring(5).strip();
+                    if (payload.equals("[DONE]")) break;
+                    JsonObject chunk = JsonUtils.parseObject(payload);
+                    if (chunk == null) continue;
+                    var choices = chunk.getArray("choices");
+                    if (choices == null || choices.isEmpty()) continue;
+                    var delta = choices.getObject(0).getObject("delta");
+                    if (delta == null) continue;
+                    String d = delta.getString("content");
+                    if (d != null && !d.isEmpty()) {
+                        content.append(d);
+                        if (onDelta != null) onDelta.accept(d);
+                    }
+                    var tcs = delta.getArray("tool_calls");
+                    if (tcs != null) {
+                        for (int i = 0; i < tcs.size(); i++) {
+                            var tc = tcs.getObject(i);
+                            Integer idx = tc.getInt("index") != null ? tc.getInt("index") : i;
+                            String id = tc.getString("id");
+                            if (id != null && !id.isEmpty()) tcIds.put(idx, id);
+                            var fn = tc.getObject("function");
+                            if (fn == null) continue;
+                            String n = fn.getString("name");
+                            if (n != null && !n.isEmpty())
+                                tcNames.merge(idx, n, String::concat);
+                            String arg = fn.getString("arguments");
+                            if (arg != null) tcArgs.merge(idx, arg, String::concat);
+                        }
+                    }
+                }
+            }
+            // 按 index 重组 tool_calls（原样形状透传给 assistant 消息——runToolLoop 同款防兼容坑）
+            var idxs = new java.util.TreeSet<Integer>();
+            idxs.addAll(tcIds.keySet());
+            idxs.addAll(tcNames.keySet());
+            idxs.addAll(tcArgs.keySet());
+            var calls = new ArrayList<ToolCall>();
+            var rawCalls = new ArrayList<Map<String, Object>>();
+            for (Integer idx : idxs) {
+                String id = tcIds.getOrDefault(idx, "call_" + idx);
+                String name = tcNames.getOrDefault(idx, "");
+                String argsJson = tcArgs.getOrDefault(idx, "{}");
+                JsonObject parsed = JsonUtils.parseObject(argsJson);
+                calls.add(new ToolCall(
+                    id, name, parsed != null ? parsed : JsonUtils.parseObject("{}")));
+                var fn = new LinkedHashMap<String, Object>();
+                fn.put("name", name);
+                fn.put("arguments", argsJson);
+                var raw = new LinkedHashMap<String, Object>();
+                raw.put("id", id);
+                raw.put("type", "function");
+                raw.put("function", fn);
+                rawCalls.add(raw);
+            }
+            String text = content.isEmpty() ? null : content.toString();
+            return new TurnReply(text, calls, rawCalls.isEmpty() ? null : rawCalls);
+        } finally {
+            gate().release();
+        }
     }
 
     private JsonObject runToolLoop(
@@ -566,6 +667,21 @@ public class LlmClientDefault implements LlmClient {
 
     private String buildBodyWithTools(List<Map<String, Object>> messages,
                                       List<com.jujin.harness.agent.tool.ToolDef> tools) {
+        Map<String, Object> body = buildBodyMapWithTools(messages, tools);
+        try {
+            return JsonUtils.toJson(body);
+        } catch (RuntimeException e) {
+            LOG.warn("buildBody stringify failed model={} msgCount={} msg0Len={} error={}",
+                model, messages.size(),
+                !messages.isEmpty() ? String.valueOf(messages.get(0).get("content")).length() : 0,
+                e.toString());
+            throw e;
+        }
+    }
+
+    /** 请求体 Map（流式版在调用方补 stream:true 后自行序列化）。 */
+    private Map<String, Object> buildBodyMapWithTools(List<Map<String, Object>> messages,
+                                                      List<com.jujin.harness.agent.tool.ToolDef> tools) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("messages", messages);
@@ -587,15 +703,7 @@ public class LlmClientDefault implements LlmClient {
             body.put("temperature", temperature);
         }
         body.put("max_tokens", maxTokens);
-        try {
-            return JsonUtils.toJson(body);
-        } catch (RuntimeException e) {
-            LOG.warn("buildBody stringify failed model={} msgCount={} msg0Len={} error={}",
-                model, messages.size(),
-                !messages.isEmpty() ? String.valueOf(messages.get(0).get("content")).length() : 0,
-                e.toString());
-            throw e;
-        }
+        return body;
     }
 
     @Override
