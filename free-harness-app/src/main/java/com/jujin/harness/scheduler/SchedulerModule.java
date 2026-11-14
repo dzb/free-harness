@@ -251,6 +251,9 @@ public final class SchedulerModule implements ModuleEx {
 
     // ── task bodies ──────────────────────────────────────────
 
+    /** 维度预热上限（新闻源限流下自选并集通常远小于此）。 */
+    private static final int DIMENSION_WARM_MAX = 200;
+
     static void collect(Container c) {
         var col = c.get(DataCollector.class);
         var sec = c.get(SectorCollector.class);
@@ -288,6 +291,26 @@ public final class SchedulerModule implements ModuleEx {
         });
         refresh.resetBatch();
         for (String code : stocks) refresh.ensureFresh(code);
+        // 新闻/资金流预热：这两个维度此前只在诊断按需读取时才被动填充——未被访问过的
+        // 股票缓存永远是空的（readiness 实测 news 13/5533、flowFresh 3）。
+        // 范围 = 全账户自选并集（诊断面真正消费的集合），上限 DIMENSION_WARM_MAX；
+        // 新闻走 DataFeed 单 topic 12s 预算 × 限流，全市场不可行。
+        // 异步跑（不阻塞主采集收尾）；相位内已有"当日已补则跳过"守卫。
+        var warmCodes = new java.util.LinkedHashSet<String>();
+        for (var acct : accounts.accounts())
+            warmCodes.addAll(accounts.watchlist(acct.id()));
+        var warmList = warmCodes.stream().limit(DIMENSION_WARM_MAX).toList();
+        if (!warmList.isEmpty()) {
+            Thread.ofVirtual().name("dimension-warm").start(() -> {
+                try {
+                    var bf = c.get(com.jujin.harness.market.collector.DataBackfillService.class);
+                    var prog = bf.backfill(java.util.Set.of("news", "fundflow"), warmList);
+                    LOG.info("Dimension warm done: phases={} codes={}", prog.phases.keySet(), warmList.size());
+                } catch (Exception e) {
+                    LOG.warn("Dimension warm failed: {}", e.getMessage());
+                }
+            });
+        }
         // 收敛指数线程再记日志 — 旧实现读未 join 线程的计数，日志恒报 0（F-7）
         try {
             indexThread.join(TimeUnit.MINUTES.toMillis(5));

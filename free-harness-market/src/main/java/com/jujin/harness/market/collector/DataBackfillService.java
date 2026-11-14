@@ -198,6 +198,21 @@ public final class DataBackfillService {
             allCodes.size(), phases != null ? phases : "all");
 
         var progress = loadProgress();
+        // 新任务重置被请求的 phase（2026-11-15 修复）：旧实现里 phase 一旦 done 且
+        // completed>=total，后续所有回补都被"already done/skipping"跳过——news 缓存
+        // 因此永远停在 14 个文件。断点续跑语义保留在单次任务内（phase 内 skip 已补代码）。
+        if (phases != null) {
+            for (String p : phases) {
+                var ph = progress.phases.get(p);
+                if (ph != null && !"pending".equals(ph.status)) {
+                    ph.status = "pending";
+                    ph.completed = 0;
+                    ph.errors.clear();
+                    ph.doneCodes.clear();
+                }
+            }
+        }
+        progress.sinceDate = null;   // 新任务视角（sinceDate 变更会再触发一次 reset，无害）
         progress.status = "running";
         progress.startedAt = Instant.now().toString();
 
