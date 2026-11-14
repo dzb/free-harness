@@ -168,8 +168,8 @@ interface DiagProgress {
 const messages = ref<ChatMsg[]>([])
 const inputText = ref('')
 const thinking = ref(false)
-// 停止等待：fetch 中止（服务端任务不受影响，仅前端停止等待）
-const chatAbort = ref<AbortController | null>(null)
+// 停止等待：关闭 SSE（服务端任务不受影响，结果照常落会话历史，刷新可恢复）
+const chatEventSource = ref<EventSource | null>(null)
 // 会话 id 此前只读不写 — 刷新即丢、全挤 default；生成即持久化（审计 B3）
 const sessionId = ref(localStorage.getItem('chat_session')
   || 'web-' + Math.random().toString(36).slice(2, 10))
@@ -200,6 +200,7 @@ let diagEventSource: EventSource | null = null
 // 否则连接与 onmessage 回调继续向已销毁实例写入（审计 A2）
 onBeforeUnmount(() => {
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
+  if (chatEventSource.value) { chatEventSource.value.close(); chatEventSource.value = null }
 })
 
 onMounted(async () => {
@@ -259,42 +260,66 @@ async function sendMessage() {
   const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
   messages.value.push(assistantMsg)
   scrollDown()
+  chatViaStream(text, assistantMsg)
+}
 
-  const controller = new AbortController()
-  chatAbort.value = controller
-  try {
-    const res = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: sessionId.value || 'default', message: text }),
-      signal: controller.signal,
-    })
-
-    if (!res.ok) {
-      const err = await res.text()
-      throw new Error(`HTTP ${res.status}: ${err}`)
-    }
-
-    const data = await res.json()
-    applyChatResponse(data, assistantMsg)
-  } catch (err: any) {
-    console.error('Chat error:', err)
-    const lastMsg = messages.value[messages.value.length - 1]
-    if (lastMsg?.role === 'assistant') {
-      lastMsg.content = err.name === 'AbortError'
-        ? '⏹ 已停止等待回复（服务端任务可能在后台继续完成）'
-        : '❌ 请求失败: ' + (err.message || '网络错误')
-    }
-  } finally {
-    chatAbort.value = null
+/**
+ * 对话 SSE 流式通道（对标 chat-demo 流式回复；chat-demo 第一批遗留项 1）。
+ * 工具调用事件渐进填进轨迹卡，result 事件形状与 POST /api/chat 一致——
+ * applyChatResponse 一套逻辑通吃，HITL 审批卡 / 诊断升级流不受影响。
+ */
+function chatViaStream(text: string, assistantMsg: ChatMsg) {
+  const es = new EventSource(
+    `/api/chat/stream?userId=${encodeURIComponent(sessionId.value || 'default')}&message=${encodeURIComponent(text)}`)
+  chatEventSource.value = es
+  es.onmessage = (e) => {
+    if (!e.data || e.data.startsWith(':')) return   // heartbeat 注释行
+    try {
+      const ev = JSON.parse(e.data)
+      if (ev.status === 'tool') {
+        // 渐进轨迹卡：首个工具事件到达才切类型（纯文本回复不出现空卡）
+        if (assistantMsg.type !== 'tool_trace') {
+          assistantMsg.type = 'tool_trace'
+          assistantMsg.tools = []
+        }
+        assistantMsg.tools!.push({
+          tool: ev.tool, argsSummary: ev.argsSummary || '',
+          resultSummary: '', elapsedMs: ev.elapsedMs || 0,
+        })
+        scrollDown()
+      } else if (ev.status === 'result') {
+        es.close(); chatEventSource.value = null
+        applyChatResponse(ev.data, assistantMsg)
+        thinking.value = false
+        scrollDown()
+      } else if (ev.status === 'error') {
+        es.close(); chatEventSource.value = null
+        assistantMsg.content = '❌ ' + (ev.message || '请求失败')
+        thinking.value = false
+        scrollDown()
+      }
+    } catch { /* skip parse errors */ }
+  }
+  es.onerror = () => {
+    es.close(); chatEventSource.value = null
+    if (!thinking.value) return   // result 后的正常关闭
+    assistantMsg.content = '⚠️ 连接中断——回复可能已在后台完成，刷新会话可见'
     thinking.value = false
     scrollDown()
   }
 }
 
-/** 停止等待当前回复（前端中止 fetch；服务端任务继续跑完但不打扰用户）。 */
+/** 停止等待当前回复（关闭 SSE；服务端任务继续跑完但不打扰用户）。 */
 function stopWaiting() {
-  chatAbort.value?.abort()
+  chatEventSource.value?.close()
+  chatEventSource.value = null
+  if (thinking.value) {
+    const lastMsg = messages.value[messages.value.length - 1]
+    if (lastMsg?.role === 'assistant' && !lastMsg.content) {
+      lastMsg.content = '⏹ 已停止等待回复（服务端任务可能在后台继续完成，刷新会话可见）'
+    }
+    thinking.value = false
+  }
 }
 
 /** 最后一条 assistant 回复可重新生成：存在前置 user 消息且不在请求中。 */
@@ -305,8 +330,8 @@ const canRegenerate = computed(() => {
     && messages.value[n - 2].role === 'user'
 })
 
-/** 重新生成：丢弃末尾 assistant 回复，按原 user 消息重发。 */
-async function regenerate() {
+/** 重新生成：丢弃末尾 assistant 回复，按原 user 消息重发（同一 SSE 流式通道）。 */
+function regenerate() {
   if (!canRegenerate.value) return
   const lastUser = messages.value[messages.value.length - 2]
   messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复
@@ -315,33 +340,7 @@ async function regenerate() {
   const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
   messages.value.push(assistantMsg)
   scrollDown()
-
-  const controller = new AbortController()
-  chatAbort.value = controller
-  try {
-    const res = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: sessionId.value || 'default', message: text }),
-      signal: controller.signal,
-    })
-    if (!res.ok) {
-      const err = await res.text()
-      throw new Error(`HTTP ${res.status}: ${err}`)
-    }
-    applyChatResponse(await res.json(), assistantMsg)
-  } catch (err: any) {
-    const lastMsg = messages.value[messages.value.length - 1]
-    if (lastMsg?.role === 'assistant') {
-      lastMsg.content = err.name === 'AbortError'
-        ? '⏹ 已停止等待回复（服务端任务可能在后台继续完成）'
-        : '❌ 重新生成失败: ' + (err.message || '网络错误')
-    }
-  } finally {
-    chatAbort.value = null
-    thinking.value = false
-    scrollDown()
-  }
+  chatViaStream(text, assistantMsg)
 }
 
 /** 复制消息原文（纯文本，不带渲染样式）。 */

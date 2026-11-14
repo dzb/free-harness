@@ -3,11 +3,15 @@ package com.jujin.harness.chat.handler;
 import com.jujin.harness.chat.ChatAgent;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.DataUtils;
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
+import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Chat相关HTTP端点
@@ -101,6 +105,71 @@ public final class ChatHandlers {
                 "userId", userId,
                 "sessions", sessions
             ));
+        }
+    }
+
+    /**
+     * GET /api/chat/stream?userId=&message= - 对话 SSE 流（工具调用渐进可见）。
+     *
+     * <p>事件序列：{@code {status:"start"}} → {@code {status:"tool",...}}×N →
+     * {@code {status:"result", data:<POST /api/chat 同形状>}}。
+     * result 事件复用 serializeResponse 形状——前端 applyChatResponse 一套逻辑通吃。
+     * 断连不中止服务端对话（结果照常落会话历史，刷新可恢复）。
+     */
+    public static final class ChatStream implements RouteHandler {
+        private final ChatAgent chatAgent;
+        private final LlmReadiness llm;
+        public ChatStream(@Inject ChatAgent chatAgent, @Inject LlmReadiness llm) {
+            this.llm = llm;
+            this.chatAgent = chatAgent;
+        }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            String message = ctx.queryParam("message").orElse("");
+            if (message.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "message is required"));
+                return;
+            }
+            try (SseEmitter emitter = ctx.sse()) {
+                var heartbeat = Executors.newSingleThreadScheduledExecutor();
+                heartbeat.scheduleAtFixedRate(() -> {
+                    synchronized (emitter) {
+                        try { emitter.send(": heartbeat\n\n"); } catch (Exception e) { heartbeat.shutdown(); }
+                    }
+                }, 15, 15, TimeUnit.SECONDS);
+                try {
+                    synchronized (emitter) { emitter.send(JsonUtils.toJson(Map.of("status", "start"))); }
+                    ChatAgent.ChatResponse response = chatAgent.chat(userId, message, use -> {
+                        synchronized (emitter) {
+                            try {
+                                emitter.send(JsonUtils.toJson(Map.of(
+                                    "status", "tool",
+                                    "tool", use.tool(),
+                                    "argsSummary", use.argsSummary() != null ? use.argsSummary() : "",
+                                    "elapsedMs", use.elapsedMs())));
+                            } catch (Exception ignored) { }
+                        }
+                    });
+                    synchronized (emitter) {
+                        emitter.send(JsonUtils.toJson(Map.of(
+                            "status", "result", "data", serializeResponse(response))));
+                    }
+                } catch (Exception e) {
+                    try {
+                        synchronized (emitter) {
+                            emitter.send(JsonUtils.toJson(Map.of(
+                                "status", "error", "message", DataUtils.errorMessage(e))));
+                        }
+                    } catch (Exception ignored) { }
+                } finally {
+                    heartbeat.shutdown();
+                }
+            }
         }
     }
 

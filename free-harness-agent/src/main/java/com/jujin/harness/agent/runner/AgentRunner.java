@@ -67,10 +67,15 @@ public final class AgentRunner {
      * 消费方注入的 prompt 片段（领域语气与输出格式约定——runner 不替消费者发明）。
      *
      * @param suspendOnAsk 待审批是否可挂起（chat 会话=可恢复→true；诊断=不可恢复→false）
+     * @param toolObserver 每次工具调用完成即回调（SSE 流式面的渐进可见）；null = 静默
      */
-    public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
+    public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
+                          java.util.function.Consumer<ToolUse> toolObserver) {
         public Options(String systemPreamble, String outputInstruction) {
-            this(systemPreamble, outputInstruction, false);
+            this(systemPreamble, outputInstruction, false, null);
+        }
+        public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
+            this(systemPreamble, outputInstruction, suspendOnAsk, null);
         }
     }
 
@@ -221,9 +226,13 @@ public final class AgentRunner {
                             List.copyOf(toolTrace), gaveUp);
                     }
                     toolsUsed.add(tc.name());
-                    toolTrace.add(new ToolUse(tc.name(),
+                    var use = new ToolUse(tc.name(),
                         truncate(String.valueOf(tc.args()), 120),
-                        truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart));
+                        truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart);
+                    toolTrace.add(use);
+                    if (opts != null && opts.toolObserver() != null) {
+                        try { opts.toolObserver().accept(use); } catch (Exception ignored) { }
+                    }
                     String out = dr.output();
                     if (dr.verdict().kind() == ToolLoopGuard.Kind.SUSPECTED) {
                         var ruling = reviewGate.judge(dr.verdict(), toolRuntime.evidence(), spec);

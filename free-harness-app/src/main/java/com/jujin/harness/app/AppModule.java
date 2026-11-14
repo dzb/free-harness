@@ -63,6 +63,7 @@ public final class AppModule implements ModuleEx {
         // ── Chat endpoints (per-request 503 via LlmReadiness when LLM not configured) ─────────
         routes.add(Route.post("/api/chat", com.jujin.harness.chat.handler.ChatHandlers.SendMessage.class));
         routes.add(Route.get("/api/chat/history", com.jujin.harness.chat.handler.ChatHandlers.GetHistory.class));
+        routes.add(Route.get("/api/chat/stream", com.jujin.harness.chat.handler.ChatHandlers.ChatStream.class));
         routes.add(Route.delete("/api/chat/session", com.jujin.harness.chat.handler.ChatHandlers.ClearSession.class));
         // HITL 审批决定 — 恢复挂起的 chat 工具循环
         routes.add(Route.post("/api/chat/hitl/respond", com.jujin.harness.chat.handler.ChatHandlers.RespondHitl.class));
