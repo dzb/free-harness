@@ -214,7 +214,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 **数据源与补数：**
 - 源恶化时的直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲手/股探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。脚本统一经 `scripts/harness_layout.py` 解析库路径（与 Java `market.DataLayout` 同一套优先级：`HARNESS_APP_DIR` → 安装目录 `data/market.db` → `$HARNESS_DATA_DIR/data/market.db`；旧 `store/sqlite/*.db` 仅作只读回退并告警），**不要再写死路径** —— 2026-11-06~08 布局连改三版（`freeway.db`→`harness.db`→`<appDataDir>/market.db`），硬编码的 9 个脚本曾全部失效。补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 同路径轮询）
 - 新浪 money 接口有惩罚窗口：burst 并发（≥3 worker）后 ~10 分钟全返回空 json，慢速（1req/2s）可绕过；尾部 empty 大半是停牌/退市股，需 `sina最新<=db_max` 甄别
-- 已知缺口：920xxx（北交所）周/月线派生对 92 前缀无效；新日期无 factor_daily 行时 QFQ 读取降级（factor=1），由 `forceSyncFromRatio`/`syncFromEvents` 自愈
+- 920xxx（北交所）：日线采集与周/月线派生已全量覆盖（新浪 `bj` 前缀 + rebuild 实测可派生 92 前缀）；主源（腾讯）限流时增量靠新浪慢补脚本（`bj` 前缀已支持）+ 源恶化 webhook 告警前置。新日期无 factor_daily 行时 QFQ 读取降级（factor=1），由 `forceSyncFromRatio`/`syncFromEvents` 自愈
 
 **价值策略标定（`GateService`）：**
 - 三层门 = 质量门 `valueQualityPass`（ROE>0 / 净利 YoY 跌幅>30% 两次拒 / opCFps÷eps≥0.3 / 资产负债比≤10）+ 入场评分门 + 走势门；入场门之上叠**资产类别门** `valueClassPass`（便宜度≥60 / 股息率≥1% / PS强度≤65 / ROE强度≥15）

@@ -5,6 +5,57 @@
 
 ## 未发布
 
+### 多轮上下文与对话体验收口（chat-demo API 对标落地）
+
+- 历史轮次进 LLM 上下文（d0fa1efb）：handleGeneralChat 此前只喂当前消息——
+  多轮对话每轮失忆；成对轮次组装（失败/空轮不进上下文）+ AgentRunner 历史前缀重载。
+- 错误统一分类 + 流中断收口（98ba937f）：LlmErrors 分类（401/402/413/429/5xx→
+  条件码）、ChatStream error 事件带 condition、前端场景文案；已收 finish_reason 后
+  断流按完成结算。
+- usage 带内观测（a70f8fb4）：LlmUsage 贯通 TurnReply/RunReport/SSE/前端徽标；
+  缓存命中双来源（DeepSeek prompt_cache_hit_tokens / MiMo cached_tokens），
+  实测命中率 98-99%——prompt 前缀稳定性纪律首次可测量。
+- 日期快照注入（de3da7b2）：跨日首轮 user 前缀注入【今天：YYYY-MM-DD 周X】，
+  meta sidecar 存快照——chat 此前不知道今天几号。
+- 续写（prefill continue）评估后降级：OpenAI 兼容无标准 prefill 语义，记档不做。
+
+### 看图诊股（c4b5a220）
+
+- PmLoopDiagnosis × 多模态：imageDataUrls/docText/toolObserver/account 中性值
+  传参（diagnosis 零新依赖）；含图请求失败去图重试；读图要求与工具数据交叉印证。
+- E2E：合成 K 线图被真实读出形态并与行情/财务交叉印证；诊断意图工具轨迹
+  首次实时可见。
+
+### 附件跨轮记忆 + 分类器劫持修复（57bb6e7a）
+
+- 附件此前只注入当轮（追问失忆）：会话窗口 3 轮续注入 + 预算 12K→6K→3K 衰减，
+  meta sidecar 持久化。
+- IntentClassifier 裸"风险/设置/期限"劫持普通讨论——收紧成词匹配 +
+  ProfileGuidanceAgent.hasActiveSession 兜底回落（路由错了确定性接住）。
+
+### ChatView 收口批次（2ee364ea / 3e0f355a / b1ff8e93）
+
+- 答案 token 级流式（2ee364ea）：LlmClient.chatTurnStream（stream:true SSE +
+  tool_calls 分片重组）→ TurnChat 端口 → AgentRunner deltaObserver → SSE delta
+  → 前端逐字渲染；单次尝试不重试（delta 已外发）。
+- 多会话切换器（3e0f355a）：createSession/useSession 显式生命周期 + meta sidecar
+  归属真源 + /new /switch 端点 + header 下拉。
+- 消息编辑重发（b1ff8e93）：服务端 truncateFrom 同断真源 + 行内编辑。
+
+### TUI 对齐（8feb727f）
+
+- chat 切 /api/chat/stream（delta 逐字 + 工具轨迹实时 + usage 徽标）；
+  /new /sessions /switch /attach 命令；GetHistory 用户无会话 NPE 修复。
+
+### 数据缺口补数 + 源恶化告警（61c31a4e）
+
+- 运维动作：腾讯当日顽固限流（level 3 反复熔断）致 5003 只 × 4 天增量缺口——
+  生产采集多轮 + 新浪慢补脚本参数化（TARGET_DATE/WORKERS/SLEEP_MS env）+
+  bj 前缀支持（920xxx 282 只从不可覆盖到 331/331 全补齐）+ 周/月线 rebuild ×3。
+- 源恶化告警（61c31a4e）：collectIfStale 收尾——主源熔断 + 留待恢复 ≥50 只 →
+  WebhookClient 通知（1h 去重）；构造器增 9 参全参版。
+- 教训沉淀：LESSONS.md（20 条）/ TASTE.md（25 条）。
+
 ### chat 附件支持（对标 chat-demo 附件场景）
 
 - `app/chat/ChatAttachments`——`sessions/attachments/{userId}/` 存储（id 服务端生成
