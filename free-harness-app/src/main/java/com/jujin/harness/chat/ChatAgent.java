@@ -108,6 +108,18 @@ public final class ChatAgent {
      * @return 回复消息
      */
     public ChatResponse chat(String userId, String userMessage) {
+        return chat(userId, userMessage, null);
+    }
+
+    /**
+     * 对话过程实时事件（GET /api/chat/stream SSE 面）——工具调用的渐进可见。
+     * 实现 TC：回调必须容错（SSE 断连等异常不得打断对话主流程）。
+     */
+    public interface ChatListener {
+        void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use);
+    }
+
+    public ChatResponse chat(String userId, String userMessage, ChatListener listener) {
         String sessionId = chatMemory.getOrCreateSession(userId);
 
         LOG.info("Chat request from user {}, session {}: {}", userId, sessionId, userMessage);
@@ -125,7 +137,7 @@ public final class ChatAgent {
             // 2. 需要澄清的消息也进 general chat — LLM 比固定文案更会澄清，
             //    且顺带获得工具核验能力（generateClarification 已无消费者）
             if (classification.needsClarification()) {
-                ChatResponse response = handleGeneralChat(sessionId, userMessage(sessionId));
+                ChatResponse response = handleGeneralChat(sessionId, userMessage(sessionId), listener);
                 if (response.text() != null) {
                     chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
                 }
@@ -145,7 +157,7 @@ public final class ChatAgent {
             }
 
             // 3. 路由到相应处理器
-            ChatResponse response = routeIntent(userId, sessionId, classification);
+            ChatResponse response = routeIntent(userId, sessionId, classification, listener);
 
             // 4. 保存助手回复到历史
             if (response.text() != null) {
@@ -165,15 +177,17 @@ public final class ChatAgent {
     /**
      * 根据意图路由到相应处理器
      */
-    private ChatResponse routeIntent(String userId, String sessionId, IntentClassifier.Classification classification) {
+    private ChatResponse routeIntent(String userId, String sessionId,
+                                     IntentClassifier.Classification classification,
+                                     ChatListener listener) {
         return switch (classification.intent()) {
             case DIAGNOSIS -> handleDiagnosis(userId, classification);
             case PROFILE_GUIDANCE -> handleProfileGuidance(userId, classification);
             case STOCK_RECOMMENDATION -> handleRecommendation(userId);
             // 行情/新闻/搜索/自选已在分类器归并为 CHAT（工具循环自主处理）
-            case CHAT -> handleGeneralChat(sessionId, userMessage(sessionId));
+            case CHAT -> handleGeneralChat(sessionId, userMessage(sessionId), listener);
             // 未识别意图也进 general chat — LLM+工具兜底比固定文案体感好得多
-            default -> handleGeneralChat(sessionId, userMessage(sessionId));
+            default -> handleGeneralChat(sessionId, userMessage(sessionId), listener);
         };
     }
 
@@ -323,7 +337,7 @@ public final class ChatAgent {
      * 一般对话 — 接 LLM 工具循环（概念模型第二个显式 Agent）。
      * 消息里出现 6 位代码时注入 code 绑定，资金流等个股工具才进面。
      */
-    private ChatResponse handleGeneralChat(String sessionId, String message) {
+    private ChatResponse handleGeneralChat(String sessionId, String message, ChatListener listener) {
         toolRuntime.resetRun();
         var run = new java.util.LinkedHashMap<String, Object>();
         run.put("market", Market.CN);
@@ -356,7 +370,10 @@ public final class ChatAgent {
             var preamble = chatPrompt(face)
                 + (memCtx.isBlank() ? "" : "\n\n## 长期记忆（自动注入，可直接引用）\n" + memCtx);
             var report = chatRunner().run(SPEC, Ability.Bindings.of(run), message,
-                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble, null, true));
+                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble, null, true,
+                    listener == null ? null : use -> {
+                        try { listener.onToolUse(use); } catch (Exception ignored) { }
+                    }));
             return chatReply(report, "", sessionId);
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e) {
             // HITL 挂起（语义已上收 AgentRunner）— 存恢复态，返回审批卡片
