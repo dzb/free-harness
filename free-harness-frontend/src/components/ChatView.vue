@@ -114,12 +114,18 @@
     </div>
 
     <!-- Input area -->
-    <div class="chat-input-area">
+    <div class="chat-input-area" @dragover.prevent @drop.prevent="onDrop">
       <div class="input-toolbar">
         <NButton text size="tiny" @click="showExamples = !showExamples">💡 示例</NButton>
         <span class="char-count" :class="{ warn: inputText.length > 500 }">{{ inputText.length }}/500</span>
       </div>
-      <div class="input-row">
+      <!-- 待发附件 chips -->
+      <div v-if="pendingFiles.length" class="att-chips">
+        <NTag v-for="(f, i) in pendingFiles" :key="i" size="small" closable @close="pendingFiles.splice(i, 1)">
+          {{ f.type.startsWith('image/') ? '🖼' : '📄' }} {{ f.name }}
+        </NTag>
+      </div>
+      <div class="input-row" @paste="onPaste">
         <NInput
           v-model:value="inputText"
           type="textarea"
@@ -129,10 +135,13 @@
           :disabled="thinking"
           :maxlength="500"
         />
+        <NButton text size="tiny" class="att-btn" title="附件（报告/截图）" @click="fileInput?.click()">📎</NButton>
+        <input ref="fileInput" type="file" multiple hidden
+          @change="addFiles(($event.target as HTMLInputElement).files); ($event.target as HTMLInputElement).value = ''" />
         <NButton
           :type="thinking ? 'warning' : 'primary'"
           @click="thinking ? stopWaiting() : sendMessage()"
-          :disabled="!thinking && (!inputText.trim() || diagProgress.active)"
+          :disabled="!thinking && ((!inputText.trim() && !pendingFiles.length) || diagProgress.active)"
           size="small" class="send-btn"
         >
           {{ thinking ? '⏹ 停止' : '发送' }}
@@ -225,6 +234,54 @@ const examplePrompts = [
   '茅台怎么样', '宁德时代怎么样', '招商银行怎么样',
   '帮我设置投资画像', '推荐股票', '推荐消费股'
 ]
+
+// ── 附件（chat-demo 场景：发分析报告 / 发行情截图与 agent 讨论）──
+const pendingFiles = ref<File[]>([])
+const fileInput = ref<HTMLInputElement | null>(null)
+const MAX_FILE_BYTES = 4.5 * 1024 * 1024
+
+function addFiles(files: FileList | File[] | null) {
+  if (!files) return
+  for (const f of Array.from(files)) {
+    if (f.size > MAX_FILE_BYTES) { messageApi.warning(`${f.name} 超过 4.5MB 上限，已跳过`); continue }
+    pendingFiles.value.push(f)
+  }
+}
+
+function onPaste(e: ClipboardEvent) {
+  const files = e.clipboardData?.files
+  if (files && files.length) { e.preventDefault(); addFiles(files) }
+}
+
+function onDrop(e: DragEvent) {
+  if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files)
+}
+
+function fileToDataUrl(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(new Error(`读取 ${f.name} 失败`))
+    r.readAsDataURL(f)
+  })
+}
+
+/** 待发附件上传（base64 JSON；服务端存 sessions/attachments/{userId}/）。 */
+async function uploadPending(): Promise<{ id: string; name: string }[]> {
+  const out: { id: string; name: string }[] = []
+  for (const f of pendingFiles.value) {
+    const dataUrl = await fileToDataUrl(f)
+    const res = await fetch('/api/chat/attachment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: sessionId.value, name: f.name, mime: f.type, base64: dataUrl }),
+    })
+    if (!res.ok) throw new Error(`上传失败 ${f.name}: ${await res.text()}`)
+    const d = await res.json()
+    out.push({ id: d.attachmentId, name: d.name })
+  }
+  return out
+}
 
 const GREETING = '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」'
 
@@ -353,13 +410,24 @@ function quickSend(text: string) {
 
 async function sendMessage() {
   const text = inputText.value.trim()
-  if (!text || thinking.value || diagProgress.active) return
+  if ((!text && !pendingFiles.value.length) || thinking.value || diagProgress.active) return
   if (text.length > 500) { messageApi.warning('消息长度不能超过500字符'); return }
 
+  // 附件先上传（失败不丢草稿）
+  let atts: { id: string; name: string }[] = []
+  if (pendingFiles.value.length) {
+    try { atts = await uploadPending() }
+    catch (e: any) { messageApi.warning(e.message || '附件上传失败'); return }
+    pendingFiles.value = []
+  }
+
+  const msgText = text || (atts.length ? '请阅读附件内容并给出要点总结' : '')
   inputText.value = ''
   showExamples.value = false
 
-  const userMsg: ChatMsg = { role: 'user', content: text, timestamp: Date.now() }
+  // 可见消息带 📎 名称行（附件内容不落历史，仅随本轮 LLM 调用注入）
+  const display = msgText + (atts.length ? '\n\n📎 ' + atts.map(a => a.name).join(', ') : '')
+  const userMsg: ChatMsg = { role: 'user', content: display, timestamp: Date.now() }
   messages.value.push(userMsg)
   scrollDown()
 
@@ -367,7 +435,7 @@ async function sendMessage() {
   const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
   messages.value.push(assistantMsg)
   scrollDown()
-  chatViaStream(text, assistantMsg)
+  chatViaStream(msgText, assistantMsg, atts.map(a => a.id))
 }
 
 /**
@@ -375,10 +443,11 @@ async function sendMessage() {
  * 工具调用事件渐进填进轨迹卡，result 事件形状与 POST /api/chat 一致——
  * applyChatResponse 一套逻辑通吃，HITL 审批卡 / 诊断升级流不受影响。
  */
-function chatViaStream(text: string, assistantMsg: ChatMsg) {
+function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: string[]) {
   const es = new EventSource(
     `/api/chat/stream?userId=${encodeURIComponent(sessionId.value || 'default')}&message=${encodeURIComponent(text)}`
-    + (activeSessionId.value ? `&sessionId=${encodeURIComponent(activeSessionId.value)}` : ''))
+    + (activeSessionId.value ? `&sessionId=${encodeURIComponent(activeSessionId.value)}` : '')
+    + (attachmentIds?.length ? `&attachmentIds=${encodeURIComponent(attachmentIds.join(','))}` : ''))
   chatEventSource.value = es
   es.onmessage = (e) => {
     if (!e.data || e.data.startsWith(':')) return   // heartbeat 注释行
@@ -780,6 +849,8 @@ function renderMarkdown(text: string): string {
 .input-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .char-count { font-size: 11px; color: #888; }
 .char-count.warn { color: #f0a020; }
+.att-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.att-btn { font-size: 16px; }
 .input-row { display: flex; gap: 8px; align-items: flex-end; }
 .input-row :deep(.n-input) { flex: 1; }
 .send-btn { height: 32px; }

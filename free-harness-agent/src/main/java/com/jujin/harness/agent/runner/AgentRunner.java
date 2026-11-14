@@ -138,9 +138,11 @@ public final class AgentRunner {
     /**
      * 跑一个自由循环任务。工具调用经 ToolRuntime（权限/守卫/预算唯一出口）。
      *
+     * @param userMessage String（纯文本）或 List（多模态 content parts——chat 附件场景，
+     *                    LLM 网关透传，runner 不解构）
      * @throws IOException LLM 通信失败（原样上抛，调用方走失败路径——不落缓存约定）
      */
-    public RunReport run(AgentSpec spec, Ability.Bindings bindings, String userMessage,
+    public RunReport run(AgentSpec spec, Ability.Bindings bindings, Object userMessage,
                          Options opts) throws IOException, InterruptedException {
         var face = abilities.resolve(spec, bindings);
         var tools = withNotesTool(face);

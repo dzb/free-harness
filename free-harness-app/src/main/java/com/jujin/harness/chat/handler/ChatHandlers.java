@@ -9,6 +9,8 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -52,7 +54,7 @@ public final class ChatHandlers {
             }
 
             ChatAgent.ChatResponse response = chatAgent.chat(
-                userId, message, null, sessionId);
+                userId, message, null, sessionId, bodyList(body, "attachmentIds"));
 
             ctx.sendJson(200, serializeResponse(response));
         }
@@ -142,6 +144,7 @@ public final class ChatHandlers {
                 return;
             }
             String sessionId = ctx.queryParam("sessionId").orElse("");
+            var attachmentIds = queryList(ctx, "attachmentIds");
             try (SseEmitter emitter = ctx.sse()) {
                 var heartbeat = Executors.newSingleThreadScheduledExecutor();
                 heartbeat.scheduleAtFixedRate(() -> {
@@ -161,7 +164,7 @@ public final class ChatHandlers {
                                     "elapsedMs", use.elapsedMs())));
                             } catch (Exception ignored) { }
                         }
-                    }, sessionId);
+                    }, sessionId, attachmentIds);
                     synchronized (emitter) {
                         emitter.send(JsonUtils.toJson(Map.of(
                             "status", "result", "data", serializeResponse(response))));
@@ -224,6 +227,51 @@ public final class ChatHandlers {
                 .toList();
             ctx.sendJson(200, Map.of("userId", userId, "sessionId", switched, "messages", messages));
         }
+    }
+
+    /** POST /api/chat/attachment — 上传附件（base64 JSON；存 sessions/attachments/{userId}/）。 */
+    public static final class UploadAttachment implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public UploadAttachment(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override
+        @SuppressWarnings("unchecked")
+        public void handle(HttpExchange ctx) throws Exception {
+            Map<String, Object> body = ctx.bodyAsJson(Map.class);
+            String userId = (String) body.getOrDefault("userId", ChatAgent.DEFAULT_USER_ID);
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            try {
+                var att = chatAgent.attachments().save(userId,
+                    (String) body.get("name"), (String) body.get("mime"),
+                    (String) body.get("base64"));
+                ctx.sendJson(200, Map.of("attachmentId", att.id(), "name", att.name(),
+                    "kind", att.kind(), "mime", att.mime(), "size", att.size()));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+            }
+        }
+    }
+
+    /** 逗号分隔的 query 参数 → List（attachmentIds=a,b）。 */
+    private static List<String> queryList(HttpExchange ctx, String key) {
+        String v = ctx.queryParam(key).orElse("");
+        if (v.isBlank()) return List.of();
+        var out = new ArrayList<String>();
+        for (String s : v.split(",")) if (!s.isBlank()) out.add(s.strip());
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> bodyList(Map<String, Object> body, String key) {
+        Object v = body.get(key);
+        if (v instanceof List<?> l) {
+            var out = new ArrayList<String>();
+            for (Object o : l) if (o != null) out.add(o.toString());
+            return out;
+        }
+        return List.of();
     }
 
     /** POST /api/chat/session/truncate?sessionId=&index= — 从 index 起截断（消息编辑重发）。 */
