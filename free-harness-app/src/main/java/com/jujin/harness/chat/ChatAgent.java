@@ -213,7 +213,7 @@ public final class ChatAgent {
                     && classification.intent() == IntentClassifier.Intent.DIAGNOSIS) {
                 String code = (String) classification.entities().get("code");
                 if (code != null && !code.isBlank()) {
-                    ChatResponse deep = handleDeepDiagnosis(code, determineMarket(code));
+                    ChatResponse deep = handleDeepDiagnosis(code, determineMarket(code), attachments);
                     if (deep.text() != null)
                         chatMemory.addMessage(sessionId, ChatMessage.assistant(deep.text()));
                     return deep;
@@ -364,8 +364,28 @@ public final class ChatAgent {
     }
 
     /** 显式「深度诊断」意图 → 正式 DAG 诊断（落账本、有投资计划与仓位）。 */
-    private ChatResponse handleDeepDiagnosis(String code, Market market) {
+    private ChatResponse handleDeepDiagnosis(String code, Market market,
+                                            java.util.List<ChatAttachments.Attachment> attachments) {
         String streamUrl = "/api/analysis/%s/stream?mode=full&investStyle=momentum".formatted(code);
+        // 附件随深度诊断进 DAG：文本暂存 + streamUrl 带 key（SSE 端点取回注入管线）。
+        // 图片在 DAG 路径暂不支持（23 节点多为文本节点，无多模态消费面）——显式告知。
+        if (attachments != null && !attachments.isEmpty()) {
+            var docText = new StringBuilder();
+            int images = 0;
+            for (var a : attachments) {
+                if ("image".equals(a.kind())) { images++; continue; }
+                if (docText.length() < 8000)
+                    docText.append(ChatAttachments.extractText(a, 8000 - docText.length())).append("\n\n");
+            }
+            if (docText.length() > 0) {
+                String key = "dia_" + java.util.UUID.randomUUID().toString().replace("-", "");
+                com.jujin.harness.diagnosis.DiagnosisAttachmentStash.put(key, docText.toString().strip());
+                streamUrl += "&attachKey=" + key;
+            }
+            if (images > 0) {
+                LOG.info("深度诊断忽略 {} 张图片（DAG 路径无多模态消费面）——如需看图分析请用对话诊股", images);
+            }
+        }
         return ChatResponse.diagnosisStreaming(
             "正在做完整诊断 " + code + "（含投资计划/仓位/复盘跟踪），请稍候...",
             code, market, streamUrl);

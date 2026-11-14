@@ -164,8 +164,11 @@ public final class CnDiagnosisHandlers {
                 try {
                     // 账户上下文随诊断 run 下传——长期记忆按账户召回（P1-10）
                     String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
-                    if (PipelineContract.MODE_LIGHT.equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, styleId, account);
-                    else result = graph.diagnose(code, Market.CN, listener, styleId, account);
+                    // 附件上下文（深度诊断）：stash 单次取回，随 run 注入管线
+                    String attachText = com.jujin.harness.diagnosis.DiagnosisAttachmentStash
+                        .take(queryParam(ctx, "attachKey"));
+                    if (PipelineContract.MODE_LIGHT.equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, styleId, account, attachText);
+                    else result = graph.diagnose(code, Market.CN, listener, styleId, account, attachText);
                 } finally {
                     DiagnosisInFlight.end(flight);
                     heartbeat.shutdown();

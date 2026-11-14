@@ -50,6 +50,10 @@ public final class KEY {
     //    缺省（null/blank）= 无账户上下文：长期记忆召回取账户并集。
     public static final String ACCOUNT_ID = "account_id";
 
+    // ── 外部附件上下文（深度诊断带报告/截图）───────────────
+    //    调用方抽取好的文本（≤8K）；ResearchManager 注入 prompt。DAG 无多模态面。
+    public static final String ATTACHMENT_CONTEXT = "attachment_context";
+
     // ── Quality gate ────────────────────────────────────
     public static final String QUALITY_SUMMARY = "quality_summary";
     public static final String QUALITY_FAILURE_COUNT = "quality_failure_count";
