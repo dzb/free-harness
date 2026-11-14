@@ -31,7 +31,7 @@ UA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'}
 
 
 def sina_kline(code, datalen=500, retries=3):
-    prefix = 'sh' if code.startswith('6') else 'sz'
+    prefix = 'sh' if code.startswith('6') else ('bj' if code.startswith('92') else 'sz')
     url = (f"https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
            f"CN_MarketData.getKLineData?symbol={prefix}{code}&scale=240&ma=no&datalen={datalen}")
     for attempt in range(retries):
