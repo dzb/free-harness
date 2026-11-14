@@ -121,8 +121,10 @@ public final class DataOpsHandlers {
     public static final class DataStats implements RouteHandler {
         private final KlineStore repo;
         private final StockInfoIndex index;
-        public DataStats(@Inject KlineStore repo, @Inject StockInfoIndex index) {
-            this.repo = repo; this.index = index;
+        private final DataCollector collector;
+        public DataStats(@Inject KlineStore repo, @Inject StockInfoIndex index,
+                         @Inject DataCollector collector) {
+            this.repo = repo; this.index = index; this.collector = collector;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String code = queryParam(ctx, "code");
@@ -137,7 +139,8 @@ public final class DataOpsHandlers {
             ctx.sendJson(200, Map.of(
                 "totalStocks", index.allCnCodes().size(),
                 "collected", collected,
-                "latestDate", latestDate.map(LocalDate::toString).orElse("none")));
+                "latestDate", latestDate.map(LocalDate::toString).orElse("none"),
+                "fallback", collector.lastFallbackStats()));
         }
     }
 

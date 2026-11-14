@@ -69,6 +69,19 @@ public final class DataCollector {
     /** 新浪降级开关（-Dcollect.sinaFallback=false 关闭）。 */
     private static final boolean SINA_FALLBACK_ENABLED =
         Boolean.parseBoolean(System.getProperty("collect.sinaFallback", "true"));
+    /** 降级观测：本轮新浪降级成功写入的股票数与拒绝数（resetRun 语义按轮清零）。 */
+    private final java.util.concurrent.atomic.AtomicInteger sinaFallbackOk =
+        new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger sinaFallbackRejected =
+        new java.util.concurrent.atomic.AtomicInteger();
+
+    /** 最近一轮降级统计（运维观测面：/api/data/freshness 附）。 */
+    public java.util.Map<String, Object> lastFallbackStats() {
+        return java.util.Map.of(
+            "sinaFallbackOk", sinaFallbackOk.get(),
+            "sinaFallbackRejected", sinaFallbackRejected.get(),
+            "sinaFallbackEnabled", SINA_FALLBACK_ENABLED);
+    }
     private static final int SINA_OVERLAP_DAYS = 40;
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
@@ -403,6 +416,8 @@ public final class DataCollector {
             DiagnosticContext.put("task", "data-collection-stale");
             try {
             long startTime = System.currentTimeMillis();
+            sinaFallbackOk.set(0);
+            sinaFallbackRejected.set(0);
             LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
             if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
             // 一次查询取回所有代码最新交易日，避免逐股 N+1 查询
@@ -440,8 +455,10 @@ public final class DataCollector {
             long durationMs = System.currentTimeMillis() - startTime;
             int totalBars = total.get();
             int skippedCount = skipped.get();
-            LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks, {}ms",
-                skippedCount, totalBars, stocks.size(), durationMs);
+            LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks, {}ms"
+                    + " (sinaFallback: {} ok / {} rejected)",
+                skippedCount, totalBars, stocks.size(), durationMs,
+                sinaFallbackOk.get(), sinaFallbackRejected.get());
             // 源恶化告警（限流告警）：主源熔断 + 本轮大量留待恢复 → webhook 通知，
             // 1h 去重（限流冷却 600s 内不重复轰炸）。源恢复后采集自动补齐，无需人工。
             int attempted = stocks.size() - skippedCount;
@@ -544,6 +561,7 @@ public final class DataCollector {
             }
             var verdict = AnchorValidator.validate(dbOverlap, bars);
             if (!verdict.ok()) {
+                sinaFallbackRejected.incrementAndGet();
                 LOG.warn("Sina raw fallback {}: 锚点校验不过（{}）— 留待主源恢复", code, verdict.reason());
                 return 0;
             }
@@ -554,6 +572,7 @@ public final class DataCollector {
             int n = repo.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
             PeriodKlineDeriver.derive(repo, code,
                 TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
+            sinaFallbackOk.incrementAndGet();
             LOG.info("Sina raw fallback: {} {} 根 (NONE, 重叠 {} 天校验通过)", code, n, verdict.overlapDays());
             return n;
         } catch (Exception e) {
