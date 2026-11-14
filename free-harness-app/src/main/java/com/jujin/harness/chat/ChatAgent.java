@@ -439,6 +439,11 @@ public final class ChatAgent {
         return chatMemory.currentSessionId(userId);
     }
 
+    /** 一个会话的原始消息流（内存 + 磁盘双源；/api/chat/history?sessionId= 恢复面）。 */
+    public java.util.List<ChatMessage> messages(String sessionId) {
+        return chatMemory.getMessages(sessionId);
+    }
+
     /** 清空一个会话（内存 + 磁盘）。 */
     public void clearSession(String sessionId) {
         // 会话收尾巩固（memory-design §3 M2 L1）：同步快照（删文件前最后机会）+ 异步提炼——

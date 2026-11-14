@@ -7,6 +7,7 @@
         <span class="session-id" v-if="sessionId">会话: {{ sessionId.substring(0, 8) }}</span>
       </div>
       <div class="header-right">
+        <NButton text size="tiny" @click="newSession" :disabled="thinking">➕ 新会话</NButton>
         <NButton text size="tiny" @click="clearHistory" :disabled="thinking">🗑️ 清空</NButton>
         <NButton text size="tiny" @click="exportChat" :disabled="!messages.length">💾 导出</NButton>
       </div>
@@ -44,6 +45,15 @@
             v-bind="m.approval"
             @responded="(payload: Record<string, any>) => { m.resolved = true; onApprovalResponded(payload) }"
           />
+
+          <!-- 消息操作（assistant 消息 hover 可见）：复制 / 重新生成 -->
+          <div v-if="m.role === 'assistant' && m.content" class="msg-actions">
+            <NButton text size="tiny" @click="copyMessage(m)">📋 复制</NButton>
+            <NButton
+              v-if="i === messages.length - 1 && canRegenerate"
+              text size="tiny" @click="regenerate"
+            >🔄 重新生成</NButton>
+          </div>
         </div>
       </div>
 
@@ -103,8 +113,13 @@
           :disabled="thinking"
           :maxlength="500"
         />
-        <NButton type="primary" @click="sendMessage" :loading="thinking" :disabled="!inputText.trim() || diagProgress.active" size="small" class="send-btn">
-          {{ thinking ? '发送中' : '发送' }}
+        <NButton
+          :type="thinking ? 'warning' : 'primary'"
+          @click="thinking ? stopWaiting() : sendMessage()"
+          :disabled="!thinking && (!inputText.trim() || diagProgress.active)"
+          size="small" class="send-btn"
+        >
+          {{ thinking ? '⏹ 停止' : '发送' }}
         </NButton>
       </div>
       <div v-if="showExamples" class="example-prompts">
@@ -116,8 +131,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, nextTick, onMounted, onBeforeUnmount} from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount} from 'vue'
 import { NInput, NButton, NTag, useMessage } from 'naive-ui'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import { useUiStore } from '../stores/ui'
 import NToolTrace from './agent/NToolTrace.vue'
 import NApprovalCard from './agent/NApprovalCard.vue'
@@ -151,6 +168,8 @@ interface DiagProgress {
 const messages = ref<ChatMsg[]>([])
 const inputText = ref('')
 const thinking = ref(false)
+// 停止等待：fetch 中止（服务端任务不受影响，仅前端停止等待）
+const chatAbort = ref<AbortController | null>(null)
 // 会话 id 此前只读不写 — 刷新即丢、全挤 default；生成即持久化（审计 B3）
 const sessionId = ref(localStorage.getItem('chat_session')
   || 'web-' + Math.random().toString(36).slice(2, 10))
@@ -183,18 +202,41 @@ onBeforeUnmount(() => {
   if (diagEventSource) { diagEventSource.close(); diagEventSource = null }
 })
 
-onMounted(() => {
-  messages.value.push({
-    role: 'assistant',
-    content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
-    timestamp: Date.now()
-  })
+onMounted(async () => {
+  // 历史恢复（对标 chat-demo 会话持久化）：后端 sessions/*.json 有落盘真源
+  await restoreHistory()
+  if (!messages.value.length) {
+    messages.value.push({
+      role: 'assistant',
+      content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
+      timestamp: Date.now()
+    })
+  }
   // F3：跨视图"问 Agent"上下文——预填输入框（用户确认后发送）
   if (uiStore.chatDraft) {
     inputText.value = uiStore.chatDraft
     uiStore.setChatDraft('')
   }
 })
+
+/** 刷新后从后端恢复当前会话的消息流；失败静默（保持欢迎页）。 */
+async function restoreHistory() {
+  try {
+    const res = await fetch(`/api/chat/history?userId=${encodeURIComponent(sessionId.value)}&sessionId=${encodeURIComponent(sessionId.value)}`)
+    if (!res.ok) return
+    const data = await res.json()
+    const history = (data.messages || []) as { role: string; content: string; timestamp: number }[]
+    for (const m of history) {
+      if (!m.content) continue
+      messages.value.push({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.content,
+        timestamp: m.timestamp || Date.now(),
+      })
+    }
+    if (history.length) scrollDown()
+  } catch { /* 后端不可达时保持空会话 */ }
+}
 
 function quickSend(text: string) {
   inputText.value = text
@@ -218,11 +260,14 @@ async function sendMessage() {
   messages.value.push(assistantMsg)
   scrollDown()
 
+  const controller = new AbortController()
+  chatAbort.value = controller
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: sessionId.value || 'default', message: text })
+      body: JSON.stringify({ userId: sessionId.value || 'default', message: text }),
+      signal: controller.signal,
     })
 
     if (!res.ok) {
@@ -236,11 +281,76 @@ async function sendMessage() {
     console.error('Chat error:', err)
     const lastMsg = messages.value[messages.value.length - 1]
     if (lastMsg?.role === 'assistant') {
-      lastMsg.content = '❌ 请求失败: ' + (err.message || '网络错误')
+      lastMsg.content = err.name === 'AbortError'
+        ? '⏹ 已停止等待回复（服务端任务可能在后台继续完成）'
+        : '❌ 请求失败: ' + (err.message || '网络错误')
     }
   } finally {
+    chatAbort.value = null
     thinking.value = false
     scrollDown()
+  }
+}
+
+/** 停止等待当前回复（前端中止 fetch；服务端任务继续跑完但不打扰用户）。 */
+function stopWaiting() {
+  chatAbort.value?.abort()
+}
+
+/** 最后一条 assistant 回复可重新生成：存在前置 user 消息且不在请求中。 */
+const canRegenerate = computed(() => {
+  if (thinking.value || diagProgress.active) return false
+  const n = messages.value.length
+  return n >= 2 && messages.value[n - 1].role === 'assistant'
+    && messages.value[n - 2].role === 'user'
+})
+
+/** 重新生成：丢弃末尾 assistant 回复，按原 user 消息重发。 */
+async function regenerate() {
+  if (!canRegenerate.value) return
+  const lastUser = messages.value[messages.value.length - 2]
+  messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复
+  const text = lastUser.content
+  thinking.value = true
+  const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
+  messages.value.push(assistantMsg)
+  scrollDown()
+
+  const controller = new AbortController()
+  chatAbort.value = controller
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: sessionId.value || 'default', message: text }),
+      signal: controller.signal,
+    })
+    if (!res.ok) {
+      const err = await res.text()
+      throw new Error(`HTTP ${res.status}: ${err}`)
+    }
+    applyChatResponse(await res.json(), assistantMsg)
+  } catch (err: any) {
+    const lastMsg = messages.value[messages.value.length - 1]
+    if (lastMsg?.role === 'assistant') {
+      lastMsg.content = err.name === 'AbortError'
+        ? '⏹ 已停止等待回复（服务端任务可能在后台继续完成）'
+        : '❌ 重新生成失败: ' + (err.message || '网络错误')
+    }
+  } finally {
+    chatAbort.value = null
+    thinking.value = false
+    scrollDown()
+  }
+}
+
+/** 复制消息原文（纯文本，不带渲染样式）。 */
+async function copyMessage(m: ChatMsg) {
+  try {
+    await navigator.clipboard.writeText(m.content)
+    messageApi.success('已复制')
+  } catch {
+    messageApi.warning('复制失败（浏览器剪贴板权限）')
   }
 }
 
@@ -406,11 +516,32 @@ function formatDiagnosisReportFromEvent(event: any): string {
   ].filter(Boolean).join('\n')
 }
 
-function clearHistory() {
-  if (confirm('确定清空对话历史吗？')) {
-    messages.value = []
-    messageApi.success('对话历史已清空')
-  }
+/** 开新会话：换会话 id（旧会话文件留在磁盘，由「清空」语义处理）。 */
+function newSession() {
+  if (thinking.value) return
+  sessionId.value = 'web-' + Math.random().toString(36).slice(2, 10)
+  localStorage.setItem('chat_session', sessionId.value)
+  messages.value = [{
+    role: 'assistant',
+    content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
+    timestamp: Date.now()
+  }]
+  messageApi.success('已开始新会话')
+}
+
+async function clearHistory() {
+  if (!confirm('确定清空对话历史吗？（服务端会话记录一并删除）')) return
+  messages.value = []
+  // 清空调当前会话的服务端真源（内存 + 磁盘），本地只清视图
+  try {
+    await fetch(`/api/chat/session?sessionId=${encodeURIComponent(sessionId.value)}`, { method: 'DELETE' })
+  } catch { /* 后端不可达时只清本地 */ }
+  messages.value.push({
+    role: 'assistant',
+    content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
+    timestamp: Date.now()
+  })
+  messageApi.success('对话历史已清空')
 }
 
 function exportChat() {
@@ -433,20 +564,21 @@ function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>
-  )[c])
-}
+// markdown 渲染（对标 chat-demo）：GFM 表格/列表/代码块 + DOMPurify 消毒——
+// LLM 文本（含被注入的新闻原文）不得直接进 innerHTML（审计 A1，消毒不变）
+marked.setOptions({ gfm: true, breaks: true })
+// 外链一律新开页且不带反向引用
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if ((node as HTMLElement).tagName === 'A') {
+    node.setAttribute('target', '_blank')
+    node.setAttribute('rel', 'noopener noreferrer')
+  }
+})
 
-/** 先转义再套轻量 markdown 标签 — LLM 文本（含被注入的新闻原文）不得直接进 innerHTML（审计 A1）。 */
 function renderMarkdown(text: string): string {
   if (!text) return ''
-  return escapeHtml(text)
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
-    .replace(/\n/g, '<br>')
-    .replace(/✅/g, '<span style="color:#18a058">✅</span>')
-    .replace(/❌/g, '<span style="color:#d03050">❌</span>')
+  const html = marked.parse(text, { async: false }) as string
+  return DOMPurify.sanitize(html)
 }
 </script>
 
@@ -475,6 +607,20 @@ function renderMarkdown(text: string): string {
 .chat-msg.user .chat-bubble { background: #2080f0; color: #fff; border-bottom-right-radius: 4px; }
 .chat-msg.assistant .chat-bubble { background: #2a2a3e; color: #ddd; border-bottom-left-radius: 4px; }
 .chat-timestamp { font-size: 11px; color: #888; margin-bottom: 4px; }
+.msg-actions { display: flex; gap: 4px; margin-top: 6px; opacity: 0; transition: opacity .15s; }
+.chat-msg:hover .msg-actions { opacity: 1; }
+
+/* markdown 渲染样式（诊断报告含表格/列表/代码块） */
+.chat-content :deep(table) { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+.chat-content :deep(th), .chat-content :deep(td) { border: 1px solid #444; padding: 4px 10px; text-align: left; }
+.chat-content :deep(th) { background: #333; }
+.chat-content :deep(pre) { background: #16161f; border: 1px solid #333; border-radius: 6px; padding: 10px 12px; overflow-x: auto; margin: 8px 0; }
+.chat-content :deep(code) { background: #16161f; padding: 1px 5px; border-radius: 3px; font-size: 13px; }
+.chat-content :deep(pre code) { padding: 0; background: none; }
+.chat-content :deep(ul), .chat-content :deep(ol) { margin: 6px 0; padding-left: 22px; }
+.chat-content :deep(h1), .chat-content :deep(h2), .chat-content :deep(h3) { margin: 10px 0 6px; }
+.chat-content :deep(blockquote) { border-left: 3px solid #444; margin: 8px 0; padding: 2px 12px; color: #999; }
+.chat-content :deep(a) { color: #4ea1f0; }
 .chat-bubble.thinking { padding: 16px 24px; display: flex; align-items: center; gap: 8px; }
 .thinking-text { font-size: 13px; color: #888; }
 .dot { animation: blink 1.4s infinite; margin: 0 2px; color: #888; font-size: 20px; }
