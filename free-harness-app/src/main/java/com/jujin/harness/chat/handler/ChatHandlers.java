@@ -226,6 +226,36 @@ public final class ChatHandlers {
         }
     }
 
+    /** POST /api/chat/session/truncate?sessionId=&index= — 从 index 起截断（消息编辑重发）。 */
+    public static final class TruncateSession implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public TruncateSession(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (sessionId.isBlank() || !DataUtils.isSafeId(sessionId)) {
+                ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            // 归属校验（与 switch 同口径）
+            String owner = chatAgent.currentSession(userId);
+            if (!sessionId.equals(owner)) {
+                ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
+                return;
+            }
+            int index;
+            try { index = Integer.parseInt(ctx.queryParam("index").orElse("")); }
+            catch (NumberFormatException e) { ctx.sendJson(400, Map.of("error", "index must be int")); return; }
+            if (index < 0) { ctx.sendJson(400, Map.of("error", "index must be >= 0")); return; }
+            chatAgent.truncateMessages(sessionId, index);
+            ctx.sendJson(200, Map.of("sessionId", sessionId, "truncatedFrom", index));
+        }
+    }
+
     /**
      * DELETE /api/chat/session - 清空会话
      */

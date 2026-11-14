@@ -42,8 +42,8 @@
           <!-- 工具轨迹卡 -->
           <NToolTrace v-if="m.type === 'tool_trace' && m.tools?.length" :tools="m.tools" />
 
-          <!-- 普通文本内容 -->
-          <div v-if="m.content" class="chat-content" v-html="renderMarkdown(m.content)" />
+          <!-- 普通文本内容（被编辑的消息隐藏正文） -->
+          <div v-if="m.content && editingIndex !== i" class="chat-content" v-html="renderMarkdown(m.content)" />
 
           <!-- HITL 审批卡 -->
           <NApprovalCard
@@ -52,13 +52,23 @@
             @responded="(payload: Record<string, any>) => { m.resolved = true; onApprovalResponded(payload) }"
           />
 
-          <!-- 消息操作（assistant 消息 hover 可见）：复制 / 重新生成 -->
+          <!-- 消息操作（assistant：复制/重新生成；user：编辑重发） -->
           <div v-if="m.role === 'assistant' && m.content" class="msg-actions">
             <NButton text size="tiny" @click="copyMessage(m)">📋 复制</NButton>
             <NButton
               v-if="i === messages.length - 1 && canRegenerate"
               text size="tiny" @click="regenerate"
             >🔄 重新生成</NButton>
+          </div>
+          <div v-if="m.role === 'user' && i > 0 && !thinking && editingIndex === null" class="msg-actions">
+            <NButton text size="tiny" @click="startEdit(i, m)">✏️ 编辑</NButton>
+          </div>
+          <div v-if="editingIndex === i" class="edit-box">
+            <NInput v-model:value="editText" type="textarea" :autosize="{minRows:2,maxRows:6}" :maxlength="500" />
+            <div class="edit-actions">
+              <NButton size="tiny" @click="cancelEdit">取消</NButton>
+              <NButton size="tiny" type="primary" :disabled="!editText.trim()" @click="submitEdit(i)">重发</NButton>
+            </div>
           </div>
         </div>
       </div>
@@ -291,6 +301,41 @@ async function onSessionSwitch(sid: string) {
     if (!messages.value.length) pushGreeting()
     scrollDown()
   } catch { messageApi.warning('切换失败（网络）') }
+}
+
+// ── 消息编辑重发（chat-demo 第二批 3/3）──
+const editingIndex = ref<number | null>(null)
+const editText = ref('')
+
+function startEdit(i: number, m: ChatMsg) {
+  editingIndex.value = i
+  editText.value = m.content
+}
+
+function cancelEdit() {
+  editingIndex.value = null
+  editText.value = ''
+}
+
+/** 编辑重发：服务端从该消息起截断（同断真源）→ 本地截断 → 按新文本走发送流。 */
+async function submitEdit(i: number) {
+  const text = editText.value.trim()
+  if (!text || thinking.value || editingIndex.value === null) return
+  try {
+    const res = await fetch(
+      `/api/chat/session/truncate?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}&index=${i}`,
+      { method: 'POST' })
+    if (!res.ok) { messageApi.warning('截断失败：' + (await res.text())); return }
+  } catch { messageApi.warning('截断失败（网络）'); return }
+  editingIndex.value = null
+  editText.value = ''
+  messages.value.splice(i)   // 本地同断（含被编辑消息）
+  const userMsg: ChatMsg = { role: 'user', content: text, timestamp: Date.now() }
+  messages.value.push(userMsg)
+  const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
+  messages.value.push(assistantMsg)
+  scrollDown()
+  chatViaStream(text, assistantMsg)
 }
 
 function pushGreeting() {
@@ -676,6 +721,8 @@ function renderMarkdown(text: string): string {
 .chat-timestamp { font-size: 11px; color: #888; margin-bottom: 4px; }
 .msg-actions { display: flex; gap: 4px; margin-top: 6px; opacity: 0; transition: opacity .15s; }
 .chat-msg:hover .msg-actions { opacity: 1; }
+.edit-box { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.edit-actions { display: flex; gap: 6px; justify-content: flex-end; }
 
 /* markdown 渲染样式（诊断报告含表格/列表/代码块） */
 .chat-content :deep(table) { border-collapse: collapse; margin: 8px 0; font-size: 13px; }

@@ -485,6 +485,11 @@ public final class ChatAgent {
         return chatMemory.useSession(userId, sessionId);
     }
 
+    /** 从 index 起截断会话消息流（消息编辑重发的服务端同断）。 */
+    public void truncateMessages(String sessionId, int index) {
+        chatMemory.truncateFrom(sessionId, index);
+    }
+
     /** 清空一个会话（内存 + 磁盘）。 */
     public void clearSession(String sessionId) {
         // 会话收尾巩固（memory-design §3 M2 L1）：同步快照（删文件前最后机会）+ 异步提炼——
