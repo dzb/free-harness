@@ -47,6 +47,11 @@ public final class DataCollector {
      *  长期高分红股前复权历史被摊薄为负价的区间。 */
     public static final LocalDate KLINE_HISTORY_SINCE = LocalDate.of(2019, 12, 1);
 
+    /** 源恶化告警阈值：本轮留待恢复 ≥ 此数才通知（偶发单股失败不告警）。 */
+    static final int SOURCE_ALERT_MIN_ATTEMPTED = 50;
+    /** 源恶化告警去重窗口（限流冷却 600s 的 6 倍）。 */
+    static final long SOURCE_ALERT_DEDUP_MS = 3_600_000L;
+
     private final DataFeed dataFeed;
     private final KlineStore repo;
     private final TencentKLineClient tencentKLineClient;
@@ -55,26 +60,38 @@ public final class DataCollector {
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
     private final AdjustmentFactorSyncService factorSyncService;
+    /** 源恶化 webhook 告警（null = 未装配，跳过）；去重 1h——限流冷却 600s 内不重复轰炸。 */
+    private final com.jujin.harness.market.WebhookClient webhook;
+    private volatile long lastSourceAlertAt;
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex) {
-        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, null, null);
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, null, null, null);
     }
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus) {
-        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, eventBus, null);
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, eventBus, null, null);
     }
 
-    /** 容器装配用（全依赖）。@Inject 显式标注：另有 6/7 参便利构造器，
-     *  不能让框架的回退规则静默选中缺参数的版本（eventBus/factorSync 会为 null）。 */
-    @com.jujin.freeway.ioc.annotation.Inject
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus,
                          AdjustmentFactorSyncService factorSyncService) {
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex,
+            eventBus, factorSyncService, null);
+    }
+
+    /** 容器装配用（全依赖）。@Inject 显式标注：另有 6/7/8 参便利构造器，
+     *  不能让框架的回退规则静默选中缺参数的版本（eventBus/factorSync/webhook 会为 null）。 */
+    @com.jujin.freeway.ioc.annotation.Inject
+    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+                         BaiduKLineClient baiduKLineClient, AccountStore accountStore,
+                         StockInfoIndex stockInfoIndex, EventBus eventBus,
+                         AdjustmentFactorSyncService factorSyncService,
+                         com.jujin.harness.market.WebhookClient webhook) {
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.tencentKLineClient = Objects.requireNonNull(tencentKLineClient, "tencentKLineClient");
@@ -83,6 +100,7 @@ public final class DataCollector {
         this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
         this.factorSyncService = factorSyncService;
+        this.webhook = webhook;
     }
 
     /** "今日已跑过全市场 force 轮"标记文件 — 打断重启放大回路(封禁→重启→再 force→更深封禁)。 */
@@ -417,6 +435,17 @@ public final class DataCollector {
             int skippedCount = skipped.get();
             LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks, {}ms",
                 skippedCount, totalBars, stocks.size(), durationMs);
+            // 源恶化告警（限流告警）：主源熔断 + 本轮大量留待恢复 → webhook 通知，
+            // 1h 去重（限流冷却 600s 内不重复轰炸）。源恢复后采集自动补齐，无需人工。
+            int attempted = stocks.size() - skippedCount;
+            if (webhook != null && TencentKLineClient.isBlocked()
+                    && attempted >= SOURCE_ALERT_MIN_ATTEMPTED
+                    && System.currentTimeMillis() - lastSourceAlertAt > SOURCE_ALERT_DEDUP_MS) {
+                lastSourceAlertAt = System.currentTimeMillis();
+                webhook.send("⚠️ free-harness 数据采集：主源（腾讯）熔断，本轮 " + attempted
+                    + " 只留待源恢复，日线增量停滞。源恢复后采集将自动补齐，无需人工干预。");
+                LOG.warn("源恶化告警已发送（attempted={} bars={})", attempted, totalBars);
+            }
             if (eventBus != null) {
                 eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
                 eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
