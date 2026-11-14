@@ -227,6 +227,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `CHANGELOG.md` — 版本变更史（现状文档不写历史）
 - `STORAGE.md` — 数据模型全貌：目录布局、SQLite schema、缓存 JSONL 格式、文件生命周期
 - `LESSONS.md` — 工程教训：构建/打包陷阱、退出码与管道、进程管理、诊断方法、设计不变量
+- `TASTE.md` — 设计与审美偏好：文档/命名、诚实降级、代码结构、协议形状、前端交互、流程
 - `docs/data-layer-v2.md` — CN 日线 raw+复权因子 V2 设计
 - `docs/data-layer-v3.md` — 事实/派生分层 × 覆盖账本 × 事件驱动因子（现行契约）
 - `docs/data-layer-v3-log.md` — V3 事故复盘、实测数据与实施记录（非规范）
