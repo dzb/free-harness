@@ -358,6 +358,40 @@ public final class KlineStore {
     public record CoverageRow(String code, LocalDate firstDate, LocalDate lastDate, int bars,
                               LocalDate factorFirstDate, LocalDate factorLastDate, long factorVersion) {}
 
+    /**
+     * V3 覆盖账本全量重建（一次性校正）— 账本行完全由事实层明细重算。
+     *
+     * <p>用于消除"绕过 KlineStore 直写 SQL"造成的历史滞后（Python 补数脚本曾
+     * 只 INSERT kline_daily 不刷账本 → 3778 只账本停在旧日期，采集每轮把这些
+     * 已 fresh 的股票当 stale 反复重采）。脚本侧已改为同事务刷新；本方法做存量校正。
+     *
+     * @return 重建后的账本行数
+     */
+    public int rebuildCoverage(Market market, Period period) {
+        writeLock.lock();
+        try {
+            db.execute("DELETE FROM " + TABLE_COVERAGE
+                + " WHERE market = :m AND period = :p AND adjust = :a",
+                market.name(), period.name(), ADJUST_NONE);
+            db.execute("INSERT OR REPLACE INTO " + TABLE_COVERAGE
+                + " (market, code, period, adjust, first_date, last_date, bars)"
+                + " SELECT market, code, :p, 'NONE', MIN(trade_date), MAX(trade_date), COUNT(*)"
+                + " FROM " + period.table + " WHERE market = :m GROUP BY market, code",
+                period.name(), market.name());
+            var rows = db.query("SELECT COUNT(*) c FROM " + TABLE_COVERAGE
+                + " WHERE market = :m AND period = :p AND adjust = 'NONE'",
+                market.name(), period.name()).list(Row.class);
+            int n = rows.isEmpty() || rows.get(0).asInt("c") == null ? 0 : rows.get(0).asInt("c");
+            LOG.info("Coverage rebuilt: {} rows for {}/{}", n, market, period);
+            return n;
+        } catch (Exception e) {
+            LOG.warn("Coverage rebuild failed for {}/{}: {}", market, period, e.getMessage());
+            return 0;
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
     /** V3 覆盖账本：某口径全量行（默认 NONE 事实层）。 */
     public List<CoverageRow> coverageRows(Market market, Period period, String adjust) {
         var out = new ArrayList<CoverageRow>();

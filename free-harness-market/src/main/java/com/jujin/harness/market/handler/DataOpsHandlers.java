@@ -270,6 +270,32 @@ public final class DataOpsHandlers {
         }
     }
 
+    /**
+     * POST /api/data/coverage/rebuild?market=CN&period=DAILY — 覆盖账本全量重建（同步）。
+     *
+     * <p>一次性校正：账本行完全按事实层明细重算。用于消除绕过 KlineStore 直写
+     * SQL（补数脚本）造成的历史滞后——不校正则采集把已 fresh 股票当 stale 反复重采。
+     * 数据量级下同步执行（单表聚合，秒级）。
+     */
+    public static final class CoverageRebuild implements RouteHandler {
+        private final KlineStore store;
+        public CoverageRebuild(@Inject KlineStore store) { this.store = store; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            try {
+                Market market = Market.parse(queryParam(ctx, "market", "CN"));
+                String p = queryParam(ctx, "period", "DAILY").toUpperCase();
+                KlineStore.Period period = KlineStore.Period.valueOf(p);
+                int rows = store.rebuildCoverage(market, period);
+                ctx.sendJson(200, Map.of("status", "rebuilt", "market", market.name(),
+                    "period", period.name(), "rows", rows));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", "invalid market/period — market=CN, period=DAILY|WEEKLY|MONTHLY"));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", errorMessage(e)));
+            }
+        }
+    }
+
     public static final class ReadinessStatus implements RouteHandler {
         private final DataReadinessChecker checker;
         public ReadinessStatus(@Inject DataReadinessChecker checker) { this.checker = checker; }
