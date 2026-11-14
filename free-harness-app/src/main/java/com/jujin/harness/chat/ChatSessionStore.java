@@ -245,6 +245,23 @@ public final class ChatSessionStore {
     }
 
     /**
+     * 从 index 起截断（消息编辑重发：index=被编辑的 user 消息位置，其后全部丢弃）。
+     * 本地视图与服务端真源必须同断——否则刷新复活被删消息。
+     */
+    public void truncateFrom(String sessionId, int index) {
+        loadIfPersisted(sessionId);
+        List<ChatMessage> messages = sessionMessages.get(sessionId);
+        if (messages == null) return;
+        synchronized (messages) {
+            if (index < 0 || index >= messages.size()) return;
+            messages.subList(index, messages.size()).clear();
+            persistSession(sessionId, messages);
+        }
+        LOG.info("Session {} truncated from index {} ({} messages left)",
+            sessionId, index, messages.size());
+    }
+
+    /**
      * 获取会话消息
      */
     public List<ChatMessage> getMessages(String sessionId) {
