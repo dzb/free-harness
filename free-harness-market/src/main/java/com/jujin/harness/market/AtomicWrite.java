@@ -44,6 +44,14 @@ public final class AtomicWrite {
         moveInto(tmp, target);
     }
 
+    /** 原子写字节到文件（tmp + ATOMIC_MOVE；附件等二进制内容）。 */
+    public static void writeBytes(Path target, byte[] content) throws IOException {
+        Files.createDirectories(target.getParent());
+        Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
+        Files.write(tmp, content);
+        moveInto(tmp, target);
+    }
+
     private static void moveInto(Path tmp, Path target) throws IOException {
         try {
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING,
