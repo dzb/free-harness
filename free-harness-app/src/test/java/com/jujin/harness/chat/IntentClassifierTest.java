@@ -82,4 +82,16 @@ class IntentClassifierTest {
         var c = classifier.classify("帮我把茅台加到自选里");
         assertEquals(IntentClassifier.Intent.CHAT, c.intent());
     }
+
+    @Test
+    void bareRiskKeywordMustNotHijack() {
+        // 2026-11-14 实测回归："报告里批价和风险分别是什么"曾被裸"风险"劫持进画像引导
+        var c = classifier.classify("报告里批价和风险分别是什么");
+        assertEquals(IntentClassifier.Intent.CHAT, c.intent(),
+            "普通讨论中的'风险'一词不得劫持进画像引导");
+        // 成词后仍进画像引导
+        assertEquals(IntentClassifier.Intent.PROFILE_GUIDANCE, classifier.classify("我的风险偏好怎么样").intent());
+        assertEquals(IntentClassifier.Intent.PROFILE_GUIDANCE, classifier.classify("帮我设置投资画像").intent());
+        assertEquals(IntentClassifier.Intent.PROFILE_GUIDANCE, classifier.classify("投资风格调整一下").intent());
+    }
 }

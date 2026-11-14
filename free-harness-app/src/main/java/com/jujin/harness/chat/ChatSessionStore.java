@@ -192,6 +192,11 @@ public final class ChatSessionStore {
             o.put("userId", md.userId);
             o.put("createdAt", md.createdAt.toString());
             o.put("lastActiveAt", md.lastActiveAt.toString());
+            if (!md.recentAttachments.isEmpty()) {
+                o.put("recentAttachments", md.recentAttachments);
+                o.put("attachmentsTurn", md.attachmentsTurn);
+            }
+            o.put("turnCount", md.turnCount);
             com.jujin.harness.market.AtomicWrite.write(
                 persistDir.resolve(safeName(sessionId) + ".meta.json"),
                 com.jujin.freeway.commons.json.JsonUtils.toJson(o));
@@ -214,6 +219,19 @@ public final class ChatSessionStore {
                 java.time.LocalDateTime.parse(o.getString("createdAt")));
             String last = o.getString("lastActiveAt");
             if (last != null) md.lastActiveAt = java.time.LocalDateTime.parse(last);
+            var atts = o.getArray("recentAttachments");
+            if (atts != null && atts.size() > 0) {
+                var ids = new java.util.ArrayList<String>();
+                for (int i = 0; i < atts.size(); i++) {
+                    String id = atts.getString(i);
+                    if (id != null) ids.add(id);
+                }
+                md.recentAttachments = ids;
+                Integer at = o.getInt("attachmentsTurn");
+                md.attachmentsTurn = at != null ? at : 0;
+            }
+            Integer tc = o.getInt("turnCount");
+            if (tc != null) md.turnCount = tc;
             sessionMetadata.put(sessionId, md);
         } catch (Exception e) {
             LOG.warn("会话 {} meta 恢复失败（忽略）: {}", sessionId, e.getMessage());
@@ -287,6 +305,42 @@ public final class ChatSessionStore {
      * 清空会话历史
      */
     // ── 巩固配套（memory-design §3 M2：SessionConsolidator 持久层）──────────
+
+    // ── 附件跨轮窗口（附件跨轮记忆）─────────────────────────
+
+    /** 会话轮次 +1 并返回当前计数（附件窗口的坐标轴）。落盘随消息写搭车
+     *  （chat 每轮 bumpTurn 后必有 addMessage → persistSession → writeMeta）。 */
+    public int bumpTurn(String sessionId) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        if (md == null) return 0;
+        return ++md.turnCount;
+    }
+
+    /** 记录本轮随消息携带的附件（空表 = 清位）；窗口从当前轮起算。 */
+    public void noteAttachments(String sessionId, java.util.List<String> attachmentIds) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        if (md == null) return;
+        md.recentAttachments = attachmentIds == null ? java.util.List.of() : List.copyOf(attachmentIds);
+        md.attachmentsTurn = attachmentIds != null && !attachmentIds.isEmpty() ? md.turnCount : -1;
+        writeMeta(sessionId);
+    }
+
+    /** 会话最近附件 id（无则空表）。 */
+    public java.util.List<String> recentAttachments(String sessionId) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        return md != null ? md.recentAttachments : java.util.List.of();
+    }
+
+    /** 距附件附着已过几轮（无附着返回 Integer.MAX_VALUE）。 */
+    public int attachmentsTurnsSince(String sessionId) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        if (md == null || md.attachmentsTurn < 0) return Integer.MAX_VALUE;
+        return md.turnCount - md.attachmentsTurn;
+    }
 
     /** 会话归属用户（未知返回 null）。 */
     public String userIdOf(String sessionId) {
@@ -507,6 +561,10 @@ public final class ChatSessionStore {
         final String userId;
         final LocalDateTime createdAt;
         LocalDateTime lastActiveAt;
+        // ── 附件跨轮窗口（附件跨轮记忆：最近一次随消息带的附件 + 轮次坐标）──
+        java.util.List<String> recentAttachments = java.util.List.of();
+        int attachmentsTurn = -1;   // 附件附着时的 turn 计数；-1 = 无
+        int turnCount = 0;          // 会话级单调轮次（不随滚动窗口漂移，故不用消息下标）
 
         SessionMetadata(String userId, LocalDateTime createdAt) {
             this.userId = userId;
