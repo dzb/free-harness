@@ -125,6 +125,13 @@ public final class SessionConsolidator {
                     e.title(), e.content(), 6, null)) written++;
             else failed++;
         }
+        // ③ stockFacts → stock（个股认知，30d TTL；按 ticker 检索命中——
+        //    诊断/对话的 query 就是代码或股票名。附件数据讨论由此沉淀。
+        for (var e : extraction.stockFacts()) {
+            if (memories.write(account, "stock", "stock_fact_" + e.slug(),
+                    e.title(), e.content(), 5, null)) written++;
+            else failed++;
+        }
         // 水位推进仅在全部写入成功时（审计 P2-5：写失败还标记 = 数据永久丢失）
         if (failed > 0 && written == 0) {
             LOG.warn("Session {} consolidation writes all failed ({}), watermark not advanced", sessionId, failed);
@@ -134,7 +141,7 @@ public final class SessionConsolidator {
             .atZone(java.time.ZoneId.systemDefault()).toInstant().toString();
         sessions.markDigested(sessionId, newWatermark);
         if (written > 0)
-            LOG.info("Session {} consolidated: {} entries（{} prefs/facts + digest）",
+            LOG.info("Session {} consolidated: {} entries（{} prefs/facts/stock + digest）",
                 sessionId, written, written - (extraction.conclusions().isBlank() ? 0 : 1));
         return written;
     }
@@ -143,7 +150,7 @@ public final class SessionConsolidator {
     public record Extracted(String slug, String title, String content) {}
 
     private record Extraction(String conclusions, List<Extracted> preferences,
-                              List<Extracted> facts) {}
+                              List<Extracted> facts, List<Extracted> stockFacts) {}
 
     /**
      * 保守提炼器 — LLM 失败/超时返回 <b>null</b>（不标记 digested，下次触发重试）；
@@ -156,10 +163,13 @@ public final class SessionConsolidator {
                 "你是对话记忆提炼员。从这段对话中提取**可长期复用的持久信息**，"
                     + "强制保守：寒暄、过程性内容、一次性上下文一律丢弃；拿不准就不提取。"
                     + "preferences=用户偏好（风格/关注点/习惯），facts=值得记住的用户事实"
-                    + "（持仓背景/约束条件），conclusions=本轮对话的结论与未决问题（一段话）。"
-                    + "slug 用小写下划线（≤30 字符）。每类最多 2 条，整体最多 5 条。"
+                    + "（持仓背景/约束条件），conclusions=本轮对话的结论与未决问题（一段话），"
+                    + "stockFacts=对话中提到的**具体个股数据**（财务数字/批价/库存/事件，"
+                    + "必须带股票代码与数值；只记对话中确实出现的，不推断不补全）。"
+                    + "slug 用小写下划线（≤30 字符，stockFacts 以代码开头如 600519_price）。"
+                    + "每类最多 2 条，整体最多 5 条。"
                     + "回复 JSON: {\"preferences\":[{\"slug\":\"\",\"title\":\"\",\"content\":\"\"}],"
-                    + "\"facts\":[...],\"conclusions\":\"\"}",
+                    + "\"facts\":[...],\"stockFacts\":[...],\"conclusions\":\"\"}",
                 truncate(transcript, 6000));
             return r != null ? parse(r) : null;
         } catch (Exception e) {
@@ -171,15 +181,21 @@ public final class SessionConsolidator {
     private Extraction parse(JsonObject r) {
         var prefs = new java.util.ArrayList<Extracted>();
         var facts = new java.util.ArrayList<Extracted>();
+        var stockFacts = new java.util.ArrayList<Extracted>();
+        var stockArr = r.getArray("stockFacts");
+        if (stockArr != null) collect(stockArr, stockFacts);
         var arr = r.getArray("preferences");
         if (arr != null) collect(arr, prefs);
         var farr = r.getArray("facts");
         if (farr != null) collect(farr, facts);
-        // 放量护栏 ②：每会话总条数上限
+        // 放量护栏 ②：每会话总条数上限（prefs 优先，其次 stockFacts，最后 facts）
         var prefTrim = prefs.stream().limit(MAX_EXTRACT).toList();
-        var factTrim = facts.stream().limit(Math.max(0, MAX_EXTRACT - prefTrim.size())).toList();
+        var stockTrim = stockFacts.stream()
+            .limit(Math.max(0, MAX_EXTRACT - prefTrim.size())).toList();
+        var factTrim = facts.stream()
+            .limit(Math.max(0, MAX_EXTRACT - prefTrim.size() - stockTrim.size())).toList();
         String conclusions = r.getString("conclusions") != null ? r.getString("conclusions") : "";
-        return new Extraction(conclusions, prefTrim, factTrim);
+        return new Extraction(conclusions, prefTrim, factTrim, stockTrim);
     }
 
     private void collect(com.jujin.freeway.commons.json.JsonArray arr, List<Extracted> out) {
