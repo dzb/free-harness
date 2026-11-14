@@ -242,7 +242,28 @@ public class LlmClientDefault implements LlmClient {
         var body = buildBodyWithTools(messages, tools);
         var resp = callWithRetry(body);
         return new TurnReply(resp.getString("content"), extractToolCalls(resp),
-            resp.raw().get("tool_calls"));
+            resp.raw().get("tool_calls"), parseUsage(resp.raw().get("usage")));
+    }
+
+    /**
+     * usage → LlmUsage。缓存命中两个来源：DeepSeek 顶层 prompt_cache_hit_tokens；
+     * 其他网关（MiMo 实测）嵌在 prompt_tokens_details.cached_tokens。
+     */
+    private static com.jujin.harness.agent.runner.LlmUsage parseUsage(Object usageRaw) {
+        if (!(usageRaw instanceof JsonObject u)) return null;
+        Long prompt = asLong(u.get("prompt_tokens"));
+        Long completion = asLong(u.get("completion_tokens"));
+        if (prompt == null || completion == null) return null;
+        Long hit = asLong(u.get("prompt_cache_hit_tokens"));
+        if (hit == null) {
+            var details = u.get("prompt_tokens_details");
+            if (details instanceof JsonObject d) hit = asLong(d.get("cached_tokens"));
+        }
+        return new com.jujin.harness.agent.runner.LlmUsage(prompt, hit != null ? hit : -1, completion);
+    }
+
+    private static Long asLong(Object v) {
+        return v instanceof Number n ? n.longValue() : null;
     }
 
     /**
@@ -259,6 +280,7 @@ public class LlmClientDefault implements LlmClient {
         throws IOException, InterruptedException {
         var body = buildBodyMapWithTools(messages, tools);
         body.put("stream", true);
+        body.put("stream_options", Map.of("include_usage", true));   // usage 观测面（400 → 去参重试）
         var req = HttpRequest.newBuilder()
             .uri(URI.create(baseUrl + "/chat/completions"))
             .header("Content-Type", "application/json")
@@ -266,13 +288,23 @@ public class LlmClientDefault implements LlmClient {
             .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
             .build();
         gate().acquire();
+        java.io.InputStream stream;
         try {
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() != 200) {
-                String err = new String(resp.body().readAllBytes(), StandardCharsets.UTF_8);
-                throw new LlmStatusException(resp.statusCode(), -1,
-                    "LLM stream error " + resp.statusCode() + ": " + snippet(err));
-            }
+            stream = openStream(req);
+        } catch (LlmStatusException se) {
+            if (se.status != 400) throw se;
+            // 异构网关不认识 stream_options → 去参重试一次（usage 缺失，前端隐藏徽标）
+            LOG.warn("stream_options 被网关拒绝（400）— 去参重试一次");
+            body.remove("stream_options");
+            var req2 = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/chat/completions"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + apiKey)
+                .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
+                .build();
+            stream = openStream(req2);
+        }
+        try {
             var content = new StringBuilder();
             var tcIds = new LinkedHashMap<Integer, String>();
             var tcNames = new LinkedHashMap<Integer, String>();
@@ -281,8 +313,9 @@ public class LlmClientDefault implements LlmClient {
             // [DONE] 后连接断掉 = 内容完整，按完成结算而非失败
             String finishReason = null;
             boolean sawDone = false;
+            com.jujin.harness.agent.runner.LlmUsage usage = null;
             try (var reader = new BufferedReader(
-                    new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (!line.startsWith("data:")) continue;
@@ -290,6 +323,12 @@ public class LlmClientDefault implements LlmClient {
                     if (payload.equals("[DONE]")) { sawDone = true; break; }
                     JsonObject chunk = JsonUtils.parseObject(payload);
                     if (chunk == null) continue;
+                    // usage 帧（include_usage 时 choices 为空）先于 choices 守卫解析
+                    var u = chunk.getObject("usage");
+                    if (u != null) {
+                        usage = parseUsage(u);
+                        LOG.info("[stream-usage] parsed={} raw={}", usage, u);
+                    }
                     var choices = chunk.getArray("choices");
                     if (choices == null || choices.isEmpty()) continue;
                     var choice0 = choices.getObject(0);
@@ -347,10 +386,21 @@ public class LlmClientDefault implements LlmClient {
                 rawCalls.add(raw);
             }
             String text = content.isEmpty() ? null : content.toString();
-            return new TurnReply(text, calls, rawCalls.isEmpty() ? null : rawCalls);
+            return new TurnReply(text, calls, rawCalls.isEmpty() ? null : rawCalls, usage);
         } finally {
             gate().release();
         }
+    }
+
+    /** 发起流式请求并返回 2xx 响应体；非 2xx 读尽错误体后抛 LlmStatusException。 */
+    private java.io.InputStream openStream(HttpRequest req) throws IOException, InterruptedException {
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() != 200) {
+            String err = new String(resp.body().readAllBytes(), StandardCharsets.UTF_8);
+            throw new LlmStatusException(resp.statusCode(), -1,
+                "LLM stream error " + resp.statusCode() + ": " + snippet(err));
+        }
+        return resp.body();
     }
 
     private JsonObject runToolLoop(

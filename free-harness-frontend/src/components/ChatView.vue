@@ -54,6 +54,9 @@
 
           <!-- 消息操作（assistant：复制/重新生成；user：编辑重发） -->
           <div v-if="m.role === 'assistant' && m.content" class="msg-actions">
+            <span v-if="m.usage && m.usage.prompt > 0" class="usage-info">
+              ⚡ {{ cachePct(m.usage) }} · {{ fmtTokens(m.usage.prompt + m.usage.completion) }} tok
+            </span>
             <NButton text size="tiny" @click="copyMessage(m)">📋 复制</NButton>
             <NButton
               v-if="i === messages.length - 1 && canRegenerate"
@@ -171,10 +174,13 @@ interface ToolUseItem {
   elapsedMs: number
 }
 
+interface LlmUsageInfo { prompt: number; cacheHit: number; completion: number }
+
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
   timestamp: number
+  usage?: LlmUsageInfo
   type?: 'text' | 'recommendations' | 'tool_trace' | 'approval'
   recommendations?: { code: string; name: string; score: number; reason: string }[]
   tools?: ToolUseItem[]
@@ -470,6 +476,8 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
         assistantMsg.type = undefined
         assistantMsg.content = (assistantMsg.content || '') + ev.text
         if (Date.now() - lastDeltaScroll > 300) { lastDeltaScroll = Date.now(); scrollDown() }
+      } else if (ev.status === 'usage') {
+        assistantMsg.usage = { prompt: ev.prompt, cacheHit: ev.cacheHit, completion: ev.completion }
       } else if (ev.status === 'tool') {
         // 渐进轨迹卡：首个工具事件到达才切类型（纯文本回复不出现空卡）
         if (assistantMsg.type !== 'tool_trace') {
@@ -537,6 +545,15 @@ function regenerate() {
   messages.value.push(assistantMsg)
   scrollDown()
   chatViaStream(text, assistantMsg)
+}
+
+/** token 用量徽标：缓存命中率 + 总量（无缓存数据只出总量）。 */
+function cachePct(u: LlmUsageInfo): string {
+  return u.cacheHit >= 0 && u.prompt > 0 ? `cache ${Math.round((u.cacheHit / u.prompt) * 100)}%` : 'cache —'
+}
+
+function fmtTokens(n: number): string {
+  return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n)
 }
 
 /** 复制消息原文（纯文本，不带渲染样式）。 */
@@ -810,6 +827,7 @@ function renderMarkdown(text: string): string {
 .chat-timestamp { font-size: 11px; color: #888; margin-bottom: 4px; }
 .msg-actions { display: flex; gap: 4px; margin-top: 6px; opacity: 0; transition: opacity .15s; }
 .chat-msg:hover .msg-actions { opacity: 1; }
+.usage-info { font-size: 11px; color: #6aaa6a; align-self: center; white-space: nowrap; }
 .edit-box { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 .edit-actions { display: flex; gap: 6px; justify-content: flex-end; }
 

@@ -29,7 +29,7 @@ public final class LlmTurnChat implements TurnChat {
             : r.toolCalls().stream()
                 .map(tc -> new ToolCall(tc.id(), tc.name(), tc.args()))
                 .toList();
-        return new TurnReply(r.content(), calls, r.rawToolCalls());
+        return new TurnReply(r.content(), calls, r.rawToolCalls(), r.usage());
     }
 
     @Override
@@ -46,7 +46,7 @@ public final class LlmTurnChat implements TurnChat {
             : r.toolCalls().stream()
                 .map(tc -> new ToolCall(tc.id(), tc.name(), tc.args()))
                 .toList();
-        return new TurnReply(r.content(), calls, r.rawToolCalls());
+        return new TurnReply(r.content(), calls, r.rawToolCalls(), r.usage());
     }
 
     @Override

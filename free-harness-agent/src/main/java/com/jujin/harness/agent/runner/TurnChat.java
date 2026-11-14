@@ -44,7 +44,12 @@ public interface TurnChat {
      * 原样透传回 assistant 消息——防线格式重建踩模型/网关兼容坑）；为 null 时
      * AgentRunner 按 {@code toolCalls} 重建。
      */
-    record TurnReply(String content, List<ToolCall> toolCalls, Object rawToolCalls) {}
+    record TurnReply(String content, List<ToolCall> toolCalls, Object rawToolCalls,
+                     LlmUsage usage) {
+        public TurnReply(String content, List<ToolCall> toolCalls, Object rawToolCalls) {
+            this(content, toolCalls, rawToolCalls, null);
+        }
+    }
 
     /** 工具调用记录（与 LlmClient.ToolCall 同形——端口自有，防跨模块耦合）。 */
     record ToolCall(String id, String name, JsonObject args) {}
