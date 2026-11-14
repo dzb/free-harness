@@ -108,7 +108,11 @@ public final class ChatAgent {
      * @return 回复消息
      */
     public ChatResponse chat(String userId, String userMessage) {
-        return chat(userId, userMessage, null);
+        return chat(userId, userMessage, null, null);
+    }
+
+    public ChatResponse chat(String userId, String userMessage, ChatListener listener) {
+        return chat(userId, userMessage, listener, null);
     }
 
     /**
@@ -119,8 +123,18 @@ public final class ChatAgent {
         void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use);
     }
 
-    public ChatResponse chat(String userId, String userMessage, ChatListener listener) {
-        String sessionId = chatMemory.getOrCreateSession(userId);
+    /** sessionId 非空 → 切入指定会话（多会话切换器）；不存在/归属不符返回 null 响应。 */
+    public ChatResponse chat(String userId, String userMessage, ChatListener listener,
+                             String sessionIdOverride) {
+        String sessionId;
+        if (sessionIdOverride != null && !sessionIdOverride.isBlank()) {
+            sessionId = chatMemory.useSession(userId, sessionIdOverride);
+            if (sessionId == null) {
+                return ChatResponse.error("会话不存在或不属于当前用户: " + sessionIdOverride);
+            }
+        } else {
+            sessionId = chatMemory.getOrCreateSession(userId);
+        }
 
         LOG.info("Chat request from user {}, session {}: {}", userId, sessionId, userMessage);
 
@@ -459,6 +473,16 @@ public final class ChatAgent {
     /** 一个会话的原始消息流（内存 + 磁盘双源；/api/chat/history?sessionId= 恢复面）。 */
     public java.util.List<ChatMessage> messages(String sessionId) {
         return chatMemory.getMessages(sessionId);
+    }
+
+    /** 显式新建会话并切为当前（多会话切换器）。 */
+    public String createSession(String userId) {
+        return chatMemory.createSession(userId);
+    }
+
+    /** 切换当前会话（多会话切换器）；null = 不存在或归属不符。 */
+    public String useSession(String userId, String sessionId) {
+        return chatMemory.useSession(userId, sessionId);
     }
 
     /** 清空一个会话（内存 + 磁盘）。 */

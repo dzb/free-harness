@@ -4,9 +4,15 @@
     <div class="chat-header">
       <div class="header-left">
         <span class="chat-title">💬 AI 对话</span>
-        <span class="session-id" v-if="sessionId">会话: {{ sessionId.substring(0, 8) }}</span>
+        <span class="session-id" v-if="activeSessionId">会话: {{ activeSessionId.substring(0, 13) }}</span>
       </div>
       <div class="header-right">
+        <NSelect
+          v-model:value="activeSessionId"
+          :options="sessionOptions"
+          size="tiny" style="width: 180px"
+          placeholder="选择会话" @update:value="onSessionSwitch"
+        />
         <NButton text size="tiny" @click="newSession" :disabled="thinking">➕ 新会话</NButton>
         <NButton text size="tiny" @click="clearHistory" :disabled="thinking">🗑️ 清空</NButton>
         <NButton text size="tiny" @click="exportChat" :disabled="!messages.length">💾 导出</NButton>
@@ -132,7 +138,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount} from 'vue'
-import { NInput, NButton, NTag, useMessage } from 'naive-ui'
+import { NInput, NButton, NTag, NSelect, useMessage } from 'naive-ui'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { useUiStore } from '../stores/ui'
@@ -170,6 +176,22 @@ const inputText = ref('')
 const thinking = ref(false)
 // 停止等待：关闭 SSE（服务端任务不受影响，结果照常落会话历史，刷新可恢复）
 const chatEventSource = ref<EventSource | null>(null)
+
+// ── 多会话模型（chat-demo 第二批 2/3）──
+// sessionId（旧键 chat_session）= 浏览器侧稳定用户 id（保持既有数据连续性）；
+// activeSessionId = 后端会话 id（sess_xxx），服务端 create/switch 生命周期管理
+interface SessionInfo {
+  sessionId: string
+  messageCount: number
+  preview: string
+  lastActiveAt?: string
+}
+const sessions = ref<SessionInfo[]>([])
+const activeSessionId = ref(localStorage.getItem('chat_session_id') || '')
+const sessionOptions = computed(() => sessions.value.map(s => ({
+  label: (s.preview || '（新会话）') + ` · ${s.messageCount}条`,
+  value: s.sessionId,
+})))
 // 会话 id 此前只读不写 — 刷新即丢、全挤 default；生成即持久化（审计 B3）
 const sessionId = ref(localStorage.getItem('chat_session')
   || 'web-' + Math.random().toString(36).slice(2, 10))
@@ -194,6 +216,8 @@ const examplePrompts = [
   '帮我设置投资画像', '推荐股票', '推荐消费股'
 ]
 
+const GREETING = '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」'
+
 let diagEventSource: EventSource | null = null
 
 // 页面是路由级卸载（非 keep-alive）— 离开时必须关掉在途 SSE，
@@ -206,13 +230,7 @@ onBeforeUnmount(() => {
 onMounted(async () => {
   // 历史恢复（对标 chat-demo 会话持久化）：后端 sessions/*.json 有落盘真源
   await restoreHistory()
-  if (!messages.value.length) {
-    messages.value.push({
-      role: 'assistant',
-      content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
-      timestamp: Date.now()
-    })
-  }
+  if (!messages.value.length) pushGreeting()
   // F3：跨视图"问 Agent"上下文——预填输入框（用户确认后发送）
   if (uiStore.chatDraft) {
     inputText.value = uiStore.chatDraft
@@ -220,12 +238,17 @@ onMounted(async () => {
   }
 })
 
-/** 刷新后从后端恢复当前会话的消息流；失败静默（保持欢迎页）。 */
+/** 刷新后从后端恢复：会话列表 + 当前会话消息流；失败静默（保持欢迎页）。 */
 async function restoreHistory() {
   try {
-    const res = await fetch(`/api/chat/history?userId=${encodeURIComponent(sessionId.value)}&sessionId=${encodeURIComponent(sessionId.value)}`)
+    const res = await fetch(`/api/chat/history?userId=${encodeURIComponent(sessionId.value)}`)
     if (!res.ok) return
     const data = await res.json()
+    sessions.value = (data.sessions || []) as SessionInfo[]
+    if (data.current) {
+      activeSessionId.value = data.current
+      localStorage.setItem('chat_session_id', data.current)
+    }
     const history = (data.messages || []) as { role: string; content: string; timestamp: number }[]
     for (const m of history) {
       if (!m.content) continue
@@ -237,6 +260,45 @@ async function restoreHistory() {
     }
     if (history.length) scrollDown()
   } catch { /* 后端不可达时保持空会话 */ }
+}
+
+/** 刷新会话列表并同步当前会话 id（首条消息后服务端才建会话）。 */
+async function refreshSessions() {
+  try {
+    const res = await fetch(`/api/chat/history?userId=${encodeURIComponent(sessionId.value)}`)
+    if (!res.ok) return
+    const data = await res.json()
+    sessions.value = (data.sessions || []) as SessionInfo[]
+    if (data.current && data.current !== activeSessionId.value) {
+      activeSessionId.value = data.current
+      localStorage.setItem('chat_session_id', data.current)
+    }
+  } catch { /* 忽略 */ }
+}
+
+/** 切换会话：后端 switch（带归属校验）→ 载入该会话消息流。 */
+async function onSessionSwitch(sid: string) {
+  if (thinking.value || sid === activeSessionId.value) return
+  try {
+    const res = await fetch(`/api/chat/session/switch?userId=${encodeURIComponent(sessionId.value)}&sessionId=${encodeURIComponent(sid)}`, { method: 'POST' })
+    if (!res.ok) { messageApi.warning('切换失败：' + (await res.text())); return }
+    const data = await res.json()
+    activeSessionId.value = data.sessionId
+    localStorage.setItem('chat_session_id', data.sessionId)
+    messages.value = (data.messages || [])
+      .filter((m: any) => m.content)
+      .map((m: any) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content, timestamp: m.timestamp || Date.now() }))
+    if (!messages.value.length) pushGreeting()
+    scrollDown()
+  } catch { messageApi.warning('切换失败（网络）') }
+}
+
+function pushGreeting() {
+  messages.value.push({
+    role: 'assistant',
+    content: GREETING,
+    timestamp: Date.now(),
+  })
 }
 
 function quickSend(text: string) {
@@ -270,7 +332,8 @@ async function sendMessage() {
  */
 function chatViaStream(text: string, assistantMsg: ChatMsg) {
   const es = new EventSource(
-    `/api/chat/stream?userId=${encodeURIComponent(sessionId.value || 'default')}&message=${encodeURIComponent(text)}`)
+    `/api/chat/stream?userId=${encodeURIComponent(sessionId.value || 'default')}&message=${encodeURIComponent(text)}`
+    + (activeSessionId.value ? `&sessionId=${encodeURIComponent(activeSessionId.value)}` : ''))
   chatEventSource.value = es
   es.onmessage = (e) => {
     if (!e.data || e.data.startsWith(':')) return   // heartbeat 注释行
@@ -292,6 +355,7 @@ function chatViaStream(text: string, assistantMsg: ChatMsg) {
         applyChatResponse(ev.data, assistantMsg)
         thinking.value = false
         scrollDown()
+        refreshSessions()   // 首条消息后服务端才建会话——同步会话列表与当前 id
       } else if (ev.status === 'error') {
         es.close(); chatEventSource.value = null
         assistantMsg.content = '❌ ' + (ev.message || '请求失败')
@@ -515,31 +579,35 @@ function formatDiagnosisReportFromEvent(event: any): string {
   ].filter(Boolean).join('\n')
 }
 
-/** 开新会话：换会话 id（旧会话文件留在磁盘，由「清空」语义处理）。 */
-function newSession() {
+/** 开新会话：后端 createSession（旧会话保留，可从下拉切回）。 */
+async function newSession() {
   if (thinking.value) return
-  sessionId.value = 'web-' + Math.random().toString(36).slice(2, 10)
-  localStorage.setItem('chat_session', sessionId.value)
-  messages.value = [{
-    role: 'assistant',
-    content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
-    timestamp: Date.now()
-  }]
-  messageApi.success('已开始新会话')
+  try {
+    const res = await fetch(`/api/chat/session/new?userId=${encodeURIComponent(sessionId.value)}`, { method: 'POST' })
+    if (!res.ok) { messageApi.warning('新建会话失败'); return }
+    const data = await res.json()
+    activeSessionId.value = data.sessionId
+    localStorage.setItem('chat_session_id', data.sessionId)
+    messages.value = []
+    pushGreeting()
+    refreshSessions()
+    messageApi.success('已开始新会话')
+  } catch { messageApi.warning('新建会话失败（网络）') }
 }
 
 async function clearHistory() {
-  if (!confirm('确定清空对话历史吗？（服务端会话记录一并删除）')) return
+  if (!confirm('确定清空当前会话的对话历史吗？（服务端会话记录一并删除）')) return
   messages.value = []
   // 清空调当前会话的服务端真源（内存 + 磁盘），本地只清视图
-  try {
-    await fetch(`/api/chat/session?sessionId=${encodeURIComponent(sessionId.value)}`, { method: 'DELETE' })
-  } catch { /* 后端不可达时只清本地 */ }
-  messages.value.push({
-    role: 'assistant',
-    content: '你好！我是智能选股助手 🤖\n\n可以帮你：\n• 📊 诊断股票（输入名称或代码）\n• 👤 设置投资画像（说"设置画像"）\n• 🎯 推荐股票（说"推荐股票"）\n\n试试问我「茅台怎么样」',
-    timestamp: Date.now()
-  })
+  if (activeSessionId.value) {
+    try {
+      await fetch(`/api/chat/session?sessionId=${encodeURIComponent(activeSessionId.value)}&userId=${encodeURIComponent(sessionId.value)}`, { method: 'DELETE' })
+    } catch { /* 后端不可达时只清本地 */ }
+  }
+  activeSessionId.value = ''
+  localStorage.removeItem('chat_session_id')
+  sessions.value = []
+  pushGreeting()
   messageApi.success('对话历史已清空')
 }
 

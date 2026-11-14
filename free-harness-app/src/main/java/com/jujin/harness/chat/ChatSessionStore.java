@@ -78,6 +78,44 @@ public final class ChatSessionStore {
     }
 
     /**
+     * 显式新建会话并切为该用户当前会话（多会话切换器）。
+     */
+    public String createSession(String userId) {
+        safeName(userId);
+        String sessionId = generateSessionId();
+        sessionMetadata.put(sessionId, new SessionMetadata(userId, LocalDateTime.now()));
+        sessionMessages.put(sessionId,
+            java.util.Collections.synchronizedList(new ArrayList<>()));
+        userSessions.put(userId, sessionId);
+        if (persistDir != null) writeIndex(userId, sessionId);
+        LOG.info("Created new session {} for user {} (explicit)", sessionId, userId);
+        return sessionId;
+    }
+
+    /**
+     * 切换用户当前会话（多会话切换器）。归属校验：元数据/反向索引一致才认领
+     * （防跨用户读写他人会话）；无归属信息的存量会话归请求者。
+     *
+     * @return 会话 id；不存在或归属不符返回 null（调用方 400/404）
+     */
+    public String useSession(String userId, String sessionId) {
+        safeName(userId);
+        safeName(sessionId);
+        loadIfPersisted(sessionId);
+        if (!sessionMessages.containsKey(sessionId)) return null;
+        String owner = userIdOf(sessionId);
+        if (owner != null && !owner.equals(userId)) return null;
+        var md = sessionMetadata.get(sessionId);
+        if (md == null) {
+            sessionMetadata.put(sessionId, new SessionMetadata(userId, LocalDateTime.now()));
+            writeMeta(sessionId);
+        }
+        userSessions.put(userId, sessionId);
+        if (persistDir != null) writeIndex(userId, sessionId);
+        return sessionId;
+    }
+
+    /**
      * 添加消息到会话
      */
     public void addMessage(String sessionId, ChatMessage message) {
@@ -104,15 +142,17 @@ public final class ChatSessionStore {
 
         persistSession(sessionId, messages);
         // userId → sessionId 索引落盘（重启续聊）
-        if (persistDir != null) {
-            try {
-                String uid = sessionMetadata.get(sessionId) != null
-                    ? sessionMetadata.get(sessionId).userId : null;
-                if (uid != null)
-                    java.nio.file.Files.writeString(persistDir.resolve(safeName(uid) + ".session"),
-                        safeName(sessionId), java.nio.charset.StandardCharsets.UTF_8);
-            } catch (Exception ignored) { }
-        }
+        String uid = sessionMetadata.get(sessionId) != null
+            ? sessionMetadata.get(sessionId).userId : null;
+        if (persistDir != null && uid != null) writeIndex(uid, sessionId);
+    }
+
+    /** userId → 当前 sessionId 索引文件（sessions/{userId}.session）。 */
+    private void writeIndex(String userId, String sessionId) {
+        try {
+            java.nio.file.Files.writeString(persistDir.resolve(safeName(userId) + ".session"),
+                safeName(sessionId), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) { }
     }
 
     // ── 落盘（AtomicWrite 原子替换；先内存后文件，单一写入口=本类）──
@@ -133,8 +173,50 @@ public final class ChatSessionStore {
             Path file = persistDir.resolve(safeName(sessionId) + ".json");
             com.jujin.harness.market.AtomicWrite.write(file,
                 com.jujin.freeway.commons.json.JsonUtils.toJson(rows));
+            writeMeta(sessionId);
         } catch (Exception e) {
             LOG.warn("会话 {} 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
+        }
+    }
+
+    /**
+     * meta sidecar（sess_xxx.meta.json）— 归属/时间戳的落盘真源。
+     * 会话 json 只存消息数组（历史格式，不动）；多会话切换器需要跨重启的
+     * 归属关系，sidecar 是最低侵入的载体（索引文件只指向"当前"会话）。
+     */
+    private void writeMeta(String sessionId) {
+        var md = sessionMetadata.get(sessionId);
+        if (md == null) return;
+        try {
+            var o = new java.util.LinkedHashMap<String, Object>();
+            o.put("userId", md.userId);
+            o.put("createdAt", md.createdAt.toString());
+            o.put("lastActiveAt", md.lastActiveAt.toString());
+            com.jujin.harness.market.AtomicWrite.write(
+                persistDir.resolve(safeName(sessionId) + ".meta.json"),
+                com.jujin.freeway.commons.json.JsonUtils.toJson(o));
+        } catch (Exception e) {
+            LOG.warn("会话 {} meta 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
+        }
+    }
+
+    /** meta sidecar 读回（内存缺失时）；无 sidecar 的存量会话保持 null。 */
+    private void loadMetadataIfPersisted(String sessionId) {
+        if (persistDir == null || sessionMetadata.containsKey(sessionId)) return;
+        Path f = persistDir.resolve(safeName(sessionId) + ".meta.json");
+        if (!java.nio.file.Files.exists(f)) return;
+        try {
+            var o = com.jujin.freeway.commons.json.JsonUtils.parseObject(
+                java.nio.file.Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
+            if (o == null) return;
+            var md = new SessionMetadata(
+                o.getString("userId"),
+                java.time.LocalDateTime.parse(o.getString("createdAt")));
+            String last = o.getString("lastActiveAt");
+            if (last != null) md.lastActiveAt = java.time.LocalDateTime.parse(last);
+            sessionMetadata.put(sessionId, md);
+        } catch (Exception e) {
+            LOG.warn("会话 {} meta 恢复失败（忽略）: {}", sessionId, e.getMessage());
         }
     }
 
@@ -191,6 +273,7 @@ public final class ChatSessionStore {
 
     /** 会话归属用户（未知返回 null）。 */
     public String userIdOf(String sessionId) {
+        loadMetadataIfPersisted(sessionId);
         var md = sessionMetadata.get(sessionId);
         if (md != null) return md.userId;
         // 重启后 metadata 空：从 userId 索引反查
@@ -312,45 +395,72 @@ public final class ChatSessionStore {
     }
 
     public List<SessionInfo> getUserSessions(String userId) {
-        var sessions = new ArrayList<SessionInfo>();
+        var byId = new java.util.LinkedHashMap<String, SessionInfo>();
 
-        // 1) 内存态（本次进程内活跃的会话）
-        String currentSessionId = userSessions.get(userId);
-        if (currentSessionId != null) {
-            SessionMetadata metadata = sessionMetadata.get(currentSessionId);
-            List<ChatMessage> messages = sessionMessages.get(currentSessionId);
-            if (metadata != null && messages != null) {
-                sessions.add(new SessionInfo(currentSessionId, metadata.userId,
-                    metadata.createdAt, metadata.lastActiveAt, messages.size()));
-            }
+        // 1) 内存元数据（本次进程内活跃的会话）
+        for (var e : sessionMetadata.entrySet()) {
+            if (!userId.equals(e.getValue().userId)) continue;
+            String sid = e.getKey();
+            loadIfPersisted(sid);
+            List<ChatMessage> msgs = sessionMessages.get(sid);
+            byId.put(sid, new SessionInfo(sid, userId, e.getValue().createdAt,
+                e.getValue().lastActiveAt, msgs != null ? msgs.size() : 0, previewOf(sid)));
         }
 
-        // 2) 磁盘态（重启后内存空 — 扫 sessions/*.json 认领该用户的会话）
+        // 2) 磁盘 meta sidecar（重启后内存空 — 归属真源）
         if (persistDir != null && Files.isDirectory(persistDir)) {
-            Path idxPath = persistDir.resolve(safeName(userId) + ".session");
-            String pointed = null;
-            if (Files.exists(idxPath)) {
-                try { pointed = Files.readString(idxPath).strip(); } catch (Exception ignored) { }
-            }
             try (var files = Files.list(persistDir)) {
                 for (Path f : files.toList()) {
                     String name = f.getFileName().toString();
-                    if (!name.endsWith(".json")) continue;
-                    String sid = name.substring(0, name.length() - 5);
-                    // 只认当前索引指向的会话（历史 orphan 会话归「清空」语义处理）
-                    if (pointed == null || !sid.equals(pointed)) continue;
-                    if (sessions.stream().anyMatch(x -> x.sessionId().equals(sid))) continue;
-                    List<ChatMessage> msgs = getMessages(sid);
-                    var m = sessionMetadata.get(sid);
-                    var created = m != null ? m.createdAt : java.time.LocalDateTime.now();
-                    var last = m != null ? m.lastActiveAt : ioLastModified(f);
-                    sessions.add(new SessionInfo(sid, userId, created, last, msgs.size()));
+                    if (!name.endsWith(".meta.json")) continue;
+                    String sid = name.substring(0, name.length() - ".meta.json".length());
+                    if (byId.containsKey(sid)) continue;
+                    loadMetadataIfPersisted(sid);
+                    var md = sessionMetadata.get(sid);
+                    if (md == null || !userId.equals(md.userId)) continue;
+                    loadIfPersisted(sid);
+                    List<ChatMessage> msgs = sessionMessages.get(sid);
+                    byId.put(sid, new SessionInfo(sid, userId, md.createdAt,
+                        md.lastActiveAt, msgs != null ? msgs.size() : 0, previewOf(sid)));
                 }
             } catch (Exception e) {
-                LOG.warn("列会话失败: {}", e.getMessage());
+                LOG.warn("列会话（sidecar）失败: {}", e.getMessage());
+            }
+
+            // 3) 存量兜底：无 sidecar 的旧会话 — 索引指向的那一个归该用户
+            String current = currentSessionId(userId);
+            if (current != null && !byId.containsKey(current)
+                    && Files.exists(persistDir.resolve(safeName(current) + ".json"))) {
+                loadIfPersisted(current);
+                loadMetadataIfPersisted(current);
+                var md = sessionMetadata.get(current);
+                List<ChatMessage> msgs = sessionMessages.get(current);
+                byId.put(current, new SessionInfo(current, userId,
+                    md != null ? md.createdAt : java.time.LocalDateTime.now(),
+                    md != null ? md.lastActiveAt : java.time.LocalDateTime.now(),
+                    msgs != null ? msgs.size() : 0, previewOf(current)));
             }
         }
-        return sessions;
+
+        // 最近活跃在前
+        var list = new ArrayList<>(byId.values());
+        list.sort((a, b) -> b.lastActiveAt().compareTo(a.lastActiveAt()));
+        return list;
+    }
+
+    /** 会话预览（首条 user 消息 ≤40 字符；无消息会话为 ""）。 */
+    private String previewOf(String sessionId) {
+        List<ChatMessage> msgs = sessionMessages.get(sessionId);
+        if (msgs == null) return "";
+        synchronized (msgs) {
+            for (ChatMessage m : msgs) {
+                if (m.role() == ChatMessage.Role.USER && m.content() != null && !m.content().isBlank()) {
+                    String c = m.content().strip().replaceAll("\\s+", " ");
+                    return c.length() > 40 ? c.substring(0, 40) + "…" : c;
+                }
+            }
+        }
+        return "";
     }
 
     private static java.time.LocalDateTime ioLastModified(Path f) {
@@ -396,6 +506,7 @@ public final class ChatSessionStore {
         String userId,
         LocalDateTime createdAt,
         LocalDateTime lastActiveAt,
-        int messageCount
+        int messageCount,
+        String preview
     ) {}
 }

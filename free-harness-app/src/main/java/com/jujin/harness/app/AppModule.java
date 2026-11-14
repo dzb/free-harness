@@ -65,6 +65,9 @@ public final class AppModule implements ModuleEx {
         routes.add(Route.get("/api/chat/history", com.jujin.harness.chat.handler.ChatHandlers.GetHistory.class));
         routes.add(Route.get("/api/chat/stream", com.jujin.harness.chat.handler.ChatHandlers.ChatStream.class));
         routes.add(Route.delete("/api/chat/session", com.jujin.harness.chat.handler.ChatHandlers.ClearSession.class));
+        // 多会话切换器 — 显式生命周期（getOrCreateSession 的"续聊"语义保持不变）
+        routes.add(Route.post("/api/chat/session/new", com.jujin.harness.chat.handler.ChatHandlers.NewSession.class));
+        routes.add(Route.post("/api/chat/session/switch", com.jujin.harness.chat.handler.ChatHandlers.SwitchSession.class));
         // HITL 审批决定 — 恢复挂起的 chat 工具循环
         routes.add(Route.post("/api/chat/hitl/respond", com.jujin.harness.chat.handler.ChatHandlers.RespondHitl.class));
 
