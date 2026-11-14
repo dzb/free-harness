@@ -75,6 +75,8 @@ public final class AgentHeartbeat {
     private final ExperienceLoop experience;
     private final WebhookClient webhook;
     private final HeartbeatClock clock;
+    /** 最近 N 次心跳报告（内存 deque——AgentView 可观测补全，对标 cindy heartbeat 精化）。 */
+    private final java.util.ArrayDeque<String> recentReports = new java.util.ArrayDeque<>(12);
     private final int intervalMinutes;
     private final Path stateFile;
     private final AtomicBoolean inFlight = new AtomicBoolean(false);
@@ -157,6 +159,10 @@ public final class AgentHeartbeat {
         m.put("lastReport", s.lastReport());
         m.put("nextWindows", "交易日 08:30-09:30 盘前 / 09:30-15:00 盘中（每 "
             + intervalMinutes + " 分钟）/ 15:30-16:30 盘后；非交易日 09:00-17:00");
+        m.put("recentReports", java.util.List.copyOf(recentReports));
+        // 矛盾候选（ExperienceLoop C1 同源零 LLM 扫描——P1-8 可观测补全）
+        try { m.put("contradictionCandidates", experience.contradictionCandidates()); }
+        catch (Exception ignored) { }
         return m;
     }
 
@@ -245,6 +251,8 @@ public final class AgentHeartbeat {
             if (!force) st = markFired(st, phase, now);
             st = new State(st.lastPreMarket(), st.lastIntraday(), st.lastPostMarket(), st.lastIdle(),
                 r.scratchpad() != null ? r.scratchpad() : st.scratchpad(), st.lastReport());
+            recentReports.push(java.time.LocalDate.now() + " " + r.reason().name().toLowerCase()
+                + " " + (r.answer() != null ? r.answer().substring(0, Math.min(120, r.answer().length())) : ""));
         } catch (Exception e) {
             LOG.error("heartbeat runner failed: {}", e.getMessage(), e);
             report = new HeartbeatReport(phase, "error", truncate(e.getMessage(), 200), true,
@@ -324,6 +332,14 @@ public final class AgentHeartbeat {
             sb.append("## 上轮未竟工作笔记（若有剩余价值请续做或收尾，否则更新）\n")
               .append(truncate(st.scratchpad(), 500)).append('\n');
         }
+        // 矛盾候选（ExperienceLoop C1 同源零 LLM 扫描——StateDigest 第四原料）
+        try {
+            var cc = experience.contradictionCandidates();
+            if (!cc.isEmpty()) {
+                sb.append("## 矛盾候选（结论与行情背离——请审视或结算）\n");
+                for (var c : cc) sb.append("- ").append(c).append('\n');
+            }
+        } catch (Exception ignored) { }
         // 市场脉搏
         String pulse = marketPulse();
         if (pulse != null) sb.append("## 市场脉搏\n- ").append(pulse).append('\n');

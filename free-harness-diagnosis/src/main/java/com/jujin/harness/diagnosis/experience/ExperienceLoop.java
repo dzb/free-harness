@@ -71,6 +71,20 @@ public final class ExperienceLoop {
      *
      * @return 本轮写入/刷新的 pattern 条数
      */
+    /** 决策-行情背离候选（零 LLM 扫描 ≤5 条——心跳 digest 与 C1 前置共用）。 */
+    public java.util.List<String> contradictionCandidates() {
+        var out = new java.util.ArrayList<String>();
+        for (var entry : memory.listEntries()) {
+            if (entry.pending() || entry.reflection() == null || entry.reflection().isBlank()) continue;
+            double raw = parseReturn(entry.rawReturn());
+            if (!contradicts(entry.decision(), raw)) continue;
+            out.add(entry.ticker() + " " + entry.decision() + " 但实际 " + entry.rawReturn()
+                + "（" + truncate(entry.reflection(), 100) + "）");
+            if (out.size() >= 5) break;
+        }
+        return out;
+    }
+
     public int reflectContradictions() {
         int written = 0;
         for (var entry : memory.listEntries()) {

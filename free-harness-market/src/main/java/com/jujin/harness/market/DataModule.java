@@ -139,10 +139,12 @@ public final class DataModule implements ModuleEx {
         // 概念模型：Tool=ToolDef / Ability=领域本事 / Agent=AgentSpec 选择结果；
         // 能力池经 contribute 聚合，Agent 经 AbilityRegistry.resolve 取工具面，
         // 一切 LLM 工具调用经 ToolRuntime（权限裁决 + 循环守卫）。
+        // 用户规则层（permissions.json，WatchService 热重载；缺省空规则=不干预）。
+        // 审批缺省语义在 Ability.autoAllow（单一真源）。
+        b.bind(com.jujin.harness.market.service.PermissionRuleStore.class)
+            .to(com.jujin.harness.market.service.PermissionRuleStore.class);
         b.bind(com.jujin.harness.agent.tool.PermissionEngine.class).to(c ->
-            // 用户规则层（缺省空规则=不干预）；审批缺省语义在 Ability.autoAllow（单一真源）
-            new com.jujin.harness.agent.tool.PermissionEngine(
-                java.util.List.of(), com.jujin.harness.agent.tool.PermissionEngine.Decision.ALLOW));
+            c.get(com.jujin.harness.market.service.PermissionRuleStore.class).engine());
         b.bind(com.jujin.harness.agent.tool.ToolRuntime.class).to(com.jujin.harness.agent.tool.ToolRuntime.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.service.MarketDataAbility.class);
@@ -429,6 +431,8 @@ public final class DataModule implements ModuleEx {
                 catch (Exception ignored) { }
                 // MCP stdio 子进程必须先杀，否则 JVM 退出会挂住等子进程
                 try { c.get(com.jujin.harness.market.mcp.McpToolsService.class).close(); }
+                catch (Exception ignored) { }
+                try { c.get(com.jujin.harness.market.service.PermissionRuleStore.class).close(); }
                 catch (Exception ignored) { }
                 closeCache(c, NewsCache.class);
                 closeCache(c, FundFlowCache.class);

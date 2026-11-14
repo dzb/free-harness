@@ -42,7 +42,8 @@ class PmLoopDiagnosisTest {
         var runtime = new ToolRuntime(new PermissionEngine(List.of(),
             PermissionEngine.Decision.ALLOW));
         // dataService=null：本测试只验编排契约（决策/降级/钳制），不验数据获取
-        return new PmLoopDiagnosis(abilities, runtime, LlmClientFake.of(llmJson), null, null);
+        return new PmLoopDiagnosis(abilities, runtime, LlmClientFake.of(llmJson), null, null,
+            new com.jujin.harness.agent.runner.LenientReviewPolicy());
     }
 
     @Test
@@ -114,7 +115,8 @@ class PmLoopDiagnosisTest {
                 throw new IllegalStateException("上游 500");
             }
         };
-        var loop = new PmLoopDiagnosis(abilities, runtime, boom, null, null);
+        var loop = new PmLoopDiagnosis(abilities, runtime, boom, null, null,
+            new com.jujin.harness.agent.runner.LenientReviewPolicy());
         var r = loop.diagnose("600519", Market.CN, "", null);
 
         assertEquals(DiagnosisResult.Decision.HOLD, r.decision(), "异常必须降级为 HOLD 而非抛出");

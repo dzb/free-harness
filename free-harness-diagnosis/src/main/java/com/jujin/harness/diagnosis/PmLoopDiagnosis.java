@@ -1,20 +1,22 @@
 package com.jujin.harness.diagnosis;
 
 import com.jujin.harness.diagnosis.ability.ResearchOrchestrationAbility;
+import com.jujin.harness.diagnosis.runner.LlmTurnChat;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockInfo;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AgentSpec;
-import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.agent.runner.AgentRunner;
+import com.jujin.harness.agent.runner.ReviewGate;
+import com.jujin.harness.agent.runner.ReviewPolicy;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,6 +46,9 @@ public final class PmLoopDiagnosis {
     /** 工具循环轮数上限 — 追问 + 数据查询够用，防跑飞。 */
     private static final int MAX_TURNS = 10;
 
+    /** 墙钟 deadline（分层看门狗 L2）— 兜住 LLM×工具超时的最坏组合；外层 chat 无 run 级预算。 */
+    private static final long PM_DEADLINE_MS = 10 * 60_000L;
+
     /** PM 编排的工具面：只给"问人 + 查数据 + 收口"，不给写操作。 */
     static final AgentSpec SPEC = AgentSpec.of("pm-loop", "PM 编排诊断",
         List.of("orchestration", "market-data", "data-router", "memory"),
@@ -57,18 +62,21 @@ public final class PmLoopDiagnosis {
     private final LlmClient thinkingLlm;
     private final com.jujin.harness.market.store.LocalDataStore dataStore;
     private final com.jujin.harness.market.service.DataService dataService;
+    private final ReviewPolicy reviewPolicy;
 
     @Inject
     public PmLoopDiagnosis(AbilityRegistry abilities,
                            ToolRuntime toolRuntime,
                            @Inject("thinking") LlmClient thinkingLlm,
                            com.jujin.harness.market.store.LocalDataStore dataStore,
-                           com.jujin.harness.market.service.DataService dataService) {
+                           com.jujin.harness.market.service.DataService dataService,
+                           ReviewPolicy reviewPolicy) {
         this.abilities = abilities;
         this.toolRuntime = toolRuntime;
         this.thinkingLlm = thinkingLlm;
         this.dataStore = dataStore;
         this.dataService = dataService;
+        this.reviewPolicy = reviewPolicy;
     }
 
     /**
@@ -105,31 +113,44 @@ public final class PmLoopDiagnosis {
         emit(listener, DiagnosisEvent.start("pm_loop", "PM 编排诊断", 5));
 
         try {
-            LlmClient.ToolExecutor executor = (toolName, args) ->
-                toolRuntime.dispatch(face, toolName, args);
-
-            JsonObject out = thinkingLlm.chatWithTools(
-                prompt(face, info, name, code, market, styleCtx),
+            // 循环执行器收编（P1-4）：与 ResearchManager agent 模式同款 runner——
+            // maxTurns 保险丝不变，deadlineMs 补上墙钟层（P1-6 分层看门狗 L2）
+            var runner = new AgentRunner(new LlmTurnChat(thinkingLlm), toolRuntime, abilities,
+                new ReviewGate(reviewPolicy),
+                new AgentRunner.RunBudget(MAX_TURNS, 300_000, PM_DEADLINE_MS));
+            var report = runner.run(SPEC, Ability.Bindings.of(run),
                 "请开始分析 " + code + "（" + name + "）。",
-                face.tools(), executor, MAX_TURNS);
-
-            var result = parseResult(code, name, info, out, face);
-            LOG.info("PM loop diagnosis done for {} in {} ms (tools={}, turns≤{})",
-                code, System.currentTimeMillis() - t0, face.tools().size(), MAX_TURNS);
+                new AgentRunner.Options(preamble(info, name, code, market, styleCtx), outputSpec()));
+            if (report.answer() == null)
+                return fallback(code, name, info,
+                    "工具循环被守卫中止或异常终止: " + report.reason());
+            var result = parseResult(code, name, info, parseAnswerJson(report.answer()));
+            LOG.info("PM loop diagnosis done for {} in {} ms (tools={}, turns={}, reason={})",
+                code, System.currentTimeMillis() - t0, face.tools().size(),
+                report.turns(), report.reason());
             emit(listener, DiagnosisEvent.done("pm_loop", "PM 编排诊断", 100,
                 result.decision().name(), result.reasoning()));
             return result;
-        } catch (com.jujin.harness.agent.tool.ToolRuntime.AbortedException e) {
-            LOG.warn("PM loop aborted by guard for {}: {}", code, e.getMessage());
-            return fallback(code, name, info, "工具循环被守卫中止: " + e.getMessage());
         } catch (Exception e) {
             LOG.error("PM loop failed for {}: {}", code, e.getMessage(), e);
             return fallback(code, name, info, "PM 编排异常: " + e.getMessage());
         }
     }
 
+    /** AgentRunner 最终回答 → JSON：优先对象，纯文本包成 reply（与网关循环收尾同款）。 */
+    private static JsonObject parseAnswerJson(String answer) {
+        if (answer == null || answer.isBlank()) return JsonUtils.parseObject("{}");
+        String a = answer.strip();
+        if (a.startsWith("{")) {
+            JsonObject parsed = JsonUtils.parseObject(a);
+            // 网关可能把上游原始响应体嵌进 content（实测 MiMo 网关偶发回 gpt-* 响应 JSON）
+            if (parsed != null && !parsed.isEmpty() && parsed.get("choices") == null) return parsed;
+        }
+        return JsonUtils.parseObject("{\"reply\":" + JsonUtils.toJson(answer) + "}");
+    }
+
     private DiagnosisResult parseResult(String code, String name, StockInfo info,
-                                        JsonObject out, AbilityRegistry.ToolFace face) {
+                                        JsonObject out) {
         String rawDec = out.getString("decision");
         var decision = DiagnosisResult.Decision.fromLlm(rawDec);
         if (decision == null) {
@@ -178,9 +199,10 @@ public final class PmLoopDiagnosis {
         catch (Exception e) { return null; }
     }
 
-    private String prompt(AbilityRegistry.ToolFace face, StockInfo info, String name,
-                          String code, Market market, String styleCtx) {
-        var sb = new StringBuilder(2200);
+    /** system 前言 — Objective/Criteria/工具面由 AgentRunner 统一组装（prompt 前缀稳定性：除节迁移外文本未动）。 */
+    private String preamble(StockInfo info, String name, String code,
+                            Market market, String styleCtx) {
+        var sb = new StringBuilder(1800);
         sb.append("你是投资决策负责人（PM）。目标：对 ").append(name).append("(").append(code)
           .append(") 给出当前是否值得买/持/卖，以及可证伪的失效条件。\n\n");
 
@@ -200,25 +222,22 @@ public final class PmLoopDiagnosis {
         if (styleCtx != null && !styleCtx.isBlank()) {
             sb.append("## 投资风格约束\n").append(styleCtx).append("\n\n");
         }
-
-        sb.append("## Objective\n").append(SPEC.objective()).append("\n\n");
-        sb.append("## Success Criteria\n").append(SPEC.successCriteria()).append("\n\n");
-        sb.append("## 输出格式（必须是 JSON 对象，不要包 markdown 代码块）\n")
-          .append("{\n")
-          .append("  \"decision\": \"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL\",\n")
-          .append("  \"confidence\": 1-100,\n")
-          .append("  \"reasoning\": \"中文论证，含因果链与关键数据\",\n")
-          .append("  \"keyFactor\": \"决定判断的唯一最关键因素（一句话）\",\n")
-          .append("  \"invalidation\": \"何种可观测情况出现则本判断失效（价格/财报/事件，须可量化）\",\n")
-          .append("  \"confidenceBasis\": \"置信度锚点说明\"\n")
-          .append("}\n\n");
-        sb.append("## 可用工具\n");
-        for (ToolDef t : face.tools()) {
-            sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');
-        }
         // 工具返回的新闻/公告原文属不可信外部数据
-        sb.append("\n").append(com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity());
+        sb.append(com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity());
         return sb.toString();
+    }
+
+    /** 输出格式约定（AgentRunner 原样追加到 system prompt 尾部）。 */
+    private String outputSpec() {
+        return "## 输出格式（必须是 JSON 对象，不要包 markdown 代码块）\n"
+            + "{\n"
+            + "  \"decision\": \"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL\",\n"
+            + "  \"confidence\": 1-100,\n"
+            + "  \"reasoning\": \"中文论证，含因果链与关键数据\",\n"
+            + "  \"keyFactor\": \"决定判断的唯一最关键因素（一句话）\",\n"
+            + "  \"invalidation\": \"何种可观测情况出现则本判断失效（价格/财报/事件，须可量化）\",\n"
+            + "  \"confidenceBasis\": \"置信度锚点说明\"\n"
+            + "}\n";
     }
 
     private static void appendIf(StringBuilder sb, String label, String value) {

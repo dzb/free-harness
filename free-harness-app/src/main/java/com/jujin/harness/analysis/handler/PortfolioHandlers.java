@@ -158,7 +158,7 @@ public final class PortfolioHandlers {
             // 诊断风格取账户配置（多账户的核心语义）
             var acct = accounts.account(account);
             var result = graph.diagnose(code, market, null,
-                acct != null ? acct.investStyle() : null);
+                acct != null ? acct.investStyle() : null, account);
             var price = tc.fetchOne(StockIdentity.of(code, market));
             var trade = pf.execute(account, result, price != null ? price.curPrice() : null, market);
             ctx.sendJson(200, Map.of("account", account,
