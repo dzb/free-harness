@@ -89,6 +89,23 @@ public final class PmLoopDiagnosis {
      */
     public DiagnosisResult diagnose(String code, Market market, String styleCtx,
                                     DiagnosisEvent.Listener listener) {
+        return diagnose(code, market, styleCtx, listener, null, null, null, null);
+    }
+
+    /**
+     * 带附件/账户的 PM 编排诊断（看图诊股，2026-11-14）。
+     *
+     * @param imageDataUrls 图片 data URL（≤3 张；多模态 content parts——行情截图/K线图
+     *                      随"分析下 600519"进 PM 循环；网关不支持视觉时去图重试一次）
+     * @param docText       文档类附件抽取文本（随轮注入 prompt，预算由调用方控制）
+     * @param toolObserver  工具调用观察者（chat SSE 轨迹卡实时性；null = 静默）
+     * @param account       记忆工具账户域（run 绑定 account；null = 并集口径）
+     */
+    public DiagnosisResult diagnose(String code, Market market, String styleCtx,
+                                    DiagnosisEvent.Listener listener,
+                                    java.util.List<String> imageDataUrls, String docText,
+                                    java.util.function.Consumer<com.jujin.harness.agent.runner.AgentRunner.ToolUse> toolObserver,
+                                    String account) {
         long t0 = System.currentTimeMillis();
         // dataService 可为 null（单测只验编排契约时不接数据面）
         var identity = dataService != null
@@ -102,6 +119,7 @@ public final class PmLoopDiagnosis {
         run.put("code", code);
         run.put("market", market);
         run.put("styleCtx", styleCtx != null ? styleCtx : "");
+        if (account != null && !account.isBlank()) run.put("account", account);
         try {
             if (dataStore != null) run.put("session", dataStore.newSession(code, market, null));
         } catch (Exception e) {
@@ -118,9 +136,37 @@ public final class PmLoopDiagnosis {
             var runner = new AgentRunner(new LlmTurnChat(thinkingLlm), toolRuntime, abilities,
                 new ReviewGate(reviewPolicy),
                 new AgentRunner.RunBudget(MAX_TURNS, 300_000, PM_DEADLINE_MS));
-            var report = runner.run(SPEC, Ability.Bindings.of(run),
-                "请开始分析 " + code + "（" + name + "）。",
-                new AgentRunner.Options(preamble(info, name, code, market, styleCtx), outputSpec()));
+            var opts = new AgentRunner.Options(preamble(info, name, code, market, styleCtx), outputSpec(),
+                false,
+                toolObserver == null ? null : use -> {
+                    try { toolObserver.accept(use); } catch (Exception ignored) { }
+                });
+            String textTurn = "请开始分析 " + code + "（" + name + "）。"
+                + (docText != null && !docText.isBlank()
+                    ? "\n\n【附件内容】\n" + docText.strip() : "");
+            Object userTurn = textTurn;
+            boolean sawImages = imageDataUrls != null && !imageDataUrls.isEmpty();
+            if (sawImages) {
+                var parts = new java.util.ArrayList<java.util.Map<String, Object>>();
+                parts.add(java.util.Map.of("type", "text", "text", textTurn
+                    + "\n\n（随信附有行情截图——请先读图，把图中可见的价格/涨跌幅/图形形态"
+                    + "与工具查询的数据交叉印证，再下结论）"));
+                for (String url : imageDataUrls) {
+                    parts.add(java.util.Map.of("type", "image_url",
+                        "image_url", java.util.Map.of("url", url)));
+                }
+                userTurn = parts;
+            }
+            AgentRunner.RunReport report;
+            try {
+                report = runner.run(SPEC, Ability.Bindings.of(run), userTurn, opts);
+            } catch (java.io.IOException e) {
+                if (!sawImages) throw e;
+                // 去图降级重试一次（模型可能不支持视觉输入）
+                LOG.warn("PM loop 含图请求失败（{}）— 去图重试一次", e.getMessage());
+                report = runner.run(SPEC, Ability.Bindings.of(run), textTurn
+                    + "\n\n（附件图片未能解析——当前模型可能不支持视觉输入）", opts);
+            }
             if (report.answer() == null)
                 return fallback(code, name, info,
                     "工具循环被守卫中止或异常终止: " + report.reason());
