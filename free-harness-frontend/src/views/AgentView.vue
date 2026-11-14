@@ -85,6 +85,20 @@ function parseMetrics(s?: string): Record<string, unknown> | null {
   try { return JSON.parse(s) } catch { return null }
 }
 
+// ── 数据健康（采集新鲜度 / 覆盖 / 源降级观测）──
+const dataHealth = ref<Record<string, any> | null>(null)
+const dataHealthLoading = ref(false)
+async function loadDataHealth() {
+  dataHealthLoading.value = true
+  try {
+    const stats = await (await fetch('/api/data/stats')).json()
+    const readiness = await fetch('/api/data/readiness')
+      .then(r => (r.ok ? r.json() : null)).catch(() => null)
+    dataHealth.value = { stats, readiness }
+  } catch (e: any) { dataHealth.value = null; message.error('数据健康加载失败: ' + e.message) }
+  finally { dataHealthLoading.value = false }
+}
+
 // ── 容器装配（freeway 2.0.0 describe() API）──
 const runtimeDesc = ref<Record<string, any> | null>(null)
 const runtimeLoading = ref(false)
@@ -102,7 +116,7 @@ async function loadRoutes() {
 
 onMounted(() => {
   loadAbilities(); loadHeartbeat(); loadScheduler(); loadMemory(); loadProposals()
-  loadRuntime(); loadRoutes()
+  loadRuntime(); loadRoutes(); loadDataHealth()
 })
 </script>
 
@@ -203,6 +217,32 @@ onMounted(() => {
           </NCard>
         </NSpace>
       </NTabPane>
+      <!-- 数据健康 -->
+      <NTabPane name="data" tab="数据健康">
+        <NSpace vertical>
+          <NButton size="small" @click="loadDataHealth" :loading="dataHealthLoading">刷新</NButton>
+          <NCard v-if="dataHealth?.stats" size="small" title="采集与覆盖">
+            <NSpace vertical size="small">
+              <div>
+                最新交易日：<NTag size="small" type="success">{{ dataHealth.stats.latestDate }}</NTag>
+                已采集：<strong>{{ dataHealth.stats.collected }}</strong> / {{ dataHealth.stats.totalStocks }} 只
+              </div>
+              <div v-if="dataHealth.stats.fallback">
+                第二锚点降级：
+                <NTag size="small" :type="dataHealth.stats.fallback.sinaFallbackEnabled ? 'default' : 'warning'">
+                  {{ dataHealth.stats.fallback.sinaFallbackEnabled ? '已启用' : '已关闭' }}
+                </NTag>
+                <span>本轮 {{ dataHealth.stats.fallback.sinaFallbackOk }} 只补齐 /
+                  {{ dataHealth.stats.fallback.sinaFallbackRejected }} 只锚点校验拒绝</span>
+              </div>
+            </NSpace>
+          </NCard>
+          <NCard v-if="dataHealth?.readiness" size="small" title="数据就绪检查">
+            <pre class="json-view">{{ JSON.stringify(dataHealth.readiness, null, 2) }}</pre>
+          </NCard>
+        </NSpace>
+      </NTabPane>
+
       <!-- 容器装配（freeway 2.0.0 describe() API——元数据快照，无服务实例无配置值） -->
       <NTabPane name="runtime" tab="容器装配">
         <NSpace vertical>
@@ -256,4 +296,6 @@ onMounted(() => {
 .prop-hypo, .prop-metrics { font-size: 13px; margin: 4px 0; white-space: pre-wrap; }
 .prop-actions { display: flex; gap: 8px; margin-top: 8px; }
 .prop-decided { font-size: 12px; color: #888; margin-top: 8px; }
+.json-view { font-size: 12px; max-height: 320px; overflow: auto; white-space: pre-wrap;
+  background: rgba(128,128,128,0.06); padding: 8px; border-radius: 4px; margin: 0; }
 </style>
