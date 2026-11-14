@@ -197,6 +197,7 @@ public final class ChatSessionStore {
                 o.put("attachmentsTurn", md.attachmentsTurn);
             }
             o.put("turnCount", md.turnCount);
+            if (md.lastReminder != null) o.put("lastReminder", md.lastReminder);
             com.jujin.harness.market.AtomicWrite.write(
                 persistDir.resolve(safeName(sessionId) + ".meta.json"),
                 com.jujin.freeway.commons.json.JsonUtils.toJson(o));
@@ -232,6 +233,8 @@ public final class ChatSessionStore {
             }
             Integer tc = o.getInt("turnCount");
             if (tc != null) md.turnCount = tc;
+            String rem = o.getString("lastReminder");
+            if (rem != null) md.lastReminder = rem;
             sessionMetadata.put(sessionId, md);
         } catch (Exception e) {
             LOG.warn("会话 {} meta 恢复失败（忽略）: {}", sessionId, e.getMessage());
@@ -324,6 +327,22 @@ public final class ChatSessionStore {
         if (md == null) return;
         md.recentAttachments = attachmentIds == null ? java.util.List.of() : List.copyOf(attachmentIds);
         md.attachmentsTurn = attachmentIds != null && !attachmentIds.isEmpty() ? md.turnCount : -1;
+        writeMeta(sessionId);
+    }
+
+    /** 末次注入的日期快照（null = 本会话从未注入）。 */
+    public String currentReminder(String sessionId) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        return md != null ? md.lastReminder : null;
+    }
+
+    /** 记录日期快照（与注入同轮落 meta）。 */
+    public void noteReminder(String sessionId, String reminder) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        if (md == null) return;
+        md.lastReminder = reminder;
         writeMeta(sessionId);
     }
 
@@ -565,6 +584,7 @@ public final class ChatSessionStore {
         java.util.List<String> recentAttachments = java.util.List.of();
         int attachmentsTurn = -1;   // 附件附着时的 turn 计数；-1 = 无
         int turnCount = 0;          // 会话级单调轮次（不随滚动窗口漂移，故不用消息下标）
+        String lastReminder;        // 末次注入的日期快照（变更才注入——latest_reminder 语义）
 
         SessionMetadata(String userId, LocalDateTime createdAt) {
             this.userId = userId;

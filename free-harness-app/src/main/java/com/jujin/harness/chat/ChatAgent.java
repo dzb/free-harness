@@ -513,7 +513,16 @@ public final class ChatAgent {
             for (var a : docs) {
                 docBlock += ChatAttachments.extractText(a, docBudget) + "\n\n";
             }
-            String textPart = message + (docBlock.isBlank() ? "" : "\n\n【附件内容】\n" + docBlock.strip());
+            // 日期快照（latest_reminder 语义对标）：跨日首轮才注入，同日不重复
+            String today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
+                + " " + java.time.LocalDate.now().getDayOfWeek().getDisplayName(
+                    java.time.format.TextStyle.FULL, java.util.Locale.CHINESE);
+            boolean reminderChanged = !today.equals(chatMemory.currentReminder(sessionId));
+            String reminderPrefix = reminderChanged ? "【今天：" + today + "】\n" : "";
+            if (reminderChanged) chatMemory.noteReminder(sessionId, today);
+
+            String textPart = reminderPrefix + message
+                + (docBlock.isBlank() ? "" : "\n\n【附件内容】\n" + docBlock.strip());
             Object userTurn = textPart;
             if (!images.isEmpty()) {
                 var parts = new java.util.ArrayList<java.util.Map<String, Object>>();
