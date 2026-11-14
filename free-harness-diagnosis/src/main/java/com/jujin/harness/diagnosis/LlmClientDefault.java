@@ -277,18 +277,25 @@ public class LlmClientDefault implements LlmClient {
             var tcIds = new LinkedHashMap<Integer, String>();
             var tcNames = new LinkedHashMap<Integer, String>();
             var tcArgs = new LinkedHashMap<Integer, String>();
+            // 流中断收口（chat-demo interrupted 语义对标）：已收 finish_reason /
+            // [DONE] 后连接断掉 = 内容完整，按完成结算而非失败
+            String finishReason = null;
+            boolean sawDone = false;
             try (var reader = new BufferedReader(
                     new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (!line.startsWith("data:")) continue;
                     String payload = line.substring(5).strip();
-                    if (payload.equals("[DONE]")) break;
+                    if (payload.equals("[DONE]")) { sawDone = true; break; }
                     JsonObject chunk = JsonUtils.parseObject(payload);
                     if (chunk == null) continue;
                     var choices = chunk.getArray("choices");
                     if (choices == null || choices.isEmpty()) continue;
-                    var delta = choices.getObject(0).getObject("delta");
+                    var choice0 = choices.getObject(0);
+                    String fr = choice0.getString("finish_reason");
+                    if (fr != null && !fr.isEmpty()) finishReason = fr;
+                    var delta = choice0.getObject("delta");
                     if (delta == null) continue;
                     String d = delta.getString("content");
                     if (d != null && !d.isEmpty()) {
@@ -312,6 +319,9 @@ public class LlmClientDefault implements LlmClient {
                         }
                     }
                 }
+            } catch (java.io.IOException readEx) {
+                if (finishReason == null && !sawDone) throw readEx;   // 未到结束信号的断流 = 真失败
+                LOG.warn("流在读到结束信号后中断（finish_reason={}）— 按完成收口", finishReason);
             }
             // 按 index 重组 tool_calls（原样形状透传给 assistant 消息——runToolLoop 同款防兼容坑）
             var idxs = new java.util.TreeSet<Integer>();

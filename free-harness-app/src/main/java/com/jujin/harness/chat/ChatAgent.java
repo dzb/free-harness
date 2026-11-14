@@ -231,7 +231,9 @@ public final class ChatAgent {
             LOG.error("Error processing chat message: {}", e.getMessage(), e);
             String errorMsg = "抱歉，处理您的消息时出现错误：" + e.getMessage();
             chatMemory.addMessage(sessionId, ChatMessage.assistant(errorMsg));
-            return ChatResponse.error(errorMsg);
+            return ChatResponse.error(errorMsg,
+                com.jujin.harness.diagnosis.LlmErrors.code(
+                    com.jujin.harness.diagnosis.LlmErrors.classify(e)));
         }
     }
 
@@ -860,7 +862,7 @@ public final class ChatAgent {
             List<StyleBasedStockPicker.StockRecommendation> recommendations
         ) implements ChatResponse {}
 
-        record ErrorResponse(String text) implements ChatResponse {}
+        record ErrorResponse(String text, String condition) implements ChatResponse {}
 
         /** 工具轨迹 — agent 用了什么工具/参数/结果摘要（前端 agent 化 F1 工具轨迹卡）。 */
         record ToolTraceResponse(String text, String sessionId,
@@ -903,7 +905,11 @@ public final class ChatAgent {
         }
 
         static ChatResponse error(String text) {
-            return new ErrorResponse(text);
+            return new ErrorResponse(text, "other");
+        }
+
+        static ChatResponse error(String text, String condition) {
+            return new ErrorResponse(text, condition);
         }
     }
 }

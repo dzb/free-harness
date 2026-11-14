@@ -230,6 +230,17 @@ const diagProgress = reactive<DiagProgress>({
   analysts: [],
 })
 
+// LLM 错误条件 → 场景文案（condition 由后端统一分类——回答场景措辞）
+const ERROR_CONDITION_TEXT: Record<string, string> = {
+  unauthorized: '鉴权失败（API Key 无效或过期）',
+  'insufficient-balance': '余额不足，请充值后重试',
+  'too-large': '请求体积超限',
+  'rate-limited': '触发限流，请稍后重试',
+  'server-busy': '服务繁忙，请稍后重试',
+  network: '网络异常，请检查连接',
+  other: '请求失败',
+}
+
 const examplePrompts = [
   '茅台怎么样', '宁德时代怎么样', '招商银行怎么样',
   '帮我设置投资画像', '推荐股票', '推荐消费股'
@@ -478,7 +489,8 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
         refreshSessions()   // 首条消息后服务端才建会话——同步会话列表与当前 id
       } else if (ev.status === 'error') {
         es.close(); chatEventSource.value = null
-        assistantMsg.content = '❌ ' + (ev.message || '请求失败')
+        const hint = ERROR_CONDITION_TEXT[ev.condition] || ERROR_CONDITION_TEXT.other
+        assistantMsg.content = '❌ ' + hint + (ev.message ? '\n\n' + ev.message : '')
         thinking.value = false
         scrollDown()
       }
@@ -573,9 +585,11 @@ function applyChatResponse(data: any, assistantMsg: ChatMsg) {
     case 'PROFILE_GUIDANCE':
       assistantMsg.content = data.text
       break
-    case 'ERROR':
-      assistantMsg.content = '❌ ' + data.text
+    case 'ERROR': {
+      const hint = ERROR_CONDITION_TEXT[data.condition] || ERROR_CONDITION_TEXT.other
+      assistantMsg.content = '❌ ' + hint + (data.text ? '\n\n' + data.text : '')
       break
+    }
     default:
       assistantMsg.content = data.text || '收到响应（类型: ' + data.type + '）'
   }
