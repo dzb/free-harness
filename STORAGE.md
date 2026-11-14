@@ -35,7 +35,8 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── data/                              # app 级池的用户级落点（开发态恒在此；
                                        #   部署态自身无数据时也加入——与 <install>/data 同构）
 ├── accounts/{id}.db                   # 每账号全态（文件即账号，目录扫描即注册表）
-├── sessions/                          # 对话会话（sess_*.json + {userId}.session + sess_*.digested 水位线）
+├── sessions/                          # 对话会话（sess_*.json + {userId}.session + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批单）
+│   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）
 ├── profiles/{userId}.json             # 用户画像
 ├── alerts.json                        # 预警（根目录单例，AtomicWrite）
 ├── tui_history                        # TUI 命令历史
@@ -113,7 +114,8 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 | 缓存 | `cache/{topic}/{CODE}.jsonl` | `cache/news/600519.jsonl` |
 | 板块快照 | `cache/sectors/{source}_{type}.jsonl` | `sectors/eastmoney_concept.jsonl` |
 | 评分缓存 | `outputs/score-cache/{sid}_{ver}_{date}.jsonl` | 版本内嵌文件名 |
-| 会话 | `sessions/sess_{id}.json` + `sessions/{userId}.session` + `sess_{id}.digested`（巩固水位线） | — |
+| 会话 | `sessions/sess_{id}.json` + `sessions/{userId}.session`（当前索引）+ `sess_{id}.meta.json`（归属/时间，多会话切换器真源）+ `sess_{id}.digested`（巩固水位线） | — |
+| chat 附件 | `sessions/attachments/{userId}/{attachmentId}-{name}`（50 个滚动清理；内容不落会话历史，仅随轮注入） | — |
 
 **CODE 规范化**：大写去前后缀，与 `TickerNormalizer.normalize()` 一致——仅 6 位 A 股（`600519`）；非 6 位 = 无效代码。
 **MARKET**：仅 `CN`（`Market.detect` 恒 CN）。

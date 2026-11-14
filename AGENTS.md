@@ -164,7 +164,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 - **诊断（AnalysisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/latest`、`/{code}/history`、`/{code}/trend`、`/{code}/report`、`POST /{code}/rerun`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
 - **批量评分与回测（AnalysisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/jobs`（+`/{id}` 凭据跨重启）、`/api/backtest/latest`、`/api/backtest/calibrate`（+`/{id}`）、`/api/backtest/batch/{market}`；`GET /api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）
 - **组合与记忆（AnalysisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|latest|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）、`/api/memory/stats`（长期记忆观测面——`/api/memory` 家族是 DiagnosisMemory 诊股复盘）
-- **对话与画像（AppModule）**：`POST /api/chat`、`/api/chat/history`、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（+`/api/profile/guidance/{start,answer,confirm}`）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`
+- **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（+`/api/profile/guidance/{start,answer,confirm}`）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`
 - 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）
 
 ## Storage
@@ -199,6 +199,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - **Frontend:** Vue 3 Composable API + TypeScript（naive-ui / lightweight-charts / pinia / vue-router）。5 Pinia stores (market, account, diagnosis, ui, notification)。6 routed views (Home/Chat/Backtest/Batch/Sector/Settings, lazy-loaded)；个股诊断不是独立路由——HomeView 内嵌 `DiagnosisPanel.vue`。
 - **Frontend agent 化（frontend-agent-design.md）**：动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST。`api/agent.ts` client + `NToolInvoke` 组件。
 - **Frontend agent 化全景**：F1 会话层（NApprovalCard 审批卡 web HITL 全通 / NToolTrace 轨迹卡 / ChatResponse.ToolTraceResponse）+ F2 AgentView 状态面（/agent 路由：能力池/心跳/任务/记忆/标定提案审批）+ F3 三视图"问 Agent"入口（uiStore.chatDraft 通道）。
+- **Chat 体验面（对标 chat-demo）**：对话走 `GET /api/chat/stream` SSE（工具调用经 AgentRunner.toolObserver 实时出轨迹卡；result 复用 POST 同形状）；多会话（header 下拉切换，meta sidecar 落盘归属）+ 历史恢复 + 编辑重发（服务端 truncate 同断真源）+ 附件（📎/粘贴截图/拖拽；文档抽文本注入、图片走多模态 content parts，附件内容不落历史只随轮注入）。
 
 ## Operations
 

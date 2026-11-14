@@ -5,6 +5,51 @@
 
 ## 未发布
 
+### chat 附件支持（对标 chat-demo 附件场景）
+
+- `app/chat/ChatAttachments`——`sessions/attachments/{userId}/` 存储（id 服务端生成
+  + 文件名白名单消毒（中文保留）+ `AtomicWrite.writeBytes` 二进制原子写 + 每用户
+  50 个滚动清理）；文本抽取 pdf(PDFBox 3.0.8)/docx(zip+去标签)/html(去标签)/
+  txt·md·csv·json 等（预算 12K chars，二进制探测拒绝，不支持类型给占位不静默丢弃）。
+- `POST /api/chat/attachment`（base64 JSON，~4.5MB 上限）。
+- 注入通路：文档抽文本进 text part、图片转 data URL 进 `image_url` 多模态 content
+  parts（OpenAI 兼容形状，LLM 网关透传）；`AgentRunner.run` userMessage String→Object；
+  含图请求网关失败 → 去图降级重试一次（代码层确定性兜底）。
+- 附件内容不落会话历史——可见消息只带 📎 名称行。
+- 前端三入口（📎 按钮 / 粘贴截图 / 拖拽）+ 待发 chips；发送先上传（失败不丢草稿），
+  attachmentIds 随 `GET /api/chat/stream` 发送。
+- 测试 ChatAttachmentsTest 7 例；E2E：md 报告 LLM 精确引用全部数字，1x1 png 网关
+  视觉真实看图。
+
+### ChatView 对标 chat-demo（两批）
+
+- 第一批（9c1277b2）：历史恢复（`/api/chat/history?sessionId=` 附消息流）+ markdown
+  升级（marked GFM + DOMPurify 消毒，审计 A1 不变量保持）+ 停止/重新生成/复制 +
+  清空接 DELETE 真源。
+- 第二批 SSE 流式（ac7241c3）：`AgentRunner.Options.toolObserver`（工具调用完成即
+  回调）→ `ChatAgent.ChatListener` → `GET /api/chat/stream`（start→tool×N 实时→
+  result 复用 serializeResponse 形状）；断连不中止服务端对话。
+- 第二批多会话（3e0f355a）：`ChatSessionStore.createSession/useSession` 显式生命周期
+  + meta sidecar（`sess_{id}.meta.json` 归属真源）+ `POST /api/chat/session/{new,switch}`
+  + SessionInfo.preview；前端双 id 模型（chat_session=稳定用户 id /
+  chat_session_id=后端会话）+ header 会话下拉。
+- 第二批编辑重发（b1ff8e93）：`truncateFrom` 服务端同断真源 + `POST /api/chat/session/truncate`
+  + 前端行内编辑。
+- 基础设施：`GET /api/chat/history` 响应含 current；`AtomicWrite.writeBytes`。
+
+### cindy 对标 P1/P2 收尾（2a6e4a3e）
+
+- P1-4 循环执行器收编：`PmLoopDiagnosis` 与 `ResearchManager.synthesizeDag` 迁
+  AgentRunner（chatWithTools 固定圈数循环退役）。
+- P1-5 权限规则源：permissions.json（用户级）+ WatchService 热重载 +
+  `PermissionEngine.replaceRules` 同实例换规则；MCP_APPROVAL 缺省 allow→ask（fail-closed）。
+- P1-6 分层看门狗补齐：PM loop 10min / manager 10-12min 墙钟 deadline。
+- P1-7 大结果降级：>20K 截断 + detail 缓存分段取回（`{"_detail":seq,"offset":M}`）。
+- P1-8 心跳可观测：recentReports + 矛盾候选进 digest。
+- P1-9 HITL 挂起单落盘（sessions/hitl-pending.json 元数据重启存活 + 降级态明确提示）。
+- P1-10 诊断×账户打通：`?account=` → `KEY.ACCOUNT_ID` 随 run 下传，长期记忆按账户召回。
+- P2：AGENTS.md 三条工程纪律（prompt 前缀稳定性 / 优先用代码不用 prompt / prompt 改动门禁）。
+
 ### 记忆线 M2：会话收尾巩固（L1 提炼 + L2 升格）
 
 - `app/chat/SessionConsolidator`（memory-design §3 L1）——"对话 → 长期记忆"从模型
