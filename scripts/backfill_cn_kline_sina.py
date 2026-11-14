@@ -94,7 +94,8 @@ def process(code, db_max):
             continue
         checked += 1
         do, dh, dl, dc, dv = db[d]
-        vol_ok = abs(round(v / 100) - dv) <= max(1, dv * 0.01)
+        expected = v if code.startswith('688') else round(v / 100)
+        vol_ok = abs(expected - dv) <= max(1, dv * 0.01)
         if not (abs(o - do) / do < 0.001 and abs(h - dh) / dh < 0.001
                 and abs(l - dl) / dl < 0.001 and abs(c - dc) / dc < 0.001 and vol_ok):
             bad += 1
@@ -105,7 +106,18 @@ def process(code, db_max):
     cur.executemany(
         "INSERT OR IGNORE INTO kline_daily (market, code, trade_date, open, high, low, close, volume, amount, adjust) "
         "VALUES ('CN', ?, ?, ?, ?, ?, ?, ?, 0, 'NONE')",
-        [(code, d, o, h, l, c, round(v / 100)) for d, o, h, l, c, v in fresh])
+        [(code, d, o, h, l, c, v if code.startswith('688') else round(v / 100))
+         for d, o, h, l, c, v in fresh])
+    # 覆盖账本同步（与 KlineStore.refreshCoverageLocked 同语义）：不刷 = 账本滞后，
+    # 后续采集把已 fresh 的股票误判为 stale 反复重采（真实事故：3778 只账本停 11-09）
+    cur.execute(
+        "DELETE FROM data_coverage WHERE market='CN' AND code=? AND period='DAILY' AND adjust='NONE'",
+        (code,))
+    cur.execute(
+        "INSERT OR REPLACE INTO data_coverage "
+        "(market, code, period, adjust, first_date, last_date, bars) "
+        "SELECT market, code, 'DAILY', 'NONE', MIN(trade_date), MAX(trade_date), COUNT(*) "
+        "FROM kline_daily WHERE market='CN' AND code=? GROUP BY market, code", (code,))
     conn.commit()
     n = cur.rowcount if cur.rowcount and cur.rowcount > 0 else len(fresh)
     conn.close()

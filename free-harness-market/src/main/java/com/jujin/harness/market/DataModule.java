@@ -282,6 +282,8 @@ public final class DataModule implements ModuleEx {
         // 周/月线存量重建（派生逻辑修复后的一次性全量自愈入口）
         r.add(Route.post("/api/data/periods/rebuild", DataOpsHandlers.PeriodsRebuild.class));
         r.add(Route.get("/api/data/periods/rebuild", DataOpsHandlers.PeriodsRebuild.class));
+        // 覆盖账本一次性校正（绕过 KlineStore 直写 SQL 造成的滞后）
+        r.add(Route.post("/api/data/coverage/rebuild", DataOpsHandlers.CoverageRebuild.class));
 
         // Data Readiness
         r.add(Route.get("/api/data/readiness", DataOpsHandlers.ReadinessStatus.class));
