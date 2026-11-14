@@ -236,8 +236,7 @@ public final class ChatAgent {
                                      java.util.List<ChatAttachments.Attachment> attachments,
                                      int docBudget) {
         return switch (classification.intent()) {
-            // 附件只在对话路径消费（诊断/画像/推荐无消费面——随口诊股也不带报告讨论）
-            case DIAGNOSIS -> handleDiagnosis(userId, classification);
+            case DIAGNOSIS -> handleDiagnosis(userId, classification, listener, attachments);
             // 无在途引导会话的"画像意图"= 分类器误路由（裸关键字劫持）→ 回落对话
             case PROFILE_GUIDANCE -> profileGuidanceAgent.hasActiveSession(userId)
                 ? handleProfileGuidance(userId, classification)
@@ -259,7 +258,9 @@ public final class ChatAgent {
      *   <li>明确要"深度/完整诊断" → 正式 DAG（投资计划 + 仓位 + 复盘序列）</li>
      * </ul>
      */
-    private ChatResponse handleDiagnosis(String userId, IntentClassifier.Classification classification) {
+    private ChatResponse handleDiagnosis(String userId, IntentClassifier.Classification classification,
+                                         ChatListener listener,
+                                         java.util.List<ChatAttachments.Attachment> attachments) {
         String code = (String) classification.entities().get("code");
         if (code == null || code.isBlank()) {
             return ChatResponse.text("请问您想诊断哪只股票？请提供股票代码或名称。");
@@ -283,7 +284,29 @@ public final class ChatAgent {
         // 复盘序列）走 /api/analysis/{code} 或说"深度诊断"。
         LOG.info("PM-loop diagnosis for {} ({})", code, market);
         String styleCtx = intentStyleContext(userId);
-        var result = pmLoopDiagnosis.diagnose(code, market, styleCtx, null);
+
+        // 附件 → 看图诊股（2026-11-14）：截图转 image_url parts，文档抽文本随轮注入。
+        // 附件随"分析下 600519"进 PM 循环（显式携带或会话窗口续注入均可达）。
+        var imageDataUrls = new java.util.ArrayList<String>();
+        var docText = new StringBuilder();
+        if (attachments != null) {
+            for (var a : attachments) {
+                if ("image".equals(a.kind()) && imageDataUrls.size() < ChatAttachments.MAX_IMAGES) {
+                    try { imageDataUrls.add(ChatAttachments.imageDataUrl(a)); }
+                    catch (Exception e) { LOG.warn("诊断附件图片编码失败 {}: {}", a.name(), e.getMessage()); }
+                } else if (docText.length() < 8000) {
+                    docText.append(ChatAttachments.extractText(a, 8000 - docText.length())).append("\n\n");
+                }
+            }
+        }
+
+        var result = pmLoopDiagnosis.diagnose(code, market, styleCtx, null,
+            imageDataUrls.isEmpty() ? null : imageDataUrls,
+            docText.isEmpty() ? null : docText.toString(),
+            listener == null ? null : use -> {
+                try { listener.onToolUse(use); } catch (Exception ignored) { }
+            },
+            SessionConsolidator.accountOf(userId));
         String body = com.jujin.harness.diagnosis.store.DiagnosisBrief.format(
             toBriefMap(result), 400);
         String footer = result.degraded()
