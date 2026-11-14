@@ -63,6 +63,13 @@ public final class DataCollector {
     /** 源恶化 webhook 告警（null = 未装配，跳过）；去重 1h——限流冷却 600s 内不重复轰炸。 */
     private final com.jujin.harness.market.WebhookClient webhook;
     private volatile long lastSourceAlertAt;
+    /** 第二锚点降级源（腾讯熔断时的 raw 增量补齐）；无状态，内部自带 1.5s 限速。 */
+    private final com.jujin.harness.market.client.SinaKLineClient sinaKLineClient =
+        new com.jujin.harness.market.client.SinaKLineClient();
+    /** 新浪降级开关（-Dcollect.sinaFallback=false 关闭）。 */
+    private static final boolean SINA_FALLBACK_ENABLED =
+        Boolean.parseBoolean(System.getProperty("collect.sinaFallback", "true"));
+    private static final int SINA_OVERLAP_DAYS = 40;
 
     public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
@@ -470,8 +477,13 @@ public final class DataCollector {
     int collectIncremental(String code) throws IOException {
         // 只清理该代码的坏历史行；不需要为少数脏代码重采全市场。
         repo.deleteInvalidBars(code, Market.CN, KlineStore.Period.DAILY);
-        // 腾讯熔断开启（风控/封禁）→ 直接走备用源，避免每个请求空等冷却
-        if (TencentKLineClient.isBlocked()) return fallbackToBaidu(code);
+        // 腾讯熔断开启（风控/封禁）→ 第二锚点（新浪 raw + 重叠校验）优先，
+        // 未写成功再走 Baidu（无基准代码），两者皆弃 → 留待主源恢复
+        if (TencentKLineClient.isBlocked()) {
+            int n = sinaAttempt(code);
+            if (n > 0) return n;
+            return fallbackToBaidu(code);
+        }
         // V2: 腾讯 day(raw) 写入 + 复权因子表，本地计算复权价（口径自控）
         // 增量起点 = 库内最新交易日（无数据时回退全量起点），避免每次全量重拉。
         // 存量 QFQ（V2 切换未完成）代码例外：switchToRaw 会整删三周期再回写本次
@@ -485,13 +497,70 @@ public final class DataCollector {
                 .orElse(KLINE_HISTORY_SINCE);
         if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
         var bars = tencentKLineClient.fetchDay(code, fetchFrom, TimeUtils.nowCn());
-        if (bars == null || bars.isEmpty()) return fallbackToBaidu(code);
+        if (bars == null || bars.isEmpty()) {
+            // 本地未判熔断但腾讯返回空（服务器侧拒绝/风控放行后仍不可用）——同样接第二锚点
+            int n = sinaAttempt(code);
+            if (n > 0) return n;
+            return fallbackToBaidu(code);
+        }
         var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
         var merged = mergeAmounts(bars, amounts);
         int n = switchToRaw(code, merged);
         PeriodKlineDeriver.derive(repo, code,
             TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
         return n;
+    }
+
+    /**
+     * 第二锚点降级（2026-11-15）：腾讯熔断时用新浪 raw 增量补齐**有基准**的代码。
+     *
+     * <p>锚点安全性：raw 价格是市场成交真值（与源无关），factor 表独立维护——
+     * 新浪 bars 经 {@link AnchorValidator} 重叠区校验（OHLC 0.1% + 量纲）通过才写
+     * NONE 口径，锚点链不破坏。校验不过/无数据 → 0（继续 Baidu/留待主源）。
+     * 属性 -Dcollect.sinaFallback=false 关闭。
+     */
+    /**
+     * 新浪第二锚点尝试（开关集中在此——isBlocked 与腾讯空返回两条路径共用）。
+     * 已 fresh（3 天内有数据）的股票直接跳过——账本滞后会把 fresh 股误送进
+     * 降级链，不加此守卫整轮会被 1.5s 限速拖长 50 倍。
+     */
+    private int sinaAttempt(String code) {
+        if (!SINA_FALLBACK_ENABLED) return 0;
+        var latest = repo.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+        if (latest.isPresent() && latest.get().isAfter(TimeUtils.nowCn().minusDays(3))) return 0;
+        return fallbackToSinaRaw(code);
+    }
+
+    private int fallbackToSinaRaw(String code) {
+        try {
+            var latest = repo.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+            LOG.info("[sina-probe] enter code={} latest={}", code, latest);
+            if (latest.isEmpty()) return 0;   // 无基准 → Baidu 老路径
+            var from = latest.get().minusDays(SINA_OVERLAP_DAYS);
+            var dbOverlap = repo.query(code, Market.CN, KlineStore.Period.DAILY, from, latest.get());
+            var bars = sinaKLineClient.fetchDay(code, from, TimeUtils.nowCn());
+            if (bars == null || bars.isEmpty()) {
+                LOG.warn("Sina raw fallback {}: 无数据（网关空响应/解析失败）", code);
+                return 0;
+            }
+            var verdict = AnchorValidator.validate(dbOverlap, bars);
+            if (!verdict.ok()) {
+                LOG.warn("Sina raw fallback {}: 锚点校验不过（{}）— 留待主源恢复", code, verdict.reason());
+                return 0;
+            }
+            var fresh = bars.stream().filter(b -> b.date().isAfter(latest.get())).toList();
+            if (fresh.isEmpty()) return 0;
+            var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+            var merged = mergeAmounts(fresh, amounts);
+            int n = repo.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+            PeriodKlineDeriver.derive(repo, code,
+                TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
+            LOG.info("Sina raw fallback: {} {} 根 (NONE, 重叠 {} 天校验通过)", code, n, verdict.overlapDays());
+            return n;
+        } catch (Exception e) {
+            LOG.warn("Sina raw fallback failed for {}: {}", code, e.toString());
+            return 0;
+        }
     }
 
     /**
