@@ -149,10 +149,29 @@ public final class AgentRunner {
      */
     public RunReport run(AgentSpec spec, Ability.Bindings bindings, Object userMessage,
                          Options opts) throws IOException, InterruptedException {
+        return run(spec, bindings, userMessage, null, opts);
+    }
+
+    /**
+     * 带历史前缀的自由循环任务（chat 多轮上下文，2026-11-14 对标 chat-demo
+     * {@code toRequestMessages}：成对轮次由调用方组装好传入——失败/空轮不进上下文
+     * 的纪律在调用侧）。
+     *
+     * @param history 历史轮次（{role: user|assistant, content: String}；不含 system
+     *                与本轮 user——runner 只负责按序插入）
+     */
+    public RunReport run(AgentSpec spec, Ability.Bindings bindings, Object userMessage,
+                         List<Map<String, Object>> history, Options opts)
+        throws IOException, InterruptedException {
         var face = abilities.resolve(spec, bindings);
         var tools = withNotesTool(face);
         var messages = new ArrayList<Map<String, Object>>();
         messages.add(Map.of("role", "system", "content", systemPrompt(spec, face, opts)));
+        if (history != null) {
+            for (var m : history) {
+                if (m.containsKey("role") && m.containsKey("content")) messages.add(m);
+            }
+        }
         messages.add(Map.of("role", "user", "content", userMessage));
         return drive(spec, face, tools, messages, "", new ArrayList<>(), new ArrayList<>(), false, opts);
     }

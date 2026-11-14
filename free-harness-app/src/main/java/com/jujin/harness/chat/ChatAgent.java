@@ -64,6 +64,11 @@ public final class ChatAgent {
     /** 附件跨轮窗口（轮数）——追问"报告里 ROE 多少"不带附件也能续读最近附件。 */
     static final int RECENT_ATTACHMENT_WINDOW = 3;
 
+    /** chat 历史进上下文的轮数上限与字符预算（chat-demo 成对轮次纪律）。 */
+    static final int MAX_HISTORY_ROUNDS = 6;
+    static final int HISTORY_BUDGET_CHARS = 8_000;
+    static final int HISTORY_MSG_TRUNCATE = 1_500;
+
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具/长期记忆。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
         List.of("quotes", "portfolio", "diagnosis-history", "invalidation", "backtest",
@@ -422,6 +427,42 @@ public final class ChatAgent {
      * 一般对话 — 接 LLM 工具循环（概念模型第二个显式 Agent）。
      * 消息里出现 6 位代码时注入 code 绑定，资金流等个股工具才进面。
      */
+    /**
+     * chat 历史轮次组装（chat-demo {@code toRequestMessages} 对标）：只保留
+     * 「提问 + 有回答」成对轮次——失败/空轮不进上下文（错误文案不当上下文喂回去）；
+     * 本轮 user 及其后不进（本轮由调用方单独传）。旧→新序。
+     */
+    private java.util.List<Map<String, Object>> chatHistory(String sessionId) {
+        var all = chatMemory.getMessages(sessionId);
+        int lastUserIdx = -1;
+        for (int i = all.size() - 1; i >= 0; i--) {
+            if (all.get(i).role() == ChatMessage.Role.USER) { lastUserIdx = i; break; }
+        }
+        var out = new java.util.ArrayList<Map<String, Object>>();
+        if (lastUserIdx <= 0) return out;
+        int total = 0;
+        int i = lastUserIdx - 1;
+        while (i >= 0 && out.size() < MAX_HISTORY_ROUNDS * 2 && total < HISTORY_BUDGET_CHARS) {
+            var assistant = all.get(i);
+            if (assistant.role() != ChatMessage.Role.ASSISTANT || i == 0
+                    || all.get(i - 1).role() != ChatMessage.Role.USER) { i--; continue; }
+            String aText = truncateForHistory(assistant.content());
+            if (aText.isBlank()) { i -= 2; continue; }   // 无回答轮次不进上下文
+            String uText = truncateForHistory(all.get(i - 1).content());
+            total += aText.length() + uText.length();
+            out.add(0, Map.of("role", "assistant", "content", aText));
+            out.add(0, Map.of("role", "user", "content", uText));
+            i -= 2;
+        }
+        return out;
+    }
+
+    private static String truncateForHistory(String content) {
+        if (content == null) return "";
+        String c = content.strip();
+        return c.length() > HISTORY_MSG_TRUNCATE ? c.substring(0, HISTORY_MSG_TRUNCATE) + "…" : c;
+    }
+
     private ChatResponse handleGeneralChat(String sessionId, String message, ChatListener listener,
                                            java.util.List<ChatAttachments.Attachment> attachments,
                                            int docBudget) {
@@ -490,16 +531,17 @@ public final class ChatAgent {
                 listener == null ? null : delta -> {
                     try { listener.onDelta(delta); } catch (Exception ignored) { }
                 });
+            var history = chatHistory(sessionId);
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {
-                report = chatRunner().run(SPEC, Ability.Bindings.of(run), userTurn, opts);
+                report = chatRunner().run(SPEC, Ability.Bindings.of(run), userTurn, history, opts);
             } catch (java.io.IOException e) {
                 if (images.isEmpty()) throw e;
                 // 去图降级重试一次（模型可能不支持视觉输入）——代码层确定性兜底
                 LOG.warn("含图请求失败（{}）— 去图重试一次", e.getMessage());
                 String fallback = message + "\n\n（附件图片未能解析——当前模型可能不支持视觉输入，"
                     + "请用户以文字转述图片内容）";
-                report = chatRunner().run(SPEC, Ability.Bindings.of(run), fallback, opts);
+                report = chatRunner().run(SPEC, Ability.Bindings.of(run), fallback, history, opts);
             }
             return chatReply(report, "", sessionId);
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e) {
