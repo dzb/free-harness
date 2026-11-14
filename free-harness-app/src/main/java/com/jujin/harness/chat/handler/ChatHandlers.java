@@ -182,7 +182,10 @@ public final class ChatHandlers {
                     try {
                         synchronized (emitter) {
                             emitter.send(JsonUtils.toJson(Map.of(
-                                "status", "error", "message", DataUtils.errorMessage(e))));
+                                "status", "error",
+                                "message", DataUtils.errorMessage(e),
+                                "condition", com.jujin.harness.diagnosis.LlmErrors.code(
+                                    com.jujin.harness.diagnosis.LlmErrors.classify(e)))));
                         }
                     } catch (Exception ignored) { }
                 } finally {
@@ -420,7 +423,8 @@ public final class ChatHandlers {
             );
             case ChatAgent.ChatResponse.ErrorResponse error -> Map.of(
                 "type", "ERROR",
-                "text", error.text()
+                "text", error.text(),
+                "condition", error.condition()
             );
         };
     }
