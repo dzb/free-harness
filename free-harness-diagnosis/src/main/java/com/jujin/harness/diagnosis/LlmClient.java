@@ -68,8 +68,13 @@ public interface LlmClient {
         throw new UnsupportedOperationException("chatTurn 仅 AgentRunner 消费路径需要实现");
     }
 
-    /** 单轮回执 — content 为模型文本，toolCalls 为空即最终回答候选。 */
-    record TurnReply(String content, List<ToolCall> toolCalls, Object rawToolCalls) {}
+    /** 单轮回执 — content 为模型文本，toolCalls 为空即最终回答候选；usage 可空。 */
+    record TurnReply(String content, List<ToolCall> toolCalls, Object rawToolCalls,
+                     com.jujin.harness.agent.runner.LlmUsage usage) {
+        public TurnReply(String content, List<ToolCall> toolCalls, Object rawToolCalls) {
+            this(content, toolCalls, rawToolCalls, null);
+        }
+    }
 
     /** 工具调用回执 — LLM 返回的调用记录。 */
     record ToolCall(String id, String name, JsonObject args) {}

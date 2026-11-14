@@ -173,6 +173,17 @@ public final class ChatHandlers {
                                 } catch (Exception ignored) { }
                             }
                         }
+                        @Override public void onUsage(com.jujin.harness.agent.runner.LlmUsage u) {
+                            synchronized (emitter) {
+                                try {
+                                    emitter.send(JsonUtils.toJson(Map.of(
+                                        "status", "usage",
+                                        "prompt", u.promptTokens(),
+                                        "cacheHit", u.cacheHitTokens(),
+                                        "completion", u.completionTokens())));
+                                } catch (Exception ignored) { }
+                            }
+                        }
                     }, sessionId, attachmentIds);
                     synchronized (emitter) {
                         emitter.send(JsonUtils.toJson(Map.of(

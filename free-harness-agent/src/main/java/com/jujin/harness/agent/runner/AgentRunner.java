@@ -57,8 +57,9 @@ public final class AgentRunner {
         ERROR              // 未预期运行时异常（答案为 null）
     }
 
+    /** usage = 最终回答轮的 token 用量（chat 成本/cache 观测面）；无数据为 null。 */
     public record RunReport(String answer, String scratchpad, StopReason reason, int turns,
-                            List<String> toolsUsed, List<ToolUse> toolTrace) {}
+                            List<String> toolsUsed, List<ToolUse> toolTrace, LlmUsage usage) {}
 
     /** 单次工具调用的轨迹（前端 agent 化 F1：工具轨迹卡渲染数据）。 */
     public record ToolUse(String tool, String argsSummary, String resultSummary, long elapsedMs) {}
@@ -206,11 +207,13 @@ public final class AgentRunner {
         boolean criteriaNudged = false;
         int turnsSinceNotes = 0;
         int turn = 0;
+        LlmUsage lastUsage = null;
         try {
             for (turn = 1; turn <= budget.maxTurns(); turn++) {
                 var reply = (opts != null && opts.deltaObserver() != null)
                     ? llm.turn(messages, tools, opts.deltaObserver())
                     : llm.turn(messages, tools);
+                if (reply.usage() != null) lastUsage = reply.usage();
 
                 if (reply.toolCalls().isEmpty()) {
                     String content = reply.content();
@@ -219,7 +222,7 @@ public final class AgentRunner {
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
                     LOG.info("AgentRunner done: turn={} reason={} chars={}", turn, reason,
                         content.length());
-                    return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace));
+                    return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
                 }
 
                 messages.add(assistantMsg(reply));
@@ -240,7 +243,7 @@ public final class AgentRunner {
                     } catch (ToolRuntime.AbortedException e) {
                         LOG.warn("AgentRunner HARD abort at turn {}: {}", turn, e.getMessage());
                         return new RunReport(null, scratchpad, StopReason.HARD_ABORT, turn,
-                            List.copyOf(toolsUsed), List.copyOf(toolTrace));
+                            List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
                     } catch (ToolRuntime.PendingApprovalException pend) {
                         // P0（审计 2026-11-12）：同 reply 的兄弟 tool_call 必须各有 tool 消息，
                         // 否则挂起快照尾部悬空 tool_call，恢复请求必 400。未派发的补占位；
@@ -311,7 +314,7 @@ public final class AgentRunner {
             throw e;   // 挂起原样上抛——消费方走审批流
         } catch (RuntimeException e) {
             LOG.error("AgentRunner unexpected failure at turn {}: {}", turn, e.getMessage(), e);
-            return new RunReport(null, scratchpad, StopReason.ERROR, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace));
+            return new RunReport(null, scratchpad, StopReason.ERROR, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         }
 
         // 保险丝熔断 → 强制收尾（空工具面逼出最终回答）
@@ -322,12 +325,13 @@ public final class AgentRunner {
             var finalReply = (opts != null && opts.deltaObserver() != null)
                 ? llm.turn(messages, List.of(), opts.deltaObserver())
                 : llm.turn(messages, List.of());
+            if (finalReply.usage() != null) lastUsage = finalReply.usage();
             return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
-                List.copyOf(toolsUsed), List.copyOf(toolTrace));
+                List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         } catch (RuntimeException e) {
             LOG.error("AgentRunner final-answer turn failed: {}", e.getMessage(), e);
             return new RunReport(null, scratchpad, StopReason.ERROR, turn,
-                List.copyOf(toolsUsed), List.copyOf(toolTrace));
+                List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
         }
     }
 

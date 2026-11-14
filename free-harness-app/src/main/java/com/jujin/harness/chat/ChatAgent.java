@@ -141,6 +141,9 @@ public final class ChatAgent {
 
         /** 答案 token 增量（流式渲染）；缺省忽略——实现方按需覆盖。 */
         default void onDelta(String delta) { }
+
+        /** 最终回答轮 token 用量（cache 命中率观测面）；缺省忽略。 */
+        default void onUsage(com.jujin.harness.agent.runner.LlmUsage usage) { }
     }
 
     /**
@@ -544,6 +547,9 @@ public final class ChatAgent {
                 String fallback = message + "\n\n（附件图片未能解析——当前模型可能不支持视觉输入，"
                     + "请用户以文字转述图片内容）";
                 report = chatRunner().run(SPEC, Ability.Bindings.of(run), fallback, history, opts);
+            }
+            if (listener != null && report.usage() != null) {
+                try { listener.onUsage(report.usage()); } catch (Exception ignored) { }
             }
             return chatReply(report, "", sessionId);
         } catch (com.jujin.harness.agent.runner.AgentRunner.Suspended e) {

@@ -32,8 +32,10 @@ mkdir -p "$RESOURCES"
 cp -r "$FRONTEND/dist/"* "$RESOURCES/"
 
 echo "[4/4] 打包 free-harness.jar..."
-# 全量 reactor 打包——-pl 单模块会吃 .m2 里的旧模块 jar（本会话两次 NoSuchMethodError 的根因）
-mvn -o package -DskipTests -q
+# 先 install 再打包：shade 从 .m2 取依赖 jar——只 package 不 install 会打进旧模块类
+# （本会话三次踩坑：NoSuchMethodError / usage 丢失，均源于 .m2 与源码不同步）
+mvn -o install -DskipTests -q
+mvn -o -pl free-harness-app package -DskipTests -q
 
 echo "✅ 完成: free-harness-app/target/free-harness.jar（前后端一体，约 $(du -h free-harness-app/target/free-harness.jar | cut -f1)）"
 echo "   运行: java -jar free-harness-app/target/free-harness.jar  →  端口见 ~/.free-harness/runtime/http.port"
