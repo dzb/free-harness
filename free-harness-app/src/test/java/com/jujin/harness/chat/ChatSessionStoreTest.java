@@ -3,6 +3,7 @@ package com.jujin.harness.chat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,6 +54,33 @@ class ChatSessionStoreTest {
         m.addMessage(sessionId, new ChatMessage(ChatMessage.Role.USER, "测试", LocalDateTime.now()));
         assertFalse(Files.exists(dir.resolve("sessions")), "不落盘模式零副作用");
         assertEquals(1, m.getMessages(sessionId).size());
+    }
+
+    @Test
+    void attachmentWindowSurvivesRestart(@TempDir Path dir) throws Exception {
+        sandbox(dir);
+        var m = new ChatSessionStore(true);
+        String sid = m.getOrCreateSession("userD");
+        m.bumpTurn(sid);
+        m.bumpTurn(sid);
+        m.noteAttachments(sid, List.of("att1", "att2"));
+        assertEquals(0, m.attachmentsTurnsSince(sid));
+
+        m.bumpTurn(sid);
+        m.addMessage(sid, new ChatMessage(ChatMessage.Role.USER, "追问", LocalDateTime.now()));
+        assertEquals(1, m.attachmentsTurnsSince(sid), "距附着 1 轮");
+        // addMessage 已随 persistSession 落 meta（真实流程每轮必有消息写）
+
+        // 重启：窗口状态从 meta sidecar 恢复
+        var m2 = new ChatSessionStore(true);
+        m2.getOrCreateSession("userD");
+        assertEquals(List.of("att1", "att2"), m2.recentAttachments(sid));
+        assertEquals(1, m2.attachmentsTurnsSince(sid));
+
+        // 清位后归零
+        m2.noteAttachments(sid, List.of());
+        assertTrue(m2.recentAttachments(sid).isEmpty());
+        assertEquals(Integer.MAX_VALUE, m2.attachmentsTurnsSince(sid));
     }
 
     @Test

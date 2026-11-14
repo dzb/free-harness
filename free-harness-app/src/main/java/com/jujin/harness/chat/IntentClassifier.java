@@ -121,9 +121,11 @@ public final class IntentClassifier {
      */
     private boolean isProfileGuidanceIntent(String message) {
         // 画像问答的单字母/小数字回答；裸 6 位代码是股票不是画像回答（2026-11-07 修复）
-        return message.contains("画像") || message.contains("设置")
-            || message.contains("投资风格") || message.contains("风险")
-            || message.contains("期限")
+        // 裸"风险/设置/期限"会劫持普通讨论（实测："报告里批价和风险分别是什么"被
+        // 劫持进画像引导）——必须成词（风险偏好/投资期限等）
+        return message.contains("画像") || message.contains("投资风格")
+            || message.contains("风险偏好") || message.contains("风险承受")
+            || message.contains("投资期限")
             || message.matches("[ABCD]")
             || (message.matches("\\d+") && message.length() != 6);
     }

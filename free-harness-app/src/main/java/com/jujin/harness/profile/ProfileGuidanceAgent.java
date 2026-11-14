@@ -56,6 +56,11 @@ public final class ProfileGuidanceAgent {
         return generateQuestion(session, ConversationSession.Step.RISK_TOLERANCE);
     }
 
+    /** 是否有在途引导会话（ChatAgent 路由兜底：无在途会话的"画像意图"是误路由）。 */
+    public boolean hasActiveSession(String userId) {
+        return activeSessions.containsKey(userId);
+    }
+
     /**
      * 处理用户回答
      */

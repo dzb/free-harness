@@ -61,6 +61,9 @@ public final class ChatAgent {
     /** 缺省 chat 用户——没显式 userId 的请求都归到 local（对应 account_store 同名账户）。 */
     public static final String DEFAULT_USER_ID = "local";
 
+    /** 附件跨轮窗口（轮数）——追问"报告里 ROE 多少"不带附件也能续读最近附件。 */
+    static final int RECENT_ATTACHMENT_WINDOW = 3;
+
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具/长期记忆。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
         List.of("quotes", "portfolio", "diagnosis-history", "invalidation", "backtest",
@@ -148,9 +151,24 @@ public final class ChatAgent {
             sessionId = chatMemory.getOrCreateSession(userId);
         }
 
-        // 附件取回（过期/越界 id 静默跳过）
+        // 附件解析：显式携带 → 注入全预算并记入窗口；未携带 → 会话窗口续注入（预算逐轮减半）
+        chatMemory.bumpTurn(sessionId);
         java.util.List<ChatAttachments.Attachment> attachments =
             attachments().load(userId, attachmentIds);
+        int docBudget = ChatAttachments.DOC_EXTRACT_BUDGET;
+        if (!attachments.isEmpty()) {
+            chatMemory.noteAttachments(sessionId,
+                attachments.stream().map(ChatAttachments.Attachment::id).toList());
+        } else {
+            var carried = chatMemory.recentAttachments(sessionId);
+            int since = chatMemory.attachmentsTurnsSince(sessionId);
+            if (!carried.isEmpty() && since <= RECENT_ATTACHMENT_WINDOW) {
+                attachments = attachments().load(userId, carried);
+                docBudget = Math.max(1500, ChatAttachments.DOC_EXTRACT_BUDGET >> since);
+            } else if (!carried.isEmpty()) {
+                chatMemory.noteAttachments(sessionId, java.util.List.of());   // 窗口外清位
+            }
+        }
 
         LOG.info("Chat request from user {}, session {}: {} (attachments={})",
             userId, sessionId, userMessage, attachments.size());
@@ -172,7 +190,7 @@ public final class ChatAgent {
             //    且顺带获得工具核验能力（generateClarification 已无消费者）
             if (classification.needsClarification()) {
                 ChatResponse response = handleGeneralChat(
-                    sessionId, userMessage(sessionId), listener, attachments);
+                    sessionId, userMessage(sessionId), listener, attachments, docBudget);
                 if (response.text() != null) {
                     chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
                 }
@@ -192,7 +210,7 @@ public final class ChatAgent {
             }
 
             // 3. 路由到相应处理器
-            ChatResponse response = routeIntent(userId, sessionId, classification, listener, attachments);
+            ChatResponse response = routeIntent(userId, sessionId, classification, listener, attachments, docBudget);
 
             // 4. 保存助手回复到历史
             if (response.text() != null) {
@@ -215,16 +233,20 @@ public final class ChatAgent {
     private ChatResponse routeIntent(String userId, String sessionId,
                                      IntentClassifier.Classification classification,
                                      ChatListener listener,
-                                     java.util.List<ChatAttachments.Attachment> attachments) {
+                                     java.util.List<ChatAttachments.Attachment> attachments,
+                                     int docBudget) {
         return switch (classification.intent()) {
             // 附件只在对话路径消费（诊断/画像/推荐无消费面——随口诊股也不带报告讨论）
             case DIAGNOSIS -> handleDiagnosis(userId, classification);
-            case PROFILE_GUIDANCE -> handleProfileGuidance(userId, classification);
+            // 无在途引导会话的"画像意图"= 分类器误路由（裸关键字劫持）→ 回落对话
+            case PROFILE_GUIDANCE -> profileGuidanceAgent.hasActiveSession(userId)
+                ? handleProfileGuidance(userId, classification)
+                : handleGeneralChat(sessionId, userMessage(sessionId), listener, attachments, docBudget);
             case STOCK_RECOMMENDATION -> handleRecommendation(userId);
             // 行情/新闻/搜索/自选已在分类器归并为 CHAT（工具循环自主处理）
-            case CHAT -> handleGeneralChat(sessionId, userMessage(sessionId), listener, attachments);
+            case CHAT -> handleGeneralChat(sessionId, userMessage(sessionId), listener, attachments, docBudget);
             // 未识别意图也进 general chat — LLM+工具兜底比固定文案体感好得多
-            default -> handleGeneralChat(sessionId, userMessage(sessionId), listener, attachments);
+            default -> handleGeneralChat(sessionId, userMessage(sessionId), listener, attachments, docBudget);
         };
     }
 
@@ -375,7 +397,8 @@ public final class ChatAgent {
      * 消息里出现 6 位代码时注入 code 绑定，资金流等个股工具才进面。
      */
     private ChatResponse handleGeneralChat(String sessionId, String message, ChatListener listener,
-                                           java.util.List<ChatAttachments.Attachment> attachments) {
+                                           java.util.List<ChatAttachments.Attachment> attachments,
+                                           int docBudget) {
         toolRuntime.resetRun();
         var run = new java.util.LinkedHashMap<String, Object>();
         run.put("market", Market.CN);
@@ -416,7 +439,7 @@ public final class ChatAgent {
             var docs = attachments.stream()
                 .filter(a -> !"image".equals(a.kind())).toList();
             for (var a : docs) {
-                docBlock += ChatAttachments.extractText(a, ChatAttachments.DOC_EXTRACT_BUDGET) + "\n\n";
+                docBlock += ChatAttachments.extractText(a, docBudget) + "\n\n";
             }
             String textPart = message + (docBlock.isBlank() ? "" : "\n\n【附件内容】\n" + docBlock.strip());
             Object userTurn = textPart;
