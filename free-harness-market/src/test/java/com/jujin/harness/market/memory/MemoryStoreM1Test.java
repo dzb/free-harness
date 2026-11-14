@@ -173,4 +173,27 @@ class MemoryStoreM1Test {
         String ctx = MemoryContextBuilder.build(store, "nobody", "signature_rank 排名测试", 2000);
         assertFalse(ctx.contains("用户偏好"), "nobody 无偏好记忆");
     }
+
+    @Test
+    void deleteRemovesShardFileNotOrphan() {
+        var key = "stock_del_test_600519";
+        store.write("stock", key, "删除测试", "内容正文", 5, "value");
+        // shard 应存在
+        try (var s = java.nio.file.Files.list(java.nio.file.Path.of(
+                System.getProperty("harness.data.dir"), "data", "memory"))) {
+            assertTrue(s.anyMatch(p -> p.getFileName().toString().endsWith(".md")),
+                "写入后 shard 应存在");
+        } catch (Exception e) { fail(e); }
+
+        store.delete(key);
+
+        // 该 key 的 shard 必须被删（旧实现 resolve("*_"+hash) 是字面星号 → 永不匹配 → 孤儿）
+        try (var s = java.nio.file.Files.list(java.nio.file.Path.of(
+                System.getProperty("harness.data.dir"), "data", "memory"))) {
+            assertTrue(s.noneMatch(p -> p.getFileName().toString().contains("del_test")),
+                "删除后 shard 必须同步删除，不得留孤儿");
+        } catch (Exception e) { fail(e); }
+        assertNull(store.read(key), "行与 FTS 均应删除");
+        assertFalse(store.exists(key));
+    }
 }

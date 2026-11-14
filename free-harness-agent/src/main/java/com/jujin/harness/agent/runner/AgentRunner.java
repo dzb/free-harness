@@ -402,9 +402,20 @@ public final class AgentRunner {
      * 压缩：旧对话整体摘要，从干净的 system+user 重建（不产生悬空 tool_call id）。
      * 保留最近 {@link #COMPACTION_KEEP_RECENT} 条不压缩；摘要失败则放弃本次压缩。
      */
+    /** tool 结果消息判定（role=tool）——compaction 边界守卫用。 */
+    private static boolean isToolResult(Map<String, Object> msg) {
+        return "tool".equals(msg.get("role"));
+    }
+
     private void compact(List<Map<String, Object>> messages, String scratchpad)
         throws IOException, InterruptedException {
         int keep = Math.min(COMPACTION_KEEP_RECENT, messages.size() - 1);
+        // 边界不得落在 assistant(tool_calls) 与其 tool 结果消息之间——否则保留段以
+        // 孤 tool 消息开头，恢复请求 400（挂起路径已修同型问题，压缩路径同防御）
+        while (keep < messages.size() - 1
+                && isToolResult(messages.get(messages.size() - keep))) {
+            keep++;
+        }
         var oldPart = messages.subList(1, messages.size() - keep);
         if (oldPart.isEmpty()) return;
         try {
