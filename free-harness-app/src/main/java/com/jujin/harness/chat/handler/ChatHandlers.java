@@ -44,13 +44,15 @@ public final class ChatHandlers {
                 return;
             }
             String message = (String) body.get("message");
+            String sessionId = (String) body.get("sessionId");
 
             if (message == null || message.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "message is required"));
                 return;
             }
 
-            ChatAgent.ChatResponse response = chatAgent.chat(userId, message);
+            ChatAgent.ChatResponse response = chatAgent.chat(
+                userId, message, null, sessionId);
 
             ctx.sendJson(200, serializeResponse(response));
         }
@@ -79,6 +81,7 @@ public final class ChatHandlers {
 
             // ?sessionId= → 附带该会话的原始消息流（前端刷新恢复对话用）
             String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId);
             if (!sessionId.isBlank()) {
                 if (!DataUtils.isSafeId(sessionId)) {
                     ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
@@ -94,6 +97,7 @@ public final class ChatHandlers {
                 ctx.sendJson(200, Map.of(
                     "userId", userId,
                     "sessions", chatAgent.sessions(userId),
+                    "current", sessionId,
                     "sessionId", sessionId,
                     "messages", messages
                 ));
@@ -103,7 +107,9 @@ public final class ChatHandlers {
             var sessions = chatAgent.sessions(userId);
             ctx.sendJson(200, Map.of(
                 "userId", userId,
-                "sessions", sessions
+                "sessions", sessions,
+                "current", chatAgent.currentSession(userId) == null
+                    ? "" : chatAgent.currentSession(userId)
             ));
         }
     }
@@ -135,6 +141,7 @@ public final class ChatHandlers {
                 ctx.sendJson(400, Map.of("error", "message is required"));
                 return;
             }
+            String sessionId = ctx.queryParam("sessionId").orElse("");
             try (SseEmitter emitter = ctx.sse()) {
                 var heartbeat = Executors.newSingleThreadScheduledExecutor();
                 heartbeat.scheduleAtFixedRate(() -> {
@@ -154,7 +161,7 @@ public final class ChatHandlers {
                                     "elapsedMs", use.elapsedMs())));
                             } catch (Exception ignored) { }
                         }
-                    });
+                    }, sessionId);
                     synchronized (emitter) {
                         emitter.send(JsonUtils.toJson(Map.of(
                             "status", "result", "data", serializeResponse(response))));
@@ -170,6 +177,52 @@ public final class ChatHandlers {
                     heartbeat.shutdown();
                 }
             }
+        }
+    }
+
+    /** POST /api/chat/session/new?userId= — 新建会话并切为当前（多会话切换器）。 */
+    public static final class NewSession implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public NewSession(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            String sessionId = chatAgent.createSession(userId);
+            ctx.sendJson(200, Map.of("userId", userId, "sessionId", sessionId));
+        }
+    }
+
+    /** POST /api/chat/session/switch?userId=&sessionId= — 切换当前会话（多会话切换器）。 */
+    public static final class SwitchSession implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public SwitchSession(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            if (sessionId.isBlank() || !DataUtils.isSafeId(sessionId)) {
+                ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            String switched = chatAgent.useSession(userId, sessionId);
+            if (switched == null) {
+                ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
+                return;
+            }
+            var messages = chatAgent.messages(sessionId).stream()
+                .map(m -> Map.of("role", m.role().name().toLowerCase(),
+                    "content", m.content() != null ? m.content() : "",
+                    "timestamp", m.timestamp() != null
+                        ? m.timestamp().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        : 0L))
+                .toList();
+            ctx.sendJson(200, Map.of("userId", userId, "sessionId", switched, "messages", messages));
         }
     }
 
