@@ -534,7 +534,6 @@ public final class DataCollector {
     private int fallbackToSinaRaw(String code) {
         try {
             var latest = repo.latestDate(code, Market.CN, KlineStore.Period.DAILY);
-            LOG.info("[sina-probe] enter code={} latest={}", code, latest);
             if (latest.isEmpty()) return 0;   // 无基准 → Baidu 老路径
             var from = latest.get().minusDays(SINA_OVERLAP_DAYS);
             var dbOverlap = repo.query(code, Market.CN, KlineStore.Period.DAILY, from, latest.get());
