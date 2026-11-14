@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -50,8 +51,19 @@ public final class TuiMain {
     private static final String BLUE = "\u001b[38;5;75m";
 
     private static final String[] COMMANDS = {
-        "/diag", "/inv", "/bt", "/search", "/alerts", "/tools", "/help", "/quit"
+        "/diag", "/inv", "/bt", "/search", "/alerts", "/tools",
+        "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
     };
+
+    /** LLM 错误条件 → 终端文案（与前端 ERROR_CONDITION_TEXT 同口径）。 */
+    private static final Map<String, String> ERROR_CONDITION_TEXT = Map.of(
+        "unauthorized", "鉴权失败（API Key 无效或过期）",
+        "insufficient-balance", "余额不足，请充值后重试",
+        "too-large", "请求体积超限",
+        "rate-limited", "触发限流，请稍后重试",
+        "server-busy", "服务繁忙，请稍后重试",
+        "network", "网络异常，请检查连接",
+        "other", "请求失败");
 
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10)).build();
@@ -59,6 +71,10 @@ public final class TuiMain {
     private String pendingCallId;
     private String pendingToolName;
     private int toolCount;
+    /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
+    private String activeSessionId = "";
+    /** 待发附件（/attach 上传后的 id+名），随下一条消息发出后清空。 */
+    private final List<Map<String, String>> pendingAttachments = new java.util.ArrayList<>();
 
     public TuiMain(String baseUrl) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
@@ -86,6 +102,7 @@ public final class TuiMain {
             return;
         }
         tui.loadStatus(terminal);
+        tui.restoreSession(terminal);
 
         while (true) {
             try {
@@ -206,6 +223,20 @@ public final class TuiMain {
                 if (parts.length < 4) { hint(terminal, "/bt <策略> <起YYYY-MM-DD> <止YYYY-MM-DD>"); break; }
                 backtest(parts[1], parts[2], parts[3], terminal);
             }
+            case "/new" -> {
+                var resp = postJson("/api/chat/session/new?userId=" + ChatAgent.DEFAULT_USER_ID, Map.of());
+                activeSessionId = str(resp, "sessionId");
+                println(terminal, GREEN + "  ✓ 新会话 " + activeSessionId + R);
+            }
+            case "/sessions" -> listSessions(terminal);
+            case "/switch" -> {
+                if (parts.length < 2) { hint(terminal, "/switch <序号|会话id前缀> — 先 /sessions 查看"); break; }
+                switchSession(parts[1], terminal);
+            }
+            case "/attach" -> {
+                if (parts.length < 2) { hint(terminal, "/attach <文件路径>（报告/截图 ≤4.5MB）"); break; }
+                attachFile(parts[1], terminal);
+            }
             case "/diag" -> {
                 if (parts.length < 2) { hint(terminal, "/diag <code> [风格] [模式]"); break; }
                 String style = parts.length > 2 ? parts[2] : "value";
@@ -220,13 +251,190 @@ public final class TuiMain {
     // ── chat（含 HITL）──
 
     private void chat(String message, Terminal terminal) throws Exception {
-        // userId 与 web chat 同源（ChatAgent.DEFAULT_USER_ID）——用户画像不因客户端分叉
-        Map<String, Object> resp = postJson("/api/chat",
-            Map.of("userId", ChatAgent.DEFAULT_USER_ID, "message", message));
-        renderChat(resp, terminal);
+        // userId 与 web chat 同源（ChatAgent.DEFAULT_USER_ID）——用户画像不因客户端分叉。
+        // 流式端点：delta 逐字渲染 + tool 轨迹实时 + result 复用 POST 同形状。
+        var ids = new StringBuilder();
+        for (var a : pendingAttachments) {
+            if (ids.length() > 0) ids.append(',');
+            ids.append(a.get("id"));
+        }
+        var url = new StringBuilder(baseUrl).append("/api/chat/stream?userId=")
+            .append(ChatAgent.DEFAULT_USER_ID)
+            .append("&message=").append(java.net.URLEncoder.encode(message, StandardCharsets.UTF_8));
+        if (!activeSessionId.isEmpty())
+            url.append("&sessionId=").append(java.net.URLEncoder.encode(activeSessionId));
+        if (ids.length() > 0)
+            url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
+        pendingAttachments.clear();
+        streamChat(url.toString(), terminal);
+    }
+
+    /** 对话 SSE 流读取（delta/tool/usage/result/error——与诊断流同一读取模式）。 */
+    private void streamChat(String url, Terminal terminal) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create(url))
+            .timeout(Duration.ofMinutes(30)).GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() != 200) {
+            println(terminal, RED + "  HTTP " + resp.statusCode() + R);
+            return;
+        }
+        boolean deltaPrinted = false;
+        try (var rdr = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = rdr.readLine()) != null) {
+                if (!line.startsWith("data:")) continue;
+                String payload = line.substring(5).strip();
+                if (payload.isEmpty()) continue;
+                var ev = Json.parse(payload);
+                switch (str(ev, "status")) {
+                    case "delta" -> {
+                        if (!deltaPrinted) { print(terminal, "  "); deltaPrinted = true; }
+                        print(terminal, str(ev, "text"));
+                    }
+                    case "tool" -> {
+                        if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                        var b = new AttributedStringBuilder();
+                        b.append("  🔧 ").append(str(ev, "tool"), AttributedStyle.DEFAULT.foreground(81));
+                        String args = str(ev, "argsSummary");
+                        if (!args.isBlank()) b.append(DIM + " " + args + R);
+                        b.append(DIM + "  " + str(ev, "elapsedMs") + "ms" + R);
+                        terminal.writer().println(b.toAnsi());
+                    }
+                    case "usage" -> {
+                        long prompt = Long.parseLong(str(ev, "prompt").isEmpty() ? "-1" : str(ev, "prompt"));
+                        long hit = Long.parseLong(str(ev, "cacheHit").isEmpty() ? "-1" : str(ev, "cacheHit"));
+                        long comp = Long.parseLong(str(ev, "completion").isEmpty() ? "-1" : str(ev, "completion"));
+                        var b = new AttributedStringBuilder();
+                        b.append("  ⚡ ", AttributedStyle.DEFAULT.foreground(238));
+                        if (hit >= 0 && prompt > 0)
+                            b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
+                                AttributedStyle.DEFAULT.foreground(114));
+                        b.append(fmtTokens(prompt + comp) + " tok", AttributedStyle.DEFAULT.foreground(238));
+                        terminal.writer().println(b.toAnsi());
+                    }
+                    case "result" -> {
+                        boolean streamed = deltaPrinted;
+                        if (streamed) { println(terminal, R); deltaPrinted = false; }
+                        @SuppressWarnings("unchecked")
+                        var data = (Map<String, Object>) ev.get("data");
+                        if (data != null) renderChat(data, terminal, streamed);
+                    }
+                    case "error" -> {
+                        if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                        String hint = ERROR_CONDITION_TEXT.getOrDefault(str(ev, "condition"), "请求失败");
+                        println(terminal, RED + "  ❌ " + hint
+                            + (str(ev, "message").isEmpty() ? "" : "\n  " + str(ev, "message")) + R);
+                    }
+                    default -> { }
+                }
+            }
+        }
+        if (deltaPrinted) println(terminal, R);
+    }
+
+    private static String fmtTokens(long n) {
+        return n >= 1000 ? (n / 1000.0) >= 10 ? String.valueOf(n / 1000) + "k"
+            : String.format("%.1fk", n / 1000.0) : String.valueOf(n);
+    }
+
+    // ── 多会话与附件 ──
+
+    private void listSessions(Terminal terminal) throws Exception {
+        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+        @SuppressWarnings("unchecked")
+        var sessions = (List<Map<String, Object>>) data.get("sessions");
+        if (sessions == null || sessions.isEmpty()) { dim(terminal, "  （无会话——直接输入文字开始）"); return; }
+        header(terminal, "会话 (" + sessions.size() + ")");
+        int i = 1;
+        for (var ssn : sessions) {
+            String sid = str(ssn, "sessionId");
+            boolean current = sid.equals(str(data, "current"));
+            var b = new AttributedStringBuilder();
+            b.append("  ").append(String.valueOf(i), AttributedStyle.DEFAULT.foreground(238));
+            b.append(current ? " ● " : "   ", AttributedStyle.DEFAULT.foreground(114));
+            b.append(str(ssn, "preview").isEmpty() ? "（新会话）" : str(ssn, "preview"),
+                AttributedStyle.DEFAULT.foreground(250));
+            b.append(DIM + "  " + str(ssn, "messageCount") + "条 · " + sid.substring(0, Math.min(13, sid.length())) + R);
+            terminal.writer().println(b.toAnsi());
+            i++;
+        }
+        dim(terminal, "  /switch <序号> 切换 · /new 新建");
+    }
+
+    private void switchSession(String ref, Terminal terminal) throws Exception {
+        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+        @SuppressWarnings("unchecked")
+        var sessions = (List<Map<String, Object>>) data.get("sessions");
+        String target = null;
+        if (sessions != null) {
+            if (ref.matches("\\d+")) {
+                int idx = Integer.parseInt(ref);
+                if (idx >= 1 && idx <= sessions.size()) target = str(sessions.get(idx - 1), "sessionId");
+            } else {
+                for (var ssn : sessions)
+                    if (str(ssn, "sessionId").startsWith(ref)) { target = str(ssn, "sessionId"); break; }
+            }
+        }
+        if (target == null) { err(terminal, "会话不存在: " + ref); return; }
+        var resp = postJson("/api/chat/session/switch?userId=" + ChatAgent.DEFAULT_USER_ID
+            + "&sessionId=" + java.net.URLEncoder.encode(target), Map.of());
+        activeSessionId = str(resp, "sessionId");
+        @SuppressWarnings("unchecked")
+        var messages = (List<Map<String, Object>>) resp.get("messages");
+        println(terminal, GREEN + "  ✓ 已切换 " + activeSessionId + "（"
+            + (messages != null ? messages.size() : 0) + " 条历史）" + R);
+    }
+
+    private void attachFile(String path, Terminal terminal) throws Exception {
+        var file = java.nio.file.Path.of(path.strip().replaceAll("^[\"]|[\"]$", ""));
+        if (!java.nio.file.Files.isRegularFile(file)) { err(terminal, "文件不存在: " + path); return; }
+        long size = java.nio.file.Files.size(file);
+        if (size > 4_500_000) { err(terminal, "文件过大 " + size + "B（上限 4.5MB）"); return; }
+        String name = file.getFileName().toString();
+        String mime = guessMime(name);
+        String b64 = Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(file));
+        var resp = postJson("/api/chat/attachment",
+            Map.of("userId", ChatAgent.DEFAULT_USER_ID, "name", name, "mime", mime, "base64", b64));
+        pendingAttachments.add(Map.of("id", str(resp, "attachmentId"), "name", str(resp, "name")));
+        var b = new AttributedStringBuilder();
+        b.append("  📎 ", AttributedStyle.DEFAULT.foreground(179));
+        b.append(str(resp, "name"), AttributedStyle.DEFAULT.foreground(250));
+        b.append(DIM + "（" + str(resp, "kind") + "，待发 " + pendingAttachments.size() + " 个）" + R);
+        terminal.writer().println(b.toAnsi());
+    }
+
+    private static String guessMime(String name) {
+        String n = name.toLowerCase();
+        if (n.endsWith(".png")) return "image/png";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".gif")) return "image/gif";
+        if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".pdf")) return "application/pdf";
+        if (n.endsWith(".html") || n.endsWith(".htm")) return "text/html";
+        if (n.endsWith(".json")) return "application/json";
+        if (n.endsWith(".md")) return "text/markdown";
+        return "application/octet-stream";
+    }
+
+    /** 启动时恢复当前会话 id（不打印历史——REPL 不刷屏）。 */
+    private void restoreSession(Terminal terminal) {
+        try {
+            var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+            String current = str(data, "current");
+            if (!current.isEmpty()) {
+                activeSessionId = current;
+                dim(terminal, "  会话 " + current.substring(0, Math.min(13, current.length()))
+                    + " · /sessions 查看 · /new 新建");
+            }
+        } catch (Exception ignored) { }
     }
 
     private void renderChat(Map<String, Object> resp, Terminal terminal) throws Exception {
+        renderChat(resp, terminal, false);
+    }
+
+    /** streamed=true：正文已由 delta 逐字渲染——TEXT/TOOL_TRACE 不重复打印（审批/诊断升级仍处理）。 */
+    private void renderChat(Map<String, Object> resp, Terminal terminal, boolean streamed) throws Exception {
         String type = str(resp, "type");
         String text = str(resp, "text");
         switch (type) {
@@ -246,7 +454,10 @@ public final class TuiMain {
                 String streamUrl = str(resp, "streamUrl");
                 if (!streamUrl.isEmpty()) streamSSE(streamUrl, terminal);
             }
-            default -> println(terminal, GREEN + "  " + text.replace("\n", "\n  ") + R);
+            case "TEXT", "TOOL_TRACE" -> {
+                if (streamed) break;   // delta 已逐字渲染过
+                println(terminal, GREEN + "  " + text.replace("\n", "\n  ") + R);
+            }
         }
     }
 
@@ -397,6 +608,10 @@ public final class TuiMain {
                 {"/search <关键词>", "诊断历史全文搜索"},
                 {"/alerts", "价格预警"},
                 {"/tools", "agent 工具面"},
+                {"/new", "新建会话（多会话）"},
+                {"/sessions", "会话列表（● = 当前）"},
+                {"/switch <序号|id前缀>", "切换会话"},
+                {"/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"},
                 {"/quit", "退出"}}) {
             var b = new AttributedStringBuilder();
             b.append("  " + cmd[0], AttributedStyle.DEFAULT.foreground(75));

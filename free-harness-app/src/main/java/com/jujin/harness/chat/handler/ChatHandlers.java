@@ -84,6 +84,7 @@ public final class ChatHandlers {
             // ?sessionId= → 附带该会话的原始消息流（前端刷新恢复对话用）
             String sessionId = ctx.queryParam("sessionId").orElse("");
             if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId);
+            if (sessionId == null) sessionId = "";   // 该用户从未建会话（TUI 新用户等）
             if (!sessionId.isBlank()) {
                 if (!DataUtils.isSafeId(sessionId)) {
                     ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));

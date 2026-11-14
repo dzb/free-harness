@@ -22,7 +22,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness_layout import market_db
 
 DB = str(market_db())
-TARGET_DATE = '2026-10-14'
+# 可经环境变量覆盖（默认值保留历史用法）；WORKERS=1 + SLEEP>0 = 慢速模式，
+# 绕开新浪 burst ≥3 worker 的 ~10 分钟惩罚窗口（AGENTS.md Operations）
+TARGET_DATE = os.environ.get('TARGET_DATE', '2026-10-14')
+WORKERS = int(os.environ.get('WORKERS', '4'))
+SLEEP_MS = int(os.environ.get('SLEEP_MS', '0'))
 UA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'}
 
 
@@ -118,6 +122,8 @@ def main():
 
     def job(item):
         code, db_max = item
+        if SLEEP_MS > 0:
+            time.sleep(SLEEP_MS / 1000.0)
         try:
             n, reason = process(code, db_max)
         except Exception as e:
@@ -134,7 +140,7 @@ def main():
                 skips[reason] = skips.get(reason, 0) + 1
 
     done = 0
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=WORKERS) as ex:
         for _ in ex.map(job, stale):
             done += 1
             if done % 200 == 0:
