@@ -73,6 +73,29 @@ public final class ChatHandlers {
                 return;
             }
 
+            // ?sessionId= → 附带该会话的原始消息流（前端刷新恢复对话用）
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            if (!sessionId.isBlank()) {
+                if (!DataUtils.isSafeId(sessionId)) {
+                    ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
+                    return;
+                }
+                var messages = chatAgent.messages(sessionId).stream()
+                    .map(m -> Map.of("role", m.role().name().toLowerCase(),
+                        "content", m.content() != null ? m.content() : "",
+                        "timestamp", m.timestamp() != null
+                            ? m.timestamp().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            : 0L))
+                    .toList();
+                ctx.sendJson(200, Map.of(
+                    "userId", userId,
+                    "sessions", chatAgent.sessions(userId),
+                    "sessionId", sessionId,
+                    "messages", messages
+                ));
+                return;
+            }
+
             var sessions = chatAgent.sessions(userId);
             ctx.sendJson(200, Map.of(
                 "userId", userId,
