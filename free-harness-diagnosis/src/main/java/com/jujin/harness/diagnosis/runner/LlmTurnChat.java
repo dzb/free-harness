@@ -33,6 +33,23 @@ public final class LlmTurnChat implements TurnChat {
     }
 
     @Override
+    public TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools,
+                          java.util.function.Consumer<String> onDelta)
+        throws IOException, InterruptedException {
+        com.jujin.harness.diagnosis.LlmClient.TurnReply r;
+        try {
+            r = client.chatTurnStream(messages, tools, onDelta);
+        } catch (UnsupportedOperationException e) {
+            return turn(messages, tools);   // 该 client 不支持流式 → 回落
+        }
+        var calls = r.toolCalls() == null ? List.<ToolCall>of()
+            : r.toolCalls().stream()
+                .map(tc -> new ToolCall(tc.id(), tc.name(), tc.args()))
+                .toList();
+        return new TurnReply(r.content(), calls, r.rawToolCalls());
+    }
+
+    @Override
     public JsonObject structured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException {
         return client.chatStructured(systemPrompt, userMessage);

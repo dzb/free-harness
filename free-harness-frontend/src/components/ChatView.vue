@@ -444,6 +444,7 @@ async function sendMessage() {
  * applyChatResponse 一套逻辑通吃，HITL 审批卡 / 诊断升级流不受影响。
  */
 function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: string[]) {
+  let lastDeltaScroll = 0
   const es = new EventSource(
     `/api/chat/stream?userId=${encodeURIComponent(sessionId.value || 'default')}&message=${encodeURIComponent(text)}`
     + (activeSessionId.value ? `&sessionId=${encodeURIComponent(activeSessionId.value)}` : '')
@@ -453,7 +454,12 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
     if (!e.data || e.data.startsWith(':')) return   // heartbeat 注释行
     try {
       const ev = JSON.parse(e.data)
-      if (ev.status === 'tool') {
+      if (ev.status === 'delta') {
+        // token 级流式：增量追加，渐进渲染（result 事件到达时整段替换，同文本无闪烁）
+        assistantMsg.type = undefined
+        assistantMsg.content = (assistantMsg.content || '') + ev.text
+        if (Date.now() - lastDeltaScroll > 300) { lastDeltaScroll = Date.now(); scrollDown() }
+      } else if (ev.status === 'tool') {
         // 渐进轨迹卡：首个工具事件到达才切类型（纯文本回复不出现空卡）
         if (assistantMsg.type !== 'tool_trace') {
           assistantMsg.type = 'tool_trace'

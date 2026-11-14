@@ -70,12 +70,17 @@ public final class AgentRunner {
      * @param toolObserver 每次工具调用完成即回调（SSE 流式面的渐进可见）；null = 静默
      */
     public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
-                          java.util.function.Consumer<ToolUse> toolObserver) {
+                          java.util.function.Consumer<ToolUse> toolObserver,
+                          java.util.function.Consumer<String> deltaObserver) {
         public Options(String systemPreamble, String outputInstruction) {
-            this(systemPreamble, outputInstruction, false, null);
+            this(systemPreamble, outputInstruction, false, null, null);
         }
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, null);
+            this(systemPreamble, outputInstruction, suspendOnAsk, null, null);
+        }
+        public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
+                       java.util.function.Consumer<ToolUse> toolObserver) {
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null);
         }
     }
 
@@ -184,7 +189,9 @@ public final class AgentRunner {
         int turn = 0;
         try {
             for (turn = 1; turn <= budget.maxTurns(); turn++) {
-                var reply = llm.turn(messages, tools);
+                var reply = (opts != null && opts.deltaObserver() != null)
+                    ? llm.turn(messages, tools, opts.deltaObserver())
+                    : llm.turn(messages, tools);
 
                 if (reply.toolCalls().isEmpty()) {
                     String content = reply.content();
@@ -293,7 +300,9 @@ public final class AgentRunner {
             messages.add(Map.of("role", "user", "content",
                 "预算即将耗尽。请基于已获得的信息直接给出最终结论（不要再调用工具），"
                     + "并注明哪些部分证据不足。"));
-            var finalReply = llm.turn(messages, List.of());
+            var finalReply = (opts != null && opts.deltaObserver() != null)
+                ? llm.turn(messages, List.of(), opts.deltaObserver())
+                : llm.turn(messages, List.of());
             return new RunReport(finalReply.content(), scratchpad, StopReason.BUDGET_EXHAUSTED, turn,
                 List.copyOf(toolsUsed), List.copyOf(toolTrace));
         } catch (RuntimeException e) {

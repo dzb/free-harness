@@ -25,6 +25,16 @@ public interface TurnChat {
     TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools)
         throws IOException, InterruptedException;
 
+    /**
+     * 流式轮 — delta 观察者路径（答案 token 级流式）。缺省回落非流式
+     * （实现方按能力覆盖；观察者不可用时调用方本就不传）。
+     */
+    default TurnReply turn(List<Map<String, Object>> messages, List<ToolDef> tools,
+                           java.util.function.Consumer<String> onDelta)
+        throws IOException, InterruptedException {
+        return turn(messages, tools);
+    }
+
     /** 结构化辅助调用（进度自检 / 过程压缩摘要）— 与主循环共用并发闸门与重试。 */
     JsonObject structured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException;

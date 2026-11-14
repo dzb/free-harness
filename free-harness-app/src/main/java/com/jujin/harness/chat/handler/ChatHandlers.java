@@ -154,15 +154,24 @@ public final class ChatHandlers {
                 }, 15, 15, TimeUnit.SECONDS);
                 try {
                     synchronized (emitter) { emitter.send(JsonUtils.toJson(Map.of("status", "start"))); }
-                    ChatAgent.ChatResponse response = chatAgent.chat(userId, message, use -> {
-                        synchronized (emitter) {
-                            try {
-                                emitter.send(JsonUtils.toJson(Map.of(
-                                    "status", "tool",
-                                    "tool", use.tool(),
-                                    "argsSummary", use.argsSummary() != null ? use.argsSummary() : "",
-                                    "elapsedMs", use.elapsedMs())));
-                            } catch (Exception ignored) { }
+                    ChatAgent.ChatResponse response = chatAgent.chat(userId, message, new ChatAgent.ChatListener() {
+                        @Override public void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use) {
+                            synchronized (emitter) {
+                                try {
+                                    emitter.send(JsonUtils.toJson(Map.of(
+                                        "status", "tool",
+                                        "tool", use.tool(),
+                                        "argsSummary", use.argsSummary() != null ? use.argsSummary() : "",
+                                        "elapsedMs", use.elapsedMs())));
+                                } catch (Exception ignored) { }
+                            }
+                        }
+                        @Override public void onDelta(String delta) {
+                            synchronized (emitter) {
+                                try {
+                                    emitter.send(JsonUtils.toJson(Map.of("status", "delta", "text", delta)));
+                                } catch (Exception ignored) { }
+                            }
                         }
                     }, sessionId, attachmentIds);
                     synchronized (emitter) {
