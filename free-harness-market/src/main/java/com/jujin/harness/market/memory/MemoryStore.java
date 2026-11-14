@@ -317,10 +317,22 @@ public final class MemoryStore {
         return out;
     }
 
+    /** shard 文件路径 = {type}_{hash}.md —— 与 write 的命名规则同源。 */
+    private Path shardPath(String type, String hash) {
+        return memoryDir.resolve(type + "_" + hash + ".md");
+    }
+
     /** 删除记忆（物理删 shard + 行 + FTS）。 */
     public void delete(String key) {
         String hash = sha256Short(key);
-        try { Files.deleteIfExists(memoryDir.resolve("*_" + hash + ".md")); } catch (Exception ignored) { }
+        // type 在行里——先查再删 shard（旧实现 resolve("*_"+hash) 是字面量星号，
+        // 永不匹配 → 每次删除都留孤儿 .md 文件，2026-11-14 审计 P0-1）
+        String type = db.query("SELECT type FROM memories WHERE key = ?", key)
+            .one(Row.class).map(r -> r.asString("type")).orElse(null);
+        if (type != null) {
+            try { Files.deleteIfExists(shardPath(type, hash)); }
+            catch (Exception ignored) { }
+        }
         db.execute("DELETE FROM memories WHERE key = ?", key);
         db.execute("DELETE FROM memory_fts WHERE key = ?", key);
     }
@@ -328,8 +340,23 @@ public final class MemoryStore {
     /** 清理过期记忆（定期任务调用）。 */
     public int purgeExpired() {
         String now = Instant.now().toString();
-        return db.execute("DELETE FROM memories WHERE expires_at IS NOT NULL AND expires_at <= ?",
-            now).rows();
+        // 先读出将过期的 (type, key) —— shard 文件与行同删（孤儿 shard 是真源泄漏）
+        var doomed = db.query(
+                "SELECT type, key FROM memories WHERE expires_at IS NOT NULL AND expires_at <= ?",
+                now).list(Row.class).stream()
+            .map(r -> new String[]{ r.asString("type"), r.asString("key") }).toList();
+        int n = 0;
+        for (String[] tk : doomed) {
+            try {
+                Files.deleteIfExists(shardPath(tk[0], sha256Short(tk[1])));
+                db.execute("DELETE FROM memories WHERE key = ?", tk[1]);
+                db.execute("DELETE FROM memory_fts WHERE key = ?", tk[1]);
+                n++;
+            } catch (Exception e) {
+                LOG.warn("过期记忆清理失败 key={}: {}", tk[1], e.getMessage());
+            }
+        }
+        return n;
     }
 
     // ── helpers ─────────────────────────────────────────────

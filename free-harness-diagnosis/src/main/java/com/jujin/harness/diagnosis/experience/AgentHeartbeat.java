@@ -176,8 +176,12 @@ public final class AgentHeartbeat {
     public String tick(boolean force) {
         State st = load();
         ZonedDateTime now = ZonedDateTime.now(ZONE);
+        // 手动触发也按当前时间判真实相位（原实现恒 INTRADAY，盘后/非交易日触发时报告相位失真）
         var decision = force
-            ? new HeartbeatClock.Decision(HeartbeatClock.Phase.INTRADAY, true, "手动触发")
+            ? new HeartbeatClock.Decision(
+                java.util.Objects.requireNonNullElse(HeartbeatClock.phaseOf(now),
+                    HeartbeatClock.Phase.IDLE_DAY),
+                true, "手动触发（相位按当前时间判定）")
             : clock.decide(now, st.at(st.lastPreMarket()), st.at(st.lastIntraday()),
                 st.at(st.lastPostMarket()), st.at(st.lastIdle()));
         if (!decision.fire()) {

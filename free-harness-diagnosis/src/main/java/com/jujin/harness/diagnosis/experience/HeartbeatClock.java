@@ -44,40 +44,49 @@ public final class HeartbeatClock {
      * @param lastPreMarket/lastIntraday/lastPostMarket/lastIdle 各相上次触发时刻
      *        （null = 本进程从未触发；跨重启由状态文件回填）
      */
+    /**
+     * 纯时间 → 相位（不含 freshness 判定）。null = 所有节拍窗口之外。
+     * 手动触发与观测面共用同一份窗口定义。
+     */
+    public static Phase phaseOf(ZonedDateTime now) {
+        LocalTime t = now.toLocalTime();
+        if (TradingCalendar.isTradingDay(now.toLocalDate(), Market.CN)) {
+            if (!t.isBefore(LocalTime.of(15, 30)) && t.isBefore(LocalTime.of(16, 30)))
+                return Phase.POST_MARKET;
+            if (!t.isBefore(LocalTime.of(9, 30)) && t.isBefore(LocalTime.of(15, 0)))
+                return Phase.INTRADAY;
+            if (!t.isBefore(LocalTime.of(8, 30)) && t.isBefore(LocalTime.of(9, 30)))
+                return Phase.PRE_MARKET;
+            return null;   // 开盘前/午休边缘/收盘后窗口外
+        }
+        if (!t.isBefore(LocalTime.of(9, 0)) && t.isBefore(LocalTime.of(17, 0)))
+            return Phase.IDLE_DAY;
+        return null;
+    }
+
     public Decision decide(ZonedDateTime now, ZonedDateTime lastPreMarket,
                            ZonedDateTime lastIntraday, ZonedDateTime lastPostMarket,
                            ZonedDateTime lastIdle) {
+        Phase phase = phaseOf(now);
+        if (phase == null) return Decision.SILENT;
         LocalDate today = now.toLocalDate();
-        LocalTime t = now.toLocalTime();
-        boolean tradingDay = TradingCalendar.isTradingDay(today, Market.CN);
-
-        if (tradingDay) {
-            if (!t.isBefore(LocalTime.of(15, 30)) && t.isBefore(LocalTime.of(16, 30))) {
-                boolean fresh = lastPostMarket == null
-                    || !lastPostMarket.toLocalDate().equals(today);
-                return new Decision(Phase.POST_MARKET, fresh,
-                    fresh ? "盘后节拍" : "盘后今日已触发");
-            }
-            if (!t.isBefore(LocalTime.of(9, 30)) && t.isBefore(LocalTime.of(15, 0))) {
-                boolean due = lastIntraday == null
-                    || Duration.between(lastIntraday, now).toMinutes() >= intervalMinutes;
-                return new Decision(Phase.INTRADAY, due,
-                    due ? "盘中节拍（间隔 " + intervalMinutes + " 分钟）"
-                        : "盘中间隔未到（距上次触发不足 " + intervalMinutes + " 分钟）");
-            }
-            if (!t.isBefore(LocalTime.of(8, 30)) && t.isBefore(LocalTime.of(9, 30))) {
-                boolean fresh = lastPreMarket == null
-                    || !lastPreMarket.toLocalDate().equals(today);
-                return new Decision(Phase.PRE_MARKET, fresh,
-                    fresh ? "盘前节拍" : "盘前今日已触发");
-            }
-            return Decision.SILENT;   // 开盘前/午休边缘/收盘后窗口外
-        }
-        if (!t.isBefore(LocalTime.of(9, 0)) && t.isBefore(LocalTime.of(17, 0))) {
-            boolean fresh = lastIdle == null || !lastIdle.toLocalDate().equals(today);
-            return new Decision(Phase.IDLE_DAY, fresh,
-                fresh ? "非交易日轻巡检" : "非交易日今日已巡检");
-        }
-        return Decision.SILENT;
+        boolean fresh = switch (phase) {
+            case POST_MARKET -> lastPostMarket == null
+                || !lastPostMarket.toLocalDate().equals(today);
+            case PRE_MARKET -> lastPreMarket == null
+                || !lastPreMarket.toLocalDate().equals(today);
+            case IDLE_DAY -> lastIdle == null || !lastIdle.toLocalDate().equals(today);
+            case INTRADAY -> lastIntraday == null
+                || Duration.between(lastIntraday, now).toMinutes() >= intervalMinutes;
+        };
+        String reason = switch (phase) {
+            case POST_MARKET -> fresh ? "盘后节拍" : "盘后今日已触发";
+            case PRE_MARKET -> fresh ? "盘前节拍" : "盘前今日已触发";
+            case IDLE_DAY -> fresh ? "非交易日轻巡检" : "非交易日今日已巡检";
+            case INTRADAY -> fresh
+                ? "盘中节拍（间隔 " + intervalMinutes + " 分钟）"
+                : "盘中间隔未到（距上次触发不足 " + intervalMinutes + " 分钟）";
+        };
+        return new Decision(phase, fresh, reason);
     }
 }
