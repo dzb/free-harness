@@ -225,4 +225,25 @@ class SessionConsolidatorTest {
         assertEquals(0, c.consolidateIdle(720, 10));
         assertFalse(sessions.isDigested(fresh));
     }
+
+    @Test
+    void stockFactsLandInStockDomain() {
+        String sid = sessions.getOrCreateSession("userS");
+        sessions.addMessage(sid, new ChatMessage(ChatMessage.Role.USER,
+            "看下这份报告：600519 批价 2150 元，库存 4.1 周", java.time.LocalDateTime.now()));
+        sessions.addMessage(sid, new ChatMessage(ChatMessage.Role.ASSISTANT,
+            "记录了这些数据", java.time.LocalDateTime.now()));
+        sessions.addMessage(sid, new ChatMessage(ChatMessage.Role.USER,
+            "那库存数据可靠吗", java.time.LocalDateTime.now()));
+        sessions.addMessage(sid, new ChatMessage(ChatMessage.Role.ASSISTANT,
+            "报告口径已记录", java.time.LocalDateTime.now()));
+        var c = consolidator("""
+            {"preferences":[],"facts":[],"conclusions":"",
+             "stockFacts":[{"slug":"600519_price","title":"600519 批价与库存",
+                            "content":"批价 2150 元，渠道库存 4.1 周"}]}""");
+        assertEquals(1, c.consolidate(sid), "stockFacts 应落 1 条");
+        var hits = memories.searchRanked("600519", "userS", 10);
+        assertTrue(hits.stream().anyMatch(h -> "stock".equals(h.rec().type())),
+            "应写入 stock 域: " + hits);
+    }
 }
