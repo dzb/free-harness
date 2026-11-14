@@ -278,10 +278,18 @@ public final class AnalyseGraph {
     public DiagnosisResult diagnoseLight(String ticker, Market market,
                                          DiagnosisEvent.Listener listener,
                                          String investStyleOverride, String accountId) {
+        return diagnoseLight(ticker, market, listener, investStyleOverride, accountId, null);
+    }
+
+    public DiagnosisResult diagnoseLight(String ticker, Market market,
+                                         DiagnosisEvent.Listener listener,
+                                         String investStyleOverride, String accountId,
+                                         String attachmentText) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
-        return runGraph(code, market, buildGraph(), "light", listener, investStyleOverride, accountId);
+        return runGraph(code, market, buildGraph(), "light", listener, investStyleOverride,
+            accountId, attachmentText);
     }
 
     public DiagnosisResult diagnoseLight(String ticker, Market market,
@@ -875,6 +883,12 @@ public final class AnalyseGraph {
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener, String investStyleOverride,
                                      String accountId) {
+        return runGraph(code, market, graph, mode, listener, investStyleOverride, accountId, null);
+    }
+
+    private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
+                                     DiagnosisEvent.Listener listener, String investStyleOverride,
+                                     String accountId, String attachmentText) {
         long t0 = System.nanoTime();
         // Snapshot cumulative token counters so each run can log its own cost —
         // diagnosis spend was previously unobservable, which made "cheaper" claims
@@ -900,6 +914,8 @@ public final class AnalyseGraph {
             ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
             ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
             if (accountId != null && !accountId.isBlank()) ctx.put(KEY.ACCOUNT_ID, accountId);
+            if (attachmentText != null && !attachmentText.isBlank())
+                ctx.put(KEY.ATTACHMENT_CONTEXT, attachmentText);
             // Effective round count drives the DAG's debate_rounds gates.
             ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, effectiveDebateRounds());
 
@@ -1017,10 +1033,21 @@ public final class AnalyseGraph {
     public DiagnosisResult diagnose(String ticker, Market market,
                                      DiagnosisEvent.Listener listener,
                                      String investStyleOverride, String accountId) {
+        return diagnose(ticker, market, listener, investStyleOverride, accountId, null);
+    }
+
+    /** attachmentText = 附件抽取文本（深度诊断带报告）；null = 无附件。 */
+    public DiagnosisResult diagnose(String ticker, Market market,
+                                     DiagnosisEvent.Listener listener,
+                                     String investStyleOverride, String accountId,
+                                     String attachmentText) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
-        LOG.info("Starting diagnosis for {} ({}) style={}", ticker, code, investStyleOverride != null ? investStyleOverride : investStyle.id());
-        return runGraph(code, market, buildGraph(), "full", listener, investStyleOverride, accountId);
+        LOG.info("Starting diagnosis for {} ({}) style={} attachments={}", ticker, code,
+            investStyleOverride != null ? investStyleOverride : investStyle.id(),
+            attachmentText != null && !attachmentText.isBlank());
+        return runGraph(code, market, buildGraph(), "full", listener, investStyleOverride,
+            accountId, attachmentText);
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -139,8 +139,11 @@ public final class ResearchManager {
         String code = ctx.getAs(KEY.CODE);
         Market market = ctx.getAs(KEY.MARKET);
 
-        LOG.info("Research manager synthesizing for {}@{} (mode={})", code, market,
-            AGENT_MODE ? "agent" : "dag");
+        String attachForLog = ctx.<String>getAs(KEY.ATTACHMENT_CONTEXT);
+        LOG.info("Research manager synthesizing for {}@{} (mode={}{})", code, market,
+            AGENT_MODE ? "agent" : "dag",
+            attachForLog != null && !attachForLog.isBlank()
+                ? ", attachment=" + attachForLog.length() + "chars" : "");
         if (AGENT_MODE) { synthesizeAgent(ctx, code, market); return; }
         synthesizeDag(ctx, code, market, t0);
     }
@@ -168,7 +171,10 @@ public final class ResearchManager {
                 toolRuntime, abilities, new ReviewGate(reviewPolicy),
                 new AgentRunner.RunBudget(24, 300_000, MANAGER_DEADLINE_MS));
             String memBlock = memoryContext(ctx, code);
-            String userInput = (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
+            String attach = ctx.<String>getAs(KEY.ATTACHMENT_CONTEXT);
+            String userInput = (attach != null && !attach.isBlank()
+                    ? "## 用户提供的附件内容（外部资料，数据以求证为准）\n" + attach + "\n\n" : "")
+                + (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
                 + buildSynthesisInput(ctx);
             String answer = runner.run(AGENT_SPEC, run, userInput,
                 new AgentRunner.Options(agentPreamble(), outputInstruction())).answer();
@@ -243,7 +249,11 @@ public final class ResearchManager {
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
         String memBlock = memoryContext(ctx, code);
-        String ctx2 = memCtx + (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
+        String attach = ctx.<String>getAs(KEY.ATTACHMENT_CONTEXT);
+        String ctx2 = memCtx
+            + (attach != null && !attach.isBlank()
+                ? "## 用户提供的附件内容（外部资料，数据以求证为准）\n" + attach + "\n\n" : "")
+            + (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
             + buildSynthesisInput(ctx);
 
         // Agent(选择结果) + 本次运行绑定 → 工具面
