@@ -123,7 +123,10 @@ public final class StockInfoEnricher {
      * 已有未过期缓存时跳过写入。
      */
     public void putCache(String code, String industry, List<String> conceptTags) {
-        if (peekCache(code) != null) return; // 已有未过期缓存，不覆盖
+        // 已有未过期缓存且 tags 齐 → 不覆盖；tags 空（历史无标签条目）→ 允许补写
+        var existing = peekCache(code);
+        if (existing != null && existing.conceptTags() != null
+                && !existing.conceptTags().isEmpty()) return;
         var entry = new CacheEntry(
             industry != null ? industry : "",
             conceptTags != null ? conceptTags : List.of(),

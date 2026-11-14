@@ -385,7 +385,12 @@ public final class DataBackfillService {
     private void backfillStockInfo(String code) throws Exception {
         var identity = stockInfoIndex.getIdentity(code);
         if (identity == null) return;
-        if (stockInfoEnricher.peekCache(code) != null) return;
+        // 缓存命中但 conceptTags 为空 → 继续富化（2026-11-15 修复）：旧实现只看
+        // 未过期就跳过，导致"有 industry 无标签"的历史条目永远不被补标签
+        // （实测 stock_info.jsonl 641 行 0 行有 conceptTags → sectorHeatReady 恒 0）。
+        var cached = stockInfoEnricher.peekCache(code);
+        if (cached != null && cached.conceptTags() != null && !cached.conceptTags().isEmpty())
+            return;
         stockInfoEnricher.enrich(identity);
     }
 
