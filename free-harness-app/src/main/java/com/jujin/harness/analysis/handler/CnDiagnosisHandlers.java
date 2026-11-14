@@ -10,6 +10,7 @@ import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
 import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.store.FinDataStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.diagnosis.LlmReadiness;
@@ -78,9 +79,11 @@ public final class CnDiagnosisHandlers {
                 return;
             }
             try {
+                // 账户上下文随诊断 run 下传——长期记忆按账户召回（P1-10）
+                String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
                 var result = PipelineContract.MODE_LIGHT.equals(mode)
-                    ? graph.diagnoseLight(code, Market.CN, null, styleId)
-                    : graph.diagnose(code, Market.CN, null, styleId);
+                    ? graph.diagnoseLight(code, Market.CN, null, styleId, account)
+                    : graph.diagnose(code, Market.CN, null, styleId, account);
                 Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode,
                     graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
                 store.save(result, Market.CN, styleId, fp.orElse(null));
@@ -159,8 +162,10 @@ public final class CnDiagnosisHandlers {
                 }
                 DiagnosisResult result;
                 try {
-                    if (PipelineContract.MODE_LIGHT.equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, styleId);
-                    else result = graph.diagnose(code, Market.CN, listener, styleId);
+                    // 账户上下文随诊断 run 下传——长期记忆按账户召回（P1-10）
+                    String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+                    if (PipelineContract.MODE_LIGHT.equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, styleId, account);
+                    else result = graph.diagnose(code, Market.CN, listener, styleId, account);
                 } finally {
                     DiagnosisInFlight.end(flight);
                     heartbeat.shutdown();

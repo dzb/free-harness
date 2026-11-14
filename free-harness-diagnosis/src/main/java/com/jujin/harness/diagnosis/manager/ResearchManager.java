@@ -10,10 +10,8 @@ import com.jujin.harness.diagnosis.prompt.MarketLabels;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
-import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.agent.ability.AgentSpec;
 import com.jujin.harness.market.store.DataSession;
-import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.harness.agent.runner.AgentRunner;
 import com.jujin.harness.agent.runner.ReviewGate;
@@ -59,6 +57,10 @@ public final class ResearchManager {
         "agent".equalsIgnoreCase(System.getProperty("DIAGNOSIS_MODE",
             System.getenv("DIAGNOSIS_MODE") != null ? System.getenv("DIAGNOSIS_MODE") : ""));
 
+    /** 分层看门狗 L2 — 单节点墙钟兜底（P1-6）：agent 模式 12min / DAG 模式 10min；run 级 25min 兜底。 */
+    private static final long MANAGER_DEADLINE_MS = 12 * 60_000L;
+    private static final long MANAGER_DAG_DEADLINE_MS = 10 * 60_000L;
+
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
     private final com.jujin.harness.market.memory.MemoryStore memories;
@@ -81,13 +83,14 @@ public final class ResearchManager {
 
     /**
      * 记忆上下文块（memory-design §2.3 M3 归口）：长期沉淀里与本股相关的
-     * 个股认知/教训模式注入研究经理 prompt。诊断目前无账户上下文——取
-     * default ∪ harness 并集（多账户接线留后续）。
+     * 个股认知/教训模式注入研究经理 prompt。账户上下文经 {@code KEY.ACCOUNT_ID}
+     * 随 run 传入（CnDiagnosisHandlers `?account=`）；缺省取账户并集。
      */
-    private String memoryContext(String code) {
+    private String memoryContext(FlowContext ctx, String code) {
+        String account = ctx.<String>getAs(KEY.ACCOUNT_ID);
         try {
             return com.jujin.harness.market.memory.MemoryContextBuilder
-                .build(memories, null, code, 700);
+                .build(memories, account, code, 700);
         } catch (Exception e) {
             LOG.debug("memory context failed (skip): {}", e.getMessage());
             return "";
@@ -146,7 +149,6 @@ public final class ResearchManager {
     private void synthesizeAgent(FlowContext ctx, String code, Market market) {
         long t0 = System.currentTimeMillis();
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
-        String memCtx = memory != null ? memory.getAnalystContextForPrompt(code, "manager") : "";
 
         toolRuntime.resetRun();
         var run = Ability.Bindings.of(java.util.Map.of(
@@ -158,13 +160,14 @@ public final class ResearchManager {
             "styleCtx", ctx.<String>getAs(KEY.INVEST_STYLE_CTX) != null
                 ? ctx.<String>getAs(KEY.INVEST_STYLE_CTX) : "",
             "marketLabel", com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(market)));
-        ToolFace face = abilities.resolve(AGENT_SPEC, run);
 
         try {
-            // 自由循环执行器（批次 B）：预算制 + scratchpad + compaction + 进度自检 + 复核接线
+            // 自由循环执行器（批次 B）：预算制 + scratchpad + compaction + 进度自检 + 复核接线。
+            // 12 分钟 deadline（P1-6 分层看门狗 L2）— 单节点墙钟兜底，外层另有 run 级 25min
             var runner = new AgentRunner(new com.jujin.harness.diagnosis.runner.LlmTurnChat(deepLlm),
-                toolRuntime, abilities, new ReviewGate(reviewPolicy), AgentRunner.RunBudget.of(24));
-            String memBlock = memoryContext(code);
+                toolRuntime, abilities, new ReviewGate(reviewPolicy),
+                new AgentRunner.RunBudget(24, 300_000, MANAGER_DEADLINE_MS));
+            String memBlock = memoryContext(ctx, code);
             String userInput = (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
                 + buildSynthesisInput(ctx);
             String answer = runner.run(AGENT_SPEC, run, userInput,
@@ -179,8 +182,7 @@ public final class ResearchManager {
             NodeOutput.put(ctx, "manager", thesisText,
                 com.jujin.harness.diagnosis.dag.Sentiments
                     .canonical(NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral")));
-            LOG.info("Agent manager done for {} ({} ms, {} tools)", code,
-                System.currentTimeMillis() - t0, face.tools().size());
+            LOG.info("Agent manager done for {} ({} ms)", code, System.currentTimeMillis() - t0);
         } catch (LlmClient.ChatSuspendedException e) {
             LOG.warn("Agent manager suspended: {}", e.getMessage());
             NodeOutput.put(ctx, "manager", "agent 模式挂起（不应发生——诊断不可恢复）", "neutral");
@@ -240,7 +242,7 @@ public final class ResearchManager {
             String hist = memory.getAnalystContextForPrompt(code, "manager");
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
-        String memBlock = memoryContext(code);
+        String memBlock = memoryContext(ctx, code);
         String ctx2 = memCtx + (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
             + buildSynthesisInput(ctx);
 
@@ -261,13 +263,18 @@ public final class ResearchManager {
             "styleCtx", ctx.<String>getAs(KEY.INVEST_STYLE_CTX) != null
                 ? ctx.<String>getAs(KEY.INVEST_STYLE_CTX) : "",
             "marketLabel", com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(market)));
-        ToolFace face = abilities.resolve(SPEC, run);
 
         try {
-            LlmClient.ToolExecutor executor = (toolName, args) ->
-                toolRuntime.dispatch(face, toolName, args);
-            JsonObject t = deepLlm.chatWithTools(
-                prompt(market, face), ctx2, face.tools(), executor, 3);
+            // 循环执行器收编（P1-4）— 与 agent 模式同款 runner；3 轮保险丝不变，
+            // 10 分钟 deadline（P1-6 分层看门狗 L2）兜住 LLM×工具最坏组合
+            var runner = new AgentRunner(new com.jujin.harness.diagnosis.runner.LlmTurnChat(deepLlm),
+                toolRuntime, abilities, new ReviewGate(reviewPolicy),
+                new AgentRunner.RunBudget(3, 300_000, MANAGER_DAG_DEADLINE_MS));
+            var report = runner.run(SPEC, run, ctx2,
+                new AgentRunner.Options(prompt(market), null));
+            if (report.answer() == null)
+                throw new IllegalStateException("manager 循环被守卫中止: " + report.reason());
+            JsonObject t = parseAnswer(report.answer());
             String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, ctx2);
             ctx.put(KEY.THESIS, thesisText);
             // Store identified conflicts for debate seeding
@@ -278,7 +285,7 @@ public final class ResearchManager {
                 com.jujin.harness.diagnosis.dag.Sentiments
                     .canonical(NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral")));
             long elapsed = System.currentTimeMillis() - t0;
-            LOG.info("Research manager done for {} ({} ms, {} tools)", code, elapsed, face.tools().size());
+            LOG.info("Research manager done for {} ({} ms, turns={})", code, elapsed, report.turns());
 
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
@@ -289,7 +296,8 @@ public final class ResearchManager {
         }
     }
 
-    private String prompt(Market m, ToolFace face) {
+    /** DAG 模式 system 前言 — 工具面清单由 AgentRunner 统一组装（prompt 前缀稳定性：除工具节迁移外文本未动）。 */
+    private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
         You are an investment research manager covering %s. Your job is to
@@ -327,9 +335,6 @@ public final class ResearchManager {
         - What scenarios would prove it right vs. wrong
         - The key numbers investors are watching
 
-        You have access to tools (definitions carry the authoritative parameter schemas):
-        %s
-
         Output as JSON: {
           "llm_thesis":"<synthesized thesis in Chinese, with causal chain>",
           "llm_bull_points":["point1","point2"],
@@ -337,17 +342,7 @@ public final class ResearchManager {
           "llm_overall_sentiment":"bullish|neutral|bearish",
           "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<what they disagree on>","resolution":"<your assessment or 'unresolved'>","keyDisagreement":"<data|timeframe|valuation|sentiment>"}]
         }
-        """.formatted(label, toolDocs(face))
+        """.formatted(label)
             + com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity();
-    }
-
-    /** 工具文档从能力池解析出的实际工具面生成（取代手写清单与 extraToolDocs）。 */
-    private static String toolDocs(ToolFace face) {
-        if (face.tools().isEmpty()) return "        (no tools available in this run)\n";
-        var sb = new StringBuilder();
-        for (ToolDef t : face.tools()) {
-            sb.append("        - ").append(t.name()).append(": ").append(t.description()).append('\n');
-        }
-        return sb.toString();
     }
 }

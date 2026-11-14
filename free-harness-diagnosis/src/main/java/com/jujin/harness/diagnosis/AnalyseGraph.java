@@ -271,10 +271,17 @@ public final class AnalyseGraph {
      */
     public DiagnosisResult diagnoseLight(String ticker, Market market,
                                          DiagnosisEvent.Listener listener, String investStyleOverride) {
+        return diagnoseLight(ticker, market, listener, investStyleOverride, null);
+    }
+
+    /** 同 {@link #diagnose(String, Market, DiagnosisEvent.Listener, String, String)} — light 模式 + 账户上下文。 */
+    public DiagnosisResult diagnoseLight(String ticker, Market market,
+                                         DiagnosisEvent.Listener listener,
+                                         String investStyleOverride, String accountId) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting LIGHT diagnosis for {} ({})", ticker, code);
-        return runGraph(code, market, buildGraph(), "light", listener, investStyleOverride);
+        return runGraph(code, market, buildGraph(), "light", listener, investStyleOverride, accountId);
     }
 
     public DiagnosisResult diagnoseLight(String ticker, Market market,
@@ -862,6 +869,12 @@ public final class AnalyseGraph {
 
     private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
                                      DiagnosisEvent.Listener listener, String investStyleOverride) {
+        return runGraph(code, market, graph, mode, listener, investStyleOverride, null);
+    }
+
+    private DiagnosisResult runGraph(String code, Market market, Graph graph, String mode,
+                                     DiagnosisEvent.Listener listener, String investStyleOverride,
+                                     String accountId) {
         long t0 = System.nanoTime();
         // Snapshot cumulative token counters so each run can log its own cost —
         // diagnosis spend was previously unobservable, which made "cheaper" claims
@@ -886,6 +899,7 @@ public final class AnalyseGraph {
                 ? InvestStyleProfile.of(investStyleOverride) : investStyle;
             ctx.put(KEY.INVEST_STYLE_CTX, activeStyle.toContext());
             ctx.put(KEY.INVEST_STYLE_ID, activeStyle.id());
+            if (accountId != null && !accountId.isBlank()) ctx.put(KEY.ACCOUNT_ID, accountId);
             // Effective round count drives the DAG's debate_rounds gates.
             ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, effectiveDebateRounds());
 
@@ -996,10 +1010,17 @@ public final class AnalyseGraph {
     public DiagnosisResult diagnose(String ticker, Market market,
                                      DiagnosisEvent.Listener listener,
                                      String investStyleOverride) {
+        return diagnose(ticker, market, listener, investStyleOverride, null);
+    }
+
+    /** accountId 非空时随 run 写入 FlowContext（长期记忆按账户召回；null/blank = 账户并集口径）。 */
+    public DiagnosisResult diagnose(String ticker, Market market,
+                                     DiagnosisEvent.Listener listener,
+                                     String investStyleOverride, String accountId) {
         String resolved = TickerResolver.resolve(ticker);
         final String code = resolved != null ? resolved : TickerNormalizer.normalize(ticker, market);
         LOG.info("Starting diagnosis for {} ({}) style={}", ticker, code, investStyleOverride != null ? investStyleOverride : investStyle.id());
-        return runGraph(code, market, buildGraph(), "full", listener, investStyleOverride);
+        return runGraph(code, market, buildGraph(), "full", listener, investStyleOverride, accountId);
     }
 
     // ═══════════════════════════════════════════════════════════════

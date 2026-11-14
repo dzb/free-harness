@@ -45,7 +45,8 @@ public final class PermissionEngine {
 
     public record Evaluation(Decision decision, String ruleName, String reason) {}
 
-    private final List<Rule> rules;       // 已按 priority DESC 排序
+    /** 已按 priority DESC 排序。volatile：支持 replaceRules 热重载（同一实例换规则，注入方引用不变）。 */
+    private volatile List<Rule> rules;
     private final Decision defaultDecision;
 
     public PermissionEngine(List<Rule> rules, Decision defaultDecision) {
@@ -53,6 +54,16 @@ public final class PermissionEngine {
             .sorted(java.util.Comparator.comparingInt(Rule::priority).reversed())
             .toList();
         this.defaultDecision = defaultDecision;
+    }
+
+    /**
+     * 热重载用户规则（同一实例内换规则——注入方持有的引用不变）。
+     * 规则源（permissions.json）由宿主层负责读写；本类只管排序与判定。
+     */
+    public void replaceRules(List<Rule> newRules) {
+        this.rules = newRules.stream()
+            .sorted(java.util.Comparator.comparingInt(Rule::priority).reversed())
+            .toList();
     }
 
     /**

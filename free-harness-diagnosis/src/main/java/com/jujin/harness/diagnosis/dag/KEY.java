@@ -46,6 +46,10 @@ public final class KEY {
     public static final String INVEST_STYLE_CTX = "invest_style_ctx";
     public static final String INVEST_STYLE_ID = "invest_style_id";
 
+    // ── Requesting account ────────────────────────────────
+    //    缺省（null/blank）= 无账户上下文：长期记忆召回取账户并集。
+    public static final String ACCOUNT_ID = "account_id";
+
     // ── Quality gate ────────────────────────────────────
     public static final String QUALITY_SUMMARY = "quality_summary";
     public static final String QUALITY_FAILURE_COUNT = "quality_failure_count";

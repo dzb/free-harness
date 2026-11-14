@@ -455,6 +455,12 @@ public final class ChatAgent {
         var pend = hitlStore.get(toolCallId);
         if (pend == null) return null;
         hitlStore.remove(toolCallId);
+        // 重启恢复的降级态（face/suspension 不可序列化）——明确告知而非 NPE
+        if (pend.face() == null || pend.suspension() == null) {
+            return ChatResponse.text("⛔ 审批单 " + pend.toolCallId()
+                + " 因服务重启丢失了执行上下文，无法恢复。请重新发起请求"
+                + "（原工具：" + pend.toolName() + "，参数：" + pend.toolArgsJson() + "）");
+        }
 
         boolean allow = "allow".equalsIgnoreCase(decision) || "approve".equalsIgnoreCase(decision);
         var pre = allow

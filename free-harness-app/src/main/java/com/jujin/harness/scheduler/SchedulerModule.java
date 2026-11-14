@@ -312,7 +312,7 @@ public final class SchedulerModule implements ModuleEx {
                         .begin(com.jujin.harness.analysis.DiagnosisInFlight
                             .key("CN", code, styleId, "light"))) { failed++; continue; }
                 try {
-                    store.save(g.diagnoseLight(code, Market.CN, null, styleId), Market.CN, styleId);
+                    store.save(g.diagnoseLight(code, Market.CN, null, styleId, acct.id()), Market.CN, styleId);
                     ok++;
                 } catch (Exception e) {
                     failed++;

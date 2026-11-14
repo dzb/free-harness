@@ -53,8 +53,8 @@ public final class DiagnosisHandlers {
                 if (!force && store.existsToday(code, m, styleId)) { skipped++; continue; }
                 try {
                     var r = PipelineContract.MODE_LIGHT.equals(mode)
-                        ? graph.diagnoseLight(code, m, null, accountStyle)
-                        : graph.diagnose(code, m, null, accountStyle);
+                        ? graph.diagnoseLight(code, m, null, accountStyle, account)
+                        : graph.diagnose(code, m, null, accountStyle, account);
                     store.save(r, m, accountStyle);
                     results.add(Map.of("code", r.ticker(), "name", r.tickerName(),
                         "decision", r.decision().name(), "confidence", r.confidence(),

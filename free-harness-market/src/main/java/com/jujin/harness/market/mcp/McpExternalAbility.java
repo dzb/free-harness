@@ -21,8 +21,8 @@ import java.util.Map;
  *       两代理工具（渐进披露，工具再多不撑爆工具列表）</li>
  * </ol>
  *
- * <p>审批：{@code MCP_APPROVAL}（缺省 allow — 无 HITL 审批 UI 前保证可用；
- * ask = cindy fail-closed，全部待审批）。
+ * <p>审批：{@code MCP_APPROVAL}（缺省 ask —— cindy fail-closed：外部 MCP 写工具
+ * 全部待审批；chat HITL 审批卡与 /api/chat/hitl/respond 已就绪。显式设 allow 回旧语义）。
  */
 public final class McpExternalAbility implements Ability {
 
@@ -38,7 +38,7 @@ public final class McpExternalAbility implements Ability {
     @com.jujin.freeway.ioc.annotation.Inject
     public McpExternalAbility(
         McpToolsService mcp,
-        @com.jujin.freeway.ioc.annotation.Symbol("${MCP_APPROVAL:allow}") String approval
+        @com.jujin.freeway.ioc.annotation.Symbol("${MCP_APPROVAL:ask}") String approval
     ) {
         this.mcp = mcp;
         this.autoAllowWrites = approval == null || !"ask".equalsIgnoreCase(approval.strip());
