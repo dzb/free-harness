@@ -163,6 +163,25 @@ public final class DataBackfillService {
         }
     }
 
+    /**
+     * 续跑回填（启动自愈用）— **不重置 phase**，让持久化的 doneCodes 生效，
+     * 跳过已完成的代码。与 {@link #backfill} 的区别仅在于不清 phase 状态。
+     */
+    public BackfillProgress resume(Set<String> phases, List<String> codes) {
+        if (!running.compareAndSet(false, true)) {
+            LOG.warn("Backfill already running — resume skipped");
+            return loadProgress();
+        }
+        cancelled = false;
+        this.sinceDate = null;
+        try {
+            return runBackfill(phases, codes, false);
+        } finally {
+            this.sinceDate = null;
+            running.set(false);
+        }
+    }
+
     /** 向后兼容 — 不带 sinceDate。 */
     public BackfillProgress backfill(Set<String> phases, List<String> codes) {
         return backfill(phases, codes, null);
@@ -184,6 +203,10 @@ public final class DataBackfillService {
     // ═══════════════════════════════════════════════════════════════
 
     private BackfillProgress runBackfill(Set<String> phases, List<String> codes) {
+        return runBackfill(phases, codes, true);
+    }
+
+    private BackfillProgress runBackfill(Set<String> phases, List<String> codes, boolean resetPhases) {
         stockInfoIndex.ensureLoaded();
         var allCodes = (codes != null && !codes.isEmpty())
             ? codes
@@ -201,7 +224,8 @@ public final class DataBackfillService {
         // 新任务重置被请求的 phase（2026-11-15 修复）：旧实现里 phase 一旦 done 且
         // completed>=total，后续所有回补都被"already done/skipping"跳过——news 缓存
         // 因此永远停在 14 个文件。断点续跑语义保留在单次任务内（phase 内 skip 已补代码）。
-        if (phases != null) {
+        // resume 路径（resetPhases=false）跳过重置，让 doneCodes 续跑。
+        if (resetPhases && phases != null) {
             for (String p : phases) {
                 var ph = progress.phases.get(p);
                 if (ph != null && !"pending".equals(ph.status)) {
