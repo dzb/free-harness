@@ -37,11 +37,9 @@ public final class AnalystSentiment extends AnalystPreSearch {
 
     @Override
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
-        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var context = new StringBuilder(
-            identity != null ? anchor(identity, info) : anchor(name, code));
+            anchor(ctx, name, code));
 
         List<DataItem> rawNews = fetch(dataSpecs().get(0));
         var newsItems = filterByCode(rawNews, code)

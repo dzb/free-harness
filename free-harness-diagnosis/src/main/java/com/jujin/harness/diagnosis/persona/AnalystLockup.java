@@ -41,11 +41,9 @@ public final class AnalystLockup extends AnalystBase {
 
     @Override
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
-        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var context = new StringBuilder(
-            identity != null ? anchor(identity, info) : anchor(name, code));
+            anchor(ctx, name, code));
 
         // NEWS data
         List<DataItem> newsItems = filterByCode(fetch(dataSpecs().get(0)), code);

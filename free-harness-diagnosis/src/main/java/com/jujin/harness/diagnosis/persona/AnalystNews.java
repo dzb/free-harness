@@ -36,13 +36,11 @@ public final class AnalystNews extends AnalystPreSearch {
 
     @Override
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
-        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         List<DataItem> raw = fetch(dataSpecs().get(0));
 
         var context = new StringBuilder(
-            identity != null ? anchor(identity, info) : anchor(name, code));
+            anchor(ctx, name, code));
         var items = filterByCode(raw, code)
             .stream().sorted(Comparator.comparingInt(DataItem::credibility).reversed()).toList();
         var sourceHistogram = new LinkedHashMap<String, List<DataItem>>();

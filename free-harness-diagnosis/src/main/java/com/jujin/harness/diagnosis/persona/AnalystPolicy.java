@@ -39,15 +39,13 @@ public final class AnalystPolicy extends AnalystBase {
 
     @Override
     protected String buildContext(FlowContext ctx, String code, String name, Market market) {
-        var identity = ctx.<StockIdentity>getAs(KEY.STOCK_IDENTITY);
-        var info = ctx.<StockInfo>getAs(KEY.STOCK_INFO);
 
         var newsItems = filterByCode(fetch(dataSpecs().get(0)), code);
         var ctxItems = filterByCode(fetch(dataSpecs().get(1)), code);
         var combined = new ArrayList<DataItem>();
         combined.addAll(newsItems);
         combined.addAll(ctxItems);
-        var context = identity != null ? anchor(identity, info) : anchor(name, code);
+        var context = anchor(ctx, name, code);
         if (!combined.isEmpty()) {
             context += combined.stream()
                 .sorted(Comparator.comparingInt(DataItem::credibility).reversed())
