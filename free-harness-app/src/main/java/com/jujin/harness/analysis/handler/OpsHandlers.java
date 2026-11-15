@@ -70,7 +70,7 @@ public final class OpsHandlers {
         private final LlmReadiness llm;
         public DataFeedInfo(@Inject DataFeed dataFeed, @Inject LlmReadiness llm) { this.llm = llm; this.dataFeed = dataFeed; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             if ("adapters".equals(queryParam(ctx, "detail"))) {
                 ctx.sendJson(200, dataFeed.adapterHealth());
                 return;

@@ -59,7 +59,7 @@ public final class AccountHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             // 账户管理不依赖 LLM，但保持与同组路由一致的就绪门槛语义
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String name = body != null ? body.getString("name") : null;
             if (name == null || name.isBlank()) {

@@ -24,7 +24,7 @@ public final class ReportHandlers {
         private final LlmReadiness llm;
         public Report(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             ctx.sendJson(200, Map.of("html",
                 ReportGenerator.toHtml(graph.diagnose(Serialization.Serialize.decode(pathVar(ctx, "code")), Market.CN))));
         }
