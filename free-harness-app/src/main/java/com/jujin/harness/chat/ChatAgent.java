@@ -677,6 +677,16 @@ public final class ChatAgent {
         return chatMemory.useSession(userId, sessionId);
     }
 
+    /** 会话改名（空 title = 清除自定义标题回落到 preview）。 */
+    public boolean renameSession(String userId, String sessionId, String title) {
+        return chatMemory.rename(userId, sessionId, title);
+    }
+
+    /** 会话归属用户（缺失/未知 null）；删除/改名前的归属校验用。 */
+    public String sessionOwner(String sessionId) {
+        return chatMemory.userIdOf(sessionId);
+    }
+
     /** 从 index 起截断会话消息流（消息编辑重发的服务端同断）。 */
     public void truncateMessages(String sessionId, int index) {
         chatMemory.truncateFrom(sessionId, index);
