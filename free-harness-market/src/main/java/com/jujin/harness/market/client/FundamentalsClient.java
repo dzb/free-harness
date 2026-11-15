@@ -420,11 +420,7 @@ public final class FundamentalsClient {
         if (v == null) return null;
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return null; }
     }
-    private static LocalDate parseDate(String value) {
-        if (value == null || value.length() < 10) return null;
-        try { return LocalDate.parse(value.substring(0, 10)); }
-        catch (RuntimeException e) { return null; }
-    }
+    private static LocalDate parseDate(String value) { return DataUtils.parseDateLenient(value); }
     private static String fmt(Double v) { return v != null ? String.format("%.2f", v) : "-"; }
     private static String fmtPct(Double v) { return v != null ? String.format("%.1f%%", v) : "-"; }
 }

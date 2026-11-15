@@ -3,6 +3,7 @@ package com.jujin.harness.market;
 import com.jujin.freeway.http.HttpExchange;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.nio.charset.Charset;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -46,6 +47,21 @@ public final class DataUtils {
     public static BigDecimal bd(String s) {
         if (s == null || s.isBlank()) return null;
         try { return new BigDecimal(s); } catch (NumberFormatException e) { return null; }
+    }
+
+    /** BigDecimal from Double，null → ZERO（因子/事件同步共用）。 */
+    public static BigDecimal bdOrZero(Double v) {
+        return v != null ? BigDecimal.valueOf(v) : BigDecimal.ZERO;
+    }
+
+    /**
+     * 宽松日期解析：截前 10 字符后 {@code LocalDate.parse}，失败 null。
+     * （东财 f 系列 / 财务表的 {@code yyyy-MM-dd HH:mm:ss} 与纯日期两种形状）
+     */
+    public static LocalDate parseDateLenient(String value) {
+        if (value == null || value.length() < 10) return null;
+        try { return LocalDate.parse(value.substring(0, 10)); }
+        catch (RuntimeException e) { return null; }
     }
 
     /** Parse long from field[i], 0 on empty. */
