@@ -4,7 +4,6 @@ import com.jujin.harness.diagnosis.dag.KEY;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.harness.diagnosis.LlmClient;
-import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.prompt.MarketLabels;
 import com.jujin.harness.diagnosis.prompt.PromptUtils;
 import com.jujin.harness.diagnosis.prompt.StyleDirectives;
@@ -26,14 +25,12 @@ public final class DebateRisk {
     private static final Logger LOG = LoggerFactory.getLogger(DebateRisk.class);
 
     private final LlmClient fastLlm;
-    private final DiagnosisMemory memory;
     /** Round count is fixed by the graph; {@link PipelineContract} mirrors it. */
     private final int rounds = PipelineContract.RISK_ROUNDS;
 
     @Inject
-    public DebateRisk(LlmClient fastLlm, DiagnosisMemory memory) {
+    public DebateRisk(LlmClient fastLlm) {
         this.fastLlm = fastLlm;
-        this.memory = memory;
     }
 
     /**

@@ -235,6 +235,6 @@ public final class DebateNeutral {
           "llm_neutral_confidence": "high|medium|low",
           "llm_neutral_advice": "<一句话给投资经理的建议 in Chinese>"
         }
-        """ + "\n" + com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity().formatted(label);
+        """.formatted(label) + "\n" + com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity();
     }
 }

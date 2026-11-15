@@ -41,10 +41,8 @@ public final class ChatAgent {
     private static final Logger LOG = LoggerFactory.getLogger(ChatAgent.class);
 
     private final IntentClassifier intentClassifier;
-    private final AnalyseGraph analyseGraph;
     private final ProfileGuidanceAgent profileGuidanceAgent;
     private final StyleBasedStockPicker stockPicker;
-    private final StyleMatcher styleMatcher;
     private final UserProfileStore profileStore;
     private final ChatSessionStore chatMemory;
     private final ChatAttachments attachments;
@@ -77,10 +75,8 @@ public final class ChatAgent {
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatAgent(
         IntentClassifier intentClassifier,
-        AnalyseGraph analyseGraph,
         ProfileGuidanceAgent profileGuidanceAgent,
         StyleBasedStockPicker stockPicker,
-        StyleMatcher styleMatcher,
         UserProfileStore profileStore,
         ChatSessionStore chatMemory,
         com.jujin.harness.market.memory.MemoryStore memoryStore,
@@ -94,10 +90,8 @@ public final class ChatAgent {
         @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist
     ) {
         this.intentClassifier = intentClassifier;
-        this.analyseGraph = analyseGraph;
         this.profileGuidanceAgent = profileGuidanceAgent;
         this.stockPicker = stockPicker;
-        this.styleMatcher = styleMatcher;
         this.profileStore = profileStore;
         this.chatMemory = chatMemory;
         this.consolidator = consolidator;

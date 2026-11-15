@@ -110,8 +110,9 @@ public final class BacktestHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             try {
                 // BacktestSerializer 每次写一份 result_<时间戳>.json — 取目录中最新一份（排除 log.jsonl）
-                var dir = java.nio.file.Path.of(
-                    System.getProperty("user.home"), ".free-harness", "outputs/backtest");
+                // 与 BacktestSerializer 同源（DataLayout 单一真源）——此前硬编码
+                // ~/.free-harness 导致 HARNESS_DATA_DIR 重定向时恒 404
+                var dir = com.jujin.harness.market.DataLayout.outputsDir().resolve("backtest");
                 if (!java.nio.file.Files.isDirectory(dir)) {
                     ctx.sendJson(404, Map.of("error", "no backtest result"));
                     return;
