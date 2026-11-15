@@ -238,11 +238,15 @@ public final class TuiMain {
                 attachFile(parts[1], terminal);
             }
             case "/diag" -> {
-                if (parts.length < 2) { hint(terminal, "/diag <code> [风格] [模式]"); break; }
+                if (parts.length < 2) { hint(terminal, "/diag <code> [风格] [模式] [账户]"); break; }
                 String style = parts.length > 2 ? parts[2] : "value";
                 String mode = parts.length > 3 ? parts[3] : "light";
-                dim(terminal, "  诊股 " + parts[1] + " (" + style + "/" + mode + ") …");
-                streamSSE("/api/analysis/" + parts[1] + "/stream?investStyle=" + style + "&mode=" + mode, terminal);
+                // 账户上下文（第 4 参缺省 local——与 web/chat 同源；长期记忆按账户召回）
+                String account = parts.length > 4 ? parts[4] : ChatAgent.DEFAULT_USER_ID;
+                dim(terminal, "  诊股 " + parts[1] + " (" + style + "/" + mode + " · 账户 " + account + ") …");
+                streamSSE("/api/analysis/" + parts[1] + "/stream?investStyle=" + style
+                    + "&mode=" + mode + "&account=" + java.net.URLEncoder.encode(account, StandardCharsets.UTF_8),
+                    terminal);
             }
             default -> hint(terminal, "未知命令 " + parts[0] + " — /help 查看");
         }
@@ -602,7 +606,7 @@ public final class TuiMain {
         t.writer().println(new AttributedStringBuilder()
             .append("\n  命令", AttributedStyle.BOLD.foreground(75)).toAnsi());
         for (String[] cmd : new String[][]{
-                {"/diag <code> [风格] [模式]", "流式诊股（含追问事件）"},
+                {"/diag <code> [风格] [模式] [账户]", "流式诊股（含追问事件）"},
                 {"/inv [code]", "判断验证账本"},
                 {"/bt <策略> <起> <止>", "提交回测 job"},
                 {"/search <关键词>", "诊断历史全文搜索"},
