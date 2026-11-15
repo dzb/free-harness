@@ -1,6 +1,7 @@
 package com.jujin.harness.analysis.handler;
 
 import com.jujin.harness.analysis.DiagnosisInFlight;
+import com.jujin.harness.analysis.DiagnosisRunService;
 import com.jujin.harness.diagnosis.AnalyseGraph;
 import com.jujin.harness.diagnosis.ClientGoneException;
 import com.jujin.harness.diagnosis.DiagnosisEvent;
@@ -35,16 +36,15 @@ public final class CnDiagnosisHandlers {
 
     public static final class Diagnose implements RouteHandler {
         private final AnalyseGraph graph;
-        private final DiagnosisStoreV2 store;
-        private final DiagnosisFreshness freshness;
         private final FinDataStore finDataStore;
         private final LlmReadiness llm;
-        public Diagnose(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
-                        @Inject DiagnosisFreshness freshness,
-                        @Inject FinDataStore finDataStore, @Inject LlmReadiness llm) {
+        private final DiagnosisRunService runService;
+        public Diagnose(@Inject AnalyseGraph graph,
+                        @Inject FinDataStore finDataStore, @Inject LlmReadiness llm,
+                        @Inject DiagnosisRunService runService) {
             this.llm = llm;
-            this.graph = graph; this.store = store; this.freshness = freshness;
-            this.finDataStore = finDataStore;
+            this.graph = graph; this.finDataStore = finDataStore;
+            this.runService = runService;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
@@ -59,51 +59,25 @@ public final class CnDiagnosisHandlers {
             InvestStyleProfile style = InvestStyleProfile.of(queryParam(ctx, "investStyle"));
             String styleId = style.id();
 
-            // Check cache
-            String dagJson = graph.getDagJson();
-            if (dagJson != null) {
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode, dagJson,
-                    graph.debateRounds(), graph.riskRounds());
-                if (fp.isPresent()) {
-                    Optional<Map<String, Object>> cached = store.findCached(code, Market.CN, styleId, fp.get());
-                    if (cached.isPresent()) {
-                        ctx.sendJson(200, cached.get());
-                        return;
-                    }
-                }
-            }
-
-            String flight = DiagnosisInFlight.key("CN", code, styleId, mode);
-            if (!DiagnosisInFlight.begin(flight)) {
-                ctx.sendJson(409, Map.of("error", "同代码/风格/模式的诊断正在执行中，未重复触发"));
-                return;
-            }
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             try {
-                // 账户上下文随诊断 run 下传——长期记忆按账户召回（P1-10）
-                String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
-                var result = PipelineContract.MODE_LIGHT.equals(mode)
-                    ? graph.diagnoseLight(code, Market.CN, null, styleId, account)
-                    : graph.diagnose(code, Market.CN, null, styleId, account);
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode,
-                    graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
-                store.save(result, Market.CN, styleId, fp.orElse(null));
-                ctx.sendJson(200, result);
-            } finally {
-                DiagnosisInFlight.end(flight);
+                var out = runService.run(new DiagnosisRunService.Request(Market.CN, code, style,
+                    mode, account, null, null, true));
+                ctx.sendJson(200, out.isCached() ? out.cached().get() : out.result());
+            } catch (DiagnosisRunService.InFlightException e) {
+                ctx.sendJson(409, Map.of("error", e.getMessage()));
             }
         }
 
     }
 
     public static final class DiagnoseStream implements RouteHandler {
-        private final AnalyseGraph graph;
-        private final DiagnosisStoreV2 store;
-        private final DiagnosisFreshness freshness;
         private final LlmReadiness llm;
-        public DiagnoseStream(@Inject AnalyseGraph graph, @Inject DiagnosisStoreV2 store,
-                              @Inject DiagnosisFreshness freshness, @Inject LlmReadiness llm) {
+        private final DiagnosisRunService runService;
+        public DiagnoseStream(@Inject LlmReadiness llm,
+                              @Inject DiagnosisRunService runService) {
             this.llm = llm;
-            this.graph = graph; this.store = store; this.freshness = freshness;
+            this.runService = runService;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
@@ -114,26 +88,23 @@ public final class CnDiagnosisHandlers {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
             }
 
-            // ── Check for cached same-day result (before opening SSE) ──
             InvestStyleProfile style = InvestStyleProfile.of(queryParam(ctx, "investStyle"));
             String styleId = style.id();
-            String dagJson = graph.getDagJson();
-            if (dagJson != null) {
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode, dagJson,
-                    graph.debateRounds(), graph.riskRounds());
-                if (fp.isPresent()) {
-                    Optional<Map<String, Object>> cached = store.findCached(
-                        code, Market.CN, styleId, fp.get());
-                    if (cached.isPresent()) {
-                        // EventSource 规范要求 text/event-stream — 缓存命中若回 application/json，
-                        // 浏览器判 fatal error，前端永远"连接中断"看不到已有结果（审计 A3）。
-                        // 缓存条目按 result 事件形状经 SSE 下发。
-                        try (SseEmitter em = ctx.sse()) {
-                            em.send(JsonUtils.toJson(cachedAsResultEvent(cached.get())));
-                        }
-                        return;
-                    }
+            String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            String attachText = com.jujin.harness.diagnosis.DiagnosisAttachmentStash
+                .take(queryParam(ctx, "attachKey"));
+
+            // ── 缓存命中（必须在开 SSE 之前判定）──
+            var cacheProbe = new DiagnosisRunService.Request(Market.CN, code, style, mode,
+                account, null, attachText, true);
+            var hit = runService.findCached(cacheProbe, styleId);
+            if (hit.isPresent()) {
+                // EventSource 规范要求 text/event-stream — 缓存命中若回 application/json，
+                // 浏览器判 fatal error，前端永远"连接中断"看不到已有结果（审计 A3）。
+                try (SseEmitter em = ctx.sse()) {
+                    em.send(JsonUtils.toJson(cachedAsResultEvent(hit.get())));
                 }
+                return;
             }
 
             try (SseEmitter emitter = ctx.sse()) {
@@ -154,29 +125,24 @@ public final class CnDiagnosisHandlers {
                 }
                     }
                 };
-                String flight = DiagnosisInFlight.key("CN", code, styleId, mode);
-                if (!DiagnosisInFlight.begin(flight)) {
-                    heartbeat.shutdown();
-                    emitter.close();
-                    return;
-                }
-                DiagnosisResult result;
                 try {
-                    // 账户上下文随诊断 run 下传——长期记忆按账户召回（P1-10）
-                    String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
-                    // 附件上下文（深度诊断）：stash 单次取回，随 run 注入管线
-                    String attachText = com.jujin.harness.diagnosis.DiagnosisAttachmentStash
-                        .take(queryParam(ctx, "attachKey"));
-                    if (PipelineContract.MODE_LIGHT.equals(mode)) result = graph.diagnoseLight(code, Market.CN, listener, styleId, account, attachText);
-                    else result = graph.diagnose(code, Market.CN, listener, styleId, account, attachText);
+                    runService.run(new DiagnosisRunService.Request(Market.CN, code, style, mode,
+                        account, listener, attachText, false));
+                } catch (DiagnosisRunService.InFlightException e) {
+                    heartbeat.shutdown();
+                    // 旧实现静默 close() → 客户端收到空 200（表现为"连接中断"）。
+                    // 发一条 error 事件让前端明确告知"另一诊断在跑"。
+                    synchronized (emitter) {
+                        try {
+                            emitter.send(JsonUtils.toJson(Map.of(
+                                "node", "", "status", "error", "label", "已在执行中",
+                                "message", e.getMessage(), "progress", 0)));
+                        } catch (Exception ignored) { }
+                    }
+                    emitter.close();
                 } finally {
-                    DiagnosisInFlight.end(flight);
                     heartbeat.shutdown();
                 }
-                // Save with fingerprint for future cache hits
-                Optional<String> fp = freshness.fingerprint(code, Market.CN, style, mode,
-                    graph.getDagJson(), graph.debateRounds(), graph.riskRounds());
-                store.save(result, Market.CN, styleId, fp.orElse(null));
             }
         }
     }

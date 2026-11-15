@@ -1,0 +1,98 @@
+package com.jujin.harness.analysis;
+
+import com.jujin.harness.diagnosis.AnalyseGraph;
+import com.jujin.harness.diagnosis.DiagnosisEvent;
+import com.jujin.harness.diagnosis.DiagnosisFreshness;
+import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.InvestStyleProfile;
+import com.jujin.harness.diagnosis.dag.PipelineContract;
+import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
+import com.jujin.harness.market.Market;
+import com.jujin.freeway.ioc.annotation.Inject;
+
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 诊断执行流水线 — "指纹 → 当日缓存 → 在途守卫 → light/full 分派 → 落账本" 的唯一实现。
+ *
+ * <p>此前这段在四个入口各写一遍（HTTP 非流式 / HTTP SSE / rerun / scheduler 自动诊断），
+ * 其中 CnDiagnosisHandlers 内两份近乎逐字（审计 2026-11-15 重复清理）。漂移风险真实
+ * 存在过：mode 漏进指纹导致 light 结果喂给 full 请求。
+ *
+ * <p>各入口只负责：解析参数 → 调本服务 → 把结果渲染成 JSON / SSE / 日志。
+ *
+ * @see #run 带缓存查询（HTTP 入口）
+ * @see #runFresh 跳过缓存查询（rerun / 定时任务）
+ */
+public final class DiagnosisRunService {
+
+    private final AnalyseGraph graph;
+    private final DiagnosisStoreV2 store;
+    private final DiagnosisFreshness freshness;
+
+    @Inject
+    public DiagnosisRunService(AnalyseGraph graph, DiagnosisStoreV2 store,
+                               DiagnosisFreshness freshness) {
+        this.graph = graph;
+        this.store = store;
+        this.freshness = freshness;
+    }
+
+    /** 执行结果：命中缓存（cached 非空）或新跑（result 非空）。 */
+    public record Outcome(Optional<Map<String, Object>> cached, DiagnosisResult result) {
+        public boolean isCached() { return cached.isPresent(); }
+    }
+
+    /** 在途守卫失败（同代码/风格/模式正在执行）。 */
+    public static final class InFlightException extends RuntimeException {
+        public InFlightException(String message) { super(message); }
+    }
+
+    /** 入参（避免长参数列表）。 */
+    public record Request(Market market, String code, InvestStyleProfile style, String mode,
+                          String account, DiagnosisEvent.Listener listener, String attachmentText,
+                          boolean useCache) {}
+
+    /**
+     * 跑一次诊断。缓存命中直接返回（不触发飞行守卫、不重跑）。
+     *
+     * @throws InFlightException 同 (market,code,style,mode) 已有在跑
+     */
+    public Outcome run(Request req) {
+        String styleId = req.style().id();
+        if (req.useCache()) {
+            var cached = findCached(req, styleId);
+            if (cached.isPresent()) return new Outcome(cached, null);
+        }
+        String flight = DiagnosisInFlight.key(req.market().name(), req.code(), styleId, req.mode());
+        if (!DiagnosisInFlight.begin(flight)) {
+            throw new InFlightException("同代码/风格/模式的诊断正在执行中，未重复触发");
+        }
+        try {
+            var result = PipelineContract.MODE_LIGHT.equals(req.mode())
+                ? graph.diagnoseLight(req.code(), req.market(), req.listener(), styleId,
+                    req.account(), req.attachmentText())
+                : graph.diagnose(req.code(), req.market(), req.listener(), styleId,
+                    req.account(), req.attachmentText());
+            store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
+            return new Outcome(Optional.empty(), result);
+        } finally {
+            DiagnosisInFlight.end(flight);
+        }
+    }
+
+    /** 查当日缓存（指纹对齐后命中才返回）。 */
+    public Optional<Map<String, Object>> findCached(Request req, String styleId) {
+        return fingerprint(req).flatMap(fp ->
+            store.findCached(req.code(), req.market(), styleId, fp));
+    }
+
+    /** 该 run 配置的缓存指纹（dag json + 轮数 + 模式 + 风格；dagJson 缺失时 empty）。 */
+    public Optional<String> fingerprint(Request req) {
+        String dagJson = graph.getDagJson();
+        if (dagJson == null) return Optional.empty();
+        return freshness.fingerprint(req.code(), req.market(), req.style(), req.mode(), dagJson,
+            graph.debateRounds(), graph.riskRounds());
+    }
+}

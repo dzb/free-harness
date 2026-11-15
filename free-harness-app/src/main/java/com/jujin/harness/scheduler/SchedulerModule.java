@@ -361,28 +361,24 @@ public final class SchedulerModule implements ModuleEx {
 
     /** 逐账户自动诊断：每账户用自己的风格跑自己的自选（多账户核心语义）。 */
     static void diagnose(Container c) {
-        var g = c.get(AnalyseGraph.class);
-        var store = c.get(DiagnosisStoreV2.class);
+        var runService = c.get(com.jujin.harness.analysis.DiagnosisRunService.class);
         var accounts = c.get(AccountStore.class);
         int ok = 0, failed = 0;
         for (var acct : accounts.accounts()) {
             String styleId = acct.investStyle();
+            var style = com.jujin.harness.diagnosis.InvestStyleProfile.of(styleId);
             for (String code : accounts.watchlist(acct.id())) {
-                // 与交互诊断同一 single-flight：撞车即跳过（用户请求优先，下轮再补）
-                if (!com.jujin.harness.analysis.DiagnosisInFlight
-                        .begin(com.jujin.harness.analysis.DiagnosisInFlight
-                            .key("CN", code, styleId, "light"))) { failed++; continue; }
                 try {
-                    store.save(g.diagnoseLight(code, Market.CN, null, styleId, acct.id()), Market.CN, styleId);
+                    // 与交互诊断同一条流水线（含 single-flight：撞车抛 InFlight → 计入 skip）
+                    runService.run(new com.jujin.harness.analysis.DiagnosisRunService.Request(
+                        Market.CN, code, style, "light", acct.id(), null, null, false));
                     ok++;
+                } catch (com.jujin.harness.analysis.DiagnosisRunService.InFlightException e) {
+                    failed++;
                 } catch (Exception e) {
                     failed++;
                     LOG.warn("auto_diag[{}] failed for {}: {}", acct.id(), code,
                         DataUtils.errorMessage(e));
-                } finally {
-                    com.jujin.harness.analysis.DiagnosisInFlight
-                        .end(com.jujin.harness.analysis.DiagnosisInFlight
-                            .key("CN", code, styleId, "light"));
                 }
             }
         }

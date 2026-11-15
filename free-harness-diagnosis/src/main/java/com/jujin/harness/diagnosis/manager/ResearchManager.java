@@ -97,6 +97,25 @@ public final class ResearchManager {
         }
     }
 
+    /**
+     * 工具面运行绑定（agent/dag 两路径共用；2026-11-15 去重 + 修 Map.of NPE）。
+     * session 与 listener 允许缺省（null）——LinkedHashMap 而非 Map.of。
+     */
+    private static java.util.Map<String, Object> runBindings(
+            DataSession session, java.util.Map<String, String> reports,
+            FlowContext ctx, Market market) {
+        var run = new java.util.LinkedHashMap<String, Object>();
+        run.put("code", ctx.<String>getAs(KEY.CODE) != null ? ctx.<String>getAs(KEY.CODE) : "");
+        run.put("market", market != null ? market : Market.CN);
+        run.put("session", session);
+        run.put("reports", reports);
+        run.put("listener", ctx.<com.jujin.harness.diagnosis.DiagnosisEvent.Listener>getAs(KEY.LISTENER));
+        String styleCtx = ctx.<String>getAs(KEY.INVEST_STYLE_CTX);
+        run.put("styleCtx", styleCtx != null ? styleCtx : "");
+        run.put("marketLabel", com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(market));
+        return run;
+    }
+
     private static String buildSynthesisInput(FlowContext ctx) {
         Integer failures = ctx.getAs(KEY.QUALITY_FAILURE_COUNT);
         var sb = new StringBuilder();
@@ -154,15 +173,7 @@ public final class ResearchManager {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
 
         toolRuntime.resetRun();
-        var run = Ability.Bindings.of(java.util.Map.of(
-            "code", code != null ? code : "",
-            "market", market != null ? market : Market.CN,
-            "session", session,
-            "reports", buildReportsMap(ctx),
-            "listener", ctx.<com.jujin.harness.diagnosis.DiagnosisEvent.Listener>getAs(KEY.LISTENER),
-            "styleCtx", ctx.<String>getAs(KEY.INVEST_STYLE_CTX) != null
-                ? ctx.<String>getAs(KEY.INVEST_STYLE_CTX) : "",
-            "marketLabel", com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(market)));
+        var run = Ability.Bindings.of(runBindings(session, buildReportsMap(ctx), ctx, market));
 
         try {
             // 自由循环执行器（批次 B）：预算制 + scratchpad + compaction + 进度自检 + 复核接线。
@@ -264,15 +275,9 @@ public final class ResearchManager {
             String report = NodeOutput.output(ctx, a.role());
             if (report != null && !report.isBlank()) reports.put("analyst-" + a.role().replace("role_", ""), report);
         }
-        var run = Ability.Bindings.of(java.util.Map.of(
-            "code", code != null ? code : "",
-            "market", market != null ? market : Market.CN,
-            "session", session,
-            "reports", reports,
-            "listener", ctx.<com.jujin.harness.diagnosis.DiagnosisEvent.Listener>getAs(KEY.LISTENER),
-            "styleCtx", ctx.<String>getAs(KEY.INVEST_STYLE_CTX) != null
-                ? ctx.<String>getAs(KEY.INVEST_STYLE_CTX) : "",
-            "marketLabel", com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(market)));
+        // 用 LinkedHashMap 而非 Map.of：session/listener 可为 null（Map.of 拒绝 null
+        // → NPE。真事故：DAG manager 节点在无 SSE 监听 + DataSession 缺失时整节点炸）
+        var run = Ability.Bindings.of(runBindings(session, reports, ctx, market));
 
         try {
             // 循环执行器收编（P1-4）— 与 agent 模式同款 runner；3 轮保险丝不变，

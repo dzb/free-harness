@@ -135,6 +135,9 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(CompletenessGate.class).to(CompletenessGate.class);
 
         b.bind(AnalyseGraph.class).to(AnalyseGraph.class);
+        // 诊断执行流水线（指纹→缓存→守卫→分派→落账本 的唯一实现）
+        b.bind(com.jujin.harness.analysis.DiagnosisRunService.class)
+            .to(com.jujin.harness.analysis.DiagnosisRunService.class);
         // PM 编排诊断（不跑 DAG 的第二种执行策略；对话诊股走这条路）
         b.bind(com.jujin.harness.diagnosis.PmLoopDiagnosis.class)
             .to(com.jujin.harness.diagnosis.PmLoopDiagnosis.class);
