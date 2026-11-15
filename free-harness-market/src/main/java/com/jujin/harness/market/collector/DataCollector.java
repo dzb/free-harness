@@ -63,6 +63,8 @@ public final class DataCollector {
     /** 源恶化 webhook 告警（null = 未装配，跳过）；去重 1h——限流冷却 600s 内不重复轰炸。 */
     private final com.jujin.harness.market.WebhookClient webhook;
     private volatile long lastSourceAlertAt;
+    /** raw 入库服务（构造延迟到首次使用——需要 factorSyncService 就绪）。 */
+    private KlineIngestService ingestService;
     /** 第二锚点降级源（腾讯熔断时的 raw 增量补齐）；无状态，内部自带 1.5s 限速。 */
     private final com.jujin.harness.market.client.SinaKLineClient sinaKLineClient =
         new com.jujin.harness.market.client.SinaKLineClient();
@@ -631,48 +633,36 @@ public final class DataCollector {
      * 再删三周期旧行（防混口径），raw 全量写入后全量重派生周/月。
      * 新股票（无存量）由因子同步服务异步拉 qfq+raw 生成因子。
      */
+    /**
+     * 口径切换 + raw 写入 — 委派 {@link KlineIngestService}（采集语义）。
+     *
+     * <p>2026-11-16 去重：此前与 DataBackfillService.tryTencentKLine 各写一遍
+     * 同一流程（删旧三周期 + 单事务写 NONE + 因子 + 派生）。差异用
+     * {@link KlineIngestService.Options#collect()} 表达。
+     */
     private int switchToRaw(String code, List<KLineBar> rawBars) {
-        boolean hasQfq = repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
-        if (hasQfq) {
-            // 1. 存量 qfq → 每日因子（与 raw 同窗口，日期对齐）
-            try {
-                var qfqBars = repo.query(code, Market.CN, KlineStore.Period.DAILY,
-                    KLINE_HISTORY_SINCE, TimeUtils.nowCn());
-                var factors = AdjustmentFactorStore.factorsFromRatio(qfqBars, rawBars);
-                if (!factors.isEmpty()) {
-                    LOG.info("KlineStore {}: generated {} daily factors from existing qfq", code, factors.size());
-                    factorSyncService.upsertFactors(code, Market.CN, factors);
+        return ingestService().ingestRaw(code, rawBars,
+            KlineIngestService.Options.collect());
+    }
+
+    /** 懒建入库服务（FactorSink 绑定既有 factorSyncService + force 抑制语义）。 */
+    private KlineIngestService ingestService() {
+        if (ingestService == null) {
+            ingestService = new KlineIngestService(repo, new KlineIngestService.FactorSink() {
+                @Override public void upsertRatioFactors(String code,
+                        List<com.jujin.harness.market.store.AdjustmentFactorStore.Factor> fs) {
+                    if (factorSyncService != null) factorSyncService.upsertFactors(code, Market.CN, fs);
                 }
-            } catch (Exception e) {
-                LOG.warn("Factor generation failed for {}: {}", code, e.getMessage());
-            }
-            // 2. 删存量三周期 + 写 raw — 单事务（审计 F-23：旧实现两个独立提交，
-            //    中途崩溃丢整股历史；WAL 读者可见"已删未插"空窗）
-            LOG.info("KlineStore switching {} from QFQ to raw (V2) — 删除存量三周期", code);
-            var nRef = new java.util.concurrent.atomic.AtomicInteger();
-            var bars = rawBars;
-            repo.transactional(() -> {
-                for (var p : KlineStore.Period.values()) {
-                    repo.deleteCode(code, Market.CN, p);
+                @Override public void syncMissing(String code, List<KLineBar> rawBars) {
+                    if (factorSyncService == null || forcePassSuppressesFactorSync) return;
+                    // force 全市场补齐时抑制 spawn：缺失因子读取侧 raw 兜底（factor=1），
+                    // 先让 K 线写库独占限流/写锁，缺口由后续日常采集自愈。
+                    Thread.ofVirtual().name("factor-sync-" + code).start(
+                        () -> factorSyncService.syncFromRatioIfMissing(code));
                 }
-                nRef.set(repo.upsert(bars, code, Market.CN, KlineStore.Period.DAILY,
-                    KlineStore.ADJUST_NONE));
             });
-            // 存量周/月被删 — 提交后全量重派生（派生数据，失败可由后续采集自愈）
-            int sw = nRef.get();
-            PeriodKlineDeriver.derive(repo, code, KLINE_HISTORY_SINCE, TimeUtils.nowCn());
-            return sw;
         }
-        int n = repo.upsert(rawBars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
-        if (factorSyncService != null && !forcePassSuppressesFactorSync) {
-            // 新股票 — 异步拉 qfq+raw 生成因子（不阻塞采集）。
-            // force 全市场补齐时抑制 spawn：缺失因子的代码读取侧本就 raw 兜底
-            // （factor=1 直读），先让 K 线写库独占限流/写锁，因子缺口由后续
-            // 日常陈旧采集自愈补上。
-            Thread.ofVirtual().name("factor-sync-" + code).start(
-                () -> factorSyncService.syncFromRatioIfMissing(code));
-        }
-        return n;
+        return ingestService;
     }
 
     /**

@@ -91,6 +91,8 @@ public final class DataBackfillService {
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+    /** raw 入库服务（懒建——FactorSink 绑定既有 factorSyncService）。 */
+    private KlineIngestService ingestService;
     /** 新浪日线客户端（2026-11-15：trySinaKLine 从裸 HTTP 改调本客户端——
      *  统一 1.5s 限速（burst 惩罚窗口）+ 688 量纲修正 + 逐行坏值跳过）。 */
     private final com.jujin.harness.market.client.SinaKLineClient sinaKLineClient =
@@ -582,40 +584,34 @@ public final class DataBackfillService {
             // V2: 腾讯 day(raw) + 复权因子表（与 DataCollector 同源同口径）
             var bars = tencentKLineClient.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
             if (bars == null || bars.isEmpty()) return false;
-            var amounts = klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY);
-            var merged = new ArrayList<com.jujin.harness.market.KLineBar>(bars.size());
-            for (var b : bars) {
-                var old = amounts.get(b.date());
-                merged.add(old != null && old.signum() > 0
-                    ? new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(),
-                        old, b.adjust())
-                    : b);
-            }
-            // 整股口径切换 + 整段重写 — 单事务（审计 F-23）；写 0 行视为失败，
-            // 不得进 doneCodes（审计 6.1"假 done"：旧实现吞返回值，断点续跑永久跳过丢码）。
-            var expected = merged.size();
-            klineStore.transactional(() -> {
-                if (klineStore.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)) {
-                    for (var p : KlineStore.Period.values()) {
-                        klineStore.deleteCode(code, Market.CN, p);
-                    }
-                }
-                int written = klineStore.replace(merged, code, Market.CN,
-                    KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
-                if (written == 0) {
-                    throw new IllegalStateException("0 rows written for " + code);
-                }
-            });
-            if (factorSyncService != null) {
-                List<KLineBar> rawForFactors = merged;
-                Thread.ofVirtual().name("factor-sync-" + code).start(
-                    () -> factorSyncService.syncFromRatioIfMissing(code, rawForFactors));
-            }
+            // qfq day 接口无成交额 → 与存量 amount 合并（保留旧值）
+            var merged = KlineIngestService.mergeAmounts(bars,
+                klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY));
+            // 口径切换 + 整段重写（回填语义：replace + 0 行即失败），单事务见 KlineIngestService
+            ingestService().ingestRaw(code, merged, KlineIngestService.Options.backfill());
             return true;
         } catch (Exception e) {
             LOG.debug("Tencent K-line failed for {}: {}", code, e.getMessage());
         }
         return false;
+    }
+
+    /** 懒建入库服务（回填语义：因子 sync 带 rawBars）。 */
+    private KlineIngestService ingestService() {
+        if (ingestService == null) {
+            ingestService = new KlineIngestService(klineStore, new KlineIngestService.FactorSink() {
+                @Override public void upsertRatioFactors(String code,
+                        List<com.jujin.harness.market.store.AdjustmentFactorStore.Factor> fs) {
+                    if (factorSyncService != null) factorSyncService.upsertFactors(code, Market.CN, fs);
+                }
+                @Override public void syncMissing(String code, List<KLineBar> rawBars) {
+                    if (factorSyncService == null) return;
+                    Thread.ofVirtual().name("factor-sync-" + code).start(
+                        () -> factorSyncService.syncFromRatioIfMissing(code, rawBars));
+                }
+            });
+        }
+        return ingestService;
     }
 
     private void backfillKLineWeekly(String code) throws Exception {
