@@ -777,15 +777,49 @@ public class LlmClientDefault implements LlmClient {
     // IoC 注入子类（包内可见，AnalysisModule 直接引用）
     // ═══════════════════════════════════════════════════════════
 
-    public static final class FastLlmClient extends LlmClientDefault {
+    /**
+     * LLM 客户端档位 — 三个子类的唯一差异（默认模型 / token 预算 / thinking 开关）。
+     *
+     * <p>此前三个子类各写一份"读 4-6 个 @Symbol → 兜底 → super(...) →
+     * configureGate"样板（审计 2026-11-15：纯参数外壳）。收敛为枚举后，
+     * 子类只剩一个构造器调用，口径集中在此处。
+     */
+    enum Profile {
+        /** 7 analysts + debate/risk + trader：16K，reasoning 计入预算（实测峰值 6.4k）。 */
+        FAST("deepseek-v4-flash", 16384, false),
+        /** plan / catalyst / observer / neutral referee：16K。 */
+        DEEP("deepseek-v4-pro", 16384, false),
+        /** PM 最终决策：32K + reasoning（8192 时实测 finish_reason=length 静默降级）。 */
+        THINKING("deepseek-v4-pro", 32768, true);
 
-        /**
-         * @param maxTokens output budget. The model emits {@code reasoning_content} and
-         *                  those reasoning tokens count against this budget; the debate
-         *                  nodes run 6× per diagnosis and measured 3.5k–6.4k completion
-         *                  tokens per call, so the old 4096 truncated them into
-         *                  unparseable JSON. Defaults to 16384.
-         */
+        final String defaultModel;
+        final int defaultMaxTokens;
+        final boolean thinking;
+
+        Profile(String defaultModel, int defaultMaxTokens, boolean thinking) {
+            this.defaultModel = defaultModel;
+            this.defaultMaxTokens = defaultMaxTokens;
+            this.thinking = thinking;
+        }
+    }
+
+    static final String DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
+
+    /** 档位默认值解析（子类构造器内联调用——单次构造，不产生临时实例）。 */
+    static String resolveBaseUrl(String baseUrl) {
+        return isBlank(baseUrl) ? DEFAULT_BASE_URL : baseUrl;
+    }
+    static String resolveModel(String model, Profile p) {
+        return isBlank(model) ? p.defaultModel : model;
+    }
+    static int resolveMaxTokens(int maxTokens, Profile p) {
+        return maxTokens > 0 ? maxTokens : p.defaultMaxTokens;
+    }
+
+    private static boolean isBlank(String s) { return s == null || s.isBlank(); }
+
+    /** fast 档 — analysts / debate / risk / trader。 */
+    public static final class FastLlmClient extends LlmClientDefault {
         @Inject
         FastLlmClient(
             @Symbol("${LLM_API_KEY:}") String apiKey,
@@ -795,19 +829,14 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(
-                apiKey,
-                !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
-                !model.isBlank() ? model : "deepseek-v4-flash",
-                maxTokens > 0 ? maxTokens : 16384, false, temperature
-            );
+            super(apiKey, resolveBaseUrl(baseUrl), resolveModel(model, Profile.FAST),
+                resolveMaxTokens(maxTokens, Profile.FAST), false, temperature);
             configureGate(maxConcurrency);
         }
     }
 
+    /** deep 档 — plan / catalyst / observer / neutral。 */
     public static final class DeepLlmClient extends LlmClientDefault {
-
-        /** Deep model: plan / catalyst / observer / neutral referee. */
         @Inject
         DeepLlmClient(
             @Symbol("${LLM_API_KEY:}") String apiKey,
@@ -816,25 +845,14 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(
-                apiKey,
-                !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
-                !model.isBlank() ? model : "deepseek-v4-pro",
-                maxTokens > 0 ? maxTokens : 16384
-            );
+            super(apiKey, resolveBaseUrl(baseUrl), resolveModel(model, Profile.DEEP),
+                resolveMaxTokens(maxTokens, Profile.DEEP), false, DEFAULT_TEMPERATURE);
             configureGate(maxConcurrency);
         }
     }
 
+    /** thinking 档 — PM 最终决策。 */
     public static final class ThinkingLlmClient extends LlmClientDefault {
-
-        /**
-         * The PM runs in thinking mode, so reasoning tokens are spent before any
-         * output — and the extended decision contract (key factor / dissent ruling /
-         * invalidation / confidence basis) makes the answer itself longer. At 8192
-         * the PM intermittently hit finish_reason=length and fell back to the
-         * exception default (HOLD/50), silently voiding the decision.
-         */
         @Inject
         ThinkingLlmClient(
             @Symbol("${LLM_API_KEY:}") String apiKey,
@@ -843,13 +861,8 @@ public class LlmClientDefault implements LlmClient {
             @Symbol("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(
-                apiKey,
-                !baseUrl.isBlank() ? baseUrl : "https://api.deepseek.com/v1",
-                !model.isBlank() ? model : "deepseek-v4-pro",
-                maxTokens > 0 ? maxTokens : 32768,
-                true
-            );
+            super(apiKey, resolveBaseUrl(baseUrl), resolveModel(model, Profile.THINKING),
+                resolveMaxTokens(maxTokens, Profile.THINKING), true, DEFAULT_TEMPERATURE);
             configureGate(maxConcurrency);
         }
     }
