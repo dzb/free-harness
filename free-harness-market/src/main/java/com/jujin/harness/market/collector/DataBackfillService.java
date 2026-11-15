@@ -91,6 +91,10 @@ public final class DataBackfillService {
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+    /** 新浪日线客户端（2026-11-15：trySinaKLine 从裸 HTTP 改调本客户端——
+     *  统一 1.5s 限速（burst 惩罚窗口）+ 688 量纲修正 + 逐行坏值跳过）。 */
+    private final com.jujin.harness.market.client.SinaKLineClient sinaKLineClient =
+        new com.jujin.harness.market.client.SinaKLineClient();
     private volatile boolean cancelled;
     /** If non-null, re-check all stocks for coverage back to this date. */
     private volatile LocalDate sinceDate;
@@ -527,46 +531,45 @@ public final class DataBackfillService {
         }
     }
 
-    /** Sina K 线 API — 历史深度 500 根，可覆盖到 2024 年中。 */
+    /**
+     * 新浪 K 线 — 复用 {@link com.jujin.harness.market.client.SinaKLineClient}。
+     *
+     * <p>2026-11-15 去重：此前是裸 HTTP 的第二套实现，已漂移出两个缺陷——
+     * (a) 绕过 1.5s 全局限速（新浪 burst ≥3 并发触发 ~10 分钟惩罚窗口）；
+     * (b) 缺 688 量纲修正（科创板新浪 volume 与库内同为「股」，误 /100 差 100 倍）。
+     * 且写入用 QFQ 而非事实层 NONE，与 V3 raw+factor 契约不符。现统一走客户端
+     * + 锚点校验 + NONE 写入。
+     */
     private boolean trySinaKLine(String code) {
         try {
-            String prefix = TickerNormalizer.marketPrefix(code);
-            String url = "https://money.finance.sina.com.cn/quotes_service"
-                + "/api/json_v2.php/CN_MarketData.getKLineData"
-                + "?symbol=" + prefix + code + "&scale=240&ma=no&datalen=500";
-            var req = java.net.http.HttpRequest.newBuilder()
-                .uri(java.net.URI.create(url))
-                .timeout(java.time.Duration.ofSeconds(15))
-                .header("User-Agent", DataUtils.UA)
-                .header("Referer", "https://finance.sina.com.cn/")
-                .GET().build();
-            var resp = httpRequester.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() != 200) return false;
-            var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(resp.body());
-            if (arr == null || arr.isEmpty()) return false;
-
-            var bars = new ArrayList<TickFlowClient.TickBar>();
-            for (int i = 0; i < arr.size(); i++) {
-                var row = arr.getObject(i);
-                if (row == null) continue;
-                String day = row.getString("day");
-                if (day == null || day.length() < 10) continue;
-                LocalDate date = LocalDate.parse(day.substring(0, 10));
-                bars.add(new TickFlowClient.TickBar(date,
-                    new java.math.BigDecimal(row.getString("open")),
-                    new java.math.BigDecimal(row.getString("high")),
-                    new java.math.BigDecimal(row.getString("low")),
-                    new java.math.BigDecimal(row.getString("close")),
-                    (long) Double.parseDouble(row.getString("volume"))));
+            var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+            LocalDate from = latest.map(d -> d.minusDays(40))
+                .orElse(LocalDate.now().minusDays(180));
+            var bars = sinaKLineClient.fetchDay(code, from, LocalDate.now());
+            if (bars == null || bars.isEmpty()) return false;
+            // 锚点校验（有基准时）：重叠区 0.1% + 量纲，不过则留待主源
+            if (latest.isPresent()) {
+                var dbOverlap = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                    from, latest.get());
+                var verdict = AnchorValidator.validate(dbOverlap, bars);
+                if (!verdict.ok()) {
+                    LOG.warn("Sina backfill {}: 锚点校验不过（{}）— 跳过", code, verdict.reason());
+                    return false;
+                }
             }
-            if (!bars.isEmpty()) {
-                klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
-                return true;
-            }
+            // 只写新增日期（bar 客户端返回 raw/NONE）
+            var fresh = latest.isPresent()
+                ? bars.stream().filter(b -> b.date().isAfter(latest.get())).toList()
+                : bars;
+            if (fresh.isEmpty()) return false;
+            var amounts = klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+            int n = klineStore.upsert(fresh, code, Market.CN, KlineStore.Period.DAILY,
+                KlineStore.ADJUST_NONE);
+            return n > 0;
         } catch (Exception e) {
             LOG.debug("Sina K-line failed for {}: {}", code, e.getMessage());
+            return false;
         }
-        return false;
     }
 
     /**
