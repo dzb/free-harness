@@ -12,6 +12,7 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpRequest;
+import java.nio.charset.StandardCharsets;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -180,17 +181,62 @@ public final class StockInfoEnricher {
     // ═══════════════════════════════════════════════════════════════
 
     /** 单只股票在线补查行业（东财 f127）。失败返回 null。 */
+    /**
+     * 在线富化：行业（f127）+ 概念标签（F10 ssbk 所属板块）。
+     *
+     * <p>2026-11-15 修复：此前只取 f127、概念标签硬编码为空列表——注释写
+     * "由 ConceptBlocksAdapter 提供" 但实际从未接线，导致 stock_info.jsonl
+     * 全量无 conceptTags（sectorHeatReady 恒 0）。现在同一方法内直接取
+     * F10 CoreConception 的 ssbk 板块名。
+     */
     private CacheEntry fetchIndustryOnline(String code) {
         String secid = code.startsWith("6") ? "1." + code : "0." + code;
+        String industry = null;
         try {
             JsonObject root = emGet("/api/qt/stock/get?secid=" + secid + "&fields=f57,f58,f127");
             JsonObject data = root != null ? root.getObject("data") : null;
-            String industry = data != null ? data.getString("f127") : null;
-            if (industry == null || industry.isBlank()) return null;
-            return new CacheEntry(industry, List.of(), Instant.now());
+            industry = data != null ? data.getString("f127") : null;
         } catch (Exception e) {
             LOG.debug("Industry fetch failed for {}: {}", code, e.getMessage());
-            return null;
+        }
+        List<String> conceptTags = fetchConceptTagsF10(code);
+        if ((industry == null || industry.isBlank()) && conceptTags.isEmpty()) return null;
+        // 行业兜底：f127 拉取偶发失败（host 轮换）时用 F10 首个板块名
+        // （ssbk 排序把行业板块放最前：食品饮料/银行/电力设备）。
+        if (industry == null || industry.isBlank()) industry = conceptTags.get(0);
+        return new CacheEntry(industry, conceptTags, Instant.now());
+    }
+
+    /**
+     * 东财 F10 核心题材 ssbk（所属板块名）→ 概念标签。
+     * 主源已从停服的 /api/qt/slist/get 换到 F10 PageAjax（2026-11-15）。
+     */
+    private List<String> fetchConceptTagsF10(String code) {
+        String market = code.startsWith("6") ? "SH" : "SZ";
+        String url = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
+            + "?code=" + market + code;
+        try {
+            EmRateLimiter.INSTANCE.acquire();
+            var req = HttpRequest.newBuilder().uri(URI.create(url))
+                .timeout(Duration.ofSeconds(8))
+                .header("User-Agent", DataUtils.UA)
+                .header("Referer", "https://emweb.securities.eastmoney.com/")
+                .GET().build();
+            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) return List.of();
+            JsonObject root = JsonUtils.parseObject(resp.body());
+            JsonArray arr = root != null ? root.getArray("ssbk") : null;
+            if (arr == null || arr.isEmpty()) return List.of();
+            var tags = new ArrayList<String>();
+            for (int i = 0; i < Math.min(arr.size(), 12); i++) {
+                var it = arr.getObject(i);
+                String name = it != null ? it.getString("BOARD_NAME") : null;
+                if (name != null && !name.isBlank() && !tags.contains(name)) tags.add(name);
+            }
+            return tags;
+        } catch (Exception e) {
+            LOG.debug("F10 concept tags failed for {}: {}", code, e.getMessage());
+            return List.of();
         }
     }
 

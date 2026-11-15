@@ -10,6 +10,8 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -162,6 +164,15 @@ public final class SignalDataClient {
     public record ConceptBlock(String name, BigDecimal changePct, int stockCount, String leadingStock) {}
 
     public List<ConceptBlock> fetchConceptBlocks(String code) throws IOException, InterruptedException {
+        // 主源：东财 F10 核心题材（ssbk 所属板块）——2026-11-15 换源：
+        // 旧的 /api/qt/slist/get 已停服（rc:102 无 data），F10 PageAjax 稳定可用
+        try {
+            var f10 = fetchConceptBlocksF10(code);
+            if (!f10.isEmpty()) return f10;
+        } catch (Exception e) {
+            LOG.debug("F10 concept blocks failed for {}: {}", code, e.getMessage());
+        }
+        // 兜底：旧 slist 接口（保留以防 F10 变更；当前实测返回空）
         String secid = code.startsWith("6") ? "1." + code : "0." + code;
         var resp = emGet("/api/qt/slist/get"
             + "?secid=" + secid
@@ -170,6 +181,41 @@ public final class SignalDataClient {
             "https://quote.eastmoney.com/");
         if (resp.status() != 200) return List.of();
         return parseBlocks(JsonUtils.parseObject(resp.body()));
+    }
+
+    /**
+     * 东财 F10 核心题材 — {@code ssbk}（所属板块）→ 概念块。
+     *
+     * <p>响应形状：{@code {"ssbk":[{"BOARD_CODE":"438","BOARD_NAME":"食品饮料",
+     * "BOARD_RANK":1}, ...]}}。只取板块名与排名（涨跌幅/成分数/龙头该接口不提供，
+     * 置 0/null——消费方 ConceptBlocksAdapter 只用 name）。
+     */
+    private List<ConceptBlock> fetchConceptBlocksF10(String code)
+            throws IOException, InterruptedException {
+        String market = code.startsWith("6") ? "SH" : "SZ";
+        String url = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
+            + "?code=" + market + code;
+        EmRateLimiter.INSTANCE.acquire();
+        var req = HttpRequest.newBuilder().uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://emweb.securities.eastmoney.com/")
+            .GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (resp.statusCode() != 200) return List.of();
+        JsonObject root = JsonUtils.parseObject(resp.body());
+        if (root == null) return List.of();
+        JsonArray arr = root.getArray("ssbk");
+        if (arr == null || arr.isEmpty()) return List.of();
+        var out = new ArrayList<ConceptBlock>();
+        for (int i = 0; i < Math.min(arr.size(), 12); i++) {
+            var it = arr.getObject(i);
+            if (it == null) continue;
+            String name = it.getString("BOARD_NAME");
+            if (name == null || name.isBlank()) continue;
+            out.add(new ConceptBlock(name, BigDecimal.ZERO, 0, null));
+        }
+        return out;
     }
 
     private List<ConceptBlock> parseBlocks(JsonObject root) {
