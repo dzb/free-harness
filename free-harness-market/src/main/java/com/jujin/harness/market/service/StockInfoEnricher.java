@@ -190,7 +190,7 @@ public final class StockInfoEnricher {
      * F10 CoreConception 的 ssbk 板块名。
      */
     private CacheEntry fetchIndustryOnline(String code) {
-        String secid = code.startsWith("6") ? "1." + code : "0." + code;
+        String secid = com.jujin.harness.market.TickerNormalizer.eastMoneySecid(code);
         String industry = null;
         try {
             JsonObject root = emGet("/api/qt/stock/get?secid=" + secid + "&fields=f57,f58,f127");
@@ -212,7 +212,7 @@ public final class StockInfoEnricher {
      * 主源已从停服的 /api/qt/slist/get 换到 F10 PageAjax（2026-11-15）。
      */
     private List<String> fetchConceptTagsF10(String code) {
-        String market = code.startsWith("6") ? "SH" : "SZ";
+        String market = com.jujin.harness.market.TickerNormalizer.eastMoneyF10Prefix(code);
         String url = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
             + "?code=" + market + code;
         try {
@@ -241,28 +241,9 @@ public final class StockInfoEnricher {
     }
 
     /** 东财 push2 统一访问 — host 轮换 + EmRateLimiter 1s 限流。 */
+    /** 东财 push2 统一访问（host 轮换 + 1s 限流 + Referer）；只接受 200。 */
     private JsonObject emGet(String pathAndQuery) throws IOException, InterruptedException {
-        IOException last = null;
-        for (String host : EASTMONEY_HOSTS) {
-            try {
-                EmRateLimiter.INSTANCE.acquire();
-                var req = HttpRequest.newBuilder().uri(URI.create(host + pathAndQuery))
-                    .timeout(Duration.ofSeconds(8))
-                    .header("User-Agent", DataUtils.UA)
-                    .header("Referer", "https://quote.eastmoney.com/")
-                    .GET().build();
-                var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-                if (resp.statusCode() != 200) {
-                    last = new IOException("HTTP " + resp.statusCode());
-                    continue;
-                }
-                return JsonUtils.parseObject(resp.body());
-            } catch (IOException e) {
-                last = e;
-                LOG.debug("eastmoney {} failed: {}", host, e.getMessage());
-            }
-        }
-        throw last;
+        return com.jujin.harness.market.client.EmHttp.getJson(http, pathAndQuery, null);
     }
 
     private void persist(String code, CacheEntry entry) {

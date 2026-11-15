@@ -31,11 +31,8 @@ public final class SectorCollector {
 
     private static final Logger LOG = LoggerFactory.getLogger(SectorCollector.class);
 
-    /** 概念板块接口可用 host 轮换表 — push2 网络不通时回退 push2delay（同接口延迟行情）。 */
-    private static final String[] CONCEPT_HOSTS = {
-        "https://push2.eastmoney.com",
-        "https://push2delay.eastmoney.com",
-    };
+    /** 东财 host 轮换表 — 单一真源在 {@link com.jujin.harness.market.client.EmHttp#HOSTS}。 */
+    private static final String[] CONCEPT_HOSTS = com.jujin.harness.market.client.EmHttp.HOSTS;
 
     private final SectorCache cache;
     private final DataFeed dataFeed;

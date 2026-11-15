@@ -79,7 +79,7 @@ public final class FundFlowClient {
     /** 新浪资金流 API: push2 CDN 封锁时的备份。 */
     private FundFlowData fetchSina(String code) {
         try {
-            String prefix = code.startsWith("6") || code.startsWith("9") ? "sh" : "sz";
+            String prefix = com.jujin.harness.market.TickerNormalizer.marketPrefix(code);
             String url = SINA_FLOW_API + "?daima=" + prefix + code;
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
@@ -198,7 +198,7 @@ public final class FundFlowClient {
     // ── helpers ──────────────────────────────────────────────
 
     private static String secid(String code) {
-        if (code.startsWith("6") || code.startsWith("9")) return "1." + code;
+        if ("1".equals(com.jujin.harness.market.TickerNormalizer.eastMoneyMarket(code))) return com.jujin.harness.market.TickerNormalizer.eastMoneySecid(code);
         return "0." + code;
     }
 

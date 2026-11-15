@@ -57,9 +57,7 @@ public final class SinaKLineClient {
     }
 
     private static String prefix(String code) {
-        if (code.startsWith("6")) return "sh";
-        if (code.startsWith("92")) return "bj";
-        return "sz";
+        return com.jujin.harness.market.TickerNormalizer.marketPrefix(code);
     }
 
     /**
