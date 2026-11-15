@@ -73,11 +73,6 @@ public final class AnalystLockup extends AnalystBase {
     }
 
     @Override
-    protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(prompt(market), context);
-    }
-
-    @Override
     protected String domainPrompt(Market m) {
         return """
         You are an A-share lockup/reduction analyst. Start from shared content.

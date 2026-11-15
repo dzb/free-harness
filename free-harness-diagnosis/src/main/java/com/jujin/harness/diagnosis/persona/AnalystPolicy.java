@@ -60,11 +60,6 @@ public final class AnalystPolicy extends AnalystBase {
     }
 
     @Override
-    protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(prompt(market), context);
-    }
-
-    @Override
     protected String domainPrompt(Market m) {
         return """
         You are an A-share policy analyst. Analyze the provided content through
