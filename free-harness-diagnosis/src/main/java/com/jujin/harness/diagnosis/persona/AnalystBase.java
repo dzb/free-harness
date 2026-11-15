@@ -335,6 +335,17 @@ public abstract class AnalystBase implements Analyst {
      * Prepend a stock identity anchor to the prompt context so the LLM knows
      * exactly which stock the data belongs to.
      */
+    /**
+     * 从 FlowContext 选 anchor — 有 StockIdentity 用增强版（含行业/板块/概念），
+     * 否则退回 name+code 简版。消除 9 个 analyst 中同一三元表达式
+     * {@code identity != null ? anchor(identity, info) : anchor(name, code)}。
+     */
+    protected static String anchor(FlowContext ctx, String name, String code) {
+        var identity = ctx.<com.jujin.harness.market.StockIdentity>getAs(KEY.STOCK_IDENTITY);
+        var info = ctx.<com.jujin.harness.market.StockInfo>getAs(KEY.STOCK_INFO);
+        return identity != null ? anchor(identity, info) : anchor(name, code);
+    }
+
     protected static String anchor(String name, String code) {
         if (name == null || name.isBlank()) return "";
         return "分析对象: " + name + (code != null ? "(" + code + ")" : "") + "\n\n";
