@@ -298,6 +298,31 @@ public final class ChatHandlers {
         return List.of();
     }
 
+    /** POST /api/chat/session/rename?userId=&sessionId=&title= — 会话改名（空 title 清除）。 */
+    public static final class RenameSession implements RouteHandler {
+        private final ChatAgent chatAgent;
+        public RenameSession(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
+            String sessionId = ctx.queryParam("sessionId").orElse("");
+            String title = ctx.queryParam("title").orElse("");
+            if (!DataUtils.isSafeId(userId)) {
+                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            if (sessionId.isBlank() || !DataUtils.isSafeId(sessionId)) {
+                ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
+                return;
+            }
+            if (!chatAgent.renameSession(userId, sessionId, title)) {
+                ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
+                return;
+            }
+            ctx.sendJson(200, Map.of("sessionId", sessionId,
+                "title", title != null ? title.strip() : ""));
+        }
+    }
+
     /** POST /api/chat/session/truncate?sessionId=&index= — 从 index 起截断（消息编辑重发）。 */
     public static final class TruncateSession implements RouteHandler {
         private final ChatAgent chatAgent;
@@ -353,6 +378,12 @@ public final class ChatHandlers {
             if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId);
             if (sessionId == null || sessionId.isBlank()) {
                 ctx.sendJson(200, Map.of("success", true, "cleared", ""));
+                return;
+            }
+            // 归属校验（2026-11-15 补）：此前任何 userId 都能删任何会话
+            String owner = chatAgent.sessionOwner(sessionId);
+            if (owner != null && !owner.equals(userId)) {
+                ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
                 return;
             }
             chatAgent.clearSession(sessionId);

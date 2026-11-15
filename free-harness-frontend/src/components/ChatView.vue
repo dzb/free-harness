@@ -14,7 +14,9 @@
           placeholder="选择会话" @update:value="onSessionSwitch"
         />
         <NButton text size="tiny" @click="newSession" :disabled="thinking">➕ 新会话</NButton>
-        <NButton text size="tiny" @click="clearHistory" :disabled="thinking">🗑️ 清空</NButton>
+        <NButton text size="tiny" :disabled="thinking || !activeSessionId" @click="renameSession()">✏️ 改名</NButton>
+        <NButton text size="tiny" :disabled="thinking || !activeSessionId" @click="deleteSession(activeSessionId)">🗑️ 删会话</NButton>
+        <NButton text size="tiny" @click="clearHistory" :disabled="thinking">🧹 清空消息</NButton>
         <NButton text size="tiny" @click="exportChat" :disabled="!messages.length">💾 导出</NButton>
       </div>
     </div>
@@ -209,12 +211,13 @@ interface SessionInfo {
   sessionId: string
   messageCount: number
   preview: string
+  title?: string | null
   lastActiveAt?: string
 }
 const sessions = ref<SessionInfo[]>([])
 const activeSessionId = ref(localStorage.getItem('chat_session_id') || '')
 const sessionOptions = computed(() => sessions.value.map(s => ({
-  label: (s.preview || '（新会话）') + ` · ${s.messageCount}条`,
+  label: (s.title || s.preview || '（新会话）') + ` · ${s.messageCount}条`,
   value: s.sessionId,
 })))
 // 会话 id 此前只读不写 — 刷新即丢、全挤 default；生成即持久化（审计 B3）
@@ -728,6 +731,44 @@ function formatDiagnosisReportFromEvent(event: any): string {
     plan ? `\n投资计划：${plan}` : '',
     trader ? `交易方案：${trader}` : '',
   ].filter(Boolean).join('\n')
+}
+
+/** 会话改名（空 = 清除自定义标题）。 */
+async function renameSession(sid?: string) {
+  const target = sid || activeSessionId.value
+  if (!target || thinking.value) return
+  const current = sessions.value.find(s => s.sessionId === target)
+  const name = prompt('会话名称（留空恢复默认预览）', current?.title || current?.preview || '')
+  if (name === null) return
+  try {
+    const res = await fetch(`/api/chat/session/rename?userId=${encodeURIComponent(sessionId.value)}`
+      + `&sessionId=${encodeURIComponent(target)}&title=${encodeURIComponent(name)}`, { method: 'POST' })
+    if (!res.ok) { messageApi.warning('改名失败：' + (await res.text())); return }
+    await refreshSessions()
+    messageApi.success('已改名')
+  } catch { messageApi.warning('改名失败（网络）') }
+}
+
+/** 删除指定会话（归属校验在服务端；删当前会回落新会话）。 */
+async function deleteSession(sid: string) {
+  if (!sid || thinking.value) return
+  const current = sessions.value.find(s => s.sessionId === sid)
+  const label = current?.title || current?.preview || sid.substring(0, 13)
+  if (!confirm(`删除会话「${label}」？消息记录将从服务端删除。`)) return
+  try {
+    const res = await fetch(`/api/chat/session?sessionId=${encodeURIComponent(sid)}`
+      + `&userId=${encodeURIComponent(sessionId.value)}`, { method: 'DELETE' })
+    if (!res.ok) { messageApi.warning('删除失败：' + (await res.text())); return }
+    const wasCurrent = sid === activeSessionId.value
+    await refreshSessions()
+    if (wasCurrent) {
+      activeSessionId.value = ''
+      localStorage.removeItem('chat_session_id')
+      messages.value = []
+      pushGreeting()
+    }
+    messageApi.success('会话已删除')
+  } catch { messageApi.warning('删除失败（网络）') }
 }
 
 /** 开新会话：后端 createSession（旧会话保留，可从下拉切回）。 */

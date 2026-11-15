@@ -198,6 +198,7 @@ public final class ChatSessionStore {
             }
             o.put("turnCount", md.turnCount);
             if (md.lastReminder != null) o.put("lastReminder", md.lastReminder);
+            if (md.title != null && !md.title.isBlank()) o.put("title", md.title);
             com.jujin.harness.market.AtomicWrite.write(
                 persistDir.resolve(safeName(sessionId) + ".meta.json"),
                 com.jujin.freeway.commons.json.JsonUtils.toJson(o));
@@ -235,6 +236,8 @@ public final class ChatSessionStore {
             if (tc != null) md.turnCount = tc;
             String rem = o.getString("lastReminder");
             if (rem != null) md.lastReminder = rem;
+            String title = o.getString("title");
+            if (title != null && !title.isBlank()) md.title = title;
             sessionMetadata.put(sessionId, md);
         } catch (Exception e) {
             LOG.warn("会话 {} meta 恢复失败（忽略）: {}", sessionId, e.getMessage());
@@ -328,6 +331,22 @@ public final class ChatSessionStore {
         md.recentAttachments = attachmentIds == null ? java.util.List.of() : List.copyOf(attachmentIds);
         md.attachmentsTurn = attachmentIds != null && !attachmentIds.isEmpty() ? md.turnCount : -1;
         writeMeta(sessionId);
+    }
+
+    /**
+     * 会话改名（空/blank = 清除自定义标题回落到 preview）。
+     * 须在 writeMeta 前设置（meta sidecar 是 title 的落盘真源）。
+     *
+     * @return 是否成功（会话不存在/归属不符 false）
+     */
+    public boolean rename(String userId, String sessionId, String title) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        if (md == null || !userId.equals(md.userId)) return false;
+        String t = title != null ? title.strip() : "";
+        md.title = t.isEmpty() ? null : (t.length() > 60 ? t.substring(0, 60) : t);
+        writeMeta(sessionId);
+        return true;
     }
 
     /** 末次注入的日期快照（null = 本会话从未注入）。 */
@@ -494,7 +513,8 @@ public final class ChatSessionStore {
             loadIfPersisted(sid);
             List<ChatMessage> msgs = sessionMessages.get(sid);
             byId.put(sid, new SessionInfo(sid, userId, e.getValue().createdAt,
-                e.getValue().lastActiveAt, msgs != null ? msgs.size() : 0, previewOf(sid)));
+                e.getValue().lastActiveAt, msgs != null ? msgs.size() : 0, previewOf(sid),
+                e.getValue().title));
         }
 
         // 2) 磁盘 meta sidecar（重启后内存空 — 归属真源）
@@ -511,7 +531,7 @@ public final class ChatSessionStore {
                     loadIfPersisted(sid);
                     List<ChatMessage> msgs = sessionMessages.get(sid);
                     byId.put(sid, new SessionInfo(sid, userId, md.createdAt,
-                        md.lastActiveAt, msgs != null ? msgs.size() : 0, previewOf(sid)));
+                        md.lastActiveAt, msgs != null ? msgs.size() : 0, previewOf(sid), md.title));
                 }
             } catch (Exception e) {
                 LOG.warn("列会话（sidecar）失败: {}", e.getMessage());
@@ -528,7 +548,8 @@ public final class ChatSessionStore {
                 byId.put(current, new SessionInfo(current, userId,
                     md != null ? md.createdAt : java.time.LocalDateTime.now(),
                     md != null ? md.lastActiveAt : java.time.LocalDateTime.now(),
-                    msgs != null ? msgs.size() : 0, previewOf(current)));
+                    msgs != null ? msgs.size() : 0, previewOf(current),
+                    md != null ? md.title : null));
             }
         }
 
@@ -585,6 +606,7 @@ public final class ChatSessionStore {
         int attachmentsTurn = -1;   // 附件附着时的 turn 计数；-1 = 无
         int turnCount = 0;          // 会话级单调轮次（不随滚动窗口漂移，故不用消息下标）
         String lastReminder;        // 末次注入的日期快照（变更才注入——latest_reminder 语义）
+        String title;               // 用户自定义标题（null = 用 preview）
 
         SessionMetadata(String userId, LocalDateTime createdAt) {
             this.userId = userId;
@@ -602,6 +624,7 @@ public final class ChatSessionStore {
         LocalDateTime createdAt,
         LocalDateTime lastActiveAt,
         int messageCount,
-        String preview
+        String preview,
+        String title
     ) {}
 }
