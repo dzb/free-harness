@@ -241,8 +241,14 @@ public abstract class AnalystBase implements Analyst {
     /** Build the LLM context string from raw ctx data. */
     protected abstract String buildContext(FlowContext ctx, String code, String name, Market market);
 
-    /** Execute the LLM call and return the parsed JSON response. */
-    protected abstract JsonObject callLlm(String context, String name, Market market) throws Exception;
+    /**
+     * 执行 LLM 调用并返回解析后的 JSON。默认走 fast 模型 + 本角色 domain prompt；
+     * 需要预搜索/换模型/多轮的角色（如 {@link AnalystPreSearch}）覆盖此方法
+     * （2026-11-15：Market/Policy/Lockup 三处逐字相同的 override 已合并至此）。
+     */
+    protected JsonObject callLlm(String context, String name, Market market) throws Exception {
+        return fastLlm.chatStructured(prompt(market), context);
+    }
 
     /**
      * The role's own domain prompt. Do NOT include style/discipline boilerplate —

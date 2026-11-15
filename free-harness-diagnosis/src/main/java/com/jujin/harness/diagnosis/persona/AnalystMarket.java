@@ -53,11 +53,6 @@ public final class AnalystMarket extends AnalystBase {
     }
 
     @Override
-    protected JsonObject callLlm(String context, String name, Market market) throws Exception {
-        return fastLlm.chatStructured(prompt(market), context);
-    }
-
-    @Override
     protected String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String extra = "\n- Consider A-share policy and sector rotation";
