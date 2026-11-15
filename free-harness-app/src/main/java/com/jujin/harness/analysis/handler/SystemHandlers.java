@@ -29,7 +29,7 @@ public final class SystemHandlers {
             this.fast = fast;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             boolean ready = fast != null;
             ctx.sendJson(200, Map.of(
                 "analysis", ready ? "ready" : "disabled",

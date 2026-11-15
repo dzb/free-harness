@@ -29,7 +29,7 @@ public final class CnTrendHandlers {
             this.graph = graph; this.memory = memory;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");

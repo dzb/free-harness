@@ -22,8 +22,6 @@ import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.*;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
 
@@ -47,7 +45,7 @@ public final class CnDiagnosisHandlers {
             this.runService = runService;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             // 审计修复 2026-09：mode/style 一律规范化 — mode 入指纹（防 light 结果喂 full 请求），
             // style 收敛 canonical id（防原始 query 值穿进存储文件名）。
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
@@ -80,7 +78,7 @@ public final class CnDiagnosisHandlers {
             this.runService = runService;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
             String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
@@ -110,12 +108,7 @@ public final class CnDiagnosisHandlers {
             try (SseEmitter emitter = ctx.sse()) {
                 // ── Full diagnosis with SSE streaming ──
                 // Keep-alive heartbeat — prevents browser timeout during long LLM calls
-                var heartbeat = Executors.newSingleThreadScheduledExecutor();
-                heartbeat.scheduleAtFixedRate(() -> {
-                    synchronized (emitter) {
-                        try { emitter.send(": heartbeat\n\n"); } catch (Exception ignored) { heartbeat.shutdown(); }
-                    }
-                }, 15, 15, TimeUnit.SECONDS);
+                var heartbeat = Handlers.startHeartbeat(emitter, Handlers.HEARTBEAT_SECONDS);
                 DiagnosisEvent.Listener listener = event -> {
                     synchronized (emitter) {
                         try { emitter.send(JsonUtils.toJson(Serialization.Serialize.eventMap(event))); }
@@ -242,7 +235,7 @@ public final class CnDiagnosisHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             @SuppressWarnings("unchecked")
             List<String> codes = (List<String>) body.get("codes");

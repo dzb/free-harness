@@ -30,7 +30,7 @@ public final class ReplayHandlers {
         private final LlmReadiness llm;
         public Backtest(@Inject DiagnosisReplayService bt, @Inject LlmReadiness llm) { this.llm = llm; this.bt = bt; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String code = decode(pathVar(ctx, "code"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
@@ -62,7 +62,7 @@ public final class ReplayHandlers {
             this.bt = bt; this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             Market m = Market.parse(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
@@ -116,7 +116,7 @@ public final class ReplayHandlers {
             this.bt = bt; this.accounts = accounts;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             Market m = Market.parse(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");

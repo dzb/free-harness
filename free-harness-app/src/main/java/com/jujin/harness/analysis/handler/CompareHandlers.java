@@ -24,7 +24,7 @@ public final class CompareHandlers {
         private final LlmReadiness llm;
         public Compare(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String raw = queryParam(ctx, "codes");
             if (raw == null || raw.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "codes required")); return;

@@ -150,7 +150,7 @@ public final class PortfolioHandlers {
             this.graph = graph; this.pf = pf; this.accounts = accounts; this.tc = tc;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String code = queryParam(ctx, "code");
             if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);

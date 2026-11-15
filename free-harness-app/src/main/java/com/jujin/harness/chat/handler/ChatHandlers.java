@@ -1,5 +1,7 @@
 package com.jujin.harness.chat.handler;
 
+import com.jujin.harness.analysis.handler.Handlers;
+
 import com.jujin.harness.chat.ChatAgent;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.market.DataUtils;
@@ -12,8 +14,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Chat相关HTTP端点
@@ -37,14 +37,11 @@ public final class ChatHandlers {
         @Override
         @SuppressWarnings("unchecked")
         public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
 
             String userId = (String) body.getOrDefault("userId", ChatAgent.DEFAULT_USER_ID);
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
             String message = (String) body.get("message");
             String sessionId = (String) body.get("sessionId");
 
@@ -74,22 +71,16 @@ public final class ChatHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
 
             // ?sessionId= → 附带该会话的原始消息流（前端刷新恢复对话用）
             String sessionId = ctx.queryParam("sessionId").orElse("");
             if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId);
             if (sessionId == null) sessionId = "";   // 该用户从未建会话（TUI 新用户等）
             if (!sessionId.isBlank()) {
-                if (!DataUtils.isSafeId(sessionId)) {
-                    ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
-                    return;
-                }
+                if (!Handlers.requireSafeId(ctx, sessionId, "sessionId")) return;
                 var messages = chatAgent.messages(sessionId).stream()
                     .map(m -> Map.of("role", m.role().name().toLowerCase(),
                         "content", m.content() != null ? m.content() : "",
@@ -133,12 +124,9 @@ public final class ChatHandlers {
             this.chatAgent = chatAgent;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
             String message = ctx.queryParam("message").orElse("");
             if (message.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "message is required"));
@@ -147,12 +135,7 @@ public final class ChatHandlers {
             String sessionId = ctx.queryParam("sessionId").orElse("");
             var attachmentIds = queryList(ctx, "attachmentIds");
             try (SseEmitter emitter = ctx.sse()) {
-                var heartbeat = Executors.newSingleThreadScheduledExecutor();
-                heartbeat.scheduleAtFixedRate(() -> {
-                    synchronized (emitter) {
-                        try { emitter.send(": heartbeat\n\n"); } catch (Exception e) { heartbeat.shutdown(); }
-                    }
-                }, 15, 15, TimeUnit.SECONDS);
+                var heartbeat = Handlers.startHeartbeat(emitter, Handlers.HEARTBEAT_SECONDS);
                 try {
                     synchronized (emitter) { emitter.send(JsonUtils.toJson(Map.of("status", "start"))); }
                     ChatAgent.ChatResponse response = chatAgent.chat(userId, message, new ChatAgent.ChatListener() {
@@ -213,10 +196,7 @@ public final class ChatHandlers {
         public NewSession(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
             String sessionId = chatAgent.createSession(userId);
             ctx.sendJson(200, Map.of("userId", userId, "sessionId", sessionId));
         }
@@ -229,14 +209,9 @@ public final class ChatHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             String sessionId = ctx.queryParam("sessionId").orElse("");
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
-            if (sessionId.isBlank() || !DataUtils.isSafeId(sessionId)) {
-                ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
+            if (sessionId.isBlank()
+                || !Handlers.requireSafeId(ctx, sessionId, "sessionId")) return;
             String switched = chatAgent.useSession(userId, sessionId);
             if (switched == null) {
                 ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
@@ -262,10 +237,7 @@ public final class ChatHandlers {
         public void handle(HttpExchange ctx) throws Exception {
             Map<String, Object> body = ctx.bodyAsJson(Map.class);
             String userId = (String) body.getOrDefault("userId", ChatAgent.DEFAULT_USER_ID);
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
             try {
                 var att = chatAgent.attachments().save(userId,
                     (String) body.get("name"), (String) body.get("mime"),
@@ -306,14 +278,9 @@ public final class ChatHandlers {
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
             String sessionId = ctx.queryParam("sessionId").orElse("");
             String title = ctx.queryParam("title").orElse("");
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
-            if (sessionId.isBlank() || !DataUtils.isSafeId(sessionId)) {
-                ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
+            if (sessionId.isBlank()
+                || !Handlers.requireSafeId(ctx, sessionId, "sessionId")) return;
             if (!chatAgent.renameSession(userId, sessionId, title)) {
                 ctx.sendJson(404, Map.of("error", "会话不存在或不属于当前用户: " + sessionId));
                 return;
@@ -329,15 +296,10 @@ public final class ChatHandlers {
         public TruncateSession(@Inject ChatAgent chatAgent) { this.chatAgent = chatAgent; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String sessionId = ctx.queryParam("sessionId").orElse("");
-            if (sessionId.isBlank() || !DataUtils.isSafeId(sessionId)) {
-                ctx.sendJson(400, Map.of("error", "sessionId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (sessionId.isBlank()
+                || !Handlers.requireSafeId(ctx, sessionId, "sessionId")) return;
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
             // 归属校验（与 switch 同口径）
             String owner = chatAgent.currentSession(userId);
             if (!sessionId.equals(owner)) {
@@ -367,13 +329,10 @@ public final class ChatHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String sessionId = ctx.queryParam("sessionId").orElse("");
             String userId = ctx.queryParam("userId").orElse(ChatAgent.DEFAULT_USER_ID);
-            if (!DataUtils.isSafeId(userId)) {
-                ctx.sendJson(400, Map.of("error", "userId must match [A-Za-z0-9._-]{1,64}"));
-                return;
-            }
+            if (!Handlers.requireSafeId(ctx, userId, "userId")) return;
             // 未指定 sessionId → 清当前用户的活动会话
             if (sessionId.isBlank()) sessionId = chatAgent.currentSession(userId);
             if (sessionId == null || sessionId.isBlank()) {

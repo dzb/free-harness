@@ -36,7 +36,7 @@ public final class DiagnosisHandlers {
             this.graph = graph; this.accounts = accounts; this.store = store;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             Market m = Market.parse(pathVar(ctx, "market"));
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var acct = accounts.account(account);
@@ -77,7 +77,7 @@ public final class DiagnosisHandlers {
             this.graph = graph; this.store = store;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             String code = decode(pathVar(ctx, "code"));
             Market market = Market.detect(code);
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, market);
@@ -107,7 +107,7 @@ public final class DiagnosisHandlers {
         private final LlmReadiness llm;
         public Dag(@Inject AnalyseGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!llm.ready()) { ctx.sendJson(503, LlmReadiness.HELP); return; }
+            if (!Handlers.requireLlm(ctx, llm)) return;
             var g = graph.buildGraph();
             String puml = g.toPlantUml();
             ctx.setHeader("Content-Type", "text/plain;charset=utf-8");
