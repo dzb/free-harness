@@ -63,6 +63,25 @@ public final class TickerNormalizer {
         return (first == '6' || first == '9') ? "sh" : "sz";
     }
 
+    /**
+     * 东财 market 号：{@code 1}=上海, {@code 0}=深圳/北交所。
+     * 东财对北交所也用 0（与新浪 bj 前缀不同）——此处按东财口径。
+     */
+    public static String eastMoneyMarket(String code) {
+        String p = marketPrefix(code);
+        return "sh".equals(p) ? "1" : "0";
+    }
+
+    /** 东财 secid 形式（{@code 1.600519}）——push2/clist 系列接口的通用参数。 */
+    public static String eastMoneySecid(String code) {
+        return eastMoneyMarket(code) + "." + stripSuffix(code);
+    }
+
+    /** 东财 F10 用的交易所前缀（{@code SH}/{@code SZ}，北交所走 SZ——F10 无 BJ）。 */
+    public static String eastMoneyF10Prefix(String code) {
+        return "sh".equals(marketPrefix(code)) ? "SH" : "SZ";
+    }
+
     /** Qualified CN code for Tencent (e.g. "sh600519"). */
     public static String qualified(String code) {
         String base = stripSuffix(code);

@@ -27,36 +27,10 @@ public final class SignalDataClient {
     private static final org.slf4j.Logger LOG =
         org.slf4j.LoggerFactory.getLogger(SignalDataClient.class);
 
-    /** 东财 push2 接口可用 host 轮换表 — push2 网络不通时回退 push2delay（同接口延迟行情）。 */
-    private static final String[] EASTMONEY_HOSTS = {
-        "https://push2.eastmoney.com",
-        "https://push2delay.eastmoney.com",
-    };
-
-    private record EmResponse(int status, String body) {}
-
-    /**
-     * 东财 push2 接口统一访问：按 host 轮换，首个成功响应即返回。
-     * 全部失败抛出最后一个 IOException（上层重试）。
-     */
-    private EmResponse emGet(String pathAndQuery, String referer) throws IOException, InterruptedException {
-        IOException last = null;
-        for (String host : EASTMONEY_HOSTS) {
-            try {
-                EmRateLimiter.INSTANCE.acquire();
-                var req = HttpRequest.newBuilder().uri(URI.create(host + pathAndQuery))
-                    .timeout(Duration.ofSeconds(8))
-                    .header("User-Agent", DataUtils.UA)
-                    .header("Referer", referer)
-                    .GET().build();
-                var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-                return new EmResponse(resp.statusCode(), resp.body());
-            } catch (IOException e) {
-                last = e;
-                LOG.debug("SignalDataClient: host {} failed: {}", host, e.getMessage());
-            }
-        }
-        throw last;
+    /** 东财 push2 统一访问（host 轮换 + 1s 限流 + Referer）。 */
+    private EmHttp.Response emGet(String pathAndQuery, String referer)
+            throws IOException, InterruptedException {
+        return EmHttp.get(http, pathAndQuery, referer);
     }
 
     private final com.jujin.harness.market.http.AgentHttpClient http;
@@ -80,7 +54,7 @@ public final class SignalDataClient {
      */
     public List<LhbEntry> fetchDragonTigerBoard(String code, int lookBackDays)
         throws IOException, InterruptedException {
-        String secid = code.startsWith("6") ? "1." + code : "0." + code;
+        String secid = com.jujin.harness.market.TickerNormalizer.eastMoneySecid(code);
         var resp = emGet("/api/qt/stock/lhb/his/get"
             + "?secid=" + secid
             + "&fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
@@ -117,7 +91,7 @@ public final class SignalDataClient {
                                String fiscalYear) {}
 
     public List<ConsensusEps> fetchConsensus(String code) throws IOException, InterruptedException {
-        String marketCode = code.startsWith("6") ? "SH" + code : "SZ" + code;
+        String marketCode = com.jujin.harness.market.TickerNormalizer.eastMoneyF10Prefix(code) + code;
         String url = "https://datacenter-web.eastmoney.com/api/data/v1/get"
             + "?reportName=RPT_VALUEANALYSIS_DET"
             + "&columns=ALL"
@@ -192,7 +166,7 @@ public final class SignalDataClient {
      */
     private List<ConceptBlock> fetchConceptBlocksF10(String code)
             throws IOException, InterruptedException {
-        String market = code.startsWith("6") ? "SH" : "SZ";
+        String market = com.jujin.harness.market.TickerNormalizer.eastMoneyF10Prefix(code);
         String url = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
             + "?code=" + market + code;
         EmRateLimiter.INSTANCE.acquire();
