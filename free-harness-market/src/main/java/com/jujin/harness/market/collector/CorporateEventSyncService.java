@@ -1,5 +1,7 @@
 package com.jujin.harness.market.collector;
 
+import com.jujin.harness.market.DataUtils;
+
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.CorporateEventStore;
 import com.jujin.harness.market.store.KlineStore;
@@ -160,7 +162,5 @@ public final class CorporateEventSyncService {
         return out;
     }
 
-    private static BigDecimal bd(Double v) {
-        return v != null ? BigDecimal.valueOf(v) : BigDecimal.ZERO;
-    }
+    private static BigDecimal bd(Double v) { return DataUtils.bdOrZero(v); }
 }

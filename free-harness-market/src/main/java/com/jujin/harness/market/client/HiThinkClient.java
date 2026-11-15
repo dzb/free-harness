@@ -126,6 +126,25 @@ public final class HiThinkClient {
         }
     }
 
+    /**
+     * 解包 {@code root.data.item[]} → 映射列表（同花顺全部列表接口的统一形状）。
+     * 空 root/data/item 返回空列表；item 内 null 元素跳过。新代码优先用它，
+     * 存量调用点可逐步迁移（机械替换曾误伤多行构造，故不批量改）。
+     */
+    private static <T> java.util.List<T> items(JsonObject root,
+                                               java.util.function.Function<JsonObject, T> mapper) {
+        JsonObject data = root != null ? root.getObject("data") : null;
+        JsonArray arr = data != null ? data.getArray("item") : null;
+        if (arr == null || arr.isEmpty()) return List.of();
+        var out = new ArrayList<T>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            JsonObject it = arr.getObject(i);
+            if (it == null) continue;
+            out.add(mapper.apply(it));
+        }
+        return out;
+    }
+
     /** body 层限流判定：HTTP 200 但业务 code=429/4001（服务端频率超限）。 */
     private static boolean isRateLimitedBody(String body) {
         if (body == null || body.isBlank()) return false;
