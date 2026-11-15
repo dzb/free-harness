@@ -246,63 +246,16 @@ public final class DataCollector {
      * 出现在 map 中即视为已到最近交易日（跳过）；未出现者全部增量拉取。
      */
     private int forceRefreshIfNotAt(Market market, Set<String> stocks, LocalDate cutoff) {
-        if (!collecting.compareAndSet(false, true)) {
-            LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
-            return -1;
-        }
+        // force 全市场补齐时抑制因子 spawn（缺失因子读取侧 raw 兜底，让 K 线写库独占限流）
+        forcePassSuppressesFactorSync = true;
         try {
-            DiagnosticContext.put("task", "data-collection-force");
-            try {
-                long startTime = System.currentTimeMillis();
-                if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
-                // V3: 优先读覆盖账本（随写增量维护），未初始化时回退全表 GROUP BY
-                final Map<String, LocalDate> latestByCode;
-                var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
-                latestByCode = cov != null ? cov
-                    : repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
-                var total = new AtomicInteger();
-                var i = new AtomicInteger();
-                var skipped = new AtomicInteger();
-                forcePassSuppressesFactorSync = true;
-                parallelCollect(stocks, code -> {
-                    DiagnosticContext.put("task", "data-collection-force");
-                    try {
-                        var latest = latestByCode.get(code);
-                        if (latest != null && !latest.isBefore(cutoff)) { // 已到最近交易日
-                            skipped.incrementAndGet();
-                            i.incrementAndGet();
-                            return;
-                        }
-                        int n = collectIncremental(code);
-                        total.addAndGet(n);
-                        int seq = i.incrementAndGet();
-                        if (eventBus != null) eventBus.publish(
-                            new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
-                    } catch (Exception e) {
-                        LOG.warn("Failed to collect K-line for {}", code, e);
-                        if (eventBus != null)
-                            eventBus.publish(new AgentEvent.DataCollectFailed(
-                                "采集 " + code + " 失败: " + e.getMessage()));
-                    } finally {
-                        DiagnosticContext.remove("task");
-                    }
-                });
-                long durationMs = System.currentTimeMillis() - startTime;
-                int totalBars = total.get();
-                int skippedCount = skipped.get();
-                LOG.info("Force collect: {} already-at-{}, {} bars from {} stocks, {}ms",
-                    skippedCount, cutoff, totalBars, stocks.size(), durationMs);
-                if (eventBus != null) {
-                    eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
-                    eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
-                }
-                return totalBars;
-            } finally {
-                forcePassSuppressesFactorSync = false;
-                DiagnosticContext.remove("task");
-            }
+            return runCollection(market, stocks, "data-collection-force",
+                latest -> !latest.isBefore(cutoff),
+                (bars, skipped, ms) -> LOG.info(
+                    "Force collect: {} already-at-{}, {} bars from {} stocks, {}ms",
+                    skipped, cutoff, bars, stocks.size(), ms));
         } finally {
-            collecting.set(false);
+            forcePassSuppressesFactorSync = false;
         }
     }
 
@@ -351,49 +304,84 @@ public final class DataCollector {
 
     /** Collect K-line for a given set of stocks. Only fetches if stale (collectIncremental). */
     private int collectFromCodes(Set<String> stocks) {
+        return runCollection(Market.CN, stocks, "data-collection", null,
+            (bars, skipped, ms) -> LOG.info(
+                "Collected {} K-line bars across {} stocks in {}ms", bars, stocks.size(), ms));
+    }
+
+    /**
+     * 采集主循环模板 — 三段（force / codes / stale）此前各写一遍同一骨架
+     * （2026-11-16 去重）：CAS 单飞 → DiagnosticContext 标记 → DataCollectStarted →
+     * 覆盖账本查询 → parallelCollect + per-code 进度/失败事件 → 收尾 Done+Metric。
+     *
+     * <p>差异以参数表达：{@code task} 名、跳过谓词（stale/force 需判已新鲜）、
+     * 收尾日志文案。两条不变量不变：CAS 失败返回 -1（调用方视为"忙"）；
+     * 主线程与工作线程各 put/remove 一次 DiagnosticContext（归因不断链）。
+     *
+     * @param skipIfFresh 返回 true = 该代码已新鲜，跳过（计入 skipped）
+     * @param logFinish   收尾日志（totalBars, skipped, durationMs）
+     */
+    private int runCollection(Market market, Set<String> stocks, String task,
+                              java.util.function.Predicate<LocalDate> skipIfFresh,
+                              FinishLog logFinish) {
         if (!collecting.compareAndSet(false, true)) {
             LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
             return -1;
         }
         try {
-            DiagnosticContext.put("task", "data-collection");
+            DiagnosticContext.put("task", task);
             try {
-            long startTime = System.currentTimeMillis();
-            if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
-            var total = new AtomicInteger();
-            var i = new AtomicInteger();
-            parallelCollect(stocks, code -> {
-                DiagnosticContext.put("task", "data-collection");
-                try {
-                    int n = collectIncremental(code);
-                    total.addAndGet(n);
-                    int seq = i.incrementAndGet();
-                    if (eventBus != null)
-                        eventBus.publish(new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
-                } catch (Exception e) {
-                    LOG.warn("Failed to collect K-line for {}", code, e);
-                    if (eventBus != null)
-                        eventBus.publish(new AgentEvent.DataCollectFailed(
+                long startTime = System.currentTimeMillis();
+                if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
+                final Map<String, LocalDate> latestByCode;
+                var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
+                latestByCode = cov != null ? cov
+                    : repo.latestDatesByCode(market, KlineStore.Period.DAILY,
+                        LocalDate.now().minusYears(2));
+                var total = new AtomicInteger();
+                var i = new AtomicInteger();
+                var skipped = new AtomicInteger();
+                parallelCollect(stocks, code -> {
+                    DiagnosticContext.put("task", task);
+                    try {
+                        var latest = latestByCode.get(code);
+                        if (skipIfFresh != null && latest != null && skipIfFresh.test(latest)) {
+                            skipped.incrementAndGet();
+                            i.incrementAndGet();
+                            return;
+                        }
+                        int n = collectIncremental(code);
+                        total.addAndGet(n);
+                        int seq = i.incrementAndGet();
+                        if (eventBus != null) eventBus.publish(
+                            new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
+                    } catch (Exception e) {
+                        LOG.warn("Failed to collect K-line for {}", code, e);
+                        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectFailed(
                             "采集 " + code + " 失败: " + e.getMessage()));
-                } finally {
-                    DiagnosticContext.remove("task");
+                    } finally {
+                        DiagnosticContext.remove("task");
+                    }
+                });
+                long durationMs = System.currentTimeMillis() - startTime;
+                int totalBars = total.get();
+                logFinish.log(totalBars, skipped.get(), durationMs);
+                if (eventBus != null) {
+                    eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
+                    eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
                 }
-            });
-            long durationMs = System.currentTimeMillis() - startTime;
-            int totalBars = total.get();
-            LOG.info("Collected {} K-line bars across {} stocks in {}ms", totalBars, stocks.size(), durationMs);
-            if (eventBus != null) {
-                eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
-                eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+                return totalBars;
+            } finally {
+                DiagnosticContext.remove("task");
             }
-            return totalBars;
-        } finally {
-            DiagnosticContext.remove("task");
-        }
         } finally {
             collecting.set(false);
         }
     }
+
+    /** 收尾日志回调（各路径文案不同）。 */
+    @FunctionalInterface
+    interface FinishLog { void log(int bars, int skipped, long durationMs); }
 
     /**
      * Collect K-line only for stocks whose latest bar is older than {@code maxAgeDays}.
@@ -410,78 +398,33 @@ public final class DataCollector {
 
     /** Collect K-line only for stocks whose latest bar is older than maxAgeDays. */
     public int collectIfStale(Market market, Set<String> stocks, int maxAgeDays) {
-        if (!collecting.compareAndSet(false, true)) {
-            LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
-            return -1;
-        }
         try {
-            DiagnosticContext.put("task", "data-collection-stale");
-            try {
             long startTime = System.currentTimeMillis();
+            LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
             sinaFallbackOk.set(0);
             sinaFallbackRejected.set(0);
-            LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
-            if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
-            // 一次查询取回所有代码最新交易日，避免逐股 N+1 查询
-            // V3: 优先读覆盖账本（随写增量维护），未初始化时回退全表 GROUP BY
-            final Map<String, LocalDate> latestByCode;
-            var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
-            latestByCode = cov != null ? cov
-                : repo.latestDatesByCode(market, KlineStore.Period.DAILY, cutoff);
-            var total = new AtomicInteger();
-            var i = new AtomicInteger();
-            var skipped = new AtomicInteger();
-            parallelCollect(stocks, code -> {
-                DiagnosticContext.put("task", "data-collection-stale");
-                try {
-                    var latest = latestByCode.get(code);
-                    if (latest != null && latest.isAfter(cutoff)) {
-                        skipped.incrementAndGet();
-                        i.incrementAndGet();
-                        return; // fresh enough, skip
+            return runCollection(market, stocks, "data-collection-stale",
+                latest -> latest.isAfter(cutoff),
+                (bars, skipped, ms) -> {
+                    LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks, {}ms"
+                            + " (sinaFallback: {} ok / {} rejected)",
+                        skipped, bars, stocks.size(), ms,
+                        sinaFallbackOk.get(), sinaFallbackRejected.get());
+                    // 源恶化告警：主源熔断 + 本轮大量留待恢复 → webhook，1h 去重
+                    int attempted = stocks.size() - skipped;
+                    if (webhook != null && TencentKLineClient.isBlocked()
+                            && attempted >= SOURCE_ALERT_MIN_ATTEMPTED
+                            && System.currentTimeMillis() - lastSourceAlertAt > SOURCE_ALERT_DEDUP_MS) {
+                        lastSourceAlertAt = System.currentTimeMillis();
+                        webhook.send("⚠️ free-harness 数据采集：主源（腾讯）熔断，本轮 " + attempted
+                            + " 只留待源恢复，日线增量停滞。源恢复后采集将自动补齐，无需人工干预。");
+                        LOG.warn("源恶化告警已发送（attempted={} bars={})", attempted, bars);
                     }
-                    int n = collectIncremental(code);
-                    total.addAndGet(n);
-                    int seq = i.incrementAndGet();
-                    if (eventBus != null) eventBus.publish(
-                        new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
-                } catch (Exception e) {
-                    LOG.warn("Failed to collect K-line for {}", code, e);
-                    if (eventBus != null)
-                        eventBus.publish(new AgentEvent.DataCollectFailed(
-                            "采集 " + code + " 失败: " + e.getMessage()));
-                } finally {
-                    DiagnosticContext.remove("task");
-                }
-            });
-            long durationMs = System.currentTimeMillis() - startTime;
-            int totalBars = total.get();
-            int skippedCount = skipped.get();
-            LOG.info("Stale collect: {} fresh/skipped, {} bars from {} stocks, {}ms"
-                    + " (sinaFallback: {} ok / {} rejected)",
-                skippedCount, totalBars, stocks.size(), durationMs,
-                sinaFallbackOk.get(), sinaFallbackRejected.get());
-            // 源恶化告警（限流告警）：主源熔断 + 本轮大量留待恢复 → webhook 通知，
-            // 1h 去重（限流冷却 600s 内不重复轰炸）。源恢复后采集自动补齐，无需人工。
-            int attempted = stocks.size() - skippedCount;
-            if (webhook != null && TencentKLineClient.isBlocked()
-                    && attempted >= SOURCE_ALERT_MIN_ATTEMPTED
-                    && System.currentTimeMillis() - lastSourceAlertAt > SOURCE_ALERT_DEDUP_MS) {
-                lastSourceAlertAt = System.currentTimeMillis();
-                webhook.send("⚠️ free-harness 数据采集：主源（腾讯）熔断，本轮 " + attempted
-                    + " 只留待源恢复，日线增量停滞。源恢复后采集将自动补齐，无需人工干预。");
-                LOG.warn("源恶化告警已发送（attempted={} bars={})", attempted, totalBars);
-            }
-            if (eventBus != null) {
-                eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
-                eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
-            }
-            return totalBars;
-        } finally {
-            DiagnosticContext.remove("task");
-        }
-        } finally {
-            collecting.set(false);
+                });
+        } catch (Exception e) {
+            // 兼容原签名（无 throws）——模板内部已 best-effort，此处兜底
+            LOG.warn("Stale collect failed: {}", e.getMessage());
+            return 0;
         }
     }
 
