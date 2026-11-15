@@ -78,6 +78,11 @@ public final class SchedulerModule implements ModuleEx {
     /** Shared task status — visible to status route + persisted to disk. */
     static final Map<String, String> taskStatus = new ConcurrentHashMap<>();
     private static volatile Path stateFile;
+    /** 各任务上次开始执行的时间戳（启动自愈的判据；与 taskStatus 展示态分离）。 */
+    private static final java.util.Map<String, Long> lastRunAt =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** 自愈阈值：每日任务超过此时长未跑 = 视为错过（24h + 宽限）。 */
+    private static final long CATCH_UP_STALE_MS = 26 * 3_600_000L;
 
     /** per-task 互斥表 — 定时与手动 trigger 共用，同任务不双跑。 */
     private static final ConcurrentHashMap<String, Boolean> RUNNING = new ConcurrentHashMap<>();
@@ -130,6 +135,38 @@ public final class SchedulerModule implements ModuleEx {
                 schedule(c, "pre_market",    minutesUntil(9, 0), 9, 0, () -> preMarket(c));
                 schedule(c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); });
 
+                // ── 启动自愈（2026-11-15）──────────────────────────────────
+                // 应用内调度器错过窗口时 minutesUntil 会顺延到明天（不补跑）——长期停运后
+                // 数据缺口只能人工发现。分工：
+                //   · 日线/板块/财务：已有 DataCollector.catchUpAllMarketsIfStale 负责
+                //     （按真实数据滞后判定 + force 标记防重 + 重试环，比调度历史更精确）
+                //   · 维度预热（stock_info/news/fundflow）：此前无任何补跑——本自愈补上，
+                //     resume 语义（doneCodes 断点续跑，不重置 phase，跳过已富化/已抓取）
+                // 异步执行，不阻塞启动。
+                Thread.ofVirtual().name("startup-catch-up").start(() -> {
+                    try {
+                        var warm = c.get(com.jujin.harness.market.collector.DataBackfillService.class);
+                        if (warm.isRunning()) return;   // 已在跑（如上次启动的手动任务）
+                        var accounts = c.get(com.jujin.harness.market.store.AccountStore.class);
+                        var codes = new java.util.ArrayList<String>();
+                        for (var acct : accounts.accounts()) codes.addAll(accounts.watchlist(acct.id()));
+                        // 无自选 → 全市场（概念富化本就该覆盖全市场；news/flow 各自有
+                        // fresh 守卫 + 限流，不会失控）。resume 语义跳过已完成代码。
+                        var scope = codes.isEmpty() ? "<全市场>"
+                            : codes.stream().limit(200).toList().toString();
+                        var target = codes.isEmpty() ? null
+                            : codes.stream().limit(200).toList();
+                        LOG.info("[scheduler] 启动自愈：维度续跑开始（{}）", scope);
+                        var prog = warm.resume(java.util.Set.of("stock_info", "news", "fundflow"), target);
+                        LOG.info("[scheduler] 启动自愈：维度续跑完成（{}，phases={})",
+                            scope, prog.phases.keySet());
+                        lastRunAt.put("dimension_warm", System.currentTimeMillis());
+                        saveState();
+                    } catch (Exception e) {
+                        LOG.warn("[scheduler] 启动自愈失败（不影响调度）: {}", DataUtils.errorMessage(e));
+                    }
+                });
+
                 // 心跳：5 分钟 tick —— 调度器只当闹钟，节拍判定在 HeartbeatClock（§7.2）；
                 // tick 本体快（时钟判定），触发后的确定性扫描 + LLM 决策在虚拟线程异步跑
                 var heartbeat = c.get(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class);
@@ -177,6 +214,7 @@ public final class SchedulerModule implements ModuleEx {
                             saveState();
                         } else {
                             try {
+                                lastRunAt.put(name, System.currentTimeMillis());
                                 task.run();
                                 taskStatus.put(name, "ok @"
                                     + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
@@ -574,13 +612,21 @@ public final class SchedulerModule implements ModuleEx {
         }
     }
 
+    /** 时长标签（自愈日志用）。 */
+    private static String ageLabel(long ms) {
+        long h = ms / 3_600_000L;
+        return h >= 24 ? (h / 24) + " 天" : h + " 小时";
+    }
+
     static void saveState() {
         var file = stateFile;
         if (file == null) return;
         synchronized (STATE_LOCK) {
             try {
-                com.jujin.harness.market.AtomicWrite.write(file,
-                    JsonUtils.toJson(new LinkedHashMap<>(taskStatus)));
+                var root = new LinkedHashMap<String, Object>();
+                root.put("status", new LinkedHashMap<>(taskStatus));
+                root.put("lastRunAt", new LinkedHashMap<>(lastRunAt));
+                com.jujin.harness.market.AtomicWrite.write(file, JsonUtils.toJson(root));
             } catch (Exception e) { /* best-effort */ }
         }
     }
@@ -589,8 +635,20 @@ public final class SchedulerModule implements ModuleEx {
         try {
             if (Files.exists(stateFile)) {
                 var obj = JsonUtils.parseObject(Files.readString(stateFile));
-                if (obj != null) {
+                if (obj == null) return;
+                // 新格式：{status:{...}, lastRunAt:{...}}；兼容旧格式（平铺 status 串）
+                var statusObj = obj.getObject("status");
+                if (statusObj != null) {
+                    for (String k : statusObj.keySet()) taskStatus.put(k, statusObj.getString(k));
+                } else {
                     for (String k : obj.keySet()) taskStatus.put(k, obj.getString(k));
+                }
+                var lra = obj.getObject("lastRunAt");
+                if (lra != null) {
+                    for (String k : lra.keySet()) {
+                        Long v = lra.getLong(k);
+                        if (v != null) lastRunAt.put(k, v);
+                    }
                 }
             }
         } catch (Exception e) { /* fresh start */ }
