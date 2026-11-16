@@ -240,6 +240,20 @@ public class McpToolsService {
      */
     public McpServerConfig addServer(Map<String, Object> def) {
         McpServerConfig cfg = McpServerConfig.fromMap(def);   // 校验先行
+        // 轮次 7 审计 #2：HTTP 端点禁止 stdio 型——body 直接成为子进程命令行
+        // （{"command":"bash","args":["-c","..."]} = 持久化 RCE）。stdio 一律走
+        // 手工编辑 mcp.json（本机文件语义）；HTTP 只允许远程 url 型 + SSRF 校验。
+        if (cfg.transport() == McpServerConfig.Transport.STDIO) {
+            throw new IllegalArgumentException(
+                "HTTP 端点不接受 stdio 型 MCP server（子进程命令行注入面）— 请手工编辑 " + configFile().getFileName());
+        }
+        if (cfg.url() != null && !cfg.url().isBlank()) {
+            try {
+                com.jujin.harness.market.web.SsrfGuard.assertPublicUrl(cfg.url());
+            } catch (Exception e) {
+                throw new IllegalArgumentException("MCP server url 未通过 SSRF 校验: " + e.getMessage());
+            }
+        }
         requireFileWritable();
         lock.lock();
         try {

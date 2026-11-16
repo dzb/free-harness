@@ -101,7 +101,11 @@ public final class DataPackService {
                     continue;
                 }
                 target = target.normalize();
-                if (!target.startsWith(DataLayout.dataRoot())) {
+                // 轮次 7 修复 #4：基准与实际目标根对齐——market.db 落 appDataDir
+                //（HARNESS_APP_DIR 可指到 dataRoot 之外），cache 落 dataRoot
+                var inAppDir = target.startsWith(DataLayout.appDataDir());
+                var inDataRoot = target.startsWith(DataLayout.dataRoot());
+                if (!inAppDir && !inDataRoot) {
                     throw new SecurityException("ZIP entry 路径穿越: " + name);
                 }
                 Files.createDirectories(target.getParent());
