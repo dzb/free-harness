@@ -215,18 +215,21 @@ public final class PmLoopDiagnosis {
         int position = out.getInt("position") != null ? out.getInt("position") : 0;
         position = Math.max(0, Math.min(100, position));
         String plan = firstNonBlank(out.getString("plan"), "");
-        // assumptions：数组或字符串都接受
+        // assumptions：数组或字符串都接受（轮次 3 修复 H2：getArray 对"存在但非数组"
+        // 抛 IAE 会把整份诊断丢进 fallback——先 get() 再 instanceof 分派）
         String assumptions = "";
-        var arr = out.getArray("assumptions");
-        if (arr != null && !arr.isEmpty()) {
-            var sb = new StringBuilder();
-            for (int i = 0; i < arr.size(); i++) {
-                String a = arr.getString(i);
-                if (a != null && !a.isBlank()) sb.append(sb.length() > 0 ? "\n" : "").append("- ").append(a.strip());
+        Object assumptionsRaw = out.get("assumptions");
+        if (assumptionsRaw instanceof com.jujin.freeway.commons.json.JsonArray arr) {
+            if (!arr.isEmpty()) {
+                var sb = new StringBuilder();
+                for (int i = 0; i < arr.size(); i++) {
+                    String a = arr.getString(i);
+                    if (a != null && !a.isBlank()) sb.append(sb.length() > 0 ? "\n" : "").append("- ").append(a.strip());
+                }
+                assumptions = sb.toString();
             }
-            assumptions = sb.toString();
-        } else {
-            assumptions = firstNonBlank(out.getString("assumptions"), "");
+        } else if (assumptionsRaw != null) {
+            assumptions = String.valueOf(assumptionsRaw).strip();
         }
 
         if (invalidation.isBlank()) {

@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
  */
 public final class WebFetchService {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(WebFetchService.class);
+
     public static final int MAX_CHARS = 50_000;
     private static final int MAX_RESPONSE_BYTES = 5 * 1024 * 1024; // solon-ai 同值
     private static final Pattern HTML_TITLE_RE = Pattern.compile(
@@ -45,7 +47,9 @@ public final class WebFetchService {
             try {
                 return fetchViaDeepSeek(url, timeoutMs);
             } catch (Exception e) {
-                // 服务端抓取被目标站拒绝(403)/无内容(404)时落穿本地直连
+                // 服务端抓取被目标站拒绝(403)/无内容(404)时落穿本地直连——
+                // 轮次 3 修复 H4：落穿可接受但必须留痕（key 失效/配额耗尽时此前零日志）
+                LOG.warn("deepseek fetch failed, falling back to direct: {} ({})", e.getMessage(), url);
             }
         }
         return fetchDirect(url, timeoutMs);

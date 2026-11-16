@@ -111,7 +111,7 @@ public final class ChatHitlStore {
 
     public synchronized void put(Pending p) {
         // 同会话旧挂起单作废（一会话同时只允许一张在途审批单）
-        pending.values().removeIf(old -> old.sessionId().equals(p.sessionId()));
+        pending.values().removeIf(old -> java.util.Objects.equals(old.sessionId(), p.sessionId()));
         pending.put(p.toolCallId(), p);
         expire();
         persist();

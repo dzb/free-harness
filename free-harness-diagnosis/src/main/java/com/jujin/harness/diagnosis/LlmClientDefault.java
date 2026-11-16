@@ -309,21 +309,32 @@ public class LlmClientDefault implements LlmClient {
             .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
             .build();
         gate().acquire();
+        // 许可安全（轮次 3 修复 H1）：acquire 后 openStream 的任何失败路径都必须
+        // 归还许可——此前 429/5xx/IO/中断直接抛出会永久泄漏许可，泄漏满 4 次
+        // 全进程 LLM 死锁
         java.io.InputStream stream;
         try {
-            stream = openStream(req);
-        } catch (LlmStatusException se) {
-            if (se.status != 400) throw se;
-            // 异构网关不认识 stream_options → 去参重试一次（usage 缺失，前端隐藏徽标）
-            LOG.warn("stream_options 被网关拒绝（400）— 去参重试一次");
-            body.remove("stream_options");
-            var req2 = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/chat/completions"))
-                .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + apiKey)
-                .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
-                .build();
-            stream = openStream(req2);
+            try {
+                stream = openStream(req);
+            } catch (LlmStatusException se) {
+                if (se.status != 400) throw se;
+                // 异构网关不认识 stream_options → 去参重试一次（usage 缺失，前端隐藏徽标）
+                LOG.warn("stream_options 被网关拒绝（400）— 去参重试一次");
+                body.remove("stream_options");
+                var req2 = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/chat/completions"))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
+                    .build();
+                stream = openStream(req2);
+            }
+        } catch (IOException | RuntimeException | Error e) {
+            gate().release();
+            throw e;
+        } catch (InterruptedException ie) {
+            gate().release();
+            throw ie;
         }
         try {
             var content = new StringBuilder();

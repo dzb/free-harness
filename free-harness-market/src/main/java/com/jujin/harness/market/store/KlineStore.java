@@ -792,27 +792,44 @@ public final class KlineStore {
         }
     }
 
-    /** 派生数据范围替换（删窗口旧行 + upsert）— 供周/月线等"键随数据右移"的派生周期使用。 */
+    /** 派生数据范围替换（删窗口旧行 + upsert）— 供周/月线等"键随数据右移"的派生周期使用。
+     *  轮次 3 修复 M1：与 {@link #replace} 同款事务语义（F-23）——删+写同事务，
+     *  此前两步独立提交，中途失败窗口内读者可见"已删未插"空窗、旧行残留会虚高写入数。 */
     public int replaceRange(List<? extends KLineBar> bars, String code, Market market, Period period,
                             String adjust, LocalDate from, LocalDate to) {
         if (bars == null || bars.isEmpty()) return 0;
         writeLock.lock();
         try {
-            try {
-                int deleted = db.query("DELETE FROM " + period.table
-                    + " WHERE market = :market AND code = :code"
-                    + " AND trade_date >= :from AND trade_date <= :to",
-                    market.name(), code, from, to).execute().rows();
-                if (deleted > 0) {
-                    LOG.debug("KlineStore range deleted {} stale {} bars for {}:{} [{},{}]",
-                        deleted, period, market, code, from, to);
-                }
-            } catch (Exception e) {
-                LOG.warn("KlineStore range delete failed for {}:{}/{}: {}", market, code, period, e.getMessage());
+            if (db.inTransaction()) {
+                deleteRangeLocked(code, market, period, from, to);
+                return upsert(bars, code, market, period, adjust);
             }
-            return upsert(bars, code, market, period, adjust);
+            int[] written = {0};
+            try {
+                db.transaction(() -> {
+                    deleteRangeLocked(code, market, period, from, to);
+                    written[0] = upsert(bars, code, market, period, adjust);
+                });
+            } catch (Exception e) {
+                written[0] = 0;
+                LOG.warn("KlineStore replaceRange tx failed for {}:{}/{}: {}",
+                    market, code, period, e.getMessage());
+            }
+            return written[0];
         } finally {
             writeLock.unlock();
+        }
+    }
+
+    /** 窗口删除（须持 writeLock）；供 replaceRange 事务内复用。 */
+    private void deleteRangeLocked(String code, Market market, Period period, LocalDate from, LocalDate to) {
+        int deleted = db.query("DELETE FROM " + period.table
+            + " WHERE market = :market AND code = :code"
+            + " AND trade_date >= :from AND trade_date <= :to",
+            market.name(), code, from, to).execute().rows();
+        if (deleted > 0) {
+            LOG.debug("KlineStore range deleted {} stale {} bars for {}:{} [{},{}]",
+                deleted, period, market, code, from, to);
         }
     }
 

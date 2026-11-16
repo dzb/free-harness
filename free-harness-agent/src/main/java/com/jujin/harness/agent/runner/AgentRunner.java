@@ -475,7 +475,12 @@ public final class AgentRunner {
             keep++;
         }
         var oldPart = messages.subList(1, messages.size() - keep);
-        if (oldPart.isEmpty()) return;
+        if (oldPart.isEmpty()) {
+            // 轮次 3 修复 M7：保留段全 tool 消息把边界推到底时压缩退化为空——
+            // 直接跳过本轮（阈值仍满足时会反复空转烧 LLM 摘要调用）
+            LOG.debug("compaction skipped — keep boundary exhausted tool results");
+            return;
+        }
         try {
             var r = llm.structured(
                 "你是研究过程记录员。把以下研究对话压缩成关键发现摘要，必须保留："

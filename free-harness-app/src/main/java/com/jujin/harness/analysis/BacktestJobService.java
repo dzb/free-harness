@@ -163,6 +163,13 @@ public final class BacktestJobService {
     }
 
     private void runJob(String id, Map<String, Object> p) {
+        // 轮次 3 修复 H3：queued 窗口内被取消的 job 此前照常执行并把 cancelled
+        // 状态覆盖回 running/completed，取消按钮实际无效且占满 BacktestGuard
+        var current = jobs.get(id);
+        if (current != null && "cancelled".equals(current.status())) {
+            LOG.info("Backtest job {} skipped — cancelled before start", id);
+            return;
+        }
         if (!BacktestGuard.begin()) {
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                 "failed", j.submittedAt(), java.time.Instant.now().toString(), null,
@@ -281,7 +288,10 @@ public final class BacktestJobService {
     }
 
     private void update(String id, java.util.function.Function<Job, Job> fn) {
-        jobs.computeIfPresent(id, (k, j) -> fn.apply(j));
+        // 轮次 3 修复 H3（续）：cancelled 是终态——任何回写不得覆盖
+        // （queued→running 的竞窗内取消后，runJob 的状态迁移不得复活取消单）
+        jobs.computeIfPresent(id, (k, j) ->
+            "cancelled".equals(j.status()) ? j : fn.apply(j));
     }
 
     private void trim() {
