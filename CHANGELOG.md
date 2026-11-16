@@ -5,6 +5,28 @@
 
 ## 未发布
 
+### 诊断数据接线修复（1a6fb0b4）
+
+- 云南白药 000538 quick 诊断暴露三处断裂，全数接好：置信度 50→68，
+  估值证据（PE/PB 分位、股息率）完整入链，入场价位从"暂无法给出"变
+  可执行触发条件。
+- `SinaQuoteClient`（新）：新浪实时行情（hq.sinajs.cn，GBK + Referer
+  防盗链），与 K 线第二锚点共用 1.5s 限流闸；停牌回落昨收并标注；
+  主板/科创板/北交所 920 前缀实测全通。
+- `QuoteService` 回退链：腾讯空返/熔断 → 新浪 → 本地补齐 PE-TTM
+  （东财财报单季分解）与 PB（fin_data 最新 BPS）——任何源回来都是
+  完整报价；`GlobalQuote.dividendYield` 字段此前无人填充。
+- `ValuationService`（新）+ `get_valuation` 工具：PE/PB 近 5 年分位
+  （月末采样 ~60 点）与近 12 月股息率。本地财报 TTM 分解 × 前复权价，
+  **送转摊薄校正**（历史 EPS/BPS ÷ 扩股倍数折算当前口径）；分母负值
+  跳过；数据不足诚实降级不猜数。东财 `RPT_SHAREBONUS_DET` 字段实测
+  （PRETAX_BONUS_RMB/BONUS_RATIO/IT_RATIO 均为每 10 股口径）。
+- PM loop `SPEC` 加 `quotes` 能力 + preamble 数据纪律：此前 PM 无任何
+  报价/估值工具，被迫新闻搜索找股价（4/10 轮浪费，BUDGET_EXHAUSTED）；
+  修复后同股工具序列 4 轮 news → 1 轮，腾出轮次给取证与分析师追问。
+- `FinDataStore.queryRows`（新）：原始财报行供估值序列计算（既有
+  query/queryHistory 返回格式化字符串，无法参与数值计算）。
+
 ### 第二锚点降级（9ec2e434）
 
 - 主源单点问题闭环：腾讯熔断/空返回时自动用新浪 raw 增量补齐——此前只能
