@@ -213,4 +213,27 @@ class KlineStoreTest {
         assertEquals(laggedBeyond - laggedAt, 1, "该码恰在 last_date 处进出滞后集(账本驱动, 非 max 日期)");
     }
 
+
+    @Test
+    void replaceRangeReplacesWindowKeepsOutside() {
+        // 轮次 3 M1：replaceRange（周/月线派生写入路径）事务语义——窗口内旧数据
+        // 被新批替换、窗口外行保留、单事务无"已删未插"空窗
+        store.upsert(java.util.List.of(bar(LocalDate.of(2024, 1, 1)),
+            bar(LocalDate.of(2024, 1, 2)), bar(LocalDate.of(2024, 1, 3))),
+            "600519", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        // 窗口 [1/2, 1/3] 替换为新值（1/1 窗口外保留）
+        int n = store.replaceRange(
+            java.util.List.of(bar(LocalDate.of(2024, 1, 2)), bar(LocalDate.of(2024, 1, 3))),
+            "600519", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE,
+            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 3));
+        assertEquals(2, n);
+        assertEquals(3, store.count("600519", Market.CN, KlineStore.Period.DAILY),
+            "窗口外 1/1 保留 + 窗口内 2 行");
+        // 空批不删旧数据
+        int n2 = store.replaceRange(java.util.List.of(),
+            "600519", Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE,
+            LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 3));
+        assertEquals(0, n2);
+        assertEquals(3, store.count("600519", Market.CN, KlineStore.Period.DAILY));
+    }
 }

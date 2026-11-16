@@ -45,4 +45,19 @@
             <version>0.14.1</version>
         </dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <!-- 轮次 2 测试 fixture 单源（TestDbs）——下游模块经 test-jar 复用 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals><goal>test-jar</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
 </project>

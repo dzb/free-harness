@@ -90,4 +90,24 @@ class DiagnosisStoreV2Test {
         store.save(result("../../escape", null), Market.CN, "value", "fpZ"); // 必须安全 no-op
         assertFalse(Files.exists(tmp.resolve("escape.jsonl")));
     }
+
+    @Test
+    void fingerprintReadFailureIsConservative() throws Exception {
+        // 轮次 3 M4：去重守卫读失败（history 文件路径被目录顶替 → Files.readString
+        // 抛 IOException）→ 保守判"已存在"——save 静默 no-op 而不是堆积重复条目
+        var result = result("700001", null);
+        store.save(result, Market.CN, "value");
+        // 真源路径 history/CN_{code}.jsonl（DiagnosisStoreV2.historyFile）——删文件换目录
+        var historyDir = root().resolve("history");   // 单参构造 baseDir=tmp/store/diagnosis
+        try (var listed = java.nio.file.Files.list(historyDir)) {
+            var histFile = listed.filter(java.nio.file.Files::isRegularFile).findFirst().orElseThrow();
+            // 把 history 文件路径顶替成目录 → Files.readString 抛 IOException
+            java.nio.file.Files.delete(histFile);
+            java.nio.file.Files.createDirectory(histFile);
+            store.save(result, Market.CN, "value");
+            // 保守分支：路径未被文件顶替（写步未发生——读失败保守判已存在）
+            assertTrue(java.nio.file.Files.isDirectory(histFile),
+                "读失败保守分支后 history 路径不应被文件顶替");
+        }
+    }
 }

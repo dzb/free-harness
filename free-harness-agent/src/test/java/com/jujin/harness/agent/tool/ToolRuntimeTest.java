@@ -269,4 +269,37 @@ class ToolRuntimeTest {
         var r = rt.dispatchWithVerdict(f, "t1", JsonUtils.parseObject("{}"));
         assertEquals(ToolLoopGuard.Kind.OK, r.verdict().kind(), "reset 后同一调用重新计数");
     }
+
+    @Test
+    void abandonedWorkerCircuitBreaksAndResetRunRecovers() {
+        // 轮次 4 #5：弃置 worker 登记表全局上限（32）熔断 + resetRun 回收——
+        // 慢源 + 多 run 下此前无界累积
+        var slow = ToolDef.builder("slow").description("d")
+            .readOnly()
+            .timeoutMs(50)
+            .executor(args -> { try { Thread.sleep(2_000); } catch (InterruptedException ignored) {} return "late"; })
+            .build();
+        var rt = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        try {
+            // 每次不同工具名——避开 ToolLoopGuard 的同名同参 30 次守卫，
+            // 让弃置计数（实例级）累积到 ABANDONED_MAX
+            String last = "";
+            boolean tripped = false;
+            for (int i = 0; i < 40 && !tripped; i++) {
+                var d = ToolDef.builder("slow_" + i).description("d")
+                    .readOnly().timeoutMs(50)
+                    .executor(args -> { try { Thread.sleep(2_000); } catch (InterruptedException ignored) {} return "late"; })
+                    .build();
+                last = rt.dispatch(face(d), "slow_" + i, JsonUtils.parseObject("{}"));
+                if (last.contains("上限")) tripped = true;
+            }
+            assertTrue(tripped, "弃置数达上限应熔断，最后输出: " + last);
+            // resetRun 回收——计数归零，回到普通放弃文本
+            rt.resetRun();
+            String after = rt.dispatch(face(slow), "slow", JsonUtils.parseObject("{}"));
+            assertTrue(after.contains("超时") && !after.contains("上限"), after);
+        } finally {
+            rt.resetRun();   // 清理后台慢 worker
+        }
+    }
 }
