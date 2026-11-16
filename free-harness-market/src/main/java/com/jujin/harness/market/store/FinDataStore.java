@@ -208,6 +208,22 @@ public final class FinDataStore {
         }
     }
 
+    /**
+     * 该 code 全部财报原始行（report_date 升序）——估值序列计算用
+     * （{@code ValuationService} 的 TTM/PB 分位需逐期 publish_date 对齐，
+     *  现有 query/queryHistory 返回格式化字符串，无法参与数值计算）。
+     */
+    public List<FinDataEntity> queryRows(String code) {
+        try {
+            return db.query("SELECT * FROM fin_data WHERE code = :code ORDER BY report_date")
+                .bind("code", code)
+                .list(FinDataEntity.class);
+        } catch (Exception e) {
+            LOG.warn("FinDataStore queryRows failed for {}: {}", code, e.getMessage());
+            return List.of();
+        }
+    }
+
     public Optional<LocalDate> earliestDate(String code) {
         try {
             return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = :code")

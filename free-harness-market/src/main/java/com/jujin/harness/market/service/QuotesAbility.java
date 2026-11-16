@@ -26,14 +26,17 @@ public final class QuotesAbility implements Ability {
     private final KlineStore klineStore;
     private final StockInfoIndex stockIndex;
     private final SectorCache sectorCache;
+    private final ValuationService valuation;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public QuotesAbility(QuoteService quotes, KlineStore klineStore,
-                         StockInfoIndex stockIndex, SectorCache sectorCache) {
+                         StockInfoIndex stockIndex, SectorCache sectorCache,
+                         ValuationService valuation) {
         this.quotes = quotes;
         this.klineStore = klineStore;
         this.stockIndex = stockIndex;
         this.sectorCache = sectorCache;
+        this.valuation = valuation;
     }
 
     @Override public String id() { return "quotes"; }
@@ -41,8 +44,9 @@ public final class QuotesAbility implements Ability {
     @Override public String title() { return "实时行情与指标"; }
 
     @Override public String whenToUse() {
-        return "查实时报价（价格/PE/PB/涨跌幅）、技术指标（ma/macd/rsi/kdj/boll）、"
-            + "热门板块、按名称找股票代码。涉及\"现在多少钱\"\"金叉了吗\"\"哪个板块热\"时用。";
+        return "查实时报价（价格/PE/PB/涨跌幅）、估值分位与股息率（get_valuation）、"
+            + "技术指标（ma/macd/rsi/kdj/boll）、热门板块、按名称找股票代码。"
+            + "涉及\"现在多少钱\"\"贵不贵\"\"金叉了吗\"\"哪个板块热\"时用。";
     }
 
     @Override
@@ -108,9 +112,58 @@ public final class QuotesAbility implements Ability {
                 if (q.changePct() != null) sb.append("  涨跌幅: ").append(q.changePct()).append('%');
                 if (q.peTtm() != null) sb.append("\nPE(TTM): ").append(q.peTtm());
                 if (q.pe() != null) sb.append("  PB: ").append(q.pb());
+                if (q.dividendYield() != null) sb.append("\n股息率: ").append(q.dividendYield()).append('%');
                 if (q.high52w() != null) sb.append("\n52周高: ").append(q.high52w())
                     .append("  52周低: ").append(q.low52w());
                 if (q.amount() != null) sb.append("\n成交额: ").append(q.amount());
+                if (q.source() != null) sb.append("\n源: ").append(q.source());
+                return sb.toString();
+            })
+            .build());
+        out.add(ToolDef.builder("get_valuation")
+            .description("获取估值证据：PE(TTM)与PB的当前值、近5年分位与区间，近12个月股息率。"
+                + "价值/逆向风格判断安全边际、需要\"估值贵不贵\"证据时用本工具——"
+                + "不要用新闻搜索或行情猜价格。分位基于本地财报×前复权价，已校正送转摊薄。")
+            .param("code", "6 位股票代码（先用 search_stock 查询）")
+            .param("years", "回看年数，缺省 5", false)
+            .readOnly().timeoutMs(30_000)
+            .executor(args -> {
+                if (valuation == null) return "估值服务不可用";
+                String code = code(args);
+                if (code == null) return "code 参数缺失或非法";
+                int years = 5;
+                if (args != null && args.get("years") instanceof Number n)
+                    years = Math.max(1, Math.min(10, n.intValue()));
+                var v = valuation.snapshot(code, years);
+                var sb = new StringBuilder(code);
+                if (v.price() != null) {
+                    sb.append("\n现价: ").append(v.price());
+                    if (v.priceSource() != null) sb.append("（").append(v.priceSource()).append("）");
+                } else {
+                    sb.append("\n现价: 不可得（主备源均失败）");
+                }
+                if (v.peTtm() != null) {
+                    sb.append("\nPE(TTM): ").append(v.peTtm());
+                    if (v.pePercentile() != null)
+                        sb.append("  近").append(years).append("年分位: ").append(v.pePercentile())
+                            .append("%  区间: ").append(v.peRange()[0]).append(" ~ ").append(v.peRange()[1]);
+                } else {
+                    sb.append("\nPE(TTM): 不可得（财报序列缺失或亏损）");
+                }
+                if (v.pb() != null) {
+                    sb.append("\nPB: ").append(v.pb());
+                    if (v.pbPercentile() != null)
+                        sb.append("  近").append(years).append("年分位: ").append(v.pbPercentile())
+                            .append("%  区间: ").append(v.pbRange()[0]).append(" ~ ").append(v.pbRange()[1]);
+                } else {
+                    sb.append("\nPB: 不可得（BPS 缺失）");
+                }
+                if (v.dividendYield() != null)
+                    sb.append("\n股息率(近12月): ").append(v.dividendYield())
+                        .append("%（").append(v.dividendCount12m()).append(" 次分红）");
+                else
+                    sb.append("\n股息率(近12月): 无分红记录");
+                if (v.note() != null) sb.append('\n').append(v.note());
                 return sb.toString();
             })
             .build());
