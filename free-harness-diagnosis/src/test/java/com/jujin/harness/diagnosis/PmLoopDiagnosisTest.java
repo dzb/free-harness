@@ -49,21 +49,24 @@ class PmLoopDiagnosisTest {
     @Test
     void producesDecisionWithInvalidation() {
         var loop = newLoop("""
-            {"decision":"BUY","confidence":72,"reasoning":"批价企稳+估值低位",
+            {"decision":"BUY","confidence":72,"position":15,"reasoning":"批价企稳+估值低位",
              "keyFactor":"批价止跌","invalidation":"跌破 1300 元或 Q4 营收同比转负",
-             "confidenceBasis":"三处数据交叉印证"}""");
+             "confidenceBasis":"三处数据交叉印证",
+             "assumptions":["Q4 营收不下滑","批价维持 1300 以上"],
+             "plan":"1300-1350 分两批建仓，止损 1250，目标 1600，持仓 1-2 月"}""");
         var r = loop.diagnose("600519", Market.CN, "", null);
 
         assertEquals(DiagnosisResult.Decision.BUY, r.decision());
         assertEquals(0, new BigDecimal("72").compareTo(r.confidence()));
         assertEquals("跌破 1300 元或 Q4 营收同比转负", r.invalidation());
         assertEquals("批价止跌", r.keyFactor());
-        // 对话答案形态：无分析师报告集 / 无投资计划 / 无交易计划 / 无仓位
         assertTrue(r.analystReports().isEmpty(), "PM 编排不产生固定报告集");
-        assertEquals("", r.investmentPlan());
-        assertEquals("", r.tradingPlan());
-        assertEquals(0, BigDecimal.ZERO.compareTo(r.position()));
-        assertFalse(r.degraded(), "完整输出不应标记降级");
+        assertEquals("", r.tradingPlan(), "trader 专属字段，PM loop 不产出");
+        // 2026-11-16 完整性对齐：plan/assumptions/position 与 DAG PM 输出一致
+        assertTrue(r.investmentPlan().contains("1300-1350"), "应解析 plan");
+        assertTrue(r.assumptions().contains("Q4 营收不下滑"), "应解析 assumptions");
+        assertEquals(0, new BigDecimal("15").compareTo(r.position()));
+        assertFalse(r.degraded(), "完整输出不应标记降级: " + r.failedNodes());
     }
 
     @Test
@@ -123,5 +126,20 @@ class PmLoopDiagnosisTest {
         assertTrue(r.degraded());
         assertTrue(r.reasoning().contains("500") || r.reasoning().contains("异常"),
             "降级原因须透出: " + r.reasoning());
+    }
+
+    @Test
+    void incompleteOutputFlagsSpecificMissingKeys() {
+        // 缺 plan/assumptions，且 BUY 无 position → 三项都登记为降级原因
+        var loop = newLoop("""
+            {"decision":"BUY","confidence":70,"reasoning":"x",
+             "invalidation":"跌破 10 元"}""");
+        var r = loop.diagnose("600519", Market.CN, "", null);
+        assertTrue(r.degraded());
+        assertTrue(r.failedNodes().contains("pm_loop:missing_plan"), "缺 plan: " + r.failedNodes());
+        assertTrue(r.failedNodes().contains("pm_loop:missing_assumptions"),
+            "缺 assumptions: " + r.failedNodes());
+        assertTrue(r.failedNodes().contains("pm_loop:missing_position"),
+            "BUY 无仓位: " + r.failedNodes());
     }
 }

@@ -29,6 +29,8 @@ public record DiagnosisResult(
     String dissentRuling,       // 对中立裁判指出分歧的裁决
     String invalidation,        // 何种可观测情况出现则本判断失效
     String confidenceBasis,     // 置信度锚点说明
+    /** 本判断依赖的关键假设（2026-11-16：DAG 的 assumptions 节点产物 / PM loop 输出）。 */
+    String assumptions,
     // ── run 健康状态（审计 3.2）：软降级节点清单与整体退化标记 ──
     List<String> failedNodes,   // 本次 run 中失败(非裁剪跳过)的节点名
     boolean degraded            // failedNodes 非空
@@ -37,7 +39,22 @@ public record DiagnosisResult(
         if (position == null) position = BigDecimal.ZERO;
         if (confidence == null) confidence = BigDecimal.ZERO;
         if (failedNodes == null) failedNodes = List.of();
+        if (assumptions == null) assumptions = "";
         degraded = !failedNodes.isEmpty();
+    }
+
+    /**
+     * 兼容旧 18 参构造（无 assumptions 字段）——2026-11-16 加 assumptions 时
+     * 保留此重载，避免全部既有调用点/测试改写。
+     */
+    public DiagnosisResult(String ticker, String tickerName, String date, Decision decision,
+            BigDecimal confidence, String reasoning, List<AnalystReport> analystReports,
+            String debateSummary, String investmentPlan, String tradingPlan, String riskDebateSummary,
+            BigDecimal position, StockInfo stockInfo, String keyFactor, String dissentRuling,
+            String invalidation, String confidenceBasis, List<String> failedNodes, boolean degraded) {
+        this(ticker, tickerName, date, decision, confidence, reasoning, analystReports,
+            debateSummary, investmentPlan, tradingPlan, riskDebateSummary, position, stockInfo,
+            keyFactor, dissentRuling, invalidation, confidenceBasis, "", failedNodes, degraded);
     }
 
     /** 兼容旧构造（无健康状态字段）的工厂。 */
@@ -48,7 +65,7 @@ public record DiagnosisResult(
             String invalidation, String confidenceBasis) {
         this(ticker, tickerName, date, decision, confidence, reasoning, analystReports,
             debateSummary, investmentPlan, tradingPlan, riskDebateSummary, position, stockInfo,
-            keyFactor, dissentRuling, invalidation, confidenceBasis, List.of(), false);
+            keyFactor, dissentRuling, invalidation, confidenceBasis, "", List.of(), false);
     }
 
     /** 5-tier rating matching TradingAgents-astock's PortfolioRating. */
