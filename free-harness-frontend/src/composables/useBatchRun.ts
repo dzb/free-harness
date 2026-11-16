@@ -48,7 +48,8 @@ export function useBatchRun(opts: { withIndex?: boolean } = {}) {
     batchLoading.value = true
     batchResult.value = null
     try {
-      await fetch('/api/batch/run', { method: 'POST' })
+      const runResp = await fetch('/api/batch/run', { method: 'POST' })
+      if (!runResp.ok) throw new Error(`batch run ${runResp.status}`)
       const r = await fetch('/api/batch/recommendations')
       if (!r.ok) throw new Error('评分失败')
       const data = await r.json()

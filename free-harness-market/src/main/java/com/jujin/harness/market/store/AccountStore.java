@@ -244,12 +244,10 @@ public final class AccountStore {
     /** 创建账户。id 由 slug(name) 派生，冲突时加字母后缀。 */
     public Account createAccount(String name, String investStyle, BigDecimal initialCash) {
         String base = slug(name);
-        String id = base;
-        int attempt = 0;
-        while (accountDbs.exists(id)) {
-            id = base + "-" + (char) ('a' + (attempt++ % 26));
-            if (attempt > 26) throw new IllegalStateException("Cannot derive unique account id for " + name);
-        }
+        // 轮次 3 修复 M5：exists 检查挪进 AccountDbManager 的同步边界（此前与
+        // insertAccount 之间的 TOCTOU 窗口可产生静默半建账户）
+        String id = accountDbs.claimUniqueSlug(base);
+        if (id == null) throw new IllegalStateException("Cannot derive unique account id for " + name);
         insertAccount(id, name, investStyle != null && !investStyle.isBlank() ? investStyle : "value",
             initialCash != null && initialCash.signum() > 0 ? initialCash : DEFAULT_INITIAL_CASH,
             Instant.now().toString());

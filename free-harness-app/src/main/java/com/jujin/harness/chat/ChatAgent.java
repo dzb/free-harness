@@ -783,8 +783,13 @@ public final class ChatAgent {
             var carried = new java.util.ArrayList<>(e.toolsUsed);
             if (allow) carried.add(pend.toolName());   // 批准执行的调用计入 toolsUsed（核验标注口径）
             // resume 用同一会话快照（与首注入同前缀——缓存前缀不因审批中断漂移）
+            // 轮次 3：会话在挂起后可能被删除——userIdOf 返回 null 时落 default 账户
+            // （ChatAgent.DEFAULT_USER_ID 口径），记忆注入不串账户
+            String resumeUser = chatMemory.userIdOf(pend.sessionId());
             String memCtx2 = memorySnapshotCtx(pend.sessionId(),
-                SessionConsolidator.accountOf(chatMemory.userIdOf(pend.sessionId())));
+                resumeUser != null
+                    ? SessionConsolidator.accountOf(resumeUser)
+                    : SessionConsolidator.accountOf(null));
             var preamble2 = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
                     memCtx2.isBlank() ? null

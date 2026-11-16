@@ -166,7 +166,14 @@ public final class DiagnosisStoreV2 {
                 if (newFingerprint == null || oldFp == null) return true; // 无 DAG 信息可比 → 维持旧去重语义
                 return newFingerprint.equals(oldFp);
             }
-        } catch (IOException ignored) {}
+        } catch (IOException e) {
+            // 轮次 3 修复 M4：读失败此前静默返回 false → 当日重复条目无告警堆积；
+            // 保守判"已存在"（宁可不写，fp 校验失败比重复堆积可探测）
+            LOG.warn("fingerprint read failed for {} — conservatively treating as duplicate: {}",
+                code, e.getMessage());
+            return true;
+        }
+        // 文件不存在 / 解析为 null / 无 JSON 内容 → 无可比对条目，允许写入
         return false;
     }
 

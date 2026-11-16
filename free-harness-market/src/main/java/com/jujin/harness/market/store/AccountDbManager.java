@@ -209,4 +209,19 @@ public final class AccountDbManager {
         }
         return s;
     }
+
+    /**
+     * 同步边界内的唯一 slug 认领（轮次 3 修复 M5：此前 AccountStore 的 exists
+     * 检查与 insertAccount 落库之间无锁，并发创建同名账户可产生静默半建账户）。
+     * 冲突时加 -a/-b/... 后缀；26 次耗尽返回 null。
+     */
+    public synchronized String claimUniqueSlug(String base) {
+        String id = base;
+        int attempt = 0;
+        while (exists(id)) {
+            id = base + "-" + (char) ('a' + (attempt++ % 26));
+            if (attempt > 26) return null;
+        }
+        return id;
+    }
 }

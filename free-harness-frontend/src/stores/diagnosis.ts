@@ -7,6 +7,8 @@ type Market = 'CN'
 const apiBase = '/api'
 
 let activeDiagES: EventSource | null = null
+// 轮次 3：abort 关闭 ES 时等待帧此前永不 resolve（悬挂泄漏）——resolver 单点收口
+let diagResolve: (() => void) | null = null
 
 export const useDiagnosisStore = defineStore('diagnosis', () => {
   const diagnosis = ref<any>(null)
@@ -25,6 +27,9 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   function abortDiagnosis() {
     try { activeDiagES?.close() } catch (_) { /* ignore */ }
     activeDiagES = null
+    const r = diagResolve
+    diagResolve = null
+    r?.()
   }
 
   async function runDiagnosis(code: string, _activeMarket: Market, mode?: string, investStyle?: string) {
@@ -42,6 +47,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
       streamUrl += sep + `mode=${mode || 'quick'}`; sep = '&'
       if (investStyle && investStyle !== 'value') streamUrl += sep + `investStyle=${investStyle}`
       await new Promise<void>((resolve) => {
+        diagResolve = resolve
         const es = new EventSource(streamUrl)
         activeDiagES = es
         let received = false
@@ -78,6 +84,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
                 diagnosis.value = { error: '结果解析失败', help: String(err) }
               }
               es.close()
+              diagResolve = null
               resolve()
             }
           } catch (_) { /* ignore parse errors on non-result events */ }
@@ -91,6 +98,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
             }
           }
           es.close()
+          diagResolve = null
           resolve()
         }
       })

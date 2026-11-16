@@ -113,6 +113,7 @@ public final class SchedulerModule implements ModuleEx {
 
         b.contribute(RuntimeHook.class).add("scheduler", new RuntimeHook() {
             private ScheduledExecutorService exec;
+            private java.util.concurrent.ScheduledExecutorService heartbeatExec;
 
             @Override public void start(Container c) {
                 c.get(SchedulerAdmin.class).attach(c);
@@ -171,7 +172,7 @@ public final class SchedulerModule implements ModuleEx {
                 var heartbeat = c.get(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class);
                 // 心跳 tick 用独立线程：单线程 exec 会被分钟级每日任务（如 15:30 全市场采集）
                 // 占满，POST_MARKET 窗口（15:30-16:30）会被系统性吞掉（审计 P1-2）
-                var heartbeatExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                heartbeatExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
                     r -> { var t = new Thread(r, "agent-heartbeat-clock"); t.setDaemon(true); return t; });
                 heartbeatExec.scheduleAtFixedRate(() -> {
                     if (!beginTask("agent_heartbeat")) {
@@ -197,6 +198,9 @@ public final class SchedulerModule implements ModuleEx {
 
             @Override public void stop(Container c) {
                 if (exec != null) exec.shutdownNow();
+                // 轮次 3 修复 M2：心跳时钟此前不随 stop 关闭——stop-再启动场景
+                // 双心跳实例互抢 agent_heartbeat 互斥与状态文件
+                if (heartbeatExec != null) heartbeatExec.shutdownNow();
                 taskStatus.put("_status", "stopped");
             }
 
@@ -622,7 +626,10 @@ public final class SchedulerModule implements ModuleEx {
                 root.put("status", new LinkedHashMap<>(taskStatus));
                 root.put("lastRunAt", new LinkedHashMap<>(lastRunAt));
                 com.jujin.harness.market.AtomicWrite.write(file, JsonUtils.toJson(root));
-            } catch (Exception e) { /* best-effort */ }
+            } catch (Exception e) {
+                // 轮次 3 修复 M3：写失败静默 = lastRunAt 持久化退化且无痕，重启自愈判据失效
+                LOG.warn("[scheduler] saveState failed ({}): {}", file, e.getMessage());
+            }
         }
     }
 
@@ -646,6 +653,9 @@ public final class SchedulerModule implements ModuleEx {
                     }
                 }
             }
-        } catch (Exception e) { /* fresh start */ }
+        } catch (Exception e) {
+            // 轮次 3 修复 M3：状态文件损坏 = 静默 fresh start，需留痕
+            LOG.warn("[scheduler] loadState failed — starting fresh: {}", e.getMessage());
+        }
     }
 }
