@@ -43,10 +43,6 @@ public final class RuntimeInfoService {
         return requireRuntime().describe();
     }
 
-    /** 容器组合描述：模块树 / bindings / 扩展点贡献。 */
-    public RuntimeDescription containerDescription() {
-        return requireContainer().describe();
-    }
 
     /** 已注册路由身份（method+path，声明序）。 */
     public List<RouteIndex.RouteDescription> routes() {

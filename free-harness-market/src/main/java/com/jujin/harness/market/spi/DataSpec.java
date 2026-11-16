@@ -45,8 +45,4 @@ public record DataSpec(
         return new DataSpec(topic, freshness, minItems, true);
     }
 
-    /** Create a cache-only spec that never triggers a live fetch. */
-    public DataSpec cacheOnly() {
-        return new DataSpec(topic, freshness, minItems, false);
-    }
 }

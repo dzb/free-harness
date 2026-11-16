@@ -86,8 +86,4 @@ public record StockInfo(
         return new StockInfo(identity, exchange, board, area, industry, conceptTags);
     }
 
-    /** 是否已富化（行业数据已加载）。 */
-    public boolean isEnriched() {
-        return industry != null && !industry.isBlank();
-    }
 }
