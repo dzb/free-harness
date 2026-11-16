@@ -84,7 +84,7 @@ public final class AnalystPolicy extends AnalystBase {
 
         Output as JSON: {"llm_role":"role_policy","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 关键政策、传导链条、落地程度、反向风险>",
-        "llm_summary":"<中文报告: 关键政策、传导链条、落地程度、反向风险>","llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
+        "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "policyEvents":[{"event":"...","issuer":"...","date":"...","impact":"利好|利空|中性","strength":"强|中|弱"}],
         "transmissionChain":"<政策→行业→业绩→股价 的传导与滞后>",
         "industryDirection":"扶持|限制|中性",

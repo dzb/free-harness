@@ -166,7 +166,7 @@ public abstract class AnalystBase implements Analyst {
                 if (!digest.isBlank()) ctx.put(KEY.digest(node()), digest);
                 run.confidence = parseConfidence(r.get(KEY.LLM_CONFIDENCE), run.confidence);
                 // Falsification signal — what would prove this analyst wrong.
-                String falsifier = NodeOutput.nv(r, "llm_falsifier", "");
+                String falsifier = NodeOutput.nv(r, KEY.LLM_FALSIFIER, "");
                 if (!falsifier.isBlank()) ctx.put(KEY.falsifier(node()), falsifier);
                 captureStructuredEvidence(ctx, node(), r);
             } else {
@@ -203,8 +203,10 @@ public abstract class AnalystBase implements Analyst {
         }
     }
 
-    private static final java.util.Set<String> CONSUMED_KEYS = java.util.Set.of(
-        "llm_role", "llm_sentiment", "llm_summary", "llm_confidence", "llm_falsifier");
+    /** 消费键 = 分析师 JSON 契约核心键单源（KEY.ANALYST_CORE_KEYS）——
+     *  此前手写一份且漏 llm_digest，导致 digest 重复流入 evidence_ 槽。 */
+    private static final java.util.Set<String> CONSUMED_KEYS =
+        java.util.Set.copyOf(com.jujin.harness.diagnosis.dag.KEY.ANALYST_CORE_KEYS);
 
     /** LLM 置信度宽松解析：容忍 "75%" / "85.5"，钳制 0-100，失败沿用前值。 */
     static int parseConfidence(Object raw, int previous) {
