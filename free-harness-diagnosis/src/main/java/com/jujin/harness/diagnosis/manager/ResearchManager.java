@@ -139,17 +139,32 @@ public final class ResearchManager {
             String tier = w >= 1.3 ? "★★★ 核心参考" : w >= 0.9 ? "★★ 正常参考" : "★ 辅助参考";
             sb.append("| ").append(a.label()).append(" | ").append("%.1f".formatted(w)).append(" | ").append(tier).append(" |\n");
         }
-        sb.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。\n\n");
+        sb.append("\n请严格按权重综合——高权重报告的意见优先采纳，低权重报告仅作为背景信息。\n");
+
+        // ── 传输层（2026-11-16）：manager 通读的是 ≤150 字要点摘要，
+        //    完整报告留在 ctx 供 ask_analyst 追问细节。此前 7 份报告全文
+        //    （约 12.5k token）每次 manager 调用都全量重传。
+        int digestMissing = 0;
         for (var a : AnalystRegistry.ALL) {
+            String digest = ctx.<String>getAs(KEY.digest(a.role()));
             String report = NodeOutput.output(ctx, a.role());
-            sb.append(a.label()).append(" (权重 ").append("%.1f".formatted(AnalystRegistry.weightFor(a.role(), styleCtx))).append("):\n")
-              .append(report != null ? report : "无").append("\n");
-            // Falsification signal — tells the manager what would break this view
+            if (digest == null || digest.isBlank()) digestMissing++;
+            sb.append(a.label()).append(" (权重 ")
+              .append("%.1f".formatted(AnalystRegistry.weightFor(a.role(), styleCtx))).append("): ")
+              .append(digest != null && !digest.isBlank() ? digest
+                  // 摘要缺失（旧 run / 模型未给字段）→ 回落报告前 300 字
+                  : (report != null ? com.jujin.harness.diagnosis.prompt.PromptUtils.clip(report, 300) : "无"))
+              .append('\n');
             String falsifier = ctx.<String>getAs(KEY.falsifier(a.role()));
             if (falsifier != null && !falsifier.isBlank())
-                sb.append("  [该分析师自述的证伪条件: ").append(falsifier).append("]\n");
-            sb.append("\n");
+                sb.append("  [证伪条件: ").append(falsifier).append("]\n");
         }
+        if (digestMissing > 0) {
+            sb.append("\n(注: ").append(digestMissing)
+              .append(" 份报告无要点摘要, 已用报告前段代替; 需要细节可 ask_analyst)\n");
+        }
+        // 明确告知完整报告可得——避免模型因只看到摘要而猜测细节
+        sb.append("\n完整分析师报告已在上下文中（ask_analyst 可追问任意细节）。\n");
         return sb.toString();
     }
 

@@ -93,6 +93,7 @@ public final class AnalystLockup extends AnalystBase {
 
         Output as JSON: {"llm_role":"role_lockup","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 最近解禁/减持、未来3个月窗口、成本对比、净压力>",
+        "llm_summary":"<中文报告: 最近解禁/减持、未来3个月窗口、成本对比、净压力>","llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "insiderActivity":"增持|减持|无变动|数据缺失",
         "lockupEvents":[{"event":"...","date":"...","scale":"...","impact":"重大|中等|轻微"}],
         "reductionPressure":"重大压力|中等压力|轻微压力|无明显压力",

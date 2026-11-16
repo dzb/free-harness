@@ -80,6 +80,7 @@ public final class AnalystNews extends AnalystPreSearch {
 
         Output as JSON: {"llm_role":"role_news","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 关键事件、是否已price in、交叉验证、被忽略的信号>",
+        "llm_digest":"<≤150字要点: 关键事件 + 是否已price in + 影响方向>",
         "keyEvents":[{"event":"...","source":"...","date":"...","impact":"利好|利空|中性",
           "credibility":"高|中|低"}],
         "mostImpactfulEvent":"<一句话>",

@@ -170,6 +170,11 @@ public final class KEY {
     // Analyst generic outputs (LLM prompt JSON field names)
     public static final String LLM_SENTIMENT = "llm_sentiment";
     public static final String LLM_SUMMARY = "llm_summary";
+    /**
+     * 分析师要点摘要（≤150 字，2026-11-16 传输层）：manager 通读用，
+     * 完整报告（LLM_SUMMARY）留给 ask_analyst 追问与审计。
+     */
+    public static final String LLM_DIGEST = "llm_digest";
     public static final String LLM_CONFIDENCE = "llm_confidence";
 
     // Reflection
@@ -223,6 +228,11 @@ public final class KEY {
      */
     public static String summary(String node) {
         return node + "_summary";
+    }
+
+    /** 分析师要点摘要键：{@code node + "_digest"}（传输层，manager 通读）。 */
+    public static String digest(String node) {
+        return node + "_digest";
     }
 
     /**

@@ -161,6 +161,9 @@ public abstract class AnalystBase implements Analyst {
                 run.sentiment = com.jujin.harness.diagnosis.dag.Sentiments
                     .canonical(NodeOutput.nv(r, KEY.LLM_SENTIMENT, "neutral"));
                 run.summary  = NodeOutput.nv(r, KEY.LLM_SUMMARY, "无分析");
+                // 要点摘要（≤150 字）：manager 通读用；完整报告留给 ask_analyst 追问
+                String digest = NodeOutput.nv(r, KEY.LLM_DIGEST, "");
+                if (!digest.isBlank()) ctx.put(KEY.digest(node()), digest);
                 run.confidence = parseConfidence(r.get(KEY.LLM_CONFIDENCE), run.confidence);
                 // Falsification signal — what would prove this analyst wrong.
                 String falsifier = NodeOutput.nv(r, "llm_falsifier", "");

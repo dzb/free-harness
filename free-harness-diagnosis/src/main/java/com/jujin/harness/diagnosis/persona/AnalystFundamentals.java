@@ -124,6 +124,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
 
             Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
                     "llm_summary":"<中文报告: 趋势相关基本面事件、影响方向、验证时点>",
+                    "llm_summary":"<中文报告: 趋势相关基本面事件、影响方向、验证时点>","llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
                     "upcomingEvent":"<事件 + 预计时间, 或无>",
                     "trendImpact":"助力|阻力|中性",
                     "fundamentalChange":"无实质变化|经营改善|经营恶化|数据不足",
@@ -150,6 +151,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
 
             Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
                     "llm_summary":"<中文报告: PEG 计算过程、增速质量、行业景气、护城河趋势>",
+                    "llm_summary":"<中文报告: PEG 计算过程、增速质量、行业景气、护城河趋势>","llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
                     "industryOutlook":"扩张|稳定|收缩|不确定",
                     "competitivePosition":"领先|中游|落后|不确定",
                     "valuation":"便宜|合理|偏高|昂贵",
@@ -201,6 +203,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
 
             Output as JSON: {"llm_role":"role_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
                     "llm_summary":"<中文报告: 内在价值估算(含方法与每股价值)、安全边际百分比、折价成因判定、价值实现催化剂与时间>",
+                    "llm_summary":"<中文报告: 内在价值估算(含方法与每股价值)、安全边际百分比、折价成因判定、价值实现催化剂与时间>","llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
                     "intrinsicValueEstimate":<number, per share>,
                     "currentPrice":<number>,
                     "marginOfSafety":<0-100 %%>,
