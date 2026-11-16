@@ -221,8 +221,8 @@ public final class AgentRunner {
                     if (content == null || content.isBlank()) break;   // 空回复按耗尽处理走强制收尾
                     StopReason reason = gaveUp ? StopReason.GAVE_UP_SUBGOAL
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
-                    LOG.info("AgentRunner done: turn={} reason={} chars={}", turn, reason,
-                        content.length());
+                    LOG.info("AgentRunner done: turn={} reason={} chars={} tools={}",
+                        turn, reason, content.length(), toolsUsed);
                     return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
                 }
 
