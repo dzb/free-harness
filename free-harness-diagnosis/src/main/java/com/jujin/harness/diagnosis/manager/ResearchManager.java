@@ -193,9 +193,8 @@ public final class ResearchManager {
         try {
             // 自由循环执行器（批次 B）：预算制 + scratchpad + compaction + 进度自检 + 复核接线。
             // 12 分钟 deadline（P1-6 分层看门狗 L2）— 单节点墙钟兜底，外层另有 run 级 25min
-            var runner = new AgentRunner(new com.jujin.harness.diagnosis.runner.LlmTurnChat(deepLlm),
-                toolRuntime, abilities, new ReviewGate(reviewPolicy),
-                new AgentRunner.RunBudget(24, 300_000, MANAGER_DEADLINE_MS));
+            var runner = com.jujin.harness.diagnosis.runner.AgentLoops.runner(deepLlm, toolRuntime, abilities,
+                reviewPolicy, new AgentRunner.RunBudget(24, 300_000, MANAGER_DEADLINE_MS));
             String memBlock = memoryContext(ctx, code);
             String attach = ctx.<String>getAs(KEY.ATTACHMENT_CONTEXT);
             String userInput = (attach != null && !attach.isBlank()
@@ -302,9 +301,8 @@ public final class ResearchManager {
         try {
             // 循环执行器收编（P1-4）— 与 agent 模式同款 runner；3 轮保险丝不变，
             // 10 分钟 deadline（P1-6 分层看门狗 L2）兜住 LLM×工具最坏组合
-            var runner = new AgentRunner(new com.jujin.harness.diagnosis.runner.LlmTurnChat(deepLlm),
-                toolRuntime, abilities, new ReviewGate(reviewPolicy),
-                new AgentRunner.RunBudget(3, 300_000, MANAGER_DAG_DEADLINE_MS));
+            var runner = com.jujin.harness.diagnosis.runner.AgentLoops.runner(deepLlm, toolRuntime, abilities,
+                reviewPolicy, new AgentRunner.RunBudget(3, 300_000, MANAGER_DAG_DEADLINE_MS));
             var report = runner.run(SPEC, run, ctx2,
                 new AgentRunner.Options(prompt(market), null));
             if (report.answer() == null)
