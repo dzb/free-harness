@@ -117,6 +117,11 @@ public final class AgentConfigLoader implements AppConfig {
         public String lookup(String name) {
             String v = switch (name) {
                 case "LLM_API_KEY" -> ConfigBootstrap.resolveApiKey();
+                // 轮次 5 修复 #2：SEARCH_API_KEY 缺省回退 LLM key（docs/configuration.md
+                // 声明的语义此前未实现——deepseek 搜索后端静默禁用）
+                case "SEARCH_API_KEY" -> ConfigBootstrap.resolve("SEARCH_API_KEY") != null
+                    ? ConfigBootstrap.resolve("SEARCH_API_KEY")
+                    : ConfigBootstrap.resolveApiKey();
                 case "NOTIFY_WEBHOOK_URL", "LLM_MAX_CONCURRENCY" -> ConfigBootstrap.resolve(name);
                 default -> null;
             };

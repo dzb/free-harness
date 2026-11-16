@@ -18,7 +18,7 @@
 ├── market.db                          # 行情主库（~1.9GB，详见下文 Schema）
 ├── experiments.db                     # agent 实验库（回测 runs + 验证账本）
 ├── backups/                           # 派生备份（每日 VACUUM INTO 快照，留 7 份）
-│   └── fundamentals-<date>.db
+│   └── market-<date>.db（整库 VACUUM INTO 快照，保留 7 份）
 ├── memory/                            # agent 长期记忆（跨 OS 用户共享）
 │   └── {type}_{hash}.md               #   五类型 markdown 分片（user/feedback/stock/pattern/digest）
 └── cache/                             # JSONL 缓存（可重抓）
@@ -80,6 +80,7 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 | `universe` | 采集全域（bootstrap 全市场同步，与账户自选语义分离） | PK `code` |
 | `data_coverage` | 采集覆盖账本（per-topic 最新日期，DataCollector/readiness 消费） | — |
 | `memories` | agent 长期记忆（memory-design.md：五类型 TTL、principal 身份域 user/feedback per-account、hits 召回强化；FTS 派生索引 `memory_fts` 可重建；`memory/` md shard 是人可读导出非真源） | PK `key` |
+| `documents` / `documents_fts` | web 检索沉淀知识层（DocumentKnowledgeIndex 建在注入主库=market.db） | PK `id` / FTS |
 
 **复权口径**：库内只存 raw（NONE）；读取侧 `KlineStore.query(..., adjust)` 用 factor_daily 本地计算 QFQ/HFQ（HFQ = raw×factor(t)/factor(t₀)）。新日期无因子行时降级 factor=1，由 `forceSyncFromRatio`/`syncFromEvents` 自愈。两条评分/回测入口的口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）。
 
@@ -193,8 +194,8 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 
 | 项目 | 规则 |
 |---|---|
-| backups/ | 每日 `VACUUM INTO` 一致性快照 `fundamentals-<date>.db`，保留 7 份（半成品先落临时名再原子改名） |
-| score-cache | 按版本淘汰（legacy 白名单 `value`/`value_v2` 例外） |
+| backups/ | 每日 `VACUUM INTO` 一致性快照 `market-<date>.db（整库 VACUUM INTO 快照，保留 7 份）`，保留 7 份（半成品先落临时名再原子改名） |
+| score-cache | 按版本淘汰（legacy 白名单 `value` 例外） |
 | backtest/ batch/ recommendations/ | >30 天删除（batch/latest 除外） |
 | 诊断检查点 | 24h TTL 自动清理 |
 | factors/events | `corporate_events` 审计与事件法因子同步（`/api/data/events/*`） |
