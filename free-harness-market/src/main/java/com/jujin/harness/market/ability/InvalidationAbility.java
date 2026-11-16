@@ -71,7 +71,9 @@ public final class InvalidationAbility implements Ability {
             .build());
         out.add(ToolDef.builder("settle_invalidation")
             .description("结案一张验证单：invalidated（条件应验=原判断失效）/ "
-                + "held（窗口内未失效=判断得到支持）/ closed（作废）。附一句依据。")
+                + "held（窗口内未失效=判断得到支持）/ closed（作废）。附一句依据。"
+                + "不可撤销——调用前先用 list_invalidations 核对 id，"
+                + "证据不足（未核验行情/新闻）不要结案。")
             .param("id", "integer", true, "验证单 id（list_invalidations 返回的 #N）")
             .param("verdict", "invalidated|held|closed")
             .param("note", "结案依据（一句话）", false)

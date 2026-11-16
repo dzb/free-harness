@@ -345,15 +345,19 @@ public final class AgentRunner {
             sb.append("## Objective\n").append(spec.objective()).append("\n\n");
         if (spec.successCriteria() != null && !spec.successCriteria().isBlank())
             sb.append("## Success Criteria\n").append(spec.successCriteria()).append("\n\n");
+        // 工具定义由 API tools 数组承载（name/description/parameters 完整下发），
+        // 此处不再重复渲染目录——chat 面 35 工具时两份目录占 system prompt 92%
+        // （审计 2026-11-16）。三条例外：notes tool 不在 face 里，且需要"何时用"提示。
         sb.append("## Rules\n");
-        sb.append("- Use tools to verify claims, resolve contradictions, quantify impacts.\n");
-        sb.append("- You have full autonomy in HOW to work — the success criteria above define DONE.\n");
-        sb.append("- Every cited claim must have a source (tool output).\n");
-        sb.append("- 定期用 ").append(NOTES_TOOL)
-          .append(" 固化关键结论——笔记在上下文压缩时不会丢失，工具结果会。\n\n");
-        sb.append("## Available tools\n");
-        for (ToolDef t : face.tools())
-            sb.append("- ").append(t.name()).append(": ").append(t.description()).append('\n');
+        sb.append("- 只核验会改变结论的事实（实时行情/公司事件/政策/数字口径）；"
+            + "常识与观点不要调用工具。\n");
+        sb.append("- 方法自主：上文有固定步骤就按步骤执行，自主权只在于每步查什么证据、"
+            + "是否追问、如何裁决；无固定步骤时自行决定方法。"
+            + "完成标准以 Success Criteria 为准，无该节时以用户请求为准。\n");
+        sb.append("- 引用具体数据或事件时注明来源（工具名或分析师报告）；"
+            + "推断须明确标为推断。\n");
+        sb.append("- ").append(NOTES_TOOL).append(" 仅在预期超过 8 轮的长任务中用于固化结论"
+            + "（笔记不被压缩、工具结果会被压缩）；短任务不要调用——它会占掉一轮。\n\n");
         if (opts != null && opts.outputInstruction() != null && !opts.outputInstruction().isBlank())
             sb.append('\n').append(opts.outputInstruction()).append('\n');
         return sb.toString();

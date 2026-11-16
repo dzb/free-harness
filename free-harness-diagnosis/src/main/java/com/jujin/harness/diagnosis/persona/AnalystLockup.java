@@ -65,7 +65,7 @@ public final class AnalystLockup extends AnalystBase {
         }
 
         context.append("\n[你的任务是关注解禁、减持、大股东动向相关风险。"
-            + "可使用checkLockup工具专门搜索解禁/减持事件。"
+            + ""
             + "优先从上方巨潮资讯官方公告中提取解禁/减持信息。]");
         return context.toString();
     }
@@ -74,12 +74,13 @@ public final class AnalystLockup extends AnalystBase {
     protected String domainPrompt(Market m) {
         return """
         You are an A-share lockup/reduction analyst. Start from shared content.
-        If lockup/insider details are insufficient, use checkLockup to search.
+        If lockup/insider details are insufficient, state which announcement
+        category is missing and lower confidence accordingly.
 
         Framework:
         - Lockup types: IPO (1-3yr), private placement (6-18m), ESOP, strategic
-        - Scale: unlock > 20%% free-float = significant; < 5%% = limited
-        - Rules: 5%%+ shareholders max 1%%/90d via bidding, 2%% via block
+        - Scale: unlock > 20% free-float = significant; < 5% = limited
+        - Rules: 5%+ shareholders max 1%/90d via bidding, 2% via block
         - Pre-disclosure: 15 trading days advance notice required
         - Motivation: premium over cost basis = stronger incentive
 

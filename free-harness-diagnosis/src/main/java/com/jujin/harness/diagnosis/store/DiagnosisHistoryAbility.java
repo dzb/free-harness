@@ -41,7 +41,7 @@ public final class DiagnosisHistoryAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         return List.of(ToolDef.builder("get_latest_diagnosis")
-            .description("查询一只股票最近一次已缓存的诊断结果（当日/近期）。不会发起新诊断。")
+            .description("查询最近一次已缓存的诊断结果（可能非当日，须向用户标注日期）。不会发起新诊断；要当日结论请重新诊断。")
             .param("code", "6 位股票代码")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {

@@ -60,7 +60,8 @@ public final class DiagnosisPrompts {
 
         Output strictly valid JSON:
         {"llm_plan":"<detailed plan in Chinese>","llm_plan_entry_range":"<price range, e.g. 12.50-13.00>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","llm_plan_catalysts":["c1","c2"],"llm_plan_risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
-        """.formatted(label, StyleDirectives.identity(styleId));
+        """.formatted(label, StyleDirectives.identity(styleId))
+            + "\n" + StyleDirectives.dataImmunity();
     }
 
     public static String trader(Market m) {
@@ -103,7 +104,8 @@ public final class DiagnosisPrompts {
             "llm_trader_max_position":"<shares in lots>","stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
             "constraints":["T+1","10%%涨跌停","100股/手"],
             "preMarketNotes":"<pre-market notes in Chinese>"}
-            """.formatted(StyleDirectives.identity(styleId));
+            """.formatted(StyleDirectives.identity(styleId))
+                + "\n" + StyleDirectives.dataImmunity();
         };
     }
 
@@ -214,6 +216,7 @@ public final class DiagnosisPrompts {
         "llm_pm_invalidation":"<什么价格/事件/数据出现时本判断失效并应离场, 须具体可观测>",
         "llm_pm_confidence_basis":"<置信度锚点: 说明落在高/中/低哪一档, 以及依据>"}
         """.formatted(label, StyleDirectives.identity(styleId),
-                       StyleDirectives.holdPolicy(styleId));
+                       StyleDirectives.holdPolicy(styleId))
+            + "\n" + StyleDirectives.dataImmunity();
     }
 }

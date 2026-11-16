@@ -60,7 +60,8 @@ public final class AnalystAnalysisAdapter implements AnalysisAbility {
             + "- 只回答这个问题，不要重写整份报告\n"
             + "- 基于你已有的数据与报告推理；数据不足时明说\"现有数据无法回答\"并指出需要什么数据\n"
             + "- 给出明确结论与依据，不要模棱两可\n"
-            + "- 输出 JSON: {\"answer\":\"<回答，中文，200字内>\"}";
+            + "- 输出 JSON: {\"answer\":\"<回答，中文，200字内>\"}"
+            + "\n" + com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity();
 
         var user = new StringBuilder();
         user.append("标的市场: ").append(mLabel).append('\n');

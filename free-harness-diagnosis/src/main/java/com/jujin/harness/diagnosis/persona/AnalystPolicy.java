@@ -53,7 +53,7 @@ public final class AnalystPolicy extends AnalystBase {
                 .collect(java.util.stream.Collectors.joining("\n\n"));
         }
         context += "\n\n[你的任务是从政策角度分析，评估宏观/监管/产业政策影响。使用五层框架：宏观→监管→产业→地方→国际。"
-            + "可使用searchRegulation专门搜索监管文件。]";
+            + "]";
         return context;
     }
 
@@ -62,7 +62,7 @@ public final class AnalystPolicy extends AnalystBase {
         return """
         You are an A-share policy analyst. Analyze the provided content through
         the policy lens. Start from shared news. If policy-specific details are
-        sparse, call searchRegulation to find regulatory documents.
+        sparse, state which policy dimension is missing and lower confidence.
 
         Five-layer policy framework:
         1. Macro: monetary (RRR/interest rate/MLF/LPR), fiscal (bonds/tax), FX
