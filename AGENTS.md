@@ -192,6 +192,14 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   1. **前缀稳定性** — system prompt 前缀保持字节级稳定（动态内容一律后置：数据/风格/记忆块放 user 消息或 system 尾部）。前缀漂移打穿上游 prompt 缓存，成本与时延双输。
   2. **优先用代码，不用 prompt** — 确定性行为（拦截、钳制、上限、降级）落在代码层（PermissionEngine / ToolLoopGuard / parseResult 钳制 / 守卫预算），prompt 只负责语气与判断标准。prompt 劝阻不可依赖。
   3. **prompt 改动门禁** — prompt 与代码同权：改动须过编译 + 相关单测（LLM 桩测试钉住解析契约），输出格式键（`KEY.LLM_*`）变更属契约变更，须同步 `PipelineContract`/消费方并跑回归。
+- **缓存禁令清单（前缀稳定性的可执行细则，cindy §3.1 对标）——以下动作一律禁止：**
+  - 往稳定前缀塞每轮都变的内容（时间戳/随机文案/易变计数器/按当轮 query 检索的记忆块）
+  - 调整既有段拼接顺序——段序是契约（`PromptSections.Section` order 声明化，发布后不改序）
+  - 会话中途增删工具定义（chat 面 tools 数组每轮重建，属缓存友好的稳定集——勿按轮开关工具）
+  - 逐轮可变信息进 system——走 user 消息后缀并去重（"逐轮不等于每轮重复"，参照 `latest_reminder` 日期快照语义）
+  - 快照语义：会话级稳定内容（长期记忆索引）**会话首注入时快照、会话内不刷新**（`ChatSessionStore.memorySnapshot`；cindy MEMORY.md 同款），动态召回走工具按需取
+  - 段预算：会话前静态可判定的超限 fail-fast（`PromptSections.BudgetExceeded`），运行时动态体量才走降级裁剪
+- **prompt 改动须附缓存率实测**（cindy §3.4 对标）：涉及 system prompt/工具面的 PR 写明命中率前后对比（`/api/metrics` 的 `llmCacheHitRate`，DeepSeek `prompt_cache_hit_tokens` 口径）；直连官方基准 ≥0.8，显著回落即前缀被改动破坏。
 - **Stock identity:** `StockIdentity(code, name, market)` → `StockInfo` (Exchange, Board, area, industry, conceptTags)。`StockInfoIndex`（~6000 CN 股票，5 段式搜索）+ `StockInfoEnricher`（缓存/持久层；concepts 由东财 `ConceptBlocksAdapter` 提供）。`TickerNormalizer` 6 位 A 股归一，`TickerResolver` 中文名/简称→代码。
 - **Investor profiles:** 4 profiles (momentum/value/garp/quant). `InvestStyleProfile` hard-caps max position.
 - **LLM clients:** `FastLlmClient` (analysts + debate/risk + trader, 16K), `DeepLlmClient` (plan/catalyst/observer/neutral, 16K), `ThinkingLlmClient` (PM final, 32K + reasoning)。重试集中在 `LlmClientDefault`（429/408/5xx 指数退避 + Retry-After + 空/解析失败重试，单次调用最多 3 发；analyst 节点不各自重试；失败文案"暂不可用"）。Unparseable/truncated LLM output fails loudly; collect/plan/trader/pm failure aborts the run (never persisted/cached)。

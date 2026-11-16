@@ -39,6 +39,9 @@ public class LlmClientDefault implements LlmClient {
         new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong TOKENS_COMPLETION =
         new java.util.concurrent.atomic.AtomicLong();
+    /** 其中由上游 prompt-cache 命中的部分 — 前缀稳定性纪律的度量（AGENTS.md 缓存禁令清单）。 */
+    private static final java.util.concurrent.atomic.AtomicLong TOKENS_CACHE =
+        new java.util.concurrent.atomic.AtomicLong();
 
     /** per-run（按 diagId）token 归集: [prompt, completion, calls] — MDC 经 FlowDriver 传播后可靠（审计 5.2/F-28）。 */
     private static final java.util.concurrent.ConcurrentHashMap<String, long[]> RUN_TOKENS =
@@ -85,8 +88,21 @@ public class LlmClientDefault implements LlmClient {
     public static long totalPromptTokens() { return TOKENS_PROMPT.get(); }
     /** Cumulative completion tokens consumed since process start. */
     public static long totalCompletionTokens() { return TOKENS_COMPLETION.get(); }
+    /** Cumulative prompt-cache hit tokens since process start（上游不报时为 0）。 */
+    public static long totalCacheHitTokens() { return TOKENS_CACHE.get(); }
+    /**
+     * 进程级 prompt-cache 命中率（0-100 整数；无数据 -1）。
+     * 基准：直连官方 ≥0.8（cindy §3.1 经验）——显著回落即前缀被改动破坏。
+     */
+    public static int cacheHitPercent() {
+        long p = TOKENS_PROMPT.get();
+        if (p <= 0 || TOKENS_CACHE.get() <= 0) return -1;
+        return (int) Math.round(TOKENS_CACHE.get() * 100.0 / p);
+    }
     /** Reset counters (used by tests/benchmarks). */
-    public static void resetTokenCounters() { TOKENS_PROMPT.set(0); TOKENS_COMPLETION.set(0); }
+    public static void resetTokenCounters() {
+        TOKENS_PROMPT.set(0); TOKENS_COMPLETION.set(0); TOKENS_CACHE.set(0);
+    }
     private static final double DEFAULT_TEMPERATURE = 0.3;
 
     /**
@@ -262,6 +278,16 @@ public class LlmClientDefault implements LlmClient {
         return new com.jujin.harness.agent.runner.LlmUsage(prompt, hit != null ? hit : -1, completion);
     }
 
+    /** 缓存命中 token 抽取（双来源，非流式 usage 块用；无命中/网关不报 → 0）。 */
+    private static long cacheHitOf(JsonObject u) {
+        Long hit = asLong(u.get("prompt_cache_hit_tokens"));
+        if (hit == null) {
+            var details = u.get("prompt_tokens_details");
+            if (details instanceof JsonObject d) hit = asLong(d.get("cached_tokens"));
+        }
+        return hit != null && hit > 0 ? hit : 0;
+    }
+
     private static Long asLong(Object v) {
         return v instanceof Number n ? n.longValue() : null;
     }
@@ -327,6 +353,13 @@ public class LlmClientDefault implements LlmClient {
                     var u = chunk.getObject("usage");
                     if (u != null) {
                         usage = parseUsage(u);
+                        // 流式路径此前不计入进程级 token 静态账（观测盲区）——补齐，
+                        // 与非流式 :usage 块同口径（cacheHitRate 的分母必须含流式）
+                        if (usage != null && usage.known()) {
+                            TOKENS_PROMPT.addAndGet(usage.promptTokens());
+                            TOKENS_COMPLETION.addAndGet(usage.completionTokens());
+                            TOKENS_CACHE.addAndGet(Math.max(0, usage.cacheHitTokens()));
+                        }
                         LOG.info("[stream-usage] parsed={} raw={}", usage, u);
                     }
                     var choices = chunk.getArray("choices");
@@ -521,6 +554,7 @@ public class LlmClientDefault implements LlmClient {
                 long cv = ct instanceof Number n ? n.longValue() : 0;
                 TOKENS_PROMPT.addAndGet(pv);
                 TOKENS_COMPLETION.addAndGet(cv);
+                TOKENS_CACHE.addAndGet(cacheHitOf(usage));
                 creditRunTokens(pv, cv);
             }
         }
