@@ -257,16 +257,20 @@ public abstract class AnalystBase implements Analyst {
     protected abstract String domainPrompt(Market m);
 
     /**
-     * Final system prompt = style lens + role domain prompt + argument discipline.
+     * Final system prompt = 共享前缀（风格 lens + 论证纪律 + 数据免疫）+ 角色 domain。
      *
-     * <p>Centralized so every analyst is style-aware and subject to the same
-     * evidence rules, instead of each one duplicating (or forgetting) them.
+     * <p>顺序即缓存：7 个 analyst 的共享段必须**排在 domain 之前**才能命中上游
+     * prompt 前缀缓存（审计 2026-11-16：旧顺序 lens→domain→discipline→immunity
+     * 使共享前缀仅 111 tok；新顺序提到 ~509 tok，7 次调用合计约 2.8k 可缓存）。
+     * 与 AGENTS.md 的"prompt 前缀稳定性"纪律一致。
+     *
+     * <p>domain prompt 自带 JSON 输出契约（放最后一段，符合"输出格式在末尾"）。
      */
     protected final String prompt(Market m) {
         return StyleDirectives.analystLens(investStyle())
-            + "\n" + domainPrompt(m)
             + "\n" + StyleDirectives.argumentDiscipline()
-            + "\n" + StyleDirectives.dataImmunity();
+            + "\n" + StyleDirectives.dataImmunity()
+            + "\n" + domainPrompt(m);
     }
 
     /** Fallback message when LLM call fails. */

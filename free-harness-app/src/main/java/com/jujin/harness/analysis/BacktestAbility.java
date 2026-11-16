@@ -60,8 +60,9 @@ public final class BacktestAbility implements Ability {
     public List<ToolDef> tools(Bindings run) {
         var out = new java.util.ArrayList<ToolDef>();
         out.add(ToolDef.builder("submit_backtest")
-            .description("提交一轮组合回测（异步）。返回 job id，稍后用 get_backtest_job 查结果。"
-                + "策略: value(逆向价值)|momentum(动量)|garp|aigu。")
+            .description("提交一轮组合回测（异步，分钟级）。返回 job id，稍后用 get_backtest_job 查结果。"
+                + "策略: value(逆向价值)|momentum(动量)|garp|aigu。"
+                + "同一配置不要重复提交。")
             .param("strategy", "策略 id，缺省 momentum")
             .param("start", "开始日期 YYYY-MM-DD，缺省 2025-01-01")
             .param("end", "结束日期 YYYY-MM-DD，缺省今天")
@@ -85,7 +86,7 @@ public final class BacktestAbility implements Ability {
             })
             .build());
         out.add(ToolDef.builder("get_backtest_job")
-            .description("查询回测 job 的状态与结果指标（completed 时含收益/回撤/夏普/交易数）。")
+            .description("查询回测 job 的状态与结果指标（completed 时含收益/回撤/夏普/交易数）。异步任务：completed/failed 之前不要连续轮询，两次查询至少间隔 30 秒。")
             .param("id", "job id（submit_backtest 返回）")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {

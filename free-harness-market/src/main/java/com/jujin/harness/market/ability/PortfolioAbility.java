@@ -102,7 +102,7 @@ public final class PortfolioAbility implements Ability {
             })
             .build());
         out.add(ToolDef.builder("watchlist_add")
-            .description("把股票加入自选。可一次多只，逗号分隔。")
+            .description("把股票加入自选。可一次多只，逗号分隔。仅当用户本轮明确要求时调用；立即生效，无二次确认。")
             .param("codes", "6 位代码，逗号分隔（如 600519,000858）")
             .timeoutMs(5_000)
             .executor(args -> {
@@ -169,7 +169,7 @@ public final class PortfolioAbility implements Ability {
             })
             .build());
         out.add(ToolDef.builder("alert_remove")
-            .description("移除一只股票的价格预警。")
+            .description("移除该股票的**全部**价格预警（按 code 全删，不是删单条）。仅当用户明确要求时调用；不可撤销。")
             .param("code", "6 位股票代码")
             .timeoutMs(5_000)
             .executor(args -> {

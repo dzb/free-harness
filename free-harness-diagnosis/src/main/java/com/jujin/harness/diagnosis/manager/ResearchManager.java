@@ -226,7 +226,8 @@ public final class ResearchManager {
         return "You are a senior investment research agent covering "
             + com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(Market.CN)
             + ". Every cited claim must have a source (tool output or analyst report)."
-            + " Output the thesis in Chinese.";
+            + " Output the thesis in Chinese."
+            + "\n" + com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity();
     }
 
     /** agent 模式输出格式约定（AgentRunner 原样追加到 system prompt 尾部）。 */

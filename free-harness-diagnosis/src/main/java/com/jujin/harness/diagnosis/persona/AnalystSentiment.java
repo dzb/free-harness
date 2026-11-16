@@ -82,8 +82,8 @@ public final class AnalystSentiment extends AnalystPreSearch {
         return """
         You are a %s sentiment analyst. Analyze the provided news articles below
         and assess public sentiment. Start from the shared news content. If the
-        content lacks enough material for your analysis, use searchNews to find
-        supplementary data -- but only if truly necessary.
+        content lacks enough material, say what is missing and lower confidence
+        accordingly -- do not infer sentiment from absent data.
 
         必答 (每条须引用具体来源或数量):
         - 情绪方向: 正面/负面/中性, 说明依据的是哪几条内容

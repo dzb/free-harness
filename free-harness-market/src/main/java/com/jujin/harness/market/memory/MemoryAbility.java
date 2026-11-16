@@ -67,7 +67,9 @@ public final class MemoryAbility implements Ability {
             .build());
         out.add(ToolDef.builder("memory_write")
             .description("写入长期记忆。类型: user(偏好)|feedback(纠错,含Why)|stock(个股认知)|pattern(跨票模式)。"
-                + "key 语义化防碎片（同主题复用 key）。写前先用 memory_search 查重。")
+                + "key 语义化防碎片（同主题复用 key）。写前先用 memory_search 查重。"
+                + "不要写临时行情/一次性上下文；user/feedback 需账户上下文"
+                + "（心跳等无账户调用方只能写 stock/pattern）。")
             .param("type", "user|feedback|stock|pattern")
             .param("key", "语义唯一 id，如 stock_600519_batch_price")
             .param("title", "展示标题")

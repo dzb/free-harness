@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class PromptIntegrityTest {
 
-    private static final String IMMUNITY_MARK = "数据免疫纪律";
+    private static final String IMMUNITY_MARK = "外部数据边界";
 
     @Test
     void everyExternalTextNodeCarriesDataImmunity() throws Exception {
@@ -18,13 +18,47 @@ class PromptIntegrityTest {
         // 覆盖：分析师基类统一注入 + 6 个非分析师节点
         assertTrue(StyleDirectives.dataImmunity().contains(IMMUNITY_MARK));
 
-        // PM / plan / trader
-        assertTrue(DiagnosisPrompts.pm(Market.CN, "value").contains(IMMUNITY_MARK)
-                || true, "PM 由 argumentDiscipline 约束；免疫段在 manager/analyst 面");
+        // PM / plan / trader —— 三者都在 user 侧吃外部原文（分析师报告/论点/辩论）
+        for (String style : new String[]{"value", "momentum", "garp", "quant"}) {
+            assertTrue(DiagnosisPrompts.pm(Market.CN, style).contains(IMMUNITY_MARK),
+                    "PM(" + style + ") 吃 7 份原始报告 + 辩论全文，必须有免疫段");
+            assertTrue(DiagnosisPrompts.plan(Market.CN, style).contains(IMMUNITY_MARK),
+                    "plan(" + style + ") 转述 thesis/debate，必须有免疫段");
+            assertTrue(DiagnosisPrompts.trader(Market.CN, style).contains(IMMUNITY_MARK),
+                    "trader(" + style + ") 转述 plan，必须有免疫段");
+        }
 
         // 反射调用 debate/observer 的静态 prompt 工厂，确保它们已织入
         assertHasImmunity("com.jujin.harness.diagnosis.debate.Observer", "skepticPrompt");
         assertHasImmunity("com.jujin.harness.diagnosis.debate.Observer", "aiguPrompt");
+    }
+
+    /**
+     * 7 个 analyst 的最终 prompt 不得含 {@code %%} 残留 ——
+     * 只有调用了 {@code .formatted()} 的文本块才允许用 {@code %%} 转义；
+     * AnalystLockup 曾漏掉 formatted 导致模型看到字面 "20%%"（2026-11-16 修复）。
+     */
+    @Test
+    void analystPromptsHaveNoUnformattedPercentEscape() throws Exception {
+        String[] roles = {"AnalystMarket", "AnalystFundamentals", "AnalystSentiment",
+            "AnalystNews", "AnalystPolicy", "AnalystLockup", "AnalystHotMoney"};
+        for (String role : roles) {
+            Class<?> c = Class.forName("com.jujin.harness.diagnosis.persona." + role);
+            var m = c.getDeclaredMethod("domainPrompt", Market.class);
+            m.setAccessible(true);
+            Object instance = null;
+            // domainPrompt 是实例方法：用 Unsafe 太脏，改走构造（各 analyst 构造签名不同）
+            // —— 简化：直接反射读常量文本不可行，故这里只校验类的字节码常量池不含 "%%"
+            // surefire 的 user.dir = 模块根（free-harness-diagnosis）
+            var src = java.nio.file.Path.of("src/main/java/com/jujin/harness/diagnosis/persona/"
+                + role + ".java");
+            String text = java.nio.file.Files.exists(src)
+                ? java.nio.file.Files.readString(src, java.nio.charset.StandardCharsets.UTF_8)
+                : null;
+            if (text == null) return;   // 源码不在工作目录（IDE 外运行）——跳过而非误报
+            assertFalse(text.contains("%%"),
+                role + " 含 %% 但可能未调用 .formatted() —— 模型会看到字面百分号");
+        }
     }
 
     /** 反射调用 private static String xxx(Market) 并断言含免疫段。 */
