@@ -1,6 +1,6 @@
 # 策略与回测体系设计
 
-> 现行策略与回测体系架构（三策略插件化 + 权重标定）
+> 现行策略与回测体系架构（四策略插件化（momentum/garp/value/aigu）+ 权重标定）
 
 ## 架构总览
 
@@ -17,7 +17,7 @@
 ### 核心抽象
 
 ```java
-BacktestEngine.run(BacktestConfig, SignalProvider, MarketDataAccess, PortfolioManager)
+BacktestEngine.runPipelined(...)（批量管线口径；run 已移除）
 ```
 
 四个输入职责分离：

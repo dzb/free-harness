@@ -52,7 +52,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `DIAGNOSIS_DEBATE_COMPRESS` | 辩论压缩开关(也可写 config.json 嵌套 `diagnosis.debateCompress`) | `false` |
 | `DIAGNOSIS_DEBATE_ROUNDS` | 多空辩论轮数 (0-4；0=辩论与中立裁判整段关闭，图中已定义全部轮次并按此路由；observer/风险轮不受影响) | `0` |
 | `DIAGNOSIS_TOKEN_BUDGET` | 单次诊断 token 预算上限（0=不限；超限终止当前 run 不落缓存。agent 模式必设） | `0` |
-| `DIAGNOSIS_MODE` | 诊股模式：`light`/`full`（固定 DAG）/ `agent`（自由循环 opt-in——manager 节点切 TaskContract 驱动 + maxTurns=8；DAG 骨架仍跑） | `light` |
+| `DIAGNOSIS_MODE`（仅 `-D`/环境变量生效——裸 sysprop 读取，不经 config.json/application.*） | 诊股模式：`light`/`full`（固定 DAG）/ `agent`（自由循环 opt-in——manager 节点切 TaskContract 驱动 + maxTurns=8；DAG 骨架仍跑） | `light` |
 | `WEB_TOOLS_ENABLED` | web_search/web_fetch 工具总开关（供 ResearchManager 核验信息） | `true` |
 | `WEB_SEARCH_BACKENDS` | 搜索后端链（逗号序）：`deepseek`,`ddg`，凭据缺失自动跳过 | `deepseek,ddg` |
 | `SEARCH_API_BASE` | DeepSeek search/fetch 端点（与 LLM_BASE_URL 解耦——网关可能不代理） | `https://api.deepseek.com` |
@@ -62,8 +62,8 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `MCP_SERVERS` | 内联 MCP 配置 JSON（容器化部署；非空则忽略文件） | 空 |
 | `MCP_MAX_TOOLS` | MCP 工具数安全天花板（防失控；细粒度降级自动进行） | `200` |
 | `MCP_APPROVAL` | MCP 外部工具审批：`allow`（缺省，无审批 UI 前保证可用）/ `ask`（fail-closed，全部待审批） | `allow` |
-| `freeway.data.universe.autoseed` | 启动时按 90% 覆盖率自愈采集域 universe（只增不删） | `true` |
-| `freeway.data.firstboot.skip` | 跳过首次启动自举（空库自动补基本面/新闻/资金流/公告） | `false` |
+| `freeway.data.universe.autoseed`（sysprop-only） | 启动时按 90% 覆盖率自愈采集域 universe（只增不删） | `true` |
+| `freeway.data.firstboot.skip`（sysprop-only） | 跳过首次启动自举（空库自动补基本面/新闻/资金流/公告） | `false` |
 | `MEMORY_MAX_ENTRIES` | 记忆最大条目数 | `50` |
 | `AGENT_INVEST_STYLE` | 默认投资风格:`value` / `garp` / `momentum` / `quant` | `value` |
 
@@ -260,3 +260,15 @@ free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置�
 
 > 历史上的 `ConfigStore`(data-store)与 `Config`(app)已移除;配置权威统一收归 app 入口。
 
+## 系统属性级键（sysprop-only，非本表 @Symbol 链）
+
+以下键族走裸 `System.getProperty`/`Boolean.getBoolean`，仅 `-D` 或环境变量生效，
+**不经 config.json / application.***。标定旋钮细节见 AGENTS.md"价值策略标定"段：
+
+- `value.*`（约 22 个标定/实验旋钮：entryValueMin/entryFundMin/valuationMin/entryPct/
+  entryPctFloor/gateDeclineQuarters/class{On,Cheap,Div,PsMax,Roe}/brick*/ddGuard*/ddRecover/model/noTrailing）
+- `aigu.*`（firstEntryPct/holdCount/maxSlots）
+- `collect.sinaFallback`（新浪第二锚点开关）
+- `TICKFLOW_API_KEY`（TickFlowClient）
+- `freeway.data.catchupOnStart`、`freeway.data.warmup.skip`
+- `DIAGNOSIS_MODE`、`freeway.data.universe.autoseed`、`freeway.data.firstboot.skip`（上文已标注）
