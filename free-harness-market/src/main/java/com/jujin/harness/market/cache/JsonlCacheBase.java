@@ -199,38 +199,6 @@ public abstract class JsonlCacheBase {
         });
     }
 
-    /**
-     * 精确行去重追加 — 已存在的行（内容完全相同）不重复写入，
-     * 幂等重放（重复回填/重复诊断）不产生重复行。串行执行，尾部 force 刷盘。
-     *
-     * @param file     the target JSONL file
-     * @param newLines 新行（不含换行符）
-     */
-    protected void dedupAppendAsync(Path file, List<String> newLines) {
-        if (newLines == null || newLines.isEmpty()) return;
-        submitWrite(() -> {
-            try {
-                ensureParent(file);
-                var existing = new java.util.HashSet<String>(ensureSchemaHeader(file));
-                var pending = new StringBuilder();
-                for (String l : newLines) {
-                    String s = l.strip();
-                    if (!s.isBlank() && existing.add(s)) {
-                        pending.append(s).append('\n');
-                    }
-                }
-                if (pending.length() == 0) return;
-                try (var ch = FileChannel.open(file,
-                        StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
-                    ch.write(StandardCharsets.UTF_8.encode(pending.toString()));
-                    ch.force(true);
-                }
-            } catch (IOException e) {
-                LOG.warn("{} dedup append failed for {}: {}",
-                    getClass().getSimpleName(), file.getFileName(), e.getMessage());
-            }
-        });
-    }
 
     /**
      * 去重追加 + 行数封顶（滚动淘汰最旧行）。语义同 {@link #dedupAppendAsync}，

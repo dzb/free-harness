@@ -79,11 +79,6 @@ public final class NewsClient {
         return search(defaultQuery(code, name), market);
     }
 
-    /** Fetch news within a date range (for backtest news cache backfill). */
-    public List<NewsArticle> fetchRange(String code, String name, Market market,
-                                         LocalDate fromDate, LocalDate toDate) {
-        return search(defaultQuery(code, name), market, fromDate, toDate);
-    }
 
     /** Fetch a specific page of search results (for backfill). */
     public List<NewsArticle> fetchPage(String code, Market market, int page, int pageSize)
