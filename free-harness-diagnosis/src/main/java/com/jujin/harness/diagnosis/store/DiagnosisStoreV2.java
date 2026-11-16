@@ -116,7 +116,8 @@ public final class DiagnosisStoreV2 {
         // 更新触发的重跑（新指纹）结果被静默丢弃 → 当日每个请求都全价重跑且新结果永不落盘。
         Path histFile = historyFile(market, code);
         if (histFile == null) return;
-        if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint)) {
+        if (lastHistoryEntryMatches(histFile, code, result.date(), style, fingerprint,
+                result.orchestration())) {
             return;
         }
 
@@ -139,7 +140,7 @@ public final class DiagnosisStoreV2 {
      * changed since — the new (fresher) result must be appended, not swallowed.
      */
     private boolean lastHistoryEntryMatches(Path file, String code, String date, String style,
-                                            String newFingerprint) {
+                                            String newFingerprint, String orchestration) {
         if (!Files.exists(file)) return false;
         try {
             var lines = Files.readAllLines(file, StandardCharsets.UTF_8);
@@ -154,6 +155,13 @@ public final class DiagnosisStoreV2 {
                     || !style.equals(obj.getString("investStyle"))) {
                     return false;
                 }
+                // 执行策略不同的记录互不去重（2026-11-16：PM loop 无指纹，
+                // 曾被当成"重复"吞掉，导致 quick 结果永不落盘）
+                // 历史记录无 orchestration 字段 = DAG（该字段 2026-11-16 才加）
+                String oldOrch = obj.getString("orchestration");
+                if (oldOrch == null) oldOrch = "dag";
+                String newOrch = orchestration != null ? orchestration : "dag";
+                if (!oldOrch.equals(newOrch)) return false;
                 String oldFp = obj.getString("_fingerprint");
                 if (newFingerprint == null || oldFp == null) return true; // 无 DAG 信息可比 → 维持旧去重语义
                 return newFingerprint.equals(oldFp);
