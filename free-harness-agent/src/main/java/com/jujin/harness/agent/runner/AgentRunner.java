@@ -337,35 +337,42 @@ public final class AgentRunner {
 
     // ── 系统提示 ────────────────────────────────────────────
 
+    /**
+     * runner 骨架 — 段序声明化（{@link com.jujin.harness.agent.prompt.PromptSections}）：
+     * preamble → Objective → Success Criteria → Rules → outputInstruction。
+     * 段序即契约：调整既有段序打穿 prompt cache 前缀，按契约变更对待。
+     */
     private String systemPrompt(AgentSpec spec, AbilityRegistry.ToolFace face, Options opts) {
-        var sb = new StringBuilder();
-        if (opts != null && opts.systemPreamble() != null && !opts.systemPreamble().isBlank())
-            sb.append(opts.systemPreamble()).append("\n\n");
-        if (spec.objective() != null && !spec.objective().isBlank())
-            sb.append("## Objective\n").append(spec.objective()).append("\n\n");
-        if (spec.successCriteria() != null && !spec.successCriteria().isBlank())
-            sb.append("## Success Criteria\n").append(spec.successCriteria()).append("\n\n");
         // 工具定义由 API tools 数组承载（name/description/parameters 完整下发），
         // 此处不再重复渲染目录——chat 面 35 工具时两份目录占 system prompt 92%
         // （审计 2026-11-16）。三条例外：notes tool 不在 face 里，且需要"何时用"提示。
-        sb.append("## Rules\n");
-        sb.append("- 只核验会改变结论的事实（实时行情/公司事件/政策/数字口径）；"
+        var rules = new StringBuilder("## Rules\n");
+        rules.append("- 只核验会改变结论的事实（实时行情/公司事件/政策/数字口径）；"
             + "常识与观点不要调用工具。\n");
-        sb.append("- 方法自主：上文有固定步骤就按步骤执行，自主权只在于每步查什么证据、"
+        rules.append("- 方法自主：上文有固定步骤就按步骤执行，自主权只在于每步查什么证据、"
             + "是否追问、如何裁决；无固定步骤时自行决定方法。"
             + "完成标准以 Success Criteria 为准，无该节时以用户请求为准。\n");
-        sb.append("- 引用具体数据或事件时注明来源（工具名或分析师报告）；"
+        rules.append("- 引用具体数据或事件时注明来源（工具名或分析师报告）；"
             + "推断须明确标为推断。\n");
         // notes 指引按预算条件化：短预算 run（如 chat 3 轮）看到"8 轮长任务"规则
-        // 是无效指令（只占前缀）——cindy 分层原则：没挂的能力一个字都不提
+        // 是无效指令（只占前缀）——工具面与指引一致（cindy 分层原则：没挂的能力一个字都不提）
         if (budget.maxTurns() >= 8) {
-            sb.append("- ").append(NOTES_TOOL).append(" 仅在预期超过 8 轮的长任务中用于固化结论"
+            rules.append("- ").append(NOTES_TOOL).append(" 仅在预期超过 8 轮的长任务中用于固化结论"
                 + "（笔记不被压缩、工具结果会被压缩）；短任务不要调用——它会占掉一轮。\n");
         }
-        sb.append('\n');
-        if (opts != null && opts.outputInstruction() != null && !opts.outputInstruction().isBlank())
-            sb.append('\n').append(opts.outputInstruction()).append('\n');
-        return sb.toString();
+        String preamble = opts != null ? opts.systemPreamble() : null;
+        String output = opts != null ? opts.outputInstruction() : null;
+        return com.jujin.harness.agent.prompt.PromptSections.assemble(
+            preamble,
+            new com.jujin.harness.agent.prompt.PromptSections.Section("objective", 10,
+                spec.objective() == null || spec.objective().isBlank()
+                    ? null : "## Objective\n" + spec.objective()),
+            new com.jujin.harness.agent.prompt.PromptSections.Section("criteria", 20,
+                spec.successCriteria() == null || spec.successCriteria().isBlank()
+                    ? null : "## Success Criteria\n" + spec.successCriteria()),
+            new com.jujin.harness.agent.prompt.PromptSections.Section("rules", 30,
+                rules.toString()),
+            new com.jujin.harness.agent.prompt.PromptSections.Section("output", 40, output));
     }
 
     /** 内置 scratchpad 工具 — 只读标记（写的是 runner 自己的内存，无外部副作用）。 */

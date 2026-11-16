@@ -531,10 +531,13 @@ public final class ChatAgent {
             run.put("account", account);
             // 记忆上下文（前缀稳定纪律，cindy 三层装配 context 层）：会话首注入时
             // 快照（只含账户级策展索引），此后整个会话复用——system 前缀不再随轮漂移；
-            // query 相关召回走 memory_search 工具按需取（工具面内）
+            // query 相关召回走 memory_search 工具按需取（工具面内）。
+            // 段序声明化：记忆段 order 90 恒在末尾（动态内容后置）
             String memCtx = memorySnapshotCtx(sessionId, account);
-            var preamble = chatPrompt()
-                + (memCtx.isBlank() ? "" : "\n\n## 长期记忆（自动注入，可直接引用）\n" + memCtx);
+            var preamble = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
+                new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
+                    memCtx.isBlank() ? null
+                        : "## 长期记忆（自动注入，可直接引用）\n" + memCtx));
 
             // ── 附件上下文构建（chat-demo 附件场景）：文档抽文本进 text part，
             //    图片转 data URL 进 image_url part（OpenAI 兼容形状，网关透传）──
@@ -784,8 +787,10 @@ public final class ChatAgent {
             // resume 用同一会话快照（与首注入同前缀——缓存前缀不因审批中断漂移）
             String memCtx2 = memorySnapshotCtx(pend.sessionId(),
                 SessionConsolidator.accountOf(chatMemory.userIdOf(pend.sessionId())));
-            var preamble2 = chatPrompt()
-                + (memCtx2.isBlank() ? "" : "\n\n## 长期记忆（自动注入，可直接引用）\n" + memCtx2);
+            var preamble2 = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
+                new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
+                    memCtx2.isBlank() ? null
+                        : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
                 new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true),
                 messages, e.scratchpad, carried, e.toolTrace, e.gaveUp);

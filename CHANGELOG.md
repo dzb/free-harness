@@ -5,6 +5,29 @@
 
 ## 未发布
 
+### 提示词组织机制升级 — cindy 对标三批（ac5697d4 + 本批）
+
+- **批次 1（真问题）**：chat 记忆注入快照化（stable/context/volatile 三层
+  装配——`ChatSessionStore.memorySnapshot` meta sidecar，首注入快照整个
+  会话复用，system 前缀不再逐轮漂移，query 召回走 memory_search）；
+  chat 数据免疫副本收口 `StyleDirectives.dataImmunity()` 单源；
+  chat/runner 条款去重（notes 规则与工具面按 `RunBudget.maxTurns` 条件化，
+  3 轮 chat 不再看到无效的"8 轮长任务"指令）。
+- **批次 2（契约单源）**：`PmContract`（DAG llm_pm_* 与 PM loop 裸键双路径
+  单源，路径独有字段显式声明）+ KEY 补 6 常量（PM 4 + analyst 2）+
+  `ANALYST_CORE_KEYS` 全集；分析师 JSON 8 处复制粘贴的重复 llm_summary 键
+  修复（JSON last-wins 掩盖行为差异）；AnalystBase.CONSUMED_KEYS 单源化
+  （此前漏 llm_digest 致 digest 重复流入 evidence_ 槽）。
+  `PmContractTest`(5)/`AnalystJsonContractTest`(2) 双向钉住。
+- **批次 3（机制）**：`PromptSections`（agent 模块）声明式段装配器
+  （order 排序/空段跳过/预算 fail-fast `BudgetExceeded`）——runner 骨架与
+  chat preamble 收口，拼序 diff 一行可见；缓存禁令清单进 AGENTS.md
+  （cindy §3.1：禁逐轮变化内容进前缀/禁调段序/禁会话中途增删工具/快照
+  语义成文）；`/api/metrics` 新增 `llmCacheHitRate` + `llm.cacheHit*`
+  （LlmClientDefault 进程级 TOKENS_CACHE，双来源抽取；**流式路径 token
+  记账盲区补齐**——命中率分母必须含流式）。prompt 改动须附缓存率实测
+  写入门禁（cindy §3.4）。
+
 ### 诊断数据接线修复（1a6fb0b4）
 
 - 云南白药 000538 quick 诊断暴露三处断裂，全数接好：置信度 50→68，
