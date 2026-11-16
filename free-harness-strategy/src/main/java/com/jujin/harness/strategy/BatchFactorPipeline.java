@@ -140,7 +140,7 @@ public final class BatchFactorPipeline {
         long duration = (System.nanoTime() - t0) / 1_000_000;
         LOG.info("BatchFactor: {} stocks scored in {}ms", ranked.size(), duration);
         if (eventBus != null) {
-            eventBus.publish(new MetricEvent.DataCollectionComplete(ranked.size(), duration));
+            eventBus.publishEvent(new MetricEvent.DataCollectionComplete(ranked.size(), duration));
         }
         return ranked;
     }

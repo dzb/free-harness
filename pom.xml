@@ -25,7 +25,7 @@
     </scm>
 
     <properties>
-        <freeway.version>2.0.0-SNAPSHOT</freeway.version>
+        <freeway.version>2.0.0</freeway.version>
         <!-- freeway-parent 把 gpg 签名绑在 verify 阶段；本工程不发中央仓库，
              默认跳过，需要签名时 -Dgpg.skip=false -->
         <gpg.skip>true</gpg.skip>

@@ -34,7 +34,7 @@ public final class RealTimeMetrics {
         m.initialCapital = initialCapital;
         m.peakNav = initialCapital;
         m.prevNav = initialCapital;
-        bus.subscribe(BacktestEvent.DailyClosed.class, event -> {
+        bus.subscribeEvent(BacktestEvent.DailyClosed.class, event -> {
             if (runId.equals(event.runId())) m.onDailyClosed(event);
         });
         return m;

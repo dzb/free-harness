@@ -400,7 +400,7 @@ public final class DataModule implements ModuleEx {
                                     + a.direction() + " " + a.targetPrice();
                                 // 只发布事件；推送由 AppModule 的订阅方统一负责（旧实现在此
                                 // 再 send 一次 → 价格预警发两条，2026-11-08 审计修正）
-                                c.get(EventBus.class).publish(
+                                c.get(EventBus.class).publishEvent(
                                     new AgentEvent.PriceAlert(a.code(), a.name(),
                                         a.direction(), a.targetPrice(), msg));
                             }

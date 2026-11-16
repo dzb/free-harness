@@ -929,10 +929,10 @@ public final class AnalyseGraph {
             ctx.put(PipelineContract.DEBATE_ROUNDS_KEY, effectiveDebateRounds());
 
             if (eventBus != null)
-                eventBus.publish(new AgentEvent.DiagnosisStarted(code, market.name()));
+                eventBus.publishEvent(new AgentEvent.DiagnosisStarted(code, market.name()));
 
             if (eventBus != null)
-                eventBus.publish(new MetricEvent.DiagnosisStarted(code, market.name(), mode));
+                eventBus.publishEvent(new MetricEvent.DiagnosisStarted(code, market.name(), mode));
 
             if (memory != null) memory.getPending(code).ifPresent(pending -> {
                 try {
@@ -948,8 +948,8 @@ public final class AnalyseGraph {
                 long durationMs = (System.nanoTime() - t0) / 1_000_000;
                 LOG.error("Diagnosis failed for {} after {} ms", code, durationMs, e);
                 if (eventBus != null) {
-                    eventBus.publish(new AgentEvent.DiagnosisFailed(code, e.getMessage()));
-                    eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
+                    eventBus.publishEvent(new AgentEvent.DiagnosisFailed(code, e.getMessage()));
+                    eventBus.publishEvent(new MetricEvent.DiagnosisFailure(code, market.name(), e.getMessage()));
                 }
                 throw e;
             }
@@ -963,8 +963,8 @@ public final class AnalyseGraph {
                 long durationMs = (System.nanoTime() - t0) / 1_000_000;
                 LOG.error("Diagnosis aborted for {} after {} ms: {}", code, durationMs, fatal);
                 if (eventBus != null) {
-                    eventBus.publish(new AgentEvent.DiagnosisFailed(code, fatal));
-                    eventBus.publish(new MetricEvent.DiagnosisFailure(code, market.name(), fatal));
+                    eventBus.publishEvent(new AgentEvent.DiagnosisFailed(code, fatal));
+                    eventBus.publishEvent(new MetricEvent.DiagnosisFailure(code, market.name(), fatal));
                 }
                 throw new IllegalStateException("diagnosis aborted: " + fatal);
             }
@@ -999,11 +999,11 @@ public final class AnalyseGraph {
 
             long durationMs = (System.nanoTime() - t0) / 1_000_000;
             if (eventBus != null && result != null) {
-                eventBus.publish(new AgentEvent.DiagnosisDone(code, market.name(),
+                eventBus.publishEvent(new AgentEvent.DiagnosisDone(code, market.name(),
                         result.decision().name(),
                         result.confidence() != null ? result.confidence().intValue() : 0,
                         result.position() != null ? result.position().intValue() : 0));
-                eventBus.publish(new MetricEvent.DiagnosisSuccess(code, market.name(), durationMs));
+                eventBus.publishEvent(new MetricEvent.DiagnosisSuccess(code, market.name(), durationMs));
             }
             // token 归因（审计 5.2）：优先本 run 账（并发 run 互不串数）；进程差值仅兜底。
             var runTok = LlmClientDefault.drainRunTokens(diagIdForTokens);

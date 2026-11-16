@@ -223,7 +223,7 @@ public final class BacktestPipeline {
         return (p2.getAsDouble() - p1.getAsDouble()) / p1.getAsDouble();
     }
 
-    private void publish(Object event) { if (eventBus != null) eventBus.publish(event); }
+    private void publish(Object event) { if (eventBus != null) eventBus.publishEvent(event); }
 
     private static double round4(double v) { return Math.round(v * 10000) / 10000.0; }
 }
