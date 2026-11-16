@@ -24,6 +24,9 @@ public final class ChatSessionStore {
 
     private static final int MAX_MESSAGES_PER_SESSION = 100;
 
+    /** 会话文件 v2 格式标识（v1 = 裸消息数组，无 schema 键）。 */
+    static final String SCHEMA_V2 = "chat.v2";
+
     // userId -> sessionId
     private final Map<String, String> userSessions = new ConcurrentHashMap<>();
 
@@ -157,27 +160,101 @@ public final class ChatSessionStore {
 
     // ── 落盘（AtomicWrite 原子替换；先内存后文件，单一写入口=本类）──
 
+    /**
+     * 会话落盘 — v2 格式：{@code {"schema":"chat.v2","messages":[...]}}。
+     *
+     * <p>每条消息同时写 {@code content}（纯文本投影，v1 消费方与人可读）与
+     * {@code blocks}（结构化块序列，v2 回放用）。v1 文件（裸消息数组）仍可读，
+     * 见 {@link #loadIfPersisted}。
+     */
     private void persistSession(String sessionId, List<ChatMessage> messages) {
         if (persistDir == null) return;
         try {
             java.nio.file.Files.createDirectories(persistDir);
-            var arr = com.jujin.freeway.commons.json.JsonUtils.parseObject("{}").getClass();
             var rows = new java.util.ArrayList<Map<String, Object>>();
             for (ChatMessage m : messages) {
                 var row = new java.util.LinkedHashMap<String, Object>();
                 row.put("role", m.role().name());
                 row.put("content", m.content());
+                if (m.hasBlocks()) row.put("blocks", serializeBlocks(m.blocks()));
                 row.put("timestamp", m.timestamp().toString());
                 rows.add(row);
             }
+            var root = new java.util.LinkedHashMap<String, Object>();
+            root.put("schema", SCHEMA_V2);
+            root.put("messages", rows);
             Path file = persistDir.resolve(safeName(sessionId) + ".json");
             com.jujin.harness.market.AtomicWrite.write(file,
-                com.jujin.freeway.commons.json.JsonUtils.toJson(rows));
+                com.jujin.freeway.commons.json.JsonUtils.toJson(root));
             writeMeta(sessionId);
         } catch (Exception e) {
             LOG.warn("会话 {} 落盘失败（不影响对话）: {}", sessionId, e.getMessage());
         }
     }
+
+    /** 块序列 → JSON 行（type 判别字段 + 各块字段）。 */
+    private static java.util.List<Map<String, Object>> serializeBlocks(List<MessageBlock> blocks) {
+        var out = new java.util.ArrayList<Map<String, Object>>(blocks.size());
+        for (MessageBlock b : blocks) {
+            var o = new java.util.LinkedHashMap<String, Object>();
+            o.put("type", b.type());
+            switch (b) {
+                case MessageBlock.Text t -> o.put("text", t.text());
+                case MessageBlock.Thinking th -> {
+                    o.put("thinking", th.thinking());
+                    if (th.signature() != null) o.put("signature", th.signature());
+                }
+                case MessageBlock.ToolUse u -> {
+                    o.put("toolCallId", u.toolCallId());
+                    o.put("name", u.name());
+                    o.put("argsSummary", u.argsSummary());
+                }
+                case MessageBlock.ToolResult r -> {
+                    o.put("toolCallId", r.toolCallId());
+                    o.put("name", r.name());
+                    o.put("summary", r.summary());
+                    if (r.detailRef() != null) o.put("detailRef", r.detailRef());
+                }
+                case MessageBlock.Attachment a -> {
+                    o.put("name", a.name());
+                    o.put("attachmentId", a.attachmentId());
+                    o.put("kind", a.kind());
+                }
+            }
+            out.add(o);
+        }
+        return out;
+    }
+
+    /** JSON 行 → 块序列（未知 type 跳过——前向兼容）。 */
+    private static java.util.List<MessageBlock> parseBlocks(com.jujin.freeway.commons.json.JsonArray arr) {
+        if (arr == null || arr.isEmpty()) return List.of();
+        var out = new java.util.ArrayList<MessageBlock>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            var o = arr.getObject(i);
+            if (o == null) continue;
+            String type = o.getString("type");
+            if (type == null) continue;
+            switch (type) {
+                case "text" -> out.add(new MessageBlock.Text(nvl(o.getString("text"))));
+                case "thinking" -> out.add(new MessageBlock.Thinking(
+                    nvl(o.getString("thinking")), o.getString("signature")));
+                case "tool_use" -> out.add(new MessageBlock.ToolUse(
+                    o.getString("toolCallId"), nvl(o.getString("name")),
+                    nvl(o.getString("argsSummary"))));
+                case "tool_result" -> out.add(new MessageBlock.ToolResult(
+                    o.getString("toolCallId"), nvl(o.getString("name")),
+                    nvl(o.getString("summary")), o.getString("detailRef")));
+                case "attachment" -> out.add(new MessageBlock.Attachment(
+                    nvl(o.getString("name")), o.getString("attachmentId"),
+                    nvl(o.getString("kind"))));
+                default -> LOG.debug("会话块类型未知（跳过）: {}", type);
+            }
+        }
+        return out;
+    }
+
+    private static String nvl(String s) { return s != null ? s : ""; }
 
     /**
      * meta sidecar（sess_xxx.meta.json）— 归属/时间戳的落盘真源。
@@ -251,15 +328,32 @@ public final class ChatSessionStore {
         Path file = persistDir.resolve(safeName(sessionId) + ".json");
         if (!java.nio.file.Files.exists(file)) return;
         try {
-            var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(
-                java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8));
+            String raw = java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8);
             var messages = java.util.Collections.synchronizedList(new ArrayList<ChatMessage>());
-            for (int i = 0; i < arr.size(); i++) {
-                var o = arr.getObject(i);
-                messages.add(new ChatMessage(
-                    ChatMessage.Role.valueOf(o.getString("role")),
-                    o.getString("content"),
-                    java.time.LocalDateTime.parse(o.getString("timestamp"))));
+            // parseObject 对数组根会抛 IllegalArgumentException —— 先看首字符决定格式
+            boolean v2 = raw.stripLeading().startsWith("{");
+            var root = v2 ? com.jujin.freeway.commons.json.JsonUtils.parseObject(raw) : null;
+            if (root != null && SCHEMA_V2.equals(root.getString("schema"))) {
+                // v2：{"schema":"chat.v2","messages":[{role,content,blocks,timestamp}]}
+                var arr = root.getArray("messages");
+                if (arr != null) for (int i = 0; i < arr.size(); i++) {
+                    var o = arr.getObject(i);
+                    messages.add(new ChatMessage(
+                        ChatMessage.Role.valueOf(o.getString("role")),
+                        o.getString("content"),
+                        parseBlocks(o.getArray("blocks")),
+                        java.time.LocalDateTime.parse(o.getString("timestamp"))));
+                }
+            } else {
+                // v1：裸消息数组（无 blocks）——按单 Text 块规范化
+                var arr = com.jujin.freeway.commons.json.JsonUtils.parseArray(raw);
+                if (arr != null) for (int i = 0; i < arr.size(); i++) {
+                    var o = arr.getObject(i);
+                    messages.add(new ChatMessage(
+                        ChatMessage.Role.valueOf(o.getString("role")),
+                        o.getString("content"),
+                        java.time.LocalDateTime.parse(o.getString("timestamp"))));
+                }
             }
             sessionMessages.put(sessionId, messages);
             LOG.info("会话 {} 从落盘恢复（{} 条消息）", sessionId, messages.size());
