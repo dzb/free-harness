@@ -82,7 +82,7 @@ public final class DebateBullBear {
         }
         ctx2.append(buildAnalystDigest(ctx))
             .append("\n=== 投资论点 ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS))
+            .append(com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest(ctx))
             .append("\n\n--- 辩论历史 ---\n");
 
         for (int pr = 0; pr < round; pr++) {

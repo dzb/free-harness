@@ -36,6 +36,26 @@ public final class NodeOutput {
         return ctx.<String>getAs(KEY.summary(node));
     }
 
+    /**
+     * 论点压缩视图 — 优先 {@link KEY#THESIS_DIGEST}，缺失时回落全文
+     * {@link KEY#THESIS}（block delta 传输层：避免 thesis 全文被下游重复传输）。
+     */
+    public static String thesisDigest(FlowContext ctx) {
+        return thesisDigest(ctx, 0);
+    }
+
+    /**
+     * 带预算的论点视图：{@code maxChars > 0} 时在其内取摘要；摘要不足则从全文
+     * 补齐到该预算（假设提取需要比观察员更完整的论证）。
+     */
+    public static String thesisDigest(FlowContext ctx, int maxChars) {
+        String d = ctx.<String>getAs(KEY.THESIS_DIGEST);
+        String full = ctx.<String>getAs(KEY.THESIS);
+        String base = d != null && !d.isBlank() ? d : (full != null ? full : "(未生成)");
+        if (maxChars <= 0 || base.length() <= maxChars) return base;
+        return base.substring(0, maxChars) + "…";
+    }
+
     /** Read sentiment for SSE display. */
     public static String sentiment(FlowContext ctx, String node) {
         return ctx.<String>getAs(KEY.sentiment(node));

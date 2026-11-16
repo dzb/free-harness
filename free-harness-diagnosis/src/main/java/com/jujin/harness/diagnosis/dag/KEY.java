@@ -60,6 +60,15 @@ public final class KEY {
 
     // ── Thesis ──────────────────────────────────────────
     public static final String THESIS = "thesis";
+    /**
+     * 论点压缩视图（block delta 传输层）— manager 与 thesis 同一次调用产出。
+     * 下游节点（assumptions/catalyst/neutral/risk/observer）默认消费本键，
+     * 只有真正需要完整论证的节点（plan/trader/PM）读 {@link #THESIS} 全文。
+     * 目的：thesis 全文被 8 处重复读取，是 DAG prompt token 的最大浪费。
+     */
+    public static final String THESIS_DIGEST = "thesis_digest";
+    /** Prompt JSON 字段名：manager 输出的论点摘要。 */
+    public static final String LLM_THESIS_DIGEST = "llm_thesis_digest";
 
     // ── Investment plan ─────────────────────────────────
     public static final String INVESTMENT_PLAN = "investment_plan";

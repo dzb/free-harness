@@ -194,6 +194,9 @@ public final class ResearchManager {
             JsonObject t = parseAnswer(answer);
             String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, buildSynthesisInput(ctx));
             ctx.put(KEY.THESIS, thesisText);
+            String digestA = NodeOutput.nv(t, KEY.LLM_THESIS_DIGEST, "");
+            ctx.put(KEY.THESIS_DIGEST, digestA.isBlank()
+                ? com.jujin.harness.diagnosis.prompt.PromptUtils.clip(thesisText, 400) : digestA);
             if (t.get(KEY.LLM_CONFLICTS) != null)
                 ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
             NodeOutput.put(ctx, "manager", thesisText,
@@ -234,6 +237,7 @@ public final class ResearchManager {
     private String outputInstruction() {
         return "Output as JSON:\n{\n"
             + "  \"llm_thesis\":\"<thesis>\",\n"
+            + "  \"llm_thesis_digest\":\"<≤400字压缩版: 核心结论+关键证据+主要风险>\",\n"
             + "  \"llm_bull_points\":[],\n  \"llm_bear_points\":[],\n"
             + "  \"llm_overall_sentiment\":\"bullish|neutral|bearish\",\n"
             + "  \"llm_conflicts\":[{...}]\n}";
@@ -293,6 +297,10 @@ public final class ResearchManager {
             JsonObject t = parseAnswer(report.answer());
             String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, ctx2);
             ctx.put(KEY.THESIS, thesisText);
+            // 论点压缩视图（传输层）：下游节点默认读它，避免全文重复传输
+            String digest = NodeOutput.nv(t, KEY.LLM_THESIS_DIGEST, "");
+            ctx.put(KEY.THESIS_DIGEST, digest.isBlank()
+                ? com.jujin.harness.diagnosis.prompt.PromptUtils.clip(thesisText, 400) : digest);
             // Store identified conflicts for debate seeding
             if (t.get(KEY.LLM_CONFLICTS) != null) {
                 ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
@@ -353,6 +361,7 @@ public final class ResearchManager {
 
         Output as JSON: {
           "llm_thesis":"<synthesized thesis in Chinese, with causal chain>",
+          "llm_thesis_digest":"<同一论点的压缩版, ≤400字: 核心结论 + 3-5 条关键证据 + 主要风险>",
           "llm_bull_points":["point1","point2"],
           "llm_bear_points":["point1","point2"],
           "llm_overall_sentiment":"bullish|neutral|bearish",

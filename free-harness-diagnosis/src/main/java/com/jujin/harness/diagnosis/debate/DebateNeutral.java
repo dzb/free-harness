@@ -60,7 +60,7 @@ public final class DebateNeutral {
         input.append(DebateBullBear.buildAnalystDigest(ctx));
         input
             .append("\n=== 投资论点 ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS))
+            .append(com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest(ctx))
             .append("\n\n");
         input.append("=== 多空辩论全文 ===\n");
 
