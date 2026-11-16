@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.jujin.harness.agent.util.Texts;
 
 /**
  * 经验闭环 — agent-autonomy-design §3 的 C1/C2（消费既有账本，自主驱动沉淀）。
@@ -79,7 +80,7 @@ public final class ExperienceLoop {
             double raw = parseReturn(entry.rawReturn());
             if (!contradicts(entry.decision(), raw)) continue;
             out.add(entry.ticker() + " " + entry.decision() + " 但实际 " + entry.rawReturn()
-                + "（" + truncate(entry.reflection(), 100) + "）");
+                + "（" + Texts.truncate(entry.reflection(), 100) + "）");
             if (out.size() >= 5) break;
         }
         return out;
@@ -145,8 +146,8 @@ public final class ExperienceLoop {
                     + "回复 JSON: {\"pattern\": \"...\"}",
                 "决策: " + entry.decision() + "（置信 " + entry.confidence() + "）\n"
                     + "结果: 收益 " + String.format("%+.1f%%", raw * 100) + "\n"
-                    + "原诊断理由: " + truncate(entry.reasoning(), 400) + "\n"
-                    + "原反思: " + truncate(entry.reflection(), 400));
+                    + "原诊断理由: " + Texts.truncate(entry.reasoning(), 400) + "\n"
+                    + "原反思: " + Texts.truncate(entry.reflection(), 400));
             String p = r != null ? r.getString("pattern") : null;
             return p != null && !p.isBlank() ? p : fallback;
         } catch (Exception e) {
@@ -168,7 +169,7 @@ public final class ExperienceLoop {
             var resolved = memory.getPending(norm).orElse(null);
             if (resolved != null && !resolved.pending())
                 return norm + " 复盘完成: 收益 " + resolved.rawReturn() + "，反思: "
-                    + truncate(resolved.reflection(), 300);
+                    + Texts.truncate(resolved.reflection(), 300);
             return norm + " 复盘未完成（行情数据可能不足，下次再试）";
         } catch (Exception e) {
             return "复盘失败: " + e.getMessage();   // fail-soft（resolvePending 可抛坏日期等）
@@ -311,8 +312,4 @@ public final class ExperienceLoop {
         }
     }
 
-    private static String truncate(String s, int max) {
-        if (s == null) return "";
-        return s.length() > max ? s.substring(0, max) + "…" : s;
-    }
 }

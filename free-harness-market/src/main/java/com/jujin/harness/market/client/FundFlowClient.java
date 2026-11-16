@@ -84,7 +84,7 @@ public final class FundFlowClient {
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(8))
-                .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
+                .header("User-Agent", DataUtils.UA)
                 .GET().build();
             var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() != 200) return null;

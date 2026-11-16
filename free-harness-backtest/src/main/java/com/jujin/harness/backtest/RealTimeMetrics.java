@@ -92,8 +92,8 @@ public final class RealTimeMetrics {
         double winRate = n > 0 ? (double) winDays / n : 0;
 
         return new MetricsSnapshot(
-            round(totalReturn), round(avgRet * 252), round(sharpe, 2), round(sortino, 2),
-            round(maxDrawdown), round(winRate, 3), n, stopped.get(), stopReason);
+            BacktestMetrics.round4(totalReturn), BacktestMetrics.round4(avgRet * 252), round(sharpe, 2), round(sortino, 2),
+            BacktestMetrics.round4(maxDrawdown), round(winRate, 3), n, stopped.get(), stopReason);
     }
 
     public boolean isStopped() { return stopped.get(); }
@@ -109,7 +109,6 @@ public final class RealTimeMetrics {
         boolean stopped, String stopReason
     ) {}
 
-    private static double round(double v) { return Math.round(v * 10000) / 10000.0; }
     private static double round(double v, int scale) {
         double factor = Math.pow(10, scale);
         return Math.round(v * factor) / factor;

@@ -86,7 +86,10 @@ public final class DataRouter {
         };
     }
 
-    /** 全 topic 决策（resolve_data 数据源）。 */
+    /** 全 topic 决策（resolve_data 数据源）。
+     *  新鲜度双口径说明（轮次 2 审计裁决）：本类是<b>路由决策</b>口径（NARRATIVE_STALE_DAYS=1，
+     *  叙事类隔天即旧，触发补数）；{@code DataReadinessChecker} 是<b>就绪判定</b>口径
+     *  （NEWS_FRESH_DAYS=7，新闻源质量差，7 天内算覆盖）。二者刻意不同，勿合并。 */
     public List<Decision> decideAll(String code) {
         var out = new ArrayList<Decision>();
         for (Topic t : Topic.values()) out.add(decide(code, t));

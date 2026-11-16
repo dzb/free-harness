@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.harness.market.store.TestDbs;
 
 /** 账号分库专项 — 文件物理隔离、主库行迁移、删账户删文件、路径穿越拒绝。 */
 class AccountSplitTest {
@@ -25,8 +26,7 @@ class AccountSplitTest {
     @BeforeAll
     static void setUp(@TempDir Path d) {
         dir = d;
-        db = Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + d.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
+        db = TestDbs.tempSqlite(d);
         store = new AccountStore(db, d, new AccountDbManager(d.resolve("store/sqlite/accounts")));
     }
 

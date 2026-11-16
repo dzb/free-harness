@@ -7,6 +7,7 @@ import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.indicator.IndicatorService;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.market.DataUtils;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -58,7 +59,7 @@ public final class QuotesAbility implements Ability {
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
                 if (klineStore == null) return "K线存储不可用";
-                String c = code(args);
+                String c = DataUtils.codeArg(args);
                 if (c == null) return "code 参数缺失或非法";
                 var last = klineStore.latestDate(c, com.jujin.harness.market.Market.CN, KlineStore.Period.DAILY);
                 var earliest = klineStore.earliestDate(c, com.jujin.harness.market.Market.CN, KlineStore.Period.DAILY);
@@ -100,7 +101,7 @@ public final class QuotesAbility implements Ability {
             .readOnly().timeoutMs(15_000)
             .executor(args -> {
                 if (quotes == null) return "行情服务不可用";
-                String code = code(args);
+                String code = DataUtils.codeArg(args);
                 if (code == null) return "code 参数缺失或非法";
                 GlobalQuote q = quotes.snapshot(code);
                 if (q == null || q.curPrice() == null) return "无报价数据: " + code;
@@ -128,7 +129,7 @@ public final class QuotesAbility implements Ability {
             .readOnly().timeoutMs(30_000)
             .executor(args -> {
                 if (valuation == null) return "估值服务不可用";
-                String code = code(args);
+                String code = DataUtils.codeArg(args);
                 if (code == null) return "code 参数缺失或非法";
                 int years = 5;
                 if (args != null && args.get("years") instanceof Number n)
@@ -173,7 +174,7 @@ public final class QuotesAbility implements Ability {
             .readOnly().timeoutMs(10_000)
             .executor(args -> {
                 if (klineStore == null) return "K线存储不可用";
-                String code = code(args);
+                String code = DataUtils.codeArg(args);
                 String name = args != null ? args.getString("name") : null;
                 if (code == null || name == null || name.isBlank())
                     return "code 与 name 参数均必需";
@@ -210,14 +211,6 @@ public final class QuotesAbility implements Ability {
         return List.copyOf(out);
     }
 
-    /** 6 位代码归一（容错：用户/LLM 可能传名称里夹的代码）。 */
-    private static String code(JsonObject args) {
-        if (args == null) return null;
-        String c = args.getString("code");
-        if (c == null) return null;
-        String norm = com.jujin.harness.market.TickerNormalizer.normalize(c.trim(), com.jujin.harness.market.Market.CN);
-        return norm.isEmpty() ? null : norm;
-    }
 
     /** compute 返回 Map<String,Object>{name, data:List<row>} — 取尾部 n 行渲染。 */
     private static String tailRows(Object result, int n) {

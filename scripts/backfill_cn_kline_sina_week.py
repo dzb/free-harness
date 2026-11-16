@@ -40,12 +40,8 @@ LIMIT = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 DATALEN = 30
 
 
-def symbol(code):
-    if code.startswith('6'):
-        return 'sh' + code
-    if code.startswith('4') or code.startswith('8') or code.startswith('92'):
-        return 'bj' + code
-    return 'sz' + code
+# symbol 前缀收口 sina_client.py（轮次 2）
+from sina_client import symbol, fetch_json, UA
 
 
 def fetch(code, datalen=DATALEN, retries=3):

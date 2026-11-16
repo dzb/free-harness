@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { normalizeDiagView, parseDiagEvent } from '../utils/diagnosisFormat'
 import { ref } from 'vue'
 
 type Market = 'CN'
@@ -18,32 +19,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   const diagHistory = ref<any[]>([])
 
   function mapResult(evt: any) {
-    let analystReports = []
-    try { analystReports = JSON.parse(evt.analystReportsJson || '[]') } catch (_) {}
-    return {
-      ticker: evt.ticker,
-      tickerName: evt.tickerName,
-      date: evt.date,
-      decision: evt.decision,
-      confidence: parseFloat(evt.confidence) || 0,
-      position: parseFloat(evt.position) || 0,
-      reasoning: evt.reasoning,
-      analystReports,
-      debateSummary: evt.debateSummary,
-      investmentPlan: evt.investmentPlan || '',
-      tradingPlan: evt.tradingPlan || '',
-      riskDebateSummary: evt.riskDebateSummary || '',
-      industry: evt.industry || '',
-      board: evt.board || '',
-      area: evt.area || '',
-      conceptTags: evt.conceptTags || '',
-      keyFactor: evt.keyFactor || '',
-      dissentRuling: evt.dissentRuling || '',
-      invalidation: evt.invalidation || '',
-      confidenceBasis: evt.confidenceBasis || '',
-      failedNodes: (evt.failedNodes || '').split(',').filter(Boolean),
-      degraded: evt.degraded === 'true',
-    }
+    return normalizeDiagView(evt, 'live')
   }
 
   function abortDiagnosis() {
@@ -72,7 +48,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
         let lastError = ''   // 节点级失败归因（审计 F4：旧实现一律报"SSE 连接中断"）
         es.onmessage = (e) => {
           try {
-            const evt = JSON.parse(e.data)
+            const evt = parseDiagEvent(JSON.parse(e.data))
             diagProgress.value = evt.progress || 0
             diagLabel.value = evt.label || ''
             if (evt.node && evt.status && evt.label) {
@@ -152,31 +128,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
    */
   function loadHistoryEntry(entry: any) {
     if (!entry) return
-    let analystReports = []
-    try { analystReports = JSON.parse(entry.analystReports || '[]') } catch (_) {}
-    diagnosis.value = {
-      ticker: entry.code,
-      tickerName: entry.name,
-      date: entry.date,
-      decision: entry.decision,
-      confidence: parseFloat(entry.confidence) || 0,
-      position: parseFloat(entry.position) || 0,
-      reasoning: entry.reasoning,
-      analystReports,
-      debateSummary: entry.debateSummary || '',
-      investmentPlan: entry.investmentPlan || '',
-      tradingPlan: entry.tradingPlan || '',
-      riskDebateSummary: entry.riskDebateSummary || '',
-      industry: entry.industry || '',
-      board: entry.board || '',
-      area: entry.area || '',
-      conceptTags: entry.conceptTags || '',
-      keyFactor: entry.keyFactor || '',
-      dissentRuling: entry.dissentRuling || '',
-      invalidation: entry.invalidation || '',
-      confidenceBasis: entry.confidenceBasis || '',
-      fromHistory: true,
-    }
+    diagnosis.value = normalizeDiagView(entry, 'history')
   }
 
   return {

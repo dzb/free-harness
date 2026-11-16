@@ -3,6 +3,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.market.DataUtils;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -64,7 +65,7 @@ public final class DataRouterAbility implements Ability {
             .param("code", "6 位股票代码")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
-                String code = code(args);
+                String code = DataUtils.codeArg(args);
                 if (code == null) return "code 参数缺失或非法";
                 var sb = new StringBuilder(code).append(" 数据路由:\n");
                 for (var d : router.decideAll(code)) {
@@ -89,7 +90,7 @@ public final class DataRouterAbility implements Ability {
             .param("topics", "string", false, "逗号分隔: kline,fundamentals,news,fund_flow（缺省 kline,fundamentals）")
             .timeoutMs(120_000)
             .executor(args -> {
-                String code = code(args);
+                String code = DataUtils.codeArg(args);
                 if (code == null) return "code 参数缺失或非法";
                 var topics = new ArrayList<DataRouter.Topic>();
                 String t = args != null ? args.getString("topics") : null;
@@ -127,7 +128,7 @@ public final class DataRouterAbility implements Ability {
             .param("code", "6 位股票代码")
             .timeoutMs(60_000)
             .executor(args -> {
-                String code = code(args);
+                String code = DataUtils.codeArg(args);
                 if (code == null) return "code 参数缺失或非法";
                 if (collector == null) return "采集服务不可用";
                 try {
@@ -142,12 +143,4 @@ public final class DataRouterAbility implements Ability {
             .build();
     }
 
-    private static String code(JsonObject args) {
-        if (args == null) return null;
-        String c = args.getString("code");
-        if (c == null) return null;
-        String norm = com.jujin.harness.market.TickerNormalizer.normalize(
-            c.trim(), com.jujin.harness.market.Market.CN);
-        return norm.isEmpty() ? null : norm;
-    }
 }

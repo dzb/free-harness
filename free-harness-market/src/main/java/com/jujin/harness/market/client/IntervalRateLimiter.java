@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
  * 使取消/停机 fail-fast，而非继续轰击上游。
  */
 public abstract class IntervalRateLimiter {
+    // 配速核心与 TencentRateLimiter 同款锁域纪律（后者刻意未继承——叠加退避/冷却/落盘），改动须双改。
 
     private static final Logger LOG = LoggerFactory.getLogger(IntervalRateLimiter.class);
 

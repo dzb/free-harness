@@ -27,22 +27,8 @@ DB = str(market_db())
 TARGET_DATE = os.environ.get('TARGET_DATE', '2026-10-14')
 WORKERS = int(os.environ.get('WORKERS', '4'))
 SLEEP_MS = int(os.environ.get('SLEEP_MS', '0'))
-UA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn/'}
-
-
-def sina_kline(code, datalen=500, retries=3):
-    prefix = 'sh' if code.startswith('6') else ('bj' if code.startswith('92') else 'sz')
-    url = (f"https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
-           f"CN_MarketData.getKLineData?symbol={prefix}{code}&scale=240&ma=no&datalen={datalen}")
-    for attempt in range(retries):
-        try:
-            req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=15) as r:
-                return json.load(r)
-        except Exception as e:
-            if attempt == retries - 1:
-                raise
-            time.sleep(1.5 * (attempt + 1))
+# 轮次 2 去重：UA/symbol 前缀/fetch 重试收口 scripts/sina_client.py（与 Java 单源同规则）
+from sina_client import kline as sina_kline, lots_from_shares, symbol
 
 
 def load_stale():
@@ -94,7 +80,7 @@ def process(code, db_max):
             continue
         checked += 1
         do, dh, dl, dc, dv = db[d]
-        expected = v if code.startswith('688') else round(v / 100)
+        expected = lots_from_shares(code, v)
         vol_ok = abs(expected - dv) <= max(1, dv * 0.01)
         if not (abs(o - do) / do < 0.001 and abs(h - dh) / dh < 0.001
                 and abs(l - dl) / dl < 0.001 and abs(c - dc) / dc < 0.001 and vol_ok):
@@ -106,7 +92,7 @@ def process(code, db_max):
     cur.executemany(
         "INSERT OR IGNORE INTO kline_daily (market, code, trade_date, open, high, low, close, volume, amount, adjust) "
         "VALUES ('CN', ?, ?, ?, ?, ?, ?, ?, 0, 'NONE')",
-        [(code, d, o, h, l, c, v if code.startswith('688') else round(v / 100))
+        [(code, d, o, h, l, c, lots_from_shares(code, v))
          for d, o, h, l, c, v in fresh])
     # 覆盖账本同步（与 KlineStore.refreshCoverageLocked 同语义）：不刷 = 账本滞后，
     # 后续采集把已 fresh 的股票误判为 stale 反复重采（真实事故：3778 只账本停 11-09）

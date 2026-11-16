@@ -1,5 +1,6 @@
 package com.jujin.harness.market.client;
 
+import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.GlobalQuote;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
@@ -50,7 +51,7 @@ public final class SinaQuoteClient {
         String url = URL + com.jujin.harness.market.TickerNormalizer.marketPrefix(code) + code;
         var req = HttpRequest.newBuilder().uri(URI.create(url))
             .timeout(Duration.ofSeconds(8))
-            .header("User-Agent", "Mozilla/5.0")
+            .header("User-Agent", com.jujin.harness.market.DataUtils.UA)
             .header("Referer", "https://finance.sina.com.cn/")
             .GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(GBK));
@@ -87,7 +88,7 @@ public final class SinaQuoteClient {
             var q = GlobalQuote.builder(StockIdentity.of(code, Market.CN))
                 .name(name).curPrice(cur).lastClose(lastClose)
                 .open(open).high(high).low(low)
-                .volume(suspended ? 0 : Math.round(shares / 100.0)) // 股→手，与库内一致
+                .volume(suspended ? 0 : DataUtils.lotsFromShares(code, shares)) // 股→手单源
                 .amount(amount)
                 .changePct(changePct)
                 .timestamp(java.time.Instant.now())

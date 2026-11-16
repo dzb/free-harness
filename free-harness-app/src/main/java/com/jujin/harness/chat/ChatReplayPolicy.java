@@ -1,6 +1,7 @@
 package com.jujin.harness.chat;
 
 import java.util.List;
+import com.jujin.harness.agent.util.Texts;
 
 /**
  * 历史回放策略 — 把 assistant 的块序列转成 LLM 上下文时的选择规则。
@@ -42,12 +43,12 @@ public record ChatReplayPolicy(
             String line = switch (b) {
                 case MessageBlock.Text t -> t.text();
                 case MessageBlock.Thinking th ->
-                    includeThinking ? "【思考】" + clip(th.thinking(), textBudgetChars) : null;
+                    includeThinking ? "【思考】" + Texts.clip(th.thinking(), textBudgetChars) : null;
                 case MessageBlock.ToolUse u ->
-                    includeToolUse ? "⇢ 调用 " + u.name() + "(" + clip(u.argsSummary(), 200) + ")" : null;
+                    includeToolUse ? "⇢ 调用 " + u.name() + "(" + Texts.clip(u.argsSummary(), 200) + ")" : null;
                 case MessageBlock.ToolResult r ->
                     includeToolResult
-                        ? "⇠ " + r.name() + " → " + clip(r.summary(), textBudgetChars)
+                        ? "⇠ " + r.name() + " → " + Texts.clip(r.summary(), textBudgetChars)
                         : null;
                 case MessageBlock.Attachment a -> "📎 " + a.name();
             };
@@ -59,9 +60,4 @@ public record ChatReplayPolicy(
         return out.length() > limit ? out.substring(0, limit) + "…" : out;
     }
 
-    private static String clip(String s, int max) {
-        if (s == null) return "";
-        String t = s.strip();
-        return t.length() > max ? t.substring(0, max) + "…" : t;
-    }
 }

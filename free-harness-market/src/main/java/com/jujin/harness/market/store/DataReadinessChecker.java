@@ -37,7 +37,7 @@ public final class DataReadinessChecker {
     public static final int FUND_PUBLISH_LAG = 90;
     /** 基本面需要至少 2 个年度数据才能做 YoY 增长。 */
     public static final int MIN_FUND_YEARS = 2;
-    /** 新闻新鲜度阈值。 */
+    /** 新闻新鲜度阈值（<b>就绪判定</b>口径——路由决策口径见 DataRouter.NARRATIVE_STALE_DAYS=1，刻意不同勿合并）。 */
     public static final int NEWS_FRESH_DAYS = 7;
     /** K 线新鲜度阈值。 */
     public static final int KLINE_FRESH_DAYS = 3;

@@ -19,7 +19,6 @@ public final class DuckDuckGoSearchBackend implements SearchBackend {
         "<a rel=\"nofollow\" class=\"result__a\" href=\"([^\"]+)\">(.*?)</a>.*?"
         + "class=\"result__snippet\"[^>]*>(.*?)</a>", Pattern.DOTALL);
     private static final Pattern TAG_RE = Pattern.compile("<[^>]+>");
-    private static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
     private final AgentHttpClient http;
 
@@ -37,7 +36,7 @@ public final class DuckDuckGoSearchBackend implements SearchBackend {
         var req = java.net.http.HttpRequest.newBuilder()
             .uri(java.net.URI.create(url))
             .timeout(java.time.Duration.ofMillis(Math.max(1_000, timeoutMs)))
-            .header("User-Agent", UA)
+            .header("User-Agent", com.jujin.harness.market.DataUtils.UA)
             .GET()
             .build();
         var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));

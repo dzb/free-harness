@@ -77,7 +77,7 @@ public final class BacktestEngine {
         var records = pipeline.records();
         var metrics = computeMetrics(config, records, portfolio);
         LOG.info("BacktestPipeline done: {} tradeDays, return={}%, sharpe={}",
-            tradeDays, round2(metrics.totalReturn() * 100), round2(metrics.sharpe()));
+            tradeDays, BacktestMetrics.round2(metrics.totalReturn() * 100), BacktestMetrics.round2(metrics.sharpe()));
 
         BacktestLogger.end(sid, metrics.totalReturn(), metrics.sharpe(),
             metrics.maxDrawdown(), metrics.totalTrades());
@@ -175,5 +175,4 @@ public final class BacktestEngine {
             trades);
     }
 
-    private static double round2(double v) { return Math.round(v * 100) / 100.0; }
 }

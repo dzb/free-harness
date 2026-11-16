@@ -47,43 +47,48 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   // ── Quote fetching ────────────────────────────────────
-  // 竞态守卫（审计 A4）：快速切市场/切股时慢请求的后响应不得覆盖新结果 —
-  // 每次请求领自增序号，回写前校验仍是最新。
-  let quotesSeq = 0
+
+  // 竞态守卫单源（轮次 2 去重：quotes/kline/search 三处曾各写一份自增序号+回写校验）。
+  // 语义（审计 A4）：快速切换时慢请求的后响应不得覆盖新结果。
+  function raceGuard() {
+    let seq = 0
+    return { next: () => ++seq, fresh: (s: number) => s === seq }
+  }
+  const quotesRace = raceGuard()
   async function fetchQuotes(market?: Market) {
     const m = market || activeMarket.value
-    const seq = ++quotesSeq
+    const seq = quotesRace.next()
     loading.value = true
     try {
       const codes = await loadWatchlist(m)
       if (!codes.length) {
         // 自选清空是合法态(批3) — 直接空列表收工, 不再空手调 /quotes/batch
         // 把 {"error":"codes required"} 当行情数据渲染
-        if (seq === quotesSeq) { quotes.value = []; loading.value = false }
+        if (quotesRace.fresh(seq)) { quotes.value = []; loading.value = false }
         return
       }
       const r = await fetch(`${apiBase}/quotes/batch?codes=${codes.map(encodeURIComponent).join(',')}`)
       if (!r.ok) throw new Error(`quotes ${r.status}`)
       const data = Object.values(await r.json() as Record<string, unknown>)
-      if (seq !== quotesSeq) return
+      if (!quotesRace.fresh(seq)) return
       quotes.value = data as any[]
     } catch {
-      if (seq === quotesSeq) quotes.value = []
+      if (quotesRace.fresh(seq)) quotes.value = []
     } finally {
-      if (seq === quotesSeq) loading.value = false
+      if (quotesRace.fresh(seq)) loading.value = false
     }
   }
 
   // ── K-line ────────────────────────────────────────────
-  let klineSeq = 0
+  const klineRace = raceGuard()
   async function fetchKLine(code: string, _market?: Market) {
-    const seq = ++klineSeq
+    const seq = klineRace.next()
     try {
       const r = await fetch(`${apiBase}/quote/${encodeURIComponent(code)}/kline?bars=250`)
       if (!r.ok) throw new Error(`kline ${r.status}`)
       const data = await r.json()
-      if (seq === klineSeq) kline.value = data as any[]
-    } catch { if (seq === klineSeq) kline.value = [] }
+      if (klineRace.fresh(seq)) kline.value = data as any[]
+    } catch { if (klineRace.fresh(seq)) kline.value = [] }
   }
 
   // ── Screener ──────────────────────────────────────────
@@ -121,16 +126,16 @@ export const useMarketStore = defineStore('market', () => {
   // ── Stock search ──────────────────────────────────────
   const searchResults = ref<StockIdentity[]>([])
 
-  let searchSeq = 0
+  const searchRace = raceGuard()
   async function searchStocks(query: string) {
-    if (!query || query.length < 1) { searchSeq++; searchResults.value = []; return }
-    const seq = ++searchSeq
+    if (!query || query.length < 1) { searchRace.next(); searchResults.value = []; return }
+    const seq = searchRace.next()
     try {
       const r = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=8`)
       if (!r.ok) throw new Error(`search ${r.status}`)
       const data = await r.json()
-      if (seq === searchSeq) searchResults.value = (data.results || []) as any[]
-    } catch { if (seq === searchSeq) searchResults.value = [] }
+      if (searchRace.fresh(seq)) searchResults.value = (data.results || []) as any[]
+    } catch { if (searchRace.fresh(seq)) searchResults.value = [] }
   }
 
   // ── Market switching ──────────────────────────────────

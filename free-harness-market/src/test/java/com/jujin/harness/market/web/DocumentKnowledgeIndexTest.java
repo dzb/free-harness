@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.harness.market.store.TestDbs;
 
 /** web 沉淀知识层 — url 去重刷新、CJK 检索、时效标注、fail-soft。 */
 class DocumentKnowledgeIndexTest {
@@ -19,8 +20,7 @@ class DocumentKnowledgeIndexTest {
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
-        db = Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + dir.resolve("t.db") + "?busy_timeout=10000", "sa", ""));
+        db = TestDbs.tempSqlite(dir);
         idx = new DocumentKnowledgeIndex(db);
     }
 

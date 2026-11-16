@@ -19,8 +19,7 @@ class InvalidationTrackerTest {
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
-        db = Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + dir.resolve("t.db") + "?busy_timeout=10000", "sa", ""));
+        db = TestDbs.tempSqlite(dir);
         tracker = new InvalidationTracker(db);
     }
 

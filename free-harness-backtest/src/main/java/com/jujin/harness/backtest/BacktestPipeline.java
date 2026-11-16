@@ -162,7 +162,7 @@ public final class BacktestPipeline {
 
         if (records.size() % 50 == 0) {
             LOG.info("  day {}: nav={}, bench={}, positions={}",
-                d, round4(portfolio.nav()), round4(benchmarkNav), portfolio.positionCount());
+                d, BacktestMetrics.round4(portfolio.nav()), BacktestMetrics.round4(benchmarkNav), portfolio.positionCount());
         }
     }
 
@@ -223,5 +223,4 @@ public final class BacktestPipeline {
 
     private void publish(Object event) { if (eventBus != null) eventBus.publishEvent(event); }
 
-    private static double round4(double v) { return Math.round(v * 10000) / 10000.0; }
 }

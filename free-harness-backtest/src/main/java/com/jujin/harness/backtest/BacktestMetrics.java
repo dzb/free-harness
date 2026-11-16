@@ -47,9 +47,12 @@ public record BacktestMetrics(
         return m;
     }
 
-    private static double round4(double v) { return Math.round(v * 10000) / 10000.0; }
-    private static double round3(double v) { return Math.round(v * 1000) / 1000.0; }
-    private static double round2(double v) { return Math.round(v * 100) / 100.0; }
+    /** 指标舍入单源（轮次 2 去重：此前 5 类各写副本）。 */
+    public static double round4(double v) { return Math.round(v * 10000) / 10000.0; }
+    public static double round3(double v) { return Math.round(v * 1000) / 1000.0; }
+    public static double round1(double v) { return Math.round(v * 10) / 10.0; }
+
+    public static double round2(double v) { return Math.round(v * 100) / 100.0; }
 
     static final BacktestMetrics EMPTY = new BacktestMetrics(0,0,0,0,0,0,0,0,0,0,0,0);
 }

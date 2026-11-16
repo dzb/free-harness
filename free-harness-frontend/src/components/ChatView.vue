@@ -168,6 +168,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount} from 'vue'
+import { formatDiagText, normalizeDiagView, parseDiagEvent } from '../utils/diagnosisFormat'
 import { NInput, NButton, NTag, NSelect, useMessage } from 'naive-ui'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -491,7 +492,7 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
   es.onmessage = (e) => {
     if (!e.data || e.data.startsWith(':')) return   // heartbeat 注释行
     try {
-      const ev = JSON.parse(e.data)
+      const ev = parseDiagEvent(JSON.parse(e.data))
       if (ev.status === 'block_start') {
         // 新块开始：text / tool_use / tool_result（前端按 index 建块）
         if (!assistantMsg.blocks) assistantMsg.blocks = []
@@ -646,7 +647,7 @@ function applyChatResponse(data: any, assistantMsg: ChatMsg) {
       startDiagnosisProgress(data.code, marketStreamUrl(data.market, data.streamUrl))
       break
     case 'DIAGNOSIS':
-      assistantMsg.content = formatDiagnosisReport(data.result)
+      assistantMsg.content = formatDiagText(normalizeDiagView(data.result, 'live'))
       break
     case 'RECOMMENDATIONS':
       assistantMsg.type = 'recommendations'
@@ -696,7 +697,7 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
   es.onmessage = (e) => {
     try {
       if (e.data.startsWith(':')) return // heartbeat
-      const event = JSON.parse(e.data)
+      const event = parseDiagEvent(JSON.parse(e.data))
 
       if (event.status === 'result') {
         diagProgress.percent = 100
@@ -707,7 +708,7 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
         const result = event.extra || event
         messages.value.push({
           role: 'assistant',
-          content: formatDiagnosisReportFromEvent(result),
+          content: formatDiagText(normalizeDiagView(result, 'live')),
           timestamp: Date.now(),
         })
         scrollDown()
@@ -748,42 +749,6 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
     diagEventSource = null
   }
 }
-function formatDiagnosisReport(result: any): string {
-  return [
-    `【${result.ticker} 诊断结果】`,
-    '',
-    `决策：${result.decision}`,
-    `置信度：${(result.confidence * 100).toFixed(0)}%`,
-    result.position > 0 ? `建议仓位：${result.position}%` : '',
-    '',
-    result.reasoning ? `分析摘要：${result.reasoning.substring(0, 300)}` : '',
-    '',
-    result.investmentPlan ? `投资计划：${result.investmentPlan}` : '',
-    result.tradingPlan ? `交易方案：${result.tradingPlan}` : '',
-  ].filter(Boolean).join('\n')
-}
-
-function formatDiagnosisReportFromEvent(event: any): string {
-  const decision = event.decision || event.extra?.decision || 'HOLD'
-  const confidence = event.confidence || event.extra?.confidence || 50
-  const reasoning = event.reasoning || event.extra?.reasoning || ''
-  const position = event.position || event.extra?.position || 0
-  const plan = event.extra?.investmentPlan || ''
-  const trader = event.extra?.tradingPlan || ''
-
-  return [
-    `【诊断结果】`,
-    '',
-    `决策：${decision}`,
-    `置信度：${confidence}%`,
-    position > 0 ? `建议仓位：${position}%` : '',
-    '',
-    reasoning ? `分析摘要：${reasoning.substring(0, 300)}` : '',
-    plan ? `\n投资计划：${plan}` : '',
-    trader ? `交易方案：${trader}` : '',
-  ].filter(Boolean).join('\n')
-}
-
 /** 会话改名（空 = 清除自定义标题）。 */
 async function renameSession(sid?: string) {
   const target = sid || activeSessionId.value

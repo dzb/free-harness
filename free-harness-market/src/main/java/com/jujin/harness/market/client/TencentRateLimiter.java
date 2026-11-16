@@ -34,6 +34,9 @@ import org.slf4j.LoggerFactory;
  * <p><b>状态落盘</b>：封禁级别/冷却截止写入 {@code ~/.free-harness/runtime/tencent_rate_limit.json}，
  * 重启后保持熔断，避免解封前立刻再硬闯同一被封 IP。
  */
+/** 配速核心与 {@link IntervalRateLimiter} 同款锁域纪律（pacingLock+槽位预约+锁外
+ *  sleep）——刻意未继承：叠加退避/冷却/落盘三层状态（轮次 2 审计判定：合并需带
+ *  TencentRateLimiterTest 全量回归，两处改动须双改）。 */
 public final class TencentRateLimiter {
 
     private static final Logger LOG = LoggerFactory.getLogger(TencentRateLimiter.class);

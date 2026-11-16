@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import com.jujin.harness.market.store.TestDbs;
 
 /**
  * R1/R2 验收：决策矩阵 LOCAL_HIT/STALE/MISSING × topic（120d 季报阈值）、
@@ -33,8 +34,7 @@ class DataRouterTest {
 
     @BeforeAll
     static void setUp() {
-        db = Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + dir.resolve("t.db") + "?busy_timeout=10000", "sa", ""));
+        db = TestDbs.tempSqlite(dir);
         klines = new KlineStore(db, new com.jujin.harness.market.store.AdjustmentFactorStore(db));
         fin = new FinDataStore(db);
         router = new DataRouter(klines, fin, null, null,
