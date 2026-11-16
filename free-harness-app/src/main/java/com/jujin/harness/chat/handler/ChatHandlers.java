@@ -111,8 +111,16 @@ public final class ChatHandlers {
     /**
      * GET /api/chat/stream?userId=&message= - 对话 SSE 流（工具调用渐进可见）。
      *
-     * <p>事件序列：{@code {status:"start"}} → {@code {status:"tool",...}}×N →
-     * {@code {status:"result", data:<POST /api/chat 同形状>}}。
+     * <p>事件序列（block delta 模型，2026-11-16）：
+     * <pre>
+     * start                                   会话开始
+     * block_start {index, blockType, ...}     text / tool_use / tool_result 块开始
+     * block_delta {index, text}               text 块的增量（前端按 index 累加）
+     * usage {prompt, cacheHit, completion}    token 用量
+     * result {data}                           最终结果（含完整 blocks 序列）
+     * error {condition, message}              错误（condition 供前端映射文案）
+     * </pre>
+     * 兼容：旧客户端只看 delta/tool 事件仍可工作——新事件是增量补充。
      * result 事件复用 serializeResponse 形状——前端 applyChatResponse 一套逻辑通吃。
      * 断连不中止服务端对话（结果照常落会话历史，刷新可恢复）。
      */
@@ -138,22 +146,44 @@ public final class ChatHandlers {
                 var heartbeat = Handlers.startHeartbeat(emitter, Handlers.HEARTBEAT_SECONDS);
                 try {
                     synchronized (emitter) { emitter.send(JsonUtils.toJson(Map.of("status", "start"))); }
+                    // 块索引（block delta）：前端按 (index,type) 累积渲染。
+                    // 工具块一对占两个 index（tool_use + tool_result）；正文块单向累加。
+                    var blockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
+                    var textBlockIndex = new java.util.concurrent.atomic.AtomicInteger(-1);
                     ChatAgent.ChatResponse response = chatAgent.chat(userId, message, new ChatAgent.ChatListener() {
                         @Override public void onToolUse(com.jujin.harness.agent.runner.AgentRunner.ToolUse use) {
+                            int useIdx = blockIndex.incrementAndGet();
+                            int resultIdx = blockIndex.incrementAndGet();
                             synchronized (emitter) {
                                 try {
+                                    // 块开始：工具调用（args 摘要）+ 工具结果（结果摘要）成对下发
                                     emitter.send(JsonUtils.toJson(Map.of(
-                                        "status", "tool",
-                                        "tool", use.tool(),
-                                        "argsSummary", use.argsSummary() != null ? use.argsSummary() : "",
+                                        "status", "block_start", "index", useIdx,
+                                        "blockType", "tool_use", "tool", use.tool(),
+                                        "argsSummary", use.argsSummary() != null ? use.argsSummary() : "")));
+                                    emitter.send(JsonUtils.toJson(Map.of(
+                                        "status", "block_start", "index", resultIdx,
+                                        "blockType", "tool_result", "tool", use.tool(),
+                                        "summary", use.resultSummary() != null ? use.resultSummary() : "",
                                         "elapsedMs", use.elapsedMs())));
                                 } catch (Exception ignored) { }
                             }
                         }
                         @Override public void onDelta(String delta) {
+                            int idx = textBlockIndex.get();
                             synchronized (emitter) {
                                 try {
-                                    emitter.send(JsonUtils.toJson(Map.of("status", "delta", "text", delta)));
+                                    if (idx < 0) {
+                                        // 首个增量：开一个 text 块
+                                        int newIdx = blockIndex.incrementAndGet();
+                                        textBlockIndex.set(newIdx);
+                                        emitter.send(JsonUtils.toJson(Map.of(
+                                            "status", "block_start", "index", newIdx,
+                                            "blockType", "text")));
+                                    }
+                                    emitter.send(JsonUtils.toJson(Map.of(
+                                        "status", "block_delta",
+                                        "index", textBlockIndex.get(), "text", delta)));
                                 } catch (Exception ignored) { }
                             }
                         }
@@ -400,16 +430,40 @@ public final class ChatHandlers {
                 "text", guidance.text(),
                 "guidance", guidance.guidance()
             );
-            case ChatAgent.ChatResponse.ToolTraceResponse trace -> Map.of(
-                "type", "TOOL_TRACE",
-                "text", trace.text(),
-                "sessionId", trace.sessionId(),
-                "tools", trace.tools().stream().map(t -> Map.of(
+            case ChatAgent.ChatResponse.ToolTraceResponse trace -> {
+                var m = new java.util.LinkedHashMap<String, Object>();
+                m.put("type", "TOOL_TRACE");
+                m.put("text", trace.text());
+                m.put("sessionId", trace.sessionId());
+                m.put("tools", trace.tools().stream().map(t -> Map.of(
                     "tool", t.tool(),
                     "argsSummary", t.argsSummary() != null ? t.argsSummary() : "",
                     "resultSummary", t.resultSummary() != null ? t.resultSummary() : "",
-                    "elapsedMs", t.elapsedMs())).toList()
-            );
+                    "elapsedMs", t.elapsedMs())).toList());
+                // block delta：完整块序列（前端可据此重建结构化消息）
+                if (!trace.blocks().isEmpty()) {
+                    m.put("blocks", trace.blocks().stream().map(b -> {
+                        var bm = new java.util.LinkedHashMap<String, Object>();
+                        bm.put("type", b.type());
+                        switch (b) {
+                            case com.jujin.harness.chat.MessageBlock.Text t -> bm.put("text", t.text());
+                            case com.jujin.harness.chat.MessageBlock.Thinking th ->
+                                bm.put("thinking", th.thinking());
+                            case com.jujin.harness.chat.MessageBlock.ToolUse u -> {
+                                bm.put("name", u.name());
+                                bm.put("argsSummary", u.argsSummary());
+                            }
+                            case com.jujin.harness.chat.MessageBlock.ToolResult r -> {
+                                bm.put("name", r.name());
+                                bm.put("summary", r.summary());
+                            }
+                            case com.jujin.harness.chat.MessageBlock.Attachment a -> bm.put("name", a.name());
+                        }
+                        return bm;
+                    }).toList());
+                }
+                yield m;
+            }
             case ChatAgent.ChatResponse.ApprovalResponse appr -> Map.of(
                 "type", "APPROVAL_REQUEST",
                 "text", appr.text(),

@@ -44,6 +44,12 @@
           <!-- 工具轨迹卡 -->
           <NToolTrace v-if="m.type === 'tool_trace' && m.tools?.length" :tools="m.tools" />
 
+          <!-- 思考块（若有且非空；可折叠） -->
+          <details v-if="thinkingText(m)" class="block-thinking">
+            <summary>💭 思考过程（{{ thinkingText(m).length }} 字）</summary>
+            <div class="thinking-body">{{ thinkingText(m) }}</div>
+          </details>
+
           <!-- 普通文本内容（被编辑的消息隐藏正文） -->
           <div v-if="m.content && editingIndex !== i" class="chat-content" v-html="renderMarkdown(m.content)" />
 
@@ -178,11 +184,23 @@ interface ToolUseItem {
 
 interface LlmUsageInfo { prompt: number; cacheHit: number; completion: number }
 
+interface BlockItem {
+  index: number
+  blockType: 'text' | 'thinking' | 'tool_use' | 'tool_result'
+  text?: string
+  tool?: string
+  argsSummary?: string
+  summary?: string
+  elapsedMs?: number
+}
+
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
   timestamp: number
   usage?: LlmUsageInfo
+  /** block delta：结构化块序列（思考/工具/正文分离渲染） */
+  blocks?: BlockItem[]
   type?: 'text' | 'recommendations' | 'tool_trace' | 'approval'
   recommendations?: { code: string; name: string; score: number; reason: string }[]
   tools?: ToolUseItem[]
@@ -474,8 +492,34 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
     if (!e.data || e.data.startsWith(':')) return   // heartbeat 注释行
     try {
       const ev = JSON.parse(e.data)
-      if (ev.status === 'delta') {
-        // token 级流式：增量追加，渐进渲染（result 事件到达时整段替换，同文本无闪烁）
+      if (ev.status === 'block_start') {
+        // 新块开始：text / tool_use / tool_result（前端按 index 建块）
+        if (!assistantMsg.blocks) assistantMsg.blocks = []
+        assistantMsg.blocks.push({
+          index: ev.index, blockType: ev.blockType,
+          tool: ev.tool, argsSummary: ev.argsSummary, summary: ev.summary,
+          elapsedMs: ev.elapsedMs, text: ev.blockType === 'text' ? '' : undefined,
+        })
+        // 工具块到达即切轨迹类型（纯文本回复不出空卡）
+        if (ev.blockType !== 'text' && assistantMsg.type !== 'tool_trace') {
+          assistantMsg.type = 'tool_trace'
+          assistantMsg.tools = []
+        }
+        if (ev.blockType === 'tool_result') {
+          assistantMsg.tools?.push({
+            tool: ev.tool, argsSummary: '', resultSummary: ev.summary || '',
+            elapsedMs: ev.elapsedMs || 0,
+          })
+        }
+      } else if (ev.status === 'block_delta') {
+        // 正文增量累加（按 index 定位块；同时维护 content 供 markdown 渲染）
+        const blk = assistantMsg.blocks?.find(b => b.index === ev.index)
+        if (blk) blk.text = (blk.text || '') + ev.text
+        assistantMsg.type = undefined
+        assistantMsg.content = (assistantMsg.content || '') + ev.text
+        if (Date.now() - lastDeltaScroll > 300) { lastDeltaScroll = Date.now(); scrollDown() }
+      } else if (ev.status === 'delta') {
+        // 旧事件兼容（未升级的客户端/回滚场景）
         assistantMsg.type = undefined
         assistantMsg.content = (assistantMsg.content || '') + ev.text
         if (Date.now() - lastDeltaScroll > 300) { lastDeltaScroll = Date.now(); scrollDown() }
@@ -548,6 +592,13 @@ function regenerate() {
   messages.value.push(assistantMsg)
   scrollDown()
   chatViaStream(text, assistantMsg)
+}
+
+/** 消息的思考块文本（无则空串 —— 空则不渲染折叠区）。 */
+function thinkingText(m: ChatMsg): string {
+  if (!m.blocks?.length) return ''
+  return m.blocks.filter(b => b.blockType === 'thinking')
+    .map(b => b.text || '').join('\n').trim()
 }
 
 /** token 用量徽标：缓存命中率 + 总量（无缓存数据只出总量）。 */
@@ -869,6 +920,10 @@ function renderMarkdown(text: string): string {
 .msg-actions { display: flex; gap: 4px; margin-top: 6px; opacity: 0; transition: opacity .15s; }
 .chat-msg:hover .msg-actions { opacity: 1; }
 .usage-info { font-size: 11px; color: #6aaa6a; align-self: center; white-space: nowrap; }
+.block-thinking { margin: 6px 0; font-size: 12px; color: #999; }
+.block-thinking summary { cursor: pointer; color: #888; user-select: none; }
+.thinking-body { margin-top: 6px; padding: 8px 10px; background: rgba(128,128,128,0.07);
+  border-left: 2px solid #555; border-radius: 4px; white-space: pre-wrap; max-height: 200px; overflow-y: auto; }
 .edit-box { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 .edit-actions { display: flex; gap: 6px; justify-content: flex-end; }
 
