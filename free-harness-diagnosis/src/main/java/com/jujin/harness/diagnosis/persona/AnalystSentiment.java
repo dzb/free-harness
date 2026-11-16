@@ -95,6 +95,7 @@ public final class AnalystSentiment extends AnalystPreSearch {
 
         Output as JSON: {"llm_role":"role_sentiment","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 情绪方向、与事实的背离、极端情绪判定、情绪拐点>",
+        "llm_summary":"<中文报告: 情绪方向、与事实的背离、极端情绪判定、情绪拐点>","llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "keyTopics":["topic1","topic2"],"newsCount":"<N>",
         "contrarianSignal":"过度悲观(机会区)|中性|过度乐观(风险区)",
         "sentimentSubstance":"有实质事件支撑|缺乏实质依据",

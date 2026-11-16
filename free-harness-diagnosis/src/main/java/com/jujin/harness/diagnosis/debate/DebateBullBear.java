@@ -194,14 +194,17 @@ public final class DebateBullBear {
             int conf = ctx.get(KEY.confidence(a.role())) != null
                 ? NodeOutput.confidence(ctx, a.role()) : -1;
             String sentiment = NodeOutput.sentiment(ctx, a.role());
-            // High-weight roles (per style) keep more of their evidence.
+            // 传输层（2026-11-16）：优先要点摘要（≤150 字），无则按权重裁剪报告。
+            String digest = ctx.<String>getAs(KEY.digest(a.role()));
             int clip = w >= 1.2 ? 420 : 200;
+            String body = digest != null && !digest.isBlank()
+                ? digest : PromptUtils.clip(report, clip);
 
             sb.append("- ").append(a.label()).append(" [权重")
               .append("%.1f".formatted(w));
             if (conf >= 0) sb.append(" 置信").append(conf);
             if (sentiment != null && !sentiment.isBlank()) sb.append(' ').append(sentiment);
-            sb.append("] ").append(PromptUtils.clip(report, clip)).append('\n');
+            sb.append("] ").append(body).append('\n');
         }
         return sb.toString();
     }

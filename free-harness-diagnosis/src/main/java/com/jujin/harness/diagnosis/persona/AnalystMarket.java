@@ -67,6 +67,7 @@ public final class AnalystMarket extends AnalystBase {
 
         Output as JSON: {"llm_role":"role_market","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 趋势判定、关键价位、量能、多周期一致性、技术路径>",
+        "llm_summary":"<中文报告: 趋势判定、关键价位、量能、多周期一致性、技术路径>","llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "keyLevels":{"support":<number>,"resistance":<number>},
         "trendStage":"启动|中继|末段|震荡|破位",
         "volumeConfirmation":"有效放量|缩量存疑|量价背离|无明显信号",
