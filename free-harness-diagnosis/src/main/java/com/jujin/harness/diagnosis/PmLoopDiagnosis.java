@@ -135,14 +135,10 @@ public final class PmLoopDiagnosis {
         try {
             // 循环执行器收编（P1-4）：与 ResearchManager agent 模式同款 runner——
             // maxTurns 保险丝不变，deadlineMs 补上墙钟层（P1-6 分层看门狗 L2）
-            var runner = new AgentRunner(new LlmTurnChat(thinkingLlm), toolRuntime, abilities,
-                new ReviewGate(reviewPolicy),
-                new AgentRunner.RunBudget(MAX_TURNS, 300_000, PM_DEADLINE_MS));
+            var runner = com.jujin.harness.diagnosis.runner.AgentLoops.runner(thinkingLlm, toolRuntime, abilities,
+                reviewPolicy, new AgentRunner.RunBudget(MAX_TURNS, 300_000, PM_DEADLINE_MS));
             var opts = new AgentRunner.Options(preamble(info, name, code, market, styleCtx), outputSpec(),
-                false,
-                toolObserver == null ? null : use -> {
-                    try { toolObserver.accept(use); } catch (Exception ignored) { }
-                });
+                false, com.jujin.harness.diagnosis.runner.AgentLoops.safeObserver(toolObserver));
             String textTurn = "请开始分析 " + code + "（" + name + "）。"
                 + (docText != null && !docText.isBlank()
                     ? "\n\n【附件内容】\n" + docText.strip() : "");

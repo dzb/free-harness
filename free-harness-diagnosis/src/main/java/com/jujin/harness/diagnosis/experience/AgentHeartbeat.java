@@ -245,9 +245,7 @@ public final class AgentHeartbeat {
         try {
             toolRuntime.resetRun();
             // 复核关（故意的）：maxTurns=6 的单行动心跳不值得复核开销（与 ChatAgent 同理）
-            var runner = new AgentRunner(new LlmTurnChat(fast), toolRuntime, abilities,
-                new com.jujin.harness.agent.runner.ReviewGate(
-                    (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
+            var runner = com.jujin.harness.diagnosis.runner.AgentLoops.runnerNoReview(fast, toolRuntime, abilities,
                 AgentRunner.RunBudget.of(6));
             var r = runner.run(HEARTBEAT_SPEC, Ability.Bindings.of(Map.of("market", Market.CN.name())),
                 digest, new AgentRunner.Options(heartbeatPreamble(phase), null));
