@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.jujin.harness.agent.util.Texts;
 
 /**
  * Fetches news for an analyst search via East Money, deduplicates across
@@ -60,7 +61,7 @@ public final class SearchRouter {
             if (a.date() != null) sb.append(a.date()).append(" ");
             sb.append(a.title()).append("\n");
             if (a.summary() != null && !a.summary().isBlank())
-                sb.append("   ").append(truncate(a.summary(), 200)).append("\n");
+                sb.append("   ").append(Texts.truncate(a.summary(), 200)).append("\n");
         }
         if (result.rawCount() > result.articles().size())
             sb.append("(共获取 ").append(result.rawCount()).append(" 条，去重后保留 ")
@@ -102,7 +103,4 @@ public final class SearchRouter {
             .collect(Collectors.toList());
     }
 
-    private static String truncate(String s, int maxLen) {
-        return s.length() > maxLen ? s.substring(0, maxLen) + "..." : s;
-    }
 }

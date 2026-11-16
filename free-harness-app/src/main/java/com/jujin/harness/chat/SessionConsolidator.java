@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import com.jujin.harness.agent.util.Texts;
 
 /**
  * 会话收尾巩固 L1（memory-design §3 M2）——把"对话 → 长期记忆"从模型自觉变成管线。
@@ -170,7 +171,7 @@ public final class SessionConsolidator {
                     + "每类最多 2 条，整体最多 5 条。"
                     + "回复 JSON: {\"preferences\":[{\"slug\":\"\",\"title\":\"\",\"content\":\"\"}],"
                     + "\"facts\":[...],\"stockFacts\":[...],\"conclusions\":\"\"}",
-                truncate(transcript, 6000));
+                Texts.truncate(transcript, 6000));
             return r != null ? parse(r) : null;
         } catch (Exception e) {
             LOG.debug("consolidation extract failed (fail-soft): {}", e.getMessage());
@@ -341,7 +342,4 @@ public final class SessionConsolidator {
         }
     }
 
-    private static String truncate(String s, int max) {
-        return s.length() > max ? s.substring(0, max) + "…" : s;
-    }
 }

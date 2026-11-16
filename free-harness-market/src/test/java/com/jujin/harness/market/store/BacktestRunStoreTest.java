@@ -20,8 +20,7 @@ class BacktestRunStoreTest {
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
-        db = Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + dir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
+        db = TestDbs.tempSqlite(dir);
         store = new BacktestRunStore(db);
     }
 

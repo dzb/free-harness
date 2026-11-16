@@ -88,8 +88,7 @@ class KlineAdjustConsistencyTest {
 
     /** 只读打开真实库（与其他集成测试一致：Database.create + sqlite URL）。 */
     private static com.jujin.freeway.db.Database open() {
-        return com.jujin.freeway.db.Database.create(com.jujin.freeway.db.PoolConfig.defaults(
-            "jdbc:sqlite:" + DB + "?journal_mode=WAL&busy_timeout=30000", "sa", ""));
+        return TestDbs.sqliteWal(DB);
     }
 
     private static void assertClose(String code, String field, BigDecimal a, BigDecimal b) {

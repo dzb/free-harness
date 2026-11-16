@@ -4,6 +4,7 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
+import com.jujin.harness.agent.util.Texts;
 import com.jujin.harness.agent.ability.AgentSpec;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.agent.tool.ToolLoopGuard;
@@ -258,8 +259,8 @@ public final class AgentRunner {
                     }
                     toolsUsed.add(tc.name());
                     var use = new ToolUse(tc.name(),
-                        truncate(String.valueOf(tc.args()), 120),
-                        truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart);
+                        Texts.truncate(String.valueOf(tc.args()), 120),
+                        Texts.truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart);
                     toolTrace.add(use);
                     if (opts != null && opts.toolObserver() != null) {
                         try { opts.toolObserver().accept(use); } catch (Exception ignored) { }
@@ -424,10 +425,6 @@ public final class AgentRunner {
             "content", content != null ? content : "");
     }
 
-    private static String truncate(String s, int max) {
-        if (s == null) return "";
-        return s.length() > max ? s.substring(0, max) + "…" : s;
-    }
 
     private static int charsOf(List<Map<String, Object>> messages) {
         int n = 0;

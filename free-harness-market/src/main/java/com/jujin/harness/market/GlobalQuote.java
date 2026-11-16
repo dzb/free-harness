@@ -56,6 +56,23 @@ public record GlobalQuote(
     }
 
 
+    /**
+     * 紧凑 LLM 文本（轮次 2 去重：此前 TencentQuoteAdapter.format 单份实现；
+     * QuotesAbility.get_quote 是工具面超集渲染，字段更多，两者同职责分档——
+     * 数据源适配器用紧凑版，工具面用超集）。
+     */
+    public String toLlmCompactText() {
+        var sb = new StringBuilder();
+        sb.append(name()).append(" (").append(code()).append(") ")
+          .append(curPrice()).append(" ").append(market().name()).append("\n");
+        if (changePctComputed() != null) sb.append("涨跌: ").append(changePctComputed()).append("%\n");
+        if (pe() != null) sb.append("PE: ").append(pe()).append("\n");
+        if (pb() != null) sb.append("PB: ").append(pb()).append("\n");
+        if (marketCap() != null) sb.append("市值: ").append(marketCap()).append("\n");
+        if (high52w() != null) sb.append("52周: ").append(low52w()).append("-").append(high52w()).append("\n");
+        return sb.toString();
+    }
+
     /** Compute changePct if not provided by source. */
     public BigDecimal changePctComputed() {
         if (changePct != null) return changePct;

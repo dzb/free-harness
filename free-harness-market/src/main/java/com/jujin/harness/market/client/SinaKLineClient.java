@@ -2,6 +2,7 @@ package com.jujin.harness.market.client;
 
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.http.AgentHttpClient;
 import org.slf4j.Logger;
@@ -74,7 +75,7 @@ public final class SinaKLineClient {
         var req = HttpRequest.newBuilder()
             .uri(URI.create(url))
             .timeout(Duration.ofSeconds(15))
-            .header("User-Agent", "Mozilla/5.0")
+            .header("User-Agent", com.jujin.harness.market.DataUtils.UA)
             .header("Referer", "https://finance.sina.com.cn/")
             .GET().build();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
@@ -95,10 +96,8 @@ public final class SinaKLineClient {
             if (d.isBefore(from) || d.isAfter(to)) continue;
             try {
                 long shares = Long.parseLong(o.getString("volume"));
-                // 量纲按板块：主板/创业板 新浪按股 → /100 换算为手；科创板（688）
-                // 新浪 volume 与腾讯库内同为股——直接使用（实测对齐，误 /100 会被
-                // AnchorValidator 量纲校验 100 倍拒绝）
-                long lots = code.startsWith("688") ? shares : Math.round(shares / 100.0);
+                // 量纲按板块单源：DataUtils.lotsFromShares（688 不换算）
+                long lots = DataUtils.lotsFromShares(code, shares);
                 out.add(new SinaBar(d,
                     new BigDecimal(o.getString("open")),
                     new BigDecimal(o.getString("high")),

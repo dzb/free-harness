@@ -46,7 +46,8 @@ public final class EmHttp {
         public boolean ok() { return status == 200; }
     }
 
-    /** 按 host 轮换 GET，返回首个"无 IO 异常"的响应（含非 200）。全失败抛异常。 */
+    /** 按 host 轮换 GET，返回首个"无 IO 异常"的响应（含非 200——调用方自行处置）。
+     *  全失败抛异常。与 {@link #getJson} 是两种刻意契约：这里透传状态码，那里非 200 换 host。 */
     public static Response get(AgentHttpClient http, String pathAndQuery, String referer)
             throws IOException, InterruptedException {
         IOException last = null;
@@ -69,8 +70,9 @@ public final class EmHttp {
     }
 
     /**
-     * 按 host 轮换 GET，只接受 200（非 200 继续换 host）；全部失败抛最后一个异常。
-     * 返回解析后的 JSON 对象。
+     * 按 host 轮换 GET，只接受 200（非 200 继续换 host——东财 CDN 拦截靠此自愈）；
+     * 全部失败抛最后一个异常。返回解析后的 JSON 对象。
+     * 与 {@link #get} 是两种刻意契约，勿合并（轮次 2 审计判定）。
      */
     public static com.jujin.freeway.commons.json.JsonObject getJson(
             AgentHttpClient http, String pathAndQuery, String referer)

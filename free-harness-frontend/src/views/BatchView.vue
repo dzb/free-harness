@@ -27,13 +27,12 @@
 </template>
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import { useBatchRun } from '../composables/useBatchRun'
 import { useUiStore } from '../stores/ui'
 import { computed, h, ref } from 'vue'
 import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 
-const batchLoading = ref(false)
-const batchResult = ref<any>(null)
 const uiStore = useUiStore()
 const router = useRouter()
 
@@ -46,57 +45,9 @@ function askAgent() {
   uiStore.setChatDraft(ctx)
   router.push('/chat')
 }
-const batchStrategy = ref('all')
-const batchSummary = ref<any>(null)
-const batchDate = ref('')
-
-const batchColumns: DataTableColumns = [
-  { title: '#', key: 'seq', width: 36, render: (_: any, i: number) => i + 1 },
-  { title: '代码', key: 'code', width: 72 },
-  { title: '名称', key: 'name', width: 84, ellipsis: { tooltip: true } },
-  { title: '综合分', key: 'score', width: 68, render: (r: any) => h('span', {
-    style: { color: r.score >= 70 ? '#d03050' : r.score >= 60 ? '#f0a020' : '#999', fontWeight: '500' }
-  }, r.score?.toFixed?.(1) ?? '-') },
-  { title: '信号', key: 'signal', width: 66, render: (r: any) => h(NTag, {
-    size: 'tiny', type: r.signal === 'BUY' ? 'success' : r.signal === 'SELL' ? 'error' : 'warning',
-    bordered: false
-  }, () => r.signal) },
-  { title: '技术', key: 'techScore', width: 44, render: (r: any) => r.techScore?.toFixed?.(0) ?? '-' },
-  { title: '基本面', key: 'fundamentalScore', width: 56, render: (r: any) => r.fundamentalScore?.toFixed?.(0) ?? '-' },
-  { title: '推荐理由', key: 'reason', ellipsis: { tooltip: true } },
-]
-
-const batchDisplay = computed(() => {
-  if (!batchResult.value) return []
-  if (batchStrategy.value === 'all') {
-    return (batchResult.value.overall || []).map((s: any, i: number) => ({ ...s, _idx: i + 1 }))
-  }
-  const pick = batchResult.value.strategies?.find((s: any) => s.strategy === batchStrategy.value)
-  return (pick?.picks || []).map((s: any, i: number) => ({ ...s, _idx: i + 1 }))
-})
-
-function switchBatchStrategy(v: string) { batchStrategy.value = v }
-
-async function runBatch() {
-  if (batchLoading.value) return
-  batchLoading.value = true
-  batchResult.value = null
-  try {
-    await fetch('/api/batch/run', { method: 'POST' })
-    const r = await fetch('/api/batch/recommendations')
-    if (!r.ok) throw new Error('评分失败')
-    const data = await r.json()
-    batchResult.value = data
-    batchDate.value = data.date || new Date().toLocaleDateString('zh-CN')
-    batchStrategy.value = 'all'
-    const s = await fetch('/api/batch/status')
-    if (s.ok) batchSummary.value = await s.json()
-  } catch (e: any) {
-    alert('批量评分失败: ' + e.message)
-  } finally {
-    batchLoading.value = false
-  }
-}
+// 批量评分状态机单源（轮次 2 去重：与 HomeView 共用 useBatchRun；_idx 序号列为本视图需要）
+const { batchLoading, batchResult, batchStrategy, batchSummary, batchDate,
+        batchColumns, batchDisplay, switchBatchStrategy, runBatch } = useBatchRun({ withIndex: true })
 
 // auto-run on mount
 runBatch()

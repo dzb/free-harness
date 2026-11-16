@@ -77,7 +77,7 @@ public final class WebFetchService {
         var req = java.net.http.HttpRequest.newBuilder()
             .uri(java.net.URI.create(url))
             .timeout(java.time.Duration.ofMillis(Math.max(1_000, timeoutMs)))
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            .header("User-Agent", com.jujin.harness.market.DataUtils.UA)
             .GET()
             .build();
         var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofByteArray());

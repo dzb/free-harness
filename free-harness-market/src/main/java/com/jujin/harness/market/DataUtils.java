@@ -166,4 +166,21 @@ public final class DataUtils {
         }
     }
 
+
+    /** 工具参数里的 6 位代码提取+归一（quotes/data-router 两 ability 共用，轮次 2 去重）。
+     *  非法/缺失返回 null。 */
+    public static String codeArg(com.jujin.freeway.commons.json.JsonObject args) {
+        if (args == null) return null;
+        String c = args.getString("code");
+        if (c == null) return null;
+        String norm = com.jujin.harness.market.TickerNormalizer.normalize(c.trim(), com.jujin.harness.market.Market.CN);
+        return norm.isEmpty() ? null : norm;
+    }
+
+    /** 新浪"股→手"量纲换算单源（库内 volume 以手为单位）。科创板 688 新浪与库内同为
+     *  股级，不换算（误 /100 会被 AnchorValidator 100 倍校验拒绝）。
+     *  轮次 2 去重：此前 SinaKLineClient/SinaQuoteClient 各写一份 startsWith("688") 判断。 */
+    public static long lotsFromShares(String code, long shares) {
+        return code.startsWith("688") ? shares : Math.round(shares / 100.0);
+    }
 }

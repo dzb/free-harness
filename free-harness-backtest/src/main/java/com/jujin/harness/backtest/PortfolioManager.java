@@ -164,7 +164,7 @@ public final class PortfolioManager {
         todayOrders.clear();
         todayFees = 0;
         LOG.info("Portfolio: applying {} orders, nav={}, cash={}, positions={}",
-            orders.size(), round2(nav()), round2(availableCash()), positions().size());
+            orders.size(), BacktestMetrics.round2(nav()), BacktestMetrics.round2(availableCash()), positions().size());
 
         // Phase 1: 退出/调仓 — 释放现金
         for (Order o : orders) {
@@ -194,7 +194,7 @@ public final class PortfolioManager {
                         : pool / enterCount;
                     applyEnter(e, snapshot, config, fillPrices);
                     LOG.info("  ENTER {} {} @{} intendedCash={}",
-                        e.code(), e.name(), round2(e.price()), round2(e.intendedCash()));
+                        e.code(), e.name(), BacktestMetrics.round2(e.price()), BacktestMetrics.round2(e.intendedCash()));
                 }
             }
             pendingEnterCount = 0;
@@ -319,7 +319,7 @@ public final class PortfolioManager {
 
         double price = priceFor(e.code(), snapshot, fillPrices);
         if (!broker.isBuyableAt(e.code(), price, snapshot)) {
-            LOG.debug("  跳过买入 {}({}) — 不可买入 @{}", e.code(), e.name(), round2(price));
+            LOG.debug("  跳过买入 {}({}) — 不可买入 @{}", e.code(), e.name(), BacktestMetrics.round2(price));
             return;
         }
 
@@ -341,7 +341,7 @@ public final class PortfolioManager {
         holdings.put(e.code(), pos);
         todayOrders.add(e);
         LOG.info("  买入 {}({}) {}股 @{} 投入{} 费{} 剩现金{} [{}]",
-            e.code(), e.name(), Math.round(shares), round2(price), round2(invest), round2(fee), round2(cash), e.reason());
+            e.code(), e.name(), Math.round(shares), BacktestMetrics.round2(price), BacktestMetrics.round2(invest), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash), e.reason());
     }
 
     private void applyExit(Exit x, MarketSnapshot snapshot, BacktestConfig config,
@@ -351,7 +351,7 @@ public final class PortfolioManager {
 
         double price = priceFor(x.code(), snapshot, fillPrices);
         if (!broker.isSellableAt(pos, price, snapshot)) {
-            LOG.debug("  跳过卖出 {} — 不可卖出 @{}", x.code(), round2(price));
+            LOG.debug("  跳过卖出 {} — 不可卖出 @{}", x.code(), BacktestMetrics.round2(price));
             return;
         }
 
@@ -368,7 +368,7 @@ public final class PortfolioManager {
         totalExits++;
         if (realizedRet > 0) winningTrades++;
         LOG.info("  卖出 {}({}) {}股 @{} 得{} 费{} 收益{}% 剩现金{} [{}]",
-            x.code(), pos.name(), Math.round(sellShares), round2(price), round2(proceeds), round2(fee), round1(realizedRet * 100), round2(cash), x.detail());
+            x.code(), pos.name(), Math.round(sellShares), BacktestMetrics.round2(price), BacktestMetrics.round2(proceeds), BacktestMetrics.round2(fee), BacktestMetrics.round1(realizedRet * 100), BacktestMetrics.round2(cash), x.detail());
     }
 
     private void applyAdjust(Adjust a, MarketSnapshot snapshot, BacktestConfig config,
@@ -405,7 +405,7 @@ public final class PortfolioManager {
             todayFees += fee;
             todayOrders.add(a);
             LOG.info("  加仓 {}({}) +{}股 @{} 追加{} 费{} 剩现金{} [{}]",
-                pos.code(), pos.name(), Math.round(newShares), round2(price), round2(additionalInvest), round2(fee), round2(cash), a.reason());
+                pos.code(), pos.name(), Math.round(newShares), BacktestMetrics.round2(price), BacktestMetrics.round2(additionalInvest), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash), a.reason());
         } else if (a.type() == AdjustType.REDUCE) {
             if (!broker.isSellableAt(pos, price, snapshot)) return;
             double reduceShares = pos.shares() * a.deltaRatio();
@@ -430,7 +430,7 @@ public final class PortfolioManager {
             }
             todayOrders.add(a);
             LOG.info("  减仓 {}({}) -{}股 @{} 得{} 费{} 剩现金{} [{}]",
-                pos.code(), pos.name(), Math.round(reduceShares), round2(price), round2(proceeds), round2(fee), round2(cash), a.reason());
+                pos.code(), pos.name(), Math.round(reduceShares), BacktestMetrics.round2(price), BacktestMetrics.round2(proceeds), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash), a.reason());
         } else if (a.type() == AdjustType.BUY_BACK) {
             if (!broker.isBuyableAt(a.code(), price, snapshot)) return;
             buyBack(pos, snapshot, config, fillPrices, a.reason());
@@ -473,7 +473,7 @@ public final class PortfolioManager {
         todayFees += fee;
         todayOrders.add(new Adjust(pos.code(), AdjustType.BUY_BACK, 0, reason));
         LOG.info("  回补 {}({}) +{}股 @{} 投入{} 费{} 剩现金{} [{}]",
-            pos.code(), pos.name(), Math.round(newShares), round2(price), round2(invest), round2(fee), round2(cash), reason);
+            pos.code(), pos.name(), Math.round(newShares), BacktestMetrics.round2(price), BacktestMetrics.round2(invest), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash), reason);
     }
 
     /** 金字塔加仓 — 按手数买入并摊薄成本, 保留峰值价格用于移动止盈。 */
@@ -509,11 +509,9 @@ public final class PortfolioManager {
         todayOrders.add(new Adjust(pos.code(), AdjustType.ADD, 1.0,
             reason != null && !reason.isBlank() ? reason : String.format("盈利加仓 +%d手", lots)));
         LOG.info("  加仓 {}({}) +{}股 @{} 追加{} 费{} 剩现金{} [{} {}/{}]",
-            pos.code(), pos.name(), Math.round(newShares), round2(price), round2(invest), round2(fee), round2(cash),
+            pos.code(), pos.name(), Math.round(newShares), BacktestMetrics.round2(price), BacktestMetrics.round2(invest), BacktestMetrics.round2(fee), BacktestMetrics.round2(cash),
             reason != null ? reason : "加仓",
             updated.addCount(), pyramid.addMax());
     }
 
-    private static double round2(double v) { return Math.round(v * 100) / 100.0; }
-    private static double round1(double v) { return Math.round(v * 10) / 10.0; }
 }

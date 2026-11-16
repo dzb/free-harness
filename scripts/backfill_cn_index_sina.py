@@ -10,11 +10,10 @@ import json
 import sqlite3
 import sys
 import time
-import urllib.request
-
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sina_client import fetch_json
 from harness_layout import market_db
 
 DB = str(market_db())
@@ -24,18 +23,10 @@ TARGET_DATE = sys.argv[1] if len(sys.argv) > 1 else '2026-10-30'
 
 
 def fetch(code, datalen=20, retries=3):
-    url = ("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
-           f"CN_MarketData.getKLineData?symbol={code.lower()}&scale=240&ma=no&datalen={datalen}")
-    last = None
-    for attempt in range(retries):
-        try:
-            req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=20) as r:
-                return json.load(r)
-        except Exception as e:  # noqa: BLE001
-            last = e
-            time.sleep(3.0 * (attempt + 1))
-    raise last
+    # 轮次 2 去重：fetch+重试收口 sina_client.fetch_json（指数 symbol 自带 sh/sz，lower 即可）
+    return fetch_json("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+                      f"CN_MarketData.getKLineData?symbol={code.lower()}&scale=240&ma=no&datalen={datalen}",
+                      retries=retries, timeout=20, backoff=3.0)
 
 
 def main():

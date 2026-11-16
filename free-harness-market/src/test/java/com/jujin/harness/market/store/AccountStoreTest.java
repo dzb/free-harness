@@ -27,8 +27,7 @@ class AccountStoreTest {
     @BeforeAll
     static void setUp(@TempDir Path dir) throws Exception {
         Files.createDirectories(dir);
-        db = Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + dir.resolve("test.db") + "?busy_timeout=10000", "sa", ""));
+        db = TestDbs.tempSqlite(dir);
         // 空 appDir：无旧 JSON，迁移应为 no-op
         store = new AccountStore(db, dir, new AccountDbManager(dir.resolve("store/sqlite/accounts")));
     }
@@ -131,8 +130,7 @@ class AccountStoreTest {
     @Test
     void legacyJsonMigratesIdempotently(@TempDir Path dir) throws Exception {
         // 独立 db：迁移守卫（accounts 空才执行）才能在此触发
-        Database freshDb = Database.create(PoolConfig.defaults(
-            "jdbc:sqlite:" + dir.resolve("migrate.db") + "?busy_timeout=10000", "sa", ""));
+        Database freshDb = TestDbs.tempSqlite(dir);
         // 旧自选 + 旧持仓
         Path wl = dir.resolve("store/watchlist/cn.json");
         Files.createDirectories(wl.getParent());

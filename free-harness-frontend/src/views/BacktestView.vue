@@ -30,20 +30,15 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useBacktestRun, fmtPct } from '../composables/useBacktestRun'
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'
 import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import BacktestNavChart from '../components/BacktestNavChart.vue'
 
-const btStrategy = ref('momentum')
-const btStrategyOptions = [
-  { label: '价值型', value: 'value' },
-  { label: '动量型', value: 'momentum' },
-  { label: 'GARP', value: 'garp' },
-]
-const btLoading = ref(false)
-const btResult = ref<any>(null)
+// 回测触发状态机单源（轮次 2 去重：与 HomeView 共用 useBacktestRun）
+const { btStrategy, btStrategyOptions, btLoading, btResult, runBacktest } = useBacktestRun()
 const uiStore = useUiStore()
 const router = useRouter()
 
@@ -70,24 +65,7 @@ const btPeriodColumns: DataTableColumns = [
 ]
 const btPeriodData = computed(() => btResult.value?.records?.slice() ?? [])
 
-function fmtPct(v: any) {
-  if (v == null) return '-'
-  return (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'
-}
-
-async function runBacktest() {
-  btLoading.value = true
-  btResult.value = null
-  try {
-    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, { method: 'POST' })
-    if (!r.ok) throw new Error('回测失败')
-    btResult.value = await r.json()
-  } catch (e: any) {
-    alert('回测失败: ' + e.message)
-  } finally {
-    btLoading.value = false
-  }
-}
+// fmtPct/runBacktest 单源 useBacktestRun（轮次 2）
 </script>
 <style scoped>
 @import '../components/agent/agent.css';

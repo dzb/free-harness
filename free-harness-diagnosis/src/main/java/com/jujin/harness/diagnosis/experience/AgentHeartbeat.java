@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.jujin.harness.agent.util.Texts;
 
 /**
  * 心跳 — 自主性的时间结构（agent-autonomy-design §7）。
@@ -155,7 +156,7 @@ public final class AgentHeartbeat {
         m.put("lastIdle", s.lastIdle());
         m.put("inFlight", inFlight.get());
         m.put("scratchpad", s.scratchpad() != null && !s.scratchpad().isBlank()
-            ? truncate(s.scratchpad(), 300) : null);
+            ? Texts.truncate(s.scratchpad(), 300) : null);
         m.put("lastReport", s.lastReport());
         m.put("nextWindows", "交易日 08:30-09:30 盘前 / 09:30-15:00 盘中（每 "
             + intervalMinutes + " 分钟）/ 15:30-16:30 盘后；非交易日 09:00-17:00");
@@ -246,7 +247,7 @@ public final class AgentHeartbeat {
                 digest, new AgentRunner.Options(heartbeatPreamble(phase), null));
             report = new HeartbeatReport(phase,
                 r.reason() == AgentRunner.StopReason.ANSWERED ? "acted" : r.reason().name().toLowerCase(),
-                r.answer() != null ? truncate(r.answer(), 600) : "runner 异常终止（" + r.reason() + "）",
+                r.answer() != null ? Texts.truncate(r.answer(), 600) : "runner 异常终止（" + r.reason() + "）",
                 r.answer() == null, r.turns(), System.currentTimeMillis() - t0);
             if (!force) st = markFired(st, phase, now);
             st = new State(st.lastPreMarket(), st.lastIntraday(), st.lastPostMarket(), st.lastIdle(),
@@ -255,7 +256,7 @@ public final class AgentHeartbeat {
                 + " " + (r.answer() != null ? r.answer().substring(0, Math.min(120, r.answer().length())) : ""));
         } catch (Exception e) {
             LOG.error("heartbeat runner failed: {}", e.getMessage(), e);
-            report = new HeartbeatReport(phase, "error", truncate(e.getMessage(), 200), true,
+            report = new HeartbeatReport(phase, "error", Texts.truncate(e.getMessage(), 200), true,
                 0, System.currentTimeMillis() - t0);   // error = 未执行任何行动，noop 语义成立（审计 P2-17）
             if (!force) st = markFired(st, phase, now);
         }
@@ -318,7 +319,7 @@ public final class AgentHeartbeat {
             for (var t : due)
                 sb.append("- #").append(t.id()).append(' ').append(t.code()).append(' ')
                   .append(t.name() != null ? t.name() : "").append("（").append(t.decision())
-                  .append("）失效条件: ").append(truncate(t.invalidation(), 120))
+                  .append("）失效条件: ").append(Texts.truncate(t.invalidation(), 120))
                   .append("，到期 ").append(t.dueDate()).append("——可用 settle_invalidation 结算。\n");
         }
         // 数据新鲜度缺口（自选股最新日线落后于最近交易日）
@@ -330,7 +331,7 @@ public final class AgentHeartbeat {
         // 上轮未竟子目标（scratchpad 跨心跳续跑）
         if (st.scratchpad() != null && !st.scratchpad().isBlank()) {
             sb.append("## 上轮未竟工作笔记（若有剩余价值请续做或收尾，否则更新）\n")
-              .append(truncate(st.scratchpad(), 500)).append('\n');
+              .append(Texts.truncate(st.scratchpad(), 500)).append('\n');
         }
         // 矛盾候选（ExperienceLoop C1 同源零 LLM 扫描——StateDigest 第四原料）
         try {
@@ -386,8 +387,4 @@ public final class AgentHeartbeat {
             + "不要展开研究，不要连续调用多个工具。结论用中文一句话。";
     }
 
-    private static String truncate(String s, int max) {
-        if (s == null) return "";
-        return s.length() > max ? s.substring(0, max) + "…" : s;
-    }
 }

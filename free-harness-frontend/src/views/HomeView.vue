@@ -168,6 +168,9 @@
 
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
+import { useBatchRun } from '../composables/useBatchRun'
+import { useBacktestRun } from '../composables/useBacktestRun'
+import { fmtPct } from '../composables/useBacktestRun'
 import { useRoute } from 'vue-router'
 import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab, NEmpty, NSelect, NAutoComplete } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
@@ -195,97 +198,15 @@ const memoryEntry = ref<any>(null)
 const reflectLoading = ref(false)
 
 // ── Batch ──
-const batchLoading = ref(false)
-const batchResult = ref<any>(null)
-const batchStrategy = ref('all')
-const batchSummary = ref<any>(null)
-const batchDate = ref('')
 
-const batchColumns: DataTableColumns = [
-  { title: '#', key: 'seq', width: 36, render: (_: any, i: number) => i + 1 },
-  { title: '代码', key: 'code', width: 72 },
-  { title: '名称', key: 'name', width: 84, ellipsis: { tooltip: true } },
-  { title: '综合分', key: 'score', width: 68, render: (r: any) => h('span',{
-    style:{color: r.score >= 70 ? '#d03050' : r.score >= 60 ? '#f0a020' : '#999', fontWeight:'500'}
-  }, r.score?.toFixed?.(1) ?? '-') },
-  { title: '信号', key: 'signal', width: 66, render: (r: any) => h(NTag, {
-    size:'tiny', type: r.signal==='BUY' ? 'success' : r.signal==='SELL' ? 'error' : 'warning',
-    bordered: false }, () => r.signal) },
-  { title: '技术', key: 'techScore', width: 44, render: (r: any) => r.techScore?.toFixed?.(0) ?? '-' },
-  { title: '基本面', key: 'fundamentalScore', width: 56, render: (r: any) => r.fundamentalScore?.toFixed?.(0) ?? '-' },
-  { title: '推荐理由', key: 'reason', ellipsis: { tooltip: true } },
-]
+// 批量评分/回测状态机单源（轮次 2 去重：HomeView/BatchView/BacktestView 曾三份复制）
+const { batchLoading, batchResult, batchStrategy, batchSummary, batchDate,
+        batchColumns, batchDisplay, switchBatchStrategy, runBatch } = useBatchRun()
+const { btStrategy, btStrategyOptions, btLoading, btResult,
+        btRecordColumns, btRecordData, runBacktest } = useBacktestRun()
 
-const batchDisplay = computed(() => {
-  if (!batchResult.value) return []
-  if (batchStrategy.value === 'all') {
-    return (batchResult.value.overall || []).map((s: any) => ({...s}))
-  }
-  const pick = batchResult.value.strategies?.find((s: any) => s.strategy === batchStrategy.value)
-  return (pick?.picks || []).map((s: any) => ({...s}))
-})
-
-function switchBatchStrategy(v: string) { batchStrategy.value = v }
-
-async function runBatch() {
-  if (batchLoading.value) return
-  batchLoading.value = true
-  batchResult.value = null
-  try {
-    await fetch('/api/batch/run', { method: 'POST' })
-    const r = await fetch('/api/batch/recommendations')
-    if (!r.ok) throw new Error('评分失败')
-    const data = await r.json()
-    batchResult.value = data
-    batchDate.value = data.date || new Date().toLocaleDateString('zh-CN')
-    batchStrategy.value = 'all'
-    const s = await fetch('/api/batch/status')
-    if (s.ok) batchSummary.value = await s.json()
-  } catch (e: any) {
-    alert('批量评分失败: ' + e.message)
-  } finally {
-    batchLoading.value = false
-  }
-}
-
-// ── Backtest ──
+// ── Backtest ──（状态机单源 useBacktestRun，轮次 2）
 const showBacktest = ref(false)
-const btStrategy = ref('momentum')
-const btStrategyOptions = [
-  {label:'价值型',value:'value'},{label:'动量型',value:'momentum'},{label:'GARP',value:'garp'}
-]
-const btLoading = ref(false)
-const btResult = ref<any>(null)
-
-// 对齐 BacktestResult.toJson(): records[]{date,nav,benchmarkNav,positionCount,orders}
-// 旧实现读不存在的 periods/portfolioNav — 死表格（审计 C1）
-const btRecordColumns: DataTableColumns = [
-  { title:'日期', key:'date', width:88 },
-  { title:'组合净值', key:'nav', width:80, render:(r: any) => r.nav?.toFixed?.(4) },
-  { title:'基准净值', key:'benchmarkNav', width:80, render:(r: any) => r.benchmarkNav?.toFixed?.(4) },
-  { title:'持仓', key:'positionCount', width:56 },
-  { title:'当日单', key:'orders', width:64, render:(r: any) => r.orders?.length ?? 0 },
-]
-const btRecordData = computed(() => (btResult.value?.records ?? []).slice().reverse())
-
-function fmtPct(v: any) {
-  if (v == null) return '-'
-  return (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'
-}
-
-async function runBacktest() {
-  btLoading.value = true
-  btResult.value = null
-  try {
-    const r = await fetch(`/api/backtest/run?strategy=${btStrategy.value}&topN=30&start=2025-10-01`, {method:'POST'})
-    if (!r.ok) throw new Error('回测失败')
-    btResult.value = await r.json()
-  } catch (e: any) {
-    alert('回测失败: ' + e.message)
-  } finally {
-    btLoading.value = false
-  }
-}
 
 // ── Search ──
 const searchQuery = ref('')
