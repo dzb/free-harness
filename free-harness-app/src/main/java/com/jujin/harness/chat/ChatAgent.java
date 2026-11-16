@@ -62,6 +62,11 @@ public final class ChatAgent {
     /** 附件跨轮窗口（轮数）——追问"报告里 ROE 多少"不带附件也能续读最近附件。 */
     static final int RECENT_ATTACHMENT_WINDOW = 3;
 
+    /** 历史回放策略（块类型选择 + 预算）。 */
+    private final ChatReplayPolicy replayPolicy = ChatReplayPolicy.defaults();
+    /** 工具结果全文 sidecar（ToolResult.detailRef 的落地）。 */
+    private ChatBlockStore blockStore;
+
     /** chat 历史进上下文的轮数上限与字符预算（chat-demo 成对轮次纪律）。 */
     static final int MAX_HISTORY_ROUNDS = 6;
     static final int HISTORY_BUDGET_CHARS = 8_000;
@@ -102,8 +107,10 @@ public final class ChatAgent {
         this.toolRuntime = toolRuntime;
         this.localDataStore = localDataStore;
         this.pmLoopDiagnosis = pmLoopDiagnosis;
-        this.attachments = new ChatAttachments(
-            sessionPersist ? com.jujin.harness.market.DataLayout.sessionsDir() : null);
+        var sessionsDir = sessionPersist
+            ? com.jujin.harness.market.DataLayout.sessionsDir() : null;
+        this.attachments = new ChatAttachments(sessionsDir);
+        this.blockStore = new ChatBlockStore(sessionsDir);
     }
 
     /**
@@ -217,9 +224,14 @@ public final class ChatAgent {
             // 3. 路由到相应处理器
             ChatResponse response = routeIntent(userId, sessionId, classification, listener, attachments, docBudget);
 
-            // 4. 保存助手回复到历史
-            if (response.text() != null) {
-                chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
+            // 4. 保存助手回复到历史——有块序列就写块（block delta），否则纯文本
+            if (response != null) {
+                var blocks = blocksOf(response);
+                if (!blocks.isEmpty()) {
+                    chatMemory.addMessage(sessionId, ChatMessage.assistantOf(blocks));
+                } else if (response.text() != null) {
+                    chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
+                }
             }
 
             return response;
@@ -465,7 +477,13 @@ public final class ChatAgent {
             var assistant = all.get(i);
             if (assistant.role() != ChatMessage.Role.ASSISTANT || i == 0
                     || all.get(i - 1).role() != ChatMessage.Role.USER) { i--; continue; }
-            String aText = truncateForHistory(assistant.content());
+            // 块回放（block delta 模型）：assistant 消息若有结构化块，按
+            // ChatReplayPolicy 渲染——工具调用/结果摘要回放、思考不回放。
+            // 无块（v1 消息或纯文本回复）回落到 content。
+            String aText = assistant.hasBlocks()
+                ? replayPolicy.render(assistant.blocks(),
+                    Math.min(HISTORY_MSG_TRUNCATE * 2, HISTORY_BUDGET_CHARS))
+                : truncateForHistory(assistant.content());
             if (aText.isBlank()) { i -= 2; continue; }   // 无回答轮次不进上下文
             String uText = truncateForHistory(all.get(i - 1).content());
             total += aText.length() + uText.length();
@@ -615,11 +633,39 @@ public final class ChatAgent {
         if (r.toolsUsed().stream().anyMatch(n -> n.startsWith("web_"))) {
             reply += "\n\n\ud83d\udd0d 以上信息已经联网核验。";
         }
-        // 有工具轨迹 → ToolTraceResponse（前端轨迹卡）；纯文本回复保持 TextResponse
+        // ── 块序列（block delta）：把本轮工具轨迹织进 assistant 消息，
+        //    下一轮追问时模型能看到"上轮查过什么、结果是什么"（不必重查）。
+        //    工具结果全文存 sidecar（ChatBlockStore），回放只带摘要。
         if (!r.toolTrace().isEmpty()) {
-            return new ChatResponse.ToolTraceResponse(prefix + reply, sessionId, r.toolTrace());
+            // 块序列随响应带回（ChatResponse 承载），chat() 落历史时消费
+            return new ChatResponse.ToolTraceResponse(prefix + reply, sessionId, r.toolTrace(),
+                buildAssistantBlocks(r, reply, sessionId));
         }
+        if (!reply.isBlank())
+            return new ChatResponse.ToolTraceResponse(prefix + reply, sessionId, List.of(),
+                List.of(new MessageBlock.Text(reply)));
         return ChatResponse.text(prefix + reply);
+    }
+
+    /** 本轮 assistant 的块序列（工具调用/结果 + 正文）。detail 全文落 sidecar。 */
+    private java.util.List<MessageBlock> buildAssistantBlocks(
+            com.jujin.harness.agent.runner.AgentRunner.RunReport r, String reply, String sessionId) {
+        var blocks = new java.util.ArrayList<MessageBlock>();
+        for (var use : r.toolTrace()) {
+            String callId = "call_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            blocks.add(new MessageBlock.ToolUse(callId, use.tool(), use.argsSummary()));
+            String detailRef = blockStore != null && sessionId != null
+                ? blockStore.save(sessionId, use.tool(), use.resultSummary()) : null;
+            blocks.add(new MessageBlock.ToolResult(callId, use.tool(), use.resultSummary(), detailRef));
+        }
+        if (reply != null && !reply.isBlank()) blocks.add(new MessageBlock.Text(reply));
+        return blocks;
+    }
+
+
+    /** 响应里携带的块序列（仅 ToolTraceResponse 有；其余为空）。 */
+    private static java.util.List<MessageBlock> blocksOf(ChatResponse r) {
+        return r instanceof ChatResponse.ToolTraceResponse t ? t.blocks() : java.util.List.of();
     }
 
     /** 最终回答提取——模型若把回答包成 JSON（reply/最长字符串字段），保持旧提取行为。 */
@@ -701,6 +747,7 @@ public final class ChatAgent {
             LOG.warn("Session consolidation dispatch failed: {}", e.getMessage());
         }
         chatMemory.clearSession(sessionId);
+        if (blockStore != null) blockStore.deleteSession(sessionId);   // 工具结果 sidecar
     }
 
     public ChatResponse resume(String toolCallId, String decision) {
@@ -908,9 +955,20 @@ public final class ChatAgent {
         record ErrorResponse(String text, String condition) implements ChatResponse {}
 
         /** 工具轨迹 — agent 用了什么工具/参数/结果摘要（前端 agent 化 F1 工具轨迹卡）。 */
+        /**
+         * 工具轨迹响应。{@code blocks} = 本轮 assistant 的结构化块序列
+         * （text/tool_use/tool_result），由 chat() 落会话历史（block delta 模型）。
+         */
         record ToolTraceResponse(String text, String sessionId,
-                                 List<com.jujin.harness.agent.runner.AgentRunner.ToolUse> tools)
-                implements ChatResponse {}
+                                 List<com.jujin.harness.agent.runner.AgentRunner.ToolUse> tools,
+                                 List<MessageBlock> blocks)
+                implements ChatResponse {
+            /** v1 兼容（无块）。 */
+            ToolTraceResponse(String text, String sessionId,
+                              List<com.jujin.harness.agent.runner.AgentRunner.ToolUse> tools) {
+                this(text, sessionId, tools, List.of());
+            }
+        }
 
         /** 审批请求 — 工具调用待人工批准；前端渲染批准/拒绝卡片，经
          *  POST /api/chat/hitl/respond 回传决定后恢复对话。 */
