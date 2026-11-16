@@ -604,10 +604,15 @@ public final class AnalyseGraph {
         if (financials != null && !financials.isBlank())
             full.append(financials).append('\n');
         appendSection(full, "风险量化指标", ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, ""));
-        appendSection(full, "投资论点", ctx.<String>getAs(KEY.THESIS));
+        // 传输层：PM 看论点摘要（结论+关键证据），完整论证已由 plan 节点吸收；
+        // thesis 全文另存 ctx 供审计。此前全文 20k+ 字符每次重传。
+        appendSection(full, "投资论点（摘要）",
+            com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest(ctx, 1_500));
         if (memory != null) {
             String styleId = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
-            appendContext(full, memory.getPastContextForPrompt(ctx.getAs(KEY.CODE), styleId));
+            // 2026-11-16：getPastContextForPrompt（单条最近复盘）已包含在
+            // getPastContextFull（四象限全量，含 sameTickerSameStyle）之内，
+            // 同时注入是重复传输 —— 只保留 Full + 标定上下文。
             appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE), styleId));
             appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE), styleId));
         }

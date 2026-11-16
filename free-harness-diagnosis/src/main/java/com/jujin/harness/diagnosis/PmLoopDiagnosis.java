@@ -254,6 +254,7 @@ public final class PmLoopDiagnosis {
             invalidation,
             confidenceBasis,
             assumptions,
+            "pm-loop",          // 执行策略：PM 编排（非 DAG）
             failed,
             !failed.isEmpty());
     }
@@ -262,7 +263,7 @@ public final class PmLoopDiagnosis {
         return new DiagnosisResult(code, name, LocalDate.now().toString(),
             DiagnosisResult.Decision.HOLD, BigDecimal.valueOf(0), reason,
             List.of(), "", "", "", "", BigDecimal.ZERO, info,
-            "", "", "", "", "", List.of("pm_loop:failed"), true);
+            "", "", "", "", "", "pm-loop", List.of("pm_loop:failed"), true);
     }
 
     private StockInfo safeStockInfo(com.jujin.harness.market.StockIdentity identity) {

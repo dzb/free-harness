@@ -37,12 +37,14 @@ public final class CnDiagnosisHandlers {
         private final FinDataStore finDataStore;
         private final LlmReadiness llm;
         private final DiagnosisRunService runService;
+        private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop;
         public Diagnose(@Inject AnalyseGraph graph,
                         @Inject FinDataStore finDataStore, @Inject LlmReadiness llm,
-                        @Inject DiagnosisRunService runService) {
+                        @Inject DiagnosisRunService runService,
+                        @Inject com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop) {
             this.llm = llm;
             this.graph = graph; this.finDataStore = finDataStore;
-            this.runService = runService;
+            this.runService = runService; this.pmLoop = pmLoop;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!Handlers.requireLlm(ctx, llm)) return;
@@ -72,14 +74,22 @@ public final class CnDiagnosisHandlers {
     public static final class DiagnoseStream implements RouteHandler {
         private final LlmReadiness llm;
         private final DiagnosisRunService runService;
+        private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop;
+        private final DiagnosisStoreV2 store;
         public DiagnoseStream(@Inject LlmReadiness llm,
-                              @Inject DiagnosisRunService runService) {
+                              @Inject DiagnosisRunService runService,
+                              @Inject com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop,
+                              @Inject DiagnosisStoreV2 store) {
             this.llm = llm;
-            this.runService = runService;
+            this.runService = runService; this.pmLoop = pmLoop; this.store = store;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!Handlers.requireLlm(ctx, llm)) return;
-            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
+            // mode=quick|pm → PM 编排（token 约 DAG 的 1/5，日常诊断默认）；
+            // 其余（缺省/light/full）→ DAG（可复现，回测/批量/正式账本）
+            String rawMode = queryParam(ctx, "mode");
+            boolean quick = "quick".equalsIgnoreCase(rawMode) || "pm".equalsIgnoreCase(rawMode);
+            String mode = quick ? "pm-loop" : PipelineContract.normalizeMode(rawMode);
             String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
@@ -119,8 +129,24 @@ public final class CnDiagnosisHandlers {
                     }
                 };
                 try {
-                    runService.run(new DiagnosisRunService.Request(Market.CN, code, style, mode,
-                        account, listener, attachText, false));
+                    if (quick) {
+                        // PM 编排路径：一次工具循环（token 约 DAG 的 1/5）。
+                        // 附件场景走 chat 路径（那边有 stash/多模态装配），此处只传文本上下文。
+                        var r = pmLoop.diagnose(code, Market.CN, style.toContext(), listener,
+                            null, attachText,
+                            // toolObserver：工具调用实时进 SSE（diagnose 事件），
+                            // 前端诊断面板据此显示"正在查什么"
+                            use -> listener.onEvent(new DiagnosisEvent("tool", "running",
+                                use.tool(), use.argsSummary() != null ? use.argsSummary() : "",
+                                0, java.util.Map.of("elapsedMs", String.valueOf(use.elapsedMs())))),
+                            account);
+                        // 落账本（正式诊断记录，供 latest/history/复盘）
+                        store.save(r, Market.CN, styleId);
+                        listener.onEvent(DiagnosisEvent.result(r));
+                    } else {
+                        runService.run(new DiagnosisRunService.Request(Market.CN, code, style, mode,
+                            account, listener, attachText, false));
+                    }
                 } catch (DiagnosisRunService.InFlightException e) {
                     heartbeat.shutdown();
                     // 旧实现静默 close() → 客户端收到空 200（表现为"连接中断"）。

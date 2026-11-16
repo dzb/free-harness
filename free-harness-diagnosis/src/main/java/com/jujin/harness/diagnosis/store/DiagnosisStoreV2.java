@@ -206,6 +206,8 @@ public final class DiagnosisStoreV2 {
         m.put("dissentRuling", r.dissentRuling() != null ? r.dissentRuling() : "");
         m.put("invalidation", r.invalidation() != null ? r.invalidation() : "");
         m.put("confidenceBasis", r.confidenceBasis() != null ? r.confidenceBasis() : "");
+        m.put("assumptions", r.assumptions() != null ? r.assumptions() : "");
+        m.put("orchestration", r.orchestration() != null ? r.orchestration() : "dag");
         var si = r.stockInfo();
         if (si != null) {
             m.put("industry", si.industry() != null ? si.industry() : "");
