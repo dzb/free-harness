@@ -208,15 +208,10 @@ public final class DiagnosisPrompts {
         evidence with specific numbers, then the disagreement ruling. No hedging
         language ("可能/或将/不排除") — use "若 X 则 Y" with observable X.
 
-        Output as JSON: {"llm_pm_decision":"<BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL>",
-        "llm_pm_position":<0-100>,"llm_pm_confidence":<1-100>,
-        "llm_pm_key_factor":"<决定本次判断的唯一最关键因素, 一句话>",
-        "llm_pm_reasoning":"<结构化论证: 核心依据 → 具体证据(含数字) → 分歧裁决>",
-        "llm_pm_dissent_ruling":"<对中立裁判指出的核心分歧的裁决与理由; 若无分歧则写'无重大分歧'>",
-        "llm_pm_invalidation":"<什么价格/事件/数据出现时本判断失效并应离场, 须具体可观测>",
-        "llm_pm_confidence_basis":"<置信度锚点: 说明落在高/中/低哪一档, 以及依据>"}
+        %s
         """.formatted(label, StyleDirectives.identity(styleId),
-                       StyleDirectives.holdPolicy(styleId))
+                       StyleDirectives.holdPolicy(styleId),
+                       PmContract.dagJsonBlock())
             + "\n" + StyleDirectives.dataImmunity();
     }
 }

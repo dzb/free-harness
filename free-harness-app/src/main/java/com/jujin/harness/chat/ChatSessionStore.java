@@ -275,6 +275,7 @@ public final class ChatSessionStore {
             }
             o.put("turnCount", md.turnCount);
             if (md.lastReminder != null) o.put("lastReminder", md.lastReminder);
+            if (md.memorySnapshot != null) o.put("memorySnapshot", md.memorySnapshot);
             if (md.title != null && !md.title.isBlank()) o.put("title", md.title);
             com.jujin.harness.market.AtomicWrite.write(
                 persistDir.resolve(safeName(sessionId) + ".meta.json"),
@@ -313,6 +314,8 @@ public final class ChatSessionStore {
             if (tc != null) md.turnCount = tc;
             String rem = o.getString("lastReminder");
             if (rem != null) md.lastReminder = rem;
+            String memSnap = o.getString("memorySnapshot");
+            if (memSnap != null) md.memorySnapshot = memSnap;
             String title = o.getString("title");
             if (title != null && !title.isBlank()) md.title = title;
             sessionMetadata.put(sessionId, md);
@@ -456,6 +459,26 @@ public final class ChatSessionStore {
         var md = sessionMetadata.get(sessionId);
         if (md == null) return;
         md.lastReminder = reminder;
+        writeMeta(sessionId);
+    }
+
+    /**
+     * 会话级长期记忆快照（前缀稳定纪律，cindy 三层装配 context 层语义）：
+     * 首次注入时快照，此后整个会话复用——system 前缀逐字节稳定。
+     * null = 尚未快照；空串 = 已快照且无记忆（两者都跳过注入，但语义不同）。
+     */
+    public String memorySnapshot(String sessionId) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        return md != null ? md.memorySnapshot : null;
+    }
+
+    /** 写入/清空会话记忆快照（与快照决策同轮落 meta）。 */
+    public void noteMemorySnapshot(String sessionId, String snapshot) {
+        loadMetadataIfPersisted(sessionId);
+        var md = sessionMetadata.get(sessionId);
+        if (md == null) return;
+        md.memorySnapshot = snapshot == null ? "" : snapshot;
         writeMeta(sessionId);
     }
 
@@ -700,6 +723,7 @@ public final class ChatSessionStore {
         int attachmentsTurn = -1;   // 附件附着时的 turn 计数；-1 = 无
         int turnCount = 0;          // 会话级单调轮次（不随滚动窗口漂移，故不用消息下标）
         String lastReminder;        // 末次注入的日期快照（变更才注入——latest_reminder 语义）
+        String memorySnapshot;      // 会话级长期记忆快照（前缀稳定纪律：会话内逐字节不漂移；null = 未快照）
         String title;               // 用户自定义标题（null = 用 preview）
 
         SessionMetadata(String userId, LocalDateTime createdAt) {

@@ -1114,10 +1114,11 @@ public final class AnalyseGraph {
             com.jujin.harness.diagnosis.dag.EvidencePrior.checkDivergence(ctx, code, tier);
 
             // Extended decision contract — the parts that make the call auditable
-            String keyFactor = NodeOutput.nv(d, "llm_pm_key_factor", "");
-            String dissentRuling = NodeOutput.nv(d, "llm_pm_dissent_ruling", "");
-            String invalidation = NodeOutput.nv(d, "llm_pm_invalidation", "");
-            String confidenceBasis = NodeOutput.nv(d, "llm_pm_confidence_basis", "");
+            // （键名经 KEY 常量——此前消费侧字面量与 prompt 侧文本两份无校验）
+            String keyFactor = NodeOutput.nv(d, KEY.LLM_PM_KEY_FACTOR, "");
+            String dissentRuling = NodeOutput.nv(d, KEY.LLM_PM_DISSENT_RULING, "");
+            String invalidation = NodeOutput.nv(d, KEY.LLM_PM_INVALIDATION, "");
+            String confidenceBasis = NodeOutput.nv(d, KEY.LLM_PM_CONFIDENCE_BASIS, "");
             if (invalidation.isBlank()) {
                 LOG.warn("PM for {} produced no invalidation condition — decision is not falsifiable", code);
             }

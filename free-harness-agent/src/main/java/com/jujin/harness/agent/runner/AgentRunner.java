@@ -356,8 +356,13 @@ public final class AgentRunner {
             + "完成标准以 Success Criteria 为准，无该节时以用户请求为准。\n");
         sb.append("- 引用具体数据或事件时注明来源（工具名或分析师报告）；"
             + "推断须明确标为推断。\n");
-        sb.append("- ").append(NOTES_TOOL).append(" 仅在预期超过 8 轮的长任务中用于固化结论"
-            + "（笔记不被压缩、工具结果会被压缩）；短任务不要调用——它会占掉一轮。\n\n");
+        // notes 指引按预算条件化：短预算 run（如 chat 3 轮）看到"8 轮长任务"规则
+        // 是无效指令（只占前缀）——cindy 分层原则：没挂的能力一个字都不提
+        if (budget.maxTurns() >= 8) {
+            sb.append("- ").append(NOTES_TOOL).append(" 仅在预期超过 8 轮的长任务中用于固化结论"
+                + "（笔记不被压缩、工具结果会被压缩）；短任务不要调用——它会占掉一轮。\n");
+        }
+        sb.append('\n');
         if (opts != null && opts.outputInstruction() != null && !opts.outputInstruction().isBlank())
             sb.append('\n').append(opts.outputInstruction()).append('\n');
         return sb.toString();
@@ -375,9 +380,11 @@ public final class AgentRunner {
             .build();
     }
 
-    private static List<ToolDef> withNotesTool(AbilityRegistry.ToolFace face) {
+    /** notes 工具按预算挂载：短预算 run（chat 3 轮）不暴露也不提示——
+     *  与 Rules 条件化同一语义（工具面与指引一致，cindy 分层原则）。 */
+    private List<ToolDef> withNotesTool(AbilityRegistry.ToolFace face) {
         var tools = new ArrayList<>(face.tools());
-        tools.add(notesTool());
+        if (budget.maxTurns() >= 8) tools.add(notesTool());
         return tools;
     }
 

@@ -309,29 +309,17 @@ public final class PmLoopDiagnosis {
     /**
      * 输出格式约定（AgentRunner 原样追加到 system prompt 尾部）。
      *
-     * <p>2026-11-16 完整性对齐：此前只要求 decision/confidence/reasoning/
-     * keyFactor/invalidation/confidenceBasis，缺 DAG 路径有的**仓位与执行计划**
-     * 和**关键假设**——这让 PM loop 无法作为日常诊断的替代路径（DAG 的
-     * CompletenessGate 检查 plan/position/assumptions 类键，PM loop 无对应产物）。
+     * <p>字段语义由 {@code PmContract} 单源渲染（2026-11-17：此前与 DAG 的 pm()
+     * 各写一套 JSON 模板靠注释人工对齐）。键名为裸键——parseResult 直接解析，
+     * 与 DAG 的 llm_pm_* 前缀键语义对齐、键名各自独立（两路消费方不同）。
+     * assumptions/plan 为 PM loop 独有字段（日常诊断完整性要求）；dissent 为
+     * DAG 独有（有中立裁判输入）。
      *
-     * <p>字段与 DAG 的 PM 输出对齐（decision/confidence/reasoning/keyFactor/
-     * invalidation/confidenceBasis/position）并补充 assumptions/plan。
-     * 仍不落诊断账本（对话答案不是正式记录），但结构完整性足以支撑"日常诊断"。
+     * <p>仍不落诊断账本（对话答案不是正式记录），但结构完整性足以支撑"日常诊断"。
      */
     private String outputSpec() {
         return "## 输出格式（必须是 JSON 对象，不要包 markdown 代码块）\n"
-            + "{\n"
-            + "  \"decision\": \"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL\",\n"
-            + "  \"confidence\": 1-100,\n"
-            + "  \"position\": <0-100 的建议仓位百分比; HOLD 时给现有仓位建议>,\n"
-            + "  \"reasoning\": \"中文论证，含因果链与关键数据\",\n"
-            + "  \"keyFactor\": \"决定判断的唯一最关键因素（一句话）\",\n"
-            + "  \"invalidation\": \"何种可观测情况出现则本判断失效（价格/财报/事件，须可量化）\",\n"
-            + "  \"confidenceBasis\": \"置信度锚点说明\",\n"
-            + "  \"assumptions\": [\"本判断依赖的 1-3 条关键假设（若某条不成立则结论变）\"],\n"
-            + "  \"plan\": \"执行计划（一段话）: 入场区间/加仓节奏/止损位/目标位/持仓周期；\n"
-            + "            HOLD 时写'现有仓位如何处理 + 什么条件下转为买入/卖出'\"\n"
-            + "}\n\n"
+            + com.jujin.harness.diagnosis.prompt.PmContract.loopJsonBlock() + "\n"
             + "## 完整性自检（输出前对照）\n"
             + "- invalidation 必须可观测可量化，写不出就说明缺哪类数据并降低 confidence\n"
             + "- assumptions 至少 1 条；plan 必须与 decision/position 一致\n"

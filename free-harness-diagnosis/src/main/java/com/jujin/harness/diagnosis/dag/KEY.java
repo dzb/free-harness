@@ -122,10 +122,22 @@ public final class KEY {
     public static final String THESIS_CONFLICTS = "thesis_conflicts";
     public static final String LLM_OVERALL_SENTIMENT = "llm_overall_sentiment";
 
+    // ── 分析师报告 JSON 契约核心键（7 角色共用；emit=prompt 文本，consume=下方常量）──
+    // 2026-11-17 单源化：此前 emit（persona 文本块）/consume（AnalystBase）/过滤
+    // （CONSUMED_KEYS）三处字面量各写一份，且 CONSUMED_KEYS 漏 llm_digest
+    public static final String LLM_ROLE = "llm_role";
+    public static final String LLM_FALSIFIER = "llm_falsifier";
+
     public static final String LLM_PM_DECISION = "llm_pm_decision";
     public static final String LLM_PM_CONFIDENCE = "llm_pm_confidence";
     public static final String LLM_PM_REASONING = "llm_pm_reasoning";
     public static final String LLM_PM_POSITION = "llm_pm_position";
+    // 2026-11-17 补常量：此前 prompt 侧写键名、AnalyseGraph 消费侧用字面量，两份无校验
+    // （PmContract 双路径单源 + PmContractTest 钉住后，增删字段在契约表一处完成）
+    public static final String LLM_PM_KEY_FACTOR = "llm_pm_key_factor";
+    public static final String LLM_PM_DISSENT_RULING = "llm_pm_dissent_ruling";
+    public static final String LLM_PM_INVALIDATION = "llm_pm_invalidation";
+    public static final String LLM_PM_CONFIDENCE_BASIS = "llm_pm_confidence_basis";
 
     // ── Plan structured fields (parsed from LLM output, used by Trader/PM) ──
     public static final String LLM_PLAN = "llm_plan";
@@ -176,6 +188,10 @@ public final class KEY {
      */
     public static final String LLM_DIGEST = "llm_digest";
     public static final String LLM_CONFIDENCE = "llm_confidence";
+    /** 7 角色输出 JSON 的公共键全集（各 persona 另有域专属键）——契约测试与
+     *  AnalystBase.CONSUMED_KEYS 引用。声明置于全部成员常量之后（前向引用限制）。 */
+    public static final java.util.List<String> ANALYST_CORE_KEYS = java.util.List.of(
+        LLM_ROLE, LLM_SENTIMENT, LLM_SUMMARY, LLM_DIGEST, LLM_CONFIDENCE, LLM_FALSIFIER);
 
     // Reflection
     public static final String LLM_REFLECTION_VERDICT = "llm_reflection_verdict";

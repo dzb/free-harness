@@ -102,7 +102,7 @@ public final class AnalystHotMoney extends AnalystPreSearch {
 
         Output as JSON: {"llm_role":"role_hot_money","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 主力方向规模、席位性质、量价配合、阶段判定>",
-        "llm_summary":"<中文报告: 主力方向规模、席位性质、量价配合、阶段判定>","llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
+        "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "mainForceSignal":"净流入|净流出|平衡|数据不足",
         "northboundSignal":"持续流入|持续流出|震荡|数据不足",
         "hotConcept":"<current hot sector/concept in Chinese, or '无明显热点'>",
