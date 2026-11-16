@@ -378,6 +378,7 @@ public final class AnalyseGraph {
             ctx.<String>getOrDefault(KEY.PM_DISSENT_RULING, ""),
             ctx.<String>getOrDefault(KEY.PM_INVALIDATION, ""),
             ctx.<String>getOrDefault(KEY.PM_CONFIDENCE_BASIS, ""),
+            ctx.<String>getOrDefault(KEY.ASSUMPTIONS, ""),   // assumptions 节点产物
             failedNodes, false);
     }
 

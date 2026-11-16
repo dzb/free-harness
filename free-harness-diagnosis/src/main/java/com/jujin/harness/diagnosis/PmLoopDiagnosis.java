@@ -16,6 +16,7 @@ import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -209,34 +210,59 @@ public final class PmLoopDiagnosis {
         String keyFactor = firstNonBlank(out.getString("keyFactor"), out.getString("key_factor"), "");
         String invalidation = firstNonBlank(out.getString("invalidation"), "");
         String confidenceBasis = firstNonBlank(out.getString("confidenceBasis"), "");
+        // 新增：仓位与执行计划（2026-11-16 与 DAG 的 PM 输出对齐）
+        int position = out.getInt("position") != null ? out.getInt("position") : 0;
+        position = Math.max(0, Math.min(100, position));
+        String plan = firstNonBlank(out.getString("plan"), "");
+        // assumptions：数组或字符串都接受
+        String assumptions = "";
+        var arr = out.getArray("assumptions");
+        if (arr != null && !arr.isEmpty()) {
+            var sb = new StringBuilder();
+            for (int i = 0; i < arr.size(); i++) {
+                String a = arr.getString(i);
+                if (a != null && !a.isBlank()) sb.append(sb.length() > 0 ? "\n" : "").append("- ").append(a.strip());
+            }
+            assumptions = sb.toString();
+        } else {
+            assumptions = firstNonBlank(out.getString("assumptions"), "");
+        }
 
         if (invalidation.isBlank()) {
             // 失效条件缺失 = 不可证伪 → 显式标记降级（不伪造）
             LOG.info("PM loop produced no invalidation for {} — flagged degraded", code);
         }
 
+        // 完整性登记：与 DAG 的 CompletenessGate 同口径（键缺失即计入 failedNodes）
+        var failed = new ArrayList<String>();
+        if (invalidation.isBlank()) failed.add("pm_loop:missing_invalidation");
+        if (plan.isBlank()) failed.add("pm_loop:missing_plan");
+        if (assumptions.isBlank()) failed.add("pm_loop:missing_assumptions");
+        if (decision != DiagnosisResult.Decision.HOLD && position <= 0) failed.add("pm_loop:missing_position");
+
         return new DiagnosisResult(code, name, LocalDate.now().toString(), decision,
             BigDecimal.valueOf(conf), reasoning,
             List.of(),              // 无固定分析师报告集（工具循环按需问询）
             "",                     // 无辩论
-            "", "",                 // 无投资计划 / 交易计划（对话答案，非正式诊断）
-            "",                     // 无风险辩论
-            BigDecimal.ZERO,        // 无仓位建议（不落账本，不进组合）
+            plan,                   // 执行计划（2026-11-16 补齐）
+            "",                     // 无交易计划（trader 专属，PM loop 不产出）
+            assumptions,            // 关键假设
+            BigDecimal.valueOf(position),  // 建议仓位（与 DAG PM 对齐）
             info,
             keyFactor,
             "",                     // 无中立裁判
             invalidation,
             confidenceBasis,
-            // failedNodes：把"结果不完整"如实登记，调用方可见降级原因
-            invalidation.isBlank() ? List.of("pm_loop:missing_invalidation") : List.of(),
-            invalidation.isBlank());
+            assumptions,
+            failed,
+            !failed.isEmpty());
     }
 
     private DiagnosisResult fallback(String code, String name, StockInfo info, String reason) {
         return new DiagnosisResult(code, name, LocalDate.now().toString(),
             DiagnosisResult.Decision.HOLD, BigDecimal.valueOf(0), reason,
             List.of(), "", "", "", "", BigDecimal.ZERO, info,
-            "", "", "", "", List.of("pm_loop:failed"), true);
+            "", "", "", "", "", List.of("pm_loop:failed"), true);
     }
 
     private StockInfo safeStockInfo(com.jujin.harness.market.StockIdentity identity) {
@@ -273,17 +299,36 @@ public final class PmLoopDiagnosis {
         return sb.toString();
     }
 
-    /** 输出格式约定（AgentRunner 原样追加到 system prompt 尾部）。 */
+    /**
+     * 输出格式约定（AgentRunner 原样追加到 system prompt 尾部）。
+     *
+     * <p>2026-11-16 完整性对齐：此前只要求 decision/confidence/reasoning/
+     * keyFactor/invalidation/confidenceBasis，缺 DAG 路径有的**仓位与执行计划**
+     * 和**关键假设**——这让 PM loop 无法作为日常诊断的替代路径（DAG 的
+     * CompletenessGate 检查 plan/position/assumptions 类键，PM loop 无对应产物）。
+     *
+     * <p>字段与 DAG 的 PM 输出对齐（decision/confidence/reasoning/keyFactor/
+     * invalidation/confidenceBasis/position）并补充 assumptions/plan。
+     * 仍不落诊断账本（对话答案不是正式记录），但结构完整性足以支撑"日常诊断"。
+     */
     private String outputSpec() {
         return "## 输出格式（必须是 JSON 对象，不要包 markdown 代码块）\n"
             + "{\n"
             + "  \"decision\": \"BUY|OVERWEIGHT|HOLD|UNDERWEIGHT|SELL\",\n"
             + "  \"confidence\": 1-100,\n"
+            + "  \"position\": <0-100 的建议仓位百分比; HOLD 时给现有仓位建议>,\n"
             + "  \"reasoning\": \"中文论证，含因果链与关键数据\",\n"
             + "  \"keyFactor\": \"决定判断的唯一最关键因素（一句话）\",\n"
             + "  \"invalidation\": \"何种可观测情况出现则本判断失效（价格/财报/事件，须可量化）\",\n"
-            + "  \"confidenceBasis\": \"置信度锚点说明\"\n"
-            + "}\n";
+            + "  \"confidenceBasis\": \"置信度锚点说明\",\n"
+            + "  \"assumptions\": [\"本判断依赖的 1-3 条关键假设（若某条不成立则结论变）\"],\n"
+            + "  \"plan\": \"执行计划（一段话）: 入场区间/加仓节奏/止损位/目标位/持仓周期；\n"
+            + "            HOLD 时写'现有仓位如何处理 + 什么条件下转为买入/卖出'\"\n"
+            + "}\n\n"
+            + "## 完整性自检（输出前对照）\n"
+            + "- invalidation 必须可观测可量化，写不出就说明缺哪类数据并降低 confidence\n"
+            + "- assumptions 至少 1 条；plan 必须与 decision/position 一致\n"
+            + "- 若因数据不足无法给出 plan，plan 写\"数据不足: <缺什么>\" 而不要留空\n";
     }
 
     private static void appendIf(StringBuilder sb, String label, String value) {
