@@ -16,9 +16,9 @@ class BuiltinAbilitiesTest {
 
     @Test
     void quotesFaceShape() {
-        var a = new QuotesAbility(null, null, null, null);
+        var a = new QuotesAbility(null, null, null, null, null);
         var tools = a.tools(Ability.Bindings.NONE);
-        assertEquals(List.of("check_data", "search_stock", "get_quote", "get_indicator", "get_sector_hot"),
+        assertEquals(List.of("check_data", "search_stock", "get_quote", "get_valuation", "get_indicator", "get_sector_hot"),
             tools.stream().map(ToolDef::name).toList());
         assertTrue(tools.stream().allMatch(ToolDef::readOnly), "行情面必须全只读");
     }
@@ -26,7 +26,7 @@ class BuiltinAbilitiesTest {
     @Test
     void quotesExecutorsGracefullyWithoutServices() throws Exception {
         // 服务为 null 时不得抛出未知异常炸掉循环——可读错误文本
-        var a = new QuotesAbility(null, null, null, null);
+        var a = new QuotesAbility(null, null, null, null, null);
         var tools = a.tools(Ability.Bindings.NONE);
         for (ToolDef t : tools) {
             String out = t.execute(JsonUtils.parseObject("{\"code\":\"600519\",\"query\":\"茅台\",\"name\":\"ma\"}"));
@@ -37,7 +37,7 @@ class BuiltinAbilitiesTest {
 
     @Test
     void quotesSchemaIsStrict() {
-        var a = new QuotesAbility(null, null, null, null);
+        var a = new QuotesAbility(null, null, null, null, null);
         for (ToolDef t : a.tools(Ability.Bindings.NONE))
             assertTrue(t.inputSchema().contains("\"additionalProperties\":false"),
                 t.name() + " 应带 strict schema");

@@ -50,9 +50,11 @@ public final class PmLoopDiagnosis {
     /** 墙钟 deadline（分层看门狗 L2）— 兜住 LLM×工具超时的最坏组合；外层 chat 无 run 级预算。 */
     private static final long PM_DEADLINE_MS = 10 * 60_000L;
 
-    /** PM 编排的工具面：只给"问人 + 查数据 + 收口"，不给写操作。 */
+    /** PM 编排的工具面：只给"问人 + 查数据 + 查行情估值 + 收口"，不给写操作。
+     *  2026-11-16 加 quotes——此前 PM 没有任何报价/估值工具，只能拿新闻搜索
+     *  绕路找股价（云南白药案例烧掉 4/10 轮），最终估值证据全部缺口。 */
     static final AgentSpec SPEC = AgentSpec.of("pm-loop", "PM 编排诊断",
-        List.of("orchestration", "market-data", "data-router", "memory"),
+        List.of("orchestration", "quotes", "market-data", "data-router", "memory"),
         "判断这只股票当前是否值得买入/持有/卖出，并给出可证伪的失效条件。"
             + "先用最少的数据和分析师问询建立证据链，矛盾处定向追问，不要为了完整而穷举。",
         "结论必须包含：五档决策、置信度、关键依据（一句话）、失效条件（可观测/可量化）。"
@@ -282,7 +284,11 @@ public final class PmLoopDiagnosis {
         sb.append("## 你可以在本轮自主决定做什么\n")
           .append("- 每个分析师只在必要时问询，抓住核心矛盾，不追求覆盖完整\n")
           .append("- 数据查询优先本地库；本地没有再用联网工具\n")
-          .append("- ask_analyst 有次数上限，问之前想清楚要验证什么\n\n");
+          .append("- ask_analyst 有次数上限，问之前想清楚要验证什么\n")
+          .append("- 现价/涨跌/PE/PB/估值分位/股息率一律用 get_quote 与 get_valuation 取证，"
+              + "不要用新闻搜索找价格——新闻数字二手且常过时\n")
+          .append("- get_valuation 直接给 PE/PB 近5年分位与近12月股息率，"
+              + "价值/逆向判断安全边际时优先用它\n\n");
 
         if (info != null) {
             sb.append("## 已知道的基础信息\n");

@@ -35,8 +35,9 @@ public final class SinaKLineClient {
     private static final String URL =
         "https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData";
 
-    /** 备用源限流 — 相邻请求最小间隔（全局，跨线程/实例）。新浪惩罚敏感，取 1.5s。 */
-    private static final IntervalRateLimiter RATE_LIMITER =
+    /** 备用源限流 — 相邻请求最小间隔（全局，跨线程/实例）。新浪惩罚敏感，取 1.5s。
+     *  包内共享：quote 与 kline 同属新浪 money 生态，共用一把闸防叠加触发惩罚窗口。 */
+    static final IntervalRateLimiter RATE_LIMITER =
         new IntervalRateLimiter("SinaRateLimiter", 1500, 0) {};
 
     private final AgentHttpClient http;
