@@ -84,6 +84,15 @@ public final class McpClientProvider {
     }
 
     private void connect() {
+        // 轮次 7 审计 #2：远程 url 型连接期 SSRF 校验（addServer 允许持久化，
+        // 连接拦截——DNS 解析失败/内网地址一律拒绝）
+        if (config.url() != null && !config.url().isBlank()) {
+            try {
+                com.jujin.harness.market.web.SsrfGuard.assertPublicUrl(config.url());
+            } catch (com.jujin.harness.market.web.SsrfGuard.SsrfException e) {
+                throw new IllegalArgumentException("MCP server url SSRF 拦截: " + e.getMessage(), e);
+            }
+        }
         McpSyncClient c = switch (config.transport()) {
             case STDIO -> McpClient.sync(new StdioClientTransport(ServerParameters
                     .builder(config.command())
