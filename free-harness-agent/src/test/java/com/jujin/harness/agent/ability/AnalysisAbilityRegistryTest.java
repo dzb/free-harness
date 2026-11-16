@@ -21,16 +21,17 @@ class AnalysisAbilityRegistryTest {
 
     @Test
     void duplicateIdRejected() {
-        // 惰性契约：校验延迟到首次 all()/require()
+        // 惰性契约：校验延迟到首次 all()
         var r = new AnalysisAbilityRegistry(List.of(ability("a", "A"), ability("a", "A2")));
         assertThrows(IllegalArgumentException.class, r::all);
     }
 
     @Test
-    void requireFailFast() {
+    void lookupByIdViaAll() {
+        // require() 已删（0 生产调用）——按 id 取能力走 all() 流过滤
         var r = new AnalysisAbilityRegistry(List.of(ability("analyst-market", "技术面分析")));
-        assertEquals("analyst-market", r.require("analyst-market").id());
-        assertThrows(IllegalArgumentException.class, () -> r.require("ghost"));
+        assertEquals(1, r.all().size());
+        assertTrue(r.all().stream().anyMatch(a -> "analyst-market".equals(a.id())));
     }
 
     @Test

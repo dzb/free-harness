@@ -54,10 +54,6 @@ public final class FactorCache {
         }
     }
 
-    public synchronized void evict(LocalDate asOf, int publishLagDays) {
-        String suffix = "|" + asOf + "|lag=" + publishLagDays;
-        cache.keySet().removeIf(k -> k.endsWith(suffix));
-    }
 
     public synchronized void clear() { cache.clear(); }
 

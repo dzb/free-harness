@@ -55,11 +55,6 @@ public record GlobalQuote(
         if (market == null) throw new IllegalArgumentException("market required");
     }
 
-    /** Price change relative to last close. */
-    public BigDecimal change() {
-        if (curPrice == null || lastClose == null) return null;
-        return curPrice.subtract(lastClose);
-    }
 
     /** Compute changePct if not provided by source. */
     public BigDecimal changePctComputed() {

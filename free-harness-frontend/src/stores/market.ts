@@ -134,17 +134,10 @@ export const useMarketStore = defineStore('market', () => {
   }
 
   // ── Market switching ──────────────────────────────────
-  function switchMarket(market: Market) {
-    activeMarket.value = market
-    quotes.value = []
-    kline.value = []
-    signals.value = []
-    fetchQuotes(market)
-  }
 
   return {
     quotes, kline, signals, loading, activeMarket, selectedCode, searchResults,
-    loadWatchlist, fetchQuotes, fetchKLine, runScreener, switchMarket,
+    loadWatchlist, fetchQuotes, fetchKLine, runScreener,
     addToWatchlist, removeFromWatchlist, searchStocks,
   }
 })

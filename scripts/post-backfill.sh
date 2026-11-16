@@ -15,20 +15,17 @@ if [ "$status" = "running" ]; then
 fi
 echo "回补状态: $status ✓"
 
-echo "── 2. 清理残缺历史算出的评分缓存 ──"
-n=$(ls ~/.free-harness/outputs/score-cache/value_v6_*.jsonl 2>/dev/null | wc -l)
-rm -f ~/.free-harness/outputs/score-cache/value_v6_*.jsonl
-echo "已删 value v6 缓存 ${n} 份(将按全深度历史重算)"
+# 步骤 2（清理 value_v6 评分缓存）已删——Java ScoringSignalProvider.cleanupStaleScoreCaches() 每日接管
 
 echo "── 3. 四策略回归 $START → $END ──"
-mkdir -p /tmp/opencode/post-backfill
+mkdir -p /tmp/free-harness/post-backfill
 for s in value garp momentum aigu; do
     printf "%-9s " "$s"
     curl -s -X POST "$API/api/backtest/run?strategy=$s&start=$START&end=$END" \
-        -o "/tmp/opencode/post-backfill/$s.json" -w 'HTTP:%{http_code} ' --max-time 3600
+        -o "/tmp/free-harness/post-backfill/$s.json" -w 'HTTP:%{http_code} ' --max-time 3600
     python3 -c "
 import json
-d=json.load(open('/tmp/opencode/post-backfill/$s.json')); m=d['metrics']
+d=json.load(open('/tmp/free-harness/post-backfill/$s.json')); m=d['metrics']
 print(f\"ret={m['totalReturn']*100:+.2f}% sharpe={m['sharpe']} maxDD={m['maxDrawdown']*100:.1f}% trades={m['totalTrades']}\")"
 done
 echo "── 完成。对比基线: value +15.06 / garp -4.24 / momentum -27.62 / aigu +73.33 ──"

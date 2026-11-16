@@ -66,10 +66,6 @@ public final class DataService {
         return id != null ? id : StockIdentity.of(code, market);
     }
 
-    /** 获取股票名称 — StockIdentity.name() 通常已就绪。 */
-    public String getStockName(StockIdentity stock) {
-        return stock.name();
-    }
 
     /**
      * 获取股票完整参考信息 — 组装 StockInfoIndex（核心字段）+ StockInfoEnricher（行业/概念）。
@@ -87,16 +83,6 @@ public final class DataService {
         return core;
     }
 
-    /**
-     * 获取富化后的 StockInfo（含行业和概念标签）。
-     * 读取缓存/持久化数据；在线来源已废（Fuyao 404），未命中返回核心字段。
-     */
-    public StockInfo enrichStockInfo(StockIdentity stock) {
-        var core = stockInfoIndex.getCore(stock);
-        if (core == null) return null;
-        var entry = stockInfoEnricher.enrich(stock);
-        return core.enrich(entry.industry(), entry.conceptTags());
-    }
 
     /** 获取 K 线（默认日线 + 250 根 + 容忍 3 天）。 */
     public List<? extends KLineBar> getKLine(StockIdentity stock) {

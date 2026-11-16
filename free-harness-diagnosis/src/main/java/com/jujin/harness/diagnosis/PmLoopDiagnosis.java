@@ -1,6 +1,5 @@
 package com.jujin.harness.diagnosis;
 
-import com.jujin.harness.diagnosis.ability.ResearchOrchestrationAbility;
 import com.jujin.harness.diagnosis.runner.LlmTurnChat;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockInfo;

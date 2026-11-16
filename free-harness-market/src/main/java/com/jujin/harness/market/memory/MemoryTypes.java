@@ -37,10 +37,6 @@ public final class MemoryTypes {
         };
     }
 
-    /** 是否注入策展索引（digest 不注入——内部摘要不污染策展空间）。 */
-    public static boolean isCurated(String type) {
-        return CURATED.contains(type);
-    }
 
     /**
      * 身份域（memory-design §2.1）：user/feedback 天然 per-account（偏好/纠错属于人），

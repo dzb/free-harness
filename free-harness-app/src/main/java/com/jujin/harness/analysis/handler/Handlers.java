@@ -51,11 +51,6 @@ public final class Handlers {
         return false;
     }
 
-    /** 两个标识一起校验（session 端点常见组合）；任一非法即写 400 并返回 false。 */
-    public static boolean requireSafeIds(HttpExchange ctx, String sessionId, String userId)
-            throws Exception {
-        return requireSafeId(ctx, userId, "userId") && requireSafeId(ctx, sessionId, "sessionId");
-    }
 
     /**
      * SSE 保活 — 每 {@code seconds} 秒发一行注释（浏览器不超时）。
@@ -82,8 +77,4 @@ public final class Handlers {
     /** SSE 心跳默认间隔（诊断/对话流共用）。 */
     public static final int HEARTBEAT_SECONDS = 15;
 
-    /** 500 统一响应（catch 块样板；走 DataUtils.errorMessage 防 null message NPE）。 */
-    public static void internalError(HttpExchange ctx, Exception e) throws Exception {
-        ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
-    }
 }

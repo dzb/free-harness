@@ -6,7 +6,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.format.DateTimeFormatter;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -363,7 +362,6 @@ public final class RecommendationService {
             double sentimentScore,
             double flowScore
     ) {
-        public double maxScore() { return score; }
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
             m.put("code", code); m.put("name", name);

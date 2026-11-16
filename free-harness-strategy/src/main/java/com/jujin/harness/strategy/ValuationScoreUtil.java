@@ -1,7 +1,6 @@
 package com.jujin.harness.strategy;
 import com.jujin.harness.market.store.FinDataStore;
 
-import com.jujin.harness.market.KLineBar;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -68,38 +67,11 @@ public final class ValuationScoreUtil {
         return ScoreUtils.clamp(t * 100);
     }
 
-    /**
-     * 把估值轴按权重并入风格综合分。
-     *
-     * <p>非破坏性：只在外层做线性混合，不改动 StrategyDef 的 4 维校准权重，
-     * 因此已持久化的校准结果继续有效。估值权重建议：价值型 0.35 / GARP 0.20 / 动量 0。
-     */
-    public static double blendStyle(double baseStyleScore, double valuationScore, double valuationWeight) {
-        if (valuationWeight <= 0) return ScoreUtils.clamp(baseStyleScore);
-        return ScoreUtils.clamp(baseStyleScore * (1 - valuationWeight) + valuationScore * valuationWeight);
-    }
 
     // ═══════════════════════════════════════════════════
     // 由本地数据解析估值输入（point-in-time）
     // ═══════════════════════════════════════════════════
 
-    /**
-     * 由 K线最近 ~250 根 bar 算 52周价位排名（0=52周最低, 1=52周最高）。
-     * 数据不足返回 null。
-     */
-    public static Double priceRank52w(List<? extends KLineBar> bars) {
-        if (bars == null || bars.size() < 20) return null;
-        int n = Math.min(bars.size(), 250);
-        double last = bars.get(bars.size() - 1).close().doubleValue();
-        if (last <= 0) return null;
-        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
-        for (int i = bars.size() - n; i < bars.size(); i++) {
-            double c = bars.get(i).close().doubleValue();
-            if (c > 0) { lo = Math.min(lo, c); hi = Math.max(hi, c); }
-        }
-        if (hi <= lo) return 0.5;
-        return clamp01((last - lo) / (hi - lo));
-    }
 
     /**
      * 由 FinDataStore 的 H2 历史行算 TTM EPS。

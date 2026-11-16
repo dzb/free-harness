@@ -30,16 +30,6 @@ public final class UniverseFilter {
         return Board.detect(code) == Board.BSE_BOARD;
     }
 
-    public static boolean isTradeable(String code, String name, LocalDate asOf,
-                                       StockInfoIndex index, KlineStore store) {
-        if (name == null || name.isBlank()) return false;
-        String upper = name.toUpperCase();
-        for (String p : ST_PREFIXES) {
-            if (upper.startsWith(p)) return false;
-        }
-        int tradingDays = countTradingDays(code, asOf, store);
-        return tradingDays >= MIN_TRADING_DAYS;
-    }
 
     public static boolean isLiquid(String code, LocalDate asOf, List<KLineBar> preloadedBars) {
         if (preloadedBars == null || preloadedBars.size() < 20) return false;

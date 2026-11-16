@@ -23,10 +23,4 @@ public record DataItem(
             category, source, codeTag, credibility, timestamp, content);
     }
 
-    /** Single-line summary for logging/debugging. */
-    public String headline() {
-        int nl = content.indexOf('\n');
-        String first = nl > 0 ? content.substring(0, nl) : content;
-        return "[%s] %s: %s".formatted(category, source, first);
-    }
 }

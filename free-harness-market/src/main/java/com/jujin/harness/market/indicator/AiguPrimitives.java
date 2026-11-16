@@ -55,56 +55,6 @@ public final class AiguPrimitives {
         return ma > 0 ? bars.get(i).close().doubleValue() / ma - 1 : 0;
     }
 
-    /**
-     * 获利盘比例 P ∈ [0,1] — 换手衰减筹码模型。
-     *
-     * <p>逐日累积筹码分布: 每日成交量按当日典型价 (H+L+C)/3 入账,
-     * 存量筹码按当日换手率衰减 (旧筹码被换出)。P = 成本低于现价的筹码占比。
-     * P→1 全员获利 = 抛压最大 (公理一"获利必回吐")。
-     *
-     * @param lookback 统计窗口(建议120交易日)
-     */
-    public static double profitRatio(List<? extends KLineBar> bars, int i, int lookback) {
-        int start = Math.max(1, i - lookback + 1);
-        // 价格桶: 以窗口内最低价为基准, 1% 一档
-        double lo = Double.MAX_VALUE, hi = 0;
-        for (int k = start; k <= i; k++) {
-            double tp = typical(bars.get(k));
-            lo = Math.min(lo, tp);
-            hi = Math.max(hi, tp);
-        }
-        if (lo >= hi) return 0.5;
-        int buckets = 100;
-        double step = (hi - lo) / buckets;
-        double[] chips = new double[buckets];
-        double total = 0;
-
-        for (int k = start; k <= i; k++) {
-            KLineBar b = bars.get(k);
-            long v = b.volume();
-            if (v <= 0 || total <= 0) {
-                // 首日直接入账
-                if (v > 0) {
-                    int idx = bucket(typical(b), lo, step, buckets);
-                    chips[idx] += v;
-                    total += v;
-                }
-                continue;
-            }
-            double decay = Math.min(0.9, (double) v / total);
-            for (int m = 0; m < buckets; m++) chips[m] *= (1 - decay);
-            total *= (1 - decay);
-            int idx = bucket(typical(b), lo, step, buckets);
-            chips[idx] += v;
-            total += v;
-        }
-        double price = bars.get(i).close().doubleValue();
-        double below = 0;
-        for (int m = 0; m < buckets; m++) {
-            if (lo + m * step <= price) below += chips[m];
-        }
-        return total > 0 ? below / total : 0.5;
-    }
 
     /**
      * 盘整箱体 — 最近 lookback 根(不含当日)的 [L,U] 与宽度占比。

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 
 /**
  * 多账户 store — 账户是自选/持仓/成交的归属单位，绑定 investStyle。
@@ -10,19 +10,8 @@ export const useAccountStore = defineStore('account', () => {
   const activeId = ref<string>(localStorage.getItem('fh.activeAccount') || 'default')
   const loading = ref(false)
 
-  const active = computed(() =>
-    accounts.value.find((a) => a.id === activeId.value)
-      || accounts.value.find((a) => a.id === 'default')
-      || accounts.value[0]
-      || null)
-
   function persist() {
     localStorage.setItem('fh.activeAccount', activeId.value)
-  }
-
-  function setActive(id: string) {
-    activeId.value = id
-    persist()
   }
 
   /** 账户查询串片段 — 其他 store 拼 fetch URL 时统一走这里。 */
@@ -56,16 +45,6 @@ export const useAccountStore = defineStore('account', () => {
     return r.json()
   }
 
-  async function update(id: string, patch: { name?: string; investStyle?: string }) {
-    const r = await fetch(`/api/accounts/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    })
-    if (!r.ok) throw new Error('更新失败')
-    await load()
-  }
-
   async function remove(id: string): Promise<{ ok: boolean; error?: string }> {
     const r = await fetch(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' })
     if (r.status === 409) {
@@ -79,7 +58,7 @@ export const useAccountStore = defineStore('account', () => {
   }
 
   return {
-    accounts, activeId, active, loading,
-    setActive, qs, load, create, update, remove,
+    accounts, activeId, loading,
+    qs, load, create, remove,
   }
 })

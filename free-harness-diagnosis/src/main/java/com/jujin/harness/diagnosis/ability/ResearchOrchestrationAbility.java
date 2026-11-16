@@ -1,9 +1,7 @@
 package com.jujin.harness.diagnosis.ability;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.diagnosis.AnalystRegistry;
 import com.jujin.harness.diagnosis.DiagnosisEvent;
-import com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AnalysisAbilityRegistry;
 import com.jujin.harness.agent.tool.ToolDef;

@@ -58,8 +58,6 @@ public record InvestorProfile(
         }
 
         public String label() { return label; }
-        public String duration() { return duration; }
-        public String goal() { return goal; }
     }
 
     /**

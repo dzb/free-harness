@@ -6,8 +6,6 @@ import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.collector.DataBackfillService;
 
 import com.jujin.harness.market.Market;
-import com.jujin.harness.market.model.DataTopic;
-import com.jujin.harness.market.service.StockInfoEnricher;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.nio.file.Files;

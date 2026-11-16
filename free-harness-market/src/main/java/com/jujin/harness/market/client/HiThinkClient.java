@@ -171,34 +171,8 @@ public final class HiThinkClient {
     // 估值快照（批量 ≤100）
     // ═══════════════════════════════════════════════════════════════
 
-    public record ValuationEntry(String thscode, String ticker, String name,
-                                 Double peTtm, Double peMrq, Double pbMrq,
-                                 Double psTtm, Double pcfTtm) {}
 
-    public List<ValuationEntry> valuations(List<String> codes)
-            throws IOException, InterruptedException {
-        if (codes == null || codes.isEmpty()) return List.of();
-        String joined = String.join(",", codes.stream().map(HiThinkClient::thsCode).toList());
-        JsonObject root = getJson("/api/a-share/valuations/snapshot?thscodes=" + joined);
-        JsonObject data = root != null ? root.getObject("data") : null;
-        JsonArray items = data != null ? data.getArray("item") : null;
-        if (items == null) return List.of();
-        List<ValuationEntry> out = new ArrayList<>(items.size());
-        for (int i = 0; i < items.size(); i++) {
-            JsonObject it = items.getObject(i);
-            if (it == null) continue;
-            out.add(new ValuationEntry(it.getString("thscode"), it.getString("ticker"),
-                it.getString("name"), it.getDouble("pe_ttm"), it.getDouble("pe_mrq"),
-                it.getDouble("pb_mrq"), it.getDouble("ps_ttm"), it.getDouble("pcf_ttm")));
-        }
-        return out;
-    }
 
-    /** 单只估值 — 适配器逐股场景。 */
-    public ValuationEntry valuation(String code) throws IOException, InterruptedException {
-        List<ValuationEntry> list = valuations(List.of(code));
-        return list.isEmpty() ? null : list.get(0);
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // 公司行动 / 复权因子事件流
@@ -334,17 +308,7 @@ public final class HiThinkClient {
         return limitPool("limit-up-pool", "limit-up", page, size);
     }
 
-    /** 跌停池。 */
-    public List<LimitPoolEntry> limitDownPool(int page, int size)
-            throws IOException, InterruptedException {
-        return limitPool("limit-down-pool", "limit-down", page, size);
-    }
 
-    /** 炸板池 — 曾触板后开板。 */
-    public List<LimitPoolEntry> limitBreakPool(int page, int size)
-            throws IOException, InterruptedException {
-        return limitPool("limit-break-pool", "limit-break", page, size);
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // 龙虎榜（all / org / hot_money）
@@ -387,12 +351,6 @@ public final class HiThinkClient {
     public record AnomalyEntry(String thscode, String stockName, String tagName,
                                String analysisContent, List<String> keywords) {}
 
-    public List<AnomalyEntry> anomalyList(String tagCodes)
-            throws IOException, InterruptedException {
-        String q = tagCodes == null || tagCodes.isBlank() ? "" : "?tag_codes=" + tagCodes;
-        JsonObject root = getJson("/api/a-share/special-data/anomaly-analysis-list" + q);
-        return parseAnomalies(root);
-    }
 
     public List<AnomalyEntry> anomalyByStocks(List<String> codes)
             throws IOException, InterruptedException {
@@ -437,12 +395,6 @@ public final class HiThinkClient {
         return parseHotStocks(root);
     }
 
-    public List<HotStockEntry> skyrocketList(String period)
-            throws IOException, InterruptedException {
-        String p = period == null || period.isBlank() ? "day" : period;
-        JsonObject root = getJson("/api/a-share/special-data/skyrocket-list?period=" + p);
-        return parseHotStocks(root);
-    }
 
     private static List<HotStockEntry> parseHotStocks(JsonObject root) {
         JsonObject data = root != null ? root.getObject("data") : null;
@@ -484,62 +436,16 @@ public final class HiThinkClient {
     // 指数 / 板块目录与成分股
     // ═══════════════════════════════════════════════════════════════
 
-    public record IndexEntry(String thscode, String name) {}
 
-    /** 同花顺指数目录：cn_concept / region / tszs / industry。 */
-    public List<IndexEntry> indexCatalog(String tag)
-            throws IOException, InterruptedException {
-        String t = tag == null || tag.isBlank() ? "cn_concept" : tag;
-        JsonObject root = getJson("/api/a-share-index/catalog/ths-index-list?tag=" + t);
-        JsonObject data = root != null ? root.getObject("data") : null;
-        JsonArray items = data != null ? data.getArray("item") : null;
-        if (items == null) return List.of();
-        List<IndexEntry> out = new ArrayList<>(items.size());
-        for (int i = 0; i < items.size(); i++) {
-            JsonObject it = items.getObject(i);
-            if (it == null) continue;
-            out.add(new IndexEntry(it.getString("thscode"), it.getString("name")));
-        }
-        return out;
-    }
 
-    public record Constituent(String thscode, String ticker, String name) {}
 
-    /** 单板块/指数成分股（当前成分）。 */
-    public List<Constituent> indexConstituents(String thscode)
-            throws IOException, InterruptedException {
-        JsonObject root = getJson("/api/a-share-index/constituents/ths-stock-list?thscode=" + thsCode(thscode));
-        JsonObject data = root != null ? root.getObject("data") : null;
-        JsonArray items = data != null ? data.getArray("item") : null;
-        if (items == null) return List.of();
-        List<Constituent> out = new ArrayList<>(items.size());
-        for (int i = 0; i < items.size(); i++) {
-            JsonObject it = items.getObject(i);
-            if (it == null) continue;
-            out.add(new Constituent(it.getString("thscode"), it.getString("ticker"),
-                it.getString("name")));
-        }
-        return out;
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // 全市场数据导出（Parquet 预签名 URL）
     // ═══════════════════════════════════════════════════════════════
 
-    /** 全市场 10 年日K（未复权）。返回预签名下载 URL（约 5 分钟有效）。 */
-    public String dailyKDumpUrl() throws IOException, InterruptedException {
-        return dumpUrl("daily-k");
-    }
 
-    /** 全市场近 10 交易日日K。 */
-    public String dailyK10dDumpUrl() throws IOException, InterruptedException {
-        return dumpUrl("daily-k-10d");
-    }
 
-    /** 全市场复权事件（分红/送股/配股）。 */
-    public String adjustmentFactorsDumpUrl() throws IOException, InterruptedException {
-        return dumpUrl("adjustment-factors");
-    }
 
     private String dumpUrl(String dumpType) throws IOException, InterruptedException {
         JsonObject root = getJson("/api/dump/market-dumps/" + dumpType + "/download-url");
@@ -582,12 +488,6 @@ public final class HiThinkClient {
     // LLM 消费格式化
     // ═══════════════════════════════════════════════════════════════
 
-    public static String formatValuation(ValuationEntry v) {
-        if (v == null) return "";
-        return "%s %s: PE_TTM=%s PE_MRQ=%s PB_MRQ=%s PS_TTM=%s PCF_TTM=%s".formatted(
-            v.thscode(), v.name() == null ? "" : v.name(),
-            n(v.peTtm()), n(v.peMrq()), n(v.pbMrq()), n(v.psTtm()), n(v.pcfTtm()));
-    }
 
     public static String formatLimitPool(List<LimitPoolEntry> entries) {
         if (entries == null || entries.isEmpty()) return "";

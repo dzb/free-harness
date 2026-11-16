@@ -1,10 +1,7 @@
 package com.jujin.harness.backtest;
 import com.jujin.harness.market.store.KlineStore;
 
-import com.jujin.harness.strategy.momentum.MomentumStrategy;
 import com.jujin.harness.market.Market;
-import com.jujin.harness.strategy.StockScore;
-import com.jujin.harness.strategy.StrategyDef;
 import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.Test;

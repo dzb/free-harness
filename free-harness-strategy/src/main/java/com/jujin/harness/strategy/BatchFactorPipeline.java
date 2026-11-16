@@ -7,7 +7,6 @@ import com.jujin.harness.market.MetricEvent;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.service.UniverseFilter;
 import com.jujin.harness.market.StockIdentity;
-import com.jujin.harness.market.TradingCalendar;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.event.EventBus;
 import java.time.LocalDate;

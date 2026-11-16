@@ -4,7 +4,6 @@ import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
 import com.jujin.freeway.ioc.Freeway;
-import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.analysis.AnalysisModule;

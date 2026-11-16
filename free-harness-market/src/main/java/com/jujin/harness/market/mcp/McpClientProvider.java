@@ -1,7 +1,6 @@
 package com.jujin.harness.market.mcp;
 import com.jujin.harness.market.store.KlineStore;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.tool.ToolDef;
 import io.modelcontextprotocol.client.McpClient;
@@ -11,7 +10,6 @@ import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTranspor
 import io.modelcontextprotocol.client.transport.ServerParameters;
 import io.modelcontextprotocol.client.transport.StdioClientTransport;
 import io.modelcontextprotocol.spec.McpSchema;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -234,12 +232,6 @@ public final class McpClientProvider {
         return text;
     }
 
-    /** 供测试：从已解析 args JSON 构建调用。 */
-    public String callToolJson(String toolName, JsonObject args) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        if (args != null) for (String k : args.keySet()) m.put(k, args.get(k));
-        return callTool(toolName, m);
-    }
 
     /** 供诊断：连接状态。 */
     public boolean isConnected() { return initialized; }

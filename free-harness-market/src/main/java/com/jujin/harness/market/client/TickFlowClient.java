@@ -60,8 +60,6 @@ public final class TickFlowClient {
         this.apiKey = apiKey != null && !apiKey.isBlank() ? apiKey : null;
     }
 
-    /** 是否有 API Key（免费层不需要 key 也能获取日K线） */
-    public boolean hasApiKey() { return apiKey != null; }
 
     // ═══════════════════════════════════════════════════════════════
     // K 线 (免费层可用)
@@ -124,29 +122,7 @@ public final class TickFlowClient {
     // 标的信息 (免费层可用)
     // ═══════════════════════════════════════════════════════════════
 
-    /** 获取单只标的详情。symbol = "600519.SH" */
-    public JsonObject instrument(String symbol) throws IOException {
-        var url = BASE + "/instruments?symbol=" + encode(symbol);
-        var json = get(url);
-        if (json == null) return null;
-        JsonArray data = json.getArray("data");
-        return data != null && data.size() > 0 ? data.getObject(0) : null;
-    }
 
-    /** 批量获取标的信息。 */
-    public List<JsonObject> instruments(List<String> symbols) throws IOException {
-        var url = BASE + "/instruments?symbols=" + encode(String.join(",", symbols));
-        var json = get(url);
-        if (json == null) return List.of();
-        JsonArray data = json.getArray("data");
-        if (data == null) return List.of();
-        var result = new ArrayList<JsonObject>(data.size());
-        for (int i = 0; i < data.size(); i++) {
-            var obj = data.getObject(i);
-            if (obj != null) result.add(obj);
-        }
-        return result;
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // 内部

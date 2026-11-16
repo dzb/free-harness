@@ -273,13 +273,6 @@ public final class PortfolioManager {
         }
     }
 
-    /** 更新持仓的评分峰值记录。 */
-    public void updateScores(Map<String, Double> scores) {
-        for (var e : scores.entrySet()) {
-            var pos = holdings.get(e.getKey());
-            if (pos != null) pos.updatePeakScore(e.getValue());
-        }
-    }
 
     // ── 访问器 ──────────────────────────────────────
 

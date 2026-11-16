@@ -390,19 +390,6 @@ public final class ChatSessionStore {
         return sessionMessages.getOrDefault(sessionId, List.of());
     }
 
-    /**
-     * 获取最近N条消息
-     */
-    public List<ChatMessage> getRecentMessages(String sessionId, int count) {
-        List<ChatMessage> messages = getMessages(sessionId);
-        synchronized (messages) {   // 并发 add 与拷贝遍历竞态防护（审计 F-15 CME）
-            int size = messages.size();
-            if (size <= count) {
-                return new ArrayList<>(messages);
-            }
-            return new ArrayList<>(messages.subList(size - count, size));
-        }
-    }
 
     /**
      * 清空会话历史

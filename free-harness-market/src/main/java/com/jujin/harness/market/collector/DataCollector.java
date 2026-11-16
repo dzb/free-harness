@@ -11,12 +11,9 @@ import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TimeUtils;
 import com.jujin.harness.market.MetricEvent;
-import com.jujin.harness.market.model.DataTopic;
 import com.jujin.harness.market.store.KlineStore;
-import com.jujin.harness.market.store.FinDataStore;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.service.StockInfoIndex;
-import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.freeway.ioc.event.EventBus;
 import java.io.IOException;
@@ -626,10 +623,6 @@ public final class DataCollector {
         }
     }
 
-    public void watch(String code) {
-        Set<String> current = new java.util.HashSet<>(watchlist());
-        if (current.add(code)) accountStore.universeAdd(java.util.Set.of(code));
-    }
 
     public Set<String> watchlist() { return accountStore.universe(); }
 }

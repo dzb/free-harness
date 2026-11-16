@@ -21,3 +21,4 @@ reasonix.toml
 .scratch/
 .zcode/
 __pycache__/
+pid

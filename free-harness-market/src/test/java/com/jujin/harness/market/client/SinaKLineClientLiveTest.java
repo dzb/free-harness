@@ -17,6 +17,9 @@ class SinaKLineClientLiveTest {
     private final SinaKLineClient client = new SinaKLineClient();
 
     @Test
+    void courtesyGate() { UpstreamCourtesy.assumeNoLiveBackend(); }
+
+    @Test
     void mainBoardVolumeInLots() throws Exception {
         // 主板：新浪按股 → /100 换算为手（与库内一致）
         List<KLineBar> bars = client.fetchDay("000001",

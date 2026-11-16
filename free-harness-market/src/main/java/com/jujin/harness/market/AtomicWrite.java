@@ -31,10 +31,6 @@ public final class AtomicWrite {
         moveInto(tmp, target);
     }
 
-    /** 原子写多行（每行后补 \n）。 */
-    public static void writeLines(Path target, java.util.List<String> lines) throws IOException {
-        write(target, String.join("\n", lines) + "\n");
-    }
 
     /** 原子写字符串到文件（tmp + ATOMIC_MOVE）。 */
     public static void write(Path target, String content) throws IOException {

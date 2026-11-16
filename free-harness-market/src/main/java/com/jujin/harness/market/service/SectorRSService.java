@@ -13,7 +13,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -120,25 +119,6 @@ public final class SectorRSService {
         return 50; // 无匹配 → 中性
     }
 
-    /** 获取板块 RS 加速度全貌（用于调试）。 */
-    public Map<String, Object> getSectorAccelMap(LocalDate asOf) {
-        ensureCache(asOf);
-        var result = new LinkedHashMap<String, Object>();
-        result.put("date", asOf.toString());
-        List<Map<String, Object>> list = new ArrayList<>();
-        if (sectorAccelCache != null) {
-            for (var e : sectorAccelCache.entrySet()) {
-                var m = new LinkedHashMap<String, Object>();
-                m.put("sector", e.getKey());
-                m.put("rsAccel", e.getValue());
-                list.add(m);
-            }
-            list.sort((a, b) -> Double.compare(
-                (Double) b.get("rsAccel"), (Double) a.get("rsAccel")));
-        }
-        result.put("sectors", list);
-        return result;
-    }
 
     // ═══════════════════════════════════════════════════════════════════
     // 缓存构建

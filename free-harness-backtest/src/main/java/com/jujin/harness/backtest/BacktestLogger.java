@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.format.DateTimeFormatter;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,21 +53,8 @@ public final class BacktestLogger {
             totalReturn * 100, sharpe, maxDD * 100, trades));
     }
 
-    public static void tradeOpen(LocalDate date, String code, String name, double price,
-                                  double pct, String reason) {
-        write("TRADE", String.format("%s OPEN  %s %s @%.2f %.1f%% %s", date, code, name, price, pct * 100, reason));
-    }
 
-    public static void tradeClose(LocalDate date, String code, String name, double price,
-                                   double cost, double returnPct, String reason) {
-        write("TRADE", String.format("%s CLOSE %s %s @%.2f cost=%.2f ret=%.2f%% %s",
-            date, code, name, price, cost, returnPct * 100, reason));
-    }
 
-    public static void tradeAdd(LocalDate date, String code, String name, double price,
-                                 double pct, String reason) {
-        write("TRADE", String.format("%s ADD   %s %s @%.2f +%.1f%% %s", date, code, name, price, pct * 100, reason));
-    }
 
     public static void order(LocalDate date, String code, String action, double price,
                               int shares, String reason) {

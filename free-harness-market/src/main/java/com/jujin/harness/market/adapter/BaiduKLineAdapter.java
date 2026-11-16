@@ -3,7 +3,6 @@ import com.jujin.harness.market.collector.DataCollector;
 
 import com.jujin.harness.market.client.BaiduKLineClient;
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.store.KlineStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataCategory;
 import com.jujin.harness.market.model.DataItem;

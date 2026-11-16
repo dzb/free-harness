@@ -5,15 +5,8 @@ import com.jujin.harness.market.cache.SectorCache.SectorEntry;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.http.AgentHttpClient;
 import com.jujin.harness.market.Market;
-import com.jujin.harness.market.StockIdentity;
-import java.math.BigDecimal;
-import java.net.http.HttpRequest;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.util.*;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

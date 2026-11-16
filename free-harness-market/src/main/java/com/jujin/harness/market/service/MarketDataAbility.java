@@ -1,6 +1,5 @@
 package com.jujin.harness.market.service;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.market.Freshness;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.agent.ability.Ability;

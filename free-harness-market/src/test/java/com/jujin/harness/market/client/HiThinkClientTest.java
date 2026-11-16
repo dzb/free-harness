@@ -43,19 +43,6 @@ class HiThinkClientTest {
     }
 
     @Test
-    void valuationSnapshot() throws Exception {
-        if (!keyPresent()) { System.out.println("HiThinkClientTest: no API key — skipped"); return; }
-        var client = client();
-        assertTrue(client.enabled());
-        var v = client.valuation("600519");
-        assertNotNull(v);
-        assertEquals("600519", v.ticker());
-        System.out.println(HiThinkClient.formatValuation(v));
-        assertNotNull(v.peTtm(), "PE_TTM should be present");
-        assertTrue(v.peTtm() > 0);
-    }
-
-    @Test
     void dragonTigerBoard() throws Exception {
         if (!keyPresent()) { System.out.println("HiThinkClientTest: no API key — skipped"); return; }
         var client = client();

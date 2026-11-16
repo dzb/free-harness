@@ -1,6 +1,5 @@
 package com.jujin.harness.tui;
 
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.jline.reader.Candidate;
 import org.jline.reader.Completer;

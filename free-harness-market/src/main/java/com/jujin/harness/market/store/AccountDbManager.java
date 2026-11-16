@@ -127,10 +127,6 @@ public final class AccountDbManager {
         return out;
     }
 
-    /** 账号库文件路径（迁移/备份用）。 */
-    public Path fileOf(String id) {
-        return accountsDir.resolve(safeId(id) + ".db");
-    }
 
     /** 关闭并删除账号库文件（删账户用；顺序：先 close 再 delete——EBUSY 教训）。 */
     public synchronized void deleteAccountDb(String id) {

@@ -80,11 +80,6 @@ public final class AbilityRegistry {
 
     public List<Ability> all() { return List.copyOf(frozen().values()); }
 
-    public Ability require(String id) {
-        var a = frozen().get(id);
-        if (a == null) throw new IllegalArgumentException("Unknown ability: " + id);
-        return a;
-    }
 
     /**
      * 把 AgentSpec（选择结果）解析成本次运行的工具面。
