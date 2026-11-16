@@ -107,7 +107,7 @@ public final class AppModule implements ModuleEx {
                     // Eager-init so metric subscriptions exist from startup, not from
                     // the first /api/metrics visit (EventBus has no replay).
                     c.get(MetricsCollector.class);
-                    c.get(EventBus.class).subscribe(AgentEvent.class, event -> {
+                    c.get(EventBus.class).subscribeEvent(AgentEvent.class, event -> {
                         String sse = event.toSse();
                         for (var emitter : CONNECTED) {
                             try {
@@ -206,7 +206,7 @@ public final class AppModule implements ModuleEx {
             .contribute(StaticResourceMount.class)
             .add(
                 StaticResourceMount.classpath("/", "/frontend")
-                    .withFallthrough(true)
+                    .withRouteFallback(true)
                     .withSpaFallback(true)
             );
     }

@@ -16,7 +16,7 @@ public final class DrawdownGuard {
 
     /** 挂载到 EventBus。开始监听后，最大回撤超 maxDrawdownPct 即触发 stopCollector.requestStop。 */
     public static void attach(EventBus bus, RealTimeMetrics metrics, double maxDrawdownPct, String runId) {
-        bus.subscribe(BacktestEvent.DailyClosed.class, event -> {
+        bus.subscribeEvent(BacktestEvent.DailyClosed.class, event -> {
             if (!runId.equals(event.runId())) return; // 只处理本运行的事件
             var snap = metrics.snapshot();
             if (snap.maxDrawdown() > maxDrawdownPct) {

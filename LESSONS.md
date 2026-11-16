@@ -14,6 +14,11 @@
 3. **jar 里的类新旧，唯一可靠证据 = 解压出 class 文件再 `javap` 比对方法体。** 两个坏方法
    都在本仓产生过误判：`unzip | javap /dev/stdin` 管道（静默失败）；jar entry 时间戳
    （它是**类文件的编译时间**，不代表 jar 打包时间，更不代表内容新旧）。
+3b. **依赖升级（SNAPSHOT→正式版）后，`mvn compile` 增量编译会留陈旧字节码。**
+   未改动文件不重编——链接的还是旧签名，编译"全绿"；测试/runtime 一跑就
+   `NoSuchMethodError`。升级依赖版本后第一步必须是 **`mvn clean compile`**：
+   让真断裂一次性现形，而不是逐个测试类撞出来（2026-11-17 freeway 2.0.0
+   适配：首次增量编译假绿，clean 后 45 处 EventBus 改名一处不漏）。
 
 ## 退出码与管道
 

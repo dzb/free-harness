@@ -5,6 +5,26 @@
 
 ## 未发布
 
+### freeway 2.0.0 正式版适配（自 SNAPSHOT）
+
+- 依赖 `2.0.0-SNAPSHOT`（2026-11-13 适配线）→ `2.0.0` 正式版（freeway
+  32150983 release，官方 CHANGELOG 2026-11-16）。
+- 破坏面只有两处（SNAPSHOT 线适配已覆盖其余）：
+  - **EventBus 频道词汇**（freeway-ioc 2.0.0 "channel is a method-name
+    fact"）：`publish` → `publishEvent`、`subscribe` → `subscribeEvent`
+    ——45 处调用点机械迁移（MetricsCollector/DataCollector/LocalDataStore/
+    AnalyseGraph/Backtest 三引擎/DataModule/AppModule 等 12 文件）。
+  - **`StaticResourceMount.withFallthrough` → `withRouteFallback`**：
+    AppModule SPA fallback 一处。
+- 全部主代码一次 clean compile 通过；6 模块 658 测试全绿（agent 79 /
+  diagnosis 85 / market 290 / strategy 55 / backtest 15 / app 134）。
+- E2E：重启后 healthz/quote（腾讯限流中新浪第二锚点自动接管）/chat/
+  metrics（hitRate 0.75）/quick 诊断（600519 BUY 62，get_valuation
+  证据完整）全链路正常。
+- 教训复核：`mvn compile` 增量编译会留陈旧字节码——测试报 NoSuchMethodError
+  而编译干净即"改了依赖签名但没 clean"，`mvn clean compile` 让真断裂现形
+  （LESSONS.md 已有同类记录，本次是跨模块版本升级场景的复现）。
+
 ### 提示词组织机制升级 — cindy 对标三批（ac5697d4 + 本批）
 
 - **批次 1（真问题）**：chat 记忆注入快照化（stable/context/volatile 三层

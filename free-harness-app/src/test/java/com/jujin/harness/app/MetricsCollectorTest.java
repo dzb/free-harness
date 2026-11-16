@@ -26,9 +26,9 @@ class MetricsCollectorTest {
         var collector = new MetricsCollector(bus);
 
         // Publish cache events
-        bus.publish(new MetricEvent.CacheHit("search", "key1"));
-        bus.publish(new MetricEvent.CacheHit("search", "key2"));
-        bus.publish(new MetricEvent.CacheMiss("search", "key3"));
+        bus.publishEvent(new MetricEvent.CacheHit("search", "key1"));
+        bus.publishEvent(new MetricEvent.CacheHit("search", "key2"));
+        bus.publishEvent(new MetricEvent.CacheMiss("search", "key3"));
 
         var report = collector.report();
         assertNotNull(report);
@@ -47,10 +47,10 @@ class MetricsCollectorTest {
         var collector = new MetricsCollector(bus);
 
         // Publish diagnosis events
-        bus.publish(new MetricEvent.DiagnosisStarted("600519", "CN", "full"));
-        bus.publish(new MetricEvent.DiagnosisSuccess("600519", "CN", 5000L));
-        bus.publish(new MetricEvent.DiagnosisStarted("AAPL", "US", "light"));
-        bus.publish(new MetricEvent.DiagnosisFailure("AAPL", "US", "timeout"));
+        bus.publishEvent(new MetricEvent.DiagnosisStarted("600519", "CN", "full"));
+        bus.publishEvent(new MetricEvent.DiagnosisSuccess("600519", "CN", 5000L));
+        bus.publishEvent(new MetricEvent.DiagnosisStarted("AAPL", "US", "light"));
+        bus.publishEvent(new MetricEvent.DiagnosisFailure("AAPL", "US", "timeout"));
 
         var report = collector.report();
         @SuppressWarnings("unchecked")
@@ -68,9 +68,9 @@ class MetricsCollectorTest {
         var collector = new MetricsCollector(bus);
 
         // Publish adapter latency events
-        bus.publish(new MetricEvent.AdapterLatency("tencent-quote", 100L));
-        bus.publish(new MetricEvent.AdapterLatency("tencent-quote", 200L));
-        bus.publish(new MetricEvent.AdapterLatency("tencent-quote", 150L));
+        bus.publishEvent(new MetricEvent.AdapterLatency("tencent-quote", 100L));
+        bus.publishEvent(new MetricEvent.AdapterLatency("tencent-quote", 200L));
+        bus.publishEvent(new MetricEvent.AdapterLatency("tencent-quote", 150L));
 
         var report = collector.report();
         @SuppressWarnings("unchecked")
@@ -90,7 +90,7 @@ class MetricsCollectorTest {
         var bus = createEventBus();
         var collector = new MetricsCollector(bus);
 
-        bus.publish(new MetricEvent.DataCollectionComplete(50, 12000L));
+        bus.publishEvent(new MetricEvent.DataCollectionComplete(50, 12000L));
 
         var report = collector.report();
         assertTrue(report.containsKey("dataCollection"));

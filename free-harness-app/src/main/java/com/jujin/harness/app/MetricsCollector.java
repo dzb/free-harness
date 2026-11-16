@@ -56,14 +56,14 @@ public final class MetricsCollector {
         LOG.info("MetricsCollector initializing, subscribing to MetricEvent");
 
         // Subscribe to all metric events
-        bus.subscribe(MetricEvent.CacheHit.class, this::onCacheHit);
-        bus.subscribe(MetricEvent.CacheMiss.class, this::onCacheMiss);
-        bus.subscribe(MetricEvent.AdapterLatency.class, this::onAdapterLatency);
-        bus.subscribe(MetricEvent.DiagnosisStarted.class, this::onDiagnosisStarted);
-        bus.subscribe(MetricEvent.DiagnosisSuccess.class, this::onDiagnosisSuccess);
-        bus.subscribe(MetricEvent.DiagnosisFailure.class, this::onDiagnosisFailure);
-        bus.subscribe(MetricEvent.LlmTokenUsage.class, this::onLlmTokenUsage);
-        bus.subscribe(MetricEvent.DataCollectionComplete.class, this::onDataCollection);
+        bus.subscribeEvent(MetricEvent.CacheHit.class, this::onCacheHit);
+        bus.subscribeEvent(MetricEvent.CacheMiss.class, this::onCacheMiss);
+        bus.subscribeEvent(MetricEvent.AdapterLatency.class, this::onAdapterLatency);
+        bus.subscribeEvent(MetricEvent.DiagnosisStarted.class, this::onDiagnosisStarted);
+        bus.subscribeEvent(MetricEvent.DiagnosisSuccess.class, this::onDiagnosisSuccess);
+        bus.subscribeEvent(MetricEvent.DiagnosisFailure.class, this::onDiagnosisFailure);
+        bus.subscribeEvent(MetricEvent.LlmTokenUsage.class, this::onLlmTokenUsage);
+        bus.subscribeEvent(MetricEvent.DataCollectionComplete.class, this::onDataCollection);
 
         LOG.info("MetricsCollector ready");
     }

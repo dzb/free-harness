@@ -84,7 +84,7 @@ public final class BacktestModule implements ModuleEx {
         // 回测事件 → 交易日志（按日净值）
         b.contribute(RuntimeHook.class).add("analysis.backtest.log", new RuntimeHook() {
             @Override public void start(Container c) {
-                c.get(EventBus.class).subscribe(BacktestEvent.DailyClosed.class, event ->
+                c.get(EventBus.class).subscribeEvent(BacktestEvent.DailyClosed.class, event ->
                     BacktestLogger.daily(event.date(), event.record().nav(),
                         event.benchmarkNav(), event.record().positions().size(),
                         event.record().cash()));

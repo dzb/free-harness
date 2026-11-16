@@ -104,10 +104,10 @@ public final class LocalDataStore {
         var key = code + "|" + investStyle + "|" + role + "|" + query + "|" + market;
         var result = searchCache.getIfPresent(key);
         if (result != null) {
-            eventBus.publish(new MetricEvent.CacheHit("search", key));
+            eventBus.publishEvent(new MetricEvent.CacheHit("search", key));
             return result.text();
         }
-        eventBus.publish(new MetricEvent.CacheMiss("search", key));
+        eventBus.publishEvent(new MetricEvent.CacheMiss("search", key));
         return null;
     }
 
@@ -158,7 +158,7 @@ public final class LocalDataStore {
         // 1. Session cache hit?
         var cached = session.getResolved(spec.topic());
         if (cached != null) {
-            eventBus.publish(new MetricEvent.CacheHit("session", spec.topic().name()));
+            eventBus.publishEvent(new MetricEvent.CacheHit("session", spec.topic().name()));
             return cached;
         }
 
@@ -172,11 +172,11 @@ public final class LocalDataStore {
         // 2. Try persistent cache
         var local = loadFromCache(session, spec.topic());
         if (!local.isEmpty() && (replay || isFreshEnough(session, spec, local))) {
-            eventBus.publish(new MetricEvent.CacheHit("persistent", spec.topic().name()));
+            eventBus.publishEvent(new MetricEvent.CacheHit("persistent", spec.topic().name()));
             return local;
         }
 
-        eventBus.publish(new MetricEvent.CacheMiss("persistent", spec.topic().name()));
+        eventBus.publishEvent(new MetricEvent.CacheMiss("persistent", spec.topic().name()));
 
         // 3. Not fresh or missing — fetch live if allowed
         if (spec.allowFetch() && !replay) {

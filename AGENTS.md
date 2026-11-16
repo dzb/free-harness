@@ -2,7 +2,7 @@
 
 **AI-powered A-share stock analysis platform with LLM diagnosis, quantitative strategies, and portfolio backtesting.** Stack: Java 25+ (Freeway IoC), Vue 3 + Vite 8 + TS frontend。入口为 Web 前端与 TUI 终端客户端；脚本化走 HTTP API。
 
-> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。运行于 **freeway 2.0.0-SNAPSHOT**（2026-11-13 适配：HttpContext→HttpExchange、Row asXxx 访问器、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult 契约；详见 freeway CHANGELOG 2.0.0 段）。
+> 本文件只描述**现状**。版本变更史见 [CHANGELOG.md](CHANGELOG.md)，数据布局细则见 [STORAGE.md](STORAGE.md)。运行于 **freeway 2.0.0 正式版**（2026-11-17 自 SNAPSHOT 升级；适配面：HttpContext→HttpExchange、Row asXxx 访问器、JsonUtils.toJson、FlowEngine.run、Contribution.addDeferred、ErrorMapper/HealthResult 契约、EventBus 频道词汇 publishEvent/subscribeEvent、StaticResourceMount.withRouteFallback；详见 freeway CHANGELOG 2.0.0 段）。
 
 ## Project
 

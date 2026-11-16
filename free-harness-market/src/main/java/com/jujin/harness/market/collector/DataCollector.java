@@ -332,7 +332,7 @@ public final class DataCollector {
             DiagnosticContext.put("task", task);
             try {
                 long startTime = System.currentTimeMillis();
-                if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectStarted(stocks.size()));
+                if (eventBus != null) eventBus.publishEvent(new AgentEvent.DataCollectStarted(stocks.size()));
                 final Map<String, LocalDate> latestByCode;
                 var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
                 latestByCode = cov != null ? cov
@@ -353,11 +353,11 @@ public final class DataCollector {
                         int n = collectIncremental(code);
                         total.addAndGet(n);
                         int seq = i.incrementAndGet();
-                        if (eventBus != null) eventBus.publish(
+                        if (eventBus != null) eventBus.publishEvent(
                             new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
                     } catch (Exception e) {
                         LOG.warn("Failed to collect K-line for {}", code, e);
-                        if (eventBus != null) eventBus.publish(new AgentEvent.DataCollectFailed(
+                        if (eventBus != null) eventBus.publishEvent(new AgentEvent.DataCollectFailed(
                             "采集 " + code + " 失败: " + e.getMessage()));
                     } finally {
                         DiagnosticContext.remove("task");
@@ -367,8 +367,8 @@ public final class DataCollector {
                 int totalBars = total.get();
                 logFinish.log(totalBars, skipped.get(), durationMs);
                 if (eventBus != null) {
-                    eventBus.publish(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
-                    eventBus.publish(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
+                    eventBus.publishEvent(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
+                    eventBus.publishEvent(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
                 }
                 return totalBars;
             } finally {
