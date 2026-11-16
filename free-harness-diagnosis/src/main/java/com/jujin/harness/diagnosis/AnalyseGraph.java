@@ -820,8 +820,12 @@ public final class AnalyseGraph {
     private void evalWithBudget(Graph graph, FlowContext ctx) {
         LlmClientDefault.setTokenBudget(diagnosisTokenBudget);
         long budgetMin = diagnosisTimeoutMin > 0 ? diagnosisTimeoutMin : 25;
-        try (var oneShot = java.util.concurrent.Executors.newSingleThreadExecutor(
-                r -> Thread.ofVirtual().name("diag-eval").unstarted(r))) {
+        // 轮次 4 修复 #6：此前 try-with-resources 的 close() = awaitTermination(∞)——
+        // eval 线程卡在不响应中断的点时请求线程会在预算超时后无限期挂住。
+        // 改手动 shutdown + 有限等待（30s）。
+        var oneShot = java.util.concurrent.Executors.newSingleThreadExecutor(
+                r -> Thread.ofVirtual().name("diag-eval").unstarted(r));
+        try {
             // MDC 接力: runGraph 调用线程的 diagId/code 必须传入 eval 线程,
             // 否则引擎主体(排他节点)与 fork 链全部丢归因 — token 账本/日志同受影响。
             var mdc = DiagnosticContext.snapshot();
@@ -851,6 +855,15 @@ public final class AnalyseGraph {
                 if (c instanceof RuntimeException re) throw re;
                 if (c instanceof Error err) throw err;
                 throw new IllegalStateException(c);
+            }
+        } finally {
+            oneShot.shutdownNow();
+            try {
+                if (!oneShot.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                    LOG.warn("diag-eval did not terminate within 30s after shutdownNow — abandoning");
+                }
+            } catch (InterruptedException ie2) {
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -1012,6 +1025,10 @@ public final class AnalyseGraph {
                 promptTok, completionTok, promptTok + completionTok);
             return result;
         } finally {
+            // 轮次 4 修复 #2：失败路径（数据源故障/fatal 护栏/超时/预算超限）此前不 drain
+            // RUN_TOKENS——static map 条目按进程生命周期泄漏；drain 幂等，成功路径已取走
+            // 时此处 no-op
+            LlmClientDefault.drainRunTokens(diagIdForTokens);
             // Always clear diagnostic context to avoid leaking to thread pool
             DiagnosticContext.clear();
         }

@@ -53,6 +53,9 @@ public class McpToolsService {
 
     private final ReentrantLock lock = new ReentrantLock();
     private final AtomicBoolean warming = new AtomicBoolean();
+    // 轮次 4 修复 #4：reload 复位 warming 后在飞 warm 与新 warm 竞争，败者已连
+    // provider 静默弃置（stdio 子进程泄漏）——代际号使旧代结果失效并自清
+    private final java.util.concurrent.atomic.AtomicLong warmGeneration = new java.util.concurrent.atomic.AtomicLong();
     private volatile List<McpClientProvider> providers = List.of();
     private volatile List<ToolDef> cachedTools = List.of();
     private volatile CountDownLatch warmLatch = new CountDownLatch(1);
@@ -169,11 +172,13 @@ public class McpToolsService {
     private void ensureLoaded() {
         if (warming.get()) return;
         if (!warming.compareAndSet(false, true)) return;
+        warmGeneration.incrementAndGet();   // 新一代 warm 开始
         warmLatch = new CountDownLatch(1);
         Thread.ofVirtual().name("mcp-warm").start(this::warm);
     }
 
     private void warm() {
+        long gen = warmGeneration.get();
         try {
             var ps = load();
             providers = ps;
@@ -201,6 +206,12 @@ public class McpToolsService {
                     all.size(), maxTools, all.size() - maxTools);
                 all = new ArrayList<>(all.subList(0, maxTools));
             }
+            if (gen != warmGeneration.get()) {
+                // 旧代 warm——期间发生过 reload：自己的结果作废，已连实例自清
+                LOG.info("MCP warm 代际过期（{} ≠ {}）— 丢弃本次结果并清理已连实例", gen, warmGeneration.get());
+                closeProviders(ps);
+                return;
+            }
             cachedTools = List.copyOf(all);
             loaded = true;
             LOG.info("MCP 工具面就绪: {} 个 server / {} 个工具", ps.size(), all.size());
@@ -209,6 +220,13 @@ public class McpToolsService {
             loaded = true;   // 失败也要放行，别让 tools() 每次都等满预算
         } finally {
             warmLatch.countDown();
+        }
+    }
+
+    /** 关闭给定 provider 列表（warm 代际过期自清用；closeProviders 关的是当前字段）。 */
+    private void closeProviders(List<McpClientProvider> ps) {
+        for (var p : ps) {
+            try { p.close(); } catch (Exception ignored) { }
         }
     }
 

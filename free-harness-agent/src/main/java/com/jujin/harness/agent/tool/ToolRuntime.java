@@ -61,6 +61,14 @@ public final class ToolRuntime {
     private final PermissionEngine userRules;
     private final ThreadLocal<ToolLoopGuard> guard = ThreadLocal.withInitial(ToolLoopGuard::new);
     private final ThreadLocal<Boolean> aborted = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    // 轮次 4 修复 #5：超预算弃置的 worker 此前无登记无上限——慢源 + 多并发 run 下
+    // 无界累积（每个持有 MCP/SQLite/限流配额直到自然跑完）。登记后 resetRun 批量
+    // 中断 + 全局上限熔断。
+    private static final java.util.Set<Thread> ABANDONED = java.util.Collections
+        .synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+    private static final int ABANDONED_MAX = 32;
+    private final java.util.concurrent.atomic.AtomicInteger abandonedCount =
+        new java.util.concurrent.atomic.AtomicInteger();
 
     @Inject
     public ToolRuntime(PermissionEngine userRules) {
@@ -211,9 +219,19 @@ public final class ToolRuntime {
         });
         worker.join(budget);
         if (worker.isAlive()) {
-            LOG.warn("Tool {} exceeded budget {}ms — abandoning worker", def.name(), budget);
+            if (abandonedCount.incrementAndGet() > ABANDONED_MAX) {
+                abandonedCount.decrementAndGet();
+                LOG.error("Tool {} exceeded budget and {} workers already abandoned — circuit-break",
+                    def.name(), ABANDONED_MAX);
+                worker.interrupt();
+                return "Error: 工具执行超时且被弃 worker 数达上限（慢源熔断）— 请检查数据源健康";
+            }
+            ABANDONED.add(worker);
+            LOG.warn("Tool {} exceeded budget {}ms — abandoning worker ({} in flight)",
+                def.name(), budget, abandonedCount.get());
             return "工具执行超时（" + budget + "ms）— 请改用其他数据源或稍后重试";
         }
+        if (!ABANDONED.isEmpty() && ABANDONED.contains(worker)) ABANDONED.remove(worker);
         String r = ref.get();
         if (r == null) return "Error: 工具无返回";
         return degradeLargeResult(def.name(), r);
@@ -282,5 +300,14 @@ public final class ToolRuntime {
     public void resetRun() {
         aborted.set(Boolean.FALSE);
         guard.get().reset();
+        // 轮次 4 修复 #5（续）：run 结束时中断本 run 弃置的 worker 并回收计数。
+        // ThreadLocal 侧无法枚举（worker 是独立线程）——WeakHashMap 登记表全量
+        // 中断即可（跨 run 的少量误中断无害：被弃 worker 的结果本就不消费）。
+        var stale = ABANDONED.toArray(new Thread[0]);
+        for (Thread t : stale) {
+            if (t.isAlive()) t.interrupt();
+            ABANDONED.remove(t);
+        }
+        abandonedCount.set(0);
     }
 }

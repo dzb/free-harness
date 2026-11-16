@@ -76,8 +76,12 @@ public final class AgentHeartbeat {
     private final ExperienceLoop experience;
     private final WebhookClient webhook;
     private final HeartbeatClock clock;
-    /** 最近 N 次心跳报告（内存 deque——AgentView 可观测补全，对标 cindy heartbeat 精化）。 */
-    private final java.util.ArrayDeque<String> recentReports = new java.util.ArrayDeque<>(12);
+    /** 最近 N 次心跳报告（内存 deque——AgentView 可观测补全，对标 cindy heartbeat 精化）。
+     *  轮次 4 修复 #1：写方心跳虚拟线程 / 读方 HTTP status 线程——同步访问 + 上限淘汰
+     *  （此前裸 ArrayDeque 无界 push，CME 与慢泄漏双风险）。 */
+    private static final int RECENT_REPORTS_MAX = 12;
+    private final java.util.ArrayDeque<String> recentReports = new java.util.ArrayDeque<>();
+    private final Object recentReportsLock = new Object();
     private final int intervalMinutes;
     private final Path stateFile;
     private final AtomicBoolean inFlight = new AtomicBoolean(false);
@@ -160,7 +164,9 @@ public final class AgentHeartbeat {
         m.put("lastReport", s.lastReport());
         m.put("nextWindows", "交易日 08:30-09:30 盘前 / 09:30-15:00 盘中（每 "
             + intervalMinutes + " 分钟）/ 15:30-16:30 盘后；非交易日 09:00-17:00");
-        m.put("recentReports", java.util.List.copyOf(recentReports));
+                synchronized (recentReportsLock) {
+            m.put("recentReports", java.util.List.copyOf(recentReports));
+        }
         // 矛盾候选（ExperienceLoop C1 同源零 LLM 扫描——P1-8 可观测补全）
         try { m.put("contradictionCandidates", experience.contradictionCandidates()); }
         catch (Exception ignored) { }
@@ -252,8 +258,11 @@ public final class AgentHeartbeat {
             if (!force) st = markFired(st, phase, now);
             st = new State(st.lastPreMarket(), st.lastIntraday(), st.lastPostMarket(), st.lastIdle(),
                 r.scratchpad() != null ? r.scratchpad() : st.scratchpad(), st.lastReport());
-            recentReports.push(java.time.LocalDate.now() + " " + r.reason().name().toLowerCase()
-                + " " + (r.answer() != null ? r.answer().substring(0, Math.min(120, r.answer().length())) : ""));
+            synchronized (recentReportsLock) {
+                recentReports.push(java.time.LocalDate.now() + " " + r.reason().name().toLowerCase()
+                    + " " + (r.answer() != null ? r.answer().substring(0, Math.min(120, r.answer().length())) : ""));
+                while (recentReports.size() > RECENT_REPORTS_MAX) recentReports.pollLast();
+            }
         } catch (Exception e) {
             LOG.error("heartbeat runner failed: {}", e.getMessage(), e);
             report = new HeartbeatReport(phase, "error", Texts.truncate(e.getMessage(), 200), true,
