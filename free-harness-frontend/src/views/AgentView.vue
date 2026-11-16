@@ -5,6 +5,7 @@
  * 全部消费既有观测面 API，零后端逻辑。
  */
 import { onMounted, ref } from 'vue'
+import { apiGet, apiPost } from '../api/client'
 import {
   NButton, NCard, NSpace, NTabPane, NTabs, NTag, useMessage,
 } from 'naive-ui'
@@ -25,7 +26,7 @@ async function loadAbilities() {
 // ── 心跳 ──
 const heartbeat = ref<Record<string, any> | null>(null)
 async function loadHeartbeat() {
-  try { heartbeat.value = await (await fetch('/api/heartbeat/status')).json() }
+  try { heartbeat.value = await apiGet('/api/heartbeat/status') }
   catch (e: any) { heartbeat.value = null; message.error('心跳状态加载失败: ' + e.message) }
 }
 
@@ -33,13 +34,13 @@ async function loadHeartbeat() {
 const scheduler = ref<Record<string, any> | null>(null)
 const triggering = ref('')
 async function loadScheduler() {
-  try { scheduler.value = await (await fetch('/api/scheduler/status')).json() }
+  try { scheduler.value = await apiGet('/api/scheduler/status') }
   catch (e: any) { scheduler.value = null; message.error('任务表加载失败: ' + e.message) }
 }
 async function trigger(name: string) {
   triggering.value = name
   try {
-    const r = await fetch(`/api/scheduler/trigger/${name}`, { method: 'POST' })
+    const r = await apiPost(`/api/scheduler/trigger/${name}`)
     if (r.ok) { message.success(`已触发 ${name}`); await loadScheduler() } else message.error(`触发失败 ${r.status}`)
   } catch (e: any) { message.error('触发失败: ' + e.message) } finally { triggering.value = '' }
 }
@@ -49,7 +50,7 @@ const memStats = ref<Record<string, any> | null>(null)
 const memTopHits = ref<any[]>([])
 async function loadMemory() {
   try {
-    const d = await (await fetch('/api/memory/stats')).json()
+    const d = await apiGet('/api/memory/stats')
     memStats.value = d
     memTopHits.value = d.topHits ?? []
   } catch (e: any) { memStats.value = null; message.error('记忆统计加载失败: ' + e.message) }
@@ -64,13 +65,13 @@ const proposalsLoading = ref(false)
 async function loadProposals() {
   proposalsLoading.value = true
   try {
-    const d = await (await fetch('/api/calibration/proposals')).json()
+    const d = await apiGet('/api/calibration/proposals')
     proposals.value = d.proposals ?? []
   } catch (e: any) { proposals.value = []; message.error('提案加载失败: ' + e.message) } finally { proposalsLoading.value = false }
 }
 async function decideProposal(id: string, decision: 'approved' | 'rejected') {
   try {
-    const r = await fetch(`/api/calibration/proposals/${id}/decide`, {
+    const r = await apiPost(`/api/calibration/proposals/${id}/decide`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ decision, note: `web 审批 ${new Date().toLocaleString()}` }),
     })
@@ -91,8 +92,8 @@ const dataHealthLoading = ref(false)
 async function loadDataHealth() {
   dataHealthLoading.value = true
   try {
-    const stats = await (await fetch('/api/data/stats')).json()
-    const readiness = await fetch('/api/data/readiness')
+    const stats = await apiGet('/api/data/stats')
+    const readiness = await apiGet('/api/data/readiness')
       .then(r => (r.ok ? r.json() : null)).catch(() => null)
     dataHealth.value = { stats, readiness }
   } catch (e: any) { dataHealth.value = null; message.error('数据健康加载失败: ' + e.message) }
@@ -104,13 +105,13 @@ const runtimeDesc = ref<Record<string, any> | null>(null)
 const runtimeLoading = ref(false)
 async function loadRuntime() {
   runtimeLoading.value = true
-  try { runtimeDesc.value = await (await fetch('/api/runtime/description')).json() }
+  try { runtimeDesc.value = await apiGet('/api/runtime/description') }
   catch (e: any) { runtimeDesc.value = null; message.error('运行时描述加载失败: ' + e.message) }
   finally { runtimeLoading.value = false }
 }
 const routes = ref<{ method: string; path: string }[]>([])
 async function loadRoutes() {
-  try { routes.value = await (await fetch('/api/routes')).json() }
+  try { routes.value = await apiGet('/api/routes') }
   catch (e: any) { routes.value = [] }
 }
 
