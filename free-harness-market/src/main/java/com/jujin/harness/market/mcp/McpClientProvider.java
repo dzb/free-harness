@@ -41,8 +41,9 @@ public final class McpClientProvider {
     private final McpServerConfig config;
     private final ReentrantLock lock = new ReentrantLock();
 
-    private McpSyncClient client;
-    private boolean initialized;
+    // 轮次 4 修复 #3：跨线程读写（工具调用虚拟线程 / reconnect）——volatile 可见性
+    private volatile McpSyncClient client;
+    private volatile boolean initialized;
     /** 连接失败后的冷却时间戳（指数退避：失败次数 × 2^attempt 秒，上限 60s）。 */
     private volatile long connectBackoffUntilMs;
     private int connectFailures;
@@ -123,9 +124,16 @@ public final class McpClientProvider {
     }
 
     private void reconnect() {
-        closeQuietly();
-        connect();
-        initialized = true;
+        // 轮次 4 修复 #3：reconnect 此前无锁——两个并发工具调用同时撞传输错误会
+        // 各自重连，被覆盖的 client 永不 close（stdio 子进程孤儿）。与 connect 同锁。
+        lock.lock();
+        try {
+            closeQuietly();
+            connect();
+            initialized = true;
+        } finally {
+            lock.unlock();
+        }
     }
 
     // ── 工具发现（schema 透传）──────────────────────────────

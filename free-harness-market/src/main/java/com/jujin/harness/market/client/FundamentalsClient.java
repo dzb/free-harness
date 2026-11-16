@@ -30,6 +30,12 @@ import org.slf4j.LoggerFactory;
  */
 public final class FundamentalsClient {
 
+    // 轮次 4 修复 #7：FundamentalsRefreshService 对全 universe 可派 500 并发虚拟线程
+    // 打东财 datacenter——批量触发风控的历史（腾讯封禁教训）。共享 IntervalRateLimiter
+    // 串行化 HTTP 发出（构造内部节流），并发线程数不变、发出速率受控。
+    private static final com.jujin.harness.market.client.IntervalRateLimiter FETCH_LIMITER =
+        new com.jujin.harness.market.client.IntervalRateLimiter("FundamentalsFetchLimiter", 120, 4) {};
+
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsClient.class);
 
     private static final String DATACENTER_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get";
@@ -80,7 +86,9 @@ public final class FundamentalsClient {
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            FETCH_LIMITER.acquire();
+            FETCH_LIMITER.acquire();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() != 200) return null;
 
             JsonObject root = JsonUtils.parseObject(resp.body());
@@ -156,6 +164,7 @@ public final class FundamentalsClient {
             .timeout(Duration.ofSeconds(10))
             .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
+        FETCH_LIMITER.acquire();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return Map.of();
 
@@ -198,6 +207,7 @@ public final class FundamentalsClient {
             .timeout(Duration.ofSeconds(10))
             .header("User-Agent", DataUtils.UA)
             .header("Referer", "https://data.eastmoney.com/").GET().build();
+        FETCH_LIMITER.acquire();
         var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (resp.statusCode() != 200) return List.of();
         if (market != Market.CN)
@@ -222,7 +232,9 @@ public final class FundamentalsClient {
                 .timeout(Duration.ofSeconds(10))
                 .header("User-Agent", DataUtils.UA)
                 .header("Referer", "https://data.eastmoney.com/").GET().build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            FETCH_LIMITER.acquire();
+            FETCH_LIMITER.acquire();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (resp.statusCode() != 200) break;
             var items = parseLicp(JsonUtils.parseObject(resp.body()));
             if (items.isEmpty()) break;          // 无更多页
@@ -251,7 +263,9 @@ public final class FundamentalsClient {
                     .timeout(Duration.ofSeconds(10))
                     .header("User-Agent", DataUtils.UA)
                     .header("Referer", "https://data.eastmoney.com/").GET().build();
-                var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                FETCH_LIMITER.acquire();
+            FETCH_LIMITER.acquire();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (resp.statusCode() != 200) break;
                 var pageMap = parseBalanceSheet(JsonUtils.parseObject(resp.body()));
                 if (pageMap.isEmpty()) break;

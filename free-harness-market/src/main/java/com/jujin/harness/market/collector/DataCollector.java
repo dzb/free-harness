@@ -61,7 +61,9 @@ public final class DataCollector {
     private final com.jujin.harness.market.WebhookClient webhook;
     private volatile long lastSourceAlertAt;
     /** raw 入库服务（构造延迟到首次使用——需要 factorSyncService 就绪）。 */
-    private KlineIngestService ingestService;
+    // 轮次 4 修复 #8：parallelCollect 8 并发线程进入——volatile+synchronized
+    // 安全发布（此前 check-then-act 可双建且存在未安全发布）
+    private volatile KlineIngestService ingestService;
     /** 第二锚点降级源（腾讯熔断时的 raw 增量补齐）；无状态，内部自带 1.5s 限速。 */
     private final com.jujin.harness.market.client.SinaKLineClient sinaKLineClient =
         new com.jujin.harness.market.client.SinaKLineClient();
@@ -587,7 +589,10 @@ public final class DataCollector {
 
     /** 懒建入库服务（FactorSink 绑定既有 factorSyncService + force 抑制语义）。 */
     private KlineIngestService ingestService() {
-        if (ingestService == null) {
+        KlineIngestService local = ingestService;
+        if (local != null) return local;
+        synchronized (this) {
+            if (ingestService == null) {
             ingestService = new KlineIngestService(repo, new KlineIngestService.FactorSink() {
                 @Override public void upsertRatioFactors(String code,
                         List<com.jujin.harness.market.store.AdjustmentFactorStore.Factor> fs) {
@@ -601,6 +606,7 @@ public final class DataCollector {
                         () -> factorSyncService.syncFromRatioIfMissing(code));
                 }
             });
+            }
         }
         return ingestService;
     }
