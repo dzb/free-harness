@@ -161,15 +161,7 @@ public final class TradingCalendar {
         return syncCnTradingDays(tradingDays, from, to);
     }
 
-    /** 官方日历同步出的 CN 额外休市日数量（观测/测试用）。 */
-    public static int syncedHolidayCount() {
-        return CN_SYNCED_HOLIDAYS.size();
-    }
 
-    /** 官方日历同步出的 CN 交易日数量（含补班，观测/测试用）。 */
-    public static int syncedTradingDayCount() {
-        return CN_SYNCED_TRADING_DAYS.size();
-    }
 
     /**
      * Check if the given date is a trading day.

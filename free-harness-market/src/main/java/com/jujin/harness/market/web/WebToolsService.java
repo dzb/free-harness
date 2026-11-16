@@ -3,7 +3,6 @@ package com.jujin.harness.market.web;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.market.http.AgentHttpClient;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.commons.json.JsonUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;

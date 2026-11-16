@@ -5,8 +5,6 @@ import com.jujin.harness.market.client.SignalDataClient;
 import com.jujin.harness.market.DataFeed;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.cache.SectorCache.SectorEntry;
-import com.jujin.harness.market.Market;
-import com.jujin.harness.market.model.DataTopic;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -18,7 +16,6 @@ import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.jujin.harness.market.store.KlineStore;
 
 /**
  * Collects daily sector/industry performance snapshots for trend analysis.
@@ -162,19 +159,4 @@ public final class SectorCollector {
         throw last;
     }
 
-    public void collectForStock(String code) {
-        try {
-            var blocks = signalClient.fetchConceptBlocks(code);
-            if (!blocks.isEmpty()) {
-                var entries = blocks.stream()
-                    .map(b -> new SectorEntry(
-                        b.name(), b.changePct() != null ? b.changePct().doubleValue() : 0.0,
-                        b.stockCount(), b.leadingStock()))
-                    .toList();
-                cache.append("eastmoney", "concept", LocalDate.now(), entries);
-            }
-        } catch (Exception e) {
-            LOG.debug("SectorCollector: skip per-stock concept for {}: {}", code, e.getMessage());
-        }
-    }
 }

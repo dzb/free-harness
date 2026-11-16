@@ -1,6 +1,5 @@
 package com.jujin.harness.backtest;
 
-import com.jujin.harness.market.Market;
 
 /**
  * 默认 Broker — A 股规则（±10% 涨跌停 + 标准费率）。
@@ -23,13 +22,8 @@ public record DefaultBroker(
     }
 
     public static DefaultBroker standard() { return new DefaultBroker(); }
-    public static DefaultBroker momentum() { return new DefaultBroker(); }
 
-    public static DefaultBroker value() {
-        return new DefaultBroker(DEFAULT_STAMP_TAX, DEFAULT_COMMISSION * 0.5, DEFAULT_SLIPPAGE * 0.8);
-    }
 
-    public static DefaultBroker garp() { return new DefaultBroker(); }
 
     // ═══════════════════════════════════════════════════════════════
     // Broker interface

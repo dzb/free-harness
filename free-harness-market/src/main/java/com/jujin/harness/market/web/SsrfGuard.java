@@ -2,7 +2,6 @@ package com.jujin.harness.market.web;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.util.List;
 
 /**
  * SSRF 守卫 — 吸收自 Tianshu `net/ssrf.ts`。

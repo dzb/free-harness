@@ -10,7 +10,6 @@ import com.jujin.harness.strategy.runtime.TradingStrategy;
 import com.jujin.harness.market.store.FinDataStore;
 import com.jujin.harness.market.store.KlineStore;
 import com.jujin.harness.market.service.StockInfoIndex;
-import com.jujin.harness.market.service.SectorRSService;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
 

@@ -4,7 +4,6 @@ import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.harness.market.cache.FundFlowCache;
 import com.jujin.harness.market.cache.NewsCache;
-import com.jujin.harness.market.collector.DataCollector;
 import com.jujin.harness.market.store.FinDataStore;
 import com.jujin.harness.market.store.KlineStore;
 import org.junit.jupiter.api.AfterAll;
@@ -15,7 +14,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 

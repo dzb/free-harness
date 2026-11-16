@@ -4,7 +4,6 @@ import com.jujin.harness.market.store.KlineStore;
 
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
-import com.jujin.harness.market.StockIdentity;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;

@@ -2,8 +2,6 @@ package com.jujin.harness.diagnosis.ability;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.diagnosis.DiagnosisEvent;
-import com.jujin.harness.diagnosis.LlmClientFake;
-import com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AnalysisAbility;
 import com.jujin.harness.agent.ability.AnalysisAbilityRegistry;
@@ -11,7 +9,6 @@ import com.jujin.harness.agent.tool.ToolDef;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

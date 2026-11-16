@@ -8,7 +8,6 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.value.ValueParams;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

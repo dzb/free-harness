@@ -10,12 +10,6 @@ public final class PromptUtils {
 
     private PromptUtils() {}
 
-    /** True when the value is null, blank, or an empty JSON container/placeholder. */
-    public static boolean isBlankish(String s) {
-        if (s == null) return true;
-        String t = s.strip();
-        return t.isEmpty() || "[]".equals(t) || "{}".equals(t) || "null".equals(t);
-    }
 
     /** Collapse whitespace and truncate, appending an ellipsis when cut. */
     public static String clip(String s, int max) {

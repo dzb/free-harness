@@ -7,7 +7,6 @@ import com.jujin.harness.market.store.AccountDbManager;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.profile.InvestorProfile.*;
 import com.jujin.harness.profile.StyleBasedStockPicker.StockRecommendation;
-import com.jujin.freeway.ioc.Freeway;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDateTime;

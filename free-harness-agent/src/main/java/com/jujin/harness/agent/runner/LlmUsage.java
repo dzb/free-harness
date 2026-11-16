@@ -12,13 +12,7 @@ package com.jujin.harness.agent.runner;
  */
 public record LlmUsage(long promptTokens, long cacheHitTokens, long completionTokens) {
 
-    public static final LlmUsage UNKNOWN = new LlmUsage(-1, -1, -1);
 
     public boolean known() { return promptTokens >= 0; }
 
-    /** 缓存命中率（0-100 整数；无数据返回 -1）。 */
-    public int cacheHitPercent() {
-        if (promptTokens <= 0 || cacheHitTokens < 0) return -1;
-        return Math.round(cacheHitTokens * 100f / promptTokens);
-    }
 }

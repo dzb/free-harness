@@ -52,7 +52,6 @@ public class LlmClientDefault implements LlmClient {
 
     /** 设置 token 预算（进程级，所有 run 共享；0 = 不限）。 */
     public static void setTokenBudget(long maxTokens) { tokenBudget = maxTokens; }
-    public static long tokenBudget() { return tokenBudget; }
 
     /** 取走并移除本次 run 的 token 账（无数据返回 null）。 */
     public static long[] drainRunTokens(String diagId) {
@@ -98,10 +97,6 @@ public class LlmClientDefault implements LlmClient {
         long p = TOKENS_PROMPT.get();
         if (p <= 0 || TOKENS_CACHE.get() <= 0) return -1;
         return (int) Math.round(TOKENS_CACHE.get() * 100.0 / p);
-    }
-    /** Reset counters (used by tests/benchmarks). */
-    public static void resetTokenCounters() {
-        TOKENS_PROMPT.set(0); TOKENS_COMPLETION.set(0); TOKENS_CACHE.set(0);
     }
     private static final double DEFAULT_TEMPERATURE = 0.3;
 

@@ -33,9 +33,4 @@ public final class LlmErrors {
         return Condition.OTHER;
     }
 
-    /** 重试可能成功的情况：网络、限流、服务端繁忙；参数或鉴权类错误重试无用。 */
-    public static boolean retryable(Throwable error) {
-        var c = classify(error);
-        return c == Condition.NETWORK || c == Condition.RATE_LIMITED || c == Condition.SERVER_BUSY;
-    }
 }

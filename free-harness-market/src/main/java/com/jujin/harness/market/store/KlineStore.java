@@ -10,12 +10,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
-import java.util.OptionalDouble;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Database-backed K-line storage — uses Freeway {@link Database} (H2/PostgreSQL/etc).
+ * Database-backed K-line storage — uses Freeway {@link Database} (SQLite)。
  *
  * <p>Replaces the old per-stock binary file format. Auto-creates table on first use.
  * A 股单市场（CN）存储；港股/美股已随多市场支持移除。
@@ -116,7 +115,7 @@ public final class KlineStore {
     private final AdjustmentFactorStore factorStore;
 
     /**
-     * 串行化写入：H2 单写锁，并发 batch MERGE 会互相阻塞等待写锁，
+     * 串行化写入：SQLite 单写者（freeway DbWriteGate），并发 batch 写互相阻塞排队，
      * 等待期间各自占用连接池连接 → 并发采集时连接池耗尽。此处先在用户态排队，
      * 拿到锁后才取连接执行，等待线程不占连接。
      */
@@ -516,18 +515,6 @@ public final class KlineStore {
     // Batch read (scoring hot path)
     // ═══════════════════════════════════════════════════════════════
 
-    public OptionalDouble closePrice(String code, Market market, LocalDate date) {
-        var sql = "SELECT close FROM " + TABLE_DAILY
-                + " WHERE market = :market AND code = :code AND trade_date = :date";
-        try {
-            var row = db.query(sql, market.name(), code, date).one(Row.class);
-            if (row.isEmpty()) return OptionalDouble.empty();
-            var c = row.get().asBigDecimal("close");
-            return c != null ? OptionalDouble.of(c.doubleValue()) : OptionalDouble.empty();
-        } catch (Exception e) {
-            return OptionalDouble.empty();
-        }
-    }
 
     public BatchResult batchQuery(Market market, LocalDate from, LocalDate to) {
         return batchQuery(market, Period.DAILY, from, to);

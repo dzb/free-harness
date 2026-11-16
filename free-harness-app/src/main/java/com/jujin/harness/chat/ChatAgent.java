@@ -1,7 +1,6 @@
 package com.jujin.harness.chat;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.harness.diagnosis.AnalyseGraph;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
@@ -15,7 +14,6 @@ import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.harness.profile.InvestorProfile;
 import com.jujin.harness.profile.ProfileGuidanceAgent;
 import com.jujin.harness.profile.StyleBasedStockPicker;
-import com.jujin.harness.profile.StyleMatcher;
 import com.jujin.harness.profile.UserProfileStore;
 import java.util.ArrayList;
 import java.io.IOException;

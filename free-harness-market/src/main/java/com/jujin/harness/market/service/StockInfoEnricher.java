@@ -19,7 +19,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -119,22 +118,6 @@ public final class StockInfoEnricher {
         return (e != null && !e.isExpired()) ? e : null;
     }
 
-    /**
-     * 回填富化缓存 — 供其他组件共享其查询结果。
-     * 已有未过期缓存时跳过写入。
-     */
-    public void putCache(String code, String industry, List<String> conceptTags) {
-        // 已有未过期缓存且 tags 齐 → 不覆盖；tags 空（历史无标签条目）→ 允许补写
-        var existing = peekCache(code);
-        if (existing != null && existing.conceptTags() != null
-                && !existing.conceptTags().isEmpty()) return;
-        var entry = new CacheEntry(
-            industry != null ? industry : "",
-            conceptTags != null ? conceptTags : List.of(),
-            Instant.now());
-        cache.put(code, entry);
-        persist(code, entry);
-    }
 
     /** 预热缓存 — 从 stock_info.jsonl 加载已有富化数据。 */
     public void warmup() {

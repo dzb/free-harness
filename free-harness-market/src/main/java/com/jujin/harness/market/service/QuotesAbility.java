@@ -7,7 +7,6 @@ import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.indicator.IndicatorService;
 import com.jujin.harness.agent.tool.ToolDef;
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;

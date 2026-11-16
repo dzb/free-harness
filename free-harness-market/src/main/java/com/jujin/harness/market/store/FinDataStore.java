@@ -8,7 +8,6 @@ import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,7 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * H2-backed fundamental data store — replaces the per-stock JSONL cache.
+ * SQLite-backed fundamental data store — replaces the per-stock JSONL cache.
  *
  * <p>Uses Freeway {@link Database} (from DbModule) for all persistence.
  * The {@code fin_data} table is auto-created on first use.
@@ -137,34 +136,6 @@ public final class FinDataStore {
         });
     }
 
-    /**
-     * Patch the latest fin_data row for a stock with supplementary values.
-     * Only non-null fields are updated — existing data is preserved.
-     */
-    public void patchLatest(String code, java.util.Map<String, Double> fields) {
-        var clauses = new ArrayList<String>();
-        for (var e : fields.entrySet()) {
-            if (e.getValue() == null) continue;
-            switch (e.getKey()) {
-                case "roe"           -> clauses.add("roe = :roe");
-                case "gross_margin"  -> clauses.add("gross_margin = :gross_margin");
-                case "net_margin"    -> clauses.add("net_margin = :net_margin");
-                case "debt_ratio"    -> clauses.add("debt_ratio = :debt_ratio");
-                case "current_ratio" -> clauses.add("current_ratio = :current_ratio");
-            }
-        }
-        if (clauses.isEmpty()) return;
-        String sql = "UPDATE fin_data SET " + String.join(", ", clauses)
-            + " WHERE code = :code AND report_date ="
-            + " (SELECT MAX(report_date) FROM fin_data WHERE code = :code2)";
-        var q = db.query(sql);
-        for (var e : fields.entrySet()) {
-            if (e.getValue() != null) q.bind(e.getKey(), e.getValue());
-        }
-        q.bind("code", code).bind("code2", code);
-        try { q.execute(); }
-        catch (Exception ex) { LOG.debug("FinDataStore patchLatest skipped: {}", ex.getMessage()); }
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // Read
@@ -316,15 +287,6 @@ public final class FinDataStore {
         } catch (Exception e) { return 0; }
     }
 
-    public List<String> codesWithMissingRoe() {
-        try {
-            return db.query("""
-                SELECT DISTINCT code FROM fin_data
-                WHERE (roe IS NULL OR roe = 0)
-                AND report_date = (SELECT MAX(report_date) FROM fin_data f2 WHERE f2.code = fin_data.code)
-                """).list(Row.class).stream().map(r -> r.asString("code")).toList();
-        } catch (Exception e) { return List.of(); }
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // Helpers

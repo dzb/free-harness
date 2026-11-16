@@ -60,14 +60,6 @@ public final class ConsensusCache extends DateCacheBase {
         }).stream().map(Map.Entry::getValue).toList();
     }
 
-    /**
-     * Get the latest consensus as-of a date.
-     * JSONL is append-only, so the last matched entry is chronologically the latest.
-     */
-    public String queryLatest(String code, LocalDate asOf) {
-        var all = query(code, asOf);
-        return all.isEmpty() ? "" : all.get(all.size() - 1);
-    }
 
     /** Earliest consensus date. Empty if no cache file. */
     public Optional<LocalDate> earliestDate(String code) {

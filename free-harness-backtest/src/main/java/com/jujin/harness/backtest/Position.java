@@ -122,7 +122,6 @@ public final class Position {
     public LocalDate availableDate() { return availableDate; }
     public double currentPrice() { return currentPrice; }
     public boolean isSuspended() { return suspended; }
-    public double peakScore() { return peakScore; }
     /** 持仓期最高收盘价 — 移动止盈基准。 */
     public double peakPrice() { return peakPrice; }
 

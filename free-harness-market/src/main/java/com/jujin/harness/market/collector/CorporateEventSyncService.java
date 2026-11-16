@@ -8,7 +8,6 @@ import com.jujin.harness.market.store.KlineStore;
 
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.client.HiThinkClient;
-import com.jujin.harness.market.KLineBar;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.LocalDate;

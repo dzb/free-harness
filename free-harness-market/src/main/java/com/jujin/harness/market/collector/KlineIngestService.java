@@ -13,7 +13,6 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 
 /**
  * raw 入库的唯一实现 — "口径切换判定 → 单事务删旧/写 NONE → 周月派生 → 因子同步"。

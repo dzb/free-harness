@@ -1,14 +1,10 @@
 package com.jujin.harness.strategy;
 import com.jujin.harness.market.cache.SectorCache;
 
-import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.service.StockInfoEnricher;
-import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.freeway.commons.json.JsonArray;
-import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -122,10 +118,6 @@ public final class SectorHeatService {
         return best;
     }
 
-    /** 获取当前板块热力全景（用于外部查询和展示）。 */
-    public Map<String, Object> getHeatMap() {
-        return getHeatMapAsOf(null);
-    }
 
     /** 回测安全版本：asOf 非 null 时只使用 ≤ asOf 的板块数据。 */
     public Map<String, Object> getHeatMapAsOf(java.time.LocalDate asOf) {

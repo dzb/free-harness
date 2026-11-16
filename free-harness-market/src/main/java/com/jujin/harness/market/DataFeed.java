@@ -1,6 +1,5 @@
 package com.jujin.harness.market;
 
-import com.jujin.harness.market.model.DataCategory;
 import com.jujin.harness.market.model.DataItem;
 import com.jujin.harness.market.model.DataTopic;
 import com.jujin.harness.market.spi.SourceAdapter;
@@ -255,18 +254,7 @@ public final class DataFeed {
         return List.of();
     }
 
-    public Map<DataTopic, List<DataItem>> fetchBatch(Set<DataTopic> topics, String code, Market market) {
-        var results = new LinkedHashMap<DataTopic, List<DataItem>>();
-        for (var topic : topics) results.put(topic, fetch(topic, code, market));
-        return results;
-    }
 
-    public Map<DataCategory, List<DataItem>> groupByCategory(List<DataItem> items) {
-        var result = new LinkedHashMap<DataCategory, List<DataItem>>();
-        for (var item : items)
-            result.computeIfAbsent(item.category(), k -> new ArrayList<>()).add(item);
-        return result;
-    }
 
     // ═══════════════════════════════════════════════════════════════
     // Health check

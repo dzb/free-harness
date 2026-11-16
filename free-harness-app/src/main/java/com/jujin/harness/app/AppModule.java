@@ -13,9 +13,7 @@ import com.jujin.freeway.http.staticfile.StaticResourceMount;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.event.EventBus;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Application facade module — cross-cutting concerns visible at the top level:

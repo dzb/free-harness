@@ -3,7 +3,6 @@ import com.jujin.harness.market.collector.CorporateEventSyncService;
 
 import com.jujin.harness.analysis.BatchDiagnosisService;
 import com.jujin.harness.diagnosis.AnalyseGraph;
-import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
 import com.jujin.harness.backtest.BacktestConfig;
 import com.jujin.harness.backtest.BacktestGuard;
 import com.jujin.harness.backtest.BacktestEngine;

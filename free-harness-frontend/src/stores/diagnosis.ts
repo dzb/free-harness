@@ -195,4 +195,3 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   }
 })
 
-export { activeDiagES }

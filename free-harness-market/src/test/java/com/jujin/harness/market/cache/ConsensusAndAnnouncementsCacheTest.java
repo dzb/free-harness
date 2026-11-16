@@ -3,7 +3,6 @@ import com.jujin.harness.market.cache.AnnouncementsCache;
 import com.jujin.harness.market.cache.ConsensusCache;
 
 import com.jujin.harness.market.client.CninfoClient.Announcement;
-import com.jujin.harness.market.client.CninfoClient;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;

@@ -121,22 +121,6 @@ public final class LocalDataStore {
         searchCache.put(key, new Cached(result, ttlMinutes));
     }
 
-    /**
-     * Get cache statistics for monitoring — hit rate, eviction count, etc.
-     * Exposed for metrics endpoint.
-     */
-    public Map<String, Object> getCacheStats() {
-        var stats = searchCache.stats();
-        var m = new LinkedHashMap<String, Object>();
-        m.put("hitRate", stats.hitRate());
-        m.put("hitCount", stats.hitCount());
-        m.put("missCount", stats.missCount());
-        m.put("loadSuccessCount", stats.loadSuccessCount());
-        m.put("loadFailureCount", stats.loadFailureCount());
-        m.put("evictionCount", stats.evictionCount());
-        m.put("estimatedSize", searchCache.estimatedSize());
-        return m;
-    }
 
     // ═══════════════════════════════════════════════════════════════
 

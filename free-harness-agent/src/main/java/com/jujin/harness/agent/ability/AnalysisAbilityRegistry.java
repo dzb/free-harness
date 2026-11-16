@@ -42,12 +42,6 @@ public final class AnalysisAbilityRegistry {
 
     public List<AnalysisAbility> all() { return List.copyOf(frozen().values()); }
 
-    /** 按 id 取（fail-fast——AgentSpec/门面写错 id 是装配错误）。 */
-    public AnalysisAbility require(String id) {
-        var a = frozen().get(id);
-        if (a == null) throw new IllegalArgumentException("Unknown analysis ability: " + id);
-        return a;
-    }
 
     /** 宽松查找：兼容裸角色名（fundamentals）与全 id（analyst-fundamentals）。 */
     public AnalysisAbility findFlexible(String idOrRole) {

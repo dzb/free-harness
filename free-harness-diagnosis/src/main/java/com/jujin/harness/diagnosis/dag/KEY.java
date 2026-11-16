@@ -218,7 +218,6 @@ public final class KEY {
     public static final String ERROR_PLAN = "error_plan";
     public static final String ERROR_TRADER = "error_trader";
     public static final String ERROR_NEUTRAL_DEBATE = "error_neutral_debate";
-    public static final String ERROR_OBSERVER = "error_observer";
     public static final String ERROR_MANAGER = "error_manager";
     public static final String ERROR_CATALYST = "error_catalyst";
     public static final String ERROR_ASSUMPTIONS = "error_assumptions";
