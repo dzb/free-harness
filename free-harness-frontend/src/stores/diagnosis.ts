@@ -61,7 +61,9 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
     try {
       let streamUrl = `${apiBase}/analysis/${code}/stream`
       let sep = streamUrl.includes('?') ? '&' : '?'
-      if (mode && mode !== 'full') { streamUrl += sep + `mode=${mode}`; sep = '&' }
+      // 2026-11-16 路由切换：默认 quick（PM 编排，token 约 DAG 的 1/5）；
+      // 显式传 mode=full/light 才走 DAG（可复现、含完整节点链与正式账本）
+      streamUrl += sep + `mode=${mode || 'quick'}`; sep = '&'
       if (investStyle && investStyle !== 'value') streamUrl += sep + `investStyle=${investStyle}`
       await new Promise<void>((resolve) => {
         const es = new EventSource(streamUrl)

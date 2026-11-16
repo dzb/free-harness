@@ -31,6 +31,11 @@ public record DiagnosisResult(
     String confidenceBasis,     // 置信度锚点说明
     /** 本判断依赖的关键假设（2026-11-16：DAG 的 assumptions 节点产物 / PM loop 输出）。 */
     String assumptions,
+    /**
+     * 执行策略标识：{@code dag}（固定图，可复现）/ {@code pm-loop}（PM 编排，对话路径）。
+     * 2026-11-16 补齐——此前文档声称有此字段但实现里没有。
+     */
+    String orchestration,
     // ── run 健康状态（审计 3.2）：软降级节点清单与整体退化标记 ──
     List<String> failedNodes,   // 本次 run 中失败(非裁剪跳过)的节点名
     boolean degraded            // failedNodes 非空
@@ -40,7 +45,21 @@ public record DiagnosisResult(
         if (confidence == null) confidence = BigDecimal.ZERO;
         if (failedNodes == null) failedNodes = List.of();
         if (assumptions == null) assumptions = "";
+        if (orchestration == null) orchestration = "dag";
         degraded = !failedNodes.isEmpty();
+    }
+
+    /** 兼容 19 参构造（无 orchestration）——默认 dag。 */
+    public DiagnosisResult(String ticker, String tickerName, String date, Decision decision,
+            BigDecimal confidence, String reasoning, List<AnalystReport> analystReports,
+            String debateSummary, String investmentPlan, String tradingPlan, String riskDebateSummary,
+            BigDecimal position, StockInfo stockInfo, String keyFactor, String dissentRuling,
+            String invalidation, String confidenceBasis, String assumptions,
+            List<String> failedNodes, boolean degraded) {
+        this(ticker, tickerName, date, decision, confidence, reasoning, analystReports,
+            debateSummary, investmentPlan, tradingPlan, riskDebateSummary, position, stockInfo,
+            keyFactor, dissentRuling, invalidation, confidenceBasis, assumptions,
+            "dag", failedNodes, degraded);
     }
 
     /**
@@ -54,7 +73,7 @@ public record DiagnosisResult(
             String invalidation, String confidenceBasis, List<String> failedNodes, boolean degraded) {
         this(ticker, tickerName, date, decision, confidence, reasoning, analystReports,
             debateSummary, investmentPlan, tradingPlan, riskDebateSummary, position, stockInfo,
-            keyFactor, dissentRuling, invalidation, confidenceBasis, "", failedNodes, degraded);
+            keyFactor, dissentRuling, invalidation, confidenceBasis, "", "dag", failedNodes, degraded);
     }
 
     /** 兼容旧构造（无健康状态字段）的工厂。 */
@@ -65,7 +84,7 @@ public record DiagnosisResult(
             String invalidation, String confidenceBasis) {
         this(ticker, tickerName, date, decision, confidence, reasoning, analystReports,
             debateSummary, investmentPlan, tradingPlan, riskDebateSummary, position, stockInfo,
-            keyFactor, dissentRuling, invalidation, confidenceBasis, "", List.of(), false);
+            keyFactor, dissentRuling, invalidation, confidenceBasis, "", "dag", List.of(), false);
     }
 
     /** 5-tier rating matching TradingAgents-astock's PortfolioRating. */
