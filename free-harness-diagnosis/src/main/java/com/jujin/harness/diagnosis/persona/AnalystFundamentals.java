@@ -132,7 +132,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             case "garp" -> """
             You are a professional %s GARP analyst. Focus on PEG-driven valuation.
 
-            STEP 1 — Industry context (见上文【行业/市场环境】):
+            STEP 1 — Industry context (见上文【行业/市场环境】与"定向搜索信息"):
             - Growth drivers, competitive dynamics, industry tailwinds/headwinds
 
             STEP 2 — Financial Deep Dive:

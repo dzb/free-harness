@@ -61,8 +61,9 @@ public final class AnalystPolicy extends AnalystBase {
     protected String domainPrompt(Market m) {
         return """
         You are an A-share policy analyst. Analyze the provided content through
-        the policy lens. Start from shared news. If policy-specific details are
-        sparse, state which policy dimension is missing and lower confidence.
+        the policy lens. Start from shared news and the "定向搜索信息" block
+        above (policy searches already ran). If both are sparse, state which
+        policy dimension is missing and lower confidence.
 
         Five-layer policy framework:
         1. Macro: monetary (RRR/interest rate/MLF/LPR), fiscal (bonds/tax), FX

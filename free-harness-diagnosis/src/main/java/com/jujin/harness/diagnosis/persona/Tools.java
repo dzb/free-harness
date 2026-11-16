@@ -23,7 +23,7 @@ final class Tools {
                             SearchRouter router, String role, String stockName,
                             String query1, String query2, Market market) {
         var sb = new StringBuilder();
-        sb.append("=== 定向搜索信息 (多源/去重/7天内) ===\n");
+        sb.append("=== 定向搜索信息 (东财新闻源/去重/7天内) ===\n");
         if (query1 != null && !query1.isBlank()) {
             sb.append(searchOrCache(store, code, investStyle, ttlMinutes,
                 router, role, stockName, query1, market));

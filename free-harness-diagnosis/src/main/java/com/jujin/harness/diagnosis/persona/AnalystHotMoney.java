@@ -89,8 +89,9 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         - Hot concept tracking (热点概念) — what themes are attracting speculation?
         - Market microstructure: turnover rate, order book depth signals
 
-        If the structured data is insufficient, state which flow dimension is
-        missing rather than inferring it.
+        Search results for capital-flow queries are ALREADY included above
+        ("定向搜索信息") — read them before concluding. If they are empty or
+        off-topic, name the missing flow dimension and lower confidence.
 
         必答 (每条须给出资金规模或方向数值):
         - 主力资金方向与规模: 净流入/净流出金额或占比, 连续了几日
