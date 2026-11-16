@@ -5,6 +5,41 @@
 
 ## 未发布
 
+### 全量审计八轮修复（f39c616f..d1548436）
+
+八维度审计-修复闭环（每维审计→修复至无新发现→下一维）：
+
+- **死代码/残留**（f39c616f+0a6b7b69）：74 处死方法 + 5 处复验补删、166 未使用
+  import、pom parent SNAPSHOT 残留、git 追踪 pid、H2 过时注释、脚本残留与
+  pass2-7 归档、前端 5 处死 store 成员、SinaKLineClientLiveTest 补礼貌闸。
+  审计误判 4 处纠正（deltaObserver/calibrate/lastForcePassDate/accuracyStats
+  均有真实调用，保留）。
+- **重复/职责相近**（212afe7e）：Texts 截断单源（6 副本）、BacktestMetrics
+  round 家族（5 类副本）、DataUtils.codeArg/lotsFromShares/UA 单源、
+  GlobalQuote.toLlmCompactText、前端 useBatchRun/useBacktestRun/
+  diagnosisFormat 三单源 + raceGuard、scripts/sina_client.py（修复 backfill
+  脚本缺 4/8→bj 的在产漂移）、TestDbs fixture（test-jar 共享，14 文件）。
+  判定保留：EmHttp get/getJson、新鲜度双口径、三文章 formatter（同族不同形，
+  各标注）。
+- **正确性**（e327cfe4）：H1 LLM 流式许可泄漏（进程级死锁）、H2 assumptions
+  类型不符丢诊断、H3 cancel 无效、H4 静默吞异常、H5 均量 off-by-one、
+  M1-M7（replaceRange 非原子/心跳池/状态文件/去重守卫/TOCTOU/NPE/空压缩）。
+- **并发与资源**（c8cfddec）：心跳 deque 竞态+泄漏、RUN_TOKENS 失败泄漏、
+  MCP reconnect 竞态孤儿进程、warm 代际号、弃置 worker 上限熔断+回收、
+  eval close 无界等待、FundamentalsClient 500 并发无节流、DCL 惰性初始化。
+- **配置/文档一致性**（eb96957e）：15 项漂移（MCP_APPROVAL 真默认、
+  SEARCH_API_KEY 回退补实现、sysprop-only 标注、STORAGE blocks/documents/
+  backups 真名、7 views、README 定位）。
+- **前端**（29dccdeb）：api/client.ts 统一 fetch + AgentView 吞错修复。
+- **安全**（d54d3f3e+2b5ff6ef）：CORS 打包默认关闭（drive-by 驱动 agent 面）、
+  MCP addServer stdio RCE 面收口（HTTP 拒 stdio + url 连接期 SSRF）、
+  datapack zip-slip 基准对齐、calibration id 白名单。
+- **测试钉住**（d1548436）：+17 测试（Texts/DataUtils/MCP 安全/CORS 快照/
+  replaceRange/cancelled 终态/熔断/指纹保守分支/H1 死锁专项）。
+
+测试 658 → 675 全绿；E2E 冒烟（quote/chat 流式/quick 诊断/metrics/
+runtime 描述端点）全通。
+
 ### freeway 2.0.0 正式版适配（自 SNAPSHOT）
 
 - 依赖 `2.0.0-SNAPSHOT`（2026-11-13 适配线）→ `2.0.0` 正式版（freeway
