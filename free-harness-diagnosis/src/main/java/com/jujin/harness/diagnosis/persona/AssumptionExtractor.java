@@ -1,5 +1,7 @@
 package com.jujin.harness.diagnosis.persona;
 
+import static com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest;
+
 import com.jujin.harness.diagnosis.dag.KEY;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.debate.DebateBullBear;
@@ -36,9 +38,10 @@ public final class AssumptionExtractor {
 
         var input = new StringBuilder();
         input.append(DebateBullBear.buildAnalystDigest(ctx));
+        // 论点（传输层）：假设提取要识别"论证暗含哪些前提"，需要比观察员更完整的论证
+        // ——给 1200 字预算（摘要有余时用摘要，不足时从全文补）。
         input.append("\n=== 投资论点 ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS) != null
-                ? ctx.<String>getAs(KEY.THESIS) : "(未生成)");
+            .append(thesisDigest(ctx, 1_200));
 
         String fullInput = input.toString();
         JsonObject r = null;

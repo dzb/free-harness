@@ -1,5 +1,7 @@
 package com.jujin.harness.diagnosis.debate;
 
+import static com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest;
+
 import com.jujin.harness.diagnosis.dag.KEY;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.LlmClient;
@@ -55,8 +57,9 @@ public final class Observer {
 
         var input = new StringBuilder(memCtx);
         input.append(DebateBullBear.buildAnalystDigest(ctx));
-        input.append("\n=== 投资论点 (Research Manager) ===\n")
-            .append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
+        // 论点摘要（传输层）：观察员审视的是结论与假设，不是完整论证
+        input.append("\n=== 投资论点 (Research Manager, 摘要) ===\n")
+            .append(thesisDigest(ctx)).append("\n\n");
         input.append("=== 中性裁判评估 (Neutral Debate Referee) ===\n");
         String neutralCtx = DebateNeutral.buildContext(ctx);
         input.append(neutralCtx.isBlank() ? "(无)" : neutralCtx).append("\n\n");

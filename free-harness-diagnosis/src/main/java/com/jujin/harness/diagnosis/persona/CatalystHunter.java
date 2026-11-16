@@ -1,5 +1,7 @@
 package com.jujin.harness.diagnosis.persona;
 
+import static com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest;
+
 import com.jujin.harness.diagnosis.dag.KEY;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.debate.DebateBullBear;
@@ -79,11 +81,7 @@ public final class CatalystHunter {
         input.append("=== 7份分析师报告 ===\n");
         input.append(DebateBullBear.buildAnalystDigest(ctx));
         input.append("\n=== 综合投资论点 ===\n");
-        input.append(
-            ctx.<String>getAs(KEY.THESIS) != null
-                ? ctx.<String>getAs(KEY.THESIS)
-                : "(无)"
-        );
+        input.append(thesisDigest(ctx));
 
         try {
             JsonObject r = deepLlm.chatStructured(

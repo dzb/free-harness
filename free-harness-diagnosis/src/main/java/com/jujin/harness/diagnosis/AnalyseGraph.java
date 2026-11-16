@@ -502,7 +502,9 @@ public final class AnalyseGraph {
             if (quotePb != null && !quotePb.isBlank()) debate.append(" | PB: ").append(quotePb);
             debate.append("\n\n");
         }
-        debate.append("投资论点:\n").append(ctx.<String>getAs(KEY.THESIS)).append("\n\n");
+        // 摘要版：裁判与观察者审视的是结论与分歧，完整论证留给 plan/trader/PM
+        debate.append("投资论点(摘要):\n")
+            .append(com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest(ctx)).append("\n\n");
         debate.append("=== 多轮辩论 ===\n");
         for (int r = 0; r < PipelineContract.debateRoundsOf(ctx); r++) {
             String ba = ctx.getAs(KEY.debate_argument("bull", r));
@@ -520,7 +522,8 @@ public final class AnalyseGraph {
     private String buildTraderInput(FlowContext ctx) {
         var sb = new StringBuilder();
         String planCtx = ctx.getAs(KEY.INVESTMENT_PLAN);
-        sb.append(planCtx != null ? planCtx : ctx.getAs(KEY.THESIS));
+        sb.append(planCtx != null ? planCtx
+            : com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest(ctx));
 
         // Inject structured plan parameters for precise execution
         String entryRange = ctx.getAs(KEY.LLM_PLAN_ENTRY_RANGE);
