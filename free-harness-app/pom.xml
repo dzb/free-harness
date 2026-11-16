@@ -18,6 +18,14 @@
         <!-- Internal modules -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-market</artifactId>
             <version>${project.version}</version></dependency>
+        <!-- 轮次 2：复用 market 测试 fixture（TestDbs） -->
+        <dependency>
+            <groupId>com.jujin8.freeway</groupId>
+            <artifactId>free-harness-market</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-strategy</artifactId>
             <version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-diagnosis</artifactId>
