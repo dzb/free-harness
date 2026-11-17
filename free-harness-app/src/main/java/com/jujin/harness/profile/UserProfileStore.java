@@ -22,7 +22,7 @@ public final class UserProfileStore {
     private final Path profilesDir;
 
     @Inject
-    public UserProfileStore(@Inject("appDir") Path appDir) {
+    public UserProfileStore(@Inject("dataRoot") Path appDir) {
         // dataRoot/profiles/{userId}.json（2026-11-07 收编，原 store/profiles 遗留路径）
         this.profilesDir = appDir.resolve("profiles");
         try {

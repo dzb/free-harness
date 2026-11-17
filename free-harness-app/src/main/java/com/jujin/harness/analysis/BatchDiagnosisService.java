@@ -50,7 +50,7 @@ public final class BatchDiagnosisService {
     public static final List<String> SCORING_STRATEGIES = List.of("value", "momentum", "garp", "aigu");
 
     @Inject
-    public BatchDiagnosisService(@Inject("appDir") Path appDir, BatchScoreEngine scoreEngine,
+    public BatchDiagnosisService(@Inject("dataRoot") Path appDir, BatchScoreEngine scoreEngine,
                                   RecommendationService recommendationService) {
         this.appDir = appDir;
         this.scoreEngine = scoreEngine;

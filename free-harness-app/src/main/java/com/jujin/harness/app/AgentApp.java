@@ -109,7 +109,18 @@ public final class AgentApp {
     }
 
     private static void mk(Path dir) {
-        try { Files.createDirectories(dir); } catch (Exception e) {
+        try {
+            Files.createDirectories(dir);
+            // 审计 2026-11-18 P2-2：目录收紧 700——数据目录含 API key（config.json）、
+            // 持仓流水（accounts/）、会话记录（sessions/），默认 umask 755 在多 OS
+            // 用户机器上可被同机其他用户读取。非 POSIX 文件系统静默跳过。
+            try {
+                var view = Files.getFileAttributeView(dir,
+                    java.nio.file.attribute.PosixFileAttributeView.class);
+                if (view != null) view.setPermissions(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            } catch (UnsupportedOperationException | java.io.IOException ignored) { }
+        } catch (Exception e) {
             throw new IllegalStateException("无法创建目录 " + dir + ": " + e.getMessage(), e);
         }
     }

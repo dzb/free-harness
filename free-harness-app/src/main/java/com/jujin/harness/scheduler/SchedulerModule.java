@@ -97,7 +97,7 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     private static long minutesUntil(int h, int m) {
-        var now = LocalTime.now();
+        var now = LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE);   // 审计 2026-11-18 P2-1：调度时间锚定 CN 时区（主机时区非 Asia/Shanghai 时任务会在错误时间触发）
         long target = h * 60L + m;
         long current = now.getHour() * 60L + now.getMinute();
         long delay = target - current;
@@ -213,14 +213,14 @@ public final class SchedulerModule implements ModuleEx {
                     @Override public void run() {
                         if (!beginTask(name)) {
                             taskStatus.put(name, "skipped-overlap @"
-                                + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                                + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
                             saveState();
                         } else {
                             try {
                                 lastRunAt.put(name, System.currentTimeMillis());
                                 task.run();
                                 taskStatus.put(name, "ok @"
-                                    + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                                    + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
                             } catch (Throwable t) {
                                 LOG.error("[scheduler] {} failed: {}", name, DataUtils.errorMessage(t), t);
                                 taskStatus.put(name, "error: " + DataUtils.errorMessage(t));
@@ -278,7 +278,7 @@ public final class SchedulerModule implements ModuleEx {
             Thread.ofVirtual().name("trigger-" + name).start(() -> {
                 try {
                     admin.runTask(name);
-                    taskStatus.put(name, "manual-ok @" + LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                    taskStatus.put(name, "manual-ok @" + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
                 } catch (Throwable t) {
                     taskStatus.put(name, "manual-error: " + DataUtils.errorMessage(t));
                     LOG.warn("Manual trigger {} failed: {}", name, DataUtils.errorMessage(t));
@@ -445,7 +445,7 @@ public final class SchedulerModule implements ModuleEx {
     static void backupDatabase() {
         var dbFile = com.jujin.harness.market.DataLayout.marketDb();
         var backupDir = com.jujin.harness.market.DataLayout.backupsDir();
-        var ts = java.time.LocalDate.now().toString();
+        var ts = java.time.LocalDate.now(com.jujin.harness.market.TimeUtils.CN_ZONE).toString();
         var backup = backupDir.resolve("market-" + ts + ".db");
         try {
             if (!Files.exists(dbFile)) {
@@ -495,7 +495,7 @@ public final class SchedulerModule implements ModuleEx {
         var base = com.jujin.harness.market.DataLayout.outputsDir();
         try {
             if (!Files.exists(base)) return;
-            var cutoff = java.time.LocalDate.now().minusDays(30);
+            var cutoff = java.time.LocalDate.now(com.jujin.harness.market.TimeUtils.CN_ZONE).minusDays(30);
             // Clean old backtest files
             var btDir = base.resolve("backtest");
             if (Files.exists(btDir)) {

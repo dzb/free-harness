@@ -218,10 +218,16 @@ public final class AnalysisModule implements ModuleEx {
         // DataFeed 观测
 
         // ── LLM health check (aggregated at /healthz) ────────
-        // Evaluated per check, not bind-time: sees sysprop/env/config.json live
-        // (CLI-arg keys are visible to handlers via LlmReadiness, not here).
-        b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("llm",
-            () -> com.jujin.freeway.http.HealthResult.ok());
+        // 审计 2026-11-18 P2-2：此前无条件 ok()——LLM 未配置时 /healthz 依旧全绿。
+        // addDeferred 工厂取容器内 LlmReadiness（与 handler 503 门同一个实例，
+        // 口径永不打架），check 时实时判 ready。
+        b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).addDeferred("llm", c -> {
+            var readiness = c.get(LlmReadiness.class);
+            return () -> readiness.ready()
+                ? com.jujin.freeway.http.HealthResult.ok()
+                : com.jujin.freeway.http.HealthResult.unhealthy(
+                    "LLM_API_KEY 未配置——诊断/批量/回测不可用（配置见 docs/configuration.md）");
+        });
 
     }
 

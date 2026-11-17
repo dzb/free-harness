@@ -78,13 +78,16 @@ public final class PortfolioHandlers {
 
     public static final class WatchlistOverview implements RouteHandler {
         private final AccountStore accounts;
-        private final TencentQuoteClient tc;
+        private final com.jujin.harness.market.service.QuoteService quotes;
         private final DiagnosisStoreV2 store;
         private final FundamentalsClient fundamentals;
-        public WatchlistOverview(@Inject AccountStore accounts, @Inject TencentQuoteClient tc,
+        public WatchlistOverview(@Inject AccountStore accounts,
+                                 @Inject com.jujin.harness.market.service.QuoteService quotes,
                                  @Inject DiagnosisStoreV2 store,
                                  @Inject FundamentalsClient fundamentals) {
-            this.accounts = accounts; this.tc = tc; this.store = store; this.fundamentals = fundamentals;
+            // 审计 2026-11-18 P2-1：走 QuoteService 统一门面（腾讯→新浪回退链），
+            // 不再直连 TencentQuoteClient——腾讯限流时自选总览不再整体失效
+            this.accounts = accounts; this.quotes = quotes; this.store = store; this.fundamentals = fundamentals;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             Market m = Market.parse(pathVar(ctx, "market"));
@@ -93,7 +96,7 @@ public final class PortfolioHandlers {
             var overview = new ArrayList<Map<String, Object>>();
             for (String code : stocks) {
                 try {
-                    var q = tc.fetchOne(StockIdentity.of(code, m));
+                    var q = quotes.snapshot(code);
                     var history = store.query(code, 1);
                     var item = new LinkedHashMap<String, Object>();
                     item.put("code", code);
@@ -122,9 +125,15 @@ public final class PortfolioHandlers {
 
     public static final class PortfolioState implements RouteHandler {
         private final PortfolioService pf;
-        public PortfolioState(@Inject PortfolioService pf) { this.pf = pf; }
+        private final AccountStore accounts;
+        public PortfolioState(@Inject PortfolioService pf, @Inject AccountStore accounts) {
+            this.pf = pf; this.accounts = accounts;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
+            if (accounts.account(account) == null) {
+                ctx.sendJson(400, Map.of("error", "账户不存在: " + account)); return;
+            }
             var s = pf.state(account, 50);
             ctx.sendJson(200, Map.of("account", account,
                 "cash", s.cash().toString(),
@@ -133,7 +142,9 @@ public final class PortfolioHandlers {
                     "costBasis", h.costBasis().toString())).toList(),
                 "trades", s.trades().size(),
                 "pnl", String.format("%.2f", s.pnl()),
-                "pnlPct", String.format("%+.2f%%", s.pnlPct())));
+                "pnlPct", String.format("%+.2f%%", s.pnlPct()),
+                "totalValue", s.totalValue().toString(),
+                "valuation", "market-price (fallback cost)"));
         }
     }
 
@@ -141,13 +152,15 @@ public final class PortfolioHandlers {
         private final AnalyseGraph graph;
         private final PortfolioService pf;
         private final AccountStore accounts;
-        private final TencentQuoteClient tc;
+        private final com.jujin.harness.market.service.QuoteService quotes;
         private final LlmReadiness llm;
         public PortfolioExecute(@Inject AnalyseGraph graph, @Inject PortfolioService pf,
                                  @Inject AccountStore accounts,
-                                 @Inject TencentQuoteClient tc, @Inject LlmReadiness llm) {
+                                 @Inject com.jujin.harness.market.service.QuoteService quotes,
+                                 @Inject LlmReadiness llm) {
+            // 审计 2026-11-18 P2-1：QuoteService 统一门面（同 WatchlistOverview）
             this.llm = llm;
-            this.graph = graph; this.pf = pf; this.accounts = accounts; this.tc = tc;
+            this.graph = graph; this.pf = pf; this.accounts = accounts; this.quotes = quotes;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!Handlers.requireLlm(ctx, llm)) return;
@@ -155,11 +168,14 @@ public final class PortfolioHandlers {
             if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             Market market = Market.detect(code);
+            if (accounts.account(account) == null) {
+                ctx.sendJson(400, Map.of("error", "账户不存在: " + account)); return;
+            }
             // 诊断风格取账户配置（多账户的核心语义）
             var acct = accounts.account(account);
             var result = graph.diagnose(code, market, null,
                 acct != null ? acct.investStyle() : null, account);
-            var price = tc.fetchOne(StockIdentity.of(code, market));
+            var price = quotes.snapshot(code);
             var trade = pf.execute(account, result, price != null ? price.curPrice() : null, market);
             ctx.sendJson(200, Map.of("account", account,
                 "trade", trade != null ? trade.decision().name() : "HOLD",

@@ -29,6 +29,35 @@ export function parseDiagEvent(raw: any): DiagEvent | null {
   }
 }
 
+/**
+ * chat SSE 事件（/api/chat/stream：block_start/block_delta/delta/usage/tool/
+ * result/error…）——字段比 DiagEvent 宽，块序列/轨迹卡/用量/错误条件都在顶层。
+ * 2026-11-18 类型治理（审计 P0-1）：此前 ChatView 直接把 parseDiagEvent 的
+ * DiagEvent | null 按非空宽字段用——99 条 TS error 的主源。
+ */
+export interface ChatStreamEvent {
+  status: string
+  index?: number
+  blockType?: string
+  tool?: string
+  argsSummary?: string
+  summary?: string
+  elapsedMs?: number
+  text?: string
+  prompt?: number
+  cacheHit?: number
+  completion?: number
+  data?: any
+  condition?: string
+  message?: string
+}
+
+/** chat SSE data → 归一事件（未知字段透传）。非对象返回 null。 */
+export function parseChatEvent(raw: any): ChatStreamEvent | null {
+  if (!raw || typeof raw !== 'object') return null
+  return { status: raw.status ?? '', ...raw }
+}
+
 export interface DiagView {
   ticker: string; tickerName: string; date: string
   decision: string; confidence: number; position: number

@@ -29,13 +29,9 @@
 import { useRouter } from 'vue-router'
 import { useBatchRun } from '../composables/useBatchRun'
 import { useUiStore } from '../stores/ui'
-import { computed, h, ref } from 'vue'
 import { NCard, NDataTable, NButton, NSpace, NTag, NTabs, NTab } from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
-
 const uiStore = useUiStore()
 const router = useRouter()
-
 /** F3：批量评分状态 → 对话上下文 */
 function askAgent() {
   const r = batchResult.value
@@ -48,7 +44,6 @@ function askAgent() {
 // 批量评分状态机单源（轮次 2 去重：与 HomeView 共用 useBatchRun；_idx 序号列为本视图需要）
 const { batchLoading, batchResult, batchStrategy, batchSummary, batchDate,
         batchColumns, batchDisplay, switchBatchStrategy, runBatch } = useBatchRun({ withIndex: true })
-
 // auto-run on mount
 runBatch()
 </script>

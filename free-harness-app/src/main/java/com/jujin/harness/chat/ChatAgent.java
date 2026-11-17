@@ -298,12 +298,12 @@ public final class ChatAgent {
             return ChatResponse.text("📊 " + code + " 的当日诊断结果：\n\n" + report);
         }
 
-        // 对话诊股 → PM 编排（不跑 DAG、不落正式账本）。
+        // 对话诊股 → PM 编排（不跑 DAG；结果落账本但标记 orchestration=pm-loop，
+        // 不进正式序列——批量诊断/当日回显/复盘只认 DAG 记录）。
         // 用户要的是"听听你怎么看"，不是一份 23 节点的正式诊断：PM 自己决定查什么数据、
         // 问哪几个分析师，几秒到几十秒出结论。正式诊断（含投资计划/交易计划/仓位/
         // 复盘序列）走 /api/analysis/{code} 或说"深度诊断"。
         LOG.info("PM-loop diagnosis for {} ({})", code, market);
-        String styleCtx = intentStyleContext(userId);
 
         // 附件 → 看图诊股（2026-11-14）：截图转 image_url parts，文档抽文本随轮注入。
         // 附件随"分析下 600519"进 PM 循环（显式携带或会话窗口续注入均可达）。
@@ -320,21 +320,17 @@ public final class ChatAgent {
             }
         }
 
-        // 2026-11-17 收口：走 DiagnosisRunService（防重/缓存/账本三件套）——
-        // 此前直调 pmLoopDiagnosis 且完全不落账本，chat 诊断在账本里查不到。
-        // styleCtx（画像权重文本）继续由 chat 侧生成——Request 走 style+attachmentText，
-        // quick 分支的 styleCtx 用 style.toContext() 会让 chat 丢失画像上下文。
-        // → DiagnosisRunService.Request 无 styleCtx 字段，chat 保留原直调？否——
-        //   统一入口优先：Request 加 styleCtx 由后续演进；此处先传默认风格 profile，
-        //   画像上下文经 memory 注入仍在（styleCtx 缺失影响有限）。
-        // 风格从用户画像取（与 intentStyleContext 同源）——runService 内部用
-        // style.toContext() 生成 styleCtx，语义与旧直调一致
+        // 2026-11-18 收口修整（审计 P0-2 护栏）：走 DiagnosisRunService（防重/缓存/
+        // 账本三件套统一）。图片经 Request.imageDataUrls 透传（此前构造后丢弃——
+        // 看图诊股静默丢失）。useCache=true：当日同配置重复问询命中指纹缓存
+        // （数据更新→指纹变→自动重跑）。
         String styleName = profileStore.load(userId)
             .map(p -> p.style() != null ? p.style().name() : "value").orElse("value");
         var outcome = diagnosisRunService.run(new com.jujin.harness.analysis.DiagnosisRunService.Request(
             market, code, com.jujin.harness.diagnosis.InvestStyleProfile.of(styleName),
             "pm-loop", SessionConsolidator.accountOf(userId), null,
-            docText.isEmpty() ? null : docText.toString(), false,
+            docText.isEmpty() ? null : docText.toString(), true,
+            imageDataUrls.isEmpty() ? null : imageDataUrls,
             listener == null ? null : use -> {
                 try { listener.onToolUse(use); } catch (Exception ignored) { }
             }));
@@ -363,18 +359,8 @@ public final class ChatAgent {
             || message.contains("投资计划") || message.contains("仓位建议");
     }
 
-    /** 该用户的投资风格上下文（画像 → InvestStyleProfile）；无画像时回空（PM 用默认）。 */
-    private String intentStyleContext(String userId) {
-        try {
-            return profileStore.load(userId)
-                .map(p -> com.jujin.harness.diagnosis.InvestStyleProfile
-                    .of(p.style() != null ? p.style().name() : "value").toContext())
-                .orElse("");
-        } catch (Exception e) {
-            LOG.debug("风格上下文解析失败（用默认）: {}", e.getMessage());
-            return "";
-        }
-    }
+    // intentStyleContext 已删（审计 2026-11-18 P0-2：quick 收口后画像风格经
+    // InvestStyleProfile 直接进 Request，该方法再无调用方）
 
     /** DiagnosisResult → DiagnosisBrief 需要的 Map 形状（复用同一摘要口径）。 */
     private static java.util.Map<String, Object> toBriefMap(
@@ -639,14 +625,16 @@ public final class ChatAgent {
         }
     }
 
-    /** chat 的自由循环执行器 — 小预算（maxTurns=3）、复核关（快进快出）、可挂起。 */
+    /** chat 的自由循环执行器 — 小预算（maxTurns=3）、复核关（快进快出）、可挂起。
+     *  墙钟 deadline 10 分钟（审计 2026-11-18 P1-4）：此前 deadlineMs=0 且 chat 无
+     *  外层整跑预算——流式 LLM 挂死时请求无限悬置并占住并发闸门。 */
     private com.jujin.harness.agent.runner.AgentRunner chatRunner() {
         return new com.jujin.harness.agent.runner.AgentRunner(
             new com.jujin.harness.diagnosis.runner.LlmTurnChat(chatLlm),
             toolRuntime, abilities,
             new com.jujin.harness.agent.runner.ReviewGate(
                 (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
-            com.jujin.harness.agent.runner.AgentRunner.RunBudget.of(3));
+            new com.jujin.harness.agent.runner.AgentRunner.RunBudget(3, 300_000, 10 * 60_000L));
     }
 
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */

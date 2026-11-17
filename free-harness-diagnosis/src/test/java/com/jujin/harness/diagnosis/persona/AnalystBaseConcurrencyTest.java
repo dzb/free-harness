@@ -41,7 +41,7 @@ class AnalystBaseConcurrencyTest {
                 "{\"llm_sentiment\":\"bullish\",\"llm_summary\":\"SUM:" + code
                 + "\",\"llm_confidence\":\"75%\"}");
         }
-        @Override protected String domainPrompt(Market m) { return "p"; }
+        @Override public String domainPrompt(Market m) { return "p"; }
         @Override protected String failMessage() { return "fail"; }
     }
 

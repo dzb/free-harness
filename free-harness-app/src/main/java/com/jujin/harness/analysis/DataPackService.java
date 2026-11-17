@@ -29,7 +29,7 @@ public final class DataPackService {
     private final Path cacheDir;
 
     @Inject
-    public DataPackService(@Inject("appDir") Path appDir) {
+    public DataPackService(@Inject("dataRoot") Path appDir) {
         this.sqliteDir = DataLayout.sqliteDir();
         this.cacheDir = DataLayout.cacheDir();
     }
@@ -48,7 +48,9 @@ public final class DataPackService {
                 Files.delete(cleanCopy);   // VACUUM INTO 要求目标不存在
                 execSqlite(marketDb, "VACUUM INTO '" + cleanCopy.toString().replace("'", "''") + "'");
                 zos.putNextEntry(new ZipEntry("shared/market.db"));
-                zos.write(Files.readAllBytes(cleanCopy));
+                // 审计 2026-11-18 P1-1：流式写入——旧实现 readAllBytes 把 ~2GB 库
+                // 一次性读进堆（-Xmx2g），OOM 概率极高
+                Files.copy(cleanCopy, zos);
                 zos.closeEntry();
                 Files.delete(cleanCopy);
             }
@@ -58,7 +60,7 @@ public final class DataPackService {
                     for (Path f : s.filter(Files::isRegularFile).toList()) {
                         String rel = cacheDir.relativize(f).toString().replace('\\', '/');
                         zos.putNextEntry(new ZipEntry("shared/cache/" + rel));
-                        zos.write(Files.readAllBytes(f));
+                        Files.copy(f, zos);   // 同上：流式，不整读进堆
                         zos.closeEntry();
                     }
                 }
@@ -74,15 +76,18 @@ public final class DataPackService {
         Files.createDirectories(sqliteDir);
         Files.createDirectories(cacheDir);
 
-        // cindy 纪律：先备份再动
+        // cindy 纪律：先备份再动。备份走 VACUUM INTO（一致性快照，含 WAL 已提交
+        // 内容）——审计 2026-11-18 P1-1：Files.copy 只拷 .db 会漏 WAL 尾部事务，
+        // 备份可能缺最后几笔提交。
         String ts = Instant.now().toString().replace(":", "").substring(0, 15);
         Path backupDir = DataLayout.outputsDir().resolve("datapack-pre-import-" + ts);
         Path oldDb = DataLayout.marketDb();
         if (Files.isRegularFile(oldDb)) {
             Files.createDirectories(backupDir);
-            Files.copy(oldDb, backupDir.resolve("market.db"),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            LOG.info("导入前备份: {}", backupDir);
+            Path backupDb = backupDir.resolve("market.db");
+            Files.deleteIfExists(backupDb);   // VACUUM INTO 要求目标不存在
+            execSqlite(oldDb, "VACUUM INTO '" + backupDb.toString().replace("'", "''") + "'");
+            LOG.info("导入前备份（VACUUM 一致性快照）: {}", backupDir);
         }
 
         long n = 0;

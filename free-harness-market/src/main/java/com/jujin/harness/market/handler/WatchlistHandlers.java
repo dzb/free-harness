@@ -82,9 +82,15 @@ public final class WatchlistHandlers {
         private final AlertService alerts;
         public AlertsRemove(@Inject AlertService alerts) { this.alerts = alerts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            // 审计 2026-11-18 P3：code 缺失此前什么都不删却返回 "removed":"all"（语义欺骗）。
+            // 显式报错，让调用方知道没删任何东西。
             String code = queryParam(ctx, "code");
-            if (code != null) alerts.remove(code);
-            ctx.sendJson(200, Map.of("removed", code != null ? code : "all"));
+            if (code == null || code.isBlank()) {
+                ctx.sendJson(400, Map.of("error", "code required"));
+                return;
+            }
+            alerts.remove(code);
+            ctx.sendJson(200, Map.of("removed", code));
         }
     }
 }

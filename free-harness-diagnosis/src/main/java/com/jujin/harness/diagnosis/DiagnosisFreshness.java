@@ -97,9 +97,14 @@ public final class DiagnosisFreshness {
         return sha256(input);
     }
 
-    /** 三个 LLM 客户端的身份（网关+模型+预算+温度）——换模型/网关即换指纹。 */
+    /** 三个 LLM 客户端的身份（网关+模型+预算+温度）——换模型/网关即换指纹。
+     *  null 客户端（测试/未装配）按 "none" 占位——NPE 防御。 */
     private String llmIdentity() {
-        return fastLlm.identity() + "|" + deepLlm.identity() + "|" + thinkingLlm.identity();
+        return idOf(fastLlm) + "|" + idOf(deepLlm) + "|" + idOf(thinkingLlm);
+    }
+
+    private static String idOf(LlmClient c) {
+        return c != null ? c.identity() : "none";
     }
 
     /**
@@ -126,15 +131,16 @@ public final class DiagnosisFreshness {
            .append(DiagnosisPrompts.pm(Market.CN, id)).append('\u0000')
            .append(DiagnosisPrompts.plan(Market.CN)).append('\u0000')
            .append(DiagnosisPrompts.trader(Market.CN));
-        // 7 分析师 domain prompt（纯文本方法，无实例状态——null 依赖安全）
+        // 7 分析师 domain prompt（纯文本方法，无实例状态——null 依赖安全；
+        // 各角色构造参数不一，改构造签名时这里同步——编译失败即提醒）
         for (var a : new AnalystBase[]{
                 new AnalystTechnical(null, null),
-                new AnalystFundamentals(null, null),
-                new AnalystSentiment(null, null),
-                new AnalystNews(null, null),
+                new AnalystFundamentals(null, null, null, null),
+                new AnalystSentiment(null, null, null),
+                new AnalystNews(null, null, null),
                 new AnalystPolicy(null, null),
                 new AnalystLockup(null, null),
-                new AnalystHotMoney(null, null)}) {
+                new AnalystHotMoney(null, null, null)}) {
             all.append('\u0000').append(a.domainPrompt(Market.CN));
         }
         // 辅助节点静态 prompt

@@ -36,7 +36,7 @@ public final class BacktestAbility implements Ability {
     @com.jujin.freeway.ioc.annotation.Inject
     public BacktestAbility(BacktestJobService jobs, WeightCalibrationService calibration,
                            CalibrationProposalStore proposals,
-                           @com.jujin.freeway.ioc.annotation.Inject("appDir") Path appDir) {
+                           @com.jujin.freeway.ioc.annotation.Inject("dataRoot") Path appDir) {
         this.jobs = jobs;
         this.calibration = calibration;
         this.proposals = proposals;

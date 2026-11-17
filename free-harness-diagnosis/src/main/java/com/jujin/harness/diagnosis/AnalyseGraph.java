@@ -135,6 +135,7 @@ public final class AnalyseGraph {
     private volatile boolean engineReady;
     private volatile Graph cachedGraph;
 
+    @Inject
     public AnalyseGraph(@Inject("deep") LlmClient deepLlm,
                         @Inject("thinking") LlmClient thinkingLlm,
                         @Inject DataFeed dataFeed,
@@ -364,7 +365,12 @@ public final class AnalyseGraph {
             ? new BigDecimal(posStr) : BigDecimal.ZERO;
 
         var failedNodes = collectDegradedNodes(ctx, isFull);
-        return new DiagnosisResult(code, ctx.getAs(KEY.NAME), LocalDate.now().toString(),
+        // 审计 2026-11-18 P2-1：复盘（diagnoseWithDate）的诊断日期此前硬编码"今天"——
+        // 历史日期跑出的结果全标成当天，复盘记录日期失真。BACKTEST_DATE 有值（复盘跑）
+        // 用之；正常跑用 CN 时区今天。
+        LocalDate runDate = ctx.getAs(KEY.BACKTEST_DATE);
+        if (runDate == null) runDate = com.jujin.harness.market.TimeUtils.nowCn();
+        return new DiagnosisResult(code, ctx.getAs(KEY.NAME), runDate.toString(),
             dec, new BigDecimal(ctx.<String>getOrDefault(KEY.PM_CONFIDENCE, "50")),
             ctx.<String>getOrDefault(KEY.PM_REASONING, ""),
             reports, debateText, plan, trader, riskSummary, pos,
