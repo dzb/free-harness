@@ -372,10 +372,11 @@ public class LlmClientDefault implements LlmClient {
             // 本调用永久持有并发闸门许可。看门狗每 30s 检查一次最近数据时间，
             // 超时强关流 → readLine 抛 IOException → finally 归还许可。
             var lastData = new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
+            final java.io.InputStream streamF = stream;
             var idleTask = STREAM_WATCHDOG.scheduleAtFixedRate(() -> {
                 if (System.currentTimeMillis() - lastData.get() > STREAM_IDLE_TIMEOUT_MS) {
                     LOG.warn("LLM stream idle > {}ms — watchdog closing stream", STREAM_IDLE_TIMEOUT_MS);
-                    try { stream.close(); } catch (IOException ignored) { }
+                    try { streamF.close(); } catch (IOException ignored) { }
                 }
             }, 30, 30, java.util.concurrent.TimeUnit.SECONDS);
             try (var reader = new BufferedReader(

@@ -62,19 +62,35 @@ public final class DataLayout {
      *       开发态 {@code $HARNESS_DATA_DIR/data}</li>
      * </ol>
      */
+    /** 启动快照缓存（审计 2026-11-18 P2-1）：旧实现每次调用重探 codeSource+文件系统，
+     *  与"启动自检一次定死"的文档语义不符——运行中文件系统变化（首次建库、备份落盘）
+     *  会让不同调用点指向不同目录。键含显式覆盖值，测试改 sysprop 沙箱时自动失效重算。 */
+    private static volatile Path cachedAppDataDir;
+    private static volatile String cachedAppDataDirKey;
+
     public static Path appDataDir() {
-        // 1. 显式覆盖
         String env = System.getenv("HARNESS_APP_DIR");
-        if (env != null && !env.isBlank()) return Path.of(env);
         String prop = System.getProperty("harness.app.dir");
-        if (prop != null && !prop.isBlank()) return Path.of(prop);
-        // 2-4. 启动自检
-        try {
-            return resolveAppDataDir(Path.of(DataLayout.class.getProtectionDomain()
-                .getCodeSource().getLocation().toURI()));
-        } catch (Exception e) {
-            return resolveAppDataDir(null);
+        String key = env + "\u0000" + prop;
+        Path cached = cachedAppDataDir;
+        if (cached != null && key.equals(cachedAppDataDirKey)) return cached;
+        Path resolved;
+        if (env != null && !env.isBlank()) {
+            resolved = Path.of(env);
+        } else if (prop != null && !prop.isBlank()) {
+            resolved = Path.of(prop);
+        } else {
+            // 2-4. 启动自检（首次调用后快照定死——探查语义与启动自检一致）
+            try {
+                resolved = resolveAppDataDir(Path.of(DataLayout.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI()));
+            } catch (Exception e) {
+                resolved = resolveAppDataDir(null);
+            }
         }
+        cachedAppDataDir = resolved;
+        cachedAppDataDirKey = key;
+        return resolved;
     }
 
     /** 自检解析（包可见：可测）。 */

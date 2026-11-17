@@ -19,7 +19,7 @@ public final class BacktestSerializer {
     private final Path outputDir;
 
     @Inject
-    public BacktestSerializer(@Inject("appDir") Path appDir) {
+    public BacktestSerializer(@Inject("dataRoot") Path appDir) {
         this.outputDir = appDir.resolve("outputs/backtest");
     }
 

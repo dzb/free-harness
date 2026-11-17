@@ -34,7 +34,7 @@ public final class AlertService {
     /** 组合操作（remove+add+save、load+save）与文件写的互斥域 — COWList 只保证单操作原子。 */
     private final Object lock = new Object();
 
-    public AlertService(@Inject("appDir") Path baseDir) {
+    public AlertService(@Inject("dataRoot") Path baseDir) {
         this.file = baseDir.resolve("alerts.json");
         load();
     }
@@ -55,8 +55,10 @@ public final class AlertService {
         }
     }
 
-    /** Check alerts against current quotes. Returns triggered alerts. */
-    public List<Alert> check(TencentQuoteClient quoteClient) {
+    /** Check alerts against current quotes. Returns triggered alerts.
+     *  审计 2026-11-18 P2-1：走 QuoteService 统一门面（腾讯→新浪回退链）——
+     *  此前直连腾讯客户端，腾讯限流时价格预警整体失效而行情页正常。 */
+    public List<Alert> check(com.jujin.harness.market.service.QuoteService quoteService) {
         var triggered = new ArrayList<Alert>();
         // 快照在锁内; 行情拉取(每条最长 ~500ms)在锁外 — 小时轮询不再冻结 UI 的 add/remove。
         var snapshot = list();
@@ -64,7 +66,7 @@ public final class AlertService {
         for (Alert a : snapshot) {
             if (a.triggered()) continue;
             try {
-                var q = quoteClient.fetchOne(StockIdentity.of(a.code(), Market.detect(a.code())));
+                var q = quoteService.snapshot(a.code());
                 if (q == null || q.curPrice() == null) continue;
                 BigDecimal price = q.curPrice();
                 boolean hit = "above".equals(a.direction())

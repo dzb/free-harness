@@ -85,11 +85,6 @@ public final class PortfolioManager {
     /** 总交易退出计数。 */
     private int totalExits;
 
-    /** 本次 apply 批次的买入指令数 — 用于等额资金分配。 */
-    private transient int pendingEnterCount;
-    /** 处理完退出/调仓后、买入前的可用现金 — 等额分配基数。 */
-    private transient double availableForEnters;
-
     /** 全参数: 初始资金 + 风控 + 逆向模式 + 可插拔 Broker。 */
     public PortfolioManager(double initialCapital, double singleMaxPct,
                              double cashBufferPct, boolean contrarian,
@@ -111,8 +106,8 @@ public final class PortfolioManager {
 
     // Kelly table and halfKellyFactor removed — sizing now via Sizer interface
 
-    /** 等额分配: 按 enterCount 等分现金，每只最高限额由 singleMaxPct 控制。 */
-    static final boolean EQUAL_WEIGHT_ENABLED = true;
+    // 等额分配（EQUAL_WEIGHT_ENABLED / pendingEnterCount / availableForEnters）已删除——
+    // 写后从未被读（死代码，审计 2026-11-18 P3）；实际资金分配走 intendedCash 比例路径
 
     /** 无仓位上限(兼容旧调用方, 单票100%/无缓冲 = 现状行为)。 */
     public PortfolioManager(double initialCapital) {
@@ -175,30 +170,14 @@ public final class PortfolioManager {
             }
         }
 
-        // Phase 2: 按 Sizer 计算结果权重分配入场资金
-        int enterCount = 0;
-        double totalIntended = 0;
+        // Phase 2: 入场——资金分配由 applyEnter 内的 Sizer 决定（旧"等额/按比例"
+        // 分配字段从未被读，死代码已删——审计 2026-11-18 P3）
         for (Order o : orders) {
-            if (o instanceof Order.Enter e) { enterCount++; totalIntended += e.intendedCash(); }
-        }
-        if (enterCount > 0) {
-            double reserve = cashBufferPct > 0 ? cashBufferPct * nav() : 0;
-            double pool = Math.min(Math.max(0, availableCash() - reserve),
-                singleMaxPct < 1.0 ? singleMaxPct * nav() * enterCount : Double.MAX_VALUE);
-            for (Order o : orders) {
-                if (o instanceof Order.Enter e) {
-                    pendingEnterCount = enterCount;
-                    // 有 intendedCash → 按比例分配；全为 0 → 等额分配
-                    availableForEnters = totalIntended > 0
-                        ? pool * e.intendedCash() / totalIntended
-                        : pool / enterCount;
-                    applyEnter(e, snapshot, config, fillPrices);
-                    LOG.info("  ENTER {} {} @{} intendedCash={}",
-                        e.code(), e.name(), BacktestMetrics.round2(e.price()), BacktestMetrics.round2(e.intendedCash()));
-                }
+            if (o instanceof Order.Enter e) {
+                applyEnter(e, snapshot, config, fillPrices);
+                LOG.info("  ENTER {} {} @{} intendedCash={}",
+                    e.code(), e.name(), BacktestMetrics.round2(e.price()), BacktestMetrics.round2(e.intendedCash()));
             }
-            pendingEnterCount = 0;
-            availableForEnters = 0;
         }
 
     }

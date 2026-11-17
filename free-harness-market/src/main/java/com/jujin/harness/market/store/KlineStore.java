@@ -756,20 +756,14 @@ public final class KlineStore {
                 db.batch(insertSql).rowsRaw(rows.toArray(new Object[0][])).execute();
                 written = rows.size();
             } else {
-                try {
-                    db.transaction(() -> {
-                        deleteCodeLocked(code, market, period);
-                        db.batch(insertSql).rowsRaw(rows.toArray(new Object[0][])).execute();
-                    });
-                    written = rows.size();
-                } catch (Exception e) {
-                    LOG.warn("KlineStore replace tx failed for {} ({} rows): {} — non-transactional fallback",
-                        code, rows.size(), e.getMessage());
-                    try {
-                        deleteCodeLocked(code, market, period);
-                    } catch (Exception ignored) { }
-                    written = insertRowByRow(insertSql, rows);
-                }
+                // 审计 2026-11-18 P1-3③：删除非事务 fallback——那正是 F-23 要消灭的
+                // "先 delete、再逐行 insert"窗口（事务失败后重新制造它）。事务失败让
+                // 异常冒泡：调用方整体感知失败，库里绝不残留"删了没插"或半写状态。
+                db.transaction(() -> {
+                    deleteCodeLocked(code, market, period);
+                    db.batch(insertSql).rowsRaw(rows.toArray(new Object[0][])).execute();
+                });
+                written = rows.size();
             }
             if (ADJUST_NONE.equals(adj)) refreshCoverageLocked(code, market, period);
             return written;
@@ -855,19 +849,9 @@ public final class KlineStore {
             market.name(), code).execute();
     }
 
-    /** 逐行 INSERT 兜底 — 容忍单行失败，返回成功行数。 */
-    private int insertRowByRow(String sql, List<Object[]> rows) {
-        int count = 0;
-        for (var row : rows) {
-            try {
-                db.execute(sql, row);
-                count++;
-            } catch (Exception e) {
-                LOG.warn("KlineStore row insert failed: {}", e.getMessage());
-            }
-        }
-        return count;
-    }
+    // 逐行 INSERT 兜底已删除（审计 2026-11-18 P1-3③）——它与非事务 fallback 是同一
+    // 个 F-23 窗口的两个半边：单行失败容忍 = "删了没插全"。写路径现在只有全事务成功
+    // 或整体失败两种终态。
 
     /**
      * K线最小质量契约。坏行不应进入指标、流动性筛选或回测执行价格。

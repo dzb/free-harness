@@ -75,7 +75,7 @@ public final class AccountStore {
                        Integer position, String price, Integer shares, String fee, String reason) {}
 
     @Inject
-    public AccountStore(Database marketDb, @Inject("appDir") Path appDir,
+    public AccountStore(Database marketDb, @Inject("dataRoot") Path appDir,
                         AccountDbManager accountDbs) {
         this.marketDb = marketDb;
         this.appDir = appDir;

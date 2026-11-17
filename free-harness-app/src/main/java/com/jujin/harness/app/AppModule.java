@@ -189,11 +189,17 @@ public final class AppModule implements ModuleEx {
 
         binder.contribute(HealthCheck.class).add("server", () -> {
             var rt = Runtime.getRuntime();
+            long usedMb = (rt.totalMemory() - rt.freeMemory()) / 1024 / 1024;
+            long maxMb = rt.maxMemory() / 1024 / 1024;
             String detail = "startedAt=" + STARTED_AT + " pid=" + PID + " uptime="
                 + java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000 + "s"
-                + " memory=" + (rt.totalMemory() - rt.freeMemory()) / 1024 / 1024
-                + "/" + rt.maxMemory() / 1024 / 1024 + "MB";
-            return com.jujin.freeway.http.HealthResult.ok();
+                + " memory=" + usedMb + "/" + maxMb + "MB";
+            // 审计 2026-11-18 P2-2：detail 此前拼好即弃（HealthResult.ok() 无参），
+            // /healthz 看不到内存态势；内存 >90% 上限判 unhealthy。
+            if (maxMb > 0 && usedMb > maxMb * 9 / 10) {
+                return com.jujin.freeway.http.HealthResult.unhealthy(detail + " heap>90%");
+            }
+            return new com.jujin.freeway.http.HealthResult(true, detail);
         });
 
         // ── Static frontend ─────────────────────────────────

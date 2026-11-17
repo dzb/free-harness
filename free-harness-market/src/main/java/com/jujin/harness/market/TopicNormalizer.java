@@ -55,6 +55,9 @@ public final class TopicNormalizer {
     // ── Generic: merge all text content, dedup ──
 
     private static DataItem mergeText(List<DataItem> items, String label) {
+        // 空列表防御（审计 2026-11-18 P3）：normalize() 入口已判空，此处再守一道——
+        // 潜伏 NPE（items.get(0)）在新调用路径接入时会被触发
+        if (items.isEmpty()) return empty(label);
         int maxCred = items.stream().mapToInt(DataItem::credibility).max().orElse(0);
         var seen = new LinkedHashSet<String>();
         for (var item : items) {
@@ -65,9 +68,8 @@ public final class TopicNormalizer {
         }
         if (seen.isEmpty()) return empty(items.get(0).subCategory());
         String content = seen.stream().collect(Collectors.joining("\n"));
-        String code = items.isEmpty() ? null : items.get(0).stockCode();
         return new DataItem(items.get(0).category(), items.get(0).subCategory(),
-            "merged", maxCred, Instant.now(), code, content);
+            "merged", maxCred, Instant.now(), items.get(0).stockCode(), content);
     }
 
     // ── KLINE_DAILY: merge by date, prefer highest credibility source ──

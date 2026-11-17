@@ -100,7 +100,7 @@ public final class DataBackfillService {
 
     @Inject
     public DataBackfillService(
-            @Inject("appDir") Path appDir,
+            @Inject("dataRoot") Path appDir,
             StockInfoIndex stockInfoIndex,
             StockInfoEnricher stockInfoEnricher,
             KlineStore klineStore,

@@ -22,7 +22,7 @@ class UserProfileGuidanceAgentTest {
     @BeforeEach
     void setUp(@TempDir Path tempDir) {
         var container = Freeway.create(binder -> {
-            binder.bind(Path.class).id("appDir").to(c -> tempDir);
+            binder.bind(Path.class).id("dataRoot").to(c -> tempDir);
             binder.bind(UserProfileStore.class).to(UserProfileStore.class);
         });
 

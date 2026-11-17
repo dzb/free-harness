@@ -4,6 +4,7 @@ import com.jujin.harness.diagnosis.persona.Analyst;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.TimeUtils;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;

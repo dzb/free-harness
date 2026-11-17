@@ -4,6 +4,7 @@ import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.market.indicator.IndicatorService;
+import com.jujin.harness.market.TimeUtils;
 import com.jujin.harness.market.screener.StockScreener;
 import com.jujin.harness.market.service.QuoteService;
 import com.jujin.harness.market.store.AccountStore;
@@ -51,9 +52,15 @@ public final class QuoteHandlers {
             String code = pathVar(ctx, "code");
             int bars = intParam(ctx, "bars", 250);
             String adj = queryParam(ctx, "adjust");
-            ctx.sendJson(200, repo.query(code,
-                LocalDate.now().minusDays(bars), LocalDate.now(),
-                adj != null && !adj.isBlank() ? adj : KlineStore.ADJUST_QFQ)); // V2 默认前复权
+            // 审计 2026-11-18 P2-1：bars 语义 = K 线根数（不是自然日）——旧实现
+            // minusDays(bars) 只有 ~68% 是交易日，bars=250 实得 ~170 根。放宽自然日
+            // 窗口（×2 覆盖节假日/长假）后按交易日裁到 bars 根。
+            var today = LocalDate.now(TimeUtils.CN_ZONE);
+            var all = repo.query(code, today.minusDays((long) bars * 2), today,
+                adj != null && !adj.isBlank() ? adj : KlineStore.ADJUST_QFQ); // V2 默认前复权
+            var trimmed = all.size() > bars
+                ? all.subList(all.size() - bars, all.size()) : all;
+            ctx.sendJson(200, trimmed);
         }
     }
 

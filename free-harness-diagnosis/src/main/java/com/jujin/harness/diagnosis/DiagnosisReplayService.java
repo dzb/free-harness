@@ -100,11 +100,15 @@ public final class DiagnosisReplayService {
             LocalDate date = tradingDays.get(i);
             if (date.isBefore(from) || date.isAfter(to)) continue;
 
-            // Need enough future trading days for forward check
-            int fwdIdx = i + FORWARD_DAYS;
+            // 信号日 = date（diagnoseWithDate 用到 date 收盘数据）；入场 = **下一交易日
+            // 开盘**（审计 2026-11-18 P1-2：收盘后才可得的信号不可能按同一收盘价成交，
+            // 同 bar 收盘入场是 same-bar lookahead）。
+            int entryIdx = i + 1;
+            // Need enough future trading days for forward check（窗口自入场日起算）
+            int fwdIdx = entryIdx + FORWARD_DAYS;
             if (fwdIdx >= tradingDays.size()) continue;
 
-            var entryBar = priceIndex.get(date);
+            var entryBar = priceIndex.get(tradingDays.get(entryIdx));
             var exitBar = priceIndex.get(tradingDays.get(fwdIdx));
             if (entryBar == null || exitBar == null) continue;
 
@@ -118,8 +122,9 @@ public final class DiagnosisReplayService {
             }
             Decision dec = signal.decision();
 
-            // Forward return
-            BigDecimal entry = entryBar.close();
+            // Forward return（次日开盘入场 → FORWARD_DAYS 后收盘；毛收益口径——
+            // 未计费用/滑点/涨跌停，本指标定位是"信号命中率"而非可交易收益）
+            BigDecimal entry = entryBar.open();
             BigDecimal exit = exitBar.close();
             BigDecimal ret = exit.subtract(entry).divide(entry, 4, RoundingMode.HALF_UP);
 

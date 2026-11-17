@@ -107,29 +107,34 @@ public final class FinDataStore {
     public void upsert(String code, List<FundamentalsClient.FinIndicator> indicators) {
         DbWriteGate.run(() -> {
             if (indicators.isEmpty()) return;
+            // 审计 2026-11-18 P1-3③：多行 upsert 包事务——失败全量回滚，不再半写
+            // （部分季度的行写入、部分没写）。失败仍记 warn 并吞掉（调用方为采集/
+            // 复盘链路，失败不致命），但至少库内不会再出现不完整快照。
             try {
-                for (var ind : indicators) {
-                    if (ind.reportDate() == null) continue;
-                    db.query(MERGE_SQL)
-                        .bind("code", code)
-                        .bind("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
-                        .bind("publish_date", parseDate(ind.publishDate()))
-                        .bind("revenue", ind.revenue())
-                        .bind("net_profit", ind.netProfit())
-                        .bind("roe", ind.roe())
-                        .bind("eps", ind.eps())
-                        .bind("bps", ind.bps())
-                        .bind("gross_margin", ind.grossMargin())
-                        .bind("net_margin", ind.netMargin())
-                        .bind("debt_ratio", ind.debtRatio())
-                        .bind("current_ratio", ind.currentRatio())
-                        .bind("revenue_yoy", ind.revenueYoy())
-                        .bind("profit_yoy", ind.netProfitYoy())
-                        .bind("op_cf_ps", ind.opCashFlowPerShare())
-                        .bind("total_assets", ind.totalAssets())
-                        .bind("total_equity", ind.totalEquity())
-                        .execute();
-                }
+                db.transaction(() -> {
+                    for (var ind : indicators) {
+                        if (ind.reportDate() == null) continue;
+                        db.query(MERGE_SQL)
+                            .bind("code", code)
+                            .bind("report_date", LocalDate.parse(ind.reportDate().substring(0, 10)))
+                            .bind("publish_date", parseDate(ind.publishDate()))
+                            .bind("revenue", ind.revenue())
+                            .bind("net_profit", ind.netProfit())
+                            .bind("roe", ind.roe())
+                            .bind("eps", ind.eps())
+                            .bind("bps", ind.bps())
+                            .bind("gross_margin", ind.grossMargin())
+                            .bind("net_margin", ind.netMargin())
+                            .bind("debt_ratio", ind.debtRatio())
+                            .bind("current_ratio", ind.currentRatio())
+                            .bind("revenue_yoy", ind.revenueYoy())
+                            .bind("profit_yoy", ind.netProfitYoy())
+                            .bind("op_cf_ps", ind.opCashFlowPerShare())
+                            .bind("total_assets", ind.totalAssets())
+                            .bind("total_equity", ind.totalEquity())
+                            .execute();
+                    }
+                });
             } catch (Exception e) {
                 LOG.warn("FinDataStore upsert failed for {}: {}", code, e.getMessage());
             }

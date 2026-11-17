@@ -9,7 +9,7 @@ class DiagnosisFreshnessModeTest {
 
     @Test
     void logicHash_distinguishesMode() {
-        var f = new DiagnosisFreshness(null, null, null, null);
+        var f = new DiagnosisFreshness(null, null, null, null, null, null, null);
         var style = InvestStyleProfile.of("value");
         String light = f.logicHash(style, "light", "dag-json", 2, 2);
         String full = f.logicHash(style, "full", "dag-json", 2, 2);

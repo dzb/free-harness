@@ -168,7 +168,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount} from 'vue'
-import { formatDiagText, normalizeDiagView, parseDiagEvent } from '../utils/diagnosisFormat'
+import { formatDiagText, normalizeDiagView, parseChatEvent, parseDiagEvent } from '../utils/diagnosisFormat'
 import { NInput, NButton, NTag, NSelect, useMessage } from 'naive-ui'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -492,7 +492,8 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
   es.onmessage = (e) => {
     if (!e.data || e.data.startsWith(':')) return   // heartbeat 注释行
     try {
-      const ev = parseDiagEvent(JSON.parse(e.data))
+      const ev = parseChatEvent(JSON.parse(e.data))
+      if (!ev) return
       if (ev.status === 'block_start') {
         // 新块开始：text / tool_use / tool_result（前端按 index 建块）
         if (!assistantMsg.blocks) assistantMsg.blocks = []
@@ -698,6 +699,7 @@ function startDiagnosisProgress(code: string, streamUrl: string) {
     try {
       if (e.data.startsWith(':')) return // heartbeat
       const event = parseDiagEvent(JSON.parse(e.data))
+      if (!event) return
 
       if (event.status === 'result') {
         diagProgress.percent = 100

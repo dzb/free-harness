@@ -86,7 +86,7 @@ public final class WeightCalibrationService {
     public WeightCalibrationService(BacktestEngine engine, KlineMarketDataAccess marketData,
                                     BacktestSerializer serializer, EventBus eventBus,
                                     StrategyPluginRegistry registry,
-                                    @Inject("appDir") Path appDir) {
+                                    @Inject("dataRoot") Path appDir) {
         this.engine = engine;
         this.marketData = marketData;
         this.serializer = serializer;

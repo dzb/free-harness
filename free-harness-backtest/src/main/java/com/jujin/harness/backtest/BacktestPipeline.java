@@ -124,14 +124,17 @@ public final class BacktestPipeline {
         List<Order> todayFilled = List.copyOf(portfolio.executedToday());
         publish(new BacktestEvent.PendingOrdersFilled(d, todayFilled, portfolio, snapshot));
 
-        // ══ ③ 策略信号 ══
+        // ══ ③ 估值（先于信号——审计 2026-11-18 P1-2②：旧顺序策略侧读到的
+        //     returnPct/marketValue 是昨日收盘估值，慢一天；收盘价收盘后已知，
+        //     先 revalue 不构成前视。aigu 标定记录 V11 已指出，此处落码）══
+        portfolio.revalue(snapshot);
+
+        // ══ ④ 策略信号 ══
         var orders = provider.evaluate(d, snapshot,
             portfolio.positions(), portfolio.availableCash());
         pendingOrders.addAll(dedupePending(orders, pendingOrders));
         publish(new BacktestEvent.SignalsEvaluated(d, orders, 0));
 
-        // ══ ④ 估值 ══
-        portfolio.revalue(snapshot);
         // 每日风控/金字塔加仓: 基于当日收盘评估, 生成订单次日开盘成交(T+1, 无前视)
         pendingOrders.addAll(dedupePending(portfolio.generateRiskOrders(snapshot, d), pendingOrders));
 

@@ -41,7 +41,10 @@ class AccountStoreTest {
         assertNotNull(a, "default account must exist");
         assertEquals("value", a.investStyle());
         assertEquals(0, new BigDecimal("1000000").compareTo(a.initialCash()));
-        assertEquals(1, store.accounts().size());
+        // 共享静态 db：其他用例（持仓户/自选户/交易户）会累积账户——顺序敏感的
+        // size()==1 断言改为只断言 default 存在（审计 2026-11-18 P2-3）
+        assertTrue(store.accounts().stream().anyMatch(x -> x.id().equals(AccountStore.DEFAULT_ID)),
+            "default account must be listed");
     }
 
     @Test

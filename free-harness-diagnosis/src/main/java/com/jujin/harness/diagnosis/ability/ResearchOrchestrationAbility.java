@@ -100,9 +100,11 @@ public final class ResearchOrchestrationAbility implements Ability {
     }
 
     private static String labelOf(String abilityId) {
-        String role = "role_" + abilityId.replace("analyst-", "");
+        // 分析型能力的 id = 角色 id 本身（analyst_technical，RoleCatalog 真源）。
+        // 旧实现 "role_" + replace("analyst-", "") 是 hyphen 时代的残留——对下划线
+        // id 双重错配，equals 永假，追问事件 label 恒为"追问"（审计 2026-11-18 P3）。
         for (var entry : AnalystRegistry.ALL)
-            if (entry.role().equals(role)) return "追问·" + entry.label();
+            if (entry.role().equals(abilityId)) return "追问·" + entry.label();
         return "追问";
     }
 }

@@ -35,7 +35,7 @@ public final class RecommendationService {
     private static final int TOP_OVERALL = 10;
 
     @Inject
-    public RecommendationService(@Inject("appDir") Path appDir) {
+    public RecommendationService(@Inject("dataRoot") Path appDir) {
         this.appDir = appDir;
     }
 

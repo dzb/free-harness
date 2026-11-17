@@ -81,6 +81,9 @@ public abstract class JsonlCacheBase {
                 else data.add(s);
             }
         }
+        // 审计 2026-11-18 P3：header 已是当前版本时**不落盘**——旧实现每次 append
+        // 都全量重写一次（ensureSchemaHeader 一次 + appendAsync 一次 = 双倍写放大）。
+        // 只有新建/补写/作废重建三种情况才写。
         if (header == null) {
             if (schemaVersion() > 1) {
                 // 新版本读取无 header 存量（= v1 数据）→ 视为不兼容
@@ -88,13 +91,13 @@ public abstract class JsonlCacheBase {
                     cacheId(), file.getFileName(), schemaVersion());
                 data.clear();
             }
-            header = schemaHeader();
+            writeWithHeader(file, data);
         } else if (!header.equals(schemaHeader())) {
             LOG.warn("{} schema {} → {}: {} 缓存作废重建（读取将视为无数据）",
                 cacheId(), header, schemaHeader(), file.getFileName());
             data.clear();
+            writeWithHeader(file, data);
         }
-        writeWithHeader(file, data);
         return data;
     }
 

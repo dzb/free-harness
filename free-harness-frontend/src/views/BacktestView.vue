@@ -29,7 +29,7 @@
   </NCard>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useBacktestRun, fmtPct } from '../composables/useBacktestRun'
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'

@@ -33,6 +33,7 @@ public final class DiagnosisRunService {
 
     private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop;
 
+    @Inject
     public DiagnosisRunService(AnalyseGraph graph, DiagnosisStoreV2 store,
                                DiagnosisFreshness freshness,
                                com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop) {
@@ -56,12 +57,23 @@ public final class DiagnosisRunService {
     public record Request(Market market, String code, InvestStyleProfile style, String mode,
                           String account, DiagnosisEvent.Listener listener, String attachmentText,
                           boolean useCache,
+                          java.util.List<String> imageDataUrls,
                           java.util.function.Consumer<com.jujin.harness.agent.runner.AgentRunner.ToolUse> toolObserver) {
         /** 兼容构造（无工具观察者——chat 同步路径用）。 */
         public Request(Market market, String code, InvestStyleProfile style, String mode,
                        String account, DiagnosisEvent.Listener listener, String attachmentText,
                        boolean useCache) {
-            this(market, code, style, mode, account, listener, attachmentText, useCache, null);
+            this(market, code, style, mode, account, listener, attachmentText, useCache,
+                null, null);
+        }
+
+        /** 兼容构造（带工具观察者、无图片）。 */
+        public Request(Market market, String code, InvestStyleProfile style, String mode,
+                       String account, DiagnosisEvent.Listener listener, String attachmentText,
+                       boolean useCache,
+                       java.util.function.Consumer<com.jujin.harness.agent.runner.AgentRunner.ToolUse> toolObserver) {
+            this(market, code, style, mode, account, listener, attachmentText, useCache,
+                null, toolObserver);
         }
     }
 
@@ -84,11 +96,15 @@ public final class DiagnosisRunService {
             // quick（pm-loop）分支（2026-11-17 收口）：此前 CnDiagnosisHandlers 与
             // ChatAgent 各自直调 pmLoop.diagnose——防重有（InFlight）、但账本落盘
             // 与格式化各写各的（chat 完全不落账本）。统一走本服务。
+            // 审计 2026-11-18 P0-2 护栏（保留落账语义，用户已确认）：
+            // ① 落账带指纹——同日 quick 二跑按指纹去重（旧实现无指纹，新结果被静默吞）；
+            // ② 图片透传——看图诊股（Request.imageDataUrls → PM 循环多模态 parts）；
+            // ③ 正式序列隔离——existsToday/loadToday 已排除 pm-loop 条目（DiagnosisStoreV2）。
             if ("pm-loop".equals(req.mode()) || "quick".equals(req.mode())) {
                 var result = pmLoop.diagnose(req.code(), req.market(),
-                    req.style().toContext(), req.listener(), null,
-                    req.attachmentText(), req.toolObserver(), req.account());
-                store.save(result, req.market(), styleId);
+                    req.style().toContext(), req.listener(),
+                    req.imageDataUrls(), req.attachmentText(), req.toolObserver(), req.account());
+                store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
                 return new Outcome(Optional.empty(), result);
             }
             var result = PipelineContract.MODE_LIGHT.equals(req.mode())

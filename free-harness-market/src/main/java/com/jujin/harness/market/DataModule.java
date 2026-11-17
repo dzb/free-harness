@@ -97,14 +97,16 @@ public final class DataModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        var appDir = com.jujin.harness.market.DataLayout.dataRoot();
+        // 审计 2026-11-18 P2-1：绑定 id 由 "appDir" 改名 "dataRoot"——旧名看着像 app 级
+        // 目录，实际绑的是用户级 dataRoot()，新代码极易用错。app 级路径走 DataLayout.appDataDir()。
+        var dataRoot = com.jujin.harness.market.DataLayout.dataRoot();
 
         // DbModule 由 AgentApp 显式安装（非 SPI）。
         // DB 默认配置见 AgentApp.setDefault（SQLite + WAL）；application.properties
         // 刻意不放 freeway.db.*，以免打包默认值覆盖 config.json 的用户覆盖。
 
         // ── IoC bindings ──────────────────────────────────────
-        b.bind(Path.class).id("appDir").to(c -> appDir);
+        b.bind(Path.class).id("dataRoot").to(c -> dataRoot);
         b.bind(FinDataStore.class).to(FinDataStore.class);
         b.bind(AgentHttpClient.class).to(AgentHttpClient.class);   // 统一 HTTP 门面（单例、无状态）
         b.bind(KlineStore.class).to(KlineStore.class);
@@ -392,7 +394,7 @@ public final class DataModule implements ModuleEx {
                     @Override public void run() {
                         try {
                             var triggered = c.get(AlertService.class)
-                                .check(c.get(TencentQuoteClient.class));
+                                .check(c.get(com.jujin.harness.market.service.QuoteService.class));
                             for (var a : triggered) {
                                 String msg = "预警: " + a.name() + "(" + a.code() + ")"
                                     + a.direction() + " " + a.targetPrice();

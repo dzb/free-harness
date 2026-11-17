@@ -110,9 +110,12 @@ async function loadRuntime() {
   finally { runtimeLoading.value = false }
 }
 const roles = ref<{ id: string; identity: string; displayName: string; duty: string; right: string }[]>([])
+const rolesLoading = ref(false)
 async function loadRoles() {
+  rolesLoading.value = true
   try { roles.value = (await apiGet('/api/roles')).roles }
   catch (e: any) { roles.value = [] }
+  finally { rolesLoading.value = false }
 }
 const routes = ref<{ method: string; path: string }[]>([])
 async function loadRoutes() {

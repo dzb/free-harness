@@ -47,6 +47,12 @@ public final class AgentRunner {
         public static RunBudget of(int maxTurns) {
             return new RunBudget(maxTurns, 300_000, 0);
         }
+
+        /** 带墙钟 deadline（审计 2026-11-18 P1-4：chat 自由循环此前 deadlineMs=0 且
+         *  无外层预算——流式 LLM 挂死可让请求无限悬置）。deadlineMs ≤ 0 视同不限时。 */
+        public static RunBudget of(int maxTurns, long deadlineMs) {
+            return new RunBudget(maxTurns, 300_000, deadlineMs);
+        }
     }
 
     public enum StopReason {

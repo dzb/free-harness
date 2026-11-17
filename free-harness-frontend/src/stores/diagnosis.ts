@@ -55,6 +55,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
         es.onmessage = (e) => {
           try {
             const evt = parseDiagEvent(JSON.parse(e.data))
+            if (!evt) return
             diagProgress.value = evt.progress || 0
             diagLabel.value = evt.label || ''
             if (evt.node && evt.status && evt.label) {

@@ -45,7 +45,11 @@ public final class CnDiagnosisHandlers {
             if (!Handlers.requireLlm(ctx, llm)) return;
             // 审计修复 2026-09：mode/style 一律规范化 — mode 入指纹（防 light 结果喂 full 请求），
             // style 收敛 canonical id（防原始 query 值穿进存储文件名）。
-            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
+            // 审计 2026-11-18 P2-1：quick|pm → PM 编排——与非流式/stream 两个入口语义
+            // 对齐（此前非流式把 quick 归一成 full，同一资源两入口跑出不同深度）。
+            String rawMode = queryParam(ctx, "mode");
+            String mode = ("quick".equalsIgnoreCase(rawMode) || "pm".equalsIgnoreCase(rawMode))
+                ? "pm-loop" : PipelineContract.normalizeMode(rawMode);
             String code = Serialization.Serialize.decode(pathVar(ctx, "code"));
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
