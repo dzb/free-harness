@@ -549,6 +549,29 @@ public final class TuiMain {
 
     // ── 诊股 SSE 流 ──
 
+    // ── 诊股 SSE 流（live-line 进度条 + 阶段摘要保留）──
+
+    /** 当前原地刷新行（非空 = 下一个永久行打印前要先换行结束它）。 */
+    private String liveLine = "";
+    private int liveToolCount = 0;
+
+    /** 原地刷新单行（\r + ANSI 清行，不换行）——进度条/工具活动。 */
+    private void live(Terminal t, String content) {
+        liveLine = content;
+        print(t, "\r\033[2K" + content);
+    }
+
+    /** 结束当前 live 行（换行落定），后续输出从新行开始。 */
+    private void sealLive(Terminal t) {
+        if (!liveLine.isEmpty()) { println(t, R); liveLine = ""; }
+    }
+
+    /** 进度条：▓▓▓░░░ 8 格。 */
+    private static String bar(int pct) {
+        int w = 8, fill = Math.max(0, Math.min(8, Math.round(pct / 12.5f)));
+        return "▓".repeat(fill) + "░".repeat(w - fill);
+    }
+
     private void streamSSE(String pathAndQuery, Terminal terminal) throws Exception {
         var req = HttpRequest.newBuilder(URI.create(baseUrl + pathAndQuery))
             .timeout(Duration.ofMinutes(40)).GET().build();
@@ -566,28 +589,58 @@ public final class TuiMain {
                 var ev = Json.parse(payload);
                 String node = str(ev, "node");
                 String status = str(ev, "status");
-                if ("result".equals(status)) { renderResult(ev, terminal); continue; }
+                if ("result".equals(status)) { sealLive(terminal); renderResult(ev, terminal); continue; }
 
                 boolean ask = node.startsWith("ask_");
                 boolean isError = "error".equals(status);
                 String progress = str(ev, "progress");
-                var b = new AttributedStringBuilder();
-                b.append("  ").append(progress.isEmpty() ? "  " : progress, AttributedStyle.DEFAULT.foreground(238));
-                b.append("% ").append(str(ev, "label"), AttributedStyle.DEFAULT.foreground(250));
-                if (ask) b.append("  (追问)", AttributedStyle.DEFAULT.foreground(179));
-                if (isError) b.append("  ✗ " + str(ev, "message"), AttributedStyle.DEFAULT.foreground(174));
-                b.append("  " + status, AttributedStyle.DEFAULT.foreground(238));
-                terminal.writer().println(b.toAnsi());
+                String label = str(ev, "label");
+                int pct = progress.isEmpty() ? -1 : parseIntOr(progress, -1);
 
-                if ("done".equals(status) && ("manager".equals(node) || node.startsWith("ask_"))) {
-                    @SuppressWarnings("unchecked")
-                    var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
-                    Object summary = extra.get("summary");
-                    if (summary != null && !String.valueOf(summary).isBlank())
-                        println(terminal, DIM + "    " + String.valueOf(summary).replace("\n", "\n    ") + R);
+                // ── 分类渲染 ──
+                // quick PM loop 的工具事件：node=tool（无 progress 语义）→ 单行活动指示
+                if ("tool".equals(node)) {
+                    if ("running".equals(status)) {
+                        liveToolCount++;
+                        live(terminal, CYAN + "  ⏳ 工具调用 " + liveToolCount + DIM
+                            + " · " + str(ev, "tool") + " " + str(ev, "argsSummary") + R);
+                    }
+                    continue;
+                }
+                // 空 label + 无 progress 的路由节点（fork/join/mode_gate）→ 跳过
+                if (label.isBlank() && progress.isBlank()) continue;
+
+                // DAG 节点事件：有 progress → 进度条单行刷新；done → 落定
+                if ("done".equals(status)) {
+                    sealLive(terminal);
+                    var b = new AttributedStringBuilder();
+                    b.append("  ").append(bar(pct < 0 ? 100 : pct), AttributedStyle.DEFAULT.foreground(114));
+                    b.append(" ").append(String.valueOf(pct < 0 ? 100 : pct) + "%", AttributedStyle.DEFAULT.foreground(238));
+                    b.append(" ✓ ").append(label, AttributedStyle.DEFAULT.foreground(250));
+                    terminal.writer().println(b.toAnsi());
+                    // manager/ask 完成时保留摘要
+                    if ("manager".equals(node) || ask) {
+                        @SuppressWarnings("unchecked")
+                        var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
+                        Object summary = extra.get("summary");
+                        if (summary != null && !String.valueOf(summary).isBlank())
+                            println(terminal, DIM + "    " + String.valueOf(summary).replace("\n", "\n    ") + R);
+                    }
+                } else if (isError) {
+                    sealLive(terminal);
+                    println(terminal, RED + "  ✗ " + label + " — " + str(ev, "message") + R);
+                } else {
+                    // start/running → 进度条单行
+                    int shown = pct < 0 ? 0 : pct;
+                    live(terminal, CYAN + "  " + bar(shown) + " " + shown + "% " + label + R);
                 }
             }
         }
+        sealLive(terminal);
+    }
+
+    private static int parseIntOr(String s, int def) {
+        try { return Integer.parseInt(s.strip()); } catch (Exception e) { return def; }
     }
 
     private void renderResult(Map<String, Object> ev, Terminal terminal) {
