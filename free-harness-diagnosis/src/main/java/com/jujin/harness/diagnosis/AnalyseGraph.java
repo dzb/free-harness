@@ -18,7 +18,7 @@ import com.jujin.harness.diagnosis.debate.DebateBullBear;
 import com.jujin.harness.diagnosis.debate.DebateNeutral;
 import com.jujin.harness.diagnosis.debate.DebateRisk;
 import com.jujin.harness.diagnosis.debate.DebateSummarizer;
-import com.jujin.harness.diagnosis.debate.Observer;
+import com.jujin.harness.diagnosis.debate.BiasHunter;
 import com.jujin.harness.diagnosis.DiagnosisResult.AnalystReport;
 import com.jujin.harness.diagnosis.DiagnosisResult.Decision;
 import com.jujin.harness.diagnosis.manager.ResearchManager;
@@ -64,7 +64,7 @@ import org.slf4j.LoggerFactory;
  * Collect → fork(PARALLEL) 7 analysts → join(PARALLEL) → QualityGate → Manager
  *   → Bull0 → Bear0 → Bull1 → Bear1  (2 rounds)
  *   → [DebateNeutral]  (full only, evaluates debate quality)
- *   → Observer → [Catalyst] → Plan → Trader
+ *   → BiasHunter(观察员) → [Catalyst] → Plan → Trader
  *   → risk_round_0 → risk_round_1  (each = one call producing all three stances)
  *   → PM(position + decision)
  * </pre>
@@ -122,7 +122,7 @@ public final class AnalyseGraph {
     @Inject private DebateBullBear debateManager;
     @Inject private DebateRisk riskDebate;
     @Inject private DebateNeutral neutralDebate;
-    @Inject private Observer observer;
+    @Inject private BiasHunter observer;
     @Inject private AssumptionExtractor assumptionExtractor;
     @Inject private CatalystHunter catalystHunter;
     @Inject private QualityGateService qualityGateService;
@@ -443,7 +443,7 @@ public final class AnalyseGraph {
     private String buildSynthesisContext(FlowContext ctx) {
         StringBuilder synth = new StringBuilder();
         appendContext(synth, DebateNeutral.buildContext(ctx));
-        appendContext(synth, Observer.buildContext(ctx));
+        appendContext(synth, BiasHunter.buildContext(ctx));
         return synth.toString();
     }
 
@@ -509,7 +509,7 @@ public final class AnalyseGraph {
             debate.append("空方: ").append(bea != null ? bea : "无").append("\n");
         }
         appendContext(debate, DebateNeutral.buildContext(ctx));
-        appendContext(debate, Observer.buildContext(ctx));
+        appendContext(debate, BiasHunter.buildContext(ctx));
         appendContext(debate, CatalystHunter.buildContext(ctx));
         return debate.toString();
     }
@@ -610,7 +610,7 @@ public final class AnalyseGraph {
             appendContext(full, memory.getPastContextFull(ctx.getAs(KEY.CODE), styleId));
             appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE), styleId));
         }
-        appendContext(full, Observer.buildContext(ctx));
+        appendContext(full, BiasHunter.buildContext(ctx));
         appendSection(full, "管线完整性", NodeOutput.output(ctx, "completeness"));
         appendSection(full, "系统证据先验(Java计算, 决策起点)",
             com.jujin.harness.diagnosis.dag.EvidencePrior.build(ctx));

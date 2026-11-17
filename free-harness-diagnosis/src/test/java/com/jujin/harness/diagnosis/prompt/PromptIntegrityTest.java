@@ -29,8 +29,8 @@ class PromptIntegrityTest {
         }
 
         // 反射调用 debate/observer 的静态 prompt 工厂，确保它们已织入
-        assertHasImmunity("com.jujin.harness.diagnosis.debate.Observer", "skepticPrompt");
-        assertHasImmunity("com.jujin.harness.diagnosis.debate.Observer", "aiguPrompt");
+        assertHasImmunity("com.jujin.harness.diagnosis.debate.BiasHunter", "skepticPrompt");
+        assertHasImmunity("com.jujin.harness.diagnosis.debate.BiasHunter", "aiguPrompt");
     }
 
     /**

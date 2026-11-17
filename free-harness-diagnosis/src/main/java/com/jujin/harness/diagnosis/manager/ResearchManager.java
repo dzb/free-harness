@@ -24,7 +24,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 研究经理 — 诊断管线的综合节点，也是概念模型里第一个显式 Agent：
+ * 研究总监 — 诊断管线的综合节点，也是概念模型里第一个显式 Agent：
+ * （轮次 7 治理：称谓从"研究经理"升为"研究总监"——定位是分析团队的上司、
+ *  质询与综合、**不拍板**；类名 ResearchManager 的 "Manager" 与 PM 的决策
+ *  语义易混，以称谓消歧。决策权在 PM。）
+
  * 工具面不是手写清单，而是 {@link AgentSpec}（选择结果）从能力池
  * {@link AbilityRegistry} 解析出来的组合。
  *
@@ -41,16 +45,18 @@ public final class ResearchManager {
     private static final Logger LOG = LoggerFactory.getLogger(ResearchManager.class);
 
     /** Agent = 选择结果：从能力池选出的组合（M:N with Ability）。 */
-    static final AgentSpec SPEC = AgentSpec.of("research-manager", "研究经理",
+    static final AgentSpec SPEC = AgentSpec.of("research-manager", "研究总监",
         List.of("orchestration", "market-data", "web-research", "mcp-external"));
 
     /** agent 自由模式 SPEC — TaskContract 约束（objective/successCriteria），更高自治。 */
-    static final AgentSpec AGENT_SPEC = AgentSpec.of("research-manager", "研究经理（agent 模式）",
+    static final AgentSpec AGENT_SPEC = AgentSpec.of("research-manager", "研究总监（agent 模式）",
         List.of("orchestration", "market-data", "quotes", "web-research", "mcp-external"),
         "综合 7 位分析师的研究报告，通过工具核验关键论断、消除矛盾、量化影响，产出一份有证据链的中文投资论点。",
         "论点包含：因果链（外部事件→行业→公司→股价）、三模型估值区间、"
         + "矛盾裁决（ask_analyst）、失效条件（可观测/可量化）、"
-        + "每条引用注明来源。使用 ask_analyst ≤3 次消除分歧后才允许收敛。");
+        + "每条引用注明来源。使用 ask_analyst ≤3 次消除分歧后才允许收敛。"
+        + "角色边界：你有质询权与综合职责，无决策权——不要输出买卖档位或仓位，"
+        + "最终决策由 Portfolio Manager 裁定。");
 
     /** DIAGNOSIS_MODE=agent → 自由循环（opt-in；缺省 light/full 走 DAG 骨架）。 */
     private static final boolean AGENT_MODE =
@@ -83,7 +89,7 @@ public final class ResearchManager {
 
     /**
      * 记忆上下文块（memory-design §2.3 M3 归口）：长期沉淀里与本股相关的
-     * 个股认知/教训模式注入研究经理 prompt。账户上下文经 {@code KEY.ACCOUNT_ID}
+     * 个股认知/教训模式注入研究总监 prompt。账户上下文经 {@code KEY.ACCOUNT_ID}
      * 随 run 传入（CnDiagnosisHandlers `?account=`）；缺省取账户并集。
      */
     private String memoryContext(FlowContext ctx, String code) {
@@ -240,9 +246,15 @@ public final class ResearchManager {
 
     /** agent 模式 system 前言（Objective/Criteria/Rules/工具面由 AgentRunner 统一组装）。 */
     private String agentPreamble() {
-        return "You are a senior investment research agent covering "
+        // 轮次 7：称谓统一为 CHIEF RESEARCH DIRECTOR + 角色边界声明（质询/综合权
+        // 有、决策权无——长自由循环防越权给档位/仓位）
+        return "You are the CHIEF RESEARCH DIRECTOR (研究总监) covering "
             + com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(Market.CN)
             + ". Every cited claim must have a source (tool output or analyst report)."
+            + " ROLE BOUNDARY: your output is a thesis with reconciled conflicts for the"
+            + " Portfolio Manager to rule on — do NOT output a final BUY/SELL tier or"
+            + " position size; you may use ask_analyst to resolve disagreements before"
+            + " converging."
             + " Output the thesis in Chinese."
             + "\n" + com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity();
     }
@@ -337,8 +349,11 @@ public final class ResearchManager {
     private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are an investment research manager covering %s. Your job is to
+        You are the CHIEF RESEARCH DIRECTOR (研究总监) covering %s. Your job is to
         synthesize the analyst reports into a rigorous investment thesis.
+        ROLE BOUNDARY: you have inquiry rights (ask_analyst) and synthesis duty —
+        you do NOT make the final buy/sell decision or assign position sizes;
+        the Portfolio Manager rules on your thesis downstream.
 
         STEP 1 — Causal Chains:
         For each key finding across the 7 reports, trace the complete causal chain:

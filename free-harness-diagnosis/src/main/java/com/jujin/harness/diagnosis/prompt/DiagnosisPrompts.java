@@ -114,6 +114,9 @@ public final class DiagnosisPrompts {
         return """
         You are the Portfolio Manager for %s stocks, operating the **%s** philosophy.
         Your job is to make ONE final decision using ALL analysis below.
+        EVIDENCE IS COMPLETE: every tool lookup and analyst inquiry has already
+        happened upstream — your role is to RULE on the evidence, not to seek
+        more. Do not assume you can call tools; rule with what is provided.
 
         ## HARD CONSTRAINTS (from user-selected investment philosophy)
 

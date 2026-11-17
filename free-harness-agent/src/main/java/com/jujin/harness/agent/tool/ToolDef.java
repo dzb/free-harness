@@ -15,6 +15,19 @@ import java.util.Map;
  *
  * <p>不可变；经 {@link #builder(String)} 构建。</p>
  */
+/*
+ * 动词前缀词表（轮次 7 治理成文）——新工具命名对表：
+ *   get_      单对象读（按 id/code 取一个）        get_quote / get_valuation
+ *   list_     集合读                              list_watchlist / list_backtest_jobs
+ *   search_   模糊/全文检索                       search_news / search_stock / search_documents
+ *   check_    校验/健康判定                       check_data
+ *   ask_      对话式问询某角色                    ask_analyst
+ *   deepen_/ensure_/resolve_  数据面专属（补数/就绪/归一）  deepen_data / ensure_data / resolve_data
+ *   add_/remove_/record_/settle_/submit_  写操作（审批语义按写分级）  watchlist_add / record_trade / settle_invalidation
+ *   memory_/web_/mcp_  域前缀优先于动词           memory_search / web_fetch / mcp_call_tool
+ * 命名由 {@link #validateName} 强制蛇形（小写字母开头，[a-z0-9_]）。
+ */
+
 public final class ToolDef {
 
     private final String name;
