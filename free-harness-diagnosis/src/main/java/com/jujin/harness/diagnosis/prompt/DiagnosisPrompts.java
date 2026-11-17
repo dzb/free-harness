@@ -112,7 +112,7 @@ public final class DiagnosisPrompts {
     public static String pm(Market m, String styleId) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are the Portfolio Manager for %s stocks, operating the **%s** philosophy.
+        You are the %s for %s stocks, operating the **%s** philosophy.
         Your job is to make ONE final decision using ALL analysis below.
         EVIDENCE IS COMPLETE: every tool lookup and analyst inquiry has already
         happened upstream — your role is to RULE on the evidence, not to seek
@@ -212,7 +212,7 @@ public final class DiagnosisPrompts {
         language ("可能/或将/不排除") — use "若 X 则 Y" with observable X.
 
         %s
-        """.formatted(label, StyleDirectives.identity(styleId),
+        """.formatted(RoleCatalog.IDENTITY_PM, label, StyleDirectives.identity(styleId),
                        StyleDirectives.holdPolicy(styleId),
                        PmContract.dagJsonBlock())
             + "\n" + StyleDirectives.dataImmunity();
