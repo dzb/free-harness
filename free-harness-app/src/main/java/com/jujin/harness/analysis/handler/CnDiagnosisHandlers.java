@@ -126,18 +126,15 @@ public final class CnDiagnosisHandlers {
                 try {
                     if (quick) {
                         // PM 编排路径：一次工具循环（token 约 DAG 的 1/5）。
-                        // 附件场景走 chat 路径（那边有 stash/多模态装配），此处只传文本上下文。
-                        var r = pmLoop.diagnose(code, Market.CN, style.toContext(), listener,
-                            null, attachText,
-                            // toolObserver：工具调用实时进 SSE（diagnose 事件），
-                            // 前端诊断面板据此显示"正在查什么"
+                        // 2026-11-17 收口：执行/防重/账本统一走 DiagnosisRunService
+                        // （此前 handler 直调 pmLoop 并自行 store.save——chat 路径同样
+                        // 直调却完全不落账本，两条 quick 路径行为分叉）。
+                        // toolObserver：工具调用实时进 SSE（前端诊断面板显示"正在查什么"）。
+                        runService.run(new DiagnosisRunService.Request(Market.CN, code, style, "pm-loop",
+                            account, listener, attachText, false,
                             use -> listener.onEvent(new DiagnosisEvent("tool", "running",
                                 use.tool(), use.argsSummary() != null ? use.argsSummary() : "",
-                                0, java.util.Map.of("elapsedMs", String.valueOf(use.elapsedMs())))),
-                            account);
-                        // 落账本（正式诊断记录，供 latest/history/复盘）
-                        store.save(r, Market.CN, styleId);
-                        listener.onEvent(DiagnosisEvent.result(r));
+                                0, java.util.Map.of("elapsedMs", String.valueOf(use.elapsedMs()))))));
                     } else {
                         runService.run(new DiagnosisRunService.Request(Market.CN, code, style, mode,
                             account, listener, attachText, false));

@@ -31,12 +31,15 @@ public final class DiagnosisRunService {
     private final DiagnosisStoreV2 store;
     private final DiagnosisFreshness freshness;
 
-    @Inject
+    private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop;
+
     public DiagnosisRunService(AnalyseGraph graph, DiagnosisStoreV2 store,
-                               DiagnosisFreshness freshness) {
+                               DiagnosisFreshness freshness,
+                               com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop) {
         this.graph = graph;
         this.store = store;
         this.freshness = freshness;
+        this.pmLoop = pmLoop;
     }
 
     /** 执行结果：命中缓存（cached 非空）或新跑（result 非空）。 */
@@ -52,7 +55,15 @@ public final class DiagnosisRunService {
     /** 入参（避免长参数列表）。 */
     public record Request(Market market, String code, InvestStyleProfile style, String mode,
                           String account, DiagnosisEvent.Listener listener, String attachmentText,
-                          boolean useCache) {}
+                          boolean useCache,
+                          java.util.function.Consumer<com.jujin.harness.agent.runner.AgentRunner.ToolUse> toolObserver) {
+        /** 兼容构造（无工具观察者——chat 同步路径用）。 */
+        public Request(Market market, String code, InvestStyleProfile style, String mode,
+                       String account, DiagnosisEvent.Listener listener, String attachmentText,
+                       boolean useCache) {
+            this(market, code, style, mode, account, listener, attachmentText, useCache, null);
+        }
+    }
 
     /**
      * 跑一次诊断。缓存命中直接返回（不触发飞行守卫、不重跑）。
@@ -70,6 +81,16 @@ public final class DiagnosisRunService {
             throw new InFlightException("同代码/风格/模式的诊断正在执行中，未重复触发");
         }
         try {
+            // quick（pm-loop）分支（2026-11-17 收口）：此前 CnDiagnosisHandlers 与
+            // ChatAgent 各自直调 pmLoop.diagnose——防重有（InFlight）、但账本落盘
+            // 与格式化各写各的（chat 完全不落账本）。统一走本服务。
+            if ("pm-loop".equals(req.mode()) || "quick".equals(req.mode())) {
+                var result = pmLoop.diagnose(req.code(), req.market(),
+                    req.style().toContext(), req.listener(), null,
+                    req.attachmentText(), req.toolObserver(), req.account());
+                store.save(result, req.market(), styleId);
+                return new Outcome(Optional.empty(), result);
+            }
             var result = PipelineContract.MODE_LIGHT.equals(req.mode())
                 ? graph.diagnoseLight(req.code(), req.market(), req.listener(), styleId,
                     req.account(), req.attachmentText())
