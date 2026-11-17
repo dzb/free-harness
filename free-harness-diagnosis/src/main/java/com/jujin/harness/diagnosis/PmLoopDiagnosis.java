@@ -28,9 +28,11 @@ import org.slf4j.LoggerFactory;
  * 然后直接给结论。没有 flow engine 求值、没有契约键、没有 completeness gate、
  * 没有 plan/trader/observer 固定节点。
  *
- * <p><b>产出不落正式账本</b>：这是对话答案而非正式诊断记录 —— 同一只票一天里
- * 可能有多次随口问询，落进 {@code DiagnosisMemory} 会污染复盘序列与置信度校准。
- * 调用方拿到结果只回给用户（{@code DiagnosisResult.orchestration = "pm-loop"}）。
+ * <p><b>落账本但不进正式序列（2026-11-18 审计 P0-2 收口，语义更新）</b>：产出带
+ * {@code orchestration = "pm-loop"} 标记持久化（缓存/防重/事后可查），但正式序列
+ * 消费方——{@code existsToday}（批量跳过）、{@code loadToday}（当日回显）、复盘
+ * 序列——只认 DAG 条目，quick 结果不冒充正式诊断、不污染复盘与置信度校准。
+ * 落账带指纹，同日同配置二跑按指纹去重。
  *
  * <p><b>禁止用于回测/批量</b>：那两条路径必须逐日可复现，工具循环的不确定性
  * 会让同一配置两次跑出不同结果。

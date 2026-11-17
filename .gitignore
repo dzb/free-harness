@@ -22,3 +22,4 @@ reasonix.toml
 .zcode/
 __pycache__/
 pid
+free-harness-app/release/bin/free-harness.jar

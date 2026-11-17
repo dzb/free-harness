@@ -48,7 +48,6 @@ public final class ChatAgent {
     private final SessionConsolidator consolidator;
     private final DiagnosisStoreV2 diagnosisStore;
     private final LlmClient chatLlm;
-    private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoopDiagnosis;
     private final com.jujin.harness.analysis.DiagnosisRunService diagnosisRunService;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
@@ -90,7 +89,6 @@ public final class ChatAgent {
         AbilityRegistry abilities,
         ToolRuntime toolRuntime,
         com.jujin.harness.market.store.LocalDataStore localDataStore,
-        com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoopDiagnosis,
         com.jujin.harness.analysis.DiagnosisRunService diagnosisRunService,
         @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist
     ) {
@@ -106,7 +104,6 @@ public final class ChatAgent {
         this.abilities = abilities;
         this.toolRuntime = toolRuntime;
         this.localDataStore = localDataStore;
-        this.pmLoopDiagnosis = pmLoopDiagnosis;
         this.diagnosisRunService = diagnosisRunService;
         var sessionsDir = sessionPersist
             ? com.jujin.harness.market.DataLayout.sessionsDir() : null;
