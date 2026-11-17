@@ -48,7 +48,7 @@ public final class AnalystTechnical extends AnalystBase {
     }
 
     @Override
-    protected String domainPrompt(Market m) {
+    public String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String extra = "\n- Consider A-share policy and sector rotation";
         return """

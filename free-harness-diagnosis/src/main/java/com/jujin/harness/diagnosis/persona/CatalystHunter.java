@@ -117,7 +117,7 @@ public final class CatalystHunter {
         return sb.toString();
     }
 
-    private static final String CATALYST_PROMPT = """
+    public static final String CATALYST_PROMPT = """
         Review the 7 analyst reports and
         investment thesis below. Identify ALL potential catalysts — events
         that could trigger significant price moves (positive or negative).

@@ -75,7 +75,7 @@ public final class AnalystHotMoney extends AnalystPreSearch {
     @Override protected String preSearchQuery2() { return "资金流向 板块轮动 主力净流入"; }
 
     @Override
-    protected String domainPrompt(Market m) {
+    public String domainPrompt(Market m) {
         return """
         The provided data includes structured capital flow information
         and related news. Your analysis should focus on:

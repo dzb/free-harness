@@ -5,7 +5,19 @@ import com.jujin.harness.market.store.KlineStore;
 import com.jujin.harness.market.cache.NewsCache;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.diagnosis.prompt.DiagnosisPrompts;
+import com.jujin.harness.diagnosis.prompt.MarketLabels;
+import com.jujin.harness.diagnosis.prompt.RoleSpec;
 import com.jujin.harness.diagnosis.prompt.StyleDirectives;
+import com.jujin.harness.diagnosis.persona.AnalystBase;
+import com.jujin.harness.diagnosis.persona.AnalystFundamentals;
+import com.jujin.harness.diagnosis.persona.AnalystHotMoney;
+import com.jujin.harness.diagnosis.persona.AnalystLockup;
+import com.jujin.harness.diagnosis.persona.AnalystNews;
+import com.jujin.harness.diagnosis.persona.AnalystPolicy;
+import com.jujin.harness.diagnosis.persona.AnalystSentiment;
+import com.jujin.harness.diagnosis.persona.AnalystTechnical;
+import com.jujin.harness.diagnosis.persona.AssumptionExtractor;
+import com.jujin.harness.diagnosis.persona.CatalystHunter;
 import com.jujin.harness.market.Market;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.nio.charset.StandardCharsets;
@@ -32,14 +44,23 @@ public final class DiagnosisFreshness {
     private final NewsCache newsCache;
     private final AnnouncementsCache announcementsCache;
     private final SectorCache sectorCache;
+    private final LlmClient fastLlm;
+    private final LlmClient deepLlm;
+    private final LlmClient thinkingLlm;
 
     @Inject
     public DiagnosisFreshness(KlineStore klineStore, NewsCache newsCache,
-                              AnnouncementsCache announcementsCache, SectorCache sectorCache) {
+                              AnnouncementsCache announcementsCache, SectorCache sectorCache,
+                              @Inject("fast") LlmClient fastLlm,
+                              @Inject("deep") LlmClient deepLlm,
+                              @Inject("thinking") LlmClient thinkingLlm) {
         this.klineStore = klineStore;
         this.newsCache = newsCache;
         this.announcementsCache = announcementsCache;
         this.sectorCache = sectorCache;
+        this.fastLlm = fastLlm;
+        this.deepLlm = deepLlm;
+        this.thinkingLlm = thinkingLlm;
     }
 
     /**
@@ -69,8 +90,16 @@ public final class DiagnosisFreshness {
             + "|" + style.decisionFrame()
             + "|" + debateRounds
             + "|" + riskRounds
-            + "|" + promptHash(style);
+            + "|" + promptHash(style)
+            // 审计 2026-11-18 P1-3：换模型/网关/输出预算后指纹必须变，否则同日缓存
+            // 继续吐旧模型的旧结论
+            + "|" + llmIdentity();
         return sha256(input);
+    }
+
+    /** 三个 LLM 客户端的身份（网关+模型+预算+温度）——换模型/网关即换指纹。 */
+    private String llmIdentity() {
+        return fastLlm.identity() + "|" + deepLlm.identity() + "|" + thinkingLlm.identity();
     }
 
     /**
@@ -79,17 +108,49 @@ public final class DiagnosisFreshness {
      * <p>The fingerprint previously covered only the DAG JSON, so editing a prompt
      * left it unchanged and same-day requests were served a stale result produced by
      * the OLD prompt — making prompt improvements invisible until the next day.
+     *
+     * <p>2026-11-18 P1-3 扩面：补齐 7 分析师 domain prompt、catalyst/assumptions
+     * 静态 prompt、辩论双方/中立裁判/观察员身份句（RoleSpec.openingOf）、
+     * dataImmunity 与 PM loop 契约。残余：debate/risk 正文的运行期拼装部分无静态
+     * 真源可哈希——改正文时同步演进 debateRounds 之外的常量（如 PipelineContract
+     * 版本键），见该方法注释。
      */
     static String promptHash(InvestStyleProfile style) {
         String id = style.id();
-        String all = StyleDirectives.analystLens(id)
-            + "\u0000" + StyleDirectives.argumentDiscipline()
-            + "\u0000" + StyleDirectives.holdPolicy(id)
-            + "\u0000" + StyleDirectives.evidenceDimensions(id)
-            + "\u0000" + DiagnosisPrompts.pm(Market.CN, id)
-            + "\u0000" + DiagnosisPrompts.plan(Market.CN)
-            + "\u0000" + DiagnosisPrompts.trader(Market.CN);
-        return sha256(all);
+        var all = new StringBuilder();
+        all.append(StyleDirectives.analystLens(id)).append('\u0000')
+           .append(StyleDirectives.argumentDiscipline()).append('\u0000')
+           .append(StyleDirectives.holdPolicy(id)).append('\u0000')
+           .append(StyleDirectives.evidenceDimensions(id)).append('\u0000')
+           .append(StyleDirectives.dataImmunity()).append('\u0000')
+           .append(DiagnosisPrompts.pm(Market.CN, id)).append('\u0000')
+           .append(DiagnosisPrompts.plan(Market.CN)).append('\u0000')
+           .append(DiagnosisPrompts.trader(Market.CN));
+        // 7 分析师 domain prompt（纯文本方法，无实例状态——null 依赖安全）
+        for (var a : new AnalystBase[]{
+                new AnalystTechnical(null, null),
+                new AnalystFundamentals(null, null),
+                new AnalystSentiment(null, null),
+                new AnalystNews(null, null),
+                new AnalystPolicy(null, null),
+                new AnalystLockup(null, null),
+                new AnalystHotMoney(null, null)}) {
+            all.append('\u0000').append(a.domainPrompt(Market.CN));
+        }
+        // 辅助节点静态 prompt
+        all.append('\u0000').append(CatalystHunter.CATALYST_PROMPT)
+           .append('\u0000').append(AssumptionExtractor.ASSUMPTION_PROMPT)
+           .append('\u0000').append(AssumptionExtractor.ASSUMPTION_SHORT_PROMPT);
+        // 辩论/复核身份句（正文运行期拼装，静态可达部分 = openingOf + 直译句式）
+        String cn = MarketLabels.marketLabel(Market.CN);
+        all.append('\u0000').append(RoleSpec.openingOf("Bull Debater", cn))
+           .append('\u0000').append(RoleSpec.openingOf("Bear Debater", cn))
+           .append('\u0000').append(RoleSpec.openingOf("Neutral Referee", cn))
+           .append('\u0000').append(RoleSpec.openingOf("Bias Hunter", cn));
+        // PM loop（quick）契约——quick 结果也落账本，prompt 变更必须换指纹
+        all.append('\u0000').append(PmLoopDiagnosis.SPEC.objective())
+           .append('\u0000').append(PmLoopDiagnosis.SPEC.successCriteria());
+        return sha256(all.toString());
     }
 
     /** Aggregate latest data dates for a stock. */

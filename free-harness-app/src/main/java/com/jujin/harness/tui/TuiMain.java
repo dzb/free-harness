@@ -407,11 +407,8 @@ public final class TuiMain {
                 var ev = Json.parse(payload);
                 switch (str(ev, "status")) {
                     case "delta" -> {
-                        if (!deltaPrinted) {
-                            print(terminal, GRAY + "  ");
-                            deltaPrinted = true;
-                        }
-                        print(terminal, str(ev, "text"));
+                        deltaBuf.append(str(ev, "text"));
+                        flushDeltaLines(terminal);
                     }
                     case "tool" -> {
                         if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
@@ -436,12 +433,14 @@ public final class TuiMain {
                     }
                     case "result" -> {
                         boolean streamed = deltaPrinted;
+                        flushDeltaTail(terminal);
                         if (streamed) { println(terminal, R); deltaPrinted = false; }
                         @SuppressWarnings("unchecked")
                         var data = (Map<String, Object>) ev.get("data");
                         if (data != null) renderChat(data, terminal, streamed);
                     }
                     case "error" -> {
+                        flushDeltaTail(terminal);
                         if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
                         String hint = ERROR_CONDITION_TEXT.getOrDefault(str(ev, "condition"), "请求失败");
                         println(terminal, RED + "  ❌ " + hint
@@ -452,6 +451,64 @@ public final class TuiMain {
             }
         }
         if (deltaPrinted) println(terminal, R);
+    }
+
+
+    // ── 轻量 markdown 渲染（TUI ANSI 子集）──────────────────
+    // chat 正文是 markdown（**粗体**/标题/`code`）——原样裸露难看。
+    // 渲染策略：delta 行缓冲（遇 \n 渲染该行，保留流式渐进感），
+    // 非流式 TEXT 整段渲染。只覆盖子集：标题/粗体/行内 code/列表。
+
+    private final StringBuilder deltaBuf = new StringBuilder();
+
+    /** 单行 markdown → ANSI（标题/粗体/行内 code）。基础色由调用方设置。 */
+    static String md(String line) {
+        String base = "\u001b[38;5;250m";
+        // 标题（#/##/###）→ 加粗 + 青
+        if (line.matches("^#{1,4}\\s+.*")) {
+            String head = line.replaceFirst("^#+\\s*", "");
+            head = inline(head);
+            return "\u001b[1m\u001b[38;5;81m" + head + "\u001b[0m" + base;
+        }
+        return base + inline(line) + "\u001b[0m";
+    }
+
+    /** 行内渲染：`code` → 青；**bold** → 加粗。code 先抽取防 bold 误伤。 */
+    static String inline(String s) {
+        var codes = new java.util.ArrayList<String>();
+        var m = java.util.regex.Pattern.compile("`([^`]+)`").matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            codes.add(m.group(1));
+            m.appendReplacement(sb, "\u0000" + (codes.size() - 1) + "\u0000");
+        }
+        m.appendTail(sb);
+        s = sb.toString();
+        // 粗体：**x** → SGR 1…22（22 只关粗体，行首颜色保留）
+        s = s.replaceAll("\\*\\*([^*]+)\\*\\*", "\u001b[1m$1\u001b[22m\u001b[38;5;250m");
+        // 恢复 code span（青色）
+        for (int i = 0; i < codes.size(); i++)
+            s = s.replace("\u0000" + i + "\u0000",
+                "\u001b[38;5;81m" + codes.get(i) + "\u001b[22m\u001b[38;5;250m");
+        return s;
+    }
+
+    /** 缓冲的 delta 按 \n 切行渲染（保留缩进与空行语义）。 */
+    private void flushDeltaLines(Terminal t) {
+        int nl;
+        while ((nl = deltaBuf.indexOf("\n")) >= 0) {
+            String line = deltaBuf.substring(0, nl);
+            deltaBuf.delete(0, nl + 1);
+            println(t, "  " + md(line));
+        }
+    }
+
+    /** 冲刷剩余缓冲（result/流结束时调用）。 */
+    private void flushDeltaTail(Terminal t) {
+        if (deltaBuf.length() > 0) {
+            println(t, "  " + md(deltaBuf.toString()));
+            deltaBuf.setLength(0);
+        }
     }
 
     private static String fmtTokens(long n) {
@@ -577,8 +634,8 @@ public final class TuiMain {
                 if (!streamUrl.isEmpty()) streamSSE(streamUrl, terminal);
             }
             case "TEXT", "TOOL_TRACE" -> {
-                if (streamed) break;   // delta 已逐字渲染过
-                println(terminal, GRAY + "  " + text.replace("\n", "\n  ") + R);
+                if (streamed) break;   // delta 已按行渲染过
+                for (var l : text.split("\n", -1)) println(terminal, "  " + md(l));
             }
         }
     }

@@ -99,6 +99,17 @@ public class LlmClientDefault implements LlmClient {
         return (int) Math.round(TOKENS_CACHE.get() * 100.0 / p);
     }
     private static final double DEFAULT_TEMPERATURE = 0.3;
+    /** 单请求超时（到响应头为止；流式正文由空闲看门狗兜底，见 chatTurnStream）。 */
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(120);
+    /** 流式空闲超时 — 上游保持连接但停发数据多久后关流（P1-4 看门狗）。 */
+    private static final long STREAM_IDLE_TIMEOUT_MS = 120_000;
+    /** 流式空闲看门狗调度器（daemon，单线程；任务每次调度即 30s 后检查一次）。 */
+    private static final java.util.concurrent.ScheduledExecutorService STREAM_WATCHDOG =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "llm-stream-idle-watchdog");
+            t.setDaemon(true);
+            return t;
+        });
 
     /**
      * 进程级 LLM 并发闸门（审计 2026-09）— Fast/Deep/Thinking 共享同一 API key 配额。
@@ -191,6 +202,11 @@ public class LlmClientDefault implements LlmClient {
     /** Sampling temperature; ignored when {@link #thinking} is enabled. */
     private final double temperature;
     private final HttpClient http;
+
+    /** 配置指纹（网关+模型+预算+温度）——诊断缓存指纹消费，换配置必须换指纹。 */
+    @Override public String identity() {
+        return baseUrl + "|" + model + "|" + maxTokens + "|" + thinking + "|" + temperature;
+    }
 
     public LlmClientDefault(String apiKey, String baseUrl, String model, int maxTokens) {
         this(apiKey, baseUrl, model, maxTokens, false, DEFAULT_TEMPERATURE);
@@ -292,7 +308,11 @@ public class LlmClientDefault implements LlmClient {
      * delta 逐段回调（content 增量）；tool_calls 按 index 增量重组（id/name/arguments
      * 分片拼接）。与 {@link #chatTurn} 的差异：不走 callWithRetry——delta 已外发后
      * 重试会重复输出，故单次尝试（传输失败上抛 IOException，调用方走失败路径）。
-     * 不设 request timeout——流式响应可持续远超 120s，靠 TCP 层失败感知。
+     *
+     * <p>超时两层（审计 2026-11-18 P1-4）：① request timeout 只罩"到响应头"——网关
+     * 收流前挂死不会永久占闸门；② 空闲看门狗罩"读中途停摆"——上游保持连接不发数据时
+     * readLine 不再无限阻塞，超时关流，许可随 finally 归还。此前一次挂住的流即可
+     * 永久吃掉 1/4 进程级并发闸门，4 个挂住的流 = 全进程 LLM 死锁。
      */
     @Override
     public TurnReply chatTurnStream(List<Map<String, Object>> messages,
@@ -306,6 +326,7 @@ public class LlmClientDefault implements LlmClient {
             .uri(URI.create(baseUrl + "/chat/completions"))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)
+            .timeout(REQUEST_TIMEOUT)
             .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
             .build();
         gate().acquire();
@@ -325,6 +346,7 @@ public class LlmClientDefault implements LlmClient {
                     .uri(URI.create(baseUrl + "/chat/completions"))
                     .header("Content-Type", "application/json")
                     .header("Authorization", "Bearer " + apiKey)
+                    .timeout(REQUEST_TIMEOUT)
                     .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
                     .build();
                 stream = openStream(req2);
@@ -346,10 +368,21 @@ public class LlmClientDefault implements LlmClient {
             String finishReason = null;
             boolean sawDone = false;
             com.jujin.harness.agent.runner.LlmUsage usage = null;
+            // 空闲看门狗（P1-4）：readLine 是无限阻塞读——上游挂住连接不发数据时，
+            // 本调用永久持有并发闸门许可。看门狗每 30s 检查一次最近数据时间，
+            // 超时强关流 → readLine 抛 IOException → finally 归还许可。
+            var lastData = new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
+            var idleTask = STREAM_WATCHDOG.scheduleAtFixedRate(() -> {
+                if (System.currentTimeMillis() - lastData.get() > STREAM_IDLE_TIMEOUT_MS) {
+                    LOG.warn("LLM stream idle > {}ms — watchdog closing stream", STREAM_IDLE_TIMEOUT_MS);
+                    try { stream.close(); } catch (IOException ignored) { }
+                }
+            }, 30, 30, java.util.concurrent.TimeUnit.SECONDS);
             try (var reader = new BufferedReader(
                     new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
+                    lastData.set(System.currentTimeMillis());
                     if (!line.startsWith("data:")) continue;
                     String payload = line.substring(5).strip();
                     if (payload.equals("[DONE]")) { sawDone = true; break; }
@@ -400,6 +433,8 @@ public class LlmClientDefault implements LlmClient {
             } catch (java.io.IOException readEx) {
                 if (finishReason == null && !sawDone) throw readEx;   // 未到结束信号的断流 = 真失败
                 LOG.warn("流在读到结束信号后中断（finish_reason={}）— 按完成收口", finishReason);
+            } finally {
+                idleTask.cancel(false);
             }
             // 按 index 重组 tool_calls（原样形状透传给 assistant 消息——runToolLoop 同款防兼容坑）
             var idxs = new java.util.TreeSet<Integer>();

@@ -101,7 +101,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     }
 
     @Override
-    protected String domainPrompt(Market m) {
+    public String domainPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         String currency = MarketLabels.currencyLabel(m);
         // 根据投资风格选择分析框架 — 由基类 analyze() 注入
