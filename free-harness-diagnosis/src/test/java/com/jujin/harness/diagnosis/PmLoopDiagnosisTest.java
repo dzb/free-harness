@@ -142,4 +142,73 @@ class PmLoopDiagnosisTest {
         assertTrue(r.failedNodes().contains("pm_loop:missing_position"),
             "BUY 无仓位: " + r.failedNodes());
     }
+
+    // ── 自述交叉校验（2026-11-17 根治：模型可能无视账本仍在自述里编造工具失败）──
+
+    private static com.jujin.harness.agent.runner.AgentRunner.ToolUse use(
+            String tool, com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status st) {
+        return new com.jujin.harness.agent.runner.AgentRunner.ToolUse(
+            tool, "{}", "结果", 10, st);
+    }
+
+    @Test
+    void selfReportClaimingFailureContradictedByLedgerIsCorrected() {
+        // 真实事故形态：4 次 ask_analyst 全成功，模型却说"三次均报错"
+        var trace = java.util.List.of(
+            use("ask_analyst", com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK),
+            use("ask_analyst", com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK),
+            use("get_quote", com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK));
+        String correction = PmLoopDiagnosis.crossCheckSelfReport(
+            "扣分项是 ask_analyst 三次均报错无法交叉验证资金面", trace);
+        assertFalse(correction.isBlank(), "自述与账本矛盾时必须给出更正");
+        assertTrue(correction.contains("以账本为准"), correction);
+        assertTrue(correction.contains("ask_analyst 实际成功 2/共 2"), correction);
+    }
+
+    @Test
+    void genuineFailuresAreNotCorrected() {
+        var trace = java.util.List.of(
+            use("ask_analyst", com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.FAILED),
+            use("get_quote", com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK));
+        assertEquals("", PmLoopDiagnosis.crossCheckSelfReport(
+            "ask_analyst 报错，无法交叉验证", trace),
+            "账本确有失败时不得更正模型（模型说对了）");
+    }
+
+    @Test
+    void selfReportWithoutFailureClaimNeedsNoCorrection() {
+        var trace = java.util.List.of(
+            use("get_quote", com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK));
+        assertEquals("", PmLoopDiagnosis.crossCheckSelfReport(
+            "证据链完整，估值分位与三季报均已核验", trace));
+        assertEquals("", PmLoopDiagnosis.crossCheckSelfReport("", trace));
+        assertEquals("", PmLoopDiagnosis.crossCheckSelfReport("报错了", java.util.List.of()));
+    }
+
+    @Test
+    void partialSuccessClaimedAsTotalFailureIsCorrected() {
+        // 真实事故形态（2026-11-17 第二次）：6 次 ask_analyst —— 3 次成功、
+        // 3 次撞 MAX_ASKS 预算被拒，模型自述"6次分析师问询全部失败"
+        var ok = com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK;
+        var failed = com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.FAILED;
+        var trace = java.util.List.of(
+            use("ask_analyst", ok), use("ask_analyst", ok), use("ask_analyst", ok),
+            use("ask_analyst", failed), use("ask_analyst", failed), use("ask_analyst", failed),
+            use("get_quote", ok));
+        String correction = PmLoopDiagnosis.crossCheckSelfReport(
+            "三个降级因素——6次分析师问询全部失败无独立复核", trace);
+        assertFalse(correction.isBlank(), "部分成功被说成全部失败时必须更正");
+        assertTrue(correction.contains("ask_analyst 实际成功 3/共 6"), correction);
+    }
+
+    @Test
+    void toolNotMentionedInReportIsNotCorrected() {
+        // 工具在自述里没被提及 → 不臆测（避免误伤）
+        var trace = java.util.List.of(
+            use("get_quote", com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK),
+            use("search_news", com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.FAILED));
+        assertEquals("", PmLoopDiagnosis.crossCheckSelfReport(
+            "search_news 失败导致新闻面证据缺失", trace),
+            "账本确有该工具失败时不得更正");
+    }
 }

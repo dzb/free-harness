@@ -62,8 +62,19 @@ public final class AgentRunner {
     public record RunReport(String answer, String scratchpad, StopReason reason, int turns,
                             List<String> toolsUsed, List<ToolUse> toolTrace, LlmUsage usage) {}
 
-    /** 单次工具调用的轨迹（前端 agent 化 F1：工具轨迹卡渲染数据）。 */
-    public record ToolUse(String tool, String argsSummary, String resultSummary, long elapsedMs) {}
+    /**
+     * 单次工具调用的轨迹（前端 agent 化 F1：工具轨迹卡渲染数据）。
+     *
+     * <p>{@code status} 是**代码判定**的执行事实（2026-11-17 根治模型自述失真：
+     * 实测 PM 在 confidenceBasis 里编造"ask_analyst 三次均报错"，而日志/toolsUsed
+     * 证明 4 次全部成功）：{@link Status#OK} 正常产出、{@link Status#FAILED}
+     * 工具返回错误文本（"Error:"/"参数缺失"/"不可用"等）、{@link Status#TIMEOUT}
+     * 超预算、{@link Status#EMPTY} 返回空。模型只能看到账本，不能改写它。
+     */
+    public record ToolUse(String tool, String argsSummary, String resultSummary,
+                          long elapsedMs, Status status) {
+        public enum Status { OK, FAILED, TIMEOUT, EMPTY }
+    }
 
     /**
      * 消费方注入的 prompt 片段（领域语气与输出格式约定——runner 不替消费者发明）。
@@ -206,11 +217,21 @@ public final class AgentRunner {
         String scratchpad = scratchpad0;
         boolean gaveUp = gaveUp0;
         boolean criteriaNudged = false;
+        int ledgerAtTraceSize = 0;   // 已注入账本覆盖到的轨迹长度（滞后则重新注入）
         int turnsSinceNotes = 0;
         int turn = 0;
         LlmUsage lastUsage = null;
         try {
             for (turn = 1; turn <= budget.maxTurns(); turn++) {
+                // 执行账本注入（2026-11-17 根治自述失真）：工具轨迹有新增时，在本次
+                // LLM 调用前把**代码生成的权威执行记录**追加进对话——模型随后写出的
+                // confidenceBasis/reasoning 只能依据它，不得凭印象声称成败。
+                // 账本永远反映"截至此刻"的完整轨迹（每次有新调用即刷新，旧账本保留在
+                // 历史中——最后一条即最新，语义上是"执行记录在滚动更新"）。
+                if (toolTrace.size() > ledgerAtTraceSize) {
+                    messages.add(Map.of("role", "user", "content", ledgerText(toolTrace)));
+                    ledgerAtTraceSize = toolTrace.size();
+                }
                 var reply = (opts != null && opts.deltaObserver() != null)
                     ? llm.turn(messages, tools, opts.deltaObserver())
                     : llm.turn(messages, tools);
@@ -260,7 +281,8 @@ public final class AgentRunner {
                     toolsUsed.add(tc.name());
                     var use = new ToolUse(tc.name(),
                         Texts.truncate(String.valueOf(tc.args()), 120),
-                        Texts.truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart);
+                        Texts.truncate(dr.output(), 200), System.currentTimeMillis() - toolCallStart,
+                        classifyOutcome(dr.output(), System.currentTimeMillis() - toolCallStart, budget));
                     toolTrace.add(use);
                     if (opts != null && opts.toolObserver() != null) {
                         try { opts.toolObserver().accept(use); } catch (Exception ignored) { }
@@ -374,6 +396,75 @@ public final class AgentRunner {
             new com.jujin.harness.agent.prompt.PromptSections.Section("rules", 30,
                 rules.toString()),
             new com.jujin.harness.agent.prompt.PromptSections.Section("output", 40, output));
+    }
+
+
+    // ── 执行账本（2026-11-17 根治模型自述失真）──────────────────
+
+    /**
+     * 工具结果状态判定（代码事实，非模型自述）。判定顺序：空 → 超时 → 错误文本 → OK。
+     * 错误文本前缀与 ToolRuntime 各 executor 的约定一致（"Error:"/"参数缺失"/
+     * "不可用"/"缺少"/"未知"/"无数据"/"无匹配"）。
+     */
+    static ToolUse.Status classifyOutcome(String output, long elapsedMs, RunBudget budget) {
+        if (output == null || output.isBlank()) return ToolUse.Status.EMPTY;
+        if (output.startsWith("工具执行超时（")) return ToolUse.Status.TIMEOUT;
+        String o = output.strip();
+        if (o.startsWith("Error:") || o.startsWith("参数缺失") || o.contains("参数缺失或非法")
+                || o.contains("不可用") || o.contains("未知分析师") || o.startsWith("无数据")
+                || o.startsWith("无匹配") || o.startsWith("code 与 name 参数均必需")
+                || o.startsWith("question 参数缺失") || o.contains("请基于已有信息综合并直接给出结论"))
+            return ToolUse.Status.FAILED;
+        return ToolUse.Status.OK;
+    }
+
+    /**
+     * 执行账本文本（注入终轮 user 消息——**模型不能改写**）。
+     *
+     * <p>没有这段时，模型对"我刚才调了什么、成功没有"的记忆不可靠：实测它把 4 次
+     * 成功的 ask_analyst 说成"三次均报错"，并据此自我降级置信度。账本由代码从
+     * toolTrace 生成，是唯一权威。
+     */
+    static String ledgerText(List<ToolUse> trace) {
+        if (trace == null || trace.isEmpty()) {
+            return "【执行账本】本次运行未调用任何工具。\n"
+                + "→ 若结论依赖外部事实（行情/财务/新闻），必须在 confidenceBasis 中说明未经工具核验。";
+        }
+        long ok = trace.stream().filter(t -> t.status() == ToolUse.Status.OK).count();
+        long failed = trace.size() - ok;
+        var sb = new StringBuilder();
+        sb.append("【执行账本 — 代码生成的权威执行记录，不得改写】\n");
+        sb.append("共 ").append(trace.size()).append(" 次调用：成功 ").append(ok)
+          .append("，失败/超时/空 ").append(failed).append("\n");
+
+        // 按工具聚合（2026-11-17 二次修复）：逐条列出时模型会含混概括
+        // （"6 次问询全部失败"实际 3 成功 3 因预算被拒）——聚合行明确"成功 N/共 M"，
+        // 使任何"全部失败"式陈述与账本直接冲突。
+        var byTool = new java.util.LinkedHashMap<String, int[]>();   // [ok, fail]
+        for (var t : trace) {
+            var c = byTool.computeIfAbsent(t.tool(), k -> new int[2]);
+            if (t.status() == ToolUse.Status.OK) c[0]++; else c[1]++;
+        }
+        sb.append("按工具：\n");
+        for (var e : byTool.entrySet()) {
+            int[] c = e.getValue();
+            sb.append("- ").append(e.getKey()).append("：成功 ").append(c[0])
+              .append(" / 共 ").append(c[0] + c[1]);
+            if (c[1] > 0) sb.append("（").append(c[1]).append(" 次未成功）");
+            sb.append("\n");
+        }
+        sb.append("逐条明细：\n");
+        for (var t : trace) {
+            sb.append("- ").append(t.tool()).append(" [").append(t.status()).append("] ")
+              .append(t.status() == ToolUse.Status.OK
+                  ? Texts.truncate(t.resultSummary(), 90)
+                  : "（未成功：" + Texts.truncate(t.resultSummary(), 60) + "）")
+              .append("\n");
+        }
+        sb.append("→ 规则：①工具成败只能依据本账本，不得凭印象声称「某工具全部失败/报错」；"
+            + "②若某工具部分成功，必须写「N 次成功 M 次未成功」并说明未成功原因（预算耗尽/超时/空返）；"
+            + "③未成功的调用不得计为「已核验证据」。");
+        return sb.toString();
     }
 
     /** 内置 scratchpad 工具 — 只读标记（写的是 runner 自己的内存，无外部副作用）。 */
