@@ -20,7 +20,7 @@ import java.util.List;
 
 public final class AnalystFundamentals extends AnalystPreSearch {
 
-    public static final String ROLE = "fundamentals";
+    public static final String ROLE = "analyst_fundamentals";
     public static final String LABEL = "基本面";
 
     private final FinDataStore finDataStore;
@@ -119,7 +119,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             - 有无正在恶化的财务信号 (若无可明确说明"无")
             - 结论: 基本面是趋势的助力、阻力, 还是中性
 
-            Output as JSON: {"llm_role":"fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+            Output as JSON: {"llm_role":"analyst_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
                     "llm_summary":"<中文报告: 趋势相关基本面事件、影响方向、验证时点>",
                     "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
                     "upcomingEvent":"<事件 + 预计时间, 或无>",
@@ -146,7 +146,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
 
             必答: PEG 数值必须给出 (PE 与增速分别列出); 增速是否依赖一次性收益; 若 PEG < 0.3 且增速 < 5%%, 明确说明这是价值股而非 GARP。
 
-            Output as JSON: {"llm_role":"fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+            Output as JSON: {"llm_role":"analyst_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
                     "llm_summary":"<中文报告: PEG 计算过程、增速质量、行业景气、护城河趋势>",
                     "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
                     "industryOutlook":"扩张|稳定|收缩|不确定",
@@ -198,7 +198,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
             Current PE/TTM/PB from real-time quote is provided in the context.
             Use the actual PE, not your training knowledge.
 
-            Output as JSON: {"llm_role":"fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
+            Output as JSON: {"llm_role":"analyst_fundamentals","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100>,
                     "llm_summary":"<中文报告: 内在价值估算(含方法与每股价值)、安全边际百分比、折价成因判定、价值实现催化剂与时间>",
                     "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
                     "intrinsicValueEstimate":<number, per share>,

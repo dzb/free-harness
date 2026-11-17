@@ -1,10 +1,11 @@
 package com.jujin.harness.diagnosis;
 
+
 import com.jujin.harness.diagnosis.persona.Analyst;
 import com.jujin.harness.diagnosis.persona.AnalystFundamentals;
 import com.jujin.harness.diagnosis.persona.AnalystHotMoney;
 import com.jujin.harness.diagnosis.persona.AnalystLockup;
-import com.jujin.harness.diagnosis.persona.AnalystMarket;
+import com.jujin.harness.diagnosis.persona.AnalystTechnical;
 import com.jujin.harness.diagnosis.persona.AnalystNews;
 import com.jujin.harness.diagnosis.persona.AnalystPolicy;
 import com.jujin.harness.diagnosis.persona.AnalystSentiment;
@@ -109,7 +110,7 @@ public final class AnalyseGraph {
     @Symbol("${DIAGNOSIS_DEBATE_COMPRESS:false}") private boolean debateCompress;
     private volatile String dagJson; // cached DAG JSON for freshness fingerprint (getDagJson 无锁读, 需可见性)
     // ── IoC field-injected sub-components ──────────────────────
-    @Inject private AnalystMarket marketAnalyst;
+    @Inject private AnalystTechnical marketAnalyst;
     @Inject private AnalystFundamentals fundamentalsAnalyst;
     @Inject private AnalystSentiment sentimentAnalyst;
     @Inject private AnalystNews newsAnalyst;
@@ -392,8 +393,8 @@ public final class AnalyseGraph {
         if (isFull) {
             int rounds = clampDebateRoundsFromCtx(ctx);
             for (int r = 0; r < rounds; r++) {
-                checkDegraded(ctx, "bull_" + r, out);
-                checkDegraded(ctx, "bear_" + r, out);
+                checkDegraded(ctx, PipelineContract.debateNodeId("bull", r), out);
+                checkDegraded(ctx, PipelineContract.debateNodeId("bear", r), out);
             }
             for (int r = 0; r < PipelineContract.RISK_ROUNDS; r++) {
                 checkDegraded(ctx, PipelineContract.riskRoundNodeId(r), out);
@@ -611,7 +612,7 @@ public final class AnalyseGraph {
             appendContext(full, memory.getCalibrationContext(ctx.getAs(KEY.CODE), styleId));
         }
         appendContext(full, BiasHunter.buildContext(ctx));
-        appendSection(full, "管线完整性", NodeOutput.output(ctx, "completeness"));
+        appendSection(full, "管线完整性", NodeOutput.output(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_COMPLETENESS));
         appendSection(full, "系统证据先验(Java计算, 决策起点)",
             com.jujin.harness.diagnosis.dag.EvidencePrior.build(ctx));
         appendSection(full, "投资计划", ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, ""));
@@ -705,7 +706,7 @@ public final class AnalyseGraph {
 
             // Compute indicators (diagnosis concern, stays here)
             computeIndicators(ctx, bars, code);
-            NodeOutput.put(ctx, "collect", name + " | K线: " + bars.size() + " 条", "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_COLLECT, name + " | K线: " + bars.size() + " 条", "neutral");
             long elapsed = (System.nanoTime() - t0) / 1_000_000;
             LOG.info("Data collection done for {}@{} (K-line: {} bars, {} ms)", code, market,
                 bars.size(), elapsed);

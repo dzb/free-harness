@@ -1,5 +1,6 @@
 package com.jujin.harness.diagnosis.debate;
 
+
 import com.jujin.harness.diagnosis.dag.KEY;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.LlmClient;
@@ -116,7 +117,7 @@ public final class DebateNeutral {
             String advice = NodeOutput.nv(r, KEY.LLM_NEUTRAL_ADVICE, "");
             String summary =
                 "[中立方评估] 净倾向: " + netTilt + " | 建议: " + advice;
-            NodeOutput.put(ctx, "neutral_debate", summary, netTilt);
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_NEUTRAL_DEBATE, summary, netTilt);
 
             LOG.info(
                 "Neutral debate done for {}: netTilt={} strongerSide={} ({} ms)",
@@ -152,7 +153,7 @@ public final class DebateNeutral {
      * Returns empty string if no neutral assessment was run.
      */
     public static String buildContext(FlowContext ctx) {
-        String summary = NodeOutput.output(ctx, "neutral_debate");
+        String summary = NodeOutput.output(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_NEUTRAL_DEBATE);
         if (summary == null || summary.isBlank()) return "";
 
         var sb = new StringBuilder();

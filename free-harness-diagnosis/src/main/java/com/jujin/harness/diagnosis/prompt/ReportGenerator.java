@@ -3,7 +3,7 @@ package com.jujin.harness.diagnosis.prompt;
 import com.jujin.harness.diagnosis.persona.AnalystFundamentals;
 import com.jujin.harness.diagnosis.persona.AnalystHotMoney;
 import com.jujin.harness.diagnosis.persona.AnalystLockup;
-import com.jujin.harness.diagnosis.persona.AnalystMarket;
+import com.jujin.harness.diagnosis.persona.AnalystTechnical;
 import com.jujin.harness.diagnosis.persona.AnalystNews;
 import com.jujin.harness.diagnosis.persona.AnalystPolicy;
 import com.jujin.harness.diagnosis.persona.AnalystSentiment;
@@ -107,7 +107,7 @@ public final class ReportGenerator {
         case UNDERWEIGHT -> "减持"; case SELL -> "卖出"; }; }
 
     private static String roleLabel(String r) { return switch (r) {
-        case AnalystMarket.ROLE       -> "技术面";
+        case AnalystTechnical.ROLE       -> "技术面";
         case AnalystFundamentals.ROLE -> "基本面";
         case AnalystSentiment.ROLE    -> "市场情绪";
         case AnalystNews.ROLE         -> "财经新闻";

@@ -8,7 +8,7 @@ import com.jujin.harness.diagnosis.persona.*;
 import com.jujin.harness.diagnosis.persona.AnalystFundamentals;
 import com.jujin.harness.diagnosis.persona.AnalystHotMoney;
 import com.jujin.harness.diagnosis.persona.AnalystLockup;
-import com.jujin.harness.diagnosis.persona.AnalystMarket;
+import com.jujin.harness.diagnosis.persona.AnalystTechnical;
 import com.jujin.harness.diagnosis.persona.AnalystNews;
 import com.jujin.harness.diagnosis.persona.AnalystPolicy;
 import com.jujin.harness.diagnosis.persona.AnalystSentiment;
@@ -68,7 +68,7 @@ public final class AnalysisModule implements ModuleEx {
         // ═══════════════════════════════════════════════════════
 
         // Diagnosis pipeline sub-components (field-injected into AnalyseGraph)
-        b.bind(AnalystMarket.class).to(AnalystMarket.class);
+        b.bind(AnalystTechnical.class).to(AnalystTechnical.class);
         b.bind(AnalystFundamentals.class).to(AnalystFundamentals.class);
         b.bind(AnalystSentiment.class).to(AnalystSentiment.class);
         b.bind(AnalystNews.class).to(AnalystNews.class);
@@ -97,7 +97,7 @@ public final class AnalysisModule implements ModuleEx {
         var analysisAbilities = b.contribute(com.jujin.harness.agent.ability.AnalysisAbility.class);
         analysisAbilities.addDeferred("analyst-market",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
-                c.get(AnalystMarket.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
+                c.get(AnalystTechnical.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
         analysisAbilities.addDeferred("analyst-fundamentals",
             c -> new com.jujin.harness.diagnosis.persona.AnalystAnalysisAdapter(
                 c.get(AnalystFundamentals.class), c.get(com.jujin.harness.diagnosis.LlmClient.class, "fast")));
@@ -159,24 +159,24 @@ public final class AnalysisModule implements ModuleEx {
         task(b, "core:observer",
             c -> (ctx, node) -> c.get(BiasHunter.class).observe(ctx,
                 "light".equals(ctx.getAs(KEY.MODE)) ? 0 : PipelineContract.debateRoundsOf(ctx)));
-        task(b, "analyst:market", c -> (ctx, node) -> c.get(AnalystMarket.class).analyze(ctx));
-        task(b, "analyst:fundamentals", c -> (ctx, node) -> c.get(AnalystFundamentals.class).analyze(ctx));
-        task(b, "analyst:sentiment", c -> (ctx, node) -> c.get(AnalystSentiment.class).analyze(ctx));
-        task(b, "analyst:news", c -> (ctx, node) -> c.get(AnalystNews.class).analyze(ctx));
-        task(b, "analyst:policy", c -> (ctx, node) -> c.get(AnalystPolicy.class).analyze(ctx));
-        task(b, "analyst:lockup", c -> (ctx, node) -> c.get(AnalystLockup.class).analyze(ctx));
-        task(b, "analyst:hot_money", c -> (ctx, node) -> c.get(AnalystHotMoney.class).analyze(ctx));
+        task(b, "analyst_technical", c -> (ctx, node) -> c.get(AnalystTechnical.class).analyze(ctx));
+        task(b, "analyst_fundamentals", c -> (ctx, node) -> c.get(AnalystFundamentals.class).analyze(ctx));
+        task(b, "analyst_sentiment", c -> (ctx, node) -> c.get(AnalystSentiment.class).analyze(ctx));
+        task(b, "analyst_news", c -> (ctx, node) -> c.get(AnalystNews.class).analyze(ctx));
+        task(b, "analyst_policy", c -> (ctx, node) -> c.get(AnalystPolicy.class).analyze(ctx));
+        task(b, "analyst_lockup", c -> (ctx, node) -> c.get(AnalystLockup.class).analyze(ctx));
+        task(b, "analyst_hot_money", c -> (ctx, node) -> c.get(AnalystHotMoney.class).analyze(ctx));
         for (int r = 0; r < PipelineContract.DEBATE_ROUNDS_MAX; r++) {
             final int round = r;
-            task(b, "debate:bull_" + round,
+            task(b, "debate_bull_" + round,
                 c -> (ctx, node) -> c.get(DebateBullBear.class).runDebateRound("bull", round, ctx));
-            task(b, "debate:bear_" + round,
+            task(b, "debate_bear_" + round,
                 c -> (ctx, node) -> c.get(DebateBullBear.class).runDebateRound("bear", round, ctx));
         }
         // One call per round produces all three stances (was 3 calls per round).
         for (int r = 0; r < PipelineContract.RISK_ROUNDS; r++) {
             final int round = r;
-            task(b, "risk:round_" + round,
+            task(b, "risk_round_" + round,
                 c -> (ctx, node) -> c.get(DebateRisk.class).runAllStances(round, ctx));
         }
         b.bind(SearchRouter.class).to(SearchRouter.class);

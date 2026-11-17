@@ -117,5 +117,14 @@ public record DiagnosisResult(
         String summary,
         String sentiment,
         int confidence
-    ) {}
+    ) {
+        /**
+         * 历史兼容归一（2026-11-17 设计）：账本/memory 反序列化的旧记录 role 可能是
+         * 三代旧形态（role_market / market / analyst-market）——构造即归一到新 id，
+         * 下游（ReportGenerator/记忆注入/pm prompt）无需各自处理。
+         */
+        public AnalystReport {
+            role = com.jujin.harness.diagnosis.prompt.RoleCatalog.normalizeLegacy(role);
+        }
+    }
 }

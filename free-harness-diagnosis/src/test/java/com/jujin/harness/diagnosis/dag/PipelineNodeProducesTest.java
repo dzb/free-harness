@@ -16,11 +16,12 @@ class PipelineNodeProducesTest {
 
     @Test
     void dynamicNodesPatterns() {
-        var bull1 = PipelineContract.nodeProduces("bull_1");
-        assertTrue(bull1.contains(KEY.debate_argument("bull", 1)), "bull_1 → 辩论键");
+        var bull1 = PipelineContract.nodeProduces(PipelineContract.debateNodeId("bull", 1));
+        assertTrue(bull1.contains(KEY.debate_argument("bull", 1)), "debate_bull_1 → 辩论键");
         var risk0 = PipelineContract.nodeProduces(PipelineContract.riskRoundNodeId(0));
         assertTrue(risk0.contains(KEY.risk_position("aggressive", 0)));
-        assertTrue(PipelineContract.nodeProduces("observer").contains(KEY.summary("observer")));
+        assertTrue(PipelineContract.nodeProduces(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER)
+            .contains(KEY.summary(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER)));
     }
 
     @Test

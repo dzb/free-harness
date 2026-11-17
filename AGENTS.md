@@ -71,30 +71,43 @@ mvn -pl free-harness-market compile       # build the data module alone
 
 **DAG 细节：** DAG from `stock-diagnosis.json` (35 graph nodes; executed: light 23, full 26 at default debate rounds 0 / 31 at 2)。2 modes: light (23 nodes — collect → 7 analysts (low-weight roles pruned per style) → quality_gate → manager → assumptions → observer → plan → trader → completeness → pm) and full (26 nodes at default: adds catalyst + 2 risk rounds; debate rounds 1-4 add bull/bear pairs + the neutral referee)。Observer 在所有模式/轮数配置下都跑。Each risk round is ONE call producing all three stances, not three calls. Mode is `light` or `full`; any other value runs full。7 role analysts（`AnalystRegistry`）：Market(技术) / Fundamentals(基本面) / Sentiment(情绪) / News(新闻) / Policy(政策) / Lockup(解禁) / HotMoney(游资)，另有 CatalystHunter/AssumptionExtractor 辅助节点。Per-node key contract 在 `dag/PipelineContract`——mode-aware，各节点写什么键的唯一真源；`CompletenessGate` 按 run 自身模式的期望度量完整性。`DIAGNOSIS_DEBATE_ROUNDS`(0–4, default 0 = bull/bear 辩论与 neutral referee 跳过)；risk rounds 固定 2（`PipelineContract.RISK_ROUNDS`）。`DIAGNOSIS_MODE=agent` 走自由循环（TaskContract 约束，opt-in）。
 
-**诊断角色对照表**（2026-11-17 去 role_ 前缀：节点 id 即角色 id——`market`/`fundamentals`…；
-TaskHandler 绑定键 `@analyst:market` 是另一维度，保持不动）——代码单源
-`diagnosis/prompt/RoleCatalog`（观测端点 `GET /api/roles`；SSE 展示名继续走
-NODE_LABELS/AnalystRegistry 双单源，本表是人读投影）：
+**诊断角色命名（2026-11-17 整体设计：RoleCatalog 是唯一 id 真源）**：
 
-| roleId（DAG 节点 id / SSE 事实 id） | prompt 身份 | 中文显示名 | 职责一句话 | 权限 |
+命名三条规则：
+1. **一个 id 三个派生** — DAG 节点 id = Ability id = ask_analyst 参数 = ctx 键前缀（`id_summary`）；
+   TaskHandler 绑定键 = `@id`（同一串，只差引用符）。
+2. **类别前缀只给多成员类别** — `analyst_*`(7) / `debate_*`(8) / `risk_*`(2)；单成员角色与流程
+   节点用裸名（`pm`/`manager`/`observer`/`catalyst`/`assumptions`/`plan`/`trader`/`collect`/
+   `quality_gate`/`completeness`/`neutral_debate`）——前缀是为同类别辨识，单成员加前缀是噪声。
+3. **角色目录 ≠ 流程节点目录** — 流程动作无角色身份，不进角色表（常量仍在 RoleCatalog）。
+
+| id（节点/Ability/ask 参数） | prompt 身份 | 中文显示名 | 职责 | 权限 |
 |---|---|---|---|---|
-| market | Technical Analyst | 技术面分析 | 量价/趋势/多周期技术证据 | 只读+质询接收 |
-| fundamentals | Fundamental Analyst | 基本面分析 | 财务/估值/盈利质量证据 | 同上 |
-| sentiment | Sentiment Analyst | 情绪分析 | 情绪与事实背离、极端情绪 | 同上 |
-| news | News Analyst | 新闻分析 | 事件核验、price-in 判定 | 同上 |
-| policy | Policy Analyst | 政策分析 | 政策传导链与反向风险 | 同上 |
-| lockup | Lockup Analyst | 解禁分析 | 解禁/减持/可交换债供给面 | 同上 |
-| hot_money | Hot Money Analyst | 游资分析 | 主力资金/席位/炒作阶段 | 同上 |
-| core:manager | CHIEF RESEARCH DIRECTOR（研究总监） | 研报综合 | 综合 7 报告立论点、裁决矛盾（ask_analyst ≤3） | **质询权有、决策权无** |
-| core:assumptions | Assumption Extractor | 关键假设评估 | 提取可证伪假设与失效阈值 | 纯推理 |
-| core:observer | Bias Hunter（观察员） | 观察员 | 独立挑思维盲区与证伪视角 | 纯推理 |
-| core:catalyst | Catalyst Hunter | 催化事件探测 | 未来 1-6 月催化事件与时间窗 | 纯推理 |
-| core:plan | Planning Specialist | 投资计划 | 入场/加仓/止损/目标价位 | 纯推理 |
-| core:trader | Trading Specialist | 交易方案 | 仓位节奏/分批/风控执行 | 纯推理 |
-| core:pm | Portfolio Manager | 最终决策 | **唯一决策者**：五档裁决+置信度+失效条件 | 决策权有、无工具 |
+| analyst_technical | Technical Analyst | 技术面分析师 | 量价/趋势/多周期技术证据 | 只读+质询接收 |
+| analyst_fundamentals | Fundamental Analyst | 基本面分析师 | 财务/估值/盈利质量证据 | 同上 |
+| analyst_sentiment | Sentiment Analyst | 情绪分析师 | 情绪与事实背离、极端情绪 | 同上 |
+| analyst_news | News Analyst | 新闻分析师 | 事件核验、price-in 判定 | 同上 |
+| analyst_policy | Policy Analyst | 政策分析师 | 政策传导链与反向风险 | 同上 |
+| analyst_lockup | Lockup Analyst | 解禁分析师 | 解禁/减持/可交换债供给面 | 同上 |
+| analyst_hot_money | Hot Money Analyst | 游资分析师 | 主力资金/席位/炒作阶段 | 同上 |
+| manager | CHIEF RESEARCH DIRECTOR | 研究总监 | 综合 7 报告立论点、裁决矛盾（ask_analyst ≤3） | 质询权有、决策权无 |
+| assumptions | Assumption Extractor | 假设评估 | 提取可证伪假设与失效阈值 | 纯推理 |
+| observer | Bias Hunter | 观察员 | 独立挑思维盲区与证伪视角 | 纯推理 |
+| catalyst | Catalyst Hunter | 催化事件探测 | 未来 1-6 月催化事件与时间窗 | 纯推理 |
+| plan | Planning Specialist | 投资计划 | 入场/加仓/止损/目标价位 | 纯推理 |
+| trader | Trading Specialist | 交易方案 | 仓位节奏/分批/风控执行 | 纯推理 |
+| pm | Portfolio Manager | 投资决策负责人 | 唯一决策者：五档裁决+置信度+失效条件 | 决策权有、无工具 |
 
-角色边界两条铁律（2026-11-17 治理显式化）：①manager 有质询权与综合职责、**无决策权**（不输出
-买卖档位或仓位）；②PM 终审**无工具**——证据上游齐备，职责是裁决而非补充取证。
+**market → technical 语义修正**：原 id `market` 在金融语境指"大盘/行情"，实际职责是技术面分析——
+`analyst_technical` 精确，类名同步 `AnalystTechnical`。
+
+**历史兼容**：`RoleCatalog.normalizeLegacy()` 别名表覆盖三代旧 id（`role_market`/`market`/
+`analyst-market` → `analyst_technical`；`bull_0` → `debate_bull_0`），由 `DiagnosisMemory` 与
+`AnalystReport` 构造（账本反序列化）消费——**写入侧只产新 id**。`validate()` 现校验图中每个
+activity 节点可解析到角色/流程白名单，改名漏一处即启动 fail-fast。
+
+角色边界两条铁律：①manager 有质询权与综合职责、**无决策权**（不输出档位/仓位）；②PM 终审
+**无工具**——证据上游齐备，职责是裁决而非补充取证。观测面：`GET /api/roles`（含 category）。
 
 ## Concept model（agent 概念模型）
 

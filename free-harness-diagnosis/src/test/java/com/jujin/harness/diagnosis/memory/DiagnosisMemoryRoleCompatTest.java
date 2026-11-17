@@ -28,7 +28,7 @@ class DiagnosisMemoryRoleCompatTest {
         System.setProperty("harness.data.dir", dir.toString());
         var mem = new DiagnosisMemory(50);
         mem.cache.put("600519_value", entry(reports("role_market")));
-        String ctx = mem.getAnalystContextForPrompt("600519", "market");
+        String ctx = mem.getAnalystContextForPrompt("600519", "analyst_technical");
         assertTrue(ctx.contains("历史复盘报告正文"),
             "旧前缀 role_market 必须能被新裸 id market 命中（读侧归一）");
     }
@@ -37,8 +37,8 @@ class DiagnosisMemoryRoleCompatTest {
     void newBareRoleMatches(@TempDir Path dir) {
         System.setProperty("harness.data.dir", dir.toString());
         var mem = new DiagnosisMemory(50);
-        mem.cache.put("600519_value", entry(reports("market")));
-        String ctx = mem.getAnalystContextForPrompt("600519", "market");
+        mem.cache.put("600519_value", entry(reports("analyst_technical")));
+        String ctx = mem.getAnalystContextForPrompt("600519", "analyst_technical");
         assertTrue(ctx.contains("历史复盘报告正文"));
     }
 
@@ -47,7 +47,7 @@ class DiagnosisMemoryRoleCompatTest {
         System.setProperty("harness.data.dir", dir.toString());
         var mem = new DiagnosisMemory(50);
         mem.cache.put("600519_value", entry(reports("role_news")));
-        assertEquals("", mem.getAnalystContextForPrompt("600519", "market"),
+        assertEquals("", mem.getAnalystContextForPrompt("600519", "analyst_technical"),
             "归一不得过度匹配（news ≠ market）");
     }
 }

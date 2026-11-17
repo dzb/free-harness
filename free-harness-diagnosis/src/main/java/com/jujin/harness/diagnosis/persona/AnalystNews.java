@@ -15,7 +15,7 @@ import java.util.*;
 
 public final class AnalystNews extends AnalystPreSearch {
 
-    public static final String ROLE = "news";
+    public static final String ROLE = "analyst_news";
     public static final String LABEL = "新闻";
 
     @Inject
@@ -74,7 +74,7 @@ public final class AnalystNews extends AnalystPreSearch {
         - 尚未被市场关注的信号: 有无被忽略但重要的事件
         - 结论: 消息面偏多/偏空/中性, 以及最该盯的下一个事件与时间
 
-        Output as JSON: {"llm_role":"news","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        Output as JSON: {"llm_role":"analyst_news","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 关键事件、是否已price in、交叉验证、被忽略的信号>",
         "llm_digest":"<≤150字要点: 关键事件 + 是否已price in + 影响方向>",
         "keyEvents":[{"event":"...","source":"...","date":"...","impact":"利好|利空|中性",

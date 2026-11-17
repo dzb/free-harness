@@ -307,12 +307,10 @@ public final class DiagnosisMemory {
             for (int i = 0; i < reports.size(); i++) {
                 var r = reports.getObject(i);
                 if (r == null) continue;
-                // 轮次 7：ROLE 去 role_ 前缀后的历史兼容——旧 memory/JSONL 的
-                // reports.role 仍带 role_ 前缀，读侧两侧归一后再比对
-                String storedRole = r.getString("role");
-                String storedNorm = storedRole != null && storedRole.startsWith("role_")
-                    ? storedRole.substring(5) : storedRole;
-                if (!role.equals(storedNorm)) continue;
+                // 历史兼容（2026-11-17 设计）：reports.role 可能来自三代旧形态
+                // （role_market / market / analyst-market）——统一经 RoleCatalog 别名表归一
+                if (!role.equals(com.jujin.harness.diagnosis.prompt.RoleCatalog.normalizeLegacy(
+                        r.getString("role")))) continue;
                 String summary = r.getString("summary");
                 String sentiment = r.getString("sentiment");
                 String rawRet = best.rawReturn() != null ? best.rawReturn() : "未知";
