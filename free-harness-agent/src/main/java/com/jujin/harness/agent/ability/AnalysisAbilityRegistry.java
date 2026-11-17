@@ -43,12 +43,31 @@ public final class AnalysisAbilityRegistry {
     public List<AnalysisAbility> all() { return List.copyOf(frozen().values()); }
 
 
-    /** 宽松查找：兼容裸角色名（fundamentals）与全 id（analyst-fundamentals）。 */
+    /**
+     * 宽松查找（2026-11-17 修复：能力 id 统一为蛇形 {@code analyst_fundamentals}
+     * 后，旧逻辑 {@code "analyst-" + s} 造出连字符形态永远查不到——quick 诊断的
+     * ask_analyst 4 次全部秒失败）。
+     *
+     * <p>兼容四种输入：全 id（{@code analyst_fundamentals}）、历史连字符 id
+     * （{@code analyst-fundamentals}）、裸角色名（{@code fundamentals} /
+     * {@code technical}）、中文 title。
+     */
     public AnalysisAbility findFlexible(String idOrRole) {
         if (idOrRole == null || idOrRole.isBlank()) return null;
         String s = idOrRole.strip().toLowerCase();
-        var direct = frozen().get(s.startsWith("analyst-") ? s : "analyst-" + s);
+        Map<String, AnalysisAbility> f = frozen();
+        // ① 全 id 直查（当前规范形态）
+        var direct = f.get(s);
         if (direct != null) return direct;
+        // ② 历史连字符形态（analyst-fundamentals）+ 裸名补前缀（fundamentals）
+        String hy = s.replace('_', '-');
+        String us = s.replace('-', '_');
+        for (String cand : List.of(hy, us, "analyst_" + us, "analyst-" + hy,
+                "analyst-" + us, "analyst_" + hy)) {
+            var hit = f.get(cand);
+            if (hit != null) return hit;
+        }
+        // ③ 中文 title
         for (var a : abilities.values())
             if (a.title().equals(idOrRole.strip())) return a;
         return null;

@@ -168,7 +168,7 @@ public final class PmLoopDiagnosis {
             if (report.answer() == null)
                 return fallback(code, name, info,
                     "工具循环被守卫中止或异常终止: " + report.reason());
-            var result = parseResult(code, name, info, parseAnswerJson(report.answer()));
+            var result = parseResult(code, name, info, parseAnswerJson(report.answer()), report.toolTrace());
             LOG.info("PM loop diagnosis done for {} in {} ms (tools={}, turns={}, reason={})",
                 code, System.currentTimeMillis() - t0, face.tools().size(),
                 report.turns(), report.reason());
@@ -194,7 +194,8 @@ public final class PmLoopDiagnosis {
     }
 
     private DiagnosisResult parseResult(String code, String name, StockInfo info,
-                                        JsonObject out) {
+                                        JsonObject out,
+                                        java.util.List<com.jujin.harness.agent.runner.AgentRunner.ToolUse> toolTrace) {
         String rawDec = out.getString("decision");
         var decision = DiagnosisResult.Decision.fromLlm(rawDec);
         if (decision == null) {
@@ -207,6 +208,15 @@ public final class PmLoopDiagnosis {
         String keyFactor = firstNonBlank(out.getString("keyFactor"), out.getString("key_factor"), "");
         String invalidation = firstNonBlank(out.getString("invalidation"), "");
         String confidenceBasis = firstNonBlank(out.getString("confidenceBasis"), "");
+        // 自述交叉校验（2026-11-17 根治第二道防线）：模型可能无视执行账本、仍在
+        // 自述里声称工具失败（实测：4 次成功 ask_analyst 被说成"三次均报错"）。
+        // 代码对照 toolTrace 判定，矛盾时在 basis 末尾追加权威更正（不改模型原文，
+        // 但让下游读者看到事实）+ 记入 failedNodes。
+        String selfClaimConflict = crossCheckSelfReport(confidenceBasis, toolTrace);
+        if (!selfClaimConflict.isEmpty()) {
+            LOG.warn("PM loop self-report contradicts execution ledger for {}: {}", code, selfClaimConflict);
+            confidenceBasis = confidenceBasis + "\n【代码核对】" + selfClaimConflict;
+        }
         // 新增：仓位与执行计划（2026-11-16 与 DAG 的 PM 输出对齐）
         int position = out.getInt("position") != null ? out.getInt("position") : 0;
         position = Math.max(0, Math.min(100, position));
@@ -327,6 +337,51 @@ public final class PmLoopDiagnosis {
 
     private static void appendIf(StringBuilder sb, String label, String value) {
         if (value != null && !value.isBlank()) sb.append("- ").append(label).append(": ").append(value).append('\n');
+    }
+
+
+    /**
+     * 自述与执行账本的交叉校验（2026-11-17）。
+     *
+     * <p>只处理**可判定的矛盾**：自述声称某工具"失败/报错/不可用"，而账本显示该工具
+     * 全部调用成功 → 返回更正说明；否则返回空串（不臆测）。
+     *
+     * @return 矛盾说明（空 = 无矛盾或无法判定）
+     */
+    static String crossCheckSelfReport(String selfReport,
+            java.util.List<com.jujin.harness.agent.runner.AgentRunner.ToolUse> trace) {
+        if (selfReport == null || selfReport.isBlank() || trace == null || trace.isEmpty())
+            return "";
+        // "全部/均/所有" + 失败措辞 = 全称否定断言（可被逐工具计数证伪）
+        boolean allClaim = selfReport.contains("全部") || selfReport.contains("均")
+            || selfReport.contains("所有");
+        boolean failClaim = selfReport.contains("报错") || selfReport.contains("失败")
+            || selfReport.contains("不可用") || selfReport.contains("无法调用")
+            || selfReport.contains("没能取到");
+        if (!failClaim) return "";
+
+        // 逐工具统计（2026-11-17 二次修复：真实事故是"6 次问询全部失败"而实际
+        // 3 成功 3 因追问预算耗尽被拒——部分成功被概括成全部失败）
+        var byTool = new java.util.LinkedHashMap<String, int[]>();
+        for (var t : trace) {
+            var c = byTool.computeIfAbsent(t.tool(), k -> new int[2]);
+            if (t.status() == com.jujin.harness.agent.runner.AgentRunner.ToolUse.Status.OK) c[0]++;
+            else c[1]++;
+        }
+        var contradictions = new java.util.ArrayList<String>();
+        for (var e : byTool.entrySet()) {
+            int okN = e.getValue()[0], failN = e.getValue()[1];
+            // 匹配规则：①工具名被明确提及；或 ②全称断言（"全部/均/所有"+失败）
+            // 且该工具确有成功——中文自述常用"分析师问询"而非工具名 ask_analyst，
+            // 全称断言下任何工具的"全成功"都足以证伪。
+            if (!selfReport.contains(e.getKey()) && !allClaim) continue;
+            if (okN > 0 && (allClaim || failN == 0)) {
+                contradictions.add(e.getKey() + " 实际成功 " + okN + "/共 " + (okN + failN));
+            }
+        }
+        if (contradictions.isEmpty()) return "";
+        return "自述声称工具失败，但账本显示：" + String.join("；", contradictions)
+            + "。以账本为准，成功调用应计为已核验。";
     }
 
     private static String firstNonBlank(String... vals) {
