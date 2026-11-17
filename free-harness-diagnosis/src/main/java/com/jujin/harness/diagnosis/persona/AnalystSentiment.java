@@ -74,7 +74,7 @@ public final class AnalystSentiment extends AnalystPreSearch {
     @Override protected String preSearchQuery2() { return "股吧 雪球 热门讨论 舆情"; }
 
     @Override
-    protected String domainPrompt(Market m) {
+    public String domainPrompt(Market m) {
         return """
         Analyze the provided news articles below and assess public sentiment.
         Start from the shared news content. If the

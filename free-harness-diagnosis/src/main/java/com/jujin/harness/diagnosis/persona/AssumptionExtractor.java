@@ -95,7 +95,7 @@ public final class AssumptionExtractor {
     }
 
     /** Shorter fallback prompt — less demanding, higher success rate. */
-    private static final String ASSUMPTION_SHORT_PROMPT = """
+    public static final String ASSUMPTION_SHORT_PROMPT = """
         Review the analyst reports below. Identify the 2-3 most critical
         implicit assumptions. For each: state the assumption, which report
         makes it, and rate reliability (high/medium/low). Write a concise
@@ -107,7 +107,7 @@ public final class AssumptionExtractor {
         ],"llm_assumption_key_risks":["<>"],"llm_assumption_quality":"rigorous|adequate|superficial"}
         """;
 
-    private static final String ASSUMPTION_PROMPT = """
+    public static final String ASSUMPTION_PROMPT = """
         Review the 7 analyst reports and
         investment thesis below. Your job is to identify and evaluate ALL
         IMPLICIT ASSUMPTIONS that the analysts are making — things they take

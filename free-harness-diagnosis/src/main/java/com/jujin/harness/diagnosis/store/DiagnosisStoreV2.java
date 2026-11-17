@@ -121,13 +121,14 @@ public final class DiagnosisStoreV2 {
             return;
         }
 
-        // 1. Per-stock history entry (full)
+        // 1. Per-stock history entry (full) — 真源，写失败上抛（审计 2026-11-18 P1-3：
+        //    静默吞掉会让 history 与派生索引分叉，调用方拿不到"账本缺行"信号）
         var full = serializeFull(result, style, fingerprint);
-        appendLine(histFile, JsonUtils.toJson(full));
+        appendLine(histFile, JsonUtils.toJson(full), true);
 
-        // 2. Style index entry (minimal)
+        // 2. Style index entry (minimal) — 派生，失败只记日志
         var idx = serializeIndex(result, style, fingerprint);
-        appendLine(indexFile(market, style), JsonUtils.toJson(idx));
+        appendLine(indexFile(market, style), JsonUtils.toJson(idx), false);
 
         // 3. FTS 派生索引写穿透（cindy 纪律：索引失败不阻塞主路径）
         if (searchIndex != null) searchIndex.index(full);
@@ -187,11 +188,19 @@ public final class DiagnosisStoreV2 {
         save(result, market, "value", null);
     }
 
-    private void appendLine(Path file, String line) {
+    /**
+     * 追加一行。
+     *
+     * @param isSourceOfTruth true = history 账本（真源）——写失败上抛，绝不静默；
+     *                        false = index（派生）——失败记日志不阻塞主路径。
+     */
+    private void appendLine(Path file, String line, boolean isSourceOfTruth) {
         try {
             Files.writeString(file, line + "\n",
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
+            if (isSourceOfTruth)
+                throw new IllegalStateException("诊断账本写入失败: " + file.getFileName(), e);
             LOG.error("Failed to append to {}: {}", file.getFileName(), e.getMessage());
         }
     }
@@ -293,7 +302,8 @@ public final class DiagnosisStoreV2 {
                                       "debateSummary", "industry", "board", "area",
                                       "conceptTags", "analystReports",
                                       "keyFactor", "dissentRuling", "invalidation",
-                                      "confidenceBasis", "failedNodes", "degraded"}) {
+                                      "confidenceBasis", "failedNodes", "degraded",
+                                      "orchestration"}) {
             String v = obj.getString(k);
             if (v != null && !v.isBlank()) m.put(k, v);
         }
@@ -349,27 +359,41 @@ public final class DiagnosisStoreV2 {
     }
 
     /**
-     * 当日（今天）诊断 — 只认 {@code date == 今天} 的条目。
+     * 当日（今天）诊断 — 只认 {@code date == 今天} 且<b>正式 DAG</b> 的条目。
      *
      * <p>为什么单独一个方法：{@link #loadLatest} 是"最近一次"语义（可能是一个月前），
      * 用来做"当日已有诊断就回显"会拿旧结论冒充今天 —— 对话里问"分析下 X"时
      * 回显 9 月的评分是不可接受的（2026-11-08 审计发现）。
+     *
+     * <p>2026-11-18 起排除 {@code orchestration=pm-loop}（quick 收口后 quick 结果
+     * 也落账本，但对话回显只认正式 DAG —— quick 不冒充正式诊断）。
      */
     public Optional<Map<String, Object>> loadToday(String code, Market market, String investStyle) {
-        return loadLatestInternal(code, market, investStyle, true);
+        return loadLatestInternal(code, market, investStyle, true, true);
     }
 
     private Optional<Map<String, Object>> loadLatestInternal(String code, Market market,
                                                              String investStyle, boolean todayOnly) {
+        return loadLatestInternal(code, market, investStyle, todayOnly, false);
+    }
+
+    /**
+     * @param formalOnly true = 跳过 {@code orchestration=pm-loop} 条目（正式序列口径）；
+     *                   false = 不过滤（最近一次即所查）。
+     */
+    private Optional<Map<String, Object>> loadLatestInternal(String code, Market market,
+                                                             String investStyle, boolean todayOnly,
+                                                             boolean formalOnly) {
         Path file = historyFile(market, code);
         var lines = readLines(file);
-        String today = LocalDate.now().toString();
+        String today = com.jujin.harness.market.TimeUtils.nowCn().toString();
         for (int i = lines.size() - 1; i >= 0; i--) {
             String line = lines.get(i).strip();
             if (line.isBlank()) continue;
             try {
                 JsonObject obj = JsonUtils.parseObject(line);
                 if (obj == null) continue;
+                if (formalOnly && "pm-loop".equals(obj.getString("orchestration"))) continue;
                 String style = obj.getString("investStyle");
                 if (investStyle == null || investStyle.equals(style)
                     || canonicalStyle(investStyle).equals(style)) {
@@ -394,7 +418,7 @@ public final class DiagnosisStoreV2 {
      */
     public Optional<Map<String, Object>> findCached(String code, Market market,
                                                      String investStyle, String fingerprint) {
-        String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
+        String today = TimeUtils.nowCn().format(DateTimeFormatter.ISO_DATE);
         Optional<Map<String, Object>> latest = loadLatest(code, market, investStyle);
         if (latest.isEmpty()) return Optional.empty();
         Map<String, Object> entry = latest.get();
@@ -407,12 +431,15 @@ public final class DiagnosisStoreV2 {
     }
 
     /**
-     * Check if a diagnosis exists for today.
+     * Check if a <b>formal DAG</b> diagnosis exists for today.
+     *
+     * <p>2026-11-18 起排除 {@code orchestration=pm-loop}：批量诊断用它跳过"今日已有"，
+     * quick 收口后 quick 结果也落账本——不排除会把对话快诊误判成正式诊断完成，
+     * 整榜正式 DAG 被跳过（审计 2026-11-18 P0-2）。
      */
     public boolean existsToday(String code, Market market, String investStyle) {
-        String today = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
-        return loadLatest(code, market, investStyle)
-            .map(e -> today.equals(e.get("date")))
+        return loadLatestInternal(code, market, investStyle, false, true)
+            .map(e -> TimeUtils.nowCn().toString().equals(e.get("date")))
             .orElse(false);
     }
 

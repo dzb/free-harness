@@ -61,7 +61,7 @@ public final class AnalystNews extends AnalystPreSearch {
     @Override protected String preSearchQuery2() { return "行业新闻 公司动态 机构调研"; }
 
     @Override
-    protected String domainPrompt(Market m) {
+    public String domainPrompt(Market m) {
         return """
         Analyze the provided news content and identify material events that
         could impact the stock price.

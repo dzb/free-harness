@@ -259,7 +259,7 @@ public abstract class AnalystBase implements Analyst {
      * The role's own domain prompt. Do NOT include style/discipline boilerplate —
      * {@link #prompt(Market)} composes that in automatically.
      */
-    protected abstract String domainPrompt(Market m);
+    public abstract String domainPrompt(Market m);
 
     /**
      * Final system prompt = 共享前缀（风格 lens + 论证纪律 + 数据免疫）+ 角色 domain。

@@ -34,6 +34,12 @@ import java.util.Map;
  */
 public interface LlmClient {
 
+    /**
+     * 客户端身份（网关+模型+输出预算等决定行为的配置指纹）——诊断缓存指纹消费，
+     * 换模型/网关/预算必须换指纹（审计 2026-11-18 P1-3）。
+     */
+    default String identity() { return getClass().getSimpleName(); }
+
     /** 纯文本 prompt, 返回结构化 JSON。 */
     JsonObject chatStructured(String systemPrompt, String userMessage)
         throws IOException, InterruptedException;

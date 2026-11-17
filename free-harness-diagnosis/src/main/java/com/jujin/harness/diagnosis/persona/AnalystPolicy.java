@@ -54,7 +54,7 @@ public final class AnalystPolicy extends AnalystBase {
     }
 
     @Override
-    protected String domainPrompt(Market m) {
+    public String domainPrompt(Market m) {
         return """
         Analyze the provided content through the policy lens. Start from
         shared news and the "定向搜索信息" block

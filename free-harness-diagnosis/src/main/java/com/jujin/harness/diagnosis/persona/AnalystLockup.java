@@ -66,7 +66,7 @@ public final class AnalystLockup extends AnalystBase {
     }
 
     @Override
-    protected String domainPrompt(Market m) {
+    public String domainPrompt(Market m) {
         return """
         Start from shared content and announcements. If lockup/insider
         details are still insufficient,
