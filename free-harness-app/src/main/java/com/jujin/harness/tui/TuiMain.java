@@ -48,6 +48,7 @@ public final class TuiMain {
     private static final String YELLOW = "\u001b[38;5;179m";
     private static final String RED = "\u001b[38;5;174m";
     private static final String BLUE = "\u001b[38;5;75m";
+    private static final String GRAY = "\u001b[38;5;250m";   // chat 正文（灰白，2026-11-18：绿字正文可读性差）
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
@@ -406,7 +407,10 @@ public final class TuiMain {
                 var ev = Json.parse(payload);
                 switch (str(ev, "status")) {
                     case "delta" -> {
-                        if (!deltaPrinted) { print(terminal, "  "); deltaPrinted = true; }
+                        if (!deltaPrinted) {
+                            print(terminal, GRAY + "  ");
+                            deltaPrinted = true;
+                        }
                         print(terminal, str(ev, "text"));
                     }
                     case "tool" -> {
@@ -574,7 +578,7 @@ public final class TuiMain {
             }
             case "TEXT", "TOOL_TRACE" -> {
                 if (streamed) break;   // delta 已逐字渲染过
-                println(terminal, GREEN + "  " + text.replace("\n", "\n  ") + R);
+                println(terminal, GRAY + "  " + text.replace("\n", "\n  ") + R);
             }
         }
     }
