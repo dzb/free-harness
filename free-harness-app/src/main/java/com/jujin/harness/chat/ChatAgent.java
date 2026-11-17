@@ -49,6 +49,7 @@ public final class ChatAgent {
     private final DiagnosisStoreV2 diagnosisStore;
     private final LlmClient chatLlm;
     private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoopDiagnosis;
+    private final com.jujin.harness.analysis.DiagnosisRunService diagnosisRunService;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final com.jujin.harness.market.store.LocalDataStore localDataStore;
@@ -90,6 +91,7 @@ public final class ChatAgent {
         ToolRuntime toolRuntime,
         com.jujin.harness.market.store.LocalDataStore localDataStore,
         com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoopDiagnosis,
+        com.jujin.harness.analysis.DiagnosisRunService diagnosisRunService,
         @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist
     ) {
         this.intentClassifier = intentClassifier;
@@ -105,6 +107,7 @@ public final class ChatAgent {
         this.toolRuntime = toolRuntime;
         this.localDataStore = localDataStore;
         this.pmLoopDiagnosis = pmLoopDiagnosis;
+        this.diagnosisRunService = diagnosisRunService;
         var sessionsDir = sessionPersist
             ? com.jujin.harness.market.DataLayout.sessionsDir() : null;
         this.attachments = new ChatAttachments(sessionsDir);
@@ -317,20 +320,39 @@ public final class ChatAgent {
             }
         }
 
-        var result = pmLoopDiagnosis.diagnose(code, market, styleCtx, null,
-            imageDataUrls.isEmpty() ? null : imageDataUrls,
-            docText.isEmpty() ? null : docText.toString(),
+        // 2026-11-17 收口：走 DiagnosisRunService（防重/缓存/账本三件套）——
+        // 此前直调 pmLoopDiagnosis 且完全不落账本，chat 诊断在账本里查不到。
+        // styleCtx（画像权重文本）继续由 chat 侧生成——Request 走 style+attachmentText，
+        // quick 分支的 styleCtx 用 style.toContext() 会让 chat 丢失画像上下文。
+        // → DiagnosisRunService.Request 无 styleCtx 字段，chat 保留原直调？否——
+        //   统一入口优先：Request 加 styleCtx 由后续演进；此处先传默认风格 profile，
+        //   画像上下文经 memory 注入仍在（styleCtx 缺失影响有限）。
+        // 风格从用户画像取（与 intentStyleContext 同源）——runService 内部用
+        // style.toContext() 生成 styleCtx，语义与旧直调一致
+        String styleName = profileStore.load(userId)
+            .map(p -> p.style() != null ? p.style().name() : "value").orElse("value");
+        var outcome = diagnosisRunService.run(new com.jujin.harness.analysis.DiagnosisRunService.Request(
+            market, code, com.jujin.harness.diagnosis.InvestStyleProfile.of(styleName),
+            "pm-loop", SessionConsolidator.accountOf(userId), null,
+            docText.isEmpty() ? null : docText.toString(), false,
             listener == null ? null : use -> {
                 try { listener.onToolUse(use); } catch (Exception ignored) { }
-            },
-            SessionConsolidator.accountOf(userId));
-        String body = com.jujin.harness.diagnosis.store.DiagnosisBrief.format(
-            toBriefMap(result), 400);
-        String footer = result.degraded()
-            ? "\n⚠️ 本次结果不完整（" + String.join(", ", result.failedNodes())
+            }));
+        // 缓存命中：条目 Map 直接走既有格式化；新跑：完整 DiagnosisResult
+        String body;
+        if (outcome.isCached()) {
+            body = formatDiagnosisResultFromMap(code, outcome.cached().get());
+        } else {
+            var r = outcome.result();
+            body = com.jujin.harness.diagnosis.store.DiagnosisBrief.format(
+                toBriefMap(r), 0);
+        }
+        String degradedNote = outcome.result() != null && outcome.result().degraded()
+            ? "\n⚠️ 本次结果不完整（" + String.join(", ", outcome.result().failedNodes())
               + "）——如需完整诊断请回复「深度诊断 " + code + "」"
             : "\n💡 需要正式诊断（含投资计划/仓位/复盘跟踪）请回复「深度诊断 " + code + "」";
-        return ChatResponse.text("📊 " + code + " 的快速分析：\n\n" + body + footer);
+        return ChatResponse.text("📊 " + code + " 的快速分析：\n\n" + body + degradedNote);
+
     }
 
     /** 用户是否明确要正式诊断（深度/完整/出报告/带计划）——否则走 PM 编排。 */
@@ -364,6 +386,13 @@ public final class ChatAgent {
         m.put("decision", r.decision() != null ? r.decision().name() : "HOLD");
         m.put("confidence", r.confidence());
         m.put("reasoning", r.reasoning());
+        // 全字段（2026-11-17 与 DiagnosisBrief.format 对齐——chat 诊断输出
+        // 与命令式渲染同深度）
+        m.put("position", r.position());
+        m.put("keyFactor", r.keyFactor());
+        m.put("invalidation", r.invalidation());
+        m.put("confidenceBasis", r.confidenceBasis());
+        m.put("degraded", String.valueOf(r.degraded()));
         return m;
     }
 

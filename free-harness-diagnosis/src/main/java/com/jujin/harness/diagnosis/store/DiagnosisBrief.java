@@ -13,8 +13,16 @@ public final class DiagnosisBrief {
 
     private DiagnosisBrief() {}
 
-    /** @param reasoningMax 摘要截断长度（字符）。 */
-    public static String format(Map<String, Object> diag, int reasoningMax) {
+    /**
+     * 诊断记录 → 中文可读摘要（全字段，2026-11-17 统一）。
+     *
+     * <p>此前只有 决策/置信/仓位/reasoning 截断——keyFactor/失效条件/置信度依据/
+     * 降级标记全部缺失，导致 chat 诊断输出与命令式渲染（TUI/DiagnosisPanel）
+     * 深度不一致。{@code reasoningMax ≤ 0} = 不截断。
+     *
+     * @param keyFactorMax keyFactor 截断长度（0 = 不截断）
+     */
+    public static String format(Map<String, Object> diag, int reasoningMax, int keyFactorMax) {
         var sb = new StringBuilder();
         sb.append("股票：").append(diag.get("name")).append(" (").append(diag.get("code")).append(")\n");
         sb.append("诊断日期：").append(diag.get("date")).append("\n");
@@ -23,11 +31,32 @@ public final class DiagnosisBrief {
         if (diag.get("position") instanceof Number n && n.intValue() > 0) {
             sb.append("建议仓位：").append(n.intValue()).append("%\n");
         }
-        if (diag.get("reasoning") instanceof String s && !s.isBlank()) {
-            sb.append("\n诊断摘要：")
-                .append(s.length() > reasoningMax ? s.substring(0, reasoningMax) + "…" : s)
+        if ("true".equalsIgnoreCase(String.valueOf(diag.get("degraded")))) {
+            sb.append("⚠ 降级：部分节点失败，结论强度受限\n");
+        }
+        if (diag.get("keyFactor") instanceof String kf && !kf.isBlank()) {
+            sb.append("\n关键因子：")
+                .append(keyFactorMax > 0 && kf.length() > keyFactorMax
+                    ? kf.substring(0, keyFactorMax) + "…" : kf)
                 .append('\n');
         }
+        if (diag.get("reasoning") instanceof String s && !s.isBlank()) {
+            sb.append("\n诊断摘要：")
+                .append(reasoningMax > 0 && s.length() > reasoningMax
+                    ? s.substring(0, reasoningMax) + "…" : s)
+                .append('\n');
+        }
+        if (diag.get("invalidation") instanceof String inv && !inv.isBlank()) {
+            sb.append("\n失效条件（可证伪）：").append(inv).append('\n');
+        }
+        if (diag.get("confidenceBasis") instanceof String cb && !cb.isBlank()) {
+            sb.append("\n置信度依据：").append(cb).append('\n');
+        }
         return sb.toString();
+    }
+
+    /** 兼容重载（reasoning 截断，无 keyFactor 截断）。 */
+    public static String format(Map<String, Object> diag, int reasoningMax) {
+        return format(diag, reasoningMax, 0);
     }
 }
