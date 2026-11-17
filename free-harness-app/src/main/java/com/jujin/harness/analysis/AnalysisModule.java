@@ -22,7 +22,7 @@ import com.jujin.harness.diagnosis.debate.*;
 import com.jujin.harness.diagnosis.debate.DebateBullBear;
 import com.jujin.harness.diagnosis.debate.DebateNeutral;
 import com.jujin.harness.diagnosis.debate.DebateRisk;
-import com.jujin.harness.diagnosis.debate.Observer;
+import com.jujin.harness.diagnosis.debate.BiasHunter;
 import com.jujin.harness.diagnosis.DiagnosisFreshness;
 import com.jujin.harness.diagnosis.DiagnosisReplayService;
 import com.jujin.harness.diagnosis.LlmClient;
@@ -121,7 +121,7 @@ public final class AnalysisModule implements ModuleEx {
         b.bind(DebateBullBear.class).to(DebateBullBear.class);
         b.bind(DebateRisk.class).to(DebateRisk.class);
         b.bind(DebateNeutral.class).to(DebateNeutral.class);
-        b.bind(Observer.class).to(Observer.class);
+        b.bind(BiasHunter.class).to(BiasHunter.class);
         b.bind(AssumptionExtractor.class).to(AssumptionExtractor.class);
         b.bind(CatalystHunter.class).to(CatalystHunter.class);
         b.bind(QualityGateService.class).to(QualityGateService.class);
@@ -157,7 +157,7 @@ public final class AnalysisModule implements ModuleEx {
         // Pass the ACTUAL rounds for this run: in light mode no debate has happened,
         // so the observer must not be told to review one.
         task(b, "core:observer",
-            c -> (ctx, node) -> c.get(Observer.class).observe(ctx,
+            c -> (ctx, node) -> c.get(BiasHunter.class).observe(ctx,
                 "light".equals(ctx.getAs(KEY.MODE)) ? 0 : PipelineContract.debateRoundsOf(ctx)));
         task(b, "analyst:market", c -> (ctx, node) -> c.get(AnalystMarket.class).analyze(ctx));
         task(b, "analyst:fundamentals", c -> (ctx, node) -> c.get(AnalystFundamentals.class).analyze(ctx));

@@ -29,15 +29,19 @@ import org.slf4j.LoggerFactory;
  *   <li><b>路线图</b> — 一切大牛股都有必经的轨迹。</li>
  * </ol>
  */
-public final class Observer {
+/**
+ * 独立观察员节点 — 挑盲区/证伪视角（轮次 7 治理：类名 Observer 与 GoF 观察者
+ * 模式撞名，改 BiasHunter；SSE 显示名保持"观察员"——展示层与代码层分离）。
+ */
+public final class BiasHunter {
 
-    private static final Logger LOG = LoggerFactory.getLogger(Observer.class);
+    private static final Logger LOG = LoggerFactory.getLogger(BiasHunter.class);
 
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
 
     @Inject
-    public Observer(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory) {
+    public BiasHunter(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory) {
         this.deepLlm = deepLlm;
         this.memory = memory;
     }
@@ -99,7 +103,7 @@ public final class Observer {
             r = deepLlm.chatStructured(
                 volumeLens ? aiguPrompt(market) : skepticPrompt(market),
                 input.toString());
-        } catch (Exception e) { LOG.error("Observer failed for {}: {}", code, e.getMessage(), e); }
+        } catch (Exception e) { LOG.error("BiasHunter failed for {}: {}", code, e.getMessage(), e); }
 
         if (r != null) {
             String insight = NodeOutput.nv(r, KEY.LLM_OBSERVER_INSIGHT, "");
@@ -111,7 +115,7 @@ public final class Observer {
             ctx.put(KEY.OBSERVER_QUALITY, quality);
             ctx.put(KEY.OBSERVER_ADVICE, NodeOutput.nv(r, KEY.LLM_OBSERVER_ADVICE, ""));
             NodeOutput.put(ctx, "observer", "[艾古观察] " + insight, "neutral");
-            LOG.info("Observer done for {}: thinkingQuality={} ({} ms)", code, quality, System.currentTimeMillis() - t0);
+            LOG.info("BiasHunter done for {}: thinkingQuality={} ({} ms)", code, quality, System.currentTimeMillis() - t0);
         } else {
             // 失败路径补齐契约键（observer 在 light/full 两模式都被契约要求，审计 1.2）
             NodeOutput.put(ctx, "observer", "[艾古观察] 分析失败", "neutral");

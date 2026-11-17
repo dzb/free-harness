@@ -71,13 +71,40 @@ mvn -pl free-harness-market compile       # build the data module alone
 
 **DAG 细节：** DAG from `stock-diagnosis.json` (35 graph nodes; executed: light 23, full 26 at default debate rounds 0 / 31 at 2)。2 modes: light (23 nodes — collect → 7 analysts (low-weight roles pruned per style) → quality_gate → manager → assumptions → observer → plan → trader → completeness → pm) and full (26 nodes at default: adds catalyst + 2 risk rounds; debate rounds 1-4 add bull/bear pairs + the neutral referee)。Observer 在所有模式/轮数配置下都跑。Each risk round is ONE call producing all three stances, not three calls. Mode is `light` or `full`; any other value runs full。7 role analysts（`AnalystRegistry`）：Market(技术) / Fundamentals(基本面) / Sentiment(情绪) / News(新闻) / Policy(政策) / Lockup(解禁) / HotMoney(游资)，另有 CatalystHunter/AssumptionExtractor 辅助节点。Per-node key contract 在 `dag/PipelineContract`——mode-aware，各节点写什么键的唯一真源；`CompletenessGate` 按 run 自身模式的期望度量完整性。`DIAGNOSIS_DEBATE_ROUNDS`(0–4, default 0 = bull/bear 辩论与 neutral referee 跳过)；risk rounds 固定 2（`PipelineContract.RISK_ROUNDS`）。`DIAGNOSIS_MODE=agent` 走自由循环（TaskContract 约束，opt-in）。
 
+**诊断角色对照表（轮次 7 治理：roleId / prompt 身份 / 中文显示名 / 权限）**：
+
+| roleId（DAG 契约） | prompt 身份 | 中文显示名 | 职责一句话 | 权限 |
+|---|---|---|---|---|
+| analyst:market | Technical Analyst | 技术面分析 | 量价/趋势/多周期技术证据 | 只读+质询接收 |
+| analyst:fundamentals | Fundamental Analyst | 基本面分析 | 财务/估值/盈利质量证据 | 同上 |
+| analyst:sentiment | Sentiment Analyst | 情绪分析 | 情绪与事实背离、极端情绪 | 同上 |
+| analyst:news | News Analyst | 新闻分析 | 事件核验、price-in 判定 | 同上 |
+| analyst:policy | Policy Analyst | 政策分析 | 政策传导链与反向风险 | 同上 |
+| analyst:lockup | Lockup Analyst | 解禁分析 | 解禁/减持/可交换债供给面 | 同上 |
+| analyst:hot_money | Hot Money Analyst | 游资分析 | 主力资金/席位/炒作阶段 | 同上 |
+| core:manager | CHIEF RESEARCH DIRECTOR（研究总监） | 研报综合 | 综合 7 报告立论点、裁决矛盾（ask_analyst ≤3） | **质询权有、决策权无** |
+| core:assumptions | Assumption Extractor | 关键假设评估 | 提取可证伪假设与失效阈值 | 纯推理 |
+| core:observer | Bias Hunter（观察员） | 观察员 | 独立挑思维盲区与证伪视角 | 纯推理 |
+| core:catalyst | Catalyst Hunter | 催化事件探测 | 未来 1-6 月催化事件与时间窗 | 纯推理 |
+| core:plan | Planning Specialist | 投资计划 | 入场/加仓/止损/目标价位 | 纯推理 |
+| core:trader | Trading Specialist | 交易方案 | 仓位节奏/分批/风控执行 | 纯推理 |
+| core:pm | Portfolio Manager | 最终决策 | **唯一决策者**：五档裁决+置信度+失效条件 | 决策权有、无工具 |
+
+角色边界两条铁律（2026-11-17 治理显式化）：①manager 有质询权与综合职责、**无决策权**（不输出
+买卖档位或仓位）；②PM 终审**无工具**——证据上游齐备，职责是裁决而非补充取证。
+
 ## Concept model（agent 概念模型）
 
 | 概念 | 落点 |
 |---|---|
 | **Harness**（怎么跑 + 持有能力池，×1） | freeway 容器+既有装配；能力池=`agent.ability.AbilityRegistry`，守卫调度=`agent.tool.ToolRuntime`（PermissionEngine 裁决 + ToolLoopGuard 循环守卫，唯一工具出口） |
-| **Ability**（领域本事 + 何时用，×N） | 工具型 `agent.ability.Ability`（tools()，进 LLM 工具面）+ **分析型 `agent.ability.AnalysisAbility`**（analyze()，可被定向追问）。工具池 11 组：quotes/portfolio/diagnosis-history/backtest/invalidation/data-router/market-data/web-research/mcp-external/memory/orchestration；分析池：7 个角色分析师（`AnalystAnalysisAdapter`）。chat 选 10 组（含 memory），research-manager 选 orchestration+三组（agent 模式另加 quotes） |
+| **Ability**（领域本事 + 何时用，×N） | 工具型 `agent.ability.Ability`（tools()，进 LLM 工具面）+ **分析型 `agent.ability.AnalysisAbility`**（analyze()，可被定向追问）。工具池 11 组：quotes/portfolio/diagnosis-history/backtest/invalidation/data-router/market-data/web-research/mcp-external/memory/orchestration；分析池：7 个角色分析师（`AnalystAnalysisAdapter`）。chat 选 10 组（含 memory），research-manager 选 orchestration+market-data+web-research+mcp-external（DAG 管线态）/另加 quotes（agent 自由循环态，AGENT_SPEC 五组） |
 | **Tool**（对模型露出的动作，×M） | `agent.tool.ToolDef` 唯一形状；`LlmClient.chatWithTools` 收 `List<ToolDef>` |
+
+**工具命名约定（轮次 7 成文）**：全部蛇形（`ToolDef.validateName` 强制 `[a-z][a-z0-9_]{1,63}`）。
+动词前缀对表：`get_` 单对象读 / `list_` 集合读 / `search_` 检索 / `check_` 校验 / `ask_` 问询角色 /
+`deepen_`·`ensure_`·`resolve_` 数据面专属 / `add_`·`remove_`·`record_`·`settle_`·`submit_` 写操作 /
+`memory_`·`web_`·`mcp_` 域前缀优先。MCP 上游工具名经 camelCase→snake 转换后加 `mcp_{server}_` 前缀。
 | **Agent**（= 选择结果，非容器，M:N） | `agent.ability.AgentSpec`（abilityIds + deniedTools + TaskContract）。实例：`chat`（ChatAgent）、`research-manager`（ResearchManager 经 `registry.resolve(spec, Bindings)` 取工具面）。词表外注：`*Manager`（ResearchManager=管线节点、AccountDbManager=文件连接器）不入 Ability/Tool 词表；"memory" 三义已划界（MemoryStore=长期沉淀 / ChatSessionStore=对话原始流 / DiagnosisMemory=per-ticker 复盘） |
 
 新能力接入：实现 `Ability`（id/title/whenToUse/tools）→ DataModule contribute → 需要它的 AgentSpec 加 id（漏选无报警——能力池只对重复 id 与未知 id fail-fast）。工具调用一律走 `ToolRuntime.dispatch`，不要自己 if/else 分发。
@@ -131,7 +158,7 @@ free-harness-diagnosis/src/main/java/com/jujin/harness/diagnosis/
 ├── prompt/       DiagnosisPrompts, ReportGenerator, SearchRouter, TokenCounter
 ├── persona/      7 分析师 (AnalystMarket/Fundamentals/Sentiment/News/Policy/Lockup/HotMoney)
 │                 + AnalystAnalysisAdapter（分析型能力适配） + CatalystHunter/AssumptionExtractor
-├── debate/       DebateBullBear, DebateNeutral, DebateRisk, Observer
+├── debate/       DebateBullBear, DebateNeutral, DebateRisk, BiasHunter（观察员节点）
 └── manager/      ResearchManager
 
 free-harness-app/src/main/java/com/jujin/harness/

@@ -189,7 +189,10 @@ public final class McpClientProvider {
 
     /** {@code mcp_<server>_<tool>} 规范化为 {@code [a-z][a-z0-9_]{1,63}}。 */
     static String exposedName(String server, String tool) {
-        String s = ("mcp_" + server + "_" + tool).toLowerCase(java.util.Locale.ROOT)
+        // 轮次 7 治理：上游驼峰名先转 snake（getWeather → get_weather）——
+        // 此前直接 toLowerCase 产生粘连（mcp_x_getweather），蛇形约定唯一未覆盖入口
+        String camel = tool.replaceAll("([a-z0-9])([A-Z])", "$1_$2");
+        String s = ("mcp_" + server + "_" + camel).toLowerCase(java.util.Locale.ROOT)
             .replaceAll("[^a-z0-9_]+", "_")
             .replaceAll("_+", "_");
         if (s.length() > 64) s = s.substring(0, 64);
