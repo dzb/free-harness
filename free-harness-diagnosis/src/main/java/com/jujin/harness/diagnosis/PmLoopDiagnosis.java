@@ -186,9 +186,17 @@ public final class PmLoopDiagnosis {
         if (answer == null || answer.isBlank()) return JsonUtils.parseObject("{}");
         String a = answer.strip();
         if (a.startsWith("{")) {
-            JsonObject parsed = JsonUtils.parseObject(a);
-            // 网关可能把上游原始响应体嵌进 content（实测 MiMo 网关偶发回 gpt-* 响应 JSON）
-            if (parsed != null && !parsed.isEmpty() && parsed.get("choices") == null) return parsed;
+            // 2026-11-18 修复：JsonUtils.parseObject 对畸形 JSON 抛 IAE（而非返回
+            // null）——此前模型偶发输出畸形 JSON 时异常穿透成整跑失败（实测
+            // "Expected ',' at index 92"）。捕获后按纯文本 reply 兜底：模型的分析
+            // 正文仍在（decision 走默认 HOLD 降级），不再白烧整跑。
+            try {
+                JsonObject parsed = JsonUtils.parseObject(a);
+                // 网关可能把上游原始响应体嵌进 content（实测 MiMo 网关偶发回 gpt-* 响应 JSON）
+                if (parsed != null && !parsed.isEmpty() && parsed.get("choices") == null) return parsed;
+            } catch (Exception e) {
+                LOG.warn("PM final answer malformed JSON ({}), falling back to plain-reply", e.getMessage());
+            }
         }
         return JsonUtils.parseObject("{\"reply\":" + JsonUtils.toJson(answer) + "}");
     }

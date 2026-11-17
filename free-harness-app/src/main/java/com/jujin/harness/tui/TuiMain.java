@@ -238,10 +238,12 @@ public final class TuiMain {
                 attachFile(parts[1], terminal);
             }
             case "/val" -> {
-                if (parts.length < 2) { hint(terminal, "/val <code> — 估值分位/股息率（get_valuation）"); break; }
+                if (parts.length < 2) { hint(terminal, "/val <代码|名称|简称> — 估值分位/股息率（get_valuation）"); break; }
+                String[] stock = resolveStock(parts[1], terminal);
+                if (stock == null) break;
                 var resp = postJson("/api/tools/invoke",
-                    Map.of("tool", "get_valuation", "args", Map.of("code", parts[1])));
-                header(terminal, "估值证据 " + parts[1]);
+                    Map.of("tool", "get_valuation", "args", Map.of("code", stock[0])));
+                header(terminal, "估值证据 " + stock[1] + "(" + stock[0] + ")");
                 println(terminal, "  " + str(resp, "result").replace("\n", "\n  "));
             }
             case "/memory" -> {
@@ -306,19 +308,62 @@ public final class TuiMain {
                 }
             }
             case "/diag" -> {
-                if (parts.length < 2) { hint(terminal, "/diag <code> [风格] [quick|light|full] [账户]"); break; }
+                if (parts.length < 2) { hint(terminal, "/diag <代码|名称|简称> [风格] [quick|light|full] [账户]"); break; }
                 String style = parts.length > 2 ? parts[2] : "value";
                 // 日常诊断默认 quick（与前端一致——token 1/5、时长 1/3）；回测/正式记录用 light/full
                 String mode = parts.length > 3 ? parts[3] : "quick";
                 // 账户上下文（第 4 参缺省 local——与 web/chat 同源；长期记忆按账户召回）
                 String account = parts.length > 4 ? parts[4] : ChatAgent.DEFAULT_USER_ID;
-                dim(terminal, "  诊股 " + parts[1] + " (" + style + "/" + mode + " · 账户 " + account + ") …");
-                streamSSE("/api/analysis/" + parts[1] + "/stream?investStyle=" + style
+                String[] stock = resolveStock(parts[1], terminal);
+                if (stock == null) break;
+                String code = stock[0], name = stock[1];
+                dim(terminal, "  诊股 " + name + "(" + code + ") (" + style + "/" + mode
+                    + " · 账户 " + account + ") …");
+                streamSSE("/api/analysis/" + code + "/stream?investStyle=" + style
                     + "&mode=" + mode + "&account=" + java.net.URLEncoder.encode(account, StandardCharsets.UTF_8),
                     terminal);
             }
             default -> hint(terminal, "未知命令 " + parts[0] + " — /help 查看");
         }
+    }
+
+
+    // ── 股票解析（代码/名称/简称 → code+name）──
+
+    /**
+     * 6 位代码直用（名称经 /api/search 反查）；名称/简称走 /api/search 解析——
+     * 唯一命中自动选中，多命中列出供按代码重试。
+     *
+     * @return {code, name}；解析失败返回 null（错误已打印）
+     */
+    private String[] resolveStock(String input, Terminal terminal) throws Exception {
+        String s = input.strip();
+        if (s.matches("\\d{6}")) return new String[]{s, lookupName(s)};
+        var hits = Json.parse(getRaw("/api/search?q="
+            + java.net.URLEncoder.encode(s, StandardCharsets.UTF_8) + "&limit=8"));
+        @SuppressWarnings("unchecked")
+        var results = (List<Map<String, Object>>) hits.get("results");
+        if (results == null || results.isEmpty()) { err(terminal, "未找到股票: " + s); return null; }
+        var first = results.get(0);
+        String code = str(first, "code"), name = str(first, "name");
+        if (results.size() > 1) {
+            dim(terminal, "  多个匹配 — 已选第一个（/search " + s + " 查看全部）：");
+            for (var r : results)
+                dim(terminal, "    " + str(r, "code") + " " + str(r, "name"));
+        }
+        return new String[]{code, name};
+    }
+
+    /** 代码 → 中文名（经 /api/search 反查；失败返回空——不阻塞诊断）。 */
+    private String lookupName(String code) {
+        try {
+            var hits = Json.parse(getRaw("/api/search?q="
+                + java.net.URLEncoder.encode(code, StandardCharsets.UTF_8) + "&limit=1"));
+            @SuppressWarnings("unchecked")
+            var results = (List<Map<String, Object>>) hits.get("results");
+            if (results != null && !results.isEmpty()) return str(results.get(0), "name");
+        } catch (Exception ignored) { }
+        return "";
     }
 
     // ── chat（含 HITL）──
@@ -652,6 +697,9 @@ public final class TuiMain {
         if (degraded) b.append("  ⚠ 降级", AttributedStyle.BOLD.foreground(174));
         terminal.writer().println(b.toAnsi());
         b = new AttributedStringBuilder();
+        String diagName = str(extra, "tickerName");
+        if (!diagName.isBlank())
+            b.append("  ").append(diagName, AttributedStyle.DEFAULT.foreground(250));
         b.append("  决策=", AttributedStyle.DEFAULT.foreground(245));
         b.append(str(extra, "decision"), AttributedStyle.BOLD.foreground(114));
         b.append("  置信=", AttributedStyle.DEFAULT.foreground(245));
@@ -844,13 +892,13 @@ public final class TuiMain {
         t.writer().println(new AttributedStringBuilder()
             .append("\n  命令", AttributedStyle.BOLD.foreground(75)).toAnsi());
         for (String[] cmd : new String[][]{
-                {"/diag <code> [风格] [quick|light|full] [账户]", "流式诊股（默认 quick，回测/正式记录用 light/full）"},
+                {"/diag <代码|名称|简称> [风格] [quick|light|full] [账户]", "流式诊股（默认 quick；支持中文名/简称，结果含关键因子与失效条件）"},
                 {"/inv [code]", "判断验证账本"},
                 {"/bt <策略> <起> <止>", "提交回测 job"},
                 {"/search <关键词>", "诊断历史全文搜索"},
                 {"/alerts", "价格预警"},
                 {"/tools", "agent 工具面（按 ability 分组）"},
-                {"/val <code>", "估值证据（PE/PB 分位/股息率）"},
+                {"/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"},
                 {"/roles", "诊断角色目录（14 角色）"},
                 {"/metrics", "运行观测（缓存命中率/token）"},
                 {"/health", "数据就绪（readiness 五维）"},

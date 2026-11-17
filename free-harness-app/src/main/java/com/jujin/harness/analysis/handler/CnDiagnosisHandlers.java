@@ -130,11 +130,14 @@ public final class CnDiagnosisHandlers {
                         // （此前 handler 直调 pmLoop 并自行 store.save——chat 路径同样
                         // 直调却完全不落账本，两条 quick 路径行为分叉）。
                         // toolObserver：工具调用实时进 SSE（前端诊断面板显示"正在查什么"）。
-                        runService.run(new DiagnosisRunService.Request(Market.CN, code, style, "pm-loop",
+                        var outcome = runService.run(new DiagnosisRunService.Request(Market.CN, code, style, "pm-loop",
                             account, listener, attachText, false,
                             use -> listener.onEvent(new DiagnosisEvent("tool", "running",
                                 use.tool(), use.argsSummary() != null ? use.argsSummary() : "",
                                 0, java.util.Map.of("elapsedMs", String.valueOf(use.elapsedMs()))))));
+                        // result 事件发射在 handler（PmLoopDiagnosis 内部只发 done）——
+                        // 收口时曾误删，导致 quick SSE 无 result（TUI/面板空白）
+                        listener.onEvent(DiagnosisEvent.result(outcome.result()));
                     } else {
                         runService.run(new DiagnosisRunService.Request(Market.CN, code, style, mode,
                             account, listener, attachText, false));
