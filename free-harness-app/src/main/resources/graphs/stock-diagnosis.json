@@ -317,7 +317,7 @@
       "id": "risk_round_0",
       "type": "activity",
       "title": "风险辩论 R1",
-      "task": "@risk:round_0",
+      "task": "@risk_round_0",
       "meta": {
         "progress": "87",
         "phase": "risk",
@@ -328,7 +328,7 @@
       "id": "risk_round_1",
       "type": "activity",
       "title": "风险辩论 R2",
-      "task": "@risk:round_1",
+      "task": "@risk_round_1",
       "meta": {
         "progress": "90",
         "phase": "risk",
