@@ -52,9 +52,9 @@ public final class ResearchOrchestrationAbility implements Ability {
 
         ToolDef ask = ToolDef.builder("ask_analyst")
             .description("向指定分析师带着具体问题定向追问（其原报告在上下文里）。"
-                + "role: market|fundamentals|sentiment|news|policy|lockup|hot_money。"
+                + "role: analyst_technical|analyst_fundamentals|analyst_sentiment|analyst_news|analyst_policy|analyst_lockup|analyst_hot_money。"
                 + "问题要有指向——验证假设/裁决矛盾/量化影响；不要问'再分析一遍'。")
-            .param("role", "分析师维度: market|fundamentals|sentiment|news|policy|lockup|hot_money")
+            .param("role", "分析师维度: analyst_technical|analyst_fundamentals|analyst_sentiment|analyst_news|analyst_policy|analyst_lockup|analyst_hot_money")
             .param("question", "具体追问（一句话，有指向）")
             .readOnly().timeoutMs(120_000)
             .executor(args -> {
@@ -67,10 +67,10 @@ public final class ResearchOrchestrationAbility implements Ability {
                 String question = args.getString("question");
                 var analyst = analysts.findFlexible(roleKey);
                 if (analyst == null) return "未知分析师维度: " + roleKey
-                    + "（可选: market|fundamentals|sentiment|news|policy|lockup|hot_money）";
+                    + "（可选: analyst_technical|analyst_fundamentals|analyst_sentiment|analyst_news|analyst_policy|analyst_lockup|analyst_hot_money）";
                 if (question == null || question.isBlank()) return "question 参数缺失";
 
-                String askNode = "ask_" + analyst.id().replace("analyst-", "");
+                String askNode = "ask_" + analyst.id().substring("analyst_".length());
                 String label = labelOf(analyst.id());
                 emit(listener, DiagnosisEvent.start(askNode, label, 52));
 

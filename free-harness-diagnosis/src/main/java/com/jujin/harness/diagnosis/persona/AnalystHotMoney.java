@@ -16,7 +16,7 @@ import java.util.*;
 
 public final class AnalystHotMoney extends AnalystPreSearch {
 
-    public static final String ROLE = "hot_money";
+    public static final String ROLE = "analyst_hot_money";
     public static final String LABEL = "游资";
 
     @Inject
@@ -98,7 +98,7 @@ public final class AnalystHotMoney extends AnalystPreSearch {
         - 是否处于出货/吸筹阶段, 依据是什么
         - 结论: 资金面支持追入、观望还是离场
 
-        Output as JSON: {"llm_role":"hot_money","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        Output as JSON: {"llm_role":"analyst_hot_money","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 主力方向规模、席位性质、量价配合、阶段判定>",
         "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "mainForceSignal":"净流入|净流出|平衡|数据不足",

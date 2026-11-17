@@ -40,7 +40,7 @@ class PromptIntegrityTest {
      */
     @Test
     void analystPromptsHaveNoUnformattedPercentEscape() throws Exception {
-        String[] roles = {"AnalystMarket", "AnalystFundamentals", "AnalystSentiment",
+        String[] roles = {"AnalystTechnical", "AnalystFundamentals", "AnalystSentiment",
             "AnalystNews", "AnalystPolicy", "AnalystLockup", "AnalystHotMoney"};
         for (String role : roles) {
             Class<?> c = Class.forName("com.jujin.harness.diagnosis.persona." + role);

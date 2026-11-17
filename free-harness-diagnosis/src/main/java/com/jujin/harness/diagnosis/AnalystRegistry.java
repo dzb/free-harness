@@ -4,7 +4,7 @@ package com.jujin.harness.diagnosis;
 import com.jujin.harness.diagnosis.persona.AnalystFundamentals;
 import com.jujin.harness.diagnosis.persona.AnalystHotMoney;
 import com.jujin.harness.diagnosis.persona.AnalystLockup;
-import com.jujin.harness.diagnosis.persona.AnalystMarket;
+import com.jujin.harness.diagnosis.persona.AnalystTechnical;
 import com.jujin.harness.diagnosis.persona.AnalystNews;
 import com.jujin.harness.diagnosis.persona.AnalystPolicy;
 import com.jujin.harness.diagnosis.persona.AnalystSentiment;
@@ -25,7 +25,7 @@ public final class AnalystRegistry {
     public record Entry(String role, String label) {}
 
     public static final List<Entry> ALL = List.of(
-        e(AnalystMarket.ROLE,       AnalystMarket.LABEL),
+        e(AnalystTechnical.ROLE,       AnalystTechnical.LABEL),
         e(AnalystFundamentals.ROLE, AnalystFundamentals.LABEL),
         e(AnalystSentiment.ROLE,    AnalystSentiment.LABEL),
         e(AnalystNews.ROLE,         AnalystNews.LABEL),

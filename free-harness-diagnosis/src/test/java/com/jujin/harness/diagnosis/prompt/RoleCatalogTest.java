@@ -38,12 +38,46 @@ class RoleCatalogTest {
 
     @Test
     void analystsAlignWithRegistry() {
-        // 7 分析师的 role/显示名与 AnalystRegistry 一致（分析师显示名 = registry.label + "分析师"）
         for (var e : AnalystRegistry.ALL) {
             var r = RoleCatalog.byId(e.role());
             assertNotNull(r, "registry 角色 " + e.role() + " 未进目录");
             assertEquals(e.label() + "分析师", r.displayName(), e.role() + " 显示名漂移");
             assertEquals(RoleCatalog.Right.ANALYST, r.right());
+            assertEquals(RoleCatalog.Category.ANALYST, r.category());
+        }
+        // 分析师 id 全部带 analyst_ 类别前缀（多成员类别规则）
+        for (var r : RoleCatalog.analysts()) {
+            assertTrue(r.id().startsWith("analyst_"), r.id() + " 缺类别前缀");
+        }
+    }
+
+    @Test
+    void aliasesCoverThreeGenerations() {
+        // 别名表覆盖三代旧形态——记忆/账本读侧靠它归一
+        assertEquals(RoleCatalog.ID_TECHNICAL, RoleCatalog.normalizeLegacy("role_market"));
+        assertEquals(RoleCatalog.ID_TECHNICAL, RoleCatalog.normalizeLegacy("market"));
+        assertEquals(RoleCatalog.ID_TECHNICAL, RoleCatalog.normalizeLegacy("analyst-market"));
+        assertEquals(RoleCatalog.ID_FUNDAMENTALS, RoleCatalog.normalizeLegacy("role_fundamentals"));
+        assertEquals("debate_bull_0", RoleCatalog.normalizeLegacy("bull_0"));
+        // 新 id 与无关值原样透传（不误伤）
+        assertEquals(RoleCatalog.ID_TECHNICAL, RoleCatalog.normalizeLegacy(RoleCatalog.ID_TECHNICAL));
+        assertEquals("unknown_thing", RoleCatalog.normalizeLegacy("unknown_thing"));
+        assertNull(RoleCatalog.normalizeLegacy(null));
+        // 别名值必须全部是已注册 id 或合法新形态（防别名表写错指向幽灵 id）
+        for (var e : RoleCatalog.aliases().entrySet()) {
+            String v = e.getValue();
+            boolean ok = RoleCatalog.byId(v) != null || v.startsWith("debate_");
+            assertTrue(ok, "别名 " + e.getKey() + " -> " + v + " 指向未注册 id");
+        }
+    }
+
+    @Test
+    void singleMemberCategoriesHaveNoPrefix() {
+        // 命名规则：前缀只给多成员类别——单成员角色 id 不得含类别前缀
+        for (var r : RoleCatalog.ALL) {
+            if (r.category() == RoleCatalog.Category.ANALYST) continue;
+            assertFalse(r.id().startsWith("analyst_"),
+                r.id() + " 非分析师却用 analyst_ 前缀");
         }
     }
 
@@ -52,17 +86,17 @@ class RoleCatalogTest {
         var decision = RoleCatalog.ALL.stream()
             .filter(r -> r.right() == RoleCatalog.Right.DECISION).toList();
         assertEquals(1, decision.size(), "决策权必须唯一");
-        assertEquals("pm", decision.get(0).id());
+        assertEquals(RoleCatalog.ID_PM, decision.get(0).id());
         // manager 是质询/综合，无决策权（轮次 7 治理：角色边界声明）
-        var manager = RoleCatalog.byId("manager");
+        var manager = RoleCatalog.byId(RoleCatalog.ID_MANAGER);
         assertEquals(RoleCatalog.Right.INQUIRY_SYNTHESIS, manager.right());
     }
 
     @Test
     void identityConstantsMatchCatalog() {
         // prompt 常量 ⇔ 目录表（ResearchManager/DiagnosisPrompts 拼接源）
-        assertEquals(RoleCatalog.IDENTITY_MANAGER, RoleCatalog.byId("manager").identity());
-        assertEquals(RoleCatalog.IDENTITY_PM, RoleCatalog.byId("pm").identity());
+        assertEquals(RoleCatalog.IDENTITY_MANAGER, RoleCatalog.byId(RoleCatalog.ID_MANAGER).identity());
+        assertEquals(RoleCatalog.IDENTITY_PM, RoleCatalog.byId(RoleCatalog.ID_PM).identity());
         // PmPromptTest 钉渲染含 "Portfolio Manager"——常量漂移会先在这里炸
         assertTrue(DiagnosisPrompts.pm(com.jujin.harness.market.Market.CN, "value")
             .contains(RoleCatalog.IDENTITY_PM), "PM prompt 渲染必须含目录身份");

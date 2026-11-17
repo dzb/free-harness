@@ -1,5 +1,6 @@
 package com.jujin.harness.diagnosis.persona;
 
+
 import static com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest;
 
 import com.jujin.harness.diagnosis.dag.KEY;
@@ -89,7 +90,7 @@ public final class CatalystHunter {
                 input.toString()
             );
             String summary = NodeOutput.nv(r, KEY.LLM_CATALYST_SUMMARY, "");
-            NodeOutput.put(ctx, "catalyst", summary, "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_CATALYST, summary, "neutral");
             ctx.put(KEY.CATALYST_EVENTS,
                 NodeOutput.nv(r, KEY.LLM_CATALYST_IDENTIFIED, "[]"));
             ctx.put(KEY.CATALYST_NEAR_TERM_WATCH,
@@ -97,13 +98,13 @@ public final class CatalystHunter {
             LOG.info("Catalyst hunter done for {}", code);
         } catch (Exception e) {
             LOG.error("Catalyst hunter failed: {}", e.getMessage(), e);
-            NodeOutput.put(ctx, "catalyst", "", "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_CATALYST, "", "neutral");
             ctx.put(KEY.ERROR_CATALYST, e.getMessage());
         }
     }
 
     public static String buildContext(FlowContext ctx) {
-        String s = NodeOutput.output(ctx, "catalyst");
+        String s = NodeOutput.output(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_CATALYST);
         if (s == null || s.isBlank()) return "";
         var sb = new StringBuilder("=== 催化事件分析 ===\n");
         sb.append(s).append("\n");

@@ -1,5 +1,6 @@
 package com.jujin.harness.diagnosis.debate;
 
+
 import static com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest;
 
 import com.jujin.harness.diagnosis.dag.KEY;
@@ -55,7 +56,7 @@ public final class BiasHunter {
 
         String memCtx = "";
         if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, "observer");
+            String hist = memory.getAnalystContextForPrompt(code, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER);
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
 
@@ -114,11 +115,11 @@ public final class BiasHunter {
             ctx.put(KEY.OBSERVER_PRINCIPLES, NodeOutput.nv(r, KEY.LLM_OBSERVER_PRINCIPLES, ""));
             ctx.put(KEY.OBSERVER_QUALITY, quality);
             ctx.put(KEY.OBSERVER_ADVICE, NodeOutput.nv(r, KEY.LLM_OBSERVER_ADVICE, ""));
-            NodeOutput.put(ctx, "observer", "[艾古观察] " + insight, "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER, "[艾古观察] " + insight, "neutral");
             LOG.info("BiasHunter done for {}: thinkingQuality={} ({} ms)", code, quality, System.currentTimeMillis() - t0);
         } else {
             // 失败路径补齐契约键（observer 在 light/full 两模式都被契约要求，审计 1.2）
-            NodeOutput.put(ctx, "observer", "[艾古观察] 分析失败", "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER, "[艾古观察] 分析失败", "neutral");
             ctx.put(KEY.OBSERVER_INSIGHT, "");
             ctx.put(KEY.OBSERVER_INVERSION, "");
             ctx.put(KEY.OBSERVER_FLAWS, "");
@@ -129,7 +130,7 @@ public final class BiasHunter {
     }
 
     public static String buildContext(FlowContext ctx) {
-        String summary = NodeOutput.output(ctx, "observer");
+        String summary = NodeOutput.output(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER);
         if (summary == null || summary.isBlank()) return "";
         var sb = new StringBuilder();
         sb.append("=== 艾古理论观察员 独立审视 ===\n");

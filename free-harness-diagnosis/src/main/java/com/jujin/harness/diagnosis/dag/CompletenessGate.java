@@ -1,5 +1,6 @@
 package com.jujin.harness.diagnosis.dag;
 
+
 import com.jujin.freeway.flow.FlowContext;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,7 +55,7 @@ public final class CompletenessGate {
                 mode, present, expected.size(), completeness);
         String sentiment = completeness >= 90 ? "bullish"
             : completeness >= 70 ? "neutral" : "bearish";
-        NodeOutput.put(ctx, "completeness", summary, sentiment);
+        NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_COMPLETENESS, summary, sentiment);
 
         if (!missing.isEmpty()) {
             LOG.warn("[{}] {} 管线信息缺失 {}/{}: {}", code, mode, missing.size(),

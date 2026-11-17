@@ -33,18 +33,21 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     private static Map<String, String> buildLabels() {
         var m = new LinkedHashMap<String, String>();
-        for (var a : AnalystRegistry.ALL) m.put(a.role(), a.label() + "分析");
-        m.put("collect", "数据采集");
-        m.put("quality_gate", "数据质量门控");
-        m.put("assumptions", "关键假设评估");
-        m.put("manager", "研报综合");
-        m.put("catalyst", "催化事件探测");
-        m.put("neutral_debate", "中立方辩论裁判");
-        m.put("observer", "观察员");
-        m.put("completeness", "信息完整性校验");
-        m.put("plan", "投资计划");
-        m.put("trader", "交易方案");
-        m.put("pm", "最终决策");
+        // 角色类：id 与显示名来自 RoleCatalog（唯一 id 真源）——SSE 展示名 = 角色意义 + 动作后缀
+        for (var a : com.jujin.harness.diagnosis.AnalystRegistry.ALL)
+            m.put(a.role(), a.label() + "分析");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, "研报综合");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_ASSUMPTIONS, "关键假设评估");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER, "观察员");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_CATALYST, "催化事件探测");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_PLAN, "投资计划");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_TRADER, "交易方案");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_PM, "最终决策");
+        // 流程节点（无角色身份）
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_COLLECT, "数据采集");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_QUALITY_GATE, "数据质量门控");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_NEUTRAL_DEBATE, "中立方辩论裁判");
+        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_COMPLETENESS, "信息完整性校验");
         return Collections.unmodifiableMap(m);
     }
 
@@ -151,16 +154,16 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
     public static String getLabel(String node) {
         String l = NODE_LABELS.get(node);
         if (l != null) return l;
-        if (node.startsWith("bull_")) {
-            int r = Integer.parseInt(node.substring(5)) + 1;
+        if (node.startsWith("debate_bull_")) {
+            int r = Integer.parseInt(node.substring("debate_bull_".length())) + 1;
             return "多方辩论 R" + r;
         }
-        if (node.startsWith("bear_")) {
-            int r = Integer.parseInt(node.substring(5)) + 1;
+        if (node.startsWith("debate_bear_")) {
+            int r = Integer.parseInt(node.substring("debate_bear_".length())) + 1;
             return "空方辩论 R" + r;
         }
         if (node.startsWith("risk_round_")) {
-            int r = Integer.parseInt(node.substring(11)) + 1;
+            int r = Integer.parseInt(node.substring("risk_round_".length())) + 1;
             return "风险辩论 R" + r;
         }
         return node;

@@ -1,5 +1,6 @@
 package com.jujin.harness.diagnosis.persona;
 
+
 import static com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest;
 
 import com.jujin.harness.diagnosis.dag.KEY;
@@ -62,20 +63,20 @@ public final class AssumptionExtractor {
             String qualityVal = NodeOutput.nv(r, KEY.LLM_ASSUMPTION_QUALITY, "adequate");
             ctx.put(KEY.ASSUMPTIONS, assumptionsVal);
             ctx.put(KEY.ASSUMPTION_RISKS, risksVal);
-            NodeOutput.put(ctx, "assumptions", summaryVal, qualityVal);
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_ASSUMPTIONS, summaryVal, qualityVal);
             LOG.info("Assumption extraction done: summary={} assumptions={} risks={} quality={}",
                 summaryVal.length(), assumptionsVal.length(), risksVal.length(), qualityVal);
 
         } else {
             ctx.put(KEY.ASSUMPTIONS, "");
-            NodeOutput.put(ctx, "assumptions", "[假设提取] 失败", "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_ASSUMPTIONS, "[假设提取] 失败", "neutral");
             ctx.put(KEY.ERROR_ASSUMPTIONS, "both attempts failed");
         }
     }
 
     /** Build assumption context for injection into Manager / PM context. */
     public static String buildContext(FlowContext ctx) {
-        String summary = NodeOutput.output(ctx, "assumptions");
+        String summary = NodeOutput.output(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_ASSUMPTIONS);
         String assumptions = ctx.<String>getAs(KEY.ASSUMPTIONS);
         String risks = ctx.<String>getAs(KEY.ASSUMPTION_RISKS);
 

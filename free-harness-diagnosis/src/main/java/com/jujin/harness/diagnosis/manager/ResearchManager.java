@@ -1,5 +1,6 @@
 package com.jujin.harness.diagnosis.manager;
 
+
 import com.jujin.harness.diagnosis.persona.Analyst;
 import com.jujin.harness.diagnosis.AnalystRegistry;
 import com.jujin.harness.diagnosis.dag.KEY;
@@ -219,16 +220,16 @@ public final class ResearchManager {
                 ? com.jujin.harness.diagnosis.prompt.PromptUtils.clip(thesisText, 400) : digestA);
             if (t.get(KEY.LLM_CONFLICTS) != null)
                 ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
-            NodeOutput.put(ctx, "manager", thesisText,
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, thesisText,
                 com.jujin.harness.diagnosis.dag.Sentiments
                     .canonical(NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral")));
             LOG.info("Agent manager done for {} ({} ms)", code, System.currentTimeMillis() - t0);
         } catch (LlmClient.ChatSuspendedException e) {
             LOG.warn("Agent manager suspended: {}", e.getMessage());
-            NodeOutput.put(ctx, "manager", "agent 模式挂起（不应发生——诊断不可恢复）", "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, "agent 模式挂起（不应发生——诊断不可恢复）", "neutral");
         } catch (Exception e) {
             LOG.error("Agent manager failed for {}: {}", code, e.getMessage(), e);
-            NodeOutput.put(ctx, "manager", "agent 异常: " + e.getMessage(), "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, "agent 异常: " + e.getMessage(), "neutral");
             ctx.put(KEY.ERROR_MANAGER, e.getMessage());
         }
     }
@@ -239,7 +240,7 @@ public final class ResearchManager {
         for (var a : com.jujin.harness.diagnosis.AnalystRegistry.ALL) {
             String report = NodeOutput.output(ctx, a.role());
             if (report != null && !report.isBlank())
-                reports.put("analyst-" + a.role().replace("role_", ""), report);
+                reports.put(a.role(), report);
         }
         return reports;
     }
@@ -288,7 +289,7 @@ public final class ResearchManager {
         var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
         String memCtx = "";
         if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, "manager");
+            String hist = memory.getAnalystContextForPrompt(code, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER);
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
         String memBlock = memoryContext(ctx, code);
@@ -305,7 +306,7 @@ public final class ResearchManager {
         var reports = new java.util.LinkedHashMap<String, String>();
         for (var a : com.jujin.harness.diagnosis.AnalystRegistry.ALL) {
             String report = NodeOutput.output(ctx, a.role());
-            if (report != null && !report.isBlank()) reports.put("analyst-" + a.role().replace("role_", ""), report);
+            if (report != null && !report.isBlank()) reports.put(a.role(), report);
         }
         // 用 LinkedHashMap 而非 Map.of：session/listener 可为 null（Map.of 拒绝 null
         // → NPE。真事故：DAG manager 节点在无 SSE 监听 + DataSession 缺失时整节点炸）
@@ -331,7 +332,7 @@ public final class ResearchManager {
             if (t.get(KEY.LLM_CONFLICTS) != null) {
                 ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
             }
-            NodeOutput.put(ctx, "manager", thesisText,
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, thesisText,
                 com.jujin.harness.diagnosis.dag.Sentiments
                     .canonical(NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral")));
             long elapsed = System.currentTimeMillis() - t0;
@@ -341,7 +342,7 @@ public final class ResearchManager {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Manager failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
             ctx.put(KEY.THESIS, ctx2);
-            NodeOutput.put(ctx, "manager", ctx2, "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, ctx2, "neutral");
             ctx.put(KEY.ERROR_MANAGER, e.getMessage());
         }
     }

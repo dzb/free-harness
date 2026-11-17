@@ -257,7 +257,7 @@ class DiagnosisPipelineContractTest {
 
         // rounds=0: 多空辩论与裁判整段跳过, observer/风险/PM 常在
         Set<String> r0 = reachableNodes(PipelineContract.MODE_FULL, 0);
-        assertTrue(r0.stream().noneMatch(n -> n.startsWith("bull_") || n.startsWith("bear_")),
+        assertTrue(r0.stream().noneMatch(n -> n.startsWith("debate_bull_") || n.startsWith("debate_bear_")),
             "0 rounds must not route any debate node");
         assertFalse(r0.contains("neutral_debate"), "0 rounds skips the referee — nothing to adjudicate");
         assertTrue(r0.contains("observer"), "observer runs in every configuration");
@@ -265,7 +265,7 @@ class DiagnosisPipelineContractTest {
         assertTrue(r0.contains("pm"));
         Set<String> keys0 = PipelineContract.prePmKeys(PipelineContract.MODE_FULL, 0);
         assertTrue(keys0.stream()
-                .noneMatch(k -> k.startsWith("bull_") || k.startsWith("bear_")
+                .noneMatch(k -> k.startsWith("debate_bull_") || k.startsWith("debate_bear_")
                     || k.startsWith("neutral_") || k.contains("neutral_debate")
                     || k.startsWith("argument_bull") || k.startsWith("argument_bear")
                     || k.startsWith("conviction_bull") || k.startsWith("confidence_bear")),
@@ -277,12 +277,12 @@ class DiagnosisPipelineContractTest {
             Set<String> reach = reachableNodes(PipelineContract.MODE_FULL, r);
             int expectedDebate = 2 * r;   // bull+bear per round
             long debateNodes = reach.stream()
-                .filter(n -> n.startsWith("bull_") || n.startsWith("bear_")).count();
+                .filter(n -> n.startsWith("debate_bull_") || n.startsWith("debate_bear_")).count();
             assertEquals(expectedDebate, debateNodes,
                 "rounds=" + r + " should route exactly " + expectedDebate + " debate nodes");
             // Every later round must be excluded, and the exit must still be reachable.
             for (int later = r; later < PipelineContract.DEBATE_ROUNDS_MAX; later++) {
-                assertFalse(reach.contains("bull_" + later),
+                assertFalse(reach.contains("debate_bull_" + later),
                     "rounds=" + r + " must not run bull_" + later);
             }
             assertTrue(reach.contains("neutral_debate"), "rounds=" + r + " reaches the referee");

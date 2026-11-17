@@ -30,80 +30,80 @@
       }
     },
     {
-      "id": "market",
+      "id": "analyst_technical",
       "type": "activity",
       "title": "技术面分析",
-      "task": "@analyst:market",
+      "task": "@analyst_technical",
       "meta": {
         "progress": "10",
         "phase": "analyst",
-        "role": "market"
+        "role": "analyst_technical"
       }
     },
     {
-      "id": "fundamentals",
+      "id": "analyst_fundamentals",
       "type": "activity",
       "title": "基本面分析",
-      "task": "@analyst:fundamentals",
+      "task": "@analyst_fundamentals",
       "meta": {
         "progress": "16",
         "phase": "analyst",
-        "role": "fundamentals"
+        "role": "analyst_fundamentals"
       }
     },
     {
-      "id": "sentiment",
+      "id": "analyst_sentiment",
       "type": "activity",
       "title": "情绪分析",
-      "task": "@analyst:sentiment",
+      "task": "@analyst_sentiment",
       "meta": {
         "progress": "22",
         "phase": "analyst",
-        "role": "sentiment"
+        "role": "analyst_sentiment"
       }
     },
     {
-      "id": "news",
+      "id": "analyst_news",
       "type": "activity",
       "title": "新闻分析",
-      "task": "@analyst:news",
+      "task": "@analyst_news",
       "meta": {
         "progress": "28",
         "phase": "analyst",
-        "role": "news"
+        "role": "analyst_news"
       }
     },
     {
-      "id": "policy",
+      "id": "analyst_policy",
       "type": "activity",
       "title": "政策分析",
-      "task": "@analyst:policy",
+      "task": "@analyst_policy",
       "meta": {
         "progress": "34",
         "phase": "analyst",
-        "role": "policy"
+        "role": "analyst_policy"
       }
     },
     {
-      "id": "lockup",
+      "id": "analyst_lockup",
       "type": "activity",
       "title": "解禁分析",
-      "task": "@analyst:lockup",
+      "task": "@analyst_lockup",
       "meta": {
         "progress": "40",
         "phase": "analyst",
-        "role": "lockup"
+        "role": "analyst_lockup"
       }
     },
     {
-      "id": "hot_money",
+      "id": "analyst_hot_money",
       "type": "activity",
       "title": "游资分析",
-      "task": "@analyst:hot_money",
+      "task": "@analyst_hot_money",
       "meta": {
         "progress": "46",
         "phase": "analyst",
-        "role": "hot_money"
+        "role": "analyst_hot_money"
       }
     },
     {
@@ -152,10 +152,10 @@
       }
     },
     {
-      "id": "bull_0",
+      "id": "debate_bull_0",
       "type": "activity",
       "title": "多方辩论 R1",
-      "task": "@debate:bull_0",
+      "task": "@debate_bull_0",
       "meta": {
         "progress": "62",
         "phase": "debate",
@@ -164,10 +164,10 @@
       }
     },
     {
-      "id": "bear_0",
+      "id": "debate_bear_0",
       "type": "activity",
       "title": "空方辩论 R1",
-      "task": "@debate:bear_0",
+      "task": "@debate_bear_0",
       "meta": {
         "progress": "63",
         "phase": "debate",
@@ -176,10 +176,10 @@
       }
     },
     {
-      "id": "bull_1",
+      "id": "debate_bull_1",
       "type": "activity",
       "title": "多方辩论 R2",
-      "task": "@debate:bull_1",
+      "task": "@debate_bull_1",
       "meta": {
         "progress": "64",
         "phase": "debate",
@@ -188,10 +188,10 @@
       }
     },
     {
-      "id": "bear_1",
+      "id": "debate_bear_1",
       "type": "activity",
       "title": "空方辩论 R2",
-      "task": "@debate:bear_1",
+      "task": "@debate_bear_1",
       "meta": {
         "progress": "65",
         "phase": "debate",
@@ -200,10 +200,10 @@
       }
     },
     {
-      "id": "bull_2",
+      "id": "debate_bull_2",
       "type": "activity",
       "title": "多方辩论 R3",
-      "task": "@debate:bull_2",
+      "task": "@debate_bull_2",
       "meta": {
         "progress": "68",
         "phase": "debate",
@@ -212,10 +212,10 @@
       }
     },
     {
-      "id": "bear_2",
+      "id": "debate_bear_2",
       "type": "activity",
       "title": "空方辩论 R3",
-      "task": "@debate:bear_2",
+      "task": "@debate_bear_2",
       "meta": {
         "progress": "68",
         "phase": "debate",
@@ -224,10 +224,10 @@
       }
     },
     {
-      "id": "bull_3",
+      "id": "debate_bull_3",
       "type": "activity",
       "title": "多方辩论 R4",
-      "task": "@debate:bull_3",
+      "task": "@debate_bull_3",
       "meta": {
         "progress": "69",
         "phase": "debate",
@@ -236,10 +236,10 @@
       }
     },
     {
-      "id": "bear_3",
+      "id": "debate_bear_3",
       "type": "activity",
       "title": "空方辩论 R4",
-      "task": "@debate:bear_3",
+      "task": "@debate_bear_3",
       "meta": {
         "progress": "69",
         "phase": "debate",
@@ -371,58 +371,58 @@
     },
     {
       "from": "fork",
-      "to": "market"
+      "to": "analyst_technical"
     },
     {
       "from": "fork",
-      "to": "fundamentals"
+      "to": "analyst_fundamentals"
     },
     {
       "from": "fork",
-      "to": "sentiment"
+      "to": "analyst_sentiment"
     },
     {
       "from": "fork",
-      "to": "news"
+      "to": "analyst_news"
     },
     {
       "from": "fork",
-      "to": "policy"
+      "to": "analyst_policy"
     },
     {
       "from": "fork",
-      "to": "lockup"
+      "to": "analyst_lockup"
     },
     {
       "from": "fork",
-      "to": "hot_money"
+      "to": "analyst_hot_money"
     },
     {
-      "from": "market",
+      "from": "analyst_technical",
       "to": "join"
     },
     {
-      "from": "fundamentals",
+      "from": "analyst_fundamentals",
       "to": "join"
     },
     {
-      "from": "sentiment",
+      "from": "analyst_sentiment",
       "to": "join"
     },
     {
-      "from": "news",
+      "from": "analyst_news",
       "to": "join"
     },
     {
-      "from": "policy",
+      "from": "analyst_policy",
       "to": "join"
     },
     {
-      "from": "lockup",
+      "from": "analyst_lockup",
       "to": "join"
     },
     {
-      "from": "hot_money",
+      "from": "analyst_hot_money",
       "to": "join"
     },
     {
@@ -449,7 +449,7 @@
     },
     {
       "from": "mode_gate_1",
-      "to": "bull_0",
+      "to": "debate_bull_0",
       "title": "full·辩论开启",
       "when": "debate_rounds>=1"
     },
@@ -460,33 +460,33 @@
       "when": "debate_rounds<1"
     },
     {
-      "from": "bull_0",
-      "to": "bear_0"
+      "from": "debate_bull_0",
+      "to": "debate_bear_0"
     },
     {
-      "from": "bear_0",
-      "to": "bull_1",
+      "from": "debate_bear_0",
+      "to": "debate_bull_1",
       "title": "2+",
       "when": "debate_rounds>=2"
     },
     {
-      "from": "bear_0",
+      "from": "debate_bear_0",
       "to": "neutral_debate",
       "title": "<2",
       "when": "debate_rounds<2"
     },
     {
-      "from": "bull_1",
-      "to": "bear_1"
+      "from": "debate_bull_1",
+      "to": "debate_bear_1"
     },
     {
-      "from": "bear_1",
-      "to": "bull_2",
+      "from": "debate_bear_1",
+      "to": "debate_bull_2",
       "title": "3+",
       "when": "debate_rounds>=3"
     },
     {
-      "from": "bear_1",
+      "from": "debate_bear_1",
       "to": "neutral_debate",
       "title": "<3",
       "when": "debate_rounds<3"
@@ -550,27 +550,27 @@
       "to": "end"
     },
     {
-      "from": "bull_2",
-      "to": "bear_2"
+      "from": "debate_bull_2",
+      "to": "debate_bear_2"
     },
     {
-      "from": "bear_2",
-      "to": "bull_3",
+      "from": "debate_bear_2",
+      "to": "debate_bull_3",
       "title": "4",
       "when": "debate_rounds>=4"
     },
     {
-      "from": "bear_2",
+      "from": "debate_bear_2",
       "to": "neutral_debate",
       "title": "<4",
       "when": "debate_rounds<4"
     },
     {
-      "from": "bull_3",
-      "to": "bear_3"
+      "from": "debate_bull_3",
+      "to": "debate_bear_3"
     },
     {
-      "from": "bear_3",
+      "from": "debate_bear_3",
       "to": "neutral_debate"
     }
   ]
