@@ -118,7 +118,7 @@ public final class CatalystHunter {
     }
 
     private static final String CATALYST_PROMPT = """
-        You are a catalyst event analyst. Review the 7 analyst reports and
+        Review the 7 analyst reports and
         investment thesis below. Identify ALL potential catalysts — events
         that could trigger significant price moves (positive or negative).
 

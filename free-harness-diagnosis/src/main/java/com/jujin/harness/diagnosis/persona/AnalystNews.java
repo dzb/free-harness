@@ -62,10 +62,9 @@ public final class AnalystNews extends AnalystPreSearch {
 
     @Override
     protected String domainPrompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
         return """
-        You are a %s news analyst. Analyze the provided news content and
-        identify material events that could impact the stock price.
+        Analyze the provided news content and identify material events that
+        could impact the stock price.
 
         必答 (每个事件须写出日期与来源):
         - 最具影响的单一事件: 哪个事件对股价的边际影响最大, 依据是什么
@@ -83,7 +82,7 @@ public final class AnalystNews extends AnalystPreSearch {
         "pricedIn":"已充分反映|部分反映|尚未反映",
         "catalystPotential":"强催化剂|温和催化剂|无催化剂",
         "llm_falsifier":"<出现什么消息面变化即证伪你的判断>"}
-        """.formatted(label);
+        """;
     }
 
     @Override protected String failMessage() { return "新闻分析暂不可用"; }

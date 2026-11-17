@@ -249,7 +249,7 @@ public final class BiasHunter {
     private static String skepticPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are an independent fundamental sceptic reviewing a %s equity thesis.
+        Review this equity thesis as an independent fundamental sceptic.
         Your role is to attack the thesis, not to summarise it. Assume the analysts
         are anchored on a story and ask what the numbers actually support.
 

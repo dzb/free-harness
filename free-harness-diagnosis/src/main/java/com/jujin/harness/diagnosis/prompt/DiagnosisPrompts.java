@@ -18,7 +18,8 @@ public final class DiagnosisPrompts {
     public static String plan(Market m, String styleId) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are a %s investment strategist. CURRENT MARKET PRICE and key
+        %s
+        CURRENT MARKET PRICE and key
         technical levels are provided above. YOUR PLAN MUST BE BASED ON
         THE CURRENT PRICE provided, not prices from debate text.
 
@@ -60,7 +61,7 @@ public final class DiagnosisPrompts {
 
         Output strictly valid JSON:
         {"llm_plan":"<detailed plan in Chinese>","llm_plan_entry_range":"<price range, e.g. 12.50-13.00>","llm_plan_stop_loss":"<price>","llm_plan_target":"<price>","llm_plan_horizon":"短期|中期|长期","llm_plan_catalysts":["c1","c2"],"llm_plan_risk_reward":"有利|中性|不利","llm_plan_overall_bias":"bullish|neutral|bearish"}
-        """.formatted(label, StyleDirectives.identity(styleId))
+        """.formatted(RoleSpec.openingOf("Planning Specialist", label), StyleDirectives.identity(styleId))
             + "\n" + StyleDirectives.dataImmunity();
     }
 
@@ -71,7 +72,8 @@ public final class DiagnosisPrompts {
     public static String trader(Market m, String styleId) {
         return switch (m) {
             case CN -> """
-            You are an A-share execution trader. The investment plan below ALREADY
+            %s
+            The investment plan below ALREADY
             covers the thesis, valuation, catalysts, and risk/reward. Your job is
             ONLY to specify the MECHANICS of execution — how to enter, how to size,
             how to exit. Do NOT repeat the investment thesis or valuation reasoning.
@@ -104,7 +106,8 @@ public final class DiagnosisPrompts {
             "llm_trader_max_position":"<shares in lots>","stop_loss_action":"集合竞价止损|盘中破位止损|收盘确认止损",
             "constraints":["T+1","10%%涨跌停","100股/手"],
             "preMarketNotes":"<pre-market notes in Chinese>"}
-            """.formatted(StyleDirectives.identity(styleId))
+            """.formatted(RoleSpec.openingOf("Trading Specialist", MarketLabels.marketLabel(m)),
+                StyleDirectives.identity(styleId))
                 + "\n" + StyleDirectives.dataImmunity();
         };
     }
@@ -112,7 +115,7 @@ public final class DiagnosisPrompts {
     public static String pm(Market m, String styleId) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are the %s for %s stocks, operating the **%s** philosophy.
+        %s Operating the **%s** philosophy.
         Your job is to make ONE final decision using ALL analysis below.
         EVIDENCE IS COMPLETE: every tool lookup and analyst inquiry has already
         happened upstream — your role is to RULE on the evidence, not to seek
@@ -212,7 +215,7 @@ public final class DiagnosisPrompts {
         language ("可能/或将/不排除") — use "若 X 则 Y" with observable X.
 
         %s
-        """.formatted(RoleCatalog.IDENTITY_PM, label, StyleDirectives.identity(styleId),
+        """.formatted(RoleSpec.of(RoleCatalog.ID_PM).opening(), StyleDirectives.identity(styleId),
                        StyleDirectives.holdPolicy(styleId),
                        PmContract.dagJsonBlock())
             + "\n" + StyleDirectives.dataImmunity();

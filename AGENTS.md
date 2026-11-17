@@ -98,6 +98,13 @@ mvn -pl free-harness-market compile       # build the data module alone
 | trader | Trading Specialist | 交易方案 | 仓位节奏/分批/风控执行 | 纯推理 |
 | pm | Portfolio Manager | 投资决策负责人 | 唯一决策者：五档裁决+置信度+失效条件 | 决策权有、无工具 |
 
+**RoleSpec（角色行为面，2026-11-17）**：`diagnosis/prompt/RoleSpec` 是身份句的**唯一入口**——
+`opening()`（角色，读 `RoleCatalog.Role.identity`）/ `openingOf(identity, market)`（非角色：辩论
+双方/中立裁判/复核员）/ `openingZh(中文身份)`（复盘/心跳/复核）。身份句模板统一为
+`You are a/an {IDENTITY} covering {MARKET} stocks.`，风格差异归 body/lens 而非身份句。三条钉子
+（`RoleSpecTest`）：每个角色渲染后恰好含 identity 一次、模板必须带 identity+market 占位、**反回归
+源码扫描**（`"You are a/an/the"` 与 `"你是"` 只允许出现在 RoleSpec 与其测试）。
+
 **market → technical 语义修正**：原 id `market` 在金融语境指"大盘/行情"，实际职责是技术面分析——
 `analyst_technical` 精确，类名同步 `AnalystTechnical`。
 

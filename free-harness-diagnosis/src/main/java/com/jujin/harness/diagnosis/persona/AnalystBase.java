@@ -271,10 +271,22 @@ public abstract class AnalystBase implements Analyst {
      *
      * <p>domain prompt 自带 JSON 输出契约（放最后一段，符合"输出格式在末尾"）。
      */
+    /**
+     * System prompt 组装（2026-11-17 RoleSpec 治理）：身份句由
+     * {@link RoleSpec#opening()} 唯一提供，domainPrompt 只写 body（必答项/框架/
+     * 输出契约）——此前 7 份 persona 各自写 "You are a ... analyst" 共 5 种句式。
+     *
+     * <p>段序（前缀稳定性）：lens → 论证纪律 → 数据免疫 → 身份句 → body。
+     * lens 在最前是因为它按 style 变化但单次 run 内固定；共享纪律段在身份前，
+     * 使 7 个分析师的共享前缀保持字节一致（缓存友好）。
+     */
     protected final String prompt(Market m) {
+        var spec = com.jujin.harness.diagnosis.prompt.RoleSpec.of(role());
+        String opening = spec != null ? spec.opening() : "";
         return StyleDirectives.analystLens(investStyle())
             + "\n" + StyleDirectives.argumentDiscipline()
             + "\n" + StyleDirectives.dataImmunity()
+            + (opening.isEmpty() ? "" : "\n" + opening)
             + "\n" + domainPrompt(m);
     }
 

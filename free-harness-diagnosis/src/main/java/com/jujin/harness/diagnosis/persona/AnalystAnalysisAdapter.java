@@ -55,7 +55,7 @@ public final class AnalystAnalysisAdapter implements AnalysisAbility {
         String mLabel = marketLabel != null ? marketLabel : MarketLabels.marketLabel(Market.CN);
 
         String system = (analyst instanceof AnalystBase base ? base.domainPrompt(Market.CN)
-                : "你是" + analyst.label() + "分析师。")
+                : com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh(analyst.label() + "分析师"))
             + (styleCtx != null && !styleCtx.isBlank() ? "\n\n" + styleCtx : "")
             + "\n\n现在研究经理带着具体问题来追问你。要求：\n"
             + "- 只回答这个问题，不要重写整份报告\n"

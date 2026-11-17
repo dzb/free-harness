@@ -389,7 +389,8 @@ public final class AgentHeartbeat {
     }
 
     private String heartbeatPreamble(HeartbeatClock.Phase phase) {
-        return "你是 free-harness 的心跳巡检 agent（相位：" + phase + "）。"
+        return com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh(
+            "free-harness 的心跳巡检 agent（相位：" + phase + "）")
             + "你只做一个主行动：从待办里挑最有价值的一项执行，或判定无事可做。"
             + "不要展开研究，不要连续调用多个工具。结论用中文一句话。";
     }

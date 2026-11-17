@@ -68,8 +68,8 @@ public final class AnalystLockup extends AnalystBase {
     @Override
     protected String domainPrompt(Market m) {
         return """
-        You are an A-share lockup/reduction analyst. Start from shared content
-        and announcements. If lockup/insider details are still insufficient,
+        Start from shared content and announcements. If lockup/insider
+        details are still insufficient,
         state which announcement category is missing and lower confidence.
 
         Framework:
