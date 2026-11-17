@@ -40,7 +40,7 @@ public final class AnalystRegistry {
 
     /**
      * Extract analyst weight from philosophy context text.
-     * Parses "分析维度权重: role_market=1.3 role_fundamentals=0.5 ..."
+     * Parses "分析维度权重: market=1.3 fundamentals=0.5 ..."
      * Returns 1.0 if not found (equal weight fallback).
      */
     public static double weightFor(String role, String philCtx) {

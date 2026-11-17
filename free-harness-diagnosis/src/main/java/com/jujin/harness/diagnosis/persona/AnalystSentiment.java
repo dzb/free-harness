@@ -15,7 +15,7 @@ import java.util.List;
 
 public final class AnalystSentiment extends AnalystPreSearch {
 
-    public static final String ROLE = "role_sentiment";
+    public static final String ROLE = "sentiment";
     public static final String LABEL = "情绪";
 
     @Inject
@@ -90,7 +90,7 @@ public final class AnalystSentiment extends AnalystPreSearch {
         - 情绪拐点: 当前情绪处于升温、见顶还是退潮阶段, 依据是什么 (数量/措辞变化)
         - 一句话结论: 此刻跟随情绪走, 还是站在情绪对立面
 
-        Output as JSON: {"llm_role":"role_sentiment","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        Output as JSON: {"llm_role":"sentiment","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 情绪方向、与事实的背离、极端情绪判定、情绪拐点>",
         "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "keyTopics":["topic1","topic2"],"newsCount":"<N>",

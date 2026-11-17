@@ -18,7 +18,7 @@ import java.util.List;
  *       拼接与 AgentView 展示）与<b>职责/权限</b>（角色边界治理的可观测面）。</li>
  * </ul>
  *
- * <p>{@code id} 是 SSE/FlowContext 事实 id（{@code role_market}、{@code manager}、
+ * <p>{@code id} 是 SSE/FlowContext 事实 id（{@code market}、{@code manager}、
  * {@code pm}…）——与 NODE_LABELS 的 key 全等（由 RoleCatalogTest 钉住）。
  * {@code core:*} 是 FlowEngine TaskHandler 绑定键，另一维度。
  *
