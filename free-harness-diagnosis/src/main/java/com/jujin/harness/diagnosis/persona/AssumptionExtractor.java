@@ -108,7 +108,7 @@ public final class AssumptionExtractor {
         """;
 
     private static final String ASSUMPTION_PROMPT = """
-        You are a critical thinking coach. Review the 7 analyst reports and
+        Review the 7 analyst reports and
         investment thesis below. Your job is to identify and evaluate ALL
         IMPLICIT ASSUMPTIONS that the analysts are making — things they take
         for granted without proof.

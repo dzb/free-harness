@@ -758,7 +758,8 @@ public final class AnalyseGraph {
                     """, prevReflection.length() > 300 ? prevReflection.substring(0, 300) + "..." : prevReflection);
             }
             String prompt = String.format("""
-                You are a trading analyst reviewing your own past decision now that the outcome is known.
+                %s
+
                 Produce a structured self-reflection as JSON:
                 {
                   "llm_reflection_verdict": "correct" or "wrong",
@@ -776,7 +777,7 @@ public final class AnalyseGraph {
                 Analyst reports at decision time:
                 %s
                 %s
-                """, styleNote, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
+                """, com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("交易复盘分析员，审视自己过去的决策（结果已知）"), styleNote, e.ticker(), e.decision(), e.confidence(), days, raw * 100, alpha * 100,
                 e.reasoning() != null && e.reasoning().length() > 500
                     ? e.reasoning().substring(0, 500) + "..." : e.reasoning(),
                 e.reportsJson() != null ? e.reportsJson() : "(no analyst reports)",

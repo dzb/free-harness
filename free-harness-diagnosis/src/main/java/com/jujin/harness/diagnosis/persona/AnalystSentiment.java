@@ -75,10 +75,9 @@ public final class AnalystSentiment extends AnalystPreSearch {
 
     @Override
     protected String domainPrompt(Market m) {
-        String label = MarketLabels.marketLabel(m);
         return """
-        You are a %s sentiment analyst. Analyze the provided news articles below
-        and assess public sentiment. Start from the shared news content. If the
+        Analyze the provided news articles below and assess public sentiment.
+        Start from the shared news content. If the
         content lacks enough material, check the "定向搜索信息" block above
         (sentiment searches already ran); if that is also empty, state what is
         missing and lower confidence -- do not infer sentiment from absent data.
@@ -98,7 +97,7 @@ public final class AnalystSentiment extends AnalystPreSearch {
         "sentimentSubstance":"有实质事件支撑|缺乏实质依据",
         "sentimentStage":"升温|见顶|退潮|平稳",
         "llm_falsifier":"<出现什么可观测的情绪/事件变化即证伪你的判断>"}
-        """.formatted(label);
+        """;
     }
 
     @Override protected String failMessage() { return "情绪分析暂不可用"; }

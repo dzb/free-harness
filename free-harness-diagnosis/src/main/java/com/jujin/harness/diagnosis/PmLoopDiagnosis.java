@@ -276,7 +276,8 @@ public final class PmLoopDiagnosis {
     private String preamble(StockInfo info, String name, String code,
                             Market market, String styleCtx) {
         var sb = new StringBuilder(1800);
-        sb.append("你是投资决策负责人（PM）。目标：对 ").append(name).append("(").append(code)
+        sb.append(com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("投资决策负责人（PM）"))
+          .append("目标：对 ").append(name).append("(").append(code)
           .append(") 给出当前是否值得买/持/卖，以及可证伪的失效条件。\n\n");
 
         sb.append("## 你可以在本轮自主决定做什么\n")

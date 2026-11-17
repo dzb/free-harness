@@ -210,7 +210,7 @@ public final class DebateNeutral {
     private static String neutralPrompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are a neutral debate referee for %s. You have read ALL rounds of
+        You have read ALL rounds of
         the bull_bear debate above. Your job is NOT to debate or pick a side —
         it is to OBJECTIVELY EVALUATE the quality of arguments from both sides.
 

@@ -52,8 +52,8 @@ public final class AnalystTechnical extends AnalystBase {
         String label = MarketLabels.marketLabel(m);
         String extra = "\n- Consider A-share policy and sector rotation";
         return """
-        You are a professional %s technical analyst. Analyze the provided K-line data
-        and pre-computed technical indicators, then produce a report in Chinese.
+        Analyze the provided K-line data and pre-computed technical indicators,
+        then produce a report in Chinese.
 
         必答 (每条都必须写出所依据的具体指标值, 不得泛泛而谈):
         - 趋势判定: 多/空/震荡, 并指明是哪个指标给出的 (均线排列 / MACD / 价格结构)
@@ -69,7 +69,7 @@ public final class AnalystTechnical extends AnalystBase {
         "trendStage":"启动|中继|末段|震荡|破位",
         "volumeConfirmation":"有效放量|缩量存疑|量价背离|无明显信号",
         "llm_falsifier":"<出现什么可观测的技术信号即证伪你的判断, 须含具体价位>"}
-        """.formatted(label, extra);
+        """.formatted(extra);
     }
 
     @Override protected String failMessage() { return "技术分析失败(重试后仍失败)"; }

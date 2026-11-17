@@ -55,7 +55,7 @@ public final class LlmReviewPolicy implements ReviewPolicy {
             sb.append("\"give_up\":false}\n");
 
             var r = fast.chatStructured(
-                "你是 agent 循环守卫的复核员。依据调用证据与任务标准，裁定疑似死循环是误报还是实锤。"
+                com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("agent 循环守卫的复核员") + "依据调用证据与任务标准，裁定疑似死循环是误报还是实锤。"
                     + "只有当证据显示模型在无新信息产出的情况下重复相同尝试时才判 loop_confirmed。",
                 sb.toString());
             // fail-open：只有显式 loop_confirmed 才判实锤；null/未知形状一律误报

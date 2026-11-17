@@ -56,8 +56,8 @@ public final class AnalystPolicy extends AnalystBase {
     @Override
     protected String domainPrompt(Market m) {
         return """
-        You are an A-share policy analyst. Analyze the provided content through
-        the policy lens. Start from shared news and the "定向搜索信息" block
+        Analyze the provided content through the policy lens. Start from
+        shared news and the "定向搜索信息" block
         above (policy searches already ran). If both are sparse, state which
         policy dimension is missing and lower confidence.
 

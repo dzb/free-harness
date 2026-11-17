@@ -266,14 +266,14 @@ public final class DebateBullBear {
     private static String debatePrompt(Market m, String stance, String style) {
         String label = MarketLabels.marketLabel(m);
         String opposite = stance.equals("bullish") ? "bearish" : "bullish";
+        // 身份句单源（2026-11-17）：bull/bear advocate 经 RoleSpec 渲染
+        String identity = "bullish".equals(stance)
+            ? com.jujin.harness.diagnosis.prompt.RoleSpec.ID_DEBATE_BULL
+            : com.jujin.harness.diagnosis.prompt.RoleSpec.ID_DEBATE_BEAR;
         return (
-            "You are a " +
-            stance +
-            " researcher for " +
-            label +
-            ", arguing within the " +
-            StyleDirectives.identity(style) +
-            " philosophy. Review the investment thesis and debate history below.\n\n" +
+            com.jujin.harness.diagnosis.prompt.RoleSpec.openingOf(identity, label)
+            + " Argue within the " + StyleDirectives.identity(style)
+            + " philosophy. Review the investment thesis and debate history below.\n\n" +
             "本风格最看重的证据维度: " +
             StyleDirectives.evidenceDimensions(style) +
             " — 论证必须落在这些维度上。\n\n" +

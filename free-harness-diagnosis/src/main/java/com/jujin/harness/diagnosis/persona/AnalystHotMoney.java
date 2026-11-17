@@ -77,7 +77,6 @@ public final class AnalystHotMoney extends AnalystPreSearch {
     @Override
     protected String domainPrompt(Market m) {
         return """
-        You are a hot-money / capital flow analyst for A-shares.
         The provided data includes structured capital flow information
         and related news. Your analysis should focus on:
         - Major force (主力) vs retail flow direction and divergence

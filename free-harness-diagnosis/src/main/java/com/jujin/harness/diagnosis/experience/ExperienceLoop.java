@@ -141,7 +141,7 @@ public final class ExperienceLoop {
             + " —— 与决策方向矛盾。原反思：" + entry.reflection();
         try {
             var r = fast.chatStructured(
-                "你是投资复盘提炼员。把一次失败的诊断决策提炼成一条可复用的经验规律（不引用具体日期，"
+                com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("投资复盘提炼员") + "把一次失败的诊断决策提炼成一条可复用的经验规律（不引用具体日期，"
                     + "聚焦「什么样的情境+什么信号组合容易误判+下次先验证什么」。50 字以内。"
                     + "回复 JSON: {\"pattern\": \"...\"}",
                 "决策: " + entry.decision() + "（置信 " + entry.confidence() + "）\n"
@@ -245,7 +245,7 @@ public final class ExperienceLoop {
     private Verdict semanticJudge(InvalidationTracker.Ticket t) {
         try {
             var r = fast.chatStructured(
-                "你是失效条件核验员。给定的诊断失效条件（语义描述）与该股近期行情/基本面摘要，"
+                com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("失效条件核验员") + "给定的诊断失效条件（语义描述）与该股近期行情/基本面摘要，"
                     + "判定失效条件是否应验。应验=invalidated，未应验=held，证据不足=null。"
                     + "回复 JSON: {\"verdict\":\"invalidated|held|null\",\"note\":\"判定依据，中文一句\"}",
                 "失效条件: " + t.invalidation() + "\n"

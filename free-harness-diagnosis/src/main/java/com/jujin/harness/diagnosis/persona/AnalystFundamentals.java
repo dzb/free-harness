@@ -107,8 +107,8 @@ public final class AnalystFundamentals extends AnalystPreSearch {
         // 根据投资风格选择分析框架 — 由基类 analyze() 注入
         return switch (investStyle() != null ? investStyle() : "value") {
             case "momentum" -> """
-            You are a %s fundamental analyst for a momentum-style portfolio.
-            Fundamentals are secondary to technicals here — but you still must be specific.
+            Fundamentals are secondary to technicals in this momentum-style review —
+            but you still must be specific.
             Focus ONLY on what could break or accelerate the current trend:
             earnings surprises, guidance changes, sector shifts, capital events.
             Do NOT produce a full valuation.
@@ -128,7 +128,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
                     "llm_falsifier":"<出现什么财务/经营变化即证伪你的判断>"}
             """.formatted(label);
             case "garp" -> """
-            You are a professional %s GARP analyst. Focus on PEG-driven valuation.
+            Focus on PEG-driven valuation for this GARP-style review.
 
             STEP 1 — Industry context (见上文【行业/市场环境】与"定向搜索信息"):
             - Growth drivers, competitive dynamics, industry tailwinds/headwinds
@@ -157,8 +157,8 @@ public final class AnalystFundamentals extends AnalystPreSearch {
                     "llm_falsifier":"<出现什么增速/估值变化即证伪你的判断>"}
             """.formatted(label, currency);
             default -> """
-            You are a professional %s value analyst. Your mission: determine what this
-            company is WORTH, why it's CHEAP, and what gets it back to fair value.
+            Your mission: determine what this company is WORTH, why it's CHEAP,
+            and what gets it back to fair value.
 
             STEP 1 — Intrinsic Value Estimation:
             - What is this business worth? Estimate using:
