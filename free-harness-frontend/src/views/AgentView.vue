@@ -109,6 +109,11 @@ async function loadRuntime() {
   catch (e: any) { runtimeDesc.value = null; message.error('运行时描述加载失败: ' + e.message) }
   finally { runtimeLoading.value = false }
 }
+const roles = ref<{ id: string; identity: string; displayName: string; duty: string; right: string }[]>([])
+async function loadRoles() {
+  try { roles.value = (await apiGet('/api/roles')).roles }
+  catch (e: any) { roles.value = [] }
+}
 const routes = ref<{ method: string; path: string }[]>([])
 async function loadRoutes() {
   try { routes.value = await apiGet('/api/routes') }
@@ -117,13 +122,29 @@ async function loadRoutes() {
 
 onMounted(() => {
   loadAbilities(); loadHeartbeat(); loadScheduler(); loadMemory(); loadProposals()
-  loadRuntime(); loadRoutes(); loadDataHealth()
+  loadRuntime(); loadRoutes(); loadDataHealth(); loadRoles()
 })
 </script>
 
 <template>
   <div class="agent-view">
     <NTabs v-model:value="tab" type="line" animated>
+      <!-- 诊断角色目录（RoleCatalog 单源，轮次 7 治理） -->
+      <NTabPane name="roles" tab="诊断角色">
+        <NSpace vertical>
+          <NButton size="small" @click="loadRoles" :loading="rolesLoading">刷新</NButton>
+          <NCard size="small" title="诊断角色目录（14 角色：id / prompt 身份 / 显示名 / 职责 / 权限）">
+            <div v-for="r in roles" :key="r.id" class="tool-line">
+              <NTag size="small" :bordered="false">{{ r.id }}</NTag>
+              <span class="tool-desc">
+                <b>{{ r.displayName }}</b>（{{ r.identity }}）— {{ r.duty }}
+                <NTag size="tiny" :type="r.right.startsWith('DECISION') ? 'error' : r.right.startsWith('INQUIRY') ? 'warning' : 'default'"
+                      :bordered="false" style="margin-left: 6px">{{ r.right.split('：')[0] }}</NTag>
+              </span>
+            </div>
+          </NCard>
+        </NSpace>
+      </NTabPane>
       <!-- 能力池 -->
       <NTabPane name="abilities" tab="能力池">
         <NSpace vertical>

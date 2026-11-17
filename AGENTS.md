@@ -71,7 +71,9 @@ mvn -pl free-harness-market compile       # build the data module alone
 
 **DAG 细节：** DAG from `stock-diagnosis.json` (35 graph nodes; executed: light 23, full 26 at default debate rounds 0 / 31 at 2)。2 modes: light (23 nodes — collect → 7 analysts (low-weight roles pruned per style) → quality_gate → manager → assumptions → observer → plan → trader → completeness → pm) and full (26 nodes at default: adds catalyst + 2 risk rounds; debate rounds 1-4 add bull/bear pairs + the neutral referee)。Observer 在所有模式/轮数配置下都跑。Each risk round is ONE call producing all three stances, not three calls. Mode is `light` or `full`; any other value runs full。7 role analysts（`AnalystRegistry`）：Market(技术) / Fundamentals(基本面) / Sentiment(情绪) / News(新闻) / Policy(政策) / Lockup(解禁) / HotMoney(游资)，另有 CatalystHunter/AssumptionExtractor 辅助节点。Per-node key contract 在 `dag/PipelineContract`——mode-aware，各节点写什么键的唯一真源；`CompletenessGate` 按 run 自身模式的期望度量完整性。`DIAGNOSIS_DEBATE_ROUNDS`(0–4, default 0 = bull/bear 辩论与 neutral referee 跳过)；risk rounds 固定 2（`PipelineContract.RISK_ROUNDS`）。`DIAGNOSIS_MODE=agent` 走自由循环（TaskContract 约束，opt-in）。
 
-**诊断角色对照表（轮次 7 治理：roleId / prompt 身份 / 中文显示名 / 权限）**：
+**诊断角色对照表（轮次 7 治理：roleId / prompt 身份 / 中文显示名 / 权限）**
+——代码单源 `diagnosis/prompt/RoleCatalog`（观测端点 `GET /api/roles`；SSE 展示名
+继续走 NODE_LABELS/AnalystRegistry 双单源，本表是人读投影）：
 
 | roleId（DAG 契约） | prompt 身份 | 中文显示名 | 职责一句话 | 权限 |
 |---|---|---|---|---|
@@ -192,7 +194,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 - **诊断（AnalysisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/latest`、`/{code}/history`、`/{code}/trend`、`/{code}/report`、`POST /{code}/rerun`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
 - **批量评分与回测（AnalysisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/jobs`（+`/{id}` 凭据跨重启）、`GET /api/backtest/{code}`、`GET /api/backtest/latest`、`/api/backtest/batch/{market}`（+`/csv`）、`/api/backtest/calibrate`（+`/{id}`）、`/api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）、`/api/backtest/latest`、`/api/backtest/calibrate`（+`/{id}`）、`/api/backtest/batch/{market}`；`GET /api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）
 - **组合与记忆（AnalysisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|latest|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）、`/api/memory/stats`（长期记忆观测面——`/api/memory` 家族是 DiagnosisMemory 诊股复盘）
-- **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,rename,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（+`/api/profile/guidance/{start,answer,confirm}`）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`、`GET /api/runtime/description`、`GET /api/routes`（路由身份清单）
+- **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,rename,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（+`/api/profile/guidance/{start,answer,confirm}`）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`、`GET /api/runtime/description`、`GET /api/routes`（路由身份清单）、`GET /api/roles`（诊断角色目录）
 - 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）
 
 ## Storage

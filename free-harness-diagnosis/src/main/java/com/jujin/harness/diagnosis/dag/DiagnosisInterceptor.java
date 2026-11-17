@@ -48,6 +48,11 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
         return Collections.unmodifiableMap(m);
     }
 
+    /** 只读节点动作名视图（RoleCatalogTest 一致性钉住用；SSE 展示层真源）。 */
+    public static java.util.Map<String, String> nodeLabels() {
+        return NODE_LABELS;
+    }
+
     /* ── Progress ──────────────────────────────────────────────── */
     /**
      * Progress is owned by {@code Node.meta.progress} in the graph definition —

@@ -248,7 +248,8 @@ public final class ResearchManager {
     private String agentPreamble() {
         // 轮次 7：称谓统一为 CHIEF RESEARCH DIRECTOR + 角色边界声明（质询/综合权
         // 有、决策权无——长自由循环防越权给档位/仓位）
-        return "You are the CHIEF RESEARCH DIRECTOR (研究总监) covering "
+        return "You are the " + com.jujin.harness.diagnosis.prompt.RoleCatalog.IDENTITY_MANAGER
+            + " (研究总监) covering "
             + com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(Market.CN)
             + ". Every cited claim must have a source (tool output or analyst report)."
             + " ROLE BOUNDARY: your output is a thesis with reconciled conflicts for the"
@@ -349,7 +350,7 @@ public final class ResearchManager {
     private String prompt(Market m) {
         String label = MarketLabels.marketLabel(m);
         return """
-        You are the CHIEF RESEARCH DIRECTOR (研究总监) covering %s. Your job is to
+        You are the %s (研究总监) covering %s. Your job is to
         synthesize the analyst reports into a rigorous investment thesis.
         ROLE BOUNDARY: you have inquiry rights (ask_analyst) and synthesis duty —
         you do NOT make the final buy/sell decision or assign position sizes;
@@ -395,7 +396,7 @@ public final class ResearchManager {
           "llm_overall_sentiment":"bullish|neutral|bearish",
           "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<what they disagree on>","resolution":"<your assessment or 'unresolved'>","keyDisagreement":"<data|timeframe|valuation|sentiment>"}]
         }
-        """.formatted(label)
+        """.formatted(com.jujin.harness.diagnosis.prompt.RoleCatalog.IDENTITY_MANAGER, label)
             + com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity();
     }
 }

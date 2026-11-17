@@ -42,6 +42,7 @@ public final class OpsModule implements ModuleEx {
         var infoRoutes = b.contribute(Route.class);
         infoRoutes.add(Route.get("/api/runtime/description", Description.class));
         infoRoutes.add(Route.get("/api/routes", Routes.class));
+        infoRoutes.add(Route.get("/api/roles", Roles.class));
 
         var routes = b.contribute(Route.class);
 
@@ -84,6 +85,19 @@ public final class OpsModule implements ModuleEx {
         public Description(@com.jujin.freeway.ioc.annotation.Inject RuntimeInfoService info) { this.info = info; }
         @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
             ctx.sendJson(200, info.appDescription());
+        }
+    }
+
+    /** GET /api/roles — 诊断角色目录（RoleCatalog：id/身份/显示名/职责/权限）。 */
+    public static final class Roles implements com.jujin.freeway.http.route.RouteHandler {
+        @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
+            var roles = com.jujin.harness.diagnosis.prompt.RoleCatalog.ALL.stream()
+                .map(r -> java.util.Map.of(
+                    "id", r.id(), "identity", r.identity(),
+                    "displayName", r.displayName(), "duty", r.duty(),
+                    "right", r.right().name() + "：" + r.right().text()))
+                .toList();
+            ctx.sendJson(200, java.util.Map.of("roles", roles));
         }
     }
 
