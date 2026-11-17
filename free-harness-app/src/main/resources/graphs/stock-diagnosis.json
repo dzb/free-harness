@@ -30,80 +30,80 @@
       }
     },
     {
-      "id": "role_market",
+      "id": "market",
       "type": "activity",
       "title": "技术面分析",
       "task": "@analyst:market",
       "meta": {
         "progress": "10",
         "phase": "analyst",
-        "role": "role_market"
+        "role": "market"
       }
     },
     {
-      "id": "role_fundamentals",
+      "id": "fundamentals",
       "type": "activity",
       "title": "基本面分析",
       "task": "@analyst:fundamentals",
       "meta": {
         "progress": "16",
         "phase": "analyst",
-        "role": "role_fundamentals"
+        "role": "fundamentals"
       }
     },
     {
-      "id": "role_sentiment",
+      "id": "sentiment",
       "type": "activity",
       "title": "情绪分析",
       "task": "@analyst:sentiment",
       "meta": {
         "progress": "22",
         "phase": "analyst",
-        "role": "role_sentiment"
+        "role": "sentiment"
       }
     },
     {
-      "id": "role_news",
+      "id": "news",
       "type": "activity",
       "title": "新闻分析",
       "task": "@analyst:news",
       "meta": {
         "progress": "28",
         "phase": "analyst",
-        "role": "role_news"
+        "role": "news"
       }
     },
     {
-      "id": "role_policy",
+      "id": "policy",
       "type": "activity",
       "title": "政策分析",
       "task": "@analyst:policy",
       "meta": {
         "progress": "34",
         "phase": "analyst",
-        "role": "role_policy"
+        "role": "policy"
       }
     },
     {
-      "id": "role_lockup",
+      "id": "lockup",
       "type": "activity",
       "title": "解禁分析",
       "task": "@analyst:lockup",
       "meta": {
         "progress": "40",
         "phase": "analyst",
-        "role": "role_lockup"
+        "role": "lockup"
       }
     },
     {
-      "id": "role_hot_money",
+      "id": "hot_money",
       "type": "activity",
       "title": "游资分析",
       "task": "@analyst:hot_money",
       "meta": {
         "progress": "46",
         "phase": "analyst",
-        "role": "role_hot_money"
+        "role": "hot_money"
       }
     },
     {
@@ -371,58 +371,58 @@
     },
     {
       "from": "fork",
-      "to": "role_market"
+      "to": "market"
     },
     {
       "from": "fork",
-      "to": "role_fundamentals"
+      "to": "fundamentals"
     },
     {
       "from": "fork",
-      "to": "role_sentiment"
+      "to": "sentiment"
     },
     {
       "from": "fork",
-      "to": "role_news"
+      "to": "news"
     },
     {
       "from": "fork",
-      "to": "role_policy"
+      "to": "policy"
     },
     {
       "from": "fork",
-      "to": "role_lockup"
+      "to": "lockup"
     },
     {
       "from": "fork",
-      "to": "role_hot_money"
+      "to": "hot_money"
     },
     {
-      "from": "role_market",
+      "from": "market",
       "to": "join"
     },
     {
-      "from": "role_fundamentals",
+      "from": "fundamentals",
       "to": "join"
     },
     {
-      "from": "role_sentiment",
+      "from": "sentiment",
       "to": "join"
     },
     {
-      "from": "role_news",
+      "from": "news",
       "to": "join"
     },
     {
-      "from": "role_policy",
+      "from": "policy",
       "to": "join"
     },
     {
-      "from": "role_lockup",
+      "from": "lockup",
       "to": "join"
     },
     {
-      "from": "role_hot_money",
+      "from": "hot_money",
       "to": "join"
     },
     {

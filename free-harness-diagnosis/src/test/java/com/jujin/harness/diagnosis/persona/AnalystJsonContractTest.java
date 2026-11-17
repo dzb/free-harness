@@ -52,25 +52,25 @@ class AnalystJsonContractTest {
 
     /** 7 角色 + 各自域专属键（键名改动必须过这里——消费方/序列化都在仓内）。 */
     private static final List<Persona> PERSONAS = List.of(
-        new Persona("AnalystMarket", "role_market",
+        new Persona("AnalystMarket", "market",
             List.of("keyLevels", "trendStage", "volumeConfirmation")),
         // Fundamentals 渲染走 value 分支（CURRENT 为 null）；momentum/garp 分支
         // 域键不同（upcomingEvent/trendImpact… 与 industryOutlook/peg/moatWidth…），
         // 由 sourceFilesHaveNoDuplicateSummaryLines 复查重复
-        new Persona("AnalystFundamentals", "role_fundamentals",
+        new Persona("AnalystFundamentals", "fundamentals",
             List.of("intrinsicValueEstimate", "currentPrice", "marginOfSafety", "valueType",
                 "catalyst", "catalystTimeline", "conviction", "financialHealth", "moatWidth")),
-        new Persona("AnalystSentiment", "role_sentiment",
+        new Persona("AnalystSentiment", "sentiment",
             List.of("keyTopics", "newsCount", "contrarianSignal",
                 "sentimentSubstance", "sentimentStage")),
-        new Persona("AnalystNews", "role_news",
+        new Persona("AnalystNews", "news",
             List.of("keyEvents", "mostImpactfulEvent", "pricedIn", "catalystPotential")),
-        new Persona("AnalystPolicy", "role_policy",
+        new Persona("AnalystPolicy", "policy",
             List.of("policyEvents", "transmissionChain", "industryDirection",
                 "overallRating", "timeWindow")),
-        new Persona("AnalystLockup", "role_lockup",
+        new Persona("AnalystLockup", "lockup",
             List.of("insiderActivity", "lockupEvents", "reductionPressure", "threeMonthRisk")),
-        new Persona("AnalystHotMoney", "role_hot_money",
+        new Persona("AnalystHotMoney", "hot_money",
             List.of("mainForceSignal", "northboundSignal", "hotConcept",
                 "sectorRotation", "speculationIntensity", "capitalPhase")));
 

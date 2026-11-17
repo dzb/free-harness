@@ -13,7 +13,7 @@ import java.util.List;
 
 public final class AnalystMarket extends AnalystBase {
 
-    public static final String ROLE = "role_market";
+    public static final String ROLE = "market";
     public static final String LABEL = "技术面";
 
     @Inject
@@ -62,7 +62,7 @@ public final class AnalystMarket extends AnalystBase {
         - 多周期一致性: 日线 vs 周线 vs 月线是否同向; 若冲突, 以哪个为准、为什么%s
         - 技术路径: 未来 5-10 个交易日向上/向下/横盘三选一, 并给出触发价位
 
-        Output as JSON: {"llm_role":"role_market","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        Output as JSON: {"llm_role":"market","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 趋势判定、关键价位、量能、多周期一致性、技术路径>",
         "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "keyLevels":{"support":<number>,"resistance":<number>},

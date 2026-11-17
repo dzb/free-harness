@@ -26,7 +26,8 @@ public final class AnalystAnalysisAdapter implements AnalysisAbility {
         this.fastLlm = fastLlm;
     }
 
-    @Override public String id() { return "analyst-" + analyst.role().replace("role_", ""); }
+        /** 轮次 7：ROLE 已去 role_ 前缀——id 直接拼接。 */
+    @Override public String id() { return "analyst-" + analyst.role(); }
 
     @Override public String title() { return analyst.label() + "分析"; }
 
@@ -35,13 +36,13 @@ public final class AnalystAnalysisAdapter implements AnalysisAbility {
     /** 各维度"何时深挖"边界 — 编排 agent 的追问路标。 */
     static String whenToUseFor(String role) {
         return switch (role) {
-            case "role_market" -> "趋势/量价/支撑压力的结构性疑点；K线形态与指标的解读分歧";
-            case "role_fundamentals" -> "盈利质量/成长性/财务异常的疑点；产线投产、折旧、订单对报表的影响推演";
-            case "role_sentiment" -> "市场情绪与资金面的分歧来源；情绪极端化的量化确认";
-            case "role_news" -> "新闻事件真伪、影响程度与时效的确认；传闻与公告的出入";
-            case "role_policy" -> "政策影响的传导路径与受益/受损环节的推演";
-            case "role_lockup" -> "解禁/减持的时点、规模与承接压力的量化";
-            case "role_hot_money" -> "游资行为与龙虎榜异动的动机解读";
+            case "market" -> "趋势/量价/支撑压力的结构性疑点；K线形态与指标的解读分歧";
+            case "fundamentals" -> "盈利质量/成长性/财务异常的疑点；产线投产、折旧、订单对报表的影响推演";
+            case "sentiment" -> "市场情绪与资金面的分歧来源；情绪极端化的量化确认";
+            case "news" -> "新闻事件真伪、影响程度与时效的确认；传闻与公告的出入";
+            case "policy" -> "政策影响的传导路径与受益/受损环节的推演";
+            case "lockup" -> "解禁/减持的时点、规模与承接压力的量化";
+            case "hot_money" -> "游资行为与龙虎榜异动的动机解读";
             default -> "该分析维度的定向深挖";
         };
     }

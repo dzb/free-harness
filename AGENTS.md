@@ -71,19 +71,20 @@ mvn -pl free-harness-market compile       # build the data module alone
 
 **DAG 细节：** DAG from `stock-diagnosis.json` (35 graph nodes; executed: light 23, full 26 at default debate rounds 0 / 31 at 2)。2 modes: light (23 nodes — collect → 7 analysts (low-weight roles pruned per style) → quality_gate → manager → assumptions → observer → plan → trader → completeness → pm) and full (26 nodes at default: adds catalyst + 2 risk rounds; debate rounds 1-4 add bull/bear pairs + the neutral referee)。Observer 在所有模式/轮数配置下都跑。Each risk round is ONE call producing all three stances, not three calls. Mode is `light` or `full`; any other value runs full。7 role analysts（`AnalystRegistry`）：Market(技术) / Fundamentals(基本面) / Sentiment(情绪) / News(新闻) / Policy(政策) / Lockup(解禁) / HotMoney(游资)，另有 CatalystHunter/AssumptionExtractor 辅助节点。Per-node key contract 在 `dag/PipelineContract`——mode-aware，各节点写什么键的唯一真源；`CompletenessGate` 按 run 自身模式的期望度量完整性。`DIAGNOSIS_DEBATE_ROUNDS`(0–4, default 0 = bull/bear 辩论与 neutral referee 跳过)；risk rounds 固定 2（`PipelineContract.RISK_ROUNDS`）。`DIAGNOSIS_MODE=agent` 走自由循环（TaskContract 约束，opt-in）。
 
-**诊断角色对照表（轮次 7 治理：roleId / prompt 身份 / 中文显示名 / 权限）**
-——代码单源 `diagnosis/prompt/RoleCatalog`（观测端点 `GET /api/roles`；SSE 展示名
-继续走 NODE_LABELS/AnalystRegistry 双单源，本表是人读投影）：
+**诊断角色对照表**（2026-11-17 去 role_ 前缀：节点 id 即角色 id——`market`/`fundamentals`…；
+TaskHandler 绑定键 `@analyst:market` 是另一维度，保持不动）——代码单源
+`diagnosis/prompt/RoleCatalog`（观测端点 `GET /api/roles`；SSE 展示名继续走
+NODE_LABELS/AnalystRegistry 双单源，本表是人读投影）：
 
-| roleId（DAG 契约） | prompt 身份 | 中文显示名 | 职责一句话 | 权限 |
+| roleId（DAG 节点 id / SSE 事实 id） | prompt 身份 | 中文显示名 | 职责一句话 | 权限 |
 |---|---|---|---|---|
-| analyst:market | Technical Analyst | 技术面分析 | 量价/趋势/多周期技术证据 | 只读+质询接收 |
-| analyst:fundamentals | Fundamental Analyst | 基本面分析 | 财务/估值/盈利质量证据 | 同上 |
-| analyst:sentiment | Sentiment Analyst | 情绪分析 | 情绪与事实背离、极端情绪 | 同上 |
-| analyst:news | News Analyst | 新闻分析 | 事件核验、price-in 判定 | 同上 |
-| analyst:policy | Policy Analyst | 政策分析 | 政策传导链与反向风险 | 同上 |
-| analyst:lockup | Lockup Analyst | 解禁分析 | 解禁/减持/可交换债供给面 | 同上 |
-| analyst:hot_money | Hot Money Analyst | 游资分析 | 主力资金/席位/炒作阶段 | 同上 |
+| market | Technical Analyst | 技术面分析 | 量价/趋势/多周期技术证据 | 只读+质询接收 |
+| fundamentals | Fundamental Analyst | 基本面分析 | 财务/估值/盈利质量证据 | 同上 |
+| sentiment | Sentiment Analyst | 情绪分析 | 情绪与事实背离、极端情绪 | 同上 |
+| news | News Analyst | 新闻分析 | 事件核验、price-in 判定 | 同上 |
+| policy | Policy Analyst | 政策分析 | 政策传导链与反向风险 | 同上 |
+| lockup | Lockup Analyst | 解禁分析 | 解禁/减持/可交换债供给面 | 同上 |
+| hot_money | Hot Money Analyst | 游资分析 | 主力资金/席位/炒作阶段 | 同上 |
 | core:manager | CHIEF RESEARCH DIRECTOR（研究总监） | 研报综合 | 综合 7 报告立论点、裁决矛盾（ask_analyst ≤3） | **质询权有、决策权无** |
 | core:assumptions | Assumption Extractor | 关键假设评估 | 提取可证伪假设与失效阈值 | 纯推理 |
 | core:observer | Bias Hunter（观察员） | 观察员 | 独立挑思维盲区与证伪视角 | 纯推理 |

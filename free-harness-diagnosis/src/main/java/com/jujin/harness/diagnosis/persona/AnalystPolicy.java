@@ -13,7 +13,7 @@ import java.util.*;
 
 public final class AnalystPolicy extends AnalystBase {
 
-    public static final String ROLE = "role_policy";
+    public static final String ROLE = "policy";
     public static final String LABEL = "政策";
 
     @Inject
@@ -78,7 +78,7 @@ public final class AnalystPolicy extends AnalystBase {
         - 反向风险: 有无正在酝酿的收紧性或限制性政策
         - 结论: 政策面偏多/偏空/中性, 以及何时见效
 
-        Output as JSON: {"llm_role":"role_policy","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        Output as JSON: {"llm_role":"policy","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 关键政策、传导链条、落地程度、反向风险>",
         "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "policyEvents":[{"event":"...","issuer":"...","date":"...","impact":"利好|利空|中性","strength":"强|中|弱"}],

@@ -14,7 +14,7 @@ import java.util.List;
 
 public final class AnalystLockup extends AnalystBase {
 
-    public static final String ROLE = "role_lockup";
+    public static final String ROLE = "lockup";
     public static final String LABEL = "解禁";
 
     @Inject
@@ -86,7 +86,7 @@ public final class AnalystLockup extends AnalystBase {
         - 净压力判断: 增持与减持相抵后, 未来 3 个月是净供给还是净需求
         - 若数据缺失: 明确说明缺什么, 以及这对结论强度的影响
 
-        Output as JSON: {"llm_role":"role_lockup","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
+        Output as JSON: {"llm_role":"lockup","llm_sentiment":"bullish|neutral|bearish","llm_confidence":<0-100, self-assessed certainty>,
         "llm_summary":"<中文报告: 最近解禁/减持、未来3个月窗口、成本对比、净压力>",
         "llm_digest":"<≤150字要点: 本维度结论 + 1-2 个最关键数字>",
         "insiderActivity":"增持|减持|无变动|数据缺失",

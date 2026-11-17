@@ -307,7 +307,12 @@ public final class DiagnosisMemory {
             for (int i = 0; i < reports.size(); i++) {
                 var r = reports.getObject(i);
                 if (r == null) continue;
-                if (!role.equals(r.getString("role"))) continue;
+                // 轮次 7：ROLE 去 role_ 前缀后的历史兼容——旧 memory/JSONL 的
+                // reports.role 仍带 role_ 前缀，读侧两侧归一后再比对
+                String storedRole = r.getString("role");
+                String storedNorm = storedRole != null && storedRole.startsWith("role_")
+                    ? storedRole.substring(5) : storedRole;
+                if (!role.equals(storedNorm)) continue;
                 String summary = r.getString("summary");
                 String sentiment = r.getString("sentiment");
                 String rawRet = best.rawReturn() != null ? best.rawReturn() : "未知";
