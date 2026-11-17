@@ -110,8 +110,9 @@ mvn -pl free-harness-market compile       # build the data module alone
 
 **历史兼容**：`RoleCatalog.normalizeLegacy()` 别名表覆盖三代旧 id（`role_market`/`market`/
 `analyst-market` → `analyst_technical`；`bull_0` → `debate_bull_0`），由 `DiagnosisMemory` 与
-`AnalystReport` 构造（账本反序列化）消费——**写入侧只产新 id**。`validate()` 现校验图中每个
-activity 节点可解析到角色/流程白名单，改名漏一处即启动 fail-fast。
+`AnalystReport` 构造（账本反序列化）消费——**写入侧只产新 id**。`validate()` 现校验图中每个 activity 节点可解析到角色/流程白名单；
+`GraphTaskBindingContractTest` 双向校验 图 task 绑定键 ⇔ AnalysisModule 注册键（改名只改一侧会
+在该节点运行时炸且已烧掉前置 LLM 调用——full DAG 实测 15 分钟损失）。
 
 角色边界两条铁律：①manager 有质询权与综合职责、**无决策权**（不输出档位/仓位）；②PM 终审
 **无工具**——证据上游齐备，职责是裁决而非补充取证。观测面：`GET /api/roles`（含 category）。
