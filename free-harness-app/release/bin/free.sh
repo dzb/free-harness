@@ -52,6 +52,10 @@ if [ -n "$BASE" ] && healthy "$BASE"; then
 else
   echo "● 启动后端（首次启动含数据热身，约 30–60s）…"
   mkdir -p "$DATA_DIR/logs" "$DATA_DIR/runtime"
+  # 审计 2026-11-18 P2-2：stdout 日志超 50MB 归档一轮（留 1 份旧档）
+  if [ -f "$LOG_FILE" ] && [ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt 52428800 ]; then
+    mv "$LOG_FILE" "$LOG_FILE.1"
+  fi
   nohup java -XX:+UseZGC -Xms512m -Xmx2g -jar "$JAR" >> "$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
   for i in $(seq 1 60); do

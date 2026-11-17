@@ -498,9 +498,10 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
         // 新块开始：text / tool_use / tool_result（前端按 index 建块）
         if (!assistantMsg.blocks) assistantMsg.blocks = []
         assistantMsg.blocks.push({
-          index: ev.index, blockType: ev.blockType,
-          tool: ev.tool, argsSummary: ev.argsSummary, summary: ev.summary,
-          elapsedMs: ev.elapsedMs, text: ev.blockType === 'text' ? '' : undefined,
+          index: ev.index ?? 0,
+          blockType: (ev.blockType ?? 'text') as 'text' | 'thinking' | 'tool_use' | 'tool_result',
+          tool: ev.tool || '', argsSummary: ev.argsSummary || '', summary: ev.summary || '',
+          elapsedMs: ev.elapsedMs || 0, text: ev.blockType === 'text' ? '' : undefined,
         })
         // 工具块到达即切轨迹类型（纯文本回复不出空卡）
         if (ev.blockType !== 'text' && assistantMsg.type !== 'tool_trace') {
@@ -509,7 +510,7 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
         }
         if (ev.blockType === 'tool_result') {
           assistantMsg.tools?.push({
-            tool: ev.tool, argsSummary: '', resultSummary: ev.summary || '',
+            tool: ev.tool || '', argsSummary: '', resultSummary: ev.summary || '',
             elapsedMs: ev.elapsedMs || 0,
           })
         }
@@ -526,7 +527,7 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
         assistantMsg.content = (assistantMsg.content || '') + ev.text
         if (Date.now() - lastDeltaScroll > 300) { lastDeltaScroll = Date.now(); scrollDown() }
       } else if (ev.status === 'usage') {
-        assistantMsg.usage = { prompt: ev.prompt, cacheHit: ev.cacheHit, completion: ev.completion }
+        assistantMsg.usage = { prompt: ev.prompt ?? 0, cacheHit: ev.cacheHit ?? 0, completion: ev.completion ?? 0 }
       } else if (ev.status === 'tool') {
         // 渐进轨迹卡：首个工具事件到达才切类型（纯文本回复不出现空卡）
         if (assistantMsg.type !== 'tool_trace') {
@@ -534,7 +535,7 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
           assistantMsg.tools = []
         }
         assistantMsg.tools!.push({
-          tool: ev.tool, argsSummary: ev.argsSummary || '',
+          tool: ev.tool || '', argsSummary: ev.argsSummary || '',
           resultSummary: '', elapsedMs: ev.elapsedMs || 0,
         })
         scrollDown()
@@ -546,7 +547,7 @@ function chatViaStream(text: string, assistantMsg: ChatMsg, attachmentIds?: stri
         refreshSessions()   // 首条消息后服务端才建会话——同步会话列表与当前 id
       } else if (ev.status === 'error') {
         es.close(); chatEventSource.value = null
-        const hint = ERROR_CONDITION_TEXT[ev.condition] || ERROR_CONDITION_TEXT.other
+        const hint = (ev.condition && ERROR_CONDITION_TEXT[ev.condition]) || ERROR_CONDITION_TEXT.other
         assistantMsg.content = '❌ ' + hint + (ev.message ? '\n\n' + ev.message : '')
         thinking.value = false
         scrollDown()

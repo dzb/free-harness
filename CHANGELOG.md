@@ -5,6 +5,36 @@
 
 ## 未发布
 
+### 审计 2026-11-18 修复（P0/P1/P2/P3 落地）
+
+一次性全量审计（AUDIT-2026-11-18.md，36+ 声明逐一核实全部属实）后的修复：
+
+- **P0-1 前端构建断裂**：99 条 TS error 清零（ChatStreamEvent 类型单源 +
+  parseDiagEvent/parseChatEvent null 收窄 + rolesLoading + 未用 import）；
+  dist 与打包 resources 哈希对齐。
+- **P0-2 quick 诊断落账护栏**（语义：保留落账）：落账带指纹（同日二跑按指纹
+  去重）、`existsToday`/`loadToday` 排除 pm-loop 条目（批量跳过/当日回显不再
+  被污染）、Request 透传 imageDataUrls（看图诊股恢复）、死变量清理。
+- **P0-3 组合执行重写**：目标仓位语义（SELL 清仓此前永不成交）、卖出量纲=持仓
+  差额（此前=现金比例）、市价估值+股数加权成本、整手（科创板 200 股起）、
+  T+1、板块涨跌停、现金严约束、账户级锁；+9 测试（此前零测试）。
+- **P1**：datapack 导出流式化（~2GB 不再整读进堆）+ 导入备份走 VACUUM INTO；
+  复盘次日开盘入场（消灭 same-bar lookahead）；BacktestPipeline 估值先于信号；
+  DefaultBroker 印花税 0.05% + 板块涨跌停 + 前收回溯最近交易日；缓存指纹补齐
+  （7 分析师/辅助节点/辩论身份句/PM 契约/LLM 身份）；诊断账本真源写失败上抛；
+  KlineStore 删非事务 fallback；FinDataStore upsert 包事务；流式 LLM 首字节
+  超时 + 120s 空闲看门狗；chat RunBudget 补 10 分钟 deadline。
+- **P2/P3**：调度/存储时间锚定 CN 时区；appDataDir 启动快照；`appDir` 绑定
+  改名 `dataRoot`；kline bars 按根数截取；quick 双入口语义对齐；行情读取收口
+  QuoteService（PortfolioHandlers/AlertService 回退链）；目录权限 700；健康
+  检查真实化（heap>90% / LLM key 缺判 unhealthy）；脚本日志 50MB 轮转；
+  alerts/remove 空 code 400；labelOf 双重错配修复；@Inject 约定补齐；
+  PortfolioManager 死代码删除；AccountStoreTest 顺序敏感修复。
+- **产物**：release jar 移出 git 跟踪（构建产出，不入版本库）。
+- **文档**：AGENTS（PM loop 语义/BuiltinStrategyModule 位置）、README
+  （双入口/构建铁律）漂移修正。
+
+
 ### 全量审计八轮修复（f39c616f..d1548436）
 
 八维度审计-修复闭环（每维审计→修复至无新发现→下一维）：
