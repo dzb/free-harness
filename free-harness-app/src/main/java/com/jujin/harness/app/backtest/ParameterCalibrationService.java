@@ -9,7 +9,7 @@ import com.jujin.harness.backtest.engine.BacktestEngine;
 import com.jujin.harness.backtest.guard.BacktestGuard;
 import com.jujin.harness.backtest.engine.BacktestResult;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
-import com.jujin.harness.strategy.runtime.StrategyProvider;
+import com.jujin.harness.strategy.plugin.StrategyProvider;
 import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
 import com.jujin.harness.strategy.adapter.KLineMarketDataAccess;
 import java.nio.charset.StandardCharsets;

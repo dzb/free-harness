@@ -12,11 +12,13 @@
 
     <artifactId>free-harness-app</artifactId>
     <name>Freeway :: Harness :: Application</name>
-    <description>AI agent umbrella — HTTP handlers, chat, TUI, scheduler, app bootstrap. Depends on data/strategy/analyst/backtest.</description>
+    <description>Application umbrella — domain-partitioned HTTP handlers (diagnosis/backtest/portfolio/ops), chat, TUI, scheduler, bootstrap. Depends on agent/market/infra/strategy/diagnosis/backtest.</description>
 
     <dependencies>
         <!-- Internal modules -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-infra</artifactId><version>${project.version}</version></dependency>
+        <!-- 直接 import 即直接依赖（A6）：本模块大量使用 agent 的 Ability/ToolDef/ToolRuntime -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-agent</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-market</artifactId>
             <version>${project.version}</version></dependency>
         <!-- 轮次 2：复用 market 测试 fixture（TestDbs） -->

@@ -185,7 +185,7 @@ public final class ExperienceLoop {
      */
     public int checkInvalidations() {
         int settled = 0;
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
         for (var t : tracker.pending(TICKET_BATCH)) {
             try {
                 if ("price".equals(t.conditionType()) && t.priceLevel() != null) {
@@ -234,7 +234,7 @@ public final class ExperienceLoop {
 
     /** 最新收盘价（RAW 口径——失效条件按真实成交价判定，不随复权口径漂移）。 */
     private BigDecimal latestClose(String code) {
-        var bars = klines.query(code, LocalDate.now().minusDays(14), LocalDate.now(),
+        var bars = klines.query(code, com.jujin.harness.market.TimeUtils.nowCn().minusDays(14), com.jujin.harness.market.TimeUtils.nowCn(),
             KLineStore.ADJUST_NONE);
         return bars.isEmpty() ? null : bars.get(bars.size() - 1).close();
     }
@@ -263,7 +263,7 @@ public final class ExperienceLoop {
     }
 
     private String recentBarsSummary(String code) {
-        var bars = klines.query(code, LocalDate.now().minusDays(30), LocalDate.now(),
+        var bars = klines.query(code, com.jujin.harness.market.TimeUtils.nowCn().minusDays(30), com.jujin.harness.market.TimeUtils.nowCn(),
             KLineStore.ADJUST_NONE);
         if (bars.isEmpty()) return "（无本地行情）";
         var last = bars.get(bars.size() - 1);

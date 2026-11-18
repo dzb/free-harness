@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# 静态结构检查（审计 2026-11-18-R2 §9 验收门禁）
+#
+# 这些检查都是"编译能过但结构有病"的类别——每一项在历史审计里都真实发生过：
+#   1) package 声明 ≠ 目录            （StrategyProvider：编译通过，包树错位）
+#   2) 测试类名 ≠ 文件名              （DiagnosisFingerprintModeTest 里叫 ...Freshness...）
+#   3) infra 依赖 market 的业务子包    （"域无关基础设施"名不副实）
+#   4) 文档/配置里的旧类名            （StrategyDescriptor / BacktestPlan / AnalyseGraph）
+#   5) 业务日期用了本地时区            （LocalDate.now() 在非 CN 主机错日）
+#
+# 用法: ./scripts/check-structure.sh [--fix-hints]
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+fail=0
+say() { printf '%s\n' "$*"; }
+bad() { printf '  ❌ %s\n' "$*"; fail=$((fail+1)); }
+ok()  { printf '  ✅ %s\n' "$*"; }
+
+say "== 1. package 声明 vs 目录 =="
+pkg_bad=$(python3 - <<'PY'
+import re
+from pathlib import Path
+bad = []
+for f in Path('.').glob('free-harness-*/src/**/*.java'):
+    s = f.read_text(errors='ignore')
+    m = re.search(r'^package ([\w.]+);', s, re.M)
+    mp = re.search(r'/src/(?:main|test)/java/(.+)/[^/]+\.java$', str(f))
+    if m and mp and mp.group(1).replace('/', '.') != m.group(1):
+        bad.append(f"{f}\n      package={m.group(1)}\n      dir    ={mp.group(1).replace('/', '.')}")
+print('\n'.join(bad))
+PY
+)
+if [ -n "$pkg_bad" ]; then bad "package/目录失配:"; printf '%s\n' "$pkg_bad"; else ok "全部一致"; fi
+
+say "== 2. 测试类名 vs 文件名 =="
+cls_bad=$(python3 - <<'PY'
+import re
+from pathlib import Path
+bad = []
+for f in Path('.').glob('free-harness-*/src/test/**/*Test.java'):
+    s = f.read_text(errors='ignore')
+    m = re.search(r'^\s*(?:public\s+)?(?:final\s+)?class\s+(\w+)', s, re.M)
+    if m and m.group(1) != f.stem:
+        bad.append(f"{f}: class {m.group(1)}")
+print('\n'.join(bad))
+PY
+)
+if [ -n "$cls_bad" ]; then bad "测试类名/文件名失配（-Dtest=FileName 不会命中）:"; printf '%s\n' "$cls_bad"; else ok "全部一致"; fi
+
+say "== 3. infra 不得依赖 market 的业务子包 =="
+# 测试侧引用 market 的 TestDbs 是可接受例外（共享测试 fixture，不是业务依赖）
+infra_bad=$(grep -rn "import com\.jujin\.harness\.market\.\(service\|store\|ability\|handler\|collector\|adapter\)\." \
+    --include="*.java" free-harness-infra/src/main 2>/dev/null || true)
+if [ -n "$infra_bad" ]; then
+  bad "infra 依赖了 market 业务子包（只允许 DataLayout/DataUtils/HttpClientFacade 等共享原语）:"
+  printf '%s\n' "$infra_bad"
+else ok "无业务子包依赖"; fi
+
+say "== 4. 文档/配置中的旧类名 =="
+STALE='StrategyDescriptor|BacktestPlan\b|AnalyseGraph|AnalysisModule|GlobalQuote|FinDataStore|LocalDataStore|DataSession|DiagnosisStoreV2|LlmClientDefault|AccountTradingService\.PortfolioService'
+doc_bad=$(grep -rnE "$STALE" README.md AGENTS.md STORAGE.md docs/*.md \
+    free-harness-*/pom.xml free-harness-app/src/main/resources/*.properties 2>/dev/null \
+    | grep -v "naming-conventions\|CHANGELOG\|archive/\|data-layer-v3-log" || true)
+if [ -n "$doc_bad" ]; then bad "文档/POM/配置仍引用旧类名:"; printf '%s\n' "$doc_bad"; else ok "无旧类名"; fi
+
+say "== 5. 业务日期时区（diagnosis/app 业务路径）=="
+tz_bad=$(grep -rn "LocalDate\.now()" --include="*.java" \
+    free-harness-diagnosis/src/main free-harness-app/src/main/java/com/jujin/harness/app 2>/dev/null \
+    | grep -v "TimeUtils" || true)
+if [ -n "$tz_bad" ]; then
+  bad "业务路径仍用本地时区（应为 TimeUtils.nowCn()——非 CN 主机日期会错）:"
+  printf '%s\n' "$tz_bad"
+else ok "诊断/应用业务路径已统一 CN 时区"; fi
+
+say ""
+if [ "$fail" -gt 0 ]; then
+  say "结构检查失败：$fail 项"
+  exit 1
+fi
+say "结构检查全部通过"

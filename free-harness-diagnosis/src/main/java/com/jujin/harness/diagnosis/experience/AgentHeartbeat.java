@@ -257,7 +257,7 @@ public final class AgentHeartbeat {
             st = new State(st.lastPreMarket(), st.lastIntraday(), st.lastPostMarket(), st.lastIdle(),
                 r.scratchpad() != null ? r.scratchpad() : st.scratchpad(), st.lastReport());
             synchronized (recentReportsLock) {
-                recentReports.push(java.time.LocalDate.now() + " " + r.reason().name().toLowerCase()
+                recentReports.push(com.jujin.harness.market.TimeUtils.nowCn() + " " + r.reason().name().toLowerCase()
                     + " " + (r.answer() != null ? r.answer().substring(0, Math.min(120, r.answer().length())) : ""));
                 while (recentReports.size() > RECENT_REPORTS_MAX) recentReports.pollLast();
             }
@@ -273,7 +273,7 @@ public final class AgentHeartbeat {
         // 5) 盘后摘要推送（H3）——有实质内容才发（Webhook 未配置时内部静默）
         if (phase == HeartbeatClock.Phase.POST_MARKET && webhook != null
             && report.summary() != null && !"no-op".equals(report.action())) {
-            try { webhook.send("📋 心跳盘后摘要 [" + LocalDate.now() + "]：" + report.summary()); }
+            try { webhook.send("📋 心跳盘后摘要 [" + com.jujin.harness.market.TimeUtils.nowCn() + "]：" + report.summary()); }
             catch (Exception e) { LOG.debug("heartbeat push failed: {}", e.getMessage()); }
         }
     }
@@ -316,7 +316,7 @@ public final class AgentHeartbeat {
     private String buildDigest(State st) {
         var sb = new StringBuilder();
         // 待办票据（到期未决 = 确定性先手没结掉的语义型）
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
         var due = tracker.pending(20).stream()
             .filter(t -> ExperienceLoop.isDue(t, today))
             .filter(t -> !"price".equals(t.conditionType()))   // 价格型先手已结；无行情价格票不诱导盲结
@@ -374,7 +374,7 @@ public final class AgentHeartbeat {
 
     private String marketPulse() {
         try {
-            var bars = klines.query(com.jujin.harness.market.IndexCode.SHCOMP, LocalDate.now().minusDays(7), LocalDate.now(),
+            var bars = klines.query(com.jujin.harness.market.IndexCode.SHCOMP, com.jujin.harness.market.TimeUtils.nowCn().minusDays(7), com.jujin.harness.market.TimeUtils.nowCn(),
                 KLineStore.ADJUST_NONE);
             if (bars.size() < 2) return null;
             var last = bars.get(bars.size() - 1);

@@ -4,7 +4,7 @@ import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 import com.jujin.harness.strategy.BatchFactorPipeline;
 import com.jujin.harness.strategy.FactorEngine;
 import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
-import com.jujin.harness.strategy.runtime.StrategyProvider;
+import com.jujin.harness.strategy.plugin.StrategyProvider;
 import com.jujin.harness.strategy.policy.TimingPolicy;
 import com.jujin.harness.strategy.policy.TimingPolicy.TimingMode;
 import com.jujin.harness.strategy.policy.TradingStrategy;

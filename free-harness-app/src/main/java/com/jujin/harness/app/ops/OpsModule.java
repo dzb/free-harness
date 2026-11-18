@@ -28,7 +28,18 @@ public final class OpsModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        b.bind(DataPackService.class).to(DataPackService.class);
+        // DataPack 导入要在维护窗口内关闭连接池（A1）——provider 注入关闭回调：
+        // 诊断库/实验库/账号库，全部在本窗口内释放句柄，替换后由各 Store 惰性重建。
+        b.bind(DataPackService.class).to(c -> {
+            var svc = new DataPackService();
+            svc.setPoolCloser(() -> {
+                try { c.get(com.jujin.harness.market.store.db.AppDatabases.class).close(); }
+                catch (Exception ignored) { }
+                try { c.get(com.jujin.harness.market.store.AccountStore.class).closeAccountDbs(); }
+                catch (Exception ignored) { }
+            });
+            return svc;
+        });
 
         // freeway 2.0.0 agentic API：运行时描述交付（元数据快照——无服务实例无配置值）
         b.bind(RuntimeInfoService.class).to(RuntimeInfoService.class);

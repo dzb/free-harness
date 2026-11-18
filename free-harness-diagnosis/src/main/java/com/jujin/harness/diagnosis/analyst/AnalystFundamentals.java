@@ -218,7 +218,7 @@ public final class AnalystFundamentals extends AnalystPreSearch {
     private String buildStructuredFinancials(String code, FlowContext flowCtx) {
         try {
             LocalDate asOf = flowCtx.getAs(DiagnosisKeys.BACKTEST_DATE);
-            if (asOf == null) asOf = LocalDate.now();
+            if (asOf == null) asOf = com.jujin.harness.market.TimeUtils.nowCn();
             var lines = finDataStore.queryHistory(code, asOf, 90, 4);
             if (lines.size() < 2) return "";
             var latest = JsonUtils.parseObject(lines.get(0));

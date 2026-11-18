@@ -1,5 +1,4 @@
 package com.jujin.harness.market.service;
-import com.jujin.harness.market.ability.DataRouterAbility;
 import com.jujin.harness.market.service.DataReadinessService;
 
 import com.jujin.freeway.ioc.annotation.Inject;

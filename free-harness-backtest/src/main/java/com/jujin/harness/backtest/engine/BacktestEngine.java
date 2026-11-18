@@ -153,12 +153,12 @@ public final class BacktestEngine {
         long winDays = Arrays.stream(returns).filter(r -> r > 0).count();
         double winRate = returns.length > 0 ? (double) winDays / returns.length : 0;
 
-        // CAPM-style alpha（当前 beta=0.8 为显式假设；同时输出 activeReturn 供直接比较）
+        // CAPM-style alpha（beta 为显式假设 BETA_ASSUMED，随 JSON 一起输出 betaAssumed）
         double benchAnnReturn = Math.pow(1 + benchReturn, 1 / years) - 1;
-        double alpha = annReturn - (riskFree + (benchAnnReturn - riskFree) * 0.8);
+        double alpha = annReturn - (riskFree + (benchAnnReturn - riskFree) * BacktestMetrics.BETA_ASSUMED);
 
-        // 交易次数
-        int trades = records.stream().mapToInt(r -> r.orders().size()).sum();
+        // 交易次数 = 订单数（与下方 tradeWinRate 的「完整清仓」口径不同——A12 明确区分）
+        int orders = records.stream().mapToInt(r -> r.orders().size()).sum();
 
         // 按交易维度的胜率
         double tradeWinRate = portfolio.totalExits() > 0
@@ -177,7 +177,7 @@ public final class BacktestEngine {
             Math.round(winRate * 1000) / 1000.0,
             Math.round(tradeWinRate * 1000) / 1000.0,
             records.size(),
-            trades);
+            orders);
     }
 
 }

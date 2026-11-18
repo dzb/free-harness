@@ -13,7 +13,7 @@ import com.jujin.harness.strategy.adapter.KLineMarketDataAccess;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
 import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
-import com.jujin.harness.strategy.runtime.StrategyProvider;
+import com.jujin.harness.strategy.plugin.StrategyProvider;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.collector.DataCollector;
 import com.jujin.harness.market.store.FundamentalsStore;

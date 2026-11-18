@@ -144,7 +144,7 @@ public final class BacktestAbility implements Ability {
                         args.getString("strategy") != null ? args.getString("strategy") : "value",
                         args.getString("start") != null ? args.getString("start") : "2025-01-01",
                         args.getString("end") != null ? args.getString("end")
-                            : java.time.LocalDate.now().toString(),
+                            : com.jujin.harness.market.TimeUtils.nowCn().toString(),
                         1_000_000, grid);
                     return "标定已提交: id=" + id + "（" + grid.size() + " 个旋钮）。"
                         + "完成后矩阵落盘 outputs/backtest/calibration/" + id + "/matrix.json";
@@ -185,7 +185,7 @@ public final class BacktestAbility implements Ability {
                         args.getString("strategy") != null ? args.getString("strategy") : "value",
                         args.getString("start") != null ? args.getString("start") : "2025-01-01",
                         args.getString("end") != null ? args.getString("end")
-                            : java.time.LocalDate.now().toString(),
+                            : com.jujin.harness.market.TimeUtils.nowCn().toString(),
                         1_000_000, grid);
                     return "实验已提交: id=" + id + "\n旋钮: " + knob
                         + "  当前值: " + (current != null ? current : "（未设置，仅跑提议值）")

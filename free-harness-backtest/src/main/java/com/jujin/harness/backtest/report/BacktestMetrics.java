@@ -16,22 +16,28 @@ public record BacktestMetrics(
     double totalReturn,         // 累计收益
     double annualizedReturn,    // 年化收益
     double benchmarkReturn,     // 基准累计收益
-    double alpha,               // CAPM-style alpha（当前实现假设 beta=0.8）
+    double alpha,               // CAPM-style alpha（beta 为假设值，见 betaAssumed）
     double sharpe,              // 夏普比率
-    double sortino,             // Sortino 比率（下行风险调整）
+    double sortino,             // Sortino 比率（下行偏差分母含全部交易日 N-1，非仅下行日）
     double maxDrawdown,         // 最大回撤
     double calmar,              // Calmar 比率 = 年化/最大回撤
     double winRate,             // 日胜率（正收益日占比）
     double tradeWinRate,        // 完整清仓胜率（盈利完整退出占比，不含部分调仓）
     int    totalPeriods,        // 总期数
-    int    totalTrades          // 总交易次数
+    int    totalTrades          // 订单数（records.orders 累计）——与 tradeWinRate 的清仓口径不同
 ) {
+    /**
+     * CAPM alpha 使用的假设 beta（A12：此前硬编码 0.8 但字段名未标注，易被当成实测）。
+     * 真实 beta 需回归计算；此处显式暴露假设值，避免误读。
+     */
+    public static final double BETA_ASSUMED = 0.8;
     public Map<String, Object> toJson() {
         var m = new LinkedHashMap<String, Object>();
         m.put("totalReturn", round4(totalReturn));
         m.put("annualizedReturn", round4(annualizedReturn));
         m.put("benchmarkReturn", round4(benchmarkReturn));
         m.put("alpha", round4(alpha));
+        m.put("betaAssumed", BETA_ASSUMED);
         m.put("sharpe", round2(sharpe));
         m.put("sortino", round2(sortino));
         m.put("maxDrawdown", round4(maxDrawdown));

@@ -276,6 +276,12 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 **运行时护栏（不变量）：**
 - LLM 全局闸门 `LLM_MAX_CONCURRENCY`(4) + 退避；`DIAGNOSIS_TIMEOUT_MINUTES`(25) 整跑预算；SSE 断连→`ctx.stop()` 中止
 - collect/plan/trader/pm 失败或 stop → run 抛错不落缓存；诊断入口 `DiagnosisInFlight` 同 (market,code,style,mode) 409；组合回测 `BacktestGuard` single-flight + 开跑 `resetRunCaches()`
+- 维护窗口 `MaintenanceGuard`（DataPack 导入）：进入时拒绝新工作单元、排空在途（30s 上限）、
+  关闭连接池；导入走「临时目录解压 → integrity_check → ATOMIC_MOVE 替换 → 失败自动回滚」。
+  主路径（诊断/组合成交/批量/回测）经 `withLease` 受保护，维护中返回 503
+- 诊断读取契约：`DiagnosisScope{FORMAL, ALL}`——`loadLatest`/`loadRecent` **默认 FORMAL**
+  （排除 `orchestration=pm-loop`）；只有 `/history?scope=all` 显式请求才返回 quick，
+  且响应保留 orchestration 供 UI 标记（落账不冒充正式记录）
 - CN 日线唯一写入方=DataCollector（read-through 亦委托之），口径切换单事务；两条评分/回测入口的价格口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）
 - 调度任务 per-task 互斥（定时与手动 trigger 共用）+ fixed-delay 每日墙钟重排；状态文件原子写
 - 复权不变量：HFQ=raw×factor(t)/factor(t₀)；周/月线仅由日线派生（回补周一/月首+范围删旧自愈）

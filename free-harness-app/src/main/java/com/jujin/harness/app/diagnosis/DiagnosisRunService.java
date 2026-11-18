@@ -83,6 +83,20 @@ public final class DiagnosisRunService {
      * @throws InFlightException 同 (market,code,style,mode) 已有在跑
      */
     public Outcome run(Request req) {
+        // 维护窗口（DataPack 导入）内拒绝发起新诊断——避免与换库竞争
+        try {
+            return com.jujin.harness.app.ops.MaintenanceGuard.withLease(
+                "诊断 " + req.code() + "/" + req.mode(), () -> runUnderLease(req));
+        } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("诊断执行失败: " + e.getMessage(), e);
+        }
+    }
+
+    private Outcome runUnderLease(Request req) {
         String styleId = req.style().id();
         if (req.useCache()) {
             var cached = findCached(req, styleId);

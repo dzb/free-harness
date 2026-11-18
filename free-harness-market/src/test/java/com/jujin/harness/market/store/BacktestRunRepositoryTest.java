@@ -13,7 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** BacktestRunRepository 真实 SQLite 集成测试 — upsert 幂等、跨重启凭据、按策略过滤。 */
-class BacktestRunStoreTest {
+class BacktestRunRepositoryTest {
 
     private static Database db;
     private static BacktestRunRepository store;

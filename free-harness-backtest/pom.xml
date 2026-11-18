@@ -12,7 +12,7 @@
 
     <artifactId>free-harness-backtest</artifactId>
     <name>Freeway :: Harness :: Backtest</name>
-    <description>Portfolio backtesting engine + strategy plugin host (StrategyPlugin/BacktestPlan)</description>
+    <description>Portfolio backtesting engine + strategy plugin host (StrategyPlugin/StrategyPluginRegistry/BacktestAssembly)</description>
 
     <dependencies>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-market</artifactId>
