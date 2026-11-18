@@ -53,7 +53,7 @@ say "== 3. infra 不得依赖 market 的业务子包 =="
 infra_bad=$(grep -rn "import com\.jujin\.harness\.market\.\(service\|store\|ability\|handler\|collector\|adapter\)\." \
     --include="*.java" free-harness-infra/src/main 2>/dev/null || true)
 if [ -n "$infra_bad" ]; then
-  bad "infra 依赖了 market 业务子包（只允许 DataLayout/DataUtils/HttpClientFacade 等共享原语）:"
+  bad "infra 依赖了 market 业务子包（只允许 DataUtils/HttpClientFacade 等共享原语；DataLayout/AtomicWrite 已在 kernel）:"
   printf '%s\n' "$infra_bad"
 else ok "无业务子包依赖"; fi
 

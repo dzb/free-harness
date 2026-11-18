@@ -26,7 +26,7 @@ public final class ConsensusCache extends DateCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public ConsensusCache() {
-        super(com.jujin.harness.market.DataLayout.cacheDir(), "consensus");
+        super(com.jujin.harness.kernel.DataLayout.cacheDir(), "consensus");
     }
 
     @Override protected String cacheId() { return "consensus"; }

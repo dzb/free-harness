@@ -6,7 +6,7 @@ import com.jujin.harness.app.backtest.BacktestModule;
 import com.jujin.harness.app.diagnosis.DiagnosisModule;
 import com.jujin.harness.app.ops.OpsModule;
 import com.jujin.harness.app.portfolio.PortfolioModule;
-import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.DataModule;
 import com.jujin.harness.app.scheduler.SchedulerModule;
 import com.jujin.freeway.boot.FreewayApp;

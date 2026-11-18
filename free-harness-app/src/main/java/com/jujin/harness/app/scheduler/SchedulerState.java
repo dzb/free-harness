@@ -1,7 +1,7 @@
 package com.jujin.harness.app.scheduler;
 
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.harness.market.AtomicWrite;
+import com.jujin.harness.kernel.AtomicWrite;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

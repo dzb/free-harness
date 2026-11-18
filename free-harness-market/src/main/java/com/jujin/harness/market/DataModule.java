@@ -1,4 +1,5 @@
 package com.jujin.harness.market;
+import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.collector.AdjustmentFactorSyncService;
 import com.jujin.harness.market.collector.CorporateEventSyncService;
 import com.jujin.harness.market.collector.PeriodsRebuildService;
@@ -103,7 +104,7 @@ public final class DataModule implements ModuleEx {
     public void bind(Binder b) {
         // 审计 2026-11-18 P2-1：绑定 id 由 "appDir" 改名 "dataRoot"——旧名看着像 app 级
         // 目录，实际绑的是用户级 dataRoot()，新代码极易用错。app 级路径走 DataLayout.appDataDir()。
-        var dataRoot = com.jujin.harness.market.DataLayout.dataRoot();
+        var dataRoot = com.jujin.harness.kernel.DataLayout.dataRoot();
 
         // DbModule 由 AgentApp 显式安装（非 SPI）。
         // DB 默认配置见 AgentApp.setDefault（SQLite + WAL）；application.properties
@@ -125,7 +126,7 @@ public final class DataModule implements ModuleEx {
         // 2026-11-07 摊平：users/ 层取消，accounts/{id}.db 在 dataRoot/accounts/
         b.bind(com.jujin.harness.market.store.db.AccountDbManager.class).to(c ->
             new com.jujin.harness.market.store.db.AccountDbManager(
-                com.jujin.harness.market.DataLayout.accountsDir()));
+                com.jujin.harness.kernel.DataLayout.accountsDir()));
         b.bind(com.jujin.harness.market.store.db.AppDatabases.class)
             .to(com.jujin.harness.market.store.db.AppDatabases.class);
         b.bind(AccountStore.class).to(AccountStore.class);

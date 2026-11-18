@@ -41,8 +41,8 @@ public final class SectorHeatService {
      */
     @Inject
     public SectorHeatService() {
-        this.marketDir = com.jujin.harness.market.DataLayout.cacheDir().resolve("sectors");
-        this.infoFile = com.jujin.harness.market.DataLayout.cacheDir().resolve("stock_info.jsonl");
+        this.marketDir = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("sectors");
+        this.infoFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl");
     }
 
     // ═══════════════════════════════════════════════════════════════

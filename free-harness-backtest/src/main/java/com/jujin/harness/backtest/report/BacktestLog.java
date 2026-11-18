@@ -18,7 +18,7 @@ public final class BacktestLog {
     private static final Logger LOG = LoggerFactory.getLogger(BacktestLog.class);
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Path logDir() {
-        return com.jujin.harness.market.DataLayout.logsDir();
+        return com.jujin.harness.kernel.DataLayout.logsDir();
     }
 
     private static Path currentFile = logDir().resolve("backtest.log");

@@ -52,7 +52,7 @@ public final class ChatHitlStore {
 
     private static final String STORE_FILE = "hitl-pending.json";
     public ChatHitlStore() {
-        this.persistFile = com.jujin.harness.market.DataLayout.sessionsDir().resolve(STORE_FILE);
+        this.persistFile = com.jujin.harness.kernel.DataLayout.sessionsDir().resolve(STORE_FILE);
         loadPersisted();
     }
 
@@ -102,7 +102,7 @@ public final class ChatHitlStore {
             }
             var root = new java.util.LinkedHashMap<String, Object>();
             root.put("pending", arr);
-            com.jujin.harness.market.AtomicWrite.write(persistFile,
+            com.jujin.harness.kernel.AtomicWrite.write(persistFile,
                 com.jujin.freeway.commons.json.JsonUtils.toJson(root));
         } catch (Exception e) {
             LOG.debug("审批挂起单落盘失败（不影响内存态）: {}", e.getMessage());

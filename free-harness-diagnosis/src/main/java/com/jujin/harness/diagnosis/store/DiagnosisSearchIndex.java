@@ -39,7 +39,7 @@ public final class DiagnosisSearchIndex {
 
     @Inject
     public DiagnosisSearchIndex(com.jujin.harness.market.store.db.AppDatabases agent) {
-        this(agent.diagnosisIndex(), com.jujin.harness.market.DataLayout.diagnosisDir());
+        this(agent.diagnosisIndex(), com.jujin.harness.kernel.DataLayout.diagnosisDir());
     }
 
     /** 测试用直接构造：historyDir 为 JSONL 真源目录（其下 history/ 存条目文件）。 */

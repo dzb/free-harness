@@ -1,5 +1,4 @@
-package com.jujin.harness.market;
-import com.jujin.harness.market.migration.RegistryAbsorbMigration;
+package com.jujin.harness.kernel;
 
 import java.nio.file.Files;
 import java.nio.file.Path;

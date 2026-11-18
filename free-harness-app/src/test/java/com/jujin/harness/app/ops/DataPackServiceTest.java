@@ -1,7 +1,7 @@
 package com.jujin.harness.app.ops;
 
 import com.jujin.harness.app.ops.DataPackService.ImportResult;
-import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.kernel.DataLayout;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -29,7 +29,7 @@ public final class NewsCache extends DateCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public NewsCache() {
-        super(com.jujin.harness.market.DataLayout.cacheDir(), "news");
+        super(com.jujin.harness.kernel.DataLayout.cacheDir(), "news");
     }
 
     @Override protected boolean sharded() { return true; }

@@ -94,7 +94,7 @@ public final class AccountDbManager {
         }
         Path file = accountsDir.resolve(safe + ".db");
         Database d = Database.create(PoolConfig.defaults(
-            com.jujin.harness.market.DataLayout.sqliteUrl(file), "sa", ""));
+            com.jujin.harness.kernel.DataLayout.sqliteUrl(file), "sa", ""));
         ensureAccountTables(d);
         open.put(safe, d);
         LOG.info("账号库打开: {}（当前缓存 {} 个连接）", file.getFileName(), open.size());

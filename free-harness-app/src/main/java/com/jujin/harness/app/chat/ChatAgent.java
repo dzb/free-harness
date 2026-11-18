@@ -107,7 +107,7 @@ public final class ChatAgent {
         this.localDataStore = localDataStore;
         this.diagnosisRunService = diagnosisRunService;
         var sessionsDir = sessionPersist
-            ? com.jujin.harness.market.DataLayout.sessionsDir() : null;
+            ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
         this.attachments = new ChatAttachments(sessionsDir);
         this.blockStore = new ChatBlockStore(sessionsDir);
     }

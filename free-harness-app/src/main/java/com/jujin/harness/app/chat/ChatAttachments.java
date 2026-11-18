@@ -74,7 +74,7 @@ public final class ChatAttachments {
         rollOldest(dir, MAX_PER_USER - 1);
         String id = UUID.randomUUID().toString().replace("-", "");
         Path file = dir.resolve(id + "-" + safe);
-        com.jujin.harness.market.AtomicWrite.writeBytes(file, bytes);
+        com.jujin.harness.kernel.AtomicWrite.writeBytes(file, bytes);
         String resolvedMime = mime != null ? mime : guessMime(safe);
         String kind = kindOf(safe, resolvedMime);
         LOG.info("附件入库: {} ({} {}B, user={})", safe, kind, bytes.length, userId);

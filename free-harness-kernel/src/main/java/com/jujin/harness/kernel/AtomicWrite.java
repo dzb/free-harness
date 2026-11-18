@@ -1,4 +1,4 @@
-package com.jujin.harness.market;
+package com.jujin.harness.kernel;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

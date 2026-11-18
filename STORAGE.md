@@ -1,6 +1,6 @@
 # 本地存储规范
 
-> 路径单一真源 = `market.DataLayout`；连接串单一口径 = `DataLayout.sqliteUrl()`。
+> 路径单一真源 = `kernel.DataLayout`（free-harness-kernel，2026-11-19 S3-3）；连接串单一口径 = `DataLayout.sqliteUrl()`。
 > 所有权判据：**app 级 = 公共/可再生（机器共享）；用户级 = per-OS-user 私有**。
 
 ---

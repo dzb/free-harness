@@ -36,7 +36,7 @@ public final class ChatSessionStore {
     @com.jujin.freeway.ioc.annotation.Inject
     public ChatSessionStore(@com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean persist) {
         // 2026-11-07 布局：原硬编码 appDir/users/chat 与 DataLayout 分裂（chat/ 永远是空目录）
-        this.persistDir = persist ? com.jujin.harness.market.DataLayout.sessionsDir() : null;
+        this.persistDir = persist ? com.jujin.harness.kernel.DataLayout.sessionsDir() : null;
     }
 
     // sessionId -> messages
@@ -184,7 +184,7 @@ public final class ChatSessionStore {
             root.put("schema", SCHEMA_V2);
             root.put("messages", rows);
             Path file = persistDir.resolve(safeName(sessionId) + ".json");
-            com.jujin.harness.market.AtomicWrite.write(file,
+            com.jujin.harness.kernel.AtomicWrite.write(file,
                 com.jujin.freeway.commons.json.JsonUtils.toJson(root));
             writeMeta(sessionId);
         } catch (Exception e) {
@@ -277,7 +277,7 @@ public final class ChatSessionStore {
             if (md.lastReminder != null) o.put("lastReminder", md.lastReminder);
             if (md.memorySnapshot != null) o.put("memorySnapshot", md.memorySnapshot);
             if (md.title != null && !md.title.isBlank()) o.put("title", md.title);
-            com.jujin.harness.market.AtomicWrite.write(
+            com.jujin.harness.kernel.AtomicWrite.write(
                 persistDir.resolve(safeName(sessionId) + ".meta.json"),
                 com.jujin.freeway.commons.json.JsonUtils.toJson(o));
         } catch (Exception e) {

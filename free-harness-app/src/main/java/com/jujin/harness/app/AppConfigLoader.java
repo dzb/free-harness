@@ -61,7 +61,7 @@ public final class AppConfigLoader implements AppConfig {
 
     /** {@code ~/.free-harness/config.json} — resolved per call so tests can redirect user.home. */
     private static Path configFile() {
-        return com.jujin.harness.market.DataLayout.configJson();
+        return com.jujin.harness.kernel.DataLayout.configJson();
     }
 
     private final AppConfig standard;
@@ -121,8 +121,8 @@ public final class AppConfigLoader implements AppConfig {
         private static Map<String, String> defaults() {
             return Map.of(
                 "freeway.db.url",
-                    com.jujin.harness.market.DataLayout.sqliteUrl(
-                        com.jujin.harness.market.DataLayout.marketDb()) + "&foreign_keys=ON",
+                    com.jujin.harness.kernel.DataLayout.sqliteUrl(
+                        com.jujin.harness.kernel.DataLayout.marketDb()) + "&foreign_keys=ON",
                 "freeway.db.username", "sa",
                 "freeway.db.password", "",
                 "freeway.http.server.port", "0");

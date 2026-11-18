@@ -229,6 +229,6 @@ public final class TencentRateLimiter {
     }
 
     private static Path stateFile() {
-        return com.jujin.harness.market.DataLayout.runtimeDir().resolve(STATE_FILE);
+        return com.jujin.harness.kernel.DataLayout.runtimeDir().resolve(STATE_FILE);
     }
 }
