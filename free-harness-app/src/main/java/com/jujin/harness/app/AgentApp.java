@@ -36,12 +36,10 @@ public final class AgentApp {
         // registry.db 取消：accounts 行并入账号库 account_info，实验数据并入 experiments.db
         com.jujin.harness.market.migration.RegistryAbsorbMigration.run();
 
-        // ── 数据库路由 ──
-        setDefault("freeway.db.url",
-            DataLayout.sqliteUrl(DataLayout.marketDb()) + "&foreign_keys=ON");
-        setDefault("freeway.db.username", "sa");
-        setDefault("freeway.db.password", "");
-        setDefault("freeway.http.server.port", "0");
+        // ── 数据库/端口默认值 ──
+        // 审计 2026-11-19 F2：默认值不再写全局系统属性（会泄漏进 JVM 生命周期，
+        // 同进程后续容器/测试继承污染）——改由 AppConfigLoader 的最低优先级
+        // AppDefaultsProvider tier 兜底（sysprop/env/文件/config.json 全未配置时生效）。
 
         var app = FreewayApp.create(
             new AppModule(),
@@ -187,10 +185,4 @@ public final class AgentApp {
         if (moved) System.out.println("数据目录已迁移到新 layout");
     }
 
-    /** Set a system property only if no existing value in the config cascade. */
-    private static void setDefault(String key, String value) {
-        if (ConfigBootstrap.resolve(key) == null) {
-            System.setProperty(key, value);
-        }
-    }
 }

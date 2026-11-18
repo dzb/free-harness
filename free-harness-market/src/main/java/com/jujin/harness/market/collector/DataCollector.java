@@ -69,7 +69,7 @@ public final class DataCollector {
         new com.jujin.harness.market.client.SinaKLineClient();
     /** 新浪降级开关（-Dcollect.sinaFallback=false 关闭）。 */
     private static final boolean SINA_FALLBACK_ENABLED =
-        Boolean.parseBoolean(System.getProperty("collect.sinaFallback", "true"));
+        com.jujin.harness.market.CalibrationSettings.bool("collect.sinaFallback", true);
     /** 降级观测：本轮新浪降级成功写入的股票数与拒绝数（resetRun 语义按轮清零）。 */
     private final java.util.concurrent.atomic.AtomicInteger sinaFallbackOk =
         new java.util.concurrent.atomic.AtomicInteger();

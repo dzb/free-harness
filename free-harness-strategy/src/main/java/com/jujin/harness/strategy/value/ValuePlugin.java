@@ -53,8 +53,8 @@ public final class ValuePlugin implements StrategyProvider {
     @Override public BacktestPortfolio.PyramidParams pyramid() {
         // 垒砖模型（-Dvalue.model=brick）: 关闭 -8%/峰值回撤类止损止盈 —
         // 逆向价值的出场只由"估值回归/基本面恶化/价值陷阱"驱动，不因峰值回撤被赶下车。
-        if ("brick".equalsIgnoreCase(System.getProperty("value.model", ""))
-                && "1".equals(System.getProperty("value.noTrailing", "0"))) {
+        if ("brick".equalsIgnoreCase(com.jujin.harness.market.CalibrationSettings.str("value.model", ""))
+                && "1".equals(com.jujin.harness.market.CalibrationSettings.str("value.noTrailing", "0"))) {
             return new BacktestPortfolio.PyramidParams(1, 1.0, 5, 4, 0.001,
                 1.0, 0.95, 0.99, 0.0);
         }

@@ -13,6 +13,7 @@ import com.jujin.harness.app.ops.OpsModule;
 import com.jujin.harness.app.portfolio.PortfolioModule;
 import com.jujin.harness.scheduler.SchedulerModule;
 import com.jujin.harness.market.DataModule;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.util.List;
@@ -53,6 +54,13 @@ class AbilityRegistryDiagnosticTest {
                 + c.extension(Ability.class).all().stream().map(a -> a.id()).sorted().toList());
             assertTrue(ids.contains("diagnosis-history"), "DiagnosisModule contribute 应聚合");
             assertTrue(ids.contains("backtest"), "BacktestModule contribute 应聚合");
+            // S4（审计 2026-11-19）：BacktestModule 的 @SubModule(BuiltinStrategyModule)
+            // 声明式子模块——内置策略插件必须经它全部注册（1.5.7 曾不排空才改手工 bind，
+            // 2.0.0 复验排空正常后回归声明式；SubModuleContributionTest 钉最小对）
+            var plugins = c.extension(com.jujin.harness.backtest.plugin.StrategyPlugin.class).all();
+            assertEquals(4, plugins.size(),
+                "内置策略插件（momentum/value/garp/aigu）必须经 @SubModule 注册 — 实际 "
+                    + plugins.size() + ": " + plugins);
             // 二次 get：验证单例固化 vs 惰性解析差异
             var again = c.get(AbilityRegistry.class).all().stream().map(a -> a.id()).sorted().toList();
             System.out.println(">>> second get ids = " + again);

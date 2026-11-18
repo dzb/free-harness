@@ -63,7 +63,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p><b>调度纪律</b>（审计 2026-09）：
  * <ul>
- *   <li><b>per-task 互斥</b> — 定时执行与手动 trigger 共用 {@link #beginTask}，
+ *   <li><b>per-task 互斥</b> — 定时执行与手动 trigger 共用 {@code SchedulerState.beginTask}，
  *       同一任务绝不双跑（旧缺陷：trigger 与 15:30 采集并跑、诊断双份计费、回测污染共享缓存）；
  *       手动撞车返回 409，定时撞车记录 skipped 后跳过。</li>
  *   <li><b>fixed-delay 自排程</b> — 每天任务结束后按墙钟重算次日延迟；旧 fixed-rate 下
@@ -76,28 +76,6 @@ public final class SchedulerModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(SchedulerModule.class);
 
-    /** Shared task status — visible to status route + persisted to disk. */
-    static final Map<String, String> taskStatus = new ConcurrentHashMap<>();
-    private static volatile Path stateFile;
-    /** 各任务上次开始执行的时间戳（启动自愈的判据；与 taskStatus 展示态分离）。 */
-    private static final java.util.Map<String, Long> lastRunAt =
-        new java.util.concurrent.ConcurrentHashMap<>();
-    /** 自愈阈值：每日任务超过此时长未跑 = 视为错过（24h + 宽限）。 */
-    private static final long CATCH_UP_STALE_MS = 26 * 3_600_000L;
-
-    /** per-task 互斥表 — 定时与手动 trigger 共用，同任务不双跑。 */
-    private static final ConcurrentHashMap<String, Boolean> RUNNING = new ConcurrentHashMap<>();
-    private static final Object STATE_LOCK = new Object();
-
-    /** 领取任务执行权；false = 同名任务已在运行。 */
-    static boolean beginTask(String name) {
-        return RUNNING.putIfAbsent(name, Boolean.TRUE) == null;
-    }
-
-    static void endTask(String name) {
-        RUNNING.remove(name);
-    }
-
     private static long minutesUntil(int h, int m) {
         var now = LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE);   // 审计 2026-11-18 P2-1：调度时间锚定 CN 时区（主机时区非 Asia/Shanghai 时任务会在错误时间触发）
         long target = h * 60L + m;
@@ -109,6 +87,10 @@ public final class SchedulerModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
 
+        // 调度状态单一所有者（审计 2026-11-19 F3）——taskStatus/lastRunAt/互斥表
+        // 从本类的静态可变表收编进 IoC singleton：随容器创建/关闭，多容器不互染。
+        b.bind(SchedulerState.class).to(SchedulerState.class);
+
         // 手动 trigger 的注入宿主：hook 交付 Container，handler 构造注入本服务
         // （2026-11-07 审计：废除 static Container + lambda 抓取的反模式）
         b.bind(SchedulerAdmin.class).to(SchedulerAdmin.class);
@@ -119,9 +101,9 @@ public final class SchedulerModule implements ModuleEx {
 
             @Override public void start(Container c) {
                 c.get(SchedulerAdmin.class).attach(c);
-                stateFile = com.jujin.harness.market.DataLayout.runtimeDir()
-                    .resolve("scheduler.json");
-                loadState();
+                SchedulerState state = c.get(SchedulerState.class);
+                state.attach(com.jujin.harness.market.DataLayout.runtimeDir()
+                    .resolve("scheduler.json"));
 
                 exec = Executors.newSingleThreadScheduledExecutor(r -> {
                     var t = new Thread(r, "jujin-scheduler");
@@ -129,13 +111,13 @@ public final class SchedulerModule implements ModuleEx {
                     return t;
                 });
 
-                schedule(c, "data_collect",  minutesUntil(15, 30), 15, 30, () -> collect(c));
-                schedule(c, "auto_diag",     minutesUntil(17, 0), 17, 0, () -> diagnose(c));
-                schedule(c, "batch_score",   minutesUntil(20, 30), 20, 30, () -> batchScore(c));
-                schedule(c, "auto_reflect",   minutesUntil(6, 0), 6, 0, () -> reflect(c));
-                schedule(c, "invalidation_check", minutesUntil(6, 30), 6, 30, () -> invalidationCheck(c));
-                schedule(c, "pre_market",    minutesUntil(9, 0), 9, 0, () -> preMarket(c));
-                schedule(c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); });
+                schedule(state, c, "data_collect",  minutesUntil(15, 30), 15, 30, () -> collect(c));
+                schedule(state, c, "auto_diag",     minutesUntil(17, 0), 17, 0, () -> diagnose(c));
+                schedule(state, c, "batch_score",   minutesUntil(20, 30), 20, 30, () -> batchScore(c));
+                schedule(state, c, "auto_reflect",   minutesUntil(6, 0), 6, 0, () -> reflect(c));
+                schedule(state, c, "invalidation_check", minutesUntil(6, 30), 6, 30, () -> invalidationCheck(c));
+                schedule(state, c, "pre_market",    minutesUntil(9, 0), 9, 0, () -> preMarket(c));
+                schedule(state, c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); });
 
                 // ── 启动自愈（2026-11-15）──────────────────────────────────
                 // 应用内调度器错过窗口时 minutesUntil 会顺延到明天（不补跑）——长期停运后
@@ -146,6 +128,10 @@ public final class SchedulerModule implements ModuleEx {
                 //     resume 语义（doneCodes 断点续跑，不重置 phase，跳过已富化/已抓取）
                 // 异步执行，不阻塞启动。
                 Thread.ofVirtual().name("startup-catch-up").start(() -> {
+                    if (Boolean.getBoolean("freeway.data.catchup.skip")) {
+                        LOG.info("[scheduler] 启动自愈跳过（freeway.data.catchup.skip=true）");
+                        return;
+                    }
                     try {
                         var warm = c.get(com.jujin.harness.market.collector.DataBackfillService.class);
                         if (warm.isRunning()) return;   // 已在跑（如上次启动的手动任务）
@@ -165,8 +151,8 @@ public final class SchedulerModule implements ModuleEx {
                                 warm.resume(java.util.Set.of("stock_info", "news", "fundflow"), target));
                         LOG.info("[scheduler] 启动自愈：维度续跑完成（{}，phases={})",
                             scope, prog.phases.keySet());
-                        lastRunAt.put("dimension_warm", System.currentTimeMillis());
-                        saveState();
+                        state.markRun("dimension_warm", System.currentTimeMillis());
+                        state.saveState();
                     } catch (Exception e) {
                         LOG.warn("[scheduler] 启动自愈失败（不影响调度）: {}", DataUtils.errorMessage(e));
                     }
@@ -180,25 +166,25 @@ public final class SchedulerModule implements ModuleEx {
                 heartbeatExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
                     r -> { var t = new Thread(r, "agent-heartbeat-clock"); t.setDaemon(true); return t; });
                 heartbeatExec.scheduleAtFixedRate(() -> {
-                    if (!beginTask("agent_heartbeat")) {
-                        taskStatus.put("agent_heartbeat", "skipped-overlap");
+                    if (!state.beginTask("agent_heartbeat")) {
+                        state.putStatus("agent_heartbeat", "skipped-overlap");
                         return;
                     }
                     try {
-                        taskStatus.put("agent_heartbeat", heartbeat.tick());
+                        state.putStatus("agent_heartbeat", heartbeat.tick());
                     } catch (Throwable t) {
                         LOG.error("[scheduler] agent_heartbeat tick failed: {}", DataUtils.errorMessage(t));
-                        taskStatus.put("agent_heartbeat", "error: " + DataUtils.errorMessage(t));
+                        state.putStatus("agent_heartbeat", "error: " + DataUtils.errorMessage(t));
                     } finally {
-                        endTask("agent_heartbeat");
-                        saveState();
+                        state.endTask("agent_heartbeat");
+                        state.saveState();
                     }
                 }, 5, 5, TimeUnit.MINUTES);
 
                 LOG.info("Scheduler started: 7 daily tasks + heartbeat clock");
-                taskStatus.put("_status", "running");
-                taskStatus.put("_since", Instant.now().toString());
-                saveState();
+                state.putStatus("_status", "running");
+                state.putStatus("_since", Instant.now().toString());
+                state.saveState();
             }
 
             @Override public void stop(Container c) {
@@ -206,23 +192,24 @@ public final class SchedulerModule implements ModuleEx {
                 // 轮次 3 修复 M2：心跳时钟此前不随 stop 关闭——stop-再启动场景
                 // 双心跳实例互抢 agent_heartbeat 互斥与状态文件
                 if (heartbeatExec != null) heartbeatExec.shutdownNow();
-                taskStatus.put("_status", "stopped");
+                c.get(SchedulerState.class).close();
+                c.get(SchedulerState.class).putStatus("_status", "stopped");
             }
 
             /** 每日 fixed-delay 自排程：完成（含失败）后按墙钟重算下一次延迟。 */
-            private void schedule(Container c, String name, long delayMinutes,
+            private void schedule(SchedulerState state, Container c, String name, long delayMinutes,
                                   int hour, int minute, Runnable task) {
-                taskStatus.put(name, "scheduled in " + delayMinutes + " min");
-                saveState();
+                state.putStatus(name, "scheduled in " + delayMinutes + " min");
+                state.saveState();
                 Runnable cycle = new Runnable() {
                     @Override public void run() {
-                        if (!beginTask(name)) {
-                            taskStatus.put(name, "skipped-overlap @"
+                        if (!state.beginTask(name)) {
+                            state.putStatus(name, "skipped-overlap @"
                                 + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
-                            saveState();
+                            state.saveState();
                         } else {
                             try {
-                                lastRunAt.put(name, System.currentTimeMillis());
+                                state.markRun(name, System.currentTimeMillis());
                                 // 维护窗口（DataPack 导入）内任务跳过而非报错（2026-11-18-R2 A1）——
                                 // 定时任务撞上换库窗口是正常事件，状态可见即可，次日自排程照常
                                 try {
@@ -230,18 +217,18 @@ public final class SchedulerModule implements ModuleEx {
                                         task.run();
                                         return null;
                                     });
-                                    taskStatus.put(name, "ok @"
+                                    state.putStatus(name, "ok @"
                                         + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
                                 } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
                                     LOG.info("[scheduler] {} skipped — maintenance window", name);
-                                    taskStatus.put(name, "skipped-maintenance");
+                                    state.putStatus(name, "skipped-maintenance");
                                 }
                             } catch (Throwable t) {
                                 LOG.error("[scheduler] {} failed: {}", name, DataUtils.errorMessage(t), t);
-                                taskStatus.put(name, "error: " + DataUtils.errorMessage(t));
+                                state.putStatus(name, "error: " + DataUtils.errorMessage(t));
                             } finally {
-                                endTask(name);
-                                saveState();
+                                state.endTask(name);
+                                state.saveState();
                             }
                         }
                         exec.schedule(this, minutesUntil(hour, minute), TimeUnit.MINUTES);
@@ -251,12 +238,9 @@ public final class SchedulerModule implements ModuleEx {
             }
         });
 
-        // Status route
+        // Status route — handler 类（构造注入 SchedulerState；lambda 读不到容器）
         b.contribute(Route.class).add(
-            Route.get("/api/scheduler/status", ctx -> {
-                var m = new LinkedHashMap<>(taskStatus);
-                ctx.sendJson(200, m);
-            })
+            Route.get("/api/scheduler/status", StatusHandler.class)
         );
         // Manual trigger route — handler 类 + 构造注入（freeway 规则 9）
         b.contribute(Route.class).add(
@@ -264,12 +248,26 @@ public final class SchedulerModule implements ModuleEx {
         );
     }
 
+    /** GET /api/scheduler/status — 调度状态快照（SchedulerState 单源）。 */
+    public static final class StatusHandler implements com.jujin.freeway.http.route.RouteHandler {
+        private final SchedulerState state;
+        public StatusHandler(@com.jujin.freeway.ioc.annotation.Inject SchedulerState state) {
+            this.state = state;
+        }
+        @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
+            ctx.sendJson(200, state.statusSnapshot());
+        }
+    }
+
     /** 手动触发路由 — 注入 {@link SchedulerAdmin}，与定时任务共用互斥与状态语义。 */
     public static final class TriggerHandler implements com.jujin.freeway.http.route.RouteHandler {
         private final SchedulerAdmin admin;
+        private final SchedulerState state;
 
-        public TriggerHandler(@com.jujin.freeway.ioc.annotation.Inject SchedulerAdmin admin) {
+        public TriggerHandler(@com.jujin.freeway.ioc.annotation.Inject SchedulerAdmin admin,
+                              @com.jujin.freeway.ioc.annotation.Inject SchedulerState state) {
             this.admin = admin;
+            this.state = state;
         }
 
         @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
@@ -280,7 +278,7 @@ public final class SchedulerModule implements ModuleEx {
             }
             LOG.info("Manual trigger requested: {} (container={})", name, admin.ready());
             if (!admin.ready()) {
-                taskStatus.put(name, "error: container not ready");
+                state.putStatus(name, "error: container not ready");
                 ctx.sendJson(503, Map.of("error", "container not ready"));
                 return;
             }
@@ -292,7 +290,7 @@ public final class SchedulerModule implements ModuleEx {
                 return;
             }
             // 与定时执行同一把互斥锁：撞车立即 409，而不是静默双跑（旧缺陷）
-            if (!beginTask(name)) {
+            if (!state.beginTask(name)) {
                 ctx.sendJson(409, Map.of("error", "task is running: " + name));
                 return;
             }
@@ -304,16 +302,16 @@ public final class SchedulerModule implements ModuleEx {
                         admin.runTask(name);
                         return null;
                     });
-                    taskStatus.put(name, "manual-ok @" + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                    state.putStatus(name, "manual-ok @" + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
                 } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
-                    taskStatus.put(name, "skipped-maintenance");
+                    state.putStatus(name, "skipped-maintenance");
                     LOG.info("Manual trigger {} skipped — maintenance window", name);
                 } catch (Throwable t) {
-                    taskStatus.put(name, "manual-error: " + DataUtils.errorMessage(t));
+                    state.putStatus(name, "manual-error: " + DataUtils.errorMessage(t));
                     LOG.warn("Manual trigger {} failed: {}", name, DataUtils.errorMessage(t));
                 } finally {
-                    endTask(name);
-                    saveState();
+                    state.endTask(name);
+                    state.saveState();
                 }
             });
         }
@@ -423,7 +421,7 @@ public final class SchedulerModule implements ModuleEx {
         var cal = c.get(com.jujin.harness.app.backtest.ParameterCalibrationService.class);
         if (cal.isRunning()) {
             LOG.warn("Batch scoring skipped — calibration in flight (global value.* knobs mutating)");
-            taskStatus.put("batch_score", "skipped: calibration running");
+            c.get(SchedulerState.class).putStatus("batch_score", "skipped: calibration running");
             return;
         }
         var svc = c.get(BatchDiagnosisService.class);
@@ -637,54 +635,6 @@ public final class SchedulerModule implements ModuleEx {
             case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); }
             case "run_backtest" -> runBacktest(c);
             default -> throw new IllegalArgumentException("Unknown task: " + name);
-        }
-    }
-
-    /** 时长标签（自愈日志用）。 */
-    private static String ageLabel(long ms) {
-        long h = ms / 3_600_000L;
-        return h >= 24 ? (h / 24) + " 天" : h + " 小时";
-    }
-
-    static void saveState() {
-        var file = stateFile;
-        if (file == null) return;
-        synchronized (STATE_LOCK) {
-            try {
-                var root = new LinkedHashMap<String, Object>();
-                root.put("status", new LinkedHashMap<>(taskStatus));
-                root.put("lastRunAt", new LinkedHashMap<>(lastRunAt));
-                com.jujin.harness.market.AtomicWrite.write(file, JsonUtils.toJson(root));
-            } catch (Exception e) {
-                // 轮次 3 修复 M3：写失败静默 = lastRunAt 持久化退化且无痕，重启自愈判据失效
-                LOG.warn("[scheduler] saveState failed ({}): {}", file, e.getMessage());
-            }
-        }
-    }
-
-    static void loadState() {
-        try {
-            if (Files.exists(stateFile)) {
-                var obj = JsonUtils.parseObject(Files.readString(stateFile));
-                if (obj == null) return;
-                // 新格式：{status:{...}, lastRunAt:{...}}；兼容旧格式（平铺 status 串）
-                var statusObj = obj.getObject("status");
-                if (statusObj != null) {
-                    for (String k : statusObj.keySet()) taskStatus.put(k, statusObj.getString(k));
-                } else {
-                    for (String k : obj.keySet()) taskStatus.put(k, obj.getString(k));
-                }
-                var lra = obj.getObject("lastRunAt");
-                if (lra != null) {
-                    for (String k : lra.keySet()) {
-                        Long v = lra.getLong(k);
-                        if (v != null) lastRunAt.put(k, v);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            // 轮次 3 修复 M3：状态文件损坏 = 静默 fresh start，需留痕
-            LOG.warn("[scheduler] loadState failed — starting fresh: {}", e.getMessage());
         }
     }
 }

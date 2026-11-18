@@ -1,5 +1,4 @@
 package com.jujin.harness.app.diagnosis.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
@@ -32,7 +31,7 @@ public final class DiagnosisReplayHandlers {
         public Backtest(@Inject DiagnosisReplayService bt, @Inject LlmReadiness llm) { this.llm = llm; this.bt = bt; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            String code = decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
             LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : com.jujin.harness.market.TimeUtils.nowCn().minusMonths(1);
