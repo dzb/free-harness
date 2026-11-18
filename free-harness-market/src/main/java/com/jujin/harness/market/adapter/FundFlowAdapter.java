@@ -39,7 +39,7 @@ public final class FundFlowAdapter implements SourceAdapter {
             var text = FundFlowClient.format(ff, nb);
             if (text == null || text.isBlank() || text.contains("暂不可用")) return List.of();
             if (flowCache != null) {
-                try { flowCache.append(code, text, LocalDate.now()); }
+                try { flowCache.append(code, text, com.jujin.harness.market.TimeUtils.nowCn()); }
                 catch (Exception e) { /* best-effort persist */ }
             }
             return List.of(new DataItem(DataCategory.FLOW, "fund-flow", "eastmoney", 7,

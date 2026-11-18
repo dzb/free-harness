@@ -73,7 +73,7 @@ public final class NewsCache extends DateCacheBase {
     /** Latest article date (末行) for freshness detection. Empty if no cache file. */
     /** 该股缓存日期数（数据路由 coverage 判定用；asOf=今天，未来行不计）。 */
     public long count(String code) {
-        try { return query(code, LocalDate.now()).size(); }
+        try { return query(code, com.jujin.harness.market.TimeUtils.nowCn()).size(); }
         catch (Exception e) { return 0; }
     }
 

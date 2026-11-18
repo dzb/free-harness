@@ -35,7 +35,7 @@ public final class BacktestLog {
     }
 
     private static synchronized void write(String level, String message) {
-        String ts = java.time.LocalDateTime.now().format(TS_FMT);
+        String ts = com.jujin.harness.market.TimeUtils.nowCnDateTime().format(TS_FMT);
         String line = String.format("%s [%s] [%s] %s%n", ts, level, strategyId, message);
         try {
             Files.writeString(currentFile, line, StandardOpenOption.CREATE, StandardOpenOption.APPEND);

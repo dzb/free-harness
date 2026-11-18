@@ -36,12 +36,12 @@ class JsonlDiagnosisStoreTest {
 
     /** 指定执行形态（A2 回归：区分 dag 与 pm-loop）。20 参构造：assumptions 在 orchestration 之前。 */
     private static DiagnosisResult result(String code, String style, String orchestration) {
+        // 21 参 canonical 构造（orchestration 在第 19 位）——此前用 20 参构造，
+        // orchestration 被硬编码 "dag"，本测试的 pm-loop 断言全部失真
         return new DiagnosisResult(code, "测试", LocalDate.now().toString(),
             DiagnosisResult.Decision.HOLD, new BigDecimal("50"), "reason",
             List.of(), "debate", "plan", "trade", "risk",
-            new BigDecimal("10"), null,
-            // keyFactor, dissentRuling, invalidation, confidenceBasis, assumptions
-            "", "", "", "", "",
+            new BigDecimal("10"), null, "", "", "", "", "",
             orchestration, List.of(), false);
     }
 
@@ -152,5 +152,27 @@ class JsonlDiagnosisStoreTest {
             assertTrue(java.nio.file.Files.isDirectory(histFile),
                 "读失败保守分支后 history 路径不应被文件顶替");
         }
+    }
+
+    @Test
+    void quickCacheHitViaFormalOnlyFalse() throws Exception {
+        // A2 回归钉子：quick 结果写入 orchestration=pm-loop + 指纹。
+        // findCached 默认 FORMAL 会把它过滤掉 → quick 缓存永不命中（每次对话重跑）。
+        // formalOnly=false 的重载不过滤——同指纹必须命中 pm-loop 条目。
+        String code = "600519";
+        store.save(result(code, "value", "pm-loop"), Market.CN, "value", "pmfp1");
+        assertTrue(store.findCached(code, Market.CN, "value", "pmfp1", false).isPresent(),
+            "formalOnly=false 必须命中 pm-loop 条目");
+        assertTrue(store.findCached(code, Market.CN, "value", "pmfp1", true).isEmpty(),
+            "formalOnly=true 必须排除 pm-loop 条目");
+    }
+
+    @Test
+    void dagCacheHitViaFormalDefault() throws Exception {
+        // DAG 条目走默认 formalOnly=true 的 4 参 findCached——语义不回归
+        String code = "600519";
+        store.save(result(code, "value", "dag"), Market.CN, "value", "dagfp1");
+        assertTrue(store.findCached(code, Market.CN, "value", "dagfp1").isPresent(),
+            "DAG 条目默认 FORMAL 查找必须命中");
     }
 }

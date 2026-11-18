@@ -70,7 +70,7 @@ public final class DataReadinessService {
      * 全量审计：扫描所有 CN 股票，返回就绪报告。
      */
     public ReadinessReport check() {
-        return check(LocalDate.now());
+        return check(com.jujin.harness.market.TimeUtils.nowCn());
     }
 
     /** 使用指定日期审计，便于回放和确定性测试。 */

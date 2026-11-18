@@ -49,7 +49,7 @@ public final class SectorAccelerationService {
      * Compute sector acceleration for a given source+type.
      */
     public List<AccelEntry> analyze(String source, String type, int lookbackDays, int topN) {
-        LocalDate to = LocalDate.now();
+        LocalDate to = com.jujin.harness.market.TimeUtils.nowCn();
         LocalDate from = to.minusDays(lookbackDays);
         List<SectorDay> days = sectorCache.query(source, type, from, to);
         if (days.size() < 2) return List.of();

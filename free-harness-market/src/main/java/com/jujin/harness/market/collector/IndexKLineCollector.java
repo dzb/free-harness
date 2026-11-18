@@ -58,7 +58,7 @@ public final class IndexKLineCollector {
     public int collectOne(String prefixedCode) {
         LocalDate from = indexStore.latestDate(prefixedCode).map(d -> d.plusDays(1))
             .orElse(HISTORY_SINCE);
-        LocalDate to = LocalDate.now();
+        LocalDate to = com.jujin.harness.market.TimeUtils.nowCn();
         if (!from.isBefore(to) && !from.equals(to)) return 0;
         var bars = tencentKLineClient.fetchIndex(prefixedCode, from, to);
         int upserted = indexStore.upsert(prefixedCode, bars);

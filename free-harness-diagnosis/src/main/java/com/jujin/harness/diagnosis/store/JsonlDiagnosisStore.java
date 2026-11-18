@@ -437,14 +437,46 @@ public final class JsonlDiagnosisStore {
      */
     public Optional<Map<String, Object>> findCached(String code, Market market,
                                                      String investStyle, String fingerprint) {
+        return findCached(code, market, investStyle, fingerprint, true);
+    }
+
+    /**
+     * 带过滤语义的缓存查找（2026-11-18 修复 A2 回归）。
+     *
+     * <p>缓存命中的匹配维度是 <b>指纹</b>（含 mode），不是 orchestration 过滤——
+     * quick 结果写入 orchestration=pm-loop + 指纹，同指纹查找必须能命中它。
+     * 此前固定走 FORMAL 的 loadLatest，pm-loop 条目被过滤 → quick 缓存永不命中。
+     *
+     * @param formalOnly true = 只认正式 DAG 条目（DAG 路径的缓存语义）；
+     *                   false = 不过滤（quick 路径：pm-loop 条目可命中）
+     */
+    public Optional<Map<String, Object>> findCached(String code, Market market,
+                                                     String investStyle, String fingerprint,
+                                                     boolean formalOnly) {
         String today = TimeUtils.nowCn().format(DateTimeFormatter.ISO_DATE);
-        Optional<Map<String, Object>> latest = loadLatest(code, market, investStyle);
+        Optional<Map<String, Object>> latest = formalOnly
+            ? loadLatest(code, market, investStyle)
+            : loadLatestAll(code, market);
         if (latest.isEmpty()) return Optional.empty();
         Map<String, Object> entry = latest.get();
         if (!today.equals(entry.get("date"))) return Optional.empty();
         String cachedFp = (String) entry.get("_fingerprint");
         if (cachedFp != null && cachedFp.equals(fingerprint)) {
             return latest;
+        }
+        return Optional.empty();
+    }
+
+    /** 不过滤 orchestration 的最近一条（quick 缓存查找用）。 */
+    private Optional<Map<String, Object>> loadLatestAll(String code, Market market) {
+        Path file = historyFile(market, code);
+        var lines = readLines(file);
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            String line = lines.get(i).strip();
+            if (line.isBlank()) continue;
+            var obj = JsonUtils.parseObject(line);
+            if (obj == null) continue;
+            return Optional.of(obj.toMap());
         }
         return Optional.empty();
     }

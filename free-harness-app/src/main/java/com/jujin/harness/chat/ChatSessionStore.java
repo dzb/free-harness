@@ -72,7 +72,7 @@ public final class ChatSessionStore {
         }
         return userSessions.computeIfAbsent(userId, uid -> {
             String sessionId = generateSessionId();
-            sessionMetadata.put(sessionId, new SessionMetadata(userId, LocalDateTime.now()));
+            sessionMetadata.put(sessionId, new SessionMetadata(userId, com.jujin.harness.market.TimeUtils.nowCnDateTime()));
             sessionMessages.put(sessionId,
                 java.util.Collections.synchronizedList(new ArrayList<>()));
             LOG.info("Created new session {} for user {}", sessionId, userId);
@@ -86,7 +86,7 @@ public final class ChatSessionStore {
     public String createSession(String userId) {
         safeName(userId);
         String sessionId = generateSessionId();
-        sessionMetadata.put(sessionId, new SessionMetadata(userId, LocalDateTime.now()));
+        sessionMetadata.put(sessionId, new SessionMetadata(userId, com.jujin.harness.market.TimeUtils.nowCnDateTime()));
         sessionMessages.put(sessionId,
             java.util.Collections.synchronizedList(new ArrayList<>()));
         userSessions.put(userId, sessionId);
@@ -110,7 +110,7 @@ public final class ChatSessionStore {
         if (owner != null && !owner.equals(userId)) return null;
         var md = sessionMetadata.get(sessionId);
         if (md == null) {
-            sessionMetadata.put(sessionId, new SessionMetadata(userId, LocalDateTime.now()));
+            sessionMetadata.put(sessionId, new SessionMetadata(userId, com.jujin.harness.market.TimeUtils.nowCnDateTime()));
             writeMeta(sessionId);
         }
         userSessions.put(userId, sessionId);
@@ -140,7 +140,7 @@ public final class ChatSessionStore {
         // 更新最后活跃时间
         SessionMetadata metadata = sessionMetadata.get(sessionId);
         if (metadata != null) {
-            metadata.lastActiveAt = LocalDateTime.now();
+            metadata.lastActiveAt = com.jujin.harness.market.TimeUtils.nowCnDateTime();
         }
 
         persistSession(sessionId, messages);
@@ -650,8 +650,8 @@ public final class ChatSessionStore {
                 var md = sessionMetadata.get(current);
                 List<ChatMessage> msgs = sessionMessages.get(current);
                 byId.put(current, new SessionInfo(current, userId,
-                    md != null ? md.createdAt : java.time.LocalDateTime.now(),
-                    md != null ? md.lastActiveAt : java.time.LocalDateTime.now(),
+                    md != null ? md.createdAt : com.jujin.harness.market.TimeUtils.nowCnDateTime(),
+                    md != null ? md.lastActiveAt : com.jujin.harness.market.TimeUtils.nowCnDateTime(),
                     msgs != null ? msgs.size() : 0, previewOf(current),
                     md != null ? md.title : null));
             }
@@ -683,7 +683,7 @@ public final class ChatSessionStore {
             return java.time.LocalDateTime.ofInstant(
                 Files.getLastModifiedTime(f).toInstant(), java.time.ZoneId.systemDefault());
         } catch (Exception e) {
-            return java.time.LocalDateTime.now();
+            return com.jujin.harness.market.TimeUtils.nowCnDateTime();
         }
     }
 

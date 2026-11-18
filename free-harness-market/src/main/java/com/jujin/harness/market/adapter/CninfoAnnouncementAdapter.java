@@ -45,7 +45,7 @@ public final class CninfoAnnouncementAdapter implements SourceAdapter {
         if (anns.isEmpty()) return List.of();
         // Persist to local cache
         if (cache != null) {
-            try { cache.append(code, anns, LocalDate.now()); }
+            try { cache.append(code, anns, com.jujin.harness.market.TimeUtils.nowCn()); }
             catch (Exception e) { LOG.warn("AnnouncementsCache append failed for {}: {}", code, e.getMessage()); }
         }
         return List.of(new DataItem(DataCategory.POLICY, "announcement", "cninfo", 9,

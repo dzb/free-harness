@@ -69,6 +69,9 @@ public final class BatchDiagnosisService {
 
     /**
      * 触发一次全量批量评分。返回本次运行结果。
+     *
+     * <p>维护窗口（DataPack 导入）内拒绝发起——分钟级批量评分绝不能与换库竞争
+     * （2026-11-18-R2 A1）。被拒以 skipped 状态返回（定时/手动触发都可见），不抛异常。
      */
     public BatchRunStatus run() {
         if (!running.compareAndSet(false, true)) {
@@ -78,7 +81,17 @@ public final class BatchDiagnosisService {
         }
         cancelled = false;
         try {
-            return executeRun();
+            return com.jujin.harness.app.ops.MaintenanceGuard.withLease("batch-score", this::executeRun);
+        } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+            LOG.warn("Batch scoring skipped: {}", e.getMessage());
+            var status = new BatchRunStatus(com.jujin.harness.market.TimeUtils.nowCn(),
+                "skipped: " + e.getMessage(), 0, 0, List.of(), Map.of());
+            lastStatus = status;
+            return status;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("批量评分执行失败: " + e.getMessage(), e);
         } finally {
             running.set(false);
         }

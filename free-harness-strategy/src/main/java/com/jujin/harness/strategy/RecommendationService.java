@@ -55,7 +55,7 @@ public final class RecommendationService {
         }
         if (scores == null || scores.isEmpty()) {
             LOG.warn("No scores available for recommendation");
-            return new DailyRecommendation(LocalDate.now(), "no_data", List.of(), List.of());
+            return new DailyRecommendation(com.jujin.harness.market.TimeUtils.nowCn(), "no_data", List.of(), List.of());
         }
         var m = new LinkedHashMap<String, List<StockScore>>();
         m.put("value", scores);
@@ -72,7 +72,7 @@ public final class RecommendationService {
      * @return 荐股结果摘要
      */
     public DailyRecommendation generate(Map<String, List<StockScore>> byStrategy) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
 
         List<StockScore> fallback = null;
         if (byStrategy == null || byStrategy.isEmpty()) {
@@ -142,10 +142,10 @@ public final class RecommendationService {
 
     /** 获取最新荐股。 */
     public DailyRecommendation getLatest() {
-        var file = recommendationsFile(LocalDate.now());
+        var file = recommendationsFile(com.jujin.harness.market.TimeUtils.nowCn());
         if (!Files.exists(file)) {
             // 尝试昨天
-            file = recommendationsFile(LocalDate.now().minusDays(1));
+            file = recommendationsFile(com.jujin.harness.market.TimeUtils.nowCn().minusDays(1));
         }
         if (!Files.exists(file)) return null;
         try {

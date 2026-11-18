@@ -42,16 +42,16 @@ public record ChatMessage(
     }
 
     public static ChatMessage user(String content) {
-        return new ChatMessage(Role.USER, content, List.of(), LocalDateTime.now());
+        return new ChatMessage(Role.USER, content, List.of(), com.jujin.harness.market.TimeUtils.nowCnDateTime());
     }
 
     public static ChatMessage assistant(String content) {
-        return new ChatMessage(Role.ASSISTANT, content, List.of(), LocalDateTime.now());
+        return new ChatMessage(Role.ASSISTANT, content, List.of(), com.jujin.harness.market.TimeUtils.nowCnDateTime());
     }
 
     /** assistant 消息由块序列构造（content 自动投影为 Text 块拼接）。 */
     public static ChatMessage assistantOf(List<MessageBlock> blocks) {
-        return new ChatMessage(Role.ASSISTANT, null, blocks, LocalDateTime.now());
+        return new ChatMessage(Role.ASSISTANT, null, blocks, com.jujin.harness.market.TimeUtils.nowCnDateTime());
     }
 
     /** 是否含结构化块（v2 写出的 assistant 消息）。 */

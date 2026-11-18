@@ -440,7 +440,7 @@ public final class DataBackfillService {
             var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
             var count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
             // 检查新鲜度 + K线深度（因子引擎需要 ≥120 根且覆盖到 sinceDate）
-            boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
+            boolean fresh = latest.isPresent() && !latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(1));
             boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
             if (!hadInvalidBars && fresh && deep && count >= MIN_DAILY_BARS_FOR_FACTORS) return;
             // 深度不足 → 需要深源。Sina 仅 500 根(~2年), 若先行写入会"假成功"
@@ -448,7 +448,7 @@ public final class DataBackfillService {
             needsDeepen = !deep;
         } else {
             if (!hadInvalidBars && latest.isPresent()
-                    && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
+                    && !latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(1))) return;
         }
 
         // 深度不足时腾讯优先(V2 主源: raw 至 2019-12 + 异步补复权因子)。
@@ -495,7 +495,7 @@ public final class DataBackfillService {
         if (!hiThink.enabled()) return false;
         try {
             var bars = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE,
-                LocalDate.now(), "none");
+                com.jujin.harness.market.TimeUtils.nowCn(), "none");
             if (bars == null || bars.isEmpty()) return false;
             var amounts = klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY);
             var merged = new ArrayList<KLineBar>(bars.size());
@@ -543,8 +543,8 @@ public final class DataBackfillService {
         try {
             var latest = klineStore.latestDate(code, Market.CN, KLineStore.Period.DAILY);
             LocalDate from = latest.map(d -> d.minusDays(40))
-                .orElse(LocalDate.now().minusDays(180));
-            var bars = sinaKLineClient.fetchDay(code, from, LocalDate.now());
+                .orElse(com.jujin.harness.market.TimeUtils.nowCn().minusDays(180));
+            var bars = sinaKLineClient.fetchDay(code, from, com.jujin.harness.market.TimeUtils.nowCn());
             if (bars == null || bars.isEmpty()) return false;
             // 锚点校验（有基准时）：重叠区 0.1% + 量纲，不过则留待主源
             if (latest.isPresent()) {
@@ -579,7 +579,7 @@ public final class DataBackfillService {
         if (TencentKLineClient.isBlocked()) return false;
         try {
             // V2: 腾讯 day(raw) + 复权因子表（与 DataCollector 同源同口径）
-            var bars = tencentKLineClient.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+            var bars = tencentKLineClient.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn());
             if (bars == null || bars.isEmpty()) return false;
             // qfq day 接口无成交额 → 与存量 amount 合并（保留旧值）
             var merged = KLineIngestService.mergeAmounts(bars,
@@ -615,10 +615,10 @@ public final class DataBackfillService {
         var latest = klineStore.latestDate(code, Market.CN, KLineStore.Period.WEEKLY);
         if (sinceDate != null) {
             var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.WEEKLY);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))
+            if (latest.isPresent() && !latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(7))
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
+            if (latest.isPresent() && !latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(7))) return;
         }
         // 周线直接从本地日线派生，不调外部 API
         derivePeriodFromDaily(code, KLineStore.Period.WEEKLY);
@@ -628,10 +628,10 @@ public final class DataBackfillService {
         var latest = klineStore.latestDate(code, Market.CN, KLineStore.Period.MONTHLY);
         if (sinceDate != null) {
             var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.MONTHLY);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))
+            if (latest.isPresent() && !latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(30))
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
+            if (latest.isPresent() && !latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(30))) return;
         }
         // 月线直接从本地日线派生，不调外部 API
         derivePeriodFromDaily(code, KLineStore.Period.MONTHLY);
@@ -641,7 +641,7 @@ public final class DataBackfillService {
     private void derivePeriodFromDaily(String code, KLineStore.Period period) throws Exception {
         var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
         if (earliest.isEmpty()) return;
-        PeriodKLineDeriver.derive(klineStore, code, earliest.get(), LocalDate.now());
+        PeriodKLineDeriver.derive(klineStore, code, earliest.get(), com.jujin.harness.market.TimeUtils.nowCn());
     }
 
     private void backfillFundamentals(String code) throws Exception {
@@ -649,7 +649,7 @@ public final class DataBackfillService {
             var earliest = finDataStore.earliestDate(code);
             // 检查基本面深度：需要覆盖到 sinceDate 且至少有 2 年数据（YoY 增长需同比2期）
             if (earliest.isPresent() && !earliest.get().isAfter(sinceDate)) {
-                var lines = finDataStore.queryHistory(code, LocalDate.now(), 90, 16);
+                var lines = finDataStore.queryHistory(code, com.jujin.harness.market.TimeUtils.nowCn(), 90, 16);
                 if (lines.size() >= 2) {
                     var years = new java.util.HashSet<String>();
                     for (String line : lines) {
@@ -666,7 +666,7 @@ public final class DataBackfillService {
                 }
             }
         } else {
-            if (!finDataStore.query(code, LocalDate.now()).isBlank()) {
+            if (!finDataStore.query(code, com.jujin.harness.market.TimeUtils.nowCn()).isBlank()) {
                 patchPublishDates(code);
                 if (finDataStore.missingPublishDateCount(code) == 0) return;
             }
@@ -683,11 +683,11 @@ public final class DataBackfillService {
         if (sinceDate != null) {
             var latest = newsCache.latestDate(code);
             var earliest = newsCache.earliestDate(code);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))
+            if (latest.isPresent() && !latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(1))
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
             var latest = newsCache.latestDate(code);
-            if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1))) return;
+            if (latest.isPresent() && !latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(1))) return;
         }
         dataFeed.collect(DataTopic.NEWS, code, Market.CN);
     }
@@ -696,7 +696,7 @@ public final class DataBackfillService {
         // 只用本地价量推导，跳过 East Money push2（被墙）
         try {
             var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                LocalDate.now().minusDays(26), LocalDate.now());
+                com.jujin.harness.market.TimeUtils.nowCn().minusDays(26), com.jujin.harness.market.TimeUtils.nowCn());
             if (bars == null || bars.size() < 2) return;
             int n = bars.size();
             var last = bars.get(n - 1);
@@ -714,7 +714,7 @@ public final class DataBackfillService {
                 : chgPct > 0 ? "主力流入" : "主力流出";
             String text = String.format("个股资金流向（价量推导）:\n  股票: %s\n  主力方向: %s\n  涨跌: %.2f%% 量比: %.2f\n",
                 code, dir, chgPct * 100, volRatio);
-            fundFlowCache.append(code, text, LocalDate.now());
+            fundFlowCache.append(code, text, com.jujin.harness.market.TimeUtils.nowCn());
         } catch (Exception e) {
             LOG.debug("FundFlow derive failed for {}: {}", code, e.getMessage());
         }
@@ -728,7 +728,7 @@ public final class DataBackfillService {
         try {
             var list = cninfoClient.fetch(code, 10);
             if (!list.isEmpty())
-                announcementsCache.append(code, list, LocalDate.now());
+                announcementsCache.append(code, list, com.jujin.harness.market.TimeUtils.nowCn());
         } catch (Exception e) {
             LOG.debug("Cninfo fetch failed for {}: {}", code, e.getMessage());
         }

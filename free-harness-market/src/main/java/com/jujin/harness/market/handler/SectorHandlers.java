@@ -33,7 +33,7 @@ public final class SectorHandlers {
                     to = LocalDate.parse(toStr);
                     from = fromStr != null ? LocalDate.parse(fromStr) : to.minusDays(30);
                 } else {
-                    to = LocalDate.now();
+                    to = com.jujin.harness.market.TimeUtils.nowCn();
                     from = to.minusDays(intParam(ctx, "days", 30));
                 }
                 var data = cache.query(source, type, from, to);

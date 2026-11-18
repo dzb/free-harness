@@ -227,16 +227,16 @@ free-harness-app/src/main/java/com/jujin/harness/
 
 ## API Quick Reference
 
-路由分驻 DataModule / DiagnosisModule / AppModule 三处 handler 组——精确参数以 grep `Route.get/post/delete` 为准。
+路由分驻 7 个模块 handler 组（DataModule / DiagnosisModule / BacktestModule / PortfolioModule / OpsModule / AppModule / SchedulerModule）——精确参数以 grep `Route.get/post/delete` 为准。
 
 **契约真源 = 本节速查（人读）+ Route 注册（机器精确）**。**不建 openapi.yaml**（2026-11-12 评估关闭）：API 消费者全在仓内（Vue 前端手写 fetch / TUI / 脚本），无跨边界契约需求；freeway `Route` record 无 schema 元信息（自动生成不可能，手写必与代码漂移——失真契约比没有更危险）。若未来对外开放 API 或需要生成前端 TS 类型，届时基于真需求再评估。
 
 - **行情/数据（DataModule）**：`GET /api/quote/{code}`、`/api/quotes/batch`、`/api/quote/{code}/kline`、`/api/cn/indicator/{code}/{name}`、`/api/screen`、`/api/sectors/{trend,acceleration}`、`/api/datafeed`、`/api/alerts`（+POST、`/api/alerts/remove`）、`/api/watchlist/{market}`、`/api/watchlist/overview/{market}`
 - **数据运维（DataModule）**：`/api/data/{collect,stats,freshness,coverage,readiness}`、`POST /api/data/backfill`（+progress、DELETE）、`POST /api/data/periods/rebuild`、`POST /api/data/factors/{code}`、`/api/data/events/{sync,import,audit}`
-- **账户与工具面（DataModule）**：`/api/accounts`（+`/{id}`、`/{id}/watchlist`）、`/api/tools`（观测能力池/工具面）、`/api/tools/mcp/{servers,status,reload}`、`/api/scheduler/{status,trigger/{name}}`、`POST /api/tools/invoke`（前端按钮 = 工具投影）
+- **账户与工具面（DataModule；scheduler 两路在 SchedulerModule）**：`/api/accounts`（+`/{id}`、`/{id}/watchlist`）、`/api/tools`（观测能力池/工具面）、`/api/tools/mcp/{servers,status,reload}`、`POST /api/tools/invoke`（前端按钮 = 工具投影）；`/api/scheduler/{status,trigger/{name}}`（SchedulerModule）
 - **诊断（DiagnosisModule）**：`GET /api/analysis/{code}`、`/{code}/stream`（SSE）、`/{code}/latest`、`/{code}/history`、`/{code}/trend`、`/{code}/report`、`POST /{code}/rerun`；批量 `/api/analysis/batch/{market}`；`/api/diagnosis/search`（FTS）
 - **批量评分与回测（DiagnosisModule）**：`/api/batch/{run,status,scores,recommendations}`；`POST /api/backtest/run`、`GET /api/backtest/jobs`（+`/{id}` 凭据跨重启）、`GET /api/backtest/{code}`、`GET /api/backtest/latest`、`/api/backtest/batch/{market}`（+`/csv`）、`/api/backtest/calibrate`（+`/{id}`）、`/api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）、`/api/backtest/latest`、`/api/backtest/calibrate`（+`/{id}`）、`/api/backtest/batch/{market}`；`GET /api/calibration/proposals[?status=]` + `POST .../{id}/decide`（标定提案审批）
-- **组合与记忆（DiagnosisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|latest|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）、`/api/memory/stats`（长期记忆观测面——`/api/memory` 家族是 DiagnosisMemory 诊股复盘）
+- **组合与记忆（DiagnosisModule）**：`/api/portfolio`（+`POST /api/portfolio/execute`——真金白银 interlock：缓存命中一律 409 拒绝执行，成交只吃本次新鲜计算的 full DAG 结论，用旧结论须显式 rerun 刷新，审计 2026-11-18 A3 确认为有意设计）、`/api/memory`（+`/{code}`、`/{code}/reflect`）、`/api/invalidations`、`/api/compare`、`/api/pulse/{code}`、`/api/sentiment/{market}`、`/api/search`、`/api/dag`、`/api/analysis/stats|latest|health`、`/api/health/all`、`/api/heartbeat/status`（心跳观测面）、`/api/memory/stats`（长期记忆观测面——`/api/memory` 家族是 DiagnosisMemory 诊股复盘）
 - **对话与画像（AppModule）**：`POST /api/chat`、`GET /api/chat/stream`（对话 SSE：start→tool×N 实时→result，形状与 POST 同）、`GET /api/chat/history`（`?sessionId=` 附消息流；响应含 current）、`POST /api/chat/attachment`（附件上传）、`POST /api/chat/session/{new,switch,rename,truncate}`（多会话生命周期/编辑重发截断）、`/api/chat/session`（DELETE）、`POST /api/chat/hitl/respond`（审批恢复）、`/api/profile`（+`/api/profile/guidance/{start,answer,confirm}`）、`GET /api/metrics`、`GET /api/events/stream`（SSE）、`/api/admin/{export,import}-datapack`、`GET /api/runtime/description`、`GET /api/routes`（路由身份清单）、`GET /api/roles`（诊断角色目录）
 - 基础设施：`GET /healthz`（HealthFilter 聚合各 HealthCheck）
 
@@ -287,9 +287,13 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 **运行时护栏（不变量）：**
 - LLM 全局闸门 `LLM_MAX_CONCURRENCY`(4) + 退避；`DIAGNOSIS_TIMEOUT_MINUTES`(25) 整跑预算；SSE 断连→`ctx.stop()` 中止
 - collect/plan/trader/pm 失败或 stop → run 抛错不落缓存；诊断入口 `DiagnosisInFlight` 同 (market,code,style,mode) 409；组合回测 `BacktestGuard` single-flight + 开跑 `resetRunCaches()`
-- 维护窗口 `MaintenanceGuard`（DataPack 导入）：进入时拒绝新工作单元、排空在途（30s 上限）、
-  关闭连接池；导入走「临时目录解压 → integrity_check → ATOMIC_MOVE 替换 → 失败自动回滚」。
-  主路径（诊断/组合成交/批量/回测）经 `withLease` 受保护，维护中返回 503
+- 维护窗口 `MaintenanceGuard`（DataPack 导入）：进入时拒绝新工作单元、排空在途（30s 上限，
+  `maintenance.drain.timeout.ms` 可覆盖）；导入走「临时目录解压 → integrity_check（file: URI 只读——
+  sqlite-jdbc 对裸路径 `?mode=ro` 不剥查询串，实证建出字面空文件）→ 两级关池 → ATOMIC_MOVE
+  替换 → 失败自动回滚」。lease 覆盖：诊断 / 组合成交 / 批量评分 / 回测 job+同步端点 /
+  调度任务（定时+手动）+ 启动自愈，维护中 503 或 skipped-maintenance；**两级关池**：可恢复池
+  （AppDatabases/账号库，失败中止可恢复）→ 主 market.db 池（freeway Database close **不可逆**，
+  最后关，关成功即承诺换库，导入响应带 `restartRequired`——重启生效，此后 market.db 访问 fail-fast）
 - 诊断读取契约：`DiagnosisScope{FORMAL, ALL}`——`loadLatest`/`loadRecent` **默认 FORMAL**
   （排除 `orchestration=pm-loop`）；只有 `/history?scope=all` 显式请求才返回 quick，
   且响应保留 orchestration 供 UI 标记（落账不冒充正式记录）

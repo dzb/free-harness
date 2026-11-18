@@ -54,14 +54,35 @@ public final class PmLoopDiagnosis {
     /** PM 编排的工具面：只给"问人 + 查数据 + 查行情估值 + 收口"，不给写操作。
      *  2026-11-16 加 quotes——此前 PM 没有任何报价/估值工具，只能拿新闻搜索
      *  绕路找股价（云南白药案例烧掉 4/10 轮），最终估值证据全部缺口。 */
+
+    /** PM 身份（中文）——preamble 与指纹共用一份。 */
+    private static final String PM_IDENTITY_ZH = "投资决策负责人（PM）";
+
+    /**
+     * preamble 的自主性/取证纪律段（A9 静态段）——preamble() 渲染与
+     * {@link #promptFingerprint()} 指纹消费**同一份常量**：改正文即改指纹，
+     * 不靠"记得同步"的人工纪律。
+     */
+    private static final String PREAMBLE_DISCIPLINE =
+        "\n## 你可以在本轮自主决定做什么\n"
+        + "- 每个分析师只在必要时问询，抓住核心矛盾，不追求覆盖完整\n"
+        + "- 数据查询优先本地库；本地没有再用联网工具\n"
+        + "- ask_analyst 有次数上限，问之前想清楚要验证什么\n"
+        + "- 现价/涨跌/PE/PB/估值分位/股息率一律用 get_quote 与 get_valuation 取证，"
+        + "不要用新闻搜索找价格——新闻数字二手且常过时\n"
+        + "- get_valuation 直接给 PE/PB 近5年分位与近12月股息率，"
+        + "价值/逆向判断安全边际时优先用它\n\n";
+
     /**
      * PM loop 的静态 prompt 指纹（审计 2026-11-18-R2 A9）——诊断缓存 logicHash 消费。
      *
-     * <p>覆盖：SPEC（id/title/abilityIds/objective/successCriteria）、{@code outputSpec()}
-     * 的完整输出契约、以及 preamble 的<b>静态</b>部分（风格无关的取证纪律/数据免疫）。
+     * <p>覆盖：SPEC（id/title/abilityIds/objective/successCriteria）、preamble 静态段
+     * （身份句/取证纪律/取价规则/数据免疫）、outputSpec 完整文本（JSON 模板 +
+     * 完整性自检）、以及<b>工具面 schema</b>（LLM 可见的 ToolDef
+     * name/description/schema——改工具描述即失效缓存）。
      * 不含运行期数据（code/name/日期/工具查询结果）——那些由 dataFingerprint 覆盖。
      *
-     * <p>为什么单独一个方法：preamble/outputSpec 是私有实现，靠"改 prompt 记得同步
+     * <p>为什么单独一个方法：preamble/outputSpec/工具面是私有实现，靠"改 prompt 记得同步
      * SPEC"这种人工纪律必漏；把可达文本集中在此，改 prompt 时只要它参与渲染就自动失效。
      */
     static String promptFingerprint() {
@@ -70,13 +91,34 @@ public final class PmLoopDiagnosis {
           .append('\u0000').append(SPEC.abilityIds())
           .append('\u0000').append(SPEC.objective())
           .append('\u0000').append(SPEC.successCriteria())
-          .append('\u0000').append(outputSpecStatic());
+          .append('\u0000').append(com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh(PM_IDENTITY_ZH))
+          .append('\u0000').append(PREAMBLE_DISCIPLINE)
+          .append('\u0000').append(com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity())
+          .append('\u0000').append(outputSpec())
+          .append('\u0000').append(toolSchemaFingerprint());
         return sb.toString();
     }
 
-    /** outputSpec 的静态骨架（不含运行期字段）。 */
-    private static String outputSpecStatic() {
-        return com.jujin.harness.diagnosis.prompt.PmOutputContract.loopJsonBlock();
+    /**
+     * 工具面 schema 指纹（A9）——以 null 依赖实例化 SPEC 引用的五个能力，
+     * 哈希 LLM 可见的 ToolDef 元数据（name/description/inputSchema）。
+     * executor lambda 不进模型上下文，不哈希。构建期不解引用依赖（deps 只进
+     * executor 闭包），null 安全。
+     */
+    private static String toolSchemaFingerprint() {
+        var sb = new StringBuilder();
+        for (var a : new com.jujin.harness.agent.ability.Ability[]{
+                new com.jujin.harness.diagnosis.ability.ResearchOrchestrationAbility(null),
+                new com.jujin.harness.market.ability.QuotesAbility(null, null, null, null, null),
+                new com.jujin.harness.market.ability.MarketDataAbility(null, null, null),
+                new com.jujin.harness.market.ability.DataRouterAbility(null, null),
+                new com.jujin.harness.infra.memory.MemoryAbility(null)}) {
+            for (var t : a.tools(com.jujin.harness.agent.ability.Ability.Bindings.of(java.util.Map.of()))) {
+                sb.append(t.name()).append('\u0001').append(t.description())
+                  .append('\u0001').append(t.inputSchemaMap()).append('\u0000');
+            }
+        }
+        return sb.toString();
     }
 
     static final AgentSpec SPEC = AgentSpec.of("pm-loop", "PM 编排诊断",
@@ -321,18 +363,11 @@ public final class PmLoopDiagnosis {
     private String preamble(StockInfo info, String name, String code,
                             Market market, String styleCtx) {
         var sb = new StringBuilder(1800);
-        sb.append(com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("投资决策负责人（PM）"))
+        sb.append(com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh(PM_IDENTITY_ZH))
           .append("目标：对 ").append(name).append("(").append(code)
           .append(") 给出当前是否值得买/持/卖，以及可证伪的失效条件。\n\n");
 
-        sb.append("## 你可以在本轮自主决定做什么\n")
-          .append("- 每个分析师只在必要时问询，抓住核心矛盾，不追求覆盖完整\n")
-          .append("- 数据查询优先本地库；本地没有再用联网工具\n")
-          .append("- ask_analyst 有次数上限，问之前想清楚要验证什么\n")
-          .append("- 现价/涨跌/PE/PB/估值分位/股息率一律用 get_quote 与 get_valuation 取证，"
-              + "不要用新闻搜索找价格——新闻数字二手且常过时\n")
-          .append("- get_valuation 直接给 PE/PB 近5年分位与近12月股息率，"
-              + "价值/逆向判断安全边际时优先用它\n\n");
+        sb.append(PREAMBLE_DISCIPLINE);
 
         if (info != null) {
             sb.append("## 已知道的基础信息\n");
@@ -360,8 +395,10 @@ public final class PmLoopDiagnosis {
      * DAG 独有（有中立裁判输入）。
      *
      * <p>仍不落诊断账本（对话答案不是正式记录），但结构完整性足以支撑"日常诊断"。
+     *
+     * <p>全文静态（无运行期字段）——{@link #promptFingerprint()} 直接哈希本方法输出。
      */
-    private String outputSpec() {
+    private static String outputSpec() {
         return "## 输出格式（必须是 JSON 对象，不要包 markdown 代码块）\n"
             + com.jujin.harness.diagnosis.prompt.PmOutputContract.loopJsonBlock() + "\n"
             + "## 完整性自检（输出前对照）\n"

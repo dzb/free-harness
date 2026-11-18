@@ -79,7 +79,7 @@ public final class BatchScoreEngine {
                 if (def == ScoringProfile.VALUE
                         && UniverseFilter.isBseCode(code)) continue;
                 if (isStStock(identity.name())) continue;
-                var asOf = LocalDate.now();
+                var asOf = com.jujin.harness.market.TimeUtils.nowCn();
                 if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
                 var fundLines = finDataStore.queryHistory(code, asOf, 90, 16);
                 if (!qualityGateOk(def, fundLines)) continue;
@@ -133,8 +133,8 @@ public final class BatchScoreEngine {
         }
 
         StockFactors factors = fundLines != null
-            ? factorEngine.compute(stock, LocalDate.now(), fundLines)
-            : factorEngine.compute(stock, LocalDate.now());
+            ? factorEngine.compute(stock, com.jujin.harness.market.TimeUtils.nowCn(), fundLines)
+            : factorEngine.compute(stock, com.jujin.harness.market.TimeUtils.nowCn());
 
         if (factors.available() < 3) return null;
 

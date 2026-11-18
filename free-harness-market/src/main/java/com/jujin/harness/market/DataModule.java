@@ -247,6 +247,17 @@ public final class DataModule implements ModuleEx {
 
         var r = b.contribute(Route.class);
 
+        // A10：行情库健康面——kline 查询失败计数（自启动累计）进 /healthz。
+        // fail-open：有历史失败仍 ok（一次瞬时故障不该常驻 unhealthy），
+        // 计数>0 时 detail 显式带出，排障时不再把"空数据"误读为"库坏了"或反之。
+        b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("market-store", () -> {
+            long failures = KLineStore.queryFailureCount();
+            String detail = "klineQueryFailures=" + failures + " db=" + DataLayout.marketDb();
+            return failures > 0
+                ? new com.jujin.freeway.http.HealthResult(true, detail + "（有查询失败——看 /api/data/stats 分辨空数据/故障）")
+                : new com.jujin.freeway.http.HealthResult(true, detail);
+        });
+
         // CN
         r.add(Route.get("/api/quote/{code}", QuoteHandlers.CnQuote.class));
         r.add(Route.get("/api/quotes/batch", QuoteHandlers.CnBatchQuote.class));

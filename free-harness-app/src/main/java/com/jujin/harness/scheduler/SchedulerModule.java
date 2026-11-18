@@ -159,7 +159,10 @@ public final class SchedulerModule implements ModuleEx {
                         var target = codes.isEmpty() ? null
                             : codes.stream().limit(200).toList();
                         LOG.info("[scheduler] 启动自愈：维度续跑开始（{}）", scope);
-                        var prog = warm.resume(java.util.Set.of("stock_info", "news", "fundflow"), target);
+                        // 启动自愈也持维护 lease（2026-11-18-R2 A1）——维度预热写 stock_info（market.db）
+                        var prog = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
+                            "startup-catch-up", () ->
+                                warm.resume(java.util.Set.of("stock_info", "news", "fundflow"), target));
                         LOG.info("[scheduler] 启动自愈：维度续跑完成（{}，phases={})",
                             scope, prog.phases.keySet());
                         lastRunAt.put("dimension_warm", System.currentTimeMillis());
@@ -220,9 +223,19 @@ public final class SchedulerModule implements ModuleEx {
                         } else {
                             try {
                                 lastRunAt.put(name, System.currentTimeMillis());
-                                task.run();
-                                taskStatus.put(name, "ok @"
-                                    + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                                // 维护窗口（DataPack 导入）内任务跳过而非报错（2026-11-18-R2 A1）——
+                                // 定时任务撞上换库窗口是正常事件，状态可见即可，次日自排程照常
+                                try {
+                                    com.jujin.harness.app.ops.MaintenanceGuard.withLease(name, () -> {
+                                        task.run();
+                                        return null;
+                                    });
+                                    taskStatus.put(name, "ok @"
+                                        + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                                } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+                                    LOG.info("[scheduler] {} skipped — maintenance window", name);
+                                    taskStatus.put(name, "skipped-maintenance");
+                                }
                             } catch (Throwable t) {
                                 LOG.error("[scheduler] {} failed: {}", name, DataUtils.errorMessage(t), t);
                                 taskStatus.put(name, "error: " + DataUtils.errorMessage(t));
@@ -271,6 +284,13 @@ public final class SchedulerModule implements ModuleEx {
                 ctx.sendJson(503, Map.of("error", "container not ready"));
                 return;
             }
+            // 维护窗口（DataPack 导入）内手动 trigger 直接 503（2026-11-18-R2 A1）
+            if (com.jujin.harness.app.ops.MaintenanceGuard.active()) {
+                ctx.sendJson(503, Map.of("error",
+                    "系统维护中（" + com.jujin.harness.app.ops.MaintenanceGuard.reason() + "）",
+                    "retryAfter", "30s"));
+                return;
+            }
             // 与定时执行同一把互斥锁：撞车立即 409，而不是静默双跑（旧缺陷）
             if (!beginTask(name)) {
                 ctx.sendJson(409, Map.of("error", "task is running: " + name));
@@ -279,8 +299,15 @@ public final class SchedulerModule implements ModuleEx {
             ctx.sendJson(202, Map.of("triggered", name));
             Thread.ofVirtual().name("trigger-" + name).start(() -> {
                 try {
-                    admin.runTask(name);
+                    // 手动 trigger 全程持维护 lease——排空必须看到分钟级任务在途
+                    com.jujin.harness.app.ops.MaintenanceGuard.withLease(name, () -> {
+                        admin.runTask(name);
+                        return null;
+                    });
                     taskStatus.put(name, "manual-ok @" + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
+                } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+                    taskStatus.put(name, "skipped-maintenance");
+                    LOG.info("Manual trigger {} skipped — maintenance window", name);
                 } catch (Throwable t) {
                     taskStatus.put(name, "manual-error: " + DataUtils.errorMessage(t));
                     LOG.warn("Manual trigger {} failed: {}", name, DataUtils.errorMessage(t));

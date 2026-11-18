@@ -88,7 +88,7 @@ public final class ProfileHandlers {
         /** body → InvestorProfile。字段缺失时用默认画像补，枚举按名称严格匹配（不接受静默降级）。 */
         private static Parsed parseProfile(String userId, Map<String, Object> body) {
             InvestorProfile def = InvestorProfile.createDefault(userId);
-            var now = java.time.LocalDateTime.now();
+            var now = com.jujin.harness.market.TimeUtils.nowCnDateTime();
 
             InvestorProfile.RiskTolerance risk;
             InvestorProfile.InvestmentHorizon horizon;
@@ -108,7 +108,7 @@ public final class ProfileHandlers {
             java.math.BigDecimal maxPos = decimalOf(body.get("maxSinglePosition"), def.maxSinglePosition());
 
             // 已存在的画像保留原 createdAt（PUT 是更新语义）
-            var createdAt = java.time.LocalDateTime.now();
+            var createdAt = com.jujin.harness.market.TimeUtils.nowCnDateTime();
             return new Parsed(new InvestorProfile(userId, risk, horizon, style,
                 capital, maxPos, createdAt, now), null);
         }

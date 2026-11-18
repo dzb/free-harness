@@ -30,12 +30,23 @@ public final class MaintenanceGuard {
 
     private static final Logger LOG = LoggerFactory.getLogger(MaintenanceGuard.class);
 
-    /** 等待在途单元归零的上限——超时即拒绝导入（宁可不导入，不冒险并发换库）。 */
-    private static final long DRAIN_TIMEOUT_MS = 30_000;
+    /** 等待在途单元归零的上限默认值——超时即拒绝导入（宁可不导入，不冒险并发换库）。 */
+    private static final long DEFAULT_DRAIN_TIMEOUT_MS = 30_000;
 
     private static final AtomicBoolean MAINTENANCE = new AtomicBoolean(false);
     private static final AtomicInteger IN_FLIGHT = new AtomicInteger(0);
     private static volatile String reason = "";
+
+    /**
+     * 排空超时（ms）——系统属性 {@code maintenance.drain.timeout.ms} 可覆盖（测试用），
+     * 缺省 30s。生产不设此属性。
+     */
+    private static long drainTimeoutMs() {
+        String v = System.getProperty("maintenance.drain.timeout.ms");
+        if (v == null || v.isBlank()) return DEFAULT_DRAIN_TIMEOUT_MS;
+        try { return Math.max(0, Long.parseLong(v.strip())); }
+        catch (NumberFormatException e) { return DEFAULT_DRAIN_TIMEOUT_MS; }
+    }
 
     private MaintenanceGuard() {}
 
@@ -69,13 +80,14 @@ public final class MaintenanceGuard {
         }
         reason = why == null ? "" : why;
         LOG.info("进入维护模式: {}（在途 {}）", reason, IN_FLIGHT.get());
-        long deadline = System.currentTimeMillis() + DRAIN_TIMEOUT_MS;
+        long drainTimeout = drainTimeoutMs();
+        long deadline = System.currentTimeMillis() + drainTimeout;
         while (IN_FLIGHT.get() > 0) {
             if (System.currentTimeMillis() > deadline) {
                 MAINTENANCE.set(false);
                 throw new MaintenanceRejectedException(
-                    "排空超时：仍有 " + IN_FLIGHT.get() + " 个在途工作单元未完成（" 
-                    + DRAIN_TIMEOUT_MS + "ms），已拒绝本次维护操作");
+                    "排空超时：仍有 " + IN_FLIGHT.get() + " 个在途工作单元未完成（"
+                    + drainTimeout + "ms），已拒绝本次维护操作");
             }
             try { Thread.sleep(100); } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

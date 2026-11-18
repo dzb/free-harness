@@ -145,7 +145,7 @@ public final class SectorHeatService {
 
     private Map<String, SectorEntry> getHeatAsOf(java.time.LocalDate asOf) {
         if (asOf == null) {
-            if (heatCache != null && heatDate != null && heatDate.equals(LocalDate.now()))
+            if (heatCache != null && heatDate != null && heatDate.equals(com.jujin.harness.market.TimeUtils.nowCn()))
                 return heatCache;
             return loadHeat();
         }

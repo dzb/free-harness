@@ -6,7 +6,7 @@
 #   2) 测试类名 ≠ 文件名              （DiagnosisFingerprintModeTest 里叫 ...Freshness...）
 #   3) infra 依赖 market 的业务子包    （"域无关基础设施"名不副实）
 #   4) 文档/配置里的旧类名            （StrategyDescriptor / BacktestPlan / AnalyseGraph）
-#   5) 业务日期用了本地时区            （LocalDate.now() 在非 CN 主机错日）
+#   5) 业务日期用了本地时区            （LocalDate/LocalDateTime.now() 在非 CN 主机错日——A7 扩到全模块）
 #
 # 用法: ./scripts/check-structure.sh [--fix-hints]
 set -uo pipefail
@@ -64,14 +64,14 @@ doc_bad=$(grep -rnE "$STALE" README.md AGENTS.md STORAGE.md docs/*.md \
     | grep -v "naming-conventions\|CHANGELOG\|archive/\|data-layer-v3-log" || true)
 if [ -n "$doc_bad" ]; then bad "文档/POM/配置仍引用旧类名:"; printf '%s\n' "$doc_bad"; else ok "无旧类名"; fi
 
-say "== 5. 业务日期时区（diagnosis/app 业务路径）=="
-tz_bad=$(grep -rn "LocalDate\.now()" --include="*.java" \
-    free-harness-diagnosis/src/main free-harness-app/src/main/java/com/jujin/harness/app 2>/dev/null \
-    | grep -v "TimeUtils" || true)
+say "== 5. 业务日期时区（全部模块主源，审计 2026-11-18-R2 A7）=="
+tz_bad=$(grep -rn "LocalDate\.now()\|LocalDateTime\.now()" --include="*.java" \
+    free-harness-*/src/main 2>/dev/null \
+    | grep -v "TimeUtils\.java" || true)
 if [ -n "$tz_bad" ]; then
-  bad "业务路径仍用本地时区（应为 TimeUtils.nowCn()——非 CN 主机日期会错）:"
+  bad "主源仍用本地时区（应为 TimeUtils.nowCn()/nowCnDateTime()——非 CN 主机日期会错）:"
   printf '%s\n' "$tz_bad"
-else ok "诊断/应用业务路径已统一 CN 时区"; fi
+else ok "全部主源已统一 CN 时区"; fi
 
 say ""
 if [ "$fail" -gt 0 ]; then
