@@ -170,8 +170,8 @@ public final class BatchScoreEngine {
         // VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池)
         // AIGU 与 MOMENTUM 同用宽松动量门禁 — 与 BatchFactorPipeline～ValueStrategy 口径一致
         if (def == ScoringProfile.MOMENTUM || def == ScoringProfile.AIGU)
-            return GateService.momentumQualityPass(fundLines);
-        return GateService.valueQualityPass(fundLines);
+            return GateRules.momentumQualityPass(fundLines);
+        return GateRules.valueQualityPass(fundLines);
     }
 
     private static double mean(StockFactors f, Factor... fs) {

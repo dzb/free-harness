@@ -8,7 +8,7 @@ import com.jujin.harness.backtest.execution.ExitReason;
 import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TradingCalendar;
-import com.jujin.harness.strategy.GateService;
+import com.jujin.harness.strategy.GateRules;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.ScoringProfile;
@@ -109,7 +109,7 @@ public final class MomentumStrategy implements TradingStrategy {
 
     /** 动量质量门禁: 盈利/收入不处于持续恶化段才入池。 */
     @Override public boolean gatesPass(List<String> fundLines) {
-        return GateService.momentumQualityPass(fundLines);
+        return GateRules.momentumQualityPass(fundLines);
     }
 
     @Override

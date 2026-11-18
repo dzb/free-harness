@@ -74,11 +74,15 @@ class AgentAppSmokeTest {
 
         // 与 AgentApp.main 相同的模块组合（含 .config + autoDiscovery(false)）
         AppRuntime app = FreewayApp.create(
-            new AppModule(), new DbModule(), new com.jujin.harness.market.DataModule(),
+            new AppModule(),
+            new com.jujin.harness.app.chat.ChatModule(),
+            new com.jujin.harness.app.profile.ProfileModule(),
+            new com.jujin.harness.app.web.EventStreamModule(),
+            new DbModule(), new com.jujin.harness.market.DataModule(),
             new com.jujin.harness.infra.InfraModule(),
             new com.jujin.harness.app.diagnosis.DiagnosisModule(), new com.jujin.harness.app.backtest.BacktestModule(),
             new com.jujin.harness.app.portfolio.PortfolioModule(),
-            new com.jujin.harness.app.ops.OpsModule(), new com.jujin.harness.scheduler.SchedulerModule(),
+            new com.jujin.harness.app.ops.OpsModule(), new com.jujin.harness.app.scheduler.SchedulerModule(),
             new FlowModule(), new HttpModule())
             .config(AppConfigLoader.load(AgentApp.class.getClassLoader()))
             .autoDiscovery(false)

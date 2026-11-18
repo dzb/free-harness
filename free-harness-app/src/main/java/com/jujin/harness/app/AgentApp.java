@@ -8,7 +8,7 @@ import com.jujin.harness.app.ops.OpsModule;
 import com.jujin.harness.app.portfolio.PortfolioModule;
 import com.jujin.harness.market.DataLayout;
 import com.jujin.harness.market.DataModule;
-import com.jujin.harness.scheduler.SchedulerModule;
+import com.jujin.harness.app.scheduler.SchedulerModule;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
@@ -42,7 +42,11 @@ public final class AgentApp {
         // AppDefaultsProvider tier 兜底（sysprop/env/文件/config.json 全未配置时生效）。
 
         var app = FreewayApp.create(
+            // 门面（错误映射/健康/静态前端/metrics）+ 按域拆分的装配单元（S1）
             new AppModule(),
+            new com.jujin.harness.app.chat.ChatModule(),
+            new com.jujin.harness.app.profile.ProfileModule(),
+            new com.jujin.harness.app.web.EventStreamModule(),
             new DbModule(),
             new DataModule(),
             // 基础设施（web 检索 / MCP 外部工具 / 长期记忆）——与行情无关，独立模块

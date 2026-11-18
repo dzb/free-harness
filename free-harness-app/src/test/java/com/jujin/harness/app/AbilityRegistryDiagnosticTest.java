@@ -11,7 +11,7 @@ import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.app.backtest.BacktestModule;
 import com.jujin.harness.app.ops.OpsModule;
 import com.jujin.harness.app.portfolio.PortfolioModule;
-import com.jujin.harness.scheduler.SchedulerModule;
+import com.jujin.harness.app.scheduler.SchedulerModule;
 import com.jujin.harness.market.DataModule;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,11 +41,15 @@ class AbilityRegistryDiagnosticTest {
         System.setProperty("freeway.db.username", "sa");
         System.setProperty("freeway.db.password", "");
         try (var c = Freeway.create(
-                new AppModule(), new DbModule(), new DataModule(),
+                new AppModule(),
+                new com.jujin.harness.app.chat.ChatModule(),
+                new com.jujin.harness.app.profile.ProfileModule(),
+                new com.jujin.harness.app.web.EventStreamModule(),
+                new DbModule(), new DataModule(),
                 new com.jujin.harness.infra.InfraModule(),
                 new DiagnosisModule(), new BacktestModule(),
                 new com.jujin.harness.app.portfolio.PortfolioModule(), new OpsModule(),
-                new com.jujin.harness.scheduler.SchedulerModule(),
+                new com.jujin.harness.app.scheduler.SchedulerModule(),
                 new FlowModule(), new HttpModule())) {
             var registry = c.get(AbilityRegistry.class);
             List<String> ids = registry.all().stream().map(a -> a.id()).sorted().toList();

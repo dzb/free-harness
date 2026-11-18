@@ -10,7 +10,7 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.indicator.AiguSignalDetector;
 import com.jujin.harness.market.service.SectorRSService;
-import com.jujin.harness.strategy.GateService;
+import com.jujin.harness.strategy.GateRules;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.ScoringProfile;
@@ -248,12 +248,12 @@ public final class ValueStrategy implements TradingStrategy {
      * 候选池从 ~1000 只缩到 ~150 只(年营收≥100亿), 与全部已验证回测的宽池口径断裂;
      * 规模控制由流动性过滤 + 入场评分门槛承担。 */
     @Override public boolean gatesPass(List<String> fundLines) {
-        return GateService.valueQualityPass(fundLines);
+        return GateRules.valueQualityPass(fundLines);
     }
 
     /** 资产类别门禁：只有"便宜 + 有分红 + 不是高估值故事 + 盈利质量达标"的标的进池。 */
     @Override public boolean factorsPass(StockFactors factors) {
-        return GateService.valueClassPass(factors);
+        return GateRules.valueClassPass(factors);
     }
 
     @Override
