@@ -32,7 +32,7 @@
 
 | 后缀 | 只用于 | 反例（已修/待修） |
 |---|---|---|
-| `Service` | 有注入依赖、有编排/副作用的服务 | `GateService`（静态纯函数，将改 `GateRules`） |
+| `Service` | 有注入依赖、有编排/副作用的服务 | `GateRules`（静态纯函数，2026-11-19 已改名） |
 | `Store` | 持久化/缓存存储 | `CachedDataReader`（原 `LocalDataStore`，已正名） |
 | `Client` | 外部 I/O 客户端 | `HttpClientFacade`（门面，已修） |
 | `Adapter` | 端口/协议适配器 | — |

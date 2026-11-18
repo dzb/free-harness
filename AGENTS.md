@@ -73,6 +73,8 @@ freeway 2.0.0 已发布于 Maven Central，CI 无需本地 install 框架。
 | `free-harness-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestAssembly`) |
 | `free-harness-app` | HTTP handlers + chat/TUI + AgentApp.main() — umbrella module |
 
+**app 层模块拆分（2026-11-19 S1）**：AppModule（错误映射/健康/静态前端/metrics）+ ChatModule（对话装配+/api/chat）+ ProfileModule（画像装配+/api/profile）+ EventStreamModule（SseHub+/api/events/stream+EventBus→SSE/Webhook 桥）+ Diagnosis/Backtest/Portfolio/Ops/Scheduler 各域模块——AgentApp 显式全装。通知本体（NotificationEvent/WebhookClient）**驻 market**：被 market/diagnosis/app 三层消费，移 infra 需 market→infra 反向依赖（禁，无环纪律）。
+
 **Dependency chain:** `agent ← market ← infra ← diagnosis/strategy/backtest ← app`；`market ← strategy` · `market ← diagnosis`（技术指标工具在 `market.indicator`，diagnosis 不依赖 strategy） · `market+backtest ← strategy`（内置插件驻留 strategy 模块） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/diagnosis）。策略插件经 `@SubModule(BuiltinStrategyModule)` **声明式注册**（2026-11-19 S4 复验：2.0.0 子模块 contribute 排空正常，SubModuleContributionTest 钉最小对、AbilityRegistryDiagnosticTest 钉真实对 4 插件）；1.5.7 曾不排空才手工 bind，已回归。代价与契约：`StrategyPluginRegistry` 必须注入 `Supplier<List<StrategyPlugin>>` 惰性读（deferred drain 期急切 `List<T>` 被拒——freeway「仍发布中」守卫），插件空表检查在 `backtest.plugins.check` RuntimeHook.start（drain 后）。模块层：`agent`（域无关框架）← `market` ← `infra` ← `strategy`/`diagnosis`/`backtest` ← `app`（`infra` 承载 web/mcp/memory；market 反向引用 infra 为 0，无环）。
 
 **Data layer:** 统一 HTTP 门面 = `com.jujin.harness.market.http.HttpClientFacade`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。`DataModule` 注册 17 个 adapter（`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补, 需 `HITHINK_FINANCE_API_KEY`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KLineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。东财 `push2.*` 子域间歇被 CDN 拦——所有东财客户端走 `EmRateLimiter`(1s)；板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
@@ -216,13 +218,13 @@ free-harness-app/src/main/java/com/jujin/harness/
 ├── app/portfolio/  PortfolioModule（账户/组合）+ AccountTradingService + handler/（Portfolio/Account）
 ├── app/ops/        OpsModule（工具面/检索/运维）+ DataPackService + handler/（Ops/Memory/Search/System/Tool）
 ├── app/web/        HandlerSupport/ResponseMapper——跨域 HTTP 支撑（requireLlm/心跳/事件映射）
-├── chat/         ChatAgent, IntentClassifier, ChatMessage/MessageBlock, ChatSessionStore,
+├── app/chat/     ChatAgent, IntentClassifier, ChatMessage/MessageBlock, ChatSessionStore,
 │                 ChatBlockStore（工具结果 sidecar）, ChatHitlStore,
 │                 SessionConsolidator（记忆线 M2：会话收尾巩固 L1 提炼/L2 升格——memory-design.md）
 │                 + handler/ChatHandlers（对话路由）
-├── profile/      ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
-├── scheduler/    SchedulerModule（7 个每日任务 + 心跳 5 分钟 tick）+ SchedulerAdmin
-├── tui/          TuiMain（JLine 3 终端客户端）
+├── app/profile/  ProfileGuidanceAgent, StyleMatcher, StyleBasedStockPicker, UserProfileStore
+├── app/scheduler/ SchedulerModule（7 个每日任务 + 心跳 5 分钟 tick）+ SchedulerAdmin
+├── app/tui/      TuiMain（JLine 3 终端客户端）
 ```
 
 ## API Quick Reference
@@ -308,7 +310,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - **第二锚点降级（自动）**：腾讯熔断（`isBlocked`）或返回空时，`SinaKLineClient` raw 增量自动补齐有基准的代码——经 `AnchorValidator` 重叠区校验（OHLC 0.1% + 量纲）通过才写 NONE，校验不过留待主源（宁缺勿污染）；`-Dcollect.sinaFallback=false` 关闭。量纲按板块：主板/创业板 新浪按股→手（/100），**科创板 688 新浪与腾讯同为股（不要 /100）**。实时报价同策略：`QuoteService` 腾讯→`SinaQuoteClient`→本地 PE/PB 补齐；估值分位/股息率走 `get_valuation`（`ValuationService`：本地财报 TTM×前复权价，送转摊薄校正）。
 - 920xxx（北交所）：日线采集与周/月线派生已全量覆盖（新浪 `bj` 前缀 + rebuild 实测可派生 92 前缀）；主源限流时增量走第二锚点自动降级 + 慢补脚本 + 源恶化 webhook 告警前置。新日期无 factor_daily 行时 QFQ 读取降级（factor=1），由 `forceSyncFromRatio`/`syncFromEvents` 自愈
 
-**价值策略标定（`GateService`）：**
+**价值策略标定（`GateRules`）：**
 - 三层门 = 质量门 `valueQualityPass`（ROE>0 / 净利 YoY 跌幅>30% 两次拒 / opCFps÷eps≥0.3 / 资产负债比≤10）+ 入场评分门 + 走势门；入场门之上叠**资产类别门** `valueClassPass`（便宜度≥60 / 股息率≥1% / PS强度≤65 / ROE强度≥15）
 - 标定旋钮：`-Dvalue.entryValueMin/-Dvalue.entryFundMin/-Dvalue.valuationMin/-Dvalue.entryPct/-Dvalue.gateDeclineQuarters`（默认 45/40/45/0/16）+ `-Dvalue.class{On,Cheap,Div,PsMax,Roe}`（`classOn=0` 回纯分数口径）
 - 标定结论：类别门开启后 2024-2026 区间显著超额（+33pp 级），2023 无边际；每交易日入池收窄到几十只 → 批量评分跌穿 `MIN_BATCH_COVERAGE=400` 回退逐股串行（单轮回测 ~12 分钟）；类别门开启后批量评分的价值池 = 可买清单

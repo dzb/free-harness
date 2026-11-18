@@ -12,7 +12,7 @@ import com.jujin.freeway.http.HttpModule;
 import com.jujin.freeway.ioc.Freeway;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.harness.market.DataModule;
-import com.jujin.harness.scheduler.SchedulerModule;
+import com.jujin.harness.app.scheduler.SchedulerModule;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

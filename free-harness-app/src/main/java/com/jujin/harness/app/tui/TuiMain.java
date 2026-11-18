@@ -1,0 +1,1033 @@
+package com.jujin.harness.app.tui;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
+
+import com.jujin.freeway.commons.json.JsonUtils;
+import org.jline.reader.Candidate;
+import org.jline.reader.Completer;
+import org.jline.reader.EndOfFileException;
+import org.jline.reader.LineReader;
+import org.jline.reader.LineReaderBuilder;
+import org.jline.reader.UserInterruptException;
+import org.jline.terminal.Terminal;
+import org.jline.terminal.TerminalBuilder;
+import org.jline.utils.AttributedStringBuilder;
+import org.jline.utils.AttributedStyle;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+
+import com.jujin.harness.app.chat.ChatAgent;
+import com.jujin.harness.market.DataLayout;
+
+/**
+ * free-harness TUI — JLine 3 终端客户端（agent 全流程交互面）。
+ *
+ * <p>布局：彩色状态栏 + 命令补全 + 历史记录 + 行编辑。
+ * 纯 HTTP 客户端零业务逻辑——后端是唯一真源。
+ * 端口发现/历史文件走 {@link DataLayout}（尊重 HARNESS_DATA_DIR，2026-11-07 前
+ * 硬编码 ~/.free-harness 与后端写入路径不同源）。
+ */
+public final class TuiMain {
+
+    // ── 颜色体系 ──
+    private static final String R = "\u001b[0m";
+    private static final String DIM = "\u001b[2m";
+    private static final String BOLD = "\u001b[1m";
+    private static final String GREEN = "\u001b[38;5;114m";
+    private static final String CYAN = "\u001b[38;5;81m";
+    private static final String YELLOW = "\u001b[38;5;179m";
+    private static final String RED = "\u001b[38;5;174m";
+    private static final String BLUE = "\u001b[38;5;75m";
+    private static final String GRAY = "\u001b[38;5;250m";   // chat 正文（灰白，2026-11-18：绿字正文可读性差）
+
+    private static final String[] COMMANDS = {
+        "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
+        "/roles", "/metrics", "/health", "/tools",
+        "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
+    };
+
+    /** LLM 错误条件 → 终端文案（与前端 ERROR_CONDITION_TEXT 同口径）。 */
+    private static final Map<String, String> ERROR_CONDITION_TEXT = Map.of(
+        "unauthorized", "鉴权失败（API Key 无效或过期）",
+        "insufficient-balance", "余额不足，请充值后重试",
+        "too-large", "请求体积超限",
+        "rate-limited", "触发限流，请稍后重试",
+        "server-busy", "服务繁忙，请稍后重试",
+        "network", "网络异常，请检查连接",
+        "other", "请求失败");
+
+    private final HttpClient http = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(10)).build();
+    private final String baseUrl;
+    private String pendingCallId;
+    private String pendingToolName;
+    private int toolCount;
+    /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
+    private String activeSessionId = "";
+    /** 待发附件（/attach 上传后的 id+名），随下一条消息发出后清空。 */
+    private final List<Map<String, String>> pendingAttachments = new java.util.ArrayList<>();
+
+    public TuiMain(String baseUrl) {
+        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+    }
+
+    public static void main(String[] args) throws Exception {
+        String url = null;
+        for (int i = 0; i < args.length; i++)
+            if ("--url".equals(args[i]) && i + 1 < args.length) url = args[++i];
+        if (url == null) url = discoverBaseUrl();
+
+        var tui = new TuiMain(url);
+        Terminal terminal = TerminalBuilder.builder().system(true).build();
+        var reader = LineReaderBuilder.builder()
+            .terminal(terminal)
+            .completer(tui.completer())
+            .variable(LineReader.HISTORY_FILE,
+                DataLayout.dataRoot().resolve("tui_history"))
+            .build();
+
+        banner(terminal);
+        if (!tui.healthCheck()) {
+            println(terminal, RED + "  ✗ 后端不可达: " + url + R);
+            println(terminal, DIM + "  → 先启动: java -jar free-harness-app/target/free-harness.jar" + R);
+            return;
+        }
+        tui.loadStatus(terminal);
+        tui.restoreSession(terminal);
+
+        while (true) {
+            try {
+                String line = reader.readLine(
+                    new AttributedStringBuilder()
+                        .append(GREEN + "local" + R + DIM + " ❯ " + R).toAnsi());
+                if (line == null || line.strip().isEmpty()) continue;
+                line = line.strip();
+                if (line.startsWith("/")) {
+                    if (line.equals("/quit") || line.equals("/q") || line.equals("/exit")) break;
+                    tui.command(line, terminal);
+                } else if (tui.pendingCallId != null
+                        && (line.equalsIgnoreCase("y") || line.equalsIgnoreCase("n"))) {
+                    tui.respondPending(line.equalsIgnoreCase("y"), terminal);
+                } else {
+                    tui.chat(line, terminal);
+                }
+            } catch (UserInterruptException ignored) {
+            } catch (EndOfFileException e) { break;
+            } catch (Exception e) {
+                err(terminal, e.getMessage());
+            }
+        }
+        println(terminal, DIM + "  再见" + R);
+    }
+
+    static String discoverBaseUrl() {
+        try {
+            Path f = DataLayout.runtimeDir().resolve("http.port");
+            if (Files.exists(f)) return "http://127.0.0.1:" + Files.readString(f).strip();
+        } catch (Exception ignored) { }
+        return "http://127.0.0.1:8080";
+    }
+
+    private boolean healthCheck() {
+        try {
+            return http.send(HttpRequest.newBuilder(URI.create(baseUrl + "/healthz"))
+                .timeout(Duration.ofSeconds(5)).GET().build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
+        } catch (Exception e) { return false; }
+    }
+
+    private void loadStatus(Terminal terminal) {
+        try {
+            var tools = Json.parse(getRaw("/api/tools"));
+            @SuppressWarnings("unchecked")
+            var abilities = (List<Map<String, Object>>) tools.get("abilities");
+            toolCount = 0;
+            if (abilities != null)
+                for (var a : abilities)
+                    if (a.get("tools") instanceof List<?> tl) toolCount += tl.size();
+            var b = new AttributedStringBuilder();
+            b.append("  ✓ ", AttributedStyle.DEFAULT.foreground(114));
+            b.append("connected · " + abilities.size() + " abilities · " + toolCount + " tools",
+                AttributedStyle.DEFAULT.foreground(245));
+            b.append("  |  /help", AttributedStyle.DEFAULT.foreground(238));
+            terminal.writer().println(b.toAnsi());
+        } catch (Exception ignored) { toolCount = 0; }
+    }
+
+    // ── Tab 补全 ──
+
+    private Completer completer() {
+        return (rdr, line, candidates) -> {
+            String word = line.word().strip();
+            if (word.startsWith("/"))
+                for (String cmd : COMMANDS)
+                    if (cmd.startsWith(word)) candidates.add(new Candidate(cmd));
+        };
+    }
+
+    // ── 命令分发 ──
+
+    private void command(String line, Terminal terminal) throws Exception {
+        String[] parts = line.split("\\s+", 4);
+        switch (parts[0]) {
+            case "/help", "/h" -> help(terminal);
+            case "/tools" -> toolsFace(terminal);
+            case "/alerts" -> section(terminal, "预警", getRaw("/api/alerts"));
+            case "/search" -> {
+                if (parts.length < 2) { hint(terminal, "/search <关键词>"); break; }
+                var hits = Json.parse(getRaw("/api/diagnosis/search?q="
+                    + java.net.URLEncoder.encode(parts[1], StandardCharsets.UTF_8) + "&limit=8"));
+                @SuppressWarnings("unchecked")
+                var results = (List<Map<String, Object>>) hits.get("results");
+                if (results == null || results.isEmpty()) { dim(terminal, "  无匹配诊断记录"); break; }
+                header(terminal, "诊断历史: " + parts[1]);
+                for (var r : results) {
+                    var b = new AttributedStringBuilder();
+                    b.append("  ").append(str(r, "date"), AttributedStyle.DEFAULT.foreground(245));
+                    b.append("  ").append(str(r, "code"), AttributedStyle.DEFAULT.foreground(75));
+                    b.append(" ").append(str(r, "name"), AttributedStyle.DEFAULT.foreground(250));
+                    b.append("  [").append(str(r, "decision"), AttributedStyle.DEFAULT.foreground(179)).append("]");
+                    terminal.writer().println(b.toAnsi());
+                }
+            }
+            case "/inv" -> {
+                String path = parts.length >= 2 ? "/api/invalidations?code=" + parts[1] : "/api/invalidations";
+                var data = Json.parse(getRaw(path));
+                @SuppressWarnings("unchecked")
+                var tickets = (List<Map<String, Object>>) data.get("tickets");
+                if (tickets == null || tickets.isEmpty()) { dim(terminal, "  暂无验证单"); break; }
+                header(terminal, "判断验证账本 (" + data.get("count") + " 条)");
+                for (var t : tickets) {
+                    var b = new AttributedStringBuilder();
+                    b.append("  #").append(str(t, "id"), AttributedStyle.DEFAULT.foreground(75));
+                    b.append(" ").append(str(t, "code")).append(" ").append(str(t, "name"));
+                    b.append(" [").append(str(t, "decision")).append("]");
+                    b.append("  ").append(str(t, "verdict"),
+                        "pending".equals(str(t, "verdict"))
+                            ? AttributedStyle.DEFAULT.foreground(179)
+                            : AttributedStyle.DEFAULT.foreground(245));
+                    terminal.writer().println(b.toAnsi());
+                    dim(terminal, "    " + str(t, "invalidation"));
+                }
+            }
+            case "/bt" -> {
+                if (parts.length < 4) { hint(terminal, "/bt <策略> <起YYYY-MM-DD> <止YYYY-MM-DD>"); break; }
+                backtest(parts[1], parts[2], parts[3], terminal);
+            }
+            case "/new" -> {
+                var resp = postJson("/api/chat/session/new?userId=" + ChatAgent.DEFAULT_USER_ID, Map.of());
+                activeSessionId = str(resp, "sessionId");
+                println(terminal, GREEN + "  ✓ 新会话 " + activeSessionId + R);
+            }
+            case "/sessions" -> listSessions(terminal);
+            case "/switch" -> {
+                if (parts.length < 2) { hint(terminal, "/switch <序号|会话id前缀> — 先 /sessions 查看"); break; }
+                switchSession(parts[1], terminal);
+            }
+            case "/attach" -> {
+                if (parts.length < 2) { hint(terminal, "/attach <文件路径>（报告/截图 ≤4.5MB）"); break; }
+                attachFile(parts[1], terminal);
+            }
+            case "/val" -> {
+                if (parts.length < 2) { hint(terminal, "/val <代码|名称|简称> — 估值分位/股息率（get_valuation）"); break; }
+                String[] stock = resolveStock(parts[1], terminal);
+                if (stock == null) break;
+                var resp = postJson("/api/tools/invoke",
+                    Map.of("tool", "get_valuation", "args", Map.of("code", stock[0])));
+                header(terminal, "估值证据 " + stock[1] + "(" + stock[0] + ")");
+                println(terminal, "  " + str(resp, "result").replace("\n", "\n  "));
+            }
+            case "/memory" -> {
+                var path = parts.length >= 2 ? "/api/memory?code=" + java.net.URLEncoder.encode(parts[1], StandardCharsets.UTF_8)
+                                             : "/api/memory/stats";
+                var data = Json.parse(getRaw(path));
+                if (parts.length >= 2) {
+                    @SuppressWarnings("unchecked")
+                    var entries = (List<Map<String, Object>>) data.get("entries");
+                    if (entries == null || entries.isEmpty()) { dim(terminal, "  该股无复盘记忆"); break; }
+                    header(terminal, "复盘记忆 " + parts[1] + " (" + entries.size() + " 条)");
+                    for (var e : entries) {
+                        var b = new AttributedStringBuilder();
+                        b.append("  ").append(str(e, "date"), AttributedStyle.DEFAULT.foreground(245));
+                        b.append(" [").append(str(e, "decision"), AttributedStyle.DEFAULT.foreground(179)).append("]");
+                        b.append(" conf=").append(str(e, "confidence"));
+                        b.append(DIM + "  收益 " + str(e, "rawReturn") + " · 持仓 " + str(e, "holdingDays") + R);
+                        terminal.writer().println(b.toAnsi());
+                        dim(terminal, "    " + str(e, "reflection").replace("\n", "\n    "));
+                    }
+                } else {
+                    header(terminal, "长期记忆统计");
+                    metric(terminal, "总条数", str(data, "total"));
+                    @SuppressWarnings("unchecked")
+                    var byType = (Map<String, Object>) data.get("byType");
+                    if (byType != null) for (var e : byType.entrySet()) metric(terminal, "  " + e.getKey(), String.valueOf(e.getValue()));
+                }
+            }
+            case "/roles" -> roles(terminal);
+            case "/metrics" -> metrics(terminal);
+            case "/health" -> {
+                var data = Json.parse(getRaw("/api/data/readiness"));
+                @SuppressWarnings("unchecked")
+                var summary = (Map<String, Object>) data.get("summary");
+                if (summary == null) { dim(terminal, "  readiness 无 summary"); break; }
+                int total = Integer.parseInt(str(summary, "totalStocks").isEmpty() ? "0" : str(summary, "totalStocks"));
+                header(terminal, "数据就绪（universe " + total + " 只）");
+                row(terminal, "K线有数据", str(summary, "klineHasData"), total);
+                row(terminal, "K线≥120根", str(summary, "klineEnough120"), total);
+                row(terminal, "K线新鲜", str(summary, "klineFresh"), total);
+                row(terminal, "财务有数据", str(summary, "fundHasData"), total);
+                row(terminal, "新闻有数据", str(summary, "newsHasData"), total);
+                row(terminal, "新闻新鲜", str(summary, "newsFresh"), total);
+                row(terminal, "资金流有数据", str(summary, "flowHasData"), total);
+                row(terminal, "板块热度就绪", str(summary, "sectorHeatReady"), total);
+                row(terminal, "五维全就绪", str(summary, "allFiveReady"), total);
+            }
+            case "/pf" -> {
+                var data = Json.parse(getRaw("/api/portfolio"));
+                header(terminal, "持仓（" + str(data, "account") + "）");
+                metric(terminal, "现金", str(data, "cash"));
+                metric(terminal, "盈亏", str(data, "pnl") + " (" + str(data, "pnlPct") + ")");
+                @SuppressWarnings("unchecked")
+                var holdings = (List<Map<String, Object>>) data.get("holdings");
+                if (holdings == null || holdings.isEmpty()) dim(terminal, "  （空仓）");
+                else for (var h : holdings) {
+                    var b = new AttributedStringBuilder();
+                    b.append("  ").append(str(h, "code"), AttributedStyle.DEFAULT.foreground(75));
+                    b.append(" ").append(str(h, "name")).append("  ")
+                      .append(str(h, "quantity")).append(" 股 @ ").append(str(h, "cost"));
+                    terminal.writer().println(b.toAnsi());
+                }
+            }
+            case "/diag" -> {
+                if (parts.length < 2) { hint(terminal, "/diag <代码|名称|简称> [风格] [quick|light|full] [账户]"); break; }
+                String style = parts.length > 2 ? parts[2] : "value";
+                // 日常诊断默认 quick（与前端一致——token 1/5、时长 1/3）；回测/正式记录用 light/full
+                String mode = parts.length > 3 ? parts[3] : "quick";
+                // 账户上下文（第 4 参缺省 local——与 web/chat 同源；长期记忆按账户召回）
+                String account = parts.length > 4 ? parts[4] : ChatAgent.DEFAULT_USER_ID;
+                String[] stock = resolveStock(parts[1], terminal);
+                if (stock == null) break;
+                String code = stock[0], name = stock[1];
+                dim(terminal, "  诊股 " + name + "(" + code + ") (" + style + "/" + mode
+                    + " · 账户 " + account + ") …");
+                streamSSE("/api/analysis/" + code + "/stream?investStyle=" + style
+                    + "&mode=" + mode + "&account=" + java.net.URLEncoder.encode(account, StandardCharsets.UTF_8),
+                    terminal);
+            }
+            default -> hint(terminal, "未知命令 " + parts[0] + " — /help 查看");
+        }
+    }
+
+
+    // ── 股票解析（代码/名称/简称 → code+name）──
+
+    /**
+     * 6 位代码直用（名称经 /api/search 反查）；名称/简称走 /api/search 解析——
+     * 唯一命中自动选中，多命中列出供按代码重试。
+     *
+     * @return {code, name}；解析失败返回 null（错误已打印）
+     */
+    private String[] resolveStock(String input, Terminal terminal) throws Exception {
+        String s = input.strip();
+        if (s.matches("\\d{6}")) return new String[]{s, lookupName(s)};
+        var hits = Json.parse(getRaw("/api/search?q="
+            + java.net.URLEncoder.encode(s, StandardCharsets.UTF_8) + "&limit=8"));
+        @SuppressWarnings("unchecked")
+        var results = (List<Map<String, Object>>) hits.get("results");
+        if (results == null || results.isEmpty()) { err(terminal, "未找到股票: " + s); return null; }
+        var first = results.get(0);
+        String code = str(first, "code"), name = str(first, "name");
+        if (results.size() > 1) {
+            dim(terminal, "  多个匹配 — 已选第一个（/search " + s + " 查看全部）：");
+            for (var r : results)
+                dim(terminal, "    " + str(r, "code") + " " + str(r, "name"));
+        }
+        return new String[]{code, name};
+    }
+
+    /** 代码 → 中文名（经 /api/search 反查；失败返回空——不阻塞诊断）。 */
+    private String lookupName(String code) {
+        try {
+            var hits = Json.parse(getRaw("/api/search?q="
+                + java.net.URLEncoder.encode(code, StandardCharsets.UTF_8) + "&limit=1"));
+            @SuppressWarnings("unchecked")
+            var results = (List<Map<String, Object>>) hits.get("results");
+            if (results != null && !results.isEmpty()) return str(results.get(0), "name");
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    // ── chat（含 HITL）──
+
+    private void chat(String message, Terminal terminal) throws Exception {
+        // userId 与 web chat 同源（ChatAgent.DEFAULT_USER_ID）——用户画像不因客户端分叉。
+        // 流式端点：delta 逐字渲染 + tool 轨迹实时 + result 复用 POST 同形状。
+        var ids = new StringBuilder();
+        for (var a : pendingAttachments) {
+            if (ids.length() > 0) ids.append(',');
+            ids.append(a.get("id"));
+        }
+        var url = new StringBuilder(baseUrl).append("/api/chat/stream?userId=")
+            .append(ChatAgent.DEFAULT_USER_ID)
+            .append("&message=").append(java.net.URLEncoder.encode(message, StandardCharsets.UTF_8));
+        if (!activeSessionId.isEmpty())
+            url.append("&sessionId=").append(java.net.URLEncoder.encode(activeSessionId));
+        if (ids.length() > 0)
+            url.append("&attachmentIds=").append(java.net.URLEncoder.encode(ids.toString()));
+        pendingAttachments.clear();
+        streamChat(url.toString(), terminal);
+    }
+
+    /** 对话 SSE 流读取（delta/tool/usage/result/error——与诊断流同一读取模式）。 */
+    private void streamChat(String url, Terminal terminal) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create(url))
+            .timeout(Duration.ofMinutes(30)).GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() != 200) {
+            println(terminal, RED + "  HTTP " + resp.statusCode() + R);
+            return;
+        }
+        boolean deltaPrinted = false;
+        try (var rdr = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = rdr.readLine()) != null) {
+                if (!line.startsWith("data:")) continue;
+                String payload = line.substring(5).strip();
+                if (payload.isEmpty()) continue;
+                var ev = Json.parse(payload);
+                switch (str(ev, "status")) {
+                    case "delta" -> {
+                        deltaBuf.append(str(ev, "text"));
+                        flushDeltaLines(terminal);
+                    }
+                    case "tool" -> {
+                        if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                        var b = new AttributedStringBuilder();
+                        b.append("  🔧 ").append(str(ev, "tool"), AttributedStyle.DEFAULT.foreground(81));
+                        String args = str(ev, "argsSummary");
+                        if (!args.isBlank()) b.append(DIM + " " + args + R);
+                        b.append(DIM + "  " + str(ev, "elapsedMs") + "ms" + R);
+                        terminal.writer().println(b.toAnsi());
+                    }
+                    case "usage" -> {
+                        long prompt = Long.parseLong(str(ev, "prompt").isEmpty() ? "-1" : str(ev, "prompt"));
+                        long hit = Long.parseLong(str(ev, "cacheHit").isEmpty() ? "-1" : str(ev, "cacheHit"));
+                        long comp = Long.parseLong(str(ev, "completion").isEmpty() ? "-1" : str(ev, "completion"));
+                        var b = new AttributedStringBuilder();
+                        b.append("  ⚡ ", AttributedStyle.DEFAULT.foreground(238));
+                        if (hit >= 0 && prompt > 0)
+                            b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
+                                AttributedStyle.DEFAULT.foreground(114));
+                        b.append(fmtTokens(prompt + comp) + " tok", AttributedStyle.DEFAULT.foreground(238));
+                        terminal.writer().println(b.toAnsi());
+                    }
+                    case "result" -> {
+                        boolean streamed = deltaPrinted;
+                        flushDeltaTail(terminal);
+                        if (streamed) { println(terminal, R); deltaPrinted = false; }
+                        @SuppressWarnings("unchecked")
+                        var data = (Map<String, Object>) ev.get("data");
+                        if (data != null) renderChat(data, terminal, streamed);
+                    }
+                    case "error" -> {
+                        flushDeltaTail(terminal);
+                        if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                        String hint = ERROR_CONDITION_TEXT.getOrDefault(str(ev, "condition"), "请求失败");
+                        println(terminal, RED + "  ❌ " + hint
+                            + (str(ev, "message").isEmpty() ? "" : "\n  " + str(ev, "message")) + R);
+                    }
+                    default -> { }
+                }
+            }
+        }
+        if (deltaPrinted) println(terminal, R);
+    }
+
+
+    // ── 轻量 markdown 渲染（TUI ANSI 子集）──────────────────
+    // chat 正文是 markdown（**粗体**/标题/`code`）——原样裸露难看。
+    // 渲染策略：delta 行缓冲（遇 \n 渲染该行，保留流式渐进感），
+    // 非流式 TEXT 整段渲染。只覆盖子集：标题/粗体/行内 code/列表。
+
+    private final StringBuilder deltaBuf = new StringBuilder();
+
+    /** 单行 markdown → ANSI（标题/粗体/行内 code）。基础色由调用方设置。 */
+    static String md(String line) {
+        String base = "\u001b[38;5;250m";
+        // 标题（#/##/###）→ 加粗 + 青
+        if (line.matches("^#{1,4}\\s+.*")) {
+            String head = line.replaceFirst("^#+\\s*", "");
+            head = inline(head);
+            return "\u001b[1m\u001b[38;5;81m" + head + "\u001b[0m" + base;
+        }
+        return base + inline(line) + "\u001b[0m";
+    }
+
+    /** 行内渲染：`code` → 青；**bold** → 加粗。code 先抽取防 bold 误伤。 */
+    static String inline(String s) {
+        var codes = new java.util.ArrayList<String>();
+        var m = java.util.regex.Pattern.compile("`([^`]+)`").matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            codes.add(m.group(1));
+            m.appendReplacement(sb, "\u0000" + (codes.size() - 1) + "\u0000");
+        }
+        m.appendTail(sb);
+        s = sb.toString();
+        // 粗体：**x** → SGR 1…22（22 只关粗体，行首颜色保留）
+        s = s.replaceAll("\\*\\*([^*]+)\\*\\*", "\u001b[1m$1\u001b[22m\u001b[38;5;250m");
+        // 恢复 code span（青色）
+        for (int i = 0; i < codes.size(); i++)
+            s = s.replace("\u0000" + i + "\u0000",
+                "\u001b[38;5;81m" + codes.get(i) + "\u001b[22m\u001b[38;5;250m");
+        return s;
+    }
+
+    /** 缓冲的 delta 按 \n 切行渲染（保留缩进与空行语义）。 */
+    private void flushDeltaLines(Terminal t) {
+        int nl;
+        while ((nl = deltaBuf.indexOf("\n")) >= 0) {
+            String line = deltaBuf.substring(0, nl);
+            deltaBuf.delete(0, nl + 1);
+            println(t, "  " + md(line));
+        }
+    }
+
+    /** 冲刷剩余缓冲（result/流结束时调用）。 */
+    private void flushDeltaTail(Terminal t) {
+        if (deltaBuf.length() > 0) {
+            println(t, "  " + md(deltaBuf.toString()));
+            deltaBuf.setLength(0);
+        }
+    }
+
+    private static String fmtTokens(long n) {
+        return n >= 1000 ? (n / 1000.0) >= 10 ? String.valueOf(n / 1000) + "k"
+            : String.format("%.1fk", n / 1000.0) : String.valueOf(n);
+    }
+
+    // ── 多会话与附件 ──
+
+    private void listSessions(Terminal terminal) throws Exception {
+        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+        @SuppressWarnings("unchecked")
+        var sessions = (List<Map<String, Object>>) data.get("sessions");
+        if (sessions == null || sessions.isEmpty()) { dim(terminal, "  （无会话——直接输入文字开始）"); return; }
+        header(terminal, "会话 (" + sessions.size() + ")");
+        int i = 1;
+        for (var ssn : sessions) {
+            String sid = str(ssn, "sessionId");
+            boolean current = sid.equals(str(data, "current"));
+            var b = new AttributedStringBuilder();
+            b.append("  ").append(String.valueOf(i), AttributedStyle.DEFAULT.foreground(238));
+            b.append(current ? " ● " : "   ", AttributedStyle.DEFAULT.foreground(114));
+            b.append(str(ssn, "preview").isEmpty() ? "（新会话）" : str(ssn, "preview"),
+                AttributedStyle.DEFAULT.foreground(250));
+            b.append(DIM + "  " + str(ssn, "messageCount") + "条 · " + sid.substring(0, Math.min(13, sid.length())) + R);
+            terminal.writer().println(b.toAnsi());
+            i++;
+        }
+        dim(terminal, "  /switch <序号> 切换 · /new 新建");
+    }
+
+    private void switchSession(String ref, Terminal terminal) throws Exception {
+        var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+        @SuppressWarnings("unchecked")
+        var sessions = (List<Map<String, Object>>) data.get("sessions");
+        String target = null;
+        if (sessions != null) {
+            if (ref.matches("\\d+")) {
+                int idx = Integer.parseInt(ref);
+                if (idx >= 1 && idx <= sessions.size()) target = str(sessions.get(idx - 1), "sessionId");
+            } else {
+                for (var ssn : sessions)
+                    if (str(ssn, "sessionId").startsWith(ref)) { target = str(ssn, "sessionId"); break; }
+            }
+        }
+        if (target == null) { err(terminal, "会话不存在: " + ref); return; }
+        var resp = postJson("/api/chat/session/switch?userId=" + ChatAgent.DEFAULT_USER_ID
+            + "&sessionId=" + java.net.URLEncoder.encode(target), Map.of());
+        activeSessionId = str(resp, "sessionId");
+        @SuppressWarnings("unchecked")
+        var messages = (List<Map<String, Object>>) resp.get("messages");
+        println(terminal, GREEN + "  ✓ 已切换 " + activeSessionId + "（"
+            + (messages != null ? messages.size() : 0) + " 条历史）" + R);
+    }
+
+    private void attachFile(String path, Terminal terminal) throws Exception {
+        var file = java.nio.file.Path.of(path.strip().replaceAll("^[\"]|[\"]$", ""));
+        if (!java.nio.file.Files.isRegularFile(file)) { err(terminal, "文件不存在: " + path); return; }
+        long size = java.nio.file.Files.size(file);
+        if (size > 4_500_000) { err(terminal, "文件过大 " + size + "B（上限 4.5MB）"); return; }
+        String name = file.getFileName().toString();
+        String mime = guessMime(name);
+        String b64 = Base64.getEncoder().encodeToString(java.nio.file.Files.readAllBytes(file));
+        var resp = postJson("/api/chat/attachment",
+            Map.of("userId", ChatAgent.DEFAULT_USER_ID, "name", name, "mime", mime, "base64", b64));
+        pendingAttachments.add(Map.of("id", str(resp, "attachmentId"), "name", str(resp, "name")));
+        var b = new AttributedStringBuilder();
+        b.append("  📎 ", AttributedStyle.DEFAULT.foreground(179));
+        b.append(str(resp, "name"), AttributedStyle.DEFAULT.foreground(250));
+        b.append(DIM + "（" + str(resp, "kind") + "，待发 " + pendingAttachments.size() + " 个）" + R);
+        terminal.writer().println(b.toAnsi());
+    }
+
+    private static String guessMime(String name) {
+        String n = name.toLowerCase();
+        if (n.endsWith(".png")) return "image/png";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".gif")) return "image/gif";
+        if (n.endsWith(".webp")) return "image/webp";
+        if (n.endsWith(".pdf")) return "application/pdf";
+        if (n.endsWith(".html") || n.endsWith(".htm")) return "text/html";
+        if (n.endsWith(".json")) return "application/json";
+        if (n.endsWith(".md")) return "text/markdown";
+        return "application/octet-stream";
+    }
+
+    /** 启动时恢复当前会话 id（不打印历史——REPL 不刷屏）。 */
+    private void restoreSession(Terminal terminal) {
+        try {
+            var data = Json.parse(getRaw("/api/chat/history?userId=" + ChatAgent.DEFAULT_USER_ID));
+            String current = str(data, "current");
+            if (!current.isEmpty()) {
+                activeSessionId = current;
+                dim(terminal, "  会话 " + current.substring(0, Math.min(13, current.length()))
+                    + " · /sessions 查看 · /new 新建");
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void renderChat(Map<String, Object> resp, Terminal terminal) throws Exception {
+        renderChat(resp, terminal, false);
+    }
+
+    /** streamed=true：正文已由 delta 逐字渲染——TEXT/TOOL_TRACE 不重复打印（审批/诊断升级仍处理）。 */
+    private void renderChat(Map<String, Object> resp, Terminal terminal, boolean streamed) throws Exception {
+        String type = str(resp, "type");
+        String text = str(resp, "text");
+        switch (type) {
+            case "APPROVAL_REQUEST" -> {
+                pendingCallId = str(resp, "toolCallId");
+                pendingToolName = str(resp, "toolName");
+                var b = new AttributedStringBuilder();
+                b.append("  ⏸ 需要批准: ", AttributedStyle.DEFAULT.foreground(179));
+                b.append(pendingToolName, AttributedStyle.BOLD.foreground(179));
+                terminal.writer().println(b.toAnsi());
+                String args = str(resp, "toolArgsJson");
+                if (!args.isBlank() && !args.equals("{}")) dim(terminal, "    参数: " + args);
+                dim(terminal, "    批准输入 y / 拒绝输入 n");
+            }
+            case "DIAGNOSIS_STREAMING" -> {
+                println(terminal, CYAN + "  " + text + R);
+                String streamUrl = str(resp, "streamUrl");
+                if (!streamUrl.isEmpty()) streamSSE(streamUrl, terminal);
+            }
+            case "TEXT", "TOOL_TRACE" -> {
+                if (streamed) break;   // delta 已按行渲染过
+                for (var l : text.split("\n", -1)) println(terminal, "  " + md(l));
+            }
+        }
+    }
+
+    private void respondPending(boolean allow, Terminal terminal) throws Exception {
+        String callId = pendingCallId;
+        pendingCallId = null;
+        Map<String, Object> resp = postJson("/api/chat/hitl/respond",
+            Map.of("toolCallId", callId, "decision", allow ? "allow" : "deny"));
+        String reply = str(resp, "text");
+        var b = new AttributedStringBuilder();
+        b.append("  " + (allow ? "✓ 已批准 · " : "✗ 已拒绝 · "),
+            AttributedStyle.DEFAULT.foreground(allow ? 114 : 174));
+        b.append(reply.replace("\n", "\n  "), AttributedStyle.DEFAULT.foreground(250));
+        terminal.writer().println(b.toAnsi());
+    }
+
+    // ── 诊股 SSE 流 ──
+
+    // ── 诊股 SSE 流（live-line 进度条 + 阶段摘要保留）──
+
+    /** 当前原地刷新行（非空 = 下一个永久行打印前要先换行结束它）。 */
+    private String liveLine = "";
+    private int liveToolCount = 0;
+
+    /** 原地刷新单行（\r + ANSI 清行，不换行）——进度条/工具活动。 */
+    private void live(Terminal t, String content) {
+        liveLine = content;
+        print(t, "\r\033[2K" + content);
+    }
+
+    /** 结束当前 live 行（换行落定），后续输出从新行开始。 */
+    private void sealLive(Terminal t) {
+        if (!liveLine.isEmpty()) { println(t, R); liveLine = ""; }
+    }
+
+    /** 进度条：▓▓▓░░░ 8 格。 */
+    private static String bar(int pct) {
+        int w = 8, fill = Math.max(0, Math.min(8, Math.round(pct / 12.5f)));
+        return "▓".repeat(fill) + "░".repeat(w - fill);
+    }
+
+    private void streamSSE(String pathAndQuery, Terminal terminal) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create(baseUrl + pathAndQuery))
+            .timeout(Duration.ofMinutes(40)).GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() != 200) {
+            println(terminal, RED + "  HTTP " + resp.statusCode() + R);
+            return;
+        }
+        try (var rdr = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = rdr.readLine()) != null) {
+                if (!line.startsWith("data:")) continue;
+                String payload = line.substring(5).strip();
+                if (payload.isEmpty()) continue;
+                var ev = Json.parse(payload);
+                String node = str(ev, "node");
+                String status = str(ev, "status");
+                if ("result".equals(status)) { sealLive(terminal); renderResult(ev, terminal); continue; }
+
+                boolean ask = node.startsWith("ask_");
+                boolean isError = "error".equals(status);
+                String progress = str(ev, "progress");
+                String label = str(ev, "label");
+                int pct = progress.isEmpty() ? -1 : parseIntOr(progress, -1);
+
+                // ── 分类渲染 ──
+                // quick PM loop 的工具事件：node=tool（无 progress 语义）→ 单行活动指示
+                if ("tool".equals(node)) {
+                    if ("running".equals(status)) {
+                        liveToolCount++;
+                        live(terminal, CYAN + "  ⏳ 工具调用 " + liveToolCount + DIM
+                            + " · " + str(ev, "tool") + " " + str(ev, "argsSummary") + R);
+                    }
+                    continue;
+                }
+                // 空 label + 无 progress 的路由节点（fork/join/mode_gate）→ 跳过
+                if (label.isBlank() && progress.isBlank()) continue;
+
+                // DAG 节点事件：有 progress → 进度条单行刷新；done → 落定
+                if ("done".equals(status)) {
+                    sealLive(terminal);
+                    var b = new AttributedStringBuilder();
+                    b.append("  ").append(bar(pct < 0 ? 100 : pct), AttributedStyle.DEFAULT.foreground(114));
+                    b.append(" ").append(String.valueOf(pct < 0 ? 100 : pct) + "%", AttributedStyle.DEFAULT.foreground(238));
+                    b.append(" ✓ ").append(label, AttributedStyle.DEFAULT.foreground(250));
+                    terminal.writer().println(b.toAnsi());
+                    // manager/ask 完成时保留摘要
+                    if ("manager".equals(node) || ask) {
+                        @SuppressWarnings("unchecked")
+                        var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
+                        Object summary = extra.get("summary");
+                        if (summary != null && !String.valueOf(summary).isBlank())
+                            println(terminal, DIM + "    " + String.valueOf(summary).replace("\n", "\n    ") + R);
+                    }
+                } else if (isError) {
+                    sealLive(terminal);
+                    println(terminal, RED + "  ✗ " + label + " — " + str(ev, "message") + R);
+                } else {
+                    // start/running → 进度条单行
+                    int shown = pct < 0 ? 0 : pct;
+                    live(terminal, CYAN + "  " + bar(shown) + " " + shown + "% " + label + R);
+                }
+            }
+        }
+        sealLive(terminal);
+    }
+
+    private static int parseIntOr(String s, int def) {
+        try { return Integer.parseInt(s.strip()); } catch (Exception e) { return def; }
+    }
+
+    private void renderResult(Map<String, Object> ev, Terminal terminal) {
+        @SuppressWarnings("unchecked")
+        var extra = ev.get("extra") != null ? (Map<String, Object>) ev.get("extra") : Map.<String, Object>of();
+        var b = new AttributedStringBuilder();
+        b.append("\n  ══ 诊断完成 ══", AttributedStyle.BOLD.foreground(114));
+        boolean degraded = "true".equalsIgnoreCase(str(extra, "degraded"));
+        if (degraded) b.append("  ⚠ 降级", AttributedStyle.BOLD.foreground(174));
+        terminal.writer().println(b.toAnsi());
+        b = new AttributedStringBuilder();
+        String diagName = str(extra, "tickerName");
+        if (!diagName.isBlank())
+            b.append("  ").append(diagName, AttributedStyle.DEFAULT.foreground(250));
+        b.append("  决策=", AttributedStyle.DEFAULT.foreground(245));
+        b.append(str(extra, "decision"), AttributedStyle.BOLD.foreground(114));
+        b.append("  置信=", AttributedStyle.DEFAULT.foreground(245));
+        b.append(str(extra, "confidence") + "%", AttributedStyle.DEFAULT.foreground(250));
+        b.append("  仓位=", AttributedStyle.DEFAULT.foreground(245));
+        b.append(str(extra, "position") + "%", AttributedStyle.DEFAULT.foreground(250));
+        terminal.writer().println(b.toAnsi());
+
+        String keyFactor = str(extra, "keyFactor");
+        if (!keyFactor.isBlank()) {
+            var kb = new AttributedStringBuilder();
+            kb.append("  ★ ", AttributedStyle.DEFAULT.foreground(179));
+            kb.append(keyFactor, AttributedStyle.DEFAULT.foreground(250));
+            terminal.writer().println(kb.toAnsi());
+        }
+        Object reasoning = extra.get("reasoning");
+        if (reasoning != null && !String.valueOf(reasoning).isBlank())
+            println(terminal, DIM + "  " + String.valueOf(reasoning).replace("\n", "\n  ") + R);
+        String plan = str(extra, "investmentPlan");
+        if (!plan.isBlank()) {
+            header(terminal, "执行计划");
+            println(terminal, DIM + "  " + plan.replace("\n", "\n  ") + R);
+        }
+        String inv = str(extra, "invalidation");
+        if (!inv.isBlank()) {
+            header(terminal, "失效条件（可证伪）");
+            println(terminal, DIM + "  " + inv.replace("\n", "\n  ") + R);
+        }
+        String basis = str(extra, "confidenceBasis");
+        if (!basis.isBlank()) {
+            header(terminal, "置信度依据");
+            println(terminal, DIM + "  " + basis.replace("\n", "\n  ") + R);
+        }
+    }
+
+    /** GET /api/tools 按 ability 分组渲染（替代 raw JSON dump）。 */
+    private void toolsFace(Terminal terminal) throws Exception {
+        var data = Json.parse(getRaw("/api/tools"));
+        @SuppressWarnings("unchecked")
+        var abilities = (List<Map<String, Object>>) data.get("abilities");
+        if (abilities == null || abilities.isEmpty()) { dim(terminal, "  工具面为空"); return; }
+        header(terminal, "agent 工具面（" + abilities.size() + " abilities）");
+        for (var a : abilities) {
+            var b = new AttributedStringBuilder();
+            b.append("  ").append(str(a, "title"), AttributedStyle.DEFAULT.foreground(250));
+            b.append(DIM + " (" + str(a, "id") + ")" + R);
+            terminal.writer().println(b.toAnsi());
+            dim(terminal, "    " + str(a, "whenToUse"));
+            if (a.get("tools") instanceof List<?> tools)
+                for (var t : tools) {
+                    String tn = String.valueOf((t instanceof Map<?, ?> tm) ? tm.get("name") : t);
+                    String td = (t instanceof Map<?, ?> tm) ? String.valueOf(tm.get("description")) : "";
+                    var tb = new AttributedStringBuilder();
+                    tb.append("    ").append(tn, AttributedStyle.DEFAULT.foreground(81));
+                    if (td.length() > 90) td = td.substring(0, 90) + "…";
+                    tb.append(DIM + "  " + td + R);
+                    terminal.writer().println(tb.toAnsi());
+                }
+        }
+    }
+
+    // ── 角色目录 / 观测 ──
+
+    /** GET /api/roles — RoleCatalog 全集按类别分组渲染。 */
+    private void roles(Terminal terminal) throws Exception {
+        var data = Json.parse(getRaw("/api/roles"));
+        @SuppressWarnings("unchecked")
+        var roles = (List<Map<String, Object>>) data.get("roles");
+        if (roles == null || roles.isEmpty()) { dim(terminal, "  角色目录为空"); return; }
+        header(terminal, "诊断角色（" + roles.size() + "）— id / prompt 身份 / 职责 / 权限");
+        String lastRight = "";
+        for (var r : roles) {
+            String right = str(r, "right");
+            String rightKey = right.contains("：") ? right.substring(0, right.indexOf("：")) : right;
+            if (!rightKey.equals(lastRight)) {
+                dim(terminal, "  ── " + right + " ──");
+                lastRight = rightKey;
+            }
+            var b = new AttributedStringBuilder();
+            b.append("  ").append(str(r, "id"), AttributedStyle.DEFAULT.foreground(75));
+            b.append("  ").append(str(r, "displayName"), AttributedStyle.DEFAULT.foreground(250));
+            b.append(DIM + " (" + str(r, "identity") + ")" + R);
+            terminal.writer().println(b.toAnsi());
+            dim(terminal, "      " + str(r, "duty"));
+        }
+        dim(terminal, "  铁律：manager 质询无决策 · PM 决策无工具");
+    }
+
+    /** GET /api/metrics — LLM 观测（缓存命中率/token/成本）。 */
+    private void metrics(Terminal terminal) throws Exception {
+        var data = Json.parse(getRaw("/api/metrics"));
+        header(terminal, "运行观测");
+        @SuppressWarnings("unchecked")
+        var llm = (Map<String, Object>) data.get("llm");
+        if (llm != null) {
+            var hitPct = llm.get("cacheHitPercent");
+            if (hitPct != null && !"‑1".equals(String.valueOf(hitPct)) && !"-1".equals(String.valueOf(hitPct))) {
+                var b = new AttributedStringBuilder();
+                b.append("  prompt-cache 命中率: ", AttributedStyle.DEFAULT.foreground(245));
+                int pct = ((Number) hitPct).intValue();
+                b.append(pct + "%", AttributedStyle.DEFAULT.foreground(pct >= 80 ? 114 : pct >= 50 ? 179 : 174));
+                terminal.writer().println(b.toAnsi());
+                dim(terminal, "    基准：直连官方 ≥80%——显著回落即 prompt 前缀被改动破坏");
+            }
+            metric(terminal, "cache tokens", str(llm, "cacheHitTokens"));
+            metric(terminal, "prompt tokens", str(llm, "promptTokens"));
+            metric(terminal, "估算成本", str(llm, "estimatedCost"));
+        }
+        Object hitRate = data.get("llmCacheHitRate");
+        if (hitRate != null) metric(terminal, "llmCacheHitRate", String.valueOf(hitRate));
+    }
+
+    // ── 回测 ──
+
+
+    private void backtest(String strategy, String start, String end, Terminal terminal) throws Exception {
+        Map<String, Object> resp = postJson("/api/backtest/jobs",
+            Map.of("strategy", strategy, "start", start, "end", end));
+        String id = str(resp, "id");
+        println(terminal, DIM + "  回测 job: " + id + " — 轮询中…" + R);
+        for (int i = 0; i < 120; i++) {
+            Thread.sleep(10_000);
+            var job = Json.parse(getRaw("/api/backtest/jobs/" + id));
+            String status = str(job, "status");
+            if ("completed".equals(status)) {
+                @SuppressWarnings("unchecked")
+                var result = job.get("result") != null ? (Map<String, Object>) job.get("result") : Map.<String, Object>of();
+                @SuppressWarnings("unchecked")
+                var metrics = result.get("metrics") != null ? (Map<String, Object>) result.get("metrics") : Map.<String, Object>of();
+                header(terminal, "回测完成: " + strategy + " " + start + "→" + end);
+                metric(terminal, "收益", str(metrics, "totalReturn"));
+                metric(terminal, "年化", str(metrics, "annualizedReturn"));
+                metric(terminal, "回撤", str(metrics, "maxDrawdown"));
+                metric(terminal, "夏普", str(metrics, "sharpe"));
+                metric(terminal, "胜率", str(metrics, "winRate"));
+                metric(terminal, "交易数", str(metrics, "totalTrades"));
+                return;
+            }
+            if ("failed".equals(status)) {
+                println(terminal, RED + "  回测失败: " + str(job, "error") + R);
+                return;
+            }
+            print(terminal, DIM + "." + R);
+        }
+        println(terminal, YELLOW + "  轮询超时 — job " + id + " 仍在后台" + R);
+    }
+
+    // ── 布局 ──
+
+    private static void header(Terminal t, String title) {
+        var b = new AttributedStringBuilder();
+        b.append("\n  " + title, AttributedStyle.BOLD.foreground(75));
+        b.append("  " + "─".repeat(Math.max(4, 50 - title.length())),
+            AttributedStyle.DEFAULT.foreground(238));
+        t.writer().println(b.toAnsi());
+    }
+
+    private static void row(Terminal t, String label, String count, int total) {
+        int n = 0;
+        try { n = Integer.parseInt(count.strip()); } catch (Exception ignored) { }
+        double pct = total > 0 ? n * 100.0 / total : 0;
+        var b = new AttributedStringBuilder();
+        b.append("  ").append(pct >= 95 ? "✓" : pct >= 60 ? "◐" : "✗",
+            AttributedStyle.DEFAULT.foreground(pct >= 95 ? 114 : pct >= 60 ? 179 : 174));
+        b.append(" ").append(label, AttributedStyle.DEFAULT.foreground(250));
+        b.append("  " + n + "/" + total + " (" + String.format("%.1f", pct) + "%)",
+            AttributedStyle.DEFAULT.foreground(pct >= 95 ? 245 : 179));
+        t.writer().println(b.toAnsi());
+    }
+
+    private static void metric(Terminal t, String label, String value) {
+        var b = new AttributedStringBuilder();
+        b.append("  " + label + ": ", AttributedStyle.DEFAULT.foreground(245));
+        b.append(value, AttributedStyle.DEFAULT.foreground(250));
+        t.writer().println(b.toAnsi());
+    }
+
+    private static void println(Terminal t, String s) { t.writer().println(s); t.flush(); }
+    private static void print(Terminal t, String s) { t.writer().print(s); t.flush(); }
+    private static void dim(Terminal t, String s) { t.writer().println(DIM + s + R); }
+    private static void hint(Terminal t, String s) { t.writer().println(YELLOW + "  " + s + R); }
+
+    private void section(Terminal t, String title, String rawJson) {
+        header(t, title);
+        println(t, DIM + "  " + rawJson.replace(",", ",\n  ").replace("{", "")
+            .replace("}", "").replace("[", "").replace("]", "").strip() + R);
+    }
+
+    private void help(Terminal t) {
+        t.writer().println(new AttributedStringBuilder()
+            .append("\n  命令", AttributedStyle.BOLD.foreground(75)).toAnsi());
+        for (String[] cmd : new String[][]{
+                {"/diag <代码|名称|简称> [风格] [quick|light|full] [账户]", "流式诊股（默认 quick；支持中文名/简称，结果含关键因子与失效条件）"},
+                {"/inv [code]", "判断验证账本"},
+                {"/bt <策略> <起> <止>", "提交回测 job"},
+                {"/search <关键词>", "诊断历史全文搜索"},
+                {"/alerts", "价格预警"},
+                {"/tools", "agent 工具面（按 ability 分组）"},
+                {"/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"},
+                {"/roles", "诊断角色目录（14 角色）"},
+                {"/metrics", "运行观测（缓存命中率/token）"},
+                {"/health", "数据就绪（readiness 五维）"},
+                {"/memory [code]", "复盘记忆/长期记忆统计"},
+                {"/pf", "持仓概要"},
+                {"/new", "新建会话（多会话）"},
+                {"/sessions", "会话列表（● = 当前）"},
+                {"/switch <序号|id前缀>", "切换会话"},
+                {"/attach <路径>", "上传附件（报告/截图，随下一条消息发出）"},
+                {"/quit", "退出"}}) {
+            var b = new AttributedStringBuilder();
+            b.append("  " + cmd[0], AttributedStyle.DEFAULT.foreground(75));
+            b.append("  " + cmd[1], AttributedStyle.DEFAULT.foreground(245));
+            t.writer().println(b.toAnsi());
+        }
+        dim(t, "\n  直接输入文字 = 对话（工具循环 + 审批）\n");
+    }
+
+    private static void banner(Terminal t) {
+        var b = new AttributedStringBuilder();
+        b.append("\n  free-harness", AttributedStyle.BOLD.foreground(114));
+        b.append("  agent terminal\n", AttributedStyle.DEFAULT.foreground(245));
+        b.append("  " + "─".repeat(44), AttributedStyle.DEFAULT.foreground(238));
+        t.writer().println(b.toAnsi());
+    }
+
+    private static void err(Terminal t, String msg) {
+        t.writer().println(new AttributedStringBuilder()
+            .append("  ✗ " + msg, AttributedStyle.DEFAULT.foreground(174)).toAnsi());
+    }
+
+    // ── HTTP ──
+
+    private String getRaw(String path) throws Exception {
+        var resp = http.send(HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .timeout(Duration.ofSeconds(60)).GET().build(),
+            HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200)
+            throw new IllegalStateException("HTTP " + resp.statusCode());
+        return resp.body();
+    }
+
+    private Map<String, Object> postJson(String path, Object body) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create(baseUrl + path))
+            .timeout(Duration.ofMinutes(10))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() >= 400)
+            throw new IllegalStateException("HTTP " + resp.statusCode() + ": " + resp.body());
+        return Json.parse(resp.body());
+    }
+
+    static final class Json {
+        static Map<String, Object> parse(String raw) {
+            try {
+                var obj = com.jujin.freeway.commons.json.JsonUtils.parseObject(raw);
+                return obj != null ? obj.toMap() : new java.util.LinkedHashMap<>();
+            } catch (Exception e) { return new java.util.LinkedHashMap<>(); }
+        }
+        static String write(Object o) {
+            return com.jujin.freeway.commons.json.JsonUtils.toJson(o);
+        }
+    }
+
+    private static String str(Map<String, Object> m, String k) {
+        Object v = m != null ? m.get(k) : null;
+        return v != null ? String.valueOf(v) : "";
+    }
+}
