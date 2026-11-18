@@ -45,7 +45,7 @@ public final class ChatAgent {
     private final UserProfileStore profileStore;
     private final ChatSessionStore chatMemory;
     private final ChatAttachments attachments;
-    private final com.jujin.harness.market.memory.MemoryStore memoryStore;
+    private final com.jujin.harness.infra.memory.MemoryStore memoryStore;
     private final SessionConsolidator consolidator;
     private final JsonlDiagnosisStore diagnosisStore;
     private final LlmClient chatLlm;
@@ -83,7 +83,7 @@ public final class ChatAgent {
         StyleBasedStockPicker stockPicker,
         UserProfileStore profileStore,
         ChatSessionStore chatMemory,
-        com.jujin.harness.market.memory.MemoryStore memoryStore,
+        com.jujin.harness.infra.memory.MemoryStore memoryStore,
         SessionConsolidator consolidator,
         JsonlDiagnosisStore diagnosisStore,
         @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
@@ -888,7 +888,7 @@ public final class ChatAgent {
     private String memorySnapshotCtx(String sessionId, String account) {
         String snap = chatMemory.memorySnapshot(sessionId);
         if (snap != null) return snap;
-        String ctx = com.jujin.harness.market.memory.MemoryContextBuilder.build(
+        String ctx = com.jujin.harness.infra.memory.MemoryContextBuilder.build(
             memoryStore, account, null, 900);
         chatMemory.noteMemorySnapshot(sessionId, ctx);
         return ctx;

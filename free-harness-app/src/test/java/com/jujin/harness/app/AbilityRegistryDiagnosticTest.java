@@ -41,6 +41,7 @@ class AbilityRegistryDiagnosticTest {
         System.setProperty("freeway.db.password", "");
         try (var c = Freeway.create(
                 new AppModule(), new DbModule(), new DataModule(),
+                new com.jujin.harness.infra.InfraModule(),
                 new DiagnosisModule(), new BacktestModule(),
                 new com.jujin.harness.app.portfolio.PortfolioModule(), new OpsModule(),
                 new com.jujin.harness.scheduler.SchedulerModule(),

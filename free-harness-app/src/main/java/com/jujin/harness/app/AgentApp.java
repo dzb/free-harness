@@ -47,6 +47,8 @@ public final class AgentApp {
             new AppModule(),
             new DbModule(),
             new DataModule(),
+            // 基础设施（web 检索 / MCP 外部工具 / 长期记忆）——与行情无关，独立模块
+            new com.jujin.harness.infra.InfraModule(),
             // 分析域按关注点拆三块：诊断编排 / 回测评分 / 账户组合 / 运维观测
             new DiagnosisModule(),
             new BacktestModule(),

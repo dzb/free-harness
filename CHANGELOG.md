@@ -5,6 +5,30 @@
 
 ## 未发布
 
+### infra 模块拆分（命名审计 §6.1 "远期"项落地）
+
+`market` 不再是"所有非 UI 基础设施"：web 检索 / MCP 外部工具 / 长期记忆独立成
+`free-harness-infra`（18 主文件 + 9 测试 + `InfraModule`）。
+
+- **依赖方向**：`agent ← market ← infra ← diagnosis/strategy/backtest ← app`；
+  market 对 infra 的引用为 **0**（循环校验通过），infra 只用 market 的共享原语
+  （`DataLayout` 路径真源 / `DataUtils` 工具 / `HttpClientFacade` HTTP 门面）。
+- **装配**：`InfraModule` 承接原 DataModule 的 binding、3 个 Ability 贡献
+  （MemoryAbility/WebResearchAbility/McpExternalAbility）与 MCP stdio 子进程 shutdown
+  hook（`infra.shutdown`，afterIfPresent data.cache.shutdown）；AgentApp 装配序列加入。
+- **pom**：`free-harness-infra` 依赖 agent+market+freeway+mcp-sdk；diagnosis/app 加 infra 依赖。
+- **顺带修的真实缺陷（非测试问题）**：`DataLayout.isDeployCodeSource` 只排除
+  `target`/`build`，于是**任何非构建目录下的 jar 都被当成部署安装**——从 `.m2/repository`
+  加载时解析出 `~/.m2/repository/com/jujin8/freeway/free-harness-market/data` 作为 app
+  数据目录（写盘落进 Maven 仓库）。新增 `isMavenRepo()` 哨兵排除；同时修 `appDataDir()`
+  快照缓存键漏 `harness.data.dir`（测试换沙箱后命中旧目录）。两个缺陷叠加正是
+  `MemoryStoreM1Test` 搬模块后暴露的原因——在 market 模块内跑时类来自 `target/classes`
+  （非 jar）故未暴露，搬走后类来自 .m2 jar 才触发。
+
+门禁：211 测试全绿（infra 54 + app 59 + diagnosis 34 + market 32 + strategy 22 + backtest 15…）
++ 全模块 `mvn install` + vue-tsc + build-frontend.sh。
+
+
 ### 命名审计 Phase 2/3 落地（包搬迁 + 领域词收敛）
 
 - **Phase 3 类名改写（§8 映射表全部剩余项）**：`PortfolioManager`→`BacktestPortfolio`、

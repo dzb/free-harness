@@ -49,8 +49,8 @@ public final class MemoryHandlers {
      * 这里是 MemoryStore（长期沉淀）。
      */
     public static final class MemoryStoreStats implements RouteHandler {
-        private final com.jujin.harness.market.memory.MemoryStore store;
-        public MemoryStoreStats(@Inject com.jujin.harness.market.memory.MemoryStore store) {
+        private final com.jujin.harness.infra.memory.MemoryStore store;
+        public MemoryStoreStats(@Inject com.jujin.harness.infra.memory.MemoryStore store) {
             this.store = store;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {

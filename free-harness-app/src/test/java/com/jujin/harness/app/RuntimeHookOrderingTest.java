@@ -45,6 +45,7 @@ class RuntimeHookOrderingTest {
         useTempDb(dir);
         try (var c = Freeway.create(
                 new AppModule(), new DbModule(), new DataModule(),
+                new com.jujin.harness.infra.InfraModule(),
                 new DiagnosisModule(), new SchedulerModule(),
                 new FlowModule(), new HttpModule())) {
             assertDoesNotThrow(() -> c.extension(RuntimeHook.class).validateOrdering());

@@ -3,7 +3,7 @@ package com.jujin.harness.chat;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.diagnosis.LlmClient;
-import com.jujin.harness.market.memory.MemoryStore;
+import com.jujin.harness.infra.memory.MemoryStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

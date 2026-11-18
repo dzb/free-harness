@@ -74,6 +74,7 @@
     <modules>
         <module>free-harness-agent</module>
         <module>free-harness-market</module>
+        <module>free-harness-infra</module>
         <module>free-harness-strategy</module>
         <module>free-harness-diagnosis</module>
         <module>free-harness-backtest</module>
