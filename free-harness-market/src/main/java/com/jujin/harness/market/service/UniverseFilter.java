@@ -1,6 +1,6 @@
 package com.jujin.harness.market.service;
 
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.Board;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
@@ -45,9 +45,9 @@ public final class UniverseFilter {
         return n >= 10 && sum / n > 10_000_000;
     }
 
-    public static boolean isLiquid(String code, LocalDate asOf, KlineStore store) {
+    public static boolean isLiquid(String code, LocalDate asOf, KLineStore store) {
         try {
-            var bars = store.query(code, Market.CN, KlineStore.Period.DAILY,
+            var bars = store.query(code, Market.CN, KLineStore.Period.DAILY,
                 asOf.minusDays(40), asOf);
             if (bars == null || bars.size() < 20) return false;
             double sum = 0; int n = 0;
@@ -63,9 +63,9 @@ public final class UniverseFilter {
         } catch (Exception e) { return false; }
     }
 
-    private static int countTradingDays(String code, LocalDate asOf, KlineStore store) {
+    private static int countTradingDays(String code, LocalDate asOf, KLineStore store) {
         try {
-            var bars = store.query(code, Market.CN, KlineStore.Period.DAILY,
+            var bars = store.query(code, Market.CN, KLineStore.Period.DAILY,
                 asOf.minusDays(365), asOf);
             if (bars == null) return 0;
             int count = 0;

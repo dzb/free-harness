@@ -1,6 +1,7 @@
 package com.jujin.harness.strategy.momentum;
+import com.jujin.harness.strategy.policy.TradingStrategy;
 
-import com.jujin.harness.backtest.PortfolioManager;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
 /**
  * 动量交易参数 — 出场(双确认) + 仓位 + 去弱留强。
@@ -109,8 +110,8 @@ public record MomentumTradeParams(
     }
 
     /** 组合级金字塔风控 — 动量: 盈利加仓, 峰值回撤双确认出场。 */
-    public PortfolioManager.PyramidParams pyramid() {
-        return new PortfolioManager.PyramidParams(1, 0.05, 1, 4, 0.001,
+    public BacktestPortfolio.PyramidParams pyramid() {
+        return new BacktestPortfolio.PyramidParams(1, 0.05, 1, 4, 0.001,
             noHardStop() ? 1.0 : stopLoss(), 0.20, 0.20, 0.10);
     }
 }

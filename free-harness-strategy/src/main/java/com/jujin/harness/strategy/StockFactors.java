@@ -1,4 +1,5 @@
 package com.jujin.harness.strategy;
+import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
 
 import java.util.EnumMap;
 import java.util.Map;

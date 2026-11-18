@@ -1,5 +1,7 @@
 package com.jujin.harness.app;
 
+import com.jujin.harness.app.diagnosis.DiagnosisModule;
+
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -22,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 白烧 15 分钟 LLM 调用）。
  *
  * <p>本测试从两侧取证后比对：图 JSON 的 {@code task} 字段（去掉 {@code @}）
- * 必须能在 {@code AnalysisModule} 的 {@code task(b, "...")} 注册里找到。
+ * 必须能在 {@code DiagnosisModule} 的 {@code task(b, "...")} 注册里找到。
  * 无需容器、毫秒级，覆盖所有节点（含 debate/risk 轮次展开）。
  */
 class GraphTaskBindingContractTest {
@@ -72,9 +74,9 @@ class GraphTaskBindingContractTest {
         return keys;
     }
 
-    /** 从 AnalysisModule 源码抽取注册键（含 "前缀" + 变量 形式展开）。 */
+    /** 从 DiagnosisModule 源码抽取注册键（含 "前缀" + 变量 形式展开）。 */
     private static LinkedHashSet<String> registeredKeys() throws Exception {
-        String src = Files.readString(moduleFile("src/main/java/com/jujin/harness/analysis/AnalysisModule.java"));
+        String src = Files.readString(moduleFile("src/main/java/com/jujin/harness/app/diagnosis/DiagnosisModule.java"));
         var keys = new LinkedHashSet<String>();
         // 直接字面量：task(b, "core:collect", ...)
         Matcher direct = Pattern.compile("task\\(b,\\s*\"([^\"]+)\"\\s*,").matcher(src);
@@ -95,7 +97,7 @@ class GraphTaskBindingContractTest {
         var graphKeys = graphTaskKeys();
         var registered = registeredKeys();
         assertFalse(graphKeys.isEmpty(), "图中未抽到任何 task 绑定（格式变更？）");
-        assertFalse(registered.isEmpty(), "AnalysisModule 未抽到任何注册键（写法变更？）");
+        assertFalse(registered.isEmpty(), "DiagnosisModule 未抽到任何注册键（写法变更？）");
 
         var missing = graphKeys.stream().filter(k -> !registered.contains(k)).toList();
         assertTrue(missing.isEmpty(),

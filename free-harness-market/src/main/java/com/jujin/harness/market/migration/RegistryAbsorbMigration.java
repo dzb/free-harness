@@ -1,8 +1,8 @@
 package com.jujin.harness.market.migration;
 
-import com.jujin.harness.market.store.AccountDbManager;
-import com.jujin.harness.market.store.BacktestRunStore;
-import com.jujin.harness.market.store.InvalidationTracker;
+import com.jujin.harness.market.store.db.AccountDbManager;
+import com.jujin.harness.market.store.BacktestRunRepository;
+import com.jujin.harness.market.store.InvalidationLedger;
 
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
@@ -131,8 +131,8 @@ public final class RegistryAbsorbMigration {
             if (tables.contains("backtest_runs") || tables.contains("invalidation_tickets")) {
                 try (Database exp = Database.create(PoolConfig.defaults(
                         DataLayout.sqliteUrl(experimentsDb), "sa", ""))) {
-                    new BacktestRunStore(exp);          // ensureTable（构造即建表）
-                    new InvalidationTracker(exp);
+                    new BacktestRunRepository(exp);          // ensureTable（构造即建表）
+                    new InvalidationLedger(exp);
                     if (tables.contains("backtest_runs")) {
                         expMoved |= copyBacktestRuns(reg, exp);
                     }

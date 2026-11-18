@@ -1,0 +1,228 @@
+package com.jujin.harness.market.ability;
+import com.jujin.harness.market.service.QuoteService;
+import com.jujin.harness.market.service.StockInfoIndex;
+import com.jujin.harness.market.service.ValuationService;
+
+import com.jujin.freeway.commons.json.JsonObject;
+import com.jujin.harness.market.StockQuote;
+import com.jujin.harness.market.store.KLineStore;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.market.cache.SectorCache;
+import com.jujin.harness.market.indicator.IndicatorService;
+import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.market.DataUtils;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 实时行情能力 — 报价 / 技术指标 / 板块热度 / 股票搜索。
+ *
+ * <p>只读面（全部 readOnly → autoAllow 缺省放行）。与 market-data（新闻/资金流/
+ * 补数）的分工：这里管"现在怎么样"，那边管"最近发生了什么"。K 线原始明细
+ * 故意不露——几百根 bar 塞给 LLM 是灾难，指标/摘要才是正确粒度。
+ * 全市场筛选（/api/screen）也故意不露——5500 只快照在工具循环里太重。
+ */
+public final class QuotesAbility implements Ability {
+
+    private final QuoteService quotes;
+    private final KLineStore klineStore;
+    private final StockInfoIndex stockIndex;
+    private final SectorCache sectorCache;
+    private final ValuationService valuation;
+
+    @com.jujin.freeway.ioc.annotation.Inject
+    public QuotesAbility(QuoteService quotes, KLineStore klineStore,
+                         StockInfoIndex stockIndex, SectorCache sectorCache,
+                         ValuationService valuation) {
+        this.quotes = quotes;
+        this.klineStore = klineStore;
+        this.stockIndex = stockIndex;
+        this.sectorCache = sectorCache;
+        this.valuation = valuation;
+    }
+
+    @Override public String id() { return "quotes"; }
+
+    @Override public String title() { return "实时行情与指标"; }
+
+    @Override public String whenToUse() {
+        return "查实时报价（价格/PE/PB/涨跌幅）、估值分位与股息率（get_valuation）、"
+            + "技术指标（ma/macd/rsi/kdj/boll）、热门板块、按名称找股票代码。"
+            + "涉及\"现在多少钱\"\"贵不贵\"\"金叉了吗\"\"哪个板块热\"时用。";
+    }
+
+    @Override
+    public List<ToolDef> tools(Bindings run) {
+        var out = new java.util.ArrayList<ToolDef>();
+        out.add(ToolDef.builder("check_data")
+            .description("查询一只股票在本地数据库的数据覆盖情况：K线深度/最新日/因子窗口。"
+                + "get_quote 或 get_indicator 报『无数据』时先用它确认，缺失时可建议用户触发采集。")
+            .param("code", "6 位股票代码")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                if (klineStore == null) return "K线存储不可用";
+                String c = DataUtils.codeArg(args);
+                if (c == null) return "code 参数缺失或非法";
+                var last = klineStore.latestDate(c, com.jujin.harness.market.Market.CN, KLineStore.Period.DAILY);
+                var earliest = klineStore.earliestDate(c, com.jujin.harness.market.Market.CN, KLineStore.Period.DAILY);
+                long bars = klineStore.count(c, com.jujin.harness.market.Market.CN, KLineStore.Period.DAILY);
+                var sb = new StringBuilder(c).append(" 本地数据覆盖:\n");
+                sb.append("K线日线: ").append(bars).append(" 根");
+                sb.append(earliest.isPresent() ? "（" + earliest.get() + " → " : "（");
+                sb.append(last.isPresent() ? last.get() + "）" : "无）").append('\n');
+                if (bars == 0)
+                    sb.append("→ 本地无 K 线数据。可建议用户触发采集（/api/data/collect?code=").append(c).append("），或用 web_search 搜索近期行情。\n");
+                else {
+                    var lastDate = last.orElse(null);
+                    if (lastDate != null && lastDate.isBefore(java.time.LocalDate.now().minusDays(
+                        com.jujin.harness.market.service.DataAvailabilityRouter.KLINE_STALE_DAYS)))
+                        sb.append("→ K线数据滞后（最新 ").append(lastDate).append("），可能需要补采。\n");
+                }
+                return sb.toString();
+            })
+            .build());
+        out.add(ToolDef.builder("search_stock")
+            .description("按名称/拼音/代码前缀搜索 A 股，返回代码与名称。"
+                + "用户只说了股票名字时先用它换代码。")
+            .param("query", "名称/拼音/代码片段")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                if (stockIndex == null) return "股票索引不可用";
+                String q = args != null ? args.getString("query") : null;
+                if (q == null || q.isBlank()) return "query 参数缺失";
+                var results = stockIndex.search(q.strip(), 8);
+                if (results.isEmpty()) return "无匹配股票: " + q;
+                var sb = new StringBuilder();
+                for (var id : results) sb.append(id.code()).append("  ").append(id.name()).append('\n');
+                return sb.toString();
+            })
+            .build());
+        out.add(ToolDef.builder("get_quote")
+            .description("获取一只股票的实时报价：现价/涨跌幅/PE(TTM)/PB/52周高低/成交量额。")
+            .param("code", "6 位股票代码（先用 search_stock 查询）")
+            .readOnly().timeoutMs(15_000)
+            .executor(args -> {
+                if (quotes == null) return "行情服务不可用";
+                String code = DataUtils.codeArg(args);
+                if (code == null) return "code 参数缺失或非法";
+                StockQuote q = quotes.snapshot(code);
+                if (q == null || q.curPrice() == null) return "无报价数据: " + code;
+                var sb = new StringBuilder();
+                sb.append(code);
+                if (q.name() != null) sb.append(' ').append(q.name());
+                sb.append("\n现价: ").append(q.curPrice());
+                if (q.changePct() != null) sb.append("  涨跌幅: ").append(q.changePct()).append('%');
+                if (q.peTtm() != null) sb.append("\nPE(TTM): ").append(q.peTtm());
+                if (q.pe() != null) sb.append("  PB: ").append(q.pb());
+                if (q.dividendYield() != null) sb.append("\n股息率: ").append(q.dividendYield()).append('%');
+                if (q.high52w() != null) sb.append("\n52周高: ").append(q.high52w())
+                    .append("  52周低: ").append(q.low52w());
+                if (q.amount() != null) sb.append("\n成交额: ").append(q.amount());
+                if (q.source() != null) sb.append("\n源: ").append(q.source());
+                return sb.toString();
+            })
+            .build());
+        out.add(ToolDef.builder("get_valuation")
+            .description("获取估值证据：PE(TTM)与PB的当前值、近5年分位与区间，近12个月股息率。"
+                + "价值/逆向风格判断安全边际、需要\"估值贵不贵\"证据时用本工具——"
+                + "不要用新闻搜索或行情猜价格。分位基于本地财报×前复权价，已校正送转摊薄。")
+            .param("code", "6 位股票代码（先用 search_stock 查询）")
+            .param("years", "回看年数，缺省 5", false)
+            .readOnly().timeoutMs(30_000)
+            .executor(args -> {
+                if (valuation == null) return "估值服务不可用";
+                String code = DataUtils.codeArg(args);
+                if (code == null) return "code 参数缺失或非法";
+                int years = 5;
+                if (args != null && args.get("years") instanceof Number n)
+                    years = Math.max(1, Math.min(10, n.intValue()));
+                var v = valuation.snapshot(code, years);
+                var sb = new StringBuilder(code);
+                if (v.price() != null) {
+                    sb.append("\n现价: ").append(v.price());
+                    if (v.priceSource() != null) sb.append("（").append(v.priceSource()).append("）");
+                } else {
+                    sb.append("\n现价: 不可得（主备源均失败）");
+                }
+                if (v.peTtm() != null) {
+                    sb.append("\nPE(TTM): ").append(v.peTtm());
+                    if (v.pePercentile() != null)
+                        sb.append("  近").append(years).append("年分位: ").append(v.pePercentile())
+                            .append("%  区间: ").append(v.peRange()[0]).append(" ~ ").append(v.peRange()[1]);
+                } else {
+                    sb.append("\nPE(TTM): 不可得（财报序列缺失或亏损）");
+                }
+                if (v.pb() != null) {
+                    sb.append("\nPB: ").append(v.pb());
+                    if (v.pbPercentile() != null)
+                        sb.append("  近").append(years).append("年分位: ").append(v.pbPercentile())
+                            .append("%  区间: ").append(v.pbRange()[0]).append(" ~ ").append(v.pbRange()[1]);
+                } else {
+                    sb.append("\nPB: 不可得（BPS 缺失）");
+                }
+                if (v.dividendYield() != null)
+                    sb.append("\n股息率(近12月): ").append(v.dividendYield())
+                        .append("%（").append(v.dividendCount12m()).append(" 次分红）");
+                else
+                    sb.append("\n股息率(近12月): 无分红记录");
+                if (v.note() != null) sb.append('\n').append(v.note());
+                return sb.toString();
+            })
+            .build());
+        out.add(ToolDef.builder("get_indicator")
+            .description("计算技术指标，返回最近数日数值。支持: ma(5/10/20/60), macd, rsi(14), kdj(9,3,3), boll(20,2)。")
+            .param("code", "6 位股票代码")
+            .param("name", "指标名: ma|macd|rsi|kdj|boll")
+            .readOnly().timeoutMs(10_000)
+            .executor(args -> {
+                if (klineStore == null) return "K线存储不可用";
+                String code = DataUtils.codeArg(args);
+                String name = args != null ? args.getString("name") : null;
+                if (code == null || name == null || name.isBlank())
+                    return "code 与 name 参数均必需";
+                var bars = klineStore.query(code,
+                    LocalDate.now().minusDays(160), LocalDate.now(), KLineStore.ADJUST_QFQ);
+                if (bars == null || bars.isEmpty())
+                    return "无 K 线数据: " + code + "（可能尚未采集）";
+                Object r = IndicatorService.compute(name.strip().toLowerCase(), bars);
+                return "指标 " + name.toUpperCase() + " (" + code + " 最近 5 日):\n"
+                    + tailRows(r, 5);
+            })
+            .build());
+        out.add(ToolDef.builder("get_sector_hot")
+            .description("查询热门板块（概念/行业），按热度排序返回 topN。")
+            .param("type", "板块类型: concept(缺省)|industry", false)
+            .param("top_n", "integer", false, "返回数量，缺省 8")
+            .readOnly().timeoutMs(10_000)
+            .executor(args -> {
+                if (sectorCache == null) return "板块数据不可用";
+                String type = args != null && args.getString("type") != null
+                    ? args.getString("type") : "concept";
+                int topN = 8;
+                if (args != null && args.get("top_n") instanceof Number n) topN = n.intValue();
+                var data = sectorCache.query("eastmoney", type,
+                    LocalDate.now().minusDays(30), LocalDate.now());
+                var hot = SectorCache.findHottest(data, Math.max(1, Math.min(topN, 20)));
+                if (hot.isEmpty()) return "无板块数据（今日可能未采集）";
+                var sb = new StringBuilder("热门").append(
+                    "industry".equals(type) ? "行业" : "概念").append("板块:\n");
+                for (var h : hot) sb.append("- ").append(h.name()).append("\n");
+                return sb.toString();
+            })
+            .build());
+        return List.copyOf(out);
+    }
+
+
+    /** compute 返回 Map<String,Object>{name, data:List<row>} — 取尾部 n 行渲染。 */
+    private static String tailRows(Object result, int n) {
+        if (!(result instanceof Map<?, ?> m)) return String.valueOf(result);
+        Object data = m.get("data");
+        if (!(data instanceof List<?> list) || list.isEmpty()) return String.valueOf(result);
+        int from = Math.max(0, list.size() - n);
+        var sb = new StringBuilder();
+        for (int i = from; i < list.size(); i++) sb.append(list.get(i)).append('\n');
+        return sb.toString();
+    }
+}

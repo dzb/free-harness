@@ -1,22 +1,24 @@
 package com.jujin.harness.scheduler;
 import com.jujin.harness.market.collector.CorporateEventSyncService;
+import com.jujin.harness.app.backtest.ParameterCalibrationService;
+import com.jujin.harness.app.diagnosis.DiagnosisRunService;
+import com.jujin.harness.backtest.report.BacktestResultWriter;
 
-import com.jujin.harness.analysis.BatchDiagnosisService;
-import com.jujin.harness.diagnosis.AnalyseGraph;
-import com.jujin.harness.backtest.BacktestConfig;
-import com.jujin.harness.backtest.BacktestGuard;
-import com.jujin.harness.backtest.BacktestEngine;
-import com.jujin.harness.backtest.BacktestSerializer;
-import com.jujin.harness.strategy.runtime.KlineMarketDataAccess;
-import com.jujin.harness.backtest.PortfolioManager;
-import com.jujin.harness.backtest.StrategyPluginRegistry;
-import com.jujin.harness.strategy.runtime.ScoringSignalProvider;
-import com.jujin.harness.strategy.runtime.StrategyDescriptor;
+import com.jujin.harness.app.diagnosis.BatchDiagnosisService;
+import com.jujin.harness.diagnosis.DiagnosisGraph;
+import com.jujin.harness.backtest.engine.BacktestConfig;
+import com.jujin.harness.backtest.guard.BacktestGuard;
+import com.jujin.harness.backtest.engine.BacktestEngine;
+import com.jujin.harness.strategy.adapter.KLineMarketDataAccess;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
+import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
+import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
+import com.jujin.harness.strategy.runtime.StrategyProvider;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.collector.DataCollector;
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.collector.IndexKLineCollector;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.collector.SectorCollector;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.service.FundamentalsRefreshService;
@@ -364,7 +366,7 @@ public final class SchedulerModule implements ModuleEx {
 
     /** 逐账户自动诊断：每账户用自己的风格跑自己的自选（多账户核心语义）。 */
     static void diagnose(Container c) {
-        var runService = c.get(com.jujin.harness.analysis.DiagnosisRunService.class);
+        var runService = c.get(com.jujin.harness.app.diagnosis.DiagnosisRunService.class);
         var accounts = c.get(AccountStore.class);
         int ok = 0, failed = 0;
         for (var acct : accounts.accounts()) {
@@ -373,10 +375,10 @@ public final class SchedulerModule implements ModuleEx {
             for (String code : accounts.watchlist(acct.id())) {
                 try {
                     // 与交互诊断同一条流水线（含 single-flight：撞车抛 InFlight → 计入 skip）
-                    runService.run(new com.jujin.harness.analysis.DiagnosisRunService.Request(
+                    runService.run(new com.jujin.harness.app.diagnosis.DiagnosisRunService.Request(
                         Market.CN, code, style, "light", acct.id(), null, null, false));
                     ok++;
-                } catch (com.jujin.harness.analysis.DiagnosisRunService.InFlightException e) {
+                } catch (com.jujin.harness.app.diagnosis.DiagnosisRunService.InFlightException e) {
                     failed++;
                 } catch (Exception e) {
                     failed++;
@@ -391,7 +393,7 @@ public final class SchedulerModule implements ModuleEx {
     static void batchScore(Container c) {
         // 标定运行期经 System.setProperty 全局改 value.* 旋钮（分钟级窗口）——
         // 并发批量评分会读到实验值，跳过本轮（审计 P1-3）
-        var cal = c.get(com.jujin.harness.analysis.WeightCalibrationService.class);
+        var cal = c.get(com.jujin.harness.app.backtest.ParameterCalibrationService.class);
         if (cal.isRunning()) {
             LOG.warn("Batch scoring skipped — calibration in flight (global value.* knobs mutating)");
             taskStatus.put("batch_score", "skipped: calibration running");
@@ -404,7 +406,7 @@ public final class SchedulerModule implements ModuleEx {
 
     static void reflect(Container c) {
         // 各步独立 catch（审计 P1：一步失败不打死当天其余记忆工作）
-        try { c.get(AnalyseGraph.class).resolveAllPending(); }
+        try { c.get(DiagnosisGraph.class).resolveAllPending(); }
         catch (Exception e) { LOG.error("reflect resolveAllPending failed: {}", e.getMessage()); }
         try {
             // C1（经验闭环）：矛盾复盘提炼 → 长期记忆 pattern（agent-autonomy-design §3.1）
@@ -560,17 +562,17 @@ public final class SchedulerModule implements ModuleEx {
         }
         LOG.info("Scheduler backtest starting: 2025-01-01 → 2026-07-24");
         var engine = c.get(BacktestEngine.class);
-        var marketData = c.get(KlineMarketDataAccess.class);
-        var serializer = c.get(BacktestSerializer.class);
+        var marketData = c.get(KLineMarketDataAccess.class);
+        var serializer = c.get(BacktestResultWriter.class);
         var stockInfoIndex = c.get(StockInfoIndex.class);
         var factorEngine = c.get(FactorEngine.class);
-        var klineStore = c.get(KlineStore.class);
-        var finDataStore = c.get(FinDataStore.class);
+        var klineStore = c.get(KLineStore.class);
+        var finDataStore = c.get(FundamentalsStore.class);
         var sectorHeatService = c.get(SectorHeatService.class);
         var registry = c.get(StrategyPluginRegistry.class);
 
-        // 策略构造/默认参数收敛到插件; 宿主只依赖 StrategyDescriptor
-        var descriptor = (StrategyDescriptor) registry.require("momentum");
+        // 策略构造/默认参数收敛到插件; 宿主只依赖 StrategyProvider
+        var descriptor = (StrategyProvider) registry.require("momentum");
         var tradingStrategy = descriptor.createStrategy();
         var config = new BacktestConfig(
             java.time.LocalDate.of(2025, 1, 1),
@@ -579,7 +581,7 @@ public final class SchedulerModule implements ModuleEx {
         // 定时任务保持原行为: 顺序评分路径(无批量管道)
         var provider = new ScoringSignalProvider(tradingStrategy, stockInfoIndex,
             factorEngine, klineStore, finDataStore, sectorHeatService);
-        var portfolio = new PortfolioManager(config.initialCapital(),
+        var portfolio = new BacktestPortfolio(config.initialCapital(),
             descriptor.singleMaxPct() / 100.0,
             descriptor.cashBufferPct() / 100.0,
             false, null,

@@ -1,4 +1,5 @@
 package com.jujin.harness.diagnosis.prompt;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
 import org.junit.jupiter.api.Test;
 

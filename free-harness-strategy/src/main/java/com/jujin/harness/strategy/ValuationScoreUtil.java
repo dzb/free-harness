@@ -1,5 +1,5 @@
 package com.jujin.harness.strategy;
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.FundamentalsStore;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -74,7 +74,7 @@ public final class ValuationScoreUtil {
 
 
     /**
-     * 由 FinDataStore 的 H2 历史行算 TTM EPS。
+     * 由 FundamentalsStore 的 H2 历史行算 TTM EPS。
      *
      * <p>数据源 EPS 为单期值（非累计），多数股票仅有 Q1+年报，缺少 Q2/Q3。
      * 因此不做累计分解，直接用最近年报 EPS 作为 TTM；若有更新的 Q1 可滚动调整。

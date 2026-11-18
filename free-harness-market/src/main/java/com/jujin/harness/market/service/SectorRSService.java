@@ -1,16 +1,15 @@
 package com.jujin.harness.market.service;
+import com.jujin.harness.market.cache.SectorCache.SectorDay;
 
 import com.jujin.harness.market.IndexCode;
-import com.jujin.harness.market.store.IndexKlineStore;
-import com.jujin.harness.market.store.KlineStore;
-import com.jujin.harness.market.cache.SectorCache.SectorDay;
+import com.jujin.harness.market.store.IndexKLineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.Market;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import org.slf4j.Logger;
@@ -26,16 +25,15 @@ import org.slf4j.LoggerFactory;
  *
  * <p>数据源优先级: eastmoney_industry → derived_industry → eastmoney_concept
  *
- * <p>基准指数独立存储（{@link IndexKlineStore}），不再查个股 K 线表。
+ * <p>基准指数独立存储（{@link IndexKLineStore}），不再查个股 K 线表。
  */
 public final class SectorRSService {
 
     private static final Logger LOG = LoggerFactory.getLogger(SectorRSService.class);
 
     private final SectorCache sectorCache;
-    private final KlineStore klineStore;
-    private final IndexKlineStore indexStore;
-    private final Path baseDir;
+    private final KLineStore klineStore;
+    private final IndexKLineStore indexStore;
 
     /** 缓存 per asOf: sectorName → RS_accel 0-100 */
     private volatile LocalDate cacheDate;
@@ -57,13 +55,11 @@ public final class SectorRSService {
     private static final double ACCEL_RANGE = 0.05;
 
     @Inject
-    public SectorRSService(SectorCache sectorCache, KlineStore klineStore,
-                           IndexKlineStore indexStore,
-                           @Inject("dataRoot") Path baseDir) {
+    public SectorRSService(SectorCache sectorCache, KLineStore klineStore,
+                           IndexKLineStore indexStore) {
         this.sectorCache = sectorCache;
         this.klineStore = klineStore;
         this.indexStore = indexStore;
-        this.baseDir = baseDir;
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -171,7 +167,7 @@ public final class SectorRSService {
         // 路径2: 从 K-line 推导（不依赖外部数据，覆盖任意历史区间）
         if (days.size() < MIN_DAYS) {
             LOG.info("SectorRSService: deriving industry changes from K-lines for {}", asOf);
-            var klineData = buildDailyIndustryChangesFromKlines(from, asOf);
+            var klineData = buildDailyIndustryChangesFromKLines(from, asOf);
             if (klineData != null && !klineData.dailyChanges.isEmpty()) {
                 return computeAccelFromDailyChanges(klineData.dailyChanges, klineData.tradingDays, klineData.allSectors, benchChanges);
             }
@@ -225,7 +221,7 @@ public final class SectorRSService {
      * - 每行业最多取 20 只成分股（按代码排序近似抽样）
      * - 行业成分 <5 只跳过（样本太少无统计意义）
      */
-    private DailyChangeData buildDailyIndustryChangesFromKlines(LocalDate from, LocalDate to) {
+    private DailyChangeData buildDailyIndustryChangesFromKLines(LocalDate from, LocalDate to) {
         ensureIndustryReturnCache(from, to);
         if (industryReturnCache == null || industryReturnCache.isEmpty()) return null;
 
@@ -391,7 +387,7 @@ public final class SectorRSService {
             String group = e.getKey();
             for (String code : e.getValue()) {
                 try {
-                    var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY, from, to);
+                    var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY, from, to);
                     if (bars == null || bars.size() < 2) continue;
                     for (int i = 1; i < bars.size(); i++) {
                         double prev = bars.get(i - 1).close().doubleValue();

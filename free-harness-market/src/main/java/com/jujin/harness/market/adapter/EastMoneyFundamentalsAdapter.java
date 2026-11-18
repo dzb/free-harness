@@ -1,7 +1,7 @@
 package com.jujin.harness.market.adapter;
 
 import com.jujin.harness.market.client.FundamentalsClient;
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataCategory;
 import com.jujin.harness.market.model.DataItem;
@@ -20,10 +20,10 @@ public final class EastMoneyFundamentalsAdapter implements SourceAdapter {
     private static final Logger LOG = LoggerFactory.getLogger(EastMoneyFundamentalsAdapter.class);
 
     private final FundamentalsClient client;
-    private final FinDataStore finDataStore;
+    private final FundamentalsStore finDataStore;
 
     @Inject
-    public EastMoneyFundamentalsAdapter(FundamentalsClient client, FinDataStore finDataStore) {
+    public EastMoneyFundamentalsAdapter(FundamentalsClient client, FundamentalsStore finDataStore) {
         this.client = client; this.finDataStore = finDataStore;
     }
 
@@ -38,7 +38,7 @@ public final class EastMoneyFundamentalsAdapter implements SourceAdapter {
         // Persist to local cache for backtest replay
         if (finDataStore != null) {
             try { finDataStore.append(code, indicators); }
-            catch (Exception e) { LOG.warn("FinDataStore append failed for {}: {}", code, e.getMessage()); }
+            catch (Exception e) { LOG.warn("FundamentalsStore append failed for {}: {}", code, e.getMessage()); }
         }
         return List.of(new DataItem(DataCategory.FUNDAMENTALS, "financials", "eastmoney", 8,
             Instant.now(), code, FundamentalsClient.format(indicators)));

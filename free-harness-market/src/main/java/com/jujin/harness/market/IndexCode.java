@@ -10,7 +10,7 @@ import java.util.Map;
  * 指数存独立表 {@code kline_index}，code 一律带交易所前缀（如 {@code SH000906}），
  * 命名上杜绝"000906 究竟是中证800还是股票"这类冲突。
  *
- * <p>旧配置里的裸码（如 StrategyDef 的 "000906"）经 {@link #normalize} 显式映射到
+ * <p>旧配置里的裸码（如 ScoringProfile 的 "000906"）经 {@link #normalize} 显式映射到
  * 指数命名空间。
  */
 public final class IndexCode {

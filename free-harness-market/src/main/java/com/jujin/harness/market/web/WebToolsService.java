@@ -1,7 +1,7 @@
 package com.jujin.harness.market.web;
 
 import com.jujin.freeway.commons.json.JsonObject;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,7 +34,7 @@ public final class WebToolsService {
     /** 容器构造（@Symbol 级联：SEARCH_API_KEY 缺省回退 LLM_API_KEY 由 ConfigBootstrap 补全层处理）。 */
     @Inject
     public WebToolsService(
-        AgentHttpClient http,
+        HttpClientFacade http,
         @com.jujin.freeway.ioc.annotation.Symbol("${WEB_SEARCH_BACKENDS:deepseek,ddg}") String searchBackends,
         @com.jujin.freeway.ioc.annotation.Symbol("${SEARCH_API_KEY:}") String searchApiKey,
         @com.jujin.freeway.ioc.annotation.Symbol("${SEARCH_API_BASE:https://api.deepseek.com}") String searchApiBase,
@@ -47,7 +47,7 @@ public final class WebToolsService {
         this.documents = documents;
     }
 
-    private static SearchChain buildChain(AgentHttpClient http, String searchBackends,
+    private static SearchChain buildChain(HttpClientFacade http, String searchBackends,
                                           String searchApiKey, String searchApiBase) {
         var chain = new ArrayList<SearchBackend>();
         String order = searchBackends != null && !searchBackends.isBlank()
@@ -181,6 +181,6 @@ public final class WebToolsService {
 
     /** 供测试：解析 search 响应（防回归锚点）。 */
     static List<SearchBackend.SearchResult> parseDeepSeek(String resp) throws Exception {
-        return new DeepSeekSearchBackend(AgentHttpClient.defaultInstance(), "k", null).parse(resp);
+        return new DeepSeekSearchBackend(HttpClientFacade.defaultInstance(), "k", null).parse(resp);
     }
 }

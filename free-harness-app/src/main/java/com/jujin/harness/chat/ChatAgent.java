@@ -1,14 +1,15 @@
 package com.jujin.harness.chat;
+import com.jujin.harness.app.diagnosis.DiagnosisRunService;
+import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.LlmClient;
-import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
+import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TickerNormalizer;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
-import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.agent.ability.AgentSpec;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.harness.profile.InvestorProfile;
@@ -46,12 +47,12 @@ public final class ChatAgent {
     private final ChatAttachments attachments;
     private final com.jujin.harness.market.memory.MemoryStore memoryStore;
     private final SessionConsolidator consolidator;
-    private final DiagnosisStoreV2 diagnosisStore;
+    private final JsonlDiagnosisStore diagnosisStore;
     private final LlmClient chatLlm;
-    private final com.jujin.harness.analysis.DiagnosisRunService diagnosisRunService;
+    private final com.jujin.harness.app.diagnosis.DiagnosisRunService diagnosisRunService;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
-    private final com.jujin.harness.market.store.LocalDataStore localDataStore;
+    private final com.jujin.harness.market.store.CachedDataReader localDataStore;
     private final ChatHitlStore hitlStore = new ChatHitlStore();
 
     /** 缺省 chat 用户——没显式 userId 的请求都归到 local（对应 account_store 同名账户）。 */
@@ -84,12 +85,12 @@ public final class ChatAgent {
         ChatSessionStore chatMemory,
         com.jujin.harness.market.memory.MemoryStore memoryStore,
         SessionConsolidator consolidator,
-        DiagnosisStoreV2 diagnosisStore,
+        JsonlDiagnosisStore diagnosisStore,
         @com.jujin.freeway.ioc.annotation.Inject("fast") LlmClient chatLlm,
         AbilityRegistry abilities,
         ToolRuntime toolRuntime,
-        com.jujin.harness.market.store.LocalDataStore localDataStore,
-        com.jujin.harness.analysis.DiagnosisRunService diagnosisRunService,
+        com.jujin.harness.market.store.CachedDataReader localDataStore,
+        com.jujin.harness.app.diagnosis.DiagnosisRunService diagnosisRunService,
         @com.jujin.freeway.ioc.annotation.Symbol("${chat.session.persist:true}") boolean sessionPersist
     ) {
         this.intentClassifier = intentClassifier;
@@ -323,7 +324,7 @@ public final class ChatAgent {
         // （数据更新→指纹变→自动重跑）。
         String styleName = profileStore.load(userId)
             .map(p -> p.style() != null ? p.style().name() : "value").orElse("value");
-        var outcome = diagnosisRunService.run(new com.jujin.harness.analysis.DiagnosisRunService.Request(
+        var outcome = diagnosisRunService.run(new com.jujin.harness.app.diagnosis.DiagnosisRunService.Request(
             market, code, com.jujin.harness.diagnosis.InvestStyleProfile.of(styleName),
             "pm-loop", SessionConsolidator.accountOf(userId), null,
             docText.isEmpty() ? null : docText.toString(), true,
@@ -337,7 +338,7 @@ public final class ChatAgent {
             body = formatDiagnosisResultFromMap(code, outcome.cached().get());
         } else {
             var r = outcome.result();
-            body = com.jujin.harness.diagnosis.store.DiagnosisBrief.format(
+            body = com.jujin.harness.diagnosis.store.DiagnosisSummaryFormatter.format(
                 toBriefMap(r), 0);
         }
         String degradedNote = outcome.result() != null && outcome.result().degraded()
@@ -359,7 +360,7 @@ public final class ChatAgent {
     // intentStyleContext 已删（审计 2026-11-18 P0-2：quick 收口后画像风格经
     // InvestStyleProfile 直接进 Request，该方法再无调用方）
 
-    /** DiagnosisResult → DiagnosisBrief 需要的 Map 形状（复用同一摘要口径）。 */
+    /** DiagnosisResult → DiagnosisSummaryFormatter 需要的 Map 形状（复用同一摘要口径）。 */
     private static java.util.Map<String, Object> toBriefMap(
             com.jujin.harness.diagnosis.DiagnosisResult r) {
         var m = new java.util.LinkedHashMap<String, Object>();
@@ -369,7 +370,7 @@ public final class ChatAgent {
         m.put("decision", r.decision() != null ? r.decision().name() : "HOLD");
         m.put("confidence", r.confidence());
         m.put("reasoning", r.reasoning());
-        // 全字段（2026-11-17 与 DiagnosisBrief.format 对齐——chat 诊断输出
+        // 全字段（2026-11-17 与 DiagnosisSummaryFormatter.format 对齐——chat 诊断输出
         // 与命令式渲染同深度）
         m.put("position", r.position());
         m.put("keyFactor", r.keyFactor());
@@ -411,8 +412,8 @@ public final class ChatAgent {
      * 从已有诊断记录格式化显示文本
      */
     private String formatDiagnosisResultFromMap(String code, Map<String, Object> diag) {
-        // 单一口径 = DiagnosisBrief（chat 侧只追加重新诊断提示）
-        return com.jujin.harness.diagnosis.store.DiagnosisBrief.format(diag, 200)
+        // 单一口径 = DiagnosisSummaryFormatter（chat 侧只追加重新诊断提示）
+        return com.jujin.harness.diagnosis.store.DiagnosisSummaryFormatter.format(diag, 200)
             + "\n💡 如需重新诊断请回复：重新诊断 " + code;
     }
 
@@ -519,10 +520,10 @@ public final class ChatAgent {
         String code = extractCode(message);
         if (code != null) run.put("code", code);
 
-        // 有 code 时建 DataSession —— deepen_data（按需补数）在对话里解锁
+        // 有 code 时建 DataFetchSnapshot —— deepen_data（按需补数）在对话里解锁
         if (code != null && localDataStore != null) {
             try { run.put("session", localDataStore.newSession(code, Market.CN, null)); }
-            catch (Exception e) { LOG.debug("DataSession 建立失败（忽略）: {}", e.getMessage()); }
+            catch (Exception e) { LOG.debug("DataFetchSnapshot 建立失败（忽略）: {}", e.getMessage()); }
         }
 
         ToolFace face = abilities.resolve(SPEC, Ability.Bindings.of(run));

@@ -1,8 +1,8 @@
 package com.jujin.harness.market.screener;
-
 import com.jujin.harness.market.client.BaiduKLineClient.BaiduKLine;
+
 import com.jujin.harness.market.client.BaiduKLineClient;
-import com.jujin.harness.market.GlobalQuote;
+import com.jujin.harness.market.StockQuote;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -30,7 +30,7 @@ public final class MaGoldenCrossScreener implements StockScreener {
     public String name() { return "MA Golden Cross"; }
 
     @Override
-    public List<ScoringSignal> screen(List<GlobalQuote> quotes) {
+    public List<ScoringSignal> screen(List<StockQuote> quotes) {
         List<ScoringSignal> results = new ArrayList<>();
         for (var q : quotes) {
             try {

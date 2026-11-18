@@ -1,4 +1,5 @@
 package com.jujin.harness.market.store;
+import com.jujin.harness.market.store.db.AccountDbManager;
 
 import com.jujin.harness.market.collector.DataCollector;
 import com.jujin.harness.market.migration.RegistryAbsorbMigration;
@@ -49,7 +50,7 @@ public final class AccountStore {
     public static final BigDecimal DEFAULT_INITIAL_CASH = new BigDecimal("1000000");
 
     private final Database marketDb;      // 公共域（universe）
-    private final Path appDir;
+    private final Path dataRoot;
     private final AccountDbManager accountDbs;
 
     // ── 行实体（金额列 TEXT，边界处转 BigDecimal）─────────────
@@ -75,10 +76,10 @@ public final class AccountStore {
                        Integer position, String price, Integer shares, String fee, String reason) {}
 
     @Inject
-    public AccountStore(Database marketDb, @Inject("dataRoot") Path appDir,
+    public AccountStore(Database marketDb, @Inject("dataRoot") Path dataRoot,
                         AccountDbManager accountDbs) {
         this.marketDb = marketDb;
-        this.appDir = appDir;
+        this.dataRoot = dataRoot;
         this.accountDbs = accountDbs;
         ensureTables();
         migrateFromJson();
@@ -125,7 +126,7 @@ public final class AccountStore {
         insertAccount(DEFAULT_ID, "默认账户", "value", DEFAULT_INITIAL_CASH, now);
         Database adb = accountDbs.forAccount(DEFAULT_ID);
 
-        Path cnJson = appDir.resolve("store/watchlist/cn.json");
+        Path cnJson = dataRoot.resolve("store/watchlist/cn.json");
         Set<String> codes = readWatchlistJson(cnJson);
         if (!codes.isEmpty()) {
             watchlistAddTx(adb, codes);
@@ -137,11 +138,11 @@ public final class AccountStore {
         }
         // HK/US 遗留：归档不迁移
         for (String legacy : new String[]{"hk.json", "us.json"}) {
-            Path p = appDir.resolve("store/watchlist/" + legacy);
+            Path p = dataRoot.resolve("store/watchlist/" + legacy);
             if (Files.exists(p)) renameMigrated(p);
         }
 
-        Path portfolioJson = appDir.resolve("portfolio.json");
+        Path portfolioJson = dataRoot.resolve("portfolio.json");
         if (Files.exists(portfolioJson)) {
             migratePortfolioJson(DEFAULT_ID, portfolioJson, now);
             renameMigrated(portfolioJson);

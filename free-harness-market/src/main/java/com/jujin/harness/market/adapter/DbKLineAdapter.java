@@ -1,7 +1,7 @@
 package com.jujin.harness.market.adapter;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataCategory;
 import com.jujin.harness.market.model.DataItem;
@@ -15,16 +15,16 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Fetches CN K-line from the local H2 store (KlineStore).
- * Cache-only adapter — aligns with {@code LocalDataStore.loadKline}: last trading day
+ * Fetches CN K-line from the local H2 store (KLineStore).
+ * Cache-only adapter — aligns with {@code CachedDataReader.loadKLine}: last trading day
  * reference + 250-bar window（只服务 A 股本地库）。
  */
 public final class DbKLineAdapter implements SourceAdapter {
 
-    private final KlineStore repo;
+    private final KLineStore repo;
 
     @Inject
-    public DbKLineAdapter(KlineStore repo) { this.repo = repo; }
+    public DbKLineAdapter(KLineStore repo) { this.repo = repo; }
 
     // package-private zero-arg for deserialization
     DbKLineAdapter() { this.repo = null; }
@@ -38,7 +38,7 @@ public final class DbKLineAdapter implements SourceAdapter {
         var ref = com.jujin.harness.market.TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
         var bars = repo.query(code, ref.minusDays(250), ref);
         if (bars.isEmpty()) return List.of();
-        var content = DataUtils.formatKlineBars(bars, "日K线", "本地存储", 250);
+        var content = DataUtils.formatKLineBars(bars, "日K线", "本地存储", 250);
         return List.of(new DataItem(DataCategory.MARKET, "kline", "db-kline", 8,
             Instant.now(), code, content));
     }

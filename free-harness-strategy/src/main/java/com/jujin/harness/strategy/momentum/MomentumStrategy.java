@@ -1,18 +1,20 @@
 package com.jujin.harness.strategy.momentum;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
+import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
 
-import com.jujin.harness.backtest.MarketSnapshot;
-import com.jujin.harness.backtest.Position;
-import com.jujin.harness.backtest.trade.ExitReason;
-import com.jujin.harness.backtest.trade.Order;
+import com.jujin.harness.backtest.execution.MarketSnapshot;
+import com.jujin.harness.backtest.execution.Position;
+import com.jujin.harness.backtest.execution.ExitReason;
+import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.GateService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
-import com.jujin.harness.strategy.StrategyDef;
-import com.jujin.harness.strategy.runtime.ExitRule;
-import com.jujin.harness.strategy.runtime.TimingPolicy;
-import com.jujin.harness.strategy.runtime.TradingStrategy;
+import com.jujin.harness.strategy.ScoringProfile;
+import com.jujin.harness.strategy.policy.ExitRule;
+import com.jujin.harness.strategy.policy.TimingPolicy;
+import com.jujin.harness.strategy.policy.TradingStrategy;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -21,7 +23,7 @@ import java.util.*;
  *
  * <p>出场规则通过 {@link ExitRule} 列表组合（止损/止盈/信号反转）。
  * 趋势衰减和去弱留强为动量策略特有逻辑，保留内联。
- * 入场为最小手数底仓, 加仓/止损/移动止盈由 PortfolioManager 统一管理。
+ * 入场为最小手数底仓, 加仓/止损/移动止盈由 BacktestPortfolio 统一管理。
  */
 public final class MomentumStrategy implements TradingStrategy {
 
@@ -57,7 +59,7 @@ public final class MomentumStrategy implements TradingStrategy {
     private int weakRegimeStreak;
 
     /** 策略定义 (评分入口 score + 规范 id)。 */
-    private final StrategyDef def = StrategyDef.MOMENTUM;
+    private final ScoringProfile def = ScoringProfile.MOMENTUM;
 
     public MomentumStrategy(MomentumParams params) {
         this.tp = params.trade();

@@ -1,6 +1,6 @@
 package com.jujin.harness.market.adapter;
 
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataCategory;
 import com.jujin.harness.market.model.DataItem;
@@ -12,13 +12,13 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
-/** Adapter wrapping local FinDataStore — provides date-filtered cached fundamentals. */
+/** Adapter wrapping local FundamentalsStore — provides date-filtered cached fundamentals. */
 public final class FundamentalsCacheAdapter implements SourceAdapter {
 
-    private final FinDataStore cache;
+    private final FundamentalsStore cache;
 
     @Inject
-    public FundamentalsCacheAdapter(FinDataStore cache) { this.cache = cache; }
+    public FundamentalsCacheAdapter(FundamentalsStore cache) { this.cache = cache; }
 
     @Override public String name() { return "fundamentals-cache"; }
     @Override public Set<DataTopic> topics() { return Set.of(DataTopic.FINANCIALS); }

@@ -1,6 +1,6 @@
 package com.jujin.harness.market.migration;
 import com.jujin.harness.market.migration.RegistryAbsorbMigration;
-import com.jujin.harness.market.store.AccountDbManager;
+import com.jujin.harness.market.store.db.AccountDbManager;
 import com.jujin.harness.market.store.AccountStore;
 
 import com.jujin.freeway.db.Database;

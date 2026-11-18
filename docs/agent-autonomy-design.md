@@ -21,7 +21,7 @@
 - 两个工具循环**手写**在 `ChatAgent.handleGeneralChat`（maxTurns=3）与
   `ResearchManager.synthesizeAgent`（maxTurns=8），互不复用；DIAGNOSIS_MODE=agent 半接线
 - 经验原料全有但**靠人驱动**：MemoryStore（5 类型 TTL）、DiagnosisMemory、
-  InvalidationTracker、BacktestRunStore + WeightCalibrationService；reflect 是手动端点，
+  InvalidationLedger、BacktestRunRepository + ParameterCalibrationService；reflect 是手动端点，
   实验闭环（Route B Phase 3）未建
 
 ## 1. 复核层 —— 给 SUSPECTED 一个消费者
@@ -116,7 +116,7 @@ public record RunBudget(int maxTurns, int maxTokens, long deadlineMs) {}
 > 落地注（审计 2026-11-12）：
 > ① 大结果降级未实现（第三道防线暂缺）——留后续批次；
 > ② token 预算以 `maxChars` 字符估算替代（agent 模块不接 token 计量，全局闸门仍在
->    LlmClientDefault）；③ plan-replan 简化：giveUpSubgoal = 注入"就地收尾"而非重写
+>    HttpLlmClient）；③ plan-replan 简化：giveUpSubgoal = 注入"就地收尾"而非重写
 >    计划（换路重写留后续）；④ 无进展检测落地为笔记提醒（非触发复核）；
 > ⑤ HITL 挂起类型为 `AgentRunner.Suspended`（非 SuspensionHandler）；
 > ⑥ P0 修正：挂起时同 reply 兄弟 tool_call 补占位结果（防恢复请求悬空 tool_call 400）。
@@ -163,7 +163,7 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 
 ```text
 propose_experiment  从回测矩阵 + 复盘记忆提出标定假设（如 entryValueMin 45→50，预期 +5pp）
-run_experiment      调 WeightCalibrationService 跑网格子集，对照基线出 diff
+run_experiment      调 ParameterCalibrationService 跑网格子集，对照基线出 diff
 read_experiment     读矩阵（收益/回撤/夏普/覆盖度）
 save_calibration    提交参数变更建议 → experiments.db 新增 calibration_proposals 表
 ```
@@ -239,8 +239,8 @@ public final class AgentHeartbeat {
 public record HeartbeatContext(Phase phase, ZonedDateTime now, StateDigest digest) {}
 public enum Phase { PRE_MARKET, INTRADAY, POST_MARKET, IDLE_DAY }   // 对齐 TradingCalendar（含补班日）
 public record StateDigest(
-    List<InvalidationTracker.Ticket> dueTickets,   // 到期/关键价逼近票据
-    List<String> freshnessGaps,                    // DataReadinessChecker 缺口
+    List<InvalidationLedger.Ticket> dueTickets,   // 到期/关键价逼近票据
+    List<String> freshnessGaps,                    // DataReadinessService 缺口
     List<MemoryBrief> contradictions,              // DiagnosisMemory 决策-行情矛盾候选
     List<QueuedSubgoal> pendingSubgoals,           // 上次心跳未竟任务（跨心跳续跑）
     MarketPulse market                             // 指数/板块脉搏（QuotesAbility 现成）

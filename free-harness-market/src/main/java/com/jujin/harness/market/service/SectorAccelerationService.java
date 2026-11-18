@@ -1,7 +1,7 @@
 package com.jujin.harness.market.service;
-
 import com.jujin.harness.market.cache.SectorCache.HeatScore;
 import com.jujin.harness.market.cache.SectorCache.SectorDay;
+
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.LocalDate;

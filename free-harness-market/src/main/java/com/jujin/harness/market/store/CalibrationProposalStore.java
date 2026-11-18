@@ -1,4 +1,5 @@
 package com.jujin.harness.market.store;
+import com.jujin.harness.market.store.db.AppDatabases;
 
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.Row;
@@ -21,7 +22,7 @@ public final class CalibrationProposalStore {
     private final Database db;
 
     @Inject
-    public CalibrationProposalStore(AgentDatabases agent) {
+    public CalibrationProposalStore(AppDatabases agent) {
         this(agent.experiments());
     }
 

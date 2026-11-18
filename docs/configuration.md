@@ -119,7 +119,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 
 ### 4.1 数据层 HTTP 传输(统一门面,可选)
 
-数据抓取客户端共享单例 `AgentHttpClient`(`com.jujin.harness.market.http`),连接超时与重试统一配置:
+数据抓取客户端共享单例 `HttpClientFacade`(`com.jujin.harness.market.http`),连接超时与重试统一配置:
 
 | 配置项 | 作用 | 默认 |
 |---|---|---|
@@ -184,7 +184,7 @@ com.jujin.harness.backtest.level = FINE
 
 ## 提供方式与优先级
 
-所有配置由 **应用入口 `AgentConfigLoader` 装配进 `AppConfig`,各层经 `@Value` 消费**。
+所有配置由 **应用入口 `AppConfigLoader` 装配进 `AppConfig`,各层经 `@Value` 消费**。
 读取统一走容器的符号链(`SymbolSource`),`AppConfig` 申报各 tier 的 `SymbolProvider` 及其 `order()`,
 链按 `order()` 升序取第一个非空值。
 
@@ -250,13 +250,13 @@ export NOTIFY_WEBHOOK_URL=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=x
 
 free-harness 是建立在 Freeway 之上的单一应用,**应用入口即配置提供者**:
 
-- `app/AgentConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,实现 `AppConfig`:
+- `app/AppConfigLoader.java`(在 `AgentApp.main` 经 `.config(...)` 装配)是唯一 provider,实现 `AppConfig`:
   委托框架级联(application.* → profiles → `FREEWAY_*` env → CLI),再向符号链补挂两层
   `SymbolProvider` —— API key 补全层(order 15,env 与文件层之间)+ `config.json` 层
   (order 30,嵌套扁平 + `UPPER_SNAKE` 别名)。
 - 各层通过 `@Value`/注入从容器消费配置,**不 import 任何配置类**。
 - 解析级联封装在 `app/ConfigBootstrap.java`,供补全层与少数「容器启动前」的门控使用
-  (`AppModule` / `AnalysisModule` / `AgentApp` 判断 LLM key 是否就绪)。
+  (`AppModule` / `DiagnosisModule` / `AgentApp` 判断 LLM key 是否就绪)。
 
 > 历史上的 `ConfigStore`(data-store)与 `Config`(app)已移除;配置权威统一收归 app 入口。
 

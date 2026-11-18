@@ -6,7 +6,7 @@
  */
 import { computed, ref } from 'vue'
 import { NButton, NCollapse, NCollapseItem, useMessage } from 'naive-ui'
-import { invokeTool, type InvokeResult } from '../../api/agent'
+import { invokeTool, type InvokeResult } from '../../api/tools'
 
 const props = defineProps<{
   tool: string

@@ -1,17 +1,18 @@
 package com.jujin.harness.strategy.garp;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
-import com.jujin.harness.backtest.MarketSnapshot;
-import com.jujin.harness.backtest.Position;
-import com.jujin.harness.backtest.trade.ExitReason;
-import com.jujin.harness.backtest.trade.Order;
+import com.jujin.harness.backtest.execution.MarketSnapshot;
+import com.jujin.harness.backtest.execution.Position;
+import com.jujin.harness.backtest.execution.ExitReason;
+import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TradingCalendar;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
-import com.jujin.harness.strategy.StrategyDef;
-import com.jujin.harness.strategy.runtime.ExitRule;
-import com.jujin.harness.strategy.runtime.TimingPolicy;
-import com.jujin.harness.strategy.runtime.TradingStrategy;
+import com.jujin.harness.strategy.ScoringProfile;
+import com.jujin.harness.strategy.policy.ExitRule;
+import com.jujin.harness.strategy.policy.TimingPolicy;
+import com.jujin.harness.strategy.policy.TradingStrategy;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -20,7 +21,7 @@ import java.util.*;
  *
  * <p>出场通过 {@link ExitRule} 列表组合（止盈/时间止损/信号反转）。
  * 路线图阶段离场 + 月度换股审视保留为策略特有逻辑。
- * 入场为最小手数底仓, 加仓/止损/移动止盈由 PortfolioManager 统一管理。
+ * 入场为最小手数底仓, 加仓/止损/移动止盈由 BacktestPortfolio 统一管理。
  */
 public final class GarpStrategy implements TradingStrategy {
 
@@ -29,7 +30,7 @@ public final class GarpStrategy implements TradingStrategy {
     private final List<ExitRule> exitRules;
 
     /** 策略定义 (评分入口 score + 规范 id)。 */
-    private final StrategyDef def = StrategyDef.GARP;
+    private final ScoringProfile def = ScoringProfile.GARP;
 
     public GarpStrategy(GarpParams params) {
         this.tp = params.trade();
@@ -47,7 +48,7 @@ public final class GarpStrategy implements TradingStrategy {
 
     @Override public double score(StockFactors factors) { return def.score(factors); }
 
-    /** 入场为有意义的首仓(单票上限×此比例), 加仓由 PortfolioManager 金字塔接管。 */
+    /** 入场为有意义的首仓(单票上限×此比例), 加仓由 BacktestPortfolio 金字塔接管。 */
     private static final double FIRST_ENTRY_RATIO = 0.5;
 
     @Override

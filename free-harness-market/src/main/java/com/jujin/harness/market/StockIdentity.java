@@ -10,7 +10,7 @@ import com.jujin.harness.market.service.StockInfoIndex;
  * <p>用途：
  * <ul>
  *   <li>替代所有 {@code (String code, Market market)} 方法签名
- *   <li>作为 FlowContext 中的单一 key（取代 KEY.CODE + KEY.MARKET + KEY.NAME）
+ *   <li>作为 FlowContext 中的单一 key（取代 DiagnosisKeys.CODE + DiagnosisKeys.MARKET + DiagnosisKeys.NAME）
  *   <li>作为 Map/Set 的键（equals 基于 code + market）
  * </ul>
  *

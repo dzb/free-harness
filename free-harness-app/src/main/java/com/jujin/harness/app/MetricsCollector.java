@@ -158,10 +158,10 @@ public final class MetricsCollector {
         llm.put("estimatedCost", String.format("$%.2f", llmEstimatedCost));
         // prompt-cache 命中率（前缀稳定性纪律的度量；AGENTS.md 缓存禁令清单——
         // 基准直连官方 ≥0.8，显著回落即前缀被改动破坏）
-        int hitPct = com.jujin.harness.diagnosis.LlmClientDefault.cacheHitPercent();
+        int hitPct = com.jujin.harness.diagnosis.HttpLlmClient.cacheHitPercent();
         llm.put("cacheHitPercent", hitPct);
-        llm.put("cacheHitTokens", com.jujin.harness.diagnosis.LlmClientDefault.totalCacheHitTokens());
-        llm.put("promptTokens", com.jujin.harness.diagnosis.LlmClientDefault.totalPromptTokens());
+        llm.put("cacheHitTokens", com.jujin.harness.diagnosis.HttpLlmClient.totalCacheHitTokens());
+        llm.put("promptTokens", com.jujin.harness.diagnosis.HttpLlmClient.totalPromptTokens());
         m.put("llm", llm);
         m.put("llmCacheHitRate", hitPct < 0 ? null : hitPct / 100.0);
 

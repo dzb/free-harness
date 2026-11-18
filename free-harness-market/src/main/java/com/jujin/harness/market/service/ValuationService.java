@@ -5,10 +5,10 @@ import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.client.FundamentalsClient;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.store.FinDataEntity;
-import com.jujin.harness.market.store.FinDataStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.KLineStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,13 +55,13 @@ public final class ValuationService {
         "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
     private final QuoteService quotes;
-    private final FinDataStore finData;
-    private final KlineStore klineStore;
-    private final AgentHttpClient http;
+    private final FundamentalsStore finData;
+    private final KLineStore klineStore;
+    private final HttpClientFacade http;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public ValuationService(QuoteService quotes, FinDataStore finData,
-                            KlineStore klineStore, AgentHttpClient http) {
+    public ValuationService(QuoteService quotes, FundamentalsStore finData,
+                            KLineStore klineStore, HttpClientFacade http) {
         this.quotes = quotes;
         this.finData = finData;
         this.klineStore = klineStore;
@@ -238,7 +238,7 @@ public final class ValuationService {
         LocalDate to = LocalDate.now();
         LocalDate from = to.minusYears(years);
         try {
-            var bars = klineStore.query(code, from, to, KlineStore.ADJUST_QFQ);
+            var bars = klineStore.query(code, from, to, KLineStore.ADJUST_QFQ);
             var byMonth = new java.util.LinkedHashMap<java.time.YearMonth, KLineBar>();
             for (var b : bars) {
                 if (b.close() == null || b.close().signum() == 0) continue;

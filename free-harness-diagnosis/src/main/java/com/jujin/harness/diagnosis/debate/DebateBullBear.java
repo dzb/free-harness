@@ -1,7 +1,7 @@
 package com.jujin.harness.diagnosis.debate;
 
-import com.jujin.harness.diagnosis.AnalystRegistry;
-import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.role.AnalystRegistry;
+import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
@@ -59,8 +59,8 @@ public final class DebateBullBear {
         boolean isFirstSpeaker
     ) {
         long t0 = System.nanoTime();
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
+        String code = ctx.getAs(DiagnosisKeys.CODE);
+        Market market = ctx.getAs(DiagnosisKeys.MARKET);
         String nodeKey = side + "_" + round;
 
         String stance = side.equals("bull") ? "bullish" : "bearish";
@@ -73,7 +73,7 @@ public final class DebateBullBear {
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
 
-        String conflicts = ctx.<String>getAs(KEY.THESIS_CONFLICTS);
+        String conflicts = ctx.<String>getAs(DiagnosisKeys.THESIS_CONFLICTS);
         var ctx2 = new StringBuilder(memCtx);
         if (conflicts != null && !conflicts.isBlank() && !"[]".equals(conflicts.strip())) {
             ctx2.append("=== 识别的矛盾 (辩论重点) ===\n")
@@ -86,8 +86,8 @@ public final class DebateBullBear {
             .append("\n\n--- 辩论历史 ---\n");
 
         for (int pr = 0; pr < round; pr++) {
-            String pb = ctx.<String>getAs(KEY.debate_argument("bull", pr));
-            String pe = ctx.<String>getAs(KEY.debate_argument("bear", pr));
+            String pb = ctx.<String>getAs(DiagnosisKeys.debate_argument("bull", pr));
+            String pe = ctx.<String>getAs(DiagnosisKeys.debate_argument("bear", pr));
             // Prior rounds are carried compressed: the full text of every earlier round
             // made context grow O(N²) across the 6 debate calls while adding little —
             // only the previous round still needs its full detail for point-by-point
@@ -107,7 +107,7 @@ public final class DebateBullBear {
             );
 
         if (!isFirstSpeaker) {
-            String thisBull = ctx.<String>getAs(KEY.debate_argument("bull", round));
+            String thisBull = ctx.<String>getAs(DiagnosisKeys.debate_argument("bull", round));
             ctx2.append("\n本轮多方观点: ")
                 .append(thisBull != null ? thisBull : "暂无")
                 .append("\n");
@@ -117,7 +117,7 @@ public final class DebateBullBear {
         try {
             r = fastLlm.chatStructured(
                 debatePrompt(market, stance,
-                    ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value")),
+                    ctx.<String>getOrDefault(DiagnosisKeys.INVEST_STYLE_ID, "value")),
                 ctx2.toString()
             );
         } catch (Exception e) {
@@ -132,25 +132,25 @@ public final class DebateBullBear {
 
         if (r != null) {
             String fallback = "（" + side + "方第" + (round + 1) + "轮辩论内容生成异常）";
-            String arg = NodeOutput.nv(r, KEY.LLM_DEBATE_ARGUMENT, fallback);
+            String arg = NodeOutput.nv(r, DiagnosisKeys.LLM_DEBATE_ARGUMENT, fallback);
             if (fallback.equals(arg)) {
                 LOG.warn("{} debate R{} argument field missing in LLM response", side, round + 1);
             }
-            ctx.put(KEY.debate_argument(side, round), arg);
-            ctx.put(KEY.debate_conviction(side, round),
+            ctx.put(DiagnosisKeys.debate_argument(side, round), arg);
+            ctx.put(DiagnosisKeys.debate_conviction(side, round),
                 com.jujin.harness.diagnosis.dag.Sentiments
-                    .grade(NodeOutput.nv(r, KEY.LLM_DEBATE_CONVICTION, "medium")));
-            ctx.put(KEY.debate_confidence(side, round),
+                    .grade(NodeOutput.nv(r, DiagnosisKeys.LLM_DEBATE_CONVICTION, "medium")));
+            ctx.put(DiagnosisKeys.debate_confidence(side, round),
                 com.jujin.harness.diagnosis.dag.Sentiments
-                    .grade(NodeOutput.nv(r, KEY.LLM_DEBATE_CONFIDENCE, "medium")));
+                    .grade(NodeOutput.nv(r, DiagnosisKeys.LLM_DEBATE_CONFIDENCE, "medium")));
             // Rebuttal + price path — what makes the debate adversarial rather than parallel monologue
-            Object rebuttal = r.get(KEY.LLM_DEBATE_REBUTTAL);
-            if (rebuttal != null) ctx.put(KEY.debate_rebuttal(side, round), rebuttal.toString());
-            Object pricePath = r.get(KEY.LLM_DEBATE_PRICE_PATH);
+            Object rebuttal = r.get(DiagnosisKeys.LLM_DEBATE_REBUTTAL);
+            if (rebuttal != null) ctx.put(DiagnosisKeys.debate_rebuttal(side, round), rebuttal.toString());
+            Object pricePath = r.get(DiagnosisKeys.LLM_DEBATE_PRICE_PATH);
             if (pricePath != null)
-                ctx.put(KEY.debate_price_path(side, round), pricePath.toString());
+                ctx.put(DiagnosisKeys.debate_price_path(side, round), pricePath.toString());
             String falsifier = NodeOutput.nv(r, "llm_falsifier", "");
-            if (!falsifier.isBlank()) ctx.put(KEY.falsifier(nodeKey), falsifier);
+            if (!falsifier.isBlank()) ctx.put(DiagnosisKeys.falsifier(nodeKey), falsifier);
             NodeOutput.put(ctx, nodeKey, arg, stance);
             LOG.info(
                 "{} debate R{} done for {} ({} ms)",
@@ -164,9 +164,9 @@ public final class DebateBullBear {
             // completeness gate measures pipeline structure rather than LLM
             // availability. A degraded round stays a soft failure (no error_ key —
             // debate rounds have no ERROR_* constant and must not abort the run).
-            ctx.put(KEY.debate_argument(side, round), side + "辩论失败");
-            ctx.put(KEY.debate_conviction(side, round), "low");
-            ctx.put(KEY.debate_confidence(side, round), "low");
+            ctx.put(DiagnosisKeys.debate_argument(side, round), side + "辩论失败");
+            ctx.put(DiagnosisKeys.debate_conviction(side, round), "low");
+            ctx.put(DiagnosisKeys.debate_confidence(side, round), "low");
             NodeOutput.put(ctx, nodeKey, side + "辩论失败", "neutral");
         }
     }
@@ -187,15 +187,15 @@ public final class DebateBullBear {
      */
     public static String buildAnalystDigest(FlowContext ctx) {
         var sb = new StringBuilder("=== 分析师结论摘要 (按风格权重裁剪证据量) ===\n");
-        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
+        String styleCtx = ctx.<String>getOrDefault(DiagnosisKeys.INVEST_STYLE_CTX, "");
         for (var a : ANALYSTS) {
             String report = NodeOutput.output(ctx, a.role());
             double w = AnalystRegistry.weightFor(a.role(), styleCtx);
-            int conf = ctx.get(KEY.confidence(a.role())) != null
+            int conf = ctx.get(DiagnosisKeys.confidence(a.role())) != null
                 ? NodeOutput.confidence(ctx, a.role()) : -1;
             String sentiment = NodeOutput.sentiment(ctx, a.role());
             // 传输层（2026-11-16）：优先要点摘要（≤150 字），无则按权重裁剪报告。
-            String digest = ctx.<String>getAs(KEY.digest(a.role()));
+            String digest = ctx.<String>getAs(DiagnosisKeys.digest(a.role()));
             int clip = w >= 1.2 ? 420 : 200;
             String body = digest != null && !digest.isBlank()
                 ? digest : PromptUtils.clip(report, clip);
@@ -235,19 +235,19 @@ public final class DebateBullBear {
     private static String buildAnalystReportContext(FlowContext ctx, int flatCap,
                                                     int highWeightChars, int lowWeightChars) {
         var sb = new StringBuilder();
-        String qGate = ctx.<String>getOrDefault(KEY.QUALITY_SUMMARY, "");
+        String qGate = ctx.<String>getOrDefault(DiagnosisKeys.QUALITY_SUMMARY, "");
         if (!qGate.isBlank()) sb.append(
             "=== 数据质量评估 (评级低或含失败标记的报告需降权使用) ===\n"
         )
             .append(qGate)
             .append("\n\n");
 
-        String styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
+        String styleCtx = ctx.<String>getOrDefault(DiagnosisKeys.INVEST_STYLE_CTX, "");
         sb.append("=== 7份原始分析师报告 (含风格权重与自评置信度) ===\n");
         for (var a : ANALYSTS) {
             String report = NodeOutput.output(ctx, a.role());
             double weight = AnalystRegistry.weightFor(a.role(), styleCtx);
-            int conf = ctx.get(KEY.confidence(a.role())) != null
+            int conf = ctx.get(DiagnosisKeys.confidence(a.role())) != null
                 ? NodeOutput.confidence(ctx, a.role()) : -1;
 
             sb.append("### ").append(a.label()).append("分析师")

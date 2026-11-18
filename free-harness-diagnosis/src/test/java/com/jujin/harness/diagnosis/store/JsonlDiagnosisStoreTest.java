@@ -1,0 +1,113 @@
+package com.jujin.harness.diagnosis.store;
+
+import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.market.Market;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * JsonlDiagnosisStore 审计回归（2026-09）：同日去重必须比对指纹（新数据重跑结果不得被吞）；
+ * style/code 输入不得穿越存储目录；风格别名读写两侧一致收敛。
+ */
+class JsonlDiagnosisStoreTest {
+
+    @TempDir
+    java.nio.file.Path tmp;
+    private JsonlDiagnosisStore store;
+
+    @BeforeEach
+    void setUp() {
+        store = new JsonlDiagnosisStore(tmp);
+    }
+
+    private static DiagnosisResult result(String code, String style) {
+        return new DiagnosisResult(code, "测试", LocalDate.now().toString(),
+            DiagnosisResult.Decision.HOLD, new BigDecimal("50"), "reason",
+            List.of(), "debate", "plan", "trade", "risk",
+            new BigDecimal("10"), null, "", "", "", "");
+    }
+
+    private java.nio.file.Path root() {
+        return tmp.resolve("store").resolve("diagnosis");
+    }
+
+    private long historyLines(String code) throws Exception {
+        Path f = root().resolve("history").resolve("CN_" + code + ".jsonl");
+        return Files.exists(f) ? Files.readAllLines(f).stream().filter(l -> !l.isBlank()).count() : 0;
+    }
+
+    @Test
+    void dedup_comparesFingerprint() throws Exception {
+        String code = "600519";
+        store.save(result(code, null), Market.CN, "value", "fpA");
+        store.save(result(code, null), Market.CN, "value", "fpA");
+        assertEquals(1, historyLines(code), "同指纹重复保存应被去重");
+
+        // 盘后数据更新 → 指纹变化 → 新结果必须落盘（旧实现：吞掉，当日每请求全价重跑）
+        store.save(result(code, null), Market.CN, "value", "fpB");
+        assertEquals(2, historyLines(code), "新指纹的重跑结果不得被同日去重吞掉");
+
+        var latest = store.findCached(code, Market.CN, "value", "fpB");
+        assertTrue(latest.isPresent(), "新指纹应命中最新缓存");
+        assertTrue(store.findCached(code, Market.CN, "value", "fpA").isEmpty(),
+            "旧指纹不得再命中");
+    }
+
+    @Test
+    void styleIsCanonicalized_inPathsAndReads() throws Exception {
+        String code = "000001";
+        store.save(result(code, null), Market.CN, "trend", "fp1");   // 别名 → momentum
+
+        // 目录里只允许 canonical 文件名
+        try (var files = Files.list(root().resolve("index"))) {
+            List<String> names = files.map(p -> p.getFileName().toString()).sorted().toList();
+            assertEquals(List.of("CN_momentum.jsonl"), names);
+        }
+        assertTrue(store.loadLatest(code, Market.CN, "momentum").isPresent(),
+            "canonical 读命中别名写入的条目");
+        assertTrue(store.loadLatest(code, Market.CN, "trend").isPresent(),
+            "别名读同样命中");
+    }
+
+    @Test
+    void traversalInputs_cannotEscapeStoreDirs() throws Exception {
+        // style 路径穿越（审计 B2：investStyle=../../../../tmp/x 可任意 .jsonl 覆写）
+        store.save(result("600000", null), Market.CN, "../../evil", "fpE");
+        try (var files = Files.list(root().resolve("index"))) {
+            assertTrue(files.allMatch(p -> p.getFileName().toString().matches("CN_(momentum|value|garp|quant)\\.jsonl")),
+                "index 目录只允许 canonical 风格文件");
+        }
+        // code 路径穿越（审计 B3：loadLatest/historyFile resolve）
+        assertTrue(store.loadLatest("../../config", Market.CN, null).isEmpty());
+        assertTrue(store.findCached("..", Market.CN, null, "x").isEmpty());
+        store.save(result("../../escape", null), Market.CN, "value", "fpZ"); // 必须安全 no-op
+        assertFalse(Files.exists(tmp.resolve("escape.jsonl")));
+    }
+
+    @Test
+    void fingerprintReadFailureIsConservative() throws Exception {
+        // 轮次 3 M4：去重守卫读失败（history 文件路径被目录顶替 → Files.readString
+        // 抛 IOException）→ 保守判"已存在"——save 静默 no-op 而不是堆积重复条目
+        var result = result("700001", null);
+        store.save(result, Market.CN, "value");
+        // 真源路径 history/CN_{code}.jsonl（JsonlDiagnosisStore.historyFile）——删文件换目录
+        var historyDir = root().resolve("history");   // 单参构造 baseDir=tmp/store/diagnosis
+        try (var listed = java.nio.file.Files.list(historyDir)) {
+            var histFile = listed.filter(java.nio.file.Files::isRegularFile).findFirst().orElseThrow();
+            // 把 history 文件路径顶替成目录 → Files.readString 抛 IOException
+            java.nio.file.Files.delete(histFile);
+            java.nio.file.Files.createDirectory(histFile);
+            store.save(result, Market.CN, "value");
+            // 保守分支：路径未被文件顶替（写步未发生——读失败保守判已存在）
+            assertTrue(java.nio.file.Files.isDirectory(histFile),
+                "读失败保守分支后 history 路径不应被文件顶替");
+        }
+    }
+}

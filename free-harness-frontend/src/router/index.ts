@@ -10,7 +10,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/chat',
     name: 'Chat',
-    component: () => import('../views/ChatView.vue'),
+    component: () => import('../views/ChatPage.vue'),
     meta: { title: '对话' },
   },
   {
@@ -37,9 +37,9 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/SettingsView.vue'),
   }, {
     path: '/agent',
-    name: 'agent',
+    name: 'Agent',
     component: () => import('../views/AgentView.vue'),
-    meta: { title: '设置' },
+    meta: { title: 'Agent' },
   },
   {
     path: '/:pathMatch(.*)*',

@@ -1,7 +1,7 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.market.store.FinDataStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.service.UniverseFilter;
 import com.jujin.harness.market.StockIdentity;
@@ -18,7 +18,7 @@ import org.slf4j.LoggerFactory;
  *
  * <h3>架构（因子共享 · 哲学分立）</h3>
  * <pre>
- *   客观因子层 (FactorEngine, 共享)  →  策略读取层 (StrategyDef, 带符号因子权重)
+ *   客观因子层 (FactorEngine, 共享)  →  策略读取层 (ScoringProfile, 带符号因子权重)
  *   PE/PB/ROE/成长/稳定性/动量/52周/量能/量价背离/情绪/资金流/板块/股息率
  *        │
  *        ├─ 价值 : 低估值负权(PE-0.10/PB-0.06/PS-0.04)+ROE/稳定/健康正权, 动量轻度正
@@ -32,8 +32,8 @@ public final class BatchScoreEngine {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KLineStore klineStore;
+    private final FundamentalsStore finDataStore;
     private final com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher;
     // EMA smoothing: 40% weight on previous score → dampen daily noise
     private final java.util.concurrent.ConcurrentHashMap<String, Double> prevScoreCache = new java.util.concurrent.ConcurrentHashMap<>();
@@ -41,7 +41,7 @@ public final class BatchScoreEngine {
 
     @Inject
     public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
-                            KlineStore klineStore, FinDataStore finDataStore,
+                            KLineStore klineStore, FundamentalsStore finDataStore,
                             com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
@@ -61,7 +61,7 @@ public final class BatchScoreEngine {
     public List<StockScore> scoreAll(int maxStocks, String strategy,
                                      java.util.function.BooleanSupplier cancelled) {
         var all = stockInfoIndex.allCnCodes();
-        var def = StrategyDef.fromId(strategy);
+        var def = ScoringProfile.fromId(strategy);
         LOG.info("Scoring {} CN stocks, strategy={}...", all.size(), strategy);
 
         long start = System.currentTimeMillis();
@@ -76,7 +76,7 @@ public final class BatchScoreEngine {
             try {
                 var identity = stockInfoIndex.getIdentity(code);
                 if (identity == null) continue;
-                if (def == StrategyDef.VALUE
+                if (def == ScoringProfile.VALUE
                         && UniverseFilter.isBseCode(code)) continue;
                 if (isStStock(identity.name())) continue;
                 var asOf = LocalDate.now();
@@ -138,9 +138,9 @@ public final class BatchScoreEngine {
 
         if (factors.available() < 3) return null;
 
-        double valueScore    = StrategyDef.VALUE.score(factors);
-        double garpScore     = StrategyDef.GARP.score(factors);
-        double rawMomentum   = StrategyDef.MOMENTUM.score(factors);
+        double valueScore    = ScoringProfile.VALUE.score(factors);
+        double garpScore     = ScoringProfile.GARP.score(factors);
+        double rawMomentum   = ScoringProfile.MOMENTUM.score(factors);
         // EMA smoothing: 60% current + 40% previous → reduce rank churn
         Double prev = prevScoreCache.get(stock.code());
         double momentumScore = prev != null
@@ -155,7 +155,7 @@ public final class BatchScoreEngine {
         double flowScore       = factors.get(Factor.FLOW);
 
         double valuationScore = cheapness(factors);
-        double aiguScore = StrategyDef.AIGU.score(factors);
+        double aiguScore = ScoringProfile.AIGU.score(factors);
         // 路线图用真实值（缺失才回退混沌 10）—— 右侧加仓/出货门依赖它，写死会静默关闭这些门
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
 
@@ -166,10 +166,10 @@ public final class BatchScoreEngine {
             round(roadmap), round(aiguScore));
     }
 
-    private static boolean qualityGateOk(StrategyDef def, List<String> fundLines) {
+    private static boolean qualityGateOk(ScoringProfile def, List<String> fundLines) {
         // VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池)
         // AIGU 与 MOMENTUM 同用宽松动量门禁 — 与 BatchFactorPipeline～ValueStrategy 口径一致
-        if (def == StrategyDef.MOMENTUM || def == StrategyDef.AIGU)
+        if (def == ScoringProfile.MOMENTUM || def == ScoringProfile.AIGU)
             return GateService.momentumQualityPass(fundLines);
         return GateService.valueQualityPass(fundLines);
     }

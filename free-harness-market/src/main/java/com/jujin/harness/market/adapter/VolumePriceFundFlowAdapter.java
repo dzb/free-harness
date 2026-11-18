@@ -2,7 +2,7 @@ package com.jujin.harness.market.adapter;
 
 import com.jujin.harness.market.DataFeed;
 import com.jujin.harness.market.cache.FundFlowCache;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataCategory;
@@ -35,11 +35,11 @@ public final class VolumePriceFundFlowAdapter implements SourceAdapter {
     private static final double VOL_THRESHOLD = 1.3;   // 放量阈值（>均量1.3倍）
     private static final double PRICE_CHG_MIN = 0.005; // 最小涨跌幅（0.5%）
 
-    private final KlineStore klineStore;
+    private final KLineStore klineStore;
     private final FundFlowCache flowCache;
 
     @Inject
-    public VolumePriceFundFlowAdapter(KlineStore klineStore, FundFlowCache flowCache) {
+    public VolumePriceFundFlowAdapter(KLineStore klineStore, FundFlowCache flowCache) {
         this.klineStore = klineStore;
         this.flowCache = flowCache;
     }
@@ -51,7 +51,7 @@ public final class VolumePriceFundFlowAdapter implements SourceAdapter {
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
         LocalDate today = LocalDate.now();
-        var bars = klineStore.query(code, market, KlineStore.Period.DAILY,
+        var bars = klineStore.query(code, market, KLineStore.Period.DAILY,
             today.minusDays(VOL_LOOKBACK + 5), today);
         if (bars == null || bars.size() < 2) return List.of();
 
@@ -116,7 +116,7 @@ public final class VolumePriceFundFlowAdapter implements SourceAdapter {
     /** 用基准指数价量估算北向资金意图（简化版）。 */
     private double fetchNorthboundEstimate(LocalDate today) {
         try {
-            var bars = klineStore.query("000300", Market.CN, KlineStore.Period.DAILY,
+            var bars = klineStore.query("000300", Market.CN, KLineStore.Period.DAILY,
                 today.minusDays(5), today);
             if (bars == null || bars.size() < 2) return 0;
             int n = bars.size();

@@ -1,10 +1,10 @@
 package com.jujin.harness.market.collector;
 import com.jujin.harness.market.cache.SectorCache;
+import com.jujin.harness.market.cache.SectorCache.SectorEntry;
 
 import com.jujin.harness.market.client.SignalDataClient;
 import com.jujin.harness.market.DataFeed;
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.cache.SectorCache.SectorEntry;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -34,11 +34,11 @@ public final class SectorCollector {
     private final SectorCache cache;
     private final DataFeed dataFeed;
     private final SignalDataClient signalClient;
-    private final com.jujin.harness.market.http.AgentHttpClient httpRequester;
+    private final com.jujin.harness.market.http.HttpClientFacade httpRequester;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public SectorCollector(SectorCache cache, DataFeed dataFeed, SignalDataClient signalClient,
-                           com.jujin.harness.market.http.AgentHttpClient httpRequester) {
+                           com.jujin.harness.market.http.HttpClientFacade httpRequester) {
         this.cache = Objects.requireNonNull(cache, "cache");
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.signalClient = Objects.requireNonNull(signalClient, "signalClient");

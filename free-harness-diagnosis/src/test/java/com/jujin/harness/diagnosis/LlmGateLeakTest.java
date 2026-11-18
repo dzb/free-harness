@@ -34,11 +34,11 @@ class LlmGateLeakTest {
         });
         server.start();
         try {
-            var client = new LlmClientDefault("test-key",
+            var client = new HttpLlmClient("test-key",
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
                 "test-model", 256, false, 0.3);
             // 单许可闸：泄漏一次即第二次调用死锁
-            LlmClientDefault.configureGate(1);
+            HttpLlmClient.configureGate(1);
 
             List<Map<String, Object>> messages = List.of(Map.of("role", "user", "content", "hi"));
             for (int i = 0; i < 2; i++) {

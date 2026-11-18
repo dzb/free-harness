@@ -1,9 +1,9 @@
 package com.jujin.harness.market.bootstrap;
 import com.jujin.harness.market.collector.DataCollector;
-import com.jujin.harness.market.store.DataReadinessChecker;
+import com.jujin.harness.market.service.DataReadinessService;
 
 import com.jujin.harness.market.collector.DataBackfillService;
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.util.LinkedHashSet;
@@ -23,7 +23,7 @@ import org.slf4j.LoggerFactory;
  * 基本面 / 新闻 / 资金流 / 公告。分开做的原因是写冲突：回填的 K 线阶段与
  * {@code DataCollector} 各自有并发闸但互不感知，同时跑会对同码双写。
  *
- * <p><b>判定"空库"用廉价计数</b>（不是 {@code DataReadinessChecker.check()}——那个要
+ * <p><b>判定"空库"用廉价计数</b>（不是 {@code DataReadinessService.check()}——那个要
  * 逐股扫全表，几分钟）：{@code fin_data} 总行数 &lt; 1000 → 视为基本面未初始化。
  *
  * <p>开关：{@code -Dfreeway.data.firstboot.skip=true} 跳过（测试与离线环境用）。
@@ -36,12 +36,12 @@ public final class FirstBootInitializer {
     private static final int FUNDAMENTALS_ROWS_MIN = 1_000;
 
     private final DataBackfillService backfill;
-    private final FinDataStore finDataStore;
+    private final FundamentalsStore finDataStore;
     private final StockInfoIndex stockInfoIndex;
 
     @Inject
     public FirstBootInitializer(DataBackfillService backfill,
-                                FinDataStore finDataStore, StockInfoIndex stockInfoIndex) {
+                                FundamentalsStore finDataStore, StockInfoIndex stockInfoIndex) {
         this.backfill = backfill;
         this.finDataStore = finDataStore;
         this.stockInfoIndex = stockInfoIndex;

@@ -1,13 +1,13 @@
 package com.jujin.harness.market;
 
-import com.jujin.harness.market.service.DataService;
+import com.jujin.harness.market.service.MarketDataFacade;
 import com.jujin.harness.market.service.StockInfoEnricher;
 import java.util.List;
 
 /**
  * 股票完整参考数据 — 身份标识 + 分类元数据。
  *
- * <p>与 {@link GlobalQuote}（动态行情快照）和
+ * <p>与 {@link StockQuote}（动态行情快照）和
  * {@code FinIndicator}（周期性财务指标）不同，StockInfo 描述的是股票的
  * <b>稳定参考数据</b>：在哪个交易所挂牌、属于什么板块、所属行业和概念板块。
  * 这些数据变化频率极低（名称变更、行业重新分类时才会变）。
@@ -18,7 +18,7 @@ import java.util.List;
  *        — 来自 East Money 批量 API + 代码前缀推导
  *   <li><b>Tier 2（懒加载）</b>：industry, conceptTags
  *        — 来自 FuyaoClient，通过 {@link StockInfoEnricher#enrich} 填充，
- *        由 {@code DataService.enrichStockInfo} 或分析管线按需触发
+ *        由 {@code MarketDataFacade.enrichStockInfo} 或分析管线按需触发
  * </ul>
  *
  * <h3>与 StockIdentity 的关系</h3>

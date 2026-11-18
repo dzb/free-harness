@@ -1,4 +1,11 @@
 package com.jujin.harness.diagnosis.prompt;
+import com.jujin.harness.diagnosis.analyst.AnalystFundamentals;
+import com.jujin.harness.diagnosis.analyst.AnalystHotMoney;
+import com.jujin.harness.diagnosis.analyst.AnalystLockup;
+import com.jujin.harness.diagnosis.analyst.AnalystNews;
+import com.jujin.harness.diagnosis.analyst.AnalystPolicy;
+import com.jujin.harness.diagnosis.analyst.AnalystSentiment;
+import com.jujin.harness.diagnosis.analyst.AnalystTechnical;
 
 import com.jujin.harness.market.Market;
 import org.junit.jupiter.api.Test;
@@ -43,14 +50,14 @@ class PromptIntegrityTest {
         String[] roles = {"AnalystTechnical", "AnalystFundamentals", "AnalystSentiment",
             "AnalystNews", "AnalystPolicy", "AnalystLockup", "AnalystHotMoney"};
         for (String role : roles) {
-            Class<?> c = Class.forName("com.jujin.harness.diagnosis.persona." + role);
+            Class<?> c = Class.forName("com.jujin.harness.diagnosis.analyst." + role);
             var m = c.getDeclaredMethod("domainPrompt", Market.class);
             m.setAccessible(true);
             Object instance = null;
             // domainPrompt 是实例方法：用 Unsafe 太脏，改走构造（各 analyst 构造签名不同）
             // —— 简化：直接反射读常量文本不可行，故这里只校验类的字节码常量池不含 "%%"
             // surefire 的 user.dir = 模块根（free-harness-diagnosis）
-            var src = java.nio.file.Path.of("src/main/java/com/jujin/harness/diagnosis/persona/"
+            var src = java.nio.file.Path.of("src/main/java/com/jujin/harness/diagnosis/analyst/"
                 + role + ".java");
             String text = java.nio.file.Files.exists(src)
                 ? java.nio.file.Files.readString(src, java.nio.charset.StandardCharsets.UTF_8)

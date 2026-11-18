@@ -1,7 +1,7 @@
 package com.jujin.harness.profile;
+import com.jujin.harness.profile.ProfileGuidanceAgent.GuidanceResponse;
 
 import com.jujin.harness.profile.InvestorProfile.*;
-import com.jujin.harness.profile.ProfileGuidanceAgent.GuidanceResponse;
 import com.jujin.freeway.ioc.Freeway;
 import java.math.BigDecimal;
 import java.nio.file.Path;

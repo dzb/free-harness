@@ -1,8 +1,9 @@
 package com.jujin.harness.app;
+import com.jujin.harness.diagnosis.role.Analyst;
+import com.jujin.harness.diagnosis.DiagnosisResult.AnalystReport;
 
 import com.jujin.harness.diagnosis.DiagnosisResult;
-import com.jujin.harness.diagnosis.DiagnosisResult.AnalystReport;
-import com.jujin.harness.diagnosis.store.DiagnosisStoreV2;
+import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Board;
 import com.jujin.harness.market.Exchange;
 import com.jujin.harness.market.Market;
@@ -38,7 +39,7 @@ class DiagnosisHistoryRoundTripTest {
 
     @Test
     void fullReportSurvivesPersistAndReload(@TempDir Path appDir) {
-        var store = new DiagnosisStoreV2(appDir);
+        var store = new JsonlDiagnosisStore(appDir);
         var result = sample();
         store.save(result, Market.CN, "value");
 
@@ -70,7 +71,7 @@ class DiagnosisHistoryRoundTripTest {
 
     @Test
     void legacyEntriesWithoutNewFieldsStillParse(@TempDir Path appDir) throws Exception {
-        var store = new DiagnosisStoreV2(appDir);
+        var store = new JsonlDiagnosisStore(appDir);
         Path dir = appDir.resolve("store/diagnosis/history");
         java.nio.file.Files.createDirectories(dir);
         // A pre-upgrade entry: no plan/debate/metadata fields at all.

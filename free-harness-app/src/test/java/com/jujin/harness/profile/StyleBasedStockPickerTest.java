@@ -1,12 +1,12 @@
 package com.jujin.harness.profile;
+import com.jujin.harness.profile.StyleBasedStockPicker.StockRecommendation;
 
 import com.jujin.harness.market.Market;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
-import com.jujin.harness.market.store.AccountDbManager;
+import com.jujin.harness.market.store.db.AccountDbManager;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.profile.InvestorProfile.*;
-import com.jujin.harness.profile.StyleBasedStockPicker.StockRecommendation;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDateTime;

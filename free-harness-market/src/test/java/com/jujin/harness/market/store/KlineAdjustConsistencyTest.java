@@ -1,6 +1,6 @@
 package com.jujin.harness.market.store;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
@@ -36,15 +36,15 @@ class KlineAdjustConsistencyTest {
     void batchQfqEqualsPerCodeQfq() {
         if (!Files.exists(DB)) return;   // 无库环境跳过（CI 无本机数据）
         var db = open();
-        var store = new KlineStore(db, new AdjustmentFactorStore(db));
+        var store = new KLineStore(db, new AdjustmentFactorStore(db));
         LocalDate from = LocalDate.of(2024, 1, 1), to = LocalDate.of(2024, 12, 31);
 
-        var batch = store.batchQuery(Market.CN, KlineStore.Period.DAILY, from, to,
-            KlineStore.ADJUST_QFQ);
+        var batch = store.batchQuery(Market.CN, KLineStore.Period.DAILY, from, to,
+            KLineStore.ADJUST_QFQ);
 
         for (String code : CODES) {
-            List<KLineBar> perCode = store.query(code, Market.CN, KlineStore.Period.DAILY,
-                from, to, KlineStore.ADJUST_QFQ);
+            List<KLineBar> perCode = store.query(code, Market.CN, KLineStore.Period.DAILY,
+                from, to, KLineStore.ADJUST_QFQ);
             List<KLineBar> batched = batch.forCode(code);
             if (perCode.isEmpty()) continue;
             assertEquals(perCode.size(), batched.size(), code + ": 批量与逐股 bar 数应一致");
@@ -57,7 +57,7 @@ class KlineAdjustConsistencyTest {
                 assertClose(code, "high", a.high(), b.high());
                 assertClose(code, "low", a.low(), b.low());
                 assertClose(code, "close", a.close(), b.close());
-                assertEquals(KlineStore.ADJUST_QFQ, b.adjust(), code + " 口径标记");
+                assertEquals(KLineStore.ADJUST_QFQ, b.adjust(), code + " 口径标记");
             }
         }
         db.close();
@@ -67,11 +67,11 @@ class KlineAdjustConsistencyTest {
     void batchQfqIsBelowRawForDividendPayers() {
         if (!Files.exists(DB)) return;
         var db = open();
-        var store = new KlineStore(db, new AdjustmentFactorStore(db));
+        var store = new KLineStore(db, new AdjustmentFactorStore(db));
         LocalDate from = LocalDate.of(2022, 1, 1), to = LocalDate.of(2022, 12, 31);
 
-        var raw = store.batchQuery(Market.CN, KlineStore.Period.DAILY, from, to);
-        var qfq = store.batchQuery(Market.CN, KlineStore.Period.DAILY, from, to, KlineStore.ADJUST_QFQ);
+        var raw = store.batchQuery(Market.CN, KLineStore.Period.DAILY, from, to);
+        var qfq = store.batchQuery(Market.CN, KLineStore.Period.DAILY, from, to, KLineStore.ADJUST_QFQ);
 
         int compared = 0, lower = 0;
         for (String code : CODES) {

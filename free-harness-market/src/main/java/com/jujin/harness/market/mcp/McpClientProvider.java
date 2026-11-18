@@ -1,5 +1,5 @@
 package com.jujin.harness.market.mcp;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.tool.ToolDef;
@@ -31,7 +31,7 @@ import org.slf4j.LoggerFactory;
  * </ol>
  *
  * <p>线程安全：{@code ReentrantLock} 守卫连接建立（freeway 事务按线程绑定同连接的
- * 惯例与 KlineStore.transactional 一致）。</p>
+ * 惯例与 KLineStore.transactional 一致）。</p>
  */
 public final class McpClientProvider {
 

@@ -1,6 +1,8 @@
 package com.jujin.harness.app;
+
+import com.jujin.harness.app.diagnosis.DiagnosisModule;
 import com.jujin.harness.market.store.AccountStore;
-import com.jujin.harness.market.store.AgentDatabases;
+import com.jujin.harness.market.store.db.AppDatabases;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
@@ -9,7 +11,6 @@ import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
 import com.jujin.freeway.ioc.Freeway;
 import com.jujin.freeway.ioc.RuntimeHook;
-import com.jujin.harness.analysis.AnalysisModule;
 import com.jujin.harness.market.DataModule;
 import com.jujin.harness.scheduler.SchedulerModule;
 import java.nio.file.Path;
@@ -32,7 +33,7 @@ class RuntimeHookOrderingTest {
         System.clearProperty("freeway.db.url");
         System.clearProperty("freeway.db.username");
         System.clearProperty("freeway.db.password");
-        // DataLayout 沙箱：整容器启动会经 AccountStore/AgentDatabases 触碰真库
+        // DataLayout 沙箱：整容器启动会经 AccountStore/AppDatabases 触碰真库
         System.clearProperty("harness.data.dir");
         System.clearProperty("harness.app.dir");
     }
@@ -44,7 +45,7 @@ class RuntimeHookOrderingTest {
         useTempDb(dir);
         try (var c = Freeway.create(
                 new AppModule(), new DbModule(), new DataModule(),
-                new AnalysisModule(), new SchedulerModule(),
+                new DiagnosisModule(), new SchedulerModule(),
                 new FlowModule(), new HttpModule())) {
             assertDoesNotThrow(() -> c.extension(RuntimeHook.class).validateOrdering());
         }
@@ -71,7 +72,7 @@ class RuntimeHookOrderingTest {
         System.setProperty("freeway.db.url", "jdbc:sqlite:" + dir.resolve("ordering.db"));
         System.setProperty("freeway.db.username", "sa");
         System.setProperty("freeway.db.password", "");
-        // DataLayout 沙箱（否则 AccountStore/AgentDatabases/MemoryStore 会写进
+        // DataLayout 沙箱（否则 AccountStore/AppDatabases/MemoryStore 会写进
         // 真实的 ~/.free-harness —— 2026-11-07 实测污染过 shared/experiments.db）
         Path dataDir = dir.resolve("harness-data");
         System.setProperty("harness.data.dir", dataDir.toString());

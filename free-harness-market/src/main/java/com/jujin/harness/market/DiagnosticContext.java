@@ -24,7 +24,7 @@ import org.slf4j.MDC;
  * <p><b>Log format</b>: Freeway's JULConsoleFormatter includes MDC automatically.
  * Example output:
  * <pre>
- * 15:30:45.123 INFO  [code=600519 market=CN diagId=abc-123] AnalyseGraph - Starting diagnosis
+ * 15:30:45.123 INFO  [code=600519 market=CN diagId=abc-123] DiagnosisGraph - Starting diagnosis
  * </pre>
  *
  * <p><b>File logging</b>: Enable with {@code -Dfreeway.log.file=~/.free-harness/logs/harness.log}

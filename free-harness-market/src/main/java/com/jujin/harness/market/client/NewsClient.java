@@ -1,7 +1,7 @@
 package com.jujin.harness.market.client;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.Market;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -44,14 +44,14 @@ public final class NewsClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(NewsClient.class);
 
-        private final com.jujin.harness.market.http.AgentHttpClient http;
+        private final com.jujin.harness.market.http.HttpClientFacade http;
 
     public NewsClient() {
-        this(com.jujin.harness.market.http.AgentHttpClient.defaultInstance());
+        this(com.jujin.harness.market.http.HttpClientFacade.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public NewsClient(com.jujin.harness.market.http.AgentHttpClient http) {
+    public NewsClient(com.jujin.harness.market.http.HttpClientFacade http) {
         this.http = http;
     }
 

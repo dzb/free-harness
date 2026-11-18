@@ -13,7 +13,7 @@ package com.jujin.harness.agent.ability;
  */
 public interface AnalysisAbility {
 
-    /** 能力唯一标识，如 {@code analyst-fundamentals}。 */
+    /** 能力唯一标识，如 {@code analyst_fundamentals}。 */
     String id();
 
     /** 人类可读名称，如"基本面分析"。 */

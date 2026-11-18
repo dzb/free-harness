@@ -1,11 +1,11 @@
 package com.jujin.harness.strategy.value;
 
-import com.jujin.harness.backtest.PortfolioManager;
-import com.jujin.harness.strategy.runtime.ScoringSignalProvider;
-import com.jujin.harness.strategy.runtime.StrategyDescriptor;
-import com.jujin.harness.strategy.runtime.TradingStrategy;
-import com.jujin.harness.market.store.FinDataStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
+import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
+import com.jujin.harness.strategy.runtime.StrategyProvider;
+import com.jujin.harness.strategy.policy.TradingStrategy;
+import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.strategy.BatchFactorPipeline;
 import com.jujin.harness.strategy.FactorEngine;
@@ -14,12 +14,12 @@ import com.jujin.harness.market.service.SectorRSService;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 /** Built-in value strategy contribution. */
-public final class ValuePlugin implements StrategyDescriptor {
+public final class ValuePlugin implements StrategyProvider {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KLineStore klineStore;
+    private final FundamentalsStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final BatchFactorPipeline batchPipeline;
     private final SectorRSService sectorRSService;
@@ -28,7 +28,7 @@ public final class ValuePlugin implements StrategyDescriptor {
 
     @Inject
     public ValuePlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
-                       KlineStore klineStore, FinDataStore finDataStore,
+                       KLineStore klineStore, FundamentalsStore finDataStore,
                        SectorHeatService sectorHeatService,
                        BatchFactorPipeline batchPipeline, SectorRSService sectorRSService) {
         this.stockInfoIndex = stockInfoIndex;
@@ -50,12 +50,12 @@ public final class ValuePlugin implements StrategyDescriptor {
     @Override public double singleMaxPct() { return params.trade().singleMaxPct(); }
     @Override public double cashBufferPct() { return params.trade().cashBufferPct(); }
     @Override public boolean contrarian() { return true; }
-    @Override public PortfolioManager.PyramidParams pyramid() {
+    @Override public BacktestPortfolio.PyramidParams pyramid() {
         // 垒砖模型（-Dvalue.model=brick）: 关闭 -8%/峰值回撤类止损止盈 —
         // 逆向价值的出场只由"估值回归/基本面恶化/价值陷阱"驱动，不因峰值回撤被赶下车。
         if ("brick".equalsIgnoreCase(System.getProperty("value.model", ""))
                 && "1".equals(System.getProperty("value.noTrailing", "0"))) {
-            return new PortfolioManager.PyramidParams(1, 1.0, 5, 4, 0.001,
+            return new BacktestPortfolio.PyramidParams(1, 1.0, 5, 4, 0.001,
                 1.0, 0.95, 0.99, 0.0);
         }
         return params.trade().pyramid();

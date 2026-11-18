@@ -9,7 +9,7 @@ import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.client.HiThinkClient;
 import com.jujin.harness.market.client.TencentKLineClient;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -41,7 +41,7 @@ public final class AdjustmentFactorSyncService {
     private final HiThinkClient hiThink;
     private final AdjustmentFactorStore factorStore;
     private final CorporateEventStore eventStore;
-    private final KlineStore klineStore;
+    private final KLineStore klineStore;
 
     private final ConcurrentHashMap<String, Long> lastSyncedAt = new ConcurrentHashMap<>();
     private static final long SYNC_MIN_INTERVAL_MS = 24 * 3600_000L;
@@ -57,7 +57,7 @@ public final class AdjustmentFactorSyncService {
     @Inject
     public AdjustmentFactorSyncService(TencentKLineClient tencent, HiThinkClient hiThink,
                                       AdjustmentFactorStore factorStore,
-                                      CorporateEventStore eventStore, KlineStore klineStore) {
+                                      CorporateEventStore eventStore, KLineStore klineStore) {
         this.tencent = tencent;
         this.hiThink = hiThink;
         this.factorStore = factorStore;
@@ -77,8 +77,8 @@ public final class AdjustmentFactorSyncService {
         var events = eventStore.events(code, Market.CN);
         if (events.isEmpty()) return 0;
         try {
-            var raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+            var raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
             if (raw.isEmpty() && !TencentKLineClient.isBlocked()) {
                 raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
             }
@@ -108,8 +108,8 @@ public final class AdjustmentFactorSyncService {
         lastSyncedAt.remove(code);
         if (TencentKLineClient.isBlocked()) {
             // 腾讯冷却：改用同花顺官方 forward 比值重建（同标准算法，不依赖腾讯）
-            List<KLineBar> raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+            List<KLineBar> raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
             if (!raw.isEmpty()) {
                 int n = syncFromHithinkRatio(code, raw);
                 if (n > 0) return n;
@@ -147,8 +147,8 @@ public final class AdjustmentFactorSyncService {
                 // 序列，省掉腾讯 raw 全史重拉（3 页请求）。仅在本地确为 NONE 口径且覆盖
                 // 因子窗口起点时才可用：queryRaw 不按 adjust 过滤，存量 QFQ（双轨未切换）
                 // 或混口径代码会直读/返回空，那不是 raw，必须回退腾讯全史兜底。
-                raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-                    DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+                raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                    DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
                 rawOrigin = "local";
                 if (!isLocalRawUsable(raw)) {
                     raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
@@ -180,7 +180,7 @@ public final class AdjustmentFactorSyncService {
      */
     private static boolean isLocalRawUsable(List<? extends KLineBar> raw) {
         return raw != null && !raw.isEmpty()
-            && KlineStore.ADJUST_NONE.equals(raw.get(0).adjust())
+            && KLineStore.ADJUST_NONE.equals(raw.get(0).adjust())
             && !raw.get(0).date().isAfter(DataCollector.KLINE_HISTORY_SINCE.plusDays(30));
     }
 
@@ -205,11 +205,11 @@ public final class AdjustmentFactorSyncService {
             if (fwd.isEmpty()) return 0;
             var qfq = new ArrayList<KLineBar>(fwd.size());
             for (var b : fwd) {
-                qfq.add(new KlineStore.Bar(b.date(),
+                qfq.add(new KLineStore.Bar(b.date(),
                     bd(b.open()), bd(b.high()), bd(b.low()), bd(b.close()),
                     b.volume() != null ? b.volume().longValue() : 0L,
                     b.turnover() != null ? BigDecimal.valueOf(b.turnover()) : BigDecimal.ZERO,
-                    KlineStore.ADJUST_NONE));
+                    KLineStore.ADJUST_NONE));
             }
             List<AdjustmentFactorStore.Factor> factors =
                 AdjustmentFactorStore.factorsFromRatio(qfq, rawBars);

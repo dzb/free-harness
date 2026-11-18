@@ -1,6 +1,6 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.backtest.StrategyPlugin;
+import com.jujin.harness.backtest.plugin.StrategyPlugin;
 import com.jujin.harness.strategy.aigu.AiguPlugin;
 import com.jujin.harness.strategy.garp.GarpPlugin;
 import com.jujin.harness.strategy.momentum.MomentumPlugin;

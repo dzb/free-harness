@@ -1,7 +1,7 @@
 package com.jujin.harness.market.ability;
 
 import com.jujin.harness.agent.ability.Ability;
-import com.jujin.harness.market.store.InvalidationTracker;
+import com.jujin.harness.market.store.InvalidationLedger;
 import com.jujin.harness.agent.tool.ToolDef;
 import java.util.List;
 
@@ -18,10 +18,10 @@ import java.util.List;
  */
 public final class InvalidationAbility implements Ability {
 
-    private final InvalidationTracker tracker;
+    private final InvalidationLedger tracker;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public InvalidationAbility(InvalidationTracker tracker) {
+    public InvalidationAbility(InvalidationLedger tracker) {
         this.tracker = tracker;
     }
 

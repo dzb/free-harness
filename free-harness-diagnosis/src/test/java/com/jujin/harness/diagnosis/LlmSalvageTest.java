@@ -8,7 +8,7 @@ class LlmSalvageTest {
 
     @Test
     void trailingGarbageIsSalvaged() {
-        var r = LlmClientDefault.parseJsonSafely(
+        var r = HttpLlmClient.parseJsonSafely(
             "{\"llm_sentiment\":\"neutral\",\"llm_confidence\":52,\"llm_summary\":\"五层核对完成\"}。以上。");
         assertEquals("neutral", r.getString("llm_sentiment"));
         assertEquals(3, r.keySet().size(), "三键完整保留");
@@ -16,14 +16,14 @@ class LlmSalvageTest {
 
     @Test
     void markdownFenceWithTrailingText() {
-        var r = LlmClientDefault.parseJsonSafely(
+        var r = HttpLlmClient.parseJsonSafely(
             "```json\n{\"llm_sentiment\":\"bullish\"}\n```\nsome trailing commentary");
         assertEquals("bullish", r.getString("llm_sentiment"));
     }
 
     @Test
     void trulyGarbageStillFailsClosed() {
-        var r = LlmClientDefault.parseJsonSafely("完全不是 JSON, 抱歉我无法完成");
+        var r = HttpLlmClient.parseJsonSafely("完全不是 JSON, 抱歉我无法完成");
         assertTrue(r.isEmpty(), "救不回时保持旧语义: 空对象 → call() 显式抛错");
     }
 
@@ -34,6 +34,6 @@ class LlmSalvageTest {
         assertEquals("a}b", obj.getString("k"));
     }
     private static com.jujin.freeway.commons.json.JsonObject LlmNumsLikeEdgeCases() {
-        return LlmClientDefault.extractFirstObject("noise {\"k\":\"a}b\"}x junk");
+        return HttpLlmClient.extractFirstObject("noise {\"k\":\"a}b\"}x junk");
     }
 }

@@ -1,5 +1,5 @@
 package com.jujin.harness.market;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -17,7 +17,7 @@ public interface KLineBar {
     default BigDecimal amount() { return BigDecimal.ZERO; }
 
     /**
-     * 复权口径（NONE/QFQ/HFQ，见 {@code KlineStore}）；数据源未标注时返回 null。
+     * 复权口径（NONE/QFQ/HFQ，见 {@code KLineStore}）；数据源未标注时返回 null。
      * 消费方（指标/回测/派生）应先确认口径再计算，避免混口径拼接。
      */
     default String adjust() { return null; }

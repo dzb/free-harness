@@ -1,6 +1,6 @@
 package com.jujin.harness.app;
 
-import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -122,7 +122,7 @@ class DiagnosisPipelineContractTest {
 
         var ctx = com.jujin.freeway.flow.FlowContext.of();
         assertEquals(PipelineContract.MODE_FULL, PipelineContract.modeOf(ctx));
-        ctx.put(KEY.MODE, PipelineContract.MODE_LIGHT);
+        ctx.put(DiagnosisKeys.MODE, PipelineContract.MODE_LIGHT);
         assertEquals(PipelineContract.MODE_LIGHT, PipelineContract.modeOf(ctx));
     }
 
@@ -270,8 +270,8 @@ class DiagnosisPipelineContractTest {
                     || k.startsWith("argument_bull") || k.startsWith("argument_bear")
                     || k.startsWith("conviction_bull") || k.startsWith("confidence_bear")),
             "rounds-0 expectations must not demand debate/referee keys (risk_*_neutral_ 是风险轮立场, 不受影响)");
-        assertTrue(keys0.contains(KEY.OBSERVER_QUALITY), "observer keys stay expected");
-        assertTrue(keys0.contains(KEY.risk_position("neutral", 0)), "risk trio keeps its neutral stance");
+        assertTrue(keys0.contains(DiagnosisKeys.OBSERVER_QUALITY), "observer keys stay expected");
+        assertTrue(keys0.contains(DiagnosisKeys.risk_position("neutral", 0)), "risk trio keeps its neutral stance");
 
         for (int r = 1; r <= PipelineContract.DEBATE_ROUNDS_MAX; r++) {
             Set<String> reach = reachableNodes(PipelineContract.MODE_FULL, r);
@@ -311,7 +311,7 @@ class DiagnosisPipelineContractTest {
         assertTrue(two.stream().noneMatch(k -> k.startsWith("bear_2")));
 
         Set<String> four = PipelineContract.prePmKeys(PipelineContract.MODE_FULL, 4);
-        assertTrue(four.contains(KEY.debate_argument("bull", 3)), "4 rounds include round 4");
+        assertTrue(four.contains(DiagnosisKeys.debate_argument("bull", 3)), "4 rounds include round 4");
         assertTrue(four.size() > two.size(), "more rounds => more expected keys");
     }
 

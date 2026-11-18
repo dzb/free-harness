@@ -1,6 +1,7 @@
 package com.jujin.harness.diagnosis.memory;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
-import com.jujin.harness.diagnosis.persona.Analyst;
+import com.jujin.harness.diagnosis.role.Analyst;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
@@ -309,7 +310,7 @@ public final class DiagnosisMemory {
                 if (r == null) continue;
                 // 历史兼容（2026-11-17 设计）：reports.role 可能来自三代旧形态
                 // （role_market / market / analyst-market）——统一经 RoleCatalog 别名表归一
-                if (!role.equals(com.jujin.harness.diagnosis.prompt.RoleCatalog.normalizeLegacy(
+                if (!role.equals(com.jujin.harness.diagnosis.role.RoleCatalog.normalizeLegacy(
                         r.getString("role")))) continue;
                 String summary = r.getString("summary");
                 String sentiment = r.getString("sentiment");

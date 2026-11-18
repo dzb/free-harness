@@ -1,10 +1,10 @@
 package com.jujin.harness.diagnosis;
-
 import com.jujin.harness.diagnosis.DiagnosisResult.Decision;
+
 import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.client.NewsClient;
-import com.jujin.harness.market.store.FinDataStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.cache.NewsCache;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
@@ -21,24 +21,24 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Runs diagnosis as-of each historical date, using only data available
- * up to that point. Requires {@link AnalyseGraph#diagnoseWithDate}.
+ * up to that point. Requires {@link DiagnosisGraph#diagnoseWithDate}.
  */
 public final class DiagnosisReplayService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DiagnosisReplayService.class);
     private static final int FORWARD_DAYS = 5;
 
-    private final AnalyseGraph diagnosisGraph;
-    private final KlineStore klineStore;
+    private final DiagnosisGraph diagnosisGraph;
+    private final KLineStore klineStore;
     private final FundamentalsClient fundClient;
     private final NewsClient newsClient;
-    private final FinDataStore finDataStore;
+    private final FundamentalsStore finDataStore;
     private final NewsCache newsCache;
 
     @Inject
-    public DiagnosisReplayService(AnalyseGraph diagnosisGraph, KlineStore klineStore,
+    public DiagnosisReplayService(DiagnosisGraph diagnosisGraph, KLineStore klineStore,
                            FundamentalsClient fundClient, NewsClient newsClient,
-                           FinDataStore finDataStore, NewsCache newsCache) {
+                           FundamentalsStore finDataStore, NewsCache newsCache) {
         this.diagnosisGraph = diagnosisGraph;
         this.klineStore = klineStore;
         this.fundClient = fundClient;
@@ -83,7 +83,7 @@ public final class DiagnosisReplayService {
 
         // Get all available K-line trading days in range + buffer
         var allBars = klineStore.query(code, market, from, to.plusDays(FORWARD_DAYS),
-            com.jujin.harness.market.store.KlineStore.ADJUST_QFQ); // V2 显式口径
+            com.jujin.harness.market.store.KLineStore.ADJUST_QFQ); // V2 显式口径
         if (allBars.isEmpty()) {
             LOG.warn("No K-line data for {} in range {}-{}", code, from, to);
             return new BacktestStats(0, 0, 0, 0, 0, 0, 0, List.of());

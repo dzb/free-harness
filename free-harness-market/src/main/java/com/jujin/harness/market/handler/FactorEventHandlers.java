@@ -1,4 +1,6 @@
 package com.jujin.harness.market.handler;
+import static com.jujin.harness.market.DataUtils.pathVar;
+import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.freeway.http.HttpExchange;
@@ -11,15 +13,13 @@ import com.jujin.harness.market.collector.CorporateEventSyncService;
 import com.jujin.harness.market.collector.AdjustmentFactorSyncService;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.CorporateEventStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import static com.jujin.harness.market.DataUtils.pathVar;
-import static com.jujin.harness.market.DataUtils.queryParam;
 
 /** 复权因子 / 公司事件路由（V3 事件法因子域）：因子事件 / 覆盖账本 / 事件同步·审计·导入。 */
 public final class FactorEventHandlers {
@@ -113,14 +113,14 @@ public final class FactorEventHandlers {
 
     /** GET /api/data/coverage[?asOf=YYYY-MM-DD] — 落后清单（最新事实层交易日早于 asOf）。 */
     public static final class Coverage implements RouteHandler {
-        private final KlineStore repo;
-        public Coverage(@Inject KlineStore repo) { this.repo = repo; }
+        private final KLineStore repo;
+        public Coverage(@Inject KLineStore repo) { this.repo = repo; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String asOfRaw = queryParam(ctx, "asOf");
             LocalDate asOf = asOfRaw != null && !asOfRaw.isBlank()
                 ? LocalDate.parse(asOfRaw)
                 : TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
-            var missing = repo.coverageMissingBefore(Market.CN, KlineStore.Period.DAILY, asOf);
+            var missing = repo.coverageMissingBefore(Market.CN, KLineStore.Period.DAILY, asOf);
             var list = new ArrayList<Map<String, Object>>(missing.size());
             for (var r : missing) {
                 var m = new HashMap<String, Object>();

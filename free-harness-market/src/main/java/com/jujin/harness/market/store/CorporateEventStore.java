@@ -1,4 +1,5 @@
 package com.jujin.harness.market.store;
+import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.Market;
 import com.jujin.freeway.db.Database;

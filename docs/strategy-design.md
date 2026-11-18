@@ -6,7 +6,7 @@
 
 模块拓扑、路由与存储由 [AGENTS.md](../AGENTS.md) 维护，此处只保留与本体系相关的边界：
 
-- `free-harness-strategy`：评分引擎、因子定义、内置策略插件（momentum / value / garp / aigu，各自自包含参数），以及策略无关的回测适配层（`ScoringSignalProvider` / `TradingStrategy` / `ExitRule` / `KlineMarketDataAccess`）。
+- `free-harness-strategy`：评分引擎、因子定义、内置策略插件（momentum / value / garp / aigu，各自自包含参数），以及策略无关的回测适配层（`ScoringSignalProvider` / `TradingStrategy` / `ExitRule` / `KLineMarketDataAccess`）。
 - `free-harness-backtest`：纯基座——回测时钟、撮合、组合账户、指标，零策略知识；策略经 `StrategyPlugin` 注入。
 - 依赖方向：`data ← backtest`、`data ← strategy`、`data + backtest ← strategy`、`all ← app`。
 
@@ -24,7 +24,7 @@ BacktestEngine.runPipelined(...)（批量管线口径；run 已移除）
 - `BacktestConfig` — 时空边界 + 费率
 - `SignalProvider` — 每日决策（评分驱动 或 LLM驱动）
 - `MarketDataAccess` — 市场数据（价格、停牌、择时）
-- `PortfolioManager` — 订单执行、T+1、涨跌停、每日估值
+- `BacktestPortfolio` — 订单执行、T+1、涨跌停、每日估值
 
 ### 信号源接口
 
@@ -43,7 +43,7 @@ interface SignalProvider {
 
 ```java
 interface TradingStrategy {
-    StrategyDef definition();
+    ScoringProfile definition();
     List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,
                          List<Position> holdings, double cash,
                          List<StockScore> todayRanked);
@@ -107,12 +107,12 @@ interface TradingStrategy {
 
 | 因子 | 来源 | 说明 |
 |------|------|------|
-| **技术** (tech) | KlineStore → TechnicalSummary | MA排列、MACD、RSI、布林、量价 |
+| **技术** (tech) | KLineStore → TechnicalSummary | MA排列、MACD、RSI、布林、量价 |
 | **基本面** (fund) | FundamentalsCache | ROE、净利、营收 |
 | **情绪** (sent) | NewsCache | 新闻量+正负面比例 |
 | **流动性** (flow) | K线成交量 | 换手率代理（ScoreUtils.scoreLiquidity） |
 
-### 风格权重 (StrategyDef)
+### 风格权重 (ScoringProfile)
 
 | 策略 | 技术 | 基本面 | 情绪 | 流动性 | 基准 |
 |------|:---:|:---:|:---:|:---:|------|
@@ -145,9 +145,9 @@ interface TradingStrategy {
 
 ## 权重校准 (已移除 2026-08)
 
-4 维复合权重校准路径（`WeightCalibrator` / `StrategyWeights` / `StrategyDef.Override` / `fa cal` / `fa weights` / `/api/batch/calibrate`）已移除：
+4 维复合权重校准路径（`WeightCalibrator` / `StrategyWeights` / `ScoringProfile.Override` / `fa cal` / `fa weights` / `/api/batch/calibrate`）已移除：
 
-- 评分唯一入口是 `StrategyDef.score(StockFactors)`（因子级带符号权重），因子权重编码投资哲学，不做外部校准。
+- 评分唯一入口是 `ScoringProfile.score(StockFactors)`（因子级带符号权重），因子权重编码投资哲学，不做外部校准。
 - 校准旧路径只调 4 维复合权重、产生第二条排名口径，与策略自身门禁脱节，且本地零使用（无持久化权重文件、前端无入口）。
 
 ---
@@ -160,7 +160,7 @@ interface TradingStrategy {
 
 ### K线范围读取
 
-`KlineStore.query()` 改为 FileChannel + 二分搜索，只读所需字节范围（单日查询 ~108 字节 vs 以前全文件 ~280KB）。
+`KLineStore.query()` 改为 FileChannel + 二分搜索，只读所需字节范围（单日查询 ~108 字节 vs 以前全文件 ~280KB）。
 
 ### 进程级 K 线缓存
 

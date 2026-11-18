@@ -1,5 +1,5 @@
 package com.jujin.harness.diagnosis.store;
-import com.jujin.harness.market.store.AgentDatabases;
+import com.jujin.harness.market.store.db.AppDatabases;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -38,7 +38,7 @@ public final class DiagnosisSearchIndex {
     private volatile boolean checked;
 
     @Inject
-    public DiagnosisSearchIndex(com.jujin.harness.market.store.AgentDatabases agent) {
+    public DiagnosisSearchIndex(com.jujin.harness.market.store.db.AppDatabases agent) {
         this(agent.diagnosisIndex(), com.jujin.harness.market.DataLayout.diagnosisDir());
     }
 
@@ -54,7 +54,7 @@ public final class DiagnosisSearchIndex {
         db.execute("CREATE TABLE IF NOT EXISTS diagnosis_fts_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
     }
 
-    /** 保存路径的写穿透（full 条目形状 = DiagnosisStoreV2.serializeFull）。 */
+    /** 保存路径的写穿透（full 条目形状 = JsonlDiagnosisStore.serializeFull）。 */
     public void index(Map<String, Object> full) {
         try {
             ensureTable();
@@ -78,7 +78,7 @@ public final class DiagnosisSearchIndex {
 
     /**
      * 全文搜索 — MATCH + LIKE 双路，(code,date) 去重，新→旧。
-     * 返回条目形状与 {@code DiagnosisStoreV2.parseEntry} 对齐的子集。
+     * 返回条目形状与 {@code JsonlDiagnosisStore.parseEntry} 对齐的子集。
      */
     public List<Map<String, Object>> search(String query, int limit) {
         if (query == null || query.isBlank() || limit <= 0) return List.of();

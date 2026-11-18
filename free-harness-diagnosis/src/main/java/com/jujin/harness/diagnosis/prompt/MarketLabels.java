@@ -1,7 +1,7 @@
 package com.jujin.harness.diagnosis.prompt;
 
-import com.jujin.harness.diagnosis.AnalyseGraph;
-import com.jujin.harness.diagnosis.persona.Analyst;
+import com.jujin.harness.diagnosis.DiagnosisGraph;
+import com.jujin.harness.diagnosis.role.Analyst;
 import com.jujin.harness.market.Market;
 
 /**
@@ -11,7 +11,7 @@ import com.jujin.harness.market.Market;
  * analysts → {@code *.analyst.*Analyst.prompt()},
  * debate → {@code *.debate.*.prompt()},
  * manager → {@code *.manager.*.prompt()},
- * plan/trader/PM → {@code AnalyseGraph}.
+ * plan/trader/PM → {@code DiagnosisGraph}.
  */
 public final class MarketLabels {
 

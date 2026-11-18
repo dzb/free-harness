@@ -1,6 +1,7 @@
 package com.jujin.harness.diagnosis.ability;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
-import com.jujin.harness.diagnosis.AnalystRegistry;
+import com.jujin.harness.diagnosis.role.AnalystRegistry;
 import com.jujin.harness.diagnosis.DiagnosisEvent;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AnalysisAbilityRegistry;

@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>free-harness-market</artifactId>
-    <name>Freeway :: Harness :: Data</name>
+    <name>Freeway :: Harness :: Market Data</name>
     <description>Unified market data layer — model (POJO/SPI), HTTP clients, storage, adapters, core services, indicators, screeners (四合一: model/client/store/data)</description>
 
     <dependencies>

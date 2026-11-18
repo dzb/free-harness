@@ -17,7 +17,7 @@ class DiagnosisSearchIndexTest {
 
     private static Database db;
     private static Path dir;
-    private static DiagnosisStoreV2 store;
+    private static JsonlDiagnosisStore store;
     private static DiagnosisSearchIndex index;
 
     @BeforeAll
@@ -26,7 +26,7 @@ class DiagnosisSearchIndexTest {
         db = Database.create(PoolConfig.defaults(
             "jdbc:sqlite:" + d.resolve("t.db") + "?busy_timeout=10000", "sa", ""));
         index = new DiagnosisSearchIndex(db, d.resolve("store/diagnosis"));
-        store = new DiagnosisStoreV2(d.resolve("store/diagnosis"), index);
+        store = new JsonlDiagnosisStore(d.resolve("store/diagnosis"), index);
     }
 
     @AfterAll

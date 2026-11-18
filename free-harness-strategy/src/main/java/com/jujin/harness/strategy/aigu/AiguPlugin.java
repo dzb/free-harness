@@ -1,25 +1,26 @@
 package com.jujin.harness.strategy.aigu;
 
-import com.jujin.harness.backtest.PortfolioManager;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 import com.jujin.harness.strategy.BatchFactorPipeline;
 import com.jujin.harness.strategy.FactorEngine;
-import com.jujin.harness.strategy.runtime.ScoringSignalProvider;
-import com.jujin.harness.strategy.runtime.StrategyDescriptor;
-import com.jujin.harness.strategy.runtime.TimingPolicy;
-import com.jujin.harness.strategy.runtime.TradingStrategy;
-import com.jujin.harness.market.store.FinDataStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
+import com.jujin.harness.strategy.runtime.StrategyProvider;
+import com.jujin.harness.strategy.policy.TimingPolicy;
+import com.jujin.harness.strategy.policy.TimingPolicy.TimingMode;
+import com.jujin.harness.strategy.policy.TradingStrategy;
+import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.strategy.SectorHeatService;
 import com.jujin.freeway.ioc.annotation.Inject;
 
 /** 艾古形态策略贡献 — 事件驱动, 与因子三策略并列。 */
-public final class AiguPlugin implements StrategyDescriptor {
+public final class AiguPlugin implements StrategyProvider {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KLineStore klineStore;
+    private final FundamentalsStore finDataStore;
     private final SectorHeatService sectorHeatService;
     private final BatchFactorPipeline batchPipeline;
 
@@ -32,7 +33,7 @@ public final class AiguPlugin implements StrategyDescriptor {
 
     @Inject
     public AiguPlugin(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
-                      KlineStore klineStore, FinDataStore finDataStore,
+                      KLineStore klineStore, FundamentalsStore finDataStore,
                       SectorHeatService sectorHeatService,
                       BatchFactorPipeline batchPipeline) {
         this.stockInfoIndex = stockInfoIndex;
@@ -53,7 +54,7 @@ public final class AiguPlugin implements StrategyDescriptor {
     @Override public double singleMaxPct() { return params.singleMaxPct(); }
     @Override public double cashBufferPct() { return params.cashBufferPct(); }
     @Override public boolean contrarian() { return false; }
-    @Override public PortfolioManager.PyramidParams pyramid() { return params.pyramid(); }
+    @Override public BacktestPortfolio.PyramidParams pyramid() { return params.pyramid(); }
 
     @Override
     public ScoringSignalProvider createScoringProvider(TradingStrategy strategy) {

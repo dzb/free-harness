@@ -26,7 +26,7 @@ public final class RecommendationService {
 
     private static final Logger LOG = LoggerFactory.getLogger(RecommendationService.class);
 
-    private final Path appDir;
+    private final Path dataRoot;
 
     /** 每种策略推荐几只。 */
     private static final int TOP_PER_STRATEGY = 10;
@@ -35,8 +35,8 @@ public final class RecommendationService {
     private static final int TOP_OVERALL = 10;
 
     @Inject
-    public RecommendationService(@Inject("dataRoot") Path appDir) {
-        this.appDir = appDir;
+    public RecommendationService(@Inject("dataRoot") Path dataRoot) {
+        this.dataRoot = dataRoot;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -219,11 +219,11 @@ public final class RecommendationService {
 
     /** 从文件加载最新评分。 */
     private List<StockScore> loadLatestScores() {
-        var link = appDir.resolve("outputs/batch/latest");
+        var link = dataRoot.resolve("outputs/batch/latest");
         if (!Files.exists(link)) return List.of();
         try {
             var dateDir = Files.readSymbolicLink(link);
-            var scoresFile = appDir.resolve("outputs/batch").resolve(dateDir).resolve("scores.jsonl");
+            var scoresFile = dataRoot.resolve("outputs/batch").resolve(dateDir).resolve("scores.jsonl");
             if (!Files.exists(scoresFile)) return List.of();
             var all = Files.readAllLines(scoresFile);
             return all.stream()
@@ -263,7 +263,7 @@ public final class RecommendationService {
     /** 持久化荐股。 */
     private void persist(DailyRecommendation rec, List<StockScore> scores) {
         try {
-            var dir = appDir.resolve("outputs/recommendations");
+            var dir = dataRoot.resolve("outputs/recommendations");
             Files.createDirectories(dir);
             var json = JsonUtils.toJson(rec.toJson());
             Files.writeString(dir.resolve("daily.jsonl"),
@@ -323,7 +323,7 @@ public final class RecommendationService {
     private static String nvl(String s, String def) { return s != null ? s : def; }
     private static double ndv(Double d) { return d != null ? d : 0; }
     private Path recommendationsFile(LocalDate date) {
-        return appDir.resolve("outputs/recommendations/today.json");
+        return dataRoot.resolve("outputs/recommendations/today.json");
     }
 
     // ═══════════════════════════════════════════════════════════════

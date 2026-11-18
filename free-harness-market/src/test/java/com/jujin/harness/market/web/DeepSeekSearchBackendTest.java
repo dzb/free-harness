@@ -49,7 +49,7 @@ class DeepSeekSearchBackendTest {
     @Test
     void authErrorIsApiUnavailable() throws Exception {
         var backend = new DeepSeekSearchBackend(
-            com.jujin.harness.market.http.AgentHttpClient.defaultInstance(), "k", null);
+            com.jujin.harness.market.http.HttpClientFacade.defaultInstance(), "k", null);
         String resp = """
             {"error":{"message":"Authentication Fails","type":"authentication_error",
              "param":null,"code":"invalid_request_error"}}""";

@@ -1,7 +1,7 @@
 package com.jujin.harness.market.store;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.CorporateEventStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
@@ -29,7 +29,7 @@ class CorporateEventStoreTest {
     private static Database db;
     private static CorporateEventStore eventStore;
     private static AdjustmentFactorStore factorStore;
-    private static KlineStore klineStore;
+    private static KLineStore klineStore;
 
     private static final Market CN = Market.CN;
 
@@ -39,7 +39,7 @@ class CorporateEventStoreTest {
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         eventStore = new CorporateEventStore(db);
         factorStore = new AdjustmentFactorStore(db);
-        klineStore = new KlineStore(db, factorStore);
+        klineStore = new KLineStore(db, factorStore);
     }
 
     @AfterAll
@@ -57,8 +57,8 @@ class CorporateEventStoreTest {
             BigDecimal c = i <= 5
                 ? new BigDecimal("9").add(new BigDecimal(i))
                 : (i == 6 ? P_PRIME : new BigDecimal("11").add(new BigDecimal(i)));
-            bars.add(new KlineStore.Bar(d, c, c, c, c, 1000L, BigDecimal.ZERO,
-                KlineStore.ADJUST_NONE));
+            bars.add(new KLineStore.Bar(d, c, c, c, c, 1000L, BigDecimal.ZERO,
+                KLineStore.ADJUST_NONE));
         }
         return bars;
     }
@@ -118,7 +118,7 @@ class CorporateEventStoreTest {
         }
         // 与比值法交叉校验：同一事件结构下两条路径生成相同因子
         var ratioFactors = AdjustmentFactorStore.factorsFromRatio(
-            AdjustmentFactorStore.applyFactors(rawBars(), factors, KlineStore.ADJUST_QFQ),
+            AdjustmentFactorStore.applyFactors(rawBars(), factors, KLineStore.ADJUST_QFQ),
             rawBars());
         for (int i = 0; i < 10; i++) {
             BigDecimal diff = factors.get(i).factor().subtract(ratioFactors.get(i).factor()).abs();
@@ -143,7 +143,7 @@ class CorporateEventStoreTest {
         for (int i = 1; i <= 20; i++) {
             var d = LocalDate.of(2026, 2, i);
             var c = new BigDecimal("20");
-            bars.add(new KlineStore.Bar(d, c, c, c, c, 1000L, BigDecimal.ZERO));
+            bars.add(new KLineStore.Bar(d, c, c, c, c, 1000L, BigDecimal.ZERO));
         }
         var ev1 = new CorporateEventStore.CorporateEvent(LocalDate.of(2026, 2, 8),
             new BigDecimal("0.5"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "test");
@@ -176,18 +176,18 @@ class CorporateEventStoreTest {
     void eventToAdjustedQuery_integration() {
         String code = "600011";
         // 1. raw 入库
-        klineStore.upsert(rawBars(), code, CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        klineStore.upsert(rawBars(), code, CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
         // 2. 手动事件写入（模拟 POST /api/data/factors）
         eventStore.upsertEvents(code, CN, List.of(exEvent()));
         // 3. 事件 → 因子
         var factors = AdjustmentFactorStore.generateFactorsFromEvents(
-            klineStore.query(code, CN, KlineStore.Period.DAILY,
-                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KlineStore.ADJUST_NONE),
+            klineStore.query(code, CN, KLineStore.Period.DAILY,
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KLineStore.ADJUST_NONE),
             eventStore.events(code, CN));
         factorStore.upsertFactors(code, CN, factors);
         // 4. 复权查询
-        var qfq = klineStore.query(code, CN, KlineStore.Period.DAILY,
-            LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KlineStore.ADJUST_QFQ);
+        var qfq = klineStore.query(code, CN, KLineStore.Period.DAILY,
+            LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KLineStore.ADJUST_QFQ);
         BigDecimal expected = new BigDecimal("13.5").divide(new BigDecimal("15.4"),
             8, RoundingMode.HALF_UP);
         assertEquals(scale(new BigDecimal("10").multiply(expected)), qfq.get(0).close());
@@ -198,11 +198,11 @@ class CorporateEventStoreTest {
     void deleteFactors_andForceRatioRecalc() {
         String code = "600012";
         // raw 入库 + 事件法生成因子
-        klineStore.upsert(rawBars(), code, CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        klineStore.upsert(rawBars(), code, CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
         eventStore.upsertEvents(code, CN, List.of(exEvent()));
         var eventFactors = AdjustmentFactorStore.generateFactorsFromEvents(
-            klineStore.query(code, CN, KlineStore.Period.DAILY,
-                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KlineStore.ADJUST_NONE),
+            klineStore.query(code, CN, KLineStore.Period.DAILY,
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KLineStore.ADJUST_NONE),
             eventStore.events(code, CN));
         factorStore.upsertFactors(code, CN, eventFactors);
         assertEquals(10, factorStore.count(code, CN));
@@ -211,13 +211,13 @@ class CorporateEventStoreTest {
         assertEquals(0, factorStore.count(code, CN));
         // 重新生成（模拟 forceSyncFromRatio 的删除+比值路径）
         var ratioFactors = AdjustmentFactorStore.factorsFromRatio(
-            AdjustmentFactorStore.applyFactors(rawBars(), eventFactors, KlineStore.ADJUST_QFQ),
+            AdjustmentFactorStore.applyFactors(rawBars(), eventFactors, KLineStore.ADJUST_QFQ),
             rawBars());
         factorStore.upsertFactors(code, CN, ratioFactors);
         assertEquals(10, factorStore.count(code, CN));
         // 复权查询仍正确
-        var qfq = klineStore.query(code, CN, KlineStore.Period.DAILY,
-            LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KlineStore.ADJUST_QFQ);
+        var qfq = klineStore.query(code, CN, KLineStore.Period.DAILY,
+            LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10), KLineStore.ADJUST_QFQ);
         BigDecimal adj = new BigDecimal("13.5").divide(new BigDecimal("15.4"),
             8, RoundingMode.HALF_UP);
         assertEquals(scale(new BigDecimal("10").multiply(adj)), qfq.get(0).close());

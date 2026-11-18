@@ -4,7 +4,7 @@ import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.client.EmRateLimiter;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -57,13 +57,13 @@ public final class StockInfoEnricher {
     };
 
     private final Path infoFile;
-    private final AgentHttpClient http;
+    private final HttpClientFacade http;
 
     /** 富化缓存 — code → (industry, conceptTags, createdAt)。 */
     private final ConcurrentHashMap<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
     @Inject
-    public StockInfoEnricher(AgentHttpClient http) {
+    public StockInfoEnricher(HttpClientFacade http) {
         this.infoFile = com.jujin.harness.market.DataLayout.cacheDir().resolve("stock_info.jsonl");
         this.http = http;
     }

@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>free-harness-app</artifactId>
-    <name>Freeway :: Harness :: App (Umbrella)</name>
+    <name>Freeway :: Harness :: Application</name>
     <description>AI agent umbrella — HTTP handlers, chat, TUI, scheduler, app bootstrap. Depends on data/strategy/analyst/backtest.</description>
 
     <dependencies>

@@ -3,11 +3,11 @@ package com.jujin.harness.market.service;
 import com.jujin.harness.market.client.FundamentalsClient;
 import com.jujin.harness.market.client.SinaQuoteClient;
 import com.jujin.harness.market.client.TencentQuoteClient;
-import com.jujin.harness.market.GlobalQuote;
+import com.jujin.harness.market.StockQuote;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.store.FinDataEntity;
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.FundamentalsStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,19 +36,19 @@ public final class QuoteService {
     private final TencentQuoteClient tencent;
     private final SinaQuoteClient sina;
     private final FundamentalsClient fundamentals;
-    private final FinDataStore finData;
+    private final FundamentalsStore finData;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public QuoteService(TencentQuoteClient tencent, SinaQuoteClient sina,
-                        FundamentalsClient fundamentals, FinDataStore finData) {
+                        FundamentalsClient fundamentals, FundamentalsStore finData) {
         this.tencent = Objects.requireNonNull(tencent, "tencent");
         this.sina = Objects.requireNonNull(sina, "sina");
         this.fundamentals = Objects.requireNonNull(fundamentals, "fundamentals");
         this.finData = Objects.requireNonNull(finData, "finData");
     }
 
-    public GlobalQuote snapshot(String code) throws IOException, InterruptedException {
-        GlobalQuote q = null;
+    public StockQuote snapshot(String code) throws IOException, InterruptedException {
+        StockQuote q = null;
         try {
             q = tencent.fetchOne(StockIdentity.of(code, Market.CN));
         } catch (IOException e) {
@@ -65,7 +65,7 @@ public final class QuoteService {
         return enrichTtm(q);
     }
 
-    public Map<String, GlobalQuote> snapshotBatch(List<String> codes) throws IOException, InterruptedException {
+    public Map<String, StockQuote> snapshotBatch(List<String> codes) throws IOException, InterruptedException {
         var quotes = tencent.fetch(codes, Market.CN);
         quotes.replaceAll((k, v) -> enrichTtm(v));
         return quotes;
@@ -75,14 +75,14 @@ public final class QuoteService {
      * 本地补齐估值字段：PE-TTM（东财 TTM EPS，主源自带则尊重）与
      * PB（fin_data 最新 BPS——两个源都不带 PB 或 PB 缺失时兜底）。
      */
-    private GlobalQuote enrichTtm(GlobalQuote q) {
+    private StockQuote enrichTtm(StockQuote q) {
         if (q == null || q.curPrice() == null || q.market() != Market.CN) return q;
         BigDecimal ttmEps = fundamentals.computeTtmEps(q.code());
         BigDecimal peTtm = (ttmEps != null && ttmEps.signum() != 0)
             ? q.curPrice().divide(ttmEps, 2, RoundingMode.HALF_UP) : q.peTtm();
         BigDecimal pb = q.pb() != null ? q.pb() : localPb(q);
         if (peTtm == null && pb == null) return q;   // 无可补——原样返回
-        return GlobalQuote.builder(StockIdentity.of(q.code(), q.market()))
+        return StockQuote.builder(StockIdentity.of(q.code(), q.market()))
             .name(q.name()).curPrice(q.curPrice()).lastClose(q.lastClose())
             .open(q.open()).high(q.high()).low(q.low())
             .volume(q.volume()).amount(q.amount())
@@ -96,7 +96,7 @@ public final class QuoteService {
     }
 
     /** fin_data 最新一期 BPS → PB。财报缺失/非正返回 null（诚实降级）。 */
-    private BigDecimal localPb(GlobalQuote q) {
+    private BigDecimal localPb(StockQuote q) {
         try {
             List<FinDataEntity> rows = finData.queryRows(q.code());
             for (int i = rows.size() - 1; i >= 0; i--) {

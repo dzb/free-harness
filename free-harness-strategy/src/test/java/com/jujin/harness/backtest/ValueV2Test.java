@@ -1,8 +1,10 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.backtest.execution.MarketSnapshot;
+import com.jujin.harness.backtest.execution.Position;
 
-import com.jujin.harness.backtest.trade.AdjustType;
-import com.jujin.harness.backtest.trade.ExitReason;
-import com.jujin.harness.backtest.trade.Order;
+import com.jujin.harness.backtest.execution.AdjustType;
+import com.jujin.harness.backtest.execution.ExitReason;
+import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.strategy.value.ValueStrategy;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.strategy.StockScore;

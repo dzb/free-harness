@@ -9,7 +9,7 @@ import { apiGet, apiPost } from '../api/client'
 import {
   NButton, NCard, NSpace, NTabPane, NTabs, NTag, useMessage,
 } from 'naive-ui'
-import { fetchAbilities, type AbilityMeta } from '../api/agent'
+import { fetchAbilities, type AbilityMeta } from '../api/tools'
 
 const message = useMessage()
 const tab = ref('abilities')

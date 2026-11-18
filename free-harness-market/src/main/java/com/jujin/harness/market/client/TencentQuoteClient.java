@@ -1,8 +1,8 @@
 package com.jujin.harness.market.client;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.GlobalQuote;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.StockQuote;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TickerNormalizer;
@@ -35,14 +35,14 @@ public final class TencentQuoteClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(TencentQuoteClient.class);
 
-    private final com.jujin.harness.market.http.AgentHttpClient http;
+    private final com.jujin.harness.market.http.HttpClientFacade http;
 
     public TencentQuoteClient() {
-        this(com.jujin.harness.market.http.AgentHttpClient.defaultInstance());
+        this(com.jujin.harness.market.http.HttpClientFacade.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public TencentQuoteClient(com.jujin.harness.market.http.AgentHttpClient http) {
+    public TencentQuoteClient(com.jujin.harness.market.http.HttpClientFacade http) {
         this.http = http;
     }
 
@@ -51,23 +51,23 @@ public final class TencentQuoteClient {
     // ═══════════════════════════════════════════════════════════════
 
     /** Fetch a single quote. Auto-detects market from code format. */
-    public GlobalQuote fetchOne(String code) throws IOException, InterruptedException {
+    public StockQuote fetchOne(String code) throws IOException, InterruptedException {
         return fetchOne(StockIdentity.of(code, Market.detect(code)));
     }
 
     /** Fetch a single quote. */
-    public GlobalQuote fetchOne(StockIdentity stock) throws IOException, InterruptedException {
+    public StockQuote fetchOne(StockIdentity stock) throws IOException, InterruptedException {
         var results = fetch(List.of(stock.code()), stock.market());
         return results.getOrDefault(stock.code(), null);
     }
 
     /** Batch fetch — auto-detect market from each code. */
-    public Map<String, GlobalQuote> fetch(List<String> codes) throws IOException, InterruptedException {
+    public Map<String, StockQuote> fetch(List<String> codes) throws IOException, InterruptedException {
         return fetch(codes, null);
     }
 
     /** Batch fetch for a known market (pass null to auto-detect per code). */
-    public Map<String, GlobalQuote> fetch(List<String> codes, Market market) throws IOException, InterruptedException {
+    public Map<String, StockQuote> fetch(List<String> codes, Market market) throws IOException, InterruptedException {
         if (codes.isEmpty()) return Map.of();
         // 熔断开启 → 跳过腾讯（调用方走备用源），避免硬闯冷却
         if (TencentRateLimiter.INSTANCE.isBlocked()) {
@@ -94,8 +94,8 @@ public final class TencentQuoteClient {
     // Parsing
     // ═══════════════════════════════════════════════════════════════
 
-    private Map<String, GlobalQuote> parse(String body, List<String> codes, Market explicitMarket) {
-        Map<String, GlobalQuote> results = new LinkedHashMap<>();
+    private Map<String, StockQuote> parse(String body, List<String> codes, Market explicitMarket) {
+        Map<String, StockQuote> results = new LinkedHashMap<>();
         String[] lines = body.split(";\\s*\\r?\\n");
         for (String line : lines) {
             if (line.isBlank() || !line.contains("~")) continue;
@@ -119,7 +119,7 @@ public final class TencentQuoteClient {
             if (code.isBlank()) continue;
 
             try {
-                GlobalQuote q = parseCn(code, f);
+                StockQuote q = parseCn(code, f);
                 if (q != null) results.put(TickerNormalizer.normalize(code, market), q);
             } catch (Exception e) {
                 LOG.debug("Failed to parse Tencent quote line for {}: {}", code, e.getMessage());
@@ -129,8 +129,8 @@ public final class TencentQuoteClient {
     }
 
     /** Parse A-share format (50+ fields, different field layout). */
-    private GlobalQuote parseCn(String code, String[] f) {
-        return GlobalQuote.builder(StockIdentity.of(code, Market.CN))
+    private StockQuote parseCn(String code, String[] f) {
+        return StockQuote.builder(StockIdentity.of(code, Market.CN))
             .name(DataUtils.field(f, 1))
             .curPrice(DataUtils.bd(f, 3)).lastClose(DataUtils.bd(f, 4))
             .open(DataUtils.bd(f, 5)).high(DataUtils.bd(f, 33)).low(DataUtils.bd(f, 34))

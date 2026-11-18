@@ -1,7 +1,7 @@
 package com.jujin.harness.market.client;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -48,7 +48,7 @@ public final class EmHttp {
 
     /** 按 host 轮换 GET，返回首个"无 IO 异常"的响应（含非 200——调用方自行处置）。
      *  全失败抛异常。与 {@link #getJson} 是两种刻意契约：这里透传状态码，那里非 200 换 host。 */
-    public static Response get(AgentHttpClient http, String pathAndQuery, String referer)
+    public static Response get(HttpClientFacade http, String pathAndQuery, String referer)
             throws IOException, InterruptedException {
         IOException last = null;
         for (String host : HOSTS) {
@@ -75,7 +75,7 @@ public final class EmHttp {
      * 与 {@link #get} 是两种刻意契约，勿合并（轮次 2 审计判定）。
      */
     public static com.jujin.freeway.commons.json.JsonObject getJson(
-            AgentHttpClient http, String pathAndQuery, String referer)
+            HttpClientFacade http, String pathAndQuery, String referer)
             throws IOException, InterruptedException {
         IOException last = null;
         for (String host : HOSTS) {

@@ -3,7 +3,7 @@ package com.jujin.harness.market.service;
 import com.jujin.harness.market.Board;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.Exchange;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.StockInfo;
@@ -40,7 +40,7 @@ import org.slf4j.LoggerFactory;
  *
  * <h3>与 StockInfoEnricher 的关系</h3>
  * StockInfoIndex 是"目录"，StockInfoEnricher 是"档案"。
- * 两者互不依赖，由 DataService 负责组装完整的 StockInfo。
+ * 两者互不依赖，由 MarketDataFacade 负责组装完整的 StockInfo。
  */
 public final class StockInfoIndex {
 
@@ -60,10 +60,10 @@ public final class StockInfoIndex {
     private volatile boolean fetchAttempted;
 
     private final Path cacheFile;
-    private final com.jujin.harness.market.http.AgentHttpClient http;
+    private final com.jujin.harness.market.http.HttpClientFacade http;
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public StockInfoIndex(com.jujin.harness.market.http.AgentHttpClient http) {
+    public StockInfoIndex(com.jujin.harness.market.http.HttpClientFacade http) {
         this.cacheFile = com.jujin.harness.market.DataLayout.cacheDir().resolve("stocks.jsonl");
         this.http = http;
     }
@@ -105,7 +105,7 @@ public final class StockInfoIndex {
     }
 
     /**
-     * 获取核心字段 — 不含行业/概念（由 DataService 组装 StockInfoEnricher 数据）。
+     * 获取核心字段 — 不含行业/概念（由 MarketDataFacade 组装 StockInfoEnricher 数据）。
      */
     public StockInfo getCore(StockIdentity stock) {
         ensureLoaded();

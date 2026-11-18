@@ -21,7 +21,7 @@ public final class TopicNormalizer {
         return switch (topic) {
             case NEWS -> normalizeNews(items);
             case QUOTE -> mergeFirst(items);
-            case KLINE_DAILY, KLINE_WEEKLY, KLINE_MONTHLY -> mergeKline(items);
+            case KLINE_DAILY, KLINE_WEEKLY, KLINE_MONTHLY -> mergeKLine(items);
             case SENTIMENT -> mergeText(items, "情绪分析");
             case FINANCIALS, FUND_FLOW, SIGNALS -> mergeFirst(items);
             case INDUSTRY -> mergeFirst(items);
@@ -74,7 +74,7 @@ public final class TopicNormalizer {
 
     // ── KLINE_DAILY: merge by date, prefer highest credibility source ──
 
-    private static DataItem mergeKline(List<DataItem> items) {
+    private static DataItem mergeKLine(List<DataItem> items) {
         int maxCred = items.stream().mapToInt(DataItem::credibility).max().orElse(0);
         // Sort items by credibility descending so highest-cred sources write first
         var sorted = items.stream()

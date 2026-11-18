@@ -1,4 +1,5 @@
 package com.jujin.harness.market.service;
+import com.jujin.harness.market.ability.QuotesAbility;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;

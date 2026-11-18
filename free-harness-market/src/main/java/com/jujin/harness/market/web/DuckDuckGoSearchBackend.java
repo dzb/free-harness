@@ -1,6 +1,6 @@
 package com.jujin.harness.market.web;
 
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -20,9 +20,9 @@ public final class DuckDuckGoSearchBackend implements SearchBackend {
         + "class=\"result__snippet\"[^>]*>(.*?)</a>", Pattern.DOTALL);
     private static final Pattern TAG_RE = Pattern.compile("<[^>]+>");
 
-    private final AgentHttpClient http;
+    private final HttpClientFacade http;
 
-    public DuckDuckGoSearchBackend(AgentHttpClient http) {
+    public DuckDuckGoSearchBackend(HttpClientFacade http) {
         this.http = http;
     }
 

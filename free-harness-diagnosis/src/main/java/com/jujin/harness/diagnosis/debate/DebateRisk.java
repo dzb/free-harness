@@ -1,6 +1,6 @@
 package com.jujin.harness.diagnosis.debate;
 
-import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.harness.diagnosis.LlmClient;
@@ -44,16 +44,16 @@ public final class DebateRisk {
      */
     public void runAllStances(int round, FlowContext ctx) {
         long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
+        String code = ctx.getAs(DiagnosisKeys.CODE);
+        Market market = ctx.getAs(DiagnosisKeys.MARKET);
         String dagNode = PipelineContract.riskRoundNodeId(round);
 
         var input = new StringBuilder();
-        String riskMetrics = ctx.<String>getOrDefault(KEY.VOLATILITY_METRICS, "");
+        String riskMetrics = ctx.<String>getOrDefault(DiagnosisKeys.VOLATILITY_METRICS, "");
         if (!riskMetrics.isBlank())
             input.append("=== 风险量化指标 ===\n").append(riskMetrics).append("\n\n");
-        input.append("投资计划:\n").append(ctx.<String>getOrDefault(KEY.INVESTMENT_PLAN, "")).append("\n\n");
-        input.append("交易方案:\n").append(ctx.<String>getOrDefault(KEY.TRADER_PLAN, "")).append("\n\n");
+        input.append("投资计划:\n").append(ctx.<String>getOrDefault(DiagnosisKeys.INVESTMENT_PLAN, "")).append("\n\n");
+        input.append("交易方案:\n").append(ctx.<String>getOrDefault(DiagnosisKeys.TRADER_PLAN, "")).append("\n\n");
         input.append(DebateBullBear.buildAnalystDigest(ctx));
 
         // Prior rounds, condensed except the most recent one.
@@ -61,7 +61,7 @@ public final class DebateRisk {
             input.append("\n--- 前一轮风险辩论 ---\n");
             int r = round - 1;
             for (String stance : STANCES) {
-                String prev = ctx.<String>getAs(KEY.risk_argument(stance, r));
+                String prev = ctx.<String>getAs(DiagnosisKeys.risk_argument(stance, r));
                 if (prev != null) input.append(stanceLabel(stance)).append(": ")
                     .append(condense(prev, true)).append("\n");
             }
@@ -82,14 +82,14 @@ public final class DebateRisk {
                 // 先 get 再 instanceof）— 模型把 stance 输出成字符串/数组是现实畸形态
                 Object raw = r.get(stance);
                 JsonObject s = raw instanceof JsonObject o ? o : null;
-                String arg = s != null ? NodeOutput.nv(s, KEY.LLM_RISK_ARGUMENT, "") : "";
-                String pos = s != null ? NodeOutput.nv(s, KEY.LLM_RISK_POSITION, "") : "";
-                String stop = s != null ? NodeOutput.nv(s, KEY.LLM_RISK_STOP, "") : "";
-                String conf = s != null ? NodeOutput.nv(s, KEY.LLM_RISK_CONFIDENCE, "medium") : "medium";
-                ctx.put(KEY.risk_argument(stance, round), arg);
-                ctx.put(KEY.risk_position(stance, round), pos);
-                ctx.put(KEY.risk_stop(stance, round), stop);
-                ctx.put(KEY.risk_confidence(stance, round), conf);
+                String arg = s != null ? NodeOutput.nv(s, DiagnosisKeys.LLM_RISK_ARGUMENT, "") : "";
+                String pos = s != null ? NodeOutput.nv(s, DiagnosisKeys.LLM_RISK_POSITION, "") : "";
+                String stop = s != null ? NodeOutput.nv(s, DiagnosisKeys.LLM_RISK_STOP, "") : "";
+                String conf = s != null ? NodeOutput.nv(s, DiagnosisKeys.LLM_RISK_CONFIDENCE, "medium") : "medium";
+                ctx.put(DiagnosisKeys.risk_argument(stance, round), arg);
+                ctx.put(DiagnosisKeys.risk_position(stance, round), pos);
+                ctx.put(DiagnosisKeys.risk_stop(stance, round), stop);
+                ctx.put(DiagnosisKeys.risk_confidence(stance, round), conf);
                 if (!arg.isBlank())
                     parts.append(stanceLabel(stance)).append("(仓位").append(pos.isBlank() ? "?" : pos)
                          .append("%): ").append(PromptUtils.clip(arg, 120)).append("\n");
@@ -101,10 +101,10 @@ public final class DebateRisk {
             // Write every contract key on the failure path too — the completeness gate
             // measures pipeline structure, not LLM availability.
             for (String stance : STANCES) {
-                ctx.put(KEY.risk_argument(stance, round), stanceLabel(stance) + "风险分析R" + round + "失败");
-                ctx.put(KEY.risk_position(stance, round), "");
-                ctx.put(KEY.risk_stop(stance, round), "");
-                ctx.put(KEY.risk_confidence(stance, round), "low");
+                ctx.put(DiagnosisKeys.risk_argument(stance, round), stanceLabel(stance) + "风险分析R" + round + "失败");
+                ctx.put(DiagnosisKeys.risk_position(stance, round), "");
+                ctx.put(DiagnosisKeys.risk_stop(stance, round), "");
+                ctx.put(DiagnosisKeys.risk_confidence(stance, round), "low");
             }
             NodeOutput.put(ctx, dagNode, "风险辩论 R" + (round + 1) + " 失败", "neutral");
         }
@@ -121,7 +121,7 @@ public final class DebateRisk {
     }
 
     private static String style(FlowContext ctx) {
-        return ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
+        return ctx.<String>getOrDefault(DiagnosisKeys.INVEST_STYLE_ID, "value");
     }
 
     /** Prior-round text: full for the most recent round, condensed otherwise. */

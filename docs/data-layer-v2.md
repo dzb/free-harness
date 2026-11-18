@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS adjustment_factors (
 ### 4.3 复权计算（读取侧）
 
 ```java
-// KlineStore 新增口径参数查询：读 raw bars + 因子 → 本地计算前复权/后复权
+// KLineStore 新增口径参数查询：读 raw bars + 因子 → 本地计算前复权/后复权
 List<KLineBar> query(code, market, period, from, to, adjust)   // NONE 直读 / QFQ 前复权 / HFQ 后复权
 
 // 前复权（QFQ）：以最新交易日为锚，历史价 × 累计因子
@@ -136,9 +136,9 @@ List<KLineBar> query(code, market, period, from, to, adjust)   // NONE 直读 / 
 | 消费方 | 改动 |
 |---|---|
 | `FactorEngine` / `ScoringSignalProvider` | query 显式传 `ADJUST_QFQ`（动量/52周计算必须复权价） |
-| `KlineMarketDataAccess`（回测） | 显式传口径；回测口径策略可配置（默认 QFQ） |
+| `KLineMarketDataAccess`（回测） | 显式传口径；回测口径策略可配置（默认 QFQ） |
 | `DiagnosisReplayService` / `DataHandlers`（图表） | 图表默认 QFQ（与现状一致） |
-| `PeriodKlineDeriver` | 无改动（跟随日线口径） |
+| `PeriodKLineDeriver` | 无改动（跟随日线口径） |
 
 ### 4.5 收益
 
@@ -174,7 +174,7 @@ List<KLineBar> query(code, market, period, from, to, adjust)   // NONE 直读 / 
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| **V2-A（本次）** | 设计文档 + `adjustment_factors` 表 + `KlineStore.query(adjust)` 复权计算 + `HiThinkClient.corporateActions()` | 编译 + 117 测试绿 |
+| **V2-A（本次）** | 设计文档 + `adjustment_factors` 表 + `KLineStore.query(adjust)` 复权计算 + `HiThinkClient.corporateActions()` | 编译 + 117 测试绿 |
 | **V2-B** | 因子同步服务 + 腾讯 day(raw) 写入改造（DataCollector/DataBackfillService） | 新数据 NONE 入库 + 因子表有数据 |
 | **V2-C** | 消费方显式口径（评分/回测/图表） | 评分/回测结果与 QFQ 存量一致 |
 | **V2-D** | 源收敛：移除 Mootdx/SinaKLineAdapter、新增 HiThinkQuoteAdapter/HiThinkKLineAdapter | 16 适配器、健康检查全绿 |
