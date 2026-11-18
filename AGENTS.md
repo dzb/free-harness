@@ -48,7 +48,18 @@ free-harness-app/release/bin/free.sh  # TUI 终端客户端（发行包内，或
 cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxies /api → discovered backend port
 ./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar
 mvn -pl free-harness-market compile       # build the data module alone
+
+./scripts/check-structure.sh              # 结构门禁（package=目录/测试类名/infra 边界/旧类名/时区）
 ```
+
+**CI（`.github/workflows/ci.yml`）三个 job：**
+1. `structure` — `scripts/check-structure.sh` 5 项静态检查（不需编译，秒级）
+2. `backend` — `mvn install -DskipTests` + **hermetic 测试集**（230 个用例：临时库/纯计算，
+   不触网、不启外部进程；明确排除 `*LiveTest`、MCP 子进程测试、真实行情源客户端测试）
+3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **dist↔resources 哈希一致**
+
+完整 `mvn test` 含大量 live API 用例（打真实行情源/LLM），**不进 PR 门禁**；需要时本地或夜间跑。
+freeway 2.0.0 已发布于 Maven Central，CI 无需本地 install 框架。
 
 ## Architecture
 

@@ -1,0 +1,112 @@
+name: CI
+
+# 门禁设计（审计 2026-11-18 / R2 §9）：
+#   - 只跑 hermetic 测试（不依赖真实行情源/LLM/MCP 子进程）
+#   - 结构检查独立成一个 job，失败即整体失败
+#   - 前端 typecheck + build + 产物一致性
+# 完整 mvn test 含大量 live API 用例（打真实行情源），不进 PR 门禁。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # freeway 依赖从 Maven Central 拉取；避免交互与彩色输出
+  MAVEN_OPTS: -Dstyle.color=never -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn
+
+jobs:
+  structure:
+    name: Structure checks (package/dir, test names, tz, dead names)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run check-structure.sh
+        run: |
+          chmod +x scripts/check-structure.sh
+          ./scripts/check-structure.sh
+
+  backend:
+    name: Backend build + hermetic tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # freeway 2.0.0 由 freeway-parent 托管；若上游尚未发布到 Central，
+      # 这里会失败——届时改为先 checkout freeway 并 mvn install（见 README/AGENTS）。
+      - name: Build all modules (skip tests)
+        run: mvn -B -ntp install -DskipTests
+
+      # hermetic 测试集：内存/SQLite 临时库/纯计算，不触网、不启外部进程。
+      # 明确排除：*LiveTest、MCP 子进程测试、真实行情源客户端测试。
+      - name: Hermetic regression tests
+        run: |
+          mvn -B -ntp test \
+            -pl free-harness-agent,free-harness-market,free-harness-infra,free-harness-strategy,free-harness-diagnosis,free-harness-backtest,free-harness-app \
+            -Dtest='PermissionEngineTest,ToolRuntimeTest,KLineAdjustConsistencyTest,KLineStoreTest,AccountStoreTest,DataLayoutTest,BacktestRunRepositoryTest,FundamentalsStoreTest,DataAvailabilityRouterTest,AnchorValidatorTest,SsrfGuardTest,SearchChainTest,DocumentKnowledgeIndexTest,MemoryStoreM1Test,McpExternalAbilityTest,BacktestPortfolioTest,KLineMarketDataAccessTest,JsonlDiagnosisStoreTest,DiagnosisFingerprintModeTest,PmOutputContractTest,LlmNumberParserTest,RoleCatalogTest,AnalystBaseConcurrencyTest,PromptIntegrityTest,BacktestPipelineTest,StrategyPluginRegistryTest,BacktestMetricsTest,BacktestGuardTest,GraphTaskBindingContractTest,DiagnosisPipelineContractTest,AccountTradingServiceTest,DiagnosisInFlightTest,BacktestRunServiceCancelTest,AbilityRegistryDiagnosticTest,RuntimeHookOrderingTest,AppConfigLoaderTest,DiagnosisHistoryRoundTripTest,PmPromptTest,StyleDirectiveTest' \
+            -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Upload surefire reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: '**/target/surefire-reports/**'
+          retention-days: 7
+
+  frontend:
+    name: Frontend typecheck + build + artifact consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: free-harness-frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: free-harness-frontend
+        run: npm ci
+
+      - name: Type check (vue-tsc)
+        working-directory: free-harness-frontend
+        run: npx vue-tsc -b
+
+      - name: Lint (errors only)
+        working-directory: free-harness-frontend
+        run: npm run lint -- --max-warnings=999
+
+      - name: Production build
+        working-directory: free-harness-frontend
+        run: npm run build
+
+      # 产物一致性：dist 必须与提交进 repo 的 resources 一致，
+      # 否则"仓库里的可执行产物"与"源码"不是同一版本（上一轮 P0-1 的根因）。
+      - name: Verify dist matches packaged resources
+        run: |
+          set -e
+          a=$(sha256sum free-harness-frontend/dist/index.html | cut -d' ' -f1)
+          b=$(sha256sum free-harness-app/src/main/resources/frontend/index.html | cut -d' ' -f1)
+          if [ "$a" != "$b" ]; then
+            echo "::error::frontend resources 与 dist 不一致——请运行 ./scripts/build-frontend.sh 并提交"
+            echo "  dist      = $a"
+            echo "  resources = $b"
+            exit 1
+          fi
+          echo "✅ dist 与 resources 哈希一致: $a"

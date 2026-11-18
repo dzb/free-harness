@@ -36,6 +36,7 @@ mvn -pl free-harness-app package -DskipTests  # 打 jar（必须先跑上面的 
 java -jar free-harness-app/target/free-harness.jar
 
 ./scripts/build-frontend.sh                   # 前端 + 后端一体 jar
+./scripts/check-structure.sh                  # 结构门禁（CI 同款，5 项静态检查）
 free-harness-app/release/bin/free.sh          # TUI 终端客户端
 ```
 

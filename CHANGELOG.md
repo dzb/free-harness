@@ -5,6 +5,25 @@
 
 ## 未发布
 
+### CI 门禁落地（.github/workflows/ci.yml）
+
+仓库此前无任何 CI。新增三 job 门禁，把前两轮审计反复强调的"发布就绪度"变成可执行检查：
+
+1. **structure**（秒级，不需编译）— `scripts/check-structure.sh` 5 项：
+   package=目录 / 测试类名=文件名 / infra 不依赖 market 业务子包 /
+   文档无旧类名 / 业务日期无本地时区
+2. **backend** — `mvn install -DskipTests` + **hermetic 测试集 230 用例**：
+   明确排除 `*LiveTest`、`McpToolsServiceTest`（启 python3 子进程）、
+   真实行情源客户端测试——CI 不触网、不依赖外部进程
+3. **frontend** — `vue-tsc` + `eslint`(0 error) + `vite build` +
+   **dist↔resources 哈希一致**（上一轮 P0-1"仓库产物≠源码"的守门检查）
+
+前置条件已核实：freeway 2.0.0 可从 Maven Central 解析（`_remote.repositories` 标记
+`>central=`），CI 无需先本地 install 框架。
+
+完整 `mvn test` 仍不进 PR 门禁（含大量 live API 用例，会打真实行情源）。
+
+
 ### 第二轮审计修复（AUDIT-2026-11-18-R2：A1–A16 全部落地）
 
 16 项声明逐一核实**全部属实**（含 2 处判据修正，见下），按 P1→P2→P3 修复：
