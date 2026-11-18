@@ -98,7 +98,7 @@ final class MemoryFileIO {
 
     /** 原子替换 — 委托 AtomicWrite 单一真源（审计 F-14）。 */
     static void writeAtomic(Path file, String content) throws IOException {
-        com.jujin.harness.market.AtomicWrite.writeForce(file, content);
+        com.jujin.harness.kernel.AtomicWrite.writeForce(file, content);
     }
 
     void save(String ticker, DiagnosisMemory.PastEntry entry) {

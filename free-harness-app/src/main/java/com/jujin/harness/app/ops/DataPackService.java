@@ -1,7 +1,7 @@
 package com.jujin.harness.app.ops;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.kernel.DataLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -368,7 +368,7 @@ public final class DataPackService {
     private void execSqlite(Path db, String sql) throws Exception {
         Class.forName("org.sqlite.JDBC");
         try (var conn = java.sql.DriverManager.getConnection(
-                com.jujin.harness.market.DataLayout.sqliteUrl(db));
+                com.jujin.harness.kernel.DataLayout.sqliteUrl(db));
              var st = conn.createStatement()) {
             st.execute(sql);
         }

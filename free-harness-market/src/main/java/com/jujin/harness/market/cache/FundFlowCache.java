@@ -27,7 +27,7 @@ public final class FundFlowCache extends DateCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public FundFlowCache() {
-        super(com.jujin.harness.market.DataLayout.cacheDir(), "fundflow");
+        super(com.jujin.harness.kernel.DataLayout.cacheDir(), "fundflow");
     }
 
     @Override protected boolean sharded() { return true; }

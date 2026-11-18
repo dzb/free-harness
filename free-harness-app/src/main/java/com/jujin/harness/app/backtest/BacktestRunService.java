@@ -236,7 +236,7 @@ public final class BacktestRunService {
     /** 取消：queued 可取消；running 不可（引擎无中断点，取消标记徒增歧义）。 */
     public boolean cancel(String id) {
         AtomicReference<Job> ref = new AtomicReference<>();
-        boolean updated = jobs.computeIfPresent(id, (k, j) -> {
+        jobs.computeIfPresent(id, (k, j) -> {
             if ("queued".equals(j.status())) {
                 ref.set(new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                     "cancelled", j.submittedAt(), java.time.Instant.now().toString(), null, null));
@@ -246,8 +246,12 @@ public final class BacktestRunService {
                 return ref.get();
             }
             return j;
-        }) != null;
-        if (updated && "cancelled".equals(ref.get().status())) {
+        });
+        // 只有真正走了 queued→cancelled 分支 ref 才会被 set。job 存在但已是
+        // running/failed/cancelled 时 computeIfPresent 同样返回非 null——不能用
+        // 「返回非 null」判定成功（此前 ref.get() 为 null 直接 NPE，run 44360661420）。
+        Job cancelled = ref.get();
+        if (cancelled != null) {
             LOG.info("Backtest job {} cancelled (was queued)", id);
             return true;
         }

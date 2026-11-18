@@ -1,4 +1,4 @@
-package com.jujin.harness.market;
+package com.jujin.harness.kernel;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

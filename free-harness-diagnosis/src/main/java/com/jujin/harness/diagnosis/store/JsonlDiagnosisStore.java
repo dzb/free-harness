@@ -54,7 +54,7 @@ public final class JsonlDiagnosisStore {
     /** 生产构造：诊断域 = DataLayout.diagnosisDir()（dataRoot/diagnosis，单一真源）。 */
     @Inject
     public JsonlDiagnosisStore(@Inject DiagnosisSearchIndex searchIndex) {
-        this(com.jujin.harness.market.DataLayout.diagnosisDir(), searchIndex);
+        this(com.jujin.harness.kernel.DataLayout.diagnosisDir(), searchIndex);
     }
 
     /** 诊断目录直指构造（迁移/工具用）。 */

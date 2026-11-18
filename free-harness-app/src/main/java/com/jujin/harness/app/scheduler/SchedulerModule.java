@@ -102,7 +102,7 @@ public final class SchedulerModule implements ModuleEx {
             @Override public void start(Container c) {
                 c.get(SchedulerAdmin.class).attach(c);
                 SchedulerState state = c.get(SchedulerState.class);
-                state.attach(com.jujin.harness.market.DataLayout.runtimeDir()
+                state.attach(com.jujin.harness.kernel.DataLayout.runtimeDir()
                     .resolve("scheduler.json"));
 
                 exec = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -470,8 +470,8 @@ public final class SchedulerModule implements ModuleEx {
      * 先 VACUUM 到临时名、成功才原子改名：半成品永不冒充当日备份。
      */
     static void backupDatabase() {
-        var dbFile = com.jujin.harness.market.DataLayout.marketDb();
-        var backupDir = com.jujin.harness.market.DataLayout.backupsDir();
+        var dbFile = com.jujin.harness.kernel.DataLayout.marketDb();
+        var backupDir = com.jujin.harness.kernel.DataLayout.backupsDir();
         var ts = java.time.LocalDate.now(com.jujin.harness.market.TimeUtils.CN_ZONE).toString();
         var backup = backupDir.resolve("market-" + ts + ".db");
         try {
@@ -519,7 +519,7 @@ public final class SchedulerModule implements ModuleEx {
     }
 
     static void cleanupOldOutputs() {
-        var base = com.jujin.harness.market.DataLayout.outputsDir();
+        var base = com.jujin.harness.kernel.DataLayout.outputsDir();
         try {
             if (!Files.exists(base)) return;
             var cutoff = java.time.LocalDate.now(com.jujin.harness.market.TimeUtils.CN_ZONE).minusDays(30);

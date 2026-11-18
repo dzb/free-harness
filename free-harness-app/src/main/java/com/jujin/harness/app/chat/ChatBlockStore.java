@@ -51,7 +51,7 @@ public final class ChatBlockStore {
             String text = detail.length() > MAX_DETAIL_CHARS
                 ? detail.substring(0, MAX_DETAIL_CHARS) + "\n…（超长截断）"
                 : detail;
-            com.jujin.harness.market.AtomicWrite.write(dir.resolve(ref), text);
+            com.jujin.harness.kernel.AtomicWrite.write(dir.resolve(ref), text);
             LOG.debug("Block detail saved: {} {} ({} chars)", sessionId, ref, detail.length());
             return ref;
         } catch (Exception e) {

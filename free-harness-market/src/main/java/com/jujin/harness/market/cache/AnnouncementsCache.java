@@ -27,7 +27,7 @@ public final class AnnouncementsCache extends DateCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public AnnouncementsCache() {
-        super(com.jujin.harness.market.DataLayout.cacheDir(), "announcements");
+        super(com.jujin.harness.kernel.DataLayout.cacheDir(), "announcements");
     }
 
     @Override protected String cacheId() { return "announcements"; }

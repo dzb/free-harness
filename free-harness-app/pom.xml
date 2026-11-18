@@ -18,6 +18,7 @@
         <!-- Internal modules -->
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-infra</artifactId><version>${project.version}</version></dependency>
         <!-- 直接 import 即直接依赖（A6）：本模块大量使用 agent 的 Ability/ToolDef/ToolRuntime -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-kernel</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-agent</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-market</artifactId>
             <version>${project.version}</version></dependency>

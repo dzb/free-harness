@@ -240,7 +240,7 @@ public abstract class JsonlCacheBase {
      */
     private static void writeAtomic(Path file, List<String> lines) throws IOException {
         // 统一走 AtomicWrite（fsync 变体）— 旧实现是本类的私有副本
-        com.jujin.harness.market.AtomicWrite.writeForce(
+        com.jujin.harness.kernel.AtomicWrite.writeForce(
             file, String.join("\n", lines) + "\n");
     }
 
