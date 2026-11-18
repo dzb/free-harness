@@ -9,10 +9,10 @@
 
 仓库此前无任何 CI。新增三 job 门禁，把前两轮审计反复强调的"发布就绪度"变成可执行检查：
 
-1. **structure**（秒级，不需编译）— `scripts/check-structure.sh` 5 项：
-   package=目录 / 测试类名=文件名 / infra 不依赖 market 业务子包 /
-   文档无旧类名 / 业务日期无本地时区
-2. **backend** — `mvn install -DskipTests` + **hermetic 测试集 230 用例**：
+1. **structure**（秒级，不需编译）— `scripts/check-structure.sh`：
+   package=目录 / 测试类名=文件名 / infra 不依赖 market 业务子包 / market 不反向依赖 infra /
+   文档无旧类名 / 业务日期无本地时区 / 不 import freeway internal（检查项以脚本为准）
+2. **backend** — `mvn install -DskipTests` + **hermetic 测试集**（类清单集中在 `ci.yml`）：
    明确排除 `*LiveTest`、`McpToolsServiceTest`（启 python3 子进程）、
    真实行情源客户端测试——CI 不触网、不依赖外部进程
 3. **frontend** — `vue-tsc` + `eslint`(0 error) + `vite build` +
@@ -22,6 +22,10 @@
 `>central=`），CI 无需先本地 install 框架。
 
 完整 `mvn test` 仍不进 PR 门禁（含大量 live API 用例，会打真实行情源）。
+
+R4 审阅修正（2026-11-19）：`-Dtest` 清单中的 `KLineAdjustConsistencyTest` 早已改名为
+`KlineAdjustConsistencyTest`，类名失配导致该回归被静默跳过；现已改正，并把
+`failIfNoSpecifiedTests` 翻为 `true`——今后类名不符会让对应模块直接失败而不是绿着漏跑。
 
 
 ### 第二轮审计修复（AUDIT-2026-11-18-R2：A1–A16 全部落地）
