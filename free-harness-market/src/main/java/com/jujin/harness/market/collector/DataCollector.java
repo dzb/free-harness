@@ -336,7 +336,7 @@ public final class DataCollector {
                 var cov = repo.coverageLastDates(market, KLineStore.Period.DAILY);
                 latestByCode = cov != null ? cov
                     : repo.latestDatesByCode(market, KLineStore.Period.DAILY,
-                        LocalDate.now().minusYears(2));
+                        com.jujin.harness.market.TimeUtils.nowCn().minusYears(2));
                 var total = new AtomicInteger();
                 var i = new AtomicInteger();
                 var skipped = new AtomicInteger();
@@ -399,7 +399,7 @@ public final class DataCollector {
     public int collectIfStale(Market market, Set<String> stocks, int maxAgeDays) {
         try {
             long startTime = System.currentTimeMillis();
-            LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
+            LocalDate cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusDays(maxAgeDays);
             sinaFallbackOk.set(0);
             sinaFallbackRejected.set(0);
             return runCollection(market, stocks, "data-collection-stale",

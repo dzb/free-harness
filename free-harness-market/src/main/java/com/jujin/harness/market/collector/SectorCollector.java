@@ -47,7 +47,7 @@ public final class SectorCollector {
 
     /** Collect today's sector data from all available sources. */
     public int collectAll() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
         int total = 0;
         total += collectIndustry(today);
         total += collectConcepts(today);

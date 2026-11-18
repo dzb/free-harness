@@ -23,7 +23,7 @@ public class ConversationSession {
         this.userId = userId;
         this.currentStep = initialStep;
         this.answers = new EnumMap<>(Step.class);
-        this.startedAt = LocalDateTime.now();
+        this.startedAt = com.jujin.harness.market.TimeUtils.nowCnDateTime();
     }
 
     /**

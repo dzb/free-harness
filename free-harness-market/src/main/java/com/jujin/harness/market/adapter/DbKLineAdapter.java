@@ -35,7 +35,7 @@ public final class DbKLineAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
-        var ref = com.jujin.harness.market.TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
+        var ref = com.jujin.harness.market.TradingCalendar.adjustToLastTradingDay(com.jujin.harness.market.TimeUtils.nowCn(), Market.CN);
         var bars = repo.query(code, ref.minusDays(250), ref);
         if (bars.isEmpty()) return List.of();
         var content = DataUtils.formatKLineBars(bars, "日K线", "本地存储", 250);

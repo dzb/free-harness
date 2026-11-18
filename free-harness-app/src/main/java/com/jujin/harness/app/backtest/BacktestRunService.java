@@ -141,11 +141,16 @@ public final class BacktestRunService {
     // ── Job 生命周期 ────────────────────────────────────────
 
     /**
-     * 提交回测 job（202 语义）。Guard 忙时抛 {@link IllegalStateException}（409 由路由翻译）。
+     * 提交回测 job（202 语义）。Guard 忙或维护中抛 {@link IllegalStateException}（409 由路由翻译）。
      */
     public Job submit(Map<String, Object> p) {
         if (BacktestGuard.isRunning()) {
             throw new IllegalStateException("回测已在运行中 — 组合回测串行执行，请等待完成");
+        }
+        // 维护窗口（DataPack 导入）内拒绝新 job——分钟级回测与换库竞争（2026-11-18-R2 A1）
+        if (com.jujin.harness.app.ops.MaintenanceGuard.active()) {
+            throw new IllegalStateException(
+                "系统维护中（" + com.jujin.harness.app.ops.MaintenanceGuard.reason() + "），请稍后重试");
         }
         String id = "bt-" + Long.toHexString(System.currentTimeMillis()) + "-"
             + java.util.UUID.randomUUID().toString().substring(0, 6);
@@ -176,12 +181,26 @@ public final class BacktestRunService {
                 "回测执行权被抢占（single-flight）— 请重试"));
             return;
         }
+        try {
+            runJobUnderLease(id, p);
+        } finally {
+            BacktestGuard.end();
+            trim();
+        }
+    }
+
+    /**
+     * job 执行体全程持维护 lease——维护窗口的排空必须能看到分钟级回测在途
+     * （2026-11-18-R2 A1：submit 后异步起跑，只挡 submit 不够）。
+     */
+    private void runJobUnderLease(String id, Map<String, Object> p) {
         update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
             "running", j.submittedAt(), null, null, null));
         runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
             "running", j_submittedAt(id), null, null, null, null);
         try {
-            BacktestResult r = execute(p);
+            BacktestResult r = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
+                "backtest " + id, () -> execute(p));
             String resultFile = serializer.persist(r);
             var m = r.metrics();
             var metrics = new com.jujin.harness.market.store.BacktestRunRepository.Metrics(
@@ -197,6 +216,14 @@ public final class BacktestRunService {
                 "completed", j_submittedAt(id), java.time.Instant.now().toString(),
                 metrics, resultFile, null);
             LOG.info("Backtest job {} completed", id);
+        } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+            // queued 窗口内进入维护：job 落 failed 而不是静默消失
+            LOG.warn("Backtest job {} rejected by maintenance window", id);
+            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage()));
+            runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
+                "failed", j_submittedAt(id), java.time.Instant.now().toString(),
+                null, null, e.getMessage());
         } catch (Exception e) {
             LOG.error("Backtest job {} failed: {}", id, e.getMessage(), e);
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
@@ -204,9 +231,6 @@ public final class BacktestRunService {
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 "failed", j_submittedAt(id), java.time.Instant.now().toString(),
                 null, null, e.getMessage());
-        } finally {
-            BacktestGuard.end();
-            trim();
         }
     }
 

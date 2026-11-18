@@ -561,8 +561,8 @@ public final class ChatAgent {
                 docBlock += ChatAttachments.extractText(a, docBudget) + "\n\n";
             }
             // 日期快照（latest_reminder 语义对标）：跨日首轮才注入，同日不重复
-            String today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
-                + " " + java.time.LocalDate.now().getDayOfWeek().getDisplayName(
+            String today = com.jujin.harness.market.TimeUtils.nowCn().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
+                + " " + com.jujin.harness.market.TimeUtils.nowCn().getDayOfWeek().getDisplayName(
                     java.time.format.TextStyle.FULL, java.util.Locale.CHINESE);
             boolean reminderChanged = !today.equals(chatMemory.currentReminder(sessionId));
             String reminderPrefix = reminderChanged ? "【今天：" + today + "】\n" : "";

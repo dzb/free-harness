@@ -135,8 +135,12 @@ public final class DiagnosisRunService {
 
     /** 查当日缓存（指纹对齐后命中才返回）。 */
     public Optional<Map<String, Object>> findCached(Request req, String styleId) {
+        // 2026-11-18 修复 A2 回归：缓存命中按 mode 对齐 orchestration 过滤——
+        // quick(pm-loop) 的缓存条目带编排标记，FORMAL 过滤会把它排除导致
+        // quick 缓存永不命中（每次对话都重跑）；DAG 缓存保持 FORMAL。
+        boolean formalOnly = !"pm-loop".equals(req.mode()) && !"quick".equals(req.mode());
         return fingerprint(req).flatMap(fp ->
-            store.findCached(req.code(), req.market(), styleId, fp));
+            store.findCached(req.code(), req.market(), styleId, fp, formalOnly));
     }
 
     /** 该 run 配置的缓存指纹（dag json + 轮数 + 模式 + 风格；dagJson 缺失时 empty）。 */

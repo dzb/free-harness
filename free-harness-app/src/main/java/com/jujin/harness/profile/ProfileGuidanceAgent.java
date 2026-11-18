@@ -270,7 +270,7 @@ public final class ProfileGuidanceAgent {
         // 计算单笔最大投资（总资金的20%）
         BigDecimal maxSinglePosition = capital.multiply(BigDecimal.valueOf(0.2));
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = com.jujin.harness.market.TimeUtils.nowCnDateTime();
         return new InvestorProfile(
             session.userId(),
             risk,

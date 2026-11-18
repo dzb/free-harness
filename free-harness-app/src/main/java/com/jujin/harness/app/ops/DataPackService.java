@@ -25,9 +25,12 @@ import org.slf4j.LoggerFactory;
  * <ol>
  *   <li>解压到临时目录（不碰现有库）；</li>
  *   <li>{@code PRAGMA integrity_check} + {@code user_version} 校验——坏包在换库前被发现；</li>
- *   <li>{@code MaintenanceGuard} 排他窗口：拒绝新工作、排空在途、关闭连接池；</li>
- *   <li>VACUUM INTO 一致性备份 → {@code ATOMIC_MOVE} 原子替换 → 清理 WAL 侧文件；</li>
- *   <li>重开连接池（下次访问时惰性建立）+ 健康校验；任何失败自动回滚备份。</li>
+ *   <li>{@code MaintenanceGuard} 排他窗口：拒绝新工作、排空在途；</li>
+ *   <li>VACUUM INTO 一致性备份 → 两级关池（可恢复池失败可中止；主 market.db 池
+ *       不可逆、最后关）→ {@code ATOMIC_MOVE} 原子替换 → 清理 WAL 侧文件 → 健康校验；
+ *       任何失败自动回滚备份。</li>
+ *   <li>主库换库后**重启应用生效**（freeway Database 单例池不可重开；响应带
+ *       {@code restartRequired}），重开的是 AppDatabases/账号库（惰性重建）。</li>
  * </ol>
  * zip entry 路径仍拒绝穿越（ZIP Slip 防护——cindy TOCTOU 教训同源）。
  */
@@ -41,17 +44,36 @@ public final class DataPackService {
 
     private final Path sqliteDir;
     private final Path cacheDir;
-    /** 连接池关闭回调（容器装配时注入；无容器 = null，跳过关闭步骤）。 */
-    private Runnable poolCloser;
+    private final Path marketDb;
+    /**
+     * 可恢复池关闭回调（容器装配时注入）：AppDatabases/账号库——close 后各 Store
+     * 下次访问惰性重建，关失败可安全中止导入。
+     */
+    private Runnable recoverableCloser;
+    /**
+     * 主 market.db 池关闭回调（容器装配时注入）。freeway {@code Database.close()}
+     * **不可逆**（PoolDefault.borrow 对已关池直接抛 "Database is closed"，无惰性重开），
+     * 所以必须最后关：关成功即承诺"换库 + 导入后重启"；关失败时文件未动、池未关，中止即可。
+     */
+    private Runnable marketCloser;
 
     @Inject
     public DataPackService() {
-        this.sqliteDir = DataLayout.sqliteDir();
-        this.cacheDir = DataLayout.cacheDir();
+        this(DataLayout.sqliteDir(), DataLayout.cacheDir(), DataLayout.marketDb());
     }
 
-    /** 容器装配：注入连接池关闭回调（诊断库/实验库/账号库句柄）。 */
-    public void setPoolCloser(Runnable closer) { this.poolCloser = closer; }
+    /** 测试用：显式路径（DataLayout 是静态真源，沙箱测试注入临时目录）。 */
+    DataPackService(Path sqliteDir, Path cacheDir, Path marketDb) {
+        this.sqliteDir = sqliteDir;
+        this.cacheDir = cacheDir;
+        this.marketDb = marketDb;
+    }
+
+    /** 容器装配：注入可恢复池关闭回调（AppDatabases/账号库句柄）。 */
+    public void setRecoverableCloser(Runnable closer) { this.recoverableCloser = closer; }
+
+    /** 容器装配：注入主 market.db 池关闭回调（不可逆，导入窗口内最后执行）。 */
+    public void setMarketCloser(Runnable closer) { this.marketCloser = closer; }
 
     /** 导出公共数据 → zip。返回文件路径。 */
     public Path export() throws Exception {
@@ -89,13 +111,27 @@ public final class DataPackService {
         return pack;
     }
 
+    /** 导入结果：备份目录 + 是否替换了 market.db（true = 导入后须重启应用）。 */
+    public record ImportResult(Path backupDir, boolean dbReplaced) {}
+
     /**
-     * 导入 data-pack → 校验 → 维护模式 → 原子替换 → 重开连接。返回备份目录。
+     * 导入 data-pack → 校验 → 维护模式 → 关池（两级）→ 原子替换 → 校验。
      *
+     * <p>关池分两级（2026-11-18-R2 A1 复核收口）：
+     * <ol>
+     *   <li>可恢复池（AppDatabases/账号库）——close 后惰性重建；失败抛异常中止，
+     *       此时文件未动、主库未关，系统完好可继续服务；</li>
+     *   <li>主 market.db 池（freeway Database）——**不可逆**（borrow 永久失败），
+     *       最后关；失败抛异常中止，此时文件未动、池未关成功，系统仍完好。</li>
+     * </ol>
+     * 主库一旦关成功即承诺"换库 + 导入后重启"——此后任何 market.db 访问 fail-fast
+     * （SqlException），兜底未接 lease 的漏网写入者不再静默写孤儿 inode。
+     *
+     * @return 备份目录与是否替换了 market.db
      * @throws IllegalArgumentException 包不存在/内容非法/SQLite 校验失败
      * @throws MaintenanceGuard.MaintenanceRejectedException 已有维护在进行或排空超时
      */
-    public Path importPack(Path zipFile) throws Exception {
+    public ImportResult importPack(Path zipFile) throws Exception {
         if (!Files.isRegularFile(zipFile)) throw new IllegalArgumentException("文件不存在: " + zipFile);
         Files.createDirectories(sqliteDir);
         Files.createDirectories(cacheDir);
@@ -106,17 +142,16 @@ public final class DataPackService {
             Path stagedDb = extractToStaging(zipFile, staging);
             if (stagedDb != null) verifySqlite(stagedDb);   // 坏包在这里就失败
 
-            // ── ② 维护窗口：排空在途 + 关连接池 ──
+            // ── ② 维护窗口：排空在途 ──
             if (!MaintenanceGuard.enter("data-pack 导入")) {
                 throw new IllegalStateException("另一个维护操作正在进行，请稍后重试");
             }
             try {
                 Path backupDir = DataLayout.outputsDir()
                     .resolve("datapack-pre-import-" + Instant.now().toString().replace(":", "").substring(0, 15));
-                Path marketDb = DataLayout.marketDb();
                 Path replaced = null;
 
-                // ③ 一致性备份（VACUUM INTO 含 WAL 已提交内容）
+                // ③ 一致性备份（VACUUM INTO 含 WAL 已提交内容；池仍在线，官方 API 一致读）
                 if (Files.isRegularFile(marketDb)) {
                     Files.createDirectories(backupDir);
                     Path backupDb = backupDir.resolve("market.db");
@@ -126,8 +161,9 @@ public final class DataPackService {
                 }
 
                 try {
-                    // ④ 关连接池——释放旧 inode 句柄，否则替换后仍读旧库
-                    closePools();
+                    // ④ 关池（两级，任一失败 → 文件未动、中止导入，系统完好）
+                    closeRecoverablePools();
+                    closeMarketPool();
 
                     // ⑤ 原子替换 market.db（同目录 temp → ATOMIC_MOVE）
                     if (stagedDb != null) {
@@ -171,18 +207,15 @@ public final class DataPackService {
                             throw new IllegalStateException("导入后校验失败，已回滚: " + e.getMessage(), e);
                         }
                     }
-                    LOG.info("data-pack 导入完成: market.db={} cacheFiles={} 备份={}",
-                        replaced != null, cacheFiles, backupDir);
-                    return backupDir;
+                    LOG.info("data-pack 导入完成: market.db={} cacheFiles={} 备份={}（dbReplaced={}，重启生效）",
+                        replaced != null, cacheFiles, backupDir, replaced != null);
+                    return new ImportResult(backupDir, replaced != null);
                 } catch (Exception e) {
                     // 已完成替换但后续失败 → 回滚
                     if (replaced != null && !Files.isRegularFile(marketDb.resolveSibling("market.db.ok"))) {
                         rollback(marketDb, backupDir);
                     }
                     throw e;
-                } finally {
-                    // 连接池在维护窗口关闭后由各 Store 惰性重建（下次访问）
-                    LOG.info("维护窗口结束，连接池将在下次访问时惰性重建");
                 }
             } finally {
                 MaintenanceGuard.exit();
@@ -234,9 +267,11 @@ public final class DataPackService {
     /** SQLite 有效性校验：integrity_check 必须 ok，且必须是可读库。 */
     private void verifySqlite(Path db) throws Exception {
         Class.forName("org.sqlite.JDBC");
-        // 只读打开——校验不应改变文件
+        // 只读打开——校验不应改变文件。必须走 file: URI：sqlite-jdbc 对
+        // "jdbc:sqlite:{absPath}?mode=ro" 不剥离查询串（实证 3.54.1.0：按字面
+        // 文件名新建 0 字节库 → integrity "ok" + 核心表缺失 → 所有导入被拒）。
         try (var conn = java.sql.DriverManager.getConnection(
-                "jdbc:sqlite:" + db + "?mode=ro");
+                "jdbc:sqlite:file:" + db.toUri().getRawPath() + "?mode=ro");
              var st = conn.createStatement()) {
             try (var rs = st.executeQuery("PRAGMA integrity_check")) {
                 if (rs.next()) {
@@ -278,16 +313,33 @@ public final class DataPackService {
         }
     }
 
-    /** 关闭连接池——由容器回调注入（无容器时（单测/工具调用）跳过）。 */
-    private void closePools() {
-        var closer = this.poolCloser;
+    /**
+     * 关可恢复池（AppDatabases/账号库）——失败上抛中止导入。
+     * 非容器环境（单测）无回调则跳过。
+     *
+     * <p>回调异常不再吞掉（旧实现 warn 后继续导入——半关状态换库是最坏组合）：
+     * 此阶段中止是安全的，文件未动、主库未关。
+     */
+    private void closeRecoverablePools() {
+        var closer = this.recoverableCloser;
         if (closer == null) {
-            LOG.warn("无连接池回调（非容器环境）——跳过关闭步骤");
+            LOG.warn("无可恢复池回调（非容器环境）——跳过关闭步骤");
             return;
         }
-        try { closer.run(); } catch (Exception e) {
-            LOG.warn("关闭连接池失败（继续导入）: {}", e.getMessage());
+        closer.run();   // 异常直接上抛 → importPack 中止
+    }
+
+    /**
+     * 关主 market.db 池——最后执行、失败上抛中止导入（此时池未关成功、文件未动）。
+     * 关成功即不可逆：后续 market.db 访问 fail-fast，导入后须重启应用。
+     */
+    private void closeMarketPool() {
+        var closer = this.marketCloser;
+        if (closer == null) {
+            LOG.warn("无主库池回调（非容器环境）——跳过关闭步骤");
+            return;
         }
+        closer.run();   // 异常直接上抛 → importPack 中止
     }
 
     private void deleteRecursively(Path dir) {

@@ -184,7 +184,7 @@ public final class DataAvailabilityRouter {
         if (bars == 0 || last.isEmpty())
             return new Decision(Topic.KLINE, Status.MISSING, Path.COLLECT, last, bars,
                 "K线缺失——采集入库（web_search 不能提供结构化 OHLCV）");
-        if (last.get().isBefore(LocalDate.now().minusDays(KLINE_STALE_DAYS)))
+        if (last.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(KLINE_STALE_DAYS)))
             return new Decision(Topic.KLINE, Status.STALE, Path.COLLECT, last, bars,
                 "K线滞后（最新 " + last.get() + "）——增量补采；web_search 可查最新收盘价作临时参考");
         return new Decision(Topic.KLINE, Status.LOCAL_HIT, Path.LOCAL, last, bars,
@@ -197,7 +197,7 @@ public final class DataAvailabilityRouter {
             return new Decision(Topic.FUNDAMENTALS, Status.MISSING, Path.COLLECT, Optional.empty(), rows,
                 "基本面缺失——源 API 采集（FundamentalsRefresh）；web_search 不可替代结构化数据");
         var latest = finDataStore.latestReportDate(code);
-        if (latest.isPresent() && latest.get().isBefore(LocalDate.now().minusDays(FUNDAMENTALS_STALE_DAYS)))
+        if (latest.isPresent() && latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(FUNDAMENTALS_STALE_DAYS)))
             return new Decision(Topic.FUNDAMENTALS, Status.STALE, Path.COLLECT, latest, rows,
                 "基本面陈旧（最新报告 " + latest.get() + "）——ensureFresh 刷新");
         return new Decision(Topic.FUNDAMENTALS, Status.LOCAL_HIT, Path.LOCAL, latest, rows,
@@ -209,7 +209,7 @@ public final class DataAvailabilityRouter {
         if (count == 0 || latest.isEmpty())
             return new Decision(topic, Status.MISSING, Path.COLLECT, latest, count,
                 topic + " 缓存缺失——ensure 触发单码采集；web_search 可临时补充");
-        if (latest.get().isBefore(LocalDate.now().minusDays(NARRATIVE_STALE_DAYS)))
+        if (latest.get().isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(NARRATIVE_STALE_DAYS)))
             return new Decision(topic, Status.STALE, Path.COLLECT, latest, count,
                 topic + " 滞后（最新 " + latest.get() + "）——等待批量采集或 web_search 临时补充");
         return new Decision(topic, Status.LOCAL_HIT, Path.LOCAL, latest, count,

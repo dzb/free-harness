@@ -59,7 +59,7 @@ public final class SignalDataAdapter implements SourceAdapter {
                                         e.forwardPE() != null ? e.forwardPE().doubleValue() : null,
                                         e.peg() != null ? e.peg().doubleValue() : null))
                                     .toList();
-                                consensusCache.append(code, LocalDate.now(), records);
+                                consensusCache.append(code, com.jujin.harness.market.TimeUtils.nowCn(), records);
                             } catch (Exception ce) {
                                 LOG.warn("ConsensusCache append failed for {}: {}", code, ce.getMessage());
                             }

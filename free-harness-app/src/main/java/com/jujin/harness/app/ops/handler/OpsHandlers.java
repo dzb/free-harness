@@ -59,8 +59,12 @@ public final class OpsHandlers {
                 return;
             }
             try {
-                var backup = svc.importPack(candidate);
-                ctx.sendJson(200, Map.of("imported", true, "backupDir", backup.toString()));
+                var result = svc.importPack(candidate);
+                ctx.sendJson(200, Map.of(
+                    "imported", true,
+                    "backupDir", result.backupDir().toString(),
+                    // 主库换库后 freeway Database 单例池不可重开——前端据此提示重启
+                    "restartRequired", result.dbReplaced()));
             } catch (IllegalArgumentException | SecurityException e) {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
             } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {

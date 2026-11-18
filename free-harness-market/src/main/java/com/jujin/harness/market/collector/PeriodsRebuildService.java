@@ -50,7 +50,7 @@ public final class PeriodsRebuildService {
                         DataCollector.KLINE_HISTORY_SINCE);
                 }
                 total.set(codes.size());
-                LocalDate to = LocalDate.now();
+                LocalDate to = com.jujin.harness.market.TimeUtils.nowCn();
                 for (String code : codes.keySet()) {
                     try {
                         PeriodKLineDeriver.derive(klineStore, code, market,

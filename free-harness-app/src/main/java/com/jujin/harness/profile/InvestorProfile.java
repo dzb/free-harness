@@ -84,7 +84,7 @@ public record InvestorProfile(
      * 创建默认画像（保守型、长期、价值投资、100万）
      */
     public static InvestorProfile createDefault(String userId) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = com.jujin.harness.market.TimeUtils.nowCnDateTime();
         return new InvestorProfile(
             userId,
             RiskTolerance.CONSERVATIVE,

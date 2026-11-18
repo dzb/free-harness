@@ -93,7 +93,7 @@ public final class MarketDataFacade {
     public List<? extends KLineBar> getKLine(StockIdentity stock,
                                               KLineStore.Period period, int minBars,
                                               FreshnessTolerance freshness) {
-        LocalDate to = LocalDate.now();
+        LocalDate to = com.jujin.harness.market.TimeUtils.nowCn();
         LocalDate from = to.minusDays(minBars + 10L);
         var code = stock.code(); var market = stock.market();
         var bars = klineStore.query(code, market, period, from, to, KLineStore.ADJUST_QFQ); // V2
@@ -131,7 +131,7 @@ public final class MarketDataFacade {
         if (freshness == FreshnessTolerance.ANY) return true;
         LocalDate latest = bars.get(bars.size() - 1).date();
         if (latest == null) return false;
-        return ChronoUnit.DAYS.between(latest, LocalDate.now()) <= freshness.maxDays();
+        return ChronoUnit.DAYS.between(latest, com.jujin.harness.market.TimeUtils.nowCn()) <= freshness.maxDays();
     }
 
     /** 从外部采集 K 线并持久化，返回新增条数。 */

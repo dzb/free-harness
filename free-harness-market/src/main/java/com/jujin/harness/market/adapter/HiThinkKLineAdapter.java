@@ -41,8 +41,8 @@ public final class HiThinkKLineAdapter implements SourceAdapter {
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
         if (topic != DataTopic.KLINE_DAILY || !client.enabled()) return List.of();
         try {
-            LocalDate from = LocalDate.now().minusDays(420); // ~2 年窗口（动量/52周计算够用）
-            var bars = client.historical(code, from, LocalDate.now(), "forward");
+            LocalDate from = com.jujin.harness.market.TimeUtils.nowCn().minusDays(420); // ~2 年窗口（动量/52周计算够用）
+            var bars = client.historical(code, from, com.jujin.harness.market.TimeUtils.nowCn(), "forward");
             if (bars.isEmpty()) return List.of();
             var sb = new StringBuilder("同花顺官方前复权日K (" + bars.size() + " 根):\n");
             for (var b : bars) {

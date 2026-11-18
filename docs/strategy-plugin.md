@@ -71,14 +71,21 @@ com.jujin.harness.strategy.garp
 ├── GarpParams.java
 └── GarpTradeParams.java
 
-com.jujin.harness.strategy.runtime  # 策略无关共享层
+com.jujin.harness.strategy.adapter  # 评分/行情适配（策略无关共享层）
 ├── ScoringSignalProvider       # 评分信号源 (能力位驱动差异)
+└── KLineMarketDataAccess       # 回测行情访问
+
+com.jujin.harness.strategy.policy  # 策略接口与共享形状参数
 ├── TradingStrategy             # 策略接口 + 能力位默认值
-├── StrategyProvider          # 插件向宿主暴露的完整运行要素
-├── BacktestAssembly                # 回测装配二元组（provider + portfolio，
-│                                #  由 StrategyProvider.create 产出）
-├── FactorParams / TimingPolicy # 共享形状参数
-├── ExitRule / KLineMarketDataAccess
+├── ExitRule                    # 退出规则
+└── FactorParams / TimingPolicy # 共享形状参数
+
+com.jujin.harness.strategy.plugin
+└── StrategyProvider            # 插件向宿主暴露的完整运行要素
+
+com.jujin.harness.backtest.plugin
+└── BacktestAssembly            # 回测装配二元组（provider + portfolio，
+                                #  由 StrategyProvider.create 产出）
 
 com.jujin.harness.strategy.BuiltinStrategyModule  # 经 b.contribute(StrategyPlugin.class) 注册三个插件
 ```

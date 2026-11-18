@@ -193,11 +193,14 @@ public final class PortfolioHandlers {
             try {
                 var out = runService.run(new com.jujin.harness.app.diagnosis.DiagnosisRunService.Request(
                     market, code, style, com.jujin.harness.diagnosis.dag.PipelineContract.MODE_FULL, account, null, null, true));
-                // 缓存命中返回的是 Map（历史条目），转为可执行的判读字段
+                // 缓存命中 = 拒绝执行（有意设计，审计 2026-11-18 A3 确认）：真金白银路径的
+                // interlock——成交只吃"本次新鲜计算"的 full DAG 结论；同日缓存命中说明
+                // 该结论产自此前一次 run（盘后数据/配置可能已变），不允许直接驱动成交。
+                // 出路是显式 rerun 刷新——把"要不要用旧结论"的决定权留给用户而不是静默放行。
                 if (out.isCached()) {
                     ctx.sendJson(409, Map.of(
-                        "error", "该股票今日已有正式诊断（缓存命中），不重复成交",
-                        "hint", "如需按最新结论成交，请先用 POST /api/analysis/{code}/rerun 刷新",
+                        "error", "今日已有同配置正式诊断（缓存命中）——真实成交只执行新鲜诊断，不重复消费缓存结论",
+                        "hint", "如需按最新数据成交，请先 POST /api/analysis/{code}/rerun 刷新后重试",
                         "cachedDecision", out.cached().get().getOrDefault("decision", "HOLD")));
                     return;
                 }
