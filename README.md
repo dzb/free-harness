@@ -19,8 +19,10 @@ SQLite；行情/财务等外部数据源经限流采集（腾讯/新浪/东财/�
 
 Java 25 + Freeway IoC（多模块 Maven）· SQLite（WAL）· Vue 3 + Vite 8（Web）· JLine 3（TUI）
 
-模块：`free-harness-market`（数据/存储/能力池）· `free-harness-backtest`（回测基座）·
-`free-harness-diagnosis`（LLM 诊断）· `free-harness-strategy`（评分与策略插件）· `free-harness-app`（入口/HTTP/chat/TUI）
+模块：`free-harness-agent`（域无关 agent 框架）· `free-harness-market`（行情/存储/共享原语）·
+`free-harness-infra`（web 检索/MCP/长期记忆）· `free-harness-strategy`（评分与策略插件）·
+`free-harness-diagnosis`（LLM 诊断）· `free-harness-backtest`（回测基座）·
+`free-harness-app`（入口/HTTP/chat/TUI，按域分 diagnosis/backtest/portfolio/ops）
 
 ## 构建与运行
 

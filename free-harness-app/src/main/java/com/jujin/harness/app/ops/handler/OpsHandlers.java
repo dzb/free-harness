@@ -44,11 +44,27 @@ public final class OpsHandlers {
             if (path == null || path.isBlank()) {
                 ctx.sendJson(400, Map.of("error", "path required")); return;
             }
+            // A16：只允许 dataRoot 下的路径（outputs/downloads/任意子目录）——管理端点
+            // 不接受任意本地路径（避免被当作"读出任意文件并覆盖市场库"的通道）
+            java.nio.file.Path candidate;
             try {
-                var backup = svc.importPack(java.nio.file.Path.of(path));
+                candidate = java.nio.file.Path.of(path).toAbsolutePath().normalize();
+            } catch (Exception e) {
+                ctx.sendJson(400, Map.of("error", "非法路径: " + path)); return;
+            }
+            var dataRoot = com.jujin.harness.market.DataLayout.dataRoot().toAbsolutePath().normalize();
+            if (!candidate.startsWith(dataRoot)) {
+                ctx.sendJson(403, Map.of("error",
+                    "只允许导入 " + dataRoot + " 下的文件", "path", path));
+                return;
+            }
+            try {
+                var backup = svc.importPack(candidate);
                 ctx.sendJson(200, Map.of("imported", true, "backupDir", backup.toString()));
             } catch (IllegalArgumentException | SecurityException e) {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
+            } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+                ctx.sendJson(503, Map.of("error", e.getMessage(), "retryAfter", "30s"));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", errorMessage(e)));
             }

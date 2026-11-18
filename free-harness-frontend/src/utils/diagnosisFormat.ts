@@ -68,6 +68,8 @@ export interface DiagView {
   keyFactor: string; dissentRuling: string; invalidation: string
   confidenceBasis: string
   failedNodes: string[]; degraded: boolean; fromHistory: boolean
+  /** 执行形态：'dag'（正式，默认）| 'pm-loop'（快速分析）。见 R2 审计 A2。 */
+  orchestration: string
 }
 
 /**
@@ -104,6 +106,7 @@ export function normalizeDiagView(src: any, variant: 'live' | 'history'): DiagVi
     failedNodes: (e.failedNodes || '').split(',').filter(Boolean),
     degraded: e.degraded === true || e.degraded === 'true',
     fromHistory: variant === 'history',
+    orchestration: e.orchestration || 'dag',
   }
 }
 

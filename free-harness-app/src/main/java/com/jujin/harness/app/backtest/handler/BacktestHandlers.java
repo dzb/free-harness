@@ -206,7 +206,7 @@ public final class BacktestHandlers {
                 String id = calib.submitAsync(
                     body.getString("strategy") != null ? body.getString("strategy") : "value",
                     body.getString("start") != null ? body.getString("start") : "2025-01-01",
-                    body.getString("end") != null ? body.getString("end") : LocalDate.now().toString(),
+                    body.getString("end") != null ? body.getString("end") : com.jujin.harness.market.TimeUtils.nowCn().toString(),
                     body.get("capital") instanceof Number n ? n.doubleValue() : 1_000_000,
                     gridOf(body));
                 ctx.sendJson(202, Map.of("submitted", true, "id", id));

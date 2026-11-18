@@ -5,6 +5,61 @@
 
 ## 未发布
 
+### 第二轮审计修复（AUDIT-2026-11-18-R2：A1–A16 全部落地）
+
+16 项声明逐一核实**全部属实**（含 2 处判据修正，见下），按 P1→P2→P3 修复：
+
+**P1（4 项）**
+- **A1 DataPack 在线换库**：重写为「解压到临时目录 → `integrity_check`+核心表校验 →
+  `MaintenanceGuard` 排他窗口（拒绝新工作/排空在途/关连接池）→ VACUUM 备份 →
+  `ATOMIC_MOVE` 原子替换 → 导入后校验 → 失败自动回滚」。新增 `MaintenanceGuard`
+  （enter/exit/withLease，30s 排空上限）；zip bomb 防护（entry 数/解压体积上限）。
+- **A2 quick 读取面泄漏**：`JsonlDiagnosisStore` 引入 `DiagnosisScope{FORMAL,ALL}`，
+  `loadLatest`/`loadRecent` **默认 FORMAL**（排除 pm-loop）；`/history` 支持
+  `?scope=all` 并在响应回显 scope；前端历史表新增「类型」列（DAG/快速）+ 点 quick 行
+  弹提示。新增回归测试 `formalScopeExcludesQuickEntries`。
+- **A3 PortfolioExecute 绕过统一入口**：改注入 `DiagnosisRunService`，强制
+  `mode=full`（quick 不得驱动真实成交）；缓存命中返回 409 + 提示；`trade==null`
+  拆为 `NO_TRADE`（结论即不交易）与 `REJECTED`（被约束拒绝）+ 原因，不再伪装 HOLD。
+- **A4 StrategyProvider 包路径失配**：package 由 `strategy.runtime` 改 `strategy.plugin`
+  （与目录/文档一致），7 处 import 同步。
+
+**P2（8 项）**
+- A5 删除 infra/market 之间 javadoc-only import（`KLineStore`/`DataRouterAbility`）。
+- A6 app/diagnosis 显式声明 `free-harness-agent` 直接依赖（此前靠传递）。
+- A7 业务日期统一 CN 时区：diagnosis 全量 + app 业务路径 **37 处** `LocalDate.now()`
+  → `TimeUtils.nowCn()`（market 数据源解析处的本地日期不属"业务今天"，保留）。
+- A8 文档/POM 漂移一次改齐：4 个 POM description、README 模块列表、
+  `naming-conventions.md` 类名与包路径、`logging.properties` 旧包名
+  （`com.jujin.harness.analysis` → `app.diagnosis`）。
+- A9 quick 指纹补全：新增 `PmLoopDiagnosis.promptFingerprint()`，覆盖 SPEC +
+  `outputSpec`（`PmOutputContract.loopJsonBlock()`），不再依赖"改 prompt 记得同步 SPEC"。
+- A10 存储失败不再静默：`KLineStore.query` 失败改**上抛**（区分"无数据"与"后端故障"）
+  + `queryFailureCount()`；`FundamentalsStore` 批量失败改 error + `writeFailureCount()`。
+- A11 `BacktestPipelineTest` 加 `harness.data.dir` 沙箱（不再写真实日志目录）。
+- A12 回测指标口径：`BETA_ASSUMED=0.8` 常量 + JSON `betaAssumed` 字段；Sortino 分母
+  口径在字段注释明确；`totalTrades` 标注为订单数（与 `tradeWinRate` 清仓口径不同）。
+
+**P3（4 项）**
+- A13 测试类名/文件名对齐（`DiagnosisFingerprintModeTest`、`BacktestRunRepositoryTest`）。
+- A14 删除 `DiagnosisHandlers` 的 `pmLoop`/`store` 死注入。
+- A15 MCP clientInfo 版本 0.1.3 → 0.1.5（对齐 POM）。
+- A16 datapack 导入端点路径白名单（只允许 `dataRoot` 下）+ 维护中 503。
+
+**新增结构门禁** `scripts/check-structure.sh`（审计 §9 建议的可执行化）：
+package=目录 / 测试类名=文件名 / infra 不依赖 market 业务子包 / 文档无旧类名 /
+业务日期不含本地时区。5 项全绿，可加入 CI。
+
+**判据修正（2 处）**
+- A10：审计建议"返回 Result 类型"，实际用「抛异常 + 失败计数」更贴合现有调用方
+  （返回 Result 会波及 30+ 调用点且易被忽略）；计数暴露给健康检查是等价收益。
+- A11：审计称 `BacktestLog` "静态初始化绑定真实路径"，实测是方法调用（`logDir()`
+  每次求值）——真实缺陷只是测试未设沙箱，已修测试而非改实现。
+
+门禁：169 测试全绿（app 34 / diagnosis 27 / market 36 / infra 40 / backtest 10 /
+strategy 22）+ 结构检查 5/5 + vue-tsc 0 错误 + build-frontend.sh。
+
+
 ### infra 模块拆分（命名审计 §6.1 "远期"项落地）
 
 `market` 不再是"所有非 UI 基础设施"：web 检索 / MCP 外部工具 / 长期记忆独立成

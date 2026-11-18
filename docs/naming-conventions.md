@@ -20,8 +20,8 @@
 | 成交 | `Order`（意图）/ `Trade`（已成交）/ `TradeRow`（持久化行） | — |
 | 策略评分画像 | `ScoringProfile` | 不表达交易行为 |
 | 交易行为 | `TradingStrategy` | — |
-| 策略插件 | `StrategyPlugin` / `StrategyDescriptor` | 扩展点与暴露层 |
-| 回测装配 | `BacktestPlan` | 二元组（provider + portfolio），由 `StrategyDescriptor.create` 产出 |
+| 策略插件 | `StrategyPlugin` / `StrategyProvider` | 扩展点与暴露层 |
+| 回测装配 | `BacktestAssembly` | 二元组（provider + portfolio），由 `StrategyProvider.create` 产出 |
 | 运行/异步/调度 | `Run`（执行）/ `Job`（异步句柄）/ `Task`（调度任务） | `BacktestRunService` + `BacktestRunRepository` 已统一 run 词 |
 | 长期记忆 | `MemoryStore` | — |
 | 诊断复盘 | `DiagnosisMemory` | 不与 `MemoryStore` 混称 |
@@ -59,7 +59,7 @@
 
 1. 包名表达层或 bounded context，不表达类前缀。
 2. 一个包只允许一个主职责（`store` 不放 service/session/readiness；`service` 不放盘）。
-3. handler 统一为 `handler`/`api` 包，每模块最多一个 API 包（现状：`market/handler`、`app/analysis/handler`、`chat/handler`——包搬迁属 Phase 2）。
+3. handler 统一为 `handler` 包，每模块最多一个 API 包（现状：`market/handler`、`app.diagnosis/handler`、`app.backtest/handler`、`app.portfolio/handler`、`app.ops/handler`、`chat/handler`）。
 4. 跨域通用件（HTTP、事件、原子写）不塞 `market` 根包（拆 `infra` 属 Phase 2）。
 
 ## 5. 不能动的名字（字符串契约）

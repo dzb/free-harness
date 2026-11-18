@@ -8,7 +8,7 @@ import com.jujin.harness.backtest.guard.BacktestGuard;
 import com.jujin.harness.backtest.engine.BacktestResult;
 import com.jujin.harness.backtest.plugin.StrategyPlugin;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
-import com.jujin.harness.strategy.runtime.StrategyProvider;
+import com.jujin.harness.strategy.plugin.StrategyProvider;
 import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
@@ -100,7 +100,7 @@ public final class BacktestRunService {
         String canonical = com.jujin.harness.strategy.ScoringProfile.fromId(strategyId).id();
         boolean valueStrategy = "value".equals(canonical);
         LocalDate start = LocalDate.parse(str(p, "start", "2025-01-01"));
-        LocalDate end = LocalDate.parse(str(p, "end", LocalDate.now().toString()));
+        LocalDate end = LocalDate.parse(str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()));
         double capital = dbl(p, "capital", 1_000_000);
         int warmupDays = intV(p, "warmupDays", 0);
 
@@ -151,7 +151,7 @@ public final class BacktestRunService {
             + java.util.UUID.randomUUID().toString().substring(0, 6);
         String strategyId = str(p, "strategy", "momentum");
         Job queued = new Job(id, strategyId,
-            str(p, "start", "2025-01-01"), str(p, "end", LocalDate.now().toString()),
+            str(p, "start", "2025-01-01"), str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()),
             dbl(p, "capital", 1_000_000),
             "queued", java.time.Instant.now().toString(), null, null, null);
         jobs.put(id, queued);

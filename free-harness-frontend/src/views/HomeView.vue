@@ -402,6 +402,12 @@ function decisionLabel(d: string) {
 
 const histColumns: DataTableColumns = [
   { title: '日期', key: 'date', width: 100 },
+  // 审计 2026-11-18-R2 A2：quick（pm-loop）落账但不冒充正式诊断——历史表显式标记类型
+  { title: '类型', key: 'orchestration', width: 70, render: (r: any) =>
+    r.orchestration === 'pm-loop'
+      ? h('span', { style: 'color:#f0a020;font-size:11px' }, '快速')
+      : h('span', { style: 'color:#888;font-size:11px' }, 'DAG')
+  },
   { title: '决策', key: 'decision', width: 90, render: (r: any) => {
     const d = r.decision
     const color = d === 'BUY' || d === 'OVERWEIGHT' ? '#ef5350' : d === 'SELL' || d === 'UNDERWEIGHT' ? '#26a69a' : '#888'
@@ -415,7 +421,13 @@ const histColumns: DataTableColumns = [
 function historyRowProps(row: any) {
   return {
     style: 'cursor:pointer',
-    onClick: () => diagStore.loadHistoryEntry(row),
+    onClick: () => {
+      // quick 记录没有投资计划/仓位——显式提示，避免被当成正式 DAG 结论
+      if (row?.orchestration === 'pm-loop') {
+        window.alert('这是快速分析（PM 编排），不含投资计划与仓位建议。\n需要正式诊断请在对话中回复「深度诊断」。')
+      }
+      diagStore.loadHistoryEntry(row)
+    },
   }
 }
 

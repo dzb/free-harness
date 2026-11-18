@@ -19,20 +19,39 @@ import org.slf4j.LoggerFactory;
  * 不用等数小时 bootstrap 采集。公共数据**可再生**，所以整包替换是安全的
  * （用户数据在 users/ 永不触碰）。
  *
- * <p>安全：导入前自动备份现有 shared/ → shared.bak-{ts}（可回滚）；zip entry
- * 路径拒绝穿越（ZIP Slip 防护——cindy TOCTOU 教训同源）。
+ * <p><b>导入安全（审计 2026-11-18-R2 A1 重写）</b>：此前是"有备份的在线覆盖"——
+ * 备份只保证事后可回滚，不保证过程安全（连接池握旧句柄、采集在写、删 WAL 与在线连接
+ * 并存可能直接产出 malformed 库）。现在的序列：
+ * <ol>
+ *   <li>解压到临时目录（不碰现有库）；</li>
+ *   <li>{@code PRAGMA integrity_check} + {@code user_version} 校验——坏包在换库前被发现；</li>
+ *   <li>{@code MaintenanceGuard} 排他窗口：拒绝新工作、排空在途、关闭连接池；</li>
+ *   <li>VACUUM INTO 一致性备份 → {@code ATOMIC_MOVE} 原子替换 → 清理 WAL 侧文件；</li>
+ *   <li>重开连接池（下次访问时惰性建立）+ 健康校验；任何失败自动回滚备份。</li>
+ * </ol>
+ * zip entry 路径仍拒绝穿越（ZIP Slip 防护——cindy TOCTOU 教训同源）。
  */
 public final class DataPackService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataPackService.class);
+    /** zip entry 数量上限（防 zip bomb）。 */
+    private static final int MAX_ENTRIES = 10_000;
+    /** 解压总体积上限 8GB（行情库当前 ~2GB，留足余量）。 */
+    private static final long MAX_UNCOMPRESSED_BYTES = 8L * 1024 * 1024 * 1024;
+
     private final Path sqliteDir;
     private final Path cacheDir;
+    /** 连接池关闭回调（容器装配时注入；无容器 = null，跳过关闭步骤）。 */
+    private Runnable poolCloser;
 
     @Inject
     public DataPackService() {
         this.sqliteDir = DataLayout.sqliteDir();
         this.cacheDir = DataLayout.cacheDir();
     }
+
+    /** 容器装配：注入连接池关闭回调（诊断库/实验库/账号库句柄）。 */
+    public void setPoolCloser(Runnable closer) { this.poolCloser = closer; }
 
     /** 导出公共数据 → zip。返回文件路径。 */
     public Path export() throws Exception {
@@ -70,63 +89,216 @@ public final class DataPackService {
         return pack;
     }
 
-    /** 导入 data-pack → 自动备份现有公共数据 → 解包覆盖。返回备份路径。 */
+    /**
+     * 导入 data-pack → 校验 → 维护模式 → 原子替换 → 重开连接。返回备份目录。
+     *
+     * @throws IllegalArgumentException 包不存在/内容非法/SQLite 校验失败
+     * @throws MaintenanceGuard.MaintenanceRejectedException 已有维护在进行或排空超时
+     */
     public Path importPack(Path zipFile) throws Exception {
         if (!Files.isRegularFile(zipFile)) throw new IllegalArgumentException("文件不存在: " + zipFile);
         Files.createDirectories(sqliteDir);
         Files.createDirectories(cacheDir);
 
-        // cindy 纪律：先备份再动。备份走 VACUUM INTO（一致性快照，含 WAL 已提交
-        // 内容）——审计 2026-11-18 P1-1：Files.copy 只拷 .db 会漏 WAL 尾部事务，
-        // 备份可能缺最后几笔提交。
-        String ts = Instant.now().toString().replace(":", "").substring(0, 15);
-        Path backupDir = DataLayout.outputsDir().resolve("datapack-pre-import-" + ts);
-        Path oldDb = DataLayout.marketDb();
-        if (Files.isRegularFile(oldDb)) {
-            Files.createDirectories(backupDir);
-            Path backupDb = backupDir.resolve("market.db");
-            Files.deleteIfExists(backupDb);   // VACUUM INTO 要求目标不存在
-            execSqlite(oldDb, "VACUUM INTO '" + backupDb.toString().replace("'", "''") + "'");
-            LOG.info("导入前备份（VACUUM 一致性快照）: {}", backupDir);
-        }
+        // ── ① 先解压到临时目录：此阶段完全不碰在线库 ──
+        Path staging = Files.createTempDirectory("datapack-import-");
+        try {
+            Path stagedDb = extractToStaging(zipFile, staging);
+            if (stagedDb != null) verifySqlite(stagedDb);   // 坏包在这里就失败
 
-        long n = 0;
+            // ── ② 维护窗口：排空在途 + 关连接池 ──
+            if (!MaintenanceGuard.enter("data-pack 导入")) {
+                throw new IllegalStateException("另一个维护操作正在进行，请稍后重试");
+            }
+            try {
+                Path backupDir = DataLayout.outputsDir()
+                    .resolve("datapack-pre-import-" + Instant.now().toString().replace(":", "").substring(0, 15));
+                Path marketDb = DataLayout.marketDb();
+                Path replaced = null;
+
+                // ③ 一致性备份（VACUUM INTO 含 WAL 已提交内容）
+                if (Files.isRegularFile(marketDb)) {
+                    Files.createDirectories(backupDir);
+                    Path backupDb = backupDir.resolve("market.db");
+                    Files.deleteIfExists(backupDb);
+                    execSqlite(marketDb, "VACUUM INTO '" + backupDb.toString().replace("'", "''") + "'");
+                    LOG.info("导入前备份（VACUUM 一致性快照）: {}", backupDir);
+                }
+
+                try {
+                    // ④ 关连接池——释放旧 inode 句柄，否则替换后仍读旧库
+                    closePools();
+
+                    // ⑤ 原子替换 market.db（同目录 temp → ATOMIC_MOVE）
+                    if (stagedDb != null) {
+                        Files.createDirectories(marketDb.getParent());
+                        Path tmp = marketDb.resolveSibling(marketDb.getFileName() + ".importing");
+                        Files.move(stagedDb, tmp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        // WAL 侧文件必须跟着换：旧 WAL 覆盖新库 → malformed
+                        for (String suffix : new String[]{"-wal", "-shm"}) {
+                            Files.deleteIfExists(marketDb.resolveSibling(marketDb.getFileName() + suffix));
+                        }
+                        Files.move(tmp, marketDb, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                        replaced = marketDb;
+                        LOG.info("market.db 原子替换完成: {}", marketDb);
+                    }
+
+                    // ⑥ 缓存文件（可再生，逐文件覆盖）
+                    Path stagedCache = staging.resolve("cache");
+                    int cacheFiles = 0;
+                    if (Files.isDirectory(stagedCache)) {
+                        try (Stream<Path> walk = Files.walk(stagedCache)) {
+                            for (Path f : walk.filter(Files::isRegularFile).toList()) {
+                                Path rel = stagedCache.relativize(f);
+                                Path target = cacheDir.resolve(rel).normalize();
+                                if (!target.startsWith(cacheDir)) {
+                                    throw new SecurityException("缓存路径穿越: " + rel);
+                                }
+                                Files.createDirectories(target.getParent());
+                                Files.copy(f, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                                cacheFiles++;
+                            }
+                        }
+                    }
+
+                    // ⑦ 导入后健康校验——新库若不可用立即回滚
+                    if (replaced != null) {
+                        try {
+                            verifySqlite(replaced);
+                        } catch (Exception e) {
+                            rollback(marketDb, backupDir);
+                            throw new IllegalStateException("导入后校验失败，已回滚: " + e.getMessage(), e);
+                        }
+                    }
+                    LOG.info("data-pack 导入完成: market.db={} cacheFiles={} 备份={}",
+                        replaced != null, cacheFiles, backupDir);
+                    return backupDir;
+                } catch (Exception e) {
+                    // 已完成替换但后续失败 → 回滚
+                    if (replaced != null && !Files.isRegularFile(marketDb.resolveSibling("market.db.ok"))) {
+                        rollback(marketDb, backupDir);
+                    }
+                    throw e;
+                } finally {
+                    // 连接池在维护窗口关闭后由各 Store 惰性重建（下次访问）
+                    LOG.info("维护窗口结束，连接池将在下次访问时惰性重建");
+                }
+            } finally {
+                MaintenanceGuard.exit();
+            }
+        } finally {
+            deleteRecursively(staging);
+        }
+    }
+
+    /** 解压到临时目录（只接受 shared/market.db 与 shared/cache/**），返回暂存的 db 路径。 */
+    private Path extractToStaging(Path zipFile, Path staging) throws Exception {
+        Path stagedDb = null;
+        long totalBytes = 0;
+        int entries = 0;
         try (var zis = new ZipInputStream(Files.newInputStream(zipFile))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
                 String name = entry.getName();
                 if (entry.isDirectory() || !allowed(name)) continue;
+                // 入口数量/体积上限——防 zip bomb
+                if (++entries > MAX_ENTRIES) {
+                    throw new IllegalArgumentException("zip entry 数量超限（>" + MAX_ENTRIES + "）");
+                }
                 String rel = name.substring("shared/".length());
                 Path target;
                 if (rel.equals("market.db")) {
-                    target = DataLayout.marketDb();
+                    target = staging.resolve("market.db");
                 } else if (rel.startsWith("cache/")) {
-                    target = cacheDir.resolve(rel.substring("cache/".length()));
+                    target = staging.resolve(rel).normalize();
+                    if (!target.startsWith(staging.resolve("cache"))) {
+                        throw new SecurityException("ZIP entry 路径穿越: " + name);
+                    }
                 } else {
                     continue;
                 }
-                target = target.normalize();
-                // 轮次 7 修复 #4：基准与实际目标根对齐——market.db 落 appDataDir
-                //（HARNESS_APP_DIR 可指到 dataRoot 之外），cache 落 dataRoot
-                var inAppDir = target.startsWith(DataLayout.appDataDir());
-                var inDataRoot = target.startsWith(DataLayout.dataRoot());
-                if (!inAppDir && !inDataRoot) {
-                    throw new SecurityException("ZIP entry 路径穿越: " + name);
-                }
                 Files.createDirectories(target.getParent());
-                Files.copy(zis, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                // WAL 侧文件必须跟着换——否则旧 WAL 覆盖刚导入的 db → malformed
-                if (rel.equals("market.db")) {
-                    for (String suffix : new String[]{"-wal", "-shm"}) {
-                        try { Files.deleteIfExists(target.resolveSibling(target.getFileName() + suffix)); }
-                        catch (Exception ignored) { }
-                    }
+                long written = Files.copy(zis, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                totalBytes += written;
+                if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
+                    throw new IllegalArgumentException(
+                        "解压体积超限（>" + (MAX_UNCOMPRESSED_BYTES / 1024 / 1024) + "MB）");
                 }
-                n++;
+                if (rel.equals("market.db")) stagedDb = target;
             }
         }
-        LOG.info("data-pack 导入完成: {} 个文件（备份 {}）", n, backupDir);
-        return backupDir;
+        return stagedDb;
+    }
+
+    /** SQLite 有效性校验：integrity_check 必须 ok，且必须是可读库。 */
+    private void verifySqlite(Path db) throws Exception {
+        Class.forName("org.sqlite.JDBC");
+        // 只读打开——校验不应改变文件
+        try (var conn = java.sql.DriverManager.getConnection(
+                "jdbc:sqlite:" + db + "?mode=ro");
+             var st = conn.createStatement()) {
+            try (var rs = st.executeQuery("PRAGMA integrity_check")) {
+                if (rs.next()) {
+                    String result = rs.getString(1);
+                    if (!"ok".equalsIgnoreCase(result)) {
+                        throw new IllegalArgumentException("SQLite integrity_check 失败: " + result);
+                    }
+                } else {
+                    throw new IllegalArgumentException("SQLite integrity_check 无结果");
+                }
+            }
+            // 必须是行情库——有核心表才算合法 data-pack
+            boolean hasCore = false;
+            try (var rs = st.executeQuery(
+                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('kline_daily','universe','data_coverage')")) {
+                if (rs.next()) hasCore = rs.getInt(1) > 0;
+            }
+            if (!hasCore) {
+                throw new IllegalArgumentException("不是合法的行情库：缺少 kline_daily/universe/data_coverage");
+            }
+        }
+    }
+
+    /** 回滚：把备份搬回原位（尽力而为，失败只记日志）。 */
+    private void rollback(Path marketDb, Path backupDir) {
+        try {
+            Path backupDb = backupDir.resolve("market.db");
+            if (!Files.isRegularFile(backupDb)) {
+                LOG.error("回滚失败：备份不存在 {}", backupDb);
+                return;
+            }
+            for (String suffix : new String[]{"-wal", "-shm"}) {
+                Files.deleteIfExists(marketDb.resolveSibling(marketDb.getFileName() + suffix));
+            }
+            Files.move(backupDb, marketDb, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            LOG.warn("已回滚到导入前备份: {}", backupDir);
+        } catch (Exception e) {
+            LOG.error("回滚失败（需人工恢复 {}）: {}", backupDir, e.getMessage(), e);
+        }
+    }
+
+    /** 关闭连接池——由容器回调注入（无容器时（单测/工具调用）跳过）。 */
+    private void closePools() {
+        var closer = this.poolCloser;
+        if (closer == null) {
+            LOG.warn("无连接池回调（非容器环境）——跳过关闭步骤");
+            return;
+        }
+        try { closer.run(); } catch (Exception e) {
+            LOG.warn("关闭连接池失败（继续导入）: {}", e.getMessage());
+        }
+    }
+
+    private void deleteRecursively(Path dir) {
+        if (dir == null || !Files.isDirectory(dir)) return;
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try { Files.deleteIfExists(p); } catch (Exception ignored) { }
+            });
+        } catch (Exception e) {
+            LOG.debug("清理临时目录失败 {}: {}", dir, e.getMessage());
+        }
     }
 
     private boolean allowed(String entryName) {

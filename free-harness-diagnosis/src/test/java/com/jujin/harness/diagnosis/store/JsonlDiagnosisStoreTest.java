@@ -34,6 +34,49 @@ class JsonlDiagnosisStoreTest {
             new BigDecimal("10"), null, "", "", "", "");
     }
 
+    /** 指定执行形态（A2 回归：区分 dag 与 pm-loop）。20 参构造：assumptions 在 orchestration 之前。 */
+    private static DiagnosisResult result(String code, String style, String orchestration) {
+        return new DiagnosisResult(code, "测试", LocalDate.now().toString(),
+            DiagnosisResult.Decision.HOLD, new BigDecimal("50"), "reason",
+            List.of(), "debate", "plan", "trade", "risk",
+            new BigDecimal("10"), null,
+            // keyFactor, dissentRuling, invalidation, confidenceBasis, assumptions
+            "", "", "", "", "",
+            orchestration, List.of(), false);
+    }
+
+    /**
+     * A2 回归（审计 2026-11-18-R2）：quick（pm-loop）落账但**不进正式读取面**。
+     * FORMAL 只返回 DAG；ALL 返回两条且 orchestration 正确。
+     */
+    @Test
+    void formalScopeExcludesQuickEntries() throws Exception {
+        store.save(result("600519", "value", "pm-loop"), Market.CN, "value", "fp-quick");
+        store.save(result("600519", "value", "dag"), Market.CN, "value", "fp-dag");
+
+        // 默认（FORMAL）——loadLatest / loadRecent 都不得返回 quick
+        var latest = store.loadLatest("600519", Market.CN, "value");
+        assertTrue(latest.isPresent(), "应有正式诊断");
+        assertEquals("dag", latest.get().get("orchestration"), "FORMAL 只认 DAG");
+
+        var formalRecent = store.loadRecent("600519", Market.CN, "value", 10);
+        assertEquals(1, formalRecent.size(), "FORMAL 历史不含 quick");
+        assertEquals("dag", formalRecent.get(0).get("orchestration"));
+
+        // ALL——显式请求才返回两条，且保留编排标记供 UI 标识
+        var allRecent = store.loadRecent("600519", Market.CN, "value", 10,
+            JsonlDiagnosisStore.DiagnosisScope.ALL);
+        assertEquals(2, allRecent.size(), "ALL 返回 quick + dag");
+        assertTrue(allRecent.stream().anyMatch(e -> "pm-loop".equals(e.get("orchestration"))),
+            "ALL 必须保留 pm-loop 标记（前端据此显示'快速'）");
+
+        // 今日查询同样只认 DAG（批量跳过语义）
+        assertTrue(store.existsToday("600519", Market.CN, "value"), "今日有正式诊断");
+        assertTrue(store.loadToday("600519", Market.CN, "value")
+            .map(e -> "dag".equals(e.get("orchestration"))).orElse(false),
+            "loadToday 只返回正式条目");
+    }
+
     private java.nio.file.Path root() {
         return tmp.resolve("store").resolve("diagnosis");
     }

@@ -54,6 +54,31 @@ public final class PmLoopDiagnosis {
     /** PM 编排的工具面：只给"问人 + 查数据 + 查行情估值 + 收口"，不给写操作。
      *  2026-11-16 加 quotes——此前 PM 没有任何报价/估值工具，只能拿新闻搜索
      *  绕路找股价（云南白药案例烧掉 4/10 轮），最终估值证据全部缺口。 */
+    /**
+     * PM loop 的静态 prompt 指纹（审计 2026-11-18-R2 A9）——诊断缓存 logicHash 消费。
+     *
+     * <p>覆盖：SPEC（id/title/abilityIds/objective/successCriteria）、{@code outputSpec()}
+     * 的完整输出契约、以及 preamble 的<b>静态</b>部分（风格无关的取证纪律/数据免疫）。
+     * 不含运行期数据（code/name/日期/工具查询结果）——那些由 dataFingerprint 覆盖。
+     *
+     * <p>为什么单独一个方法：preamble/outputSpec 是私有实现，靠"改 prompt 记得同步
+     * SPEC"这种人工纪律必漏；把可达文本集中在此，改 prompt 时只要它参与渲染就自动失效。
+     */
+    static String promptFingerprint() {
+        var sb = new StringBuilder();
+        sb.append(SPEC.id()).append('\u0000').append(SPEC.title())
+          .append('\u0000').append(SPEC.abilityIds())
+          .append('\u0000').append(SPEC.objective())
+          .append('\u0000').append(SPEC.successCriteria())
+          .append('\u0000').append(outputSpecStatic());
+        return sb.toString();
+    }
+
+    /** outputSpec 的静态骨架（不含运行期字段）。 */
+    private static String outputSpecStatic() {
+        return com.jujin.harness.diagnosis.prompt.PmOutputContract.loopJsonBlock();
+    }
+
     static final AgentSpec SPEC = AgentSpec.of("pm-loop", "PM 编排诊断",
         List.of("orchestration", "quotes", "market-data", "data-router", "memory"),
         "判断这只股票当前是否值得买入/持有/卖出，并给出可证伪的失效条件。"
@@ -260,7 +285,7 @@ public final class PmLoopDiagnosis {
         if (assumptions.isBlank()) failed.add("pm_loop:missing_assumptions");
         if (decision != DiagnosisResult.Decision.HOLD && position <= 0) failed.add("pm_loop:missing_position");
 
-        return new DiagnosisResult(code, name, LocalDate.now().toString(), decision,
+        return new DiagnosisResult(code, name, com.jujin.harness.market.TimeUtils.nowCn().toString(), decision,
             BigDecimal.valueOf(conf), reasoning,
             List.of(),              // 无固定分析师报告集（工具循环按需问询）
             "",                     // 无辩论
@@ -280,7 +305,7 @@ public final class PmLoopDiagnosis {
     }
 
     private DiagnosisResult fallback(String code, String name, StockInfo info, String reason) {
-        return new DiagnosisResult(code, name, LocalDate.now().toString(),
+        return new DiagnosisResult(code, name, com.jujin.harness.market.TimeUtils.nowCn().toString(),
             DiagnosisResult.Decision.HOLD, BigDecimal.valueOf(0), reason,
             List.of(), "", "", "", "", BigDecimal.ZERO, info,
             "", "", "", "", "", "pm-loop", List.of("pm_loop:failed"), true);

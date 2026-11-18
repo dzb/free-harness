@@ -1,4 +1,4 @@
-package com.jujin.harness.strategy.runtime;
+package com.jujin.harness.strategy.plugin;
 import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
 import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
 import com.jujin.harness.strategy.policy.TradingStrategy;

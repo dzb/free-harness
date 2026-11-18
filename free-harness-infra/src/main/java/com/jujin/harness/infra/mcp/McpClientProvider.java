@@ -1,5 +1,4 @@
 package com.jujin.harness.infra.mcp;
-import com.jujin.harness.market.store.KLineStore;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.tool.ToolDef;
@@ -100,16 +99,16 @@ public final class McpClientProvider {
                     .env(addEnv(config.env()))
                     .build(), io.modelcontextprotocol.json.McpJsonMapper.getDefault()))
                 .requestTimeout(java.time.Duration.ofSeconds(30))
-                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.3"))
+                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.5"))
                 .build();
             case SSE -> McpClient.sync(HttpClientSseClientTransport.builder(config.url()).build())
                 .requestTimeout(java.time.Duration.ofSeconds(30))
-                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.3"))
+                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.5"))
                 .build();
             case STREAMABLE -> McpClient.sync(HttpClientStreamableHttpTransport
                     .builder(config.url()).build())
                 .requestTimeout(java.time.Duration.ofSeconds(30))
-                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.3"))
+                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.5"))
                 .build();
         };
         c.initialize();
