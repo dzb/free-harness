@@ -2,7 +2,7 @@ package com.jujin.harness.chat;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.diagnosis.LlmClient;
-import com.jujin.harness.market.memory.MemoryStore;
+import com.jujin.harness.infra.memory.MemoryStore;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;

@@ -121,7 +121,7 @@ public final class DiagnosisGraph {
     @Inject private AnalystHotMoney hotMoneyAnalyst;
     @Inject private ResearchManager researchManager;
     @Inject private com.jujin.harness.diagnosis.DiagnosisClosureService diagnosisCloser;
-    @Inject private com.jujin.harness.market.memory.MemoryStore memoryStore;
+    @Inject private com.jujin.harness.infra.memory.MemoryStore memoryStore;
     @Inject private DebateBullBear debateManager;
     @Inject private DebateRisk riskDebate;
     @Inject private DebateNeutral neutralDebate;

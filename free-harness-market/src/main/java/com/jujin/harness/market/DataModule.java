@@ -135,11 +135,7 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.market.store.InvalidationLedger.class).to(c ->
             new com.jujin.harness.market.store.InvalidationLedger(
                 c.get(com.jujin.harness.market.store.db.AppDatabases.class).experiments()));
-        b.bind(com.jujin.harness.market.memory.MemoryStore.class).to(com.jujin.harness.market.memory.MemoryStore.class);
-        b.bind(com.jujin.harness.market.web.DocumentKnowledgeIndex.class).to(c ->
-            new com.jujin.harness.market.web.DocumentKnowledgeIndex(c.get(Database.class)));
-        b.bind(com.jujin.harness.market.web.WebToolsService.class).to(com.jujin.harness.market.web.WebToolsService.class);
-        b.bind(com.jujin.harness.market.mcp.McpToolsService.class).to(com.jujin.harness.market.mcp.McpToolsService.class);
+        // web/mcp/memory 的接线在 InfraModule（审计 2026-11-18 §6.1：独立 infra 模块）
 
         // ── 能力池（Harness 持有物）+ 守卫调度 ──────────────────
         // 概念模型：Tool=ToolDef / Ability=领域本事 / Agent=AgentSpec 选择结果；
@@ -156,12 +152,6 @@ public final class DataModule implements ModuleEx {
             .addDeferred(com.jujin.harness.market.ability.MarketDataAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.DataRouterAbility.class);
-        b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(com.jujin.harness.market.memory.MemoryAbility.class);
-        b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(com.jujin.harness.market.web.WebResearchAbility.class);
-        b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(com.jujin.harness.market.mcp.McpExternalAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.QuotesAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
@@ -438,9 +428,6 @@ public final class DataModule implements ModuleEx {
                 try { c.get(AccountStore.class).closeAccountDbs(); }
                 catch (Exception ignored) { }
                 try { c.get(com.jujin.harness.market.store.db.AppDatabases.class).close(); }
-                catch (Exception ignored) { }
-                // MCP stdio 子进程必须先杀，否则 JVM 退出会挂住等子进程
-                try { c.get(com.jujin.harness.market.mcp.McpToolsService.class).close(); }
                 catch (Exception ignored) { }
                 try { c.get(com.jujin.harness.market.store.PermissionRuleStore.class).close(); }
                 catch (Exception ignored) { }

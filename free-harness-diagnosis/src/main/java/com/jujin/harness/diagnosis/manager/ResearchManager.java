@@ -71,14 +71,14 @@ public final class ResearchManager {
 
     private final LlmClient deepLlm;
     private final DiagnosisMemory memory;
-    private final com.jujin.harness.market.memory.MemoryStore memories;
+    private final com.jujin.harness.infra.memory.MemoryStore memories;
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final ReviewPolicy reviewPolicy;
 
     @Inject
     public ResearchManager(@Inject("deep") LlmClient deepLlm, DiagnosisMemory memory,
-                           com.jujin.harness.market.memory.MemoryStore memories,
+                           com.jujin.harness.infra.memory.MemoryStore memories,
                            AbilityRegistry abilities, ToolRuntime toolRuntime,
                            ReviewPolicy reviewPolicy) {
         this.deepLlm = deepLlm;
@@ -97,7 +97,7 @@ public final class ResearchManager {
     private String memoryContext(FlowContext ctx, String code) {
         String account = ctx.<String>getAs(DiagnosisKeys.ACCOUNT_ID);
         try {
-            return com.jujin.harness.market.memory.MemoryContextBuilder
+            return com.jujin.harness.infra.memory.MemoryContextBuilder
                 .build(memories, account, code, 700);
         } catch (Exception e) {
             LOG.debug("memory context failed (skip): {}", e.getMessage());

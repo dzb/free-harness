@@ -488,7 +488,7 @@ public final class SchedulerModule implements ModuleEx {
     /** 清理过期记忆（TTL 到期的 stock/pattern/digest 条目）。 */
     static void purgeExpiredMemories(Container c) {
         try {
-            int n = c.get(com.jujin.harness.market.memory.MemoryStore.class).purgeExpired();
+            int n = c.get(com.jujin.harness.infra.memory.MemoryStore.class).purgeExpired();
             if (n > 0) LOG.info("Expired memory purge: {} rows removed", n);
         } catch (Exception e) { LOG.warn("Memory purge failed: {}", e.getMessage()); }
     }

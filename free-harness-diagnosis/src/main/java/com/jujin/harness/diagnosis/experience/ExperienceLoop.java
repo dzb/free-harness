@@ -5,7 +5,7 @@ import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.WebhookClient;
-import com.jujin.harness.market.memory.MemoryStore;
+import com.jujin.harness.infra.memory.MemoryStore;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.store.InvalidationLedger;
 import com.jujin.harness.market.store.KLineStore;

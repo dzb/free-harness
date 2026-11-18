@@ -58,10 +58,11 @@ mvn -pl free-harness-market compile       # build the data module alone
 | `free-harness-market` | 行情数据层：POJO/值类型 + HTTP 客户端 + SourceAdapter 采集 + SQLite 存储（store/collector/cache/migration）+ 市场域能力（quotes/portfolio/data-router…） |
 | `free-harness-strategy` | Quantitative scoring (BatchScoreEngine, FactorEngine, ScoringProfile) + built-in strategy plugins (momentum/value/garp/aigu, self-contained params) + strategy-agnostic runtime (`ScoringSignalProvider`, `TradingStrategy`+capabilities, `StrategyProvider`, `BacktestAssembly`, `ExitRule`, `KLineMarketDataAccess`) |
 | `free-harness-diagnosis` | LLM diagnosis engine: 7 role analysts, debates, DAG (35 nodes — light runs 23; full runs 26 at default debate rounds 0, 31 at 2) |
+| `free-harness-infra` | 非行情基础设施：web 检索（SearchChain/SsrfGuard/DocumentKnowledgeIndex）+ MCP 外部工具 + 长期记忆（MemoryStore/MemoryAbility）。域无关，只用 market 的共享原语 |
 | `free-harness-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestAssembly`) |
 | `free-harness-app` | HTTP handlers + chat/TUI + AgentApp.main() — umbrella module |
 
-**Dependency chain:** `market ← strategy` · `market ← diagnosis`（技术指标工具在 `market.indicator`，diagnosis 不依赖 strategy） · `market+backtest ← strategy`（内置插件驻留 strategy 模块） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/diagnosis）。策略插件经 `b.contribute(StrategyPlugin.class)` 注册，`BacktestModule` 显式委托 `new BuiltinStrategyModule().bind(b)`——**不用 `@SubModule`**（1.5.7 实测子模块的 `b.contribute(...)` 不排空、registry 注入空表；2.0.0 下未复验——改动前先实验确认）。模块层：`agent`（域无关框架）← `market` ← `strategy`/`diagnosis`/`backtest` ← `app`。
+**Dependency chain:** `agent ← market ← infra ← diagnosis/strategy/backtest ← app`；`market ← strategy` · `market ← diagnosis`（技术指标工具在 `market.indicator`，diagnosis 不依赖 strategy） · `market+backtest ← strategy`（内置插件驻留 strategy 模块） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/diagnosis）。策略插件经 `b.contribute(StrategyPlugin.class)` 注册，`BacktestModule` 显式委托 `new BuiltinStrategyModule().bind(b)`——**不用 `@SubModule`**（1.5.7 实测子模块的 `b.contribute(...)` 不排空、registry 注入空表；2.0.0 下未复验——改动前先实验确认）。模块层：`agent`（域无关框架）← `market` ← `infra` ← `strategy`/`diagnosis`/`backtest` ← `app`（`infra` 承载 web/mcp/memory；market 反向引用 infra 为 0，无环）。
 
 **Data layer:** 统一 HTTP 门面 = `com.jujin.harness.market.http.HttpClientFacade`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。`DataModule` 注册 17 个 adapter（`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补, 需 `HITHINK_FINANCE_API_KEY`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KLineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。东财 `push2.*` 子域间歇被 CDN 拦——所有东财客户端走 `EmRateLimiter`(1s)；板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
 
@@ -162,15 +163,18 @@ free-harness-market/src/main/java/com/jujin/harness/market/
 ├── cache/        JSONL 可再生缓存基类与实现 (JsonlCacheBase, NewsCache, SectorCache, FundFlowCache…)
 ├── migration/    启动迁移 (DatabaseSplitMigration, RegistryAbsorbMigration)
 ├── indicator/    技术指标工具 (TechnicalSummary, VolumeProfileEngine…)
-├── memory/       MemoryStore/MemoryAbility/MemoryTypes/MemoryContextBuilder
-│                 （agent 长期记忆：principal 身份域 user/feedback per-account、四因子混合排序、
-│                  hits 召回强化、注入收口——memory-design.md）
-├── web/          web 检索沉淀 (WebToolsService, SearchChain, SsrfGuard, DocumentKnowledgeIndex…)
-├── mcp/          MCP 外部工具 (McpToolsService/McpClientProvider)
 ├── screener/     StockScreener 实现
 ├── handler/      HTTP 路由按域分文件 (QuoteHandlers/DataOpsHandlers/FactorEventHandlers/
 │                 SectorHandlers/WatchlistHandlers)
 └── bootstrap/    MarketDataBootstrapService/FirstBootInitializer
+
+free-harness-infra/src/main/java/com/jujin/harness/infra/
+├── InfraModule        装配（IoC binding + Ability 贡献 + MCP 子进程 shutdown）
+├── web/               检索沉淀 (WebToolsService, SearchChain, SsrfGuard, DocumentKnowledgeIndex,
+│                      WebFetchService, DeepSeek/DuckDuckGo backend, WebResearchAbility)
+├── mcp/               外部工具 (McpToolsService, McpClientProvider, McpServerConfig, McpExternalAbility)
+└── memory/            长期记忆 (MemoryStore, MemoryAbility, MemoryTypes, MemoryContextBuilder
+                       ——principal 身份域 / 四因子混合排序 / hits 召回强化——memory-design.md)
 
 free-harness-diagnosis/src/main/java/com/jujin/harness/diagnosis/
 ├── *.java        引擎门面 (DiagnosisGraph, DiagnosisResult, LlmClient/HttpLlmClient, PmLoopDiagnosis…)

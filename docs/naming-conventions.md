@@ -85,7 +85,7 @@
 - `strategy` 模块：`policy/`（TradingStrategy/ExitRule/TimingPolicy/FactorParams）、`adapter/`
   （ScoringSignalProvider/KLineMarketDataAccess）、`plugin/`（StrategyProvider）。
 - `backtest` 模块：`engine/` / `execution/` / `portfolio/` / `report/` / `plugin/` / `guard/`。
-- 远期（未做）：`market` 的 web/mcp/memory 拆独立 `infra` 模块（审计 §6.1"远期"项）。
+- `free-harness-infra`：web/mcp/memory 已独立成模块（2026-11-18 落地），依赖 `agent ← market ← infra ← diagnosis/strategy/backtest ← app`。
 
 ## 7. 新类命名 checklist
 

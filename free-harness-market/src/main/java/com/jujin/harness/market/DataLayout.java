@@ -64,14 +64,21 @@ public final class DataLayout {
      */
     /** 启动快照缓存（审计 2026-11-18 P2-1）：旧实现每次调用重探 codeSource+文件系统，
      *  与"启动自检一次定死"的文档语义不符——运行中文件系统变化（首次建库、备份落盘）
-     *  会让不同调用点指向不同目录。键含显式覆盖值，测试改 sysprop 沙箱时自动失效重算。 */
+     *  会让不同调用点指向不同目录。
+     *
+     *  <p>缓存键必须含全部影响解析的输入：{@code HARNESS_APP_DIR}（env+sysprop 覆盖）与
+     *  {@code HARNESS_DATA_DIR}/{@code harness.data.dir}（兜底池经 {@link #dataRoot()} 参与）。
+     *  早期版本只含前者——测试用 {@code -Dharness.data.dir} 换沙箱后仍命中旧缓存目录，
+     *  写入落到上一个测试的临时目录（MemoryStoreM1Test 实测）。 */
     private static volatile Path cachedAppDataDir;
     private static volatile String cachedAppDataDirKey;
 
     public static Path appDataDir() {
         String env = System.getenv("HARNESS_APP_DIR");
         String prop = System.getProperty("harness.app.dir");
-        String key = env + "\u0000" + prop;
+        String key = env + "\u0000" + prop + "\u0000"
+            + System.getenv("HARNESS_DATA_DIR") + "\u0000"
+            + System.getProperty("harness.data.dir");
         Path cached = cachedAppDataDir;
         if (cached != null && key.equals(cachedAppDataDirKey)) return cached;
         Path resolved;
@@ -120,11 +127,28 @@ public final class DataLayout {
         return dir != null && Files.isRegularFile(dir.resolve("market.db"));
     }
 
-    /** 部署态 codeSource：是 JAR 且不在构建目录（target//build/ 段）下。 */
+    /**
+     * 部署态 codeSource：是 JAR，且既不在构建目录（target/build 段）下，
+     * 也不在 Maven 本地仓库（{@code .m2/repository}）里。
+     *
+     * <p>后者是 2026-11-18 修的真实缺陷：从 .m2 依赖 jar 加载时（模块间测试、
+     * {@code java -cp} 拼接依赖），旧判定只排除 target/build，于是把
+     * {@code ~/.m2/repository/.../free-harness-market.jar} 当成"安装目录里的程序"，
+     * 推导出 {@code ~/.m2/repository/com/jujin8/freeway/free-harness-market/data}
+     * 作为 app 数据目录——写盘落到 Maven 仓库（MemoryStoreM1Test 搬模块后实测暴露）。
+     */
     static boolean isDeployCodeSource(Path codeSource) {
         return codeSource != null && codeSource.getFileName() != null
             && codeSource.getFileName().toString().endsWith(".jar")
-            && !isBuildDir(codeSource);
+            && !isBuildDir(codeSource)
+            && !isMavenRepo(codeSource);
+    }
+
+    /** Maven 本地仓库哨兵 — 路径含 {@code .m2/repository} 段即依赖 jar，不是安装产物。 */
+    static boolean isMavenRepo(Path path) {
+        String s = path.toString().replace('\\', '/');
+        return s.contains("/.m2/repository/") || s.contains("/repository/org/")
+            || s.contains("/repository/com/");
     }
 
     /** 构建产物目录哨兵 — 路径任一段名为 target/build（Maven/Gradle）= 开发模式。 */
