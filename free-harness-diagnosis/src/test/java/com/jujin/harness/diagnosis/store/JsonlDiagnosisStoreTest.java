@@ -2,10 +2,10 @@ package com.jujin.harness.diagnosis.store;
 
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.TimeUtils;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,7 +28,7 @@ class JsonlDiagnosisStoreTest {
     }
 
     private static DiagnosisResult result(String code, String style) {
-        return new DiagnosisResult(code, "测试", LocalDate.now().toString(),
+        return new DiagnosisResult(code, "测试", TimeUtils.nowCn().toString(),
             DiagnosisResult.Decision.HOLD, new BigDecimal("50"), "reason",
             List.of(), "debate", "plan", "trade", "risk",
             new BigDecimal("10"), null, "", "", "", "");
@@ -38,7 +38,7 @@ class JsonlDiagnosisStoreTest {
     private static DiagnosisResult result(String code, String style, String orchestration) {
         // 21 参 canonical 构造（orchestration 在第 19 位）——此前用 20 参构造，
         // orchestration 被硬编码 "dag"，本测试的 pm-loop 断言全部失真
-        return new DiagnosisResult(code, "测试", LocalDate.now().toString(),
+        return new DiagnosisResult(code, "测试", TimeUtils.nowCn().toString(),
             DiagnosisResult.Decision.HOLD, new BigDecimal("50"), "reason",
             List.of(), "debate", "plan", "trade", "risk",
             new BigDecimal("10"), null, "", "", "", "", "",
