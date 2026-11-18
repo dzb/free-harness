@@ -29,7 +29,7 @@ import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.prompt.DiagnosisPrompts;
 import com.jujin.harness.diagnosis.prompt.StyleDirectives;
 import com.jujin.harness.diagnosis.prompt.TokenEstimator;
-import com.jujin.harness.market.NotificationEvent;
+import com.jujin.harness.market.notification.NotificationEvent;
 import com.jujin.harness.market.client.TencentQuoteClient;
 import com.jujin.harness.market.DataFeed;
 import com.jujin.harness.market.store.KLineStore;

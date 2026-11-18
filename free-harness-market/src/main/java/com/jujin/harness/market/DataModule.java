@@ -76,6 +76,7 @@ import com.jujin.harness.market.service.StockInfoEnricher;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.spi.SourceAdapter;
+import com.jujin.harness.market.notification.NotificationEvent;
 import com.jujin.harness.market.store.CachedDataReader;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.http.route.Route;
@@ -95,10 +96,6 @@ import org.slf4j.LoggerFactory;
  * → container auto-constructs and injects.
  */
 public final class DataModule implements ModuleEx {
-
-    /** F4：FlowDriver 执行器引用（driver 惰性创建，stop 时关闭；多容器各自 drain 后 set，stop 时清）。 */
-    private static final java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ExecutorService>
-        FLOW_EXECUTOR = new java.util.concurrent.atomic.AtomicReference<>();
 
     private static final Logger LOG = LoggerFactory.getLogger(DataModule.class);
 
@@ -197,22 +194,7 @@ public final class DataModule implements ModuleEx {
         // 2026-11-19 F4：executor 落静态引用 + RuntimeHook.stop 关闭（此前无生命周期）。
         // 归属迁移（移到 app 层）经实验与 freeway 内置 driver seed 冲突（Duplicate
         // contribution id），留在 market 与内置形态共存——Phase 2 结构收敛再议。
-        b.contribute(com.jujin.freeway.flow.FlowDriver.class).addDeferred("default",
-            c -> {
-                var ex = mdcPropagating();
-                FLOW_EXECUTOR.set(ex);
-                return new com.jujin.freeway.flow.FlowDriverDefault(c, ex);
-            });
-        b.contribute(RuntimeHook.class).add("flow.driver.lifecycle", new RuntimeHook() {
-            @Override public void start(Container c) { }
-            @Override public void stop(Container c) {
-                var ex = FLOW_EXECUTOR.getAndSet(null);
-                if (ex != null) {
-                    ex.shutdownNow();   // DAG 任务中断即中止（LLM 调用响应中断），JVM 停机语义
-                    LOG.info("FlowDriver executor closed");
-                }
-            }
-        });
+        // EXPERIMENT: driver 贡献暂移 AppModule（S3-2 复现实验第二步）
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(com.jujin.harness.market.collector.DataCollector.class).to(com.jujin.harness.market.collector.DataCollector.class);
@@ -237,7 +219,6 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.market.service.DataAvailabilityRouter.class).to(com.jujin.harness.market.service.DataAvailabilityRouter.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(HiThinkClient.class).to(HiThinkClient.class);
-        b.bind(WebhookClient.class).to(WebhookClient.class);
 
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
@@ -518,34 +499,4 @@ public final class DataModule implements ModuleEx {
 
 
 
-    /**
-     * FlowDriver 执行器包装（审计 F-28）：把提交线程的 MDC 快照传播到任务线程。
-     * DAG fork 的分支任务由此继承 code/market/diagId — 全链路日志归因成立，
-     * LLM token 记账也得以按 run 归集（{@code HttpLlmClient} 依赖 diagId）。
-     * shutdown()/shutdownNow() 委托真执行器——RuntimeHook.stop 可关（F4）。
-     */
-    private static java.util.concurrent.ExecutorService mdcPropagating() {
-        var delegate = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
-        return new java.util.concurrent.AbstractExecutorService() {
-            @Override public void execute(Runnable command) {
-                var snap = DiagnosticContext.snapshot();
-                delegate.execute(() -> {
-                    DiagnosticContext.restore(snap);
-                    try {
-                        command.run();
-                    } finally {
-                        DiagnosticContext.clear();
-                    }
-                });
-            }
-            @Override public void shutdown() { delegate.shutdown(); }
-            @Override public java.util.List<Runnable> shutdownNow() { return delegate.shutdownNow(); }
-            @Override public boolean isShutdown() { return delegate.isShutdown(); }
-            @Override public boolean isTerminated() { return delegate.isTerminated(); }
-            @Override public boolean awaitTermination(long timeout, java.util.concurrent.TimeUnit unit)
-                    throws InterruptedException {
-                return delegate.awaitTermination(timeout, unit);
-            }
-        };
-    }
 }

@@ -57,6 +57,17 @@ if [ -n "$infra_bad" ]; then
   printf '%s\n' "$infra_bad"
 else ok "无业务子包依赖"; fi
 
+say "== 3b. market 不得 import infra（依赖方向：infra ← market，审计 2026-11-19 S3-1）=="
+# market 是 infra 的下游；反向依赖会成环。market 侧的"共享契约"（如 NotificationEvent）
+# 留在 market.notification，发送基础设施（WebhookClient）在 infra.notification——
+# market 只发布事件，永不直接 import infra。
+mk_bad=$(grep -rn "import com\.jujin\.harness\.infra\." \
+    --include="*.java" free-harness-market/src/main 2>/dev/null || true)
+if [ -n "$mk_bad" ]; then
+  bad "market 反向依赖 infra（成环；事件发布在 market，发送在 infra/app）:"
+  printf '%s\n' "$mk_bad"
+else ok "market→infra 反向依赖为零"; fi
+
 say "== 4. 文档/配置中的旧类名 =="
 STALE='StrategyDescriptor|BacktestPlan\b|AnalyseGraph|AnalysisModule|GlobalQuote|FinDataStore|LocalDataStore|DataSession|DiagnosisStoreV2|LlmClientDefault|AccountTradingService\.PortfolioService'
 doc_bad=$(grep -rnE "$STALE" README.md AGENTS.md STORAGE.md docs/*.md \

@@ -1,4 +1,4 @@
-package com.jujin.harness.market;
+package com.jujin.harness.market.notification;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 
@@ -17,6 +17,14 @@ public sealed interface NotificationEvent {
     record DiagnosisFailed(String code, String error) implements NotificationEvent {}
     record FreshnessAlert(String code, String latestDate) implements NotificationEvent {}
     record PriceAlert(String code, String name, String direction, java.math.BigDecimal targetPrice, String message) implements NotificationEvent {}
+    // ── 2026-11-19 S3-1：market/diagnosis 不再直接调 Webhook——只发布事件，
+    //    webhook 发送（映射+去重后的文本）统一在 app 层 EventStreamModule ──
+    /** 行情源恶化（主源熔断/大面积降级）——采集侧 1h 去重后发布。 */
+    record SourceDegraded(String source, String detail) implements NotificationEvent {}
+    /** 失效条件应验（持仓账户逐账户一条）。 */
+    record InvalidationTriggered(String code, String name, String account, String detail) implements NotificationEvent {}
+    /** 心跳盘后摘要。 */
+    record HeartbeatSummary(String summary) implements NotificationEvent {}
 
     /**
      * Serialize to a JSON string for SSE output.
@@ -74,6 +82,22 @@ public sealed interface NotificationEvent {
                 m.put("direction", a.direction());
                 m.put("targetPrice", a.targetPrice().toString());
                 m.put("message", a.message());
+            }
+            case SourceDegraded s -> {
+                m.put("type", "source:degraded");
+                m.put("source", s.source());
+                m.put("detail", s.detail());
+            }
+            case InvalidationTriggered t -> {
+                m.put("type", "invalidation:triggered");
+                m.put("code", t.code());
+                m.put("name", t.name());
+                m.put("account", t.account());
+                m.put("detail", t.detail());
+            }
+            case HeartbeatSummary h -> {
+                m.put("type", "heartbeat:summary");
+                m.put("summary", h.summary());
             }
         }
         return JsonUtils.toJson(m);

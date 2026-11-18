@@ -1,4 +1,4 @@
-package com.jujin.harness.market;
+package com.jujin.harness.infra.notification;
 
 import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -45,7 +45,7 @@ public final class WebhookClient {
         try {
             // 企业微信机器人 JSON 格式
             String body = "{\"msgtype\":\"text\",\"text\":{\"content\":\""
-                + DataUtils.escapeJson(message) + "\"}}";
+                + com.jujin.harness.market.DataUtils.escapeJson(message) + "\"}}";
             var req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .timeout(Duration.ofSeconds(8))
