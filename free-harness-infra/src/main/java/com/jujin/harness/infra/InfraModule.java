@@ -23,10 +23,17 @@ import org.slf4j.LoggerFactory;
  */
 public final class InfraModule implements ModuleEx {
 
+
+
     private static final Logger LOG = LoggerFactory.getLogger(InfraModule.class);
 
     @Override
     public void bind(Binder b) {
+        // 通知发送基础设施（2026-11-19 S3-1：market/diagnosis 只发布事件，
+        // webhook 发送统一由 app 层 EventStreamModule 消费事件后调用本客户端）
+        b.bind(com.jujin.harness.infra.notification.WebhookClient.class)
+            .to(com.jujin.harness.infra.notification.WebhookClient.class);
+
         // ── IoC bindings ──────────────────────────────────────
         b.bind(com.jujin.harness.infra.memory.MemoryStore.class)
             .to(com.jujin.harness.infra.memory.MemoryStore.class);

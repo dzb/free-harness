@@ -1,7 +1,7 @@
 package com.jujin.harness.app.web;
 
-import com.jujin.harness.market.NotificationEvent;
-import com.jujin.harness.market.WebhookClient;
+import com.jujin.harness.market.notification.NotificationEvent;
+import com.jujin.harness.infra.notification.WebhookClient;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.ioc.Binder;
@@ -57,6 +57,12 @@ public final class EventStreamModule implements ModuleEx {
                             + " 最新K线: " + a.latestDate();
                         case NotificationEvent.PriceAlert a -> "价格预警: " + a.name()
                             + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice().toString();
+                        // ── S3-1：market/diagnosis 只发布事件，webhook 文本在此统一映射 ──
+                        case NotificationEvent.SourceDegraded s -> "⚠️ free-harness 数据采集："
+                            + s.source() + " " + s.detail();
+                        case NotificationEvent.InvalidationTriggered t -> "⚠️ 失效条件应验 ["
+                            + t.code() + " " + t.name() + "]：" + t.detail();
+                        case NotificationEvent.HeartbeatSummary h -> "📋 " + h.summary();
                         default -> null;
                     };
                 }
