@@ -49,12 +49,12 @@ cd free-harness-frontend && npm install && npm run dev  # frontend :3000, proxie
 ./scripts/build-frontend.sh                # 一键构建前后端一体 free-harness.jar
 mvn -pl free-harness-market compile       # build the data module alone
 
-./scripts/check-structure.sh              # 结构门禁（package=目录/测试类名/infra 边界/旧类名/时区）
+./scripts/check-structure.sh              # 结构门禁（检查项见脚本：package=目录/测试类名/依赖方向/旧类名/时区/freeway internal）
 ```
 
 **CI（`.github/workflows/ci.yml`）三个 job：**
-1. `structure` — `scripts/check-structure.sh` 5 项静态检查（不需编译，秒级）
-2. `backend` — `mvn install -DskipTests` + **hermetic 测试集**（43 个测试类，用例数随回归增加：临时库/纯计算，
+1. `structure` — `scripts/check-structure.sh` 静态检查（不需编译，秒级；检查项以脚本为准）
+2. `backend` — `mvn install -DskipTests` + **hermetic 测试集**（类清单见 `ci.yml`，用例数随回归增加：临时库/纯计算，
    不触网、不启外部进程；明确排除 `*LiveTest`、MCP 子进程测试、真实行情源客户端测试）
 3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **dist↔resources 哈希一致**
 

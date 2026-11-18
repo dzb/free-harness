@@ -52,12 +52,14 @@ jobs:
 
       # hermetic 测试集：内存/SQLite 临时库/纯计算，不触网、不启外部进程。
       # 明确排除：*LiveTest、MCP 子进程测试、真实行情源客户端测试。
+      # 注意：-Dtest 清单里的类名一旦与仓库不符（改名/搬家），该模块会直接失败，
+      # 不会静默跳过——2026-11-19 R4 审阅发现 KLineAdjust→KlineAdjust 曾静默漏跑。
       - name: Hermetic regression tests
         run: |
           mvn -B -ntp test \
             -pl free-harness-agent,free-harness-market,free-harness-infra,free-harness-strategy,free-harness-diagnosis,free-harness-backtest,free-harness-app \
-            -Dtest='PermissionEngineTest,ToolRuntimeTest,ToolLedgerTest,KLineAdjustConsistencyTest,KLineStoreTest,AccountStoreTest,DataLayoutTest,BacktestRunRepositoryTest,FundamentalsStoreTest,DataAvailabilityRouterTest,AnchorValidatorTest,SsrfGuardTest,SearchChainTest,DocumentKnowledgeIndexTest,MemoryStoreM1Test,McpExternalAbilityTest,BacktestPortfolioTest,KLineMarketDataAccessTest,JsonlDiagnosisStoreTest,DiagnosisFingerprintModeTest,PmOutputContractTest,LlmNumberParserTest,RoleCatalogTest,AnalystBaseConcurrencyTest,PromptIntegrityTest,BacktestPipelineTest,StrategyPluginRegistryTest,BacktestMetricsTest,BacktestGuardTest,GraphTaskBindingContractTest,DiagnosisPipelineContractTest,AccountTradingServiceTest,DiagnosisInFlightTest,BacktestRunServiceCancelTest,AbilityRegistryDiagnosticTest,RuntimeHookOrderingTest,AppConfigLoaderTest,DiagnosisHistoryRoundTripTest,PmPromptTest,StyleDirectiveTest,MaintenanceGuardTest,DataPackServiceTest,PmLoopFingerprintTest,AgentAppSmokeTest,SubModuleContributionTest,ResponseMapperDecodeTest,FlowDriverWiringTest' \
-            -Dsurefire.failIfNoSpecifiedTests=false
+            -Dtest='PermissionEngineTest,ToolRuntimeTest,ToolLedgerTest,KlineAdjustConsistencyTest,KLineStoreTest,AccountStoreTest,DataLayoutTest,BacktestRunRepositoryTest,FundamentalsStoreTest,DataAvailabilityRouterTest,AnchorValidatorTest,SsrfGuardTest,SearchChainTest,DocumentKnowledgeIndexTest,MemoryStoreM1Test,McpExternalAbilityTest,BacktestPortfolioTest,KLineMarketDataAccessTest,JsonlDiagnosisStoreTest,DiagnosisFingerprintModeTest,PmOutputContractTest,LlmNumberParserTest,RoleCatalogTest,AnalystBaseConcurrencyTest,PromptIntegrityTest,BacktestPipelineTest,StrategyPluginRegistryTest,BacktestMetricsTest,BacktestGuardTest,GraphTaskBindingContractTest,DiagnosisPipelineContractTest,AccountTradingServiceTest,DiagnosisInFlightTest,BacktestRunServiceCancelTest,AbilityRegistryDiagnosticTest,RuntimeHookOrderingTest,AppConfigLoaderTest,DiagnosisHistoryRoundTripTest,PmPromptTest,StyleDirectiveTest,MaintenanceGuardTest,DataPackServiceTest,PmLoopFingerprintTest,AgentAppSmokeTest,SubModuleContributionTest,ResponseMapperDecodeTest,FlowDriverWiringTest' \
+            -Dsurefire.failIfNoSpecifiedTests=true
 
       - name: Upload surefire reports on failure
         if: failure()
