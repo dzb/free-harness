@@ -1,5 +1,4 @@
 package com.jujin.harness.app.diagnosis.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import com.jujin.harness.app.web.ResponseMapper;
 import static com.jujin.harness.market.DataUtils.pathVar;
@@ -51,7 +50,7 @@ public final class DiagnosisHandlers {
             String rawMode = queryParam(ctx, "mode");
             String mode = ("quick".equalsIgnoreCase(rawMode) || "pm".equalsIgnoreCase(rawMode))
                 ? "pm-loop" : PipelineContract.normalizeMode(rawMode);
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
@@ -86,7 +85,7 @@ public final class DiagnosisHandlers {
             String rawMode = queryParam(ctx, "mode");
             boolean quick = "quick".equalsIgnoreCase(rawMode) || "pm".equalsIgnoreCase(rawMode);
             String mode = quick ? "pm-loop" : PipelineContract.normalizeMode(rawMode);
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
@@ -192,7 +191,7 @@ public final class DiagnosisHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             String style = queryParam(ctx, "style", "value");
 
             Optional<Map<String, Object>> diagnosis =
@@ -224,7 +223,7 @@ public final class DiagnosisHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             String style = queryParam(ctx, "style", "value");
             String limitStr = queryParam(ctx, "limit", "10");
             int limit = Integer.parseInt(limitStr);

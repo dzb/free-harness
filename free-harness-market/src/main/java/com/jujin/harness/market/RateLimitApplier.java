@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
  * 启动时把 config.json 的 {@code ratelimit.*} 参数应用到全局限流单例。
  *
  * <p>限流器是 data-client 层的静态单例（调用方在静态上下文中使用 INSTANCE），
- * 无法直接 @Value 注入；通过 IoC 钩子在容器启动时一次性覆盖默认值。
+ * 无法直接 @Symbol 注入；通过 IoC 钩子在容器启动时一次性覆盖默认值。
  * 缺省沿用各限流器内置默认，无需配置也可运行。
  */
 public final class RateLimitApplier implements RuntimeHook {

@@ -1,5 +1,4 @@
 package com.jujin.harness.app.ops.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.pathVar;
 import static com.jujin.harness.market.DataUtils.queryParam;
@@ -63,7 +62,7 @@ public final class MemoryHandlers {
         private final DiagnosisMemory memory;
         public MemoryGet(@Inject DiagnosisMemory memory) { this.memory = memory; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String code = decode(pathVar(ctx, "code")).toUpperCase();
+            String code = pathVar(ctx, "code").toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
             var entry = memory.getEntry(code, investStyle);
             if (entry == null) {
@@ -95,7 +94,7 @@ public final class MemoryHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            String code = decode(pathVar(ctx, "code")).toUpperCase();
+            String code = pathVar(ctx, "code").toUpperCase();
             String marketStr = queryParam(ctx, "market");
             String investStyle = queryParam(ctx, "investStyle");
             Market market = marketStr != null ? Market.parse(marketStr) : Market.detect(code);
@@ -124,7 +123,7 @@ public final class MemoryHandlers {
         private final DiagnosisMemory memory;
         public MemoryDelete(@Inject DiagnosisMemory memory) { this.memory = memory; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String code = decode(pathVar(ctx, "code")).toUpperCase();
+            String code = pathVar(ctx, "code").toUpperCase();
             String investStyle = queryParam(ctx, "investStyle");
             boolean existed = memory.deleteEntry(code, investStyle);
             if (existed) ctx.sendJson(200, Map.of("message", "Deleted memory for " + code));

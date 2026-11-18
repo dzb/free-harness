@@ -80,9 +80,8 @@ public final class BacktestRunService {
         this.keepJobs = keepJobs > 0 ? keepJobs : 20;
         this.registry = registry;
         this.runStore = runStore;
-        // 可观测：策略插件注册表内容（空表 = 装配断裂，第一时间暴露而不是提交时才发现）
-        LOG.info("Strategy plugins registered: {}",
-            registry.all().stream().map(StrategyPlugin::id).toList());
+        // 插件注册表内容观测移到 RuntimeHook.start（2026-11-19 S4：@SubModule 声明式
+        // 注册后插件是 deferred drain 期构造——构造期读 all() 会撞"仍发布中"）。
     }
 
     // ── 执行构造（同步端点与 job 共用；策略构造从 handler 收敛至此）──────────

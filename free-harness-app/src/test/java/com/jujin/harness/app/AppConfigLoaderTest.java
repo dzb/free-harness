@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 
 /**
- * Tests that {@link AppConfigLoader} completes {@link AppConfig} so that {@code @Value}
+ * Tests that {@link AppConfigLoader} completes {@link AppConfig} so that {@code @Symbol}
  * alone is sufficient: nested config.json keys are flattened + aliased, and api keys are
  * filled from the full cascade.
  */
@@ -56,7 +56,7 @@ class AppConfigLoaderTest {
     @Test
     void completesApiKeyFromCascade(@TempDir Path home) throws Exception {
         // sysprop wins in the api-key cascade → the chain's LLM_API_KEY reflects it,
-        // so @Value("${LLM_API_KEY:}") resolves without any layer touching a config utility.
+        // so @Symbol("${LLM_API_KEY:}") resolves without any layer touching a config utility.
         redirectHome(home, "{}");
         System.setProperty("LLM_API_KEY", "sk-via-sysprop");
         try (AppConfig cfg = load()) {
@@ -90,6 +90,55 @@ class AppConfigLoaderTest {
             assertTrue(keys.contains("DIAGNOSIS_DEBATE_COMPRESS"), () -> "missing alias: " + keys);
             // Values never leak through a key-name set.
             assertFalse(keys.contains("v"));
+        }
+    }
+
+    // ── F2（审计 2026-11-19）：默认值走最低优先级 provider，不写全局系统属性 ──
+
+    @Test
+    void appDefaultsServeAtLowestPriority(@TempDir Path home) throws Exception {
+        // 全链未配置 → 兜底默认值生效（DB 路由/端口）
+        redirectHome(home, "{}");
+        try (AppConfig cfg = load()) {
+            assertEquals("0", symbolsOf(cfg).resolve("freeway.http.server.port"));
+            assertNotNull(symbolsOf(cfg).resolve("freeway.db.url"), "DB 路由默认值必须在场");
+        }
+    }
+
+    @Test
+    void configJsonBeatsAppDefaults(@TempDir Path home) throws Exception {
+        // config.json（tier 30）压过 app 默认值（tier 40）
+        redirectHome(home, "{\"freeway\":{\"http\":{\"server\":{\"port\":\"12345\"}}}}");
+        try (AppConfig cfg = load()) {
+            assertEquals("12345", symbolsOf(cfg).resolve("freeway.http.server.port"));
+        }
+    }
+
+    @Test
+    void syspropBeatsConfigJsonAndDefaults(@TempDir Path home) throws Exception {
+        // -D（sysprop tier）压过一切
+        redirectHome(home, "{\"freeway\":{\"http\":{\"server\":{\"port\":\"12345\"}}}}");
+        System.setProperty("freeway.http.server.port", "9999");
+        try {
+            try (AppConfig cfg = load()) {
+                assertEquals("9999", symbolsOf(cfg).resolve("freeway.http.server.port"));
+            }
+        } finally {
+            System.clearProperty("freeway.http.server.port");
+        }
+    }
+
+    @Test
+    void loadingConfigWritesNoGlobalSystemProperties(@TempDir Path home) throws Exception {
+        // F2 核心回归：配置装配不得污染 JVM 级系统属性（同进程后续容器/测试继承）
+        redirectHome(home, "{}");
+        System.clearProperty("freeway.db.url");
+        System.clearProperty("freeway.http.server.port");
+        try (AppConfig cfg = load()) {
+            assertNull(System.getProperty("freeway.db.url"), "AppConfigLoader 不得写全局 sysprop");
+            assertNull(System.getProperty("freeway.http.server.port"));
+            // 但容器链内仍可解析——默认值在 provider tier 而非 JVM 环境
+            assertNotNull(symbolsOf(cfg).resolve("freeway.db.url"));
         }
     }
 

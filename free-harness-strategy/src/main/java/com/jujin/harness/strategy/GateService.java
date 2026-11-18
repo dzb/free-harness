@@ -135,15 +135,15 @@ public final class GateService {
     // 全部可用 -Dvalue.class* 覆盖；-Dvalue.classOn=0 关闭（回到旧口径）。
     // ═══════════════════════════════════════════════════════════════
     private static final boolean VALUE_CLASS_ON =
-        !"0".equals(System.getProperty("value.classOn", "1"));
+        !"0".equals(com.jujin.harness.market.CalibrationSettings.str("value.classOn", "1"));
     private static final double VALUE_CLASS_CHEAP =
-        Double.parseDouble(System.getProperty("value.classCheap", "60"));
+        com.jujin.harness.market.CalibrationSettings.num("value.classCheap", 60);
     private static final double VALUE_CLASS_DIV =
-        Double.parseDouble(System.getProperty("value.classDiv", "20"));
+        com.jujin.harness.market.CalibrationSettings.num("value.classDiv", 20);
     private static final double VALUE_CLASS_PS_MAX =
-        Double.parseDouble(System.getProperty("value.classPsMax", "65"));
+        com.jujin.harness.market.CalibrationSettings.num("value.classPsMax", 65);
     private static final double VALUE_CLASS_ROE =
-        Double.parseDouble(System.getProperty("value.classRoe", "15"));
+        com.jujin.harness.market.CalibrationSettings.num("value.classRoe", 15);
 
     /**
      * 价值类标的门禁 — 见上。因子强度口径: PE/PB/PS 均为"绝对估值强度"(0 便宜 / 100 贵)，

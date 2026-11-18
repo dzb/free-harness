@@ -78,7 +78,6 @@ import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.spi.SourceAdapter;
 import com.jujin.harness.market.store.CachedDataReader;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.event.EventBus;
@@ -96,6 +95,10 @@ import org.slf4j.LoggerFactory;
  * → container auto-constructs and injects.
  */
 public final class DataModule implements ModuleEx {
+
+    /** F4：FlowDriver 执行器引用（driver 惰性创建，stop 时关闭；多容器各自 drain 后 set，stop 时清）。 */
+    private static final java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ExecutorService>
+        FLOW_EXECUTOR = new java.util.concurrent.atomic.AtomicReference<>();
 
     private static final Logger LOG = LoggerFactory.getLogger(DataModule.class);
 
@@ -191,9 +194,25 @@ public final class DataModule implements ModuleEx {
         // so `@name` task resolution works through container bindings (a null container
         // here would fail every task lookup at first eval — the old !marker table needed
         // no container, `@name` does).
+        // 2026-11-19 F4：executor 落静态引用 + RuntimeHook.stop 关闭（此前无生命周期）。
+        // 归属迁移（移到 app 层）经实验与 freeway 内置 driver seed 冲突（Duplicate
+        // contribution id），留在 market 与内置形态共存——Phase 2 结构收敛再议。
         b.contribute(com.jujin.freeway.flow.FlowDriver.class).addDeferred("default",
-            c -> new com.jujin.freeway.flow.FlowDriverDefault(c,
-                mdcPropagating()));
+            c -> {
+                var ex = mdcPropagating();
+                FLOW_EXECUTOR.set(ex);
+                return new com.jujin.freeway.flow.FlowDriverDefault(c, ex);
+            });
+        b.contribute(RuntimeHook.class).add("flow.driver.lifecycle", new RuntimeHook() {
+            @Override public void start(Container c) { }
+            @Override public void stop(Container c) {
+                var ex = FLOW_EXECUTOR.getAndSet(null);
+                if (ex != null) {
+                    ex.shutdownNow();   // DAG 任务中断即中止（LLM 调用响应中断），JVM 停机语义
+                    LOG.info("FlowDriver executor closed");
+                }
+            }
+        });
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(com.jujin.harness.market.collector.DataCollector.class).to(com.jujin.harness.market.collector.DataCollector.class);
@@ -306,7 +325,7 @@ public final class DataModule implements ModuleEx {
         // ═══════════════════════════════════════════════════════
 
         // 启动即应用 config.json 的 ratelimit.* 参数到全局限流器（在 warmup 采集之前）。
-        // class 式 contribution → 容器自动构造 RateLimitApplier 并注入 @Value 参数。
+        // class 式 contribution → 容器自动构造 RateLimitApplier 并注入 @Symbol 参数。
         // afterIfPresent 而非 after：app.events 由 app 层（AppModule）拥有，本模块并不携带它，
         // 而 1.5.6 起 after() 的未知 id 是启动期硬失败（Extension.validateOrdering），
         // 单独安装 DataModule 的组合会直接起不来。分层引用一律用条件形式。
@@ -459,11 +478,6 @@ public final class DataModule implements ModuleEx {
     }
 
     /**
-     * FlowDriver 执行器包装（审计 F-28）：把提交线程的 MDC 快照传播到任务线程。
-     * DAG fork 的分支任务由此继承 code/market/diagId — 全链路日志归因成立，
-     * LLM token 记账也得以按 run 归集（{@code HttpLlmClient} 依赖 diagId）。
-     */
-    /**
      * 采集域（universe）自举 — 用已加载的股票索引把全市场灌进 universe。
      *
      * <p><b>为什么需要</b>：universe 是"采集/评分/盘前刷新/事件因子"的消费面；没有自举
@@ -502,8 +516,16 @@ public final class DataModule implements ModuleEx {
         }
     }
 
+
+
+    /**
+     * FlowDriver 执行器包装（审计 F-28）：把提交线程的 MDC 快照传播到任务线程。
+     * DAG fork 的分支任务由此继承 code/market/diagId — 全链路日志归因成立，
+     * LLM token 记账也得以按 run 归集（{@code HttpLlmClient} 依赖 diagId）。
+     * shutdown()/shutdownNow() 委托真执行器——RuntimeHook.stop 可关（F4）。
+     */
     private static java.util.concurrent.ExecutorService mdcPropagating() {
-        var delegate = Executors.newVirtualThreadPerTaskExecutor();
+        var delegate = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
         return new java.util.concurrent.AbstractExecutorService() {
             @Override public void execute(Runnable command) {
                 var snap = DiagnosticContext.snapshot();

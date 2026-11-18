@@ -1,9 +1,7 @@
 package com.jujin.harness.app;
-import com.jujin.harness.app.ops.OpsModule;
 
 import com.jujin.harness.market.NotificationEvent;
 import com.jujin.harness.market.WebhookClient;
-import com.jujin.harness.profile.ProfileGuidanceAgent;
 import com.jujin.harness.profile.ProfileHandlers;
 import com.jujin.freeway.http.filter.ErrorMapper;
 
@@ -25,8 +23,6 @@ public final class AppModule implements ModuleEx {
     private static final org.slf4j.Logger LOG =
         org.slf4j.LoggerFactory.getLogger(AppModule.class);
 
-    private static final List<SseEmitter> CONNECTED =
-        new CopyOnWriteArrayList<>();
     private static final String STARTED_AT = java.time.Instant.now().toString();
     private static final int PID = (int) ProcessHandle.current().pid();
 
@@ -35,6 +31,12 @@ public final class AppModule implements ModuleEx {
         // ── MetricsCollector ────────────────────────────────────
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);
 
+        // ── SSE hub（审计 2026-11-19 F3：连接表从静态列表收编为 IoC singleton）──
+        binder.bind(com.jujin.harness.app.web.SseHub.class).to(com.jujin.harness.app.web.SseHub.class);
+
+        // FlowDriver 执行器仍在 DataModule（审计 2026-11-19 F4 实验：移到 AppModule 与
+        // freeway 的内置 driver seed 冲突——Duplicate contribution id；只保留生命周期修复，
+        // 归属迁移并入 Phase 2 结构收敛）。
         // ── User profile ─────────────────────────────────────
         binder.bind(com.jujin.harness.profile.UserProfileStore.class).to(com.jujin.harness.profile.UserProfileStore.class);
         binder.bind(com.jujin.harness.profile.ProfileGuidanceAgent.class).to(com.jujin.harness.profile.ProfileGuidanceAgent.class);
@@ -77,24 +79,9 @@ public final class AppModule implements ModuleEx {
         // ── Metrics endpoint ─────────────────────────────────────
         routes.add(Route.get("/api/metrics", MetricsHandler.class));
 
-        // ── SSE event stream ────────────────────────────────
+        // ── SSE event stream（连接表经 SseHub singleton）────────────────
         binder.contribute(Route.class).add(
-            Route.get("/api/events/stream", ctx -> {
-                SseEmitter emitter = null;
-                try {
-                    emitter = ctx.sse();
-                    CONNECTED.add(emitter);
-                    emitter.send("{\"type\":\"connected\"}");
-                    while (!Thread.currentThread().isInterrupted()) {
-                        Thread.sleep(15000);
-                        emitter.send("{\"type\":\"heartbeat\"}");
-                    }
-                } catch (Exception ignored) {
-                    // Client disconnected or server shutting down
-                } finally {
-                    if (emitter != null) CONNECTED.remove(emitter);
-                }
-            })
+            Route.get("/api/events/stream", EventsStreamHandler.class)
         );
 
         // Subscribe EventBus → broadcast (SSE + WebHook)
@@ -106,15 +93,9 @@ public final class AppModule implements ModuleEx {
                     // Eager-init so metric subscriptions exist from startup, not from
                     // the first /api/metrics visit (EventBus has no replay).
                     c.get(MetricsCollector.class);
+                    var hub = c.get(com.jujin.harness.app.web.SseHub.class);
                     c.get(EventBus.class).subscribeEvent(NotificationEvent.class, event -> {
-                        String sse = event.toSse();
-                        for (var emitter : CONNECTED) {
-                            try {
-                                emitter.send(sse);
-                            } catch (Exception ignored) {
-                                CONNECTED.remove(emitter);
-                            }
-                        }
+                        hub.broadcast(event.toSse());
                         // WebHook notification for diagnosis done / collect done / alerts
                         String msg = toNotify(event);
                         if (msg != null) c.get(WebhookClient.class).send(msg);
@@ -214,5 +195,31 @@ public final class AppModule implements ModuleEx {
                     .withRouteFallback(true)
                     .withSpaFallback(true)
             );
+    }
+
+    /** GET /api/events/stream — SSE 事件流（连接注册/心跳经 SseHub）。 */
+    public static final class EventsStreamHandler
+            implements com.jujin.freeway.http.route.RouteHandler {
+        private final com.jujin.harness.app.web.SseHub hub;
+        public EventsStreamHandler(@com.jujin.freeway.ioc.annotation.Inject
+                                   com.jujin.harness.app.web.SseHub hub) {
+            this.hub = hub;
+        }
+        @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
+            SseEmitter emitter = null;
+            try {
+                emitter = ctx.sse();
+                hub.add(emitter);
+                emitter.send("{\"type\":\"connected\"}");
+                while (!Thread.currentThread().isInterrupted()) {
+                    Thread.sleep(15000);
+                    emitter.send("{\"type\":\"heartbeat\"}");
+                }
+            } catch (Exception ignored) {
+                // Client disconnected or server shutting down
+            } finally {
+                if (emitter != null) hub.remove(emitter);
+            }
+        }
     }
 }

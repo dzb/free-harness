@@ -33,7 +33,7 @@ HARNESS_DATA_DIR                 # 用户级数据根（default ~/.free-harness�
 HARNESS_APP_DIR                  # app 级数据目录强制覆盖（压过启动自检）
 ```
 
-**Config provider = app entry point.** `AppConfigLoader`（`AgentApp.main` 经 `.config(...)` 接入）是唯一 provider：产出完整 `AppConfig`——合并 `~/.free-harness/config.json`（嵌套键摊平 + UPPER_SNAKE 别名）、框架级联（profiles → `FREEWAY_*` env → CLI）与 api-key 补全。所有层经 `@Value`/注入消费容器配置，**没有任何层 import 配置类**。解析级联在 `app/ConfigBootstrap`（`sysprop → FREEWAY_` sysprop → env → `FREEWAY_` env → config.json`），供 `AppConfigLoader` 与容器装配前的预检门（`AppModule`/`DiagnosisModule`/`AgentApp`）共用。
+**Config provider = app entry point.** `AppConfigLoader`（`AgentApp.main` 经 `.config(...)` 接入）是唯一 provider：产出完整 `AppConfig`——合并 `~/.free-harness/config.json`（嵌套键摊平 + UPPER_SNAKE 别名）、框架级联（profiles → `FREEWAY_*` env → CLI）与 api-key 补全，再加**最低优先级 AppDefaultsProvider tier**（`freeway.db.*`/端口兜底——2026-11-19 F2 起**不再写全局系统属性**，JVM 零泄漏）。所有层经 `@Symbol`/注入消费容器配置，**没有任何层 import 配置类**（注：`AppConfigLoader` 引 `freeway.boot.internal.ConfigCascade` 是**唯一登记例外**——2.0.0 无公共 standard-cascade 工厂，check-structure.sh 第 6 项门禁豁免此一处）。解析级联在 `app/ConfigBootstrap`（`sysprop → FREEWAY_` sysprop → env → `FREEWAY_` env → config.json`），供 `AppConfigLoader` 与容器装配前的预检门（`AppModule`/`DiagnosisModule`/`AgentApp`）共用。运行时标定旋钮（`value.*`/`aigu.*`/`collect.*`）走 `market.CalibrationSettings` 单一读取面（有意 sysprop-only——`ParameterCalibrationService` 运行期全局改）。
 
 ## Commands
 
@@ -54,7 +54,7 @@ mvn -pl free-harness-market compile       # build the data module alone
 
 **CI（`.github/workflows/ci.yml`）三个 job：**
 1. `structure` — `scripts/check-structure.sh` 5 项静态检查（不需编译，秒级）
-2. `backend` — `mvn install -DskipTests` + **hermetic 测试集**（230 个用例：临时库/纯计算，
+2. `backend` — `mvn install -DskipTests` + **hermetic 测试集**（43 个测试类，用例数随回归增加：临时库/纯计算，
    不触网、不启外部进程；明确排除 `*LiveTest`、MCP 子进程测试、真实行情源客户端测试）
 3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **dist↔resources 哈希一致**
 
@@ -73,7 +73,7 @@ freeway 2.0.0 已发布于 Maven Central，CI 无需本地 install 框架。
 | `free-harness-backtest` | Portfolio backtesting engine + plugin host (`StrategyPlugin`/`StrategyPluginRegistry`/`BacktestAssembly`) |
 | `free-harness-app` | HTTP handlers + chat/TUI + AgentApp.main() — umbrella module |
 
-**Dependency chain:** `agent ← market ← infra ← diagnosis/strategy/backtest ← app`；`market ← strategy` · `market ← diagnosis`（技术指标工具在 `market.indicator`，diagnosis 不依赖 strategy） · `market+backtest ← strategy`（内置插件驻留 strategy 模块） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/diagnosis）。策略插件经 `b.contribute(StrategyPlugin.class)` 注册，`BacktestModule` 显式委托 `new BuiltinStrategyModule().bind(b)`——**不用 `@SubModule`**（1.5.7 实测子模块的 `b.contribute(...)` 不排空、registry 注入空表；2.0.0 下未复验——改动前先实验确认）。模块层：`agent`（域无关框架）← `market` ← `infra` ← `strategy`/`diagnosis`/`backtest` ← `app`（`infra` 承载 web/mcp/memory；market 反向引用 infra 为 0，无环）。
+**Dependency chain:** `agent ← market ← infra ← diagnosis/strategy/backtest ← app`；`market ← strategy` · `market ← diagnosis`（技术指标工具在 `market.indicator`，diagnosis 不依赖 strategy） · `market+backtest ← strategy`（内置插件驻留 strategy 模块） · `all ← app`（`BatchDiagnosisService` 等跨域编排服务驻留 app/diagnosis）。策略插件经 `@SubModule(BuiltinStrategyModule)` **声明式注册**（2026-11-19 S4 复验：2.0.0 子模块 contribute 排空正常，SubModuleContributionTest 钉最小对、AbilityRegistryDiagnosticTest 钉真实对 4 插件）；1.5.7 曾不排空才手工 bind，已回归。代价与契约：`StrategyPluginRegistry` 必须注入 `Supplier<List<StrategyPlugin>>` 惰性读（deferred drain 期急切 `List<T>` 被拒——freeway「仍发布中」守卫），插件空表检查在 `backtest.plugins.check` RuntimeHook.start（drain 后）。模块层：`agent`（域无关框架）← `market` ← `infra` ← `strategy`/`diagnosis`/`backtest` ← `app`（`infra` 承载 web/mcp/memory；market 反向引用 infra 为 0，无环）。
 
 **Data layer:** 统一 HTTP 门面 = `com.jujin.harness.market.http.HttpClientFacade`（单例、无状态；重试仅 IOException、charset per-request、超时挂 HttpRequest、限流由客户端调用；`RequestOptions` 提供 per-request 重试/编码覆盖）。两套采集模式 — (a) 直接客户端 (own HTTP/TCP)，(b) `SourceAdapter` SPI → `DataFeed` → parallel collect + failover chain + health-aware routing。`DataModule` 注册 17 个 adapter（`HiThinkSignalAdapter` = 同花顺官方龙虎榜+异动, cred 8 压过东财；`HiThinkQuoteAdapter`/`HiThinkKLineAdapter` = CN 行情/日线替补, 需 `HITHINK_FINANCE_API_KEY`, 2s 限流）。CN 日线 = **raw 原始价 + 复权因子表**（`factor=qfq/raw`，与腾讯/同花顺官方 forward 一致；详见 `docs/data-layer-v2.md`）：`DataCollector`/`DataBackfillService` 写入 NONE 口径 + 每日因子；读取侧 `KLineStore.query(..., adjust)` 本地计算复权价（口径自控），消费方显式 QFQ（评分/回测/诊断/图表）；`corporate_events` 开放事件表支持任意事件源（hithink/手动 POST `/api/data/factors/{code}`）经事件法生成因子；周/月线 100% 由日线派生（`POST /api/data/periods/rebuild` 重建）。全部源限流：腾讯 500ms+熔断、Baidu 500ms、东财 1s、hithink 2s，`ratelimit.*` 可配置。东财 `push2.*` 子域间歇被 CDN 拦——所有东财客户端走 `EmRateLimiter`(1s)；板块采集 `SectorDerivedService` 用腾讯行情 API（qt.gtimg.cn）从成分股价反推兜底。`TradingCalendar` 启动时经 `HiThinkCalendarSync` 同步官方交易日历 CN 休市覆盖层（含周末补班，静态表 2022-2027 兜底）。
 

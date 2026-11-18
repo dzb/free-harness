@@ -22,7 +22,7 @@ class BacktestRunServiceCancelTest {
         // engine/marketData/serializer/eventBus/registry 传 null——cancelled 路径
         // 在入口短路，不触碰任何依赖；未取消的 job 会快速 failed（NPE 捕获路径）
         var svc = new BacktestRunService(null, null, null, null,
-            new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(java.util.List.of()), runStore, 5);
+            new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(() -> java.util.List.of()), runStore, 5);
         try {
             // 竞态窗口（submit 与 cancel 之间虚拟线程可能已改 running）——重试至多 3 次
             for (int attempt = 0; attempt < 3; attempt++) {

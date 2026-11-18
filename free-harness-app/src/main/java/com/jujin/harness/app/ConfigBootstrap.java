@@ -12,11 +12,11 @@ import java.nio.file.Path;
  *
  * <p>The application entry point is the sole config <em>provider</em>: this class
  * holds the resolution cascade, and {@link AppConfigLoader} uses it to complete
- * the {@code AppConfig} that every layer then consumes via {@code @Value}/injection.
+ * the {@code AppConfig} that every layer then consumes via {@code @Symbol}/injection.
  *
  * <p>The only direct callers are pre-container bind-time gates (where the IoC
  * container — and thus {@code AppConfig} — does not exist yet). Everything that runs
- * after startup should read config through {@code @Value}, not this class.
+ * after startup should read config through {@code @Symbol}, not this class.
  *
  * <p>Cascade for a key: {@code sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json}.
  */

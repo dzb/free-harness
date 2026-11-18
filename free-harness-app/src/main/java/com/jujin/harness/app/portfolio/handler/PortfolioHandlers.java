@@ -1,5 +1,4 @@
 package com.jujin.harness.app.portfolio.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
@@ -63,7 +62,7 @@ public final class PortfolioHandlers {
             this.feed = feed; this.store = store;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String code = decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             Market market = Market.detect(code);
             var pulse = new LinkedHashMap<String, Object>();
             pulse.put("code", code); pulse.put("market", market.name());

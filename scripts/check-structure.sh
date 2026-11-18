@@ -73,6 +73,18 @@ if [ -n "$tz_bad" ]; then
   printf '%s\n' "$tz_bad"
 else ok "全部主源已统一 CN 时区"; fi
 
+say "== 6. freeway internal 依赖（审计 2026-11-19 F1）=="
+# 应用代码不得 import com.jujin.freeway.*.internal —— 框架内部 API 不在稳定契约内，
+# 2.0.x 升级随时可能编译失败。唯一登记例外：AppConfigLoader → boot.internal.ConfigCascade
+# （freeway 2.0.0 无公共 standard-cascade 工厂；若未来 freeway 提供公共入口，删除此例外）。
+internal_bad=$(grep -rn "com\.jujin\.freeway\.[a-z.]*\.internal" --include="*.java" \
+    free-harness-*/src/main 2>/dev/null \
+    | grep -v "AppConfigLoader.java" || true)
+if [ -n "$internal_bad" ]; then
+  bad "应用代码依赖 freeway internal（只允许 AppConfigLoader 一处登记例外）:"
+  printf '%s\n' "$internal_bad"
+else ok "internal 依赖仅限登记例外（AppConfigLoader）"; fi
+
 say ""
 if [ "$fail" -gt 0 ]; then
   say "结构检查失败：$fail 项"

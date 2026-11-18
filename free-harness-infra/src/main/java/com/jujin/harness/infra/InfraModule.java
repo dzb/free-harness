@@ -1,7 +1,6 @@
 package com.jujin.harness.infra;
 
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.ioc.Binder;
 import com.jujin.freeway.ioc.Container;
 import com.jujin.freeway.ioc.ModuleEx;
