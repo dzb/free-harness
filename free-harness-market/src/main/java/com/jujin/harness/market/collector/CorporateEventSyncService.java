@@ -4,7 +4,7 @@ import com.jujin.harness.market.DataUtils;
 
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 import com.jujin.harness.market.store.CorporateEventStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.client.HiThinkClient;
@@ -39,12 +39,12 @@ public final class CorporateEventSyncService {
     private final CorporateEventStore eventStore;
     private final AdjustmentFactorSyncService factorSync;
     private final AdjustmentFactorStore factorStore;
-    private final KlineStore klineStore;
+    private final KLineStore klineStore;
 
     @Inject
     public CorporateEventSyncService(HiThinkClient hiThink, CorporateEventStore eventStore,
                                      AdjustmentFactorSyncService factorSync,
-                                     AdjustmentFactorStore factorStore, KlineStore klineStore) {
+                                     AdjustmentFactorStore factorStore, KLineStore klineStore) {
         this.hiThink = hiThink;
         this.eventStore = eventStore;
         this.factorSync = factorSync;
@@ -109,8 +109,8 @@ public final class CorporateEventSyncService {
                     a.exDate(), bd(a.dividendPerShare()), bd(a.perShareBonus()),
                     BigDecimal.ZERO, BigDecimal.ZERO, "hithink"));
             }
-            var raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+            var raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
             var generated = AdjustmentFactorStore.generateFactorsFromEvents(raw, evs);
             out.put("generatedFactors", generated.size());
             out.put("currentFactors", factorStore.factors(code, Market.CN).size());
@@ -124,8 +124,8 @@ public final class CorporateEventSyncService {
 
     /** 事件法生成因子 vs 当前因子表（比值法）逐日对照。 */
     private Map<String, Object> compareWithCurrent(String code, List<CorporateEventStore.CorporateEvent> evs) {
-        var raw = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-            DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KlineStore.ADJUST_NONE);
+        var raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+            DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
         return compareGenerated(code, AdjustmentFactorStore.generateFactorsFromEvents(raw, evs));
     }
 

@@ -1,6 +1,7 @@
 package com.jujin.harness.app;
+import com.jujin.harness.app.ops.OpsModule;
 
-import com.jujin.harness.market.AgentEvent;
+import com.jujin.harness.market.NotificationEvent;
 import com.jujin.harness.market.WebhookClient;
 import com.jujin.harness.profile.ProfileGuidanceAgent;
 import com.jujin.harness.profile.ProfileHandlers;
@@ -105,7 +106,7 @@ public final class AppModule implements ModuleEx {
                     // Eager-init so metric subscriptions exist from startup, not from
                     // the first /api/metrics visit (EventBus has no replay).
                     c.get(MetricsCollector.class);
-                    c.get(EventBus.class).subscribeEvent(AgentEvent.class, event -> {
+                    c.get(EventBus.class).subscribeEvent(NotificationEvent.class, event -> {
                         String sse = event.toSse();
                         for (var emitter : CONNECTED) {
                             try {
@@ -120,29 +121,29 @@ public final class AppModule implements ModuleEx {
                     });
                 }
 
-                private String toNotify(AgentEvent event) {
+                private String toNotify(NotificationEvent event) {
                     return switch (event) {
-                        case AgentEvent.DiagnosisDone d -> "诊股完成: " +
+                        case NotificationEvent.DiagnosisDone d -> "诊股完成: " +
                             d.code() +
                             " " +
                             d.decision() +
                             " (" +
                             d.confidence() +
                             "%)";
-                        case AgentEvent.DiagnosisFailed f -> "诊股失败: " +
+                        case NotificationEvent.DiagnosisFailed f -> "诊股失败: " +
                             f.code() +
                             " — " +
                             f.error();
-                        case AgentEvent.DataCollectDone d -> "数据采集: " +
+                        case NotificationEvent.DataCollectDone d -> "数据采集: " +
                             d.collected() +
                             " 条";
-                        case AgentEvent.DataCollectFailed f -> "采集失败: " +
+                        case NotificationEvent.DataCollectFailed f -> "采集失败: " +
                             f.error();
-                        case AgentEvent.FreshnessAlert a -> "数据新鲜度: " +
+                        case NotificationEvent.FreshnessAlert a -> "数据新鲜度: " +
                             a.code() +
                             " 最新K线: " +
                             a.latestDate();
-                        case AgentEvent.PriceAlert a -> "价格预警: " +
+                        case NotificationEvent.PriceAlert a -> "价格预警: " +
                             a.name() +
                             "(" + a.code() + ") " +
                             a.direction() + " " +

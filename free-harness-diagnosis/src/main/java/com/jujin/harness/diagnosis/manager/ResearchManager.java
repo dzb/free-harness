@@ -1,9 +1,10 @@
 package com.jujin.harness.diagnosis.manager;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
 
-import com.jujin.harness.diagnosis.persona.Analyst;
-import com.jujin.harness.diagnosis.AnalystRegistry;
-import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.role.Analyst;
+import com.jujin.harness.diagnosis.role.AnalystRegistry;
+import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
@@ -12,7 +13,7 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.agent.ability.AgentSpec;
-import com.jujin.harness.market.store.DataSession;
+import com.jujin.harness.market.store.DataFetchSnapshot;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.harness.agent.runner.AgentRunner;
 import com.jujin.harness.agent.runner.ReviewGate;
@@ -90,11 +91,11 @@ public final class ResearchManager {
 
     /**
      * 记忆上下文块（memory-design §2.3 M3 归口）：长期沉淀里与本股相关的
-     * 个股认知/教训模式注入研究总监 prompt。账户上下文经 {@code KEY.ACCOUNT_ID}
-     * 随 run 传入（CnDiagnosisHandlers `?account=`）；缺省取账户并集。
+     * 个股认知/教训模式注入研究总监 prompt。账户上下文经 {@code DiagnosisKeys.ACCOUNT_ID}
+     * 随 run 传入（DiagnosisHandlers `?account=`）；缺省取账户并集。
      */
     private String memoryContext(FlowContext ctx, String code) {
-        String account = ctx.<String>getAs(KEY.ACCOUNT_ID);
+        String account = ctx.<String>getAs(DiagnosisKeys.ACCOUNT_ID);
         try {
             return com.jujin.harness.market.memory.MemoryContextBuilder
                 .build(memories, account, code, 700);
@@ -109,32 +110,32 @@ public final class ResearchManager {
      * session 与 listener 允许缺省（null）——LinkedHashMap 而非 Map.of。
      */
     private static java.util.Map<String, Object> runBindings(
-            DataSession session, java.util.Map<String, String> reports,
+            DataFetchSnapshot session, java.util.Map<String, String> reports,
             FlowContext ctx, Market market) {
         var run = new java.util.LinkedHashMap<String, Object>();
-        run.put("code", ctx.<String>getAs(KEY.CODE) != null ? ctx.<String>getAs(KEY.CODE) : "");
+        run.put("code", ctx.<String>getAs(DiagnosisKeys.CODE) != null ? ctx.<String>getAs(DiagnosisKeys.CODE) : "");
         run.put("market", market != null ? market : Market.CN);
         run.put("session", session);
         run.put("reports", reports);
-        run.put("listener", ctx.<com.jujin.harness.diagnosis.DiagnosisEvent.Listener>getAs(KEY.LISTENER));
-        String styleCtx = ctx.<String>getAs(KEY.INVEST_STYLE_CTX);
+        run.put("listener", ctx.<com.jujin.harness.diagnosis.DiagnosisEvent.Listener>getAs(DiagnosisKeys.LISTENER));
+        String styleCtx = ctx.<String>getAs(DiagnosisKeys.INVEST_STYLE_CTX);
         run.put("styleCtx", styleCtx != null ? styleCtx : "");
         run.put("marketLabel", com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(market));
         return run;
     }
 
     private static String buildSynthesisInput(FlowContext ctx) {
-        Integer failures = ctx.getAs(KEY.QUALITY_FAILURE_COUNT);
+        Integer failures = ctx.getAs(DiagnosisKeys.QUALITY_FAILURE_COUNT);
         var sb = new StringBuilder();
         // 结构化财务全景 — 来自 FundamentalsAnalyst
-        String financials = ctx.<String>getAs(KEY.STRUCTURED_FINANCIALS);
+        String financials = ctx.<String>getAs(DiagnosisKeys.STRUCTURED_FINANCIALS);
         if (financials != null && !financials.isBlank())
             sb.append(financials).append('\n');
         if (failures != null && failures > 0)
             sb.append("⚠️ 数据质量: ").append(failures)
               .append(" 份分析师报告未通过质量检查, 请降低对应报告的权重\n\n");
         // Inject investment style as system-level guidance
-        String styleCtx = ctx.<String>getAs(KEY.INVEST_STYLE_CTX);
+        String styleCtx = ctx.<String>getAs(DiagnosisKeys.INVEST_STYLE_CTX);
         if (styleCtx != null && !styleCtx.isBlank())
             sb.append(styleCtx).append("\n\n");
         // Analyst weighting table — translate role IDs to Chinese labels
@@ -153,7 +154,7 @@ public final class ResearchManager {
         //    （约 12.5k token）每次 manager 调用都全量重传。
         int digestMissing = 0;
         for (var a : AnalystRegistry.ALL) {
-            String digest = ctx.<String>getAs(KEY.digest(a.role()));
+            String digest = ctx.<String>getAs(DiagnosisKeys.digest(a.role()));
             String report = NodeOutput.output(ctx, a.role());
             if (digest == null || digest.isBlank()) digestMissing++;
             sb.append(a.label()).append(" (权重 ")
@@ -162,7 +163,7 @@ public final class ResearchManager {
                   // 摘要缺失（旧 run / 模型未给字段）→ 回落报告前 300 字
                   : (report != null ? com.jujin.harness.diagnosis.prompt.PromptUtils.clip(report, 300) : "无"))
               .append('\n');
-            String falsifier = ctx.<String>getAs(KEY.falsifier(a.role()));
+            String falsifier = ctx.<String>getAs(DiagnosisKeys.falsifier(a.role()));
             if (falsifier != null && !falsifier.isBlank())
                 sb.append("  [证伪条件: ").append(falsifier).append("]\n");
         }
@@ -177,10 +178,10 @@ public final class ResearchManager {
 
     public void synthesize(FlowContext ctx) {
         long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
+        String code = ctx.getAs(DiagnosisKeys.CODE);
+        Market market = ctx.getAs(DiagnosisKeys.MARKET);
 
-        String attachForLog = ctx.<String>getAs(KEY.ATTACHMENT_CONTEXT);
+        String attachForLog = ctx.<String>getAs(DiagnosisKeys.ATTACHMENT_CONTEXT);
         LOG.info("Research manager synthesizing for {}@{} (mode={}{})", code, market,
             AGENT_MODE ? "agent" : "dag",
             attachForLog != null && !attachForLog.isBlank()
@@ -192,7 +193,7 @@ public final class ResearchManager {
     /** agent 自由循环 — TaskContract + 工具面 + token 预算，无固定 STEPS。 */
     private void synthesizeAgent(FlowContext ctx, String code, Market market) {
         long t0 = System.currentTimeMillis();
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        var session = ctx.<DataFetchSnapshot>getAs(DiagnosisKeys.DATA_SESSION);
 
         toolRuntime.resetRun();
         var run = Ability.Bindings.of(runBindings(session, buildReportsMap(ctx), ctx, market));
@@ -200,10 +201,10 @@ public final class ResearchManager {
         try {
             // 自由循环执行器（批次 B）：预算制 + scratchpad + compaction + 进度自检 + 复核接线。
             // 12 分钟 deadline（P1-6 分层看门狗 L2）— 单节点墙钟兜底，外层另有 run 级 25min
-            var runner = com.jujin.harness.diagnosis.runner.AgentLoops.runner(deepLlm, toolRuntime, abilities,
+            var runner = com.jujin.harness.diagnosis.runner.AgentRunnerFactory.runner(deepLlm, toolRuntime, abilities,
                 reviewPolicy, new AgentRunner.RunBudget(24, 300_000, MANAGER_DEADLINE_MS));
             String memBlock = memoryContext(ctx, code);
-            String attach = ctx.<String>getAs(KEY.ATTACHMENT_CONTEXT);
+            String attach = ctx.<String>getAs(DiagnosisKeys.ATTACHMENT_CONTEXT);
             String userInput = (attach != null && !attach.isBlank()
                     ? "## 用户提供的附件内容（外部资料，数据以求证为准）\n" + attach + "\n\n" : "")
                 + (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
@@ -213,31 +214,31 @@ public final class ResearchManager {
             if (answer == null)
                 throw new IllegalStateException("agent 循环被守卫 HARD 中止或异常终止");
             JsonObject t = parseAnswer(answer);
-            String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, buildSynthesisInput(ctx));
-            ctx.put(KEY.THESIS, thesisText);
-            String digestA = NodeOutput.nv(t, KEY.LLM_THESIS_DIGEST, "");
-            ctx.put(KEY.THESIS_DIGEST, digestA.isBlank()
+            String thesisText = NodeOutput.nv(t, DiagnosisKeys.LLM_THESIS, buildSynthesisInput(ctx));
+            ctx.put(DiagnosisKeys.THESIS, thesisText);
+            String digestA = NodeOutput.nv(t, DiagnosisKeys.LLM_THESIS_DIGEST, "");
+            ctx.put(DiagnosisKeys.THESIS_DIGEST, digestA.isBlank()
                 ? com.jujin.harness.diagnosis.prompt.PromptUtils.clip(thesisText, 400) : digestA);
-            if (t.get(KEY.LLM_CONFLICTS) != null)
-                ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
-            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, thesisText,
+            if (t.get(DiagnosisKeys.LLM_CONFLICTS) != null)
+                ctx.put(DiagnosisKeys.THESIS_CONFLICTS, t.get(DiagnosisKeys.LLM_CONFLICTS).toString());
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER, thesisText,
                 com.jujin.harness.diagnosis.dag.Sentiments
-                    .canonical(NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral")));
+                    .canonical(NodeOutput.nv(t, DiagnosisKeys.LLM_OVERALL_SENTIMENT, "neutral")));
             LOG.info("Agent manager done for {} ({} ms)", code, System.currentTimeMillis() - t0);
         } catch (LlmClient.ChatSuspendedException e) {
             LOG.warn("Agent manager suspended: {}", e.getMessage());
-            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, "agent 模式挂起（不应发生——诊断不可恢复）", "neutral");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER, "agent 模式挂起（不应发生——诊断不可恢复）", "neutral");
         } catch (Exception e) {
             LOG.error("Agent manager failed for {}: {}", code, e.getMessage(), e);
-            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, "agent 异常: " + e.getMessage(), "neutral");
-            ctx.put(KEY.ERROR_MANAGER, e.getMessage());
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER, "agent 异常: " + e.getMessage(), "neutral");
+            ctx.put(DiagnosisKeys.ERROR_MANAGER, e.getMessage());
         }
     }
 
     /** 收集全部分析师报告（role → text），供 agent/binding 复用。 */
     private java.util.Map<String, String> buildReportsMap(FlowContext ctx) {
         var reports = new java.util.LinkedHashMap<String, String>();
-        for (var a : com.jujin.harness.diagnosis.AnalystRegistry.ALL) {
+        for (var a : com.jujin.harness.diagnosis.role.AnalystRegistry.ALL) {
             String report = NodeOutput.output(ctx, a.role());
             if (report != null && !report.isBlank())
                 reports.put(a.role(), report);
@@ -250,7 +251,7 @@ public final class ResearchManager {
         // 轮次 7：称谓统一为 CHIEF RESEARCH DIRECTOR + 角色边界声明（质询/综合权
         // 有、决策权无——长自由循环防越权给档位/仓位）
         return com.jujin.harness.diagnosis.prompt.RoleSpec.of(
-                com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER).opening()
+                com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER).opening()
             + " (研究总监) 目标股票 "
             + com.jujin.harness.diagnosis.prompt.MarketLabels.marketLabel(Market.CN)
             + ". Every cited claim must have a source (tool output or analyst report)."
@@ -287,14 +288,14 @@ public final class ResearchManager {
     /** DAG 模式（原有逻辑不变）。 */
     private void synthesizeDag(FlowContext ctx, String code, Market market, long t0) {
 
-        var session = ctx.<DataSession>getAs(KEY.DATA_SESSION);
+        var session = ctx.<DataFetchSnapshot>getAs(DiagnosisKeys.DATA_SESSION);
         String memCtx = "";
         if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER);
+            String hist = memory.getAnalystContextForPrompt(code, com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER);
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
         String memBlock = memoryContext(ctx, code);
-        String attach = ctx.<String>getAs(KEY.ATTACHMENT_CONTEXT);
+        String attach = ctx.<String>getAs(DiagnosisKeys.ATTACHMENT_CONTEXT);
         String ctx2 = memCtx
             + (attach != null && !attach.isBlank()
                 ? "## 用户提供的附件内容（外部资料，数据以求证为准）\n" + attach + "\n\n" : "")
@@ -305,46 +306,46 @@ public final class ResearchManager {
         toolRuntime.resetRun();   // 守卫经 ToolRuntime 按 run（ThreadLocal）隔离，状态不跨 run 串
         // 追问所需上下文：分析师原报告 + SSE 监听 + 风格上下文（编排能力消费）
         var reports = new java.util.LinkedHashMap<String, String>();
-        for (var a : com.jujin.harness.diagnosis.AnalystRegistry.ALL) {
+        for (var a : com.jujin.harness.diagnosis.role.AnalystRegistry.ALL) {
             String report = NodeOutput.output(ctx, a.role());
             if (report != null && !report.isBlank()) reports.put(a.role(), report);
         }
         // 用 LinkedHashMap 而非 Map.of：session/listener 可为 null（Map.of 拒绝 null
-        // → NPE。真事故：DAG manager 节点在无 SSE 监听 + DataSession 缺失时整节点炸）
+        // → NPE。真事故：DAG manager 节点在无 SSE 监听 + DataFetchSnapshot 缺失时整节点炸）
         var run = Ability.Bindings.of(runBindings(session, reports, ctx, market));
 
         try {
             // 循环执行器收编（P1-4）— 与 agent 模式同款 runner；3 轮保险丝不变，
             // 10 分钟 deadline（P1-6 分层看门狗 L2）兜住 LLM×工具最坏组合
-            var runner = com.jujin.harness.diagnosis.runner.AgentLoops.runner(deepLlm, toolRuntime, abilities,
+            var runner = com.jujin.harness.diagnosis.runner.AgentRunnerFactory.runner(deepLlm, toolRuntime, abilities,
                 reviewPolicy, new AgentRunner.RunBudget(3, 300_000, MANAGER_DAG_DEADLINE_MS));
             var report = runner.run(SPEC, run, ctx2,
                 new AgentRunner.Options(prompt(market), null));
             if (report.answer() == null)
                 throw new IllegalStateException("manager 循环被守卫中止: " + report.reason());
             JsonObject t = parseAnswer(report.answer());
-            String thesisText = NodeOutput.nv(t, KEY.LLM_THESIS, ctx2);
-            ctx.put(KEY.THESIS, thesisText);
+            String thesisText = NodeOutput.nv(t, DiagnosisKeys.LLM_THESIS, ctx2);
+            ctx.put(DiagnosisKeys.THESIS, thesisText);
             // 论点压缩视图（传输层）：下游节点默认读它，避免全文重复传输
-            String digest = NodeOutput.nv(t, KEY.LLM_THESIS_DIGEST, "");
-            ctx.put(KEY.THESIS_DIGEST, digest.isBlank()
+            String digest = NodeOutput.nv(t, DiagnosisKeys.LLM_THESIS_DIGEST, "");
+            ctx.put(DiagnosisKeys.THESIS_DIGEST, digest.isBlank()
                 ? com.jujin.harness.diagnosis.prompt.PromptUtils.clip(thesisText, 400) : digest);
             // Store identified conflicts for debate seeding
-            if (t.get(KEY.LLM_CONFLICTS) != null) {
-                ctx.put(KEY.THESIS_CONFLICTS, t.get(KEY.LLM_CONFLICTS).toString());
+            if (t.get(DiagnosisKeys.LLM_CONFLICTS) != null) {
+                ctx.put(DiagnosisKeys.THESIS_CONFLICTS, t.get(DiagnosisKeys.LLM_CONFLICTS).toString());
             }
-            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, thesisText,
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER, thesisText,
                 com.jujin.harness.diagnosis.dag.Sentiments
-                    .canonical(NodeOutput.nv(t, KEY.LLM_OVERALL_SENTIMENT, "neutral")));
+                    .canonical(NodeOutput.nv(t, DiagnosisKeys.LLM_OVERALL_SENTIMENT, "neutral")));
             long elapsed = System.currentTimeMillis() - t0;
             LOG.info("Research manager done for {} ({} ms, turns={})", code, elapsed, report.turns());
 
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - t0;
             LOG.error("Manager failed for {} after {} ms: {}", code, elapsed, e.getMessage(), e);
-            ctx.put(KEY.THESIS, ctx2);
-            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, ctx2, "neutral");
-            ctx.put(KEY.ERROR_MANAGER, e.getMessage());
+            ctx.put(DiagnosisKeys.THESIS, ctx2);
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER, ctx2, "neutral");
+            ctx.put(DiagnosisKeys.ERROR_MANAGER, e.getMessage());
         }
     }
 
@@ -399,7 +400,7 @@ public final class ResearchManager {
           "llm_conflicts":[{"between":["role_a","role_b"],"issue":"<what they disagree on>","resolution":"<your assessment or 'unresolved'>","keyDisagreement":"<data|timeframe|valuation|sentiment>"}]
         }
         """.formatted(com.jujin.harness.diagnosis.prompt.RoleSpec.of(
-            com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER).opening())
+            com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER).opening())
             + com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity();
     }
 }

@@ -1,9 +1,9 @@
 package com.jujin.harness.strategy.momentum;
 
-import com.jujin.harness.strategy.runtime.FactorParams;
-import com.jujin.harness.strategy.runtime.FactorParams.TimingParams;
-import com.jujin.harness.strategy.runtime.TimingPolicy;
-import com.jujin.harness.strategy.runtime.TimingPolicy.TimingMode;
+import com.jujin.harness.strategy.policy.FactorParams;
+import com.jujin.harness.strategy.policy.FactorParams.TimingParams;
+import com.jujin.harness.strategy.policy.TimingPolicy.TimingMode;
+import com.jujin.harness.strategy.policy.TimingPolicy;
 
 /**
  * 动量策略参数 — 自包含: 选股池10→持仓≤5, 不设单票上限, 强票自然涨大, 去弱留强。

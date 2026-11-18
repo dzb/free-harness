@@ -1,6 +1,14 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.backtest.engine.BacktestConfig;
+import com.jujin.harness.backtest.engine.BacktestEngine;
+import com.jujin.harness.backtest.engine.BacktestPipeline;
+import com.jujin.harness.backtest.engine.SignalProvider;
+import com.jujin.harness.backtest.execution.MarketDataAccess;
+import com.jujin.harness.backtest.execution.MarketSnapshot;
+import com.jujin.harness.backtest.execution.Position;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
-import com.jujin.harness.backtest.trade.Order;
+import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.Market;
 import java.time.LocalDate;
 import java.util.*;
@@ -19,7 +27,7 @@ class BacktestPipelineTest {
         var config = new BacktestConfig(start, end, 1_000_000, "000905", 0);
         var engine = new BacktestEngine();
         var market = new ScriptedMarket(10.0, 10.0, 12.0, 12.0, 15.0);
-        var portfolio = new PortfolioManager(config.initialCapital());
+        var portfolio = new BacktestPortfolio(config.initialCapital());
 
         // 第 1 天买入，之后不再交易
         var provider = new SignalProvider() {
@@ -64,7 +72,7 @@ class BacktestPipelineTest {
                 return super.openPrice(code, market, date);
             }
         };
-        var portfolio = new PortfolioManager(config.initialCapital());
+        var portfolio = new BacktestPortfolio(config.initialCapital());
 
         var provider = new SignalProvider() {
             @Override
@@ -93,7 +101,7 @@ class BacktestPipelineTest {
         var engine = new BacktestEngine();
         // 全程平盘: 入场后无浮盈, 不触发盈利加仓, 成交日后应当没有任何订单
         var market = new ScriptedMarket(10.0, 10.0, 10.0, 10.0, 10.0);
-        var portfolio = new PortfolioManager(config.initialCapital());
+        var portfolio = new BacktestPortfolio(config.initialCapital());
 
         var provider = new SignalProvider() {
             @Override
@@ -129,7 +137,7 @@ class BacktestPipelineTest {
         var config = new BacktestConfig(start, end, 1_000_000, "000905", 2);
         var engine = new BacktestEngine();
         var market = new ScriptedMarket(10.0, 10.0, 12.0, 12.0, 15.0);
-        var portfolio = new PortfolioManager(config.initialCapital());
+        var portfolio = new BacktestPortfolio(config.initialCapital());
         var provider = new SignalProvider() {
             @Override
             public List<Order> evaluate(LocalDate date, MarketSnapshot snapshot,

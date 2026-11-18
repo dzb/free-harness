@@ -1,4 +1,5 @@
 package com.jujin.harness.diagnosis;
+import com.jujin.harness.diagnosis.role.AnalystRegistry;
 
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.freeway.flow.FlowContext;

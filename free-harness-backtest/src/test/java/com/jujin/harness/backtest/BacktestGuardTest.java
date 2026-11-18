@@ -1,4 +1,5 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.backtest.guard.BacktestGuard;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;

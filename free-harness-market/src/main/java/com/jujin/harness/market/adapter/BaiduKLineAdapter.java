@@ -7,7 +7,7 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataCategory;
 import com.jujin.harness.market.model.DataItem;
 import com.jujin.harness.market.model.DataTopic;
-import com.jujin.harness.market.service.DataService;
+import com.jujin.harness.market.service.MarketDataFacade;
 import com.jujin.harness.market.spi.SourceAdapter;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.time.Instant;
@@ -36,9 +36,9 @@ public final class BaiduKLineAdapter implements SourceAdapter {
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
         var bars = client.fetch(code);
         if (bars.isEmpty()) return List.of();
-        // 不落库：CN 日线唯一写入方为 DataCollector/DataService 经 BaiduKLineClient 的结构化直写
+        // 不落库：CN 日线唯一写入方为 DataCollector/MarketDataFacade 经 BaiduKLineClient 的结构化直写
         // （同一数据源，避免适配器内部与采集路径并发 MERGE 竞争）。
-        var content = DataUtils.formatKlineBars(bars, "日K线", "Baidu Finance", 60);
+        var content = DataUtils.formatKLineBars(bars, "日K线", "Baidu Finance", 60);
         return List.of(new DataItem(DataCategory.MARKET, "kline", "baidu", 7,
             Instant.now(), code, content));
     }

@@ -14,8 +14,8 @@ import com.jujin.harness.market.DataLayout;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.WebhookClient;
 import com.jujin.harness.market.store.AccountStore;
-import com.jujin.harness.market.store.InvalidationTracker;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.InvalidationLedger;
+import com.jujin.harness.market.store.KLineStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -69,9 +69,9 @@ public final class AgentHeartbeat {
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final LlmClient fast;
-    private final InvalidationTracker tracker;
-    private final com.jujin.harness.market.service.DataRouter dataRouter;
-    private final KlineStore klines;
+    private final InvalidationLedger tracker;
+    private final com.jujin.harness.market.service.DataAvailabilityRouter dataRouter;
+    private final KLineStore klines;
     private final AccountStore accounts;
     private final ExperienceLoop experience;
     private final WebhookClient webhook;
@@ -88,9 +88,9 @@ public final class AgentHeartbeat {
 
     @Inject
     public AgentHeartbeat(AbilityRegistry abilities, ToolRuntime toolRuntime,
-                          @Inject("fast") LlmClient fast, InvalidationTracker tracker,
-                          com.jujin.harness.market.service.DataRouter dataRouter,
-                          KlineStore klines, AccountStore accounts, ExperienceLoop experience,
+                          @Inject("fast") LlmClient fast, InvalidationLedger tracker,
+                          com.jujin.harness.market.service.DataAvailabilityRouter dataRouter,
+                          KLineStore klines, AccountStore accounts, ExperienceLoop experience,
                           WebhookClient webhook,
                           @com.jujin.freeway.ioc.annotation.Symbol("${HEARTBEAT_INTERVAL_MINUTES:30}")
                           int intervalMinutes) {
@@ -245,7 +245,7 @@ public final class AgentHeartbeat {
         try {
             toolRuntime.resetRun();
             // 复核关（故意的）：maxTurns=6 的单行动心跳不值得复核开销（与 ChatAgent 同理）
-            var runner = com.jujin.harness.diagnosis.runner.AgentLoops.runnerNoReview(fast, toolRuntime, abilities,
+            var runner = com.jujin.harness.diagnosis.runner.AgentRunnerFactory.runnerNoReview(fast, toolRuntime, abilities,
                 AgentRunner.RunBudget.of(6));
             var r = runner.run(HEARTBEAT_SPEC, Ability.Bindings.of(Map.of("market", Market.CN.name())),
                 digest, new AgentRunner.Options(heartbeatPreamble(phase), null));
@@ -354,13 +354,13 @@ public final class AgentHeartbeat {
         return sb.toString().strip();
     }
 
-    /** 自选股日线新鲜度缺口（≤5 条）——归口 DataRouter 决策（单一真源，data-router-design §1.3）。 */
+    /** 自选股日线新鲜度缺口（≤5 条）——归口 DataAvailabilityRouter 决策（单一真源，data-router-design §1.3）。 */
     private List<String> freshnessGaps() {
         var out = new ArrayList<String>();
         try {
             for (String code : accounts.watchlist(AccountStore.DEFAULT_ID)) {
-                var d = dataRouter.decide(code, com.jujin.harness.market.service.DataRouter.Topic.KLINE);
-                if (d.status() != com.jujin.harness.market.service.DataRouter.Status.LOCAL_HIT) {
+                var d = dataRouter.decide(code, com.jujin.harness.market.service.DataAvailabilityRouter.Topic.KLINE);
+                if (d.status() != com.jujin.harness.market.service.DataAvailabilityRouter.Status.LOCAL_HIT) {
                     out.add(code + " K线 " + d.status()
                         + d.freshest().map(f -> "（最新 " + f + "）").orElse(""));
                     if (out.size() >= 5) break;
@@ -375,7 +375,7 @@ public final class AgentHeartbeat {
     private String marketPulse() {
         try {
             var bars = klines.query(com.jujin.harness.market.IndexCode.SHCOMP, LocalDate.now().minusDays(7), LocalDate.now(),
-                KlineStore.ADJUST_NONE);
+                KLineStore.ADJUST_NONE);
             if (bars.size() < 2) return null;
             var last = bars.get(bars.size() - 1);
             var prev = bars.get(bars.size() - 2);

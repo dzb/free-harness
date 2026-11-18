@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>free-harness-backtest</artifactId>
-    <name>Freeway :: Harness :: Backtesting</name>
+    <name>Freeway :: Harness :: Backtest</name>
     <description>Portfolio backtesting engine + strategy plugin host (StrategyPlugin/BacktestPlan)</description>
 
     <dependencies>

@@ -1,4 +1,6 @@
 package com.jujin.harness.diagnosis;
+import com.jujin.harness.diagnosis.report.ReportGenerator;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
 import com.jujin.harness.market.StockInfo;
 
@@ -124,7 +126,7 @@ public record DiagnosisResult(
          * 下游（ReportGenerator/记忆注入/pm prompt）无需各自处理。
          */
         public AnalystReport {
-            role = com.jujin.harness.diagnosis.prompt.RoleCatalog.normalizeLegacy(role);
+            role = com.jujin.harness.diagnosis.role.RoleCatalog.normalizeLegacy(role);
         }
     }
 }

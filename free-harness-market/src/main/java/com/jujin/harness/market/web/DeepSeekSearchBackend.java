@@ -3,7 +3,7 @@ package com.jujin.harness.market.web;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,13 +24,13 @@ public final class DeepSeekSearchBackend implements SearchBackend {
     public static final String NAME = "deepseek";
     private static final String DEFAULT_BASE = "https://api.deepseek.com";
 
-    private final AgentHttpClient http;
+    private final HttpClientFacade http;
     private final String apiKey;
     private final String baseUrl;
     /** 可用性探测缓存：null=未探测；true/false=探测结论（进程内缓存，404/401 后置 false）。 */
     private volatile Boolean available;
 
-    public DeepSeekSearchBackend(AgentHttpClient http, String apiKey, String baseUrl) {
+    public DeepSeekSearchBackend(HttpClientFacade http, String apiKey, String baseUrl) {
         this.http = http;
         this.apiKey = apiKey != null && !apiKey.isBlank() ? apiKey : null;
         this.baseUrl = (baseUrl != null && !baseUrl.isBlank()

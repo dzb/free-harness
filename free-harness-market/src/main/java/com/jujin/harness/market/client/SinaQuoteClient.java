@@ -1,10 +1,10 @@
 package com.jujin.harness.market.client;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.GlobalQuote;
+import com.jujin.harness.market.StockQuote;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,17 +36,17 @@ public final class SinaQuoteClient {
     private static final Charset GBK = Charset.forName("GBK");
 
     public SinaQuoteClient() {
-        this(AgentHttpClient.defaultInstance());
+        this(HttpClientFacade.defaultInstance());
     }
 
-    public SinaQuoteClient(AgentHttpClient http) {
+    public SinaQuoteClient(HttpClientFacade http) {
         this.http = http;
     }
 
-    private final AgentHttpClient http;
+    private final HttpClientFacade http;
 
     /** 单只实时报价；无数据/解析失败返回 null（调用方决定是否再降级）。 */
-    public GlobalQuote fetchOne(String code) throws IOException, InterruptedException {
+    public StockQuote fetchOne(String code) throws IOException, InterruptedException {
         SinaKLineClient.RATE_LIMITER.acquire();
         String url = URL + com.jujin.harness.market.TickerNormalizer.marketPrefix(code) + code;
         var req = HttpRequest.newBuilder().uri(URI.create(url))
@@ -62,7 +62,7 @@ public final class SinaQuoteClient {
         return parse(code, resp.body());
     }
 
-    private GlobalQuote parse(String code, String body) {
+    private StockQuote parse(String code, String body) {
         // var hq_str_sz000538="云南白药,102.10,101.50,101.80,...,2026-11-16,15:00:00,00";
         int eq = body.indexOf('=');
         int q0 = body.indexOf('"');
@@ -85,7 +85,7 @@ public final class SinaQuoteClient {
                     .multiply(BigDecimal.valueOf(100))
                     .divide(lastClose, 2, java.math.RoundingMode.HALF_UP);
             }
-            var q = GlobalQuote.builder(StockIdentity.of(code, Market.CN))
+            var q = StockQuote.builder(StockIdentity.of(code, Market.CN))
                 .name(name).curPrice(cur).lastClose(lastClose)
                 .open(open).high(high).low(low)
                 .volume(suspended ? 0 : DataUtils.lotsFromShares(code, shares)) // 股→手单源
@@ -108,11 +108,11 @@ public final class SinaQuoteClient {
     }
 
     /** 批量接口存在但单只回退场景足够——批量仍走腾讯，失败由调用方逐只降级。 */
-    public java.util.Map<String, GlobalQuote> fetch(java.util.List<String> codes)
+    public java.util.Map<String, StockQuote> fetch(java.util.List<String> codes)
             throws IOException, InterruptedException {
-        var out = new java.util.LinkedHashMap<String, GlobalQuote>();
+        var out = new java.util.LinkedHashMap<String, StockQuote>();
         for (String c : codes) {
-            GlobalQuote q = fetchOne(c);
+            StockQuote q = fetchOne(c);
             if (q != null) out.put(c, q);
         }
         return out;

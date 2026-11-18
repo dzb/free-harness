@@ -1,6 +1,6 @@
 package com.jujin.harness.market.client;
 
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -30,14 +30,14 @@ public final class BaiduKLineClient {
         "https://finance.pae.baidu.com/selfselect/getstockquotation";
     private static final Logger LOG = LoggerFactory.getLogger(BaiduKLineClient.class);
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
-    private final com.jujin.harness.market.http.AgentHttpClient http;
+    private final com.jujin.harness.market.http.HttpClientFacade http;
 
     public BaiduKLineClient() {
-        this(com.jujin.harness.market.http.AgentHttpClient.defaultInstance());
+        this(com.jujin.harness.market.http.HttpClientFacade.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public BaiduKLineClient(com.jujin.harness.market.http.AgentHttpClient http) {
+    public BaiduKLineClient(com.jujin.harness.market.http.HttpClientFacade http) {
         this.http = http;
     }
 

@@ -1,19 +1,24 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.backtest.engine.BacktestConfig;
+import com.jujin.harness.backtest.execution.FillModel;
+import com.jujin.harness.backtest.execution.MarketDataAccess;
+import com.jujin.harness.backtest.execution.MarketSnapshot;
+import com.jujin.harness.backtest.execution.Position;
 
-import com.jujin.harness.backtest.trade.ExitReason;
+import com.jujin.harness.backtest.execution.ExitReason;
 import com.jujin.harness.strategy.garp.GarpParams;
 import com.jujin.harness.strategy.garp.GarpStrategy;
 import com.jujin.harness.strategy.momentum.MomentumParams;
 import com.jujin.harness.strategy.momentum.MomentumStrategy;
-import com.jujin.harness.backtest.trade.Order;
+import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.strategy.value.ValueParams;
 import com.jujin.harness.strategy.value.ValueStrategy;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.strategy.StockScore;
-import com.jujin.harness.strategy.StrategyDef;
-import com.jujin.harness.strategy.runtime.ScoringSignalProvider;
+import com.jujin.harness.strategy.ScoringProfile;
+import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -29,12 +34,12 @@ class StrategyTest {
 
     @Test
     void testStrategyDefFromId() {
-        assertEquals(StrategyDef.MOMENTUM, StrategyDef.fromId("momentum"));
-        assertEquals(StrategyDef.MOMENTUM, StrategyDef.fromId("trend"));
-        assertEquals(StrategyDef.VALUE, StrategyDef.fromId("value"));
-        assertEquals(StrategyDef.VALUE, StrategyDef.fromId("valuecontrarian"));
-        assertEquals(StrategyDef.GARP, StrategyDef.fromId("garp"));
-        assertEquals(StrategyDef.GARP, StrategyDef.fromId("growth"));
+        assertEquals(ScoringProfile.MOMENTUM, ScoringProfile.fromId("momentum"));
+        assertEquals(ScoringProfile.MOMENTUM, ScoringProfile.fromId("trend"));
+        assertEquals(ScoringProfile.VALUE, ScoringProfile.fromId("value"));
+        assertEquals(ScoringProfile.VALUE, ScoringProfile.fromId("valuecontrarian"));
+        assertEquals(ScoringProfile.GARP, ScoringProfile.fromId("garp"));
+        assertEquals(ScoringProfile.GARP, ScoringProfile.fromId("growth"));
     }
 
     @Test
@@ -46,7 +51,7 @@ class StrategyTest {
     @Test
     void testBearExitConfirmCountsConsecutiveWeakDays() {
         var ms = new MomentumStrategy(MomentumParams.defaults()).withBearExitConfirmTradingDays(3);
-        var pos = new Position("000001", "测试股", StrategyDef.MOMENTUM.id(),
+        var pos = new Position("000001", "测试股", ScoringProfile.MOMENTUM.id(),
             100, 10, LocalDate.of(2025, 1, 2),
             LocalDate.of(2025, 1, 2), 10);
         var d = LocalDate.of(2025, 3, 3);
@@ -96,17 +101,17 @@ class StrategyTest {
         var base = LocalDate.of(2025, 1, 6);
         List<KLineBar> weekly = new ArrayList<>();
         for (int i = 0; i < 9; i++) {
-            weekly.add(new KlineStore.Bar(base.plusWeeks(i),
+            weekly.add(new KLineStore.Bar(base.plusWeeks(i),
                 BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN, 1000, BigDecimal.ZERO));
         }
         // 最新周收盘 8 < 5周均线(10) → 趋势破坏
-        weekly.add(new KlineStore.Bar(base.plusWeeks(9),
+        weekly.add(new KLineStore.Bar(base.plusWeeks(9),
             BigDecimal.valueOf(8), BigDecimal.valueOf(8), BigDecimal.valueOf(8),
             BigDecimal.valueOf(8), 1000, BigDecimal.ZERO));
         assertTrue(ScoringSignalProvider.weeklyTrendBroken(weekly), "周K跌破5周线应判定趋势破坏");
         assertFalse(ScoringSignalProvider.weeklyTrendRestored(weekly));
         // 最新周收盘 12 > 5周均线 → 趋势恢复
-        weekly.set(9, new KlineStore.Bar(base.plusWeeks(9),
+        weekly.set(9, new KLineStore.Bar(base.plusWeeks(9),
             BigDecimal.valueOf(12), BigDecimal.valueOf(12), BigDecimal.valueOf(12),
             BigDecimal.valueOf(12), 1000, BigDecimal.ZERO));
         assertTrue(ScoringSignalProvider.weeklyTrendRestored(weekly), "周K收复5周线应判定趋势恢复");

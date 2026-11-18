@@ -1,4 +1,9 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.backtest.engine.BacktestConfig;
+import com.jujin.harness.backtest.engine.BacktestEngine;
+import com.jujin.harness.backtest.engine.BacktestResult;
+import com.jujin.harness.backtest.portfolio.DailyRecord;
+import com.jujin.harness.backtest.report.BacktestMetrics;
 
 import java.time.LocalDate;
 import java.util.*;

@@ -1,6 +1,6 @@
 package com.jujin.harness.market.screener;
 
-import com.jujin.harness.market.GlobalQuote;
+import com.jujin.harness.market.StockQuote;
 import java.util.List;
 
 /**
@@ -12,5 +12,5 @@ public interface StockScreener {
     String name();
 
     /** Run this screener against a list of quotes and return scored matches. */
-    List<ScoringSignal> screen(List<GlobalQuote> quotes);
+    List<ScoringSignal> screen(List<StockQuote> quotes);
 }

@@ -2,14 +2,14 @@ package com.jujin.harness.market.web;
 
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
  * Web 抓取服务 — 双通道：DeepSeek Fetch（服务端抓，免 SSRF/反爬顾虑）为主，
- * 本地 AgentHttpClient 直连为兜底（带 SSRF 守卫）。
+ * 本地 HttpClientFacade 直连为兜底（带 SSRF 守卫）。
  *
  * <p>吸收自 Tianshu `web-fetch/fetch-core.ts` 的管线骨架与 `net/ssrf.ts` 的守卫，
  * 与 solon-ai `WebfetchTalent` 的输出约定（正文 + 元数据行）。本地渲染（Playwright）
@@ -26,11 +26,11 @@ public final class WebFetchService {
 
     public record FetchResult(String title, String content, long bytes, String via, boolean fromCache) {}
 
-    private final AgentHttpClient http;
+    private final HttpClientFacade http;
     private final String deepseekApiKey;
     private final String deepseekBase;
 
-    public WebFetchService(AgentHttpClient http, String deepseekApiKey, String deepseekBase) {
+    public WebFetchService(HttpClientFacade http, String deepseekApiKey, String deepseekBase) {
         this.http = http;
         this.deepseekApiKey = deepseekApiKey != null && !deepseekApiKey.isBlank() ? deepseekApiKey : null;
         this.deepseekBase = (deepseekBase != null && !deepseekBase.isBlank()

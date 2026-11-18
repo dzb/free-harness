@@ -23,7 +23,7 @@ import org.slf4j.LoggerFactory;
 /**
  * PM 编排诊断 — **不跑 DAG 的诊断执行策略**（2026-11-08）。
  *
- * <p>与 {@link AnalyseGraph}（23/26-31 节点的固定图）并列的第二种执行形态：
+ * <p>与 {@link DiagnosisGraph}（23/26-31 节点的固定图）并列的第二种执行形态：
  * 一次工具循环里，PM 自己决定要不要看数据、要不要问分析师、问几个、问谁，
  * 然后直接给结论。没有 flow engine 求值、没有契约键、没有 completeness gate、
  * 没有 plan/trader/observer 固定节点。
@@ -64,16 +64,16 @@ public final class PmLoopDiagnosis {
     private final AbilityRegistry abilities;
     private final ToolRuntime toolRuntime;
     private final LlmClient thinkingLlm;
-    private final com.jujin.harness.market.store.LocalDataStore dataStore;
-    private final com.jujin.harness.market.service.DataService dataService;
+    private final com.jujin.harness.market.store.CachedDataReader dataStore;
+    private final com.jujin.harness.market.service.MarketDataFacade dataService;
     private final ReviewPolicy reviewPolicy;
 
     @Inject
     public PmLoopDiagnosis(AbilityRegistry abilities,
                            ToolRuntime toolRuntime,
                            @Inject("thinking") LlmClient thinkingLlm,
-                           com.jujin.harness.market.store.LocalDataStore dataStore,
-                           com.jujin.harness.market.service.DataService dataService,
+                           com.jujin.harness.market.store.CachedDataReader dataStore,
+                           com.jujin.harness.market.service.MarketDataFacade dataService,
                            ReviewPolicy reviewPolicy) {
         this.abilities = abilities;
         this.toolRuntime = toolRuntime;
@@ -127,7 +127,7 @@ public final class PmLoopDiagnosis {
         try {
             if (dataStore != null) run.put("session", dataStore.newSession(code, market, null));
         } catch (Exception e) {
-            LOG.debug("DataSession 建立失败（忽略）: {}", e.getMessage());
+            LOG.debug("DataFetchSnapshot 建立失败（忽略）: {}", e.getMessage());
         }
 
         toolRuntime.resetRun();
@@ -137,10 +137,10 @@ public final class PmLoopDiagnosis {
         try {
             // 循环执行器收编（P1-4）：与 ResearchManager agent 模式同款 runner——
             // maxTurns 保险丝不变，deadlineMs 补上墙钟层（P1-6 分层看门狗 L2）
-            var runner = com.jujin.harness.diagnosis.runner.AgentLoops.runner(thinkingLlm, toolRuntime, abilities,
+            var runner = com.jujin.harness.diagnosis.runner.AgentRunnerFactory.runner(thinkingLlm, toolRuntime, abilities,
                 reviewPolicy, new AgentRunner.RunBudget(MAX_TURNS, 300_000, PM_DEADLINE_MS));
             var opts = new AgentRunner.Options(preamble(info, name, code, market, styleCtx), outputSpec(),
-                false, com.jujin.harness.diagnosis.runner.AgentLoops.safeObserver(toolObserver));
+                false, com.jujin.harness.diagnosis.runner.AgentRunnerFactory.safeObserver(toolObserver));
             String textTurn = "请开始分析 " + code + "（" + name + "）。"
                 + (docText != null && !docText.isBlank()
                     ? "\n\n【附件内容】\n" + docText.strip() : "");
@@ -328,7 +328,7 @@ public final class PmLoopDiagnosis {
     /**
      * 输出格式约定（AgentRunner 原样追加到 system prompt 尾部）。
      *
-     * <p>字段语义由 {@code PmContract} 单源渲染（2026-11-17：此前与 DAG 的 pm()
+     * <p>字段语义由 {@code PmOutputContract} 单源渲染（2026-11-17：此前与 DAG 的 pm()
      * 各写一套 JSON 模板靠注释人工对齐）。键名为裸键——parseResult 直接解析，
      * 与 DAG 的 llm_pm_* 前缀键语义对齐、键名各自独立（两路消费方不同）。
      * assumptions/plan 为 PM loop 独有字段（日常诊断完整性要求）；dissent 为
@@ -338,7 +338,7 @@ public final class PmLoopDiagnosis {
      */
     private String outputSpec() {
         return "## 输出格式（必须是 JSON 对象，不要包 markdown 代码块）\n"
-            + com.jujin.harness.diagnosis.prompt.PmContract.loopJsonBlock() + "\n"
+            + com.jujin.harness.diagnosis.prompt.PmOutputContract.loopJsonBlock() + "\n"
             + "## 完整性自检（输出前对照）\n"
             + "- invalidation 必须可观测可量化，写不出就说明缺哪类数据并降低 confidence\n"
             + "- assumptions 至少 1 条；plan 必须与 decision/position 一致\n"

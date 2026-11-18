@@ -121,7 +121,7 @@ public final class DataUtils {
     // ── Shared formatting ─────────────────────────────
 
     /** Format last N K-line bars as a text block for LLM prompt context. */
-    public static String formatKlineBars(List<? extends KLineBar> bars,
+    public static String formatKLineBars(List<? extends KLineBar> bars,
                                           String label, String source, int limit) {
         var sb = new StringBuilder(label + " (最近" + Math.min(bars.size(), limit) + "条, 来源: " + source + "):\n");
         int show = Math.min(bars.size(), limit);

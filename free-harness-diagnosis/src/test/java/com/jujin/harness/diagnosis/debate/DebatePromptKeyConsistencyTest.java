@@ -1,6 +1,7 @@
 package com.jujin.harness.diagnosis.debate;
+import com.jujin.harness.diagnosis.analyst.AnalystBase;
 
-import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import java.lang.reflect.Field;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -25,7 +26,7 @@ class DebatePromptKeyConsistencyTest {
 
     private static TreeSet<String> readKeys() throws Exception {
         var keys = new TreeSet<String>();
-        for (Field f : KEY.class.getFields()) {
+        for (Field f : DiagnosisKeys.class.getFields()) {
             if (f.getName().startsWith("LLM_DEBATE_") && f.getType() == String.class) {
                 keys.add((String) f.get(null));
             }

@@ -1,6 +1,6 @@
 package com.jujin.harness.market.collector;
 
-import com.jujin.harness.market.store.IndexKlineStore;
+import com.jujin.harness.market.store.IndexKLineStore;
 
 import com.jujin.harness.market.IndexCode;
 import com.jujin.harness.market.client.TencentKLineClient;
@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
 /**
  * 基准指数日线采集器 — 独立于个股采集链路。
  *
- * <p>源：腾讯 fqkline 指数接口（{@code day} 键，无复权）。落 {@link IndexKlineStore}。
+ * <p>源：腾讯 fqkline 指数接口（{@code day} 键，无复权）。落 {@link IndexKLineStore}。
  * 触发方式：启动 warmup + 定时任务增量维护（每次只补 latestDate 之后的数据）。
  */
 public final class IndexKLineCollector {
@@ -25,10 +25,10 @@ public final class IndexKLineCollector {
     public static final LocalDate HISTORY_SINCE = LocalDate.of(2020, 1, 1);
 
     private final TencentKLineClient tencentKLineClient;
-    private final IndexKlineStore indexStore;
+    private final IndexKLineStore indexStore;
 
     @Inject
-    public IndexKLineCollector(TencentKLineClient tencentKLineClient, IndexKlineStore indexStore) {
+    public IndexKLineCollector(TencentKLineClient tencentKLineClient, IndexKLineStore indexStore) {
         this.tencentKLineClient = tencentKLineClient;
         this.indexStore = indexStore;
     }

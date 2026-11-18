@@ -5,6 +5,82 @@
 
 ## 未发布
 
+### 命名审计 Phase 2/3 落地（包搬迁 + 领域词收敛）
+
+- **Phase 3 类名改写（§8 映射表全部剩余项）**：`PortfolioManager`→`BacktestPortfolio`、
+  `PortfolioService`→`AccountTradingService`、`StrategyDef`→`ScoringProfile`（核实无持久化/
+  缓存键引用后落地）、`BacktestPlan`→`BacktestAssembly`、`StrategyDescriptor`→`StrategyProvider`、
+  `DiagnosisStoreV2`→`JsonlDiagnosisStore`、`LlmClientDefault`→`HttpLlmClient`、
+  `DiagnosisBrief`→`DiagnosisSummaryFormatter`、`GlobalQuote`→`StockQuote`、
+  `FinDataStore`→`FundamentalsStore`、`DataService`→`MarketDataFacade`、`LocalDataStore`→
+  `CachedDataReader`、`DataSession`→`DataFetchSnapshot`、`DataSpec`→`DataRequest`、
+  `DataRouter`→`DataAvailabilityRouter`、`DataReadinessChecker`→`DataReadinessService`、
+  `InvalidationTracker`→`InvalidationLedger`、`BacktestJobService`→`BacktestRunService`、
+  `BacktestRunStore`→`BacktestRunRepository`、`WeightCalibrationService`→`ParameterCalibrationService`、
+  `DiagnosisCloser`→`DiagnosisClosureService`、`TokenCounter`→`TokenEstimator`。
+- **Freshness 同名消歧（判据修正）**：审计建议"合并两套值"，实际两枚举语义轴不同
+  （容忍档位 vs 类别语义），合并会造出勉强值——按"一个词一个概念"改为改名消歧：
+  根包 `Freshness`→`FreshnessTolerance`（仅 3 处引用），`DataRequest.Freshness` 成为唯一
+  Freshness 命名；顺带删除 6 个 persona 文件里未使用的根 Freshness import 残留。
+- **Phase 2 包搬迁**：`app/analysis` 四域拼盘拆为 `app/diagnosis` + `app/backtest` +
+  `app/portfolio` + `app/ops`（handler 随域走），跨域 HTTP 支撑独立 `app/web`；
+  `diagnosis` 的 persona 拆 `role/`（RoleCatalog/AnalystRegistry/Analyst SPI）+ `analyst/`
+  （7 分析师+模板+适配+工具）+ `node/`（辅助节点）；`report/`、`search/`、`ability/` 就位；
+  `market` 能力集中 `ability/`、`PermissionRuleStore` 归 `store/`、`DataRequest` 归 `model/`、
+  库连接拆 `store/db/`；`strategy/runtime` 拆 `policy/` + `adapter/` + `plugin/`；
+  `backtest` 根包拆 `engine/` + `execution/` + `portfolio/` + `report/` + `plugin/` + `guard/`
+  （`BacktestSerializer`→`BacktestResultWriter`、`RealTimeMetrics`→`LiveBacktestMetrics`、
+  `BacktestLogger`→`BacktestLog` 随迁正名）。
+- **边界纪律**：所有路由/SSE 类型/FlowContext 键值/DB 表/文件布局/配置键字符串不变；
+  对外 `/api/analysis` 词汇按"public API term = analysis, internal domain = diagnosis"保留。
+- **未做（明确遗留）**：`market` 的 web/mcp/memory 拆独立 infra Maven 模块（审计标注"远期"，
+  涉及新模块与依赖重排，单独 PR）；`Ticker*` 不改名（其职责就是原始 ticker 字符串归一，
+  与词汇表一致）；`CnKLine` 内部类与 `/api/cn/*` 路径（对外契约）。
+- AGENTS 包图谱 / `docs/naming-conventions.md` 同步为落地后现状；设计文档
+  （strategy-design/strategy-plugin/data-router/agent-autonomy/aigu-*）类名全量对齐。
+
+门禁：151 测试全绿（app 46 + diagnosis 29 + market 39 + strategy 22 + backtest 15）+
+`vue-tsc` 0 错误 + build-frontend.sh。
+
+
+### 命名审计修复（AUDIT-NAMING-2026-11-18：Phase 0 + Phase 1 落地）
+
+36+ 命名声明核实全部属实（含 `analyst-hot_money` 第三种混写形态）；按审计分阶段路线实施：
+
+- **Phase 0（零风险）**：6 个 POM display name 对齐 artifact（`Analyst`→`Diagnosis`、
+  `Data`→`Market Data`、`Stock Picking`→`Strategy`…）；删除空包 `agent/memory`、
+  `market/tools`；AGENTS/`docs/strategy-plugin.md` 旧名修正（`AnalystMarket`、
+  `MigrateH2ToSqlite`、`BacktestPlans.scored`——后者代码中不存在，改为真实的
+  `StrategyDescriptor.create` → `BacktestPlan` 路径）；14 处 `Path appDir` 参数改
+  `dataRoot`；删除 `DataPackService` 未使用注入参数与 `SectorRSService.baseDir`
+  死字段；前端 `views/ChatView.vue`→`ChatPage.vue`、`components/ChatView.vue`→
+  `components/chat/ChatPanel.vue`（消除重名）、`/agent` title "设置"→"Agent"、
+  `api/agent.ts`→`api/tools.ts`。
+- **Phase 1（编译期可验证改名）**：`AnalysisModule`→`DiagnosisModule`、
+  `AnalyseGraph`→`DiagnosisGraph`（内部领域统一 Diagnosis，对外 `/api/analysis`
+  与 SSE `analysis:*` 字符串不变）；handler 系改名（`CnDiagnosisHandlers`→
+  `DiagnosisHandlers`、原 `DiagnosisHandlers`→`BatchDiagnosisHandlers`、
+  `CnTrendHandlers`→`DiagnosisTrendHandlers`、`BatchHandlers`→`BatchScoringHandlers`、
+  `ReplayHandlers`→`DiagnosisReplayHandlers`）；工具类正名（`Handlers`→`HandlerSupport`、
+  `Serialization.Serialize` 扁平化为 `ResponseMapper`、`KEY`→`DiagnosisKeys`
+  ——键字符串值不变、prompt 文本/SQL 未触碰）；`Agent*` 前缀收口（`AgentConfigLoader`→
+  `AppConfigLoader`、`AgentHttpClient`→`HttpClientFacade`、`AgentDatabases`→`AppDatabases`、
+  `AgentEvent`→`NotificationEvent`——SSE type 不变）；`AgentLoops`→`AgentRunnerFactory`、
+  `LlmNums`→`LlmNumberParser`、`PmContract`→`PmOutputContract`；能力注册键
+  hyphen→snake 统一（registry 按 ability.id() 索引，纯标签）；测试文件同步改名。
+- **六优先事补充**：`KLine` 拼写统一（5 类 + 6 方法名；表名 `kline_*`/URL `/kline`
+  不动）；`DiagnosisFreshness`→`DiagnosisFingerprint`（缓存指纹不是新鲜度）；
+  新增 `docs/naming-conventions.md`（词汇表/后缀职责/缩写规则/不可动契约/新类 checklist）。
+- **判定不改**：`PmLoopDiagnosis`（它就是诊断执行策略——改名 `PmLoopRunner` 与审计
+  自己的"内部统一 Diagnosis"词汇表矛盾）；`LlmReadiness`（readiness 语义准确，
+  改名纯 churn 无歧义收益）。
+- **Phase 2/3 遗留**：`app/analysis` 四域拆包、market 拆 infra、`Freshness` 两枚举
+  合并、`Data*`/`Strategy*`/`Portfolio*`/`DiagnosisStoreV2`/`LlmClientDefault` 领域词
+  改名（H 风险，需 ADR + 单独 PR）。
+
+门禁：全模块编译 + 45/24/30/19 核心测试全绿 + `vue-tsc` 0 错误 + build-frontend.sh。
+
+
 ### 审计 2026-11-18 修复（P0/P1/P2/P3 落地）
 
 一次性全量审计（AUDIT-2026-11-18.md，36+ 声明逐一核实全部属实）后的修复：

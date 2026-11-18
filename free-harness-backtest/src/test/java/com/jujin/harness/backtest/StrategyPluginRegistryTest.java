@@ -1,4 +1,9 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.backtest.engine.BacktestConfig;
+import com.jujin.harness.backtest.execution.MarketDataAccess;
+import com.jujin.harness.backtest.plugin.BacktestAssembly;
+import com.jujin.harness.backtest.plugin.StrategyPlugin;
+import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -31,7 +36,7 @@ class StrategyPluginRegistryTest {
         @Override public String id() { return id; }
         @Override public String name() { return id; }
         @Override public String benchmarkCode() { return "SH000905"; }
-        @Override public BacktestPlan create(BacktestConfig config, MarketDataAccess marketData) {
+        @Override public BacktestAssembly create(BacktestConfig config, MarketDataAccess marketData) {
             throw new UnsupportedOperationException();
         }
     }

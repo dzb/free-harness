@@ -1,5 +1,5 @@
 package com.jujin.harness.market.indicator;
-import com.jujin.harness.market.collector.PeriodKlineDeriver;
+import com.jujin.harness.market.collector.PeriodKLineDeriver;
 
 import com.jujin.harness.market.KLineBar;
 
@@ -372,7 +372,7 @@ public record TechnicalSummary(
         }
         // Holiday weeks with <3 trading days are legitimate bars — no min-size filter;
         // in-progress weeks are keyed by their last daily bar and the deriver deletes
-        // stale keys in the window before rewriting (see PeriodKlineDeriver).
+        // stale keys in the window before rewriting (see PeriodKLineDeriver).
         for (var list : weekBars.values()) {
             weekly.add(aggregate(list));
         }

@@ -2,12 +2,16 @@ package com.jujin.harness.market;
 import com.jujin.harness.market.collector.AdjustmentFactorSyncService;
 import com.jujin.harness.market.collector.CorporateEventSyncService;
 import com.jujin.harness.market.collector.PeriodsRebuildService;
-import com.jujin.harness.market.store.AccountDbManager;
+import com.jujin.harness.market.store.db.AccountDbManager;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
-import com.jujin.harness.market.store.AgentDatabases;
-import com.jujin.harness.market.store.BacktestRunStore;
+import com.jujin.harness.market.store.db.AppDatabases;
+import com.jujin.harness.market.store.BacktestRunRepository;
 import com.jujin.harness.market.store.CorporateEventStore;
-import com.jujin.harness.market.store.InvalidationTracker;
+import com.jujin.harness.market.store.InvalidationLedger;
+import com.jujin.harness.market.ability.DataRouterAbility;
+import com.jujin.harness.market.ability.MarketDataAbility;
+import com.jujin.harness.market.ability.QuotesAbility;
+import com.jujin.harness.market.store.PermissionRuleStore;
 
 import com.jujin.harness.market.adapter.BaiduKLineAdapter;
 import com.jujin.harness.market.adapter.CailianPressNewsAdapter;
@@ -42,13 +46,13 @@ import com.jujin.harness.market.cache.AnnouncementsCache;
 import com.jujin.harness.market.cache.ConsensusCache;
 import com.jujin.harness.market.collector.DataBackfillService;
 import com.jujin.harness.market.collector.DataCollector;
-import com.jujin.harness.market.store.DataReadinessChecker;
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.service.DataReadinessService;
+import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.cache.FundFlowCache;
 import com.jujin.harness.market.collector.IndexKLineCollector;
-import com.jujin.harness.market.store.IndexKlineStore;
+import com.jujin.harness.market.store.IndexKLineStore;
 import com.jujin.harness.market.cache.JsonlCacheBase;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.cache.NewsCache;
 import com.jujin.harness.market.cache.SectorCache;
 import com.jujin.harness.market.collector.SectorCollector;
@@ -57,11 +61,11 @@ import com.jujin.harness.market.handler.FactorEventHandlers;
 import com.jujin.harness.market.handler.QuoteHandlers;
 import com.jujin.harness.market.handler.SectorHandlers;
 import com.jujin.harness.market.handler.WatchlistHandlers;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.screener.MaGoldenCrossScreener;
 import com.jujin.harness.market.screener.StockScreener;
 import com.jujin.harness.market.service.AlertService;
-import com.jujin.harness.market.service.DataService;
+import com.jujin.harness.market.service.MarketDataFacade;
 import com.jujin.harness.market.service.FundamentalsRefreshService;
 import com.jujin.harness.market.service.QuoteService;
 import com.jujin.harness.market.service.ValuationService;
@@ -72,7 +76,7 @@ import com.jujin.harness.market.service.StockInfoEnricher;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.spi.SourceAdapter;
-import com.jujin.harness.market.store.LocalDataStore;
+import com.jujin.harness.market.store.CachedDataReader;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
@@ -107,30 +111,30 @@ public final class DataModule implements ModuleEx {
 
         // ── IoC bindings ──────────────────────────────────────
         b.bind(Path.class).id("dataRoot").to(c -> dataRoot);
-        b.bind(FinDataStore.class).to(FinDataStore.class);
-        b.bind(AgentHttpClient.class).to(AgentHttpClient.class);   // 统一 HTTP 门面（单例、无状态）
-        b.bind(KlineStore.class).to(KlineStore.class);
+        b.bind(FundamentalsStore.class).to(FundamentalsStore.class);
+        b.bind(HttpClientFacade.class).to(HttpClientFacade.class);   // 统一 HTTP 门面（单例、无状态）
+        b.bind(KLineStore.class).to(KLineStore.class);
         b.bind(com.jujin.harness.market.store.AdjustmentFactorStore.class).to(com.jujin.harness.market.store.AdjustmentFactorStore.class);
         b.bind(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).to(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class);
         b.bind(com.jujin.harness.market.store.CorporateEventStore.class).to(com.jujin.harness.market.store.CorporateEventStore.class);
         b.bind(com.jujin.harness.market.collector.CorporateEventSyncService.class).to(com.jujin.harness.market.collector.CorporateEventSyncService.class);
         b.bind(com.jujin.harness.market.collector.PeriodsRebuildService.class).to(com.jujin.harness.market.collector.PeriodsRebuildService.class);
-        b.bind(IndexKlineStore.class).to(IndexKlineStore.class);
+        b.bind(IndexKLineStore.class).to(IndexKLineStore.class);
         b.bind(com.jujin.harness.market.collector.IndexKLineCollector.class).to(com.jujin.harness.market.collector.IndexKLineCollector.class);
         // AccountDbManager 直收 accounts 目录（目录即注册表）——
         // 2026-11-07 摊平：users/ 层取消，accounts/{id}.db 在 dataRoot/accounts/
-        b.bind(com.jujin.harness.market.store.AccountDbManager.class).to(c ->
-            new com.jujin.harness.market.store.AccountDbManager(
+        b.bind(com.jujin.harness.market.store.db.AccountDbManager.class).to(c ->
+            new com.jujin.harness.market.store.db.AccountDbManager(
                 com.jujin.harness.market.DataLayout.accountsDir()));
-        b.bind(com.jujin.harness.market.store.AgentDatabases.class)
-            .to(com.jujin.harness.market.store.AgentDatabases.class);
+        b.bind(com.jujin.harness.market.store.db.AppDatabases.class)
+            .to(com.jujin.harness.market.store.db.AppDatabases.class);
         b.bind(AccountStore.class).to(AccountStore.class);
-        b.bind(com.jujin.harness.market.store.BacktestRunStore.class).to(com.jujin.harness.market.store.BacktestRunStore.class);
+        b.bind(com.jujin.harness.market.store.BacktestRunRepository.class).to(com.jujin.harness.market.store.BacktestRunRepository.class);
         b.bind(com.jujin.harness.market.store.CalibrationProposalStore.class).to(com.jujin.harness.market.store.CalibrationProposalStore.class);
         // 验证账本落 experiments.db（agent 级，非 market.db 非注册表）
-        b.bind(com.jujin.harness.market.store.InvalidationTracker.class).to(c ->
-            new com.jujin.harness.market.store.InvalidationTracker(
-                c.get(com.jujin.harness.market.store.AgentDatabases.class).experiments()));
+        b.bind(com.jujin.harness.market.store.InvalidationLedger.class).to(c ->
+            new com.jujin.harness.market.store.InvalidationLedger(
+                c.get(com.jujin.harness.market.store.db.AppDatabases.class).experiments()));
         b.bind(com.jujin.harness.market.memory.MemoryStore.class).to(com.jujin.harness.market.memory.MemoryStore.class);
         b.bind(com.jujin.harness.market.web.DocumentKnowledgeIndex.class).to(c ->
             new com.jujin.harness.market.web.DocumentKnowledgeIndex(c.get(Database.class)));
@@ -143,15 +147,15 @@ public final class DataModule implements ModuleEx {
         // 一切 LLM 工具调用经 ToolRuntime（权限裁决 + 循环守卫）。
         // 用户规则层（permissions.json，WatchService 热重载；缺省空规则=不干预）。
         // 审批缺省语义在 Ability.autoAllow（单一真源）。
-        b.bind(com.jujin.harness.market.service.PermissionRuleStore.class)
-            .to(com.jujin.harness.market.service.PermissionRuleStore.class);
+        b.bind(com.jujin.harness.market.store.PermissionRuleStore.class)
+            .to(com.jujin.harness.market.store.PermissionRuleStore.class);
         b.bind(com.jujin.harness.agent.tool.PermissionEngine.class).to(c ->
-            c.get(com.jujin.harness.market.service.PermissionRuleStore.class).engine());
+            c.get(com.jujin.harness.market.store.PermissionRuleStore.class).engine());
         b.bind(com.jujin.harness.agent.tool.ToolRuntime.class).to(com.jujin.harness.agent.tool.ToolRuntime.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(com.jujin.harness.market.service.MarketDataAbility.class);
+            .addDeferred(com.jujin.harness.market.ability.MarketDataAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(com.jujin.harness.market.service.DataRouterAbility.class);
+            .addDeferred(com.jujin.harness.market.ability.DataRouterAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.memory.MemoryAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
@@ -159,14 +163,14 @@ public final class DataModule implements ModuleEx {
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.mcp.McpExternalAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
-            .addDeferred(com.jujin.harness.market.service.QuotesAbility.class);
+            .addDeferred(com.jujin.harness.market.ability.QuotesAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.PortfolioAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.InvalidationAbility.class);
         // 惰性 provider（审计 2026-11-13 E2E 实测）：AbilityRegistry 若在 bind 阶段直接
         // .to(Class)，HttpModule 解析 route handler 会过早实例化它——此时跨模块
-        // （AnalysisModule/BacktestModule）的 class contribution 尚未 realize，
+        // （DiagnosisModule/BacktestModule）的 class contribution 尚未 realize，
         // registry 固化 8 组丢 3 组。provider 在首次 get（seal 后）才读 extension store，
         // 此时全量 11 组就绪。
         b.bind(com.jujin.harness.agent.ability.AbilityRegistry.class).to(c ->
@@ -179,8 +183,8 @@ public final class DataModule implements ModuleEx {
         b.bind(StockInfoEnricher.class).to(StockInfoEnricher.class);
         b.bind(AlertService.class).to(AlertService.class);
         b.bind(DataFeed.class).to(DataFeed.class);
-        b.bind(DataService.class).to(DataService.class);
-        b.bind(LocalDataStore.class).to(LocalDataStore.class);
+        b.bind(MarketDataFacade.class).to(MarketDataFacade.class);
+        b.bind(CachedDataReader.class).to(CachedDataReader.class);
         b.bind(TencentQuoteClient.class).to(TencentQuoteClient.class);
         b.bind(SinaQuoteClient.class).to(SinaQuoteClient.class);
         b.bind(TencentKLineClient.class).to(TencentKLineClient.class);
@@ -204,7 +208,7 @@ public final class DataModule implements ModuleEx {
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(com.jujin.harness.market.collector.DataCollector.class).to(com.jujin.harness.market.collector.DataCollector.class);
         b.bind(DataBackfillService.class).to(DataBackfillService.class);
-        b.bind(DataReadinessChecker.class).to(DataReadinessChecker.class);
+        b.bind(DataReadinessService.class).to(DataReadinessService.class);
         b.bind(com.jujin.harness.market.bootstrap.FirstBootInitializer.class).to(com.jujin.harness.market.bootstrap.FirstBootInitializer.class);
 
         // ── Cache/store bindings (shared singletons for adapters) ──
@@ -221,7 +225,7 @@ public final class DataModule implements ModuleEx {
         b.bind(SectorDerivedService.class).to(SectorDerivedService.class);
         b.bind(SectorRSService.class).to(SectorRSService.class);
         b.bind(FundamentalsRefreshService.class).to(FundamentalsRefreshService.class);
-        b.bind(com.jujin.harness.market.service.DataRouter.class).to(com.jujin.harness.market.service.DataRouter.class);
+        b.bind(com.jujin.harness.market.service.DataAvailabilityRouter.class).to(com.jujin.harness.market.service.DataAvailabilityRouter.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(HiThinkClient.class).to(HiThinkClient.class);
         b.bind(WebhookClient.class).to(WebhookClient.class);
@@ -286,7 +290,7 @@ public final class DataModule implements ModuleEx {
         // 周/月线存量重建（派生逻辑修复后的一次性全量自愈入口）
         r.add(Route.post("/api/data/periods/rebuild", DataOpsHandlers.PeriodsRebuild.class));
         r.add(Route.get("/api/data/periods/rebuild", DataOpsHandlers.PeriodsRebuild.class));
-        // 覆盖账本一次性校正（绕过 KlineStore 直写 SQL 造成的滞后）
+        // 覆盖账本一次性校正（绕过 KLineStore 直写 SQL 造成的滞后）
         r.add(Route.post("/api/data/coverage/rebuild", DataOpsHandlers.CoverageRebuild.class));
 
         // Data Readiness
@@ -401,7 +405,7 @@ public final class DataModule implements ModuleEx {
                                 // 只发布事件；推送由 AppModule 的订阅方统一负责（旧实现在此
                                 // 再 send 一次 → 价格预警发两条，2026-11-08 审计修正）
                                 c.get(EventBus.class).publishEvent(
-                                    new AgentEvent.PriceAlert(a.code(), a.name(),
+                                    new NotificationEvent.PriceAlert(a.code(), a.name(),
                                         a.direction(), a.targetPrice(), msg));
                             }
                         } catch (Throwable t) {
@@ -433,12 +437,12 @@ public final class DataModule implements ModuleEx {
                 // 账号库连接先关（EBUSY 教训：未关句柄卡文件删除）
                 try { c.get(AccountStore.class).closeAccountDbs(); }
                 catch (Exception ignored) { }
-                try { c.get(com.jujin.harness.market.store.AgentDatabases.class).close(); }
+                try { c.get(com.jujin.harness.market.store.db.AppDatabases.class).close(); }
                 catch (Exception ignored) { }
                 // MCP stdio 子进程必须先杀，否则 JVM 退出会挂住等子进程
                 try { c.get(com.jujin.harness.market.mcp.McpToolsService.class).close(); }
                 catch (Exception ignored) { }
-                try { c.get(com.jujin.harness.market.service.PermissionRuleStore.class).close(); }
+                try { c.get(com.jujin.harness.market.store.PermissionRuleStore.class).close(); }
                 catch (Exception ignored) { }
                 closeCache(c, NewsCache.class);
                 closeCache(c, FundFlowCache.class);
@@ -459,7 +463,7 @@ public final class DataModule implements ModuleEx {
     /**
      * FlowDriver 执行器包装（审计 F-28）：把提交线程的 MDC 快照传播到任务线程。
      * DAG fork 的分支任务由此继承 code/market/diagId — 全链路日志归因成立，
-     * LLM token 记账也得以按 run 归集（{@code LlmClientDefault} 依赖 diagId）。
+     * LLM token 记账也得以按 run 归集（{@code HttpLlmClient} 依赖 diagId）。
      */
     /**
      * 采集域（universe）自举 — 用已加载的股票索引把全市场灌进 universe。

@@ -1,4 +1,5 @@
 package com.jujin.harness.diagnosis.dag;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
 
 import com.jujin.freeway.flow.FlowContext;
@@ -23,7 +24,7 @@ public final class CompletenessGate {
     private static final Logger LOG = LoggerFactory.getLogger(CompletenessGate.class);
 
     public void check(FlowContext ctx) {
-        String code = ctx.getAs(KEY.CODE);
+        String code = ctx.getAs(DiagnosisKeys.CODE);
         String mode = PipelineContract.modeOf(ctx);
         // Use the run's EFFECTIVE round count: a 2-round run has no round-3/4 keys,
         // and demanding them would report a false shortfall.
@@ -55,7 +56,7 @@ public final class CompletenessGate {
                 mode, present, expected.size(), completeness);
         String sentiment = completeness >= 90 ? "bullish"
             : completeness >= 70 ? "neutral" : "bearish";
-        NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_COMPLETENESS, summary, sentiment);
+        NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.NODE_COMPLETENESS, summary, sentiment);
 
         if (!missing.isEmpty()) {
             LOG.warn("[{}] {} 管线信息缺失 {}/{}: {}", code, mode, missing.size(),

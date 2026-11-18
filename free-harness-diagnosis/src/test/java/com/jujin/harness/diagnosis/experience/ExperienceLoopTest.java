@@ -1,6 +1,6 @@
 package com.jujin.harness.diagnosis.experience;
 
-import com.jujin.harness.market.store.InvalidationTracker;
+import com.jujin.harness.market.store.InvalidationLedger;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -24,15 +24,15 @@ class ExperienceLoopTest {
         assertFalse(ExperienceLoop.contradicts(null, -0.50));
     }
 
-    private static InvalidationTracker.Ticket ticket(String direction, String level, String due) {
-        return new InvalidationTracker.Ticket(1L, "600519", "贵州茅台", "value", "BUY",
+    private static InvalidationLedger.Ticket ticket(String direction, String level, String due) {
+        return new InvalidationLedger.Ticket(1L, "600519", "贵州茅台", "value", "BUY",
             80, "跌破 1500", "price", new BigDecimal(level), direction,
             "2026-11-01", due, "pending", null);
     }
 
     @Test
     void priceConditionBelowAndAbove() {
-        // 缺省方向 = below（DiagnosisCloser 同源语义）
+        // 缺省方向 = below（DiagnosisClosureService 同源语义）
         assertTrue(ExperienceLoop.priceConditionMet(ticket(null, "1500", "2026-12-01"), new BigDecimal("1499")));
         assertTrue(ExperienceLoop.priceConditionMet(ticket("below", "1500", "2026-12-01"), new BigDecimal("1500")));
         assertFalse(ExperienceLoop.priceConditionMet(ticket("below", "1500", "2026-12-01"), new BigDecimal("1501")));

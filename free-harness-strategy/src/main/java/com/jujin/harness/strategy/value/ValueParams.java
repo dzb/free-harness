@@ -1,9 +1,9 @@
 package com.jujin.harness.strategy.value;
 
-import com.jujin.harness.strategy.runtime.FactorParams;
-import com.jujin.harness.strategy.runtime.FactorParams.TimingParams;
-import com.jujin.harness.strategy.runtime.TimingPolicy;
-import com.jujin.harness.strategy.runtime.TimingPolicy.TimingMode;
+import com.jujin.harness.strategy.policy.FactorParams;
+import com.jujin.harness.strategy.policy.FactorParams.TimingParams;
+import com.jujin.harness.strategy.policy.TimingPolicy.TimingMode;
+import com.jujin.harness.strategy.policy.TimingPolicy;
 
 /**
  * 价值策略参数 — 自包含: 选股池10→持仓≤5, 集中持有, 确认期20天, 越跌越买。

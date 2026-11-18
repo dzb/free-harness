@@ -1,6 +1,6 @@
 package com.jujin.harness.market;
 
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
 import java.net.http.HttpRequest;
@@ -14,17 +14,17 @@ import java.time.Duration;
  * The {@code NOTIFY_WEBHOOK_URL} is injected by the app config provider.
  * Silent on failure — never throws.
  *
- * <p>统一 HTTP 门面 {@link AgentHttpClient} 发送，无独立传输栈。
+ * <p>统一 HTTP 门面 {@link HttpClientFacade} 发送，无独立传输栈。
  * 通知类请求不重试（避免消息重复发送），只发一次。
  */
 public final class WebhookClient {
 
-    private final AgentHttpClient http;
+    private final HttpClientFacade http;
     private final String url;
 
     @Inject
     public WebhookClient(@Symbol("${NOTIFY_WEBHOOK_URL:}") String url,
-                         AgentHttpClient http) {
+                         HttpClientFacade http) {
         this.url = url;
         this.http = http;
     }
@@ -54,7 +54,7 @@ public final class WebhookClient {
                 .build();
             // 通知不重试 — 避免重复推送
             http.send(req, HttpResponse.BodyHandlers.ofString(),
-                AgentHttpClient.RequestOptions.once(StandardCharsets.UTF_8));
+                HttpClientFacade.RequestOptions.once(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
             // Silent — never throws
         }

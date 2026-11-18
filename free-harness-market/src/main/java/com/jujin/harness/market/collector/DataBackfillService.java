@@ -3,8 +3,8 @@ package com.jujin.harness.market.collector;
 import com.jujin.harness.market.cache.AnnouncementsCache;
 import com.jujin.harness.market.cache.FundFlowCache;
 import com.jujin.harness.market.cache.NewsCache;
-import com.jujin.harness.market.store.FinDataStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.KLineStore;
 
 import com.jujin.harness.market.client.BaiduKLineClient;
 import com.jujin.harness.market.client.CninfoClient;
@@ -14,11 +14,11 @@ import com.jujin.harness.market.client.TencentKLineClient;
 import com.jujin.harness.market.client.TencentRateLimiter;
 import com.jujin.harness.market.client.TickFlowClient;
 import com.jujin.harness.market.DataFeed;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataTopic;
-import com.jujin.harness.market.service.DataService;
+import com.jujin.harness.market.service.MarketDataFacade;
 import com.jujin.harness.market.service.StockInfoEnricher;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.TickerNormalizer;
@@ -42,8 +42,8 @@ import org.slf4j.LoggerFactory;
 /**
  * 全量A股数据预采集引擎 — 把 5534 只股票的诊股前置信息拉到本地缓存。
  *
- * <p>与现有 DataFeed/LocalDataStore 体系互补：负责批量预填缓存，
- * 诊股时 LocalDataStore 的 persistent cache 命中就不再走 live fetch。
+ * <p>与现有 DataFeed/CachedDataReader 体系互补：负责批量预填缓存，
+ * 诊股时 CachedDataReader 的 persistent cache 命中就不再走 live fetch。
  *
  * <h3>阶段</h3>
  * <ol>
@@ -71,25 +71,25 @@ public final class DataBackfillService {
 
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
-    private final KlineStore klineStore;
+    private final KLineStore klineStore;
     private final TickFlowClient tickFlow;
     private final BaiduKLineClient baiduKLineClient;
     private final TencentKLineClient tencentKLineClient;
     private final HiThinkClient hiThink;
     private final DataFeed dataFeed;
     private final NewsCache newsCache;
-    private final FinDataStore finDataStore;
+    private final FundamentalsStore finDataStore;
     private final FundamentalsClient fundamentalsClient;
     private final FundFlowCache fundFlowCache;
     private final AnnouncementsCache announcementsCache;
     private final CninfoClient cninfoClient;
-    private final com.jujin.harness.market.http.AgentHttpClient httpRequester;
+    private final com.jujin.harness.market.http.HttpClientFacade httpRequester;
     private final AdjustmentFactorSyncService factorSyncService;
     private final Path progressFile;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     /** raw 入库服务（懒建——FactorSink 绑定既有 factorSyncService）。 */
-    private KlineIngestService ingestService;
+    private KLineIngestService ingestService;
     /** 新浪日线客户端（2026-11-15：trySinaKLine 从裸 HTTP 改调本客户端——
      *  统一 1.5s 限速（burst 惩罚窗口）+ 688 量纲修正 + 逐行坏值跳过）。 */
     private final com.jujin.harness.market.client.SinaKLineClient sinaKLineClient =
@@ -100,22 +100,22 @@ public final class DataBackfillService {
 
     @Inject
     public DataBackfillService(
-            @Inject("dataRoot") Path appDir,
+            @Inject("dataRoot") Path dataRoot,
             StockInfoIndex stockInfoIndex,
             StockInfoEnricher stockInfoEnricher,
-            KlineStore klineStore,
+            KLineStore klineStore,
             TickFlowClient tickFlow,
             BaiduKLineClient baiduKLineClient,
             TencentKLineClient tencentKLineClient,
             HiThinkClient hiThink,
             DataFeed dataFeed,
             NewsCache newsCache,
-            FinDataStore finDataStore,
+            FundamentalsStore finDataStore,
             FundamentalsClient fundamentalsClient,
             FundFlowCache fundFlowCache,
             AnnouncementsCache announcementsCache,
             CninfoClient cninfoClient,
-            com.jujin.harness.market.http.AgentHttpClient httpRequester,
+            com.jujin.harness.market.http.HttpClientFacade httpRequester,
             AdjustmentFactorSyncService factorSyncService) {
         this.stockInfoIndex = stockInfoIndex;
         this.stockInfoEnricher = stockInfoEnricher;
@@ -133,7 +133,7 @@ public final class DataBackfillService {
         this.cninfoClient = cninfoClient;
         this.httpRequester = httpRequester;
         this.factorSyncService = factorSyncService;
-        this.progressFile = appDir.resolve("runtime/backfill/progress.json");
+        this.progressFile = dataRoot.resolve("runtime/backfill/progress.json");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -427,18 +427,18 @@ public final class DataBackfillService {
      * QFQ 基准代码宁可留待腾讯源恢复，也不与 raw 拼接。
      */
     private boolean hasQfqBasis(String code) {
-        return klineStore.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+        return klineStore.hasAdjust(code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
     }
 
     private void backfillKLineDaily(String code) throws Exception {
         // 定向回填时先清掉该代码的坏行，避免源端不返回某个坏日期时脏数据永久残留。
         boolean hadInvalidBars = klineStore.deleteInvalidBars(
-            code, Market.CN, KlineStore.Period.DAILY) > 0;
-        var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+            code, Market.CN, KLineStore.Period.DAILY) > 0;
+        var latest = klineStore.latestDate(code, Market.CN, KLineStore.Period.DAILY);
         boolean needsDeepen = false;
         if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
-            var count = klineStore.recordCount(code, Market.CN, KlineStore.Period.DAILY);
+            var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
+            var count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
             // 检查新鲜度 + K线深度（因子引擎需要 ≥120 根且覆盖到 sinceDate）
             boolean fresh = latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(1));
             boolean deep = earliest.isPresent() && !earliest.get().isAfter(sinceDate);
@@ -470,7 +470,7 @@ public final class DataBackfillService {
                 String symbol = TickerNormalizer.toTickFlow(code, Market.CN);
                 var bars = tickFlow.klines(symbol, 250);
                 if (bars != null && !bars.isEmpty()) {
-                    klineStore.upsert(bars, code, Market.CN, KlineStore.Period.DAILY);
+                    klineStore.upsert(bars, code, Market.CN, KLineStore.Period.DAILY);
                     return;
                 }
             } catch (Exception e) {
@@ -497,7 +497,7 @@ public final class DataBackfillService {
             var bars = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE,
                 LocalDate.now(), "none");
             if (bars == null || bars.isEmpty()) return false;
-            var amounts = klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+            var amounts = klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY);
             var merged = new ArrayList<KLineBar>(bars.size());
             for (var b : bars) {
                 if (b.date() == null || b.open() == null || b.close() == null) continue;
@@ -506,15 +506,15 @@ public final class DataBackfillService {
                     : BigDecimal.ZERO;
                 var old = amounts.get(b.date());
                 if (old != null && old.signum() > 0) amount = old;
-                merged.add(new KlineStore.Bar(b.date(),
+                merged.add(new KLineStore.Bar(b.date(),
                     BigDecimal.valueOf(b.open()), BigDecimal.valueOf(b.high()),
                     BigDecimal.valueOf(b.low()), BigDecimal.valueOf(b.close()),
                     b.volume() != null ? b.volume().longValue() : 0L,
-                    amount, KlineStore.ADJUST_NONE));
+                    amount, KLineStore.ADJUST_NONE));
             }
             if (merged.isEmpty()) return false;
-            if (klineStore.replace(merged, code, Market.CN, KlineStore.Period.DAILY,
-                    KlineStore.ADJUST_NONE) == 0) {
+            if (klineStore.replace(merged, code, Market.CN, KLineStore.Period.DAILY,
+                    KLineStore.ADJUST_NONE) == 0) {
                 throw new IllegalStateException("hithink wrote 0 rows for " + code);
             }
             LOG.info("hithink deepened {}: {} raw bars", code, merged.size());
@@ -541,14 +541,14 @@ public final class DataBackfillService {
      */
     private boolean trySinaKLine(String code) {
         try {
-            var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+            var latest = klineStore.latestDate(code, Market.CN, KLineStore.Period.DAILY);
             LocalDate from = latest.map(d -> d.minusDays(40))
                 .orElse(LocalDate.now().minusDays(180));
             var bars = sinaKLineClient.fetchDay(code, from, LocalDate.now());
             if (bars == null || bars.isEmpty()) return false;
             // 锚点校验（有基准时）：重叠区 0.1% + 量纲，不过则留待主源
             if (latest.isPresent()) {
-                var dbOverlap = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                var dbOverlap = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
                     from, latest.get());
                 var verdict = AnchorValidator.validate(dbOverlap, bars);
                 if (!verdict.ok()) {
@@ -561,9 +561,9 @@ public final class DataBackfillService {
                 ? bars.stream().filter(b -> b.date().isAfter(latest.get())).toList()
                 : bars;
             if (fresh.isEmpty()) return false;
-            var amounts = klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY);
-            int n = klineStore.upsert(fresh, code, Market.CN, KlineStore.Period.DAILY,
-                KlineStore.ADJUST_NONE);
+            var amounts = klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY);
+            int n = klineStore.upsert(fresh, code, Market.CN, KLineStore.Period.DAILY,
+                KLineStore.ADJUST_NONE);
             return n > 0;
         } catch (Exception e) {
             LOG.debug("Sina K-line failed for {}: {}", code, e.getMessage());
@@ -573,7 +573,7 @@ public final class DataBackfillService {
 
     /**
      * 腾讯 K 线 — 复用 {@link TencentKLineClient}（走 TencentRateLimiter 限流与熔断，
-     * 与 DataCollector/DataService 同源同口径）。qfq 无成交额，写入前与存量 amount 合并。
+     * 与 DataCollector/MarketDataFacade 同源同口径）。qfq 无成交额，写入前与存量 amount 合并。
      */
     private boolean tryTencentKLine(String code) {
         if (TencentKLineClient.isBlocked()) return false;
@@ -582,10 +582,10 @@ public final class DataBackfillService {
             var bars = tencentKLineClient.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
             if (bars == null || bars.isEmpty()) return false;
             // qfq day 接口无成交额 → 与存量 amount 合并（保留旧值）
-            var merged = KlineIngestService.mergeAmounts(bars,
-                klineStore.amountMap(code, Market.CN, KlineStore.Period.DAILY));
-            // 口径切换 + 整段重写（回填语义：replace + 0 行即失败），单事务见 KlineIngestService
-            ingestService().ingestRaw(code, merged, KlineIngestService.Options.backfill());
+            var merged = KLineIngestService.mergeAmounts(bars,
+                klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));
+            // 口径切换 + 整段重写（回填语义：replace + 0 行即失败），单事务见 KLineIngestService
+            ingestService().ingestRaw(code, merged, KLineIngestService.Options.backfill());
             return true;
         } catch (Exception e) {
             LOG.debug("Tencent K-line failed for {}: {}", code, e.getMessage());
@@ -594,9 +594,9 @@ public final class DataBackfillService {
     }
 
     /** 懒建入库服务（回填语义：因子 sync 带 rawBars）。 */
-    private KlineIngestService ingestService() {
+    private KLineIngestService ingestService() {
         if (ingestService == null) {
-            ingestService = new KlineIngestService(klineStore, new KlineIngestService.FactorSink() {
+            ingestService = new KLineIngestService(klineStore, new KLineIngestService.FactorSink() {
                 @Override public void upsertRatioFactors(String code,
                         List<com.jujin.harness.market.store.AdjustmentFactorStore.Factor> fs) {
                     if (factorSyncService != null) factorSyncService.upsertFactors(code, Market.CN, fs);
@@ -612,36 +612,36 @@ public final class DataBackfillService {
     }
 
     private void backfillKLineWeekly(String code) throws Exception {
-        var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.WEEKLY);
+        var latest = klineStore.latestDate(code, Market.CN, KLineStore.Period.WEEKLY);
         if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.WEEKLY);
+            var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.WEEKLY);
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(7))) return;
         }
         // 周线直接从本地日线派生，不调外部 API
-        derivePeriodFromDaily(code, KlineStore.Period.WEEKLY);
+        derivePeriodFromDaily(code, KLineStore.Period.WEEKLY);
     }
 
     private void backfillKLineMonthly(String code) throws Exception {
-        var latest = klineStore.latestDate(code, Market.CN, KlineStore.Period.MONTHLY);
+        var latest = klineStore.latestDate(code, Market.CN, KLineStore.Period.MONTHLY);
         if (sinceDate != null) {
-            var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.MONTHLY);
+            var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.MONTHLY);
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))
                 && earliest.isPresent() && !earliest.get().isAfter(sinceDate)) return;
         } else {
             if (latest.isPresent() && !latest.get().isBefore(LocalDate.now().minusDays(30))) return;
         }
         // 月线直接从本地日线派生，不调外部 API
-        derivePeriodFromDaily(code, KlineStore.Period.MONTHLY);
+        derivePeriodFromDaily(code, KLineStore.Period.MONTHLY);
     }
 
-    /** 从日线派生周线/月线（单一真源 = 日线，见 {@link PeriodKlineDeriver}）。覆盖该股全部日线历史。 */
-    private void derivePeriodFromDaily(String code, KlineStore.Period period) throws Exception {
-        var earliest = klineStore.earliestDate(code, Market.CN, KlineStore.Period.DAILY);
+    /** 从日线派生周线/月线（单一真源 = 日线，见 {@link PeriodKLineDeriver}）。覆盖该股全部日线历史。 */
+    private void derivePeriodFromDaily(String code, KLineStore.Period period) throws Exception {
+        var earliest = klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY);
         if (earliest.isEmpty()) return;
-        PeriodKlineDeriver.derive(klineStore, code, earliest.get(), LocalDate.now());
+        PeriodKLineDeriver.derive(klineStore, code, earliest.get(), LocalDate.now());
     }
 
     private void backfillFundamentals(String code) throws Exception {
@@ -695,7 +695,7 @@ public final class DataBackfillService {
     private void backfillFundFlow(String code) throws Exception {
         // 只用本地价量推导，跳过 East Money push2（被墙）
         try {
-            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+            var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
                 LocalDate.now().minusDays(26), LocalDate.now());
             if (bars == null || bars.size() < 2) return;
             int n = bars.size();

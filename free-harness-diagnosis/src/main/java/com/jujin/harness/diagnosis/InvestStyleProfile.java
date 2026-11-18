@@ -1,12 +1,12 @@
 package com.jujin.harness.diagnosis;
 
-import com.jujin.harness.diagnosis.persona.AnalystFundamentals;
-import com.jujin.harness.diagnosis.persona.AnalystHotMoney;
-import com.jujin.harness.diagnosis.persona.AnalystLockup;
-import com.jujin.harness.diagnosis.persona.AnalystTechnical;
-import com.jujin.harness.diagnosis.persona.AnalystNews;
-import com.jujin.harness.diagnosis.persona.AnalystPolicy;
-import com.jujin.harness.diagnosis.persona.AnalystSentiment;
+import com.jujin.harness.diagnosis.analyst.AnalystFundamentals;
+import com.jujin.harness.diagnosis.analyst.AnalystHotMoney;
+import com.jujin.harness.diagnosis.analyst.AnalystLockup;
+import com.jujin.harness.diagnosis.analyst.AnalystTechnical;
+import com.jujin.harness.diagnosis.analyst.AnalystNews;
+import com.jujin.harness.diagnosis.analyst.AnalystPolicy;
+import com.jujin.harness.diagnosis.analyst.AnalystSentiment;
 import java.util.*;
 
 

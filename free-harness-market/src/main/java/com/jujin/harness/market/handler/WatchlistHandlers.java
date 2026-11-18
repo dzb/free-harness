@@ -1,4 +1,6 @@
 package com.jujin.harness.market.handler;
+import static com.jujin.harness.market.DataUtils.pathVar;
+import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -11,8 +13,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Map;
-import static com.jujin.harness.market.DataUtils.pathVar;
-import static com.jujin.harness.market.DataUtils.queryParam;
 
 /** 账户面路由：自选股 / 价格提醒（universe 采集域与 account_watchlist 语义分离）。 */
 public final class WatchlistHandlers {

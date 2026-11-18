@@ -1,4 +1,5 @@
 package com.jujin.harness.strategy;
+import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -84,10 +85,10 @@ public record StockScore(
             Factor.NET_MARGIN, Factor.STABILITY, Factor.CURRENT_RATIO);
         double sent = factors.get(Factor.SENTIMENT);
         double flow = factors.get(Factor.FLOW);
-        double vs = StrategyDef.VALUE.score(factors);
-        double ms = StrategyDef.MOMENTUM.score(factors);
-        double gs = StrategyDef.GARP.score(factors);
-        double as = StrategyDef.AIGU.score(factors);
+        double vs = ScoringProfile.VALUE.score(factors);
+        double ms = ScoringProfile.MOMENTUM.score(factors);
+        double gs = ScoringProfile.GARP.score(factors);
+        double as = ScoringProfile.AIGU.score(factors);
         double valScore = cheapness(factors);
         double roadmap = factors.has(Factor.ROADMAP) ? factors.get(Factor.ROADMAP) : 10;
         return new StockScore(code, name,

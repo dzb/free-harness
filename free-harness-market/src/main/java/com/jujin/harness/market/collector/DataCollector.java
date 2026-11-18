@@ -2,7 +2,7 @@ package com.jujin.harness.market.collector;
 
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 
-import com.jujin.harness.market.AgentEvent;
+import com.jujin.harness.market.NotificationEvent;
 import com.jujin.harness.market.client.BaiduKLineClient;
 import com.jujin.harness.market.client.TencentKLineClient;
 import com.jujin.harness.market.DataFeed;
@@ -11,7 +11,7 @@ import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.TimeUtils;
 import com.jujin.harness.market.MetricEvent;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.TradingCalendar;
@@ -50,7 +50,7 @@ public final class DataCollector {
     static final long SOURCE_ALERT_DEDUP_MS = 3_600_000L;
 
     private final DataFeed dataFeed;
-    private final KlineStore repo;
+    private final KLineStore repo;
     private final TencentKLineClient tencentKLineClient;
     private final BaiduKLineClient baiduKLineClient;
     private final AccountStore accountStore;
@@ -63,7 +63,7 @@ public final class DataCollector {
     /** raw 入库服务（构造延迟到首次使用——需要 factorSyncService 就绪）。 */
     // 轮次 4 修复 #8：parallelCollect 8 并发线程进入——volatile+synchronized
     // 安全发布（此前 check-then-act 可双建且存在未安全发布）
-    private volatile KlineIngestService ingestService;
+    private volatile KLineIngestService ingestService;
     /** 第二锚点降级源（腾讯熔断时的 raw 增量补齐）；无状态，内部自带 1.5s 限速。 */
     private final com.jujin.harness.market.client.SinaKLineClient sinaKLineClient =
         new com.jujin.harness.market.client.SinaKLineClient();
@@ -85,19 +85,19 @@ public final class DataCollector {
     }
     private static final int SINA_OVERLAP_DAYS = 40;
 
-    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+    public DataCollector(DataFeed dataFeed, KLineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex) {
         this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, null, null, null);
     }
 
-    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+    public DataCollector(DataFeed dataFeed, KLineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus) {
         this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, eventBus, null, null);
     }
 
-    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+    public DataCollector(DataFeed dataFeed, KLineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus,
                          AdjustmentFactorSyncService factorSyncService) {
@@ -108,7 +108,7 @@ public final class DataCollector {
     /** 容器装配用（全依赖）。@Inject 显式标注：另有 6/7/8 参便利构造器，
      *  不能让框架的回退规则静默选中缺参数的版本（eventBus/factorSync/webhook 会为 null）。 */
     @com.jujin.freeway.ioc.annotation.Inject
-    public DataCollector(DataFeed dataFeed, KlineStore repo, TencentKLineClient tencentKLineClient,
+    public DataCollector(DataFeed dataFeed, KLineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus,
                          AdjustmentFactorSyncService factorSyncService,
@@ -158,8 +158,8 @@ public final class DataCollector {
      */
     public void catchUpAllMarketsIfStale() {
         var lastTd = TradingCalendar.adjustToLastTradingDay(TimeUtils.nowCn(), Market.CN);
-        var latest = repo.maxTradeDate(Market.CN, KlineStore.Period.DAILY);
-        int lagging = repo.staleCoverageCount(Market.CN, KlineStore.Period.DAILY, lastTd);
+        var latest = repo.maxTradeDate(Market.CN, KLineStore.Period.DAILY);
+        int lagging = repo.staleCoverageCount(Market.CN, KLineStore.Period.DAILY, lastTd);
         if (!needsCatchUp(latest, lagging)) return;
         if (shouldSkipForcePass(lastForcePassDate(), TimeUtils.nowCn())) {
             LOG.info("Startup catch-up: {} codes lagging but force pass already ran today — "
@@ -184,7 +184,7 @@ public final class DataCollector {
             } catch (Exception e) {
                 LOG.warn("Startup catch-up attempt {} failed: {}", attempt, e.getMessage());
             }
-            int still = repo.staleCoverageCount(Market.CN, KlineStore.Period.DAILY, lastTd);
+            int still = repo.staleCoverageCount(Market.CN, KLineStore.Period.DAILY, lastTd);
             if (still == 0) {
                 LOG.info("Startup catch-up done (attempt {}): lagging cleared, last round {} bars",
                     attempt, n);
@@ -217,7 +217,7 @@ public final class DataCollector {
     }
 
     /** Collect K-line for all CN stocks — only fetches if stale（覆盖账本 lastTd 维度；
- *  agent 路由的 3 天新鲜度阈值在 DataRouter.KLINE_STALE_DAYS，两者语义不同）。 */
+ *  agent 路由的 3 天新鲜度阈值在 DataAvailabilityRouter.KLINE_STALE_DAYS，两者语义不同）。 */
     public int collectAll() {
         var stocks = new java.util.HashSet<>(stockInfoIndex.allCnCodes());
         return collectIfStale(Market.CN, stocks, 3);
@@ -331,11 +331,11 @@ public final class DataCollector {
             DiagnosticContext.put("task", task);
             try {
                 long startTime = System.currentTimeMillis();
-                if (eventBus != null) eventBus.publishEvent(new AgentEvent.DataCollectStarted(stocks.size()));
+                if (eventBus != null) eventBus.publishEvent(new NotificationEvent.DataCollectStarted(stocks.size()));
                 final Map<String, LocalDate> latestByCode;
-                var cov = repo.coverageLastDates(market, KlineStore.Period.DAILY);
+                var cov = repo.coverageLastDates(market, KLineStore.Period.DAILY);
                 latestByCode = cov != null ? cov
-                    : repo.latestDatesByCode(market, KlineStore.Period.DAILY,
+                    : repo.latestDatesByCode(market, KLineStore.Period.DAILY,
                         LocalDate.now().minusYears(2));
                 var total = new AtomicInteger();
                 var i = new AtomicInteger();
@@ -353,10 +353,10 @@ public final class DataCollector {
                         total.addAndGet(n);
                         int seq = i.incrementAndGet();
                         if (eventBus != null) eventBus.publishEvent(
-                            new AgentEvent.DataCollectProgress(code, seq, stocks.size(), null));
+                            new NotificationEvent.DataCollectProgress(code, seq, stocks.size(), null));
                     } catch (Exception e) {
                         LOG.warn("Failed to collect K-line for {}", code, e);
-                        if (eventBus != null) eventBus.publishEvent(new AgentEvent.DataCollectFailed(
+                        if (eventBus != null) eventBus.publishEvent(new NotificationEvent.DataCollectFailed(
                             "采集 " + code + " 失败: " + e.getMessage()));
                     } finally {
                         DiagnosticContext.remove("task");
@@ -366,7 +366,7 @@ public final class DataCollector {
                 int totalBars = total.get();
                 logFinish.log(totalBars, skipped.get(), durationMs);
                 if (eventBus != null) {
-                    eventBus.publishEvent(new AgentEvent.DataCollectDone(totalBars, stocks.size()));
+                    eventBus.publishEvent(new NotificationEvent.DataCollectDone(totalBars, stocks.size()));
                     eventBus.publishEvent(new MetricEvent.DataCollectionComplete(stocks.size(), durationMs));
                 }
                 return totalBars;
@@ -437,7 +437,7 @@ public final class DataCollector {
      */
     int collectIncremental(String code) throws IOException {
         // 只清理该代码的坏历史行；不需要为少数脏代码重采全市场。
-        repo.deleteInvalidBars(code, Market.CN, KlineStore.Period.DAILY);
+        repo.deleteInvalidBars(code, Market.CN, KLineStore.Period.DAILY);
         // 腾讯熔断开启（风控/封禁）→ 第二锚点（新浪 raw + 重叠校验）优先，
         // 未写成功再走 Baidu（无基准代码），两者皆弃 → 留待主源恢复
         if (TencentKLineClient.isBlocked()) {
@@ -450,10 +450,10 @@ public final class DataCollector {
         // 存量 QFQ（V2 切换未完成）代码例外：switchToRaw 会整删三周期再回写本次
         // 窗口，若仍用增量窗口会把历史截断到最近 ~640 根 — 必须先全史回填再切换。
         boolean legacyQfqBasis = repo.hasAdjust(code, Market.CN,
-            KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
+            KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
         LocalDate fetchFrom = legacyQfqBasis
             ? KLINE_HISTORY_SINCE
-            : repo.latestDate(code, Market.CN, KlineStore.Period.DAILY)
+            : repo.latestDate(code, Market.CN, KLineStore.Period.DAILY)
                 .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
                 .orElse(KLINE_HISTORY_SINCE);
         if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
@@ -464,11 +464,11 @@ public final class DataCollector {
             if (n > 0) return n;
             return fallbackToBaidu(code);
         }
-        var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+        var amounts = repo.amountMap(code, Market.CN, KLineStore.Period.DAILY);
         var merged = mergeAmounts(bars, amounts);
         int n = switchToRaw(code, merged);
-        PeriodKlineDeriver.derive(repo, code,
-            TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
+        PeriodKLineDeriver.derive(repo, code,
+            TimeUtils.nowCn().minusDays(PeriodKLineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
         return n;
     }
 
@@ -487,17 +487,17 @@ public final class DataCollector {
      */
     private int sinaAttempt(String code) {
         if (!SINA_FALLBACK_ENABLED) return 0;
-        var latest = repo.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+        var latest = repo.latestDate(code, Market.CN, KLineStore.Period.DAILY);
         if (latest.isPresent() && latest.get().isAfter(TimeUtils.nowCn().minusDays(3))) return 0;
         return fallbackToSinaRaw(code);
     }
 
     private int fallbackToSinaRaw(String code) {
         try {
-            var latest = repo.latestDate(code, Market.CN, KlineStore.Period.DAILY);
+            var latest = repo.latestDate(code, Market.CN, KLineStore.Period.DAILY);
             if (latest.isEmpty()) return 0;   // 无基准 → Baidu 老路径
             var from = latest.get().minusDays(SINA_OVERLAP_DAYS);
-            var dbOverlap = repo.query(code, Market.CN, KlineStore.Period.DAILY, from, latest.get());
+            var dbOverlap = repo.query(code, Market.CN, KLineStore.Period.DAILY, from, latest.get());
             var bars = sinaKLineClient.fetchDay(code, from, TimeUtils.nowCn());
             if (bars == null || bars.isEmpty()) {
                 LOG.warn("Sina raw fallback {}: 无数据（网关空响应/解析失败）", code);
@@ -511,11 +511,11 @@ public final class DataCollector {
             }
             var fresh = bars.stream().filter(b -> b.date().isAfter(latest.get())).toList();
             if (fresh.isEmpty()) return 0;
-            var amounts = repo.amountMap(code, Market.CN, KlineStore.Period.DAILY);
+            var amounts = repo.amountMap(code, Market.CN, KLineStore.Period.DAILY);
             var merged = mergeAmounts(fresh, amounts);
-            int n = repo.upsert(merged, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
-            PeriodKlineDeriver.derive(repo, code,
-                TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
+            int n = repo.upsert(merged, code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
+            PeriodKLineDeriver.derive(repo, code,
+                TimeUtils.nowCn().minusDays(PeriodKLineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
             sinaFallbackOk.incrementAndGet();
             LOG.info("Sina raw fallback: {} {} 根 (NONE, 重叠 {} 天校验通过)", code, n, verdict.overlapDays());
             return n;
@@ -533,16 +533,16 @@ public final class DataCollector {
     private int fallbackToBaidu(String code) {
         try {
             // V2: 已切 raw（NONE）的股票同样留待腾讯恢复 — Baidu 前复权写入会与 raw 混口径
-            if (repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ)
-                    || repo.hasAdjust(code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE)) {
+            if (repo.hasAdjust(code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ)
+                    || repo.hasAdjust(code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE)) {
                 LOG.warn("Tencent unavailable for {} (existing basis) — 留待源恢复", code);
                 return 0;
             }
             var bars = baiduKLineClient.fetch(code);
             if (bars == null || bars.isEmpty()) return 0;
-            int n = repo.upsert(bars, code, Market.CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
-            PeriodKlineDeriver.derive(repo, code,
-                TimeUtils.nowCn().minusDays(PeriodKlineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
+            int n = repo.upsert(bars, code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
+            PeriodKLineDeriver.derive(repo, code,
+                TimeUtils.nowCn().minusDays(PeriodKLineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
             LOG.info("Tencent qfq unavailable for {} — 回退 Baidu {} 根 (QFQ)", code, n);
             return n;
         } catch (Exception e) {
@@ -558,7 +558,7 @@ public final class DataCollector {
         for (var b : bars) {
             var old = amounts.get(b.date());
             if (old != null && old.signum() > 0) {
-                out.add(new KlineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(),
+                out.add(new KLineStore.Bar(b.date(), b.open(), b.high(), b.low(), b.close(), b.volume(),
                     old, b.adjust()));
             } else {
                 out.add(b);
@@ -576,24 +576,24 @@ public final class DataCollector {
      * 新股票（无存量）由因子同步服务异步拉 qfq+raw 生成因子。
      */
     /**
-     * 口径切换 + raw 写入 — 委派 {@link KlineIngestService}（采集语义）。
+     * 口径切换 + raw 写入 — 委派 {@link KLineIngestService}（采集语义）。
      *
      * <p>2026-11-16 去重：此前与 DataBackfillService.tryTencentKLine 各写一遍
      * 同一流程（删旧三周期 + 单事务写 NONE + 因子 + 派生）。差异用
-     * {@link KlineIngestService.Options#collect()} 表达。
+     * {@link KLineIngestService.Options#collect()} 表达。
      */
     private int switchToRaw(String code, List<KLineBar> rawBars) {
         return ingestService().ingestRaw(code, rawBars,
-            KlineIngestService.Options.collect());
+            KLineIngestService.Options.collect());
     }
 
     /** 懒建入库服务（FactorSink 绑定既有 factorSyncService + force 抑制语义）。 */
-    private KlineIngestService ingestService() {
-        KlineIngestService local = ingestService;
+    private KLineIngestService ingestService() {
+        KLineIngestService local = ingestService;
         if (local != null) return local;
         synchronized (this) {
             if (ingestService == null) {
-            ingestService = new KlineIngestService(repo, new KlineIngestService.FactorSink() {
+            ingestService = new KLineIngestService(repo, new KLineIngestService.FactorSink() {
                 @Override public void upsertRatioFactors(String code,
                         List<com.jujin.harness.market.store.AdjustmentFactorStore.Factor> fs) {
                     if (factorSyncService != null) factorSyncService.upsertFactors(code, Market.CN, fs);

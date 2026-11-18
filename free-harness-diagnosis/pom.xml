@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>free-harness-diagnosis</artifactId>
-    <name>Freeway :: Harness :: Analyst</name>
+    <name>Freeway :: Harness :: Diagnosis</name>
     <description>LLM-powered stock diagnosis engine — AnalyseGraph, analysts, debates, memory</description>
 
     <dependencies>

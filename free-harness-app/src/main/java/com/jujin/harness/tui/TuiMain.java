@@ -1,4 +1,5 @@
 package com.jujin.harness.tui;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
 import com.jujin.freeway.commons.json.JsonUtils;
 import org.jline.reader.Candidate;

@@ -10,7 +10,7 @@ class CompletenessGateDegradedTest {
     @Test
     void placeholderKeysCountAsDegradedNotMissing() {
         var ctx = FlowContext.of();
-        ctx.put(KEY.MODE, PipelineContract.MODE_LIGHT);
+        ctx.put(DiagnosisKeys.MODE, PipelineContract.MODE_LIGHT);
         ctx.put(com.jujin.harness.diagnosis.dag.PipelineContract.DEBATE_ROUNDS_KEY, 2);
         var expected = PipelineContract.prePmKeys(PipelineContract.MODE_LIGHT, 2);
         assertFalse(expected.isEmpty());
@@ -22,7 +22,7 @@ class CompletenessGateDegradedTest {
         assertFalse(clean.contains("降级"), "全量正常时不得出现降级字样");
 
         // 一个辩论键换成占位文案（light 无辩论轮 → 用 observer 键做占位样本）
-        ctx.put(KEY.OBSERVER_QUALITY, "分析失败");
+        ctx.put(DiagnosisKeys.OBSERVER_QUALITY, "分析失败");
         new CompletenessGate().check(ctx);
         String degraded = NodeOutput.output(ctx, "completeness");
         assertTrue(degraded.contains("降级占位"), degraded);

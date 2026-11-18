@@ -20,7 +20,7 @@ public final class LlmErrors {
 
     /** 按状态码归类；没有状态码（请求没到服务端）按网络问题处理。 */
     public static Condition classify(Throwable error) {
-        if (error instanceof LlmClientDefault.LlmStatusException se) {
+        if (error instanceof HttpLlmClient.LlmStatusException se) {
             return switch (se.status) {
                 case 401 -> Condition.UNAUTHORIZED;
                 case 402 -> Condition.INSUFFICIENT_BALANCE;

@@ -1,15 +1,16 @@
 package com.jujin.harness.app;
 
+import com.jujin.harness.app.diagnosis.DiagnosisModule;
+
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
 import com.jujin.freeway.http.HttpModule;
 import com.jujin.freeway.ioc.Freeway;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.ability.AbilityRegistry;
-import com.jujin.harness.analysis.AnalysisModule;
-import com.jujin.harness.analysis.BacktestModule;
-import com.jujin.harness.analysis.OpsModule;
-import com.jujin.harness.analysis.PortfolioModule;
+import com.jujin.harness.app.backtest.BacktestModule;
+import com.jujin.harness.app.ops.OpsModule;
+import com.jujin.harness.app.portfolio.PortfolioModule;
 import com.jujin.harness.scheduler.SchedulerModule;
 import com.jujin.harness.market.DataModule;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,8 +41,8 @@ class AbilityRegistryDiagnosticTest {
         System.setProperty("freeway.db.password", "");
         try (var c = Freeway.create(
                 new AppModule(), new DbModule(), new DataModule(),
-                new AnalysisModule(), new BacktestModule(),
-                new com.jujin.harness.analysis.PortfolioModule(), new OpsModule(),
+                new DiagnosisModule(), new BacktestModule(),
+                new com.jujin.harness.app.portfolio.PortfolioModule(), new OpsModule(),
                 new com.jujin.harness.scheduler.SchedulerModule(),
                 new FlowModule(), new HttpModule())) {
             var registry = c.get(AbilityRegistry.class);
@@ -49,7 +50,7 @@ class AbilityRegistryDiagnosticTest {
             System.out.println(">>> registry ids = " + ids);
             System.out.println(">>> extension(Ability) all = "
                 + c.extension(Ability.class).all().stream().map(a -> a.id()).sorted().toList());
-            assertTrue(ids.contains("diagnosis-history"), "AnalysisModule contribute 应聚合");
+            assertTrue(ids.contains("diagnosis-history"), "DiagnosisModule contribute 应聚合");
             assertTrue(ids.contains("backtest"), "BacktestModule contribute 应聚合");
             // 二次 get：验证单例固化 vs 惰性解析差异
             var again = c.get(AbilityRegistry.class).all().stream().map(a -> a.id()).sorted().toList();

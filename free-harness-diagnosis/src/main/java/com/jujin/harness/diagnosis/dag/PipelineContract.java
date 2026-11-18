@@ -1,7 +1,7 @@
 package com.jujin.harness.diagnosis.dag;
 
-import com.jujin.harness.diagnosis.AnalystRegistry;
-import com.jujin.harness.diagnosis.prompt.RoleCatalog;
+import com.jujin.harness.diagnosis.role.AnalystRegistry;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 import com.jujin.freeway.flow.FlowContext;
 import com.jujin.freeway.flow.Graph;
 import java.util.LinkedHashSet;
@@ -65,57 +65,57 @@ public final class PipelineContract {
     public static java.util.Set<String> nodeProduces(String node) {
         var keys = new java.util.HashSet<String>();
         switch (node) {
-            case RoleCatalog.NODE_COLLECT -> keys.addAll(java.util.List.of(KEY.CODE, KEY.MARKET, KEY.NAME,
-                KEY.VOLATILITY_METRICS, KEY.summary(RoleCatalog.NODE_COLLECT), KEY.sentiment(RoleCatalog.NODE_COLLECT)));
-            case RoleCatalog.NODE_QUALITY_GATE -> keys.addAll(java.util.List.of(KEY.QUALITY_SUMMARY,
-                KEY.QUALITY_FAILURE_COUNT, KEY.summary(RoleCatalog.NODE_QUALITY_GATE), KEY.sentiment(RoleCatalog.NODE_QUALITY_GATE)));
-            case RoleCatalog.ID_MANAGER -> keys.addAll(java.util.List.of(KEY.THESIS,
-                KEY.summary(RoleCatalog.ID_MANAGER), KEY.sentiment(RoleCatalog.ID_MANAGER)));
-            case RoleCatalog.ID_ASSUMPTIONS -> keys.addAll(java.util.List.of(KEY.summary(RoleCatalog.ID_ASSUMPTIONS),
-                KEY.sentiment(RoleCatalog.ID_ASSUMPTIONS)));
-            case RoleCatalog.ID_PLAN -> keys.addAll(java.util.List.of(KEY.INVESTMENT_PLAN, KEY.LLM_PLAN_ENTRY_RANGE,
-                KEY.LLM_PLAN_STOP_LOSS, KEY.LLM_PLAN_TARGET, KEY.LLM_PLAN_HORIZON,
-                KEY.LLM_PLAN_RISK_REWARD, KEY.summary(RoleCatalog.ID_PLAN), KEY.sentiment(RoleCatalog.ID_PLAN)));
-            case RoleCatalog.ID_TRADER -> keys.addAll(java.util.List.of(KEY.TRADER_PLAN,
-                KEY.summary(RoleCatalog.ID_TRADER), KEY.sentiment(RoleCatalog.ID_TRADER)));
-            case RoleCatalog.NODE_NEUTRAL_DEBATE -> keys.addAll(java.util.List.of(KEY.NEUTRAL_NET_TILT,
-                KEY.NEUTRAL_STRONGER_SIDE, KEY.NEUTRAL_AGREEMENT, KEY.NEUTRAL_DISAGREEMENT,
-                KEY.NEUTRAL_BULL_STRONGEST, KEY.NEUTRAL_BEAR_STRONGEST, KEY.NEUTRAL_BLIND_SPOTS,
-                KEY.NEUTRAL_ADVICE, KEY.NEUTRAL_CONFIDENCE,
-                KEY.summary(RoleCatalog.NODE_NEUTRAL_DEBATE), KEY.sentiment(RoleCatalog.NODE_NEUTRAL_DEBATE)));
-            case RoleCatalog.ID_OBSERVER -> keys.addAll(java.util.List.of(KEY.OBSERVER_INSIGHT, KEY.OBSERVER_INVERSION,
-                KEY.OBSERVER_FLAWS, KEY.OBSERVER_PRINCIPLES, KEY.OBSERVER_QUALITY, KEY.OBSERVER_ADVICE,
-                KEY.summary(RoleCatalog.ID_OBSERVER), KEY.sentiment(RoleCatalog.ID_OBSERVER)));
-            case RoleCatalog.ID_CATALYST -> keys.addAll(java.util.List.of(KEY.CATALYST_EVENTS,
-                KEY.CATALYST_NEAR_TERM_WATCH, KEY.summary(RoleCatalog.ID_CATALYST), KEY.sentiment(RoleCatalog.ID_CATALYST)));
-            case RoleCatalog.ID_PM -> keys.addAll(java.util.List.of(KEY.PM_DECISION, KEY.PM_CONFIDENCE,
-                KEY.PM_REASONING, KEY.PM_POSITION, KEY.PM_KEY_FACTOR, KEY.PM_DISSENT_RULING,
-                KEY.PM_INVALIDATION, KEY.PM_CONFIDENCE_BASIS,
-                KEY.summary(RoleCatalog.ID_PM), KEY.sentiment(RoleCatalog.ID_PM)));
+            case RoleCatalog.NODE_COLLECT -> keys.addAll(java.util.List.of(DiagnosisKeys.CODE, DiagnosisKeys.MARKET, DiagnosisKeys.NAME,
+                DiagnosisKeys.VOLATILITY_METRICS, DiagnosisKeys.summary(RoleCatalog.NODE_COLLECT), DiagnosisKeys.sentiment(RoleCatalog.NODE_COLLECT)));
+            case RoleCatalog.NODE_QUALITY_GATE -> keys.addAll(java.util.List.of(DiagnosisKeys.QUALITY_SUMMARY,
+                DiagnosisKeys.QUALITY_FAILURE_COUNT, DiagnosisKeys.summary(RoleCatalog.NODE_QUALITY_GATE), DiagnosisKeys.sentiment(RoleCatalog.NODE_QUALITY_GATE)));
+            case RoleCatalog.ID_MANAGER -> keys.addAll(java.util.List.of(DiagnosisKeys.THESIS,
+                DiagnosisKeys.summary(RoleCatalog.ID_MANAGER), DiagnosisKeys.sentiment(RoleCatalog.ID_MANAGER)));
+            case RoleCatalog.ID_ASSUMPTIONS -> keys.addAll(java.util.List.of(DiagnosisKeys.summary(RoleCatalog.ID_ASSUMPTIONS),
+                DiagnosisKeys.sentiment(RoleCatalog.ID_ASSUMPTIONS)));
+            case RoleCatalog.ID_PLAN -> keys.addAll(java.util.List.of(DiagnosisKeys.INVESTMENT_PLAN, DiagnosisKeys.LLM_PLAN_ENTRY_RANGE,
+                DiagnosisKeys.LLM_PLAN_STOP_LOSS, DiagnosisKeys.LLM_PLAN_TARGET, DiagnosisKeys.LLM_PLAN_HORIZON,
+                DiagnosisKeys.LLM_PLAN_RISK_REWARD, DiagnosisKeys.summary(RoleCatalog.ID_PLAN), DiagnosisKeys.sentiment(RoleCatalog.ID_PLAN)));
+            case RoleCatalog.ID_TRADER -> keys.addAll(java.util.List.of(DiagnosisKeys.TRADER_PLAN,
+                DiagnosisKeys.summary(RoleCatalog.ID_TRADER), DiagnosisKeys.sentiment(RoleCatalog.ID_TRADER)));
+            case RoleCatalog.NODE_NEUTRAL_DEBATE -> keys.addAll(java.util.List.of(DiagnosisKeys.NEUTRAL_NET_TILT,
+                DiagnosisKeys.NEUTRAL_STRONGER_SIDE, DiagnosisKeys.NEUTRAL_AGREEMENT, DiagnosisKeys.NEUTRAL_DISAGREEMENT,
+                DiagnosisKeys.NEUTRAL_BULL_STRONGEST, DiagnosisKeys.NEUTRAL_BEAR_STRONGEST, DiagnosisKeys.NEUTRAL_BLIND_SPOTS,
+                DiagnosisKeys.NEUTRAL_ADVICE, DiagnosisKeys.NEUTRAL_CONFIDENCE,
+                DiagnosisKeys.summary(RoleCatalog.NODE_NEUTRAL_DEBATE), DiagnosisKeys.sentiment(RoleCatalog.NODE_NEUTRAL_DEBATE)));
+            case RoleCatalog.ID_OBSERVER -> keys.addAll(java.util.List.of(DiagnosisKeys.OBSERVER_INSIGHT, DiagnosisKeys.OBSERVER_INVERSION,
+                DiagnosisKeys.OBSERVER_FLAWS, DiagnosisKeys.OBSERVER_PRINCIPLES, DiagnosisKeys.OBSERVER_QUALITY, DiagnosisKeys.OBSERVER_ADVICE,
+                DiagnosisKeys.summary(RoleCatalog.ID_OBSERVER), DiagnosisKeys.sentiment(RoleCatalog.ID_OBSERVER)));
+            case RoleCatalog.ID_CATALYST -> keys.addAll(java.util.List.of(DiagnosisKeys.CATALYST_EVENTS,
+                DiagnosisKeys.CATALYST_NEAR_TERM_WATCH, DiagnosisKeys.summary(RoleCatalog.ID_CATALYST), DiagnosisKeys.sentiment(RoleCatalog.ID_CATALYST)));
+            case RoleCatalog.ID_PM -> keys.addAll(java.util.List.of(DiagnosisKeys.PM_DECISION, DiagnosisKeys.PM_CONFIDENCE,
+                DiagnosisKeys.PM_REASONING, DiagnosisKeys.PM_POSITION, DiagnosisKeys.PM_KEY_FACTOR, DiagnosisKeys.PM_DISSENT_RULING,
+                DiagnosisKeys.PM_INVALIDATION, DiagnosisKeys.PM_CONFIDENCE_BASIS,
+                DiagnosisKeys.summary(RoleCatalog.ID_PM), DiagnosisKeys.sentiment(RoleCatalog.ID_PM)));
             case RoleCatalog.NODE_COMPLETENESS -> keys.addAll(java.util.List.of(
-                KEY.summary(RoleCatalog.NODE_COMPLETENESS), KEY.sentiment(RoleCatalog.NODE_COMPLETENESS)));
+                DiagnosisKeys.summary(RoleCatalog.NODE_COMPLETENESS), DiagnosisKeys.sentiment(RoleCatalog.NODE_COMPLETENESS)));
             default -> {
-                for (var a : com.jujin.harness.diagnosis.AnalystRegistry.ALL) {
+                for (var a : com.jujin.harness.diagnosis.role.AnalystRegistry.ALL) {
                     if (a.role().equals(node)) keys.addAll(java.util.List.of(
-                        KEY.summary(node), KEY.sentiment(node), KEY.confidence(node)));
+                        DiagnosisKeys.summary(node), DiagnosisKeys.sentiment(node), DiagnosisKeys.confidence(node)));
                 }
                 for (int r = 0; r < DEBATE_ROUNDS_MAX; r++) {
                     for (String side : java.util.List.of("bull", "bear")) {
                         if (node.equals(debateNodeId(side, r))) {
-                            keys.addAll(java.util.List.of(KEY.debate_argument(side, r),
-                                KEY.debate_conviction(side, r), KEY.debate_confidence(side, r),
-                                KEY.summary(node), KEY.sentiment(node)));
+                            keys.addAll(java.util.List.of(DiagnosisKeys.debate_argument(side, r),
+                                DiagnosisKeys.debate_conviction(side, r), DiagnosisKeys.debate_confidence(side, r),
+                                DiagnosisKeys.summary(node), DiagnosisKeys.sentiment(node)));
                         }
                     }
                 }
                 for (int r = 0; r < RISK_ROUNDS; r++) {
                     if (node.equals(riskRoundNodeId(r))) {
-                        keys.add(KEY.summary(node));
-                        keys.add(KEY.sentiment(node));
+                        keys.add(DiagnosisKeys.summary(node));
+                        keys.add(DiagnosisKeys.sentiment(node));
                         for (String stance : java.util.List.of("aggressive", "conservative", "neutral")) {
-                            keys.addAll(java.util.List.of(KEY.risk_argument(stance, r),
-                                KEY.risk_position(stance, r), KEY.risk_stop(stance, r),
-                                KEY.risk_confidence(stance, r)));
+                            keys.addAll(java.util.List.of(DiagnosisKeys.risk_argument(stance, r),
+                                DiagnosisKeys.risk_position(stance, r), DiagnosisKeys.risk_stop(stance, r),
+                                DiagnosisKeys.risk_confidence(stance, r)));
                         }
                     }
                 }
@@ -134,35 +134,35 @@ public final class PipelineContract {
         var keys = new LinkedHashSet<String>();
 
         // ── Setup + collect ──
-        keys.add(KEY.CODE);
-        keys.add(KEY.MARKET);
-        keys.add(KEY.NAME);
-        keys.add(KEY.VOLATILITY_METRICS);
-        keys.add(KEY.summary(RoleCatalog.NODE_COLLECT));
-        keys.add(KEY.sentiment(RoleCatalog.NODE_COLLECT));
+        keys.add(DiagnosisKeys.CODE);
+        keys.add(DiagnosisKeys.MARKET);
+        keys.add(DiagnosisKeys.NAME);
+        keys.add(DiagnosisKeys.VOLATILITY_METRICS);
+        keys.add(DiagnosisKeys.summary(RoleCatalog.NODE_COLLECT));
+        keys.add(DiagnosisKeys.sentiment(RoleCatalog.NODE_COLLECT));
 
         // ── 7 analysts ──
         for (var a : AnalystRegistry.ALL) {
-            keys.add(KEY.summary(a.role()));
-            keys.add(KEY.sentiment(a.role()));
-            keys.add(KEY.confidence(a.role()));
-            // NB: KEY.falsifier(role) is deliberately NOT required here — the model may
+            keys.add(DiagnosisKeys.summary(a.role()));
+            keys.add(DiagnosisKeys.sentiment(a.role()));
+            keys.add(DiagnosisKeys.confidence(a.role()));
+            // NB: DiagnosisKeys.falsifier(role) is deliberately NOT required here — the model may
             // legitimately report no falsification signal, so demanding it would make
             // the completeness gate report a false shortfall on a correct run.
         }
 
         // ── Quality gate ──
-        keys.add(KEY.QUALITY_SUMMARY);
-        keys.add(KEY.QUALITY_FAILURE_COUNT);
-        keys.add(KEY.summary(RoleCatalog.NODE_QUALITY_GATE));
-        keys.add(KEY.sentiment(RoleCatalog.NODE_QUALITY_GATE));
+        keys.add(DiagnosisKeys.QUALITY_SUMMARY);
+        keys.add(DiagnosisKeys.QUALITY_FAILURE_COUNT);
+        keys.add(DiagnosisKeys.summary(RoleCatalog.NODE_QUALITY_GATE));
+        keys.add(DiagnosisKeys.sentiment(RoleCatalog.NODE_QUALITY_GATE));
 
         // ── Assumptions + Manager ──
-        keys.add(KEY.summary(RoleCatalog.ID_ASSUMPTIONS));
-        keys.add(KEY.sentiment(RoleCatalog.ID_ASSUMPTIONS));
-        keys.add(KEY.summary(RoleCatalog.ID_MANAGER));
-        keys.add(KEY.sentiment(RoleCatalog.ID_MANAGER));
-        keys.add(KEY.THESIS);
+        keys.add(DiagnosisKeys.summary(RoleCatalog.ID_ASSUMPTIONS));
+        keys.add(DiagnosisKeys.sentiment(RoleCatalog.ID_ASSUMPTIONS));
+        keys.add(DiagnosisKeys.summary(RoleCatalog.ID_MANAGER));
+        keys.add(DiagnosisKeys.sentiment(RoleCatalog.ID_MANAGER));
+        keys.add(DiagnosisKeys.THESIS);
 
         // ── Debate (full only) ──
         if (full) {
@@ -170,69 +170,69 @@ public final class PipelineContract {
             for (int r = 0; r < rounds; r++) {
                 for (var side : new String[]{"bull", "bear"}) {
                     String node = debateNodeId(side, r);
-                    keys.add(KEY.debate_argument(side, r));
-                    keys.add(KEY.debate_conviction(side, r));
-                    keys.add(KEY.debate_confidence(side, r));
-                    keys.add(KEY.summary(node));
-                    keys.add(KEY.sentiment(node));
+                    keys.add(DiagnosisKeys.debate_argument(side, r));
+                    keys.add(DiagnosisKeys.debate_conviction(side, r));
+                    keys.add(DiagnosisKeys.debate_confidence(side, r));
+                    keys.add(DiagnosisKeys.summary(node));
+                    keys.add(DiagnosisKeys.sentiment(node));
                 }
             }
             // ── Neutral referee — only with debate; 0 rounds leaves it nothing to judge ──
             if (rounds >= 1) {
-            keys.add(KEY.NEUTRAL_NET_TILT);
-            keys.add(KEY.NEUTRAL_STRONGER_SIDE);
-            keys.add(KEY.NEUTRAL_AGREEMENT);
-            keys.add(KEY.NEUTRAL_DISAGREEMENT);
-            keys.add(KEY.NEUTRAL_BULL_STRONGEST);
-            keys.add(KEY.NEUTRAL_BEAR_STRONGEST);
-            keys.add(KEY.NEUTRAL_BLIND_SPOTS);
-            keys.add(KEY.NEUTRAL_ADVICE);
-            keys.add(KEY.NEUTRAL_CONFIDENCE);
-            keys.add(KEY.summary(RoleCatalog.NODE_NEUTRAL_DEBATE));
-            keys.add(KEY.sentiment(RoleCatalog.NODE_NEUTRAL_DEBATE));
+            keys.add(DiagnosisKeys.NEUTRAL_NET_TILT);
+            keys.add(DiagnosisKeys.NEUTRAL_STRONGER_SIDE);
+            keys.add(DiagnosisKeys.NEUTRAL_AGREEMENT);
+            keys.add(DiagnosisKeys.NEUTRAL_DISAGREEMENT);
+            keys.add(DiagnosisKeys.NEUTRAL_BULL_STRONGEST);
+            keys.add(DiagnosisKeys.NEUTRAL_BEAR_STRONGEST);
+            keys.add(DiagnosisKeys.NEUTRAL_BLIND_SPOTS);
+            keys.add(DiagnosisKeys.NEUTRAL_ADVICE);
+            keys.add(DiagnosisKeys.NEUTRAL_CONFIDENCE);
+            keys.add(DiagnosisKeys.summary(RoleCatalog.NODE_NEUTRAL_DEBATE));
+            keys.add(DiagnosisKeys.sentiment(RoleCatalog.NODE_NEUTRAL_DEBATE));
             }
             // ── Catalyst hunter ──
-            keys.add(KEY.CATALYST_EVENTS);
-            keys.add(KEY.CATALYST_NEAR_TERM_WATCH);
-            keys.add(KEY.summary(RoleCatalog.ID_CATALYST));
-            keys.add(KEY.sentiment(RoleCatalog.ID_CATALYST));
+            keys.add(DiagnosisKeys.CATALYST_EVENTS);
+            keys.add(DiagnosisKeys.CATALYST_NEAR_TERM_WATCH);
+            keys.add(DiagnosisKeys.summary(RoleCatalog.ID_CATALYST));
+            keys.add(DiagnosisKeys.sentiment(RoleCatalog.ID_CATALYST));
         }
 
         // ── Observer (BOTH modes) ──
         // The independent review is too valuable to drop in light mode; it runs after
         // the neutral referee in full and straight after assumptions in light.
-        keys.add(KEY.OBSERVER_INSIGHT);
-        keys.add(KEY.OBSERVER_INVERSION);
-        keys.add(KEY.OBSERVER_FLAWS);
-        keys.add(KEY.OBSERVER_PRINCIPLES);
-        keys.add(KEY.OBSERVER_QUALITY);
-        keys.add(KEY.OBSERVER_ADVICE);
-        keys.add(KEY.summary(RoleCatalog.ID_OBSERVER));
-        keys.add(KEY.sentiment(RoleCatalog.ID_OBSERVER));
+        keys.add(DiagnosisKeys.OBSERVER_INSIGHT);
+        keys.add(DiagnosisKeys.OBSERVER_INVERSION);
+        keys.add(DiagnosisKeys.OBSERVER_FLAWS);
+        keys.add(DiagnosisKeys.OBSERVER_PRINCIPLES);
+        keys.add(DiagnosisKeys.OBSERVER_QUALITY);
+        keys.add(DiagnosisKeys.OBSERVER_ADVICE);
+        keys.add(DiagnosisKeys.summary(RoleCatalog.ID_OBSERVER));
+        keys.add(DiagnosisKeys.sentiment(RoleCatalog.ID_OBSERVER));
 
         // ── Plan + Trader (both modes) ──
-        keys.add(KEY.INVESTMENT_PLAN);
-        keys.add(KEY.LLM_PLAN_ENTRY_RANGE);
-        keys.add(KEY.LLM_PLAN_STOP_LOSS);
-        keys.add(KEY.LLM_PLAN_TARGET);
-        keys.add(KEY.LLM_PLAN_HORIZON);
-        keys.add(KEY.LLM_PLAN_RISK_REWARD);
-        keys.add(KEY.summary(RoleCatalog.ID_PLAN));
-        keys.add(KEY.sentiment(RoleCatalog.ID_PLAN));
-        keys.add(KEY.TRADER_PLAN);
-        keys.add(KEY.summary(RoleCatalog.ID_TRADER));
-        keys.add(KEY.sentiment(RoleCatalog.ID_TRADER));
+        keys.add(DiagnosisKeys.INVESTMENT_PLAN);
+        keys.add(DiagnosisKeys.LLM_PLAN_ENTRY_RANGE);
+        keys.add(DiagnosisKeys.LLM_PLAN_STOP_LOSS);
+        keys.add(DiagnosisKeys.LLM_PLAN_TARGET);
+        keys.add(DiagnosisKeys.LLM_PLAN_HORIZON);
+        keys.add(DiagnosisKeys.LLM_PLAN_RISK_REWARD);
+        keys.add(DiagnosisKeys.summary(RoleCatalog.ID_PLAN));
+        keys.add(DiagnosisKeys.sentiment(RoleCatalog.ID_PLAN));
+        keys.add(DiagnosisKeys.TRADER_PLAN);
+        keys.add(DiagnosisKeys.summary(RoleCatalog.ID_TRADER));
+        keys.add(DiagnosisKeys.sentiment(RoleCatalog.ID_TRADER));
 
         // ── Three-way risk debate (full only) ──
         if (full) {
             for (int r = 0; r < RISK_ROUNDS; r++) {
-                keys.add(KEY.summary(riskRoundNodeId(r)));
-                keys.add(KEY.sentiment(riskRoundNodeId(r)));
+                keys.add(DiagnosisKeys.summary(riskRoundNodeId(r)));
+                keys.add(DiagnosisKeys.sentiment(riskRoundNodeId(r)));
                 for (var stance : new String[]{"aggressive", "conservative", "neutral"}) {
-                    keys.add(KEY.risk_argument(stance, r));
-                    keys.add(KEY.risk_position(stance, r));
-                    keys.add(KEY.risk_stop(stance, r));
-                    keys.add(KEY.risk_confidence(stance, r));
+                    keys.add(DiagnosisKeys.risk_argument(stance, r));
+                    keys.add(DiagnosisKeys.risk_position(stance, r));
+                    keys.add(DiagnosisKeys.risk_stop(stance, r));
+                    keys.add(DiagnosisKeys.risk_confidence(stance, r));
                 }
             }
         }
@@ -276,22 +276,22 @@ public final class PipelineContract {
     /** Context keys holding the PM's final decision (excluded from pre-PM expectations). */
     public static Set<String> pmKeys() {
         var keys = new LinkedHashSet<String>();
-        keys.add(KEY.PM_DECISION);
-        keys.add(KEY.PM_CONFIDENCE);
-        keys.add(KEY.PM_REASONING);
-        keys.add(KEY.PM_POSITION);
-        keys.add(KEY.PM_KEY_FACTOR);
-        keys.add(KEY.PM_DISSENT_RULING);
-        keys.add(KEY.PM_INVALIDATION);
-        keys.add(KEY.PM_CONFIDENCE_BASIS);
-        keys.add(KEY.summary(RoleCatalog.ID_PM));
-        keys.add(KEY.sentiment(RoleCatalog.ID_PM));
+        keys.add(DiagnosisKeys.PM_DECISION);
+        keys.add(DiagnosisKeys.PM_CONFIDENCE);
+        keys.add(DiagnosisKeys.PM_REASONING);
+        keys.add(DiagnosisKeys.PM_POSITION);
+        keys.add(DiagnosisKeys.PM_KEY_FACTOR);
+        keys.add(DiagnosisKeys.PM_DISSENT_RULING);
+        keys.add(DiagnosisKeys.PM_INVALIDATION);
+        keys.add(DiagnosisKeys.PM_CONFIDENCE_BASIS);
+        keys.add(DiagnosisKeys.summary(RoleCatalog.ID_PM));
+        keys.add(DiagnosisKeys.sentiment(RoleCatalog.ID_PM));
         return Set.copyOf(keys);
     }
 
     /** Mode string for a run, defaulting to full for unknown/blank values. */
     public static String modeOf(FlowContext ctx) {
-        return normalizeMode(ctx.getAs(KEY.MODE));
+        return normalizeMode(ctx.getAs(DiagnosisKeys.MODE));
     }
 
     /**

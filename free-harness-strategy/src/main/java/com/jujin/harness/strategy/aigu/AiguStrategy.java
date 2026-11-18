@@ -1,23 +1,23 @@
 package com.jujin.harness.strategy.aigu;
+import com.jujin.harness.market.indicator.AiguSignalDetector.Signals;
 
-import com.jujin.harness.backtest.MarketSnapshot;
-import com.jujin.harness.backtest.PortfolioManager;
-import com.jujin.harness.backtest.Position;
-import com.jujin.harness.backtest.trade.AdjustType;
-import com.jujin.harness.backtest.trade.ExitReason;
-import com.jujin.harness.backtest.trade.Order;
+import com.jujin.harness.backtest.execution.MarketSnapshot;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
+import com.jujin.harness.backtest.execution.Position;
+import com.jujin.harness.backtest.execution.AdjustType;
+import com.jujin.harness.backtest.execution.ExitReason;
+import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.indicator.AiguSignalDetector;
-import com.jujin.harness.market.indicator.AiguSignalDetector.Signals;
 import com.jujin.harness.strategy.GateService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
-import com.jujin.harness.strategy.StrategyDef;
-import com.jujin.harness.strategy.runtime.ExitRule;
-import com.jujin.harness.strategy.runtime.TimingPolicy;
-import com.jujin.harness.strategy.runtime.TradingStrategy;
+import com.jujin.harness.strategy.ScoringProfile;
+import com.jujin.harness.strategy.policy.ExitRule;
+import com.jujin.harness.strategy.policy.TimingPolicy;
+import com.jujin.harness.strategy.policy.TradingStrategy;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.logging.Logger;
@@ -50,11 +50,11 @@ public final class AiguStrategy implements TradingStrategy {
 
     private final AiguTradeParams tp;
     private final TimingPolicy timing;
-    private final KlineStore klineStore;
+    private final KLineStore klineStore;
     private final List<ExitRule> exitRules;
 
     /** 策略定义 (评分入口 score + 规范 id)。 */
-    private final StrategyDef def = StrategyDef.AIGU;
+    private final ScoringProfile def = ScoringProfile.AIGU;
 
     /** K线实例级缓存 — 历史K线不可变, 一次拉取覆盖整个回测。 */
     private final Map<String, List<KLineBar>> barCache = new HashMap<>();
@@ -83,7 +83,7 @@ public final class AiguStrategy implements TradingStrategy {
     private final Set<String> trimmed30 = new HashSet<>();
     private final Set<String> trimmed60 = new HashSet<>();
 
-    public AiguStrategy(AiguTradeParams tp, TimingPolicy timing, KlineStore klineStore) {
+    public AiguStrategy(AiguTradeParams tp, TimingPolicy timing, KLineStore klineStore) {
         this.tp = tp;
         this.timing = timing;
         this.klineStore = klineStore;
@@ -227,7 +227,7 @@ public final class AiguStrategy implements TradingStrategy {
             if (slots <= 0) break;
             // 分级仓位: 高置信给足, 低置信降档; 20cm 股(创业/科创)首仓减半(波动大、止损宽)
             double entryPct = tp.firstEntryPct();
-            if (PortfolioManager.isWideSwingCode(cand.score().code())) entryPct *= 0.5;
+            if (BacktestPortfolio.isWideSwingCode(cand.score().code())) entryPct *= 0.5;
             double ets = cand.entryTimingScore();
             if (ets >= 60) { /* 高置信全档 */ }
             else if (ets >= 45) entryPct *= 0.7;
@@ -298,8 +298,8 @@ public final class AiguStrategy implements TradingStrategy {
         var cached = barCache.get(code);
         if (cached == null || cached.isEmpty()
                 || cached.get(cached.size() - 1).date().isBefore(date.minusDays(7))) {
-            var fresh = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-                date.minusDays(500), date.plusDays(10), KlineStore.ADJUST_QFQ);
+            var fresh = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                date.minusDays(500), date.plusDays(10), KLineStore.ADJUST_QFQ);
             if (fresh != null && !fresh.isEmpty()) {
                 barCache.put(code, fresh);
                 cached = fresh;

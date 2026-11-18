@@ -1,8 +1,8 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.cache.FundFlowCache;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.cache.NewsCache;
 import com.jujin.harness.market.indicator.CounterStrikeDetector;
 import com.jujin.harness.market.indicator.VolumeProfileEngine;
@@ -45,8 +45,8 @@ public final class FactorEngine {
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(FactorEngine.class);
 
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KLineStore klineStore;
+    private final FundamentalsStore finDataStore;
     private final FundFlowCache fundFlowCache;
     private final NewsCache newsCache;
     private final SectorHeatService sectorHeatService;
@@ -58,8 +58,8 @@ public final class FactorEngine {
     private final VolumeProfileEngine volumeProfileEngine = new VolumeProfileEngine();
 
     @Inject
-    public FactorEngine(KlineStore klineStore,
-                        FinDataStore finDataStore,
+    public FactorEngine(KLineStore klineStore,
+                        FundamentalsStore finDataStore,
                         FundFlowCache fundFlowCache,
                          NewsCache newsCache,
                          SectorHeatService sectorHeatService,
@@ -98,8 +98,8 @@ public final class FactorEngine {
 
         List<? extends KLineBar> bars = preFetchedBars != null
             ? preFetchedBars
-            : klineStore.query(stock.code(), Market.CN, KlineStore.Period.DAILY,
-                asOf.minusDays(400), asOf, KlineStore.ADJUST_QFQ); // V2: 显式前复权口径
+            : klineStore.query(stock.code(), Market.CN, KLineStore.Period.DAILY,
+                asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ); // V2: 显式前复权口径
 
         // 艾古位置感知: 52周价格位置 0.0-1.0, 用于修正量价因子方向（外部作用域）
         double pricePos52w = 0.5;

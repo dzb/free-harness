@@ -1,4 +1,4 @@
-# DataRouter 自动路由深化设计
+# DataAvailabilityRouter 自动路由深化设计
 
 > 状态：**R1/R2 已实施，R3 审计修正完成**。膨胀周期第二条线。上游：assessment 五·补6（路由决策表）、
 > agent-autonomy-design（心跳行动菜单依赖 request_collection）。
@@ -14,7 +14,7 @@
 2. **路由视野只有一半**：K线+基本面在决策里；叙事性数据（News/FundFlow/Sector
    缓存——路由原则第三行"本地缓存 → 源 API"）不在视野
 3. **新鲜度阈值硬编码分散**：resolve_data 里 3 天字面量 vs DataCollector 的
-   stale 判定 vs DataReadinessChecker——三个真源
+   stale 判定 vs DataReadinessService——三个真源
 4. **collectOne 只回 K线**：基本面是否刷新了，调用方不知道
 
 ## 1. R1——路由决策表单一真源 + ensure_data 一体化
@@ -22,8 +22,8 @@
 ### 1.1 RoutingTable 服务（决策代码化，从 Ability 抽出）
 
 ```java
-// market/service/DataRouter.java（服务，Ability 只是它的工具面壳）
-public final class DataRouter {
+// market/service/DataAvailabilityRouter.java（服务，Ability 只是它的工具面壳）
+public final class DataAvailabilityRouter {
     public enum Topic { KLINE, FUNDAMENTALS, NEWS, FUND_FLOW }
     public enum Status { LOCAL_HIT, STALE, MISSING }
     public enum Path { LOCAL, COLLECT, WEB_ONLY }

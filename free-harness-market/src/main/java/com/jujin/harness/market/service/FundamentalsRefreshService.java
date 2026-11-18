@@ -1,7 +1,7 @@
 package com.jujin.harness.market.service;
 
 import com.jujin.harness.market.client.FundamentalsClient;
-import com.jujin.harness.market.store.FinDataStore;
+import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.freeway.ioc.annotation.Inject;
@@ -23,7 +23,7 @@ public final class FundamentalsRefreshService {
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsRefreshService.class);
 
     private final FundamentalsClient client;
-    private final FinDataStore finDataStore;
+    private final FundamentalsStore finDataStore;
 
     /** 最少需要的记录数。低于此值触发刷新。 */
     private static final int MIN_RECORDS = 12;
@@ -38,7 +38,7 @@ public final class FundamentalsRefreshService {
     private final ConcurrentHashMap<String, Instant> lastRefresh = new ConcurrentHashMap<>();
 
     @Inject
-    public FundamentalsRefreshService(FundamentalsClient client, FinDataStore finDataStore) {
+    public FundamentalsRefreshService(FundamentalsClient client, FundamentalsStore finDataStore) {
         this.client = client;
         this.finDataStore = finDataStore;
     }

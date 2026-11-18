@@ -1,6 +1,7 @@
 package com.jujin.harness.backtest;
+import com.jujin.harness.backtest.engine.KLineCacheManager;
 
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.KLineBar;
 import java.time.LocalDate;
 import java.util.List;
@@ -53,7 +54,7 @@ class KLineCacheManagerTest {
     }
 
     private static KLineBar dummyBar() {
-        return new KlineStore.Bar(LocalDate.of(2026, 1, 1),
+        return new KLineStore.Bar(LocalDate.of(2026, 1, 1),
             java.math.BigDecimal.TEN, java.math.BigDecimal.TEN,
             java.math.BigDecimal.TEN, java.math.BigDecimal.TEN, 1000L, java.math.BigDecimal.TEN);
     }

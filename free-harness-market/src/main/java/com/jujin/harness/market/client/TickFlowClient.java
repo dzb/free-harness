@@ -1,7 +1,7 @@
 package com.jujin.harness.market.client;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.KLineBar;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -36,7 +36,7 @@ public final class TickFlowClient {
     private static final String BASE = "https://api.tickflow.org/v1";
     private static final ZoneId CN_ZONE = ZoneId.of("Asia/Shanghai");
 
-    private final com.jujin.harness.market.http.AgentHttpClient http;
+    private final com.jujin.harness.market.http.HttpClientFacade http;
     private final String apiKey;
 
     @com.jujin.freeway.ioc.annotation.Inject
@@ -52,10 +52,10 @@ public final class TickFlowClient {
     }
 
     public TickFlowClient(String apiKey) {
-        this(apiKey, com.jujin.harness.market.http.AgentHttpClient.defaultInstance());
+        this(apiKey, com.jujin.harness.market.http.HttpClientFacade.defaultInstance());
     }
 
-    public TickFlowClient(String apiKey, com.jujin.harness.market.http.AgentHttpClient http) {
+    public TickFlowClient(String apiKey, com.jujin.harness.market.http.HttpClientFacade http) {
         this.http = http;
         this.apiKey = apiKey != null && !apiKey.isBlank() ? apiKey : null;
     }
@@ -79,10 +79,10 @@ public final class TickFlowClient {
             + "&period=" + period + "&count=" + count;
         var json = get(url);
         if (json == null) return List.of();
-        return parseKlines(json);
+        return parseKLines(json);
     }
 
-    private List<TickBar> parseKlines(JsonObject root) {
+    private List<TickBar> parseKLines(JsonObject root) {
         JsonObject data = root.getObject("data");
         if (data == null) return List.of();
         JsonArray timestamps = data.getArray("timestamp");

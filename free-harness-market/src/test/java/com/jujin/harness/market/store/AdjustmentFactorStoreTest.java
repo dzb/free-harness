@@ -1,6 +1,6 @@
 package com.jujin.harness.market.store;
 import com.jujin.harness.market.store.AdjustmentFactorStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
@@ -27,7 +27,7 @@ class AdjustmentFactorStoreTest {
 
     private static Database db;
     private static AdjustmentFactorStore factorStore;
-    private static KlineStore klineStore;
+    private static KLineStore klineStore;
 
     private static final Market CN = Market.CN;
 
@@ -36,7 +36,7 @@ class AdjustmentFactorStoreTest {
         String url = "jdbc:sqlite:/tmp/factor-" + System.nanoTime() + ".db?busy_timeout=10000";
         db = Database.create(PoolConfig.defaults(url, "sa", ""));
         factorStore = new AdjustmentFactorStore(db);
-        klineStore = new KlineStore(db, factorStore);
+        klineStore = new KLineStore(db, factorStore);
     }
 
     @AfterAll
@@ -61,8 +61,8 @@ class AdjustmentFactorStoreTest {
             BigDecimal c = i <= 5
                 ? new BigDecimal("9").add(new BigDecimal(i))
                 : (i == 6 ? P_PRIME : new BigDecimal("11").add(new BigDecimal(i)));
-            bars.add(new KlineStore.Bar(d, c, c.add(BigDecimal.ONE), c.subtract(BigDecimal.ONE),
-                c, 1000L, BigDecimal.ZERO, KlineStore.ADJUST_NONE));
+            bars.add(new KLineStore.Bar(d, c, c.add(BigDecimal.ONE), c.subtract(BigDecimal.ONE),
+                c, 1000L, BigDecimal.ZERO, KLineStore.ADJUST_NONE));
         }
         return bars;
     }
@@ -74,8 +74,8 @@ class AdjustmentFactorStoreTest {
         for (var b : rawBars()) {
             BigDecimal c = b.date().isBefore(LocalDate.of(2026, 1, 6))
                 ? scale(b.close().multiply(adj)) : b.close();
-            out.add(new KlineStore.Bar(b.date(), c, c, c, c, b.volume(), BigDecimal.ZERO,
-                KlineStore.ADJUST_QFQ));
+            out.add(new KLineStore.Bar(b.date(), c, c, c, c, b.volume(), BigDecimal.ZERO,
+                KLineStore.ADJUST_QFQ));
         }
         return out;
     }
@@ -105,12 +105,12 @@ class AdjustmentFactorStoreTest {
     @Test
     void applyFactors_multipliesRaw() {
         var factors = AdjustmentFactorStore.factorsFromRatio(qfqBars(), rawBars());
-        var adjusted = AdjustmentFactorStore.applyFactors(rawBars(), factors, KlineStore.ADJUST_QFQ);
+        var adjusted = AdjustmentFactorStore.applyFactors(rawBars(), factors, KLineStore.ADJUST_QFQ);
         assertEquals(10, adjusted.size());
         for (int i = 0; i < 5; i++) {
             assertEquals(qfqBars().get(i).close(), adjusted.get(i).close(),
                 "d" + (i + 1) + " 复权价应等于标准 qfq");
-            assertEquals(KlineStore.ADJUST_QFQ, adjusted.get(i).adjust());
+            assertEquals(KLineStore.ADJUST_QFQ, adjusted.get(i).adjust());
         }
         for (int i = 5; i < 10; i++) {
             assertEquals(scale(rawBars().get(i).close()), adjusted.get(i).close(),
@@ -120,36 +120,36 @@ class AdjustmentFactorStoreTest {
 
     @Test
     void applyFactors_noFactorsReturnsOriginal() {
-        var out = AdjustmentFactorStore.applyFactors(rawBars(), List.of(), KlineStore.ADJUST_QFQ);
+        var out = AdjustmentFactorStore.applyFactors(rawBars(), List.of(), KLineStore.ADJUST_QFQ);
         assertEquals(rawBars(), out);
     }
 
     @Test
     void applyFactors_emptyInput() {
-        assertTrue(AdjustmentFactorStore.applyFactors(List.of(), List.of(), KlineStore.ADJUST_QFQ).isEmpty());
+        assertTrue(AdjustmentFactorStore.applyFactors(List.of(), List.of(), KLineStore.ADJUST_QFQ).isEmpty());
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 存储集成：raw + 因子表 → KlineStore.query(adjust)
+    // 存储集成：raw + 因子表 → KLineStore.query(adjust)
     // ═══════════════════════════════════════════════════════════════
 
     @Test
     void klineStoreAdjustedQuery_rawStorageWithFactors() {
         String code = "600001";
-        klineStore.upsert(rawBars(), code, CN, KlineStore.Period.DAILY, KlineStore.ADJUST_NONE);
+        klineStore.upsert(rawBars(), code, CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
         factorStore.upsertFactors(code, CN,
             AdjustmentFactorStore.factorsFromRatio(qfqBars(), rawBars()));
 
         var from = LocalDate.of(2026, 1, 1);
         var to = LocalDate.of(2026, 1, 10);
 
-        var raw = klineStore.query(code, CN, KlineStore.Period.DAILY, from, to, KlineStore.ADJUST_NONE);
+        var raw = klineStore.query(code, CN, KLineStore.Period.DAILY, from, to, KLineStore.ADJUST_NONE);
         assertEquals(0, new BigDecimal("10").compareTo(raw.get(0).close()));
 
-        var qfq = klineStore.query(code, CN, KlineStore.Period.DAILY, from, to, KlineStore.ADJUST_QFQ);
+        var qfq = klineStore.query(code, CN, KLineStore.Period.DAILY, from, to, KLineStore.ADJUST_QFQ);
         assertEquals(0, new BigDecimal("10").multiply(expectedAdj()).compareTo(qfq.get(0).close()));
         assertEquals(0, rawBars().get(5).close().compareTo(qfq.get(5).close()));
-        assertEquals(KlineStore.ADJUST_QFQ, qfq.get(0).adjust());
+        assertEquals(KLineStore.ADJUST_QFQ, qfq.get(0).adjust());
     }
 
     @Test
@@ -159,14 +159,14 @@ class AdjustmentFactorStoreTest {
         for (int i = 1; i <= 5; i++) {
             var d = LocalDate.of(2026, 2, i);
             var c = new BigDecimal("20").add(new BigDecimal(i));
-            qfqBars.add(new KlineStore.Bar(d, c, c, c, c, 1000L, BigDecimal.ZERO,
-                KlineStore.ADJUST_QFQ));
+            qfqBars.add(new KLineStore.Bar(d, c, c, c, c, 1000L, BigDecimal.ZERO,
+                KLineStore.ADJUST_QFQ));
         }
-        klineStore.upsert(qfqBars, code, CN, KlineStore.Period.DAILY, KlineStore.ADJUST_QFQ);
-        var out = klineStore.query(code, CN, KlineStore.Period.DAILY,
-            LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 5), KlineStore.ADJUST_QFQ);
+        klineStore.upsert(qfqBars, code, CN, KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
+        var out = klineStore.query(code, CN, KLineStore.Period.DAILY,
+            LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 5), KLineStore.ADJUST_QFQ);
         assertEquals(0, qfqBars.get(0).close().compareTo(out.get(0).close()));
-        assertEquals(KlineStore.ADJUST_QFQ, out.get(0).adjust());
+        assertEquals(KLineStore.ADJUST_QFQ, out.get(0).adjust());
     }
 
     @Test
@@ -192,21 +192,21 @@ class AdjustmentFactorStoreTest {
         var d1 = LocalDate.of(2026, 1, 2);
         var d2 = LocalDate.of(2026, 1, 5);
         var bars = List.of(
-            new KlineStore.Bar(d1, new BigDecimal("10"), new BigDecimal("10"),
+            new KLineStore.Bar(d1, new BigDecimal("10"), new BigDecimal("10"),
                 new BigDecimal("10"), new BigDecimal("10"), 100L, BigDecimal.ZERO),
-            new KlineStore.Bar(d2, new BigDecimal("20"), new BigDecimal("20"),
+            new KLineStore.Bar(d2, new BigDecimal("20"), new BigDecimal("20"),
                 new BigDecimal("20"), new BigDecimal("20"), 100L, BigDecimal.ZERO));
         var factors = List.of(
             new AdjustmentFactorStore.Factor(d1, new BigDecimal("0.5")),
             new AdjustmentFactorStore.Factor(d2, BigDecimal.ONE));
 
-        var qfq = AdjustmentFactorStore.applyFactors(bars, factors, KlineStore.ADJUST_QFQ);
+        var qfq = AdjustmentFactorStore.applyFactors(bars, factors, KLineStore.ADJUST_QFQ);
         assertEquals(0, new BigDecimal("5").compareTo(qfq.get(0).close()), "QFQ: 10×0.5");
         assertEquals(0, new BigDecimal("20").compareTo(qfq.get(1).close()), "QFQ: 20×1");
 
-        var hfq = AdjustmentFactorStore.applyFactors(bars, factors, KlineStore.ADJUST_HFQ);
+        var hfq = AdjustmentFactorStore.applyFactors(bars, factors, KLineStore.ADJUST_HFQ);
         assertEquals(0, new BigDecimal("10").compareTo(hfq.get(0).close()), "HFQ 锚点日 = raw");
         assertEquals(0, new BigDecimal("40").compareTo(hfq.get(1).close()), "HFQ: 20×1/0.5");
-        assertEquals(KlineStore.ADJUST_HFQ, hfq.get(1).adjust());
+        assertEquals(KLineStore.ADJUST_HFQ, hfq.get(1).adjust());
     }
 }

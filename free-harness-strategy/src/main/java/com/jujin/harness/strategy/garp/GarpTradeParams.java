@@ -1,6 +1,6 @@
 package com.jujin.harness.strategy.garp;
 
-import com.jujin.harness.backtest.PortfolioManager;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
 /**
  * GARP 交易参数 — 出场(止盈/时间止损/信号反转) + 月度换股审视。
@@ -24,9 +24,9 @@ public record GarpTradeParams(
 
     /** 组合级金字塔风控 — GARP: 无硬止损, 止盈+5%移动止盈。
      * 加仓间隔 5 交易日(原 1 天翻倍过激, 数周内滚成重仓后回撤清仓)。 */
-    public PortfolioManager.PyramidParams pyramid() {
+    public BacktestPortfolio.PyramidParams pyramid() {
         double trailing = Math.max(0.20, takeProfit() + 0.05);
-        return new PortfolioManager.PyramidParams(1, 0.05, 5, 4, 0.05,
+        return new BacktestPortfolio.PyramidParams(1, 0.05, 5, 4, 0.05,
             1.0, trailing, trailing, 0.10);
     }
 }

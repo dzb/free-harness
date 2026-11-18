@@ -1,9 +1,10 @@
 package com.jujin.harness.agent.tool;
 
+import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
+
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
-import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -16,7 +17,7 @@ import org.slf4j.LoggerFactory;
  * <p>归一此前三种 dispatch 风格（ResearchManager if/else、WebToolsService switch、
  * MCP 闭包）：按名找 {@link ToolDef} → 审批裁决 → 执行（带预算）→
  * {@link ToolLoopGuard} 记结果。守卫 HARD 判定抛 {@link AbortedException}
- * （非受检）——{@code LlmClientDefault.chatWithTools} 对它原样上抛，终止整轮
+ * （非受检）——{@code HttpLlmClient.chatWithTools} 对它原样上抛，终止整轮
  * 工具循环；上层（ResearchManager/chat 既有 catch）走失败路径。
  *
  * <p><b>审批策略单一真源</b>（cindy approval-policy）：一个工具是否免审由声明它的

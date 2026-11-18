@@ -1,4 +1,5 @@
 package com.jujin.harness.diagnosis.prompt;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
 import com.jujin.harness.market.Market;
 
@@ -217,7 +218,7 @@ public final class DiagnosisPrompts {
         %s
         """.formatted(RoleSpec.of(RoleCatalog.ID_PM).opening(), StyleDirectives.identity(styleId),
                        StyleDirectives.holdPolicy(styleId),
-                       PmContract.dagJsonBlock())
+                       PmOutputContract.dagJsonBlock())
             + "\n" + StyleDirectives.dataImmunity();
     }
 }

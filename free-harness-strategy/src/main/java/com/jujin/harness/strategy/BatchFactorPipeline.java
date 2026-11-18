@@ -1,7 +1,9 @@
 package com.jujin.harness.strategy;
+import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
+import com.jujin.harness.strategy.policy.TradingStrategy;
 
-import com.jujin.harness.market.store.FinDataStore;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.MetricEvent;
 import com.jujin.harness.market.service.StockInfoIndex;
@@ -37,8 +39,8 @@ public final class BatchFactorPipeline {
 
     private static final Logger LOG = LoggerFactory.getLogger(BatchFactorPipeline.class);
 
-    private final KlineStore klineStore;
-    private final FinDataStore finDataStore;
+    private final KLineStore klineStore;
+    private final FundamentalsStore finDataStore;
     private final FactorEngine factorEngine;
     private final StockInfoIndex stockInfoIndex;
     private final SectorHeatService sectorHeatService;
@@ -51,8 +53,8 @@ public final class BatchFactorPipeline {
     private static final int MAX_LOOKBACK_DAYS = 400;
 
     @Inject
-    public BatchFactorPipeline(KlineStore klineStore,
-                                FinDataStore finDataStore,
+    public BatchFactorPipeline(KLineStore klineStore,
+                                FundamentalsStore finDataStore,
                                 FactorEngine factorEngine,
                                 StockInfoIndex stockInfoIndex,
                                 SectorHeatService sectorHeatService,
@@ -70,7 +72,7 @@ public final class BatchFactorPipeline {
      *
      * @return 按策略分降序排列的评分列表
      */
-    public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, StrategyDef def) {
+    public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, ScoringProfile def) {
         return computeAsOf(asOf, def, 90);
     }
 
@@ -80,7 +82,7 @@ public final class BatchFactorPipeline {
      * @param publishLagDays 基本面出版延迟（天），按策略配置传入
      * @return 按策略分降序排列的评分列表
      */
-    public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, StrategyDef def,
+    public List<Map.Entry<StockScore, Double>> computeAsOf(LocalDate asOf, ScoringProfile def,
                                                            int publishLagDays) {
         long t0 = System.nanoTime();
 
@@ -88,8 +90,8 @@ public final class BatchFactorPipeline {
         LOG.info("BatchFactor: loading kline batch for {}", asOf);
         // 必须与逐股路径同口径：BatchFactorPipeline 曾直读原始价(NONE)，而 FactorEngine 走 QFQ，
         // 同一策略两条流水线算出不同因子/不同排名（2026-11-01 修）。
-        var klineBatch = klineStore.batchQuery(Market.CN, KlineStore.Period.DAILY,
-            asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KlineStore.ADJUST_QFQ);
+        var klineBatch = klineStore.batchQuery(Market.CN, KLineStore.Period.DAILY,
+            asOf.minusDays(MAX_LOOKBACK_DAYS), asOf, KLineStore.ADJUST_QFQ);
 
         LOG.info("BatchFactor: kline batch loaded {} stocks × {} bars ({}ms)",
             klineBatch.stockCount(), klineBatch.totalRows(),
@@ -106,7 +108,7 @@ public final class BatchFactorPipeline {
         for (String code : allCodes) {
             var id = stockInfoIndex.getIdentity(code);
             if (id == null) continue;
-            if (def == StrategyDef.VALUE && UniverseFilter.isBseCode(code)) {
+            if (def == ScoringProfile.VALUE && UniverseFilter.isBseCode(code)) {
                 bseExcluded++;
                 continue;
             }
@@ -130,7 +132,7 @@ public final class BatchFactorPipeline {
         // 归一化开关在 TradingStrategy 上，管线侧按当前事实映射（仅 VALUE 开启）：
         // 新增开启的策略需同步此处。
         List<Map.Entry<StockScore, Double>> ranked = scored;
-        if (def == StrategyDef.VALUE) {
+        if (def == ScoringProfile.VALUE) {
             ranked = IndustryScoreNormalizer.normalize(scored,
                 code -> sectorHeatService.getConceptTags(code));
         }
@@ -161,8 +163,8 @@ public final class BatchFactorPipeline {
     public int lastGatePassCount() { return lastGatePassCount; }
 
     private List<Map.Entry<StockScore, Double>> computeFactorsParallel(
-            List<String> codes, KlineStore.BatchResult klineBatch, LocalDate asOf,
-            StrategyDef def, int publishLagDays) {
+            List<String> codes, KLineStore.BatchResult klineBatch, LocalDate asOf,
+            ScoringProfile def, int publishLagDays) {
         var scored = new CopyOnWriteArrayList<Map.Entry<StockScore, Double>>();
         var fundCache = new ConcurrentHashMap<String, List<String>>();
         var skipped = new java.util.concurrent.atomic.AtomicInteger();
@@ -196,7 +198,7 @@ public final class BatchFactorPipeline {
                         if (factors.available() < 3) return;
                         gatePassed.incrementAndGet();   // 资产类别门禁之前的可用数 = 数据覆盖度
                         // 资产类别门禁（价值池与回测同口径，避免评分榜 ≠ 可买清单）
-                        if (def == StrategyDef.VALUE && !GateService.valueClassPass(factors)) return;
+                        if (def == ScoringProfile.VALUE && !GateService.valueClassPass(factors)) return;
 
                         double custom = def.score(factors);
                         var ss = StockScore.fromFactors(code, identity.name(),
@@ -232,16 +234,16 @@ public final class BatchFactorPipeline {
 
     /** 门禁检查（简化版，使用批量数据）。
      * VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池 ~1000 只)。 */
-    private boolean qualityGateOk(StrategyDef def, String code,
-                                   KlineStore.BatchResult batch, LocalDate asOf,
+    private boolean qualityGateOk(ScoringProfile def, String code,
+                                   KLineStore.BatchResult batch, LocalDate asOf,
                                    int publishLagDays) {
-        if (def == StrategyDef.VALUE || def == StrategyDef.GARP) {
+        if (def == ScoringProfile.VALUE || def == ScoringProfile.GARP) {
             var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 16);
             return GateService.valueQualityPass(fundLines);
         }
-        if (def == StrategyDef.MOMENTUM || def == StrategyDef.AIGU) {
+        if (def == ScoringProfile.MOMENTUM || def == ScoringProfile.AIGU) {
             var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays,
-                def == StrategyDef.AIGU ? 16 : 2);
+                def == ScoringProfile.AIGU ? 16 : 2);
             return GateService.momentumQualityPass(fundLines);
         }
         return true;

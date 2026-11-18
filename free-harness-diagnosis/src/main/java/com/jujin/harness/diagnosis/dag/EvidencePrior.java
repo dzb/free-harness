@@ -1,7 +1,7 @@
 package com.jujin.harness.diagnosis.dag;
-
-import com.jujin.harness.diagnosis.AnalystRegistry;
 import com.jujin.harness.diagnosis.DiagnosisResult.Decision;
+
+import com.jujin.harness.diagnosis.role.AnalystRegistry;
 import com.jujin.freeway.flow.FlowContext;
 import java.util.List;
 
@@ -33,13 +33,13 @@ public final class EvidencePrior {
     private static final double WEAK = 0.10;
 
     public static String build(FlowContext ctx) {
-        var styleCtx = ctx.<String>getOrDefault(KEY.INVEST_STYLE_CTX, "");
+        var styleCtx = ctx.<String>getOrDefault(DiagnosisKeys.INVEST_STYLE_CTX, "");
         var rows = new StringBuilder();
         double weighted = 0, weightSum = 0;
         int counted = 0;
 
         for (var a : AnalystRegistry.ALL) {
-            String sentiment = ctx.<String>getAs(KEY.sentiment(a.role()));
+            String sentiment = ctx.<String>getAs(DiagnosisKeys.sentiment(a.role()));
             if (sentiment == null || "暂不可用".equals(NodeOutput.output(ctx, a.role()))) continue;
             double w = AnalystRegistry.weightFor(a.role(), styleCtx);
             int conf = NodeOutput.confidence(ctx, a.role());
@@ -60,7 +60,7 @@ public final class EvidencePrior {
         if (counted == 0) return "";
         double net = weightSum > 0 ? weighted / weightSum : 0;
         ctx.put(NET_KEY, net);
-        LOG.info("EvidencePrior {}: net={} {}", ctx.<String>getOrDefault(KEY.CODE, "?"),
+        LOG.info("EvidencePrior {}: net={} {}", ctx.<String>getOrDefault(DiagnosisKeys.CODE, "?"),
             String.format("%+.2f", net), band(net));
 
         var sb = new StringBuilder("方向净分 ").append(String.format("%+.2f", net))
@@ -79,8 +79,8 @@ public final class EvidencePrior {
         }
 
         // 裁判（辩论开启时）
-        var tilt = ctx.<String>getAs(KEY.NEUTRAL_NET_TILT);
-        var stronger = ctx.<String>getAs(KEY.NEUTRAL_STRONGER_SIDE);
+        var tilt = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_NET_TILT);
+        var stronger = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_STRONGER_SIDE);
         if (tilt != null) {
             sb.append("中立裁判: 净倾向=").append(tilt)
               .append(stronger != null ? " 强方=" + stronger : "").append('\n');
@@ -125,8 +125,8 @@ public final class EvidencePrior {
     private static String riskBand(FlowContext ctx) {
         var parts = new java.util.ArrayList<String>();
         for (String stance : List.of("aggressive", "conservative", "neutral")) {
-            String p = ctx.<String>getAs(KEY.risk_position(stance, 0));
-            Double v = LlmNums.parseDouble(p);
+            String p = ctx.<String>getAs(DiagnosisKeys.risk_position(stance, 0));
+            Double v = LlmNumberParser.parseDouble(p);
             if (v != null) parts.add(stance.charAt(0) + "=" + v.intValue() + "%");
         }
         return String.join("|", parts);
@@ -134,9 +134,9 @@ public final class EvidencePrior {
 
     /** (target − entry) ÷ (entry − stop)，entry 取区间中点；参数序不成立时返回 null。 */
     public static Double arithmeticRR(FlowContext ctx) {
-        var entries = LlmNums.numbersIn(ctx.<String>getOrDefault(KEY.LLM_PLAN_ENTRY_RANGE, ""));
-        Double stop = LlmNums.parseDouble(ctx.<String>getOrDefault(KEY.LLM_PLAN_STOP_LOSS, ""));
-        Double target = LlmNums.parseDouble(ctx.<String>getOrDefault(KEY.LLM_PLAN_TARGET, ""));
+        var entries = LlmNumberParser.numbersIn(ctx.<String>getOrDefault(DiagnosisKeys.LLM_PLAN_ENTRY_RANGE, ""));
+        Double stop = LlmNumberParser.parseDouble(ctx.<String>getOrDefault(DiagnosisKeys.LLM_PLAN_STOP_LOSS, ""));
+        Double target = LlmNumberParser.parseDouble(ctx.<String>getOrDefault(DiagnosisKeys.LLM_PLAN_TARGET, ""));
         if (entries.isEmpty() || stop == null || target == null) return null;
         double entry = entries.stream().mapToDouble(Double::doubleValue).average().orElse(0);
         double risk = entry - stop;

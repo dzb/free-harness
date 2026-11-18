@@ -2,10 +2,10 @@ package com.jujin.harness.app;
 import com.jujin.harness.market.migration.DatabaseSplitMigration;
 import com.jujin.harness.market.migration.RegistryAbsorbMigration;
 
-import com.jujin.harness.analysis.AnalysisModule;
-import com.jujin.harness.analysis.BacktestModule;
-import com.jujin.harness.analysis.OpsModule;
-import com.jujin.harness.analysis.PortfolioModule;
+import com.jujin.harness.app.backtest.BacktestModule;
+import com.jujin.harness.app.diagnosis.DiagnosisModule;
+import com.jujin.harness.app.ops.OpsModule;
+import com.jujin.harness.app.portfolio.PortfolioModule;
 import com.jujin.harness.market.DataLayout;
 import com.jujin.harness.market.DataModule;
 import com.jujin.harness.scheduler.SchedulerModule;
@@ -48,7 +48,7 @@ public final class AgentApp {
             new DbModule(),
             new DataModule(),
             // 分析域按关注点拆三块：诊断编排 / 回测评分 / 账户组合 / 运维观测
-            new AnalysisModule(),
+            new DiagnosisModule(),
             new BacktestModule(),
             new PortfolioModule(),
             new OpsModule(),
@@ -56,7 +56,7 @@ public final class AgentApp {
             new FlowModule(),
             new HttpModule()
         )
-            .config(AgentConfigLoader.load(AgentApp.class.getClassLoader(), args))
+            .config(AppConfigLoader.load(AgentApp.class.getClassLoader(), args))
             .autoDiscovery(false)
             .start();
 

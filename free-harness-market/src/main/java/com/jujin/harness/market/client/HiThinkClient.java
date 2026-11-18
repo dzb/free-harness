@@ -1,6 +1,6 @@
 package com.jujin.harness.market.client;
 
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.spi.RateLimitedException;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
@@ -23,7 +23,7 @@ import org.slf4j.LoggerFactory;
 /**
  * 同花顺金融数据服务 (hithink-finance) HTTP 客户端 — 官方 A 股数据源。
  *
- * <p>统一 REST 门面 {@link AgentHttpClient}，全局限流 {@link HiThinkRateLimiter}。
+ * <p>统一 REST 门面 {@link HttpClientFacade}，全局限流 {@link HiThinkRateLimiter}。
  * API Key 解析顺序：系统属性 → 环境变量 {@code HITHINK_FINANCE_API_KEY} →
  * config.json {@code hithink.apiKey}。无 Key 时 {@link #enabled()} 为 false，
  * 上层适配器直接跳过（与 DataFeed 健康路由兼容）。
@@ -45,11 +45,11 @@ public final class HiThinkClient {
     private static final long RATE_LIMIT_BACKOFF_MS = 2_000;
     private static final int RATE_LIMIT_MAX_RETRIES = 3;
 
-    private final AgentHttpClient http;
+    private final HttpClientFacade http;
     private final String apiKey;
 
     @Inject
-    public HiThinkClient(AgentHttpClient http, @Symbol("${hithink.apiKey:}") String apiKey) {
+    public HiThinkClient(HttpClientFacade http, @Symbol("${hithink.apiKey:}") String apiKey) {
         this.http = http;
         this.apiKey = resolveKey(apiKey);
         if (this.apiKey == null) {

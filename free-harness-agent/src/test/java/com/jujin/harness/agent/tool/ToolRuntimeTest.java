@@ -1,8 +1,9 @@
 package com.jujin.harness.agent.tool;
 
+import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
+
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.agent.ability.Ability;
-import com.jujin.harness.agent.ability.AbilityRegistry.ToolFace;
 import com.jujin.harness.agent.ability.AgentSpec;
 import java.util.List;
 import java.util.Map;

@@ -1,7 +1,7 @@
 package com.jujin.harness.market.adapter;
 
 import com.jujin.harness.market.client.TencentQuoteClient;
-import com.jujin.harness.market.GlobalQuote;
+import com.jujin.harness.market.StockQuote;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.model.DataCategory;
 import com.jujin.harness.market.model.DataItem;
@@ -32,7 +32,7 @@ public final class TencentQuoteAdapter implements SourceAdapter {
             Instant.now(), code, format(q)));
     }
 
-    private static String format(GlobalQuote q) {
-        return q.toLlmCompactText();   // 单源 GlobalQuote（轮次 2）
+    private static String format(StockQuote q) {
+        return q.toLlmCompactText();   // 单源 StockQuote（轮次 2）
     }
 }

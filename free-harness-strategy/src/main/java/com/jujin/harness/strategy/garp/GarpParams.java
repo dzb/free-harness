@@ -1,9 +1,9 @@
 package com.jujin.harness.strategy.garp;
 
-import com.jujin.harness.strategy.runtime.FactorParams;
-import com.jujin.harness.strategy.runtime.FactorParams.TimingParams;
-import com.jujin.harness.strategy.runtime.TimingPolicy;
-import com.jujin.harness.strategy.runtime.TimingPolicy.TimingMode;
+import com.jujin.harness.strategy.policy.FactorParams;
+import com.jujin.harness.strategy.policy.FactorParams.TimingParams;
+import com.jujin.harness.strategy.policy.TimingPolicy.TimingMode;
+import com.jujin.harness.strategy.policy.TimingPolicy;
 
 /**
  * GARP 策略参数 — 自包含: 选股池10→持仓≤5, 确认期15天, 1.5月审视, 单票上限15%。

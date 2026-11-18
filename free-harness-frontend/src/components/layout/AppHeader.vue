@@ -127,7 +127,7 @@ function topicLabel(t: string) {
 
 function refresh() { marketStore.fetchQuotes() }
 // 数据就绪徽标：resolve_data 只读决策（按钮渲染为工具投影的入口态）
-import { invokeTool } from '../../api/agent'
+import { invokeTool } from '../../api/tools'
 const dataReady = ref<boolean | null>(null)
 let readySeq = 0
 let readyTimer: ReturnType<typeof setTimeout> | null = null

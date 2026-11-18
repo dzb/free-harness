@@ -1,6 +1,7 @@
 package com.jujin.harness.diagnosis.dag;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
-import com.jujin.harness.diagnosis.AnalystRegistry;
+import com.jujin.harness.diagnosis.role.AnalystRegistry;
 import com.jujin.harness.diagnosis.DiagnosisEvent;
 import com.jujin.freeway.flow.*;
 import java.util.Collections;
@@ -34,20 +35,20 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
     private static Map<String, String> buildLabels() {
         var m = new LinkedHashMap<String, String>();
         // 角色类：id 与显示名来自 RoleCatalog（唯一 id 真源）——SSE 展示名 = 角色意义 + 动作后缀
-        for (var a : com.jujin.harness.diagnosis.AnalystRegistry.ALL)
+        for (var a : com.jujin.harness.diagnosis.role.AnalystRegistry.ALL)
             m.put(a.role(), a.label() + "分析");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_MANAGER, "研报综合");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_ASSUMPTIONS, "关键假设评估");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER, "观察员");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_CATALYST, "催化事件探测");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_PLAN, "投资计划");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_TRADER, "交易方案");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_PM, "最终决策");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.ID_MANAGER, "研报综合");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.ID_ASSUMPTIONS, "关键假设评估");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.ID_OBSERVER, "观察员");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.ID_CATALYST, "催化事件探测");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.ID_PLAN, "投资计划");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.ID_TRADER, "交易方案");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.ID_PM, "最终决策");
         // 流程节点（无角色身份）
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_COLLECT, "数据采集");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_QUALITY_GATE, "数据质量门控");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_NEUTRAL_DEBATE, "中立方辩论裁判");
-        m.put(com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_COMPLETENESS, "信息完整性校验");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.NODE_COLLECT, "数据采集");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.NODE_QUALITY_GATE, "数据质量门控");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.NODE_NEUTRAL_DEBATE, "中立方辩论裁判");
+        m.put(com.jujin.harness.diagnosis.role.RoleCatalog.NODE_COMPLETENESS, "信息完整性校验");
         return Collections.unmodifiableMap(m);
     }
 
@@ -69,7 +70,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     @Override
     public void onNodeStart(FlowContext ctx, Node node) {
-        DiagnosisEvent.Listener listener = ctx.getAs(KEY.LISTENER);
+        DiagnosisEvent.Listener listener = ctx.getAs(DiagnosisKeys.LISTENER);
         if (listener == null) return;
         if (isStructural(node)) return;
 
@@ -91,7 +92,7 @@ public final class DiagnosisInterceptor implements FlowInterceptor {
 
     @Override
     public void onNodeEnd(FlowContext ctx, Node node) {
-        DiagnosisEvent.Listener listener = ctx.getAs(KEY.LISTENER);
+        DiagnosisEvent.Listener listener = ctx.getAs(DiagnosisKeys.LISTENER);
         if (listener == null) return;
         if (isStructural(node)) return;
 

@@ -1,5 +1,5 @@
 package com.jujin.harness.market.store;
-import com.jujin.harness.market.store.InvalidationTracker;
+import com.jujin.harness.market.store.InvalidationLedger;
 
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
@@ -15,12 +15,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class InvalidationTrackerTest {
 
     private static Database db;
-    private static InvalidationTracker tracker;
+    private static InvalidationLedger tracker;
 
     @BeforeAll
     static void setUp(@TempDir Path dir) {
         db = TestDbs.tempSqlite(dir);
-        tracker = new InvalidationTracker(db);
+        tracker = new InvalidationLedger(db);
     }
 
     @AfterAll
@@ -30,7 +30,7 @@ class InvalidationTrackerTest {
 
     @Test
     void parsesDropBelow() {
-        var p = InvalidationTracker.parsePriceCondition("批价跌破 1338 元则判断失效");
+        var p = InvalidationLedger.parsePriceCondition("批价跌破 1338 元则判断失效");
         assertNotNull(p);
         assertEquals("below", p.direction());
         assertEquals(0, new BigDecimal("1338").compareTo(p.level()));
@@ -38,7 +38,7 @@ class InvalidationTrackerTest {
 
     @Test
     void parsesStandAbove() {
-        var p = InvalidationTracker.parsePriceCondition("若站稳1480则趋势延续");
+        var p = InvalidationLedger.parsePriceCondition("若站稳1480则趋势延续");
         assertNotNull(p);
         assertEquals("above", p.direction());
         assertEquals(0, new BigDecimal("1480").compareTo(p.level()));
@@ -46,24 +46,24 @@ class InvalidationTrackerTest {
 
     @Test
     void parsesBreakoutAndLowForms() {
-        assertEquals("above", InvalidationTracker.parsePriceCondition("突破 1550 元").direction());
-        assertEquals("below", InvalidationTracker.parsePriceCondition("低于1200").direction());
-        assertEquals("below", InvalidationTracker.parsePriceCondition("失守 900 元").direction());
+        assertEquals("above", InvalidationLedger.parsePriceCondition("突破 1550 元").direction());
+        assertEquals("below", InvalidationLedger.parsePriceCondition("低于1200").direction());
+        assertEquals("below", InvalidationLedger.parsePriceCondition("失守 900 元").direction());
     }
 
     @Test
     void parsesDecimalAndNoUnit() {
-        var p = InvalidationTracker.parsePriceCondition("跌破1338.55");
+        var p = InvalidationLedger.parsePriceCondition("跌破1338.55");
         assertNotNull(p);
         assertEquals(0, new BigDecimal("1338.55").compareTo(p.level()));
     }
 
     @Test
     void pureSemanticHasNoPrice() {
-        assertNull(InvalidationTracker.parsePriceCondition("批价跌破前期低点"));
-        assertNull(InvalidationTracker.parsePriceCondition("连续两季营收净利降幅超5%"));
-        assertNull(InvalidationTracker.parsePriceCondition(null));
-        assertNull(InvalidationTracker.parsePriceCondition("  "));
+        assertNull(InvalidationLedger.parsePriceCondition("批价跌破前期低点"));
+        assertNull(InvalidationLedger.parsePriceCondition("连续两季营收净利降幅超5%"));
+        assertNull(InvalidationLedger.parsePriceCondition(null));
+        assertNull(InvalidationLedger.parsePriceCondition("  "));
     }
 
     @Test
@@ -72,7 +72,7 @@ class InvalidationTrackerTest {
         String real = "④价格硬防线：收盘跌破1160元（较现价约-19.8%）亦强制离场。"
             + "转BUY触发：股价回落至1340-1395元且四条证伪条件均未触发，"
             + "或批价企稳1800元上方。";
-        var p = InvalidationTracker.parsePriceCondition(real);
+        var p = InvalidationLedger.parsePriceCondition(real);
         assertNotNull(p);
         assertEquals("below", p.direction());
         assertEquals(0, new BigDecimal("1160").compareTo(p.level()),
@@ -81,7 +81,7 @@ class InvalidationTrackerTest {
 
     @Test
     void belowBeatsAboveWhenBothPresent() {
-        var p = InvalidationTracker.parsePriceCondition("跌破 1200 则离场；站稳 1480 则持有");
+        var p = InvalidationLedger.parsePriceCondition("跌破 1200 则离场；站稳 1480 则持有");
         assertEquals("below", p.direction(), "失效单盯离场线，不盯上行确认线");
         assertEquals(0, new BigDecimal("1200").compareTo(p.level()));
     }
@@ -90,7 +90,7 @@ class InvalidationTrackerTest {
     @Test
     void doesNotFalsePositiveOnNonPriceContext() {
         // "5%" 不是价格阈值（百分比后缀），"20 交易日" 也不是
-        assertNull(InvalidationTracker.parsePriceCondition("连续两季营收净利降幅超5%"));
+        assertNull(InvalidationLedger.parsePriceCondition("连续两季营收净利降幅超5%"));
     }
 
     // ── 建单 / 查询 / 结案 ──────────────────────────────────

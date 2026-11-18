@@ -30,7 +30,7 @@ import java.util.Map;
  * silent default decisions.
  * </ul>
  *
- * @see LlmClientDefault
+ * @see HttpLlmClient
  */
 public interface LlmClient {
 

@@ -1,7 +1,8 @@
 package com.jujin.harness.diagnosis.debate;
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 
 
-import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
@@ -44,8 +45,8 @@ public final class DebateNeutral {
      */
     public void evaluate(FlowContext ctx, int debateRounds) {
         long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
+        String code = ctx.getAs(DiagnosisKeys.CODE);
+        Market market = ctx.getAs(DiagnosisKeys.MARKET);
 
         LOG.info("Neutral debate referee starting for {}", code);
 
@@ -66,10 +67,10 @@ public final class DebateNeutral {
         input.append("=== 多空辩论全文 ===\n");
 
         for (int r = 0; r < debateRounds; r++) {
-            String bullArg = ctx.<String>getAs(KEY.debate_argument("bull", r));
-            String bearArg = ctx.<String>getAs(KEY.debate_argument("bear", r));
-            String bullConv = ctx.<String>getAs(KEY.debate_conviction("bull", r));
-            String bearConv = ctx.<String>getAs(KEY.debate_conviction("bear", r));
+            String bullArg = ctx.<String>getAs(DiagnosisKeys.debate_argument("bull", r));
+            String bearArg = ctx.<String>getAs(DiagnosisKeys.debate_argument("bear", r));
+            String bullConv = ctx.<String>getAs(DiagnosisKeys.debate_conviction("bull", r));
+            String bearConv = ctx.<String>getAs(DiagnosisKeys.debate_conviction("bear", r));
             input
                 .append("\n第")
                 .append(r + 1)
@@ -101,50 +102,50 @@ public final class DebateNeutral {
         }
 
         if (r != null) {
-            ctx.put(KEY.NEUTRAL_NET_TILT, com.jujin.harness.diagnosis.dag.Sentiments
-                .canonical(NodeOutput.nv(r, KEY.LLM_NEUTRAL_NET_TILT, "neutral")));
-            ctx.put(KEY.NEUTRAL_STRONGER_SIDE, NodeOutput.nv(r, KEY.LLM_NEUTRAL_STRONGER_SIDE, "tie"));
-            ctx.put(KEY.NEUTRAL_AGREEMENT, NodeOutput.nv(r, KEY.LLM_NEUTRAL_AGREEMENT, ""));
-            ctx.put(KEY.NEUTRAL_DISAGREEMENT, NodeOutput.nv(r, KEY.LLM_NEUTRAL_DISAGREEMENT, ""));
-            ctx.put(KEY.NEUTRAL_BULL_STRONGEST, NodeOutput.nv(r, KEY.LLM_NEUTRAL_BULL_STRONGEST, ""));
-            ctx.put(KEY.NEUTRAL_BEAR_STRONGEST, NodeOutput.nv(r, KEY.LLM_NEUTRAL_BEAR_STRONGEST, ""));
-            ctx.put(KEY.NEUTRAL_BLIND_SPOTS, NodeOutput.nv(r, KEY.LLM_NEUTRAL_BLIND_SPOTS, ""));
-            ctx.put(KEY.NEUTRAL_ADVICE, NodeOutput.nv(r, KEY.LLM_NEUTRAL_ADVICE, ""));
-            ctx.put(KEY.NEUTRAL_CONFIDENCE, NodeOutput.nv(r, KEY.LLM_NEUTRAL_CONFIDENCE, "medium"));
+            ctx.put(DiagnosisKeys.NEUTRAL_NET_TILT, com.jujin.harness.diagnosis.dag.Sentiments
+                .canonical(NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_NET_TILT, "neutral")));
+            ctx.put(DiagnosisKeys.NEUTRAL_STRONGER_SIDE, NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_STRONGER_SIDE, "tie"));
+            ctx.put(DiagnosisKeys.NEUTRAL_AGREEMENT, NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_AGREEMENT, ""));
+            ctx.put(DiagnosisKeys.NEUTRAL_DISAGREEMENT, NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_DISAGREEMENT, ""));
+            ctx.put(DiagnosisKeys.NEUTRAL_BULL_STRONGEST, NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_BULL_STRONGEST, ""));
+            ctx.put(DiagnosisKeys.NEUTRAL_BEAR_STRONGEST, NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_BEAR_STRONGEST, ""));
+            ctx.put(DiagnosisKeys.NEUTRAL_BLIND_SPOTS, NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_BLIND_SPOTS, ""));
+            ctx.put(DiagnosisKeys.NEUTRAL_ADVICE, NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_ADVICE, ""));
+            ctx.put(DiagnosisKeys.NEUTRAL_CONFIDENCE, NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_CONFIDENCE, "medium"));
 
             // Build compact summary for SSE and PM
-            String netTilt = ctx.<String>getAs(KEY.NEUTRAL_NET_TILT);
-            String advice = NodeOutput.nv(r, KEY.LLM_NEUTRAL_ADVICE, "");
+            String netTilt = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_NET_TILT);
+            String advice = NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_ADVICE, "");
             String summary =
                 "[中立方评估] 净倾向: " + netTilt + " | 建议: " + advice;
-            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_NEUTRAL_DEBATE, summary, netTilt);
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.NODE_NEUTRAL_DEBATE, summary, netTilt);
 
             LOG.info(
                 "Neutral debate done for {}: netTilt={} strongerSide={} ({} ms)",
                 code,
                 netTilt,
-                NodeOutput.nv(r, KEY.LLM_NEUTRAL_STRONGER_SIDE, "tie"),
+                NodeOutput.nv(r, DiagnosisKeys.LLM_NEUTRAL_STRONGER_SIDE, "tie"),
                 System.currentTimeMillis() - t0
             );
         } else {
             // 失败路径补齐全部契约键（与成功路径同形，与 DebateBullBear/DebateRisk 约定一致）—
             // 否则一次 deepLlm 抖动把完整性百分比砸穿，把可用性故障误报成结构性缺损（审计 1.2）。
-            ctx.put(KEY.NEUTRAL_NET_TILT, "neutral");
-            ctx.put(KEY.NEUTRAL_STRONGER_SIDE, "tie");
-            ctx.put(KEY.NEUTRAL_AGREEMENT, "");
-            ctx.put(KEY.NEUTRAL_DISAGREEMENT, "");
-            ctx.put(KEY.NEUTRAL_BULL_STRONGEST, "");
-            ctx.put(KEY.NEUTRAL_BEAR_STRONGEST, "");
-            ctx.put(KEY.NEUTRAL_BLIND_SPOTS, "");
-            ctx.put(KEY.NEUTRAL_ADVICE, "");
-            ctx.put(KEY.NEUTRAL_CONFIDENCE, "low");
+            ctx.put(DiagnosisKeys.NEUTRAL_NET_TILT, "neutral");
+            ctx.put(DiagnosisKeys.NEUTRAL_STRONGER_SIDE, "tie");
+            ctx.put(DiagnosisKeys.NEUTRAL_AGREEMENT, "");
+            ctx.put(DiagnosisKeys.NEUTRAL_DISAGREEMENT, "");
+            ctx.put(DiagnosisKeys.NEUTRAL_BULL_STRONGEST, "");
+            ctx.put(DiagnosisKeys.NEUTRAL_BEAR_STRONGEST, "");
+            ctx.put(DiagnosisKeys.NEUTRAL_BLIND_SPOTS, "");
+            ctx.put(DiagnosisKeys.NEUTRAL_ADVICE, "");
+            ctx.put(DiagnosisKeys.NEUTRAL_CONFIDENCE, "low");
             NodeOutput.put(
                 ctx,
                 "neutral_debate",
                 "[中立方评估] 评估失败",
                 "neutral"
             );
-            ctx.put(KEY.ERROR_NEUTRAL_DEBATE, "Neutral debate failed");
+            ctx.put(DiagnosisKeys.ERROR_NEUTRAL_DEBATE, "Neutral debate failed");
         }
     }
 
@@ -153,27 +154,27 @@ public final class DebateNeutral {
      * Returns empty string if no neutral assessment was run.
      */
     public static String buildContext(FlowContext ctx) {
-        String summary = NodeOutput.output(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.NODE_NEUTRAL_DEBATE);
+        String summary = NodeOutput.output(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.NODE_NEUTRAL_DEBATE);
         if (summary == null || summary.isBlank()) return "";
 
         var sb = new StringBuilder();
         sb.append("=== 中立方辩论裁判评估 ===\n");
 
-        String netTilt = ctx.<String>getAs(KEY.NEUTRAL_NET_TILT);
+        String netTilt = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_NET_TILT);
         if (netTilt != null) sb.append("净倾向: ").append(netTilt).append("\n");
 
-        String stronger = ctx.<String>getAs(KEY.NEUTRAL_STRONGER_SIDE);
+        String stronger = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_STRONGER_SIDE);
         if (stronger != null) sb.append("论据更强方: ")
             .append(stronger)
             .append("\n");
 
-        String agreement = ctx.<String>getAs(KEY.NEUTRAL_AGREEMENT);
+        String agreement = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_AGREEMENT);
         if (agreement != null && !agreement.isBlank()) sb.append("双方共识: ")
             .append(agreement)
             .append("\n");
 
         String disagreement = ctx.<String>getAs(
-            KEY.NEUTRAL_DISAGREEMENT
+            DiagnosisKeys.NEUTRAL_DISAGREEMENT
         );
         if (disagreement != null && !disagreement.isBlank()) sb.append(
             "核心分歧: "
@@ -181,27 +182,27 @@ public final class DebateNeutral {
             .append(disagreement)
             .append("\n");
 
-        String bullBest = ctx.<String>getAs(KEY.NEUTRAL_BULL_STRONGEST);
+        String bullBest = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_BULL_STRONGEST);
         if (bullBest != null && !bullBest.isBlank()) sb.append("牛方最强论据: ")
             .append(bullBest)
             .append("\n");
 
-        String bearBest = ctx.<String>getAs(KEY.NEUTRAL_BEAR_STRONGEST);
+        String bearBest = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_BEAR_STRONGEST);
         if (bearBest != null && !bearBest.isBlank()) sb.append("空方最强论据: ")
             .append(bearBest)
             .append("\n");
 
-        String blind = ctx.<String>getAs(KEY.NEUTRAL_BLIND_SPOTS);
+        String blind = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_BLIND_SPOTS);
         if (blind != null && !blind.isBlank()) sb.append("盲点: ")
             .append(blind)
             .append("\n");
 
-        String advice = ctx.<String>getAs(KEY.NEUTRAL_ADVICE);
+        String advice = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_ADVICE);
         if (advice != null && !advice.isBlank()) sb.append("给PM的建议: ")
             .append(advice)
             .append("\n");
 
-        String conf = ctx.<String>getAs(KEY.NEUTRAL_CONFIDENCE);
+        String conf = ctx.<String>getAs(DiagnosisKeys.NEUTRAL_CONFIDENCE);
         if (conf != null) sb.append("评估置信度: ").append(conf).append("\n");
 
         return sb.toString();

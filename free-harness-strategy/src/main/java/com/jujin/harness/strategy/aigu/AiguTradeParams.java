@@ -1,6 +1,6 @@
 package com.jujin.harness.strategy.aigu;
 
-import com.jujin.harness.backtest.PortfolioManager;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
 /**
  * 艾古交易参数 — 形态事件驱动 + 严格止损(原文第六章: "要严格设立止损")。
@@ -34,8 +34,8 @@ public record AiguTradeParams(
     }
 
     /** 组合级金字塔风控 — 艾古: 严格止损; 不做盈利金字塔(形态策略加仓=放大假信号伤害)。 */
-    public PortfolioManager.PyramidParams pyramid() {
-        return new PortfolioManager.PyramidParams(1, 0.05, 5, 0, 0.05,
+    public BacktestPortfolio.PyramidParams pyramid() {
+        return new BacktestPortfolio.PyramidParams(1, 0.05, 5, 0, 0.05,
             stopLoss(), trailing(), trailingExit(), 0.10,
             0.12); // 20cm 股(创业/科创)止损放宽至 -12%, 防噪音止损
     }

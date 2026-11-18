@@ -1,5 +1,13 @@
 package com.jujin.harness.backtest;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
+import com.jujin.harness.backtest.engine.BacktestConfig;
+import com.jujin.harness.backtest.engine.BacktestEngine;
+import com.jujin.harness.backtest.engine.SignalProvider;
+import com.jujin.harness.backtest.execution.MarketDataAccess;
+import com.jujin.harness.backtest.execution.MarketSnapshot;
+import com.jujin.harness.backtest.execution.Order;
+import com.jujin.harness.backtest.execution.Position;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
 import com.jujin.harness.market.Market;
 import java.time.LocalDate;
@@ -20,18 +28,18 @@ class BacktestEngineTest {
 
         var engine = new BacktestEngine();
         var market = new FixedPriceMarket();
-        var portfolio = new PortfolioManager(config.initialCapital());
+        var portfolio = new BacktestPortfolio(config.initialCapital());
 
         // 简单信号：每天买入一只固定股票
         var provider = new SignalProvider() {
             @Override
-            public List<com.jujin.harness.backtest.trade.Order> evaluate(
+            public List<com.jujin.harness.backtest.execution.Order> evaluate(
                     LocalDate date, MarketSnapshot snapshot,
                     List<Position> holdings, double availableCash) {
                 if (holdings.isEmpty() && availableCash > 10000) {
                     double price = snapshot.price("000001");
                     if (price > 0) {
-                        return List.of(new com.jujin.harness.backtest.trade.Order.Enter(
+                        return List.of(new com.jujin.harness.backtest.execution.Order.Enter(
                             "000001", "测试股", 0, price, "测试", 75));
                     }
                 }
@@ -49,7 +57,7 @@ class BacktestEngineTest {
         // 应该有至少一次入场
         long enterCount = result.records().stream()
             .flatMap(r -> r.orders().stream())
-            .filter(o -> o instanceof com.jujin.harness.backtest.trade.Order.Enter)
+            .filter(o -> o instanceof com.jujin.harness.backtest.execution.Order.Enter)
             .count();
         assertTrue(enterCount >= 1, "should have at least 1 enter order");
     }
@@ -60,12 +68,12 @@ class BacktestEngineTest {
             LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 10));
         var engine = new BacktestEngine();
         var market = new FixedPriceMarket();
-        var portfolio = new PortfolioManager(config.initialCapital());
+        var portfolio = new BacktestPortfolio(config.initialCapital());
 
         // 空信号（不交易）
         var provider = new SignalProvider() {
             @Override
-            public List<com.jujin.harness.backtest.trade.Order> evaluate(
+            public List<com.jujin.harness.backtest.execution.Order> evaluate(
                     LocalDate date, MarketSnapshot snapshot,
                     List<Position> holdings, double availableCash) {
                 return List.of();
@@ -80,7 +88,7 @@ class BacktestEngineTest {
             result.records().get(result.records().size()-1).nav(), 0.001);
     }
 
-    // ── 辅助：固定价格的市场实现（纯内存，无需 KlineStore） ──
+    // ── 辅助：固定价格的市场实现（纯内存，无需 KLineStore） ──
 
     private static class FixedPriceMarket implements MarketDataAccess {
         private final Map<LocalDate, Double> benchPrices = new HashMap<>();

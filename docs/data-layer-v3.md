@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS data_coverage (
 )
 ```
 
-- **写入挂钩**：`KlineStore.upsert/replace/deleteCode` 提交后在同一事务内更新本表
+- **写入挂钩**：`KLineStore.upsert/replace/deleteCode` 提交后在同一事务内更新本表
   （写入口唯一，采集/回填/修复自动带出账本）。
 - **读取校验**：`queryRaw` 发现同码多 adjust（混口径）或与账本不一致 → 记
   `data_inconsistency` 告警事件并拒绝返回。

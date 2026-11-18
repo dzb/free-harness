@@ -1,7 +1,7 @@
 package com.jujin.harness.market.client;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -23,14 +23,14 @@ import java.util.List;
 public final class CailianPressClient {
 
     private static final String URL = "https://www.cls.cn/nodeapi/telegraphList";
-    private final com.jujin.harness.market.http.AgentHttpClient http;
+    private final com.jujin.harness.market.http.HttpClientFacade http;
 
     public CailianPressClient() {
-        this(com.jujin.harness.market.http.AgentHttpClient.defaultInstance());
+        this(com.jujin.harness.market.http.HttpClientFacade.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public CailianPressClient(com.jujin.harness.market.http.AgentHttpClient http) {
+    public CailianPressClient(com.jujin.harness.market.http.HttpClientFacade http) {
         this.http = http;
     }
 

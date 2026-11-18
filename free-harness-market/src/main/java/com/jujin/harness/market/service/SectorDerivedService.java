@@ -1,9 +1,9 @@
 package com.jujin.harness.market.service;
-
-import com.jujin.harness.market.store.KlineStore;
 import com.jujin.harness.market.cache.SectorCache.SectorEntry;
+
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.cache.SectorCache;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.Market;
 import java.time.LocalDate;
 import java.util.*;
@@ -27,14 +27,14 @@ public final class SectorDerivedService {
 
     private final StockInfoEnricher enricher;
     private final SectorCache sectorCache;
-    private final com.jujin.harness.market.http.AgentHttpClient http;
+    private final com.jujin.harness.market.http.HttpClientFacade http;
     private final StockInfoIndex stockInfoIndex;
-    private final KlineStore klineStore;
+    private final KLineStore klineStore;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public SectorDerivedService(StockInfoEnricher enricher, 
-                                SectorCache sectorCache, com.jujin.harness.market.http.AgentHttpClient http,
-                                StockInfoIndex stockInfoIndex, KlineStore klineStore) {
+                                SectorCache sectorCache, com.jujin.harness.market.http.HttpClientFacade http,
+                                StockInfoIndex stockInfoIndex, KLineStore klineStore) {
         this.enricher = enricher;
         this.sectorCache = sectorCache;
         this.http = http;
@@ -94,11 +94,11 @@ public final class SectorDerivedService {
         }
         if (sectorToStocks.isEmpty()) return List.of();
 
-        // 3. 从 KlineStore 计算每只股票的当日涨跌幅 (本地瞬时,覆盖全量)
+        // 3. 从 KLineStore 计算每只股票的当日涨跌幅 (本地瞬时,覆盖全量)
         Map<String, Double> stockChanges = new HashMap<>();
         for (String code : allCodes) {
             try {
-                var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
+                var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
                     LocalDate.now().minusDays(5), LocalDate.now());
                 if (bars != null && bars.size() >= 2) {
                     double today = bars.get(bars.size()-1).close().doubleValue();

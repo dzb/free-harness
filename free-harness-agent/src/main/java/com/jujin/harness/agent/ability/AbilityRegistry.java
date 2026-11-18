@@ -47,7 +47,7 @@ public final class AbilityRegistry {
     /**
      * 惰性构造（memory 线收敛轮 E2E 实测）：Supplier 在**首次使用**时才求值——
      * 容器把 contribute 聚合的 List 注入延迟到 seal 之后，规避 drain 顺序问题：
-     * 若在 bind/drain 中途急切实例化，跨模块（AnalysisModule/BacktestModule）的
+     * 若在 bind/drain 中途急切实例化，跨模块（DiagnosisModule/BacktestModule）的
      * class contribution 尚未 realize，registry 会固化成残缺集合（实测 8/11）。
      */
     public AbilityRegistry(java.util.function.Supplier<List<Ability>> contributed) {

@@ -1,4 +1,5 @@
 package com.jujin.harness.strategy;
+import com.jujin.harness.strategy.policy.FactorParams;
 
 import java.util.List;
 

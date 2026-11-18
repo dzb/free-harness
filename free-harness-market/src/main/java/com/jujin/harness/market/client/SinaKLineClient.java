@@ -4,7 +4,7 @@ import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.KLineBar;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,13 +40,13 @@ public final class SinaKLineClient {
     static final IntervalRateLimiter RATE_LIMITER =
         new IntervalRateLimiter("SinaRateLimiter", 1500, 0) {};
 
-    private final AgentHttpClient http;
+    private final HttpClientFacade http;
 
     public SinaKLineClient() {
-        this(AgentHttpClient.defaultInstance());
+        this(HttpClientFacade.defaultInstance());
     }
 
-    public SinaKLineClient(AgentHttpClient http) {
+    public SinaKLineClient(HttpClientFacade http) {
         this.http = http;
     }
 

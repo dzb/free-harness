@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>free-harness-strategy</artifactId>
-    <name>Freeway :: Harness :: Stock Picking</name>
+    <name>Freeway :: Harness :: Strategy</name>
     <description>Quantitative scoring engine + built-in strategy plugins (momentum/value/garp) + backtest bridge (ScoringSignalProvider/TradingStrategy/StrategyDescriptor)</description>
 
     <dependencies>

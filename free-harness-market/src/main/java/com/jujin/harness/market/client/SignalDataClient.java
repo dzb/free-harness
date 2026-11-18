@@ -2,7 +2,7 @@ package com.jujin.harness.market.client;
 
 import com.jujin.harness.market.Board;
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -32,10 +32,10 @@ public final class SignalDataClient {
         return EmHttp.get(http, pathAndQuery, referer);
     }
 
-    private final com.jujin.harness.market.http.AgentHttpClient http;
+    private final com.jujin.harness.market.http.HttpClientFacade http;
 
     @Inject
-    public SignalDataClient(com.jujin.harness.market.http.AgentHttpClient http) {
+    public SignalDataClient(com.jujin.harness.market.http.HttpClientFacade http) {
         this.http = http;
     }
 

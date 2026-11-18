@@ -1,6 +1,6 @@
 package com.jujin.harness.diagnosis.debate;
 
-import com.jujin.harness.diagnosis.dag.KEY;
+import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import com.jujin.freeway.flow.FlowContext;
 
 /**
@@ -23,12 +23,12 @@ public final class DebateSummarizer {
         if (!compress) return rawDebate(ctx, debateRounds);
         var sb = new StringBuilder("=== 辩论结论 (压缩) ===\n");
         for (int r = 0; r < debateRounds; r++) {
-            String bullArg = ctx.<String>getAs(KEY.debate_argument("bull", r));
-            String bearArg = ctx.<String>getAs(KEY.debate_argument("bear", r));
-            String bullConv = ctx.<String>getAs(KEY.debate_conviction("bull", r));
-            String bearConv = ctx.<String>getAs(KEY.debate_conviction("bear", r));
-            String bullConf = ctx.<String>getAs(KEY.debate_confidence("bull", r));
-            String bearConf = ctx.<String>getAs(KEY.debate_confidence("bear", r));
+            String bullArg = ctx.<String>getAs(DiagnosisKeys.debate_argument("bull", r));
+            String bearArg = ctx.<String>getAs(DiagnosisKeys.debate_argument("bear", r));
+            String bullConv = ctx.<String>getAs(DiagnosisKeys.debate_conviction("bull", r));
+            String bearConv = ctx.<String>getAs(DiagnosisKeys.debate_conviction("bear", r));
+            String bullConf = ctx.<String>getAs(DiagnosisKeys.debate_confidence("bull", r));
+            String bearConf = ctx.<String>getAs(DiagnosisKeys.debate_confidence("bear", r));
 
             if (r > 0) sb.append("───\n");
             sb.append("R")
@@ -54,7 +54,7 @@ public final class DebateSummarizer {
 
     /** Price path rendered inline for the compressed view. */
     private static String pathOf(FlowContext ctx, String side, int r) {
-        String p = ctx.<String>getAs(KEY.debate_price_path(side, r));
+        String p = ctx.<String>getAs(DiagnosisKeys.debate_price_path(side, r));
         return (p == null || p.isBlank()) ? "" : "\n  路径: " + p;
     }
 
@@ -73,10 +73,10 @@ public final class DebateSummarizer {
                 "neutral",
             }) {
                 String arg = ctx.<String>getAs(
-                    KEY.risk_argument(stance, r)
+                    DiagnosisKeys.risk_argument(stance, r)
                 );
-                String pos = ctx.<String>getAs(KEY.risk_position(stance, r));
-                String conf = ctx.<String>getAs(KEY.risk_confidence(stance, r));
+                String pos = ctx.<String>getAs(DiagnosisKeys.risk_position(stance, r));
+                String conf = ctx.<String>getAs(DiagnosisKeys.risk_confidence(stance, r));
                 sb.append("  ")
                     .append(label(stance))
                     .append("(pos ")
@@ -118,17 +118,17 @@ public final class DebateSummarizer {
         var sb = new StringBuilder("=== 多轮辩论摘要 ===\n");
         for (int r = 0; r < rounds; r++) {
             sb.append("R").append(r + 1).append(" 多方: ")
-              .append(ctx.<String>getOrDefault(KEY.debate_argument("bull", r), ""))
+              .append(ctx.<String>getOrDefault(DiagnosisKeys.debate_argument("bull", r), ""))
               .append("\n");
             // Rebuttal + price path are what make the debate adversarial rather than
             // parallel monologue — surface them, otherwise producing them is wasted.
-            appendIf(sb, "  多方反驳: ", ctx.<String>getAs(KEY.debate_rebuttal("bull", r)));
-            appendIf(sb, "  多方路径: ", ctx.<String>getAs(KEY.debate_price_path("bull", r)));
+            appendIf(sb, "  多方反驳: ", ctx.<String>getAs(DiagnosisKeys.debate_rebuttal("bull", r)));
+            appendIf(sb, "  多方路径: ", ctx.<String>getAs(DiagnosisKeys.debate_price_path("bull", r)));
             sb.append("R").append(r + 1).append(" 空方: ")
-              .append(ctx.<String>getOrDefault(KEY.debate_argument("bear", r), ""))
+              .append(ctx.<String>getOrDefault(DiagnosisKeys.debate_argument("bear", r), ""))
               .append("\n");
-            appendIf(sb, "  空方反驳: ", ctx.<String>getAs(KEY.debate_rebuttal("bear", r)));
-            appendIf(sb, "  空方路径: ", ctx.<String>getAs(KEY.debate_price_path("bear", r)));
+            appendIf(sb, "  空方反驳: ", ctx.<String>getAs(DiagnosisKeys.debate_rebuttal("bear", r)));
+            appendIf(sb, "  空方路径: ", ctx.<String>getAs(DiagnosisKeys.debate_price_path("bear", r)));
         }
         return sb.toString();
     }
@@ -146,7 +146,7 @@ public final class DebateSummarizer {
             sb.append("  激进: ")
                 .append(
                     ctx.<String>getOrDefault(
-                        KEY.risk_argument("aggressive", r),
+                        DiagnosisKeys.risk_argument("aggressive", r),
                         ""
                     )
                 )
@@ -154,7 +154,7 @@ public final class DebateSummarizer {
             sb.append("  保守: ")
                 .append(
                     ctx.<String>getOrDefault(
-                        KEY.risk_argument("conservative", r),
+                        DiagnosisKeys.risk_argument("conservative", r),
                         ""
                     )
                 )
@@ -162,7 +162,7 @@ public final class DebateSummarizer {
             sb.append("  中性: ")
                 .append(
                     ctx.<String>getOrDefault(
-                        KEY.risk_argument("neutral", r),
+                        DiagnosisKeys.risk_argument("neutral", r),
                         ""
                     )
                 )

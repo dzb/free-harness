@@ -7,7 +7,7 @@
 > **实现映射**：所有阈值均可在代码中逐条对照 ——
 > `AiguSignalDetector`（R规则/形态/否决）、`CounterStrikeDetector`（三型逆击）、
 > `DistributionDayDetector`（出货日）、`AiguStrategy`（入场门槛/出场信号）、
-> `PortfolioManager`（止损/移动止盈）。
+> `BacktestPortfolio`（止损/移动止盈）。
 >
 > **版本**：2026-10-10 重构定稿 · 原则：入场高门槛（无确证即空仓）、出场纯信号驱动（让利润奔跑）
 

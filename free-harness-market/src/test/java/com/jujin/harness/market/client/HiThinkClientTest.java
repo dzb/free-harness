@@ -34,7 +34,7 @@ class HiThinkClientTest {
     }
 
     private static HiThinkClient client() {
-        return new HiThinkClient(com.jujin.harness.market.http.AgentHttpClient.defaultInstance(),
+        return new HiThinkClient(com.jujin.harness.market.http.HttpClientFacade.defaultInstance(),
             resolveTestKey());
     }
 

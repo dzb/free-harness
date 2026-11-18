@@ -1,9 +1,10 @@
 package com.jujin.harness.diagnosis.debate;
-
-
+import com.jujin.harness.diagnosis.role.RoleCatalog;
 import static com.jujin.harness.diagnosis.dag.NodeOutput.thesisDigest;
 
-import com.jujin.harness.diagnosis.dag.KEY;
+
+
+import com.jujin.harness.diagnosis.dag.DiagnosisKeys;
 import com.jujin.harness.diagnosis.dag.NodeOutput;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
@@ -49,14 +50,14 @@ public final class BiasHunter {
 
     public void observe(FlowContext ctx, int debateRounds) {
         long t0 = System.currentTimeMillis();
-        String code = ctx.getAs(KEY.CODE);
-        Market market = ctx.getAs(KEY.MARKET);
+        String code = ctx.getAs(DiagnosisKeys.CODE);
+        Market market = ctx.getAs(DiagnosisKeys.MARKET);
 
         LOG.info("Aigu-style observer watching for {}", code);
 
         String memCtx = "";
         if (memory != null) {
-            String hist = memory.getAnalystContextForPrompt(code, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER);
+            String hist = memory.getAnalystContextForPrompt(code, com.jujin.harness.diagnosis.role.RoleCatalog.ID_OBSERVER);
             if (!hist.isBlank()) memCtx = hist + "\n\n";
         }
 
@@ -73,8 +74,8 @@ public final class BiasHunter {
         if (debateRounds == 0)
             input.append("(浅度诊断: 本次未进行多空辩论, 请仅基于分析师报告与投资论点独立审视)\n");
         for (int r = 0; r < debateRounds; r++) {
-            String bull = ctx.<String>getAs(KEY.debate_argument("bull", r));
-            String bear = ctx.<String>getAs(KEY.debate_argument("bear", r));
+            String bull = ctx.<String>getAs(DiagnosisKeys.debate_argument("bull", r));
+            String bear = ctx.<String>getAs(DiagnosisKeys.debate_argument("bear", r));
             if (bull != null || bear != null) {
                 input.append("\n第").append(r + 1).append("轮:\n");
                 if (bull != null) input.append("多方: ").append(bull).append("\n");
@@ -82,9 +83,9 @@ public final class BiasHunter {
             }
         }
 
-        String planText = ctx.<String>getAs(KEY.INVESTMENT_PLAN);
+        String planText = ctx.<String>getAs(DiagnosisKeys.INVESTMENT_PLAN);
         if (planText != null && !planText.isBlank()) input.append("\n=== 投资计划 ===\n").append(planText).append("\n");
-        String tradeText = ctx.<String>getAs(KEY.TRADER_PLAN);
+        String tradeText = ctx.<String>getAs(DiagnosisKeys.TRADER_PLAN);
         if (tradeText != null && !tradeText.isBlank()) input.append("\n=== 交易方案 ===\n").append(tradeText).append("\n");
 
         // 注入量化因子数据 — 从行情和技术指标推导艾古五法的数值
@@ -96,7 +97,7 @@ public final class BiasHunter {
         // The independent-review lens must match the philosophy: Aigu's volume-price
         // theory is native to trend/quant styles, while value/GARP need a fundamental
         // sceptic questioning the thesis. A fixed lens would override the style.
-        String style = ctx.<String>getOrDefault(KEY.INVEST_STYLE_ID, "value");
+        String style = ctx.<String>getOrDefault(DiagnosisKeys.INVEST_STYLE_ID, "value");
         boolean volumeLens = "momentum".equals(style) || "quant".equals(style);
 
         JsonObject r = null;
@@ -107,44 +108,44 @@ public final class BiasHunter {
         } catch (Exception e) { LOG.error("BiasHunter failed for {}: {}", code, e.getMessage(), e); }
 
         if (r != null) {
-            String insight = NodeOutput.nv(r, KEY.LLM_OBSERVER_INSIGHT, "");
-            String quality = NodeOutput.nv(r, KEY.LLM_OBSERVER_QUALITY, "adequate");
-            ctx.put(KEY.OBSERVER_INSIGHT, insight);
-            ctx.put(KEY.OBSERVER_INVERSION, NodeOutput.nv(r, KEY.LLM_OBSERVER_INVERSION, ""));
-            ctx.put(KEY.OBSERVER_FLAWS, NodeOutput.nv(r, KEY.LLM_OBSERVER_FLAWS, ""));
-            ctx.put(KEY.OBSERVER_PRINCIPLES, NodeOutput.nv(r, KEY.LLM_OBSERVER_PRINCIPLES, ""));
-            ctx.put(KEY.OBSERVER_QUALITY, quality);
-            ctx.put(KEY.OBSERVER_ADVICE, NodeOutput.nv(r, KEY.LLM_OBSERVER_ADVICE, ""));
-            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER, "[艾古观察] " + insight, "neutral");
+            String insight = NodeOutput.nv(r, DiagnosisKeys.LLM_OBSERVER_INSIGHT, "");
+            String quality = NodeOutput.nv(r, DiagnosisKeys.LLM_OBSERVER_QUALITY, "adequate");
+            ctx.put(DiagnosisKeys.OBSERVER_INSIGHT, insight);
+            ctx.put(DiagnosisKeys.OBSERVER_INVERSION, NodeOutput.nv(r, DiagnosisKeys.LLM_OBSERVER_INVERSION, ""));
+            ctx.put(DiagnosisKeys.OBSERVER_FLAWS, NodeOutput.nv(r, DiagnosisKeys.LLM_OBSERVER_FLAWS, ""));
+            ctx.put(DiagnosisKeys.OBSERVER_PRINCIPLES, NodeOutput.nv(r, DiagnosisKeys.LLM_OBSERVER_PRINCIPLES, ""));
+            ctx.put(DiagnosisKeys.OBSERVER_QUALITY, quality);
+            ctx.put(DiagnosisKeys.OBSERVER_ADVICE, NodeOutput.nv(r, DiagnosisKeys.LLM_OBSERVER_ADVICE, ""));
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.ID_OBSERVER, "[艾古观察] " + insight, "neutral");
             LOG.info("BiasHunter done for {}: thinkingQuality={} ({} ms)", code, quality, System.currentTimeMillis() - t0);
         } else {
             // 失败路径补齐契约键（observer 在 light/full 两模式都被契约要求，审计 1.2）
-            NodeOutput.put(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER, "[艾古观察] 分析失败", "neutral");
-            ctx.put(KEY.OBSERVER_INSIGHT, "");
-            ctx.put(KEY.OBSERVER_INVERSION, "");
-            ctx.put(KEY.OBSERVER_FLAWS, "");
-            ctx.put(KEY.OBSERVER_PRINCIPLES, "");
-            ctx.put(KEY.OBSERVER_ADVICE, "");
-            ctx.put(KEY.OBSERVER_QUALITY, "unavailable");
+            NodeOutput.put(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.ID_OBSERVER, "[艾古观察] 分析失败", "neutral");
+            ctx.put(DiagnosisKeys.OBSERVER_INSIGHT, "");
+            ctx.put(DiagnosisKeys.OBSERVER_INVERSION, "");
+            ctx.put(DiagnosisKeys.OBSERVER_FLAWS, "");
+            ctx.put(DiagnosisKeys.OBSERVER_PRINCIPLES, "");
+            ctx.put(DiagnosisKeys.OBSERVER_ADVICE, "");
+            ctx.put(DiagnosisKeys.OBSERVER_QUALITY, "unavailable");
         }
     }
 
     public static String buildContext(FlowContext ctx) {
-        String summary = NodeOutput.output(ctx, com.jujin.harness.diagnosis.prompt.RoleCatalog.ID_OBSERVER);
+        String summary = NodeOutput.output(ctx, com.jujin.harness.diagnosis.role.RoleCatalog.ID_OBSERVER);
         if (summary == null || summary.isBlank()) return "";
         var sb = new StringBuilder();
         sb.append("=== 艾古理论观察员 独立审视 ===\n");
-        String insight = ctx.<String>getAs(KEY.OBSERVER_INSIGHT);
+        String insight = ctx.<String>getAs(DiagnosisKeys.OBSERVER_INSIGHT);
         if (insight != null && !insight.isBlank()) sb.append("核心发现: ").append(insight).append("\n");
-        String flaws = ctx.<String>getAs(KEY.OBSERVER_FLAWS);
+        String flaws = ctx.<String>getAs(DiagnosisKeys.OBSERVER_FLAWS);
         if (flaws != null && !flaws.isBlank()) sb.append("量价盲区: ").append(flaws).append("\n");
-        String inversion = ctx.<String>getAs(KEY.OBSERVER_INVERSION);
+        String inversion = ctx.<String>getAs(DiagnosisKeys.OBSERVER_INVERSION);
         if (inversion != null && !inversion.isBlank()) sb.append("反趋势推演: ").append(inversion).append("\n");
-        String principles = ctx.<String>getAs(KEY.OBSERVER_PRINCIPLES);
+        String principles = ctx.<String>getAs(DiagnosisKeys.OBSERVER_PRINCIPLES);
         if (principles != null && !principles.isBlank()) sb.append("路线图阶段: ").append(principles).append("\n");
-        String quality = ctx.<String>getAs(KEY.OBSERVER_QUALITY);
+        String quality = ctx.<String>getAs(DiagnosisKeys.OBSERVER_QUALITY);
         if (quality != null) sb.append("确定性等级: ").append(quality).append("\n");
-        String advice = ctx.<String>getAs(KEY.OBSERVER_ADVICE);
+        String advice = ctx.<String>getAs(DiagnosisKeys.OBSERVER_ADVICE);
         if (advice != null && !advice.isBlank()) sb.append("给 PM 的艾古忠告: ").append(advice).append("\n");
         return sb.toString();
     }

@@ -1,6 +1,6 @@
 package com.jujin.harness.diagnosis.dag;
 
-import com.jujin.harness.diagnosis.AnalystRegistry;
+import com.jujin.harness.diagnosis.role.AnalystRegistry;
 import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.freeway.flow.FlowContext;
 import org.junit.jupiter.api.Test;
@@ -11,15 +11,15 @@ class EvidencePriorTest {
 
     private static FlowContext ctxWithTwoBullishRoles() {
         var ctx = FlowContext.of();
-        ctx.put(KEY.INVEST_STYLE_CTX, InvestStyleProfile.of("value").toContext());
+        ctx.put(DiagnosisKeys.INVEST_STYLE_CTX, InvestStyleProfile.of("value").toContext());
         var first = AnalystRegistry.ALL.get(0).role();
         var second = AnalystRegistry.ALL.get(1).role();
-        ctx.put(KEY.sentiment(first), "bullish");
-        ctx.put(KEY.summary(first), "报告A");
-        ctx.put(KEY.confidence(first), 80);
-        ctx.put(KEY.sentiment(second), "bullish");
-        ctx.put(KEY.summary(second), "报告B");
-        ctx.put(KEY.confidence(second), 60);
+        ctx.put(DiagnosisKeys.sentiment(first), "bullish");
+        ctx.put(DiagnosisKeys.summary(first), "报告A");
+        ctx.put(DiagnosisKeys.confidence(first), 80);
+        ctx.put(DiagnosisKeys.sentiment(second), "bullish");
+        ctx.put(DiagnosisKeys.summary(second), "报告B");
+        ctx.put(DiagnosisKeys.confidence(second), 60);
         return ctx;
     }
 
@@ -36,9 +36,9 @@ class EvidencePriorTest {
 
     @Test void arithmeticRiskReward() {
         var ctx = FlowContext.of();
-        ctx.put(KEY.LLM_PLAN_ENTRY_RANGE, "12.50-13.00");
-        ctx.put(KEY.LLM_PLAN_STOP_LOSS, "12.00");
-        ctx.put(KEY.LLM_PLAN_TARGET, "14.50");
+        ctx.put(DiagnosisKeys.LLM_PLAN_ENTRY_RANGE, "12.50-13.00");
+        ctx.put(DiagnosisKeys.LLM_PLAN_STOP_LOSS, "12.00");
+        ctx.put(DiagnosisKeys.LLM_PLAN_TARGET, "14.50");
         Double rr = EvidencePrior.arithmeticRR(ctx);
         assertNotNull(rr);
         // entry=12.75, risk=0.75, reward=1.75 → 2.333
@@ -47,9 +47,9 @@ class EvidencePriorTest {
 
     @Test void incoherentPlanYieldsNoRR() {
         var ctx = FlowContext.of();
-        ctx.put(KEY.LLM_PLAN_ENTRY_RANGE, "12.50-13.00");
-        ctx.put(KEY.LLM_PLAN_STOP_LOSS, "13.20");   // stop above entry — 逻辑不通
-        ctx.put(KEY.LLM_PLAN_TARGET, "14.50");
+        ctx.put(DiagnosisKeys.LLM_PLAN_ENTRY_RANGE, "12.50-13.00");
+        ctx.put(DiagnosisKeys.LLM_PLAN_STOP_LOSS, "13.20");   // stop above entry — 逻辑不通
+        ctx.put(DiagnosisKeys.LLM_PLAN_TARGET, "14.50");
         assertNull(EvidencePrior.arithmeticRR(ctx));
     }
 

@@ -1,4 +1,5 @@
 package com.jujin.harness.market.store;
+import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
@@ -32,7 +33,7 @@ public final class AdjustmentFactorStore {
     private static final Logger LOG = LoggerFactory.getLogger(AdjustmentFactorStore.class);
 
     /** V3: 每日复权因子 = 除权事件的派生缓存（可随时由 corporate_events 全码重建）。 */
-    static final String TABLE = "factor_daily";   // 包内可见: KlineStore 批量复权查询要 join 它
+    static final String TABLE = "factor_daily";   // 包内可见: KLineStore 批量复权查询要 join 它
 
     private static final String DDL =
         "CREATE TABLE IF NOT EXISTS " + TABLE + " (\n"
@@ -104,7 +105,7 @@ public final class AdjustmentFactorStore {
                 + " WHERE market = :m AND code = :c", market.name(), code).one(Row.class);
             java.time.LocalDate first = row.isPresent() ? row.get().asLocalDate("a") : null;
             java.time.LocalDate last = row.isPresent() ? row.get().asLocalDate("b") : null;
-            db.execute("UPDATE " + KlineStore.TABLE_COVERAGE
+            db.execute("UPDATE " + KLineStore.TABLE_COVERAGE
                 + " SET factor_first_date = :a, factor_last_date = :b,"
                 + " factor_version = COALESCE(factor_version, 0) + 1,"
                 + " updated_at = CURRENT_TIMESTAMP"
@@ -290,7 +291,7 @@ public final class AdjustmentFactorStore {
         if (factors == null || factors.isEmpty()) return List.copyOf(rawBars);
         var factorByDate = new java.util.HashMap<LocalDate, BigDecimal>(factors.size());
         for (var f : factors) factorByDate.put(f.tradeDate(), f.factor());
-        final boolean hfq = KlineStore.ADJUST_HFQ.equals(adjust);
+        final boolean hfq = KLineStore.ADJUST_HFQ.equals(adjust);
         final BigDecimal baseline;
         if (hfq) {
             baseline = factors.stream()
@@ -311,7 +312,7 @@ public final class AdjustmentFactorStore {
             if (hfq) {
                 f = f.divide(baseline, 12, RoundingMode.HALF_UP);
             }
-            out.add(new KlineStore.Bar(b.date(),
+            out.add(new KLineStore.Bar(b.date(),
                 scale(b.open().multiply(f)), scale(b.high().multiply(f)),
                 scale(b.low().multiply(f)), scale(b.close().multiply(f)),
                 b.volume(), b.amount(), adjust));

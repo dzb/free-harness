@@ -11,7 +11,7 @@ import java.nio.file.Path;
  * App-owned config resolution core.
  *
  * <p>The application entry point is the sole config <em>provider</em>: this class
- * holds the resolution cascade, and {@link AgentConfigLoader} uses it to complete
+ * holds the resolution cascade, and {@link AppConfigLoader} uses it to complete
  * the {@code AppConfig} that every layer then consumes via {@code @Value}/injection.
  *
  * <p>The only direct callers are pre-container bind-time gates (where the IoC

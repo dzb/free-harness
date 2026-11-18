@@ -1,21 +1,22 @@
 package com.jujin.harness.strategy.value;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
-import com.jujin.harness.backtest.MarketSnapshot;
-import com.jujin.harness.backtest.Position;
-import com.jujin.harness.backtest.trade.AdjustType;
-import com.jujin.harness.backtest.trade.ExitReason;
-import com.jujin.harness.backtest.trade.Order;
+import com.jujin.harness.backtest.execution.MarketSnapshot;
+import com.jujin.harness.backtest.execution.Position;
+import com.jujin.harness.backtest.execution.AdjustType;
+import com.jujin.harness.backtest.execution.ExitReason;
+import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.Market;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.indicator.AiguSignalDetector;
 import com.jujin.harness.market.service.SectorRSService;
 import com.jujin.harness.strategy.GateService;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
-import com.jujin.harness.strategy.StrategyDef;
-import com.jujin.harness.strategy.runtime.ExitRule;
-import com.jujin.harness.strategy.runtime.TimingPolicy;
-import com.jujin.harness.strategy.runtime.TradingStrategy;
+import com.jujin.harness.strategy.ScoringProfile;
+import com.jujin.harness.strategy.policy.ExitRule;
+import com.jujin.harness.strategy.policy.TimingPolicy;
+import com.jujin.harness.strategy.policy.TradingStrategy;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -99,7 +100,7 @@ public final class ValueStrategy implements TradingStrategy {
     private final Map<String, Integer> daysSinceBrick = new HashMap<>();
     private final Map<String, Integer> strikeCooldown = new HashMap<>();
     /** K 线入口（仅垒砖模型的逆击判定用；构造可空）。 */
-    private final KlineStore klineStore;
+    private final KLineStore klineStore;
 
     /** 距上次重评的交易日计数（evaluate 按交易日调用）。 */
     private int tradingDaysSinceReview = 0;
@@ -108,7 +109,7 @@ public final class ValueStrategy implements TradingStrategy {
     private static final int REVIEW_CONFIRMATIONS = 2;
 
     /** 策略定义 (评分入口 score + 规范 id)。 */
-    private final StrategyDef def = StrategyDef.VALUE;
+    private final ScoringProfile def = ScoringProfile.VALUE;
     /** 右侧档（翻转确认）已加仓的代码。 */
     private final Set<String> addedRight = new HashSet<>();
     /** 已执行"收益50%减半"的代码（只减一次）。 */
@@ -199,7 +200,7 @@ public final class ValueStrategy implements TradingStrategy {
     private boolean defenseOn = false;
     private int ddStage = 0;
 
-    public ValueStrategy(ValueParams params, SectorRSService sectorRSService, KlineStore klineStore) {
+    public ValueStrategy(ValueParams params, SectorRSService sectorRSService, KLineStore klineStore) {
         this.tp = params.trade();
         this.timing = params.timing();
         this.sectorRSService = sectorRSService;
@@ -569,7 +570,7 @@ public final class ValueStrategy implements TradingStrategy {
                         : String.format("价值%.0f 择时%.0f", s.valueScore(), snapshot.timingScore());
                     // 价值策略按目标仓位建仓: 首仓 = 单票上限 × 首仓比例 × 状态机乘数
                     // (默认 20%×100%=20%净值; WAIT 16% / PROBE 20%),
-                    // 之后由"阶梯补仓 + aigu加仓"补足 (PortfolioManager 浮盈加仓已对 VALUE 关闭)
+                    // 之后由"阶梯补仓 + aigu加仓"补足 (BacktestPortfolio 浮盈加仓已对 VALUE 关闭)
                     double nav = nav(holdings, availableCash);
                     double targetValue = brickMode
                         ? nav * BRICK_PCT
@@ -702,8 +703,8 @@ public final class ValueStrategy implements TradingStrategy {
     private boolean counterStrike(LocalDate date, String code) {
         if (klineStore == null) return false;
         try {
-            var bars = klineStore.query(code, Market.CN, KlineStore.Period.DAILY,
-                date.minusDays(200), date, KlineStore.ADJUST_QFQ);
+            var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                date.minusDays(200), date, KLineStore.ADJUST_QFQ);
             if (bars == null || bars.size() < 80) return false;
             var sig = AiguSignalDetector.detect(bars);
             return sig.entryTriggered() && !sig.vetoed();

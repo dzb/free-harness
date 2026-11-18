@@ -1,7 +1,7 @@
 package com.jujin.harness.market.client;
 
 import com.jujin.harness.market.DataUtils;
-import com.jujin.harness.market.http.AgentHttpClient;
+import com.jujin.harness.market.http.HttpClientFacade;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.freeway.commons.json.JsonArray;
@@ -46,14 +46,14 @@ public final class FundamentalsClient {
     /** 历史保留起点: 2020-01-01 之前的最近报告期。早于此的期丢弃, 不超拉。 */
     private static final LocalDate COVER_SINCE = LocalDate.of(2019, 12, 31);
 
-    private final com.jujin.harness.market.http.AgentHttpClient http;
+    private final com.jujin.harness.market.http.HttpClientFacade http;
 
     public FundamentalsClient() {
-        this(com.jujin.harness.market.http.AgentHttpClient.defaultInstance());
+        this(com.jujin.harness.market.http.HttpClientFacade.defaultInstance());
     }
 
     @com.jujin.freeway.ioc.annotation.Inject
-    public FundamentalsClient(com.jujin.harness.market.http.AgentHttpClient http) {
+    public FundamentalsClient(com.jujin.harness.market.http.HttpClientFacade http) {
         this.http = http;
     }
 

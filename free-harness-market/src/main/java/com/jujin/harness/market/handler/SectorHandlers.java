@@ -1,4 +1,7 @@
 package com.jujin.harness.market.handler;
+import static com.jujin.harness.market.DataUtils.errorMessage;
+import static com.jujin.harness.market.DataUtils.intParam;
+import static com.jujin.harness.market.DataUtils.queryParam;
 
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -8,9 +11,6 @@ import com.jujin.harness.market.service.SectorAccelerationService;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import static com.jujin.harness.market.DataUtils.errorMessage;
-import static com.jujin.harness.market.DataUtils.intParam;
-import static com.jujin.harness.market.DataUtils.queryParam;
 
 /** 板块面路由：板块趋势 / 板块加速。 */
 public final class SectorHandlers {

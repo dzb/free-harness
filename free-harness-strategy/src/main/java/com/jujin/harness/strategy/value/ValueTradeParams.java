@@ -1,6 +1,6 @@
 package com.jujin.harness.strategy.value;
 
-import com.jujin.harness.backtest.PortfolioManager;
+import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
 /**
  * 价值交易参数 V2 — 月K大趋势状态机 + 阶梯补仓 + aigu 右侧加仓 + 2周重评调仓。
@@ -64,8 +64,8 @@ public record ValueTradeParams(
     }
 
     /** 组合级金字塔风控 — 价值: 越跌越买, 无硬止损, 峰值回撤30%兜底。 */
-    public PortfolioManager.PyramidParams pyramid() {
-        return new PortfolioManager.PyramidParams(1, 1.0, 5, 4, 0.001,
+    public BacktestPortfolio.PyramidParams pyramid() {
+        return new BacktestPortfolio.PyramidParams(1, 1.0, 5, 4, 0.001,
             1.0, 0.30, 0.35, 0.0);
     }
 }

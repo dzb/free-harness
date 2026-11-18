@@ -1,14 +1,14 @@
 package com.jujin.harness.diagnosis.experience;
 
-import com.jujin.harness.diagnosis.AnalyseGraph;
+import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.WebhookClient;
 import com.jujin.harness.market.memory.MemoryStore;
 import com.jujin.harness.market.store.AccountStore;
-import com.jujin.harness.market.store.InvalidationTracker;
-import com.jujin.harness.market.store.KlineStore;
+import com.jujin.harness.market.store.InvalidationLedger;
+import com.jujin.harness.market.store.KLineStore;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -41,18 +41,18 @@ public final class ExperienceLoop {
     /** 单轮巡检处理的票据上限。 */
     public static final int TICKET_BATCH = 200;
 
-    private final AnalyseGraph graph;
+    private final DiagnosisGraph graph;
     private final DiagnosisMemory memory;
     private final MemoryStore memories;
-    private final InvalidationTracker tracker;
-    private final KlineStore klines;
+    private final InvalidationLedger tracker;
+    private final KLineStore klines;
     private final LlmClient fast;
     private final AccountStore accounts;
     private final WebhookClient webhook;
 
     @Inject
-    public ExperienceLoop(AnalyseGraph graph, DiagnosisMemory memory, MemoryStore memories,
-                          InvalidationTracker tracker, KlineStore klines,
+    public ExperienceLoop(DiagnosisGraph graph, DiagnosisMemory memory, MemoryStore memories,
+                          InvalidationLedger tracker, KLineStore klines,
                           @Inject("fast") LlmClient fast, AccountStore accounts,
                           WebhookClient webhook) {
         this.graph = graph;
@@ -219,14 +219,14 @@ public final class ExperienceLoop {
         return settled;
     }
 
-    /** 价格条件语义（DiagnosisCloser 同源）："跌破 X" → below，close ≤ level 应验。 */
-    static boolean priceConditionMet(InvalidationTracker.Ticket t, BigDecimal close) {
+    /** 价格条件语义（DiagnosisClosureService 同源）："跌破 X" → below，close ≤ level 应验。 */
+    static boolean priceConditionMet(InvalidationLedger.Ticket t, BigDecimal close) {
         boolean below = t.direction() == null || "below".equalsIgnoreCase(t.direction());
         int cmp = close.compareTo(t.priceLevel());
         return below ? cmp <= 0 : cmp >= 0;
     }
 
-    static boolean isDue(InvalidationTracker.Ticket t, LocalDate today) {
+    static boolean isDue(InvalidationLedger.Ticket t, LocalDate today) {
         if (t.dueDate() == null || t.dueDate().isBlank()) return false;
         try { return !LocalDate.parse(t.dueDate()).isAfter(today); }
         catch (Exception e) { return false; }
@@ -235,14 +235,14 @@ public final class ExperienceLoop {
     /** 最新收盘价（RAW 口径——失效条件按真实成交价判定，不随复权口径漂移）。 */
     private BigDecimal latestClose(String code) {
         var bars = klines.query(code, LocalDate.now().minusDays(14), LocalDate.now(),
-            KlineStore.ADJUST_NONE);
+            KLineStore.ADJUST_NONE);
         return bars.isEmpty() ? null : bars.get(bars.size() - 1).close();
     }
 
     /** 语义型失效条件判定 — fail-soft（返回 null = 本轮不结算）。 */
     private record Verdict(String verdict, String note) {}
 
-    private Verdict semanticJudge(InvalidationTracker.Ticket t) {
+    private Verdict semanticJudge(InvalidationLedger.Ticket t) {
         try {
             var r = fast.chatStructured(
                 com.jujin.harness.diagnosis.prompt.RoleSpec.openingZh("失效条件核验员") + "给定的诊断失效条件（语义描述）与该股近期行情/基本面摘要，"
@@ -264,7 +264,7 @@ public final class ExperienceLoop {
 
     private String recentBarsSummary(String code) {
         var bars = klines.query(code, LocalDate.now().minusDays(30), LocalDate.now(),
-            KlineStore.ADJUST_NONE);
+            KLineStore.ADJUST_NONE);
         if (bars.isEmpty()) return "（无本地行情）";
         var last = bars.get(bars.size() - 1);
         return bars.size() + " 根日线，最新 " + last.date() + " 收盘 " + last.close();
@@ -273,7 +273,7 @@ public final class ExperienceLoop {
     // ── 结算副作用 ──────────────────────────────────────────
 
     /** 价格型应验：结算 + 记忆 + 通知（一条龙，settle 失败则不做副作用）。 */
-    private void settleAndMemorialize(InvalidationTracker.Ticket t, String verdict, String note) {
+    private void settleAndMemorialize(InvalidationLedger.Ticket t, String verdict, String note) {
         if (!tracker.settle(t.id(), verdict, note)) return;
         if ("invalidated".equals(verdict)) {
             memorializeInvalidation(t, note);
@@ -281,7 +281,7 @@ public final class ExperienceLoop {
         }
     }
 
-    private void memorializeInvalidation(InvalidationTracker.Ticket t, String note) {
+    private void memorializeInvalidation(InvalidationLedger.Ticket t, String note) {
         try {
             memories.write("pattern",
                 "diag-invalidated-" + t.code() + "-" + t.investStyle(),
@@ -295,7 +295,7 @@ public final class ExperienceLoop {
     }
 
     /** 持仓账户通知 — 持有该股的每个账户一条（Webhook 未配置时 send 内部静默）。 */
-    private void notifyHoldings(InvalidationTracker.Ticket t) {
+    private void notifyHoldings(InvalidationLedger.Ticket t) {
         if (webhook == null) return;
         try {
             for (var a : accounts.accounts()) {
