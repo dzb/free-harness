@@ -45,6 +45,11 @@ const backIcon = computed(() => {
   }
 })
 
+/** 键盘激活（Enter）：导航到来源页；.prevent 防止原生锚点二次导航。 */
+function goBack() {
+  router.push(backTarget.value)
+}
+
 const status = computed(() => boot.status)
 const codes = computed(() => (status.value?.watchlist || []).map((w) => w.code))
 const activeCount = computed(() => boot.activeWatchlist.length)
@@ -141,7 +146,9 @@ onBeforeUnmount(() => boot.stopPolling())
 <template>
   <div class="setup">
     <div class="setup-card">
-      <router-link :to="backTarget" class="back">← 返回
+      <router-link :to="backTarget" class="back"
+        :aria-label="'返回' + backLabel"
+        @keydown.enter.prevent="goBack">← 返回
         <span class="back-icon" :title="backLabel">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
       </router-link>
       <h1>首次启动准备</h1>
@@ -225,6 +232,7 @@ onBeforeUnmount(() => boot.stopPolling())
 .setup-card { width: 100%; max-width: 640px; }
 .back { font-size: 12px; color: #888; text-decoration: none; display: inline-block; margin-bottom: 8px; }
 .back:hover { color: #d4850a; }
+.back:focus-visible { outline: 2px solid #d4850a; outline-offset: 2px; border-radius: 6px; }
 .back-page {
   color: #d4850a; font-weight: 600;
   background: rgba(212, 133, 10, 0.12);
