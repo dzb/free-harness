@@ -11,8 +11,10 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import org.junit.jupiter.api.Tag;
 
 /** McpToolsService 门面：三种配置形态、名称规范化、多 server 聚合、热重载。 */
+@Tag("live")
 class McpToolsServiceTest {
 
     // ── 配置形态 ────────────────────────────────────────────
