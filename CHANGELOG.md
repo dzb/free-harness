@@ -28,7 +28,8 @@
 - 全局状态条始终提供进入 `/setup` 的链接（已就绪时显示「查看准备页」；只跳转，不直接补数）
 - /setup 增加「← 返回」链接（返回目标保留来源页 `?from=`，按 route `meta.title` / `meta.icon`
   高亮来源页名称与图标，图标悬停显示页面名；键盘可达：Tab 聚焦、Enter 返回、focus-visible 描边、
-  `aria-label=返回<来源页>页面`（图标 aria-hidden，读屏只念一次）、role=link + tabindex=0 兜底；
+  `aria-label=返回<来源页>页面`（图标 aria-hidden，读屏只念一次）、role=link + tabindex=0 兜底、
+  点击/Enter 160ms 按下反馈（WebUI 以鼠标为主，键盘交互以 TUI 为准）；
   未就绪时作为显式逃生口，刷新重新判定）
 - 后端 739 用例 / 前端 68 用例全绿
 

@@ -197,6 +197,27 @@ describe('SetupView', () => {
     expect(push).toHaveBeenCalledWith('/chat')
   })
 
+  it('点击/Enter 有 160ms 按下反馈', async () => {
+    await router.push('/setup?from=%2Fchat')
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const back = wrapper.find('.back')
+    const push = vi.spyOn(router, 'push')
+    vi.useFakeTimers()
+    try {
+      await back.trigger('keydown', { key: 'Enter' })
+      expect(back.classes()).toContain('pressed')
+      expect(push).toHaveBeenCalledWith('/chat')
+      vi.advanceTimersByTime(200)
+      await wrapper.vm.$nextTick()
+      expect(back.classes()).not.toContain('pressed')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('检查并补数据：已就绪时不动（幂等）', async () => {
     vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
     const wrapper = mountView()
