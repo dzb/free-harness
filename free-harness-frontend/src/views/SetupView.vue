@@ -72,6 +72,34 @@ function enterMain() {
   router.replace('/')
 }
 
+const checking = ref(false)
+const actionMsg = ref('')
+
+/** 幂等「检查并补数据」：与 TUI /setup 同语义——就绪不动、采集中只观察、缺数据才启动。 */
+async function checkAndFill() {
+  actionError.value = ''
+  actionMsg.value = ''
+  checking.value = true
+  try {
+    await boot.fetchStatus()
+    const st = boot.status
+    if (!st) { actionError.value = '无法连接后端'; return }
+    if (st.ready) { actionMsg.value = '数据已就绪，无需补采'; return }
+    if (st.stage === 'collecting') {
+      actionMsg.value = '正在采集中，进度会自动刷新'
+      boot.ensurePolling()
+      return
+    }
+    await boot.start(codes.value, 1)
+    actionMsg.value = '已启动补采（已采数据不会重拉）'
+    boot.ensurePolling()
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    checking.value = false
+  }
+}
+
 onMounted(async () => {
   await boot.fetchStatus()
   if (boot.ready) { router.replace('/'); return }
@@ -150,10 +178,12 @@ onBeforeUnmount(() => boot.stopPolling())
         <NButton v-else type="primary" :loading="status?.stage === 'collecting'" @click="start">
           开始准备（自选 × 近 1 年）
         </NButton>
+        <NButton size="small" secondary :loading="checking" @click="checkAndFill">检查并补数据</NButton>
         <span v-if="status?.background?.stage === 'running'" class="muted">
           后台全量补数运行中…
         </span>
       </div>
+      <p v-if="actionMsg" class="ok-msg">{{ actionMsg }}</p>
     </div>
   </div>
 </template>
@@ -182,5 +212,6 @@ h1 { font-size: 20px; margin: 0 0 8px; }
 .badge.ok { color: #18a058; }
 .badge.warn { color: #f0a020; }
 .err { color: #d03050; font-size: 13px; }
+.ok-msg { color: #18a058; font-size: 13px; }
 .actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 </style>

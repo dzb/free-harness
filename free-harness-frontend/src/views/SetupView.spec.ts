@@ -115,4 +115,56 @@ describe('SetupView', () => {
 
     expect(replace).toHaveBeenCalledWith('/')
   })
+
+  it('检查并补数据：已就绪时不动（幂等）', async () => {
+    vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
+    const wrapper = mountView()
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+
+    const btn = wrapper.findAll('button').find((b) => b.text().includes('检查并补数据'))
+    expect(btn).toBeTruthy()
+    await btn!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('数据已就绪，无需补采')
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/boot/start')).toBe(false)
+  })
+
+  it('检查并补数据：采集中只观察不重启', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus({ stage: 'collecting' }))
+      return ok({})
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+
+    await wrapper.findAll('button').find((b) => b.text().includes('检查并补数据'))!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('正在采集中')
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/boot/start')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('检查并补数据：缺数据时启动补采', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus())
+      if (String(input) === '/api/boot/start' && init?.method === 'POST') {
+        return ok(baseStatus({ stage: 'collecting' }))
+      }
+      return ok({})
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+
+    await wrapper.findAll('button').find((b) => b.text().includes('检查并补数据'))!.trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/boot/start')).toBe(true)
+    expect(wrapper.text()).toContain('已启动补采')
+    wrapper.unmount()
+  })
 })
