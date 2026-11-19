@@ -428,7 +428,9 @@ async function submitEdit(i: number) {
   messages.value.splice(i)   // 本地同断（含被编辑消息）
   const userMsg: ChatMsg = { role: 'user', content: text, timestamp: Date.now() }
   messages.value.push(userMsg)
-  const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
+  // reactive：SSE 回调在 push 之后还会持续改这个对象——必须走响应式代理，
+  // 否则流式增量/工具轨迹不会实时渲染（组件测试抓到的真实 bug）
+  const assistantMsg: ChatMsg = reactive({ role: 'assistant', content: '', timestamp: Date.now() })
   messages.value.push(assistantMsg)
   scrollDown()
   chatViaStream(text, assistantMsg)
@@ -471,7 +473,9 @@ async function sendMessage() {
   scrollDown()
 
   thinking.value = true
-  const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
+  // reactive：SSE 回调在 push 之后还会持续改这个对象——必须走响应式代理，
+  // 否则流式增量/工具轨迹不会实时渲染（组件测试抓到的真实 bug）
+  const assistantMsg: ChatMsg = reactive({ role: 'assistant', content: '', timestamp: Date.now() })
   messages.value.push(assistantMsg)
   scrollDown()
   chatViaStream(msgText, assistantMsg, atts.map(a => a.id))
@@ -591,7 +595,9 @@ function regenerate() {
   messages.value.splice(messages.value.length - 1, 1)   // 丢弃旧回复
   const text = lastUser.content
   thinking.value = true
-  const assistantMsg: ChatMsg = { role: 'assistant', content: '', timestamp: Date.now() }
+  // reactive：SSE 回调在 push 之后还会持续改这个对象——必须走响应式代理，
+  // 否则流式增量/工具轨迹不会实时渲染（组件测试抓到的真实 bug）
+  const assistantMsg: ChatMsg = reactive({ role: 'assistant', content: '', timestamp: Date.now() })
   messages.value.push(assistantMsg)
   scrollDown()
   chatViaStream(text, assistantMsg)

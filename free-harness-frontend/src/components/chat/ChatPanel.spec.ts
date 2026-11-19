@@ -1,0 +1,161 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { Pinia } from 'pinia'
+import { NMessageProvider } from 'naive-ui'
+import ChatPanel from './ChatPanel.vue'
+
+const ok = (body: unknown) => ({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve(body),
+}) as unknown as Response
+
+/** 可控 EventSource 桩：记录 URL，手动 emit 事件驱动流式渲染。 */
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  url: string
+  onmessage: ((e: MessageEvent) => void) | null = null
+  onerror: (() => void) | null = null
+  closed = false
+
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.instances.push(this)
+  }
+
+  close() { this.closed = true }
+
+  emit(payload: unknown) {
+    this.onmessage?.({ data: JSON.stringify(payload) } as MessageEvent)
+  }
+}
+
+function mountChat(pinia: Pinia) {
+  const Host = defineComponent({
+    setup() {
+      return () => h(NMessageProvider, null, { default: () => h(ChatPanel) })
+    },
+  })
+  return mount(Host, { global: { plugins: [pinia] }, attachTo: document.body })
+}
+
+function historyResponse(messages: unknown[], sessions: unknown[] = []) {
+  return ok({ sessions, current: undefined, messages })
+}
+
+describe('ChatPanel', () => {
+  let pinia: Pinia
+
+  beforeEach(() => {
+    localStorage.clear()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) return historyResponse([])
+      return ok({})
+    }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('从后端恢复历史消息（不显示欢迎语）', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/chat/history')) {
+        return historyResponse([
+          { role: 'user', content: '茅台怎么样', timestamp: 1 },
+          { role: 'assistant', content: '分析结果：持有多头', timestamp: 2 },
+        ], [{ sessionId: 'sess_1', messageCount: 2, preview: '茅台怎么样' }])
+      }
+      return ok({})
+    })
+
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('茅台怎么样')
+    expect(text).toContain('分析结果：持有多头')
+    expect(text).not.toContain('智能选股助手')
+  })
+
+  it('空历史显示欢迎语', async () => {
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('智能选股助手')
+  })
+
+  it('发送消息 → 打开 SSE 流 → 增量与最终结果渲染', async () => {
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('茅台怎么样')
+    const send = wrapper.findAll('button').find((b) => b.text().includes('发送'))
+    expect(send).toBeTruthy()
+    await send!.trigger('click')
+    await flushPromises()
+
+    // 用户消息立即上屏
+    expect(wrapper.text()).toContain('茅台怎么样')
+    // SSE 打开且消息编码进 URL
+    expect(FakeEventSource.instances).toHaveLength(1)
+    const es = FakeEventSource.instances[0]
+    const decoded = decodeURIComponent(es.url)
+    expect(decoded).toContain('/api/chat/stream?userId=')
+    expect(decoded).toContain('message=茅台怎么样')
+
+    // 流式增量
+    es.emit({ status: 'delta', text: '分批' })
+    es.emit({ status: 'delta', text: '向上' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('分批向上')
+
+    // 最终结果替换内容
+    es.emit({ status: 'result', data: { type: 'TEXT', text: '最终结论：持有' } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('最终结论：持有')
+    expect(es.closed).toBe(true)
+  })
+
+  it('工具事件生成轨迹卡', async () => {
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('查一下K线')
+    await wrapper.findAll('button').find((b) => b.text().includes('发送'))!.trigger('click')
+    await flushPromises()
+
+    const es = FakeEventSource.instances[0]
+    es.emit({ status: 'tool', tool: 'get_kline', argsSummary: '{"code":"600519"}', elapsedMs: 12 })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('工具轨迹（1 次调用）')
+  })
+
+  it('停止等待：关闭 SSE 并提示', async () => {
+    const wrapper = mountChat(pinia)
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('写一段长分析')
+    await wrapper.findAll('button').find((b) => b.text().includes('发送'))!.trigger('click')
+    await flushPromises()
+
+    const es = FakeEventSource.instances[0]
+    const stop = wrapper.findAll('button').find((b) => b.text().includes('停止'))
+    expect(stop).toBeTruthy()
+    await stop!.trigger('click')
+    await flushPromises()
+
+    expect(es.closed).toBe(true)
+    expect(wrapper.text()).toContain('已停止等待回复')
+  })
+})
