@@ -2,7 +2,9 @@ package com.jujin.harness.market.client;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Tag;
 
+@Tag("live")
 class BaiduKLineClientTest {
 
     @org.junit.jupiter.api.BeforeEach

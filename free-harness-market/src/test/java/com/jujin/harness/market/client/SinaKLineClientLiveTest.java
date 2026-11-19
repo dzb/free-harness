@@ -7,11 +7,13 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Tag;
 
 /**
  * SinaKLineClient live 契约（真实接口，无 mock）：返回形状、量纲按板块换算、
  * bj 前缀可覆盖北交所。新浪对 burst 敏感——本类只打 3 个请求。
  */
+@Tag("live")
 class SinaKLineClientLiveTest {
 
     private final SinaKLineClient client = new SinaKLineClient();

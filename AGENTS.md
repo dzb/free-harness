@@ -54,11 +54,13 @@ mvn -pl free-harness-market compile       # build the data module alone
 
 **CI（`.github/workflows/ci.yml`）三个 job：**
 1. `structure` — `scripts/check-structure.sh` 静态检查（不需编译，秒级；检查项以脚本为准）
-2. `backend` — `mvn install -DskipTests` + **hermetic 测试集**（类清单见 `ci.yml`，用例数随回归增加：临时库/纯计算，
-   不触网、不启外部进程；明确排除 `*LiveTest`、MCP 子进程测试、真实行情源客户端测试）
+2. `backend` — `mvn install -DskipTests` + **全量测试 − live**（`-DexcludedGroups=live`）：
+   网络/子进程用例贴 `@Tag("live")`，其余测试默认全部纳入——新增测试无需登记即受保护
 3. `frontend` — `vue-tsc` + `eslint`（0 error）+ `vite build` + **dist↔resources 哈希一致**
 
 完整 `mvn test` 含大量 live API 用例（打真实行情源/LLM），**不进 PR 门禁**；需要时本地或夜间跑。
+live 集：`mvn test -Dgroups=live`（需真实行情源 / python3）。新增触网或启动子进程的测试**必须**
+贴 `@Tag("live")`，否则会进 PR 门禁并在 CI 上触网失败。
 freeway 2.0.0 已发布于 Maven Central，CI 无需本地 install 框架。
 
 ## Architecture
