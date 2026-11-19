@@ -105,6 +105,18 @@ class SearchCredentialsTest {
     }
 
     @Test
+    void probeWhenDisabledNeverRequestsAndExplains() {
+        var c = creds();   // 默认关闭
+        var svc = new WebToolsService(null, c, null);
+        var r = svc.probe("ping", 1);
+        assertFalse(r.enabled(), "关闭时 enabled=false");
+        assertFalse(r.ok());
+        assertTrue(r.detail().contains("联网已关闭"), r.detail());
+        assertTrue(r.results().isEmpty());
+        assertNull(r.backend(), "关闭时不碰任何后端");
+    }
+
+    @Test
     void enableToggleRestoresTools() {
         var c = creds();
         var svc = new WebToolsService(null, c, null);
