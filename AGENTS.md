@@ -335,11 +335,9 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `STORAGE.md` — 数据模型全貌：目录布局、SQLite schema、缓存 JSONL 格式、文件生命周期
 - `LESSONS.md` — 工程教训：构建/打包陷阱、退出码与管道、进程管理、诊断方法、设计不变量
 - `TASTE.md` — 设计与审美偏好：文档/命名、诚实降级、代码结构、协议形状、前端交互、流程
-- `AUDIT-2026-11-18.md` / `AUDIT-2026-11-18-R2.md` / `AUDIT-NAMING-2026-11-18.md` — 第一 / 二轮与命名专项审计报告
 - `AUDIT-2026-11-19-R4.md` — 第三 / 四轮审计合并报告：r3 复核、r4 结构收敛、门禁变化、残留清单
 - `docs/data-layer-v2.md` — CN 日线 raw+复权因子 V2 设计
 - `docs/data-layer-v3.md` — 事实/派生分层 × 覆盖账本 × 事件驱动因子（现行契约）
-- `docs/data-layer-v3-log.md` — V3 事故复盘、实测数据与实施记录（非规范）
 - `docs/agent-autonomy-design.md` — agent 自主能力设计（已实施）：复核层 / 长自由循环 /
   经验闭环 / 心跳
 - `docs/memory-design.md` — 记忆线设计（M1/M2/M3 已实施）：身份域 principal /
@@ -349,5 +347,3 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `docs/configuration.md` — 全量配置参考（LLM/诊断/HTTP/数据目录）、默认值与 provider 解析
 - `free-harness-app/src/main/resources/db/migration/` — SQL schema 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只在主库 market.db 上跑，其余三库由各 Store 自带 ensureTable）
 - `docs/aigu-theory-standard.md` / `aigu-pattern-standard.md` — aigu 策略判定标准（AiguStrategy 实现基线）
-- `docs/aigu-parameter-calibration.md` — aigu 参数校准记录（实验与被否决的改动）
-- `docs/archive/` — 已归档方案（不反映现状）

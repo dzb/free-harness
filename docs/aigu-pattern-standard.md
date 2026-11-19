@@ -223,10 +223,9 @@
   4. 广度：TopN 内"当日标准形态触发且未否决"数 ≥ 5（含已持仓编码计数，与开仓资格解耦）
   5. 槽位：`targetCount - 现有持仓 > 0`
 
-依据与实验数据（止盈档位扫描、被否决的改动、年度门禁标定、924 盲区分析）见
-[aigu-parameter-calibration.md](aigu-parameter-calibration.md)。
+依据与实验数据（止盈档位扫描、被否决的改动、年度门禁标定、924 盲区分析）见 git 历史中的校准批次。
 
 ---
 
 *本文档为 aigu 策略形态判定的唯一标准。修改任何阈值须同步更新对应实现的常量与注释，
-并在 [aigu-parameter-calibration.md](aigu-parameter-calibration.md) 登记回测结果。*
+并在提交说明 / CHANGELOG 中登记回测结果。*
