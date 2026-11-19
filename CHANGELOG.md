@@ -5,6 +5,20 @@
 
 ## 未发布
 
+### agent 可主动发起诊断 `run_diagnosis`（2026-11-20）
+
+- 此前 agent 只有 `get_latest_diagnosis`（读缓存）与 `ask_analyst`（诊断内追问），
+  **没有发起新诊断的工具**——用户说「诊断一下茅台」，agent 只能答"没有这个能力"
+- 新增 `run_diagnosis`（`{code?, name?, depth?: quick|light|full}`，默认 light）：
+  只给名称时用 `StockInfoIndex.search` 解析（多候选列出、无命中文案给下一步）；
+  执行走 `DiagnosisRunService`（与 `/diag` 同一条链路：指纹→缓存→在途守卫→分派→落账）
+- 同步等待 + 精简返回（决策/置信度/仓位/摘要≤300 字/关键因素/失效条件 + `report_url`），
+  完整报告不入工具返回；超时 light 180s / full 300s → 「已转入后台，稍后用
+  get_latest_diagnosis」；同码在飞 → 「进行中」，不重复触发
+- **防递归**：只登记在 chat 的 `AgentSpec`；PM 编排与 analyst 工具面无此能力
+  （`ChatSpecTest` / `PmLoopSpecTest` 钉住）
+- `docs/agent-autonomy-design.md` §2.6 补工具面一览
+
 ### `free.sh` 陈旧端口导致「120s 未就绪」假超时（2026-11-19）
 
 - 现象：后端 1.2s 就启动成功并在新端口上健康，`free.sh` 却等满 120s 报「未就绪」，TUI 从未启动
@@ -24,7 +38,8 @@
   `-Dharness.tui.waitBackendMs` 可调），到点打印警告（含日志路径）后照样进命令行
 - **横向进度条** `hbar(percent,width)`：`[████░░] 45%`，宽度钳 20–48 格按终端宽度自适应；
   百分比与 WebUI 同口径（`phases.phases` 各阶段 completed/total 汇总）
-- **`/setup` 原地刷新**：一行 `采集进度 [██░░] 38% · 已就绪 4/10 只`（`` + 清行，不滚屏），
+- **`/setup` 原地刷新**：一行 `采集进度 [██░░] 38% · 已就绪 4/10 只`（`
+` + 清行，不滚屏），
   `failed` 整行红并保留错误文案；轮询连续失败 3 次才放弃
 - **启动档位**（只用后端 `/api/boot/status`）：A 就绪 → `✓ 数据就绪` 直接 prompt；
   B 可用未就绪（LLM 已配置 + 自选至少 1 只 klineReady）→ 一行进度条 + `/setup` 提示；

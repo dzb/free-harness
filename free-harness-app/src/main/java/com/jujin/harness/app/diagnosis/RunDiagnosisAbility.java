@@ -1,0 +1,255 @@
+package com.jujin.harness.app.diagnosis;
+
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.diagnosis.DiagnosisResult;
+import com.jujin.harness.diagnosis.InvestStyleProfile;
+import com.jujin.harness.market.Market;
+import com.jujin.harness.market.TickerNormalizer;
+import com.jujin.harness.market.StockIdentity;
+import com.jujin.harness.market.service.StockInfoIndex;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
+
+/**
+ * 主动诊断能力 — 把「发起一次新诊断」暴露成 agent 工具 {@code run_diagnosis}。
+ *
+ * <p><b>为什么需要</b>：此前 agent 工具里只有 {@code get_latest_diagnosis}（读缓存）和
+ * {@code ask_analyst}（诊断内部追问），**没有发起新诊断的工具**——用户在普通对话里说
+ * 「诊断一下茅台」，agent 只能答"没有这个能力"。
+ *
+ * <p><b>执行链路与 {@code /diag} 完全同一条</b>：{@link DiagnosisRunService}
+ * （指纹 → 当日缓存 → 在途守卫 → light/full/quick 分派 → 落账本），不另造管线。
+ *
+ * <p><b>防递归</b>：本能力只登记在 chat 的 AgentSpec 里；PM 编排诊断（pm-loop）与
+ * analyst 的工具面里没有它——否则诊断会自己诊断自己。
+ */
+public final class RunDiagnosisAbility implements Ability {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RunDiagnosisAbility.class);
+
+    /** 默认/上限超时（秒）：light 180s、full 300s。 */
+    static final long TIMEOUT_MS = 180_000L;
+    static final long TIMEOUT_FULL_MS = 300_000L;
+    /** 摘要截断（工具返回给模型的体积上限）。 */
+    static final int SUMMARY_MAX = 300;
+
+    private final DiagnosisRunService runs;
+    private final StockInfoIndex index;
+
+    @Inject
+    public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index) {
+        this.runs = runs;
+        this.index = index;
+    }
+
+    @Override public String id() { return "diagnosis-run"; }
+
+    @Override public String title() { return "主动诊断"; }
+
+    @Override public String whenToUse() {
+        return "用户说「诊断/分析/看看某只股票」时要发起一次**新的**诊断（不是读缓存）。"
+            + "只给名称（如「茅台」）也可以，工具内部会解析代码。";
+    }
+
+    /** 诊断是重操作但由用户显式要求发起，幂等性由在途守卫保证 → 免审批。 */
+    @Override public boolean autoAllow(String toolName, boolean readOnly) {
+        return readOnly || "run_diagnosis".equals(toolName);
+    }
+
+    @Override
+    public List<ToolDef> tools(Bindings run) {
+        return List.of(ToolDef.builder("run_diagnosis")
+            .description("**用户说「诊断/分析/看看某只股票」时使用**（发起新诊断，不是读缓存）。"
+                + "只给名称也可以（如「茅台」会自动解析成代码）。同步等待并返回精简结论"
+                + "（决策/置信度/仓位/摘要/关键因素/失效条件）+ report_url；完整报告不入返回。"
+                + "同一代码已有诊断在跑时直接返回「进行中」，不会重复触发。")
+            .param("code", "string", false, "6 位股票代码（与 name 二选一）")
+            .param("name", "string", false, "股票名称/简称（如 茅台、宁德时代；解析不到会列候选）")
+            .param("depth", "string", false, "quick|light|full（默认 light）")
+            .timeoutMs(TIMEOUT_FULL_MS + 30_000)
+            .executor(args -> {
+                String codeArg = args != null ? args.getString("code") : null;
+                String nameArg = args != null ? args.getString("name") : null;
+                String depth = args != null && args.getString("depth") != null
+                    ? args.getString("depth").strip().toLowerCase() : "light";
+                if (!List.of("quick", "light", "full").contains(depth)) {
+                    return "depth 只能是 quick|light|full（收到: " + depth + "）";
+                }
+
+                var resolved = resolve(codeArg, nameArg);
+                if (resolved.error() != null) return resolved.error();
+                String code = resolved.code();
+
+                long timeout = "full".equals(depth) ? TIMEOUT_FULL_MS : TIMEOUT_MS;
+                long start = System.currentTimeMillis();
+                try {
+                    var outcome = runWithTimeout(code, depth, timeout);
+                    if (outcome.isCached()) {
+                        return formatCached(code, outcome.cached().get(),
+                            System.currentTimeMillis() - start);
+                    }
+                    return format(code, outcome.result(), System.currentTimeMillis() - start);
+                } catch (DiagnosisRunService.InFlightException e) {
+                    return code + " 的诊断正在进行中 — 稍后用 get_latest_diagnosis 取结果";
+                } catch (TimeoutException e) {
+                    LOG.warn("[run_diagnosis] {} 超时（{}s），已转入后台", code, timeout / 1000);
+                    return "诊断超时（已等待 " + (timeout / 1000) + "s），已转入后台继续执行 — "
+                        + "建议稍后用 get_latest_diagnosis 查询 " + code + " 的结果";
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    if (cause instanceof DiagnosisRunService.InFlightException) {
+                        return code + " 的诊断正在进行中 — 稍后用 get_latest_diagnosis 取结果";
+                    }
+                    LOG.warn("[run_diagnosis] {} 失败: {}", code, cause.getMessage());
+                    return "诊断失败：" + cause.getMessage();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return "诊断被中断 — 稍后用 get_latest_diagnosis 查询结果";
+                } catch (Exception e) {
+                    LOG.warn("[run_diagnosis] {} 失败: {}", code, e.getMessage());
+                    return "诊断失败：" + e.getMessage();
+                }
+            })
+            .build());
+    }
+
+    /** 代码/名称解析结果（error 非空 = 解析失败文案）。 */
+    record Resolved(String code, String error) {}
+
+    /**
+     * 解析目标股票：优先 code（规范化校验），否则用 {@link StockInfoIndex#search} 按名称解析。
+     * 纯逻辑（index 可注入假实现），单测友好。
+     */
+    Resolved resolve(String codeArg, String nameArg) {
+        return resolveWith(codeArg, nameArg, q -> index != null ? index.search(q, 5) : List.of());
+    }
+
+    /** 纯逻辑（searcher 可注入，单测友好）。 */
+    static Resolved resolveWith(String codeArg, String nameArg,
+                                java.util.function.Function<String, List<StockIdentity>> searcher) {
+        if (codeArg != null && !codeArg.isBlank()) {
+            String norm = TickerNormalizer.normalize(codeArg.strip(), Market.CN);
+            if (norm.isEmpty()) return new Resolved(null, "非法股票代码: " + codeArg
+                + "（需要 6 位 A 股代码，或改用 name 参数给名称）");
+            return new Resolved(norm, null);
+        }
+        if (nameArg == null || nameArg.isBlank()) {
+            return new Resolved(null, "需要 code（6 位代码）或 name（股票名称）之一");
+        }
+        List<StockIdentity> hits = searcher != null
+            ? searcher.apply(nameArg.strip()) : List.of();
+        if (hits.isEmpty()) {
+            return new Resolved(null, "没有找到与「" + nameArg + "」匹配的股票 — "
+                + "请提供 6 位代码，或换个更完整的名称");
+        }
+        var first = hits.get(0);
+        if (hits.size() > 1) {
+            var candidates = new ArrayList<String>();
+            for (var h : hits) candidates.add(h.code() + " " + h.name());
+            return new Resolved(first.code(), "「" + nameArg + "」匹配到多只股票: "
+                + String.join(" / ", candidates) + " — 请用 code 参数指定其中一只");
+        }
+        return new Resolved(first.code(), null);
+    }
+
+    /**
+     * 带超时执行：诊断在虚拟线程里跑，超时则**不取消**（继续后台跑完落账本），
+     * 只把超时文案返回给模型。
+     */
+    DiagnosisRunService.Outcome runWithTimeout(String code, String depth, long timeoutMs)
+            throws ExecutionException, InterruptedException, TimeoutException {
+        var future = java.util.concurrent.CompletableFuture.supplyAsync(
+            () -> runs.run(new DiagnosisRunService.Request(
+                Market.CN, code, InvestStyleProfile.of("trend"), depth,
+                null, null, null, true)),
+            java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+        try {
+            return future.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            // 刻意不 cancel：让它在后台跑完并落账本，用户稍后能查到
+            throw e;
+        }
+    }
+
+    // ── 结果精简 ────────────────────────────────────────────
+
+    static String format(String code, DiagnosisResult r, long elapsedMs) {
+        var sb = new StringBuilder();
+        sb.append(code);
+        if (r != null && r.tickerName() != null && !r.tickerName().isBlank()) {
+            sb.append(" ").append(r.tickerName());
+        }
+        sb.append(" 诊断完成（").append(elapsedMs / 1000.0).append("s）\n");
+        if (r == null) {
+            sb.append("（无结果对象 — 请用 report_url 查看）\n");
+            return sb.append(reportUrl(code)).toString();
+        }
+        sb.append("- 决策: ").append(r.decision() != null ? r.decision() : "—")
+          .append(" · 置信度: ").append(r.confidence() != null ? r.confidence() : "—").append('\n');
+        if (r.position() != null) sb.append("- 建议仓位: ").append(r.position()).append("%\n");
+        String summary = firstNonBlank(r.reasoning(), r.debateSummary());
+        if (summary != null) sb.append("- 摘要: ").append(clip(summary, SUMMARY_MAX)).append('\n');
+        if (r.keyFactor() != null) sb.append("- 关键因素: ").append(clip(r.keyFactor(), 200)).append('\n');
+        if (r.invalidation() != null) {
+            sb.append("- 失效条件: ").append(clip(r.invalidation(), 200)).append('\n');
+        }
+        sb.append("- 完整报告: ").append(reportUrl(code));
+        return sb.toString();
+    }
+
+    static String formatCached(String code, Map<String, Object> cached, long elapsedMs) {
+        var sb = new StringBuilder(code).append(" 诊断完成（命中当日缓存，")
+            .append(elapsedMs).append("ms）\n");
+        sb.append("- 决策: ").append(string(cached.get("decision")))
+          .append(" · 置信度: ").append(string(cached.get("confidence"))).append('\n');
+        if (cached.get("position") != null) {
+            sb.append("- 建议仓位: ").append(cached.get("position")).append("%\n");
+        }
+        String summary = string(cached.get("summary"));
+        if (summary == null) summary = string(cached.get("reasoning"));
+        if (summary != null) sb.append("- 摘要: ").append(clip(summary, SUMMARY_MAX)).append('\n');
+        sb.append("- 完整报告: ").append(reportUrl(code));
+        return sb.toString();
+    }
+
+    static String reportUrl(String code) {
+        return "/api/diagnosis/" + code;
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        return a != null && !a.isBlank() ? a : (b != null && !b.isBlank() ? b : null);
+    }
+
+    private static String string(Object v) {
+        return v == null ? null : String.valueOf(v);
+    }
+
+    static String clip(String s, int max) {
+        if (s == null) return null;
+        String one = s.replaceAll("\\s+", " ").strip();
+        return one.length() > max ? one.substring(0, max) + "…" : one;
+    }
+
+    /** 结果精简字段（供单测断言形状）。 */
+    static Map<String, Object> compact(String code, DiagnosisResult r, long elapsedMs) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", code);
+        m.put("name", r != null ? r.tickerName() : null);
+        m.put("decision", r != null && r.decision() != null ? r.decision().name() : null);
+        m.put("confidence", r != null ? r.confidence() : null);
+        m.put("position", r != null ? r.position() : null);
+        m.put("summary", r != null ? clip(firstNonBlank(r.reasoning(), r.debateSummary()), SUMMARY_MAX) : null);
+        m.put("report_url", reportUrl(code));
+        m.put("elapsedMs", elapsedMs);
+        return m;
+    }
+}
