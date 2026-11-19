@@ -28,7 +28,20 @@ public final class OpsModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
-        b.bind(DataPackService.class).to(DataPackService.class);
+        // DataPack 导入要在维护窗口内关池（A1，两级）——回调异常直接上抛中止导入：
+        // 可恢复池（AppDatabases/账号库）关失败时文件未动，中止安全；
+        // 主库（freeway Database）不可逆（close 后 borrow 永久失败），最后关，
+        // 关成功即承诺"换库 + 导入后重启"，此后 market.db 访问 fail-fast。
+        b.bind(DataPackService.class).to(c -> {
+            var svc = new DataPackService();
+            svc.setRecoverableCloser(() -> {
+                c.get(com.jujin.harness.market.store.db.AppDatabases.class).close();
+                c.get(com.jujin.harness.market.store.AccountStore.class).closeAccountDbs();
+            });
+            svc.setMarketCloser(() ->
+                c.get(com.jujin.freeway.db.Database.class).close());
+            return svc;
+        });
 
         // freeway 2.0.0 agentic API：运行时描述交付（元数据快照——无服务实例无配置值）
         b.bind(RuntimeInfoService.class).to(RuntimeInfoService.class);

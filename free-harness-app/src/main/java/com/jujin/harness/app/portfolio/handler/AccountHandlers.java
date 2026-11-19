@@ -1,5 +1,4 @@
 package com.jujin.harness.app.portfolio.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.pathVar;
 
@@ -46,7 +45,7 @@ public final class AccountHandlers {
         private final AccountStore accounts;
         public GetAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var a = accounts.account(decode(pathVar(ctx, "id")));
+            var a = accounts.account(pathVar(ctx, "id"));
             if (a == null) ctx.sendJson(404, Map.of("error", "account not found"));
             else ctx.sendJson(200, view(a));
         }
@@ -78,7 +77,7 @@ public final class AccountHandlers {
         private final AccountStore accounts;
         public UpdateAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = decode(pathVar(ctx, "id"));
+            String id = pathVar(ctx, "id");
             if (accounts.account(id) == null) {
                 ctx.sendJson(404, Map.of("error", "account not found")); return;
             }
@@ -94,7 +93,7 @@ public final class AccountHandlers {
         private final AccountStore accounts;
         public DeleteAccount(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = decode(pathVar(ctx, "id"));
+            String id = pathVar(ctx, "id");
             try {
                 accounts.deleteAccount(id);
                 ctx.sendJson(200, Map.of("deleted", id));
@@ -110,7 +109,7 @@ public final class AccountHandlers {
         private final AccountStore accounts;
         public AccountWatchlist(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = decode(pathVar(ctx, "id"));
+            String id = pathVar(ctx, "id");
             ctx.sendJson(200, Map.of("account", id, "stocks", accounts.watchlist(id)));
         }
     }
@@ -119,7 +118,7 @@ public final class AccountHandlers {
         private final AccountStore accounts;
         public AccountWatchlistAdd(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = decode(pathVar(ctx, "id"));
+            String id = pathVar(ctx, "id");
             String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "stocks");
             if (raw == null) { ctx.sendJson(400, Map.of("error", "stocks required")); return; }
             var codes = new java.util.LinkedHashSet<String>();
@@ -142,7 +141,7 @@ public final class AccountHandlers {
         private final AccountStore accounts;
         public AccountWatchlistRemove(@Inject AccountStore accounts) { this.accounts = accounts; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = decode(pathVar(ctx, "id"));
+            String id = pathVar(ctx, "id");
             String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "stocks");
             if (raw == null) { ctx.sendJson(400, Map.of("error", "stocks required")); return; }
             var codes = new java.util.LinkedHashSet<String>();

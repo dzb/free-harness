@@ -22,7 +22,7 @@ class BacktestRunServiceCancelTest {
         // engine/marketData/serializer/eventBus/registry 传 null——cancelled 路径
         // 在入口短路，不触碰任何依赖；未取消的 job 会快速 failed（NPE 捕获路径）
         var svc = new BacktestRunService(null, null, null, null,
-            new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(java.util.List.of()), runStore, 5);
+            new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(() -> java.util.List.of()), runStore, 5);
         try {
             // 竞态窗口（submit 与 cancel 之间虚拟线程可能已改 running）——重试至多 3 次
             for (int attempt = 0; attempt < 3; attempt++) {
@@ -45,5 +45,28 @@ class BacktestRunServiceCancelTest {
         } finally {
             // 无 close 方法（runner 由容器生命周期管理）——测试即抛即弃
         }
+    }
+
+    /**
+     * 回归（GH run 44360661420）：job 已不在 queued 状态时 cancel 必须返回 false，
+     * 不得 NPE——此前用「computeIfPresent 返回非 null」判定成功，ref 未 set 就解引用。
+     */
+    @Test
+    void cancelOnNonQueuedJobReturnsFalse(@TempDir Path dir) throws Exception {
+        var runStore = new BacktestRunRepository(TestDbs.tempSqlite(dir));
+        var svc = new BacktestRunService(null, null, null, null,
+            new com.jujin.harness.backtest.plugin.StrategyPluginRegistry(() -> java.util.List.of()), runStore, 5);
+        var job = svc.submit(Map.of("strategy", "momentum"));
+
+        // null 依赖 → runJob 入口即失败；等它进入 failed 终态再取消
+        String status = "queued";
+        for (int i = 0; i < 200 && !"failed".equals(status); i++) {
+            Thread.sleep(10);
+            status = svc.get(job.id()).orElseThrow().status();
+        }
+        assertEquals("failed", status, "前置：job 应已进入 failed 终态");
+
+        assertFalse(svc.cancel(job.id()), "非 queued 状态取消必须返回 false");
+        assertFalse(svc.cancel(job.id()), "重复取消不得抛异常");
     }
 }

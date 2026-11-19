@@ -1,32 +1,26 @@
 package com.jujin.harness.app;
-import com.jujin.harness.app.ops.OpsModule;
 
-import com.jujin.harness.market.NotificationEvent;
-import com.jujin.harness.market.WebhookClient;
-import com.jujin.harness.profile.ProfileGuidanceAgent;
-import com.jujin.harness.profile.ProfileHandlers;
 import com.jujin.freeway.http.filter.ErrorMapper;
-
 import com.jujin.freeway.http.filter.HealthCheck;
 import com.jujin.freeway.http.route.Route;
-import com.jujin.freeway.http.sse.SseEmitter;
 import com.jujin.freeway.http.staticfile.StaticResourceMount;
-import com.jujin.freeway.ioc.*;
-import com.jujin.freeway.ioc.event.EventBus;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.List;
+import com.jujin.freeway.ioc.Binder;
+import com.jujin.freeway.ioc.ModuleEx;
+import com.jujin.freeway.ioc.RuntimeHook;
 
 /**
- * Application facade module — cross-cutting concerns visible at the top level:
- * SSE event bridge, static file serving, global health checks, config initialization.
+ * 应用门面模块 — 顶层横切面：错误映射、健康检查、静态前端、metrics、运行时描述交付、
+ * 以及 FlowDriver 执行器（{@link FlowExecutor}——执行基础设施归 app 层，S3-2）。
+ *
+ * <p>审计 2026-11-19 S1 拆分：chat → {@code ChatModule}、profile → {@code ProfileModule}、
+ * SSE/EventBus 桥 → {@code EventStreamModule}（各自路由面/生命周期独立可测）。
+ * 本模块只保留"对整个应用生效、不属于任何域"的关注点。
  */
 public final class AppModule implements ModuleEx {
 
     private static final org.slf4j.Logger LOG =
         org.slf4j.LoggerFactory.getLogger(AppModule.class);
 
-    private static final List<SseEmitter> CONNECTED =
-        new CopyOnWriteArrayList<>();
     private static final String STARTED_AT = java.time.Instant.now().toString();
     private static final int PID = (int) ProcessHandle.current().pid();
 
@@ -34,128 +28,26 @@ public final class AppModule implements ModuleEx {
     public void bind(Binder binder) {
         // ── MetricsCollector ────────────────────────────────────
         binder.bind(MetricsCollector.class).to(MetricsCollector.class);
+        binder.contribute(Route.class).add(Route.get("/api/metrics", MetricsHandler.class));
 
-        // ── User profile ─────────────────────────────────────
-        binder.bind(com.jujin.harness.profile.UserProfileStore.class).to(com.jujin.harness.profile.UserProfileStore.class);
-        binder.bind(com.jujin.harness.profile.ProfileGuidanceAgent.class).to(com.jujin.harness.profile.ProfileGuidanceAgent.class);
-        binder.bind(com.jujin.harness.profile.StyleMatcher.class).to(com.jujin.harness.profile.StyleMatcher.class);
-        binder.bind(com.jujin.harness.profile.StyleBasedStockPicker.class)
-            .to(com.jujin.harness.profile.StyleBasedStockPicker.class);
-
-        // ── Chat Agent v2 (LLM absence is answered 503 per-request via LlmReadiness) ────
-        binder.bind(com.jujin.harness.chat.IntentClassifier.class).to(com.jujin.harness.chat.IntentClassifier.class);
-        binder.bind(com.jujin.harness.chat.ChatSessionStore.class).to(com.jujin.harness.chat.ChatSessionStore.class);
-        binder.bind(com.jujin.harness.chat.ChatAgent.class)
-            .to(com.jujin.harness.chat.ChatAgent.class);
-        binder.bind(com.jujin.harness.chat.SessionConsolidator.class)
-            .to(com.jujin.harness.chat.SessionConsolidator.class);
-
-        var routes = binder.contribute(Route.class);
-        routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
-        routes.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
-
-        // ── Profile guidance endpoints ───────────────────────────
-        routes.add(Route.post("/api/profile/guidance/start", ProfileHandlers.StartGuidance.class));
-        routes.add(Route.post("/api/profile/guidance/answer", ProfileHandlers.AnswerGuidance.class));
-        routes.add(Route.post("/api/profile/guidance/confirm", ProfileHandlers.ConfirmProfile.class));
-
-        // ── Chat endpoints (per-request 503 via LlmReadiness when LLM not configured) ─────────
-        routes.add(Route.post("/api/chat", com.jujin.harness.chat.handler.ChatHandlers.SendMessage.class));
-        routes.add(Route.get("/api/chat/history", com.jujin.harness.chat.handler.ChatHandlers.GetHistory.class));
-        routes.add(Route.get("/api/chat/stream", com.jujin.harness.chat.handler.ChatHandlers.ChatStream.class));
-        routes.add(Route.delete("/api/chat/session", com.jujin.harness.chat.handler.ChatHandlers.ClearSession.class));
-        // 多会话切换器 — 显式生命周期（getOrCreateSession 的"续聊"语义保持不变）
-        routes.add(Route.post("/api/chat/session/new", com.jujin.harness.chat.handler.ChatHandlers.NewSession.class));
-        routes.add(Route.post("/api/chat/session/switch", com.jujin.harness.chat.handler.ChatHandlers.SwitchSession.class));
-        routes.add(Route.post("/api/chat/session/truncate", com.jujin.harness.chat.handler.ChatHandlers.TruncateSession.class));
-        routes.add(Route.post("/api/chat/session/rename", com.jujin.harness.chat.handler.ChatHandlers.RenameSession.class));
-        // HITL 审批决定 — 恢复挂起的 chat 工具循环
-        routes.add(Route.post("/api/chat/hitl/respond", com.jujin.harness.chat.handler.ChatHandlers.RespondHitl.class));
-        // chat 附件 — 上传（存 sessions/attachments/{userId}/），发送时随消息注入
-        routes.add(Route.post("/api/chat/attachment", com.jujin.harness.chat.handler.ChatHandlers.UploadAttachment.class));
-
-        // ── Metrics endpoint ─────────────────────────────────────
-        routes.add(Route.get("/api/metrics", MetricsHandler.class));
-
-        // ── SSE event stream ────────────────────────────────
-        binder.contribute(Route.class).add(
-            Route.get("/api/events/stream", ctx -> {
-                SseEmitter emitter = null;
-                try {
-                    emitter = ctx.sse();
-                    CONNECTED.add(emitter);
-                    emitter.send("{\"type\":\"connected\"}");
-                    while (!Thread.currentThread().isInterrupted()) {
-                        Thread.sleep(15000);
-                        emitter.send("{\"type\":\"heartbeat\"}");
-                    }
-                } catch (Exception ignored) {
-                    // Client disconnected or server shutting down
-                } finally {
-                    if (emitter != null) CONNECTED.remove(emitter);
-                }
-            })
-        );
-
-        // Subscribe EventBus → broadcast (SSE + WebHook)
-        binder.contribute(RuntimeHook.class).add(
-            "app.events",
-            new RuntimeHook() {
-                @Override
-                public void start(Container c) {
-                    // Eager-init so metric subscriptions exist from startup, not from
-                    // the first /api/metrics visit (EventBus has no replay).
-                    c.get(MetricsCollector.class);
-                    c.get(EventBus.class).subscribeEvent(NotificationEvent.class, event -> {
-                        String sse = event.toSse();
-                        for (var emitter : CONNECTED) {
-                            try {
-                                emitter.send(sse);
-                            } catch (Exception ignored) {
-                                CONNECTED.remove(emitter);
-                            }
-                        }
-                        // WebHook notification for diagnosis done / collect done / alerts
-                        String msg = toNotify(event);
-                        if (msg != null) c.get(WebhookClient.class).send(msg);
-                    });
-                }
-
-                private String toNotify(NotificationEvent event) {
-                    return switch (event) {
-                        case NotificationEvent.DiagnosisDone d -> "诊股完成: " +
-                            d.code() +
-                            " " +
-                            d.decision() +
-                            " (" +
-                            d.confidence() +
-                            "%)";
-                        case NotificationEvent.DiagnosisFailed f -> "诊股失败: " +
-                            f.code() +
-                            " — " +
-                            f.error();
-                        case NotificationEvent.DataCollectDone d -> "数据采集: " +
-                            d.collected() +
-                            " 条";
-                        case NotificationEvent.DataCollectFailed f -> "采集失败: " +
-                            f.error();
-                        case NotificationEvent.FreshnessAlert a -> "数据新鲜度: " +
-                            a.code() +
-                            " 最新K线: " +
-                            a.latestDate();
-                        case NotificationEvent.PriceAlert a -> "价格预警: " +
-                            a.name() +
-                            "(" + a.code() + ") " +
-                            a.direction() + " " +
-                            a.targetPrice().toString();
-                        default -> null;
-                    };
-                }
+        // ── FlowDriver 执行器（审计 2026-11-19 S3-2：执行基础设施归 app 层）──
+        // DAG 并行（7 分析师/辩论 fork）的虚拟线程执行器 + MDC 快照传播（诊断日志
+        // 全链路归因 + HttpLlmClient 按 diagId 归集 token）。
+        // 约束：FlowDriver@default 全容器**只允许一个贡献者**（两个都贡献 =
+        // Duplicate id 启动失败——FlowDriverWiringTest 钉死）。freeway 引擎对
+        // contributed "default" 只 warn + putAll 覆盖（无内置 seed 贡献）。
+        // 执行器是**容器拥有的 IoC singleton**（FlowExecutor）——非静态引用：
+        // 多容器各自独立、stop 关闭、无全局泄漏（S3-2 复核收口）。
+        binder.bind(FlowExecutor.class).to(FlowExecutor.class);
+        binder.contribute(com.jujin.freeway.flow.FlowDriver.class).addDeferred("default",
+            c -> new com.jujin.freeway.flow.FlowDriverDefault(c, c.get(FlowExecutor.class)));
+        binder.contribute(RuntimeHook.class).add("flow.driver.lifecycle", new RuntimeHook() {
+            @Override public void start(com.jujin.freeway.ioc.Container c) { }
+            @Override public void stop(com.jujin.freeway.ioc.Container c) {
+                c.get(FlowExecutor.class).shutdownNow();   // DAG 任务中断即中止，JVM 停机语义
+                LOG.info("FlowDriver executor closed");
             }
-        // beforeIfPresent 而非 before：data.warmup 由 data 层（DataModule）拥有，AppModule
-        // 不携带它，而 1.5.6 起 before() 的未知 id 是启动期硬失败（Extension.validateOrdering），
-        // 单独安装 AppModule 的组合会直接起不来。分层引用一律用条件形式。
-        ).beforeIfPresent("data.warmup");
+        });
 
         // ── 统一错误处理：ErrorHandler（替代旧 ExceptionMapper）──
         // 响应只回固定文案，不泄漏内部异常消息（路径/DB/上游细节），详情进日志

@@ -69,16 +69,29 @@ public final class BatchDiagnosisService {
 
     /**
      * 触发一次全量批量评分。返回本次运行结果。
+     *
+     * <p>维护窗口（DataPack 导入）内拒绝发起——分钟级批量评分绝不能与换库竞争
+     * （2026-11-18-R2 A1）。被拒以 skipped 状态返回（定时/手动触发都可见），不抛异常。
      */
     public BatchRunStatus run() {
         if (!running.compareAndSet(false, true)) {
             LOG.warn("Batch diagnosis already running");
             return lastStatus != null ? lastStatus
-                : new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of(), Map.of());
+                : new BatchRunStatus(com.jujin.harness.market.TimeUtils.nowCn(), "idle", 0, 0, List.of(), Map.of());
         }
         cancelled = false;
         try {
-            return executeRun();
+            return com.jujin.harness.app.ops.MaintenanceGuard.withLease("batch-score", this::executeRun);
+        } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+            LOG.warn("Batch scoring skipped: {}", e.getMessage());
+            var status = new BatchRunStatus(com.jujin.harness.market.TimeUtils.nowCn(),
+                "skipped: " + e.getMessage(), 0, 0, List.of(), Map.of());
+            lastStatus = status;
+            return status;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("批量评分执行失败: " + e.getMessage(), e);
         } finally {
             running.set(false);
         }
@@ -129,7 +142,7 @@ public final class BatchDiagnosisService {
     // ═══════════════════════════════════════════════════════════════
 
     private BatchRunStatus executeRun() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
         LOG.info("Batch scoring run started for {} (per-strategy: {})", today, SCORING_STRATEGIES);
 
         // 三策略各跑一轮 — 门禁/宇宙互斥（BSE 仅 value 排除、动量门禁仅 momentum），
@@ -185,11 +198,11 @@ public final class BatchDiagnosisService {
         var link = latestLink();
         if (!Files.exists(link)) {
             // 可能没有软链，直接查今天
-            var todayScores = queryScores(LocalDate.now(), 5, null);
+            var todayScores = queryScores(com.jujin.harness.market.TimeUtils.nowCn(), 5, null);
             if (!todayScores.isEmpty())
-                return new BatchRunStatus(LocalDate.now(), "completed",
+                return new BatchRunStatus(com.jujin.harness.market.TimeUtils.nowCn(), "completed",
                     todayScores.size(), todayScores.size(), todayScores, Map.of("value", todayScores.size()));
-            return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of(), Map.of());
+            return new BatchRunStatus(com.jujin.harness.market.TimeUtils.nowCn(), "idle", 0, 0, List.of(), Map.of());
         }
         try {
             var target = Files.readSymbolicLink(link);
@@ -200,7 +213,7 @@ public final class BatchDiagnosisService {
                 counts.put(s, queryScores(date, 0, s).size());
             return new BatchRunStatus(date, "completed", 0, top.size(), top, counts);
         } catch (Exception e) {
-            return new BatchRunStatus(LocalDate.now(), "idle", 0, 0, List.of(), Map.of());
+            return new BatchRunStatus(com.jujin.harness.market.TimeUtils.nowCn(), "idle", 0, 0, List.of(), Map.of());
         }
     }
 

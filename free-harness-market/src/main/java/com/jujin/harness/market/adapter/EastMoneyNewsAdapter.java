@@ -37,7 +37,7 @@ public final class EastMoneyNewsAdapter implements SourceAdapter {
         if (articles.isEmpty()) return List.of();
         // Persist to local cache for backtest replay
         if (cache != null) {
-            try { cache.append(code, articles, LocalDate.now()); }
+            try { cache.append(code, articles, com.jujin.harness.market.TimeUtils.nowCn()); }
             catch (Exception e) { LOG.warn("NewsCache append failed for {}: {}", code, e.getMessage()); }
         }
         return List.of(new DataItem(DataCategory.NEWS, "news", "eastmoney", 6,

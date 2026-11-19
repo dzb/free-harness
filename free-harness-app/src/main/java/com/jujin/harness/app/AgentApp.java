@@ -6,9 +6,9 @@ import com.jujin.harness.app.backtest.BacktestModule;
 import com.jujin.harness.app.diagnosis.DiagnosisModule;
 import com.jujin.harness.app.ops.OpsModule;
 import com.jujin.harness.app.portfolio.PortfolioModule;
-import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.DataModule;
-import com.jujin.harness.scheduler.SchedulerModule;
+import com.jujin.harness.app.scheduler.SchedulerModule;
 import com.jujin.freeway.boot.FreewayApp;
 import com.jujin.freeway.db.DbModule;
 import com.jujin.freeway.flow.FlowModule;
@@ -36,15 +36,17 @@ public final class AgentApp {
         // registry.db 取消：accounts 行并入账号库 account_info，实验数据并入 experiments.db
         com.jujin.harness.market.migration.RegistryAbsorbMigration.run();
 
-        // ── 数据库路由 ──
-        setDefault("freeway.db.url",
-            DataLayout.sqliteUrl(DataLayout.marketDb()) + "&foreign_keys=ON");
-        setDefault("freeway.db.username", "sa");
-        setDefault("freeway.db.password", "");
-        setDefault("freeway.http.server.port", "0");
+        // ── 数据库/端口默认值 ──
+        // 审计 2026-11-19 F2：默认值不再写全局系统属性（会泄漏进 JVM 生命周期，
+        // 同进程后续容器/测试继承污染）——改由 AppConfigLoader 的最低优先级
+        // AppDefaultsProvider tier 兜底（sysprop/env/文件/config.json 全未配置时生效）。
 
         var app = FreewayApp.create(
+            // 门面（错误映射/健康/静态前端/metrics）+ 按域拆分的装配单元（S1）
             new AppModule(),
+            new com.jujin.harness.app.chat.ChatModule(),
+            new com.jujin.harness.app.profile.ProfileModule(),
+            new com.jujin.harness.app.web.EventStreamModule(),
             new DbModule(),
             new DataModule(),
             // 基础设施（web 检索 / MCP 外部工具 / 长期记忆）——与行情无关，独立模块
@@ -187,10 +189,4 @@ public final class AgentApp {
         if (moved) System.out.println("数据目录已迁移到新 layout");
     }
 
-    /** Set a system property only if no existing value in the config cascade. */
-    private static void setDefault(String key, String value) {
-        if (ConfigBootstrap.resolve(key) == null) {
-            System.setProperty(key, value);
-        }
-    }
 }

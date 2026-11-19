@@ -10,7 +10,7 @@ import java.util.Map;
  *
  * <p>Unlike the old bind-time check ({@code ConfigBootstrap.resolveApiKey()},
  * blind to {@code application.properties}/CLI/profile tiers), this reads
- * {@code @Value} from the merged {@code AppConfig} snapshot, so the routes
+ * {@code @Symbol} from the merged {@code AppConfig} snapshot, so the routes
  * and the clients can never disagree. All LLM-dependent handlers inject this
  * and answer {@code 503} when the key is absent — routes are always bound.
  */

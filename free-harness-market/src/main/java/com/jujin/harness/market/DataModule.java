@@ -1,4 +1,5 @@
 package com.jujin.harness.market;
+import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.collector.AdjustmentFactorSyncService;
 import com.jujin.harness.market.collector.CorporateEventSyncService;
 import com.jujin.harness.market.collector.PeriodsRebuildService;
@@ -76,9 +77,9 @@ import com.jujin.harness.market.service.StockInfoEnricher;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.spi.SourceAdapter;
+import com.jujin.harness.market.notification.NotificationEvent;
 import com.jujin.harness.market.store.CachedDataReader;
 import com.jujin.freeway.db.Database;
-import com.jujin.freeway.flow.FlowDriverDefault;
 import com.jujin.freeway.http.route.Route;
 import com.jujin.freeway.ioc.*;
 import com.jujin.freeway.ioc.event.EventBus;
@@ -103,7 +104,7 @@ public final class DataModule implements ModuleEx {
     public void bind(Binder b) {
         // 审计 2026-11-18 P2-1：绑定 id 由 "appDir" 改名 "dataRoot"——旧名看着像 app 级
         // 目录，实际绑的是用户级 dataRoot()，新代码极易用错。app 级路径走 DataLayout.appDataDir()。
-        var dataRoot = com.jujin.harness.market.DataLayout.dataRoot();
+        var dataRoot = com.jujin.harness.kernel.DataLayout.dataRoot();
 
         // DbModule 由 AgentApp 显式安装（非 SPI）。
         // DB 默认配置见 AgentApp.setDefault（SQLite + WAL）；application.properties
@@ -125,7 +126,7 @@ public final class DataModule implements ModuleEx {
         // 2026-11-07 摊平：users/ 层取消，accounts/{id}.db 在 dataRoot/accounts/
         b.bind(com.jujin.harness.market.store.db.AccountDbManager.class).to(c ->
             new com.jujin.harness.market.store.db.AccountDbManager(
-                com.jujin.harness.market.DataLayout.accountsDir()));
+                com.jujin.harness.kernel.DataLayout.accountsDir()));
         b.bind(com.jujin.harness.market.store.db.AppDatabases.class)
             .to(com.jujin.harness.market.store.db.AppDatabases.class);
         b.bind(AccountStore.class).to(AccountStore.class);
@@ -185,15 +186,9 @@ public final class DataModule implements ModuleEx {
         b.bind(TickFlowClient.class).to(TickFlowClient.class);
         b.bind(StockScreener.class).id("maGoldenCross").to(MaGoldenCrossScreener.class);
 
-        // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates).
-        // Overrides the built-in "default" driver (same id is intentional) only to swap
-        // the executor. Deferred factory form: the container is handed over at drain,
-        // so `@name` task resolution works through container bindings (a null container
-        // here would fail every task lookup at first eval — the old !marker table needed
-        // no container, `@name` does).
-        b.contribute(com.jujin.freeway.flow.FlowDriver.class).addDeferred("default",
-            c -> new com.jujin.freeway.flow.FlowDriverDefault(c,
-                mdcPropagating()));
+        // FlowDriver 执行器已移 AppModule（2026-11-19 S3-2：执行基础设施归 app 层，
+        // 容器拥有的 FlowExecutor + stop 生命周期）。注意：FlowDriver@default 全容器
+        // 只允许一个贡献者——再在本模块贡献会同 AppModule 撞 Duplicate id（钉 FlowDriverWiringTest）。
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(com.jujin.harness.market.collector.DataCollector.class).to(com.jujin.harness.market.collector.DataCollector.class);
@@ -218,7 +213,6 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.market.service.DataAvailabilityRouter.class).to(com.jujin.harness.market.service.DataAvailabilityRouter.class);
         b.bind(CninfoClient.class).to(CninfoClient.class);
         b.bind(HiThinkClient.class).to(HiThinkClient.class);
-        b.bind(WebhookClient.class).to(WebhookClient.class);
 
         // ── Adapters — contribute order = fallback priority ──
         // add(Class) auto-instantiates via container, resolving @Inject constructors
@@ -246,6 +240,17 @@ public final class DataModule implements ModuleEx {
         // ═══════════════════════════════════════════════════════
 
         var r = b.contribute(Route.class);
+
+        // A10：行情库健康面——kline 查询失败计数（自启动累计）进 /healthz。
+        // fail-open：有历史失败仍 ok（一次瞬时故障不该常驻 unhealthy），
+        // 计数>0 时 detail 显式带出，排障时不再把"空数据"误读为"库坏了"或反之。
+        b.contribute(com.jujin.freeway.http.filter.HealthCheck.class).add("market-store", () -> {
+            long failures = KLineStore.queryFailureCount();
+            String detail = "klineQueryFailures=" + failures + " db=" + DataLayout.marketDb();
+            return failures > 0
+                ? new com.jujin.freeway.http.HealthResult(true, detail + "（有查询失败——看 /api/data/stats 分辨空数据/故障）")
+                : new com.jujin.freeway.http.HealthResult(true, detail);
+        });
 
         // CN
         r.add(Route.get("/api/quote/{code}", QuoteHandlers.CnQuote.class));
@@ -295,7 +300,7 @@ public final class DataModule implements ModuleEx {
         // ═══════════════════════════════════════════════════════
 
         // 启动即应用 config.json 的 ratelimit.* 参数到全局限流器（在 warmup 采集之前）。
-        // class 式 contribution → 容器自动构造 RateLimitApplier 并注入 @Value 参数。
+        // class 式 contribution → 容器自动构造 RateLimitApplier 并注入 @Symbol 参数。
         // afterIfPresent 而非 after：app.events 由 app 层（AppModule）拥有，本模块并不携带它，
         // 而 1.5.6 起 after() 的未知 id 是启动期硬失败（Extension.validateOrdering），
         // 单独安装 DataModule 的组合会直接起不来。分层引用一律用条件形式。
@@ -448,11 +453,6 @@ public final class DataModule implements ModuleEx {
     }
 
     /**
-     * FlowDriver 执行器包装（审计 F-28）：把提交线程的 MDC 快照传播到任务线程。
-     * DAG fork 的分支任务由此继承 code/market/diagId — 全链路日志归因成立，
-     * LLM token 记账也得以按 run 归集（{@code HttpLlmClient} 依赖 diagId）。
-     */
-    /**
      * 采集域（universe）自举 — 用已加载的股票索引把全市场灌进 universe。
      *
      * <p><b>为什么需要</b>：universe 是"采集/评分/盘前刷新/事件因子"的消费面；没有自举
@@ -491,28 +491,6 @@ public final class DataModule implements ModuleEx {
         }
     }
 
-    private static java.util.concurrent.ExecutorService mdcPropagating() {
-        var delegate = Executors.newVirtualThreadPerTaskExecutor();
-        return new java.util.concurrent.AbstractExecutorService() {
-            @Override public void execute(Runnable command) {
-                var snap = DiagnosticContext.snapshot();
-                delegate.execute(() -> {
-                    DiagnosticContext.restore(snap);
-                    try {
-                        command.run();
-                    } finally {
-                        DiagnosticContext.clear();
-                    }
-                });
-            }
-            @Override public void shutdown() { delegate.shutdown(); }
-            @Override public java.util.List<Runnable> shutdownNow() { return delegate.shutdownNow(); }
-            @Override public boolean isShutdown() { return delegate.isShutdown(); }
-            @Override public boolean isTerminated() { return delegate.isTerminated(); }
-            @Override public boolean awaitTermination(long timeout, java.util.concurrent.TimeUnit unit)
-                    throws InterruptedException {
-                return delegate.awaitTermination(timeout, unit);
-            }
-        };
-    }
+
+
 }

@@ -231,7 +231,7 @@ public final class CachedDataReader {
                 : topic == DataTopic.KLINE_MONTHLY ? 2000 : 250;
 
             // Adjust asOfDate to last trading day (handle weekends/holidays)
-            var rawRef = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var rawRef = session.asOfDate() != null ? session.asOfDate() : com.jujin.harness.market.TimeUtils.nowCn();
             var ref = com.jujin.harness.market.TradingCalendar.adjustToLastTradingDay(rawRef, session.market());
 
             var bars = klineStore.query(session.code(), session.market(), period,
@@ -257,7 +257,7 @@ public final class CachedDataReader {
 
     private List<DataItem> loadNews(DataFetchSnapshot session) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : com.jujin.harness.market.TimeUtils.nowCn();
             var lines = newsCache.query(session.code(), ref);
             if (lines.isEmpty()) return List.of();
             var sb = new StringBuilder();
@@ -274,7 +274,7 @@ public final class CachedDataReader {
 
     private List<DataItem> loadFundamentals(DataFetchSnapshot session) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : com.jujin.harness.market.TimeUtils.nowCn();
             var content = finDataStore.query(session.code(), ref);
             if (content.isBlank()) return List.of();
             return List.of(new DataItem(
@@ -289,7 +289,7 @@ public final class CachedDataReader {
 
     private List<DataItem> loadFundFlow(DataFetchSnapshot session) {
         try {
-            var ref = session.asOfDate() != null ? session.asOfDate() : LocalDate.now();
+            var ref = session.asOfDate() != null ? session.asOfDate() : com.jujin.harness.market.TimeUtils.nowCn();
             var lines = fundFlowCache.query(session.code(), ref);
             if (lines.isEmpty()) return List.of();
             var sb = new StringBuilder();

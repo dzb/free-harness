@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 
 /** 诊断指纹必须区分 light/full（审计 2026-09：旧实现同 code+style 跨 mode 互相命中）。 */
-class DiagnosisFreshnessModeTest {
+class DiagnosisFingerprintModeTest {
 
     @Test
     void logicHash_distinguishesMode() {

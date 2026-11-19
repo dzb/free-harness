@@ -29,7 +29,7 @@ public record AiguTradeParams(
         //   2023 -3.24%→-2.80%(胜率 11.1%→16.7%) · 2024 -4.78%→-3.99%
         // 12/0.07 为定稿值；-Daigu.holdCount/ -Daigu.firstEntryPct 仅供后续单变量扫描。
         int slots = Integer.getInteger("aigu.holdCount", 12);
-        double first = Double.parseDouble(System.getProperty("aigu.firstEntryPct", "0.07"));
+        double first = com.jujin.harness.market.CalibrationSettings.num("aigu.firstEntryPct", 0.07);
         return new AiguTradeParams(slots, 18, 10, first, 0.08, 0.15, 0.25, 60, 50);
     }
 

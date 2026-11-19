@@ -59,7 +59,7 @@ public final class BatchScoringHandlers {
         public BatchScores(@Inject BatchDiagnosisService service) { this.service = service; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             try {
-                String dateStr = queryParam(ctx, "date", LocalDate.now().toString());
+                String dateStr = queryParam(ctx, "date", com.jujin.harness.market.TimeUtils.nowCn().toString());
                 int topN = intParam(ctx, "topN", 50);
                 String strategy = queryParam(ctx, "strategy");
                 var date = LocalDate.parse(dateStr);

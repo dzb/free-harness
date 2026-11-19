@@ -70,7 +70,7 @@ public final class QuoteHandlers {
         @Override public void handle(HttpExchange ctx) throws Exception {
             String code = pathVar(ctx, "code");
             int days = intParam(ctx, "days", 120);
-            var bars = repo.query(code, LocalDate.now().minusDays(days), LocalDate.now(),
+            var bars = repo.query(code, com.jujin.harness.market.TimeUtils.nowCn().minusDays(days), com.jujin.harness.market.TimeUtils.nowCn(),
                 KLineStore.ADJUST_QFQ); // V2
             ctx.sendJson(200, IndicatorService.compute(pathVar(ctx, "name"), bars));
         }

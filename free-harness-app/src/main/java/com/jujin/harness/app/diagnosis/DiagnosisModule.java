@@ -191,7 +191,7 @@ public final class DiagnosisModule implements ModuleEx {
         }
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
-        // LLM availability gate (runtime @Value — always bound, handlers answer 503)
+        // LLM availability gate (runtime @Symbol — always bound, handlers answer 503)
         b.bind(LlmReadiness.class).to(LlmReadiness.class);
         // LLM client bindings (fast / deep / thinking)
         b.bind(LlmClient.class).id("fast").to(HttpLlmClient.FastLlmClient.class).primary();

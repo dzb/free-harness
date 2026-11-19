@@ -2,10 +2,10 @@ package com.jujin.harness.diagnosis.store;
 
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.market.Market;
+import com.jujin.harness.market.TimeUtils;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,10 +28,53 @@ class JsonlDiagnosisStoreTest {
     }
 
     private static DiagnosisResult result(String code, String style) {
-        return new DiagnosisResult(code, "测试", LocalDate.now().toString(),
+        return new DiagnosisResult(code, "测试", TimeUtils.nowCn().toString(),
             DiagnosisResult.Decision.HOLD, new BigDecimal("50"), "reason",
             List.of(), "debate", "plan", "trade", "risk",
             new BigDecimal("10"), null, "", "", "", "");
+    }
+
+    /** 指定执行形态（A2 回归：区分 dag 与 pm-loop）。20 参构造：assumptions 在 orchestration 之前。 */
+    private static DiagnosisResult result(String code, String style, String orchestration) {
+        // 21 参 canonical 构造（orchestration 在第 19 位）——此前用 20 参构造，
+        // orchestration 被硬编码 "dag"，本测试的 pm-loop 断言全部失真
+        return new DiagnosisResult(code, "测试", TimeUtils.nowCn().toString(),
+            DiagnosisResult.Decision.HOLD, new BigDecimal("50"), "reason",
+            List.of(), "debate", "plan", "trade", "risk",
+            new BigDecimal("10"), null, "", "", "", "", "",
+            orchestration, List.of(), false);
+    }
+
+    /**
+     * A2 回归（审计 2026-11-18-R2）：quick（pm-loop）落账但**不进正式读取面**。
+     * FORMAL 只返回 DAG；ALL 返回两条且 orchestration 正确。
+     */
+    @Test
+    void formalScopeExcludesQuickEntries() throws Exception {
+        store.save(result("600519", "value", "pm-loop"), Market.CN, "value", "fp-quick");
+        store.save(result("600519", "value", "dag"), Market.CN, "value", "fp-dag");
+
+        // 默认（FORMAL）——loadLatest / loadRecent 都不得返回 quick
+        var latest = store.loadLatest("600519", Market.CN, "value");
+        assertTrue(latest.isPresent(), "应有正式诊断");
+        assertEquals("dag", latest.get().get("orchestration"), "FORMAL 只认 DAG");
+
+        var formalRecent = store.loadRecent("600519", Market.CN, "value", 10);
+        assertEquals(1, formalRecent.size(), "FORMAL 历史不含 quick");
+        assertEquals("dag", formalRecent.get(0).get("orchestration"));
+
+        // ALL——显式请求才返回两条，且保留编排标记供 UI 标识
+        var allRecent = store.loadRecent("600519", Market.CN, "value", 10,
+            JsonlDiagnosisStore.DiagnosisScope.ALL);
+        assertEquals(2, allRecent.size(), "ALL 返回 quick + dag");
+        assertTrue(allRecent.stream().anyMatch(e -> "pm-loop".equals(e.get("orchestration"))),
+            "ALL 必须保留 pm-loop 标记（前端据此显示'快速'）");
+
+        // 今日查询同样只认 DAG（批量跳过语义）
+        assertTrue(store.existsToday("600519", Market.CN, "value"), "今日有正式诊断");
+        assertTrue(store.loadToday("600519", Market.CN, "value")
+            .map(e -> "dag".equals(e.get("orchestration"))).orElse(false),
+            "loadToday 只返回正式条目");
     }
 
     private java.nio.file.Path root() {
@@ -109,5 +152,27 @@ class JsonlDiagnosisStoreTest {
             assertTrue(java.nio.file.Files.isDirectory(histFile),
                 "读失败保守分支后 history 路径不应被文件顶替");
         }
+    }
+
+    @Test
+    void quickCacheHitViaFormalOnlyFalse() throws Exception {
+        // A2 回归钉子：quick 结果写入 orchestration=pm-loop + 指纹。
+        // findCached 默认 FORMAL 会把它过滤掉 → quick 缓存永不命中（每次对话重跑）。
+        // formalOnly=false 的重载不过滤——同指纹必须命中 pm-loop 条目。
+        String code = "600519";
+        store.save(result(code, "value", "pm-loop"), Market.CN, "value", "pmfp1");
+        assertTrue(store.findCached(code, Market.CN, "value", "pmfp1", false).isPresent(),
+            "formalOnly=false 必须命中 pm-loop 条目");
+        assertTrue(store.findCached(code, Market.CN, "value", "pmfp1", true).isEmpty(),
+            "formalOnly=true 必须排除 pm-loop 条目");
+    }
+
+    @Test
+    void dagCacheHitViaFormalDefault() throws Exception {
+        // DAG 条目走默认 formalOnly=true 的 4 参 findCached——语义不回归
+        String code = "600519";
+        store.save(result(code, "value", "dag"), Market.CN, "value", "dagfp1");
+        assertTrue(store.findCached(code, Market.CN, "value", "dagfp1").isPresent(),
+            "DAG 条目默认 FORMAL 查找必须命中");
     }
 }

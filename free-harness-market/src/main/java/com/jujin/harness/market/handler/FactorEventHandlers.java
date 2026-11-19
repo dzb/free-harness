@@ -119,7 +119,7 @@ public final class FactorEventHandlers {
             String asOfRaw = queryParam(ctx, "asOf");
             LocalDate asOf = asOfRaw != null && !asOfRaw.isBlank()
                 ? LocalDate.parse(asOfRaw)
-                : TradingCalendar.adjustToLastTradingDay(LocalDate.now(), Market.CN);
+                : TradingCalendar.adjustToLastTradingDay(com.jujin.harness.market.TimeUtils.nowCn(), Market.CN);
             var missing = repo.coverageMissingBefore(Market.CN, KLineStore.Period.DAILY, asOf);
             var list = new ArrayList<Map<String, Object>>(missing.size());
             for (var r : missing) {

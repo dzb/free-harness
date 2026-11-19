@@ -90,12 +90,16 @@ public final class BacktestHandlers {
                 ctx.sendJson(409, Map.of("error", "回测已在运行中 — 组合回测串行执行，请等待完成"));
                 return;
             }
+            // 维护窗口（DataPack 导入）内拒绝同步回测（2026-11-18-R2 A1）——排空需看到在途
             try {
-                var result = jobs.execute(params(ctx));
+                var result = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
+                    "backtest-sync", () -> jobs.execute(params(ctx)));
                 serializer.persist(result);
                 ctx.sendJson(200, result.toJson());
             } catch (IllegalStateException busy) {
                 ctx.sendJson(409, Map.of("error", busy.getMessage()));
+            } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+                ctx.sendJson(503, Map.of("error", e.getMessage(), "retryAfter", "30s"));
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", errorMessage(e)));
             } finally {
@@ -112,7 +116,7 @@ public final class BacktestHandlers {
                 // BacktestResultWriter 每次写一份 result_<时间戳>.json — 取目录中最新一份（排除 log.jsonl）
                 // 与 BacktestResultWriter 同源（DataLayout 单一真源）——此前硬编码
                 // ~/.free-harness 导致 HARNESS_DATA_DIR 重定向时恒 404
-                var dir = com.jujin.harness.market.DataLayout.outputsDir().resolve("backtest");
+                var dir = com.jujin.harness.kernel.DataLayout.outputsDir().resolve("backtest");
                 if (!java.nio.file.Files.isDirectory(dir)) {
                     ctx.sendJson(404, Map.of("error", "no backtest result"));
                     return;
@@ -206,7 +210,7 @@ public final class BacktestHandlers {
                 String id = calib.submitAsync(
                     body.getString("strategy") != null ? body.getString("strategy") : "value",
                     body.getString("start") != null ? body.getString("start") : "2025-01-01",
-                    body.getString("end") != null ? body.getString("end") : LocalDate.now().toString(),
+                    body.getString("end") != null ? body.getString("end") : com.jujin.harness.market.TimeUtils.nowCn().toString(),
                     body.get("capital") instanceof Number n ? n.doubleValue() : 1_000_000,
                     gridOf(body));
                 ctx.sendJson(202, Map.of("submitted", true, "id", id));

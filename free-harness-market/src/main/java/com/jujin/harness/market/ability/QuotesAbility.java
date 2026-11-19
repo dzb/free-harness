@@ -75,7 +75,7 @@ public final class QuotesAbility implements Ability {
                     sb.append("→ 本地无 K 线数据。可建议用户触发采集（/api/data/collect?code=").append(c).append("），或用 web_search 搜索近期行情。\n");
                 else {
                     var lastDate = last.orElse(null);
-                    if (lastDate != null && lastDate.isBefore(java.time.LocalDate.now().minusDays(
+                    if (lastDate != null && lastDate.isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(
                         com.jujin.harness.market.service.DataAvailabilityRouter.KLINE_STALE_DAYS)))
                         sb.append("→ K线数据滞后（最新 ").append(lastDate).append("），可能需要补采。\n");
                 }
@@ -182,7 +182,7 @@ public final class QuotesAbility implements Ability {
                 if (code == null || name == null || name.isBlank())
                     return "code 与 name 参数均必需";
                 var bars = klineStore.query(code,
-                    LocalDate.now().minusDays(160), LocalDate.now(), KLineStore.ADJUST_QFQ);
+                    com.jujin.harness.market.TimeUtils.nowCn().minusDays(160), com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_QFQ);
                 if (bars == null || bars.isEmpty())
                     return "无 K 线数据: " + code + "（可能尚未采集）";
                 Object r = IndicatorService.compute(name.strip().toLowerCase(), bars);
@@ -202,7 +202,7 @@ public final class QuotesAbility implements Ability {
                 int topN = 8;
                 if (args != null && args.get("top_n") instanceof Number n) topN = n.intValue();
                 var data = sectorCache.query("eastmoney", type,
-                    LocalDate.now().minusDays(30), LocalDate.now());
+                    com.jujin.harness.market.TimeUtils.nowCn().minusDays(30), com.jujin.harness.market.TimeUtils.nowCn());
                 var hot = SectorCache.findHottest(data, Math.max(1, Math.min(topN, 20)));
                 if (hot.isEmpty()) return "无板块数据（今日可能未采集）";
                 var sb = new StringBuilder("热门").append(

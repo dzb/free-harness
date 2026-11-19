@@ -13,11 +13,16 @@ public final class TimeUtils {
         return java.time.LocalDate.now(CN_ZONE);
     }
 
+    /** 当前 CN 时区时刻（会话/报告时间戳——全平台统一 CN 口径，审计 2026-11-18-R2 A7）。 */
+    public static java.time.LocalDateTime nowCnDateTime() {
+        return java.time.LocalDateTime.now(CN_ZONE);
+    }
+
     private TimeUtils() {}
 
-    /** Minutes until the given time today, wrapping to next day if already past. */
+    /** Minutes until the given time today, wrapping to next day if already past（CN 时区锚定）。 */
     public static long minutesUntil(LocalTime target) {
-        LocalTime now = LocalTime.now();
+        LocalTime now = LocalTime.now(CN_ZONE);
         long mins = (target.toSecondOfDay() / 60) - (now.toSecondOfDay() / 60);
         return mins <= 0 ? mins + 24 * 60 : mins;
     }

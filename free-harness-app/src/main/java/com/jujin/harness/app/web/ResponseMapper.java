@@ -2,14 +2,16 @@ package com.jujin.harness.app.web;
 
 import com.jujin.harness.diagnosis.DiagnosisEvent;
 
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
  * Shared response-mapping helpers for analysis handlers（原 Serialization.Serialize
  * 扁平化——名词包动词的嵌套消除，审计 2026-11-18 N10）。
+ *
+ * <p>URL 解码不在这里（审计 2026-11-19 F5 删除）：freeway 路由层已对 path variable
+ * 解码一次并拒绝穿越段——应用侧二次解码会把 {@code %252e%252e} 还原成 {@code ..}。
+ * 调用点直接用 {@code pathVar}（形状回归见 ResponseMapperDecodeTest）。
  */
 public final class ResponseMapper {
 
@@ -22,13 +24,5 @@ public final class ResponseMapper {
         m.put("progress", e.progress());
         if (e.extra() != null && !e.extra().isEmpty()) m.put("extra", e.extra());
         return m;
-    }
-
-    /** URL 解码（轮次 7 安全审计注记：freeway 路由层已对路径变量解码并拒绝
-     *  穿越段——本方法属<b>冗余二次解码</b>，现有 18 个调用点下游均有白名单兜底
-     *  （TickerNormalizer/safeId），暂不移除以避免行为回归；<b>新调用点勿再用</b>，
-     *  直接用 pathVar（%252e 二次编码攻击形态靠免二次解码天然消除）。 */
-    public static String decode(String s) {
-        return URLDecoder.decode(s, StandardCharsets.UTF_8);
     }
 }

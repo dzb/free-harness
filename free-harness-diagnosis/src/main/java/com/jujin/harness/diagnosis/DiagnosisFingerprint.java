@@ -153,9 +153,12 @@ public final class DiagnosisFingerprint {
            .append('\u0000').append(RoleSpec.openingOf("Bear Debater", cn))
            .append('\u0000').append(RoleSpec.openingOf("Neutral Referee", cn))
            .append('\u0000').append(RoleSpec.openingOf("Bias Hunter", cn));
-        // PM loop（quick）契约——quick 结果也落账本，prompt 变更必须换指纹
-        all.append('\u0000').append(PmLoopDiagnosis.SPEC.objective())
-           .append('\u0000').append(PmLoopDiagnosis.SPEC.successCriteria());
+        // PM loop（quick）契约（审计 2026-11-18-R2 A9）：此前只哈希 SPEC 的 objective/
+        // successCriteria——改 preamble（取证纪律/取价规则/数据免疫）或 outputSpec
+        // （JSON 模板/完整性自检）后同日缓存仍命中旧结果。现在走模型自己声明的
+        // 静态 prompt 指纹（promptFingerprint()），覆盖 SPEC + preamble 静态段 +
+        // outputSpec + 工具面 schema，避免靠"记得改 SPEC"的人工纪律。
+        all.append('\u0000').append(PmLoopDiagnosis.promptFingerprint());
         return sha256(all.toString());
     }
 

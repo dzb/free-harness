@@ -1,5 +1,4 @@
 package com.jujin.harness.app.portfolio.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
@@ -63,7 +62,7 @@ public final class PortfolioHandlers {
             this.feed = feed; this.store = store;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String code = decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             Market market = Market.detect(code);
             var pulse = new LinkedHashMap<String, Object>();
             pulse.put("code", code); pulse.put("market", market.name());
@@ -149,19 +148,31 @@ public final class PortfolioHandlers {
         }
     }
 
+    /**
+     * 组合成交 —— 诊断 + 成交一次完成。
+     *
+     * <p><b>审计 2026-11-18-R2 A3</b>：此前直接 `graph.diagnose(...)`，绕过
+     * {@link DiagnosisRunService} 的缓存/指纹/在途守卫/统一账本——真实账户接口反而
+     * 最缺护栏（连点或脚本重试会重复跑 full DAG，15 分钟级）。现在统一走 run service，
+     * 且强制 mode=full（quick 不得驱动真实成交）。
+     *
+     * <p>响应语义修正：`trade == null` 不再伪装成 "HOLD"——区分
+     * {@code NO_TRADE}（诊断结论就是不交易）与 {@code REJECTED}（有结论但被交易约束拒绝），
+     * 并给出原因。
+     */
     public static final class PortfolioExecute implements RouteHandler {
-        private final DiagnosisGraph graph;
+        private final com.jujin.harness.app.diagnosis.DiagnosisRunService runService;
         private final AccountTradingService pf;
         private final AccountStore accounts;
         private final com.jujin.harness.market.service.QuoteService quotes;
         private final LlmReadiness llm;
-        public PortfolioExecute(@Inject DiagnosisGraph graph, @Inject AccountTradingService pf,
+        public PortfolioExecute(@Inject com.jujin.harness.app.diagnosis.DiagnosisRunService runService,
+                                 @Inject AccountTradingService pf,
                                  @Inject AccountStore accounts,
                                  @Inject com.jujin.harness.market.service.QuoteService quotes,
                                  @Inject LlmReadiness llm) {
-            // 审计 2026-11-18 P2-1：QuoteService 统一门面（同 WatchlistOverview）
             this.llm = llm;
-            this.graph = graph; this.pf = pf; this.accounts = accounts; this.quotes = quotes;
+            this.runService = runService; this.pf = pf; this.accounts = accounts; this.quotes = quotes;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
@@ -169,18 +180,64 @@ public final class PortfolioHandlers {
             if (code == null) { ctx.sendJson(400, Map.of("error", "code required")); return; }
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             Market market = Market.detect(code);
-            if (accounts.account(account) == null) {
+            var acct = accounts.account(account);
+            if (acct == null) {
                 ctx.sendJson(400, Map.of("error", "账户不存在: " + account)); return;
             }
-            // 诊断风格取账户配置（多账户的核心语义）
-            var acct = accounts.account(account);
-            var result = graph.diagnose(code, market, null,
-                acct != null ? acct.investStyle() : null, account);
+
+            // 统一诊断入口：缓存/指纹/在途 409/统一账本全部生效；真实成交强制 full DAG
+            // （quick 无投资计划/仓位，不允许驱动真金白银）
+            var style = com.jujin.harness.diagnosis.InvestStyleProfile.of(acct.investStyle());
+            com.jujin.harness.diagnosis.DiagnosisResult result;
+            try {
+                var out = runService.run(new com.jujin.harness.app.diagnosis.DiagnosisRunService.Request(
+                    market, code, style, com.jujin.harness.diagnosis.dag.PipelineContract.MODE_FULL, account, null, null, true));
+                // 缓存命中 = 拒绝执行（有意设计，审计 2026-11-18 A3 确认）：真金白银路径的
+                // interlock——成交只吃"本次新鲜计算"的 full DAG 结论；同日缓存命中说明
+                // 该结论产自此前一次 run（盘后数据/配置可能已变），不允许直接驱动成交。
+                // 出路是显式 rerun 刷新——把"要不要用旧结论"的决定权留给用户而不是静默放行。
+                if (out.isCached()) {
+                    ctx.sendJson(409, Map.of(
+                        "error", "今日已有同配置正式诊断（缓存命中）——真实成交只执行新鲜诊断，不重复消费缓存结论",
+                        "hint", "如需按最新数据成交，请先 POST /api/analysis/{code}/rerun 刷新后重试",
+                        "cachedDecision", out.cached().get().getOrDefault("decision", "HOLD")));
+                    return;
+                }
+                result = out.result();
+            } catch (com.jujin.harness.app.diagnosis.DiagnosisRunService.InFlightException e) {
+                ctx.sendJson(409, Map.of("error", e.getMessage()));
+                return;
+            }
+
             var price = quotes.snapshot(code);
-            var trade = pf.execute(account, result, price != null ? price.curPrice() : null, market);
-            ctx.sendJson(200, Map.of("account", account,
-                "trade", trade != null ? trade.decision().name() : "HOLD",
-                "cash", pf.state(account, 1).cash().toString()));
+            if (price == null || price.curPrice() == null) {
+                ctx.sendJson(503, Map.of("error", "行情不可得，无法成交",
+                    "diagnosis", Map.of("decision", result.decision().name(),
+                        "position", result.position())));
+                return;
+            }
+            var trade = pf.execute(account, result, price.curPrice(), market);
+
+            var body = new java.util.LinkedHashMap<String, Object>();
+            body.put("account", account);
+            body.put("diagnosis", Map.of("decision", result.decision().name(),
+                "confidence", result.confidence(), "position", result.position()));
+            if (trade != null) {
+                body.put("trade", trade.decision().name());
+                body.put("shares", trade.shares());
+                body.put("price", trade.price());
+                body.put("fee", trade.fee());
+            } else {
+                // 区分"结论就是不交易"与"被交易约束拒绝"
+                boolean decisionIsNoTrade = result.decision() == com.jujin.harness.diagnosis.DiagnosisResult.Decision.HOLD
+                    || result.position() == null || result.position().signum() == 0;
+                body.put("trade", decisionIsNoTrade ? "NO_TRADE" : "REJECTED");
+                body.put("rejectedReason", decisionIsNoTrade
+                    ? "诊断结论为持有/目标仓位 0，无成交动作"
+                    : "成交被约束拒绝（整手/现金不足/T+1/涨跌停/已在目标仓位）");
+            }
+            body.put("cash", pf.state(account, 1).cash().toString());
+            ctx.sendJson(200, body);
         }
     }
 }

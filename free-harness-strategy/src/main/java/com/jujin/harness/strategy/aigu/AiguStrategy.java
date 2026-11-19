@@ -11,7 +11,7 @@ import com.jujin.harness.market.KLineBar;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.KLineStore;
 import com.jujin.harness.market.indicator.AiguSignalDetector;
-import com.jujin.harness.strategy.GateService;
+import com.jujin.harness.strategy.GateRules;
 import com.jujin.harness.strategy.StockFactors;
 import com.jujin.harness.strategy.StockScore;
 import com.jujin.harness.strategy.ScoringProfile;
@@ -103,7 +103,7 @@ public final class AiguStrategy implements TradingStrategy {
 
     /** 质量门禁: 仅排除巨亏/高杠杆垃圾股(公理四"机构=散户", 弱基本面过滤)。 */
     @Override public boolean gatesPass(List<String> fundLines) {
-        return GateService.momentumQualityPass(fundLines);
+        return GateRules.momentumQualityPass(fundLines);
     }
 
     @Override

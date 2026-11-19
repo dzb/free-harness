@@ -80,7 +80,7 @@ public class McpToolsService {
 
     Path configFile() {
         if (!configFileOverride.isEmpty()) return Path.of(configFileOverride);
-        return com.jujin.harness.market.DataLayout.mcpJson();
+        return com.jujin.harness.kernel.DataLayout.mcpJson();
     }
 
     /** 读配置并建立 provider（不连接）。文件缺失/损坏 = 空列表 + 告警，绝不抛。 */
@@ -302,7 +302,7 @@ public class McpToolsService {
             Files.createDirectories(f.getParent());
             var arr = new java.util.ArrayList<Map<String, Object>>();
             for (McpServerConfig c : list) arr.add(c.toMap());
-            com.jujin.harness.market.AtomicWrite.write(f, JsonUtils.toPrettyJson(arr) + "\n");
+            com.jujin.harness.kernel.AtomicWrite.write(f, JsonUtils.toPrettyJson(arr) + "\n");
         } catch (Exception e) {
             throw new IllegalStateException("写 mcp.json 失败: " + e.getMessage(), e);
         }

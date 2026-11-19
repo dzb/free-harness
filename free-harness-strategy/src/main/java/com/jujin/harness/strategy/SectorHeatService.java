@@ -41,8 +41,8 @@ public final class SectorHeatService {
      */
     @Inject
     public SectorHeatService() {
-        this.marketDir = com.jujin.harness.market.DataLayout.cacheDir().resolve("sectors");
-        this.infoFile = com.jujin.harness.market.DataLayout.cacheDir().resolve("stock_info.jsonl");
+        this.marketDir = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("sectors");
+        this.infoFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -145,7 +145,7 @@ public final class SectorHeatService {
 
     private Map<String, SectorEntry> getHeatAsOf(java.time.LocalDate asOf) {
         if (asOf == null) {
-            if (heatCache != null && heatDate != null && heatDate.equals(LocalDate.now()))
+            if (heatCache != null && heatDate != null && heatDate.equals(com.jujin.harness.market.TimeUtils.nowCn()))
                 return heatCache;
             return loadHeat();
         }

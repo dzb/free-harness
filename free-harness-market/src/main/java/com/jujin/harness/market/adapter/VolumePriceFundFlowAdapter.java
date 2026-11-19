@@ -50,7 +50,7 @@ public final class VolumePriceFundFlowAdapter implements SourceAdapter {
 
     @Override
     public List<DataItem> fetch(DataTopic topic, String code, Market market) throws Exception {
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
         var bars = klineStore.query(code, market, KLineStore.Period.DAILY,
             today.minusDays(VOL_LOOKBACK + 5), today);
         if (bars == null || bars.size() < 2) return List.of();

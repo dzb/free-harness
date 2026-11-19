@@ -16,16 +16,17 @@ class StrategyPluginRegistryTest {
     @Test
     void registryIndexesContributedPluginsById() {
         var plugin = new TestPlugin("example.test");
-        var registry = new StrategyPluginRegistry(List.of(plugin));
+        var registry = new StrategyPluginRegistry(() -> List.of(plugin));
         assertEquals(plugin, registry.require("example.test"));
         assertEquals(1, registry.all().size());
     }
 
     @Test
     void duplicatePluginIdsAreRejected() {
+        // 2.0.0：校验惰性化（Supplier 首读时执行）——构造不抛，消费才抛
         assertThrows(IllegalArgumentException.class,
-            () -> new StrategyPluginRegistry(List.of(
-                new TestPlugin("duplicate"), new TestPlugin("duplicate"))));
+            () -> new StrategyPluginRegistry(() -> List.of(
+                new TestPlugin("duplicate"), new TestPlugin("duplicate"))).all());
     }
 
     private static final class TestPlugin implements StrategyPlugin {

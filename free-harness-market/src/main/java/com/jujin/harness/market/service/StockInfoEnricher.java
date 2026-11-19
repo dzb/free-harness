@@ -64,7 +64,7 @@ public final class StockInfoEnricher {
 
     @Inject
     public StockInfoEnricher(HttpClientFacade http) {
-        this.infoFile = com.jujin.harness.market.DataLayout.cacheDir().resolve("stock_info.jsonl");
+        this.infoFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl");
         this.http = http;
     }
 

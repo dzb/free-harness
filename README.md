@@ -19,8 +19,10 @@ SQLite；行情/财务等外部数据源经限流采集（腾讯/新浪/东财/�
 
 Java 25 + Freeway IoC（多模块 Maven）· SQLite（WAL）· Vue 3 + Vite 8（Web）· JLine 3（TUI）
 
-模块：`free-harness-market`（数据/存储/能力池）· `free-harness-backtest`（回测基座）·
-`free-harness-diagnosis`（LLM 诊断）· `free-harness-strategy`（评分与策略插件）· `free-harness-app`（入口/HTTP/chat/TUI）
+模块：`free-harness-agent`（域无关 agent 框架）· `free-harness-market`（行情/存储/共享原语）·
+`free-harness-infra`（web 检索/MCP/长期记忆）· `free-harness-strategy`（评分与策略插件）·
+`free-harness-diagnosis`（LLM 诊断）· `free-harness-backtest`（回测基座）·
+`free-harness-app`（入口/HTTP/chat/TUI，按域分 diagnosis/backtest/portfolio/ops）
 
 ## 构建与运行
 
@@ -34,6 +36,7 @@ mvn -pl free-harness-app package -DskipTests  # 打 jar（必须先跑上面的 
 java -jar free-harness-app/target/free-harness.jar
 
 ./scripts/build-frontend.sh                   # 前端 + 后端一体 jar
+./scripts/check-structure.sh                  # 结构门禁（CI 同款，检查项见脚本）
 free-harness-app/release/bin/free.sh          # TUI 终端客户端
 ```
 

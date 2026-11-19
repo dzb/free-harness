@@ -4,7 +4,8 @@ import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.market.Market;
-import com.jujin.harness.market.WebhookClient;
+import com.jujin.freeway.ioc.event.EventBus;
+import com.jujin.harness.market.notification.NotificationEvent;
 import com.jujin.harness.infra.memory.MemoryStore;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.store.InvalidationLedger;
@@ -48,13 +49,13 @@ public final class ExperienceLoop {
     private final KLineStore klines;
     private final LlmClient fast;
     private final AccountStore accounts;
-    private final WebhookClient webhook;
+    private final EventBus eventBus;
 
     @Inject
     public ExperienceLoop(DiagnosisGraph graph, DiagnosisMemory memory, MemoryStore memories,
                           InvalidationLedger tracker, KLineStore klines,
                           @Inject("fast") LlmClient fast, AccountStore accounts,
-                          WebhookClient webhook) {
+                          EventBus eventBus) {
         this.graph = graph;
         this.memory = memory;
         this.memories = memories;
@@ -62,7 +63,7 @@ public final class ExperienceLoop {
         this.klines = klines;
         this.fast = fast;
         this.accounts = accounts;
-        this.webhook = webhook;
+        this.eventBus = eventBus;
     }
 
     // ── C1：矛盾复盘 → 长期记忆 pattern ─────────────────────
@@ -185,7 +186,7 @@ public final class ExperienceLoop {
      */
     public int checkInvalidations() {
         int settled = 0;
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
         for (var t : tracker.pending(TICKET_BATCH)) {
             try {
                 if ("price".equals(t.conditionType()) && t.priceLevel() != null) {
@@ -234,7 +235,7 @@ public final class ExperienceLoop {
 
     /** 最新收盘价（RAW 口径——失效条件按真实成交价判定，不随复权口径漂移）。 */
     private BigDecimal latestClose(String code) {
-        var bars = klines.query(code, LocalDate.now().minusDays(14), LocalDate.now(),
+        var bars = klines.query(code, com.jujin.harness.market.TimeUtils.nowCn().minusDays(14), com.jujin.harness.market.TimeUtils.nowCn(),
             KLineStore.ADJUST_NONE);
         return bars.isEmpty() ? null : bars.get(bars.size() - 1).close();
     }
@@ -263,7 +264,7 @@ public final class ExperienceLoop {
     }
 
     private String recentBarsSummary(String code) {
-        var bars = klines.query(code, LocalDate.now().minusDays(30), LocalDate.now(),
+        var bars = klines.query(code, com.jujin.harness.market.TimeUtils.nowCn().minusDays(30), com.jujin.harness.market.TimeUtils.nowCn(),
             KLineStore.ADJUST_NONE);
         if (bars.isEmpty()) return "（无本地行情）";
         var last = bars.get(bars.size() - 1);
@@ -294,17 +295,18 @@ public final class ExperienceLoop {
         }
     }
 
-    /** 持仓账户通知 — 持有该股的每个账户一条（Webhook 未配置时 send 内部静默）。 */
+    /** 持仓账户通知 — 持有该股的每个账户发布一条事件（S3-1：webhook 发送归 app 层映射）。 */
     private void notifyHoldings(InvalidationLedger.Ticket t) {
-        if (webhook == null) return;
+        if (eventBus == null) return;
         try {
             for (var a : accounts.accounts()) {
                 boolean holding = accounts.holdings(a.id()).stream()
                     .anyMatch(l -> t.code().equals(l.code()));
                 if (holding) {
-                    webhook.send("⚠️ 失效条件应验 [" + t.code() + " " + t.name() + "]："
-                        + t.invalidation() + " —— 账户 " + a.id() + " 当前持有，请复核"
-                        + "（原决策 " + t.decision() + "）");
+                    eventBus.publishEvent(new NotificationEvent.InvalidationTriggered(
+                        t.code(), t.name(), a.id(),
+                        "失效条件应验：" + t.invalidation() + " —— 账户 " + a.id()
+                            + " 当前持有，请复核（原决策 " + t.decision() + "）"));
                 }
             }
         } catch (Exception e) {

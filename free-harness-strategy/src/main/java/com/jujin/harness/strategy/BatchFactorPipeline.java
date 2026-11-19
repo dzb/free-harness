@@ -198,7 +198,7 @@ public final class BatchFactorPipeline {
                         if (factors.available() < 3) return;
                         gatePassed.incrementAndGet();   // 资产类别门禁之前的可用数 = 数据覆盖度
                         // 资产类别门禁（价值池与回测同口径，避免评分榜 ≠ 可买清单）
-                        if (def == ScoringProfile.VALUE && !GateService.valueClassPass(factors)) return;
+                        if (def == ScoringProfile.VALUE && !GateRules.valueClassPass(factors)) return;
 
                         double custom = def.score(factors);
                         var ss = StockScore.fromFactors(code, identity.name(),
@@ -239,12 +239,12 @@ public final class BatchFactorPipeline {
                                    int publishLagDays) {
         if (def == ScoringProfile.VALUE || def == ScoringProfile.GARP) {
             var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays, 16);
-            return GateService.valueQualityPass(fundLines);
+            return GateRules.valueQualityPass(fundLines);
         }
         if (def == ScoringProfile.MOMENTUM || def == ScoringProfile.AIGU) {
             var fundLines = finDataStore.queryHistory(code, asOf, publishLagDays,
                 def == ScoringProfile.AIGU ? 16 : 2);
-            return GateService.momentumQualityPass(fundLines);
+            return GateRules.momentumQualityPass(fundLines);
         }
         return true;
     }

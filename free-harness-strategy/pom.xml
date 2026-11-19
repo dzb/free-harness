@@ -12,7 +12,7 @@
 
     <artifactId>free-harness-strategy</artifactId>
     <name>Freeway :: Harness :: Strategy</name>
-    <description>Quantitative scoring engine + built-in strategy plugins (momentum/value/garp) + backtest bridge (ScoringSignalProvider/TradingStrategy/StrategyDescriptor)</description>
+    <description>Quantitative scoring engine (ScoringProfile/FactorEngine/GateRules) + built-in strategy plugins (momentum/value/garp/aigu) + backtest bridge (ScoringSignalProvider/TradingStrategy/StrategyProvider)</description>
 
     <dependencies>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-market</artifactId>

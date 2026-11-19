@@ -110,7 +110,7 @@ public final class CorporateEventSyncService {
                     BigDecimal.ZERO, BigDecimal.ZERO, "hithink"));
             }
             var raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
+                DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
             var generated = AdjustmentFactorStore.generateFactorsFromEvents(raw, evs);
             out.put("generatedFactors", generated.size());
             out.put("currentFactors", factorStore.factors(code, Market.CN).size());
@@ -125,7 +125,7 @@ public final class CorporateEventSyncService {
     /** 事件法生成因子 vs 当前因子表（比值法）逐日对照。 */
     private Map<String, Object> compareWithCurrent(String code, List<CorporateEventStore.CorporateEvent> evs) {
         var raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-            DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
+            DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
         return compareGenerated(code, AdjustmentFactorStore.generateFactorsFromEvents(raw, evs));
     }
 
