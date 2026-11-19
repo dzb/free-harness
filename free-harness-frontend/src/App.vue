@@ -5,6 +5,7 @@
     <NMessageProvider placement="top" :container-style="{ top: '62px' }">
       <div class="app" :class="{ 'light-mode': uiStore.isLight }">
         <AppHeader />
+        <BootStatusBar />
         <NLayoutContent>
           <router-view v-slot="{ Component, route }">
             <keep-alive>
@@ -20,20 +21,30 @@
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NLayoutContent } from 'naive-ui'
 import { zhCN, dateZhCN } from 'naive-ui'
 import { useUiStore } from './stores/ui'
 import { useNotificationStore } from './stores/notification'
 import { useMarketStore } from './stores/market'
+import { useBootStore } from './stores/boot'
 import AppHeader from './components/layout/AppHeader.vue'
+import BootStatusBar from './components/layout/BootStatusBar.vue'
 
 const uiStore = useUiStore()
 const notifStore = useNotificationStore()
 const marketStore = useMarketStore()
+const bootStore = useBootStore()
+const router = useRouter()
 
-onMounted(() => {
+onMounted(async () => {
   marketStore.fetchQuotes('CN')
   notifStore.connectEvents()
+  // 首启门禁：数据未就绪 → 准备页（接口不可达时 fail-open，不阻断界面）
+  await bootStore.fetchStatus()
+  if (bootStore.status && !bootStore.ready && router.currentRoute.value.path !== '/setup') {
+    router.replace('/setup')
+  }
 })
 </script>
 

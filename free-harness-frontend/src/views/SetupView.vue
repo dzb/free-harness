@@ -1,0 +1,186 @@
+<script setup lang="ts">
+/**
+ * 首启准备页（docs/first-run.md §7）。
+ *
+ * 门禁：数据未就绪不进主界面；本页负责 LLM 提示、自选确认、快速采集进度。
+ * 长任务全部由服务端状态驱动（/api/boot/status），刷新可续。
+ */
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { NButton, NCard, NInput, NTag } from 'naive-ui'
+import { useBootStore } from '../stores/boot'
+
+const boot = useBootStore()
+const router = useRouter()
+const newCode = ref('')
+const actionError = ref('')
+
+const status = computed(() => boot.status)
+const codes = computed(() => (status.value?.watchlist || []).map((w) => w.code))
+const activeCount = computed(() => boot.activeWatchlist.length)
+const readyCount = computed(() =>
+  boot.activeWatchlist.filter((w) => w.klineReady && w.fundamentalsReady).length)
+
+/** 总进度：各阶段 completed / total 汇总（无可比阶段时为 0）。 */
+const overallPercent = computed(() => {
+  const phases = status.value?.phases || {}
+  let done = 0
+  let total = 0
+  for (const p of Object.values(phases)) {
+    if ((p.total || 0) > 0) {
+      done += p.completed || 0
+      total += p.total || 0
+    }
+  }
+  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
+})
+
+function addCode() {
+  const c = newCode.value.trim()
+  if (!/^\d{6}$/.test(c)) { actionError.value = '请输入 6 位股票代码'; return }
+  if (codes.value.includes(c)) { actionError.value = '已在自选列表中'; return }
+  status.value?.watchlist.push({ code: c, name: '', klineReady: false, fundamentalsReady: false, skipped: false })
+  newCode.value = ''
+  actionError.value = ''
+}
+
+function removeCode(code: string) {
+  if (!status.value) return
+  status.value.watchlist = status.value.watchlist.filter((w) => w.code !== code)
+}
+
+async function start() {
+  actionError.value = ''
+  try {
+    await boot.start(codes.value, 1)
+    boot.ensurePolling()
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+async function skip(code: string) {
+  actionError.value = ''
+  try {
+    await boot.skipStock(code)
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+function enterMain() {
+  router.replace('/')
+}
+
+onMounted(async () => {
+  await boot.fetchStatus()
+  if (boot.ready) { router.replace('/'); return }
+  if (boot.collecting) boot.ensurePolling()
+})
+
+onBeforeUnmount(() => boot.stopPolling())
+</script>
+
+<template>
+  <div class="setup">
+    <div class="setup-card">
+      <h1>首次启动准备</h1>
+      <p class="lead">
+        先确认 LLM 与自选股，系统只采这 {{ activeCount || 10 }} 只的最近一年数据（分钟级）。
+        全市场数据会在进入主界面后于后台补齐，不影响单股诊断。
+      </p>
+
+      <div class="steps">
+        <span class="step" :class="{ ok: status?.llm?.configured }">1. LLM 配置</span>
+        <span class="step" :class="{ ok: activeCount > 0 }">2. 自选股</span>
+        <span class="step" :class="{ ok: status?.ready }">3. 快速采集</span>
+      </div>
+
+      <NCard v-if="status && !status.llm.configured" size="small" class="block warn">
+        <b>LLM 未配置</b>：请编辑 <code>~/.free-harness/config.json</code> 填入
+        <code>LLM_API_KEY</code>（或设置同名环境变量）后重启。未配置时诊断/对话不可用。
+      </NCard>
+
+      <NCard size="small" class="block">
+        <div class="block-head">自选股（采集范围）</div>
+        <div class="chips">
+          <NTag v-for="w in status?.watchlist || []" :key="w.code" size="small"
+            :type="w.skipped ? 'warning' : (w.klineReady && w.fundamentalsReady ? 'success' : 'default')"
+            closable @close="removeCode(w.code)">
+            {{ w.name || w.code }} <span class="chip-code">{{ w.code }}</span>
+          </NTag>
+          <span v-if="!status?.watchlist?.length" class="muted">暂无自选</span>
+        </div>
+        <div class="add-row">
+          <NInput v-model:value="newCode" size="small" placeholder="6 位代码" style="width:120px"
+            @keyup.enter="addCode" />
+          <NButton size="small" secondary @click="addCode">添加</NButton>
+        </div>
+      </NCard>
+
+      <NCard v-if="status?.stage === 'collecting' || status?.stage === 'failed'" size="small" class="block">
+        <div class="block-head">
+          采集进度 <span class="muted">{{ overallPercent }}%</span>
+        </div>
+        <div class="bar"><div class="bar-in" :style="{ width: overallPercent + '%' }"></div></div>
+        <div class="muted">已就绪 {{ readyCount }} / {{ activeCount }} 只（日线 1 年 + 基本面）</div>
+        <NButton size="small" secondary :loading="boot.loading" style="margin-top:8px" @click="start">
+          {{ status?.stage === 'failed' ? '重试采集' : '重新采集' }}
+        </NButton>
+      </NCard>
+
+      <NCard v-if="status" size="small" class="block">
+        <div class="block-head">逐股状态</div>
+        <div v-for="w in status.watchlist" :key="w.code" class="row">
+          <span class="row-code">{{ w.code }}</span>
+          <span class="row-name">{{ w.name || '—' }}</span>
+          <span class="badge" :class="{ ok: w.klineReady }">K线{{ w.klineReady ? '✓' : '…' }}</span>
+          <span class="badge" :class="{ ok: w.fundamentalsReady }">基本面{{ w.fundamentalsReady ? '✓' : '…' }}</span>
+          <span v-if="w.skipped" class="badge warn">已跳过</span>
+          <NButton v-else-if="!w.klineReady || !w.fundamentalsReady" size="tiny" text type="warning"
+            @click="skip(w.code)">跳过</NButton>
+        </div>
+      </NCard>
+
+      <p v-if="status?.error" class="err">{{ status.error }}</p>
+      <p v-if="actionError" class="err">{{ actionError }}</p>
+
+      <div class="actions">
+        <NButton v-if="status?.ready" type="primary" @click="enterMain">进入主界面</NButton>
+        <NButton v-else type="primary" :loading="status?.stage === 'collecting'" @click="start">
+          开始准备（自选 × 近 1 年）
+        </NButton>
+        <span v-if="status?.background?.stage === 'running'" class="muted">
+          后台全量补数运行中…
+        </span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.setup { display: flex; justify-content: center; padding: 24px 16px; }
+.setup-card { width: 100%; max-width: 640px; }
+h1 { font-size: 20px; margin: 0 0 8px; }
+.lead { color: #999; font-size: 13px; line-height: 1.6; }
+.steps { display: flex; gap: 8px; margin: 14px 0; font-size: 12px; }
+.step { padding: 2px 8px; border-radius: 10px; background: #1c1c28; color: #888; }
+.step.ok { background: rgba(24, 160, 88, 0.18); color: #18a058; }
+.block { margin-bottom: 12px; }
+.block-head { font-weight: 600; margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chip-code { color: #888; font-size: 11px; margin-left: 4px; }
+.add-row { display: flex; gap: 8px; }
+.bar { height: 8px; background: #1c1c28; border-radius: 4px; overflow: hidden; margin-bottom: 6px; }
+.bar-in { height: 100%; background: #d4850a; transition: width 0.3s; }
+.muted { color: #888; font-size: 12px; }
+.row { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #22222e; font-size: 13px; }
+.row:last-child { border-bottom: none; }
+.row-code { font-family: monospace; color: #aaa; }
+.row-name { flex: 1; }
+.badge { font-size: 11px; color: #888; }
+.badge.ok { color: #18a058; }
+.badge.warn { color: #f0a020; }
+.err { color: #d03050; font-size: 13px; }
+.actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+</style>
