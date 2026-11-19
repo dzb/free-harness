@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SearchCredentialsTest {
 
     private static SearchCredentials creds() {
-        return new SearchCredentials("", null, null, false);
+        return new SearchCredentials("", null, null, "false");   // 显式关闭
     }
 
     @Test
@@ -33,7 +33,7 @@ class SearchCredentialsTest {
         c.update("sk-secret-1234", null, null, null, false);
         assertEquals("…1234", c.masked());
         assertFalse(c.masked().contains("secret"));
-        assertEquals("…", new SearchCredentials("abc", null, null, false).masked(),
+        assertEquals("…", new SearchCredentials("abc", null, null, "false").masked(),
             "过短的 key 只给省略号");
         assertNull(creds().masked(), "未配置 → null（不是空串）");
     }
@@ -60,10 +60,11 @@ class SearchCredentialsTest {
         long v1 = c.version();
         assertTrue(v1 > v0, "更新要 bump version（WebToolsService 据此重建链）");
 
-        c.setEnabled(true);
+        // update(key) 已把开关自动置 true；这里显式切到 false 才算一次变更
+        c.setEnabled(false);
         long v2 = c.version();
         assertTrue(v2 > v1, "开关也算一次变更");
-        c.setEnabled(true);   // 同值幂等
+        c.setEnabled(false);   // 同值幂等
         assertEquals(v2, c.version(), "重复设置同一值不重复 bump");
     }
 
@@ -102,6 +103,62 @@ class SearchCredentialsTest {
         assertEquals("联网未开启或未配置搜索密钥：说\"打开联网\"或到 /setup 配置",
             assertDoesNotThrow(() -> svc.execute(WebToolsService.TOOL_WEB_SEARCH, null)),
             "关闭时不发任何请求，直接给可操作提示");
+    }
+
+    // ── 三态联网开关（显式值优先；未设过 → 跟随是否有搜索 Key） ──
+
+    @Test
+    void triStateUnsetWithKeyIsEnabled() {
+        var c = new SearchCredentials("sk-abc", null, null, "");   // 从未设过 + 有 key
+        assertTrue(c.enabled(), "没设过 + 有 key → 默认开启");
+        assertEquals("auto-key", c.enabledSource());
+    }
+
+    @Test
+    void triStateUnsetWithoutKeyIsDisabled() {
+        var c = new SearchCredentials("", null, null, "");         // 从未设过 + 无 key
+        assertFalse(c.enabled());
+        assertEquals("auto-key", c.enabledSource());
+        assertFalse(new SearchCredentials("", null, null, null).enabled(), "null 也按未设置");
+        assertFalse(new SearchCredentials("", null, null, "garbage").enabled(), "非法值按未设置");
+    }
+
+    @Test
+    void triStateExplicitFalseWinsOverKey() {
+        var c = new SearchCredentials("sk-abc", null, null, "false");
+        assertFalse(c.enabled(), "显式 false 不被 key 覆盖（尊重已有实例的显式意图）");
+        assertEquals("explicit", c.enabledSource());
+    }
+
+    @Test
+    void triStateExplicitTrueWinsWithoutKey() {
+        var c = new SearchCredentials("", null, null, "true");
+        assertTrue(c.enabled(), "显式 true 即使没 key 也开");
+        assertEquals("explicit", c.enabledSource());
+    }
+
+    @Test
+    void postKeyWithoutEnabledTurnsWebOn() {
+        var c = new SearchCredentials("", null, null, "");          // 未设置
+        c.update("sk-new", null, null, null, false);                // 传 key、不传 enabled
+        assertTrue(c.enabled(), "刚配了 key = 想用联网");
+        assertEquals("explicit", c.enabledSource(), "落盘为显式 true");
+    }
+
+    @Test
+    void clearTurnsWebOff() {
+        var c = new SearchCredentials("sk-abc", null, null, "");
+        assertTrue(c.enabled());
+        c.update(null, null, null, null, true);                     // clear
+        assertFalse(c.enabled(), "清空 key → 关闭");
+        assertEquals("explicit", c.enabledSource());
+    }
+
+    @Test
+    void explicitEnabledArgAlwaysWins() {
+        var c = new SearchCredentials("", null, null, "");
+        c.update("sk-new", null, null, Boolean.FALSE, false);       // 带 key 但显式关
+        assertFalse(c.enabled(), "显式传 enabled 以传入为准");
     }
 
     @Test
