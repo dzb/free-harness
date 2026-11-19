@@ -22,6 +22,8 @@
 - 全局状态条 `BootStatusBar`：首启未完成常驻提示 + 后台补数进度，可展开详情
 - 启动门禁：`/api/boot/status` 未就绪跳转 `/setup`（接口不可达 fail-open）
 - 前端 65 用例（新增 boot store / SetupView / BootStatusBar 三个 spec）
+- TUI `/setup`：幂等首启检查——已就绪不动；缺数据触发快速补采并轮询进度
+  （`formatSetupProgress` 纯函数 3 条测试）
 - 后端 732 用例全绿（新增 14 条：预置解析 / 状态持久化 / 跳过语义）
 
 ## 0.1.7 — 2026-11-19
