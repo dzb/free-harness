@@ -21,12 +21,21 @@ public final class DataRouterAbility implements Ability {
 
     private final DataAvailabilityRouter router;
     private final com.jujin.harness.market.collector.DataCollector collector;
+    private final com.jujin.harness.market.collector.UserActivitySignal activity;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public DataRouterAbility(DataAvailabilityRouter router,
-                             com.jujin.harness.market.collector.DataCollector collector) {
+                             com.jujin.harness.market.collector.DataCollector collector,
+                             com.jujin.harness.market.collector.UserActivitySignal activity) {
         this.router = router;
         this.collector = collector;
+        this.activity = activity;
+    }
+
+    /** 无容器构造（工具清单只读场景）。 */
+    public DataRouterAbility(DataAvailabilityRouter router,
+                             com.jujin.harness.market.collector.DataCollector collector) {
+        this(router, collector, null);
     }
 
     @Override public String id() { return "data-router"; }
@@ -93,6 +102,7 @@ public final class DataRouterAbility implements Ability {
             .executor(args -> {
                 String code = DataUtils.codeArg(args);
                 if (code == null) return "code 参数缺失或非法";
+                if (activity != null) activity.touch();   // 让路信号：后台全量补数暂停
                 var topics = new ArrayList<DataAvailabilityRouter.Topic>();
                 String t = args != null ? args.getString("topics") : null;
                 if (t != null && !t.isBlank()) {
@@ -131,6 +141,7 @@ public final class DataRouterAbility implements Ability {
             .executor(args -> {
                 String code = DataUtils.codeArg(args);
                 if (code == null) return "code 参数缺失或非法";
+                if (activity != null) activity.touch();   // 让路信号：后台全量补数暂停
                 if (collector == null) return "采集服务不可用";
                 try {
                     int bars = collector.collectOne(code);
