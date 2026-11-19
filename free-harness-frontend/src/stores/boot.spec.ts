@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useBootStore } from './boot'
+import { overallPercent, useBootStore } from './boot'
 
 const ok = (body: unknown) => ({
   ok: true,
@@ -95,6 +95,20 @@ describe('boot store', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     }))
+  })
+
+  it('overallPercent 汇总嵌套 phases 明细（后端 compactPhases 形状）', () => {
+    expect(overallPercent(undefined)).toBe(0)
+    expect(overallPercent({})).toBe(0)
+    expect(overallPercent({
+      phases: {
+        kline_daily: { status: 'done', completed: 10, total: 10 },
+        fundamentals: { status: 'running', completed: 5, total: 10 },
+        news: { status: 'pending', completed: 0, total: 0 },
+      },
+    })).toBe(75)
+    // 超量也钳制在 100
+    expect(overallPercent({ phases: { p: { completed: 30, total: 10 } } })).toBe(100)
   })
 
   it('后端失败时保留 error 且不崩溃', async () => {

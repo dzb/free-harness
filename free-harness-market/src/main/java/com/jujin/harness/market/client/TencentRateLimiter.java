@@ -192,6 +192,14 @@ public final class TencentRateLimiter {
     /** 当前封禁级别（0 = 正常）。无锁。 */
     public int blockLevel() { return blockLevel; }
 
+    /**
+     * 剩余冷却毫秒（0 = 未封禁）。无锁 volatile 读——调用方按真实冷却剩余时间等待，
+     * 而不是拍脑袋退避。首启基准指数重试用它（上限 150s）。
+     */
+    public long remainingCooldownMs() {
+        return Math.max(0, blockedUntilMs - System.currentTimeMillis());
+    }
+
     // ── 状态落盘（重启保持熔断）────────────────────────────
     // saveState/loadState 均在 statusLock 语义下调用或初始化期单线程调用。
 

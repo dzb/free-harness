@@ -19,7 +19,7 @@ import org.slf4j.LoggerFactory;
  * 数千只票 × 八个阶段，没人会在第一次打开页面时先去读文档找这个接口。
  *
  * <p><b>职责边界</b>：K 线由同线程先跑的 {@code DataCollector.collectIfStale} 负责
- * （它按 KLINE_HISTORY_SINCE 全史拉取，深度足够）；本类补的是 warmup <b>完全不碰</b>的
+ * （它按数据地板全史拉取，深度足够）；本类补的是 warmup <b>完全不碰</b>的
  * 基本面 / 新闻 / 资金流 / 公告。分开做的原因是写冲突：回填的 K 线阶段与
  * {@code DataCollector} 各自有并发闸但互不感知，同时跑会对同码双写。
  *
@@ -56,6 +56,10 @@ public final class FirstBootInitializer {
     public Set<String> initializeIfEmpty() {
         if (Boolean.getBoolean("freeway.data.firstboot.skip")) {
             LOG.info("首次自举跳过（freeway.data.firstboot.skip=true）");
+            return Set.of();
+        }
+        if (com.jujin.harness.market.collector.FirstRunGate.pending()) {
+            LOG.info("首次自举让路 — 首启未完成（ready 后由后台补数接管）");
             return Set.of();
         }
         if (backfill.isRunning()) {

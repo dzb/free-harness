@@ -16,6 +16,11 @@ import org.slf4j.LoggerFactory;
  *
  * <p>源：腾讯 fqkline 指数接口（{@code day} 键，无复权）。落 {@link IndexKLineStore}。
  * 触发方式：启动 warmup + 定时任务增量维护（每次只补 latestDate 之后的数据）。
+ *
+ * <p><b>计数口径</b>（2026-11-19 修）：返回 0 根且没抛异常 ≠ 成功——限流放行但返回空
+ * 也是 0 根。旧日志把这种码算进「ok」，于是出现「8335 bars collected (5 ok, 0 failed)」
+ * 里 4 只是空响的误导。现在分三档：{@code ok}（拿到数据）/ {@code empty}（源端无数据）/
+ * {@code failed}（异常）。
  */
 public final class IndexKLineCollector {
 
@@ -23,6 +28,12 @@ public final class IndexKLineCollector {
 
     /** 指数历史回补起点。 */
     public static final LocalDate HISTORY_SINCE = LocalDate.of(2020, 1, 1);
+
+    /** 单轮采集结果：落库根数 + 三档计数（空响必须与成功分开，否则日志骗人）。 */
+    public record CollectResult(int bars, int ok, int empty, int failed) {
+        /** 整轮没拿到任何数据（首启判失败用）。 */
+        public boolean nothingCollected() { return bars == 0; }
+    }
 
     private final TencentKLineClient tencentKLineClient;
     private final IndexKLineStore indexStore;
@@ -35,23 +46,40 @@ public final class IndexKLineCollector {
 
     /** 增量采集默认基准清单：每码补齐到今日。返回总落库条数。 */
     public int collectAll() {
-        return collect(IndexCode.DEFAULT_SET);
+        return collectAllDetailed().bars();
+    }
+
+    /** 增量采集默认基准清单（带三档计数）。 */
+    public CollectResult collectAllDetailed() {
+        return collectAndCount(IndexCode.DEFAULT_SET);
     }
 
     public int collect(List<String> prefixedCodes) {
+        return collectAndCount(prefixedCodes).bars();
+    }
+
+    public CollectResult collectAndCount(List<String> prefixedCodes) {
         int total = 0;
-        List<String> failed = new ArrayList<>();
+        int ok = 0;
+        int empty = 0;
+        int failed = 0;
+        List<String> failures = new ArrayList<>();
         for (String code : prefixedCodes) {
             try {
-                total += collectOne(code);
+                int n = collectOne(code);
+                total += n;
+                if (n > 0) ok++;
+                else empty++;
             } catch (Exception e) {
                 LOG.warn("IndexKLineCollector: {} failed: {}", code, e.getMessage());
-                failed.add(code);
+                failures.add(code);
+                failed++;
             }
         }
-        LOG.info("IndexKLineCollector: {} bars collected ({} ok, {} failed)",
-            total, prefixedCodes.size() - failed.size(), failed.size());
-        return total;
+        LOG.info("IndexKLineCollector: {} bars collected ({} ok, {} empty, {} failed{})",
+            total, ok, empty, failed,
+            failures.isEmpty() ? "" : " — " + failures);
+        return new CollectResult(total, ok, empty, failed);
     }
 
     /** 单只指数：从 latestDate+1（或历史起点）补齐到今日。 */

@@ -9,13 +9,15 @@
 
 新装后从「启动」到「可用」的等待过程**可见、可等待、可恢复**：
 - 首启进入专门准备页，数据就绪前不进主界面
-- 首启只采自选股 × 近 1 年（分钟级），全市场数据进主界面后后台补
+- 首启只采自选股 × 默认窗口（`collect.historyYears`，默认 **3 年**、年初对齐；分钟级），
+  全市场数据进主界面后后台补
 - 所有长任务都有进度显示与查询能力，刷新/重启可续
 
 ## 2. 流程
 
 ```
-准备页：服务就绪 → LLM 检测 → 确认自选（预置 10 只） → 快速采集（1 年） → 进主界面
+准备页：服务就绪 → LLM 检测 → 确认自选（预置 10 只） → 快速采集（默认 3 年） → 进主界面
+跳过准备页（返回主界面 / TUI Ctrl-C）→ 延迟 N 秒后未就绪则自动快速采集
 主界面：全局状态条显示后台全量补数进度，不阻塞使用
 ```
 
@@ -24,7 +26,8 @@
 - 股票索引（`StockInfoIndex`）与 universe 已就绪
 - LLM 已配置（`GET /api/analysis/health` → `llm=configured`）
 - 自选股 ≥ 1
-- 每只自选：日线覆盖最近 **1 年**（≥120 根且覆盖 sinceDate）；基本面覆盖 sinceDate
+- 每只自选：日线覆盖到 sinceDate（默认窗口 = `collect.historyYears` 年、年初对齐；≥120 根）；
+  基本面覆盖 sinceDate
   且最近 16 季度含 ≥2 个年度（YoY 增长需要同比两期）
 - 基准指数 K 线已就位
 
@@ -62,7 +65,7 @@
 | 阶段 | 范围 | 说明 |
 |---|---|---|
 | `stock_info` | 全量索引 | 富化行业/概念 |
-| `kline_daily` | 近 1 年 | 主采集；≥120 根 |
+| `kline_daily` | 默认窗口（3 年，年初对齐） | 主采集；≥120 根 |
 | `kline_weekly` / `kline_monthly` | 由日线派生 | 单一真源 = 日线 |
 | `fundamentals` | 覆盖 sinceDate，≥2 个年度 | YoY 硬规则，不随 1 年缩短 |
 | `news` | 近 30 天 | 诊断最小输入 |
@@ -71,14 +74,63 @@
 
 失败容忍：单股失败不阻塞整体（既有连续错误阈值不变）；准备页允许「跳过该股」并标记降级。
 
+### 5.1 与自动全量任务的关系（2026-11-19 修复）
+
+全新库启动时，`FirstBootInitializer`（首次自举）与 `SchedulerModule` 启动自愈会自动跑全市场
+（5579 只 × 全阶段）。它们与快速模式共用**单飞**的 `DataBackfillService`，实测导致
+`POST /api/boot/start` 恒返回 409「回填已在运行中」——首启永远开始不了。现在的规则：
+
+- **首启让路**：`boot.json` 非 `ready` 时，首次自举 / 启动自愈 / warmup 全市场 K 线补齐全部跳过
+  （`FirstRunGate`，`AgentApp` 在容器启动前按 boot.json 设置）；基准指数（5 只）照常采，就绪判定要用。
+- **首启抢占**：`BootstrapService.start` 在未 ready 时若仍有自动回填在跑 →
+  `cancel()` + 等 idle（≤60s）再跑快速模式；已 ready 后的手动全量回填仍按原语义 409，不打断用户任务。
+- **接力**：快速模式就绪后由 `BackgroundBackfillService` 接管全量（延迟 + 让路 + 续跑）。
+- **观察即落盘**：数据本来就齐的老库（数据齐但从未点过快采）在首次 `status()` 时写入
+  `boot.json` `stage=ready`，避免每次启动重跑 seed、并让后台补数能启动。
+- **基准指数**：快速模式最多采 3 次，重试等待按腾讯限流**剩余冷却**（`TencentRateLimiter`
+  `remainingCooldownMs()`，封顶 150s；未限流则 2s 起步短退避）。**0 根不算成功**——源端放行
+  但返回空同样计失败（旧日志「5 ok」与「0 根」自相矛盾）。仍失败则 `stage=failed`，错误信息
+  带剩余冷却秒数（「基准指数采集失败（数据源限流，剩余冷却 Ns）」）；缺 LLM Key 时优先提示补 Key。
+- **跳过准备页 = 仍然准备**：`POST /api/boot/defer`（WebUI「返回主界面」/ TUI 离开准备页）后，
+  `bootstrap.background.delaySeconds`（默认 90s）内若仍未就绪，自动执行快速采集（自选为空用预置
+  10 只），完成后接力后台全量；延迟内用户手动「开始准备」则该次 defer 作废。
+- **启动自愈只补新鲜度，不参与深度窗口**：`SchedulerModule` 的启动自愈只对
+  `stock_info`/`news`/`fundflow` 三个阶段走 `resume()`（跳过已完成、只补落后的），
+  不套 `collect.historyYears`——否则升级后会把全市场重拉一遍。深度由首启快速模式、
+  后台全量补数和显式深补负责。
+
 ## 6. 后台全量补数
 
 - **启动时机**：进入主界面后延迟 1–2 分钟启动，先把首屏让给用户
-- **范围**：全部 universe × 全阶段；深度默认 5 年（回测需要更长历史，可配置）
+- **范围**：全部 universe × 全阶段；深度跟随统一窗口 `collect.historyYears`（默认 3 年、
+  年初对齐；`bootstrap.background.depthYears` 可单独覆盖）
 - **让路**：用户触发单股补数（`ensure_data`）时，后台当前批次完成后暂停，单股完成后续跑；
   避免与用户抢上游配额
 - **续跑**：进度以服务端为准（同 sinceDate 断点续跑），刷新/重启可见
 - **可观测**：逐股进度走已有 `DataCollectProgress` SSE；阶段进度走 `/api/data/backfill/progress`
+
+### 6.1 倒序深补与水位线
+
+显式深补（`POST /api/data/backfill?since=`，后续 `backfill_data` 工具同口径）走独立的
+**窗口外层 / 代码内层**引擎（`DataBackfillService.runDeep`）。语义是**数据必须连续**：
+
+- **窗口切分**（`BackfillWindow`）：单窗容量 = 数据源单段上限 `TencentKLineClient.PAGE_SIZE`
+  （640 根），按交易日历折算自然日边界，从今天往回切到 `since`，相邻窗口无缝无叠。
+  例（since=2020-01-01）：`[2024-03-29,今天] → [2021-08-17,2024-03-28] → [2020-01-01,2021-08-16]`
+- **窗口外层、代码内层**：先把最近窗口在全市场跑一遍，再进更老窗口。一只代码只有当前窗口
+  完成（成功，或确认「源端无此段」）才允许进入更老窗口——绝不跳过中间段去补更老的段
+- **水位线**（`BackfillWatermark`）：per (topic, code) 记「已连续覆盖到的最早日期」，落
+  `runtime/backfill/deep-<since>.json`（与 progress.json 同目录）。重启后跳过已完成窗口、
+  从中断处继续，**不重跑已完成代码**。同 `sinceDate` = 续跑（水位线 + doneCodes 都保留）；
+  换 `sinceDate` = 新任务（新文件）
+- **只拉 `kline_daily` + `fundamentals`**：`kline_weekly` / `kline_monthly` 由
+  `POST /api/data/periods/rebuild` 从日线派生，不逐只拉；其余阶段（stock_info/news/fundflow/
+  announcements）照旧按自己的新鲜度规则跑
+- **源端无此段**（停牌/退市）：不算成功也不算失败——水位线照常推进（否则永远卡住），
+  但记进水位线文件的 `exceptions`，供覆盖报告如实列出
+- **QFQ 存量代码不走分窗**：`ingestRaw` 在 hasQfq 时会先删三周期再写，逐窗写会把历史截断；
+  这类代码一次性全史回填并完成 qfq→raw 切换后再推进水位线
+- **优先级**：显式深补独占回填服务（单飞），后台全量让路，深补完成后自动继续
 
 ## 7. 准备页 UX
 
@@ -109,13 +161,15 @@
 
 | 端点 | 作用 |
 |---|---|
-| `GET /api/boot/status` | 聚合：stage / ready / llm / watchlist 逐股 / phases / background |
-| `POST /api/boot/start` | 启动快速初始化（默认 10 只 / 1 年；可传 codes、sinceYears） |
+| `GET /api/boot/status` | 聚合：stage / ready / llm / watchlist 逐股 / phases / background（phases 为精简进度：status/completed/total/errorCount，不含 doneCodes 与 errors 明细）；**`layout: {appDataDir, source}`**——source ∈ `override|install|home-pool|first-run-install|first-run-home`，与启动 banner 同口径 |
+| `POST /api/boot/start` | 启动快速初始化（默认 10 只 / `collect.historyYears` 年；可传 codes、sinceYears） |
+| `POST /api/boot/defer` | 跳过准备页：`bootstrap.background.delaySeconds`（默认 90s）后仍未就绪则自动快速采集；期间手动 start 使本次作废 |
 | `POST /api/boot/skip-stock/{code}` | 跳过失败自选（标记降级，不阻塞进入） |
 
 复用：`/api/data/backfill/progress`、`/api/data/readiness`、`/api/data/stats`、`/api/scheduler/status`。
 
-**持久化**：`~/.free-harness/runtime/boot.json`（stage、mode、sinceDate、startedAt、done、跳过列表）。
+**持久化**：`~/.free-harness/runtime/boot.json`（stage、mode、sinceDate、startedAt、done、跳过列表、
+appDataDir——与本次解析不一致视为首启）。
 首启判定 = `boot.json` 不存在；已完成用户直接进主界面。
 
 ## 10. 实施拆分

@@ -115,6 +115,9 @@ public final class DataModule implements ModuleEx {
         b.bind(FundamentalsStore.class).to(FundamentalsStore.class);
         b.bind(HttpClientFacade.class).to(HttpClientFacade.class);   // 统一 HTTP 门面（单例、无状态）
         b.bind(KLineStore.class).to(KLineStore.class);
+        // 覆盖与缺口报告（/api/data/coverage + agent 工具 market_coverage 的共同真源）
+        b.bind(com.jujin.harness.market.service.CoverageService.class)
+            .to(com.jujin.harness.market.service.CoverageService.class);
         b.bind(com.jujin.harness.market.store.AdjustmentFactorStore.class).to(com.jujin.harness.market.store.AdjustmentFactorStore.class);
         b.bind(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).to(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class);
         // 首启后台补数的「让路」信号（用户 ensure_data / request_collection 时打点）
@@ -308,6 +311,9 @@ public final class DataModule implements ModuleEx {
         // 而 1.5.6 起 after() 的未知 id 是启动期硬失败（Extension.validateOrdering），
         // 单独安装 DataModule 的组合会直接起不来。分层引用一律用条件形式。
         b.contribute(RuntimeHook.class).addDeferred(RateLimitApplier.class).afterIfPresent("app.events");
+        // 采集窗口地板（collect.kline.earliest）同样要在 warmup 采集之前灌进静态口径
+        b.contribute(RuntimeHook.class).addDeferred(CollectSettingsApplier.class)
+            .afterIfPresent("app.events");
         b.bind(HiThinkCalendarSync.class).to(HiThinkCalendarSync.class);
         b.contribute(RuntimeHook.class).addDeferred(HiThinkCalendarSync.class);
 
@@ -325,7 +331,20 @@ public final class DataModule implements ModuleEx {
                 }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     // Benchmark index K-lines first — 只有几只，先行拉取，
-                    // 避免被全市场采集的限流队列饿死
+                    // 避免被全市场采集的限流队列饿死；首启就绪判定也需要它。
+                    try {
+                        c.get(com.jujin.harness.market.collector.IndexKLineCollector.class).collectAll();
+                    } catch (Exception e) {
+                        LOG.debug("Index warm-up skipped: {}", e.getMessage());
+                    }
+                    // 首启让路（docs/first-run.md §6 / 2026-11-19 首启实测）：
+                    // 首启未完成时，下面的首次自举与全市场 K 线补齐会占住单飞的
+                    // DataBackfillService 数小时，/setup 的「开始准备」永远 409。
+                    // 让路后由 BackgroundBackfillService 在 ready 之后接管全量。
+                    if (com.jujin.harness.market.collector.FirstRunGate.pending()) {
+                        LOG.info("首启未完成 — 跳过首次自举/全市场 K 线补齐（ready 后由后台补数接管）");
+                        return;
+                    }
                     // 首次自举 — 发布包落地时库是空的，没有这一步批量评分恒为 0 只、
                     // 评分榜与诊断面都是空的。与 K 线采集<b>并行</b>：基本面走东财、
                     // K 线走腾讯/百度，不同源不同限流器；串行会让首启等待数小时
@@ -340,11 +359,6 @@ public final class DataModule implements ModuleEx {
                             LOG.warn("First-boot init failed: {}", e.getMessage());
                         }
                     });
-                    try {
-                        c.get(com.jujin.harness.market.collector.IndexKLineCollector.class).collectAll();
-                    } catch (Exception e) {
-                        LOG.debug("Index warm-up skipped: {}", e.getMessage());
-                    }
                     try {
                         c.get(com.jujin.harness.market.collector.DataCollector.class).collectIfStale(1);
                     } catch (Exception e) {

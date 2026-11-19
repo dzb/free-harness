@@ -41,6 +41,10 @@ public final class BootModule implements ModuleEx {
         b.contribute(RuntimeHook.class)
             .addDeferred(SeedWatchlistHook.class)
             .afterIfPresent("data.warmup");
+        // 先探就绪（老库：数据已齐但从未点过快采 → 落盘 ready），再调度后台补数
+        b.contribute(RuntimeHook.class)
+            .addDeferred(ReadyProbeHook.class)
+            .afterIfPresent("data.warmup");
         b.contribute(RuntimeHook.class)
             .addDeferred(BackgroundHook.class)
             .afterIfPresent("data.warmup");
@@ -48,6 +52,7 @@ public final class BootModule implements ModuleEx {
         var routes = b.contribute(Route.class);
         routes.add(Route.get("/api/boot/status", Status.class));
         routes.add(Route.post("/api/boot/start", Start.class));
+        routes.add(Route.post("/api/boot/defer", Defer.class));
         routes.add(Route.post("/api/boot/skip-stock/{code}", SkipStock.class));
         routes.add(Route.get("/api/setup/llm", LlmStatus.class));
         routes.add(Route.post("/api/setup/llm", LlmSave.class));
@@ -82,6 +87,32 @@ public final class BootModule implements ModuleEx {
                 LOG.info("[boot] seeded {} default watchlist codes for first run", codes.size());
             } catch (Exception e) {
                 LOG.warn("[boot] seed watchlist failed: {}", e.getMessage());
+            }
+        }
+
+        @Override public void stop(Container c) { }
+    }
+
+    /**
+     * 启动探针：调一次 {@link BootstrapService#status()}。
+     *
+     * <p>老库升级（数据本来就齐、但从未点过「开始准备」）没有 boot.json，若不落盘 ready：
+     * 每次启动都会重跑 seed 自选，{@link BackgroundHook} 也永远等不到 ready → 后台全量补数
+     * 从不启动。status() 里的「观察即落盘」负责写 ready 并调度后台（幂等）。
+     */
+    public static final class ReadyProbeHook implements RuntimeHook {
+        private final BootstrapService bootstrap;
+
+        @Inject
+        public ReadyProbeHook(BootstrapService bootstrap) {
+            this.bootstrap = bootstrap;
+        }
+
+        @Override public void start(Container c) {
+            try {
+                bootstrap.status();
+            } catch (Exception e) {
+                LOG.warn("[boot] ready probe failed: {}", e.getMessage());
             }
         }
 
@@ -127,9 +158,15 @@ public final class BootModule implements ModuleEx {
     /** POST /api/boot/start — body 可传 {codes:[...], sinceYears:N}；空 = 用现有自选。 */
     public static final class Start implements RouteHandler {
         private final BootstrapService bootstrap;
-        public Start(@Inject BootstrapService bootstrap) { this.bootstrap = bootstrap; }
+        private final AdminAuth admin;
+        public Start(@Inject BootstrapService bootstrap, @Inject AdminAuth admin) {
+            this.bootstrap = bootstrap;
+            this.admin = admin;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
+            // 管理写入口（A16）：配了 token 且非 loopback 时要求 Bearer；loopback / 未配 token 放行
+            if (!admin.require(ctx)) return;
             try {
                 List<String> codes = null;
                 Integer sinceYears = null;
@@ -153,6 +190,33 @@ public final class BootModule implements ModuleEx {
                 ctx.sendJson(409, Map.of("error", e.getMessage()));
             } catch (IllegalArgumentException e) {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
+            }
+        }
+    }
+
+    /**
+     * POST /api/boot/defer — 用户跳过准备页（P2-A）：{@code bootstrap.background.delaySeconds}
+     * 后仍未就绪则自动快速采集。无 body。
+     *
+     * <p>鉴权与 {@code /api/boot/start} 同级：两者都挂 {@code AdminAuth.require}——token 未配置
+     * 时 no-op、loopback 永远放行，只有「配了 {@code HARNESS_ADMIN_TOKEN} 且非 loopback」才 401。
+     * 这三个 boot 写端点（start / defer / skip-stock）属管理写入口（A16），非 loopback 暴露时
+     * 不该裸奔；{@code GET /api/boot/status} 是只读，不加。
+     */
+    public static final class Defer implements RouteHandler {
+        private final BootstrapService bootstrap;
+        private final AdminAuth admin;
+        public Defer(@Inject BootstrapService bootstrap, @Inject AdminAuth admin) {
+            this.bootstrap = bootstrap;
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
+            try {
+                ctx.sendJson(200, bootstrap.defer());
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
             }
@@ -207,9 +271,14 @@ public final class BootModule implements ModuleEx {
     /** POST /api/boot/skip-stock/{code} — 采不到数据的自选标记降级，不阻塞进入。 */
     public static final class SkipStock implements RouteHandler {
         private final BootstrapService bootstrap;
-        public SkipStock(@Inject BootstrapService bootstrap) { this.bootstrap = bootstrap; }
+        private final AdminAuth admin;
+        public SkipStock(@Inject BootstrapService bootstrap, @Inject AdminAuth admin) {
+            this.bootstrap = bootstrap;
+            this.admin = admin;
+        }
 
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
             try {
                 String code = DataUtils.pathVar(ctx, "code");
                 ctx.sendJson(200, bootstrap.skipStock(code));

@@ -6,13 +6,15 @@
 补数脚本里硬编码的旧路径全部失效（`store/` 目录已不存在），跑起来直接
 `unable to open database file`。凡是要读写行情库的脚本都应该走这里，别再写死路径。
 
-解析顺序与 Java 侧一致（`kernel.DataLayout.appDataDir()` + `marketDb()`）：
+落点语义与 Java 侧一致（`kernel.DataLayout.appDataDir()` + `marketDb()`），**按顺序命中即停**：
 
-1. `HARNESS_APP_DIR`（最高优先级，运维重定向；不再探查目录状态）
-2. 安装/仓库目录自带 `data/market.db`（自包含部署）
-3. `$HARNESS_DATA_DIR/data/market.db` 存在 → 共享/用户池（缺省 `~/.free-harness/data/market.db`；Java 侧本分支同样无部署态门控，语义一致）
-4. 兜底：全新安装自包含 `<install>/data`；脚本侧（仓库根 = 开发态）落用户级固定池
-5. 只读回退：旧库 `store/sqlite/{market,harness,freeway}.db`（存在才用，并打印告警）——仅脚本侧有此分支，Java 无
+1. `HARNESS_APP_DIR`（最高优先级，运维重定向；压过以下全部）
+2. 部署态（Java 侧；`<install>` = jar 所在 `bin/` 的父目录）：安装目录 `data/market.db` 已有 → 用它；
+   否则用户池 `$HARNESS_DATA_DIR/data/market.db` 已有 → 用它；两处都没库（首启）→ 安装目录
+   `data/` 可写则自包含，否则落用户池
+3. 开发态（无 JAR / `target|build` 下 / `.m2` 依赖）→ 恒 `$HARNESS_DATA_DIR/data`
+   （缺省 `~/.free-harness/data`）。本脚本恒住仓库内 = 开发态，因此只走这一支，不模拟部署态两支
+4. 只读回退：旧库 `store/sqlite/{market,harness,freeway}.db`（存在才用，并打印告警）——仅脚本侧有此分支，Java 无
 
 用法：
 
@@ -37,30 +39,15 @@ def data_root() -> Path:
     return Path(root) if root else _DEFAULT_DATA_ROOT
 
 
-def _install_data_dir() -> Path:
-    """仓库/安装目录下的 `data/`（脚本位于 `<repo>/scripts/`，自包含部署在 `<install>/bin/`）。"""
-    here = Path(__file__).resolve().parent
-    return (here.parent / "data")
-
-
 def app_data_dir() -> Path:
-    """app 级数据目录（机器共享），解析顺序见模块文档。"""
+    """app 级数据目录，落点见模块文档（显式覆盖 > 部署态自包含 > 开发态固定池）。"""
     env = os.environ.get("HARNESS_APP_DIR") or os.environ.get("HARNESS_APP_DIR_PROP")
     if env and env.strip():
         return Path(env)
 
-    install = _install_data_dir()
-    if (install / "market.db").is_file():
-        return install
-
-    # 共享/用户池 — 与 Java 侧同一条"谁有数据谁赢"探测
-    pool = data_root() / "data"
-    if (pool / "market.db").is_file():
-        return pool
-
-    # 兜底：脚本侧仓库根 = 开发态 → 用户级固定池
-    # （步骤 2 与部署态兜底分支均不模拟：脚本永远住仓库里 = 开发态，Java 侧由 isDeployCodeSource 判定）
-    return pool
+    # 脚本恒住仓库内 = 开发态 → 恒用户级固定池
+    # （部署态自包含分支不模拟：那是 jar 所在 bin/ 的父目录，由 Java isDeployCodeSource 判定）
+    return data_root() / "data"
 
 
 def market_db() -> Path:

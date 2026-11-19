@@ -3,6 +3,7 @@ package com.jujin.harness.app.ops;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
+import com.jujin.harness.app.ConfigBootstrap;
 
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
@@ -37,7 +38,23 @@ public final class AdminAuth {
 
     @Inject
     public AdminAuth(SymbolSource symbols) {
-        this(symbols != null ? symbols.resolve(TOKEN_KEY, null) : null);
+        this(resolveToken(symbols));
+    }
+
+    /**
+     * token 解析：{@link SymbolSource}（AppConfigLoader 合并配置）有值优先；
+     * 为空时回落 {@link ConfigBootstrap#resolve} 的完整级联
+     * （sysprop → FREEWAY_sysprop → env → FREEWAY_env → config.json）。
+     *
+     * <p><b>为什么必须有这条兜底</b>：配置级联只认 {@code FREEWAY_*} 前缀的环境变量，
+     * 裸 {@code HARNESS_ADMIN_TOKEN} 不在其中。只读 SymbolSource 时，
+     * 按文档 {@code export HARNESS_ADMIN_TOKEN=xxx} 的人会得到 null token ——
+     * {@link #require} 退化成 no-op 放行，**看起来配了保护其实没有**（安全语义问题，不是文档问题）。
+     */
+    static String resolveToken(SymbolSource symbols) {
+        String fromSymbols = symbols != null ? symbols.resolve(TOKEN_KEY, null) : null;
+        if (fromSymbols != null && !fromSymbols.isBlank()) return fromSymbols;
+        return ConfigBootstrap.resolve(TOKEN_KEY);
     }
 
     /** 测试/显式构造用。 */

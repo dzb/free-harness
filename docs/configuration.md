@@ -121,8 +121,22 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `bootstrap.defaultWatchlist` | 首次启动预置自选（逗号分隔 6 位代码；非法/未知过滤，全无效回退默认） | 内置 10 只 |
 | `bootstrap.background.enabled` | 首启完成后后台全量补数开关 | `true` |
 | `bootstrap.background.delaySeconds` | 进入主界面后延迟启动秒数（0–3600） | `90` |
-| `bootstrap.background.depthYears` | 后台补数历史深度（1–20 年） | `5` |
+| `bootstrap.background.depthYears` | 后台补数历史深度（1–20 年）；不配则跟随 `collect.historyYears` | 跟随 `collect.historyYears`（3） |
 | `bootstrap.background.cooldownSeconds` | 用户触发补数后的让路冷却（1–600 秒） | `15` |
+
+### 3.6 采集窗口与地板（collect.*，可选）
+
+两处深度采集（准备页快速模式、后台全量）共用同一窗口口径。调度器启动自愈只补新鲜度
+（`stock_info`/`news`/`fundflow` 走 `resume()`），**不参与深度窗口**：套 3 年窗口会在升级后
+把全市场重拉一遍。
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `collect.historyYears` | 默认采集窗口年数（1–10）。起点 = `LocalDate.of(今年 - N, 1, 1)`，**年初对齐**（年内任一天启动得到同一日期） | `3` |
+| `collect.kline.earliest` | 日线历史**地板**。请求起点早于地板 → 明确拒绝（`/api/data/backfill?since=` 返回 400、agent 工具返回错误），**不静默钳制** | `2015-01-01` |
+
+优先级：显式请求的 `since` / `sinceYears` > 已持久化的 `sinceDate`（同任务续跑不改口径）> 默认窗口。
+地板同时是内部增量拉取的起点（`DataCollector.klineHistorySince()`）。
 
 ### 4. HTTP 服务(框架,可选)
 
@@ -130,10 +144,12 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 |---|---|---|
 | `freeway.http.server.port` | 监听端口 | `0`（随机；实际端口写入 `runtime/http.port`） |
 | `freeway.http.server.host` | 监听地址 | `127.0.0.1` |
-| `HARNESS_ADMIN_TOKEN` | 管理端点 token：配置后**非 loopback** 来源访问 `/api/admin/**` 与 MCP server 管理端点必须带 `Authorization: Bearer <token>`；loopback 来源免 token（保证本机 Web UI 可用） | 空（不校验） |
+| `HARNESS_ADMIN_TOKEN` | 管理端点 token：配置后**非 loopback** 来源访问 `/api/admin/**`、MCP server 管理端点、以及 **boot 写入口**（`POST /api/boot/{start,defer,skip-stock}`）必须带 `Authorization: Bearer <token>`；loopback 来源免 token（保证本机 Web UI 可用）。`GET /api/boot/status` 只读，不校验 | 空（不校验） |
 
 > **绑定安全（A16）**：默认只绑 loopback。改 `freeway.http.server.host` 到非 loopback
 > 时启动会打 WARN；未配置 `HARNESS_ADMIN_TOKEN` 时该告警会明确提示管理端点已对局域网开放。
+> **管理写入口清单**：`/api/admin/**`、MCP server 管理端点、`POST /api/boot/{start,defer,skip-stock}`
+> （触发全市场采集 / 改自选 / 跳过股票）。`GET /api/boot/status` 只读，不在其列。
 > 反代在 loopback 上转发远程流量时会被当作本机（trust-loopback-proxy）——这种部署需在反代层鉴权。
 
 ### 4.1 数据层 HTTP 传输(统一门面,可选)
@@ -157,13 +173,22 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/运行态) | `~/.free-harness` |
 | `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查 | 不设 |
 
-公共数据的探查顺序(`DataLayout.resolveAppDataDir`):
+公共数据的落点由 `DataLayout.resolveAppDataDir` 在启动时定死,**按顺序命中即停**:
 
-1. `HARNESS_APP_DIR` / `harness.app.dir`(强制覆盖,压过以下全部探查)
-2. 安装目录自带 `market.db` → 用它(自包含:拷走安装目录 = 程序 + 数据)
-3. `$HARNESS_DATA_DIR/data` 已有 `market.db` → 用它(开发固定池与已建池兼容同一条规则)
-4. 兜底 → 全新安装 `<install>/data`(自包含初始化);开发态(无 JAR,或 JAR 在 `target/`、
-   `build/` 下)→ `$HARNESS_DATA_DIR/data`
+1. `HARNESS_APP_DIR` / `harness.app.dir` 显式设置 → 用它
+2. 部署态(JAR 且不在 `target/`、`build/` 或 `.m2/repository` 下)且
+   `<install>/data/market.db` 是普通文件 → 用它
+3. 部署态且 `$HARNESS_DATA_DIR/data/market.db` 是普通文件 → 用它(开发态已建好的池,
+   release 直接加入,不重采 1.9GB)
+4. 部署态且两处都没库(首启)→ `<install>/data` 可写就用它(自包含:首启公共数据落在
+   安装目录内,拷走安装目录 = 程序 + 数据);不可写 → `$HARNESS_DATA_DIR/data`
+5. 开发态(无 JAR,或 JAR 在 `target/`、`build/` 下,或来自 `.m2` 依赖)→
+   `$HARNESS_DATA_DIR/data`
+
+`<install>` = jar 所在 `bin/` 的父目录(jar 直接在安装根时 = jar 所在目录)。「有库」只认
+`market.db` 是普通文件,目录存在不算。**选中的目录必须可写**(建目录 + 写探针文件实测,
+不信 `Files.isWritable` 在 root 下的乐观答案);不可写 → 启动失败,错误信息含路径、POSIX
+属主与两条出路(`sudo chown -R <user> <dir>` / `HARNESS_APP_DIR=<可写目录>`)。
 
 开发调试典型用法:构建目录(`target/`)会被 `mvn clean` 清空,把行情库放别处并指过去:
 
@@ -171,7 +196,9 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 export HARNESS_DATA_DIR=/Volumes/data/free-harness
 ```
 
-启动 banner 会打印最终落点(`data: app=… | user=…`),可用于确认命中了哪一级。
+启动 banner 会打印最终落点与来源(`data: app=… | user=… | source=…`,source ∈
+`override|install|home-pool|first-run-install|first-run-home`),`GET /api/boot/status`
+的 `layout` 字段同口径,可用于确认命中了哪一级。
 
 ### 5. 日志
 

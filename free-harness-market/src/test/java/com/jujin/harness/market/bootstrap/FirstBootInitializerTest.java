@@ -54,4 +54,18 @@ class FirstBootInitializerTest {
         assertFalse(Boolean.getBoolean("freeway.data.firstboot.skip"),
             "缺省必须不跳过（发布包依赖它自举）");
     }
+
+    @Test
+    void firstRunGateDefersBeforeTouchingBackfill() {
+        // 首启未完成（/setup 快速模式待跑）时必须让路，且在触碰 backfill 之前短路——
+        // 否则全市场自举会占住单飞回填，用户点「开始准备」永远 409（2026-11-19 实测）
+        com.jujin.harness.market.collector.FirstRunGate.setPending(true);
+        try {
+            var init = new FirstBootInitializer(null, null, null);
+            assertEquals(java.util.Set.of(), init.initializeIfEmpty(),
+                "首启未完成时必须空返回且不触碰依赖");
+        } finally {
+            com.jujin.harness.market.collector.FirstRunGate.setPending(false);
+        }
+    }
 }

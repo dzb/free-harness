@@ -35,9 +35,9 @@ mvn -pl free-harness-app package -DskipTests  # 打 jar（必须先跑上面的 
                                               # shade 从 .m2 取依赖，见 LESSONS.md #1）
 java -jar free-harness-app/target/free-harness.jar
 
-./scripts/build-frontend.sh                   # 前端 + 后端一体 jar
+./scripts/build-frontend.sh                   # 前端 + 后端一体 jar → dist/bin/free-harness.jar
 ./scripts/check-structure.sh                  # 结构门禁（CI 同款，检查项见脚本）
-free-harness-app/release/bin/free.sh          # TUI 终端客户端
+dist/bin/free.sh                              # TUI 终端客户端（dist/ 即可直接运行）
 ```
 
 开发前端：`cd free-harness-frontend && npm install && npm run dev`（:3000，自动代理到后端端口）。
@@ -54,15 +54,18 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
 
 ## 数据目录
 
-两层所有权，路径由 `DataLayout` 在启动时探查一次：
+两层所有权，路径由 `DataLayout` 在启动时定死一次：
 
-- **app 级**（机器共享，~1.9GB 行情/财务/因子）：安装目录 `data/`；开发态或安装目录无数据时
-  回落到 `~/.free-harness/data`
+- **app 级**（公共，~1.9GB 行情/财务/因子）：按顺序命中即停——`HARNESS_APP_DIR` 显式设置 →
+  用它；部署态安装目录 `data/market.db` 已有 → 用它；用户池 `~/.free-harness/data` 已有 →
+  用它；两处都没库（首启）→ 安装目录 `data/` 可写就落那里，否则落用户池。
+  开发运行（无 jar / `target/` 下）恒落 `~/.free-harness/data`
+- 选中的目录**必须可写**，不可写直接启动失败并给出 `chown` / `HARNESS_APP_DIR` 两条出路
 - **用户级**（per-OS-user）：`~/.free-harness/` 下的 `accounts/`、`sessions/`、`diagnosis/`、
   `outputs/`、`runtime/`、`logs/`
 
-可用环境变量重定向：`HARNESS_DATA_DIR`（用户级）、`HARNESS_APP_DIR`（app 级强制覆盖）、
-`HARNESS_DATA_DIR`（数据根重定向）。细则见 [STORAGE.md](STORAGE.md)。
+可用环境变量重定向：`HARNESS_DATA_DIR`（用户级数据根，开发态的公共池也跟着它走）、
+`HARNESS_APP_DIR`（app 级强制覆盖，压过一切探查）。细则见 [STORAGE.md](STORAGE.md)。
 
 ## 文档
 

@@ -36,8 +36,13 @@ public final class TencentKLineClient {
     private static final String FQKLINE_URL =
         "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get";
 
-    /** 单段最多 K 线根数（腾讯服务端上限，实测 640）。 */
-    private static final int PAGE_SIZE = 640;
+    /**
+     * 单段最多 K 线根数（腾讯服务端上限，实测 640）。
+     *
+     * <p>public：倒序深补的窗口切分以它为单窗容量（{@code BackfillWindow.split}），
+     * 窗口大小跟着源端上限走，改这一个常量两边同时生效。
+     */
+    public static final int PAGE_SIZE = 640;
 
     /** 分段安全上限，防接口异常导致死循环。 */
     private static final int MAX_PAGES = 12;
