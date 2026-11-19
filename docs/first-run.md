@@ -1,6 +1,7 @@
 # 首次启动：准备页与快速初始化
 
-> 状态：设计定稿（2026-11-19），**未实施**。API 前缀 `/api/boot/`（简短形式）。
+> 状态：**后端已实施（2026-11-19）**——`BootstrapService` / `runtime/boot.json` /
+> `/api/boot/*` 三端点 / 预置自选 seed；前端准备页待做。API 前缀 `/api/boot/`。
 > 关联：`AGENTS.md`（数据/调度不变量）、`docs/configuration.md`、`STORAGE.md`
 
 ## 1. 目标

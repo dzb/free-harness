@@ -3,6 +3,19 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## 未发布
+
+### 首启引导后端（docs/first-run.md）
+
+- `BootstrapService`：状态机 pending → collecting → ready/failed；快速模式复用
+  `DataBackfillService.backfill(phases, codes, sinceDate)`（自选股 × 1 年，断点续跑）
+- 状态持久化 `~/.free-harness/runtime/boot.json`（容忍缺失/损坏，AtomicWrite）
+- 三个端点：`GET /api/boot/status`（聚合阶段/逐股就绪/门禁/回填进度）、
+  `POST /api/boot/start`（可传 codes / sinceYears）、`POST /api/boot/skip-stock/{code}`
+- 预置自选 10 只，首次启动幂等 seed；`bootstrap.defaultWatchlist` 可覆盖
+- 就绪判定：LLM 已配置 + 股票索引 + 自选（日线 1 年 ≥120 根、基本面 ≥2 个年度）+ 基准指数
+- 后端 732 用例全绿（新增 14 条：预置解析 / 状态持久化 / 跳过语义）
+
 ## 0.1.7 — 2026-11-19
 
 ### 前端单测起步（审计 2026-11-19 R4 · P3-1）

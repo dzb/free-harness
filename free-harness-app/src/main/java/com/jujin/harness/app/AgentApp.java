@@ -57,6 +57,8 @@ public final class AgentApp {
             new BacktestModule(),
             new PortfolioModule(),
             new OpsModule(),
+            // 首启引导：/api/boot/* + 预置自选 seed（docs/first-run.md）
+            new com.jujin.harness.app.boot.BootModule(),
             new SchedulerModule(),
             new FlowModule(),
             new HttpModule()
