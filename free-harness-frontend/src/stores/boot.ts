@@ -13,6 +13,36 @@ export interface BootCodeStatus {
   skipped: boolean
 }
 
+/** 单阶段回填进度（后端 compactPhases：无 doneCodes/errors 明细）。 */
+export interface BootPhaseProgress {
+  status?: string
+  completed?: number
+  total?: number
+  errorCount?: number
+}
+
+/** 回填整体进度：后端 BackfillProgress.toJson 的外层 + phases 明细。 */
+export interface BootProgress {
+  status?: string
+  startedAt?: string
+  completedAt?: string
+  phases?: Record<string, BootPhaseProgress>
+}
+
+/** 总进度百分比：取 phases 明细里的 completed/total 汇总（0–100）。 */
+export function overallPercent(progress?: BootProgress | null): number {
+  const phases = progress?.phases || {}
+  let done = 0
+  let total = 0
+  for (const p of Object.values(phases)) {
+    if ((p.total || 0) > 0) {
+      done += p.completed || 0
+      total += p.total || 0
+    }
+  }
+  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
+}
+
 export interface BootStatus {
   stage: string
   ready: boolean
@@ -27,7 +57,7 @@ export interface BootStatus {
   watchlist: BootCodeStatus[]
   skipped: string[]
   running?: boolean
-  phases?: Record<string, { status?: string; completed?: number; total?: number }>
+  phases?: BootProgress
   background?: { stage: string; sinceDate?: string; completedAt?: string; error?: string }
 }
 

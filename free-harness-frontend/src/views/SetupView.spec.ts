@@ -258,6 +258,25 @@ describe('SetupView', () => {
     }
   })
 
+  it('采集进度按嵌套 phases 汇总（后端 compactPhases 形状）', async () => {
+    vi.mocked(fetch).mockResolvedValue(ok(baseStatus({
+      stage: 'collecting',
+      phases: {
+        status: 'running',
+        phases: {
+          kline_daily: { status: 'running', completed: 25, total: 100 },
+          fundamentals: { status: 'running', completed: 25, total: 100 },
+        },
+      },
+    })))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('采集进度 25%')
+    expect(wrapper.find('.bar-in').attributes('style')).toContain('width: 25%')
+    wrapper.unmount()
+  })
+
   it('检查并补数据：已就绪时不动（幂等）', async () => {
     vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
     const wrapper = mountView()
