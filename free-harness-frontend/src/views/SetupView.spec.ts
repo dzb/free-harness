@@ -41,9 +41,9 @@ describe('SetupView', () => {
     router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/', component: { template: '<div />' } },
+        { path: '/', component: { template: '<div />' }, meta: { title: '首页' } },
         { path: '/setup', component: SetupView },
-        { path: '/chat', component: { template: '<div />' } },
+        { path: '/chat', component: { template: '<div />' }, meta: { title: '对话' } },
       ],
     })
     await router.push('/setup')
@@ -155,6 +155,24 @@ describe('SetupView', () => {
     await flushPromises()
 
     expect(wrapper.find('.back').attributes('href')).toBe('/')
+  })
+
+  it('返回链接高亮来源页名称', async () => {
+    await router.push('/setup?from=%2Fchat')
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const label = wrapper.find('.back-page')
+    expect(label.exists()).toBe(true)
+    expect(label.text()).toBe('对话')
+  })
+
+  it('无 from 时高亮首页', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.back-page').text()).toBe('首页')
   })
 
   it('检查并补数据：已就绪时不动（幂等）', async () => {
