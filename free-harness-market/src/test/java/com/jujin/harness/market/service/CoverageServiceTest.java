@@ -21,18 +21,27 @@ class CoverageServiceTest {
     @Test
     void continuousDataIsNotAGap() {
         assertFalse(CoverageService.isGap(1000, 1000), "一根不差当然不是缺口");
-        assertFalse(CoverageService.isGap(1000, 996), "少 4 根 < 绝对阈值 5");
+        assertFalse(CoverageService.isGap(1000, 996), "少 4 根 < 绝对阈值 20");
     }
 
     @Test
     void smallShortfallToleratedLargeIsGap() {
-        // 1000 根少 5 根：阈值是 max(5, 10)=10 → 不算
-        assertFalse(CoverageService.isGap(1000, 995));
-        // 少 11 根 > 10 → 缺口
-        assertTrue(CoverageService.isGap(1000, 989));
-        // 小样本按绝对阈值兜底（1% 只有 0）
-        assertTrue(CoverageService.isGap(200, 194), "少 6 根 > max(5,2) → 缺口");
-        assertFalse(CoverageService.isGap(200, 196), "少 4 根 ≤ 5 → 容差内");
+        // 2026-11-19 调宽到 max(20, 5%)：停牌/上市首日/退市前差异属正常
+        assertFalse(CoverageService.isGap(1000, 955), "少 45 根 ≤ max(20,50) → 容差内");
+        assertTrue(CoverageService.isGap(1000, 949), "少 51 根 > 50 → 缺口");
+        // 小样本按绝对阈值兜底（5% 只有 10）
+        assertTrue(CoverageService.isGap(200, 179), "少 21 根 > max(20,10) → 缺口");
+        assertFalse(CoverageService.isGap(200, 181), "少 19 根 ≤ 20 → 容差内");
+        // 停牌股典型形态（约 3% 缺失）不再误报
+        assertFalse(CoverageService.isGap(2400, 2330));
+    }
+
+    @Test
+    void ratioIsReportedForHumans() {
+        assertEquals(1.0, CoverageService.ratio(1000, 1000));
+        assertEquals(0.95, CoverageService.ratio(1000, 950));
+        assertEquals(1.0, CoverageService.ratio(0, 5), "应有为 0 时不除零");
+        assertEquals(1.0, CoverageService.ratio(100, 120), "实有多于应有按 1 封顶");
     }
 
     @Test

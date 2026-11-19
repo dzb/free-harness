@@ -84,28 +84,51 @@ public final class TuiMain {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
     }
 
-    public static void main(String[] args) throws Exception {
+    /**
+     * 入口 — <b>任何未捕获异常都不许让终端静默闪退</b>：打印一行可读诊断（TERM /
+     * {@code System.console()} / 终端宽高），完整栈写 {@code logs/tui-error.log}。
+     * 退出码：正常 0；终端不可用 2；其他致命错误 1。
+     */
+    public static void main(String[] args) {
+        try {
+            run(args);
+        } catch (Throwable t) {
+            int code = reportFatal(t);
+            System.exit(code);
+        }
+    }
+
+    private static void run(String[] args) throws Exception {
         String url = null;
         for (int i = 0; i < args.length; i++)
             if ("--url".equals(args[i]) && i + 1 < args.length) url = args[++i];
         if (url == null) url = discoverBaseUrl();
 
         var tui = new TuiMain(url);
-        Terminal terminal = TerminalBuilder.builder().system(true).build();
-        var reader = LineReaderBuilder.builder()
+        Terminal terminal = buildTerminal();
+        var reader0 = LineReaderBuilder.builder()
             .terminal(terminal)
             .completer(tui.completer())
             .variable(LineReader.HISTORY_FILE,
                 DataLayout.dataRoot().resolve("tui_history"))
             .build();
-        tui.reader = reader;
+        tui.reader = reader0;
 
         banner(terminal);
-        if (!tui.healthCheck()) {
-            println(terminal, RED + "  ✗ 后端不可达: " + url + R);
-            println(terminal, DIM + "  → 先启动: java -jar free-harness-app/target/free-harness.jar" + R);
-            return;
+        if (isDumb(terminal)) {
+            hint(terminal, "dumb 终端：无行编辑/补全；如需完整交互请用 TERM=xterm-256color");
         }
+        // 后端不可达不再直接 return：等它（进度条 + 按秒重试），到点照样进交互循环
+        try {
+        // 上限可用 -Dharness.tui.waitBackendMs 覆盖（排障/自动化测试用）
+        long waitMs = Long.getLong("harness.tui.waitBackendMs", WAIT_BACKEND_MS);
+        if (!tui.waitForBackend(terminal, waitMs)) {
+            hint(terminal, "后端仍未就绪 — 照常进入命令行（命令会报连接错误）；日志: "
+                + DataLayout.logsDir().resolve("backend.log"));
+        } else {
+            tui.showStartupStatus(terminal);
+        }
+        var reader = reader0;
         tui.loadStatus(terminal);
         tui.restoreSession(terminal);
 
@@ -132,6 +155,71 @@ public final class TuiMain {
             }
         }
         println(terminal, DIM + "  再见" + R);
+        } finally {
+            // JLine 自己管 raw mode；提前 enterRawMode 会让后续输入失灵（pty 实测）
+        }
+    }
+
+    // ── 终端构建 / 致命错误 ─────────────────────────────────
+
+    /** 等待后端的上限（按秒重试；到点照样进 prompt，把退出权交给用户）。 */
+    static final long WAIT_BACKEND_MS = 180_000L;
+
+    /**
+     * 终端构建：system(true) 失败 → 回退 dumb（{@code system(false)}）；
+     * 都失败 → 抛出让 main 打印可操作提示（exit 2），绝不把裸栈糊到用户脸上。
+     */
+    static Terminal buildTerminal() {
+        try {
+            return TerminalBuilder.builder().system(true).build();
+        } catch (Throwable first) {
+            try {
+                return TerminalBuilder.builder().system(false).build();
+            } catch (Throwable second) {
+                throw new TerminalUnavailable(
+                    "无法创建终端（" + first.getMessage() + " / " + second.getMessage() + "）"
+                        + "——请设置 TERM=xterm-256color 后重试，或改用 WebUI: bin/free.sh web",
+                    second);
+            }
+        }
+    }
+
+    /** 终端不可用（exit 2）；其余致命错误 exit 1。 */
+    static final class TerminalUnavailable extends RuntimeException {
+        TerminalUnavailable(String message, Throwable cause) { super(message, cause); }
+    }
+
+    /** 打印一行可读诊断 + 完整栈落盘；返回建议退出码。 */
+    static int reportFatal(Throwable t) {
+        String term = String.valueOf(System.getenv("TERM"));
+        boolean hasConsole = System.console() != null;
+        String size = "-";
+        try {
+            var tt = TerminalBuilder.builder().system(true).build();
+            size = tt.getWidth() + "x" + tt.getHeight();
+        } catch (Throwable ignored) {
+            // 终端都建不出来时不追加上下文
+        }
+        String head = t instanceof TerminalUnavailable
+            ? "✗ " + t.getMessage()
+            : "✗ TUI 异常退出：" + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+        System.err.println(head);
+        System.err.println("  诊断: TERM=" + term + " · console=" + (hasConsole ? "有" : "null")
+            + " · 终端=" + size);
+        Path log = DataLayout.logsDir().resolve("tui-error.log");
+        try {
+            Files.createDirectories(log.getParent());
+            var sw = new java.io.StringWriter();
+            t.printStackTrace(new java.io.PrintWriter(sw));
+            Files.writeString(log, java.time.Instant.now() + " TERM=" + term
+                + " console=" + hasConsole + " size=" + size + "\n" + sw,
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.APPEND);
+            System.err.println("  完整栈: " + log);
+        } catch (Throwable writeFail) {
+            System.err.println("  （栈写入失败: " + writeFail.getMessage() + "）");
+        }
+        return t instanceof TerminalUnavailable ? 2 : 1;
     }
 
     static String discoverBaseUrl() {
@@ -150,9 +238,42 @@ public final class TuiMain {
         } catch (Exception e) { return false; }
     }
 
+    /**
+     * 等后端就绪：横向进度条原地刷新 + 按秒重试，最多 {@link #WAIT_BACKEND_MS}。
+     * 到点返回 false（调用方打印警告后照样进交互循环）——不再让 TUI 直接退出。
+     */
+    boolean waitForBackend(Terminal terminal, long timeoutMs) {
+        long start = System.currentTimeMillis();
+        if (healthCheck()) return true;
+        println(terminal, DIM + "  ● 等待后端就绪: " + baseUrl + R);
+        while (true) {
+            long elapsed = System.currentTimeMillis() - start;
+            if (elapsed >= timeoutMs) {
+                clearLine(terminal);
+                return false;
+            }
+            int pct = (int) Math.min(99, elapsed * 100 / Math.max(1, timeoutMs));
+            long left = Math.max(0, (timeoutMs - elapsed) / 1000);
+            drawLine(terminal, "  等待后端就绪 " + hbar(pct, barWidth(terminal, 16))
+                + " · 剩 " + left + "s（到点仍可进命令行）");
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                clearLine(terminal);
+                return false;
+            }
+            if (healthCheck()) {
+                clearLine(terminal);
+                println(terminal, GREEN + "  ✓ 后端就绪: " + baseUrl + R);
+                return true;
+            }
+        }
+    }
+
     private void loadStatus(Terminal terminal) {
         try {
-            var tools = Json.parse(getRaw("/api/tools"));
+            var tools = Json.parse(getRaw("/api/tools", 5));
             @SuppressWarnings("unchecked")
             var abilities = (List<Map<String, Object>>) tools.get("abilities");
             toolCount = 0;
@@ -1044,22 +1165,36 @@ public final class TuiMain {
                 return;
             }
         }
-        String last = "";
+        int consecutiveFailures = 0;
         try {
             for (int i = 0; i < 900; i++) {   // 2s × 900 ≈ 30 分钟
                 Thread.sleep(2000);
-                var st = Json.parse(getRaw("/api/boot/status"));
-                String line = formatSetupProgress(st);
-                if (!line.equals(last)) {
-                    terminal.writer().println("  " + line);
-                    last = line;
+                Map<String, Object> st;
+                try {
+                    st = Json.parse(getRaw("/api/boot/status"));
+                    consecutiveFailures = 0;
+                } catch (InterruptedException ie) {
+                    throw ie;
+                } catch (Exception pollError) {
+                    // 单次轮询失败不终止等待：连续 3 次才放弃并提示
+                    if (++consecutiveFailures >= 3) {
+                        clearLine(terminal);
+                        hint(terminal, "状态轮询连续失败 3 次（" + pollError.getMessage() + "）——稍后再 /setup");
+                        return;
+                    }
+                    continue;
                 }
+                // 原地刷新一行（\r + 清行），不滚动刷屏
+                drawLine(terminal, statusLine(st, barWidth(terminal, 4), "  "));
                 if (Boolean.TRUE.equals(st.get("ready"))) {
+                    clearLine(terminal);
                     terminal.writer().println(new AttributedStringBuilder()
                         .append("  ✅ 初始化完成 — 现在可以 /diag <代码>", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
                     return;
                 }
                 if ("failed".equals(str(st, "stage"))) {
+                    clearLine(terminal);
+                    terminal.writer().println(RED + "  ✗ " + statusLine(st, barWidth(terminal, 4), "") + R);
                     err(terminal, "初始化未完成：" + str(st, "error"));
                     hint(terminal, "可重试 /setup（已采数据不会重拉）");
                     return;
@@ -1075,6 +1210,29 @@ public final class TuiMain {
         deferPreparation();
     }
 
+    // ── 启动档位判定与准备视图 ───────────────────────────────
+
+    /**
+     * 启动状态显示（**零门禁**）：只要后端可达就进 prompt，这里只打印一行观察值。
+     *
+     * <p>数据就绪度（boot.json / ready）是**展示与后台调度**的信号，不参与任何 UI 阻断
+     * （2026-11-19 设计变更）：没配 LLM 也能进主界面，配置走 /setup。
+     */
+    void showStartupStatus(Terminal terminal) {
+        Map<String, Object> st;
+        try {
+            st = Json.parse(getRaw("/api/boot/status"));
+        } catch (Exception e) {
+            return;   // 状态读不到不影响进界面
+        }
+        if (Boolean.TRUE.equals(st.get("ready"))) {
+            println(terminal, GREEN + "  ✓ 数据就绪" + R);
+            return;
+        }
+        println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
+        hint(terminal, "数据仍在准备 — 输入 /setup 查看进度或配置密钥");
+    }
+
     /** 离开准备页：通知后端「N 秒后仍未就绪就自动准备」（P2-A，与 WebUI 同一接口）。 */
     private void deferPreparation() {
         try {
@@ -1082,6 +1240,115 @@ public final class TuiMain {
         } catch (Exception ignored) {
             // 已经要走了，通知失败不拦路
         }
+    }
+
+    // ── 横向进度条 / 档位判定（纯函数，可测） ──────────────
+
+    static final int BAR_MIN = 20;
+    static final int BAR_MAX = 48;
+
+    /** 横向进度条：{@code [████░░░░] 45%}；percent 钳 0–100，width 钳 20–48。 */
+    static String hbar(int percent, int width) {
+        int p = Math.max(0, Math.min(100, percent));
+        int w = Math.max(BAR_MIN, Math.min(BAR_MAX, width));
+        int filled = Math.round(p * w / 100f);
+        return "[" + "█".repeat(filled) + "░".repeat(w - filled) + "] " + p + "%";
+    }
+
+    /** 进度条格数：按终端宽度留出前缀/后缀余量，钳 20–48（窄终端也不挤成一条线）。 */
+    static int barWidth(Terminal terminal, int prefixLen) {
+        int cols;
+        try { cols = terminal != null ? terminal.getWidth() : 80; } catch (Exception e) { cols = 80; }
+        if (cols <= 0) cols = 80;
+        return Math.max(BAR_MIN, Math.min(BAR_MAX, cols - prefixLen - 24));
+    }
+
+    /** 总进度百分比（与 WebUI 同口径：{@code phases.phases} 各阶段 completed/total 汇总）。 */
+    static int overallPercent(Map<String, Object> status) {
+        int done = 0;
+        int total = 0;
+        Object phasesObj = status != null ? status.get("phases") : null;
+        if (phasesObj instanceof Map<?, ?> bp && bp.get("phases") instanceof Map<?, ?> phases) {
+            for (Object v : phases.values()) {
+                if (v instanceof Map<?, ?> p) {
+                    int t = num(p.get("total"));
+                    if (t > 0) {
+                        done += num(p.get("completed"));
+                        total += t;
+                    }
+                }
+            }
+        }
+        return total > 0 ? Math.min(100, done * 100 / total) : 0;
+    }
+
+    /** dumb 终端（TERM=dumb / 无 raw mode）：不能等单键，降级为一次性提示。 */
+    static boolean isDumb(Terminal terminal) {
+        // JLine 的 dumb 回退（system(false)）并不总把 type 报成 "dumb"，环境变量更可靠
+        String env = System.getenv("TERM");
+        if (env != null && env.equalsIgnoreCase("dumb")) return true;
+        try {
+            return "dumb".equalsIgnoreCase(String.valueOf(terminal.getType()));
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** 档位：0 = A 就绪；1 = B 可用未就绪；2 = C 不可用。**只用后端 /api/boot/status**。 */
+    static int tier(Map<String, Object> status) {
+        if (Boolean.TRUE.equals(status != null ? status.get("ready") : null)) return 0;
+        return llmConfigured(status) && anyKlineReady(status) ? 1 : 2;
+    }
+
+    /** 自选里是否至少 1 只 K 线可用（非跳过且 klineReady）。 */
+    static boolean anyKlineReady(Map<String, Object> status) {
+        Object wl = status != null ? status.get("watchlist") : null;
+        if (!(wl instanceof List<?> rows)) return false;
+        for (Object o : rows) {
+            if (o instanceof Map<?, ?> w && !Boolean.TRUE.equals(w.get("skipped"))
+                && Boolean.TRUE.equals(w.get("klineReady"))) return true;
+        }
+        return false;
+    }
+
+    /** C 档阻塞原因（与进度条同屏可见，优先级按「下一步能做什么」排）。 */
+    static String blockingReason(Map<String, Object> status) {
+        if (!llmConfigured(status)) return "LLM 未配置";
+        if (!anyKlineReady(status)) return "自选无可用数据";
+        if (!Boolean.TRUE.equals(status != null ? status.get("benchmarkReady") : null)) return "基准指数缺失";
+        return "数据准备中";
+    }
+
+    /** 就地刷新一行（{@code \r} + 清整行）——不滚屏。 */
+    private static void drawLine(Terminal terminal, String line) {
+        terminal.writer().print("\r\u001b[2K" + line);
+        terminal.flush();
+    }
+
+    private static void clearLine(Terminal terminal) {
+        terminal.writer().print("\r\u001b[2K");
+        terminal.flush();
+    }
+
+    /** 一行状态条：进度条 + 已就绪 + （可选）阻塞原因。 */
+    static String statusLine(Map<String, Object> status, int width, String prefix) {
+        int pct = overallPercent(status);
+        int ready = 0;
+        int active = 0;
+        Object wl = status != null ? status.get("watchlist") : null;
+        if (wl instanceof List<?> rows) {
+            for (Object o : rows) {
+                if (o instanceof Map<?, ?> w && !Boolean.TRUE.equals(w.get("skipped"))) {
+                    active++;
+                    if (Boolean.TRUE.equals(w.get("klineReady"))
+                        && Boolean.TRUE.equals(w.get("fundamentalsReady"))) ready++;
+                }
+            }
+        }
+        String line = prefix + "采集进度 " + hbar(pct, width) + " · 已就绪 " + ready + "/" + active + " 只";
+        String reason = blockingReason(status);
+        if (tier(status) == 2) line += " · 待配置: " + reason;
+        return line;
     }
 
     static boolean llmConfigured(Map<String, Object> status) {
@@ -1137,8 +1404,13 @@ public final class TuiMain {
     // ── HTTP ──
 
     private String getRaw(String path) throws Exception {
+        return getRaw(path, 60);
+    }
+
+    /** 带超时的 GET（秒）——首屏装饰性请求不该把进 prompt 拖住。 */
+    private String getRaw(String path, int timeoutSeconds) throws Exception {
         var resp = http.send(HttpRequest.newBuilder(URI.create(baseUrl + path))
-                .timeout(Duration.ofSeconds(60)).GET().build(),
+                .timeout(Duration.ofSeconds(timeoutSeconds)).GET().build(),
             HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200)
             throw new IllegalStateException("HTTP " + resp.statusCode());

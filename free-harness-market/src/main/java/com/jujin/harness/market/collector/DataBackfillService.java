@@ -98,7 +98,10 @@ public final class DataBackfillService {
         new com.jujin.harness.market.client.SinaKLineClient();
     private volatile boolean cancelled;
     /** If non-null, re-check all stocks for coverage back to this date. */
-    private volatile LocalDate sinceDate;
+    volatile LocalDate sinceDate;   // 包可见：深补暂停联动的单测直接摆放状态
+
+    /** 深补阶段暂停标志：某阶段连续失败（多半是源限流）后，本轮不再进入后续阶段。 */
+    volatile boolean deepPaused;
 
     /** 让路闸门（首启后台补数用）：每个代码执行前调用，由调用方决定是否等待。 */
     public interface Gate { void awaitGo(); }
@@ -234,6 +237,7 @@ public final class DataBackfillService {
 
         LOG.info("Backfill started for {} stocks, phases: {}",
             allCodes.size(), phases != null ? phases : "all");
+        deepPaused = false;   // 每次任务重新给一次机会（上次的暂停不跨任务）
 
         var progress = loadProgress();
         String prevSince = progress.sinceDate;
@@ -298,9 +302,15 @@ public final class DataBackfillService {
      * 深补一个 topic。只有 {@code kline_daily} 与 {@code fundamentals} 参与；
      * 周/月线由日用 {@code POST /api/data/periods/rebuild} 派生。
      */
-    private void runDeep(BackfillProgress progress, List<String> allCodes,
-                         Set<String> phases, String topic, boolean sameTask) {
+    void runDeep(BackfillProgress progress, List<String> allCodes,
+                 Set<String> phases, String topic, boolean sameTask) {
         if (cancelled) return;
+        // 上一阶段因连续失败暂停 → 本轮不再继续跑后面的阶段（别再拿限流打脸）。
+        // 水位线已落盘，下次触发按它续跑。
+        if (deepPaused) {
+            LOG.info("[deep] 上一阶段已暂停，本轮不再继续（可续跑）");
+            return;
+        }
         if (phases != null && !phases.isEmpty() && !phases.contains(topic)) return;
         // 深补任务只覆盖这两个；别把 kline_weekly 之类也当深度阶段
         if (!BackfillWatermark.TOPIC_KLINE.equals(topic)
@@ -343,6 +353,45 @@ public final class DataBackfillService {
         LOG.info("[deep] kline: {} 窗口（{} → {}），{} 只代码，水位线 {}",
             windows.size(), windows.get(0).to(), sinceDate, allCodes.size(), watermarkFile);
 
+        // 水位线播种：库中已有数据就是"已覆盖"，别再向源端重拉一遍
+        var probes = new ArrayList<Probe>();
+        var seed = seedWatermarks(wm, BackfillWatermark.TOPIC_KLINE, allCodes,
+            code -> klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY), probes);
+        LOG.info("[deep] 播种：已覆盖 {} 只 / 待探针 {} 只（上市前未知）/ 待补 {} 只",
+            seed.covered(), seed.probe(), seed.pending());
+
+        // 上市前探针：每只只在 [since, earliest) 上打 1–2 次请求，问源端有没有更老的数据
+        if (!probes.isEmpty() && !deepPaused) {
+            var trading = (java.util.function.Predicate<LocalDate>)
+                d -> com.jujin.harness.market.TradingCalendar.isTradingDay(d, Market.CN);
+            int listedLate = probeListedLate(wm, probes, trading,
+                (code, from, to) -> {
+                    var bars = tencentKLineClient.fetchDay(code, from, to);
+                    return bars != null ? bars : java.util.List.<KLineBar>of();
+                }, phase);
+            LOG.info("[deep] 上市前探针完成：{} 只确认「上市前无数据」，其余 {} 只按真缺口补",
+                listedLate, probes.size() - listedLate);
+            phase.completed = countFullyCovered(wm, allCodes, phase);
+            wm.save(watermarkFile);
+            saveProgress(progress);
+        }
+
+        int stillPending = 0;
+        for (String code : allCodes) {
+            if (!wm.coversTo(BackfillWatermark.TOPIC_KLINE, code, sinceDate)) stillPending++;
+        }
+        if (stillPending == 0) {
+            // 一个请求都不发（或探针已把上市前无数据的码播成覆盖）
+            phase.completed = allCodes.size();
+            phase.doneCodes.addAll(allCodes);
+            phase.status = "done";
+            wm.save(watermarkFile);
+            saveProgress(progress);
+            LOG.info("[deep] === kline deep done: {}/{} 只已覆盖到 {}（无需请求）===",
+                phase.completed, allCodes.size(), sinceDate);
+            return;
+        }
+
         int consecutiveErrors = 0;
         int windowIndex = 0;
         for (var w : windows) {
@@ -378,6 +427,7 @@ public final class DataBackfillService {
                     if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
                         LOG.error("[deep] 连续失败 {} 次，暂停深补（水位线已保存，可续跑）",
                             consecutiveErrors);
+                        deepPaused = true;   // 后续阶段（fundamentals）本轮不再开始
                         wm.save(watermarkFile);
                         phase.status = "running";
                         saveProgress(progress);
@@ -397,6 +447,144 @@ public final class DataBackfillService {
         saveProgress(progress);
         LOG.info("[deep] === kline deep done: {}/{} 只覆盖到 {}（源端无此段 {} 只）===",
             phase.completed, allCodes.size(), sinceDate, wm.exceptions().size());
+    }
+
+    /** 播种结果：已完全覆盖到 since 的代码数 + 仍需补的代码数。 */
+    /** 播种结果：已覆盖 / 待探针（上市前未知）/ 待补（库中无数据）。 */
+    record SeedResult(int covered, int probe, int pending) {}
+
+    /** 待探针的代码：库里有数据，但最早日晚于 since —— 是「上市晚」还是「本地不全」未知。 */
+    record Probe(String code, LocalDate earliest) {}
+
+    /**
+     * 纯函数（可测）：库中已有最早日期 → 水位线播种值；null = 库中无数据（要全补）。
+     *
+     * <p>已有数据<b>早于或等于</b> since → 播到 since（整段都在库里，一个请求都不用发）；
+     * 晚于 since → 只能播到它自己，更老的窗口仍要补（绝不打折跳过中间段）。
+     */
+    static LocalDate seedValue(LocalDate earliest, LocalDate since) {
+        if (earliest == null || since == null) return null;
+        return earliest.isAfter(since) ? earliest : since;
+    }
+
+    /**
+     * 水位线播种：用库中已有覆盖填水位线，只为<b>尚未覆盖</b>的代码播（幂等，不破坏续跑）。
+     *
+     * <p>为什么必须有：库里有 2019-12 起全市场数据时，{@code since=2023-01-01} 的深补
+     * 会把 5533 只全部重拉，40 秒后撞限流——纯浪费。每只一次 {@code earliestDate}
+     * 查询，5533 只秒级，不做全表扫描。
+     */
+    private SeedResult seedWatermarks(BackfillWatermark wm, String topic, List<String> codes,
+                                      java.util.function.Function<String, Optional<LocalDate>> earliestOf,
+                                      java.util.List<Probe> probes) {
+        int covered = 0;
+        int probe = 0;
+        int pending = 0;
+        for (String code : codes) {
+            if (!wm.coversTo(topic, code, sinceDate)) {
+                LocalDate earliest = earliestOf.apply(code).orElse(null);
+                LocalDate seed = seedValue(earliest, sinceDate);
+                if (seed != null) wm.markCovered(topic, code, seed);
+                // 有数据但起点晚于 since：先播到它自己，再挂一个探针去问「更老那段到底有没有」
+                if (earliest != null && earliest.isAfter(sinceDate)) {
+                    probes.add(new Probe(code, earliest));
+                }
+            }
+            if (wm.coversTo(topic, code, sinceDate)) covered++;
+            else if (probes.stream().anyMatch(p -> p.code().equals(code))) probe++;
+            else pending++;
+        }
+        return new SeedResult(covered, probe, pending);
+    }
+
+    /**
+     * 纯函数（可测）：探针要打的段 = {@code [since, earliest-1]}，按 640 根窗口切分。
+     * 空列表表示不需要探针（库中数据已覆盖到 since）。
+     */
+    static java.util.List<BackfillWindow.Window> probeWindows(LocalDate since, LocalDate earliest,
+                                                             java.util.function.Predicate<LocalDate> isTradingDay) {
+        if (since == null || earliest == null || !earliest.isAfter(since)) return java.util.List.of();
+        return BackfillWindow.split(since, earliest.minusDays(1),
+            TencentKLineClient.PAGE_SIZE, isTradingDay);
+    }
+
+    /** 单窗抓取（可注入以便单测）。 */
+    interface WindowFetcher {
+        java.util.List<KLineBar> fetch(String code, LocalDate from, LocalDate to) throws Exception;
+    }
+
+    /**
+     * 上市前探针：对「库里有数据但最早日 > since」的代码，只在缺口 {@code [since, earliest)}
+     * 上打 1–2 次请求，问源端「更老那段到底有没有」。
+     *
+     * <p>0 根 = 上市晚/源端无此段 → 直接播到 since 并记 exception（零重复请求）；
+     * 有数据 = 是真缺口 → 正常写入（水位线由随后的窗口循环推进）。
+     *
+     * @return 探出「上市前无数据」的代码数
+     */
+    int probeListedLate(BackfillWatermark wm, java.util.List<Probe> probes,
+                        java.util.function.Predicate<LocalDate> trading, WindowFetcher fetcher,
+                        PhaseProgress phase) {
+        return probeListedLate(wm, probes, trading, fetcher, phase, this::ingestProbeBars);
+    }
+
+    /** 探针写入出口（单测注入 no-op）。 */
+    void ingestProbeBars(String code, java.util.List<KLineBar> bars) {
+        var merged = KLineIngestService.mergeAmounts(bars,
+            klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));
+        ingestService().ingestRaw(code, merged,
+            new KLineIngestService.Options(false, false, false, false));
+    }
+
+    int probeListedLate(BackfillWatermark wm, java.util.List<Probe> probes,
+                        java.util.function.Predicate<LocalDate> trading, WindowFetcher fetcher,
+                        PhaseProgress phase,
+                        java.util.function.BiConsumer<String, java.util.List<KLineBar>> writer) {
+        int allEmpty = 0;
+        int consecutiveErrors = 0;
+        for (var p : probes) {
+            if (cancelled) return allEmpty;
+            if (deepPaused) {
+                LOG.info("[deep] 上一阶段已暂停，本轮不再继续（可续跑）");
+                return allEmpty;
+            }
+            if (wm.coversTo(BackfillWatermark.TOPIC_KLINE, p.code(), sinceDate)) continue;
+            var windows = probeWindows(sinceDate, p.earliest(), trading);
+            if (windows.isEmpty()) continue;
+            var gateNow = gate;
+            if (gateNow != null) gateNow.awaitGo();
+            boolean anyBars = false;
+            try {
+                for (var w : windows) {
+                    if (TencentKLineClient.isBlocked()) {
+                        throw new IllegalStateException("Tencent rate-limited（冷却中，稍后续跑）");
+                    }
+                    var bars = fetcher.fetch(p.code(), w.from(), w.to());
+                    if (bars != null && !bars.isEmpty()) {
+                        anyBars = true;
+                        writer.accept(p.code(), bars);
+                    }
+                }
+            } catch (Exception e) {
+                phase.errors.add(p.code() + "@probe: " + e.getMessage());
+                LOG.warn("[deep] {} 上市前探针失败: {}（下次续跑重试）", p.code(), e.getMessage());
+                if (++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                    // 连续失败多半是源限流：按现有暂停逻辑停下，别把 800+ 只全撞一遍
+                    LOG.error("[deep] 连续失败 {} 次，暂停深补（水位线已保存，可续跑）", consecutiveErrors);
+                    deepPaused = true;
+                    return allEmpty;
+                }
+                continue;   // 不推进水位线：下次再探
+            }
+            consecutiveErrors = 0;
+            if (!anyBars) {
+                wm.markSegmentMissing(BackfillWatermark.TOPIC_KLINE, p.code(),
+                    new BackfillWindow.Window(sinceDate, p.earliest()));
+                LOG.info("[deep] {} 上市前无数据 [{},{}) — 播种为已覆盖", p.code(), sinceDate, p.earliest());
+                allEmpty++;
+            }
+        }
+        return allEmpty;
     }
 
     /** 已完全覆盖到 since 的代码数（并同步 doneCodes，供断点续跑跳过）。 */
@@ -440,6 +628,24 @@ public final class DataBackfillService {
                                      List<String> allCodes) {
         var watermarkFile = BackfillWatermark.fileFor(backfillDir, sinceDate);
         var wm = BackfillWatermark.load(watermarkFile, sinceDate);
+
+        // 同 kline：库中已有季报就是"已覆盖"，不再向源端重拉
+        var seed = seedWatermarks(wm, BackfillWatermark.TOPIC_FUNDAMENTALS, allCodes,
+            code -> finDataStore != null ? finDataStore.earliestDate(code) : Optional.empty(),
+            new ArrayList<>());   // 基本面不做上市前探针（季报段不对应窗口）
+        LOG.info("[deep] fundamentals 播种：已覆盖 {} 只（库中已有），待补 {} 只",
+            seed.covered(), seed.pending());
+        if (seed.pending() == 0) {
+            phase.completed = allCodes.size();
+            phase.doneCodes.addAll(allCodes);
+            phase.status = "done";
+            wm.save(watermarkFile);
+            saveProgress(progress);
+            LOG.info("=== [deep] fundamentals done: {}/{} 已覆盖到 {}（无需请求）===",
+                phase.completed, allCodes.size(), sinceDate);
+            return;
+        }
+
         int consecutiveErrors = 0;
         for (String code : allCodes) {
             if (cancelled) { phase.status = "cancelled"; wm.save(watermarkFile); saveProgress(progress); return; }

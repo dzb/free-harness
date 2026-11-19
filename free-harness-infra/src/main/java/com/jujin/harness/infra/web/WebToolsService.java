@@ -100,7 +100,7 @@ public final class WebToolsService {
 
     /** 分发一次工具调用。返回文本内容（直接进 LLM 上下文）。 */
     public String execute(String toolName, JsonObject args) throws Exception {
-        if (!enabled) return "web 工具已禁用（WEB_TOOLS_ENABLED=false）";
+        if (!enabled) return "联网未开启或未配置搜索密钥：说\"打开联网\"或到 /setup 配置";
         return switch (toolName) {
             case TOOL_WEB_SEARCH -> executeSearch(args);
             case TOOL_WEB_FETCH -> executeFetch(args);
