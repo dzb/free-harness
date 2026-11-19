@@ -1,5 +1,6 @@
 package com.jujin.harness.app.diagnosis;
 
+import com.jujin.harness.diagnosis.DiagnosisInFlight;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
@@ -137,11 +138,39 @@ class RunDiagnosisAbilityTest {
     // ── 超时 / 防重入文案 ───────────────────────────────────
 
     @Test
-    void timeoutReturnsActionableMessage() {
-        // 直接验证文案契约（真正的超时由 runWithTimeout 的 future.get(timeout) 触发）
-        String msg = "诊断超时（已等待 180s），已转入后台继续执行 — 建议稍后用 get_latest_diagnosis 查询 600519 的结果";
-        assertTrue(msg.contains("get_latest_diagnosis"));
-        assertTrue(msg.contains("已转入后台"));
+    void runningPayloadShape() {
+        var a = ability(null);
+        String json = a.runningPayload("600519", "贵州茅台", "light", null);
+        assertTrue(json.contains("\"state\":\"running\""));
+        assertTrue(json.contains("\"code\":\"600519\""));
+        assertTrue(json.contains("\"mode\":\"light\""));
+        assertTrue(json.contains("get_latest_diagnosis"), "必须告诉模型下一步查结果");
+    }
+
+    @Test
+    void inFlightPayloadReportsElapsed() {
+        var a = ability(null);
+        DiagnosisInFlight.begin("CN", "600519", "trend", "light");
+        try {
+            String json = a.inFlightPayload("600519", "贵州茅台", "light");
+            assertTrue(json.contains("\"state\":\"running\""));
+            assertTrue(json.contains("\"elapsedMs\":"));
+            assertTrue(json.contains("不要重复发起"), "在途时必须明确劝阻重复发起");
+        } finally {
+            DiagnosisInFlight.end("CN", "600519", "trend", "light");
+        }
+    }
+
+    @Test
+    void inFlightRegistryTracksPerCode() {
+        assertFalse(DiagnosisInFlight.inFlightFor("CN", "000001"));
+        assertTrue(DiagnosisInFlight.begin("CN", "000001", "trend", "light"));
+        assertTrue(DiagnosisInFlight.inFlightFor("CN", "000001"));
+        assertTrue(DiagnosisInFlight.startedAtMs("CN", "000001").isPresent());
+        assertTrue(DiagnosisInFlight.elapsedMs("CN", "000001").orElse(-1) >= 0);
+        DiagnosisInFlight.end("CN", "000001", "trend", "light");
+        assertFalse(DiagnosisInFlight.inFlightFor("CN", "000001"));
+        assertTrue(DiagnosisInFlight.startedAtMs("CN", "000001").isEmpty());
     }
 
     @Test
@@ -150,9 +179,10 @@ class RunDiagnosisAbilityTest {
         var run = defs.stream().filter(d -> d.name().equals("run_diagnosis")).findFirst().orElseThrow();
         assertTrue(run.description().contains("诊断"));
         assertTrue(run.description().contains("名称"), "描述要说明可以只给名称");
-        assertTrue(run.timeoutMs() >= RunDiagnosisAbility.TIMEOUT_FULL_MS,
-            "工具超时不得低于 full 的 300s");
+        assertTrue(run.description().contains("立即返回"), "描述必须说明异步语义");
+        assertTrue(run.description().contains("不要重复发起"), "描述必须劝阻重复发起");
         assertTrue(run.inputSchema().contains("\"depth\""), "depth 参数要暴露");
         assertTrue(run.inputSchema().contains("\"name\""), "name 参数要暴露");
+        assertTrue(run.inputSchema().contains("\"waitSeconds\""), "waitSeconds 参数要暴露");
     }
 }

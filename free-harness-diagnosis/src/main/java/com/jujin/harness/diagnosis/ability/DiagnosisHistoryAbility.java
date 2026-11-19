@@ -52,6 +52,16 @@ public final class DiagnosisHistoryAbility implements Ability {
                 String norm = com.jujin.harness.market.TickerNormalizer.normalize(
                     code.trim(), Market.CN);
                 if (norm.isEmpty()) return "非法代码: " + code;
+                // 在途优先：正在跑的诊断还没落账本，直接说"未诊断过"会误导用户重复发起
+                var started = com.jujin.harness.diagnosis.DiagnosisInFlight
+                    .startedAtMs(Market.CN.name(), norm);
+                if (started.isPresent()) {
+                    long elapsed = Math.max(0, System.currentTimeMillis() - started.getAsLong());
+                    return "{\"state\":\"running\",\"code\":\"" + norm + "\""
+                        + ",\"startedAt\":" + started.getAsLong()
+                        + ",\"elapsedMs\":" + elapsed
+                        + ",\"hint\":\"诊断仍在进行中（约 2–5 分钟），稍后再查\"}";
+                }
                 Optional<Map<String, Object>> diag = store.loadLatest(norm, Market.CN, "trend");
                 if (diag.isEmpty()) return norm + " 近期未诊断过 — 请用户直接输入股票代码发起诊断";
                 return format(diag.get());
