@@ -5,6 +5,15 @@
 
 ## 未发布
 
+### 发行目录（dist/，2026-11-19）
+
+- `dist/` 兼作发行目录与构建输出：脚本/配置/README 入库，只忽略 `bin/free-harness.jar`、
+  `logs/`、`*.tar.gz`、`*.zip`
+- `scripts/build-frontend.sh` 第 5 步直接落 `dist/bin/free-harness.jar`，构建完即可
+  `dist/bin/free.sh`（TUI）/ `dist/bin/free.sh web`（WebUI）运行
+- 移除 `free-harness-app/release/`；`assembly/release.xml` 改从 `dist/` 取脚本与文档
+  （bin 只收 `*.sh`/`*.service`，jar 仍来自 target，不重复打包）
+
 ### LLM 密钥入口（/setup，2026-11-19）
 
 - `LlmCredentials`：key/baseUrl 单一持有者；`HttpLlmClient` / `LlmReadiness` 每请求读取，保存即热生效（无需重启）
