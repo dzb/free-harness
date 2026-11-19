@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# free-harness 一体化终端客户端 — 后端没起就自动拉起，就绪后进 TUI
+# free-harness 一体化入口 — 后端没起就自动拉起
 #
-# 用法: bin/free.sh [--url http://host:port] [--stop]
-#   直接输入文字 = 对话（工具循环；待审批时终端内 y/n）
-#   /diag <code> | /inv | /bt | /search | /alerts | /tools | /quit
+# 用法: bin/free.sh [web] [--url http://host:port] [--stop]
+#   无参数 → TUI（终端对话；直接输入文字 = 对话，/diag /inv /bt /search ...）
+#   web    → 启动后端并打开 WebUI（浏览器访问；后端保持运行）
 #
 # 行为：
 #   --stop        停止本脚本拉起的后端
-#   后端健康检查通过 → 直接进 TUI
+#   后端健康检查通过 → 直接进入所选界面
 #   后端未运行   → nohup 拉起 bin/free-harness.jar → 轮询 /healthz（首次启动
-#                  含数据热身，30–60s）→ 就绪后进 TUI；退出 TUI 后端保持运行
+#                  含数据热身，30–60s）→ 就绪后进入 TUI / WebUI
 #   日志         → $HARNESS_DATA_DIR(默认 ~/.free-harness)/logs/backend.log
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -40,6 +40,10 @@ if [ "${1:-}" = "--stop" ]; then
   fi
   exit 0
 fi
+
+# ── 界面模式：默认 TUI；`web` → WebUI ──
+MODE="tui"
+if [ "${1:-}" = "web" ]; then MODE="web"; shift; fi
 
 # ── 解析目标 URL（--url 透传给 TUI）──
 BASE=""
@@ -74,5 +78,19 @@ else
   done
 fi
 
-# ── 进 TUI ──
+# ── WebUI 模式：打开浏览器后退出（后端保持运行）──
+if [ "$MODE" = "web" ]; then
+  echo "✓ WebUI: $BASE"
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    if command -v xdg-open >/dev/null 2>&1; then
+      xdg-open "$BASE" >/dev/null 2>&1 || true
+    elif command -v open >/dev/null 2>&1; then
+      open "$BASE" >/dev/null 2>&1 || true
+    fi
+  fi
+  echo "  浏览器打开上面的地址即可；停止后端：$(dirname "$0")/stop.sh"
+  exit 0
+fi
+
+# ── 默认：进 TUI ──
 exec java -cp "$JAR" com.jujin.harness.app.tui.TuiMain --url "$BASE"

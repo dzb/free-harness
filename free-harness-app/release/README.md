@@ -6,7 +6,9 @@
 ## 运行
 
 ```bash
-bin/start.sh              # 后台启动（端口见 ~/.free-harness/runtime/http.port）
+bin/free.sh               # TUI（默认；后端没起会自动拉起）
+bin/free.sh web           # WebUI（启动后端并打开浏览器）
+bin/start.sh              # 仅后台启动（端口见 ~/.free-harness/runtime/http.port）
 bin/start.sh --foreground # 前台运行
 bin/stop.sh status        # 状态
 bin/stop.sh               # 停止
