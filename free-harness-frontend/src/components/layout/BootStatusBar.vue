@@ -61,7 +61,9 @@ onBeforeUnmount(() => boot.stopPolling())
   <div v-if="visible" class="boot-bar">
     <span class="dot" :class="{ warn: !boot.status?.ready }"></span>
     <span class="txt">{{ label }}</span>
-    <router-link v-if="!boot.status?.ready" to="/setup" class="link">去准备 →</router-link>
+    <router-link to="/setup" class="link">
+      {{ boot.status?.ready ? '查看准备页 →' : '去准备 →' }}
+    </router-link>
     <button class="toggle" @click="expanded = !expanded">{{ expanded ? '收起' : '详情' }}</button>
     <div v-if="expanded" class="detail">
       <span>阶段：{{ boot.status?.stage }} · 自选 {{ boot.activeWatchlist.length }} 只</span>
