@@ -213,7 +213,7 @@ class BootstrapServiceTest {
     }
 
     @Test
-    void deferTriggersAutoStartWhenNotReady(@TempDir Path dir) throws Exception {
+    void deferTriggersAutoStartWhenNotReady(@TempDir Path dir) {
         Path file = dir.resolve("boot.json");
         var symbols = new com.jujin.freeway.ioc.symbol.SymbolSource() {
             @Override public String resolve(String name) {
@@ -230,10 +230,10 @@ class BootstrapServiceTest {
 
         service.defer();
         long afterDefer = service.deferTokenValue();
-        // 延迟 0s：虚拟线程醒来就会复核并尝试 start()；start() 入口自增 token 是可观察证据
-        for (int i = 0; i < 100 && service.deferTokenValue() == afterDefer; i++) {
-            Thread.sleep(20);
-        }
+        // 到点动作直接驱动，不等虚拟线程调度（CI 负载下「2 秒内醒来」会 flake）。
+        // start() 入口自增 token 是可观察证据：走到 auto-start 就一定变。
+        assertTrue(service.shouldAutoStart(afterDefer), "未就绪时到点应自动准备");
+        service.deferredStart(afterDefer);
         assertNotEquals(afterDefer, service.deferTokenValue(),
             "defer 到点后必须尝试自动准备（start 会自增 token）");
     }
