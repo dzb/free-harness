@@ -54,6 +54,10 @@ public final class BootModule implements ModuleEx {
         routes.add(Route.post("/api/boot/start", Start.class));
         routes.add(Route.post("/api/boot/defer", Defer.class));
         routes.add(Route.post("/api/boot/skip-stock/{code}", SkipStock.class));
+        routes.add(Route.get("/api/setup", SetupApiHandlers.Status.class));
+        routes.add(Route.get("/api/setup/models", SetupApiHandlers.Models.class));
+        routes.add(Route.post("/api/setup/search", SetupApiHandlers.Search.class));
+        routes.add(Route.post("/api/setup/test", SetupApiHandlers.Test.class));
         routes.add(Route.get("/api/setup/llm", LlmStatus.class));
         routes.add(Route.post("/api/setup/llm", LlmSave.class));
     }

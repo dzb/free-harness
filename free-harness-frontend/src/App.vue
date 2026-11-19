@@ -21,7 +21,6 @@
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { NConfigProvider, NMessageProvider, NLayoutContent } from 'naive-ui'
 import { zhCN, dateZhCN } from 'naive-ui'
 import { useUiStore } from './stores/ui'
@@ -35,7 +34,6 @@ const uiStore = useUiStore()
 const notifStore = useNotificationStore()
 const marketStore = useMarketStore()
 const bootStore = useBootStore()
-const router = useRouter()
 
 onMounted(async () => {
   marketStore.fetchQuotes('CN')

@@ -8,7 +8,7 @@
  */
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NCard, NInput, NTag } from 'naive-ui'
+import { NButton, NCard, NInput, NSelect, NSwitch, NTag } from 'naive-ui'
 import { overallPercent, useBootStore } from '../stores/boot'
 
 const boot = useBootStore()
@@ -39,6 +39,106 @@ async function saveKey() {
     actionError.value = e instanceof Error ? e.message : String(e)
   } finally {
     savingKey.value = false
+  }
+}
+
+// ── 联网（搜索凭据 + 开关）与统一设置状态 ──────────────────
+interface SetupStatus {
+  llm: { configured: boolean; masked: string | null; baseUrl: string; fastModel: string; deepModel: string }
+  search: {
+    configured: boolean; masked: string | null; baseUrl: string; backends: string[]
+    providers: { name: string; configured: boolean }[]; effective: string[]
+  }
+  webTools: { enabled: boolean }
+}
+
+const setup = ref<SetupStatus | null>(null)
+const searchKey = ref('')
+const searchBase = ref('')
+const searchBackends = ref<string[]>([])
+const webEnabled = ref(false)
+const savingSearch = ref(false)
+const searchMsg = ref('')
+const testing = ref(false)
+const testTarget = ref<'llm' | 'search' | 'fetch'>('llm')
+const testResult = ref('')
+
+async function fetchSetup() {
+  try {
+    const r = await fetch('/api/setup')
+    if (!r.ok) return
+    const s = (await r.json()) as SetupStatus
+    setup.value = s
+    webEnabled.value = s.webTools?.enabled ?? false
+    searchBase.value = s.search?.baseUrl ?? ''
+    searchBackends.value = s.search?.backends ?? []
+  } catch {
+    // 状态拿不到不影响本页其它操作
+  }
+}
+
+async function saveSearch() {
+  actionError.value = ''
+  searchMsg.value = ''
+  savingSearch.value = true
+  try {
+    const r = await fetch('/api/setup/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        apiKey: searchKey.value.trim() || undefined,
+        baseUrl: searchBase.value.trim() || undefined,
+        backends: searchBackends.value.join(','),
+        enabled: webEnabled.value,
+      }),
+    })
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}))
+      throw new Error(body.error || `HTTP ${r.status}`)
+    }
+    searchKey.value = ''
+    searchMsg.value = '已保存并热生效'
+    await fetchSetup()
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    savingSearch.value = false
+  }
+}
+
+async function runTest() {
+  testing.value = true
+  testResult.value = ''
+  try {
+    const r = await fetch('/api/setup/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: testTarget.value }),
+    })
+    const body = await r.json()
+    testResult.value = body.ok
+      ? `✓ ${body.detail} · ${body.latencyMs}ms`
+      : `✗ ${body.detail}`
+  } catch (e) {
+    testResult.value = '✗ 请求失败'
+  } finally {
+    testing.value = false
+  }
+}
+
+// 模型列表：探测成功→只读下拉；失败→可编辑输入（改模型需重启，故只提示不改）
+const models = ref<string[]>([])
+const modelsReadonly = ref(false)
+const modelValue = ref('')
+async function fetchModels() {
+  try {
+    const r = await fetch('/api/setup/models')
+    const body = await r.json()
+    models.value = body.models || []
+    modelsReadonly.value = !!body.readonly
+    if (modelsReadonly.value && models.value.length) modelValue.value = models.value[0]
+  } catch {
+    modelsReadonly.value = false
   }
 }
 
@@ -177,6 +277,8 @@ async function checkAndFill() {
 onMounted(async () => {
   await boot.fetchStatus()
   if (boot.collecting) boot.ensurePolling()
+  void fetchSetup()
+  void fetchModels()
 })
 
 onBeforeUnmount(() => {
@@ -207,8 +309,14 @@ onBeforeUnmount(() => {
         <span class="step" :class="{ ok: status?.ready }">3. 快速采集</span>
       </div>
 
-      <NCard v-if="status && !status.llm.configured" size="small" class="block">
-        <div class="block-head">配置 LLM API Key</div>
+      <NCard size="small" class="block">
+        <div class="block-head">
+          LLM
+          <NTag v-if="setup?.llm?.configured" size="small" type="success">
+            {{ setup.llm.masked }} · 已配置
+          </NTag>
+          <NTag v-else size="small" type="warning">未配置</NTag>
+        </div>
         <div class="add-row">
           <NInput v-model:value="apiKey" type="password" show-password-on="click"
             placeholder="sk-..." style="flex:1" @keyup.enter="saveKey" />
@@ -216,12 +324,59 @@ onBeforeUnmount(() => {
         </div>
         <NInput v-model:value="baseUrlInput" size="small"
           placeholder="网关地址（可选，默认 https://api.deepseek.com/v1）" style="margin-top:6px" />
+        <div v-if="modelsReadonly" style="margin-top:6px">
+          <NSelect v-model:value="modelValue" size="small" :options="models.map(m => ({ label: m, value: m }))"
+            placeholder="模型（只读，来自网关 /models）" />
+        </div>
+        <NInput v-else v-model:value="modelValue" size="small" style="margin-top:6px"
+          placeholder="模型名（探测失败时可手填；改模型需重启生效）" />
         <p class="muted">
           保存后立即生效，写入 <code>~/.free-harness/config.json</code>（权限 600）。
-          未配置时诊断/对话不可用。
+          未配置时对话/诊断会提示「LLM 未配置」，其它功能照常。
         </p>
       </NCard>
       <p v-if="keyMsg" class="ok-msg">{{ keyMsg }}</p>
+
+      <NCard size="small" class="block">
+        <div class="block-head">
+          联网
+          <NTag size="small" :type="setup?.webTools?.enabled ? 'success' : 'default'">
+            {{ setup?.webTools?.enabled ? '联网已开启' : '联网已关闭' }}
+          </NTag>
+          <NTag v-if="setup?.search?.configured" size="small" type="success">
+            deepseek 已配置 {{ setup.search.masked }}
+          </NTag>
+          <NTag v-else size="small">ddg 兜底</NTag>
+        </div>
+        <div class="add-row" style="align-items:center;gap:8px">
+          <span class="muted">启用联网</span>
+          <NSwitch v-model:value="webEnabled" size="small" />
+        </div>
+        <div class="add-row" style="margin-top:6px">
+          <NInput v-model:value="searchKey" type="password" show-password-on="click"
+            :placeholder="setup?.search?.masked ? `搜索 Key（当前 ${setup.search.masked}，留空不改）` : '搜索 Key（sk-…，可留空）'"
+            style="flex:1" />
+          <NButton size="small" type="primary" :loading="savingSearch" @click="saveSearch">保存</NButton>
+        </div>
+        <NInput v-model:value="searchBase" size="small" style="margin-top:6px"
+          placeholder="搜索端点（默认 https://api.deepseek.com，站根）" />
+        <div style="margin-top:6px">
+          <NSelect v-model:value="searchBackends" multiple size="small"
+            :options="[{ label: 'deepseek', value: 'deepseek' }, { label: 'ddg', value: 'ddg' }]"
+            placeholder="后端链（顺序即优先级）" />
+        </div>
+        <p v-if="!setup?.search?.configured" class="muted">
+          未配置搜索密钥，联网将只走 DDG 兜底。
+        </p>
+        <div class="add-row" style="margin-top:8px;gap:8px">
+          <NSelect v-model:value="testTarget" size="small" style="width:120px"
+            :options="[{ label: 'llm', value: 'llm' }, { label: 'search', value: 'search' }, { label: 'fetch', value: 'fetch' }]" />
+          <NButton size="small" secondary :loading="testing" @click="runTest">测试连接</NButton>
+          <span v-if="testTarget === 'search'" class="muted">测试将产生 1 次计费</span>
+        </div>
+        <p v-if="testResult" class="muted" style="margin-top:6px">{{ testResult }}</p>
+        <p v-if="searchMsg" class="ok-msg">{{ searchMsg }}</p>
+      </NCard>
 
       <NCard size="small" class="block">
         <div class="block-head">自选股（采集范围）</div>
