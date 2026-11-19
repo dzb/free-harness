@@ -5,6 +5,14 @@
 
 ## 未发布
 
+### 前端单测起步（审计 2026-11-19 R4 · P3-1）
+
+- 引入 vitest 5 + `@vitest/coverage-v8`（与 vite 8 兼容），新增 `npm test` / `npm run test:coverage`
+- 32 条用例覆盖最关键的纯逻辑：诊断视图归一与 SSE 解析（`diagnosisFormat`）、统一 api 客户端的
+  错误语义、工具面 `abilityId` 映射、诊断阶段顺序契约、diagnosis store 的实时/历史归一与 scope 查询
+- CI frontend job 增加 `npm test`
+- 覆盖：utils / api / constants 行覆盖 100%，diagnosis store 36%；`.vue` 组件渲染测试留待下一轮
+
 ### 管理端点鉴权（审计 2026-11-19 R4 · A16）
 
 - 启动断言：HTTP 绑定 host 非 loopback 时打 WARN；未配 token 时明确提示管理端点已对局域网开放
