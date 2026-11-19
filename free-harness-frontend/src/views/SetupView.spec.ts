@@ -173,6 +173,30 @@ describe('SetupView', () => {
     expect(back.attributes('href')).toBe('/')
   })
 
+  it('未就绪时离开准备页 → POST /api/boot/defer（P2-A 自动准备）', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.back').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls
+      .some((c) => String(c[0]) === '/api/boot/defer' && (c[1] as RequestInit)?.method === 'POST'))
+      .toBe(true)
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/boot/start')).toBe(false)
+  })
+
+  it('已就绪时离开准备页不再 defer（数据已经齐了）', async () => {
+    vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.back').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/boot/defer')).toBe(false)
+  })
+
   it('返回目标跟随来源页（?from=）', async () => {
     await router.push('/setup?from=%2Fchat')
 

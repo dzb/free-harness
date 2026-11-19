@@ -5,6 +5,105 @@
 
 ## 未发布
 
+### `HARNESS_ADMIN_TOKEN` 裸环境变量解析（安全语义修复，2026-11-19）
+
+- 问题：`AdminAuth` 只从 `SymbolSource`（`AppConfigLoader` 合并配置，只认 `FREEWAY_*` 前缀 env）
+  取 token，按文档 `export HARNESS_ADMIN_TOKEN=xxx` 的人实际拿到 null token → `require` 退化成
+  no-op 放行，**看起来配了保护其实没有**
+- 修复：`AdminAuth.resolveToken` —— `SymbolSource` 有值优先，为空时回落 `ConfigBootstrap.resolve`
+  的完整级联（sysprop → `FREEWAY_sysprop` → env → `FREEWAY_env` → `config.json`），
+  裸 env / `-D` / config.json 三种注入方式都生效
+- 实测（`-Dfreeway.http.server.host=0.0.0.0`，从非 loopback 访问）：三种注入方式下
+  无 token 均 401、带 `Bearer` 均 200、loopback 无 token 仍 200
+- `AdminAuthTest` +4（SymbolSource 优先 / 回落 sysprop / 回落 config.json / 三处都没有 → no-op）
+
+### 缺口检测 + 覆盖 API + agent 工具（2026-11-19）
+
+- 新增 `CoverageService`：`GET /api/data/coverage?market=CN[&code=]` 与 agent 工具
+  `market_coverage` 的共同真源，返回 `{universe, kline, fundamentals, news, fundflow,
+  announcements}`；原有落后清单（`asOf`/`missing`/`codes`）保留向后兼容
+- **缺口判定**：日线按交易日历推算应有根数 vs 账本 `bars`，差 > `max(5, 1%)` 判缺口；
+  全市场只报「疑似缺口：应有 N 根，实有 M 根」，单码查询才逐段定位
+  （`gaps.segments[{from,to}]`）。基本面按连续季报判缺季
+- **只读账本、不逐股扫全表**：日线走 `data_coverage`，基本面走单条 `GROUP BY`；
+  缺口清单前 20 条 + 总数，响应保持 KB 级
+- **新闻/资金流/公告**：只报「实际能到 XXXX-XX」（源端滚动窗口），抽样上限 500 个文件、
+  超出标 `truncated`，不假装成功
+- 新增 agent 工具 `market_coverage`（只读）与 `backfill_data`（`{code|all, phases, since}`，
+  异步启动深补）；`backfill_data` 的 `since` 早于 `collect.kline.earliest` → 明确报错，
+  放宽到默认窗口以外写审计日志；`resolve_data` 每 topic 行补「最早日 + 缺口段」
+- 新增测试 `CoverageServiceTest`（11：阈值/逐段合并与切分/周末不计/前缀和/季度折算/报告形状）
+  与 `BackfillDataToolTest`（7：code 或 all 必填 / 地板拒绝 / 日期格式 / 服务不可用 / 工具清单）
+
+### 倒序深补：窗口外层 + 水位线 + 断点续补（2026-11-19）
+
+- **语义**：数据必须连续——一只股票从最新往回连续覆盖到边界，全市场共享同一条水位线，
+  绝不跳过中间段去补更老的段，中断能续补
+- 新增 `BackfillWindow`：单窗 = 源端单段上限 640 根（`TencentKLineClient.PAGE_SIZE` 转 public），
+  按交易日历折算自然日边界，从近到远切到 `since`；相邻窗口无缝无叠，日历缺失时按 5/7 折算兜底
+- 新增 `BackfillWatermark`：per (topic, code) 记「已连续覆盖到的最早日期」，落
+  `runtime/backfill/deep-<since>.json`；同 sinceDate 续跑、换 sinceDate 新任务；
+  源端无此段（停牌/退市）推进水位线但记 `exceptions`
+- `DataBackfillService` 深补路径（`sinceDate != null`）改为**窗口外层 / 代码内层**：
+  先把最近窗口在全市场跑一遍再进更老窗口；只拉 `kline_daily` + `fundamentals`，
+  周/月线改由 `/api/data/periods/rebuild` 派生（旧链路逐只拉纯属浪费）
+- 深补续跑不再被通用 phase 重置清空 doneCodes（同 sinceDate = 续跑，水位线与进度都要活下来）
+- QFQ 存量代码不走分窗（`ingestRaw` 切换会先删三周期，逐窗写会截断历史），一次性全史回填
+- 新增测试 `BackfillWindowTest`（8：近→远 / 无缝无叠 / 满窗精确 / 不足一窗 / 闰年 / 地板 / 日历缺失）
+  与 `BackfillWatermarkTest`（7：只前推 / 含端点 / topic 隔离 / 源端无此段留档 / 落盘续跑 / 坏文件 / taskId）
+
+### 采集窗口统一「3 年 · 年初对齐」+ 跳过准备页仍准备 + 限流重试（2026-11-19）
+
+- **统一窗口** `collect.historyYears`（默认 3，钳 1–10）：起点 = `LocalDate.of(今年-N, 1, 1)`，
+  **年初对齐**——年内任一天启动都得到同一起点（「今天减 N 年」会让覆盖判定随日期漂移）。
+  两处深度采集共用：准备页快速模式（原默认 1 年）、后台全量（原默认 5 年）；
+  **调度器启动自愈不参与**（只补新鲜度，套窗口会在升级后把全市场重拉一遍）
+- **优先级**：显式 `since`/`sinceYears` > boot.json 已持久化的 `sinceDate`（同任务续跑不改口径）> 默认
+- **数据地板** `collect.kline.earliest`（默认 2015-01-01，原 `DataCollector` 写死 2019-12-01）：
+  请求早于地板**明确拒绝**（`/api/data/backfill?since=` → 400 + 地板文案，agent 工具同口径），
+  不静默钳制；配置由 `CollectSettingsApplier` 启动钩子灌入静态口径 `CollectSettings`
+- **P2-A 跳过准备页仍会准备**：新增 `POST /api/boot/defer`（WebUI「返回主界面」、TUI 离开准备页
+  / Ctrl-C 时调用）。后端 `bootstrap.background.delaySeconds`（默认 90s）后仍未就绪 → 自动快速采集
+  （自选为空用预置 10 只），完成后接力后台全量；延迟内手动「开始准备」→ 本次 defer 作废
+  （令牌 + 同锁复核，避免与用户手动开始抢跑）
+- **P2-B 基准指数重试按真实冷却**：`TencentRateLimiter.remainingCooldownMs()` 暴露剩余冷却，
+  重试等它（封顶 150s）而不是固定 2s/4s；**0 根不再算成功**（旧日志把空响记成 ok，出现
+  「8335 bars collected (5 ok, 0 failed)」的误导），失败信息带剩余冷却秒数
+- 新增单测：`CollectSettingsTest`（年初对齐 / 跨年边界 / 钳制 / 地板文案）、`BootstrapServiceTest`
+  +6（默认窗口 / 配置跟随 / 地板拒绝 / defer 作废与触发 / 冷却等待封顶）、
+  `BackgroundBackfillServiceTest` +4（深度跟随统一窗口 / 显式覆盖 / 年初对齐 / 续跑保留）；
+  `SetupView.spec` +2（离开准备页 defer、已就绪不 defer）
+
+### 数据落点定稿 + 首启状态机两个卡死 bug（2026-11-19）
+
+- **app 数据落点按「有库的一方赢」**（`DataLayout.resolveAppDataDir`）：`HARNESS_APP_DIR`
+  显式设置 → 部署态安装目录 `data/market.db` → 部署态用户池 `$HARNESS_DATA_DIR/data`
+  → 首启（两处都无库）安装目录可写则自包含、否则用户池；开发态恒用户池。
+  回归了 9ee2f2d9「部署态恒用 install」——首次 `dist/` 发布后 dev 机上会出现两份库
+  （dev 的 1.9GB 池与新安装目录各一份），release 应该加入已建好的池
+- **选中目录必须可写**：建目录 + 写探针文件实测（root 下 `Files.isWritable` 不可信），
+  不可写直接启动失败，错误信息含路径 / POSIX 属主 / `chown` 与 `HARNESS_APP_DIR` 两条出路
+- **P3-A 安装目录推导**：jar 父目录名为 `bin` → 用其父目录；jar 直接在安装根 → jar 所在目录
+- **`boot.json` 记 `appDataDir`**：与本次解析不一致（换安装目录 / 改 `HARNESS_APP_DIR`）视为
+  首启，`stage` 打回 `pending` 重新自举
+- **`/api/boot/status` 加 `layout: {appDataDir, source}`**，banner 加 `source=`
+  （`override|install|home-pool|first-run-install|first-run-home`）
+- **P1-A 失败后再无恢复路径**：`BootstrapService.status()` 观察即就绪原先只认 `pending`，
+  `failed` / `collecting` 残档即使数据补齐也永远停在原阶段（后台补数也不启动）。
+  现在无论原阶段，一律落盘 `ready`、清 `error`、幂等 `schedule()`
+- **P1-B 后台补数残档卡死**：上个进程在 `running` / `scheduled` 中途被杀，重启后旧实现
+  直接 return，后台全量补数永远不再启动。现在以进程内 `scheduled` 标志为真源判定无活线程
+  → 重置 `pending` 重新调度（保留 `backgroundSinceDate`，断点续跑口径不变）
+- **P3-B pid 文件带数据目录**：`free.sh` / `start.sh` 写两行（pid + `data_dir=`），
+  `--stop` / `stop.sh` 校验不匹配则拒绝并打印记录值，不误停别的实例；`stop.sh` 与
+  `start.sh` 统一按 `HARNESS_DATA_DIR` 优先解析（原 `stop.sh` 不认该变量，找不到 pid 文件）
+- **P3-B 补修：全局最近启动指针**——只看 `<DATA_DIR>/runtime/app.pid` 拦不住换 env 的
+  `--stop`：env 不同则路径不同，它会去读默认位置那个实例的 pid 文件并把它停掉（tester 实测）。
+  启动时额外写固定位置的 `~/.free-harness/runtime/last-launch`（`pid` / `data_dir` /
+  `port_file`）。停止时：**显式**设 `HARNESS_DATA_DIR` → 以它为准（指针指向别处只提示一行，不拦，
+  否则显式停止会被莫名挡掉）；走**默认**路径 → 指针指向别处就一个进程都不停并提示该带哪个
+  `HARNESS_DATA_DIR` 重跑；目标目录无实例记录而指针指向别处同样拒绝。停成功且指针指向本次实例时一并删除
+
 ### 首启修复：快速模式不再被全量任务锁死（2026-11-19）
 
 - 根因：全新库启动时 `FirstBootInitializer` 与 `SchedulerModule` 启动自愈会占住**单飞**的

@@ -80,9 +80,21 @@ function flashPressed() {
   pressedTimer = setTimeout(() => { backPressed.value = false }, 160)
 }
 
+/** 离开准备页 = 放弃在这里等 → 通知后端 N 秒后仍未就绪就自动准备（P2-A）。 */
+function markDeferred() {
+  if (!status.value?.ready) void boot.defer()
+}
+
+/** 鼠标点击返回：交给 router-link 原生导航，只补一次 defer。 */
+function leaveSetup() {
+  flashPressed()
+  markDeferred()
+}
+
 /** 键盘激活（Enter）：导航到来源页；.prevent 防止原生锚点二次导航。 */
 function goBack() {
   flashPressed()
+  markDeferred()
   router.push(backTarget.value)
 }
 
@@ -178,7 +190,7 @@ onBeforeUnmount(() => {
       <router-link :to="backTarget" class="back" :class="{ pressed: backPressed }"
         role="link" tabindex="0"
         :aria-label="'返回' + backLabel + '页面'"
-        @click="flashPressed"
+        @click="leaveSetup"
         @keydown.enter.prevent="goBack">← 返回
         <span class="back-icon" :title="backLabel" aria-hidden="true">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
       </router-link>

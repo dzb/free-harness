@@ -1,0 +1,76 @@
+package com.jujin.harness.kernel;
+
+import java.time.LocalDate;
+
+/**
+ * 采集窗口与数据地板的共享口径（第 0 层：market / app 共用，避免三处各写一套年数）。
+ *
+ * <p><b>默认窗口</b>：{@code collect.historyYears}（默认 3，钳 1–10），起点是
+ * <b>年初对齐</b>——{@code LocalDate.of(今年 - N, 1, 1)}，从 1 月算，不用「今天减 N 年」：
+ * 后者会让同一年内不同日启动得到不同的起点，断点续跑/覆盖判定随之抖动。
+ *
+ * <p><b>地板</b>：{@code collect.kline.earliest}（默认 2015-01-01）。早于地板不静默钳制，
+ * 调用方必须明确拒绝（HTTP 400 / 工具返回错误）——静默改道会让用户以为补到了，其实没有。
+ *
+ * <p>与 {@code TencentRateLimiter} 一样是静态口径：配置由 IoC 钩子在启动时灌一次
+ * （{@code CollectSettingsApplier}），调用方在静态上下文里也能读到。
+ */
+public final class CollectSettings {
+
+    /** 默认采集窗口年数（年初对齐）。 */
+    public static final String HISTORY_YEARS_KEY = "collect.historyYears";
+    public static final int DEFAULT_HISTORY_YEARS = 3;
+    public static final int MIN_HISTORY_YEARS = 1;
+    public static final int MAX_HISTORY_YEARS = 10;
+
+    /** 日线历史地板（早于此的请求明确拒绝）。 */
+    public static final String KLINE_EARLIEST_KEY = "collect.kline.earliest";
+    public static final LocalDate DEFAULT_KLINE_EARLIEST = LocalDate.of(2015, 1, 1);
+
+    private static volatile LocalDate klineEarliest = DEFAULT_KLINE_EARLIEST;
+
+    private CollectSettings() {}
+
+    /**
+     * 年初对齐的窗口起点：{@code today} 所在年的前 {@code years} 年的 1 月 1 日。
+     * 纯函数（跨年边界可测）。
+     */
+    public static LocalDate yearAlignedSince(LocalDate today, int years) {
+        return LocalDate.of(today.getYear() - clampYears(years), 1, 1);
+    }
+
+    /** 钳到 [{@value #MIN_HISTORY_YEARS}, {@value #MAX_HISTORY_YEARS}]。 */
+    public static int clampYears(int years) {
+        return Math.max(MIN_HISTORY_YEARS, Math.min(MAX_HISTORY_YEARS, years));
+    }
+
+    /** 解析配置的年数（空/非法 → 默认；越界钳制）。纯函数（可测）。 */
+    public static int parseYears(String raw) {
+        if (raw == null || raw.isBlank()) return DEFAULT_HISTORY_YEARS;
+        try {
+            return clampYears(Integer.parseInt(raw.trim()));
+        } catch (NumberFormatException e) {
+            return DEFAULT_HISTORY_YEARS;
+        }
+    }
+
+    public static LocalDate klineEarliest() {
+        return klineEarliest;
+    }
+
+    /** 启动钩子灌入配置；null 回落默认地板。 */
+    public static void setKlineEarliest(LocalDate date) {
+        klineEarliest = date != null ? date : DEFAULT_KLINE_EARLIEST;
+    }
+
+    /** 请求起点早于地板 → 调用方必须明确拒绝（不静默钳制）。 */
+    public static boolean beforeFloor(LocalDate since) {
+        return since != null && since.isBefore(klineEarliest());
+    }
+
+    /** 拒绝文案（含地板值，直接回给 HTTP 400 / agent 工具）。 */
+    public static String floorMessage(LocalDate since) {
+        return "请求起点 " + since + " 早于当前数据地板 " + klineEarliest()
+            + "（配置项 " + KLINE_EARLIEST_KEY + "），请改用不早于地板的日期";
+    }
+}

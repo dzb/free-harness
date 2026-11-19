@@ -1045,26 +1045,43 @@ public final class TuiMain {
             }
         }
         String last = "";
-        for (int i = 0; i < 900; i++) {   // 2s × 900 ≈ 30 分钟
-            Thread.sleep(2000);
-            var st = Json.parse(getRaw("/api/boot/status"));
-            String line = formatSetupProgress(st);
-            if (!line.equals(last)) {
-                terminal.writer().println("  " + line);
-                last = line;
+        try {
+            for (int i = 0; i < 900; i++) {   // 2s × 900 ≈ 30 分钟
+                Thread.sleep(2000);
+                var st = Json.parse(getRaw("/api/boot/status"));
+                String line = formatSetupProgress(st);
+                if (!line.equals(last)) {
+                    terminal.writer().println("  " + line);
+                    last = line;
+                }
+                if (Boolean.TRUE.equals(st.get("ready"))) {
+                    terminal.writer().println(new AttributedStringBuilder()
+                        .append("  ✅ 初始化完成 — 现在可以 /diag <代码>", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
+                    return;
+                }
+                if ("failed".equals(str(st, "stage"))) {
+                    err(terminal, "初始化未完成：" + str(st, "error"));
+                    hint(terminal, "可重试 /setup（已采数据不会重拉）");
+                    return;
+                }
             }
-            if (Boolean.TRUE.equals(st.get("ready"))) {
-                terminal.writer().println(new AttributedStringBuilder()
-                    .append("  ✅ 初始化完成 — 现在可以 /diag <代码>", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
-                return;
-            }
-            if ("failed".equals(str(st, "stage"))) {
-                err(terminal, "初始化未完成：" + str(st, "error"));
-                hint(terminal, "可重试 /setup（已采数据不会重拉）");
-                return;
-            }
+        } catch (InterruptedException e) {
+            // Ctrl-C 离开准备页 = 跳过（P2-A）：后端在延迟后仍未就绪会自己开始准备
+            Thread.currentThread().interrupt();
+            deferPreparation();
+            throw e;
         }
         hint(terminal, "等待超时 — 后台仍在继续，稍后再 /setup 查看");
+        deferPreparation();
+    }
+
+    /** 离开准备页：通知后端「N 秒后仍未就绪就自动准备」（P2-A，与 WebUI 同一接口）。 */
+    private void deferPreparation() {
+        try {
+            postJson("/api/boot/defer", Map.of());
+        } catch (Exception ignored) {
+            // 已经要走了，通知失败不拦路
+        }
     }
 
     static boolean llmConfigured(Map<String, Object> status) {

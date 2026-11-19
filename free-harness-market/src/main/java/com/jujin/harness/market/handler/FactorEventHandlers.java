@@ -112,29 +112,61 @@ public final class FactorEventHandlers {
     }
 
     /** GET /api/data/coverage[?asOf=YYYY-MM-DD] — 落后清单（最新事实层交易日早于 asOf）。 */
+    /**
+     * GET /api/data/coverage[?market=CN][&code=][&asOf=]
+     *
+     * <p>两种口径并存：
+     * <ul>
+     *   <li><b>覆盖与缺口</b>（新增，主口径）：`universe` / `kline{earliest,latest,covered,total,gaps}`
+     *       / `fundamentals` / `news` / `fundflow` / `announcements`——只读账本，不做逐股全表扫描；
+     *       缺口清单给前 {@value CoverageService#MAX_GAP_ENTRIES} 条 + 总数。</li>
+     *   <li><b>落后清单</b>（原有，保留向后兼容）：`asOf` / `missing` / `codes`。</li>
+     * </ul>
+     */
     public static final class Coverage implements RouteHandler {
         private final KLineStore repo;
-        public Coverage(@Inject KLineStore repo) { this.repo = repo; }
+        private final com.jujin.harness.market.service.CoverageService coverage;
+
+        public Coverage(@Inject KLineStore repo,
+                        @Inject com.jujin.harness.market.service.CoverageService coverage) {
+            this.repo = repo;
+            this.coverage = coverage;
+        }
+
         @Override public void handle(HttpExchange ctx) throws Exception {
-            String asOfRaw = queryParam(ctx, "asOf");
-            LocalDate asOf = asOfRaw != null && !asOfRaw.isBlank()
-                ? LocalDate.parse(asOfRaw)
-                : TradingCalendar.adjustToLastTradingDay(com.jujin.harness.market.TimeUtils.nowCn(), Market.CN);
-            var missing = repo.coverageMissingBefore(Market.CN, KLineStore.Period.DAILY, asOf);
-            var list = new ArrayList<Map<String, Object>>(missing.size());
-            for (var r : missing) {
-                var m = new HashMap<String, Object>();
-                m.put("code", r.code());
-                m.put("firstDate", r.firstDate() != null ? r.firstDate().toString() : null);
-                m.put("lastDate", r.lastDate() != null ? r.lastDate().toString() : null);
-                m.put("bars", r.bars());
-                m.put("factorFirstDate", r.factorFirstDate() != null ? r.factorFirstDate().toString() : null);
-                m.put("factorLastDate", r.factorLastDate() != null ? r.factorLastDate().toString() : null);
-                m.put("factorVersion", r.factorVersion());
-                list.add(m);
+            try {
+                String code = queryParam(ctx, "code");
+                String market = queryParam(ctx, "market");
+                var report = coverage.report(market, code != null && !code.isBlank() ? code.trim() : null);
+
+                String asOfRaw = queryParam(ctx, "asOf");
+                LocalDate asOf = asOfRaw != null && !asOfRaw.isBlank()
+                    ? LocalDate.parse(asOfRaw)
+                    : TradingCalendar.adjustToLastTradingDay(
+                        com.jujin.harness.market.TimeUtils.nowCn(), Market.CN);
+                var missing = repo.coverageMissingBefore(Market.CN, KLineStore.Period.DAILY, asOf);
+                var list = new ArrayList<Map<String, Object>>(missing.size());
+                for (var r : missing) {
+                    var m = new HashMap<String, Object>();
+                    m.put("code", r.code());
+                    m.put("firstDate", r.firstDate() != null ? r.firstDate().toString() : null);
+                    m.put("lastDate", r.lastDate() != null ? r.lastDate().toString() : null);
+                    m.put("bars", r.bars());
+                    m.put("factorFirstDate", r.factorFirstDate() != null ? r.factorFirstDate().toString() : null);
+                    m.put("factorLastDate", r.factorLastDate() != null ? r.factorLastDate().toString() : null);
+                    m.put("factorVersion", r.factorVersion());
+                    list.add(m);
+                }
+                var out = new java.util.LinkedHashMap<String, Object>(report);
+                out.put("asOf", asOf.toString());
+                out.put("missing", missing.size());
+                out.put("codes", list);
+                ctx.sendJson(200, out);
+            } catch (java.time.format.DateTimeParseException e) {
+                ctx.sendJson(400, Map.of("error", "非法日期: " + e.getMessage()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", com.jujin.harness.market.DataUtils.errorMessage(e)));
             }
-            ctx.sendJson(200, Map.of(
-                "asOf", asOf.toString(), "market", "CN", "missing", missing.size(), "codes", list));
         }
     }
 

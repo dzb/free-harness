@@ -212,6 +212,43 @@ public final class FundamentalsStore {
         }
     }
 
+    /** 覆盖账本视图（一码一行）：最早/最新报告期 + 去重季报数。 */
+    public record CoverageRow(String code, LocalDate firstDate, LocalDate lastDate, int quarters) {}
+
+    /**
+     * 全市场覆盖聚合 — 单条 GROUP BY，不逐码扫明细（覆盖 API 只读账本口径）。
+     * 基本面表没有独立账本表，这里直接聚合 {@code fin_data}（走 report_date 索引）。
+     */
+    public java.util.List<CoverageRow> coverageRows() {
+        var out = new java.util.ArrayList<CoverageRow>();
+        try {
+            for (var r : db.query("SELECT code, MIN(report_date) AS f, MAX(report_date) AS l,"
+                    + " COUNT(DISTINCT report_date) AS q FROM fin_data GROUP BY code ORDER BY code")
+                .list(Row.class)) {
+                out.add(new CoverageRow(r.asString("code"), r.asLocalDate("f"), r.asLocalDate("l"),
+                    r.asInt("q") != null ? r.asInt("q") : 0));
+            }
+        } catch (Exception e) {
+            LOG.warn("FundamentalsStore coverageRows failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** 某码已有的季报报告期（季末日期集合）— 单码缺口逐季定位用。 */
+    public java.util.Set<LocalDate> quarterEnds(String code) {
+        var out = new java.util.HashSet<LocalDate>();
+        try {
+            for (var r : db.query("SELECT DISTINCT report_date AS d FROM fin_data WHERE code = :code")
+                .bind("code", code).list(Row.class)) {
+                var d = r.asLocalDate("d");
+                if (d != null) out.add(d);
+            }
+        } catch (Exception e) {
+            LOG.warn("FundamentalsStore quarterEnds failed for {}: {}", code, e.getMessage());
+        }
+        return out;
+    }
+
     public Optional<LocalDate> earliestDate(String code) {
         try {
             return db.query("SELECT MIN(report_date) AS d FROM fin_data WHERE code = :code")

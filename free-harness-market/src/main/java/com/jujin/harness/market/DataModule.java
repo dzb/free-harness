@@ -115,6 +115,9 @@ public final class DataModule implements ModuleEx {
         b.bind(FundamentalsStore.class).to(FundamentalsStore.class);
         b.bind(HttpClientFacade.class).to(HttpClientFacade.class);   // 统一 HTTP 门面（单例、无状态）
         b.bind(KLineStore.class).to(KLineStore.class);
+        // 覆盖与缺口报告（/api/data/coverage + agent 工具 market_coverage 的共同真源）
+        b.bind(com.jujin.harness.market.service.CoverageService.class)
+            .to(com.jujin.harness.market.service.CoverageService.class);
         b.bind(com.jujin.harness.market.store.AdjustmentFactorStore.class).to(com.jujin.harness.market.store.AdjustmentFactorStore.class);
         b.bind(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).to(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class);
         // 首启后台补数的「让路」信号（用户 ensure_data / request_collection 时打点）
@@ -308,6 +311,9 @@ public final class DataModule implements ModuleEx {
         // 而 1.5.6 起 after() 的未知 id 是启动期硬失败（Extension.validateOrdering），
         // 单独安装 DataModule 的组合会直接起不来。分层引用一律用条件形式。
         b.contribute(RuntimeHook.class).addDeferred(RateLimitApplier.class).afterIfPresent("app.events");
+        // 采集窗口地板（collect.kline.earliest）同样要在 warmup 采集之前灌进静态口径
+        b.contribute(RuntimeHook.class).addDeferred(CollectSettingsApplier.class)
+            .afterIfPresent("app.events");
         b.bind(HiThinkCalendarSync.class).to(HiThinkCalendarSync.class);
         b.contribute(RuntimeHook.class).addDeferred(HiThinkCalendarSync.class);
 

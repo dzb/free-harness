@@ -152,9 +152,13 @@ public final class SchedulerModule implements ModuleEx {
                             : codes.stream().limit(200).toList();
                         LOG.info("[scheduler] 启动自愈：维度续跑开始（{}）", scope);
                         // 启动自愈也持维护 lease（2026-11-18-R2 A1）——维度预热写 stock_info（market.db）
+                        // 启动自愈只补新鲜度，不参与深度窗口：三个阶段（stock_info/news/fundflow）
+                        // 是「已有的补齐/更新」职责，套 collect.historyYears 会在升级后把全市场
+                        // 重拉一遍（5579 只），纯属浪费。深度由首启快速模式 / 后台全量 / 显式深补负责。
                         var prog = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
                             "startup-catch-up", () ->
-                                warm.resume(java.util.Set.of("stock_info", "news", "fundflow"), target));
+                                warm.resume(java.util.Set.of("stock_info", "news", "fundflow"),
+                                    target));
                         LOG.info("[scheduler] 启动自愈：维度续跑完成（{}，phases={})",
                             scope, prog.phases.keySet());
                         state.markRun("dimension_warm", System.currentTimeMillis());

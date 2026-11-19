@@ -41,9 +41,16 @@ public final class DataCollector {
 
     private static final Logger LOG = LoggerFactory.getLogger(DataCollector.class);
 
-    /** CN 日线历史起点（qfq 前复权有效窗口）— 与存量深度一致，且避开
-     *  长期高分红股前复权历史被摊薄为负价的区间。 */
-    public static final LocalDate KLINE_HISTORY_SINCE = LocalDate.of(2019, 12, 1);
+    /**
+     * CN 日线历史起点（地板）— 读 {@code collect.kline.earliest}（默认 2015-01-01）。
+     *
+     * <p>这里是<b>内部增量拉取的起点</b>（库内无数据时用到）；用户显式请求的起点早于
+     * 地板由调用方明确拒绝（{@link com.jujin.harness.kernel.CollectSettings#beforeFloor}），
+     * 本方法不做静默钳制以外的决策。
+     */
+    public static LocalDate klineHistorySince() {
+        return com.jujin.harness.kernel.CollectSettings.klineEarliest();
+    }
 
     /** 源恶化告警阈值：本轮留待恢复 ≥ 此数才通知（偶发单股失败不告警）。 */
     static final int SOURCE_ALERT_MIN_ATTEMPTED = 50;
@@ -442,12 +449,13 @@ public final class DataCollector {
         // 窗口，若仍用增量窗口会把历史截断到最近 ~640 根 — 必须先全史回填再切换。
         boolean legacyQfqBasis = repo.hasAdjust(code, Market.CN,
             KLineStore.Period.DAILY, KLineStore.ADJUST_QFQ);
+        LocalDate floor = klineHistorySince();
         LocalDate fetchFrom = legacyQfqBasis
-            ? KLINE_HISTORY_SINCE
+            ? floor
             : repo.latestDate(code, Market.CN, KLineStore.Period.DAILY)
                 .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
-                .orElse(KLINE_HISTORY_SINCE);
-        if (fetchFrom.isBefore(KLINE_HISTORY_SINCE)) fetchFrom = KLINE_HISTORY_SINCE;
+                .orElse(floor);
+        if (fetchFrom.isBefore(floor)) fetchFrom = floor;
         var bars = tencentKLineClient.fetchDay(code, fetchFrom, TimeUtils.nowCn());
         if (bars == null || bars.isEmpty()) {
             // 本地未判熔断但腾讯返回空（服务器侧拒绝/风控放行后仍不可用）——同样接第二锚点

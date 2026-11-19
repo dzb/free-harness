@@ -89,7 +89,7 @@ public final class KLineIngestService {
         if (hasQfq && opts.generateRatioFactors() && factors != null) {
             try {
                 var qfqBars = repo.query(code, Market.CN, KLineStore.Period.DAILY,
-                    DataCollector.KLINE_HISTORY_SINCE, TimeUtils.nowCn());
+                    DataCollector.klineHistorySince(), TimeUtils.nowCn());
                 var fs = AdjustmentFactorStore.factorsFromRatio(qfqBars, rawBars);
                 if (!fs.isEmpty()) {
                     LOG.info("KlineIngest {}: generated {} daily factors from existing qfq",
@@ -120,7 +120,7 @@ public final class KLineIngestService {
 
         // ③ 周/月派生（存量被删时必需）
         if (hasQfq && opts.derivePeriods()) {
-            PeriodKLineDeriver.derive(repo, code, DataCollector.KLINE_HISTORY_SINCE,
+            PeriodKLineDeriver.derive(repo, code, DataCollector.klineHistorySince(),
                 TimeUtils.nowCn());
         }
 

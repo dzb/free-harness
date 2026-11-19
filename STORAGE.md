@@ -8,14 +8,18 @@
 ## 目录结构
 
 ```
-<install>/data/                        # ★ app 级（部署态固定在此，自包含）
-                                       #   启动自检一次定死，按启动方式定死（不探查目录状态）：
-                                       #   1. HARNESS_APP_DIR / harness.app.dir 强制覆盖（压过以下全部）
-                                       #   2. 部署态（JAR 且不在 target|build、不在 .m2/repository）
-                                       #      → 恒 <install>/data（<install> = jar 所在 bin/ 的父目录）；
-                                       #      自身无库也不并入用户池 — 拷贝安装目录 = 程序 + 数据一起走
-                                       #   3. 开发态（无 JAR / target|build 下 / .m2 依赖 jar）
+<install>/data/                        # ★ app 级（部署态首选；HARNESS_APP_DIR 强制重定向）
+                                       #   启动自检一次定死，按顺序命中即停：
+                                       #   1. HARNESS_APP_DIR / harness.app.dir 显式设置 → 用它
+                                       #   2. 部署态且 <install>/data/market.db 是普通文件 → 用它
+                                       #   3. 部署态且 $HARNESS_DATA_DIR/data/market.db 是普通文件 → 用它
+                                       #   4. 部署态且两处都无库（首启）→ <install>/data 可写就用它，
+                                       #      否则 $HARNESS_DATA_DIR/data（必须可写）
+                                       #   5. 开发态（无 JAR / target|build 下 / .m2 依赖 jar）
                                        #      → $HARNESS_DATA_DIR/data（缺省 ~/.free-harness/data）
+                                       #   「有库」只认 market.db 是普通文件（目录存在不算）；
+                                       #   选中的目录必须可写，不可写 → 启动失败（不静默改道），
+                                       #   错误信息含路径 / 属主 / chown 与 HARNESS_APP_DIR 两条出路
 ├── market.db                          # 行情主库（~1.9GB，详见下文 Schema）
 ├── experiments.db                     # agent 实验库（回测 runs + 验证账本）
 ├── backups/                           # 派生备份（每日 VACUUM INTO 快照，留 7 份）
@@ -33,8 +37,8 @@
 
 $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重定向）
 ├── config.json                        # 统一配置（AgentConfigLoader 摊平 + 别名）
-├── data/                              # app 级池的用户级落点（仅开发态；
-                                       #   部署态恒落 <install>/data，不并入此处）
+├── data/                              # app 级池的用户级落点（开发态唯一点；
+                                       #   部署态：安装目录无库时用它，首启安装目录不可写时兜底）
 ├── accounts/{id}.db                   # 每账号全态（文件即账号，目录扫描即注册表）
 ├── sessions/                          # 对话会话（sess_*.json + {userId}.session + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批单）
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）

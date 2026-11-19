@@ -1,7 +1,11 @@
 package com.jujin.harness.kernel;
 
+import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
 
 /**
  * 数据布局单一真源 — 两层所有权：app 级（机器共享）+ 用户级（per-OS-user）。
@@ -10,7 +14,7 @@ import java.nio.file.Path;
  * 同一个 A 股市场。用户数据（持仓/自选/偏好）则是 per-OS-user 私有的。
  *
  * <pre>
- *   &lt;install&gt;/data/                    # ★ app 级（部署态固定在此；HARNESS_APP_DIR 强制重定向）
+ *   &lt;install&gt;/data/                    # ★ app 级（部署态首选；HARNESS_APP_DIR 强制重定向）
  *   │   ├── market.db                  # 行情/因子/财务/事件/universe/覆盖账本 (1.9GB)
  *   │   ├── documents.db               # web 沉淀知识层
  *   │   ├── experiments.db             # 回测 runs + 验证账本（agent 级实验闭环）
@@ -18,7 +22,8 @@ import java.nio.file.Path;
  *   │   ├── memory/                    # agent 记忆（五类型分片 md）— 跨 OS 用户共享
  *   │   └── cache/                     # 新闻/资金流/板块 JSONL 滚动窗口
  *
- *   $HARNESS_DATA_DIR/data/            # ★ app 级 — 开发态固定（同构一套文件名；缺省 ~/.free-harness/data）
+ *   $HARNESS_DATA_DIR/data/            # ★ app 级 — 部署态次要落点 / 开发态唯一点
+ *                                      #   （同构一套文件名；缺省 ~/.free-harness/data）
  *
  *   $HOME/.free-harness/               # 用户级（HARNESS_DATA_DIR 可重定向）
  *   ├── config.json / mcp.json         # 配置（LLM key 等 per-user）
@@ -37,89 +42,228 @@ import java.nio.file.Path;
  *   <li>用户级 = per-OS-user 私有（持仓真金白银；config 含 LLM key）</li>
  * </ul>
  *
- * <p>app 级落在哪一处**按启动方式定死**，不探查目录状态（见 {@link #appDataDir()}）：
- * 部署态自包含在 {@code <install>/data}（拷贝安装目录 = 程序 + 数据一起走）；开发态落
- * {@code $HARNESS_DATA_DIR/data}。多 OS 用户想共享行情库时显式设
- * {@code HARNESS_APP_DIR=/opt/free-harness/data}，所有用户读同一份。
+ * <p>app 级落点见 {@link #appDataDir()}：部署态「有库的一方赢」（安装目录优先，其次
+ * 用户池），两处都没库时首启落安装目录（不可写则落用户池）；开发态恒用户池。
+ * 选中的目录必须可写——不可写直接启动失败，不静默改道。
  */
 public final class DataLayout {
 
     private DataLayout() {}
 
-    // ── app 级（机器共享）────────────────────────────────────
+    // ── app 级（机器共享）：落点 + 来源 ──────────────────────
+
+    /** 落点来源（对外口径，banner / /api/boot/status 的 {@code source} 取值）。 */
+    public static final String SOURCE_OVERRIDE = "override";
+    public static final String SOURCE_INSTALL = "install";
+    public static final String SOURCE_HOME_POOL = "home-pool";
+    public static final String SOURCE_FIRST_RUN_INSTALL = "first-run-install";
+    public static final String SOURCE_FIRST_RUN_HOME = "first-run-home";
+
+    /** 目录可写性探针结果（启动自检算一次并快照）。 */
+    public enum WriteResult { OK, NOT_WRITABLE, IO_ERROR }
+
+    /** 解析结果：落点 + 来源。启动 banner 与 /api/boot/status 都从这里取。 */
+    public record Layout(Path dir, String source) {}
 
     /**
-     * app 数据目录 — 启动自检设置路径变量（一次定死，后续读写全部走它）。
+     * 启动快照缓存（审计 2026-11-18 P2-1）：旧实现每次调用重探 codeSource+文件系统，
+     * 与"启动自检一次定死"的文档语义不符——运行中文件系统变化（首次建库、备份落盘）
+     * 会让不同调用点指向不同目录。可写性同样只探一次。
      *
-     * <p>按启动方式定死，不探查目录状态（三方各走各的，不互相借用）：
-     * <ol>
-     *   <li>{@code HARNESS_APP_DIR} / {@code harness.app.dir} 显式覆盖（最高优先级，
-     *       运维重定向用——压过以下全部）</li>
-     *   <li>部署态（{@link #isDeployCodeSource}）→ {@code <install>/data}，
-     *       {@code <install>} = jar 所在 {@code bin/} 的父目录。**恒自包含**：首启公共数据
-     *       （market.db / experiments.db / memory / cache / backups）落在安装目录内，
-     *       拷贝安装目录 = 程序 + 数据一起走；自身无库也不会并进用户池</li>
-     *   <li>开发态（无 JAR、JAR 在 {@code target|build} 下、或在 {@code .m2/repository} 里）
-     *       → {@code $HARNESS_DATA_DIR/data}（缺省 {@code ~/.free-harness/data}；构建产物
-     *       会被 mvn clean 清空，1.9GB 行情库永不落 target/）</li>
-     * </ol>
+     * <p>缓存键必须含全部影响解析的输入：{@code HARNESS_APP_DIR}（env+sysprop 覆盖）与
+     * {@code HARNESS_DATA_DIR}/{@code harness.data.dir}（用户池经 {@link #dataRoot()} 参与）。
+     * 早期版本只含前者——测试用 {@code -Dharness.data.dir} 换沙箱后仍命中旧缓存目录，
+     * 写入落到上一个测试的临时目录（MemoryStoreM1Test 实测）。
      */
-    /** 启动快照缓存（审计 2026-11-18 P2-1）：旧实现每次调用重探 codeSource+文件系统，
-     *  与"启动自检一次定死"的文档语义不符——运行中文件系统变化（首次建库、备份落盘）
-     *  会让不同调用点指向不同目录。
-     *
-     *  <p>缓存键必须含全部影响解析的输入：{@code HARNESS_APP_DIR}（env+sysprop 覆盖）与
-     *  {@code HARNESS_DATA_DIR}/{@code harness.data.dir}（开发态固定池经 {@link #dataRoot()} 参与）。
-     *  早期版本只含前者——测试用 {@code -Dharness.data.dir} 换沙箱后仍命中旧缓存目录，
-     *  写入落到上一个测试的临时目录（MemoryStoreM1Test 实测）。 */
-    private static volatile Path cachedAppDataDir;
-    private static volatile String cachedAppDataDirKey;
+    private static volatile Layout cachedLayout;
+    private static volatile String cachedLayoutKey;
 
-    public static Path appDataDir() {
-        String env = System.getenv("HARNESS_APP_DIR");
-        String prop = System.getProperty("harness.app.dir");
-        String key = env + "\u0000" + prop + "\u0000"
+    /**
+     * app 数据目录 — 启动自检一次定死（含可写性），后续读写全部走它。
+     *
+     * <p>决策链（按顺序，命中即停）：
+     * <ol>
+     *   <li>{@code HARNESS_APP_DIR} / {@code harness.app.dir} 显式设置 → 用它；
+     *       不可写 → <b>启动失败</b>（不回落——运维指定了就别偷偷改道）</li>
+     *   <li>部署态且 {@code <install>/data/market.db} 是普通文件 → 用它；不可写 → 启动失败</li>
+     *   <li>部署态且 {@code $HARNESS_DATA_DIR/data/market.db} 是普通文件 → 用它；
+     *       不可写 → 启动失败</li>
+     *   <li>部署态且两处都没库（首启）→ {@code <install>/data} 可写 → 用它；
+     *       否则 {@code $HARNESS_DATA_DIR/data}（必须可写，否则失败）</li>
+     *   <li>开发态（无 JAR / {@code target|build} 下 / {@code .m2/repository} 里）
+     *       → {@code $HARNESS_DATA_DIR/data}（缺省 {@code ~/.free-harness/data}；
+     *       构建产物会被 mvn clean 清空，1.9GB 行情库永不落 target/）</li>
+     * </ol>
+     *
+     * <p>「有库」只认 {@code market.db} 是普通文件——目录存在不算。
+     * 不可写抛 {@link IllegalStateException}（含路径、属主、两条出路），让启动失败。
+     */
+    public static Path appDataDir() { return layout().dir(); }
+
+    /** 落点来源：{@code override|install|home-pool|first-run-install|first-run-home}。 */
+    public static String appDataDirSource() { return layout().source(); }
+
+    private static Layout layout() {
+        String key = System.getenv("HARNESS_APP_DIR") + "\u0000"
+            + System.getProperty("harness.app.dir") + "\u0000"
             + System.getenv("HARNESS_DATA_DIR") + "\u0000"
             + System.getProperty("harness.data.dir");
-        Path cached = cachedAppDataDir;
-        if (cached != null && key.equals(cachedAppDataDirKey)) return cached;
-        Path resolved;
-        if (env != null && !env.isBlank()) {
-            resolved = Path.of(env);
-        } else if (prop != null && !prop.isBlank()) {
-            resolved = Path.of(prop);
-        } else {
-            // 2-3. 启动自检（首次调用后快照定死——按启动方式定死，不探查目录状态）
-            try {
-                resolved = resolveAppDataDir(Path.of(DataLayout.class.getProtectionDomain()
-                    .getCodeSource().getLocation().toURI()));
-            } catch (Exception e) {
-                resolved = resolveAppDataDir(null);
-            }
-        }
-        cachedAppDataDir = resolved;
-        cachedAppDataDirKey = key;
+        Layout cached = cachedLayout;
+        if (cached != null && key.equals(cachedLayoutKey)) return cached;
+        Layout resolved = resolveAppDataDir(currentCodeSource());
+        cachedLayout = resolved;
+        cachedLayoutKey = key;
         return resolved;
     }
 
-    /** 自检解析（包可见：可测）。按启动方式定死，不探查用户池。 */
-    static Path resolveAppDataDir(Path codeSource) {
-        // 2. 部署态恒自包含 <install>/data —— 用户池有没有库都不参与
-        if (isDeployCodeSource(codeSource)) {
-            Path installData = installDataDir(codeSource);
-            if (installData != null) return installData;
-            // 防御：安装目录不可判定（jar 直接挂在根下）时退回开发池，不抛错
+    /** 本类所在的 codeSource（jar 路径或 classes 目录）；取不到返回 null。 */
+    private static Path currentCodeSource() {
+        try {
+            return Path.of(DataLayout.class.getProtectionDomain()
+                .getCodeSource().getLocation().toURI());
+        } catch (Exception e) {
+            return null;
         }
-
-        // 3. 开发态固定池
-        return dataRoot().resolve("data");
     }
 
-    /** 部署安装目录下的 data/（无法判定安装目录时返回 null）。 */
-    private static Path installDataDir(Path codeSource) {
-        var binDir = codeSource.getParent();                            // .../bin/
-        var installDir = binDir != null ? binDir.getParent() : null;    // .../free-harness/
-        return installDir != null ? installDir.resolve("data") : null;
+    /** 自检解析（包可见：可测）。不可写 → 抛出让启动失败。 */
+    static Layout resolveAppDataDir(Path codeSource) {
+        // 1. 显式覆盖最高优先，不因不可写而回落
+        String override = System.getenv("HARNESS_APP_DIR");
+        if (override == null || override.isBlank()) {
+            override = System.getProperty("harness.app.dir");
+        }
+        if (override != null && !override.isBlank()) {
+            Path dir = Path.of(override);
+            requireWritable(dir, "HARNESS_APP_DIR");
+            return new Layout(dir, SOURCE_OVERRIDE);
+        }
+
+        Path homePool = dataRoot().resolve("data");
+
+        // 5. 开发态：固定用户池（不查可写性，保持既有开发行为）
+        if (!isDeployCodeSource(codeSource)) return new Layout(homePool, SOURCE_HOME_POOL);
+
+        Path installData = installDataDir(codeSource);
+
+        // 2. 安装目录自带库 → 它
+        if (hasMarketDb(installData)) {
+            requireWritable(installData, "安装目录");
+            return new Layout(installData, SOURCE_INSTALL);
+        }
+
+        // 3. 用户池已有库 → 它（dev 先建好的 1.9GB 池，release 不重采）
+        if (hasMarketDb(homePool)) {
+            requireWritable(homePool, "HARNESS_DATA_DIR");
+            return new Layout(homePool, SOURCE_HOME_POOL);
+        }
+
+        // 4. 首启：两处都没库 —— 安装目录可写就自包含，否则落用户池
+        if (installData != null && probeWritable(installData) == WriteResult.OK) {
+            return new Layout(installData, SOURCE_FIRST_RUN_INSTALL);
+        }
+        requireWritable(homePool, "HARNESS_DATA_DIR");
+        return new Layout(homePool, SOURCE_FIRST_RUN_HOME);
+    }
+
+    /**
+     * 部署安装目录下的 {@code data/}（无法判定安装目录时返回 null）。
+     *
+     * <p>P3-A：jar 父目录名为 {@code bin} → 用其父目录（{@code dist/bin/x.jar} →
+     * {@code dist/data}）；否则 jar 直接在安装根（{@code /opt/app/x.jar}）→ jar 所在目录。
+     */
+    static Path installDataDir(Path codeSource) {
+        if (codeSource == null) return null;
+        Path jarDir = codeSource.getParent();
+        if (jarDir == null) return null;
+        Path installDir = "bin".equals(fileName(jarDir)) && jarDir.getParent() != null
+            ? jarDir.getParent() : jarDir;
+        return installDir.resolve("data");
+    }
+
+    private static String fileName(Path path) {
+        Path name = path.getFileName();
+        return name != null ? name.toString() : "";
+    }
+
+    /** 「有库」= market.db 是普通文件；目录存在不算。 */
+    private static boolean hasMarketDb(Path dir) {
+        return dir != null && Files.isRegularFile(dir.resolve("market.db"));
+    }
+
+    /**
+     * 可写性探针：建目录 + 写探针文件 + 删除。
+     *
+     * <p>不用 {@code Files.isWritable} 当唯一判据——root 下它恒为 true，
+     * 只读挂载与 ACL 也会给出乐观答案；真写一次才作数。
+     */
+    static WriteResult probeWritable(Path dir) {
+        if (dir == null) return WriteResult.IO_ERROR;
+        try {
+            Files.createDirectories(dir);
+            Path probe = Files.createTempFile(dir, ".harness-write-probe", ".tmp");
+            try {
+                Files.deleteIfExists(probe);
+            } catch (IOException ignored) {
+                // 探测文件删不掉不影响结论：能创建就能写
+            }
+            return WriteResult.OK;
+        } catch (AccessDeniedException e) {
+            return WriteResult.NOT_WRITABLE;
+        } catch (SecurityException e) {
+            return WriteResult.NOT_WRITABLE;
+        } catch (FileSystemException e) {
+            // 只读挂载（Read-only file system）归不可写，其余 IO 故障归 IO_ERROR
+            return String.valueOf(e.getMessage()).toLowerCase().contains("read-only")
+                ? WriteResult.NOT_WRITABLE : WriteResult.IO_ERROR;
+        } catch (IOException e) {
+            return WriteResult.IO_ERROR;
+        }
+    }
+
+    private static void requireWritable(Path dir, String via) {
+        WriteResult result = probeWritable(dir);
+        if (result == WriteResult.OK) return;
+        throw new IllegalStateException(notWritableMessage(dir, via, result));
+    }
+
+    /** 启动失败文案：路径 + 属主 + 两条出路（照抄即可操作）。 */
+    static String notWritableMessage(Path dir, String via, WriteResult result) {
+        String user = System.getProperty("user.name", "?");
+        String owner = describeOwner(dir);
+        String reason = result == WriteResult.IO_ERROR
+            ? "IO_ERROR（创建目录或写探针文件失败）"
+            : "NOT_WRITABLE（权限不足 / 只读挂载）";
+        return "数据目录不可写：" + dir + "\n"
+            + "  来源：" + via + "\n"
+            + "  原因：" + reason + "\n"
+            + "  属主：" + owner + "；当前用户：" + user + "\n"
+            + "  market.db（含 WAL）、experiments.db、backups/、memory/、cache/ 都落在这里，必须可写。\n"
+            + "  两条出路：\n"
+            + "    1) 把目录交给当前用户：sudo chown -R " + user + " " + dir + "\n"
+            + "    2) 指定一个可写的 app 数据目录：HARNESS_APP_DIR=<可写目录> bin/free.sh";
+    }
+
+    /** POSIX 属主（user:group）；目录不存在时回溯最近的已存在祖先；非 POSIX 返回「未知」。 */
+    private static String describeOwner(Path dir) {
+        Path probe = dir;
+        while (probe != null && !Files.exists(probe)) probe = probe.getParent();
+        if (probe == null) return "未知";
+        try {
+            String user = Files.getOwner(probe).getName();
+            String group = "";
+            var view = Files.getFileAttributeView(probe, PosixFileAttributeView.class);
+            if (view != null) {
+                try {
+                    group = ":" + view.readAttributes().group().getName();
+                } catch (IOException ignored) {
+                    // 取不到组名不影响主信息
+                }
+            }
+            return user + group + (probe.equals(dir) ? "" : "（" + probe + " 的属主）");
+        } catch (Exception e) {
+            return "未知";
+        }
     }
 
     /**
