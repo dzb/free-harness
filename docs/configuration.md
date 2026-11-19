@@ -57,10 +57,10 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `DIAGNOSIS_DEBATE_ROUNDS` | 多空辩论轮数 (0-4；0=辩论与中立裁判整段关闭，图中已定义全部轮次并按此路由；observer/风险轮不受影响) | `0` |
 | `DIAGNOSIS_TOKEN_BUDGET` | 单次诊断 token 预算上限（0=不限；超限终止当前 run 不落缓存。agent 模式必设） | `0` |
 | `DIAGNOSIS_MODE`（仅 `-D`/环境变量生效——裸 sysprop 读取，不经 config.json/application.*） | 诊股模式：`light`/`full`（固定 DAG）/ `agent`（自由循环 opt-in——manager 节点切 TaskContract 驱动 + maxTurns=8；DAG 骨架仍跑） | `light` |
-| `WEB_TOOLS_ENABLED` | web_search/web_fetch 工具总开关（供 ResearchManager 核验信息） | `true` |
+| `WEB_TOOLS_ENABLED` | web_search/web_fetch 工具总开关。**三态**：显式 `true`/`false` 优先（尊重已有实例的显式意图，如显式 `false` 不会被配 key 覆盖）；**从没设过** → 跟随是否有 `SEARCH_API_KEY`：有 key = 开、无 key = 关。`GET /api/setup` 的 `webTools.source` 回 `explicit`（显式）/ `auto-key`（跟随 key） | 未设置（跟随 key） |
 | `WEB_SEARCH_BACKENDS` | 搜索后端链（逗号序）：`deepseek`,`ddg`，凭据缺失自动跳过 | `deepseek,ddg` |
 | `SEARCH_API_BASE` | DeepSeek search/fetch 端点（与 LLM_BASE_URL 解耦——网关可能不代理） | `https://api.deepseek.com` |
-| `SEARCH_API_KEY` | search/fetch 专用 key（缺省回退 `LLM_API_KEY`；注意第三方网关 key 通常无效） | `LLM_API_KEY` |
+| `SEARCH_API_KEY` | search/fetch 专用 key。**不回退** `LLM_API_KEY`（搜索端点与 LLM 网关不是同一个服务，拿网关 key 打必然 401）；没配 → deepseek 后端跳过，只剩 ddg | 空 |
 | `MCP_ENABLED` | MCP 外部工具总开关 | `true` |
 | `MCP_CONFIG_FILE` | mcp.json 路径（空=缺省 `~/.free-harness/mcp.json`） | 空 |
 | `MCP_SERVERS` | 内联 MCP 配置 JSON（容器化部署；非空则忽略文件） | 空 |

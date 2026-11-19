@@ -24,7 +24,8 @@ public final class SearchCredentials {
     private volatile String apiKey;
     private volatile String baseUrl;
     private volatile String backends;
-    private volatile boolean enabled;
+    /** 三态：null = 从没显式设过（跟随是否有搜索 key）；true/false = 用户/配置显式定过。 */
+    private volatile Boolean explicitEnabled;
     /** 变更计数：WebToolsService 据此判断要不要重建后端链。 */
     private volatile long version;
 
@@ -33,12 +34,13 @@ public final class SearchCredentials {
         @Symbol("${SEARCH_API_KEY:}") String apiKey,
         @Symbol("${SEARCH_API_BASE:" + DEFAULT_BASE + "}") String baseUrl,
         @Symbol("${WEB_SEARCH_BACKENDS:" + DEFAULT_BACKENDS + "}") String backends,
-        @Symbol("${WEB_TOOLS_ENABLED:false}") boolean enabled
+        // 空默认值 = 从未设置过（三态）；显式 true/false 才锁定开关
+        @Symbol("${WEB_TOOLS_ENABLED:}") String enabled
     ) {
         this.apiKey = normalize(apiKey);
         this.baseUrl = normalizeBase(baseUrl);
         this.backends = normalizeBackends(backends);
-        this.enabled = enabled;
+        this.explicitEnabled = parseTriState(enabled);
     }
 
     // 测试直接 new 上面的 @Inject 构造器即可（@Symbol 注解只在容器里解释，直呼就是普通参数）。
@@ -46,7 +48,30 @@ public final class SearchCredentials {
     public String apiKey() { return apiKey; }
     public String baseUrl() { return baseUrl; }
     public String backends() { return backends; }
-    public boolean enabled() { return enabled; }
+    /**
+     * 联网是否启用（**唯一判定入口**：web-probe、web_search/web_fetch、/api/setup 全走这里）。
+     *
+     * <p>三态：显式 true/false 优先；从没设过 → 跟随有没有搜索 Key
+     * （有 key 视为想用联网，无 key 默认关）。
+     */
+    public boolean enabled() {
+        Boolean explicit = explicitEnabled;
+        return explicit != null ? explicit : configured();
+    }
+
+    /** 开关来源：{@code explicit}（显式配置/显式切换）或 {@code auto-key}（跟随 key）。 */
+    public String enabledSource() {
+        return explicitEnabled != null ? "explicit" : "auto-key";
+    }
+
+    /** 解析三态配置：空/空白 → null（未设置）；"true"/"false" → 对应值；非法 → null。 */
+    public static Boolean parseTriState(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String v = raw.strip().toLowerCase();
+        if (v.equals("true")) return Boolean.TRUE;
+        if (v.equals("false")) return Boolean.FALSE;
+        return null;
+    }
     public long version() { return version; }
 
     /** 搜索后端是否有可用凭据（没配 key → deepseek 链直接跳过）。 */
@@ -54,9 +79,10 @@ public final class SearchCredentials {
         return apiKey != null && !apiKey.isBlank();
     }
 
+    /** 显式切换（agent 的 set_web_tools / TUI /web on|off）——锁定开关，不再跟随 key。 */
     public synchronized void setEnabled(boolean value) {
-        if (this.enabled != value) {
-            this.enabled = value;
+        if (!Boolean.valueOf(value).equals(this.explicitEnabled)) {
+            this.explicitEnabled = value;
             this.version++;
         }
     }
@@ -74,7 +100,14 @@ public final class SearchCredentials {
         }
         if (baseUrl != null && !baseUrl.isBlank()) this.baseUrl = normalizeBase(baseUrl);
         if (backends != null && !backends.isBlank()) this.backends = normalizeBackends(backends);
-        if (enabled != null) this.enabled = enabled;
+        // 显式 enabled 优先；否则按「刚配了 key = 想用联网 / 清空 key = 关掉」收敛
+        if (enabled != null) {
+            this.explicitEnabled = enabled;
+        } else if (clear) {
+            this.explicitEnabled = Boolean.FALSE;
+        } else if (apiKey != null && !apiKey.isBlank()) {
+            this.explicitEnabled = Boolean.TRUE;
+        }
         this.version++;
     }
 
