@@ -173,6 +173,30 @@ describe('SetupView', () => {
     expect(back.attributes('href')).toBe('/')
   })
 
+  it('未就绪时离开准备页 → POST /api/boot/defer（P2-A 自动准备）', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.back').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls
+      .some((c) => String(c[0]) === '/api/boot/defer' && (c[1] as RequestInit)?.method === 'POST'))
+      .toBe(true)
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/boot/start')).toBe(false)
+  })
+
+  it('已就绪时离开准备页不再 defer（数据已经齐了）', async () => {
+    vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.back').trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/boot/defer')).toBe(false)
+  })
+
   it('返回目标跟随来源页（?from=）', async () => {
     await router.push('/setup?from=%2Fchat')
 
@@ -256,6 +280,25 @@ describe('SetupView', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('采集进度按嵌套 phases 汇总（后端 compactPhases 形状）', async () => {
+    vi.mocked(fetch).mockResolvedValue(ok(baseStatus({
+      stage: 'collecting',
+      phases: {
+        status: 'running',
+        phases: {
+          kline_daily: { status: 'running', completed: 25, total: 100 },
+          fundamentals: { status: 'running', completed: 25, total: 100 },
+        },
+      },
+    })))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('采集进度 25%')
+    expect(wrapper.find('.bar-in').attributes('style')).toContain('width: 25%')
+    wrapper.unmount()
   })
 
   it('检查并补数据：已就绪时不动（幂等）', async () => {

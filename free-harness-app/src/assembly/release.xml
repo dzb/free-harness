@@ -17,19 +17,23 @@
             </includes>
         </fileSet>
 
-        <!-- 启停/服务脚本 -->
+        <!-- 启停/服务脚本（源自仓库根 dist/，jar 本身由上面的 fileSet 提供） -->
         <fileSet>
-            <directory>${project.basedir}/release/bin</directory>
+            <directory>${project.basedir}/../dist/bin</directory>
             <outputDirectory>bin</outputDirectory>
             <fileMode>0755</fileMode>
             <includes>
-                <include>*</include>
+                <include>*.sh</include>
+                <include>*.service</include>
             </includes>
+            <excludes>
+                <exclude>*.jar</exclude>
+            </excludes>
         </fileSet>
 
         <!-- 配置样例 + 文档 -->
         <fileSet>
-            <directory>${project.basedir}/release</directory>
+            <directory>${project.basedir}/../dist</directory>
             <outputDirectory>.</outputDirectory>
             <includes>
                 <include>config.example.json</include>

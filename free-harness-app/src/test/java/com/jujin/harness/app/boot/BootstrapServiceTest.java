@@ -1,10 +1,15 @@
 package com.jujin.harness.app.boot;
 
+import com.jujin.harness.kernel.DataLayout;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -16,8 +21,24 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class BootstrapServiceTest {
 
+    @TempDir
+    Path sandbox;
+
+    @BeforeEach
+    void isolateDataDir() {
+        // status() 会读 DataLayout（数据落点 + layout 字段），沙箱隔离避免写进真实数据目录
+        System.setProperty("harness.data.dir", sandbox.toString());
+    }
+
+    @AfterEach
+    void clear() {
+        System.clearProperty("harness.data.dir");
+        System.clearProperty("harness.app.dir");
+    }
+
     private static BootstrapService bare(Path stateFile) {
-        return new BootstrapService(null, null, null, null, null, null, null, null, null, stateFile);
+        return new BootstrapService(null, null, null, null, null, null, null, null, null, null,
+            stateFile);
     }
 
     @Test
@@ -63,6 +84,201 @@ class BootstrapServiceTest {
         var service = bare(dir.resolve("boot.json"));
         assertThrows(IllegalStateException.class,
             () -> service.start(List.of("600519"), 1));
+    }
+
+    @Test
+    void compactPhasesDropsDetailsAndNormalizesTotal() {
+        var raw = new LinkedHashMap<String, Object>();
+        raw.put("status", "running");
+        raw.put("phases", Map.of(
+            "kline_daily", Map.of("status", "done", "completed", 5268, "total", 1,
+                "errors", List.of("a", "b"), "doneCodes", List.of("600519")),
+            "news", Map.of("status", "pending", "completed", 0, "total", 5579,
+                "errors", List.of())));
+
+        Map<String, Object> out = BootstrapService.compactPhases(raw);
+
+        @SuppressWarnings("unchecked")
+        var phases = (Map<String, Object>) out.get("phases");
+        @SuppressWarnings("unchecked")
+        var kd = (Map<String, Object>) phases.get("kline_daily");
+        assertEquals("done", kd.get("status"));
+        assertEquals(5268, kd.get("completed"));
+        assertEquals(5268, kd.get("total"), "total 归一到 ≥ completed");
+        assertEquals(2, kd.get("errorCount"));
+        assertFalse(kd.containsKey("errors"), "轮询接口不得带 errors 明细");
+        assertFalse(kd.containsKey("doneCodes"), "轮询接口不得带 doneCodes");
+        @SuppressWarnings("unchecked")
+        var news = (Map<String, Object>) phases.get("news");
+        assertEquals(5579, news.get("total"));
+        assertEquals(0, news.get("errorCount"));
+    }
+
+    @Test
+    void compactPhasesToleratesEmptyProgress() {
+        assertTrue(BootstrapService.compactPhases(null).isEmpty());
+        Map<String, Object> empty = BootstrapService.compactPhases(Map.of());
+        assertTrue(empty.containsKey("phases"));
+        assertTrue(((Map<?, ?>) empty.get("phases")).isEmpty());
+    }
+
+    // ── 数据落点（layout）与搬家常识别 ─────────────────────
+
+    @Test
+    void statusReportsLayout(@TempDir Path dir) {
+        var service = bare(dir.resolve("boot.json"));
+        Map<String, Object> status = service.status();
+
+        @SuppressWarnings("unchecked")
+        var layout = (Map<String, Object>) status.get("layout");
+        assertNotNull(layout, "/api/boot/status 必须带 layout");
+        assertEquals(DataLayout.appDataDir().toString(), layout.get("appDataDir"));
+        assertEquals(DataLayout.appDataDirSource(), layout.get("source"));
+    }
+
+    @Test
+    void movedDataDirResetsToFirstRun(@TempDir Path dir) throws Exception {
+        // boot.json 记的是另一个数据目录（换过安装目录 / 改过 HARNESS_APP_DIR）。
+        // 直接写 JSON：save() 会盖章当次解析结果，模拟不出「搬到别处」的旧文件。
+        Path file = dir.resolve("boot.json");
+        Files.writeString(file,
+            "{\"stage\":\"ready\",\"appDataDir\":\"/somewhere/else/data\"}");
+
+        var status = bare(file).status();
+
+        // 本次解析与记录不一致 → 视为首启（数据本就不在，故不会立刻又 ready）
+        assertEquals("pending", status.get("stage"));
+        BootState reloaded = BootState.load(file);
+        assertEquals("pending", reloaded.stage);
+        assertEquals(DataLayout.appDataDir().toString(), reloaded.appDataDir,
+            "重置后必须盖章本次解析的目录，否则每次启动都会再判一次");
+
+        // 第二次调用不再判为搬家（已盖章）→ 保持 pending 而不是反复重置
+        assertEquals("pending", bare(file).status().get("stage"));
+    }
+
+    // ── 采集窗口 / 地板 / defer / 限流重试 ────────────────
+
+    @Test
+    void defaultSinceIsYearAlignedThreeYears(@TempDir Path dir) {
+        var service = bare(dir.resolve("boot.json"));
+        var expected = com.jujin.harness.kernel.CollectSettings.yearAlignedSince(
+            com.jujin.harness.market.TimeUtils.nowCn(), 3);
+
+        assertEquals(expected, service.defaultSince());
+        assertEquals(1, expected.getMonthValue(), "起点必须年初对齐（1 月 1 日）");
+        assertEquals(expected.getYear(), com.jujin.harness.market.TimeUtils.nowCn().getYear() - 3);
+    }
+
+    @Test
+    void historyYearsFollowsConfigAndClamps(@TempDir Path dir) {
+        var symbols = new com.jujin.freeway.ioc.symbol.SymbolSource() {
+            @Override public String resolve(String name) {
+                return com.jujin.harness.kernel.CollectSettings.HISTORY_YEARS_KEY.equals(name)
+                    ? "7" : null;
+            }
+            @Override public <T> T resolve(com.jujin.freeway.ioc.symbol.SymbolSpec<T> spec) {
+                return null;
+            }
+            @Override public String expand(String input) { return input; }
+        };
+        var service = new BootstrapService(null, null, null, null, null, null, null, null, null,
+            symbols, dir.resolve("boot.json"));
+        assertEquals(7, service.historyYears());
+    }
+
+    @Test
+    void startRejectsSinceBeforeFloor(@TempDir Path dir) {
+        // 只有地板晚于默认窗口起点时才可能触发——把地板调到 2030 造出该场景
+        com.jujin.harness.kernel.CollectSettings.setKlineEarliest(LocalDate.of(2030, 1, 1));
+        try {
+            var service = bare(dir.resolve("boot.json"));
+            var e = assertThrows(IllegalArgumentException.class,
+                () -> service.start(List.of("600519"), 1));
+            assertTrue(e.getMessage().contains("2030-01-01"), "必须写明地板日期: " + e.getMessage());
+        } finally {
+            com.jujin.harness.kernel.CollectSettings.setKlineEarliest(null);
+        }
+    }
+
+    @Test
+    void manualStartCancelsPendingDefer(@TempDir Path dir) {
+        var service = bare(dir.resolve("boot.json"));
+        long token = service.deferTokenValue();
+        assertTrue(service.shouldAutoStart(token), "未就绪时 defer 应该会到点自动准备");
+
+        // 手动开始（这里会因 backfill 缺失抛错，但 token 已自增）
+        assertThrows(IllegalStateException.class, () -> service.start(List.of("600519"), 1));
+        assertFalse(service.shouldAutoStart(token), "手动开始后，在途 defer 必须作废");
+    }
+
+    @Test
+    void deferTriggersAutoStartWhenNotReady(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("boot.json");
+        var symbols = new com.jujin.freeway.ioc.symbol.SymbolSource() {
+            @Override public String resolve(String name) {
+                return BackgroundBackfillService.DELAY_KEY.equals(name) ? "0" : null;
+            }
+            @Override public <T> T resolve(com.jujin.freeway.ioc.symbol.SymbolSpec<T> spec) {
+                return null;
+            }
+            @Override public String expand(String input) { return input; }
+        };
+        var background = new BackgroundBackfillService(null, null, null, null, symbols, file);
+        var service = new BootstrapService(null, null, null, null, null, null, null, null,
+            background, null, file);
+
+        service.defer();
+        long afterDefer = service.deferTokenValue();
+        // 延迟 0s：虚拟线程醒来就会复核并尝试 start()；start() 入口自增 token 是可观察证据
+        for (int i = 0; i < 100 && service.deferTokenValue() == afterDefer; i++) {
+            Thread.sleep(20);
+        }
+        assertNotEquals(afterDefer, service.deferTokenValue(),
+            "defer 到点后必须尝试自动准备（start 会自增 token）");
+    }
+
+    @Test
+    void retryWaitUsesCooldownAndCaps() {
+        assertEquals(30_000L, BootstrapService.retryWaitMs(30_000L, 1), "按剩余冷却等");
+        assertEquals(BootstrapService.BENCH_RETRY_CAP_MS,
+            BootstrapService.retryWaitMs(600_000L, 2), "冷却 600s 封顶 150s");
+        assertEquals(2_000L, BootstrapService.retryWaitMs(0, 1), "未限流时短退避");
+        assertEquals(6_000L, BootstrapService.retryWaitMs(0, 3));
+    }
+
+    // ── P1-A：观察即落盘 ready，不挑 stage ────────────────
+
+    @Test
+    void readinessPersistsFromEveryStage(@TempDir Path dir) throws Exception {
+        for (String from : List.of("pending", "failed", "collecting", "ready")) {
+            Path file = dir.resolve(from + "-boot.json");
+            var state = new BootState();
+            state.stage = from;
+            state.error = "旧失败原因";   // 每个阶段都带残 error，验证「清 error」
+            state.save(file);
+
+            var service = bare(file);
+            String stage = service.settleReady(BootState.load(file), true);
+
+            assertEquals("ready", stage, from + " 阶段就绪后必须报 ready");
+            BootState reloaded = BootState.load(file);
+            assertEquals("ready", reloaded.stage, from + " 阶段就绪后必须**落盘** ready（不是只改返回值）");
+            assertNull(reloaded.error, "就绪后必须清掉 error");
+            assertNotNull(reloaded.completedAt);
+        }
+    }
+
+    @Test
+    void notReadyKeepsStage(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("boot.json");
+        var state = new BootState();
+        state.stage = "failed";
+        state.error = "数据源限流";
+        state.save(file);
+
+        assertEquals("failed", bare(file).settleReady(BootState.load(file), false));
+        assertEquals("failed", BootState.load(file).stage, "未就绪不得改阶段");
     }
 
     @Test

@@ -142,6 +142,29 @@ repair(target, what, since):
 - 每码请求预算与并发闸门（因子同步 3 并发）扩展为通用"后台修复闸门"，源风控时
   整体路由到替补源（hithink ↔ 腾讯），不做逐码试错 + 600s 静默长睡。
 
+## 5.5 数据覆盖与缺口（`GET /api/data/coverage` / `market_coverage`）
+
+覆盖报告是「我知道什么、缺什么」的只读面，真源 = `CoverageService`（HTTP 端点与
+agent 工具共用同一份实现）。
+
+- **日线**：只读覆盖账本 `data_coverage`（一码一行 first/last/bars），用交易日历推算
+  `first_date → last_date` 之间**应有交易日数**，与实际 `bars` 比对；
+  差 > `max(5, 1%)` 判缺口。全市场聚合只报「疑似缺口：应有 N 根，实有 M 根」，
+  不逐股扫明细；**单码查询**才逐段定位（按日历枚举应有交易日 − 实际存在集合，
+  相邻缺失合并成段）→ `gaps.segments[{from,to}]`。
+- **基本面**：按连续季报判定——首尾之间的应有季数 vs 实际不同 `report_date` 数，
+  缺季即缺口；单码查询列到具体缺失季度。
+- **新闻/资金流/公告**：源端是滚动窗口，只报**实际能到 XXXX-XX**（`note` 字段写明），
+  抽样上限 `MAX_CACHE_FILES=500` 个文件，超出标 `truncated:true`——不假装扫全量、
+  也不假装成功。
+- **体积**：缺口清单只给前 `MAX_GAP_ENTRIES=20` 条 + 总数 `gaps.total`（对齐
+  `/api/boot/status` 的精简做法），全市场响应保持在 KB 级。
+- **agent 工具**：`market_coverage`（只读，可选 `code`/`topic`）与 `backfill_data`
+  （`{code|all, phases, since}`，异步启动深补）。`resolve_data` 的每个 topic 行下补
+  「最早 X，缺口 N 段」。`backfill_data` 的 `since` 早于地板
+  （`collect.kline.earliest`，默认 2015-01-01）→ **明确报错**，不静默钳制；
+  放宽到默认窗口（`collect.historyYears`）以外时写审计日志（谁/范围/时间）。
+
 ## 6. 验收标准（不应再出现的症状）
 
 - "补本周数据" = 账本定位落后名单 → 精确增量 → **≤ 30 分钟完成**，无需全市场轮扫；

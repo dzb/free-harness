@@ -13,6 +13,36 @@ export interface BootCodeStatus {
   skipped: boolean
 }
 
+/** 单阶段回填进度（后端 compactPhases：无 doneCodes/errors 明细）。 */
+export interface BootPhaseProgress {
+  status?: string
+  completed?: number
+  total?: number
+  errorCount?: number
+}
+
+/** 回填整体进度：后端 BackfillProgress.toJson 的外层 + phases 明细。 */
+export interface BootProgress {
+  status?: string
+  startedAt?: string
+  completedAt?: string
+  phases?: Record<string, BootPhaseProgress>
+}
+
+/** 总进度百分比：取 phases 明细里的 completed/total 汇总（0–100）。 */
+export function overallPercent(progress?: BootProgress | null): number {
+  const phases = progress?.phases || {}
+  let done = 0
+  let total = 0
+  for (const p of Object.values(phases)) {
+    if ((p.total || 0) > 0) {
+      done += p.completed || 0
+      total += p.total || 0
+    }
+  }
+  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
+}
+
 export interface BootStatus {
   stage: string
   ready: boolean
@@ -27,7 +57,7 @@ export interface BootStatus {
   watchlist: BootCodeStatus[]
   skipped: string[]
   running?: boolean
-  phases?: Record<string, { status?: string; completed?: number; total?: number }>
+  phases?: BootProgress
   background?: { stage: string; sinceDate?: string; completedAt?: string; error?: string }
 }
 
@@ -71,6 +101,24 @@ export const useBootStore = defineStore('boot', () => {
     status.value = next
     ensurePolling()
     return next
+  }
+
+  /**
+   * 跳过准备页：延迟 N 秒后仍未就绪则自动快速采集（P2-A）。
+   * 期间手动 start() 会让后端的 defer 作废。
+   */
+  async function defer(): Promise<BootStatus | null> {
+    try {
+      const r = await fetch(`${API}/defer`, { method: 'POST' })
+      if (!r.ok) return null
+      const next = await r.json()
+      // 只认真正的状态体，别让异常响应把 status 冲掉
+      if (!next || typeof next !== 'object' || !('stage' in next)) return null
+      status.value = next as BootStatus
+      return status.value
+    } catch {
+      return null   // 离开页面时不因网络抖动挡路
+    }
   }
 
   /** 保存 LLM 密钥（后端热生效并落盘）；成功后刷新 boot 状态。 */
@@ -122,6 +170,6 @@ export const useBootStore = defineStore('boot', () => {
 
   return {
     status, loading, error, ready, collecting, activeWatchlist,
-    fetchStatus, start, skipStock, saveLlmKey, ensurePolling, stopPolling,
+    fetchStatus, start, defer, skipStock, saveLlmKey, ensurePolling, stopPolling,
   }
 })

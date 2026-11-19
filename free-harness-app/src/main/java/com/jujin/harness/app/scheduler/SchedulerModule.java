@@ -132,6 +132,12 @@ public final class SchedulerModule implements ModuleEx {
                         LOG.info("[scheduler] 启动自愈跳过（freeway.data.catchup.skip=true）");
                         return;
                     }
+                    // 首启未完成时让路：resume 会占住单飞的 DataBackfillService，
+                    // 与 /setup 的快速模式抢锁（2026-11-19 首启实测 409）。
+                    if (com.jujin.harness.market.collector.FirstRunGate.pending()) {
+                        LOG.info("[scheduler] 启动自愈让路 — 首启未完成（ready 后由后台补数接管）");
+                        return;
+                    }
                     try {
                         var warm = c.get(com.jujin.harness.market.collector.DataBackfillService.class);
                         if (warm.isRunning()) return;   // 已在跑（如上次启动的手动任务）
@@ -146,9 +152,13 @@ public final class SchedulerModule implements ModuleEx {
                             : codes.stream().limit(200).toList();
                         LOG.info("[scheduler] 启动自愈：维度续跑开始（{}）", scope);
                         // 启动自愈也持维护 lease（2026-11-18-R2 A1）——维度预热写 stock_info（market.db）
+                        // 启动自愈只补新鲜度，不参与深度窗口：三个阶段（stock_info/news/fundflow）
+                        // 是「已有的补齐/更新」职责，套 collect.historyYears 会在升级后把全市场
+                        // 重拉一遍（5579 只），纯属浪费。深度由首启快速模式 / 后台全量 / 显式深补负责。
                         var prog = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
                             "startup-catch-up", () ->
-                                warm.resume(java.util.Set.of("stock_info", "news", "fundflow"), target));
+                                warm.resume(java.util.Set.of("stock_info", "news", "fundflow"),
+                                    target));
                         LOG.info("[scheduler] 启动自愈：维度续跑完成（{}，phases={})",
                             scope, prog.phases.keySet());
                         state.markRun("dimension_warm", System.currentTimeMillis());

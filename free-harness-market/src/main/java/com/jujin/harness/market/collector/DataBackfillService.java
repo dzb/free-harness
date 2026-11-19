@@ -86,6 +86,8 @@ public final class DataBackfillService {
     private final com.jujin.harness.market.http.HttpClientFacade httpRequester;
     private final AdjustmentFactorSyncService factorSyncService;
     private final Path progressFile;
+    /** 深补水位线目录（{@code runtime/backfill/<taskId>.json}，与 progress 同目录）。 */
+    private final Path backfillDir;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     /** raw 入库服务（懒建——FactorSink 绑定既有 factorSyncService）。 */
@@ -143,6 +145,7 @@ public final class DataBackfillService {
         this.httpRequester = httpRequester;
         this.factorSyncService = factorSyncService;
         this.progressFile = dataRoot.resolve("runtime/backfill/progress.json");
+        this.backfillDir = dataRoot.resolve("runtime/backfill");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -233,11 +236,15 @@ public final class DataBackfillService {
             allCodes.size(), phases != null ? phases : "all");
 
         var progress = loadProgress();
+        String prevSince = progress.sinceDate;
+        // 深补任务身份：同 sinceDate = 续跑（水位线 + doneCodes 都要活下来），换 sinceDate = 新任务
+        boolean sameDeepTask = sinceDate != null && sinceDate.toString().equals(prevSince);
         // 新任务重置被请求的 phase（2026-11-15 修复）：旧实现里 phase 一旦 done 且
         // completed>=total，后续所有回补都被"already done/skipping"跳过——news 缓存
         // 因此永远停在 14 个文件。断点续跑语义保留在单次任务内（phase 内 skip 已补代码）。
         // resume 路径（resetPhases=false）跳过重置，让 doneCodes 续跑。
-        if (resetPhases && phases != null) {
+        // 深补续跑（sameDeepTask）同样不重置——否则 doneCodes 被清空，水位线续跑白做。
+        if (resetPhases && phases != null && !sameDeepTask) {
             for (String p : phases) {
                 var ph = progress.phases.get(p);
                 if (ph != null && !"pending".equals(ph.status)) {
@@ -252,20 +259,219 @@ public final class DataBackfillService {
         progress.status = "running";
         progress.startedAt = Instant.now().toString();
 
-        runPhaseIfRequested(phases, progress, "stock_info", allCodes, this::backfillStockInfo, "行业/概念富化");
-        runPhaseIfRequested(phases, progress, "kline_daily", allCodes, this::backfillKLineDaily, "K线日线");
-        runPhaseIfRequested(phases, progress, "kline_weekly", allCodes, this::backfillKLineWeekly, "K线周线");
-        runPhaseIfRequested(phases, progress, "kline_monthly", allCodes, this::backfillKLineMonthly, "K线月线");
-        runPhaseIfRequested(phases, progress, "fundamentals", allCodes, this::backfillFundamentals, "基本面");
-        runPhaseIfRequested(phases, progress, "news", allCodes, this::backfillNews, "新闻");
-        runPhaseIfRequested(phases, progress, "fundflow", allCodes, this::backfillFundFlow, "资金流");
-        runPhaseIfRequested(phases, progress, "announcements", allCodes, this::backfillAnnouncements, "公告");
+        if (sinceDate != null) {
+            // 深补：窗口外层 / 代码内层 + 水位线（docs/first-run.md「倒序深补与水位线」）。
+            // 只有 kline_daily 与 fundamentals 走深度；周/月线由 POST /api/data/periods/rebuild
+            // 从日线派生，不逐只拉（旧链路逐只拉是纯浪费）。
+            runDeep(progress, allCodes, phases, "kline_daily", sameDeepTask);
+            runDeep(progress, allCodes, phases, "fundamentals", sameDeepTask);
+            if (phases != null && (phases.contains("kline_weekly") || phases.contains("kline_monthly"))) {
+                LOG.info("[deep] kline_weekly/monthly 走 POST /api/data/periods/rebuild 派生，本任务跳过");
+            }
+            runPhaseIfRequested(phases, progress, "stock_info", allCodes, this::backfillStockInfo, "行业/概念富化");
+            runPhaseIfRequested(phases, progress, "news", allCodes, this::backfillNews, "新闻");
+            runPhaseIfRequested(phases, progress, "fundflow", allCodes, this::backfillFundFlow, "资金流");
+            runPhaseIfRequested(phases, progress, "announcements", allCodes, this::backfillAnnouncements, "公告");
+        } else {
+            runPhaseIfRequested(phases, progress, "stock_info", allCodes, this::backfillStockInfo, "行业/概念富化");
+            runPhaseIfRequested(phases, progress, "kline_daily", allCodes, this::backfillKLineDaily, "K线日线");
+            runPhaseIfRequested(phases, progress, "kline_weekly", allCodes, this::backfillKLineWeekly, "K线周线");
+            runPhaseIfRequested(phases, progress, "kline_monthly", allCodes, this::backfillKLineMonthly, "K线月线");
+            runPhaseIfRequested(phases, progress, "fundamentals", allCodes, this::backfillFundamentals, "基本面");
+            runPhaseIfRequested(phases, progress, "news", allCodes, this::backfillNews, "新闻");
+            runPhaseIfRequested(phases, progress, "fundflow", allCodes, this::backfillFundFlow, "资金流");
+            runPhaseIfRequested(phases, progress, "announcements", allCodes, this::backfillAnnouncements, "公告");
+        }
 
         progress.status = cancelled ? "cancelled" : "completed";
         progress.completedAt = Instant.now().toString();
         saveProgress(progress);
         LOG.info("Backfill completed. {} phases done.", progress.phases.size());
         return progress;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 倒序深补：窗口外层 / 代码内层 + 水位线
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * 深补一个 topic。只有 {@code kline_daily} 与 {@code fundamentals} 参与；
+     * 周/月线由日用 {@code POST /api/data/periods/rebuild} 派生。
+     */
+    private void runDeep(BackfillProgress progress, List<String> allCodes,
+                         Set<String> phases, String topic, boolean sameTask) {
+        if (cancelled) return;
+        if (phases != null && !phases.isEmpty() && !phases.contains(topic)) return;
+        // 深补任务只覆盖这两个；别把 kline_weekly 之类也当深度阶段
+        if (!BackfillWatermark.TOPIC_KLINE.equals(topic)
+            && !BackfillWatermark.TOPIC_FUNDAMENTALS.equals(topic)) return;
+
+        var phase = progress.phases.computeIfAbsent(topic, k -> new PhaseProgress());
+        if (!sameTask) {
+            phase.status = "pending";
+            phase.completed = 0;
+            phase.errors.clear();
+            phase.doneCodes.clear();
+            LOG.info("[deep] {} 新任务（since={}）— 清空进度", topic, sinceDate);
+        }
+        phase.status = "running";
+        phase.total = allCodes.size();
+        phase.completed = phase.doneCodes.size();
+        progress.sinceDate = sinceDate.toString();
+        saveProgress(progress);
+
+        if (BackfillWatermark.TOPIC_KLINE.equals(topic)) {
+            runDeepKLine(progress, phase, allCodes);
+        } else {
+            runDeepFundamentals(progress, phase, allCodes);
+        }
+    }
+
+    /** 日线倒序深补：窗口从近到远，先把最近窗口在全市场跑一遍再进更老窗口。 */
+    private void runDeepKLine(BackfillProgress progress, PhaseProgress phase, List<String> allCodes) {
+        var windows = BackfillWindow.split(sinceDate, com.jujin.harness.market.TimeUtils.nowCn(),
+            TencentKLineClient.PAGE_SIZE,
+            d -> com.jujin.harness.market.TradingCalendar.isTradingDay(d, Market.CN));
+        if (windows.isEmpty()) {
+            phase.status = "done";
+            saveProgress(progress);
+            LOG.info("[deep] kline: since={} 不早于今天，无需深补", sinceDate);
+            return;
+        }
+        var watermarkFile = BackfillWatermark.fileFor(backfillDir, sinceDate);
+        var wm = BackfillWatermark.load(watermarkFile, sinceDate);
+        LOG.info("[deep] kline: {} 窗口（{} → {}），{} 只代码，水位线 {}",
+            windows.size(), windows.get(0).to(), sinceDate, allCodes.size(), watermarkFile);
+
+        int consecutiveErrors = 0;
+        int windowIndex = 0;
+        for (var w : windows) {
+            if (cancelled) { phase.status = "cancelled"; saveProgress(progress); return; }
+            windowIndex++;
+            LOG.info("[deep] kline window {}/{} {} — {} codes", windowIndex, windows.size(), w,
+                allCodes.size());
+            int doneHere = 0;
+            for (String code : allCodes) {
+                if (cancelled) { phase.status = "cancelled"; wm.save(watermarkFile); saveProgress(progress); return; }
+                if (phase.doneCodes.contains(code)) continue;          // 已连续覆盖到 since
+                if (wm.coversTo(BackfillWatermark.TOPIC_KLINE, code, w.from())) continue; // 本窗做过
+                var gateNow = gate;
+                if (gateNow != null) gateNow.awaitGo();
+                if (cancelled) { phase.status = "cancelled"; wm.save(watermarkFile); saveProgress(progress); return; }
+                try {
+                    int bars = deepenKLineWindow(code, w);
+                    if (bars == 0) {
+                        // 源端无此段（停牌/退市/该段无数据）：不算成功也不算失败，
+                        // 水位线照常推进（否则永远卡住），但留档给覆盖报告
+                        wm.markSegmentMissing(BackfillWatermark.TOPIC_KLINE, code, w);
+                        LOG.info("[deep] {} 源端无此段 {} — 跳过并记档", code, w);
+                    } else {
+                        wm.markCovered(BackfillWatermark.TOPIC_KLINE, code, w.from());
+                    }
+                    doneHere++;
+                    consecutiveErrors = 0;
+                } catch (Exception e) {
+                    phase.errors.add(code + "@" + w + ": " + e.getMessage());
+                    consecutiveErrors++;
+                    LOG.warn("[deep] {} window {} failed: {} (consecutive {})",
+                        code, w, e.getMessage(), consecutiveErrors);
+                    if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                        LOG.error("[deep] 连续失败 {} 次，暂停深补（水位线已保存，可续跑）",
+                            consecutiveErrors);
+                        wm.save(watermarkFile);
+                        phase.status = "running";
+                        saveProgress(progress);
+                        return;
+                    }
+                }
+                sleep(API_DELAY_MS);
+            }
+            // 窗口收尾：水位线落盘；推进「已完全覆盖到 since」的代码计数
+            wm.save(watermarkFile);
+            phase.completed = countFullyCovered(wm, allCodes, phase);
+            saveProgress(progress);
+            LOG.info("[deep] kline window {}/{} {} done: {} 段，累计完全覆盖 {}/{} 只",
+                windowIndex, windows.size(), w, doneHere, phase.completed, allCodes.size());
+        }
+        phase.status = cancelled ? "cancelled" : "done";
+        saveProgress(progress);
+        LOG.info("[deep] === kline deep done: {}/{} 只覆盖到 {}（源端无此段 {} 只）===",
+            phase.completed, allCodes.size(), sinceDate, wm.exceptions().size());
+    }
+
+    /** 已完全覆盖到 since 的代码数（并同步 doneCodes，供断点续跑跳过）。 */
+    private int countFullyCovered(BackfillWatermark wm, List<String> allCodes, PhaseProgress phase) {
+        int done = 0;
+        for (String code : allCodes) {
+            if (wm.coversTo(BackfillWatermark.TOPIC_KLINE, code, sinceDate)) {
+                done++;
+                phase.doneCodes.add(code);
+            }
+        }
+        return done;
+    }
+
+    /**
+     * 拉并写入一个窗口的日线，返回写入行数（0 = 源端无此段）。
+     *
+     * <p><b>QFQ 存量代码不走分窗</b>：{@code ingestRaw} 在 hasQfq 时会先删三周期再写，
+     * 逐窗写会把历史截断成最近一窗。这类代码一次性走全史回填（顺带完成 qfq→raw 切换），
+     * 成功后水位线直接推到 since。
+     */
+    private int deepenKLineWindow(String code, BackfillWindow.Window w) throws Exception {
+        if (hasQfqBasis(code)) {
+            backfillKLineDaily(code);   // 全史切换（内部从地板拉），一次到位
+            return klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY) > 0 ? 1 : 0;
+        }
+        if (TencentKLineClient.isBlocked()) {
+            throw new IllegalStateException("Tencent rate-limited（冷却中，稍后续跑）");
+        }
+        var bars = tencentKLineClient.fetchDay(code, w.from(), w.to());
+        if (bars == null || bars.isEmpty()) return 0;
+        var merged = KLineIngestService.mergeAmounts(bars,
+            klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));
+        // upsert 语义：本窗只写本窗，绝不动其它窗口的数据
+        return ingestService().ingestRaw(code, merged,
+            new KLineIngestService.Options(false, false, false, false));
+    }
+
+    /** 基本面深补：季报不对应 640 根窗口，整段一次做完，水位线记到 since。 */
+    private void runDeepFundamentals(BackfillProgress progress, PhaseProgress phase,
+                                     List<String> allCodes) {
+        var watermarkFile = BackfillWatermark.fileFor(backfillDir, sinceDate);
+        var wm = BackfillWatermark.load(watermarkFile, sinceDate);
+        int consecutiveErrors = 0;
+        for (String code : allCodes) {
+            if (cancelled) { phase.status = "cancelled"; wm.save(watermarkFile); saveProgress(progress); return; }
+            if (phase.doneCodes.contains(code)) continue;
+            if (wm.coversTo(BackfillWatermark.TOPIC_FUNDAMENTALS, code, sinceDate)) continue;
+            var gateNow = gate;
+            if (gateNow != null) gateNow.awaitGo();
+            try {
+                backfillFundamentals(code);
+                wm.markCovered(BackfillWatermark.TOPIC_FUNDAMENTALS, code, sinceDate);
+                phase.completed++;
+                phase.doneCodes.add(code);
+                consecutiveErrors = 0;
+            } catch (Exception e) {
+                phase.errors.add(code + ": " + e.getMessage());
+                consecutiveErrors++;
+                if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                    LOG.error("[deep] fundamentals 连续失败 {} 次，暂停（可续跑）", consecutiveErrors);
+                    break;
+                }
+            }
+            if (phase.completed % 100 == 0) {
+                wm.save(watermarkFile);
+                saveProgress(progress);
+                LOG.info("  [deep fundamentals] {}/{}", phase.completed, allCodes.size());
+            }
+            sleep(PUBLISH_DATE_DELAY_MS);
+        }
+        wm.save(watermarkFile);
+        phase.status = cancelled ? "cancelled" : "done";
+        saveProgress(progress);
+        LOG.info("=== [deep] fundamentals done: {}/{} ===", phase.completed, allCodes.size());
     }
 
     private void runPhaseIfRequested(Set<String> phases, BackfillProgress progress,
@@ -509,7 +715,7 @@ public final class DataBackfillService {
     private boolean tryHiThinkKLine(String code) {
         if (!hiThink.enabled()) return false;
         try {
-            var bars = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE,
+            var bars = hiThink.historical(code, DataCollector.klineHistorySince(),
                 com.jujin.harness.market.TimeUtils.nowCn(), "none");
             if (bars == null || bars.isEmpty()) return false;
             var amounts = klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY);
@@ -594,7 +800,7 @@ public final class DataBackfillService {
         if (TencentKLineClient.isBlocked()) return false;
         try {
             // V2: 腾讯 day(raw) + 复权因子表（与 DataCollector 同源同口径）
-            var bars = tencentKLineClient.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn());
+            var bars = tencentKLineClient.fetchDay(code, DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn());
             if (bars == null || bars.isEmpty()) return false;
             // qfq day 接口无成交额 → 与存量 amount 合并（保留旧值）
             var merged = KLineIngestService.mergeAmounts(bars,

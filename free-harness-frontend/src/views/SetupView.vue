@@ -8,7 +8,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NInput, NTag } from 'naive-ui'
-import { useBootStore } from '../stores/boot'
+import { overallPercent, useBootStore } from '../stores/boot'
 
 const boot = useBootStore()
 const router = useRouter()
@@ -80,9 +80,21 @@ function flashPressed() {
   pressedTimer = setTimeout(() => { backPressed.value = false }, 160)
 }
 
+/** 离开准备页 = 放弃在这里等 → 通知后端 N 秒后仍未就绪就自动准备（P2-A）。 */
+function markDeferred() {
+  if (!status.value?.ready) void boot.defer()
+}
+
+/** 鼠标点击返回：交给 router-link 原生导航，只补一次 defer。 */
+function leaveSetup() {
+  flashPressed()
+  markDeferred()
+}
+
 /** 键盘激活（Enter）：导航到来源页；.prevent 防止原生锚点二次导航。 */
 function goBack() {
   flashPressed()
+  markDeferred()
   router.push(backTarget.value)
 }
 
@@ -94,18 +106,7 @@ const readyCount = computed(() =>
   boot.activeWatchlist.filter((w) => w.klineReady && w.fundamentalsReady).length)
 
 /** 总进度：各阶段 completed / total 汇总（无可比阶段时为 0）。 */
-const overallPercent = computed(() => {
-  const phases = status.value?.phases || {}
-  let done = 0
-  let total = 0
-  for (const p of Object.values(phases)) {
-    if ((p.total || 0) > 0) {
-      done += p.completed || 0
-      total += p.total || 0
-    }
-  }
-  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
-})
+const totalPercent = computed(() => overallPercent(status.value?.phases))
 
 function addCode() {
   const c = newCode.value.trim()
@@ -189,7 +190,7 @@ onBeforeUnmount(() => {
       <router-link :to="backTarget" class="back" :class="{ pressed: backPressed }"
         role="link" tabindex="0"
         :aria-label="'返回' + backLabel + '页面'"
-        @click="flashPressed"
+        @click="leaveSetup"
         @keydown.enter.prevent="goBack">← 返回
         <span class="back-icon" :title="backLabel" aria-hidden="true">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
       </router-link>
@@ -240,9 +241,9 @@ onBeforeUnmount(() => {
 
       <NCard v-if="status?.stage === 'collecting' || status?.stage === 'failed'" size="small" class="block">
         <div class="block-head">
-          采集进度 <span class="muted">{{ overallPercent }}%</span>
+          采集进度 <span class="muted">{{ totalPercent }}%</span>
         </div>
-        <div class="bar"><div class="bar-in" :style="{ width: overallPercent + '%' }"></div></div>
+        <div class="bar"><div class="bar-in" :style="{ width: totalPercent + '%' }"></div></div>
         <div class="muted">已就绪 {{ readyCount }} / {{ activeCount }} 只（日线 1 年 + 基本面）</div>
         <NButton size="small" secondary :loading="bootLoading" style="margin-top:8px" @click="start">
           {{ status?.stage === 'failed' ? '重试采集' : '重新采集' }}

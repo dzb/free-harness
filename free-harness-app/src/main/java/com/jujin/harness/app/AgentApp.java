@@ -37,6 +37,13 @@ public final class AgentApp {
         // registry.db 取消：accounts 行并入账号库 account_info，实验数据并入 experiments.db
         com.jujin.harness.market.migration.RegistryAbsorbMigration.run();
 
+        // ── 首启让路闸（docs/first-run.md §6）──
+        // boot.json 未 ready 时，全市场自动任务（首次自举 / 启动自愈 / warmup 全量 K 线补齐）
+        // 让位给 /setup 的快速模式；ready 后由 BackgroundBackfillService 接管全量。
+        // 否则全新库启动时这些任务会占住单飞的 DataBackfillService 数小时，
+        // 「开始准备」永远 409（2026-11-19 首启实测）。
+        com.jujin.harness.market.collector.FirstRunGate.setPending(!bootReady());
+
         // ── 数据库/端口默认值 ──
         // 审计 2026-11-19 F2：默认值不再写全局系统属性（会泄漏进 JVM 生命周期，
         // 同进程后续容器/测试继承污染）——改由 AppConfigLoader 的最低优先级
@@ -82,12 +89,24 @@ public final class AgentApp {
         Files.writeString(DataLayout.runtimeDir().resolve("http.port"), String.valueOf(port));
 
         System.out.println("Freeway Harness started on http://localhost:" + port);
-        // 数据路径一次定死 — 打印出来便于确认自检落点（安装目录 / 公共池 / 用户池）
+        // 数据路径一次定死 — 打印来源便于确认落点（override / install / home-pool / 首启两支）
         System.out.println("  data: app=" + DataLayout.appDataDir()
-            + " | user=" + DataLayout.dataRoot());
+            + " | user=" + DataLayout.dataRoot()
+            + " | source=" + DataLayout.appDataDirSource());
         var llmKey = app.get(SymbolSource.class).resolve("LLM_API_KEY", null);
         System.out.println("  LLM: " +
             (llmKey != null && !llmKey.isBlank() ? "enabled" : "disabled"));
+    }
+
+    /** boot.json 是否已完成首启（缺失/损坏一律视为未完成 → 让路）。 */
+    private static boolean bootReady() {
+        try {
+            var state = com.jujin.harness.app.boot.BootState.load(
+                com.jujin.harness.app.boot.BootstrapService.defaultStateFile());
+            return "ready".equals(state.stage);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**

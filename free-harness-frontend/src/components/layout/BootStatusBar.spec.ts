@@ -71,7 +71,7 @@ describe('BootStatusBar', () => {
 
   it('后台补数运行中显示进度', async () => {
     vi.mocked(fetch).mockResolvedValue(ok(status({
-      phases: { kline_daily: { status: 'running', completed: 30, total: 100 } },
+      phases: { status: 'running', phases: { kline_daily: { status: 'running', completed: 30, total: 100 } } },
       background: { stage: 'running' },
     })))
     const wrapper = mountBar()
@@ -85,7 +85,7 @@ describe('BootStatusBar', () => {
   it('已就绪但后台在跑时提供「查看准备页」入口（只跳转）', async () => {
     vi.mocked(fetch).mockResolvedValue(ok(status({
       background: { stage: 'running' },
-      phases: { kline_daily: { status: 'running', completed: 1, total: 10 } },
+      phases: { status: 'running', phases: { kline_daily: { status: 'running', completed: 1, total: 10 } } },
     })))
     const wrapper = mountBar()
     await flushPromises()

@@ -7,7 +7,7 @@
  */
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { useBootStore } from '../../stores/boot'
+import { overallPercent, useBootStore } from '../../stores/boot'
 
 const boot = useBootStore()
 const route = useRoute()
@@ -21,18 +21,7 @@ const visible = computed(() => {
   return st.background?.stage === 'running' || st.background?.stage === 'scheduled'
 })
 
-const percent = computed(() => {
-  const phases = boot.status?.phases || {}
-  let done = 0
-  let total = 0
-  for (const p of Object.values(phases)) {
-    if ((p.total || 0) > 0) {
-      done += p.completed || 0
-      total += p.total || 0
-    }
-  }
-  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
-})
+const percent = computed(() => overallPercent(boot.status?.phases))
 
 const label = computed(() => {
   const st = boot.status

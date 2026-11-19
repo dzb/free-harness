@@ -11,6 +11,61 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class AdminAuthTest {
 
+    @org.junit.jupiter.api.AfterEach
+    void clearToken() {
+        System.clearProperty(AdminAuth.TOKEN_KEY);
+        System.clearProperty("harness.data.dir");
+    }
+
+    private static com.jujin.freeway.ioc.symbol.SymbolSource symbols(String value) {
+        return new com.jujin.freeway.ioc.symbol.SymbolSource() {
+            @Override public String resolve(String name) {
+                return AdminAuth.TOKEN_KEY.equals(name) ? value : null;
+            }
+            @Override public <T> T resolve(com.jujin.freeway.ioc.symbol.SymbolSpec<T> spec) {
+                return null;
+            }
+            @Override public String expand(String input) { return input; }
+        };
+    }
+
+    // ── token 解析：SymbolSource 优先，回落完整级联（裸 env / -D / config.json） ──
+
+    @Test
+    void symbolSourceWinsOverFallback() {
+        System.setProperty(AdminAuth.TOKEN_KEY, "from-prop");
+        assertEquals("from-symbols", AdminAuth.resolveToken(symbols("from-symbols")),
+            "合并配置有值时不得被兜底覆盖");
+    }
+
+    @Test
+    void fallsBackToSyspropWhenSymbolSourceEmpty() {
+        // 裸 HARNESS_ADMIN_TOKEN 不在 AppConfigLoader 的级联里（只认 FREEWAY_*）——
+        // 不兜底就等于文档承诺了 env 却实际 no-op 放行
+        System.setProperty(AdminAuth.TOKEN_KEY, "from-prop");
+        assertEquals("from-prop", AdminAuth.resolveToken(symbols(null)));
+        assertEquals("from-prop", AdminAuth.resolveToken(null), "无容器场景也要能解析");
+        assertEquals("from-prop", AdminAuth.resolveToken(symbols("   ")), "空白视同未配置");
+    }
+
+    @Test
+    void fallsBackToConfigJson(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        // ConfigBootstrap.resolve 的最后一档是 config.json（路径随 harness.data.dir 走）
+        System.setProperty("harness.data.dir", dir.toString());
+        java.nio.file.Files.writeString(dir.resolve("config.json"),
+            "{\"" + AdminAuth.TOKEN_KEY + "\":\"from-file\"}");
+        assertEquals("from-file", AdminAuth.resolveToken(symbols(null)));
+    }
+
+    @Test
+    void noTokenAnywhereMeansNoOp(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        System.setProperty("harness.data.dir", dir.toString());
+        assertNull(AdminAuth.resolveToken(symbols(null)),
+            "三处都没有 → null → require 退化为 no-op（loopback 单机默认安全）");
+        assertFalse(new AdminAuth((String) null).configured());
+    }
+
     @Test
     void tokenRequiredOnlyForNonLoopbackClients() {
         assertTrue(AdminAuth.tokenRequirementApplies(true, "10.1.2.3"));
