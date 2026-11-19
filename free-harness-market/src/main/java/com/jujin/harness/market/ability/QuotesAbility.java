@@ -57,7 +57,8 @@ public final class QuotesAbility implements Ability {
         var out = new java.util.ArrayList<ToolDef>();
         out.add(ToolDef.builder("check_data")
             .description("查询一只股票在本地数据库的数据覆盖情况：K线深度/最新日/因子窗口。"
-                + "get_quote 或 get_indicator 报『无数据』时先用它确认，缺失时可建议用户触发采集。")
+                + "get_quote 或 get_indicator 报『无数据』时先用它确认，缺失时走 resolve_data → backfill_data 补齐，"
+                + "不要直接告诉用户「不支持」。")
             .param("code", "6 位股票代码")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {

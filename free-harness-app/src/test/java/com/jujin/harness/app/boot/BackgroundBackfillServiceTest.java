@@ -28,7 +28,8 @@ class BackgroundBackfillServiceTest {
     @Test
     void defaultsWhenUnconfigured(@TempDir Path dir) {
         var svc = service(null, dir.resolve("boot.json"));
-        assertTrue(svc.enabled());
+        // 2026-11-19 零门禁：全市场后台补数默认关闭，只在用户显式要求时跑
+        assertFalse(svc.enabled(), "bootstrap.background.enabled 默认 false");
         assertEquals(90, svc.delaySeconds());
         // 2026-11-19 统一窗口：深度跟随 collect.historyYears（默认 3），不再是 5
         assertEquals(3, svc.depthYears());
@@ -81,7 +82,8 @@ class BackgroundBackfillServiceTest {
         state.stage = "ready";
         state.save(file);
 
-        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600")), file);
+        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600",
+            BackgroundBackfillService.ENABLED_KEY, "true")), file);
         svc.schedule();
 
         BootState reloaded = BootState.load(file);
@@ -99,7 +101,8 @@ class BackgroundBackfillServiceTest {
         state.backgroundSinceDate = "2020-03-15";
         state.save(file);
 
-        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600")), file);
+        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600",
+            BackgroundBackfillService.ENABLED_KEY, "true")), file);
         svc.schedule();
         assertEquals("2020-03-15", BootState.load(file).backgroundSinceDate);
     }
@@ -116,7 +119,8 @@ class BackgroundBackfillServiceTest {
         state.backgroundSinceDate = "2021-11-19";
         state.save(file);
 
-        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600")), file);
+        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600",
+            BackgroundBackfillService.ENABLED_KEY, "true")), file);
         svc.schedule();
 
         BootState reloaded = BootState.load(file);
@@ -134,7 +138,8 @@ class BackgroundBackfillServiceTest {
         state.backgroundSinceDate = "2022-01-01";
         state.save(file);
 
-        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600")), file);
+        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600",
+            BackgroundBackfillService.ENABLED_KEY, "true")), file);
         svc.schedule();
 
         BootState reloaded = BootState.load(file);
@@ -150,7 +155,8 @@ class BackgroundBackfillServiceTest {
         state.backgroundStage = "done";
         state.save(file);
 
-        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600")), file);
+        var svc = service(symbols(Map.of(BackgroundBackfillService.DELAY_KEY, "3600",
+            BackgroundBackfillService.ENABLED_KEY, "true")), file);
         svc.schedule();
 
         assertEquals("done", BootState.load(file).backgroundStage, "已完成的后台补数不得重跑");

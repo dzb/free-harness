@@ -70,9 +70,14 @@ public final class BackgroundBackfillService {
         this.stateFile = stateFile;
     }
 
+    /**
+     * 后台全量补数默认<b>关闭</b>（2026-11-19）：只在用户显式要求时才跑
+     * （agent 的 {@code backfill_data {all:true}} 或"把全市场补齐"）。
+     * 默认开会在用户没要求时占满单飞回填服务与上游配额。
+     */
     public boolean enabled() {
-        String v = symbols != null ? symbols.resolve(ENABLED_KEY, "true") : "true";
-        return !"false".equalsIgnoreCase(v);
+        String v = symbols != null ? symbols.resolve(ENABLED_KEY, "false") : "false";
+        return "true".equalsIgnoreCase(v);
     }
 
     public int delaySeconds() {
@@ -106,7 +111,10 @@ public final class BackgroundBackfillService {
      */
     public synchronized void schedule() {
         if (!enabled()) {
-            LOG.info("[boot-bg] disabled by {}", ENABLED_KEY);
+            // 默认关闭：只说一次，让用户知道"没在后台偷偷跑全市场"
+            LOG.info("[boot-bg] 后台全量补数未启用（{} 默认为 false）——"
+                + "需要时用 agent 的 backfill_data {all:true} 或设 {} =true",
+                ENABLED_KEY, ENABLED_KEY);
             return;
         }
         if (!scheduled.compareAndSet(false, true)) return;

@@ -145,8 +145,11 @@ public final class FactorEventHandlers {
                     : TradingCalendar.adjustToLastTradingDay(
                         com.jujin.harness.market.TimeUtils.nowCn(), Market.CN);
                 var missing = repo.coverageMissingBefore(Market.CN, KLineStore.Period.DAILY, asOf);
-                var list = new ArrayList<Map<String, Object>>(missing.size());
+                // 体积上限：全市场 5533 条明细曾让响应到 569KB——只给前 50 条，总数照实给
+                final int limit = 50;
+                var list = new ArrayList<Map<String, Object>>(Math.min(missing.size(), limit));
                 for (var r : missing) {
+                    if (list.size() >= limit) break;
                     var m = new HashMap<String, Object>();
                     m.put("code", r.code());
                     m.put("firstDate", r.firstDate() != null ? r.firstDate().toString() : null);
@@ -161,6 +164,10 @@ public final class FactorEventHandlers {
                 out.put("asOf", asOf.toString());
                 out.put("missing", missing.size());
                 out.put("codes", list);
+                if (missing.size() > list.size()) {
+                    out.put("truncated", true);
+                    out.put("returned", list.size());
+                }
                 ctx.sendJson(200, out);
             } catch (java.time.format.DateTimeParseException e) {
                 ctx.sendJson(400, Map.of("error", "非法日期: " + e.getMessage()));

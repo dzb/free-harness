@@ -9,12 +9,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * DeepSeek Search API 后端（首选）— `POST {base}/tools/search`。
+ * DeepSeek Search API 后端（首选）— `POST {base}/v1/tools/search`（base 是站根；
+ * 老配置 base 已含 `/v1` 时不重复拼，见 {@link SearchCredentials#endpoint}）。
  *
  * <p>与 LLM 同族接口但 base URL 独立配置（{@code SEARCH_API_BASE}，缺省
  * {@code https://api.deepseek.com}）：LLM base 可能指向第三方网关（实测 MiMo 网关
- * 不代理 search API），因此不与 LLM_BASE_URL 共用。凭据用 {@code SEARCH_API_KEY}，
- * 回退 {@code LLM_API_KEY}。</p>
+ * 不代理 search API），因此不与 LLM_BASE_URL 共用。凭据用 {@code SEARCH_API_KEY}；
+ * <b>不再回退 LLM_API_KEY</b>（2026-11-19：拿 LLM 的 key 打搜索端点必然 401）。</p>
  *
  * <p>响应自带 rerank_score（≥1.5 优质）、authority（≥3 极权威）、date、summary
  * （600-800 字，DeepSeek 官方注明"给模型阅读"）——直接进结果行供分析师与 PM 加权。</p>
@@ -67,7 +68,7 @@ public final class DeepSeekSearchBackend implements SearchBackend {
             put("count", Math.max(1, Math.min(count, 50)));
         }});
         var req = java.net.http.HttpRequest.newBuilder()
-            .uri(java.net.URI.create(baseUrl + "/tools/search"))
+            .uri(java.net.URI.create(SearchCredentials.endpoint(baseUrl, "/v1/tools/search")))
             .timeout(java.time.Duration.ofMillis(Math.max(1_000, timeoutMs)))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + apiKey)

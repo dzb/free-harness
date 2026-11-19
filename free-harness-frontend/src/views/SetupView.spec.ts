@@ -86,8 +86,7 @@ describe('SetupView', () => {
     const init = vi.mocked(fetch).mock.calls.find((c) => String(c[0]) === '/api/setup/llm')![1] as RequestInit
     expect(JSON.parse(init.body as string).apiKey).toBe('sk-1234567890')
     expect(wrapper.text()).toContain('已保存并生效')
-    // 热生效后状态刷新，LLM 卡片消失
-    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+    // 设置页常驻：保存后 LLM 卡片仍在（零门禁），只是状态徽标变「已配置」
   })
 
   it('空 API Key 不提交', async () => {
@@ -107,7 +106,7 @@ describe('SetupView', () => {
     await flushPromises()
 
     const text = wrapper.text()
-    expect(text).toContain('配置 LLM API Key')
+    expect(text).toContain('LLM')   // 设置页常驻 LLM 卡片（零门禁：未配置也照常显示）
     expect(text).toContain('贵州茅台')
     expect(text).toContain('600519')
     expect(text).toContain('K线…')
@@ -210,6 +209,105 @@ describe('SetupView', () => {
     await back.trigger('click')
     await flushPromises()
     expect(push).toHaveBeenCalledWith('/chat')
+  })
+
+  it('联网卡片：未配置搜索密钥时提示只走 DDG', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus())
+      if (String(input) === '/api/setup') {
+        return ok({
+          llm: { configured: false, masked: null, baseUrl: '', fastModel: '', deepModel: '' },
+          search: { configured: false, masked: null, baseUrl: 'https://api.deepseek.com',
+            backends: ['deepseek', 'ddg'], providers: [], effective: ['ddg'] },
+          webTools: { enabled: false },
+        })
+      }
+      return ok({})
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('联网')
+    expect(text).toContain('联网已关闭')
+    expect(text).toContain('ddg 兜底')
+    expect(text).toContain('未配置搜索密钥，联网将只走 DDG 兜底')
+  })
+
+  it('联网卡片：保存调用 /api/setup/search 且带 enabled', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus())
+      if (String(input) === '/api/setup') {
+        return ok({
+          llm: { configured: true, masked: '…7890', baseUrl: '', fastModel: '', deepModel: '' },
+          search: { configured: true, masked: '…1234', baseUrl: 'https://api.deepseek.com',
+            backends: ['deepseek', 'ddg'], providers: [], effective: ['deepseek', 'ddg'] },
+          webTools: { enabled: true },
+        })
+      }
+      if (String(input) === '/api/setup/search' && init?.method === 'POST') {
+        return ok({ ok: true })
+      }
+      return ok({})
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 找到联网卡片里的保存按钮（第二个「保存」）
+    const saves = wrapper.findAll('button').filter((b) => b.text() === '保存')
+    expect(saves.length).toBeGreaterThanOrEqual(2)
+    await saves[1].trigger('click')
+    await flushPromises()
+
+    const call = vi.mocked(fetch).mock.calls.find((c) => String(c[0]) === '/api/setup/search')
+    expect(call).toBeTruthy()
+    const body = JSON.parse((call![1] as RequestInit).body as string)
+    expect(body.enabled).toBe(true)
+  })
+
+  it('测试连接按钮调用 /api/setup/test 并显示结果', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus())
+      if (String(input) === '/api/setup/test') {
+        return ok({ ok: true, detail: '200 · POST /v1/tools/search', latencyMs: 1234 })
+      }
+      return ok({})
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const btn = wrapper.findAll('button').find((b) => b.text() === '测试连接')
+    expect(btn).toBeTruthy()
+    await btn!.trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/setup/test')).toBe(true)
+    expect(wrapper.text()).toContain('200 · POST /v1/tools/search')
+  })
+
+  it('模型列表：探测成功→只读下拉；失败→可编辑输入', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus())
+      if (String(input) === '/api/setup/models') {
+        return ok({ readonly: false, models: [], error: 'timeout' })
+      }
+      return ok({})
+    })
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('input[placeholder*="模型名"]').exists()).toBe(true)
+
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus())
+      if (String(input) === '/api/setup/models') {
+        return ok({ readonly: true, models: ['deepseek-chat', 'deepseek-reasoner'] })
+      }
+      return ok({})
+    })
+    const w2 = mountView()
+    await flushPromises()
+    expect(w2.find('input[placeholder*="模型名"]').exists()).toBe(false)
+    expect(w2.text()).toContain('deepseek-chat')   // 只读下拉显示网关返回的模型
   })
 
   it('非法 from 回退主界面（防开放重定向）', async () => {

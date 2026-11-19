@@ -49,9 +49,14 @@ public final class CoverageService {
     public static final int MAX_GAP_ENTRIES = 20;
     /** 缓存目录扫描上限（新闻/资金流/公告是文件缓存，逐文件读日期）。 */
     public static final int MAX_CACHE_FILES = 500;
-    /** 缺口判定：绝对阈值与相对阈值取大者。 */
-    static final int GAP_MIN_DIFF = 5;
-    static final double GAP_RATIO = 0.01;
+    /**
+     * 缺口判定：绝对阈值与相对阈值取大者。
+     *
+     * <p>2026-11-19 调宽到 {@code max(20, 5%)}：停牌、上市首日、退市前的不完整区间属正常，
+     * 原来的 {@code max(5, 1%)} 会把大批正常股票报成缺口（5533 只里几百条噪音）。
+     */
+    static final int GAP_MIN_DIFF = 20;
+    static final double GAP_RATIO = 0.05;
 
     private final KLineStore klineStore;
     private final FundamentalsStore fundamentals;
@@ -85,11 +90,17 @@ public final class CoverageService {
 
     // ── 纯逻辑（可测） ───────────────────────────────────────
 
-    /** 缺口判定：差额 &gt; max(5, 1% 应有根数)。 */
+    /** 缺口判定：差额 &gt; max(20, 5% 应有根数)。 */
     static boolean isGap(int expected, int actual) {
         int diff = expected - actual;
         if (diff <= 0) return false;
         return diff > Math.max(GAP_MIN_DIFF, (int) Math.floor(expected * GAP_RATIO));
+    }
+
+    /** 实有/应有（保留 3 位小数），便于人判断缺口严重程度。 */
+    static double ratio(int expected, int actual) {
+        if (expected <= 0) return 1.0;
+        return Math.round(Math.min(1.0, (double) actual / expected) * 1000.0) / 1000.0;
     }
 
     /**
@@ -226,6 +237,7 @@ public final class CoverageService {
                 e.put("code", r.code());
                 e.put("expected", expected);
                 e.put("actual", r.bars());
+                e.put("ratio", ratio(expected, r.bars()));
                 e.put("note", "疑似缺口：应有 " + expected + " 根，实有 " + r.bars() + " 根");
                 entries.add(e);
             }
@@ -275,6 +287,7 @@ public final class CoverageService {
         out.put("total", 1);
         out.put("expected", expected);
         out.put("actual", row.bars());
+        out.put("ratio", ratio(expected, row.bars()));
         // total = 缺口段数（单码口径；全市场才是"疑似缺口的代码数"）
         boolean gap = isGap(expected, row.bars());
         var g = gaps(gap ? segments.size() : 0, segments, false);

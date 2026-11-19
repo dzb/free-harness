@@ -16,9 +16,8 @@ import java.util.Map;
  *   <li>{@code WEB_SEARCH_BACKENDS} — 逗号分隔后端序（deepseek,ddg,bocha,tavily），
  *       缺省 {@code deepseek,ddg}；Unavailable 的后端运行时自动跳过</li>
  *   <li>{@code SEARCH_API_BASE} — DeepSeek search/fetch 端点（缺省官方，与 LLM_BASE_URL 解耦）</li>
- *   <li>{@code SEARCH_API_KEY} — 回退 {@code LLM_API_KEY}</li>
- *   <li>{@code WEB_TOOLS_ENABLED} — 总开关（缺省 true；web_fetch 对 LLM 决定的 URL 发起网络请求，
- *       关闭即整组下线）</li>
+ *   <li>{@code SEARCH_API_KEY} — 独立凭据，<b>不回退</b> {@code LLM_API_KEY}（没配 → deepseek 跳过，只剩 ddg）</li>
+ *   <li>{@code WEB_TOOLS_ENABLED} — 总开关（缺省 <b>false</b>；可在对话里用 set_web_tools 切换）</li>
  * </ul></p>
  */
 public final class WebToolsService {
@@ -26,24 +25,20 @@ public final class WebToolsService {
     public static final String TOOL_WEB_SEARCH = "web_search";
     public static final String TOOL_WEB_FETCH = "web_fetch";
 
-    private final boolean enabled;
-    private final SearchChain searchChain;
-    private final WebFetchService fetchService;
+    private final SearchCredentials credentials;
+    private final HttpClientFacade http;
     private final DocumentKnowledgeIndex documents;
+    /** 当前后端链 + 抓取服务（凭据变更时按 {@link SearchCredentials#version()} 重建）。 */
+    private volatile SearchChain searchChain;
+    private volatile WebFetchService fetchService;
+    private volatile long chainVersion = -1;
 
-    /** 容器构造（@Symbol 级联：SEARCH_API_KEY 缺省回退 LLM_API_KEY 由 ConfigBootstrap 补全层处理）。 */
+    /** 容器构造：凭据/开关全部来自 {@link SearchCredentials}（POST /api/setup/search 可热更新）。 */
     @Inject
-    public WebToolsService(
-        HttpClientFacade http,
-        @com.jujin.freeway.ioc.annotation.Symbol("${WEB_SEARCH_BACKENDS:deepseek,ddg}") String searchBackends,
-        @com.jujin.freeway.ioc.annotation.Symbol("${SEARCH_API_KEY:}") String searchApiKey,
-        @com.jujin.freeway.ioc.annotation.Symbol("${SEARCH_API_BASE:https://api.deepseek.com}") String searchApiBase,
-        @com.jujin.freeway.ioc.annotation.Symbol("${WEB_TOOLS_ENABLED:true}") boolean enabled,
-        DocumentKnowledgeIndex documents
-    ) {
-        this.enabled = enabled;
-        this.fetchService = new WebFetchService(http, searchApiKey, searchApiBase);
-        this.searchChain = buildChain(http, searchBackends, searchApiKey, searchApiBase);
+    public WebToolsService(HttpClientFacade http, SearchCredentials credentials,
+                           DocumentKnowledgeIndex documents) {
+        this.http = http;
+        this.credentials = credentials;
         this.documents = documents;
     }
 
@@ -67,12 +62,38 @@ public final class WebToolsService {
         return new SearchChain(chain, 15_000);
     }
 
-    public boolean enabled() { return enabled; }
+    /** 联网总开关（热读）。关闭时 web_search/web_fetch 不发任何请求。 */
+    public boolean enabled() { return credentials.enabled(); }
+
+    public SearchCredentials credentials() { return credentials; }
+
+    /** 当前后端链（凭据版本变了就重建——key/base/后端顺序改动即时生效，无需重启）。 */
+    SearchChain chain() {
+        long v = credentials.version();
+        SearchChain current = searchChain;
+        if (current != null && v == chainVersion) return current;
+        synchronized (this) {
+            if (searchChain != null && v == chainVersion) return searchChain;
+            searchChain = buildChain(http, credentials.backends(),
+                credentials.apiKey(), credentials.baseUrl());
+            fetchService = new WebFetchService(http, credentials.apiKey(), credentials.baseUrl());
+            chainVersion = v;
+            return searchChain;
+        }
+    }
+
+    WebFetchService fetchService() {
+        chain();   // 顺带按版本重建
+        return fetchService;
+    }
 
     // ── ghost 网关工具声明（LlmClient.Tool 兼容形状）──────────
 
+    /**
+     * 工具声明<b>不随开关消失</b>：关闭联网时仍要能被调用，由 {@link #execute} 直接回
+     * 「联网已关闭」——否则模型连"打开联网"这个入口都看不到。
+     */
     public List<LlmTool> tools() {
-        if (!enabled) return List.of();
         return List.of(
             new LlmTool(TOOL_WEB_SEARCH,
                 "联网搜索。用于核验财经信息的可核验性：政策原文（site:csrc.gov.cn）、公司公告、"
@@ -100,7 +121,7 @@ public final class WebToolsService {
 
     /** 分发一次工具调用。返回文本内容（直接进 LLM 上下文）。 */
     public String execute(String toolName, JsonObject args) throws Exception {
-        if (!enabled) return "web 工具已禁用（WEB_TOOLS_ENABLED=false）";
+        if (!enabled()) return "联网未开启或未配置搜索密钥：说\"打开联网\"或到 /setup 配置";
         return switch (toolName) {
             case TOOL_WEB_SEARCH -> executeSearch(args);
             case TOOL_WEB_FETCH -> executeFetch(args);
@@ -115,7 +136,7 @@ public final class WebToolsService {
         if (count < 1) count = 1;
         if (count > 20) count = 20;
 
-        SearchChain.ChainResult r = searchChain.run(query, count);
+        SearchChain.ChainResult r = chain().run(query, count);
         if (!r.results().isEmpty()) return formatResults(r.backend(), r.results(), false);
         if (r.offTopicFallback() != null) {
             return formatResults(r.offTopicFallback().backend(), r.offTopicFallback().results(), true)
@@ -130,7 +151,7 @@ public final class WebToolsService {
         String url = str(args, "url");
         if (url == null || url.isBlank()) return "url 参数缺失";
         try {
-            WebFetchService.FetchResult r = fetchService.fetch(url.strip(), 30_000);
+            WebFetchService.FetchResult r = fetchService().fetch(url.strip(), 30_000);
             // 阶段 C：fetch 全文沉淀知识层（fail-soft，可检索复用）
             if (documents != null)
                 documents.index(url.strip(), r.title(), r.content(), r.via());

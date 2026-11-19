@@ -85,7 +85,9 @@ public final class DataRouterAbility implements Ability {
     private ToolDef resolveDataTool() {
         return ToolDef.builder("resolve_data")
             .description("数据路由决策——查一只股票本地库的数据覆盖全貌（K线/基本面/新闻/资金流的"
-                + "深度、最新日、状态与建议路径）。只读不触发采集；要「缺了就补」用 ensure_data。")
+                + "深度、最早日、缺口段、最新日、状态与建议路径）。只读不触发采集；"
+                + "要「缺了就补」用 ensure_data（单股）或 backfill_data（深度/全市场）。"
+                + "任何「无数据」都先走这里 + backfill_data，不要直接说「不支持」。")
             .param("code", "6 位股票代码")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
