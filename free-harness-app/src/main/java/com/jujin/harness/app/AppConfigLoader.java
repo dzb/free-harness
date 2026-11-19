@@ -141,11 +141,9 @@ public final class AppConfigLoader implements AppConfig {
         public String lookup(String name) {
             String v = switch (name) {
                 case "LLM_API_KEY" -> ConfigBootstrap.resolveApiKey();
-                // 轮次 5 修复 #2：SEARCH_API_KEY 缺省回退 LLM key（docs/configuration.md
-                // 声明的语义此前未实现——deepseek 搜索后端静默禁用）
-                case "SEARCH_API_KEY" -> ConfigBootstrap.resolve("SEARCH_API_KEY") != null
-                    ? ConfigBootstrap.resolve("SEARCH_API_KEY")
-                    : ConfigBootstrap.resolveApiKey();
+                // 2026-11-19：**不再回退 LLM key**——搜索端点与 LLM 网关不是同一个服务，
+                // 拿 LLM 的 key 去打 DeepSeek search 必然 401。没配就是没配：deepseek 后端跳过，只剩 ddg。
+                case "SEARCH_API_KEY" -> ConfigBootstrap.resolve("SEARCH_API_KEY");
                 case "NOTIFY_WEBHOOK_URL", "LLM_MAX_CONCURRENCY" -> ConfigBootstrap.resolve(name);
                 default -> null;
             };

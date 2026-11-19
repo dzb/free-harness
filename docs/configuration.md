@@ -119,7 +119,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | 配置项 | 作用 | 默认 |
 |---|---|---|
 | `bootstrap.defaultWatchlist` | 首次启动预置自选（逗号分隔 6 位代码；非法/未知过滤，全无效回退默认） | 内置 10 只 |
-| `bootstrap.background.enabled` | 首启完成后后台全量补数开关 | `true` |
+| `bootstrap.background.enabled` | 后台全量补数开关。**默认关闭**：不在用户没要求时占满单飞回填与上游配额；需要时用 `backfill_data {all:true}` 或显式设为 `true` | `false` |
 | `bootstrap.background.delaySeconds` | 进入主界面后延迟启动秒数（0–3600） | `90` |
 | `bootstrap.background.depthYears` | 后台补数历史深度（1–20 年）；不配则跟随 `collect.historyYears` | 跟随 `collect.historyYears`（3） |
 | `bootstrap.background.cooldownSeconds` | 用户触发补数后的让路冷却（1–600 秒） | `15` |

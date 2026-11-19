@@ -53,7 +53,7 @@ public final class TuiMain {
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
-        "/roles", "/metrics", "/health", "/tools", "/setup",
+        "/roles", "/metrics", "/health", "/tools", "/setup", "/key", "/web", "/status",
         "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
     };
 
@@ -450,6 +450,9 @@ public final class TuiMain {
                     terminal);
             }
             case "/setup" -> setup(terminal);
+            case "/key" -> keyCommand(parts.length > 1 ? parts[1] : "", terminal);
+            case "/web" -> webCommand(parts.length > 1 ? parts[1] : "", terminal);
+            case "/status" -> statusCommand(terminal);
             default -> hint(terminal, "未知命令 " + parts[0] + " — /help 查看");
         }
     }
@@ -1085,7 +1088,10 @@ public final class TuiMain {
                 {"/search <关键词>", "诊断历史全文搜索"},
                 {"/alerts", "价格预警"},
                 {"/tools", "agent 工具面（按 ability 分组）"},
-                {"/setup", "首次初始化：缺 API Key 时掩码输入；已就绪不动，缺数据自动补（自选 × 近 1 年，幂等）"},
+                {"/setup", "设置与数据准备：LLM Key → 联网（可选）→ 生效状态；已就绪不动，缺数据自动补"},
+                {"/key llm|search", "改密钥（掩码输入，保存即热生效）"},
+                {"/web on|off", "打开/关闭联网搜索"},
+                {"/status", "脱敏查看 LLM / 联网 / 数据就绪度"},
                 {"/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"},
                 {"/roles", "诊断角色目录（14 角色）"},
                 {"/metrics", "运行观测（缓存命中率/token）"},
@@ -1130,7 +1136,7 @@ public final class TuiMain {
         if (!llmConfigured(status) && reader != null) {
             String key;
             try {
-                key = reader.readLine("  LLM API Key（输入不回显，直接回车跳过）: ", '*');
+                key = readSecret(terminal, "  LLM API Key（输入不回显，直接回车跳过）: ");
             } catch (Exception e) {
                 key = null;
             }
@@ -1146,6 +1152,27 @@ public final class TuiMain {
                 }
             }
         }
+        // ② 联网（可选）：开关 + 搜索 Key（回车跳过）
+        if (reader != null) {
+            try {
+                String on = reader.readLine("  启用联网搜索？(y/N): ");
+                if (on != null && on.strip().toLowerCase().startsWith("y")) {
+                    postJson("/api/setup/search", Map.of("enabled", true));
+                    println(terminal, GREEN + "  ✓ 联网已开启" + R);
+                }
+                String sk = readSecret(terminal,
+                    "  搜索 API Key（可选，回车跳过；配置后走 DeepSeek 搜索）: ");
+                if (sk != null && !sk.isBlank()) {
+                    postJson("/api/setup/search", Map.of("apiKey", sk.strip()));
+                    println(terminal, GREEN + "  ✓ 搜索 Key 已保存" + R);
+                }
+            } catch (Exception ignored) {
+                // 联网步骤失败不阻断准备流程
+            }
+        }
+        // ③ 生效状态（脱敏）
+        try { statusCommand(terminal); } catch (Exception ignored) { }
+
         if (Boolean.TRUE.equals(status.get("ready"))) {
             terminal.writer().println(new AttributedStringBuilder()
                 .append("  ✅ 数据已就绪（无需初始化）", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
@@ -1231,6 +1258,98 @@ public final class TuiMain {
         }
         println(terminal, statusLine(st, barWidth(terminal, 4), "  "));
         hint(terminal, "数据仍在准备 — 输入 /setup 查看进度或配置密钥");
+    }
+
+    // ── /key /web /status（密钥闭环 TUI 面）──────────────────
+
+    /**
+     * 掩码读取密钥：JLine 的 mask 只在它自己控制回显时生效；pty/某些终端下 tty 仍会
+     * 回显明文（实测 `script` 捕获里能看到完整 key）。这里显式关掉本地 ECHO，读完再恢复。
+     */
+    private String readSecret(Terminal terminal, String prompt) throws Exception {
+        var saved = terminal.getAttributes();
+        try {
+            var noEcho = new org.jline.terminal.Attributes(saved);
+            noEcho.setLocalFlag(org.jline.terminal.Attributes.LocalFlag.ECHO, false);
+            terminal.setAttributes(noEcho);
+            return reader.readLine(prompt, '*');
+        } finally {
+            terminal.setAttributes(saved);
+        }
+    }
+
+    /** `/key llm|search` — 掩码输入，保存即热生效；输出永不含完整 key。 */
+    private void keyCommand(String which, Terminal terminal) throws Exception {
+        String target = which == null ? "" : which.strip().toLowerCase();
+        if (target.isEmpty()) { hint(terminal, "/key llm | /key search"); return; }
+        if (!"llm".equals(target) && !"search".equals(target)) {
+            hint(terminal, "未知目标 " + target + " — 可选 llm / search");
+            return;
+        }
+        String prompt = "  " + (target.equals("llm") ? "LLM" : "搜索") + " API Key（输入不回显，回车跳过）: ";
+        String key;
+        try {
+            key = readSecret(terminal, prompt);
+        } catch (Exception e) {
+            return;
+        }
+        if (key == null || key.isBlank()) { dim(terminal, "  已跳过"); return; }
+        try {
+            if ("llm".equals(target)) {
+                postJson("/api/setup/llm", Map.of("apiKey", key.strip()));
+            } else {
+                postJson("/api/setup/search", Map.of("apiKey", key.strip()));
+            }
+            println(terminal, GREEN + "  ✓ 已保存并热生效" + R);
+        } catch (Exception e) {
+            err(terminal, "保存失败：" + e.getMessage());
+        }
+    }
+
+    /** `/web on|off` — 切换联网并打印状态。 */
+    private void webCommand(String arg, Terminal terminal) throws Exception {
+        String a = arg == null ? "" : arg.strip().toLowerCase();
+        if (!a.equals("on") && !a.equals("off")) { hint(terminal, "/web on | /web off"); return; }
+        try {
+            postJson("/api/setup/search",
+                Map.of("enabled", a.equals("on")));
+            println(terminal, GREEN + "  ✓ 联网已" + (a.equals("on") ? "开启" : "关闭") + R);
+            statusCommand(terminal);
+        } catch (Exception e) {
+            err(terminal, "切换失败：" + e.getMessage());
+        }
+    }
+
+    /** `/status` — 脱敏展示 LLM / 联网 / 数据就绪度。 */
+    private void statusCommand(Terminal terminal) throws Exception {
+        Map<String, Object> st;
+        try {
+            st = Json.parse(getRaw("/api/setup"));
+        } catch (Exception e) {
+            err(terminal, "设置状态不可读：" + e.getMessage());
+            return;
+        }
+        header(terminal, "配置状态");
+        Map<?, ?> llm = st.get("llm") instanceof Map<?, ?> m ? m : Map.of();
+        println(terminal, "  LLM    : " + (Boolean.TRUE.equals(llm.get("configured"))
+            ? "已配置 " + llm.get("masked") + " · 网关 " + llm.get("baseUrl")
+            : "未配置（对话/诊断会提示，其它功能照常）"));
+
+        Map<?, ?> search = st.get("search") instanceof Map<?, ?> m ? m : Map.of();
+        Map<?, ?> web = st.get("webTools") instanceof Map<?, ?> m ? m : Map.of();
+        Object effective = search.get("effective");
+        println(terminal, "  联网   : " + (Boolean.TRUE.equals(web.get("enabled")) ? "开" : "关")
+            + " · 后端链 " + search.get("backends")
+            + " · 生效 " + effective
+            + (Boolean.TRUE.equals(search.get("configured"))
+                ? " · 搜索 key " + search.get("masked") : " · 未配置搜索密钥（只走 DDG 兜底）"));
+
+        try {
+            var boot = Json.parse(getRaw("/api/boot/status"));
+            println(terminal, "  数据   : " + statusLine(boot, barWidth(terminal, 8), ""));
+        } catch (Exception e) {
+            println(terminal, "  数据   : 状态不可读（" + e.getMessage() + "）");
+        }
     }
 
     /** 离开准备页：通知后端「N 秒后仍未就绪就自动准备」（P2-A，与 WebUI 同一接口）。 */

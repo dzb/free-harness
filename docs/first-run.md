@@ -94,6 +94,14 @@
 - **跳过准备页 = 仍然准备**：`POST /api/boot/defer`（WebUI「返回主界面」/ TUI 离开准备页）后，
   `bootstrap.background.delaySeconds`（默认 90s）内若仍未就绪，自动执行快速采集（自选为空用预置
   10 只），完成后接力后台全量；延迟内用户手动「开始准备」则该次 defer 作废。
+- **零门禁（2026-11-19 设计变更）**：`ready` / `LLM_API_KEY` **都不再是进入 UI 的门槛**。
+  TUI 与 WebUI 只要后端可达就进主界面；`boot.json` / `/api/boot/status` 的 `ready` 降级为
+  **观察值**，只用于状态展示与后台调度，不参与任何 UI 阻断。未配置 LLM 时顶部状态条显示
+  「LLM 未配置 · 去设置」，对话/诊断按统一口径提示「LLM 未配置：请在 /setup 配置 API Key」，
+  其余功能照常。`/setup` 是**设置页**（任意时刻可进，保存即热生效），不是首启门。
+- **后台全量补数默认关闭**：`bootstrap.background.enabled` 默认 `false`——不在用户没要求时
+  占满单飞回填服务与上游配额。需要时用 agent 的 `backfill_data {all:true}`、或显式设
+  `bootstrap.background.enabled=true`。
 - **启动自愈只补新鲜度，不参与深度窗口**：`SchedulerModule` 的启动自愈只对
   `stock_info`/`news`/`fundflow` 三个阶段走 `resume()`（跳过已完成、只补落后的），
   不套 `collect.historyYears`——否则升级后会把全市场重拉一遍。深度由首启快速模式、
@@ -130,6 +138,21 @@
   但记进水位线文件的 `exceptions`，供覆盖报告如实列出
 - **QFQ 存量代码不走分窗**：`ingestRaw` 在 hasQfq 时会先删三周期再写，逐窗写会把历史截断；
   这类代码一次性全史回填并完成 qfq→raw 切换后再推进水位线
+- **按库播种**（2026-11-19 修，用户机实测）：进窗口循环前先用库中已有覆盖填水位线——
+  `earliest ≤ since` → 播到 `since`（整段都在库里，一个请求都不发）；`earliest > since` →
+  只播到 `earliest`；库中无数据 → 不播。播种只为尚未覆盖的代码做（幂等，不破坏续跑），
+  每码一次 `earliestDate` 查询（5533 只约 190ms，不做全表扫描）。日志三段口径：
+
+  ```
+  [deep] 播种：已覆盖 N 只 / 待探针 P 只（上市前未知）/ 待补 M 只
+  ```
+
+- **上市前探针**：`待探针` 的代码（库里有数据但起点晚于 since）只在缺口
+  `[since, earliest-1]` 上打 1–2 次请求：0 根 → 判为「上市前无数据」，水位线播到 `since`
+  并记 exception（`[deep] {code} 上市前无数据 [since,earliest) — 播种为已覆盖`）；
+  有数据 → 按正常窗口写入（说明是真缺口）。探针同样受让路闸门、限流冷却与暂停标志控制，
+  失败不推进水位线（下次续跑重试）。
+  后续可通过 `stock_info` 补上市日期，把这批探针降到 0。
 - **优先级**：显式深补独占回填服务（单飞），后台全量让路，深补完成后自动继续
 
 ## 7. 准备页 UX
