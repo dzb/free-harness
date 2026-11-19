@@ -179,6 +179,22 @@ describe('SetupView', () => {
     expect(wrapper.find('.back-icon').attributes('title')).toBe('首页')
   })
 
+  it('返回链接键盘可达：锚点可聚焦、Enter 返回来源页', async () => {
+    await router.push('/setup?from=%2Fchat')
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const back = wrapper.find('.back')
+    expect(back.element.tagName).toBe('A')       // 原生锚点 → Tab 可聚焦
+    expect(back.attributes('aria-label')).toBe('返回对话')
+
+    const push = vi.spyOn(router, 'push')
+    await back.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(push).toHaveBeenCalledWith('/chat')
+  })
+
   it('检查并补数据：已就绪时不动（幂等）', async () => {
     vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
     const wrapper = mountView()
