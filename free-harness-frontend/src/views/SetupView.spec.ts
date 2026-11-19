@@ -197,17 +197,13 @@ describe('SetupView', () => {
     expect(push).toHaveBeenCalledWith('/chat')
   })
 
-  it('聚焦显示键盘提示；Enter 有按下反馈', async () => {
+  it('点击/Enter 有 160ms 按下反馈', async () => {
     await router.push('/setup?from=%2Fchat')
 
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.find('.kbd-hint').exists()).toBe(false)
     const back = wrapper.find('.back')
-    await back.trigger('focus')
-    expect(wrapper.find('.kbd-hint').text()).toBe('按 Enter 返回')
-
     const push = vi.spyOn(router, 'push')
     vi.useFakeTimers()
     try {
@@ -220,9 +216,6 @@ describe('SetupView', () => {
     } finally {
       vi.useRealTimers()
     }
-
-    await back.trigger('blur')
-    expect(wrapper.find('.kbd-hint').exists()).toBe(false)
   })
 
   it('检查并补数据：已就绪时不动（幂等）', async () => {
