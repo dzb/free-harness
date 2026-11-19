@@ -77,5 +77,21 @@ describe('BootStatusBar', () => {
 
     expect(wrapper.text()).toContain('后台补齐全市场数据')
     expect(wrapper.text()).toContain('30%')
+    wrapper.unmount()
+  })
+
+  it('已就绪但后台在跑时提供「查看准备页」入口（只跳转）', async () => {
+    vi.mocked(fetch).mockResolvedValue(ok(status({
+      background: { stage: 'running' },
+      phases: { kline_daily: { status: 'running', completed: 1, total: 10 } },
+    })))
+    const wrapper = mountBar()
+    await flushPromises()
+
+    const link = wrapper.find('a')
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toContain('查看准备页')
+    expect(link.attributes('href')).toBe('/setup')
+    wrapper.unmount()
   })
 })
