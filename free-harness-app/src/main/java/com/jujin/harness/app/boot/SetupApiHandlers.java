@@ -249,6 +249,42 @@ public final class SetupApiHandlers {
         }
     }
 
+    /**
+     * GET /api/setup/web-probe?q=… — 结构化联网自检（演示/排障用，不依赖模型选工具）。
+     *
+     * <p>关闭时**不发外网请求**，直接回 {@code enabled:false} + 文案。
+     */
+    public static final class WebProbe implements RouteHandler {
+        private final com.jujin.harness.infra.web.WebToolsService web;
+        private final AdminAuth admin;
+
+        public WebProbe(@Inject com.jujin.harness.infra.web.WebToolsService web,
+                        @Inject AdminAuth admin) {
+            this.web = web;
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.requireStrict(ctx)) return;
+            String q = null;
+            try { q = com.jujin.harness.market.DataUtils.queryParam(ctx, "q"); }
+            catch (Exception ignored) { }
+            try {
+                var r = web.probe(q, 1);
+                var out = new LinkedHashMap<String, Object>();
+                out.put("enabled", r.enabled());
+                out.put("ok", r.ok());
+                out.put("backend", r.backend());
+                out.put("detail", r.detail());
+                out.put("results", r.results());
+                ctx.sendJson(200, out);
+            } catch (Exception e) {
+                ctx.sendJson(200, Map.of("enabled", web.enabled(), "ok", false,
+                    "detail", "probe 失败: " + DataUtils.errorMessage(e), "results", List.of()));
+            }
+        }
+    }
+
     /** POST /api/setup/test — 连通性自检；永不回显 key。 */
     public static final class Test implements RouteHandler {
         private final LlmCredentials llm;

@@ -65,6 +65,38 @@ public final class WebToolsService {
     /** 联网总开关（热读）。关闭时 web_search/web_fetch 不发任何请求。 */
     public boolean enabled() { return credentials.enabled(); }
 
+    /**
+     * 结构化联网自检（{@code GET /api/setup/web-probe} 用）：关闭时**不发任何请求**，
+     * 直接返回 enabled=false + 可操作文案。
+     */
+    public ProbeResult probe(String query, int count) {
+        String q = query == null || query.isBlank() ? "ping" : query.strip();
+        if (!enabled()) {
+            return new ProbeResult(false, false, null,
+                "联网已关闭；说「打开联网」或在设置里启用", List.of());
+        }
+        try {
+            var r = chain().run(q, Math.max(1, Math.min(count, 5)));
+            var results = new ArrayList<Map<String, String>>();
+            for (var hit : r.results()) {
+                results.add(Map.of("title", hit.title() != null ? hit.title() : "",
+                    "url", hit.url() != null ? hit.url() : ""));
+            }
+            String detail = results.isEmpty()
+                ? (r.errors().isEmpty() ? "所有搜索后端均无结果"
+                    : "全部后端失败：" + r.errors().stream()
+                        .map(e -> e.backend() + ": " + e.message()).toList())
+                : "命中 " + results.size() + " 条";
+            return new ProbeResult(true, !results.isEmpty(), r.backend(), detail, results);
+        } catch (Exception e) {
+            return new ProbeResult(true, false, null, "搜索失败: " + e.getMessage(), List.of());
+        }
+    }
+
+    /** 联网自检结果（结构化，给 /api/setup/web-probe）。 */
+    public record ProbeResult(boolean enabled, boolean ok, String backend, String detail,
+                              List<Map<String, String>> results) {}
+
     public SearchCredentials credentials() { return credentials; }
 
     /** 当前后端链（凭据版本变了就重建——key/base/后端顺序改动即时生效，无需重启）。 */

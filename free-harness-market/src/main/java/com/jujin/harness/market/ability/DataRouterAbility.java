@@ -84,7 +84,8 @@ public final class DataRouterAbility implements Ability {
     /** 只读决策：全 topic 覆盖 + 建议（走 DataAvailabilityRouter.decideAll 单一真源）。 */
     private ToolDef resolveDataTool() {
         return ToolDef.builder("resolve_data")
-            .description("数据路由决策——查一只股票本地库的数据覆盖全貌（K线/基本面/新闻/资金流的"
+            .description("**用户问「数据到哪一天 / 有多深 / 有没有缺口 / 最早到什么时候」时先查这个**。"
+                + "数据路由决策——查一只股票本地库的数据覆盖全貌（K线/基本面/新闻/资金流的"
                 + "深度、最早日、缺口段、最新日、状态与建议路径）。只读不触发采集；"
                 + "要「缺了就补」用 ensure_data（单股）或 backfill_data（深度/全市场）。"
                 + "任何「无数据」都先走这里 + backfill_data，不要直接说「不支持」。")
@@ -222,7 +223,8 @@ public final class DataRouterAbility implements Ability {
     /** 显式深补（走窗口外层 + 水位线引擎；since 早于地板明确拒绝）。 */
     private ToolDef backfillDataTool() {
         return ToolDef.builder("backfill_data")
-            .description("深度补数（异步启动，立即返回）——按窗口从近到远补到 since，支持断点续补；"
+            .description("**用户说「补数据 / 回填 / 补到某年 / 补齐 / 数据覆盖到什么时候」时用这个**。"
+                + "深度补数（异步启动，立即返回）——按窗口从近到远补到 since，支持断点续补；"
                 + "只补 kline_daily 与 fundamentals（周/月线用 periods/rebuild 派生）。"
                 + "since 早于数据地板 " + com.jujin.harness.kernel.CollectSettings.DEFAULT_KLINE_EARLIEST
                 + " 会被拒绝；放宽到默认窗口以外会写审计日志。")
