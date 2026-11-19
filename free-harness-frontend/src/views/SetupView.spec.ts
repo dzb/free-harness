@@ -187,7 +187,7 @@ describe('SetupView', () => {
 
     const back = wrapper.find('.back')
     expect(back.element.tagName).toBe('A')       // 原生锚点 → Tab 可聚焦
-    expect(back.attributes('aria-label')).toBe('返回对话')
+    expect(back.attributes('aria-label')).toBe('返回对话页面')
 
     const push = vi.spyOn(router, 'push')
     await back.trigger('keydown', { key: 'Enter' })
