@@ -18,6 +18,10 @@
   （`DataBackfillService.Gate`）、sinceDate 持久化续跑；`bootstrap.background.*` 可配
 - `UserActivitySignal`：`ensure_data` / `request_collection` 打点，后台批量自动让路
 - 全量 736 用例（新增 4 条配置 / 关闭语义测试）
+- 前端 `/setup` 准备页：LLM 提示 / 自选增删 / 逐股就绪与跳过 / 总进度；就绪自动进主界面
+- 全局状态条 `BootStatusBar`：首启未完成常驻提示 + 后台补数进度，可展开详情
+- 启动门禁：`/api/boot/status` 未就绪跳转 `/setup`（接口不可达 fail-open）
+- 前端 65 用例（新增 boot store / SetupView / BootStatusBar 三个 spec）
 - 后端 732 用例全绿（新增 14 条：预置解析 / 状态持久化 / 跳过语义）
 
 ## 0.1.7 — 2026-11-19

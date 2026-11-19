@@ -1,8 +1,8 @@
 # 首次启动：准备页与快速初始化
 
-> 状态：**后端已实施（2026-11-19）**——`BootstrapService` / `runtime/boot.json` /
+> 状态：**已实施（2026-11-19）**——后端 `BootstrapService` / `runtime/boot.json` /
 > `/api/boot/*` 三端点 / 预置自选 seed / `BackgroundBackfillService`（延迟 + 让路 + 续跑）；
-> 前端准备页待做。API 前缀 `/api/boot/`。
+> 前端 `/setup` 准备页 + 全局状态条 `BootStatusBar`。API 前缀 `/api/boot/`。
 > 关联：`AGENTS.md`（数据/调度不变量）、`docs/configuration.md`、`STORAGE.md`
 
 ## 1. 目标

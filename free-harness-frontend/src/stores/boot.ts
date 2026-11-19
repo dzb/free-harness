@@ -1,0 +1,111 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+
+/** 首启引导状态（docs/first-run.md §9）。后端 /api/boot/* 的单一镜像。 */
+
+const API = '/api/boot'
+
+export interface BootCodeStatus {
+  code: string
+  name: string
+  klineReady: boolean
+  fundamentalsReady: boolean
+  skipped: boolean
+}
+
+export interface BootStatus {
+  stage: string
+  ready: boolean
+  mode: string
+  sinceDate: string
+  startedAt?: string | null
+  completedAt?: string | null
+  error?: string
+  llm: { configured: boolean }
+  indexCount: number
+  benchmarkReady: boolean
+  watchlist: BootCodeStatus[]
+  skipped: string[]
+  running?: boolean
+  phases?: Record<string, { status?: string; completed?: number; total?: number }>
+  background?: { stage: string; sinceDate?: string; completedAt?: string; error?: string }
+}
+
+export const useBootStore = defineStore('boot', () => {
+  const status = ref<BootStatus | null>(null)
+  const loading = ref(false)
+  const error = ref('')
+  let timer: ReturnType<typeof setInterval> | null = null
+
+  const ready = computed(() => status.value?.ready === true)
+  const collecting = computed(() => status.value?.stage === 'collecting')
+  const activeWatchlist = computed(() =>
+    (status.value?.watchlist || []).filter((w) => !w.skipped))
+
+  async function fetchStatus(): Promise<BootStatus | null> {
+    try {
+      const r = await fetch(`${API}/status`)
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      status.value = await r.json()
+      error.value = ''
+      return status.value
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+      return null
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function start(codes?: string[], sinceYears?: number): Promise<BootStatus> {
+    const r = await fetch(`${API}/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codes, sinceYears }),
+    })
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}))
+      throw new Error(body.error || `HTTP ${r.status}`)
+    }
+    const next: BootStatus = await r.json()
+    status.value = next
+    ensurePolling()
+    return next
+  }
+
+  async function skipStock(code: string): Promise<BootStatus> {
+    const r = await fetch(`${API}/skip-stock/${encodeURIComponent(code)}`, { method: 'POST' })
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}))
+      throw new Error(body.error || `HTTP ${r.status}`)
+    }
+    const next: BootStatus = await r.json()
+    status.value = next
+    return next
+  }
+
+  /** 采集/后台任务在跑时轮询（2.5s），空闲自动停。 */
+  function ensurePolling() {
+    if (timer) return
+    timer = setInterval(async () => {
+      await fetchStatus()
+      const st = status.value
+      const busy = !!st && (st.stage === 'collecting'
+        || st.background?.stage === 'running'
+        || st.background?.stage === 'scheduled')
+      if (!busy) stopPolling()
+    }, 2500)
+  }
+
+  function stopPolling() {
+    if (timer) {
+      clearInterval(timer)
+      timer = null
+    }
+  }
+
+  return {
+    status, loading, error, ready, collecting, activeWatchlist,
+    fetchStatus, start, skipStock, ensurePolling, stopPolling,
+  }
+})
