@@ -208,6 +208,19 @@ public final class ChatAgent {
                 return response;
             }
 
+            // 2.4 数据维护意图（补数据/回填/补到某年）→ 普通 agent 循环 + 维护提示，
+            //     **不进诊断**：实测「把 002717 补到 2015 年」被分类成 DIAGNOSIS，
+            //     跑完整 PM 诊断也从没调用 backfill_data。
+            if (DataIntent.isDataMaintenance(userMessage)) {
+                LOG.info("Data-maintenance intent detected — routing to agent loop (not diagnosis)");
+                ChatResponse response = handleGeneralChat(
+                    sessionId, userMessage, listener, attachments, docBudget);
+                if (response.text() != null) {
+                    chatMemory.addMessage(sessionId, ChatMessage.assistant(response.text()));
+                }
+                return response;
+            }
+
             // 2.5 显式「深度诊断」→ 正式 DAG（落账本、含投资计划/仓位）
             if (isDeepDiagnosisRequest(userMessage)
                     && classification.intent() == IntentClassifier.Intent.DIAGNOSIS) {
@@ -545,7 +558,9 @@ public final class ChatAgent {
             // query 相关召回走 memory_search 工具按需取（工具面内）。
             // 段序声明化：记忆段 order 90 恒在末尾（动态内容后置）
             String memCtx = memorySnapshotCtx(sessionId, account);
+            String dataHint = DataIntent.systemHint(message);
             var preamble = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
+                new com.jujin.harness.agent.prompt.PromptSections.Section("data-intent", 80, dataHint),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
                     memCtx.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx));

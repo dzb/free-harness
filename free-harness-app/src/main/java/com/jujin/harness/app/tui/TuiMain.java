@@ -54,6 +54,7 @@ public final class TuiMain {
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
         "/roles", "/metrics", "/health", "/tools", "/setup", "/key", "/web", "/status",
+        "/backfill", "/coverage",
         "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
     };
 
@@ -453,6 +454,8 @@ public final class TuiMain {
             case "/key" -> keyCommand(parts.length > 1 ? parts[1] : "", terminal);
             case "/web" -> webCommand(parts.length > 1 ? parts[1] : "", terminal);
             case "/status" -> statusCommand(terminal);
+            case "/backfill" -> backfillCommand(parts, terminal);
+            case "/coverage" -> coverageCommand(parts, terminal);
             default -> hint(terminal, "未知命令 " + parts[0] + " — /help 查看");
         }
     }
@@ -1092,6 +1095,8 @@ public final class TuiMain {
                 {"/key llm|search", "改密钥（掩码输入，保存即热生效）"},
                 {"/web on|off", "打开/关闭联网搜索"},
                 {"/status", "脱敏查看 LLM / 联网 / 数据就绪度"},
+                {"/backfill <code> [since]", "显式补数（异步）：日线+基本面补到 since（缺省按统一窗口）"},
+                {"/coverage [code]", "数据覆盖与缺口摘要（最早/最新/覆盖数/缺口段）"},
                 {"/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"},
                 {"/roles", "诊断角色目录（14 角色）"},
                 {"/metrics", "运行观测（缓存命中率/token）"},
@@ -1306,10 +1311,96 @@ public final class TuiMain {
         }
     }
 
+    /**
+     * `/backfill <code> [since]` — 显式补数（不依赖模型理解；调 POST /api/data/backfill）。
+     * since 缺省 = `collect.historyYears` 的年初对齐值（服务端同一口径，这里只提示）。
+     */
+    private void backfillCommand(String[] parts, Terminal terminal) throws Exception {
+        String code = parts.length > 1 ? parts[1].strip() : "";
+        if (!code.matches("(?<!\\d)\\d{6}(?!\\d)")) {
+            hint(terminal, "用法: /backfill <6 位代码> [since YYYY-MM-DD]");
+            return;
+        }
+        String since = parts.length > 2 ? parts[2].strip() : "";
+        if (!since.isEmpty() && !since.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            hint(terminal, "since 需为 YYYY-MM-DD（例如 2015-01-01）");
+            return;
+        }
+        String path = "/api/data/backfill?codes=" + code + "&phases=kline_daily,fundamentals"
+            + (since.isEmpty() ? "" : "&since=" + since);
+        try {
+            var resp = postJsonRaw(path);
+            if (resp.statusCode() != 200) {
+                err(terminal, "补数启动失败: HTTP " + resp.statusCode() + " " + brief(resp.body()));
+                return;
+            }
+            println(terminal, GREEN + "  ✓ 补数任务已启动（" + code
+                + (since.isEmpty() ? "，since 用默认窗口" : "，since " + since) + "）" + R);
+            dim(terminal, "  异步执行；进度: /coverage " + code + "　或 GET /api/data/backfill/progress");
+        } catch (Exception e) {
+            err(terminal, "补数启动失败: " + e.getMessage());
+        }
+    }
+
+    /** `/coverage [code]` — 覆盖与缺口摘要（GET /api/data/coverage）。 */
+    private void coverageCommand(String[] parts, Terminal terminal) throws Exception {
+        String code = parts.length > 1 ? parts[1].strip() : "";
+        String path = "/api/data/coverage" + (code.isEmpty() ? "" : "?code=" + code);
+        try {
+            var data = Json.parse(getRaw(path, 20));
+            header(terminal, code.isEmpty() ? "全市场数据覆盖" : "数据覆盖 " + code);
+            for (String topic : List.of("kline", "fundamentals", "news", "fundflow", "announcements")) {
+                if (!(data.get(topic) instanceof Map<?, ?> m)) continue;
+                var sb = new StringBuilder("  ").append(pad(topic, 14)).append(": ");
+                sb.append("最早 ").append(m.get("earliest") != null ? m.get("earliest") : "—")
+                  .append(" · 最新 ").append(m.get("latest") != null ? m.get("latest") : "—");
+                if (m.get("covered") != null) {
+                    sb.append(" · 覆盖 ").append(m.get("covered")).append("/").append(m.get("total"));
+                }
+                if (m.get("gaps") instanceof Map<?, ?> g && g.get("total") != null) {
+                    sb.append(" · 缺口 ").append(g.get("total"));
+                }
+                if (m.get("note") != null) sb.append("（").append(m.get("note")).append("）");
+                println(terminal, sb.toString());
+            }
+            // 单码时把缺口段也列出来（最多 5 段）
+            if (!code.isEmpty() && data.get("kline") instanceof Map<?, ?> k
+                && k.get("gaps") instanceof Map<?, ?> g && g.get("segments") instanceof List<?> segs) {
+                for (Object o : segs.stream().limit(5).toList()) {
+                    if (o instanceof Map<?, ?> seg && seg.get("from") != null) {
+                        dim(terminal, "  缺口段: " + seg.get("from") + " → " + seg.get("to"));
+                    } else if (o instanceof Map<?, ?> seg && seg.get("note") != null) {
+                        dim(terminal, "  " + seg.get("note"));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            err(terminal, "覆盖查询失败：" + e.getMessage());
+        }
+    }
+
+    private static String pad(String s, int n) {
+        StringBuilder sb = new StringBuilder(s);
+        while (sb.length() < n) sb.append(' ');
+        return sb.toString();
+    }
+
+    private static String brief(String body) {
+        if (body == null) return "";
+        String b = body.replaceAll("\s+", " ").strip();
+        return b.length() > 160 ? b.substring(0, 160) + "…" : b;
+    }
+
     /** `/web on|off` — 切换联网并打印状态。 */
     private void webCommand(String arg, Terminal terminal) throws Exception {
         String a = arg == null ? "" : arg.strip().toLowerCase();
-        if (!a.equals("on") && !a.equals("off")) { hint(terminal, "/web on | /web off"); return; }
+        if (a.equals("test")) {
+            // /web test [query] — 结构化联网自检（不依赖模型选工具）
+            String q = arg.strip().length() > 4 ? arg.strip().substring(4).strip() : "";
+            webProbe(terminal, q);
+            return;
+        }
+        if (!a.equals("on") && !a.equals("off")) { hint(terminal, "/web on | /web off | /web test [query]"); return; }
         try {
             postJson("/api/setup/search",
                 Map.of("enabled", a.equals("on")));
@@ -1317,6 +1408,30 @@ public final class TuiMain {
             statusCommand(terminal);
         } catch (Exception e) {
             err(terminal, "切换失败：" + e.getMessage());
+        }
+    }
+
+    /** `/web test [query]` — GET /api/setup/web-probe，打印 enabled/backend/detail/前几条结果。 */
+    private void webProbe(Terminal terminal, String query) {
+        String q = query == null || query.isBlank() ? "ping" : query.strip();
+        try {
+            var d = Json.parse(getRaw("/api/setup/web-probe?q="
+                + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8), 30));
+            boolean enabled = Boolean.TRUE.equals(d.get("enabled"));
+            boolean ok = Boolean.TRUE.equals(d.get("ok"));
+            println(terminal, (ok ? GREEN + "  ✓ " : YELLOW + "  ! ")
+                + "联网=" + (enabled ? "开" : "关")
+                + " · 后端=" + (d.get("backend") != null ? d.get("backend") : "—")
+                + " · " + d.get("detail") + R);
+            if (d.get("results") instanceof List<?> rs) {
+                for (Object o : rs.stream().limit(5).toList()) {
+                    if (o instanceof Map<?, ?> r) {
+                        dim(terminal, "    - " + r.get("title") + "　" + r.get("url"));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            err(terminal, "联网自检失败：" + e.getMessage());
         }
     }
 
@@ -1534,6 +1649,15 @@ public final class TuiMain {
         if (resp.statusCode() != 200)
             throw new IllegalStateException("HTTP " + resp.statusCode());
         return resp.body();
+    }
+
+    /** POST 但保留原始响应（补数端点会把 400 的地板拒绝文案回给用户，不能吞成异常）。 */
+    private HttpResponse<String> postJsonRaw(String path) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create(baseUrl + path))
+            .timeout(Duration.ofSeconds(30))
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+        return http.send(req, HttpResponse.BodyHandlers.ofString());
     }
 
     private Map<String, Object> postJson(String path, Object body) throws Exception {
