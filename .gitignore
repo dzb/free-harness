@@ -22,7 +22,10 @@ reasonix.toml
 .zcode/
 __pycache__/
 pid
-free-harness-app/release/bin/free-harness.jar
 
-# 本地发行打包输出
-dist/
+# dist/ 是可安装目录（脚本/配置/README 入库），只忽略构建产物：
+# jar 由 scripts/build-frontend.sh 直接产出到这里，不提交
+dist/bin/free-harness.jar
+dist/logs/
+dist/*.tar.gz
+dist/*.zip

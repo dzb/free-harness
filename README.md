@@ -35,9 +35,9 @@ mvn -pl free-harness-app package -DskipTests  # 打 jar（必须先跑上面的 
                                               # shade 从 .m2 取依赖，见 LESSONS.md #1）
 java -jar free-harness-app/target/free-harness.jar
 
-./scripts/build-frontend.sh                   # 前端 + 后端一体 jar
+./scripts/build-frontend.sh                   # 前端 + 后端一体 jar → dist/bin/free-harness.jar
 ./scripts/check-structure.sh                  # 结构门禁（CI 同款，检查项见脚本）
-free-harness-app/release/bin/free.sh          # TUI 终端客户端
+dist/bin/free.sh                              # TUI 终端客户端（dist/ 即可直接运行）
 ```
 
 开发前端：`cd free-harness-frontend && npm install && npm run dev`（:3000，自动代理到后端端口）。
