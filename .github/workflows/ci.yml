@@ -50,16 +50,15 @@ jobs:
       - name: Build all modules (skip tests)
         run: mvn -B -ntp install -DskipTests
 
-      # hermetic 测试集：内存/SQLite 临时库/纯计算，不触网、不启外部进程。
-      # 明确排除：*LiveTest、MCP 子进程测试、真实行情源客户端测试。
-      # 注意：-Dtest 清单里的类名一旦与仓库不符（改名/搬家），该模块会直接失败，
-      # 不会静默跳过——2026-11-19 R4 审阅发现 KLineAdjust→KlineAdjust 曾静默漏跑。
+      # 默认门禁 = 全量 − live（审计 2026-11-19 P1-b）：
+      # 网络/子进程用例贴 @Tag("live")，其余测试默认全部纳入——新增测试无需登记
+      # 即受保护，改名/搬家也不会静默掉出门禁（此前人工白名单漏跑过 KlineAdjust）。
+      # 本地跑 live 集：mvn test -Dgroups=live（需真实行情源 / python3）。
       - name: Hermetic regression tests
         run: |
           mvn -B -ntp test \
             -pl free-harness-kernel,free-harness-agent,free-harness-market,free-harness-infra,free-harness-strategy,free-harness-diagnosis,free-harness-backtest,free-harness-app \
-            -Dtest='PermissionEngineTest,ToolRuntimeTest,ToolLedgerTest,KlineAdjustConsistencyTest,KLineStoreTest,AccountStoreTest,DataLayoutTest,BacktestRunRepositoryTest,FundamentalsStoreTest,DataAvailabilityRouterTest,AnchorValidatorTest,SsrfGuardTest,SearchChainTest,DocumentKnowledgeIndexTest,MemoryStoreM1Test,McpExternalAbilityTest,BacktestPortfolioTest,KLineMarketDataAccessTest,JsonlDiagnosisStoreTest,DiagnosisFingerprintModeTest,PmOutputContractTest,LlmNumberParserTest,RoleCatalogTest,AnalystBaseConcurrencyTest,PromptIntegrityTest,BacktestPipelineTest,StrategyPluginRegistryTest,BacktestMetricsTest,BacktestGuardTest,GraphTaskBindingContractTest,DiagnosisPipelineContractTest,AccountTradingServiceTest,DiagnosisInFlightTest,BacktestRunServiceCancelTest,AbilityRegistryDiagnosticTest,RuntimeHookOrderingTest,AppConfigLoaderTest,DiagnosisHistoryRoundTripTest,PmPromptTest,StyleDirectiveTest,MaintenanceGuardTest,DataPackServiceTest,PmLoopFingerprintTest,AgentAppSmokeTest,SubModuleContributionTest,ResponseMapperDecodeTest,FlowDriverWiringTest,DataLayoutTest,NotificationFormatterTest' \
-            -Dsurefire.failIfNoSpecifiedTests=true
+            -DexcludedGroups=live
 
       - name: Upload surefire reports on failure
         if: failure()

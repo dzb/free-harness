@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Tag;
 
 /**
  * 同花顺金融数据服务 (hithink-finance) 真集成测试 — 线上 API，无 mock。
@@ -12,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@code ~/.free-harness/config.json} 的 {@code hithink.apiKey}。无 Key 时跳过（不失败）。
  * 全局限流 2s/请求 — 本类共 ~6 个请求，约 12s，属预期内。
  */
+@Tag("live")
 class HiThinkClientTest {
 
     @org.junit.jupiter.api.BeforeEach

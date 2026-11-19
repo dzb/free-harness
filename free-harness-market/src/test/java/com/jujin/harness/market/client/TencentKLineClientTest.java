@@ -4,10 +4,12 @@ import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Tag;
 
 /**
  * 腾讯前复权 K 线客户端实时测试（live API，无 mock）。
  */
+@Tag("live")
 class TencentKLineClientTest {
 
     @org.junit.jupiter.api.BeforeEach

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import org.junit.jupiter.api.Tag;
 
 /**
  * MCP 端点实跑 — 起一个真实 stdio 子进程 MCP server（python 脚本），
@@ -18,6 +19,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  *
  * <p>无 python3 的环境跳过（不 mock：假 server 也要真协议）。</p>
  */
+@Tag("live")
 class McpStdioLiveTest {
 
     private static final String SERVER_PY = """
