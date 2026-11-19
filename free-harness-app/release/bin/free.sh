@@ -75,4 +75,4 @@ else
 fi
 
 # ── 进 TUI ──
-exec java -cp "$JAR" com.jujin.harness.tui.TuiMain --url "$BASE"
+exec java -cp "$JAR" com.jujin.harness.app.tui.TuiMain --url "$BASE"
