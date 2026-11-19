@@ -288,7 +288,13 @@ public final class BootstrapService {
             Thread.currentThread().interrupt();
             return;
         }
-        deferredStart(token);
+        // 虚拟线程里抛出的异常没人接，会静默结束——自动准备就悄悄没了。
+        // 复核/启动的任何失败都必须留痕（数据没准备好是用户能感知的事）。
+        try {
+            deferredStart(token);
+        } catch (Exception e) {
+            LOG.warn("[boot] defer auto-start skipped: {}", e.getMessage());
+        }
     }
 
     /**
@@ -305,7 +311,8 @@ public final class BootstrapService {
     }
 
     /** 到点后在同一把锁里复核 token 与就绪态——避免与用户手动开始抢跑。 */
-    private synchronized void deferredStart(long token) {
+    /** 包可见：测试直接驱动到点动作，不依赖虚拟线程调度（CI 负载下 2s 等待会 flake）。 */
+    synchronized void deferredStart(long token) {
         if (!shouldAutoStart(token)) {
             LOG.info("[boot] defer cancelled — already ready or user started preparation manually");
             return;
