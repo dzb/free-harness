@@ -62,12 +62,52 @@ describe('SetupView', () => {
     global: { plugins: [pinia, router] },
   })
 
+  it('LLM 未配置时可输入 API Key 保存并热生效', async () => {
+    let configured = false
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/boot/status') return ok(baseStatus({ llm: { configured } }))
+      if (url === '/api/setup/llm' && init?.method === 'POST') {
+        configured = true
+        return ok({ applied: true, configured: true, masked: '…7890' })
+      }
+      return ok({})
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('input[type="password"]').setValue('sk-1234567890')
+    const save = wrapper.findAll('button').find((b) => b.text() === '保存')
+    expect(save).toBeTruthy()
+    await save!.trigger('click')
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledWith('/api/setup/llm', expect.objectContaining({ method: 'POST' }))
+    const init = vi.mocked(fetch).mock.calls.find((c) => String(c[0]) === '/api/setup/llm')![1] as RequestInit
+    expect(JSON.parse(init.body as string).apiKey).toBe('sk-1234567890')
+    expect(wrapper.text()).toContain('已保存并生效')
+    // 热生效后状态刷新，LLM 卡片消失
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+  })
+
+  it('空 API Key 不提交', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    vi.mocked(fetch).mockClear()
+
+    await wrapper.findAll('button').find((b) => b.text() === '保存')!.trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(fetch).mock.calls.some((c) => String(c[0]) === '/api/setup/llm')).toBe(false)
+    expect(wrapper.text()).toContain('请输入 API Key')
+  })
+
   it('LLM 未配置时显示指引，渲染自选与逐股状态', async () => {
     const wrapper = mountView()
     await flushPromises()
 
     const text = wrapper.text()
-    expect(text).toContain('LLM 未配置')
+    expect(text).toContain('配置 LLM API Key')
     expect(text).toContain('贵州茅台')
     expect(text).toContain('600519')
     expect(text).toContain('K线…')
@@ -99,7 +139,7 @@ describe('SetupView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.find('input').setValue('601318')
+    await wrapper.find('input[placeholder="6 位代码"]').setValue('601318')
     const add = wrapper.findAll('button').find((b) => b.text() === '添加')
     await add!.trigger('click')
     await flushPromises()

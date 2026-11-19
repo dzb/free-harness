@@ -60,6 +60,18 @@ public final class AdminAuth {
         return false;
     }
 
+    /**
+     * 敏感写入口（如 /api/setup/llm 写密钥）：只允许 loopback，
+     * 或已配置 token 且 Bearer 匹配——不做「未配置即放行」。
+     */
+    public boolean requireStrict(HttpExchange ctx) throws Exception {
+        if (isLoopback(ctx.remoteAddress())) return true;
+        String header = ctx.header("Authorization", String.class).orElse("");
+        if (token != null && allowsConfiguredToken(token, header)) return true;
+        ctx.sendJson(403, Map.of("error", "loopback or admin token required"));
+        return false;
+    }
+
     /** token 已配置时，只对非 loopback 来源生效。 */
     static boolean tokenRequirementApplies(boolean tokenConfigured, String remoteAddress) {
         return tokenConfigured && !isLoopback(remoteAddress);

@@ -73,6 +73,30 @@ describe('boot store', () => {
     expect(store.status?.skipped).toEqual(['600519'])
   })
 
+  it('saveLlmKey POST 并刷新为已配置', async () => {
+    let configured = false
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/setup/llm' && init?.method === 'POST') {
+        configured = true
+        return ok({ applied: true })
+      }
+      if (url === '/api/boot/status') {
+        return ok({ stage: 'pending', ready: false, llm: { configured }, watchlist: [], phases: {} })
+      }
+      return ok({})
+    })
+    const store = useBootStore()
+    const result = await store.saveLlmKey('sk-1234567890', 'https://gw.example/v1')
+
+    expect(result).toMatchObject({ applied: true })
+    expect(store.status?.llm.configured).toBe(true)
+    expect(fetch).toHaveBeenCalledWith('/api/setup/llm', expect.objectContaining({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    }))
+  })
+
   it('后端失败时保留 error 且不崩溃', async () => {
     vi.mocked(fetch).mockRejectedValue(new Error('backend down'))
     const store = useBootStore()

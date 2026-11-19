@@ -5,6 +5,15 @@
 
 ## 未发布
 
+### LLM 密钥入口（/setup，2026-11-19）
+
+- `LlmCredentials`：key/baseUrl 单一持有者；`HttpLlmClient` / `LlmReadiness` 每请求读取，保存即热生效（无需重启）
+- `GET/POST /api/setup/llm`：只回显脱敏 key；校验（非空/长度/URL scheme）；合并写回 `config.json`
+  （原子写、权限 600）；写入口仅 loopback 或 `HARNESS_ADMIN_TOKEN`（`requireStrict`）
+- WebUI `/setup`：密码输入 + 可选网关地址，保存后状态立即刷新
+- TUI `/setup`：缺 Key 时 JLine 掩码输入，同一接口保存
+- 新增后端 12 条 / 前端 3 条测试
+
 ### 首启引导后端（docs/first-run.md）
 
 - `BootstrapService`：状态机 pending → collecting → ready/failed；快速模式复用

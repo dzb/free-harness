@@ -14,6 +14,7 @@ import com.jujin.harness.diagnosis.ability.DiagnosisHistoryAbility;
 import com.jujin.harness.diagnosis.analyst.AnalystAnalysisAdapter;
 
 import com.jujin.harness.diagnosis.DiagnosisGraph;
+import com.jujin.harness.diagnosis.LlmCredentials;
 import com.jujin.harness.diagnosis.LlmReadiness;
 import com.jujin.harness.diagnosis.analyst.AnalystFundamentals;
 import com.jujin.harness.diagnosis.analyst.AnalystHotMoney;
@@ -191,7 +192,9 @@ public final class DiagnosisModule implements ModuleEx {
         }
         b.bind(SearchRouter.class).to(SearchRouter.class);
         b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
-        // LLM availability gate (runtime @Symbol — always bound, handlers answer 503)
+        // LLM 凭据单一持有者（启动快照 + /api/setup/llm 热更新）
+        b.bind(LlmCredentials.class).to(LlmCredentials.class);
+        // LLM availability gate (runtime credentials — always bound, handlers answer 503)
         b.bind(LlmReadiness.class).to(LlmReadiness.class);
         // LLM client bindings (fast / deep / thinking)
         b.bind(LlmClient.class).id("fast").to(HttpLlmClient.FastLlmClient.class).primary();
