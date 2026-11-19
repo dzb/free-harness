@@ -5,6 +5,14 @@
 
 ## 未发布
 
+### 管理端点鉴权（审计 2026-11-19 R4 · A16）
+
+- 启动断言：HTTP 绑定 host 非 loopback 时打 WARN；未配 token 时明确提示管理端点已对局域网开放
+- 新增 `HARNESS_ADMIN_TOKEN`：非 loopback 来源访问 `/api/admin/**`（DataPack 导入导出）与
+  MCP 管理端点（`reload` / `servers` 增删）必须带 `Authorization: Bearer`；
+  loopback 来源免 token——本机 Web UI 不受影响
+- 默认绑定仍为 loopback（freeway `HttpServerConfig.DEFAULT_HOST`），单机零配置行为不变
+- `AdminAuthTest` 钉住判定逻辑：loopback 分类 / Bearer 解析 / 启动告警文案
 
 ### S3 通知/执行器边界（审计 2026-11-19 S3-1/S3-2/S3-3，b5a56901 + 本条统一记档）
 

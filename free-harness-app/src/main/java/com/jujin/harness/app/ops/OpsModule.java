@@ -28,6 +28,9 @@ public final class OpsModule implements ModuleEx {
 
     @Override
     public void bind(Binder b) {
+        // A16：管理端点鉴权（HARNESS_ADMIN_TOKEN；只对非 loopback 来源生效）
+        b.bind(AdminAuth.class).to(AdminAuth.class);
+
         // DataPack 导入要在维护窗口内关池（A1，两级）——回调异常直接上抛中止导入：
         // 可恢复池（AppDatabases/账号库）关失败时文件未动，中止安全；
         // 主库（freeway Database）不可逆（close 后 borrow 永久失败），最后关，

@@ -170,8 +170,14 @@ public final class ToolHandlers {
     /** 改完 mcp.json 后热重载（重连所有 server、重发现工具）。 */
     public static final class McpReload implements RouteHandler {
         private final McpToolsService mcp;
-        public McpReload(@Inject McpToolsService mcp) { this.mcp = mcp; }
+        private final com.jujin.harness.app.ops.AdminAuth admin;
+        public McpReload(@Inject McpToolsService mcp,
+                         @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+            this.mcp = mcp;
+            this.admin = admin;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
             mcp.reload();
             ctx.sendJson(202, Map.of("reloading", true));
         }
@@ -184,8 +190,14 @@ public final class ToolHandlers {
      */
     public static final class McpAddServer implements RouteHandler {
         private final McpToolsService mcp;
-        public McpAddServer(@Inject McpToolsService mcp) { this.mcp = mcp; }
+        private final com.jujin.harness.app.ops.AdminAuth admin;
+        public McpAddServer(@Inject McpToolsService mcp,
+                            @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+            this.mcp = mcp;
+            this.admin = admin;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
             JsonObject body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             if (body == null) { ctx.sendJson(400, Map.of("error", "JSON body required")); return; }
             try {
@@ -202,8 +214,14 @@ public final class ToolHandlers {
     /** 移除一个 MCP server（持久化 + 热重载）。 */
     public static final class McpRemoveServer implements RouteHandler {
         private final McpToolsService mcp;
-        public McpRemoveServer(@Inject McpToolsService mcp) { this.mcp = mcp; }
+        private final com.jujin.harness.app.ops.AdminAuth admin;
+        public McpRemoveServer(@Inject McpToolsService mcp,
+                               @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+            this.mcp = mcp;
+            this.admin = admin;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
             String name = com.jujin.harness.market.DataUtils.pathVar(ctx, "name");
             try {
                 boolean removed = mcp.removeServer(name);
