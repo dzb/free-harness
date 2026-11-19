@@ -25,6 +25,16 @@ const backTarget = computed(() => {
     : '/'
 })
 
+/** 来源页显示名（route meta.title），返回链接上高亮，让人一眼看出从哪来。 */
+const backLabel = computed(() => {
+  try {
+    const title = router.resolve(backTarget.value).meta?.title
+    return typeof title === 'string' && title ? title : '主界面'
+  } catch {
+    return '主界面'
+  }
+})
+
 const status = computed(() => boot.status)
 const codes = computed(() => (status.value?.watchlist || []).map((w) => w.code))
 const activeCount = computed(() => boot.activeWatchlist.length)
@@ -121,7 +131,7 @@ onBeforeUnmount(() => boot.stopPolling())
 <template>
   <div class="setup">
     <div class="setup-card">
-      <router-link :to="backTarget" class="back">← 返回主界面</router-link>
+      <router-link :to="backTarget" class="back">← 返回 <span class="back-page">{{ backLabel }}</span></router-link>
       <h1>首次启动准备</h1>
       <p class="lead">
         先确认 LLM 与自选股，系统只采这 {{ activeCount || 10 }} 只的最近一年数据（分钟级）。
@@ -203,6 +213,11 @@ onBeforeUnmount(() => boot.stopPolling())
 .setup-card { width: 100%; max-width: 640px; }
 .back { font-size: 12px; color: #888; text-decoration: none; display: inline-block; margin-bottom: 8px; }
 .back:hover { color: #d4850a; }
+.back-page {
+  color: #d4850a; font-weight: 600;
+  background: rgba(212, 133, 10, 0.12);
+  padding: 1px 6px; border-radius: 8px;
+}
 h1 { font-size: 20px; margin: 0 0 8px; }
 .lead { color: #999; font-size: 13px; line-height: 1.6; }
 .steps { display: flex; gap: 8px; margin: 14px 0; font-size: 12px; }
