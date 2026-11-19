@@ -68,6 +68,39 @@ if [ -n "$mk_bad" ]; then
   printf '%s\n' "$mk_bad"
 else ok "market→infra 反向依赖为零"; fi
 
+say "== 3c. 脚本/发行包里的类名必须存在（审计 2026-11-19：free.sh 曾引旧 TUI 包名） =="
+# 脚本里的 FQN 不参与编译——包搬迁后不会报错，只会在用户运行时 NoClassDefFoundError。
+# 抽取 *.sh/*.service 里的 com.jujin.harness.* FQN，逐个核对源码是否存在对应 .java。
+script_bad=$(python3 - <<'PY'
+import re
+from pathlib import Path
+bad = []
+fqns = set()
+for f in list(Path('.').glob('**/*.sh')) + list(Path('.').glob('**/*.service')):
+    if 'target' in str(f): continue
+    try: txt = f.read_text(errors='ignore')
+    except Exception: continue
+    if str(f).endswith('check-structure.sh'):   # 门禁脚本自身含反例说明
+        continue
+    for m in re.finditer(r'com\.jujin\.harness(?:\.[a-zA-Z_][a-zA-Z0-9_]*)+', txt):
+        fqn = m.group(0)
+        if fqn.split('.')[-1][:1].isupper():   # 只校验类名（含大写开头），包名跳过
+            fqns.add((str(f), fqn))
+for path, fqn in sorted(fqns):
+    parts = fqn.split('.')
+    # 末段可能是类名：找 .../parts[-1].java
+    rel = '/'.join(parts) + '.java'
+    hits = list(Path('.').glob(f'free-harness-*/src/main/java/{rel}'))
+    if not hits:
+        bad.append(f"{path}: {fqn} -> 无对应源文件 {rel}")
+print('\n'.join(bad))
+PY
+)
+if [ -n "$script_bad" ]; then
+  bad "脚本引用了不存在的类（包搬迁后脚本不会编译报错，只会运行时炸）:"
+  printf '%s\n' "$script_bad"
+else ok "脚本类名全部存在于源码"; fi
+
 say "== 4. 文档/配置中的旧类名 =="
 STALE='StrategyDescriptor|BacktestPlan\b|AnalyseGraph|AnalysisModule|GlobalQuote|FinDataStore|LocalDataStore|DataSession|DiagnosisStoreV2|LlmClientDefault|AccountTradingService\.PortfolioService'
 doc_bad=$(grep -rnE "$STALE" README.md AGENTS.md STORAGE.md docs/*.md \
