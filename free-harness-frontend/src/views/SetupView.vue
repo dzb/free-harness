@@ -45,8 +45,19 @@ const backIcon = computed(() => {
   }
 })
 
+const backPressed = ref(false)
+let pressedTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 按下反馈（Enter/点击）：短暂按下态 160ms。 */
+function flashPressed() {
+  backPressed.value = true
+  if (pressedTimer) clearTimeout(pressedTimer)
+  pressedTimer = setTimeout(() => { backPressed.value = false }, 160)
+}
+
 /** 键盘激活（Enter）：导航到来源页；.prevent 防止原生锚点二次导航。 */
 function goBack() {
+  flashPressed()
   router.push(backTarget.value)
 }
 
@@ -140,15 +151,19 @@ onMounted(async () => {
   if (boot.collecting) boot.ensurePolling()
 })
 
-onBeforeUnmount(() => boot.stopPolling())
+onBeforeUnmount(() => {
+  boot.stopPolling()
+  if (pressedTimer) clearTimeout(pressedTimer)
+})
 </script>
 
 <template>
   <div class="setup">
     <div class="setup-card">
-      <router-link :to="backTarget" class="back"
+      <router-link :to="backTarget" class="back" :class="{ pressed: backPressed }"
         role="link" tabindex="0"
         :aria-label="'返回' + backLabel + '页面'"
+        @click="flashPressed"
         @keydown.enter.prevent="goBack">← 返回
         <span class="back-icon" :title="backLabel" aria-hidden="true">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
       </router-link>
@@ -231,9 +246,10 @@ onBeforeUnmount(() => boot.stopPolling())
 <style scoped>
 .setup { display: flex; justify-content: center; padding: 24px 16px; }
 .setup-card { width: 100%; max-width: 640px; }
-.back { font-size: 12px; color: #888; text-decoration: none; display: inline-block; margin-bottom: 8px; }
+.back { font-size: 12px; color: #888; text-decoration: none; display: inline-block; margin-bottom: 8px; transition: transform 0.12s, opacity 0.12s; }
 .back:hover { color: #d4850a; }
 .back:focus-visible { outline: 2px solid #d4850a; outline-offset: 2px; border-radius: 6px; }
+.back.pressed { transform: scale(0.96); opacity: 0.75; }
 .back-page {
   color: #d4850a; font-weight: 600;
   background: rgba(212, 133, 10, 0.12);
