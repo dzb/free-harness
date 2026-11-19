@@ -289,6 +289,10 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   loopback 来源免 token（本机 Web UI 不受影响）。反代在 loopback 转发远程流量时按本机对待，
   这种部署需在反代层鉴权。
 - **Frontend:** Vue 3 Composable API + TypeScript（naive-ui / lightweight-charts / pinia / vue-router）。5 Pinia stores (market, account, diagnosis, ui, notification)。7 routed views (Home/Chat/Backtest/Batch/Sector/Settings/Agent, lazy-loaded)；个股诊断不是独立路由——HomeView 内嵌 `DiagnosisPanel.vue`。
+  单测：vitest 5（`npm test` / `npm run test:coverage`，`src/**/*.spec.ts`，node 环境）——覆盖纯逻辑
+  （诊断归一/SSE 解析 / 统一 api 客户端 / store / 阶段顺序）；组件渲染（@vue/test-utils，jsdom 环境）：
+  `DiagnosisPanel` / `NApprovalCard` / `NToolTrace` / `SectorPanel`。
+  CI frontend job 已含 `npm test`。
 - **Frontend agent 化（frontend-agent-design.md）**：动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST。`api/agent.ts` client + `NToolInvoke` 组件。
 - **Frontend agent 化全景**：F1 会话层（NApprovalCard 审批卡 web HITL 全通 / NToolTrace 轨迹卡 / ChatResponse.ToolTraceResponse）+ F2 AgentView 状态面（/agent 路由：能力池/心跳/任务/记忆/标定提案审批）+ F3 三视图"问 Agent"入口（uiStore.chatDraft 通道）。
 - **Chat 体验面（对标 chat-demo）**：对话走 `GET /api/chat/stream` SSE（工具调用经 AgentRunner.toolObserver 实时出轨迹卡；result 复用 POST 同形状）；多会话（header 下拉切换，meta sidecar 落盘归属）+ 历史恢复 + 编辑重发（服务端 truncate 同断真源）+ 附件（📎/粘贴截图/拖拽；文档抽文本注入、图片走多模态 content parts，附件内容不落历史只随轮注入）。

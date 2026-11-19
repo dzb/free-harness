@@ -93,6 +93,11 @@ jobs:
         working-directory: free-harness-frontend
         run: npm run lint -- --max-warnings=999
 
+      # 前端单测（审计 2026-11-19 R4 · P3-1）：纯逻辑单测，不渲染 .vue 组件。
+      - name: Frontend unit tests
+        working-directory: free-harness-frontend
+        run: npm test
+
       - name: Production build
         working-directory: free-harness-frontend
         run: npm run build
