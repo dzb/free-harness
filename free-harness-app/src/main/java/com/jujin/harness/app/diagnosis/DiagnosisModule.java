@@ -104,6 +104,10 @@ public final class DiagnosisModule implements ModuleEx {
         // 诊断历史能力（驻 analyst——依赖 JsonlDiagnosisStore，data 不依赖 analyst）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.diagnosis.ability.DiagnosisHistoryAbility.class);
+        // 主动诊断（run_diagnosis）——只登记在这里，**只进 chat 的 AgentSpec**；
+        // PM 编排诊断/analyst 的工具面里没有它（防"自己诊断自己"）。
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(RunDiagnosisAbility.class);
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.agent.ability.AnalysisAbility.class);
         analysisAbilities.addDeferred("analyst_technical",
