@@ -22,8 +22,14 @@ public final class OpsHandlers {
     /** POST /api/admin/export-datapack — 导出公共数据 zip。 */
     public static final class DataPackExport implements RouteHandler {
         private final com.jujin.harness.app.ops.DataPackService svc;
-        public DataPackExport(@Inject com.jujin.harness.app.ops.DataPackService svc) { this.svc = svc; }
+        private final com.jujin.harness.app.ops.AdminAuth admin;
+        public DataPackExport(@Inject com.jujin.harness.app.ops.DataPackService svc,
+                              @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+            this.svc = svc;
+            this.admin = admin;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
             try {
                 var pack = svc.export();
                 ctx.sendJson(200, Map.of("exported", true, "path", pack.toString(),
@@ -37,8 +43,14 @@ public final class OpsHandlers {
     /** POST /api/admin/import-datapack — 导入 data-pack zip（body: {path: "..."}）。 */
     public static final class DataPackImport implements RouteHandler {
         private final com.jujin.harness.app.ops.DataPackService svc;
-        public DataPackImport(@Inject com.jujin.harness.app.ops.DataPackService svc) { this.svc = svc; }
+        private final com.jujin.harness.app.ops.AdminAuth admin;
+        public DataPackImport(@Inject com.jujin.harness.app.ops.DataPackService svc,
+                              @Inject com.jujin.harness.app.ops.AdminAuth admin) {
+            this.svc = svc;
+            this.admin = admin;
+        }
         @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
             var body = com.jujin.freeway.commons.json.JsonUtils.parseObject(ctx.bodyText());
             String path = body != null ? body.getString("path") : null;
             if (path == null || path.isBlank()) {

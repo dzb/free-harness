@@ -4,6 +4,7 @@ import com.jujin.harness.market.migration.RegistryAbsorbMigration;
 
 import com.jujin.harness.app.backtest.BacktestModule;
 import com.jujin.harness.app.diagnosis.DiagnosisModule;
+import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.app.ops.OpsModule;
 import com.jujin.harness.app.portfolio.PortfolioModule;
 import com.jujin.harness.kernel.DataLayout;
@@ -65,6 +66,15 @@ public final class AgentApp {
             .start();
 
         int port = app.get(HttpServer.class).port();
+        // A16：非 loopback 绑定必须被看见——管理端点（DataPack / MCP）能换市场库、
+        // 能登记会启动外部进程的 server；默认绑定 127.0.0.1，一旦显式改 host 就告警。
+        String bindHost = app.get(HttpServer.class).host();
+        String adminToken = app.get(SymbolSource.class).resolve(AdminAuth.TOKEN_KEY, null);
+        String exposureWarning = AdminAuth.exposureWarning(
+            bindHost, adminToken != null && !adminToken.isBlank());
+        if (exposureWarning != null) {
+            org.slf4j.LoggerFactory.getLogger(AgentApp.class).warn(exposureWarning);
+        }
         // freeway 2.0.0 agentic API：运行时描述交付（F2 AgentView / 编码 agent 观测面）
         app.get(RuntimeInfoService.class).attachRuntime(app);
         Files.writeString(DataLayout.runtimeDir().resolve("http.port"), String.valueOf(port));
