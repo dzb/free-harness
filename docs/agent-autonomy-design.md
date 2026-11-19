@@ -139,6 +139,17 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 - 长任务（如"研究某板块全部成分股资金面"）验证：compaction 触发后 scratchpad
   结论保留、token 不超预算、criteria 提前收尾生效
 
+### 2.6 工具面一览（agent 可见的能力，2026-11-20 增补）
+
+| 工具 | 所在能力组 | 用途 | 谁的工具面里有 |
+|---|---|---|---|
+| `get_latest_diagnosis` | diagnosis-history | 读**已缓存**的诊断（不发起新诊断） | chat / 诊断内部 |
+| `run_diagnosis` | diagnosis-run | **发起新诊断**（`{code?, name?, depth?: quick\|light\|full}`，默认 light；同步返回精简结论 + `report_url`；同名多候选会列出来；同码在跑直接返回「进行中」；light 180s / full 300s 超时转后台） | **仅 chat** |
+| `ask_analyst` | orchestration | 诊断内部向 7 位分析师追问 | 诊断内部 |
+
+> `run_diagnosis` 刻意**只登记在 chat 的 AgentSpec**：PM 编排（pm-loop）与 analyst 的
+> 工具面里没有它，否则诊断会自己诊断自己（防递归由 `ChatSpecTest` / `PmLoopSpecTest` 钉住）。
+
 ## 3. 经验闭环 —— 三个可独立交付的子闭环
 
 ### 3.1 闭环 A：诊断复盘自动化（最小，先做）
