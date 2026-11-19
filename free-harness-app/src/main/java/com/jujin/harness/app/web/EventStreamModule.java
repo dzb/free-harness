@@ -13,10 +13,10 @@ import com.jujin.freeway.ioc.event.EventBus;
 /**
  * 事件流域装配（审计 2026-11-19 S1：从 AppModule 拆出）。
  *
- * <p>职责：SSE hub、{@code /api/events/stream}、EventBus→(SSE 广播 + Webhook 通知) 桥。
- * 通知本体（{@code NotificationEvent}/{@code WebhookClient}）驻 market——被
- * market/diagnosis/app 三层发布或消费，移 infra 会造成 market→infra 反向依赖
- * （禁），依赖方向决定归属。
+ * <p>职责：SseHub 广播 + webhook 文本映射（经 {@link NotificationFormatter}）。
+ * 归属（2026-11-19 S3-1 收口）：{@code NotificationEvent} 驻 market.notification
+ * （低层事件契约，market/diagnosis 只发布事件）；{@code WebhookClient} 驻
+ * infra.notification（发送基础设施）；本模块消费事件并统一映射 webhook 文本。
  */
 public final class EventStreamModule implements ModuleEx {
 
@@ -40,31 +40,9 @@ public final class EventStreamModule implements ModuleEx {
                     c.get(EventBus.class).subscribeEvent(NotificationEvent.class, event -> {
                         hub.broadcast(event.toSse());
                         // WebHook notification for diagnosis done / collect done / alerts
-                        String msg = toNotify(event);
+                        String msg = NotificationFormatter.webhookText(event);
                         if (msg != null) c.get(WebhookClient.class).send(msg);
                     });
-                }
-
-                private String toNotify(NotificationEvent event) {
-                    return switch (event) {
-                        case NotificationEvent.DiagnosisDone d -> "诊股完成: " + d.code()
-                            + " " + d.decision() + " (" + d.confidence() + "%)";
-                        case NotificationEvent.DiagnosisFailed f -> "诊股失败: " + f.code()
-                            + " — " + f.error();
-                        case NotificationEvent.DataCollectDone d -> "数据采集: " + d.collected() + " 条";
-                        case NotificationEvent.DataCollectFailed f -> "采集失败: " + f.error();
-                        case NotificationEvent.FreshnessAlert a -> "数据新鲜度: " + a.code()
-                            + " 最新K线: " + a.latestDate();
-                        case NotificationEvent.PriceAlert a -> "价格预警: " + a.name()
-                            + "(" + a.code() + ") " + a.direction() + " " + a.targetPrice().toString();
-                        // ── S3-1：market/diagnosis 只发布事件，webhook 文本在此统一映射 ──
-                        case NotificationEvent.SourceDegraded s -> "⚠️ free-harness 数据采集："
-                            + s.source() + " " + s.detail();
-                        case NotificationEvent.InvalidationTriggered t -> "⚠️ 失效条件应验 ["
-                            + t.code() + " " + t.name() + "]：" + t.detail();
-                        case NotificationEvent.HeartbeatSummary h -> "📋 " + h.summary();
-                        default -> null;
-                    };
                 }
             }
         // beforeIfPresent 而非 before：data.warmup 由 data 层（DataModule）拥有，本模块

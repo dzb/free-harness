@@ -186,16 +186,9 @@ public final class DataModule implements ModuleEx {
         b.bind(TickFlowClient.class).to(TickFlowClient.class);
         b.bind(StockScreener.class).id("maGoldenCross").to(MaGoldenCrossScreener.class);
 
-        // Virtual-thread FlowDriver — enables true DAG parallelism (analysts, debates).
-        // Overrides the built-in "default" driver (same id is intentional) only to swap
-        // the executor. Deferred factory form: the container is handed over at drain,
-        // so `@name` task resolution works through container bindings (a null container
-        // here would fail every task lookup at first eval — the old !marker table needed
-        // no container, `@name` does).
-        // 2026-11-19 F4：executor 落静态引用 + RuntimeHook.stop 关闭（此前无生命周期）。
-        // 归属迁移（移到 app 层）经实验与 freeway 内置 driver seed 冲突（Duplicate
-        // contribution id），留在 market 与内置形态共存——Phase 2 结构收敛再议。
-        // EXPERIMENT: driver 贡献暂移 AppModule（S3-2 复现实验第二步）
+        // FlowDriver 执行器已移 AppModule（2026-11-19 S3-2：执行基础设施归 app 层，
+        // 容器拥有的 FlowExecutor + stop 生命周期）。注意：FlowDriver@default 全容器
+        // 只允许一个贡献者——再在本模块贡献会同 AppModule 撞 Duplicate id（钉 FlowDriverWiringTest）。
         b.bind(NewsClient.class).to(NewsClient.class);
         b.bind(FundFlowClient.class).to(FundFlowClient.class);
         b.bind(com.jujin.harness.market.collector.DataCollector.class).to(com.jujin.harness.market.collector.DataCollector.class);
