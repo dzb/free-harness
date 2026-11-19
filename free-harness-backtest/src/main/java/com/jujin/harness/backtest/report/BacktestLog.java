@@ -18,7 +18,7 @@ public final class BacktestLog {
     private static final Logger LOG = LoggerFactory.getLogger(BacktestLog.class);
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Path logDir() {
-        return com.jujin.harness.market.DataLayout.logsDir();
+        return com.jujin.harness.kernel.DataLayout.logsDir();
     }
 
     private static Path currentFile = logDir().resolve("backtest.log");
@@ -35,7 +35,7 @@ public final class BacktestLog {
     }
 
     private static synchronized void write(String level, String message) {
-        String ts = java.time.LocalDateTime.now().format(TS_FMT);
+        String ts = com.jujin.harness.market.TimeUtils.nowCnDateTime().format(TS_FMT);
         String line = String.format("%s [%s] [%s] %s%n", ts, level, strategyId, message);
         try {
             Files.writeString(currentFile, line, StandardOpenOption.CREATE, StandardOpenOption.APPEND);

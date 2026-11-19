@@ -108,7 +108,7 @@ public final class ValuationService {
         BigDecimal divYield = null;
         int divCount = 0;
         if (price != null && price.signum() > 0) {
-            LocalDate cutoff = LocalDate.now().minusMonths(12);
+            LocalDate cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusMonths(12);
             BigDecimal cash = BigDecimal.ZERO;
             for (var a : actions) {
                 if (a.exDate() != null && !a.exDate().isBefore(cutoff) && a.perShareCash() != null) {
@@ -235,7 +235,7 @@ public final class ValuationService {
 
     /** 近 N 年月末（每月最后交易日）QFQ 收盘价——后月覆盖前月，每个 YearMonth 留最后一根。 */
     private List<KLineBar> monthEndPrices(String code, int years) {
-        LocalDate to = LocalDate.now();
+        LocalDate to = com.jujin.harness.market.TimeUtils.nowCn();
         LocalDate from = to.minusYears(years);
         try {
             var bars = klineStore.query(code, from, to, KLineStore.ADJUST_QFQ);
@@ -328,7 +328,7 @@ public final class ValuationService {
             if (result == null) return out;
             JsonArray data = result.getArray("data");
             if (data == null) return out;
-            LocalDate cutoff = LocalDate.now().minusYears(8);
+            LocalDate cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusYears(8);
             for (int i = 0; i < data.size(); i++) {
                 var r = data.getObject(i);
                 if (r == null) continue;

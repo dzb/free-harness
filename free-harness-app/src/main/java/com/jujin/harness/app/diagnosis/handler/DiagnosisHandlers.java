@@ -1,5 +1,4 @@
 package com.jujin.harness.app.diagnosis.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import com.jujin.harness.app.web.ResponseMapper;
 import static com.jujin.harness.market.DataUtils.pathVar;
@@ -35,14 +34,12 @@ public final class DiagnosisHandlers {
         private final FundamentalsStore finDataStore;
         private final LlmReadiness llm;
         private final DiagnosisRunService runService;
-        private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop;
         public Diagnose(@Inject DiagnosisGraph graph,
                         @Inject FundamentalsStore finDataStore, @Inject LlmReadiness llm,
-                        @Inject DiagnosisRunService runService,
-                        @Inject com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop) {
+                        @Inject DiagnosisRunService runService) {
             this.llm = llm;
             this.graph = graph; this.finDataStore = finDataStore;
-            this.runService = runService; this.pmLoop = pmLoop;
+            this.runService = runService;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
@@ -53,7 +50,7 @@ public final class DiagnosisHandlers {
             String rawMode = queryParam(ctx, "mode");
             String mode = ("quick".equalsIgnoreCase(rawMode) || "pm".equalsIgnoreCase(rawMode))
                 ? "pm-loop" : PipelineContract.normalizeMode(rawMode);
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
@@ -76,14 +73,10 @@ public final class DiagnosisHandlers {
     public static final class DiagnoseStream implements RouteHandler {
         private final LlmReadiness llm;
         private final DiagnosisRunService runService;
-        private final com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop;
-        private final JsonlDiagnosisStore store;
         public DiagnoseStream(@Inject LlmReadiness llm,
-                              @Inject DiagnosisRunService runService,
-                              @Inject com.jujin.harness.diagnosis.PmLoopDiagnosis pmLoop,
-                              @Inject JsonlDiagnosisStore store) {
+                              @Inject DiagnosisRunService runService) {
             this.llm = llm;
-            this.runService = runService; this.pmLoop = pmLoop; this.store = store;
+            this.runService = runService;
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
@@ -92,7 +85,7 @@ public final class DiagnosisHandlers {
             String rawMode = queryParam(ctx, "mode");
             boolean quick = "quick".equalsIgnoreCase(rawMode) || "pm".equalsIgnoreCase(rawMode);
             String mode = quick ? "pm-loop" : PipelineContract.normalizeMode(rawMode);
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, Market.CN);
             if (code.isEmpty()) {
                 ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
@@ -198,7 +191,7 @@ public final class DiagnosisHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             String style = queryParam(ctx, "style", "value");
 
             Optional<Map<String, Object>> diagnosis =
@@ -230,17 +223,24 @@ public final class DiagnosisHandlers {
 
         @Override
         public void handle(HttpExchange ctx) throws Exception {
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             String style = queryParam(ctx, "style", "value");
             String limitStr = queryParam(ctx, "limit", "10");
             int limit = Integer.parseInt(limitStr);
+            // 审计 2026-11-18-R2 A2：默认只返回正式 DAG 条目——quick（pm-loop）落账
+            // 但不冒充正式记录。?scope=all 才返回全部，响应保留 orchestration 供 UI 标记。
+            boolean all = "all".equalsIgnoreCase(queryParam(ctx, "scope", "formal"));
+            var scope = all
+                ? JsonlDiagnosisStore.DiagnosisScope.ALL
+                : JsonlDiagnosisStore.DiagnosisScope.FORMAL;
 
             List<Map<String, Object>> history =
-                diagnosisStore.loadRecent(code, Market.CN, style, limit);
+                diagnosisStore.loadRecent(code, Market.CN, style, limit, scope);
 
             ctx.sendJson(200, Map.of(
                 "code", code,
                 "style", style,
+                "scope", all ? "all" : "formal",
                 "total", history.size(),
                 "history", history
             ));

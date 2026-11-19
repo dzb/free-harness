@@ -51,13 +51,13 @@ public final class SectorDerivedService {
         try {
             var concepts = derive("concept");
             if (!concepts.isEmpty()) {
-                sectorCache.append("derived", "concept", LocalDate.now(), concepts);
+                sectorCache.append("derived", "concept", com.jujin.harness.market.TimeUtils.nowCn(), concepts);
                 total += concepts.size();
                 LOG.info("SectorDerivedService: stored {} derived concept sectors", concepts.size());
             }
             var industries = derive("industry");
             if (!industries.isEmpty()) {
-                sectorCache.append("derived", "industry", LocalDate.now(), industries);
+                sectorCache.append("derived", "industry", com.jujin.harness.market.TimeUtils.nowCn(), industries);
                 total += industries.size();
                 LOG.info("SectorDerivedService: stored {} derived industry sectors", industries.size());
             }
@@ -99,7 +99,7 @@ public final class SectorDerivedService {
         for (String code : allCodes) {
             try {
                 var bars = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                    LocalDate.now().minusDays(5), LocalDate.now());
+                    com.jujin.harness.market.TimeUtils.nowCn().minusDays(5), com.jujin.harness.market.TimeUtils.nowCn());
                 if (bars != null && bars.size() >= 2) {
                     double today = bars.get(bars.size()-1).close().doubleValue();
                     double yesterday = bars.get(bars.size()-2).close().doubleValue();

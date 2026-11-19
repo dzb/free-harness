@@ -10,6 +10,7 @@ import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 
 import com.jujin.harness.backtest.execution.Order;
 import com.jujin.harness.market.Market;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,20 @@ import static org.junit.jupiter.api.Assertions.*;
  * BacktestPipeline 回归测试 — 历史记录隔离、缺价订单作废。
  */
 class BacktestPipelineTest {
+
+    /**
+     * 沙箱：BacktestLog 写 DataLayout.logsDir()——不设沙箱会写真实 ~/.free-harness/logs
+     * （A11：测试污染真实日志目录）。类级 before/after 保证本类全部用例隔离。
+     */
+    @org.junit.jupiter.api.BeforeAll
+    static void sandbox(@org.junit.jupiter.api.io.TempDir Path tmp) {
+        System.setProperty("harness.data.dir", tmp.toString());
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void unsandbox() {
+        System.clearProperty("harness.data.dir");
+    }
 
     @Test
     void recordedPositionsAreNotPollutedByLaterRevalues() {

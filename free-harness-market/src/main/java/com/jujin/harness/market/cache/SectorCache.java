@@ -46,7 +46,7 @@ public final class SectorCache extends JsonlCacheBase {
 
     @com.jujin.freeway.ioc.annotation.Inject
     public SectorCache() {
-        this.dir = com.jujin.harness.market.DataLayout.cacheDir().resolve("sectors");
+        this.dir = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("sectors");
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""free-harness 数据布局解析（脚本侧单一真源，对齐 Java `data.DataLayout`）。
+"""free-harness 数据布局解析（脚本侧单一真源，对齐 Java `kernel.DataLayout`）。
 
 **为什么需要它**：2026-11-06~11-08 数据布局连改三版
 （`store/sqlite/freeway.db` → `harness.db` → 拆库 → `<appDataDir>/market.db`），
 补数脚本里硬编码的旧路径全部失效（`store/` 目录已不存在），跑起来直接
 `unable to open database file`。凡是要读写行情库的脚本都应该走这里，别再写死路径。
 
-解析顺序与 Java 侧一致（`DataLayout.appDataDir()` + `marketDb()`）：
+解析顺序与 Java 侧一致（`kernel.DataLayout.appDataDir()` + `marketDb()`）：
 
 1. `HARNESS_APP_DIR`（最高优先级，运维重定向；不再探查目录状态）
 2. 安装/仓库目录自带 `data/market.db`（自包含部署）

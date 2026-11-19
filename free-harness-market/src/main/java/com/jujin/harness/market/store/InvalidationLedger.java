@@ -77,7 +77,7 @@ public final class InvalidationLedger {
         if (invalidation == null || invalidation.isBlank()) return Optional.empty();
         var parsed = parsePriceCondition(invalidation);
         String now = Instant.now().toString();
-        String due = LocalDate.now().plusDays(Math.max(1, horizonDays)).toString();
+        String due = com.jujin.harness.market.TimeUtils.nowCn().plusDays(Math.max(1, horizonDays)).toString();
         var res = db.execute("""
             INSERT INTO invalidation_tickets(code, name, invest_style, decision, confidence,
                 invalidation, condition_type, price_level, direction, created_at, due_date, verdict)

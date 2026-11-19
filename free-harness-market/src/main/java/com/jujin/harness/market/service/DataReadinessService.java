@@ -70,7 +70,7 @@ public final class DataReadinessService {
      * 全量审计：扫描所有 CN 股票，返回就绪报告。
      */
     public ReadinessReport check() {
-        return check(LocalDate.now());
+        return check(com.jujin.harness.market.TimeUtils.nowCn());
     }
 
     /** 使用指定日期审计，便于回放和确定性测试。 */
@@ -83,7 +83,7 @@ public final class DataReadinessService {
         var gaps = new GapListBuilder();
 
         Path infoFile = Path.of(
-            com.jujin.harness.market.DataLayout.cacheDir().resolve("stock_info.jsonl").toString());
+            com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl").toString());
         var sectorCodes = loadConceptCodes(infoFile);
         Path sectorDir = infoFile.getParent().resolve("sectors");
         boolean hasSectorSnapshot = hasJsonlFile(sectorDir);
@@ -210,7 +210,7 @@ public final class DataReadinessService {
 
         // 板块快照检查
         summary.sectorSnapshots = new HashMap<>();
-        var snapshotDir = com.jujin.harness.market.DataLayout.cacheDir().resolve("sectors");
+        var snapshotDir = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("sectors");
         if (Files.exists(snapshotDir)) {
             try {
                 var files = snapshotDir.toFile().listFiles((d, n) -> n.endsWith(".jsonl"));

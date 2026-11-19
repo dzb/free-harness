@@ -1,5 +1,4 @@
 package com.jujin.harness.app.diagnosis.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import com.jujin.harness.app.web.ResponseMapper;
 import static com.jujin.harness.market.DataUtils.pathVar;
@@ -32,7 +31,7 @@ public final class DiagnosisTrendHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            String code = ResponseMapper.decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             Market market = Market.detect(code);
             String investStyle = queryParam(ctx, "investStyle");
             var result = graph.diagnose(code, market, null, investStyle);

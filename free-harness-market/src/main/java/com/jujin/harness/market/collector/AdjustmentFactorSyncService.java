@@ -78,9 +78,9 @@ public final class AdjustmentFactorSyncService {
         if (events.isEmpty()) return 0;
         try {
             var raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
+                DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
             if (raw.isEmpty() && !TencentKLineClient.isBlocked()) {
-                raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+                raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn());
             }
             if (raw.isEmpty()) return 0;
             List<AdjustmentFactorStore.Factor> factors =
@@ -109,7 +109,7 @@ public final class AdjustmentFactorSyncService {
         if (TencentKLineClient.isBlocked()) {
             // 腾讯冷却：改用同花顺官方 forward 比值重建（同标准算法，不依赖腾讯）
             List<KLineBar> raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
+                DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
             if (!raw.isEmpty()) {
                 int n = syncFromHithinkRatio(code, raw);
                 if (n > 0) return n;
@@ -148,15 +148,15 @@ public final class AdjustmentFactorSyncService {
                 // 因子窗口起点时才可用：queryRaw 不按 adjust 过滤，存量 QFQ（双轨未切换）
                 // 或混口径代码会直读/返回空，那不是 raw，必须回退腾讯全史兜底。
                 raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                    DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), KLineStore.ADJUST_NONE);
+                    DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
                 rawOrigin = "local";
                 if (!isLocalRawUsable(raw)) {
-                    raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+                    raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn());
                     rawOrigin = "tencent";
                 }
                 if (raw.isEmpty()) return 0;
             }
-            var qfq = tencent.fetchQfq(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now());
+            var qfq = tencent.fetchQfq(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn());
             if (qfq.isEmpty()) return 0;
             List<AdjustmentFactorStore.Factor> factors =
                 AdjustmentFactorStore.factorsFromRatio(qfq, raw);
@@ -201,7 +201,7 @@ public final class AdjustmentFactorSyncService {
         SYNC_PERMITS.acquireUninterruptibly();
         try {
             if (!hiThink.enabled()) return 0;
-            var fwd = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE, LocalDate.now(), "forward");
+            var fwd = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), "forward");
             if (fwd.isEmpty()) return 0;
             var qfq = new ArrayList<KLineBar>(fwd.size());
             for (var b : fwd) {

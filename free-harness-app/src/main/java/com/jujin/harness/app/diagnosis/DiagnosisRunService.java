@@ -83,6 +83,20 @@ public final class DiagnosisRunService {
      * @throws InFlightException 同 (market,code,style,mode) 已有在跑
      */
     public Outcome run(Request req) {
+        // 维护窗口（DataPack 导入）内拒绝发起新诊断——避免与换库竞争
+        try {
+            return com.jujin.harness.app.ops.MaintenanceGuard.withLease(
+                "诊断 " + req.code() + "/" + req.mode(), () -> runUnderLease(req));
+        } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("诊断执行失败: " + e.getMessage(), e);
+        }
+    }
+
+    private Outcome runUnderLease(Request req) {
         String styleId = req.style().id();
         if (req.useCache()) {
             var cached = findCached(req, styleId);
@@ -121,8 +135,12 @@ public final class DiagnosisRunService {
 
     /** 查当日缓存（指纹对齐后命中才返回）。 */
     public Optional<Map<String, Object>> findCached(Request req, String styleId) {
+        // 2026-11-18 修复 A2 回归：缓存命中按 mode 对齐 orchestration 过滤——
+        // quick(pm-loop) 的缓存条目带编排标记，FORMAL 过滤会把它排除导致
+        // quick 缓存永不命中（每次对话都重跑）；DAG 缓存保持 FORMAL。
+        boolean formalOnly = !"pm-loop".equals(req.mode()) && !"quick".equals(req.mode());
         return fingerprint(req).flatMap(fp ->
-            store.findCached(req.code(), req.market(), styleId, fp));
+            store.findCached(req.code(), req.market(), styleId, fp, formalOnly));
     }
 
     /** 该 run 配置的缓存指纹（dag json + 轮数 + 模式 + 风格；dagJson 缺失时 empty）。 */

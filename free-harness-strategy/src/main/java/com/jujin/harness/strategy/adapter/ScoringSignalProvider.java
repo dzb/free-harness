@@ -82,7 +82,7 @@ public final class ScoringSignalProvider implements SignalProvider {
     private static final int MIN_BATCH_COVERAGE = 400;
 
     private static final Path SCORE_CACHE_DIR =
-        com.jujin.harness.market.DataLayout.outputsDir().resolve("score-cache");
+        com.jujin.harness.kernel.DataLayout.outputsDir().resolve("score-cache");
     /** 因子/排序逻辑变更时隔离旧缓存，避免回测悄悄继续使用旧权重。 */
     private static final String SCORE_CACHE_VERSION = "v7";
 
@@ -512,7 +512,7 @@ public final class ScoringSignalProvider implements SignalProvider {
             for (var s : scores) {
                 sb.append(JsonUtils.toJson(s.toJson())).append('\n');
             }
-            com.jujin.harness.market.AtomicWrite.write(file, sb.toString());
+            com.jujin.harness.kernel.AtomicWrite.write(file, sb.toString());
         } catch (IOException e) {
             LOG.warn("Failed to save score cache {}: {}", file, e.getMessage());
         }

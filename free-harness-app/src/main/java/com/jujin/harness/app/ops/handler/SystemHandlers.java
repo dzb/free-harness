@@ -44,7 +44,7 @@ public final class SystemHandlers {
         public Latest(@Inject JsonlDiagnosisStore store) { this.store = store; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             String date = queryParam(ctx, "date");
-            LocalDate d = date != null ? LocalDate.parse(date) : LocalDate.now();
+            LocalDate d = date != null ? LocalDate.parse(date) : com.jujin.harness.market.TimeUtils.nowCn();
             var results = store.queryRange(d.minusDays(1), d, 50);
             var summary = new LinkedHashMap<String, Object>();
             long buys = results.stream().filter(r ->

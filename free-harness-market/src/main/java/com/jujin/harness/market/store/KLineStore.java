@@ -37,6 +37,12 @@ import org.slf4j.LoggerFactory;
 public final class KLineStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(KLineStore.class);
+    /** 查询失败计数（健康检查/指标暴露；A10：区分空数据与后端故障）。 */
+    private static final java.util.concurrent.atomic.AtomicLong QUERY_FAILURES =
+        new java.util.concurrent.atomic.AtomicLong();
+
+    /** 累计查询失败次数（运维观测面）。 */
+    public static long queryFailureCount() { return QUERY_FAILURES.get(); }
 
     private static final String TABLE_DAILY = "kline_daily";
 
@@ -239,8 +245,12 @@ public final class KLineStore {
             }
             return result;
         } catch (Exception e) {
-            LOG.warn("KLineStore query failed for {}: {}", code, e.getMessage());
-            return List.of();
+            // 审计 2026-11-18-R2 A10：查询失败不再静默降级成"无数据"——调用方无法
+            // 区分"该股没有 K 线"与"SQLite 损坏/锁超时/磁盘满"，会把 DB 故障当成缺数据
+            // 而触发重新采集或降级结论。计数暴露给健康检查，异常向上抛。
+            QUERY_FAILURES.incrementAndGet();
+            LOG.error("KLineStore query failed for {}: {}", code, e.getMessage());
+            throw new IllegalStateException("K线查询失败（后端错误，非空数据）: " + code, e);
         }
     }
 

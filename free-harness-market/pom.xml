@@ -16,6 +16,7 @@
 
     <dependencies>
         <!-- Freeway framework -->
+        <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-kernel</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-ioc</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>freeway-http</artifactId></dependency>
         <dependency><groupId>com.jujin8.freeway</groupId><artifactId>free-harness-agent</artifactId>

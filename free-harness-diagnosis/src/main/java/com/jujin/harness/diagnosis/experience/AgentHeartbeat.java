@@ -9,10 +9,11 @@ import com.jujin.harness.agent.runner.AgentRunner;
 import com.jujin.harness.agent.tool.ToolRuntime;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.runner.LlmTurnChat;
-import com.jujin.harness.market.AtomicWrite;
-import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.kernel.AtomicWrite;
+import com.jujin.freeway.ioc.event.EventBus;
+import com.jujin.harness.market.notification.NotificationEvent;
+import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.Market;
-import com.jujin.harness.market.WebhookClient;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.store.InvalidationLedger;
 import com.jujin.harness.market.store.KLineStore;
@@ -74,7 +75,7 @@ public final class AgentHeartbeat {
     private final KLineStore klines;
     private final AccountStore accounts;
     private final ExperienceLoop experience;
-    private final WebhookClient webhook;
+    private final EventBus eventBus;
     private final HeartbeatClock clock;
     /** 最近 N 次心跳报告（内存 deque——AgentView 可观测补全，对标 cindy heartbeat 精化）。
      *  轮次 4 修复 #1：写方心跳虚拟线程 / 读方 HTTP status 线程——同步访问 + 上限淘汰
@@ -91,7 +92,7 @@ public final class AgentHeartbeat {
                           @Inject("fast") LlmClient fast, InvalidationLedger tracker,
                           com.jujin.harness.market.service.DataAvailabilityRouter dataRouter,
                           KLineStore klines, AccountStore accounts, ExperienceLoop experience,
-                          WebhookClient webhook,
+                          EventBus eventBus,
                           @com.jujin.freeway.ioc.annotation.Symbol("${HEARTBEAT_INTERVAL_MINUTES:30}")
                           int intervalMinutes) {
         this.abilities = abilities;
@@ -102,7 +103,7 @@ public final class AgentHeartbeat {
         this.klines = klines;
         this.accounts = accounts;
         this.experience = experience;
-        this.webhook = webhook;
+        this.eventBus = eventBus;
         this.clock = new HeartbeatClock(intervalMinutes);
         this.intervalMinutes = intervalMinutes;
         this.stateFile = DataLayout.runtimeDir().resolve("heartbeat.json");
@@ -257,7 +258,7 @@ public final class AgentHeartbeat {
             st = new State(st.lastPreMarket(), st.lastIntraday(), st.lastPostMarket(), st.lastIdle(),
                 r.scratchpad() != null ? r.scratchpad() : st.scratchpad(), st.lastReport());
             synchronized (recentReportsLock) {
-                recentReports.push(java.time.LocalDate.now() + " " + r.reason().name().toLowerCase()
+                recentReports.push(com.jujin.harness.market.TimeUtils.nowCn() + " " + r.reason().name().toLowerCase()
                     + " " + (r.answer() != null ? r.answer().substring(0, Math.min(120, r.answer().length())) : ""));
                 while (recentReports.size() > RECENT_REPORTS_MAX) recentReports.pollLast();
             }
@@ -271,9 +272,10 @@ public final class AgentHeartbeat {
         LOG.info("heartbeat {}: {}（{} ms）", phase, report.action(), report.elapsedMs());
 
         // 5) 盘后摘要推送（H3）——有实质内容才发（Webhook 未配置时内部静默）
-        if (phase == HeartbeatClock.Phase.POST_MARKET && webhook != null
+        if (phase == HeartbeatClock.Phase.POST_MARKET && eventBus != null
             && report.summary() != null && !"no-op".equals(report.action())) {
-            try { webhook.send("📋 心跳盘后摘要 [" + LocalDate.now() + "]：" + report.summary()); }
+            try { eventBus.publishEvent(new NotificationEvent.HeartbeatSummary(
+                "心跳盘后摘要 [" + com.jujin.harness.market.TimeUtils.nowCn() + "]：" + report.summary())); }
             catch (Exception e) { LOG.debug("heartbeat push failed: {}", e.getMessage()); }
         }
     }
@@ -316,7 +318,7 @@ public final class AgentHeartbeat {
     private String buildDigest(State st) {
         var sb = new StringBuilder();
         // 待办票据（到期未决 = 确定性先手没结掉的语义型）
-        LocalDate today = LocalDate.now();
+        LocalDate today = com.jujin.harness.market.TimeUtils.nowCn();
         var due = tracker.pending(20).stream()
             .filter(t -> ExperienceLoop.isDue(t, today))
             .filter(t -> !"price".equals(t.conditionType()))   // 价格型先手已结；无行情价格票不诱导盲结
@@ -374,7 +376,7 @@ public final class AgentHeartbeat {
 
     private String marketPulse() {
         try {
-            var bars = klines.query(com.jujin.harness.market.IndexCode.SHCOMP, LocalDate.now().minusDays(7), LocalDate.now(),
+            var bars = klines.query(com.jujin.harness.market.IndexCode.SHCOMP, com.jujin.harness.market.TimeUtils.nowCn().minusDays(7), com.jujin.harness.market.TimeUtils.nowCn(),
                 KLineStore.ADJUST_NONE);
             if (bars.size() < 2) return null;
             var last = bars.get(bars.size() - 1);

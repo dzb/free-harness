@@ -60,7 +60,7 @@ public final class CatalystHunter {
             identity != null ? AnalystBase.anchor(identity, info)
                              : AnalystBase.anchor(name, code));
         // Ground the LLM in current date and latest known report dates
-        input.append("当前日期: ").append(java.time.LocalDate.now())
+        input.append("当前日期: ").append(com.jujin.harness.market.TimeUtils.nowCn())
             .append("。请据此判断哪些财报已发布、哪些尚未发布。\n\n");
         // Pass latest fundamentals data so LLM can see actual report dates
         var session = ctx.<DataFetchSnapshot>getAs(DiagnosisKeys.DATA_SESSION);

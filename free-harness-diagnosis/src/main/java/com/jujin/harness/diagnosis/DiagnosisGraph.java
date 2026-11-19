@@ -29,7 +29,7 @@ import com.jujin.harness.diagnosis.memory.DiagnosisMemory;
 import com.jujin.harness.diagnosis.prompt.DiagnosisPrompts;
 import com.jujin.harness.diagnosis.prompt.StyleDirectives;
 import com.jujin.harness.diagnosis.prompt.TokenEstimator;
-import com.jujin.harness.market.NotificationEvent;
+import com.jujin.harness.market.notification.NotificationEvent;
 import com.jujin.harness.market.client.TencentQuoteClient;
 import com.jujin.harness.market.DataFeed;
 import com.jujin.harness.market.store.KLineStore;
@@ -178,7 +178,7 @@ public final class DiagnosisGraph {
         double rawReturn = priceNow.subtract(priceThen)
             .divide(priceThen, 4, RoundingMode.HALF_UP).doubleValue();
         double alphaReturn = rawReturn - fetchBenchmarkReturn(market, decisionDate);
-        int holdingDays = (int) ChronoUnit.DAYS.between(decisionDate, LocalDate.now());
+        int holdingDays = (int) ChronoUnit.DAYS.between(decisionDate, com.jujin.harness.market.TimeUtils.nowCn());
 
         String style = investStyle != null ? investStyle : pending.investStyle();
         try {
@@ -194,7 +194,7 @@ public final class DiagnosisGraph {
     private BigDecimal fetchCurrentPrice(String code, Market market) {
         try {
             var bars = klineRepo.query(code, market,
-                    LocalDate.now().minusDays(5), LocalDate.now());
+                    com.jujin.harness.market.TimeUtils.nowCn().minusDays(5), com.jujin.harness.market.TimeUtils.nowCn());
             return !bars.isEmpty() ? bars.get(bars.size() - 1).close() : null;
         } catch (Exception e) { return null; }
     }

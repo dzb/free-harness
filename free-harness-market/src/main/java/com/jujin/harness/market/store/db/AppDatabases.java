@@ -3,7 +3,7 @@ package com.jujin.harness.market.store.db;
 import com.jujin.freeway.db.Database;
 import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.kernel.DataLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 

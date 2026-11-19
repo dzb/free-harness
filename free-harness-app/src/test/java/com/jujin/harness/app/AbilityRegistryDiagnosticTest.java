@@ -11,8 +11,9 @@ import com.jujin.harness.agent.ability.AbilityRegistry;
 import com.jujin.harness.app.backtest.BacktestModule;
 import com.jujin.harness.app.ops.OpsModule;
 import com.jujin.harness.app.portfolio.PortfolioModule;
-import com.jujin.harness.scheduler.SchedulerModule;
+import com.jujin.harness.app.scheduler.SchedulerModule;
 import com.jujin.harness.market.DataModule;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.util.List;
@@ -40,11 +41,15 @@ class AbilityRegistryDiagnosticTest {
         System.setProperty("freeway.db.username", "sa");
         System.setProperty("freeway.db.password", "");
         try (var c = Freeway.create(
-                new AppModule(), new DbModule(), new DataModule(),
+                new AppModule(),
+                new com.jujin.harness.app.chat.ChatModule(),
+                new com.jujin.harness.app.profile.ProfileModule(),
+                new com.jujin.harness.app.web.EventStreamModule(),
+                new DbModule(), new DataModule(),
                 new com.jujin.harness.infra.InfraModule(),
                 new DiagnosisModule(), new BacktestModule(),
                 new com.jujin.harness.app.portfolio.PortfolioModule(), new OpsModule(),
-                new com.jujin.harness.scheduler.SchedulerModule(),
+                new com.jujin.harness.app.scheduler.SchedulerModule(),
                 new FlowModule(), new HttpModule())) {
             var registry = c.get(AbilityRegistry.class);
             List<String> ids = registry.all().stream().map(a -> a.id()).sorted().toList();
@@ -53,6 +58,13 @@ class AbilityRegistryDiagnosticTest {
                 + c.extension(Ability.class).all().stream().map(a -> a.id()).sorted().toList());
             assertTrue(ids.contains("diagnosis-history"), "DiagnosisModule contribute 应聚合");
             assertTrue(ids.contains("backtest"), "BacktestModule contribute 应聚合");
+            // S4（审计 2026-11-19）：BacktestModule 的 @SubModule(BuiltinStrategyModule)
+            // 声明式子模块——内置策略插件必须经它全部注册（1.5.7 曾不排空才改手工 bind，
+            // 2.0.0 复验排空正常后回归声明式；SubModuleContributionTest 钉最小对）
+            var plugins = c.extension(com.jujin.harness.backtest.plugin.StrategyPlugin.class).all();
+            assertEquals(4, plugins.size(),
+                "内置策略插件（momentum/value/garp/aigu）必须经 @SubModule 注册 — 实际 "
+                    + plugins.size() + ": " + plugins);
             // 二次 get：验证单例固化 vs 惰性解析差异
             var again = c.get(AbilityRegistry.class).all().stream().map(a -> a.id()).sorted().toList();
             System.out.println(">>> second get ids = " + again);

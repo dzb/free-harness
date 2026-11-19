@@ -1,5 +1,4 @@
 package com.jujin.harness.app.diagnosis.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
@@ -78,7 +77,7 @@ public final class BatchDiagnosisHandlers {
         }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            String code = decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             Market market = Market.detect(code);
             code = com.jujin.harness.market.TickerNormalizer.normalize(code, market);
             if (code.isEmpty()) {

@@ -2,7 +2,8 @@ package com.jujin.harness.market.collector;
 
 import com.jujin.harness.market.store.AdjustmentFactorStore;
 
-import com.jujin.harness.market.NotificationEvent;
+import com.jujin.harness.market.notification.NotificationEvent;
+import com.jujin.harness.market.notification.NotificationEvent.SourceDegraded;
 import com.jujin.harness.market.client.BaiduKLineClient;
 import com.jujin.harness.market.client.TencentKLineClient;
 import com.jujin.harness.market.DataFeed;
@@ -48,6 +49,8 @@ public final class DataCollector {
     static final int SOURCE_ALERT_MIN_ATTEMPTED = 50;
     /** 源恶化告警去重窗口（限流冷却 600s 的 6 倍）。 */
     static final long SOURCE_ALERT_DEDUP_MS = 3_600_000L;
+    /** 上次源恶化告警时间（1h 去重）。 */
+    private volatile long lastSourceAlertAt;
 
     private final DataFeed dataFeed;
     private final KLineStore repo;
@@ -57,9 +60,6 @@ public final class DataCollector {
     private final StockInfoIndex stockInfoIndex;
     private final EventBus eventBus;
     private final AdjustmentFactorSyncService factorSyncService;
-    /** 源恶化 webhook 告警（null = 未装配，跳过）；去重 1h——限流冷却 600s 内不重复轰炸。 */
-    private final com.jujin.harness.market.WebhookClient webhook;
-    private volatile long lastSourceAlertAt;
     /** raw 入库服务（构造延迟到首次使用——需要 factorSyncService 就绪）。 */
     // 轮次 4 修复 #8：parallelCollect 8 并发线程进入——volatile+synchronized
     // 安全发布（此前 check-then-act 可双建且存在未安全发布）
@@ -69,7 +69,7 @@ public final class DataCollector {
         new com.jujin.harness.market.client.SinaKLineClient();
     /** 新浪降级开关（-Dcollect.sinaFallback=false 关闭）。 */
     private static final boolean SINA_FALLBACK_ENABLED =
-        Boolean.parseBoolean(System.getProperty("collect.sinaFallback", "true"));
+        com.jujin.harness.market.CalibrationSettings.bool("collect.sinaFallback", true);
     /** 降级观测：本轮新浪降级成功写入的股票数与拒绝数（resetRun 语义按轮清零）。 */
     private final java.util.concurrent.atomic.AtomicInteger sinaFallbackOk =
         new java.util.concurrent.atomic.AtomicInteger();
@@ -88,31 +88,22 @@ public final class DataCollector {
     public DataCollector(DataFeed dataFeed, KLineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex) {
-        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, null, null, null);
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, null, null);
     }
 
     public DataCollector(DataFeed dataFeed, KLineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus) {
-        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, eventBus, null, null);
+        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex, eventBus, null);
     }
 
-    public DataCollector(DataFeed dataFeed, KLineStore repo, TencentKLineClient tencentKLineClient,
-                         BaiduKLineClient baiduKLineClient, AccountStore accountStore,
-                         StockInfoIndex stockInfoIndex, EventBus eventBus,
-                         AdjustmentFactorSyncService factorSyncService) {
-        this(dataFeed, repo, tencentKLineClient, baiduKLineClient, accountStore, stockInfoIndex,
-            eventBus, factorSyncService, null);
-    }
-
-    /** 容器装配用（全依赖）。@Inject 显式标注：另有 6/7/8 参便利构造器，
-     *  不能让框架的回退规则静默选中缺参数的版本（eventBus/factorSync/webhook 会为 null）。 */
+    /** 容器装配用（全依赖）。@Inject 显式标注：另有 6/7 参便利构造器，
+     *  不能让框架的回退规则静默选中缺参数的版本（eventBus/factorSync 会为 null）。 */
     @com.jujin.freeway.ioc.annotation.Inject
     public DataCollector(DataFeed dataFeed, KLineStore repo, TencentKLineClient tencentKLineClient,
                          BaiduKLineClient baiduKLineClient, AccountStore accountStore,
                          StockInfoIndex stockInfoIndex, EventBus eventBus,
-                         AdjustmentFactorSyncService factorSyncService,
-                         com.jujin.harness.market.WebhookClient webhook) {
+                         AdjustmentFactorSyncService factorSyncService) {
         this.dataFeed = Objects.requireNonNull(dataFeed, "dataFeed");
         this.repo = Objects.requireNonNull(repo, "repo");
         this.tencentKLineClient = Objects.requireNonNull(tencentKLineClient, "tencentKLineClient");
@@ -121,12 +112,11 @@ public final class DataCollector {
         this.stockInfoIndex = Objects.requireNonNull(stockInfoIndex, "stockInfoIndex");
         this.eventBus = eventBus;
         this.factorSyncService = factorSyncService;
-        this.webhook = webhook;
     }
 
     /** "今日已跑过全市场 force 轮"标记文件 — 打断重启放大回路(封禁→重启→再 force→更深封禁)。 */
     private static final java.nio.file.Path FULL_PASS_FILE =
-        com.jujin.harness.market.DataLayout.runtimeDir().resolve("data_full_pass.date");
+        com.jujin.harness.kernel.DataLayout.runtimeDir().resolve("data_full_pass.date");
 
     /** 纯谓词(可测): 上次 force 轮发生在今天或之后 → 自动路径跳过(手动 scope=all&force 不受限)。 */
     static boolean shouldSkipForcePass(java.time.LocalDate lastPass, java.time.LocalDate today) {
@@ -336,7 +326,7 @@ public final class DataCollector {
                 var cov = repo.coverageLastDates(market, KLineStore.Period.DAILY);
                 latestByCode = cov != null ? cov
                     : repo.latestDatesByCode(market, KLineStore.Period.DAILY,
-                        LocalDate.now().minusYears(2));
+                        com.jujin.harness.market.TimeUtils.nowCn().minusYears(2));
                 var total = new AtomicInteger();
                 var i = new AtomicInteger();
                 var skipped = new AtomicInteger();
@@ -399,7 +389,7 @@ public final class DataCollector {
     public int collectIfStale(Market market, Set<String> stocks, int maxAgeDays) {
         try {
             long startTime = System.currentTimeMillis();
-            LocalDate cutoff = LocalDate.now().minusDays(maxAgeDays);
+            LocalDate cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusDays(maxAgeDays);
             sinaFallbackOk.set(0);
             sinaFallbackRejected.set(0);
             return runCollection(market, stocks, "data-collection-stale",
@@ -409,15 +399,16 @@ public final class DataCollector {
                             + " (sinaFallback: {} ok / {} rejected)",
                         skipped, bars, stocks.size(), ms,
                         sinaFallbackOk.get(), sinaFallbackRejected.get());
-                    // 源恶化告警：主源熔断 + 本轮大量留待恢复 → webhook，1h 去重
+                    // 源恶化告警：主源熔断 + 本轮大量留待恢复 → 发布事件（1h 去重），
+                    // webhook 发送由 app 层 EventStreamModule 统一映射（S3-1：market 只发布）
                     int attempted = stocks.size() - skipped;
-                    if (webhook != null && TencentKLineClient.isBlocked()
+                    if (eventBus != null && TencentKLineClient.isBlocked()
                             && attempted >= SOURCE_ALERT_MIN_ATTEMPTED
                             && System.currentTimeMillis() - lastSourceAlertAt > SOURCE_ALERT_DEDUP_MS) {
                         lastSourceAlertAt = System.currentTimeMillis();
-                        webhook.send("⚠️ free-harness 数据采集：主源（腾讯）熔断，本轮 " + attempted
-                            + " 只留待源恢复，日线增量停滞。源恢复后采集将自动补齐，无需人工干预。");
-                        LOG.warn("源恶化告警已发送（attempted={} bars={})", attempted, bars);
+                        eventBus.publishEvent(new SourceDegraded("腾讯", "主源熔断，本轮 " + attempted
+                            + " 只留待源恢复，日线增量停滞。源恢复后采集将自动补齐，无需人工干预。"));
+                        LOG.warn("源恶化告警已发布（attempted={} bars={})", attempted, bars);
                     }
                 });
         } catch (Exception e) {

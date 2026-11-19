@@ -54,7 +54,7 @@ public final class JsonlDiagnosisStore {
     /** 生产构造：诊断域 = DataLayout.diagnosisDir()（dataRoot/diagnosis，单一真源）。 */
     @Inject
     public JsonlDiagnosisStore(@Inject DiagnosisSearchIndex searchIndex) {
-        this(com.jujin.harness.market.DataLayout.diagnosisDir(), searchIndex);
+        this(com.jujin.harness.kernel.DataLayout.diagnosisDir(), searchIndex);
     }
 
     /** 诊断目录直指构造（迁移/工具用）。 */
@@ -352,11 +352,34 @@ public final class JsonlDiagnosisStore {
     // ═══════════════════════════════════════════════════════════════
 
     /**
-     * Load the latest diagnosis for a specific stock and style.
-     * Scans the per-stock history file from the end.
+     * 读取范围（审计 2026-11-18-R2 A2）——把"要不要包含 quick"从各 handler 的手写
+     * filter 提升为显式契约。产品语义：quick 落账但**不冒充正式记录**，所以正式读取
+     * （/latest、get_latest_diagnosis、批量/复盘）默认 {@link #FORMAL}；只有用户显式
+     * 查历史时才允许 {@link #ALL}，且响应保留 {@code orchestration} 供 UI 标记。
+     */
+    public enum DiagnosisScope {
+        /** 只认正式 DAG 条目（排除 orchestration=pm-loop）。 */
+        FORMAL,
+        /** 全部条目（含 quick），调用方必须自行标记类型。 */
+        ALL;
+
+        boolean excludes(String orchestration) {
+            return this == FORMAL && "pm-loop".equals(orchestration);
+        }
+    }
+
+    /**
+     * 最近一次<b>正式</b>诊断（默认 FORMAL——真实资金/复盘只认正式记录）。
+     * 需要含 quick 时用 {@link #loadLatest(String, Market, String, DiagnosisScope)}。
      */
     public Optional<Map<String, Object>> loadLatest(String code, Market market, String investStyle) {
-        return loadLatestInternal(code, market, investStyle, false);
+        return loadLatest(code, market, investStyle, DiagnosisScope.FORMAL);
+    }
+
+    /** 显式 scope 版本。 */
+    public Optional<Map<String, Object>> loadLatest(String code, Market market, String investStyle,
+                                                    DiagnosisScope scope) {
+        return loadLatestInternal(code, market, investStyle, false, scope == DiagnosisScope.FORMAL);
     }
 
     /**
@@ -371,11 +394,6 @@ public final class JsonlDiagnosisStore {
      */
     public Optional<Map<String, Object>> loadToday(String code, Market market, String investStyle) {
         return loadLatestInternal(code, market, investStyle, true, true);
-    }
-
-    private Optional<Map<String, Object>> loadLatestInternal(String code, Market market,
-                                                             String investStyle, boolean todayOnly) {
-        return loadLatestInternal(code, market, investStyle, todayOnly, false);
     }
 
     /**
@@ -419,14 +437,46 @@ public final class JsonlDiagnosisStore {
      */
     public Optional<Map<String, Object>> findCached(String code, Market market,
                                                      String investStyle, String fingerprint) {
+        return findCached(code, market, investStyle, fingerprint, true);
+    }
+
+    /**
+     * 带过滤语义的缓存查找（2026-11-18 修复 A2 回归）。
+     *
+     * <p>缓存命中的匹配维度是 <b>指纹</b>（含 mode），不是 orchestration 过滤——
+     * quick 结果写入 orchestration=pm-loop + 指纹，同指纹查找必须能命中它。
+     * 此前固定走 FORMAL 的 loadLatest，pm-loop 条目被过滤 → quick 缓存永不命中。
+     *
+     * @param formalOnly true = 只认正式 DAG 条目（DAG 路径的缓存语义）；
+     *                   false = 不过滤（quick 路径：pm-loop 条目可命中）
+     */
+    public Optional<Map<String, Object>> findCached(String code, Market market,
+                                                     String investStyle, String fingerprint,
+                                                     boolean formalOnly) {
         String today = TimeUtils.nowCn().format(DateTimeFormatter.ISO_DATE);
-        Optional<Map<String, Object>> latest = loadLatest(code, market, investStyle);
+        Optional<Map<String, Object>> latest = formalOnly
+            ? loadLatest(code, market, investStyle)
+            : loadLatestAll(code, market);
         if (latest.isEmpty()) return Optional.empty();
         Map<String, Object> entry = latest.get();
         if (!today.equals(entry.get("date"))) return Optional.empty();
         String cachedFp = (String) entry.get("_fingerprint");
         if (cachedFp != null && cachedFp.equals(fingerprint)) {
             return latest;
+        }
+        return Optional.empty();
+    }
+
+    /** 不过滤 orchestration 的最近一条（quick 缓存查找用）。 */
+    private Optional<Map<String, Object>> loadLatestAll(String code, Market market) {
+        Path file = historyFile(market, code);
+        var lines = readLines(file);
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            String line = lines.get(i).strip();
+            if (line.isBlank()) continue;
+            var obj = JsonUtils.parseObject(line);
+            if (obj == null) continue;
+            return Optional.of(obj.toMap());
         }
         return Optional.empty();
     }
@@ -445,9 +495,18 @@ public final class JsonlDiagnosisStore {
     }
 
     /**
-     * Load recent diagnoses for a specific stock, most recent first.
+     * 最近若干条<b>正式</b>诊断（默认 FORMAL）。
+     *
+     * <p>2026-11-18-R2 A2：此前这里完全没有 orchestration 过滤——quick 记录会出现在
+     * 诊股历史里且前端无任何标记，用户会把它当成正式 DAG 结论。
      */
     public List<Map<String, Object>> loadRecent(String code, Market market, String investStyle, int limit) {
+        return loadRecent(code, market, investStyle, limit, DiagnosisScope.FORMAL);
+    }
+
+    /** 显式 scope 版本（历史页用 ALL + 前端标记类型）。 */
+    public List<Map<String, Object>> loadRecent(String code, Market market, String investStyle,
+                                                int limit, DiagnosisScope scope) {
         Path file = historyFile(market, code);
         var lines = readLines(file);
         var results = new ArrayList<Map<String, Object>>();
@@ -460,6 +519,7 @@ public final class JsonlDiagnosisStore {
                 String style = obj.getString("investStyle");
                 if (investStyle == null || investStyle.equals(style)
                     || canonicalStyle(investStyle).equals(style)) {
+                    if (scope.excludes(obj.getString("orchestration"))) continue;
                     results.add(parseEntry(obj));
                 }
             } catch (Exception e) {

@@ -31,14 +31,30 @@ import com.jujin.freeway.ioc.event.EventBus;
  * <p>为什么单独成模块：这些绑定与路由不依赖 LLM/DAG（诊断编排），塞在 DiagnosisModule
  * 里会让该模块同时承载两套互不相干的关注点（339 行 / 61 路由）。拆出后
  * DiagnosisModule 只留诊断编排与 LLM 面。
+ *
+ * <p>策略插件经 {@code @SubModule} 声明子模块——freeway 2.0.0 实证子模块 contribute
+ * 排空正常（SubModuleContributionTest；1.5.7 曾不排空才改手工 bind，已复验回归）。
  */
+@com.jujin.freeway.ioc.annotation.SubModule(com.jujin.harness.strategy.BuiltinStrategyModule.class)
 public final class BacktestModule implements ModuleEx {
+
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(BacktestModule.class);
 
     @Override
     public void bind(Binder b) {
-        // ── 策略插件（显式委托；不能用 @SubModule——freeway 1.5.7 子模块的
-        //    b.contribute(...) 不排空，registry 会注入空表）──────────
-        new com.jujin.harness.strategy.BuiltinStrategyModule().bind(b);
+
+        // 插件注册启动观测（drain 完成后跑——空表 = 装配断裂，第一时间暴露）
+        b.contribute(RuntimeHook.class).add("backtest.plugins.check", new RuntimeHook() {
+            @Override public void start(Container c) {
+                var ids = c.get(StrategyPluginRegistry.class).all().stream()
+                    .map(com.jujin.harness.backtest.plugin.StrategyPlugin::id).toList();
+                LOG.info("Strategy plugins registered: {}", ids);
+                if (ids.isEmpty()) {
+                    throw new IllegalStateException("策略插件注册表为空 — @SubModule 装配断裂");
+                }
+            }
+        });
 
         // ── 评分 / 回测引擎 ───────────────────────────────────
         b.bind(BatchScoreEngine.class).to(BatchScoreEngine.class);

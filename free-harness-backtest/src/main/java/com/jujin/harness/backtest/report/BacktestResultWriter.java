@@ -31,7 +31,7 @@ public final class BacktestResultWriter {
 
             var json = JsonUtils.toJson(result.toJson());
             var cfg = result.config();
-            var now = LocalDateTime.now().format(TS_FMT);
+            var now = com.jujin.harness.market.TimeUtils.nowCnDateTime().format(TS_FMT);
             var metrics = result.metrics();
 
             // 1. 带时间戳的结果文件（每次运行一份，天然保留历史，无需覆盖"latest"固定名）

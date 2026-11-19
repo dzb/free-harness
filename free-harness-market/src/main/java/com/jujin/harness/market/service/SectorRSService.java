@@ -596,7 +596,7 @@ public final class SectorRSService {
             if (stockIndustryCache != null) return;
             var industryMap = new HashMap<String, String>();
             var conceptMap = new HashMap<String, List<String>>();
-            var infoFile = com.jujin.harness.market.DataLayout.cacheDir().resolve("stock_info.jsonl");
+            var infoFile = com.jujin.harness.kernel.DataLayout.cacheDir().resolve("stock_info.jsonl");
             if (Files.exists(infoFile)) {
                 try {
                     for (String line : Files.readAllLines(infoFile)) {

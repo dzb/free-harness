@@ -79,7 +79,7 @@ public final class BatchScoreEngine {
                 if (def == ScoringProfile.VALUE
                         && UniverseFilter.isBseCode(code)) continue;
                 if (isStStock(identity.name())) continue;
-                var asOf = LocalDate.now();
+                var asOf = com.jujin.harness.market.TimeUtils.nowCn();
                 if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
                 var fundLines = finDataStore.queryHistory(code, asOf, 90, 16);
                 if (!qualityGateOk(def, fundLines)) continue;
@@ -133,8 +133,8 @@ public final class BatchScoreEngine {
         }
 
         StockFactors factors = fundLines != null
-            ? factorEngine.compute(stock, LocalDate.now(), fundLines)
-            : factorEngine.compute(stock, LocalDate.now());
+            ? factorEngine.compute(stock, com.jujin.harness.market.TimeUtils.nowCn(), fundLines)
+            : factorEngine.compute(stock, com.jujin.harness.market.TimeUtils.nowCn());
 
         if (factors.available() < 3) return null;
 
@@ -170,8 +170,8 @@ public final class BatchScoreEngine {
         // VALUE 不做规模门控 — 与 ValueStrategy.gatesPass 口径一致(宽候选池)
         // AIGU 与 MOMENTUM 同用宽松动量门禁 — 与 BatchFactorPipeline～ValueStrategy 口径一致
         if (def == ScoringProfile.MOMENTUM || def == ScoringProfile.AIGU)
-            return GateService.momentumQualityPass(fundLines);
-        return GateService.valueQualityPass(fundLines);
+            return GateRules.momentumQualityPass(fundLines);
+        return GateRules.valueQualityPass(fundLines);
     }
 
     private static double mean(StockFactors f, Factor... fs) {

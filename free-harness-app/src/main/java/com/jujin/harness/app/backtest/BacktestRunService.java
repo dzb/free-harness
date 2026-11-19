@@ -8,7 +8,7 @@ import com.jujin.harness.backtest.guard.BacktestGuard;
 import com.jujin.harness.backtest.engine.BacktestResult;
 import com.jujin.harness.backtest.plugin.StrategyPlugin;
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
-import com.jujin.harness.strategy.runtime.StrategyProvider;
+import com.jujin.harness.strategy.plugin.StrategyProvider;
 import com.jujin.harness.backtest.plugin.StrategyPluginRegistry;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
@@ -80,9 +80,8 @@ public final class BacktestRunService {
         this.keepJobs = keepJobs > 0 ? keepJobs : 20;
         this.registry = registry;
         this.runStore = runStore;
-        // 可观测：策略插件注册表内容（空表 = 装配断裂，第一时间暴露而不是提交时才发现）
-        LOG.info("Strategy plugins registered: {}",
-            registry.all().stream().map(StrategyPlugin::id).toList());
+        // 插件注册表内容观测移到 RuntimeHook.start（2026-11-19 S4：@SubModule 声明式
+        // 注册后插件是 deferred drain 期构造——构造期读 all() 会撞"仍发布中"）。
     }
 
     // ── 执行构造（同步端点与 job 共用；策略构造从 handler 收敛至此）──────────
@@ -100,7 +99,7 @@ public final class BacktestRunService {
         String canonical = com.jujin.harness.strategy.ScoringProfile.fromId(strategyId).id();
         boolean valueStrategy = "value".equals(canonical);
         LocalDate start = LocalDate.parse(str(p, "start", "2025-01-01"));
-        LocalDate end = LocalDate.parse(str(p, "end", LocalDate.now().toString()));
+        LocalDate end = LocalDate.parse(str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()));
         double capital = dbl(p, "capital", 1_000_000);
         int warmupDays = intV(p, "warmupDays", 0);
 
@@ -141,17 +140,22 @@ public final class BacktestRunService {
     // ── Job 生命周期 ────────────────────────────────────────
 
     /**
-     * 提交回测 job（202 语义）。Guard 忙时抛 {@link IllegalStateException}（409 由路由翻译）。
+     * 提交回测 job（202 语义）。Guard 忙或维护中抛 {@link IllegalStateException}（409 由路由翻译）。
      */
     public Job submit(Map<String, Object> p) {
         if (BacktestGuard.isRunning()) {
             throw new IllegalStateException("回测已在运行中 — 组合回测串行执行，请等待完成");
         }
+        // 维护窗口（DataPack 导入）内拒绝新 job——分钟级回测与换库竞争（2026-11-18-R2 A1）
+        if (com.jujin.harness.app.ops.MaintenanceGuard.active()) {
+            throw new IllegalStateException(
+                "系统维护中（" + com.jujin.harness.app.ops.MaintenanceGuard.reason() + "），请稍后重试");
+        }
         String id = "bt-" + Long.toHexString(System.currentTimeMillis()) + "-"
             + java.util.UUID.randomUUID().toString().substring(0, 6);
         String strategyId = str(p, "strategy", "momentum");
         Job queued = new Job(id, strategyId,
-            str(p, "start", "2025-01-01"), str(p, "end", LocalDate.now().toString()),
+            str(p, "start", "2025-01-01"), str(p, "end", com.jujin.harness.market.TimeUtils.nowCn().toString()),
             dbl(p, "capital", 1_000_000),
             "queued", java.time.Instant.now().toString(), null, null, null);
         jobs.put(id, queued);
@@ -176,12 +180,26 @@ public final class BacktestRunService {
                 "回测执行权被抢占（single-flight）— 请重试"));
             return;
         }
+        try {
+            runJobUnderLease(id, p);
+        } finally {
+            BacktestGuard.end();
+            trim();
+        }
+    }
+
+    /**
+     * job 执行体全程持维护 lease——维护窗口的排空必须能看到分钟级回测在途
+     * （2026-11-18-R2 A1：submit 后异步起跑，只挡 submit 不够）。
+     */
+    private void runJobUnderLease(String id, Map<String, Object> p) {
         update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
             "running", j.submittedAt(), null, null, null));
         runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
             "running", j_submittedAt(id), null, null, null, null);
         try {
-            BacktestResult r = execute(p);
+            BacktestResult r = com.jujin.harness.app.ops.MaintenanceGuard.withLease(
+                "backtest " + id, () -> execute(p));
             String resultFile = serializer.persist(r);
             var m = r.metrics();
             var metrics = new com.jujin.harness.market.store.BacktestRunRepository.Metrics(
@@ -197,6 +215,14 @@ public final class BacktestRunService {
                 "completed", j_submittedAt(id), java.time.Instant.now().toString(),
                 metrics, resultFile, null);
             LOG.info("Backtest job {} completed", id);
+        } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+            // queued 窗口内进入维护：job 落 failed 而不是静默消失
+            LOG.warn("Backtest job {} rejected by maintenance window", id);
+            update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
+                "failed", j.submittedAt(), java.time.Instant.now().toString(), null, e.getMessage()));
+            runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
+                "failed", j_submittedAt(id), java.time.Instant.now().toString(),
+                null, null, e.getMessage());
         } catch (Exception e) {
             LOG.error("Backtest job {} failed: {}", id, e.getMessage(), e);
             update(id, j -> new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
@@ -204,16 +230,13 @@ public final class BacktestRunService {
             runStore.upsert(id, j_strategyId(id), j_start(id), j_end(id), j_capital(id),
                 "failed", j_submittedAt(id), java.time.Instant.now().toString(),
                 null, null, e.getMessage());
-        } finally {
-            BacktestGuard.end();
-            trim();
         }
     }
 
     /** 取消：queued 可取消；running 不可（引擎无中断点，取消标记徒增歧义）。 */
     public boolean cancel(String id) {
         AtomicReference<Job> ref = new AtomicReference<>();
-        boolean updated = jobs.computeIfPresent(id, (k, j) -> {
+        jobs.computeIfPresent(id, (k, j) -> {
             if ("queued".equals(j.status())) {
                 ref.set(new Job(j.id(), j.strategyId(), j.start(), j.end(), j.capital(),
                     "cancelled", j.submittedAt(), java.time.Instant.now().toString(), null, null));
@@ -223,8 +246,12 @@ public final class BacktestRunService {
                 return ref.get();
             }
             return j;
-        }) != null;
-        if (updated && "cancelled".equals(ref.get().status())) {
+        });
+        // 只有真正走了 queued→cancelled 分支 ref 才会被 set。job 存在但已是
+        // running/failed/cancelled 时 computeIfPresent 同样返回非 null——不能用
+        // 「返回非 null」判定成功（此前 ref.get() 为 null 直接 NPE，run 44360661420）。
+        Job cancelled = ref.get();
+        if (cancelled != null) {
             LOG.info("Backtest job {} cancelled (was queued)", id);
             return true;
         }

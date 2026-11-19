@@ -1,5 +1,4 @@
 package com.jujin.harness.app.diagnosis.handler;
-import static com.jujin.harness.app.web.ResponseMapper.decode;
 import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.errorMessage;
 import static com.jujin.harness.market.DataUtils.pathVar;
@@ -32,11 +31,11 @@ public final class DiagnosisReplayHandlers {
         public Backtest(@Inject DiagnosisReplayService bt, @Inject LlmReadiness llm) { this.llm = llm; this.bt = bt; }
         @Override public void handle(HttpExchange ctx) throws Exception {
             if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            String code = decode(pathVar(ctx, "code"));
+            String code = pathVar(ctx, "code");
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
-            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
-            LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
+            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : com.jujin.harness.market.TimeUtils.nowCn().minusMonths(1);
+            LocalDate to = toStr != null ? LocalDate.parse(toStr) : com.jujin.harness.market.TimeUtils.nowCn();
             Market market = Market.detect(code);
             if (market != Market.CN) {
                 ctx.sendJson(400, Map.of("error", "Backtest only supports A-shares")); return;
@@ -67,8 +66,8 @@ public final class DiagnosisReplayHandlers {
             Market m = Market.parse(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
-            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
-            LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
+            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : com.jujin.harness.market.TimeUtils.nowCn().minusMonths(1);
+            LocalDate to = toStr != null ? LocalDate.parse(toStr) : com.jujin.harness.market.TimeUtils.nowCn();
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             var stocks = accounts.watchlist(account);
 
@@ -121,8 +120,8 @@ public final class DiagnosisReplayHandlers {
             Market m = Market.parse(pathVar(ctx, "market"));
             String fromStr = queryParam(ctx, "from");
             String toStr = queryParam(ctx, "to");
-            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : LocalDate.now().minusMonths(1);
-            LocalDate to = toStr != null ? LocalDate.parse(toStr) : LocalDate.now();
+            LocalDate from = fromStr != null ? LocalDate.parse(fromStr) : com.jujin.harness.market.TimeUtils.nowCn().minusMonths(1);
+            LocalDate to = toStr != null ? LocalDate.parse(toStr) : com.jujin.harness.market.TimeUtils.nowCn();
             var sb = new StringBuilder("code,decision,runs,wins,winRate,avgReturn\n");
             String account = queryParam(ctx, "account", AccountStore.DEFAULT_ID);
             for (String code : accounts.watchlist(account)) {

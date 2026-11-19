@@ -2,7 +2,7 @@ package com.jujin.harness.strategy.garp;
 
 import com.jujin.harness.backtest.portfolio.BacktestPortfolio;
 import com.jujin.harness.strategy.adapter.ScoringSignalProvider;
-import com.jujin.harness.strategy.runtime.StrategyProvider;
+import com.jujin.harness.strategy.plugin.StrategyProvider;
 import com.jujin.harness.strategy.policy.TradingStrategy;
 import com.jujin.harness.market.store.FundamentalsStore;
 import com.jujin.harness.market.store.KLineStore;

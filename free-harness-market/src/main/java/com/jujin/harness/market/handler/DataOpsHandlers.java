@@ -5,7 +5,7 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.harness.market.DataLayout;
+import com.jujin.harness.kernel.DataLayout;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockIdentity;
 import com.jujin.harness.market.TickerNormalizer;
@@ -135,12 +135,14 @@ public final class DataOpsHandlers {
             }
             var latestDate = repo.maxTradeDate(Market.CN, KLineStore.Period.DAILY);
             int collected = repo.countDistinctCodes(Market.CN, KLineStore.Period.DAILY,
-                LocalDate.now().minusDays(180));
+                com.jujin.harness.market.TimeUtils.nowCn().minusDays(180));
             ctx.sendJson(200, Map.of(
                 "totalStocks", index.allCnCodes().size(),
                 "collected", collected,
                 "latestDate", latestDate.map(LocalDate::toString).orElse("none"),
-                "fallback", collector.lastFallbackStats()));
+                "fallback", collector.lastFallbackStats(),
+                // A10：查询失败累计数——区分"空数据"与"DB 故障"（0 = 自启动以来无查询失败）
+                "klineQueryFailures", repo.queryFailureCount()));
         }
     }
 
@@ -162,7 +164,7 @@ public final class DataOpsHandlers {
                 var lastDate = repo.latestDate(StockIdentity.of(c, Market.CN));
                 String name = index.getIdentity(c) != null ? index.getIdentity(c).name() : "";
                 String status = lastDate.map(d ->
-                    d.isBefore(LocalDate.now().minusDays(1)) ? "stale" : "fresh").orElse("none");
+                    d.isBefore(com.jujin.harness.market.TimeUtils.nowCn().minusDays(1)) ? "stale" : "fresh").orElse("none");
                 list.add(Map.of("code", c, "name", name,
                     "latestDate", lastDate.map(LocalDate::toString).orElse("none"), "status", status));
             }

@@ -139,7 +139,7 @@ public final class NewsClient {
      * Keep only articles within the last N days.
      */
     private static List<NewsArticle> filterFresh(List<NewsArticle> articles, int maxDays) {
-        var cutoff = LocalDate.now().minusDays(maxDays);
+        var cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusDays(maxDays);
         return articles.stream()
                 .filter(a -> a.date() == null || !a.date().isBefore(cutoff))
                 .toList();
@@ -258,7 +258,7 @@ public final class NewsClient {
         for (int i = 0; i < n; i++) {
             var a = articles.get(i);
             sb.append(i + 1).append(". [").append(nvl(a.source(), "未知来源"))
-              .append("] ").append(str(a.date() != null ? a.date() : LocalDate.now()))
+              .append("] ").append(str(a.date() != null ? a.date() : com.jujin.harness.market.TimeUtils.nowCn()))
               .append(" ").append(nvl(a.title(), "")).append("\n");
             if (a.summary() != null && !a.summary().isBlank()) {
                 sb.append("   ").append(a.summary()).append("\n");

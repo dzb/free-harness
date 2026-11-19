@@ -97,7 +97,7 @@ public final class SearchRouter {
     private static List<NewsClient.NewsArticle> filterFresh(
             List<NewsClient.NewsArticle> articles, int maxDays) {
         if (maxDays <= 0) return articles; // no filter
-        LocalDate cutoff = LocalDate.now().minusDays(maxDays);
+        LocalDate cutoff = com.jujin.harness.market.TimeUtils.nowCn().minusDays(maxDays);
         return articles.stream()
             .filter(a -> a.date() == null || !a.date().isBefore(cutoff))
             .collect(Collectors.toList());
