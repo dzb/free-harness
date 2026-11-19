@@ -6,7 +6,7 @@
 
 ## Project
 
-- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.6` (Maven multi-module)
+- **Owner:** `com.jujin8.freeway:free-harness-parent:0.1.7` (Maven multi-module)
 - **Backend entry:** `free-harness-app/.../AgentApp.main()` — IoC container with `AppModule` + `DbModule` + `DataModule` + `DiagnosisModule`（诊断编排）+ `BacktestModule`（评分/回测）+ `PortfolioModule`（账户/组合）+ `OpsModule`（工具面/检索/运维）+ `SchedulerModule` + `FlowModule` + `HttpModule`
 - **Frontend entry:** `free-harness-frontend/` — Vue 3 + Vite 8 + naive-ui + Pinia + vue-router
 - **Config:** `~/.free-harness/config.json`（经 `AppConfigLoader` 装配，`HARNESS_DATA_DIR` 可重定向）
