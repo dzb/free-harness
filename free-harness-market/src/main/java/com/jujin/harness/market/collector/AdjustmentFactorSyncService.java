@@ -78,9 +78,9 @@ public final class AdjustmentFactorSyncService {
         if (events.isEmpty()) return 0;
         try {
             var raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
+                DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
             if (raw.isEmpty() && !TencentKLineClient.isBlocked()) {
-                raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn());
+                raw = tencent.fetchDay(code, DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn());
             }
             if (raw.isEmpty()) return 0;
             List<AdjustmentFactorStore.Factor> factors =
@@ -109,7 +109,7 @@ public final class AdjustmentFactorSyncService {
         if (TencentKLineClient.isBlocked()) {
             // 腾讯冷却：改用同花顺官方 forward 比值重建（同标准算法，不依赖腾讯）
             List<KLineBar> raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
+                DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
             if (!raw.isEmpty()) {
                 int n = syncFromHithinkRatio(code, raw);
                 if (n > 0) return n;
@@ -148,15 +148,15 @@ public final class AdjustmentFactorSyncService {
                 // 因子窗口起点时才可用：queryRaw 不按 adjust 过滤，存量 QFQ（双轨未切换）
                 // 或混口径代码会直读/返回空，那不是 raw，必须回退腾讯全史兜底。
                 raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
-                    DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
+                    DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
                 rawOrigin = "local";
                 if (!isLocalRawUsable(raw)) {
-                    raw = tencent.fetchDay(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn());
+                    raw = tencent.fetchDay(code, DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn());
                     rawOrigin = "tencent";
                 }
                 if (raw.isEmpty()) return 0;
             }
-            var qfq = tencent.fetchQfq(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn());
+            var qfq = tencent.fetchQfq(code, DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn());
             if (qfq.isEmpty()) return 0;
             List<AdjustmentFactorStore.Factor> factors =
                 AdjustmentFactorStore.factorsFromRatio(qfq, raw);
@@ -175,13 +175,13 @@ public final class AdjustmentFactorSyncService {
     /**
      * 本地序列是否可直接当 raw 用：确为 NONE 口径（首行 adjust 即表级口径，
      * queryRaw 单口径守卫保证全表一致）且覆盖到因子有效窗口起点
-     * （KLINE_HISTORY_SINCE ± 30 天容差）。晚于此起点的序列无法区分
+     * （数据地板 ± 30 天容差）。晚于此起点的序列无法区分
      * 「新股天然短史」与「老股被截断」— 保守回退腾讯全史兜底。
      */
     private static boolean isLocalRawUsable(List<? extends KLineBar> raw) {
         return raw != null && !raw.isEmpty()
             && KLineStore.ADJUST_NONE.equals(raw.get(0).adjust())
-            && !raw.get(0).date().isAfter(DataCollector.KLINE_HISTORY_SINCE.plusDays(30));
+            && !raw.get(0).date().isAfter(DataCollector.klineHistorySince().plusDays(30));
     }
 
     /**
@@ -201,7 +201,7 @@ public final class AdjustmentFactorSyncService {
         SYNC_PERMITS.acquireUninterruptibly();
         try {
             if (!hiThink.enabled()) return 0;
-            var fwd = hiThink.historical(code, DataCollector.KLINE_HISTORY_SINCE, com.jujin.harness.market.TimeUtils.nowCn(), "forward");
+            var fwd = hiThink.historical(code, DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn(), "forward");
             if (fwd.isEmpty()) return 0;
             var qfq = new ArrayList<KLineBar>(fwd.size());
             for (var b : fwd) {

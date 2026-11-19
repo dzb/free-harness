@@ -47,14 +47,14 @@ public final class PeriodsRebuildService {
                 var codes = klineStore.coverageLastDates(market, KLineStore.Period.DAILY);
                 if (codes == null || codes.isEmpty()) {
                     codes = klineStore.latestDatesByCode(market, KLineStore.Period.DAILY,
-                        DataCollector.KLINE_HISTORY_SINCE);
+                        DataCollector.klineHistorySince());
                 }
                 total.set(codes.size());
                 LocalDate to = com.jujin.harness.market.TimeUtils.nowCn();
                 for (String code : codes.keySet()) {
                     try {
                         PeriodKLineDeriver.derive(klineStore, code, market,
-                            DataCollector.KLINE_HISTORY_SINCE, to);
+                            DataCollector.klineHistorySince(), to);
                         done.incrementAndGet();
                     } catch (Exception e) {
                         failed.incrementAndGet();

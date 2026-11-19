@@ -2,6 +2,7 @@ package com.jujin.harness.app.boot;
 
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
+import com.jujin.harness.kernel.CollectSettings;
 import com.jujin.harness.market.TimeUtils;
 import com.jujin.harness.market.collector.DataBackfillService;
 import com.jujin.harness.market.collector.DataCollector;
@@ -78,15 +79,31 @@ public final class BackgroundBackfillService {
         return setting(DELAY_KEY, DEFAULT_DELAY_SECONDS, 0, 3600);
     }
 
+    /**
+     * 后台全量补数深度：显式 {@code bootstrap.background.depthYears} 优先，
+     * 否则跟随统一窗口 {@code collect.historyYears}（默认 3）。起点按年初对齐。
+     */
     public int depthYears() {
-        return setting(DEPTH_KEY, DEFAULT_DEPTH_YEARS, 1, 20);
+        String raw = symbols != null ? symbols.resolve(DEPTH_KEY, null) : null;
+        if (raw != null && !raw.isBlank()) return clampInt(raw, DEFAULT_DEPTH_YEARS, 1, 20);
+        String years = symbols != null
+            ? symbols.resolve(CollectSettings.HISTORY_YEARS_KEY, null) : null;
+        return CollectSettings.parseYears(years);
     }
 
     public int cooldownSeconds() {
         return setting(COOLDOWN_KEY, DEFAULT_COOLDOWN_SECONDS, 1, 600);
     }
 
-    /** 幂等调度：已 scheduled/running/done 或关闭时不重复启动。 */
+    /**
+     * 幂等调度：done 或本进程已有线程时不重复启动。
+     *
+     * <p>P1-B：能走到 CAS 之后，就说明**本进程没有活线程**（{@code scheduled} 标志
+     * 是进程内真源）。此时文件里若还写着 {@code running}/{@code scheduled}，只能是上个
+     * 进程异常退出留下的残档——旧实现直接 return，于是后台全量补数永远不再启动。
+     * 现在重置 pending 并在本次调用里重新调度（{@code backgroundSinceDate} 保留，
+     * 断点续跑口径不变）。
+     */
     public synchronized void schedule() {
         if (!enabled()) {
             LOG.info("[boot-bg] disabled by {}", ENABLED_KEY);
@@ -94,14 +111,22 @@ public final class BackgroundBackfillService {
         }
         if (!scheduled.compareAndSet(false, true)) return;
         BootState state = BootState.load(stateFile);
-        if ("done".equals(state.backgroundStage) || "running".equals(state.backgroundStage)
-            || "scheduled".equals(state.backgroundStage)) {
+        if ("done".equals(state.backgroundStage)) {
             scheduled.set(false);
             return;
         }
+        if ("running".equals(state.backgroundStage) || "scheduled".equals(state.backgroundStage)) {
+            LOG.warn("[boot-bg] stale backgroundStage={} with no live thread (previous run exited "
+                + "abnormally) — resetting to pending and rescheduling", state.backgroundStage);
+            state.backgroundStage = "pending";
+            state.backgroundError = null;
+            save(state);   // backgroundSinceDate 保留 → 续跑同口径
+        }
         state.backgroundStage = "scheduled";
         if (state.backgroundSinceDate == null) {
-            state.backgroundSinceDate = TimeUtils.nowCn().minusYears(depthYears()).toString();
+            // 年初对齐（同任务续跑不改口径：已有值原样保留）
+            state.backgroundSinceDate =
+                CollectSettings.yearAlignedSince(TimeUtils.nowCn(), depthYears()).toString();
         }
         save(state);
         LOG.info("[boot-bg] scheduled — delay {}s, depth {}y, since {}",

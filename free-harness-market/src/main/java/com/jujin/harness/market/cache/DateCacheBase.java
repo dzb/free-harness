@@ -36,6 +36,9 @@ public abstract class DateCacheBase extends JsonlCacheBase {
         try { Files.createDirectories(dir); } catch (IOException ignored) {}
     }
 
+    /** 缓存目录（覆盖报告扫描用；分片布局下子目录由调用方决定是否下钻）。 */
+    public Path directory() { return dir; }
+
     /** 分片存储（按 code 哈希分 256 桶）— 默认平铺，分片子类覆写开启。 */
     protected boolean sharded() { return false; }
 

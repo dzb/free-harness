@@ -6,12 +6,14 @@
 补数脚本里硬编码的旧路径全部失效（`store/` 目录已不存在），跑起来直接
 `unable to open database file`。凡是要读写行情库的脚本都应该走这里，别再写死路径。
 
-落点语义与 Java 侧一致（`kernel.DataLayout.appDataDir()` + `marketDb()`）——**按启动方式定死，不探查目录状态**：
+落点语义与 Java 侧一致（`kernel.DataLayout.appDataDir()` + `marketDb()`），**按顺序命中即停**：
 
 1. `HARNESS_APP_DIR`（最高优先级，运维重定向；压过以下全部）
-2. 部署态 → 恒 `<install>/data`（Java 侧；`<install>` = jar 所在 `bin/` 的父目录）
-3. 开发态 → 恒 `$HARNESS_DATA_DIR/data`（缺省 `~/.free-harness/data`）。本脚本恒住仓库内 =
-   开发态，因此只走这一支，不模拟部署态
+2. 部署态（Java 侧；`<install>` = jar 所在 `bin/` 的父目录）：安装目录 `data/market.db` 已有 → 用它；
+   否则用户池 `$HARNESS_DATA_DIR/data/market.db` 已有 → 用它；两处都没库（首启）→ 安装目录
+   `data/` 可写则自包含，否则落用户池
+3. 开发态（无 JAR / `target|build` 下 / `.m2` 依赖）→ 恒 `$HARNESS_DATA_DIR/data`
+   （缺省 `~/.free-harness/data`）。本脚本恒住仓库内 = 开发态，因此只走这一支，不模拟部署态两支
 4. 只读回退：旧库 `store/sqlite/{market,harness,freeway}.db`（存在才用，并打印告警）——仅脚本侧有此分支，Java 无
 
 用法：

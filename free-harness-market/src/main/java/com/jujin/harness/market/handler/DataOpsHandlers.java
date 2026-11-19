@@ -198,6 +198,13 @@ public final class DataOpsHandlers {
                 }
                 String sinceRaw = queryParam(ctx, "since");
                 LocalDate sinceDate = sinceRaw != null ? LocalDate.parse(sinceRaw) : null;
+                // 地板以下明确拒绝（400），不静默钳制——静默改道会让调用方以为补到了
+                if (com.jujin.harness.kernel.CollectSettings.beforeFloor(sinceDate)) {
+                    ctx.sendJson(400, Map.of("error",
+                        com.jujin.harness.kernel.CollectSettings.floorMessage(sinceDate),
+                        "floor", com.jujin.harness.kernel.CollectSettings.klineEarliest().toString()));
+                    return;
+                }
                 // 异步执行：回填是小时级长任务，同步跑在 HTTP 请求线程上会被
                 // 连接生命周期牵连（实测长请求线程中途消失、running 标志卡死）。
                 // 触发后立即返回，进度经 GET /api/data/backfill/progress 轮询。

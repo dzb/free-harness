@@ -19,23 +19,35 @@ import java.util.List;
  */
 public final class DataRouterAbility implements Ability {
 
+    private static final org.slf4j.Logger LOG =
+        org.slf4j.LoggerFactory.getLogger(DataRouterAbility.class);
+
     private final DataAvailabilityRouter router;
     private final com.jujin.harness.market.collector.DataCollector collector;
     private final com.jujin.harness.market.collector.UserActivitySignal activity;
+    private final com.jujin.harness.market.service.CoverageService coverage;
+    private final com.jujin.harness.market.collector.DataBackfillService backfill;
+    private final com.jujin.freeway.ioc.symbol.SymbolSource symbols;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public DataRouterAbility(DataAvailabilityRouter router,
                              com.jujin.harness.market.collector.DataCollector collector,
-                             com.jujin.harness.market.collector.UserActivitySignal activity) {
+                             com.jujin.harness.market.collector.UserActivitySignal activity,
+                             com.jujin.harness.market.service.CoverageService coverage,
+                             com.jujin.harness.market.collector.DataBackfillService backfill,
+                             com.jujin.freeway.ioc.symbol.SymbolSource symbols) {
         this.router = router;
         this.collector = collector;
         this.activity = activity;
+        this.coverage = coverage;
+        this.backfill = backfill;
+        this.symbols = symbols;
     }
 
     /** 无容器构造（工具清单只读场景）。 */
     public DataRouterAbility(DataAvailabilityRouter router,
                              com.jujin.harness.market.collector.DataCollector collector) {
-        this(router, collector, null);
+        this(router, collector, null, null, null, null);
     }
 
     @Override public String id() { return "data-router"; }
@@ -64,6 +76,8 @@ public final class DataRouterAbility implements Ability {
         out.add(resolveDataTool());
         out.add(ensureDataTool());
         out.add(requestCollectionTool());
+        out.add(marketCoverageTool());
+        out.add(backfillDataTool());
         return List.copyOf(out);
     }
 
@@ -78,12 +92,16 @@ public final class DataRouterAbility implements Ability {
                 String code = DataUtils.codeArg(args);
                 if (code == null) return "code 参数缺失或非法";
                 var sb = new StringBuilder(code).append(" 数据路由:\n");
+                // 最早日 + 缺口段（覆盖口径真源 = CoverageService，与 /api/data/coverage 同源）
+                var described = coverage != null ? coverage.describe(code)
+                    : java.util.Map.<String, Object>of();
                 for (var d : router.decideAll(code)) {
                     sb.append("- ").append(d.topic()).append(": ").append(d.status())
                       .append("（").append(d.localCount()).append(" 条")
                       .append(d.freshest().map(f -> "，最新 " + f).orElse(""))
                       .append("）→ ").append(d.path())
                       .append("。").append(d.advice()).append('\n');
+                    appendCoverage(sb, d.topic().name(), described);
                 }
                 return sb.toString();
             })
@@ -129,6 +147,157 @@ public final class DataRouterAbility implements Ability {
                 return sb.toString();
             })
             .build();
+    }
+
+    /** 把「最早日 + 缺口」追加到 resolve_data 的每行下面（topic 名映射到覆盖报告的 key）。 */
+    private static void appendCoverage(StringBuilder sb, String topic,
+                                       java.util.Map<String, Object> described) {
+        String key = switch (topic) {
+            case "KLINE" -> "kline";
+            case "FUNDAMENTALS" -> "fundamentals";
+            default -> null;   // NEWS / FUND_FLOW 的滚动窗口在 market_coverage 里报
+        };
+        if (key == null) return;
+        Object section = described.get(key);
+        if (!(section instanceof java.util.Map<?, ?> m)) return;
+        sb.append("    · 最早 ").append(m.get("earliest") != null ? m.get("earliest") : "—");
+        Object gaps = m.get("gaps");
+        if (gaps instanceof java.util.Map<?, ?> g) {
+            Object segs = g.get("segments");
+            if (segs instanceof java.util.List<?> list && !list.isEmpty()) {
+                sb.append("，缺口 ").append(list.size()).append(" 段：").append(list.get(0));
+                if (list.size() > 1) sb.append(" 等");
+            } else {
+                sb.append("，无缺口");
+            }
+        }
+        sb.append('\n');
+    }
+
+    /** 只读覆盖报告（全市场聚合或单码）。 */
+    private ToolDef marketCoverageTool() {
+        return ToolDef.builder("market_coverage")
+            .description("数据覆盖与缺口（只读）——全市场聚合或单只股票：日线最早/最新/覆盖数与缺口、"
+                + "基本面季报缺口、新闻/资金流/公告的滚动窗口实际覆盖到哪天。"
+                + "新闻类源端有上限，只报「实际能到 XXXX-XX」，不假装成功。")
+            .param("code", "string", false, "6 位股票代码（省略 = 全市场聚合）")
+            .param("topic", "string", false, "可选：kline|fundamentals|news|fundflow|announcements（只看一块）")
+            .readOnly().timeoutMs(10_000)
+            .executor(args -> {
+                if (coverage == null) return "覆盖服务不可用";
+                String code = args != null ? args.getString("code") : null;
+                String topic = args != null ? args.getString("topic") : null;
+                var report = coverage.report("CN", code != null && !code.isBlank() ? code.trim() : null);
+                var sb = new StringBuilder();
+                sb.append(code != null && !code.isBlank() ? "覆盖 " + code : "全市场覆盖")
+                  .append(":\n");
+                for (var entry : report.entrySet()) {
+                    if ("market".equals(entry.getKey()) || "code".equals(entry.getKey())) continue;
+                    if (topic != null && !topic.isBlank() && !entry.getKey().equals(topic.trim())) continue;
+                    sb.append("- ").append(entry.getKey()).append(": ");
+                    if (entry.getValue() instanceof java.util.Map<?, ?> m) {
+                        sb.append("earliest=").append(m.get("earliest"))
+                          .append(", latest=").append(m.get("latest"));
+                        if (m.containsKey("covered")) {
+                            sb.append(", covered=").append(m.get("covered"))
+                              .append('/').append(m.get("total"));
+                        }
+                        Object gaps = m.get("gaps");
+                        if (gaps instanceof java.util.Map<?, ?> g) {
+                            sb.append(", 缺口=").append(g.get("total")).append(" 处");
+                        }
+                        if (m.get("note") != null) sb.append("（").append(m.get("note")).append("）");
+                    } else {
+                        sb.append(entry.getValue());
+                    }
+                    sb.append('\n');
+                }
+                return sb.toString();
+            })
+            .build();
+    }
+
+    /** 显式深补（走窗口外层 + 水位线引擎；since 早于地板明确拒绝）。 */
+    private ToolDef backfillDataTool() {
+        return ToolDef.builder("backfill_data")
+            .description("深度补数（异步启动，立即返回）——按窗口从近到远补到 since，支持断点续补；"
+                + "只补 kline_daily 与 fundamentals（周/月线用 periods/rebuild 派生）。"
+                + "since 早于数据地板 " + com.jujin.harness.kernel.CollectSettings.DEFAULT_KLINE_EARLIEST
+                + " 会被拒绝；放宽到默认窗口以外会写审计日志。")
+            .param("code", "string", false, "6 位股票代码（与 all 二选一）")
+            .param("all", "string", false, "填 \"true\" = 全市场")
+            .param("phases", "string", false, "逗号分隔：kline_daily,fundamentals（缺省两者）")
+            .param("since", "string", false, "起始日 YYYY-MM-DD（缺省跟随统一窗口 collect.historyYears）")
+            .timeoutMs(15_000)
+            .executor(args -> {
+                // 参数校验先于服务可用性：非法请求在任何状态下都该得到明确的参数错误
+                String code = args != null ? args.getString("code") : null;
+                boolean all = args != null && "true".equalsIgnoreCase(String.valueOf(args.get("all")));
+                String phasesRaw = args != null ? args.getString("phases") : null;
+                String sinceRaw = args != null ? args.getString("since") : null;
+
+                if ((code == null || code.isBlank()) && !all) {
+                    return "参数校验失败：需要 code 或 all=true";
+                }
+                java.time.LocalDate since;
+                try {
+                    since = sinceRaw != null && !sinceRaw.isBlank()
+                        ? java.time.LocalDate.parse(sinceRaw.trim())
+                        : com.jujin.harness.kernel.CollectSettings.yearAlignedSince(
+                            com.jujin.harness.market.TimeUtils.nowCn(), historyYears());
+                } catch (Exception e) {
+                    return "参数校验失败：since 需为 YYYY-MM-DD（" + sinceRaw + "）";
+                }
+                if (com.jujin.harness.kernel.CollectSettings.beforeFloor(since)) {
+                    return "参数校验失败：" + com.jujin.harness.kernel.CollectSettings.floorMessage(since);
+                }
+                var defaultSince = com.jujin.harness.kernel.CollectSettings.yearAlignedSince(
+                    com.jujin.harness.market.TimeUtils.nowCn(), historyYears());
+                if (since.isBefore(defaultSince)) {
+                    // 放宽到默认窗口以外 → 审计日志（谁 / 范围 / 时间），不做静默放行
+                    LOG.info("[audit] agent 显式深补超出默认窗口：who=agent(backfill_data) "
+                        + "since={} default={} scope={} at={}",
+                        since, defaultSince, all ? "全市场" : code,
+                        java.time.Instant.now());
+                }
+                var phases = new java.util.LinkedHashSet<String>();
+                if (phasesRaw != null && !phasesRaw.isBlank()) {
+                    for (String p : phasesRaw.split(",")) {
+                        String t = p.trim();
+                        if (!t.isEmpty()) phases.add(t);
+                    }
+                } else {
+                    phases.add("kline_daily");
+                    phases.add("fundamentals");
+                }
+                if (backfill == null) return "回填服务不可用";
+                final var runPhases = java.util.Set.copyOf(phases);
+                final java.time.LocalDate runSince = since;
+                final String runCode = code != null && !code.isBlank() ? code.trim() : null;
+                final boolean runAll = all;
+                if (backfill.isRunning()) {
+                    return "回填已在运行（单飞）——先等当前任务结束，或用 /api/data/backfill/progress 观察进度";
+                }
+                if (activity != null) activity.touch();   // 让路信号：后台全量暂停
+                Thread.ofVirtual().name("agent-backfill").start(() -> {
+                    try {
+                        backfill.backfill(runPhases,
+                            runAll ? null : java.util.List.of(runCode), runSince);
+                    } catch (Exception e) {
+                        LOG.warn("[audit] agent backfill_data failed: {}", e.getMessage());
+                    }
+                });
+                return "已启动深补：since=" + since + "，范围=" + (runAll ? "全市场" : runCode)
+                    + "，阶段=" + runPhases + "（异步；进度见 /api/data/backfill/progress）";
+            })
+            .build();
+    }
+
+    /** collect.historyYears（缺省 3）——与首启/后台同一口径。 */
+    private int historyYears() {
+        String raw = symbols != null
+            ? symbols.resolve(com.jujin.harness.kernel.CollectSettings.HISTORY_YEARS_KEY, null) : null;
+        return com.jujin.harness.kernel.CollectSettings.parseYears(raw);
     }
 
     /** 采集请求（窄语义：仅 K线；ensure_data 的 KLINE 分支同款）。 */
