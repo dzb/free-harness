@@ -34,6 +34,10 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `LLM_DEEP_MAX_TOKENS` | plan/observer/catalyst 等深模型输出上限 | `16384` | 可选 |
 | `LLM_THINKING_MAX_TOKENS` | PM 最终决策输出上限 (thinking 模式推理耗 token) | `32768` | 可选 |
 
+> **运行时可改**：WebUI `/setup` 或 TUI `/setup` 可直接输入 `LLM_API_KEY`（可选 `LLM_BASE_URL`），
+> 保存即热生效并合并写入 `~/.free-harness/config.json`（原子写，权限 600）；模型名等其余项仍按启动配置读取。
+> 接口：`GET/POST /api/setup/llm`（只回显脱敏 key；写入口仅 loopback 或 `HARNESS_ADMIN_TOKEN`）。
+
 ### 1.5 并发 / 限流 / 会话(可选)
 
 | 配置项 | 作用 | 默认 |

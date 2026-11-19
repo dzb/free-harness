@@ -16,6 +16,31 @@ const route = useRoute()
 const newCode = ref('')
 const actionError = ref('')
 
+// LLM 密钥入口（/setup 内配置，保存即热生效）
+const apiKey = ref('')
+const baseUrlInput = ref('')
+const savingKey = ref(false)
+const keyMsg = ref('')
+
+async function saveKey() {
+  actionError.value = ''
+  keyMsg.value = ''
+  if (!apiKey.value.trim()) {
+    actionError.value = '请输入 API Key'
+    return
+  }
+  savingKey.value = true
+  try {
+    await boot.saveLlmKey(apiKey.value, baseUrlInput.value)
+    apiKey.value = ''
+    keyMsg.value = '已保存并生效'
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    savingKey.value = false
+  }
+}
+
 /** 来源页（?from=...）：只接受站内路径，防开放重定向；缺省回主界面。 */
 const backTarget = computed(() => {
   const from = route.query.from
@@ -62,6 +87,7 @@ function goBack() {
 }
 
 const status = computed(() => boot.status)
+const bootLoading = computed(() => boot.loading)
 const codes = computed(() => (status.value?.watchlist || []).map((w) => w.code))
 const activeCount = computed(() => boot.activeWatchlist.length)
 const readyCount = computed(() =>
@@ -179,10 +205,21 @@ onBeforeUnmount(() => {
         <span class="step" :class="{ ok: status?.ready }">3. 快速采集</span>
       </div>
 
-      <NCard v-if="status && !status.llm.configured" size="small" class="block warn">
-        <b>LLM 未配置</b>：请编辑 <code>~/.free-harness/config.json</code> 填入
-        <code>LLM_API_KEY</code>（或设置同名环境变量）后重启。未配置时诊断/对话不可用。
+      <NCard v-if="status && !status.llm.configured" size="small" class="block">
+        <div class="block-head">配置 LLM API Key</div>
+        <div class="add-row">
+          <NInput v-model:value="apiKey" type="password" show-password-on="click"
+            placeholder="sk-..." style="flex:1" @keyup.enter="saveKey" />
+          <NButton size="small" type="primary" :loading="savingKey" @click="saveKey">保存</NButton>
+        </div>
+        <NInput v-model:value="baseUrlInput" size="small"
+          placeholder="网关地址（可选，默认 https://api.deepseek.com/v1）" style="margin-top:6px" />
+        <p class="muted">
+          保存后立即生效，写入 <code>~/.free-harness/config.json</code>（权限 600）。
+          未配置时诊断/对话不可用。
+        </p>
       </NCard>
+      <p v-if="keyMsg" class="ok-msg">{{ keyMsg }}</p>
 
       <NCard size="small" class="block">
         <div class="block-head">自选股（采集范围）</div>
@@ -207,7 +244,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="bar"><div class="bar-in" :style="{ width: overallPercent + '%' }"></div></div>
         <div class="muted">已就绪 {{ readyCount }} / {{ activeCount }} 只（日线 1 年 + 基本面）</div>
-        <NButton size="small" secondary :loading="boot.loading" style="margin-top:8px" @click="start">
+        <NButton size="small" secondary :loading="bootLoading" style="margin-top:8px" @click="start">
           {{ status?.stage === 'failed' ? '重试采集' : '重新采集' }}
         </NButton>
       </NCard>

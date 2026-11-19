@@ -196,7 +196,9 @@ public class HttpLlmClient implements LlmClient {
         Thread.sleep(ms);
     }
 
-    private final String apiKey, baseUrl, model;
+    /** 凭据单一持有者（key/baseUrl 可运行时热更新，见 /api/setup/llm）。 */
+    private final LlmCredentials creds;
+    private final String model;
     private final int maxTokens;
     private final boolean thinking;
     /** Sampling temperature; ignored when {@link #thinking} is enabled. */
@@ -205,26 +207,31 @@ public class HttpLlmClient implements LlmClient {
 
     /** 配置指纹（网关+模型+预算+温度）——诊断缓存指纹消费，换配置必须换指纹。 */
     @Override public String identity() {
-        return baseUrl + "|" + model + "|" + maxTokens + "|" + thinking + "|" + temperature;
+        return creds.baseUrl() + "|" + model + "|" + maxTokens + "|" + thinking + "|" + temperature;
     }
 
     public HttpLlmClient(String apiKey, String baseUrl, String model, int maxTokens) {
-        this(apiKey, baseUrl, model, maxTokens, false, DEFAULT_TEMPERATURE);
+        this(new LlmCredentials(apiKey, baseUrl), model, maxTokens, false, DEFAULT_TEMPERATURE);
+    }
+
+    /** 字符串参数兼容构造（测试/旧调用点）。 */
+    HttpLlmClient(String apiKey, String baseUrl, String model, int maxTokens,
+                  boolean thinking, double temperature) {
+        this(new LlmCredentials(apiKey, baseUrl), model, maxTokens, thinking, temperature);
     }
 
     HttpLlmClient(
-        String apiKey, String baseUrl,
+        LlmCredentials creds,
         String model, int maxTokens, boolean thinking
     ) {
-        this(apiKey, baseUrl, model, maxTokens, thinking, DEFAULT_TEMPERATURE);
+        this(creds, model, maxTokens, thinking, DEFAULT_TEMPERATURE);
     }
 
     HttpLlmClient(
-        String apiKey, String baseUrl,
+        LlmCredentials creds,
         String model, int maxTokens, boolean thinking, double temperature
     ) {
-        this.apiKey = apiKey;
-        this.baseUrl = baseUrl;
+        this.creds = creds;
         this.model = model;
         this.maxTokens = maxTokens;
         this.thinking = thinking;
@@ -323,9 +330,9 @@ public class HttpLlmClient implements LlmClient {
         body.put("stream", true);
         body.put("stream_options", Map.of("include_usage", true));   // usage 观测面（400 → 去参重试）
         var req = HttpRequest.newBuilder()
-            .uri(URI.create(baseUrl + "/chat/completions"))
+            .uri(URI.create(creds.baseUrl() + "/chat/completions"))
             .header("Content-Type", "application/json")
-            .header("Authorization", "Bearer " + apiKey)
+            .header("Authorization", "Bearer " + creds.apiKey())
             .timeout(REQUEST_TIMEOUT)
             .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
             .build();
@@ -343,9 +350,9 @@ public class HttpLlmClient implements LlmClient {
                 LOG.warn("stream_options 被网关拒绝（400）— 去参重试一次");
                 body.remove("stream_options");
                 var req2 = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + "/chat/completions"))
+                    .uri(URI.create(creds.baseUrl() + "/chat/completions"))
                     .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Authorization", "Bearer " + creds.apiKey())
                     .timeout(REQUEST_TIMEOUT)
                     .POST(HttpRequest.BodyPublishers.ofString(JsonUtils.toJson(body)))
                     .build();
@@ -563,9 +570,9 @@ public class HttpLlmClient implements LlmClient {
 
     private Message callRaw(String body) throws IOException, InterruptedException {
         var req = HttpRequest.newBuilder()
-            .uri(URI.create(baseUrl + "/chat/completions"))
+            .uri(URI.create(creds.baseUrl() + "/chat/completions"))
             .header("Content-Type", "application/json")
-            .header("Authorization", "Bearer " + apiKey)
+            .header("Authorization", "Bearer " + creds.apiKey())
             .timeout(Duration.ofSeconds(120))
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
@@ -844,8 +851,9 @@ public class HttpLlmClient implements LlmClient {
 
     @Override
     public String toString() {
-        String masked = apiKey != null && apiKey.length() > 4
-            ? "…" + apiKey.substring(apiKey.length() - 4) : "null";
+        String key = creds.apiKey();
+        String masked = key != null && key.length() > 4
+            ? "…" + key.substring(key.length() - 4) : "null";
         return "HttpLlmClient{model='" + model + "', apiKey='" + masked + "'}";
     }
 
@@ -898,14 +906,13 @@ public class HttpLlmClient implements LlmClient {
     public static final class FastLlmClient extends HttpLlmClient {
         @Inject
         FastLlmClient(
-            @Symbol("${LLM_API_KEY:}") String apiKey,
-            @Symbol("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+            LlmCredentials creds,
             @Symbol("${LLM_FAST_MODEL:deepseek-v4-flash}") String model,
             @Symbol("${LLM_FAST_TEMPERATURE:0.4}") double temperature,
             @Symbol("${LLM_FAST_MAX_TOKENS:16384}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(apiKey, resolveBaseUrl(baseUrl), resolveModel(model, Profile.FAST),
+            super(creds, resolveModel(model, Profile.FAST),
                 resolveMaxTokens(maxTokens, Profile.FAST), false, temperature);
             configureGate(maxConcurrency);
         }
@@ -915,13 +922,12 @@ public class HttpLlmClient implements LlmClient {
     public static final class DeepLlmClient extends HttpLlmClient {
         @Inject
         DeepLlmClient(
-            @Symbol("${LLM_API_KEY:}") String apiKey,
-            @Symbol("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+            LlmCredentials creds,
             @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
             @Symbol("${LLM_DEEP_MAX_TOKENS:16384}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(apiKey, resolveBaseUrl(baseUrl), resolveModel(model, Profile.DEEP),
+            super(creds, resolveModel(model, Profile.DEEP),
                 resolveMaxTokens(maxTokens, Profile.DEEP), false, DEFAULT_TEMPERATURE);
             configureGate(maxConcurrency);
         }
@@ -931,13 +937,12 @@ public class HttpLlmClient implements LlmClient {
     public static final class ThinkingLlmClient extends HttpLlmClient {
         @Inject
         ThinkingLlmClient(
-            @Symbol("${LLM_API_KEY:}") String apiKey,
-            @Symbol("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl,
+            LlmCredentials creds,
             @Symbol("${LLM_DEEP_MODEL:deepseek-v4-pro}") String model,
             @Symbol("${LLM_THINKING_MAX_TOKENS:32768}") int maxTokens,
             @Symbol("${LLM_MAX_CONCURRENCY:4}") int maxConcurrency
         ) {
-            super(apiKey, resolveBaseUrl(baseUrl), resolveModel(model, Profile.THINKING),
+            super(creds, resolveModel(model, Profile.THINKING),
                 resolveMaxTokens(maxTokens, Profile.THINKING), true, DEFAULT_TEMPERATURE);
             configureGate(maxConcurrency);
         }

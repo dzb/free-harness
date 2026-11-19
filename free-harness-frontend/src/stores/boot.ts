@@ -73,6 +73,22 @@ export const useBootStore = defineStore('boot', () => {
     return next
   }
 
+  /** 保存 LLM 密钥（后端热生效并落盘）；成功后刷新 boot 状态。 */
+  async function saveLlmKey(apiKey: string, baseUrl?: string): Promise<Record<string, unknown>> {
+    const r = await fetch('/api/setup/llm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey, baseUrl: baseUrl?.trim() || undefined }),
+    })
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}))
+      throw new Error(body.error || `HTTP ${r.status}`)
+    }
+    const result = await r.json()
+    await fetchStatus()
+    return result
+  }
+
   async function skipStock(code: string): Promise<BootStatus> {
     const r = await fetch(`${API}/skip-stock/${encodeURIComponent(code)}`, { method: 'POST' })
     if (!r.ok) {
@@ -106,6 +122,6 @@ export const useBootStore = defineStore('boot', () => {
 
   return {
     status, loading, error, ready, collecting, activeWatchlist,
-    fetchStatus, start, skipStock, ensurePolling, stopPolling,
+    fetchStatus, start, skipStock, saveLlmKey, ensurePolling, stopPolling,
   }
 })

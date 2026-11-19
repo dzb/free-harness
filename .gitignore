@@ -23,3 +23,6 @@ reasonix.toml
 __pycache__/
 pid
 free-harness-app/release/bin/free-harness.jar
+
+# 本地发行打包输出
+dist/

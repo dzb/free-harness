@@ -70,6 +70,8 @@ public final class TuiMain {
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10)).build();
     private final String baseUrl;
+    /** /setup 需要掩码输入 API Key（main 建好 reader 后赋值）。 */
+    private LineReader reader;
     private String pendingCallId;
     private String pendingToolName;
     private int toolCount;
@@ -96,6 +98,7 @@ public final class TuiMain {
             .variable(LineReader.HISTORY_FILE,
                 DataLayout.dataRoot().resolve("tui_history"))
             .build();
+        tui.reader = reader;
 
         banner(terminal);
         if (!tui.healthCheck()) {
@@ -961,7 +964,7 @@ public final class TuiMain {
                 {"/search <关键词>", "诊断历史全文搜索"},
                 {"/alerts", "价格预警"},
                 {"/tools", "agent 工具面（按 ability 分组）"},
-                {"/setup", "首次初始化检查：已就绪不动，缺数据自动补（自选 × 近 1 年，幂等）"},
+                {"/setup", "首次初始化：缺 API Key 时掩码输入；已就绪不动，缺数据自动补（自选 × 近 1 年，幂等）"},
                 {"/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"},
                 {"/roles", "诊断角色目录（14 角色）"},
                 {"/metrics", "运行观测（缓存命中率/token）"},
@@ -1002,6 +1005,26 @@ public final class TuiMain {
      */
     private void setup(Terminal terminal) throws Exception {
         var status = Json.parse(getRaw("/api/boot/status"));
+        // 未配置 LLM 时先就地收 Key（掩码输入；保存即热生效，与 WebUI 同一接口）
+        if (!llmConfigured(status) && reader != null) {
+            String key;
+            try {
+                key = reader.readLine("  LLM API Key（输入不回显，直接回车跳过）: ", '*');
+            } catch (Exception e) {
+                key = null;
+            }
+            if (key != null && !key.isBlank()) {
+                try {
+                    postJson("/api/setup/llm", Map.of("apiKey", key.trim()));
+                    terminal.writer().println(new AttributedStringBuilder()
+                        .append("  ✓ API Key 已保存并生效", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
+                    status = Json.parse(getRaw("/api/boot/status"));
+                } catch (Exception e) {
+                    err(terminal, "API Key 保存失败：" + e.getMessage());
+                    return;
+                }
+            }
+        }
         if (Boolean.TRUE.equals(status.get("ready"))) {
             terminal.writer().println(new AttributedStringBuilder()
                 .append("  ✅ 数据已就绪（无需初始化）", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
@@ -1042,6 +1065,11 @@ public final class TuiMain {
             }
         }
         hint(terminal, "等待超时 — 后台仍在继续，稍后再 /setup 查看");
+    }
+
+    static boolean llmConfigured(Map<String, Object> status) {
+        Object llm = status != null ? status.get("llm") : null;
+        return llm instanceof Map<?, ?> m && Boolean.TRUE.equals(m.get("configured"));
     }
 
     private static String backgroundStage(Map<String, Object> status) {
