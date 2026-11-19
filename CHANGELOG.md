@@ -18,6 +18,15 @@
 - 覆盖：utils / api / constants / NApprovalCard / NToolTrace 行覆盖 100%，SectorPanel 89%，
   DiagnosisPanel 42%；纳入全部组件与 store 后整体 17%（未测的 ChatPanel 等为 0）
 
+### 前端组件测试补全（ChatPanel / AppHeader）
+
+- `ChatPanel`：历史恢复 / 空历史欢迎语 / 发送 → SSE 流式增量 / 工具轨迹卡 / 停止等待
+- `AppHeader`：品牌与账户渲染、健康点 ok/fail 映射、通知栈、主题切换、诊股前置 LLM 健康检查
+- **顺带修掉真实 bug**：SSE 回调修改的是 push 进数组前的原始对象，Vue 响应式追踪不到，
+  流式增量与工具轨迹卡不会实时渲染（改为 `reactive()` 创建 assistant 消息）
+- 54 用例；整体行覆盖 42.19%（components/chat 38%、layout 79%）
+- 前端产物已重新构建并同步 `free-harness-app/src/main/resources/frontend/`
+
 ### 管理端点鉴权（审计 2026-11-19 R4 · A16）
 
 - 启动断言：HTTP 绑定 host 非 loopback 时打 WARN；未配 token 时明确提示管理端点已对局域网开放

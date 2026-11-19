@@ -291,7 +291,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - **Frontend:** Vue 3 Composable API + TypeScript（naive-ui / lightweight-charts / pinia / vue-router）。5 Pinia stores (market, account, diagnosis, ui, notification)。7 routed views (Home/Chat/Backtest/Batch/Sector/Settings/Agent, lazy-loaded)；个股诊断不是独立路由——HomeView 内嵌 `DiagnosisPanel.vue`。
   单测：vitest 5（`npm test` / `npm run test:coverage`，`src/**/*.spec.ts`，node 环境）——覆盖纯逻辑
   （诊断归一/SSE 解析 / 统一 api 客户端 / store / 阶段顺序）；组件渲染（@vue/test-utils，jsdom 环境）：
-  `DiagnosisPanel` / `NApprovalCard` / `NToolTrace` / `SectorPanel`。
+  `DiagnosisPanel` / `NApprovalCard` / `NToolTrace` / `SectorPanel` / `ChatPanel` / `AppHeader`。
   CI frontend job 已含 `npm test`。
 - **Frontend agent 化（frontend-agent-design.md）**：动作域按钮经 `POST /api/tools/invoke` 走 ToolRuntime（按钮 = agent 工具的 UI 投影，用户点击=授权、DENY 规则仍拦）；渲染域（图表/列表/SSE）保留 REST。`api/agent.ts` client + `NToolInvoke` 组件。
 - **Frontend agent 化全景**：F1 会话层（NApprovalCard 审批卡 web HITL 全通 / NToolTrace 轨迹卡 / ChatResponse.ToolTraceResponse）+ F2 AgentView 状态面（/agent 路由：能力池/心跳/任务/记忆/标定提案审批）+ F3 三视图"问 Agent"入口（uiStore.chatDraft 通道）。
