@@ -102,7 +102,6 @@ async function checkAndFill() {
 
 onMounted(async () => {
   await boot.fetchStatus()
-  if (boot.ready) { router.replace('/'); return }
   if (boot.collecting) boot.ensurePolling()
 })
 
@@ -112,6 +111,7 @@ onBeforeUnmount(() => boot.stopPolling())
 <template>
   <div class="setup">
     <div class="setup-card">
+      <router-link to="/" class="back">← 返回主界面</router-link>
       <h1>首次启动准备</h1>
       <p class="lead">
         先确认 LLM 与自选股，系统只采这 {{ activeCount || 10 }} 只的最近一年数据（分钟级）。
@@ -191,6 +191,8 @@ onBeforeUnmount(() => boot.stopPolling())
 <style scoped>
 .setup { display: flex; justify-content: center; padding: 24px 16px; }
 .setup-card { width: 100%; max-width: 640px; }
+.back { font-size: 12px; color: #888; text-decoration: none; display: inline-block; margin-bottom: 8px; }
+.back:hover { color: #d4850a; }
 h1 { font-size: 20px; margin: 0 0 8px; }
 .lead { color: #999; font-size: 13px; line-height: 1.6; }
 .steps { display: flex; gap: 8px; margin: 14px 0; font-size: 12px; }

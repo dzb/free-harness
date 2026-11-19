@@ -106,14 +106,30 @@ describe('SetupView', () => {
     expect(wrapper.text()).toContain('601318')
   })
 
-  it('已就绪时跳转主界面', async () => {
+  it('已就绪时不自动跳转；「返回主界面」可一键回主界面', async () => {
     vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
     const replace = vi.spyOn(router, 'replace')
+    const push = vi.spyOn(router, 'push')
 
-    mountView()
+    const wrapper = mountView()
     await flushPromises()
 
-    expect(replace).toHaveBeenCalledWith('/')
+    expect(replace).not.toHaveBeenCalled()
+    const back = wrapper.find('.back')
+    expect(back.exists()).toBe(true)
+    expect(back.attributes('href')).toBe('/')
+    await back.trigger('click')
+    await flushPromises()
+    expect(push).toHaveBeenCalledWith('/')
+  })
+
+  it('未就绪时也可返回（显式逃生口）', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const back = wrapper.find('.back')
+    expect(back.exists()).toBe(true)
+    expect(back.attributes('href')).toBe('/')
   })
 
   it('检查并补数据：已就绪时不动（幂等）', async () => {
