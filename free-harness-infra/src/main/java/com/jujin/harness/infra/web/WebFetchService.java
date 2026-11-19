@@ -59,7 +59,7 @@ public final class WebFetchService {
     private FetchResult fetchViaDeepSeek(String url, long timeoutMs) throws Exception {
         String body = JsonUtils.toJson(Map.of("url", url));
         var req = java.net.http.HttpRequest.newBuilder()
-            .uri(java.net.URI.create(deepseekBase + "/tools/fetch"))
+            .uri(java.net.URI.create(SearchCredentials.endpoint(deepseekBase, "/v1/tools/fetch")))
             .timeout(java.time.Duration.ofMillis(Math.max(1_000, timeoutMs)))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + deepseekApiKey)
