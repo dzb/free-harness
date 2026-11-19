@@ -45,7 +45,6 @@ const backIcon = computed(() => {
   }
 })
 
-const backFocused = ref(false)
 const backPressed = ref(false)
 let pressedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -164,13 +163,10 @@ onBeforeUnmount(() => {
       <router-link :to="backTarget" class="back" :class="{ pressed: backPressed }"
         role="link" tabindex="0"
         :aria-label="'返回' + backLabel + '页面'"
-        @focus="backFocused = true"
-        @blur="backFocused = false"
         @click="flashPressed"
         @keydown.enter.prevent="goBack">← 返回
         <span class="back-icon" :title="backLabel" aria-hidden="true">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
       </router-link>
-      <span v-if="backFocused" class="kbd-hint" aria-hidden="true">按 Enter 返回</span>
       <h1>首次启动准备</h1>
       <p class="lead">
         先确认 LLM 与自选股，系统只采这 {{ activeCount || 10 }} 只的最近一年数据（分钟级）。
@@ -254,11 +250,6 @@ onBeforeUnmount(() => {
 .back:hover { color: #d4850a; }
 .back:focus-visible { outline: 2px solid #d4850a; outline-offset: 2px; border-radius: 6px; }
 .back.pressed { transform: scale(0.96); opacity: 0.75; }
-.kbd-hint {
-  font-size: 11px; color: #d4850a;
-  border: 1px solid rgba(212, 133, 10, 0.35);
-  border-radius: 4px; padding: 1px 6px; margin-left: 6px;
-}
 .back-page {
   color: #d4850a; font-weight: 600;
   background: rgba(212, 133, 10, 0.12);

@@ -94,7 +94,7 @@
   键盘可达：原生锚点 Tab 聚焦、Enter 返回，`focus-visible` 有描边，
   `aria-label=返回<来源页>页面`（图标 `aria-hidden`，读屏只念一次）；
   `role="link"` + `tabindex="0"` 兜底（锚点行为被覆盖时仍可聚焦/触发）；
-  聚焦时显示「按 Enter 返回」键盘提示，Enter/点击有 160ms 按下反馈；
+  点击/Enter 有 160ms 按下反馈（WebUI 以鼠标为主，键盘交互以 TUI 为准）；
   未就绪时同样可用，属显式逃生口）
 
 ## 8. 主界面配套
