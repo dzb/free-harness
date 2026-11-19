@@ -108,6 +108,13 @@ public final class DiagnosisModule implements ModuleEx {
         // PM 编排诊断/analyst 的工具面里没有它（防"自己诊断自己"）。
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(RunDiagnosisAbility.class);
+        // 诊断完成事件流（run_diagnosis 异步 → 完成通知；TUI 轮询 / SSE 广播）
+        // SseHub 属 EventStreamModule；只装诊断模块的组合（单测）没有它 → 容忍缺失
+        b.bind(DiagnosisEventFeed.class).to(c -> {
+            com.jujin.harness.app.web.SseHub hub = null;
+            try { hub = c.get(com.jujin.harness.app.web.SseHub.class); } catch (Exception ignored) { }
+            return new DiagnosisEventFeed(hub);
+        });
         // 分析型能力（阶段 1）——7 个角色分析师接入能力池；编排能力（阶段 2）——ask_analyst 门面
         var analysisAbilities = b.contribute(com.jujin.harness.agent.ability.AnalysisAbility.class);
         analysisAbilities.addDeferred("analyst_technical",
@@ -217,6 +224,9 @@ public final class DiagnosisModule implements ModuleEx {
         // LLM 就绪探针
         r.add(Route.get("/api/analysis/health", SystemHandlers.Health.class));
 
+        // 诊断完成事件（run_diagnosis 异步完成通知；TUI 用 ?after=<seq> 拉增量）
+        r.add(Route.get("/api/diagnosis/events", DiagnosisEventsHandler.class));
+
         // Diagnosis — CN
         r.add(Route.get("/api/analysis/{code}", DiagnosisHandlers.Diagnose.class));
         r.add(Route.get("/api/analysis/{code}/stream", DiagnosisHandlers.DiagnoseStream.class));
@@ -251,5 +261,30 @@ public final class DiagnosisModule implements ModuleEx {
     /** Binds one named graph task; ids mirror the task names in graphs/stock-diagnosis.json. */
     private static void task(Binder b, String id, Function<Container, TaskHandler> factory) {
         b.bind(TaskHandler.class).to(factory).id(id);
+    }
+
+    /** GET /api/diagnosis/events?after=<seq> — 诊断完成/失败事件增量（只读）。 */
+    public static final class DiagnosisEventsHandler implements com.jujin.freeway.http.route.RouteHandler {
+        private final DiagnosisEventFeed feed;
+        private final com.jujin.harness.app.ops.AdminAuth admin;
+
+        public DiagnosisEventsHandler(@com.jujin.freeway.ioc.annotation.Inject DiagnosisEventFeed feed,
+                                      @com.jujin.freeway.ioc.annotation.Inject
+                                      com.jujin.harness.app.ops.AdminAuth admin) {
+            this.feed = feed;
+            this.admin = admin;
+        }
+
+        @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
+            long after = 0;
+            try {
+                String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "after");
+                if (raw != null && !raw.isBlank()) after = Long.parseLong(raw.trim());
+            } catch (Exception ignored) {
+                // 非法游标按 0 处理（全量回放最近事件）
+            }
+            ctx.sendJson(200, feed.since(after));
+        }
     }
 }

@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### run_diagnosis 改异步优先（2026-11-20）
+
+- 真机实测：light 诊断 >180s（质量门之后还有 LLM 调用），同步等待把整轮对话卡死
+- **默认异步**：发起后立即返回 `{state:"running", code, name, mode, startedAt, hint}`（实测 18ms）；
+  新增 `waitSeconds`（0–60，默认 0）做可选短等，命中返回精简结果、未命中返回 running
+- 删掉 180/300s 同步长超时路径
+- `get_latest_diagnosis`：该代码有在途诊断时返回 `{state:"running", startedAt, elapsedMs}`，
+  不再误报「未诊断过」
+- **完成通知**：`DiagnosisEventFeed`（环形缓冲 + SSE 广播）+ `GET /api/diagnosis/events?after=<seq>`；
+  TUI 在每轮输入前拉增量并打印「✓ 600519 诊断完成（BUY · 82%）— 输入"600519诊断结果"查看」
+- 防重入（在途守卫）与防递归（仅 chat SPEC）不变；诊断管线本身未改
+- `DiagnosisInFlight` 从 app 模块移到 diagnosis 模块（`get_latest_diagnosis` 也要读在途状态）
+
 ### agent 可主动发起诊断 `run_diagnosis`（2026-11-20）
 
 - 此前 agent 只有 `get_latest_diagnosis`（读缓存）与 `ask_analyst`（诊断内追问），
