@@ -120,7 +120,8 @@ if [ "${1:-}" = "web" ]; then MODE="web"; shift; fi
 
 # ── 解析目标 URL（--url 透传给 TUI）──
 BASE=""
-if [ "${1:-}" = "--url" ] && [ -n "${2:-}" ]; then BASE="$2"; fi
+EXPLICIT_URL=""
+if [ "${1:-}" = "--url" ] && [ -n "${2:-}" ]; then BASE="$2"; EXPLICIT_URL=1; fi
 if [ -z "$BASE" ]; then BASE="$(discover_base || true)"; fi
 
 # ── 后端就绪检查 / 自动拉起 ──
@@ -129,6 +130,12 @@ if [ -n "$BASE" ] && healthy "$BASE"; then
 else
   echo "● 启动后端（首次启动含数据热身，约 30–60s）…"
   mkdir -p "$DATA_DIR/logs" "$DATA_DIR/runtime"
+  # 端口文件属于上一个实例：先清掉。否则 BASE 被死端口钉住，
+  # 循环里 `-z "$BASE"` 永不成立 → 新实例已经起来了也发现不了（2026-11-19 实测 120s 假超时）
+  if [ -z "$EXPLICIT_URL" ]; then
+    rm -f "$PORT_FILE"
+    BASE=""
+  fi
   # 审计 2026-11-18 P2-2：stdout 日志超 50MB 归档一轮（留 1 份旧档）
   if [ -f "$LOG_FILE" ] && [ "$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)" -gt 52428800 ]; then
     mv "$LOG_FILE" "$LOG_FILE.1"
@@ -139,10 +146,18 @@ else
   write_last_launch "$LAUNCHED_PID"
   for i in $(seq 1 60); do
     sleep 2
-    if [ -z "$BASE" ]; then BASE="$(discover_base || true)"; fi
+    # 只要不是 --url 显式指定，每轮都重读端口文件（新实例会写新端口）
+    if [ -z "$EXPLICIT_URL" ]; then BASE="$(discover_base || true)"; fi
     if [ -n "$BASE" ] && healthy "$BASE"; then
       echo "✓ 后端就绪: $BASE (pid $LAUNCHED_PID)"
       break
+    fi
+    # 进程死了就别再等满 120s——立刻把日志尾巴打出来
+    if ! kill -0 "$LAUNCHED_PID" 2>/dev/null; then
+      echo "✗ 后端进程已退出（pid $LAUNCHED_PID）— 日志: $LOG_FILE" >&2
+      tail -20 "$LOG_FILE" >&2 || true
+      rm -f "$PID_FILE"
+      exit 1
     fi
     if [ "$i" -eq 60 ]; then
       echo "✗ 后端 120s 未就绪 — 查日志: $LOG_FILE" >&2
