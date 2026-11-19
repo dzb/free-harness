@@ -90,6 +90,10 @@ class NewsCacheTest {
         try {
             cache.append("600519", List.of(article("A", LocalDate.of(2026, 8, 1))), LocalDate.of(2026, 8, 1));
             cache.append("000001", List.of(article("B", LocalDate.of(2026, 8, 1))), LocalDate.of(2026, 8, 1));
+            // append 是单线程异步队列：先 query 排空（读与写同一 executor），再直接看文件
+            // ——否则会像 GH run 44427219804 那样在 CI 上读到尚未落盘的分片
+            assertEquals(1, cache.query("600519", LocalDate.of(2026, 8, 2)).size());
+            assertEquals(1, cache.query("000001", LocalDate.of(2026, 8, 2)).size());
             var p519 = findShardedFile(dir, "600519");
             var p1 = findShardedFile(dir, "000001");
             assertTrue(p519.toString().contains("market/news/"), "应位于 market/news 下");
