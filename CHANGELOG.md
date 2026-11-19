@@ -3,6 +3,21 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
+## 未发布
+
+### CI 门禁覆盖迁移（审计 2026-11-19 P1-b）
+
+门禁从「48 个类的人工白名单」改为「全量 − live」：
+
+- 8 个网络/子进程用例贴 `@Tag("live")`（5 个行情/新闻客户端测试 + 2 个 `*LiveTest` +
+  MCP python3 子进程测试），CI 用 `-DexcludedGroups=live` 执行其余全部测试
+- 覆盖从 48 类 / 270 用例提升到 128 类 / 715 用例；strategy / backtest 量化内核
+  （FactorEngine、BacktestEngine、ValueV2 等）首次进入 PR 门禁
+- 删除 `MDCTest`——只有 `main()`、无断言的演示类，此前被 surefire 静默跳过
+- 新增规则：触网或启动子进程的测试必须贴 `@Tag("live")`，否则会进门禁并在 CI 触网失败
+
+验证：`TZ=UTC mvn test -DexcludedGroups=live` 8 模块 715 用例全绿，live 用例确认未执行。
+
 ## 0.1.6 — 2026-11-19
 
 ### CI 门禁落地（.github/workflows/ci.yml）
