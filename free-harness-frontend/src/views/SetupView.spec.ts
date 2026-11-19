@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import type { Pinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import type { Router } from 'vue-router'
+import SetupView from './SetupView.vue'
+
+const ok = (body: unknown) => ({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve(body),
+}) as unknown as Response
+
+function baseStatus(overrides: Record<string, unknown> = {}) {
+  return {
+    stage: 'pending',
+    ready: false,
+    mode: 'fast',
+    sinceDate: '2025-11-19',
+    llm: { configured: false },
+    indexCount: 5000,
+    benchmarkReady: true,
+    watchlist: [
+      { code: '600519', name: '贵州茅台', klineReady: false, fundamentalsReady: false, skipped: false },
+      { code: '000333', name: '美的集团', klineReady: true, fundamentalsReady: true, skipped: false },
+    ],
+    skipped: [],
+    phases: {},
+    ...overrides,
+  }
+}
+
+describe('SetupView', () => {
+  let pinia: Pinia
+  let router: Router
+
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    pinia = createPinia()
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/setup', component: SetupView },
+      ],
+    })
+    await router.push('/setup')
+    await router.isReady()
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus())
+      return ok({})
+    }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const mountView = () => mount(SetupView, {
+    global: { plugins: [pinia, router] },
+  })
+
+  it('LLM 未配置时显示指引，渲染自选与逐股状态', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('LLM 未配置')
+    expect(text).toContain('贵州茅台')
+    expect(text).toContain('600519')
+    expect(text).toContain('K线…')
+    expect(text).toContain('基本面…')
+  })
+
+  it('点击开始准备 → POST /api/boot/start', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/boot/status') return ok(baseStatus())
+      if (String(input) === '/api/boot/start' && init?.method === 'POST') {
+        return ok(baseStatus({ stage: 'collecting' }))
+      }
+      return ok({})
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const start = wrapper.findAll('button').find((b) => b.text().includes('开始准备'))
+    expect(start).toBeTruthy()
+    await start!.trigger('click')
+    await flushPromises()
+
+    expect(fetch).toHaveBeenCalledWith('/api/boot/start', expect.objectContaining({ method: 'POST' }))
+    expect(wrapper.text()).toContain('采集进度')
+  })
+
+  it('添加自选代码', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('input').setValue('601318')
+    const add = wrapper.findAll('button').find((b) => b.text() === '添加')
+    await add!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('601318')
+  })
+
+  it('已就绪时跳转主界面', async () => {
+    vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
+    const replace = vi.spyOn(router, 'replace')
+
+    mountView()
+    await flushPromises()
+
+    expect(replace).toHaveBeenCalledWith('/')
+  })
+})

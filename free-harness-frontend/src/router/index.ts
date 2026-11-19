@@ -35,6 +35,12 @@ const routes: RouteRecordRaw[] = [
     path: '/settings',
     name: 'Settings',
     component: () => import('../views/SettingsView.vue'),
+  },
+  {
+    path: '/setup',
+    name: 'Setup',
+    component: () => import('../views/SetupView.vue'),
+    meta: { title: '首次启动准备' },
   }, {
     path: '/agent',
     name: 'Agent',
