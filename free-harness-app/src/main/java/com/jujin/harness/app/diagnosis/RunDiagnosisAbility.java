@@ -3,6 +3,7 @@ package com.jujin.harness.app.diagnosis;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.diagnosis.DiagnosisInFlight;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.market.Market;
@@ -36,19 +37,26 @@ public final class RunDiagnosisAbility implements Ability {
 
     private static final Logger LOG = LoggerFactory.getLogger(RunDiagnosisAbility.class);
 
-    /** 默认/上限超时（秒）：light 180s、full 300s。 */
-    static final long TIMEOUT_MS = 180_000L;
-    static final long TIMEOUT_FULL_MS = 300_000L;
+    /** 同步等待上限（waitSeconds 参数范围）。 */
+    static final int MAX_WAIT_SECONDS = 60;
     /** 摘要截断（工具返回给模型的体积上限）。 */
     static final int SUMMARY_MAX = 300;
 
     private final DiagnosisRunService runs;
     private final StockInfoIndex index;
+    private final DiagnosisEventFeed events;
 
     @Inject
-    public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index) {
+    public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index,
+                               DiagnosisEventFeed events) {
         this.runs = runs;
         this.index = index;
+        this.events = events;
+    }
+
+    /** 兼容构造（无事件流——单测/旧装配）。 */
+    public RunDiagnosisAbility(DiagnosisRunService runs, StockInfoIndex index) {
+        this(runs, index, new DiagnosisEventFeed());
     }
 
     @Override public String id() { return "diagnosis-run"; }
@@ -69,13 +77,15 @@ public final class RunDiagnosisAbility implements Ability {
     public List<ToolDef> tools(Bindings run) {
         return List.of(ToolDef.builder("run_diagnosis")
             .description("**用户说「诊断/分析/看看某只股票」时使用**（发起新诊断，不是读缓存）。"
-                + "只给名称也可以（如「茅台」会自动解析成代码）。同步等待并返回精简结论"
-                + "（决策/置信度/仓位/摘要/关键因素/失效条件）+ report_url；完整报告不入返回。"
-                + "同一代码已有诊断在跑时直接返回「进行中」，不会重复触发。")
+                + "只给名称也可以（如「茅台」会自动解析成代码）。"
+                + "**发起后立即返回 running**（诊断要 2–5 分钟），完成后用 get_latest_diagnosis 查结果；"
+                + "**不要重复发起**——同一代码在跑时会直接返回「进行中」。"
+                + "需要短等可传 waitSeconds（0–60，默认 0）。")
             .param("code", "string", false, "6 位股票代码（与 name 二选一）")
             .param("name", "string", false, "股票名称/简称（如 茅台、宁德时代；解析不到会列候选）")
             .param("depth", "string", false, "quick|light|full（默认 light）")
-            .timeoutMs(TIMEOUT_FULL_MS + 30_000)
+            .param("waitSeconds", "integer", false, "最多同步等待秒数（0–60，默认 0 = 立即返回 running）")
+            .timeoutMs(300_000)
             .executor(args -> {
                 String codeArg = args != null ? args.getString("code") : null;
                 String nameArg = args != null ? args.getString("name") : null;
@@ -84,40 +94,58 @@ public final class RunDiagnosisAbility implements Ability {
                 if (!List.of("quick", "light", "full").contains(depth)) {
                     return "depth 只能是 quick|light|full（收到: " + depth + "）";
                 }
+                int waitSeconds = 0;
+                Integer rawWait = args != null ? args.getInt("waitSeconds") : null;
+                if (rawWait != null) waitSeconds = Math.max(0, Math.min(60, rawWait));
 
                 var resolved = resolve(codeArg, nameArg);
                 if (resolved.error() != null) return resolved.error();
                 String code = resolved.code();
+                String name = nameOf(code);
 
-                long timeout = "full".equals(depth) ? TIMEOUT_FULL_MS : TIMEOUT_MS;
-                long start = System.currentTimeMillis();
-                try {
-                    var outcome = runWithTimeout(code, depth, timeout);
-                    if (outcome.isCached()) {
-                        return formatCached(code, outcome.cached().get(),
-                            System.currentTimeMillis() - start);
-                    }
-                    return format(code, outcome.result(), System.currentTimeMillis() - start);
-                } catch (DiagnosisRunService.InFlightException e) {
-                    return code + " 的诊断正在进行中 — 稍后用 get_latest_diagnosis 取结果";
-                } catch (TimeoutException e) {
-                    LOG.warn("[run_diagnosis] {} 超时（{}s），已转入后台", code, timeout / 1000);
-                    return "诊断超时（已等待 " + (timeout / 1000) + "s），已转入后台继续执行 — "
-                        + "建议稍后用 get_latest_diagnosis 查询 " + code + " 的结果";
-                } catch (ExecutionException e) {
-                    Throwable cause = e.getCause() != null ? e.getCause() : e;
-                    if (cause instanceof DiagnosisRunService.InFlightException) {
-                        return code + " 的诊断正在进行中 — 稍后用 get_latest_diagnosis 取结果";
-                    }
-                    LOG.warn("[run_diagnosis] {} 失败: {}", code, cause.getMessage());
-                    return "诊断失败：" + cause.getMessage();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return "诊断被中断 — 稍后用 get_latest_diagnosis 查询结果";
-                } catch (Exception e) {
-                    LOG.warn("[run_diagnosis] {} 失败: {}", code, e.getMessage());
-                    return "诊断失败：" + e.getMessage();
+                if (DiagnosisInFlight.inFlightFor(Market.CN.name(), code)) {
+                    return inFlightPayload(code, name, depth);
                 }
+                try {
+                    if (!DiagnosisInFlight.begin(Market.CN.name(), code, "trend", depth)) {
+                        return inFlightPayload(code, name, depth);
+                    }
+                } catch (Exception e) {
+                    return "发起诊断失败：" + e.getMessage();
+                }
+
+                var future = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> runBlocking(code, depth),
+                    java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+                future.whenComplete((r, err) -> {
+                    DiagnosisInFlight.end(Market.CN.name(), code, "trend", depth);
+                    if (err != null) {
+                        events.emit(code, null, null, null, true,
+                            err.getCause() != null ? err.getCause().getMessage() : err.getMessage());
+                        return;
+                    }
+                    var result = r != null ? r.result() : null;
+                    events.emit(code,
+                        result != null && result.decision() != null ? result.decision().name() : null,
+                        result != null ? result.confidence() : null,
+                        result != null ? result.ticker() + "@" + result.date() : null,
+                        false, null);
+                });
+
+                if (waitSeconds > 0) {
+                    try {
+                        var done = future.get(waitSeconds, java.util.concurrent.TimeUnit.SECONDS);
+                        return done.isCached()
+                            ? formatCached(code, done.cached().get(), 0)
+                            : format(code, done.result(), 0);
+                    } catch (java.util.concurrent.TimeoutException e) {
+                        return runningPayload(code, name, depth,
+                            "已等 " + waitSeconds + "s 仍未完成");
+                    } catch (Exception e) {
+                        return runningPayload(code, name, depth, "已发起，等待中断");
+                    }
+                }
+                return runningPayload(code, name, depth, null);
             })
             .build());
     }
@@ -161,22 +189,46 @@ public final class RunDiagnosisAbility implements Ability {
         return new Resolved(first.code(), null);
     }
 
-    /**
-     * 带超时执行：诊断在虚拟线程里跑，超时则**不取消**（继续后台跑完落账本），
-     * 只把超时文案返回给模型。
-     */
-    DiagnosisRunService.Outcome runWithTimeout(String code, String depth, long timeoutMs)
-            throws ExecutionException, InterruptedException, TimeoutException {
-        var future = java.util.concurrent.CompletableFuture.supplyAsync(
-            () -> runs.run(new DiagnosisRunService.Request(
-                Market.CN, code, InvestStyleProfile.of("trend"), depth,
-                null, null, null, true)),
-            java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+    /** 同步执行一次诊断（在异步线程里跑）；异常原样抛给 whenComplete。 */
+    DiagnosisRunService.Outcome runBlocking(String code, String depth) {
+        return runs.run(new DiagnosisRunService.Request(
+            Market.CN, code, InvestStyleProfile.of("trend"), depth,
+            null, null, null, true));
+    }
+
+    /** 立即返回的 running 载荷（工具返回值是给模型读的文本）。 */
+    String runningPayload(String code, String name, String depth, String extra) {
+        var started = DiagnosisInFlight.startedAtMs(Market.CN.name(), code);
+        var sb = new StringBuilder();
+        sb.append("{\"state\":\"running\",\"code\":\"").append(code).append("\"");
+        if (name != null) sb.append(",\"name\":\"").append(name).append("\"");
+        sb.append(",\"mode\":\"").append(depth).append("\"");
+        started.ifPresent(ms -> sb.append(",\"startedAt\":").append(ms));
+        if (extra != null) sb.append(",\"note\":\"").append(extra).append("\"");
+        sb.append(",\"hint\":\"完成后用 get_latest_diagnosis 查结果（约 2–5 分钟）\"}");
+        return sb.toString();
+    }
+
+    /** 已在途时的返回（不重复发起）。 */
+    String inFlightPayload(String code, String name, String depth) {
+        var started = DiagnosisInFlight.startedAtMs(Market.CN.name(), code);
+        long elapsed = started.isPresent()
+            ? Math.max(0, System.currentTimeMillis() - started.getAsLong()) : 0;
+        return "{\"state\":\"running\",\"code\":\"" + code + "\""
+            + (name != null ? ",\"name\":\"" + name + "\"" : "")
+            + ",\"mode\":\"" + depth + "\""
+            + (started.isPresent() ? ",\"startedAt\":" + started.getAsLong() : "")
+            + ",\"elapsedMs\":" + elapsed
+            + ",\"hint\":\"该代码已有诊断在跑，不要重复发起；完成后用 get_latest_diagnosis 查询\"}";
+    }
+
+    /** 名称（用于回包；索引缺失时 null）。 */
+    String nameOf(String code) {
         try {
-            return future.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
-        } catch (TimeoutException e) {
-            // 刻意不 cancel：让它在后台跑完并落账本，用户稍后能查到
-            throw e;
+            var id = index != null ? index.getIdentity(code) : null;
+            return id != null ? id.name() : null;
+        } catch (Exception e) {
+            return null;
         }
     }
 

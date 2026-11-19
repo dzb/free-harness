@@ -102,8 +102,10 @@ public final class DiagnosisRunService {
             var cached = findCached(req, styleId);
             if (cached.isPresent()) return new Outcome(cached, null);
         }
-        String flight = DiagnosisInFlight.key(req.market().name(), req.code(), styleId, req.mode());
-        if (!DiagnosisInFlight.begin(flight)) {
+        String flight = com.jujin.harness.diagnosis.DiagnosisInFlight.key(
+            req.market().name(), req.code(), styleId, req.mode());
+        if (!com.jujin.harness.diagnosis.DiagnosisInFlight.begin(
+                req.market().name(), req.code(), styleId, req.mode())) {
             throw new InFlightException("同代码/风格/模式的诊断正在执行中，未重复触发");
         }
         try {
@@ -129,7 +131,8 @@ public final class DiagnosisRunService {
             store.save(result, req.market(), styleId, fingerprint(req).orElse(null));
             return new Outcome(Optional.empty(), result);
         } finally {
-            DiagnosisInFlight.end(flight);
+            com.jujin.harness.diagnosis.DiagnosisInFlight.end(
+                req.market().name(), req.code(), styleId, req.mode());
         }
     }
 

@@ -143,10 +143,13 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 
 | 工具 | 所在能力组 | 用途 | 谁的工具面里有 |
 |---|---|---|---|
-| `get_latest_diagnosis` | diagnosis-history | 读**已缓存**的诊断（不发起新诊断） | chat / 诊断内部 |
-| `run_diagnosis` | diagnosis-run | **发起新诊断**（`{code?, name?, depth?: quick\|light\|full}`，默认 light；同步返回精简结论 + `report_url`；同名多候选会列出来；同码在跑直接返回「进行中」；light 180s / full 300s 超时转后台） | **仅 chat** |
+| `get_latest_diagnosis` | diagnosis-history | 读**已缓存**的诊断（不发起新诊断）；该代码有诊断在跑时返回 `{state:"running", startedAt, elapsedMs}` | chat / 诊断内部 |
+| `run_diagnosis` | diagnosis-run | **发起新诊断**（`{code?, name?, depth?: quick\|light\|full, waitSeconds?: 0–60}`）。**异步优先：发起后立即返回 `{state:"running", …}`**（light 实测 2–5 分钟）；`waitSeconds>0` 时最多等这么多秒，拿到就返回精简结果 + `report_url`；同码在跑直接返回「进行中」不重复发起；完成后经 `diagnosis.done` 事件通知（TUI 下一轮输入前打印一行，WebUI 走 SSE） | **仅 chat** |
 | `ask_analyst` | orchestration | 诊断内部向 7 位分析师追问 | 诊断内部 |
 
+> 异步语义（2026-11-20 改）：早期版本同步等 180/300s，真机 light 诊断 >180s 会把整轮对话卡死；
+> 现在默认立即返回，`waitSeconds` 仅供需要短等的场景。
+>
 > `run_diagnosis` 刻意**只登记在 chat 的 AgentSpec**：PM 编排（pm-loop）与 analyst 的
 > 工具面里没有它，否则诊断会自己诊断自己（防递归由 `ChatSpecTest` / `PmLoopSpecTest` 钉住）。
 
