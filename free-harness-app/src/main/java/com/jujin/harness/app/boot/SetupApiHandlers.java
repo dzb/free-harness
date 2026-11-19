@@ -97,7 +97,10 @@ public final class SetupApiHandlers {
         var out = new LinkedHashMap<String, Object>();
         out.put("llm", llmMap);
         out.put("search", searchMap);
-        out.put("webTools", Map.of("enabled", search != null && search.enabled()));
+        var webMap = new LinkedHashMap<String, Object>();
+        webMap.put("enabled", search != null && search.enabled());
+        webMap.put("source", search != null ? search.enabledSource() : "auto-key");
+        out.put("webTools", webMap);
         return out;
     }
 
@@ -238,7 +241,13 @@ public final class SetupApiHandlers {
             if (backends != null && !backends.isBlank()) {
                 root.put("WEB_SEARCH_BACKENDS", SearchCredentials.normalizeBackends(backends));
             }
-            if (enabled != null) root.put("WEB_TOOLS_ENABLED", Boolean.toString(enabled));
+            // 三态落盘：显式 enabled 优先；否则「配了 key = 开 / 清空 = 关」（与内存判定同一口径）
+            Boolean effective = enabled;
+            if (effective == null) {
+                if (clear) effective = Boolean.FALSE;
+                else if (apiKey != null && !apiKey.isBlank()) effective = Boolean.TRUE;
+            }
+            if (effective != null) root.put("WEB_TOOLS_ENABLED", Boolean.toString(effective));
             AtomicWrite.write(file, JsonUtils.toJson(root));
             try {
                 Files.setPosixFilePermissions(file,

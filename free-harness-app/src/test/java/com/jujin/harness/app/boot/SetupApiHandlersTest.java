@@ -17,7 +17,7 @@ class SetupApiHandlersTest {
     @Test
     void statusNeverLeaksFullKey() {
         var llm = new LlmCredentials(SECRET, "https://api.deepseek.com/v1");
-        var search = new SearchCredentials(SECRET, null, "deepseek,ddg", true);
+        var search = new SearchCredentials(SECRET, null, "deepseek,ddg", "true");
 
         String json = com.jujin.freeway.commons.json.JsonUtils.toJson(
             SetupApiHandlers.buildStatus(llm, search, null));
@@ -28,7 +28,7 @@ class SetupApiHandlersTest {
 
     @Test
     void effectiveChainSkipsDeepseekWithoutKey() {
-        var search = new SearchCredentials("", null, "deepseek,ddg", true);
+        var search = new SearchCredentials("", null, "deepseek,ddg", "true");
         @SuppressWarnings("unchecked")
         var status = (Map<String, Object>) SetupApiHandlers
             .buildStatus(null, search, null).get("search");
@@ -39,7 +39,7 @@ class SetupApiHandlersTest {
 
     @Test
     void effectiveChainIncludesDeepseekWithKey() {
-        var search = new SearchCredentials(SECRET, null, "deepseek,ddg", true);
+        var search = new SearchCredentials(SECRET, null, "deepseek,ddg", "true");
         @SuppressWarnings("unchecked")
         var status = (Map<String, Object>) SetupApiHandlers
             .buildStatus(null, search, null).get("search");
@@ -49,14 +49,28 @@ class SetupApiHandlersTest {
 
     @Test
     void webToolsEnabledExposed() {
-        var off = new SearchCredentials("", null, null, false);
-        var on = new SearchCredentials("", null, null, true);
+        var off = new SearchCredentials("", null, null, "false");
+        var on = new SearchCredentials("", null, null, "true");
         @SuppressWarnings("unchecked")
         var offMap = (Map<String, Object>) SetupApiHandlers.buildStatus(null, off, null).get("webTools");
         @SuppressWarnings("unchecked")
         var onMap = (Map<String, Object>) SetupApiHandlers.buildStatus(null, on, null).get("webTools");
         assertEquals(false, offMap.get("enabled"));
         assertEquals(true, onMap.get("enabled"));
+    }
+
+    @Test
+    void webToolsSourceReflectsTriState() {
+        var auto = new SearchCredentials("sk-abc", null, null, "");
+        var explicit = new SearchCredentials("sk-abc", null, null, "false");
+        @SuppressWarnings("unchecked")
+        var autoMap = (Map<String, Object>) SetupApiHandlers.buildStatus(null, auto, null).get("webTools");
+        @SuppressWarnings("unchecked")
+        var explicitMap = (Map<String, Object>) SetupApiHandlers.buildStatus(null, explicit, null).get("webTools");
+        assertEquals("auto-key", autoMap.get("source"));
+        assertEquals(true, autoMap.get("enabled"), "没设过 + 有 key → 开");
+        assertEquals("explicit", explicitMap.get("source"));
+        assertEquals(false, explicitMap.get("enabled"), "显式 false 不被 key 覆盖");
     }
 
     @Test
@@ -71,7 +85,7 @@ class SetupApiHandlersTest {
 
     @Test
     void providersAlwaysListDdg() {
-        var search = new SearchCredentials("", null, null, false);
+        var search = new SearchCredentials("", null, null, "false");
         @SuppressWarnings("unchecked")
         var status = (Map<String, Object>) SetupApiHandlers.buildStatus(null, search, null).get("search");
         @SuppressWarnings("unchecked")
