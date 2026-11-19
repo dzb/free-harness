@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * 首启准备页（docs/first-run.md §7）。
+ * 设置页（docs/first-run.md §7）。**不是首启门**：任意时刻可进，保存即热生效；
+ * 未就绪时它同时承担"准备进度"展示。
  *
  * 门禁：数据未就绪不进主界面；本页负责 LLM 提示、自选确认、快速采集进度。
  * 长任务全部由服务端状态驱动（/api/boot/status），刷新可续。
@@ -194,7 +195,7 @@ onBeforeUnmount(() => {
         @keydown.enter.prevent="goBack">← 返回
         <span class="back-icon" :title="backLabel" aria-hidden="true">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
       </router-link>
-      <h1>首次启动准备</h1>
+      <h1>设置与数据准备</h1>
       <p class="lead">
         先确认 LLM 与自选股，系统只采这 {{ activeCount || 10 }} 只的最近一年数据（分钟级）。
         全市场数据会在进入主界面后于后台补齐，不影响单股诊断。

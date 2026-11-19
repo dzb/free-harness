@@ -92,7 +92,7 @@ describe('BootStatusBar', () => {
 
     const link = wrapper.find('a')
     expect(link.exists()).toBe(true)
-    expect(link.text()).toContain('查看准备页')
+    expect(link.text()).toContain('查看准备进度')
     expect(link.attributes('href')?.startsWith('/setup')).toBe(true)
     wrapper.unmount()
   })

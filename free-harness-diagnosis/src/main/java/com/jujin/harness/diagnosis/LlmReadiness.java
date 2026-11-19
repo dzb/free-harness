@@ -13,9 +13,10 @@ import java.util.Map;
  */
 public final class LlmReadiness {
 
-    /** Shared 503 body (same shape the old bind-time gate returned). */
-    public static final Map<String, String> HELP = Map.of("error", "LLM not configured",
-        "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
+    /** 统一 503 文案（零门禁：不挡进界面，只在用到 LLM 时按这个口径报）。 */
+    public static final Map<String, String> HELP = Map.of(
+        "error", "LLM 未配置：请在 /setup 配置 API Key",
+        "help", "界面其它功能照常可用；配置后立即生效，无需重启");
 
     private final LlmCredentials credentials;
 

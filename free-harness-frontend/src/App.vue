@@ -40,14 +40,9 @@ const router = useRouter()
 onMounted(async () => {
   marketStore.fetchQuotes('CN')
   notifStore.connectEvents()
-  // 首启门禁：数据未就绪 → 准备页（接口不可达时 fail-open，不阻断界面）
+  // 零门禁（2026-11-19 设计变更）：数据/密钥都不阻断界面——
+  // /api/boot/status 只喂顶部状态条；llm 未配置时状态条提示「去设置」。
   await bootStore.fetchStatus()
-  if (bootStore.status && !bootStore.ready && router.currentRoute.value.path !== '/setup') {
-    router.replace({
-      path: '/setup',
-      query: { from: router.currentRoute.value.fullPath },
-    })
-  }
 })
 </script>
 
