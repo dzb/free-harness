@@ -41,9 +41,9 @@ describe('SetupView', () => {
     router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/', component: { template: '<div />' }, meta: { title: '首页' } },
+        { path: '/', component: { template: '<div />' }, meta: { title: '首页', icon: '🏠' } },
         { path: '/setup', component: SetupView },
-        { path: '/chat', component: { template: '<div />' }, meta: { title: '对话' } },
+        { path: '/chat', component: { template: '<div />' }, meta: { title: '对话', icon: '💬' } },
       ],
     })
     await router.push('/setup')
@@ -166,6 +166,7 @@ describe('SetupView', () => {
     const label = wrapper.find('.back-page')
     expect(label.exists()).toBe(true)
     expect(label.text()).toBe('对话')
+    expect(wrapper.find('.back-icon').text()).toBe('💬')
   })
 
   it('无 from 时高亮首页', async () => {
@@ -173,6 +174,7 @@ describe('SetupView', () => {
     await flushPromises()
 
     expect(wrapper.find('.back-page').text()).toBe('首页')
+    expect(wrapper.find('.back-icon').text()).toBe('🏠')
   })
 
   it('检查并补数据：已就绪时不动（幂等）', async () => {
