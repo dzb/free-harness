@@ -43,7 +43,10 @@ onMounted(async () => {
   // 首启门禁：数据未就绪 → 准备页（接口不可达时 fail-open，不阻断界面）
   await bootStore.fetchStatus()
   if (bootStore.status && !bootStore.ready && router.currentRoute.value.path !== '/setup') {
-    router.replace('/setup')
+    router.replace({
+      path: '/setup',
+      query: { from: router.currentRoute.value.fullPath },
+    })
   }
 })
 </script>
