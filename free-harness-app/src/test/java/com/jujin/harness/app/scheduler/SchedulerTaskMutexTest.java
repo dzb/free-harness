@@ -32,14 +32,20 @@ class SchedulerTaskMutexTest {
         var state = new SchedulerState();
         int n = 6;
         var start = new CountDownLatch(1);
+        // 赢家必须持有到所有竞争线程都尝试过一次——否则晚到的线程可能在释放后
+        // 合法领取，把「同一时刻至多一个」误判成「总共只有一个」（CI flake）。
+        var attempted = new CountDownLatch(n);
         var winners = new AtomicInteger();
         var ts = new Thread[n];
         for (int i = 0; i < n; i++) {
             ts[i] = Thread.ofVirtual().start(() -> {
                 try { start.await(); } catch (InterruptedException ignored) { }
-                if (state.beginTask("t_race")) {
-                    winners.incrementAndGet();
-                    try { Thread.sleep(30); } catch (InterruptedException ignored) { }
+                boolean won = state.beginTask("t_race");
+                if (won) winners.incrementAndGet();
+                attempted.countDown();
+                if (won) {
+                    try { attempted.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+                    catch (InterruptedException ignored) { }
                     state.endTask("t_race");
                 }
             });
