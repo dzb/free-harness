@@ -9,9 +9,9 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * appDataDir 启动自检 — 谁有数据谁赢，天然收敛：
- * 显式覆盖 > 安装目录自带（自包含）> $HARNESS_DATA_DIR/data 池（开发与兼容同一条规则）
- * > 兜底（部署态自包含初始化 / 开发态固定池）。
+ * appDataDir 启动自检 — 按启动方式定死，不探查目录状态：
+ * 显式覆盖 {@code HARNESS_APP_DIR} > 部署态恒 {@code <install>/data}（自包含，
+ * 用户池有没有库都不参与） / 开发态恒 {@code $HARNESS_DATA_DIR/data}。
  */
 class DataLayoutTest {
 
@@ -42,21 +42,22 @@ class DataLayoutTest {
 
     @Test
     void freshDeployDefaultsToSelfContained() {
-        // 两边都空 → 全新安装默认自包含
+        // 两边都空 → 全新安装自包含
         assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar));
     }
 
     @Test
-    void deployJoinsExistingUserPool() throws Exception {
-        // 兼容场景：dev 已在用户池建好 1.9GB → release 加入，不重新采集
+    void deployIgnoresDataDirPool() throws Exception {
+        // 部署态不看用户池：用户池已建 1.9GB 库也不加入，只认安装目录（自包含）
         Files.createDirectories(userPool());
         Files.writeString(userPool().resolve("market.db"), "sqlite");
-        assertEquals(userPool(), DataLayout.resolveAppDataDir(releaseJar));
+        assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar),
+            "部署态恒自包含 — 不得静默借用开发池");
     }
 
     @Test
     void deployPrefersOwnData() throws Exception {
-        // 自身有数据优先（即使用户池也有）—— 自包含语义钉死
+        // 自身有数据时同样是它（与 deployIgnoresDataDirPool 一起把自包含语义钉死）
         Files.createDirectories(installData());
         Files.writeString(installData().resolve("market.db"), "sqlite");
         Files.createDirectories(userPool());
@@ -79,13 +80,13 @@ class DataLayoutTest {
 
     @Test
     void selfCheckConverges() throws Exception {
-        // 收敛性：release 加入用户池后，下次自检结果不变（不存在摇摆）
+        // 收敛性：用户池有库时反复自检也不改变落点（部署态恒 install/data，不存在摇摆）
         Files.createDirectories(userPool());
         Files.writeString(userPool().resolve("market.db"), "sqlite");
         var first = DataLayout.resolveAppDataDir(releaseJar);
         var second = DataLayout.resolveAppDataDir(releaseJar);
         assertEquals(first, second);
-        assertEquals(userPool(), first);
+        assertEquals(installData(), first);
     }
 
     @Test
@@ -94,11 +95,11 @@ class DataLayoutTest {
         assertFalse(DataLayout.isBuildDir(Path.of("/opt/free-harness/bin/free-harness.jar")));
     }
 
-    // ── 共享/用户池（HARNESS_DATA_DIR/data）— 开发固定池与已建池兼容同一条规则 ──
+    // ── 共享/用户池（HARNESS_DATA_DIR/data）— 仅开发态 ──
 
     @Test
     void devUsesDataDirPoolWhenSet() {
-        // HARNESS_DATA_DIR 重定向：开发态的池跟着走（原公共数据池职责并入）
+        // HARNESS_DATA_DIR 重定向：开发态的池跟着走
         System.setProperty("harness.data.dir", dataRoot.resolve("shared").toString());
         var devJar = Path.of("/home/dzb/Projects/free-harness/free-harness-app/target/free-harness.jar");
         assertEquals(dataRoot.resolve("shared/data"), DataLayout.resolveAppDataDir(devJar));
@@ -106,13 +107,13 @@ class DataLayoutTest {
     }
 
     @Test
-    void deployUsesDataDirPoolWhenOwnDataMissing() throws Exception {
-        // 部署目录没有数据、HARNESS_DATA_DIR 重定向的池已建库 → 加入它
+    void deployIgnoresRedirectedDataDirPool() throws Exception {
+        // 部署 jar + 重定向的用户池已有库 + 安装目录无库 → 仍返回 <install>/data
         System.setProperty("harness.data.dir", dataRoot.resolve("shared").toString());
         Path shared = dataRoot.resolve("shared/data");
         Files.createDirectories(shared);
         Files.writeString(shared.resolve("market.db"), "sqlite");
-        assertEquals(shared, DataLayout.resolveAppDataDir(releaseJar));
+        assertEquals(installData(), DataLayout.resolveAppDataDir(releaseJar));
     }
 
     @Test

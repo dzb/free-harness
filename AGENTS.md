@@ -249,7 +249,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 
 SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / 用户级 `HARNESS_DATA_DIR` per-OS-user，缺省 `~/.free-harness`；所有路径经 `kernel.DataLayout` 单一真源（2026-11-19 S3-3 起驻 free-harness-kernel，第 0 层共享内核），SQLite 连接串单一口径 `DataLayout.sqliteUrl`）：
 
-- **app 级 `<install>/data/market.db`**（启动自检一次定死，谁有数据谁赢：`HARNESS_APP_DIR` 强制覆盖 → 安装目录自带 `market.db`（自包含）→ `$HARNESS_DATA_DIR/data` 池（开发固定池与已建池兼容同一条规则）→ 兜底：全新安装 `<install>/data` 自包含 / 开发态用户池） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage/documents（~1.9GB，不按 OS 用户复制）
+- **app 级 `<install>/data/market.db`**（启动自检一次定死，按启动方式定死、不探查目录状态：`HARNESS_APP_DIR` 强制覆盖 → 部署态恒 `<install>/data` 自包含（用户池有库也不并入）/ 开发态恒 `$HARNESS_DATA_DIR/data`） — 公共/可再生：kline_*/factor_daily/fin_data/corporate_events/universe/data_coverage/documents（~1.9GB，不按 OS 用户复制）
 - **app 级 `experiments.db`** — agent 级实验闭环：backtest_runs（回测 job 历史，凭据跨重启）+ invalidation_tickets（假设验证账本）+ calibration_proposals（标定提案账本：proposed→approved|rejected 一次定型，agent 有实验权无产线权）
 - **app 级 `backups/`** — market-<date>.db 整库 VACUUM INTO 快照（每日，留 7 份）
 - **app 级 `memory/`** — agent 记忆分片（markdown shard 真源 + FTS）
@@ -318,7 +318,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - 长任务运维：`setsid` + 写 `~/.free-harness/logs/`——app 进程退出会带走同组子进程，`/tmp` 可能被系统重启清空
 
 **数据源与补数：**
-- 源恶化时的直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲手/股探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。脚本统一经 `scripts/harness_layout.py` 解析库路径（与 Java `kernel.DataLayout` 同一套优先级：`HARNESS_APP_DIR` → 安装目录 `data/market.db` → `$HARNESS_DATA_DIR/data/market.db`；旧 `store/sqlite/*.db` 仅作只读回退并告警），**不要再写死路径** —— 2026-11-06~08 布局连改三版（`freeway.db`→`harness.db`→`<appDataDir>/market.db`），硬编码的 9 个脚本曾全部失效。补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 同路径轮询）
+- 源恶化时的直补脚本驻 `scripts/`：`backfill_cn_kline_sina*.py`（新浪→sqlite NONE 口径，只补 `trade_date > db_max`；重叠区价格 0.1% 零容忍 + 逐股量纲手/股探测）与 `backfill_cn_index_sina.py`（指数，量纲 /100）。脚本统一经 `scripts/harness_layout.py` 解析库路径（与 Java `kernel.DataLayout` 同一套语义：`HARNESS_APP_DIR` 强制覆盖 → 部署态恒 `<install>/data` / 开发态恒 `$HARNESS_DATA_DIR/data`；脚本恒住仓库内 = 开发态，旧 `store/sqlite/*.db` 仅作只读回退并告警），**不要再写死路径** —— 2026-11-06~08 布局连改三版（`freeway.db`→`harness.db`→`<appDataDir>/market.db`），硬编码的 9 个脚本曾全部失效。补完必须 `POST /api/data/periods/rebuild` 重建周/月线（异步，GET 同路径轮询）
 - 新浪 money 接口有惩罚窗口：burst 并发（≥3 worker）后 ~10 分钟全返回空 json，慢速（1req/2s）可绕过；尾部 empty 大半是停牌/退市股，需 `sina最新<=db_max` 甄别
 - **第二锚点降级（自动）**：腾讯熔断（`isBlocked`）或返回空时，`SinaKLineClient` raw 增量自动补齐有基准的代码——经 `AnchorValidator` 重叠区校验（OHLC 0.1% + 量纲）通过才写 NONE，校验不过留待主源（宁缺勿污染）；`-Dcollect.sinaFallback=false` 关闭。量纲按板块：主板/创业板 新浪按股→手（/100），**科创板 688 新浪与腾讯同为股（不要 /100）**。实时报价同策略：`QuoteService` 腾讯→`SinaQuoteClient`→本地 PE/PB 补齐；估值分位/股息率走 `get_valuation`（`ValuationService`：本地财报 TTM×前复权价，送转摊薄校正）。
 - 920xxx（北交所）：日线采集与周/月线派生已全量覆盖（新浪 `bj` 前缀 + rebuild 实测可派生 92 前缀）；主源限流时增量走第二锚点自动降级 + 慢补脚本 + 源恶化 webhook 告警前置。新日期无 factor_daily 行时 QFQ 读取降级（factor=1），由 `forceSyncFromRatio`/`syncFromEvents` 自愈

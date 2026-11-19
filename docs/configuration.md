@@ -157,13 +157,14 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/运行态) | `~/.free-harness` |
 | `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查 | 不设 |
 
-公共数据的探查顺序(`DataLayout.resolveAppDataDir`):
+公共数据的落点**按启动方式定死**(`DataLayout.resolveAppDataDir`,不探查目录状态):
 
-1. `HARNESS_APP_DIR` / `harness.app.dir`(强制覆盖,压过以下全部探查)
-2. 安装目录自带 `market.db` → 用它(自包含:拷走安装目录 = 程序 + 数据)
-3. `$HARNESS_DATA_DIR/data` 已有 `market.db` → 用它(开发固定池与已建池兼容同一条规则)
-4. 兜底 → 全新安装 `<install>/data`(自包含初始化);开发态(无 JAR,或 JAR 在 `target/`、
-   `build/` 下)→ `$HARNESS_DATA_DIR/data`
+1. `HARNESS_APP_DIR` / `harness.app.dir`(强制覆盖,压过以下全部)
+2. 部署态(JAR 且不在 `target/`、`build/` 或 `.m2/repository` 下)→ 恒 `<install>/data`,
+   `<install>` = jar 所在 `bin/` 的父目录。自包含:首启公共数据落在安装目录内,
+   拷走安装目录 = 程序 + 数据;自身无库也**不会**并入用户池
+3. 开发态(无 JAR,或 JAR 在 `target/`、`build/` 下,或来自 `.m2` 依赖)→
+   `$HARNESS_DATA_DIR/data`
 
 开发调试典型用法:构建目录(`target/`)会被 `mvn clean` 清空,把行情库放别处并指过去:
 

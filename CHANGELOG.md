@@ -29,6 +29,12 @@
   `dist/bin/free.sh`（TUI）/ `dist/bin/free.sh web`（WebUI）运行
 - 移除 `free-harness-app/release/`；`assembly/release.xml` 改从 `dist/` 取脚本与文档
   （bin 只收 `*.sh`/`*.service`，jar 仍来自 target，不重复打包）
+- **部署态自包含**：首启公共数据落在 `<install>/data`（`dist/bin` → `dist/data`）。
+  `DataLayout` 改为按启动方式定死——部署 jar 恒用 jar 所在 `bin/` 的父目录下的 `data/`，
+  不再探测「`$HARNESS_DATA_DIR/data` 已有 market.db 就加入」；此前 release 会静默并入
+  用户池（本机即 1.9GB 开发池），安装目录永远不生成 `data/`。开发态仍落
+  `$HARNESS_DATA_DIR/data`，`HARNESS_APP_DIR` 强制覆盖不变；`scripts/harness_layout.py`
+  同步（脚本恒住仓库内 = 开发态）
 
 ### LLM 密钥入口（/setup，2026-11-19）
 
