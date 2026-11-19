@@ -1,18 +1,15 @@
 package com.jujin.harness.diagnosis;
 
 import com.jujin.freeway.ioc.annotation.Inject;
-import com.jujin.freeway.ioc.annotation.Symbol;
 
 import java.util.Map;
 
 /**
  * LLM availability gate — the single runtime source of truth.
  *
- * <p>Unlike the old bind-time check ({@code ConfigBootstrap.resolveApiKey()},
- * blind to {@code application.properties}/CLI/profile tiers), this reads
- * {@code @Symbol} from the merged {@code AppConfig} snapshot, so the routes
- * and the clients can never disagree. All LLM-dependent handlers inject this
- * and answer {@code 503} when the key is absent — routes are always bound.
+ * <p>读 {@link LlmCredentials}（启动配置快照 + {@code /api/setup/llm} 热更新），
+ * 与客户端共用同一凭据，路由与调用永不打架。所有 LLM 依赖 handler 注入本类，
+ * 未配置时返回 {@code 503}——路由始终已绑定。
  */
 public final class LlmReadiness {
 
@@ -20,14 +17,14 @@ public final class LlmReadiness {
     public static final Map<String, String> HELP = Map.of("error", "LLM not configured",
         "help", "Set env: LLM_API_KEY, LLM_BASE_URL, LLM_FAST_MODEL, LLM_DEEP_MODEL");
 
-    private final String apiKey;
+    private final LlmCredentials credentials;
 
     @Inject
-    public LlmReadiness(@Symbol("${LLM_API_KEY:}") String apiKey) {
-        this.apiKey = apiKey;
+    public LlmReadiness(LlmCredentials credentials) {
+        this.credentials = credentials;
     }
 
     public boolean ready() {
-        return apiKey != null && !apiKey.isBlank();
+        return credentials != null && credentials.configured();
     }
 }

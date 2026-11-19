@@ -1,0 +1,84 @@
+package com.jujin.harness.app.boot;
+
+import com.jujin.harness.diagnosis.LlmCredentials;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** /setup 的 LLM 密钥入口：校验、热生效、合并落盘与权限。 */
+class LlmSetupServiceTest {
+
+    @Test
+    void saveHotAppliesAndPersistsWithoutLosingOtherKeys(@TempDir Path dir) throws Exception {
+        Path cfg = dir.resolve("config.json");
+        Files.writeString(cfg, "{\"OTHER_KEY\":\"keep\",\"LLM_FAST_MODEL\":\"m1\"}");
+        var creds = new LlmCredentials("", null);
+        var service = new LlmSetupService(creds, null, cfg);
+
+        var result = service.save("sk-1234567890", "https://gw.example/v1");
+
+        assertTrue(creds.configured(), "热生效：凭据立即更新");
+        assertEquals("sk-1234567890", creds.apiKey());
+        assertEquals("https://gw.example/v1", creds.baseUrl());
+        assertEquals(true, result.get("applied"));
+
+        String body = Files.readString(cfg);
+        assertTrue(body.contains("LLM_API_KEY"));
+        assertTrue(body.contains("sk-1234567890"));
+        assertTrue(body.contains("https://gw.example/v1"));
+        assertTrue(body.contains("OTHER_KEY"), "合并写回，不丢其它配置");
+        assertTrue(body.contains("LLM_FAST_MODEL"));
+        assertEquals(PosixFilePermissions.fromString("rw-------"),
+            Files.getPosixFilePermissions(cfg), "配置文件权限必须 600");
+    }
+
+    @Test
+    void rejectsBlankKey(@TempDir Path dir) {
+        var service = new LlmSetupService(new LlmCredentials("", null), null, dir.resolve("c.json"));
+        assertThrows(IllegalArgumentException.class, () -> service.save("  ", null));
+        assertThrows(IllegalArgumentException.class, () -> service.save(null, null));
+    }
+
+    @Test
+    void rejectsShortKey(@TempDir Path dir) {
+        var service = new LlmSetupService(new LlmCredentials("", null), null, dir.resolve("c.json"));
+        assertThrows(IllegalArgumentException.class, () -> service.save("short", null));
+    }
+
+    @Test
+    void rejectsNonHttpBaseUrl(@TempDir Path dir) {
+        var service = new LlmSetupService(new LlmCredentials("", null), null, dir.resolve("c.json"));
+        assertThrows(IllegalArgumentException.class,
+            () -> service.save("sk-1234567890", "ftp://example"));
+    }
+
+    @Test
+    void statusMasksKey(@TempDir Path dir) {
+        var creds = new LlmCredentials("sk-1234567890", "https://gw.example/v1");
+        var service = new LlmSetupService(creds, null, dir.resolve("c.json"));
+
+        var status = service.status();
+        assertEquals(true, status.get("configured"));
+        assertEquals("…7890", status.get("masked"));
+        assertFalse(status.toString().contains("1234567890"), "完整 key 永不回显");
+    }
+
+    @Test
+    void corruptConfigIsBackedUpAndRewritten(@TempDir Path dir) throws Exception {
+        Path cfg = dir.resolve("config.json");
+        Files.writeString(cfg, "{broken");
+        var creds = new LlmCredentials("", null);
+        var service = new LlmSetupService(creds, null, cfg);
+
+        service.save("sk-1234567890", null);
+
+        assertTrue(Files.exists(dir.resolve("config.json.bak")), "损坏配置先备份");
+        assertTrue(Files.readString(cfg).contains("LLM_API_KEY"));
+        assertTrue(creds.configured());
+    }
+}

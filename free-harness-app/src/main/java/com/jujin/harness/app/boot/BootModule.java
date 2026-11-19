@@ -10,6 +10,7 @@ import com.jujin.freeway.ioc.ModuleEx;
 import com.jujin.freeway.ioc.RuntimeHook;
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.symbol.SymbolSource;
+import com.jujin.harness.app.ops.AdminAuth;
 import com.jujin.harness.market.DataUtils;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.store.AccountStore;
@@ -36,6 +37,7 @@ public final class BootModule implements ModuleEx {
     public void bind(Binder b) {
         b.bind(BootstrapService.class).to(BootstrapService.class);
         b.bind(BackgroundBackfillService.class).to(BackgroundBackfillService.class);
+        b.bind(LlmSetupService.class).to(LlmSetupService.class);
         b.contribute(RuntimeHook.class)
             .addDeferred(SeedWatchlistHook.class)
             .afterIfPresent("data.warmup");
@@ -47,6 +49,8 @@ public final class BootModule implements ModuleEx {
         routes.add(Route.get("/api/boot/status", Status.class));
         routes.add(Route.post("/api/boot/start", Start.class));
         routes.add(Route.post("/api/boot/skip-stock/{code}", SkipStock.class));
+        routes.add(Route.get("/api/setup/llm", LlmStatus.class));
+        routes.add(Route.post("/api/setup/llm", LlmSave.class));
     }
 
     /** 首次启动：default 账户自选为空且从未进过首启流程 → seed 预置 10 只。 */
@@ -147,6 +151,51 @@ public final class BootModule implements ModuleEx {
                 ctx.sendJson(200, bootstrap.start(codes, sinceYears));
             } catch (BootstrapService.BusyException e) {
                 ctx.sendJson(409, Map.of("error", e.getMessage()));
+            } catch (IllegalArgumentException e) {
+                ctx.sendJson(400, Map.of("error", e.getMessage()));
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
+            }
+        }
+    }
+
+    /** GET /api/setup/llm — 脱敏信息（loopback 或 admin token）。 */
+    public static final class LlmStatus implements RouteHandler {
+        private final LlmSetupService setup;
+        private final AdminAuth admin;
+
+        public LlmStatus(@Inject LlmSetupService setup, @Inject AdminAuth admin) {
+            this.setup = setup;
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
+            try {
+                ctx.sendJson(200, setup.status());
+            } catch (Exception e) {
+                ctx.sendJson(500, Map.of("error", DataUtils.errorMessage(e)));
+            }
+        }
+    }
+
+    /** POST /api/setup/llm — {apiKey, baseUrl?}；保存即热生效。 */
+    public static final class LlmSave implements RouteHandler {
+        private final LlmSetupService setup;
+        private final AdminAuth admin;
+
+        public LlmSave(@Inject LlmSetupService setup, @Inject AdminAuth admin) {
+            this.setup = setup;
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.requireStrict(ctx)) return;   // 敏感写入口：仅 loopback / token
+            try {
+                var body = JsonUtils.parseObject(ctx.bodyText());
+                String apiKey = body != null ? body.getString("apiKey") : null;
+                String baseUrl = body != null ? body.getString("baseUrl") : null;
+                ctx.sendJson(200, setup.save(apiKey, baseUrl));
             } catch (IllegalArgumentException e) {
                 ctx.sendJson(400, Map.of("error", e.getMessage()));
             } catch (Exception e) {
