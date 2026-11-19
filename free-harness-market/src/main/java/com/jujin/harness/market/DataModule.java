@@ -117,6 +117,9 @@ public final class DataModule implements ModuleEx {
         b.bind(KLineStore.class).to(KLineStore.class);
         b.bind(com.jujin.harness.market.store.AdjustmentFactorStore.class).to(com.jujin.harness.market.store.AdjustmentFactorStore.class);
         b.bind(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).to(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class);
+        // 首启后台补数的「让路」信号（用户 ensure_data / request_collection 时打点）
+        b.bind(com.jujin.harness.market.collector.UserActivitySignal.class)
+            .to(com.jujin.harness.market.collector.UserActivitySignal.class);
         b.bind(com.jujin.harness.market.store.CorporateEventStore.class).to(com.jujin.harness.market.store.CorporateEventStore.class);
         b.bind(com.jujin.harness.market.collector.CorporateEventSyncService.class).to(com.jujin.harness.market.collector.CorporateEventSyncService.class);
         b.bind(com.jujin.harness.market.collector.PeriodsRebuildService.class).to(com.jujin.harness.market.collector.PeriodsRebuildService.class);

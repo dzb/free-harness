@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BootstrapServiceTest {
 
     private static BootstrapService bare(Path stateFile) {
-        return new BootstrapService(null, null, null, null, null, null, null, null, stateFile);
+        return new BootstrapService(null, null, null, null, null, null, null, null, null, stateFile);
     }
 
     @Test

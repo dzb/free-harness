@@ -98,6 +98,15 @@ public final class DataBackfillService {
     /** If non-null, re-check all stocks for coverage back to this date. */
     private volatile LocalDate sinceDate;
 
+    /** 让路闸门（首启后台补数用）：每个代码执行前调用，由调用方决定是否等待。 */
+    public interface Gate { void awaitGo(); }
+
+    private volatile Gate gate;
+
+    public void setGate(Gate gate) {
+        this.gate = gate;
+    }
+
     @Inject
     public DataBackfillService(
             @Inject("dataRoot") Path dataRoot,
@@ -328,6 +337,9 @@ public final class DataBackfillService {
             if (phase.doneCodes.contains(code)) {
                 continue; // 断点续跑 — 跳过已完成代码，completed 已在断点计数
             }
+            var gateNow = gate;
+            if (gateNow != null) gateNow.awaitGo();
+            if (cancelled) { phase.status = "cancelled"; saveProgress(progress); return; }
             try {
                 runner.run(code);
                 phase.completed++;
@@ -368,6 +380,9 @@ public final class DataBackfillService {
             for (String code : allCodes) {
                 if (phase.doneCodes.contains(code)) continue;
                 futures.add(executor.submit(() -> {
+                    if (cancelled) return;
+                    var gateNow = gate;
+                    if (gateNow != null) gateNow.awaitGo();
                     if (cancelled) return;
                     try {
                         permits.acquire();

@@ -58,20 +58,23 @@ public final class BootstrapService {
     private final IndexKLineStore indexKlineStore;
     private final LlmReadiness llm;
     private final DataBackfillService backfill;
+    private final BackgroundBackfillService background;
     private final SymbolSource symbols;
     private final Path stateFile;
 
     @Inject
     public BootstrapService(AccountStore accounts, StockInfoIndex index, KLineStore klineStore,
                             FundamentalsStore fundamentalsStore, IndexKLineStore indexKlineStore,
-                            LlmReadiness llm, DataBackfillService backfill, SymbolSource symbols) {
-        this(accounts, index, klineStore, fundamentalsStore, indexKlineStore, llm, backfill, symbols,
-            defaultStateFile());
+                            LlmReadiness llm, DataBackfillService backfill,
+                            BackgroundBackfillService background, SymbolSource symbols) {
+        this(accounts, index, klineStore, fundamentalsStore, indexKlineStore, llm, backfill,
+            background, symbols, defaultStateFile());
     }
 
     BootstrapService(AccountStore accounts, StockInfoIndex index, KLineStore klineStore,
                      FundamentalsStore fundamentalsStore, IndexKLineStore indexKlineStore,
-                     LlmReadiness llm, DataBackfillService backfill, SymbolSource symbols,
+                     LlmReadiness llm, DataBackfillService backfill,
+                     BackgroundBackfillService background, SymbolSource symbols,
                      Path stateFile) {
         this.accounts = accounts;
         this.index = index;
@@ -80,6 +83,7 @@ public final class BootstrapService {
         this.indexKlineStore = indexKlineStore;
         this.llm = llm;
         this.backfill = backfill;
+        this.background = background;
         this.symbols = symbols;
         this.stateFile = stateFile;
     }
@@ -146,6 +150,12 @@ public final class BootstrapService {
             json.put("running", backfill.isRunning());
             json.put("phases", backfill.loadProgress().toJson());
         }
+        var bg = new LinkedHashMap<String, Object>();
+        bg.put("stage", state.backgroundStage);
+        if (state.backgroundSinceDate != null) bg.put("sinceDate", state.backgroundSinceDate);
+        if (state.backgroundCompletedAt != null) bg.put("completedAt", state.backgroundCompletedAt);
+        if (state.backgroundError != null) bg.put("error", state.backgroundError);
+        json.put("background", bg);
         return json;
     }
 
@@ -190,6 +200,7 @@ public final class BootstrapService {
                 done.completedAt = Instant.now().toString();
                 save(done);
                 LOG.info("[boot] fast bootstrap finished: {} ({} codes)", done.stage, runCodes.size());
+                if (ok && background != null) background.schedule();
             } catch (Exception e) {
                 LOG.warn("[boot] fast bootstrap failed: {}", e.getMessage());
                 BootState failed = BootState.load(stateFile);

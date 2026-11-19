@@ -110,6 +110,16 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `ratelimit.hithinkMinIntervalMs` | hithink 最小请求间隔(官方配额对突发敏感,默认偏保守) | `2000` |
 | `ratelimit.hithinkMaxJitterMs` | hithink 抖动上限 | `300` |
 
+### 3.5 首启引导（bootstrap.*，可选）
+
+| 配置项 | 作用 | 默认 |
+|---|---|---|
+| `bootstrap.defaultWatchlist` | 首次启动预置自选（逗号分隔 6 位代码；非法/未知过滤，全无效回退默认） | 内置 10 只 |
+| `bootstrap.background.enabled` | 首启完成后后台全量补数开关 | `true` |
+| `bootstrap.background.delaySeconds` | 进入主界面后延迟启动秒数（0–3600） | `90` |
+| `bootstrap.background.depthYears` | 后台补数历史深度（1–20 年） | `5` |
+| `bootstrap.background.cooldownSeconds` | 用户触发补数后的让路冷却（1–600 秒） | `15` |
+
 ### 4. HTTP 服务(框架,可选)
 
 | 配置项 | 作用 | 默认 |
