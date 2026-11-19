@@ -64,7 +64,9 @@ describe('BootStatusBar', () => {
 
     expect(wrapper.find('.boot-bar').exists()).toBe(true)
     expect(wrapper.text()).toContain('首次启动准备未完成')
-    expect(wrapper.find('a').attributes('href')).toBe('/setup')
+    const href = wrapper.find('a').attributes('href') || ''
+    expect(href.startsWith('/setup')).toBe(true)
+    expect(href).toContain('from=')
   })
 
   it('后台补数运行中显示进度', async () => {
@@ -91,7 +93,7 @@ describe('BootStatusBar', () => {
     const link = wrapper.find('a')
     expect(link.exists()).toBe(true)
     expect(link.text()).toContain('查看准备页')
-    expect(link.attributes('href')).toBe('/setup')
+    expect(link.attributes('href')?.startsWith('/setup')).toBe(true)
     wrapper.unmount()
   })
 })
