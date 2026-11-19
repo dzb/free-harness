@@ -53,7 +53,7 @@ public final class TuiMain {
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
-        "/roles", "/metrics", "/health", "/tools",
+        "/roles", "/metrics", "/health", "/tools", "/setup",
         "/new", "/sessions", "/switch", "/attach", "/help", "/quit"
     };
 
@@ -325,6 +325,7 @@ public final class TuiMain {
                     + "&mode=" + mode + "&account=" + java.net.URLEncoder.encode(account, StandardCharsets.UTF_8),
                     terminal);
             }
+            case "/setup" -> setup(terminal);
             default -> hint(terminal, "未知命令 " + parts[0] + " — /help 查看");
         }
     }
@@ -960,6 +961,7 @@ public final class TuiMain {
                 {"/search <关键词>", "诊断历史全文搜索"},
                 {"/alerts", "价格预警"},
                 {"/tools", "agent 工具面（按 ability 分组）"},
+                {"/setup", "首次初始化检查：已就绪不动，缺数据自动补（自选 × 近 1 年，幂等）"},
                 {"/val <代码|名称|简称>", "估值证据（PE/PB 分位/股息率）"},
                 {"/roles", "诊断角色目录（14 角色）"},
                 {"/metrics", "运行观测（缓存命中率/token）"},
@@ -990,6 +992,101 @@ public final class TuiMain {
     private static void err(Terminal t, String msg) {
         t.writer().println(new AttributedStringBuilder()
             .append("  ✗ " + msg, AttributedStyle.DEFAULT.foreground(174)).toAnsi());
+    }
+
+    // ── 首启（/setup，幂等）─────────────────────────────────
+
+    /**
+     * /setup：检查首启状态；已就绪不动，缺数据触发快速补采（自选 × 近 1 年）并等待。
+     * 幂等：采集中重复执行只观察进度；已采数据由 backfill doneCodes 跳过，不会重拉。
+     */
+    private void setup(Terminal terminal) throws Exception {
+        var status = Json.parse(getRaw("/api/boot/status"));
+        if (Boolean.TRUE.equals(status.get("ready"))) {
+            terminal.writer().println(new AttributedStringBuilder()
+                .append("  ✅ 数据已就绪（无需初始化）", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
+            if ("running".equals(backgroundStage(status))) {
+                dim(terminal, "  后台全市场补数仍在进行（不影响使用）");
+            }
+            return;
+        }
+        if ("collecting".equals(str(status, "stage"))) {
+            dim(terminal, "  初始化已在运行，等待进度…");
+        } else {
+            dim(terminal, "  启动快速初始化：自选 × 近 1 年（已采数据不会重拉）…");
+            try {
+                postJson("/api/boot/start", Map.of());
+            } catch (Exception e) {
+                err(terminal, "启动失败：" + e.getMessage());
+                return;
+            }
+        }
+        String last = "";
+        for (int i = 0; i < 900; i++) {   // 2s × 900 ≈ 30 分钟
+            Thread.sleep(2000);
+            var st = Json.parse(getRaw("/api/boot/status"));
+            String line = formatSetupProgress(st);
+            if (!line.equals(last)) {
+                terminal.writer().println("  " + line);
+                last = line;
+            }
+            if (Boolean.TRUE.equals(st.get("ready"))) {
+                terminal.writer().println(new AttributedStringBuilder()
+                    .append("  ✅ 初始化完成 — 现在可以 /diag <代码>", AttributedStyle.DEFAULT.foreground(78)).toAnsi());
+                return;
+            }
+            if ("failed".equals(str(st, "stage"))) {
+                err(terminal, "初始化未完成：" + str(st, "error"));
+                hint(terminal, "可重试 /setup（已采数据不会重拉）");
+                return;
+            }
+        }
+        hint(terminal, "等待超时 — 后台仍在继续，稍后再 /setup 查看");
+    }
+
+    private static String backgroundStage(Map<String, Object> status) {
+        Object bg = status.get("background");
+        return bg instanceof Map<?, ?> m && m.get("stage") != null
+            ? String.valueOf(m.get("stage")) : "";
+    }
+
+    /** 纯格式化（可单测）：总进度 / 已就绪只数 / 当前阶段。 */
+    static String formatSetupProgress(Map<String, Object> status) {
+        int done = 0;
+        int total = 0;
+        Object phasesObj = status.get("phases");
+        if (phasesObj instanceof Map<?, ?> bp && bp.get("phases") instanceof Map<?, ?> phases) {
+            for (Object v : phases.values()) {
+                if (v instanceof Map<?, ?> p) {
+                    int t = num(p.get("total"));
+                    if (t > 0) {
+                        done += num(p.get("completed"));
+                        total += t;
+                    }
+                }
+            }
+        }
+        int pct = total > 0 ? Math.min(100, done * 100 / total) : 0;
+
+        int ready = 0;
+        int active = 0;
+        Object wl = status.get("watchlist");
+        if (wl instanceof List<?> rows) {
+            for (Object o : rows) {
+                if (o instanceof Map<?, ?> w && !Boolean.TRUE.equals(w.get("skipped"))) {
+                    active++;
+                    if (Boolean.TRUE.equals(w.get("klineReady"))
+                        && Boolean.TRUE.equals(w.get("fundamentalsReady"))) ready++;
+                }
+            }
+        }
+        String stage = status.get("stage") != null
+            ? String.valueOf(status.get("stage")) : "pending";
+        return "进度 " + pct + "% · 已就绪 " + ready + "/" + active + " · 阶段 " + stage;
+    }
+
+    private static int num(Object v) {
+        return v instanceof Number n ? n.intValue() : 0;
     }
 
     // ── HTTP ──
