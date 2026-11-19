@@ -142,7 +142,7 @@ onBeforeUnmount(() => boot.stopPolling())
   <div class="setup">
     <div class="setup-card">
       <router-link :to="backTarget" class="back">← 返回
-        <span class="back-icon">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
+        <span class="back-icon" :title="backLabel">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
       </router-link>
       <h1>首次启动准备</h1>
       <p class="lead">

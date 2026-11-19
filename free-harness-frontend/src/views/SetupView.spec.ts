@@ -167,6 +167,7 @@ describe('SetupView', () => {
     expect(label.exists()).toBe(true)
     expect(label.text()).toBe('对话')
     expect(wrapper.find('.back-icon').text()).toBe('💬')
+    expect(wrapper.find('.back-icon').attributes('title')).toBe('对话')
   })
 
   it('无 from 时高亮首页', async () => {
@@ -175,6 +176,7 @@ describe('SetupView', () => {
 
     expect(wrapper.find('.back-page').text()).toBe('首页')
     expect(wrapper.find('.back-icon').text()).toBe('🏠')
+    expect(wrapper.find('.back-icon').attributes('title')).toBe('首页')
   })
 
   it('检查并补数据：已就绪时不动（幂等）', async () => {
