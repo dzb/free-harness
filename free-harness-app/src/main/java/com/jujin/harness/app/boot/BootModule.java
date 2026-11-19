@@ -35,8 +35,12 @@ public final class BootModule implements ModuleEx {
     @Override
     public void bind(Binder b) {
         b.bind(BootstrapService.class).to(BootstrapService.class);
+        b.bind(BackgroundBackfillService.class).to(BackgroundBackfillService.class);
         b.contribute(RuntimeHook.class)
             .addDeferred(SeedWatchlistHook.class)
+            .afterIfPresent("data.warmup");
+        b.contribute(RuntimeHook.class)
+            .addDeferred(BackgroundHook.class)
             .afterIfPresent("data.warmup");
 
         var routes = b.contribute(Route.class);
@@ -74,6 +78,28 @@ public final class BootModule implements ModuleEx {
                 LOG.info("[boot] seeded {} default watchlist codes for first run", codes.size());
             } catch (Exception e) {
                 LOG.warn("[boot] seed watchlist failed: {}", e.getMessage());
+            }
+        }
+
+        @Override public void stop(Container c) { }
+    }
+
+    /** 返回用户/重启续跑：首启已完成（boot.json stage=ready）才调度后台全量补数。 */
+    public static final class BackgroundHook implements RuntimeHook {
+        private final BackgroundBackfillService background;
+
+        @Inject
+        public BackgroundHook(BackgroundBackfillService background) {
+            this.background = background;
+        }
+
+        @Override public void start(Container c) {
+            try {
+                BootState state = BootState.load(BootstrapService.defaultStateFile());
+                if (!"ready".equals(state.stage)) return;
+                background.schedule();
+            } catch (Exception e) {
+                LOG.warn("[boot] background schedule failed: {}", e.getMessage());
             }
         }
 

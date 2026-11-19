@@ -1,0 +1,213 @@
+package com.jujin.harness.app.boot;
+
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.freeway.ioc.symbol.SymbolSource;
+import com.jujin.harness.market.TimeUtils;
+import com.jujin.harness.market.collector.DataBackfillService;
+import com.jujin.harness.market.collector.DataCollector;
+import com.jujin.harness.market.collector.UserActivitySignal;
+import com.jujin.harness.market.service.StockInfoIndex;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * 首启后台全量补数（docs/first-run.md §6）：进入主界面后延迟启动，用户请求让路。
+ *
+ * <ul>
+ *   <li><b>延迟</b>：{@value #DELAY_KEY}（默认 90 秒）——先把首屏让给用户；</li>
+ *   <li><b>范围</b>：全部 universe × 全阶段，深度 {@value #DEPTH_KEY}（默认 5 年）；</li>
+ *   <li><b>让路</b>：{@link DataBackfillService.Gate} 在每个代码前检查用户活动信号与
+ *       采集器状态，用户触发 ensure_data / request_collection 后暂停，
+ *       静默 {@value #COOLDOWN_KEY}（默认 15 秒）后续跑；</li>
+ *   <li><b>续跑</b>：sinceDate 持久化在 {@code boot.json}，重启后同口径继续
+ *       （doneCodes 保留）；</li>
+ *   <li><b>可关</b>：{@value #ENABLED_KEY}=false 完全关闭。</li>
+ * </ul>
+ */
+public final class BackgroundBackfillService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(BackgroundBackfillService.class);
+
+    public static final String ENABLED_KEY = "bootstrap.background.enabled";
+    public static final String DELAY_KEY = "bootstrap.background.delaySeconds";
+    public static final String DEPTH_KEY = "bootstrap.background.depthYears";
+    public static final String COOLDOWN_KEY = "bootstrap.background.cooldownSeconds";
+
+    static final int DEFAULT_DELAY_SECONDS = 90;
+    static final int DEFAULT_DEPTH_YEARS = 5;
+    static final int DEFAULT_COOLDOWN_SECONDS = 15;
+
+    private final DataBackfillService backfill;
+    private final StockInfoIndex index;
+    private final DataCollector collector;
+    private final UserActivitySignal activity;
+    private final SymbolSource symbols;
+    private final Path stateFile;
+    private final AtomicBoolean scheduled = new AtomicBoolean(false);
+
+    @Inject
+    public BackgroundBackfillService(DataBackfillService backfill, StockInfoIndex index,
+                                     DataCollector collector, UserActivitySignal activity,
+                                     SymbolSource symbols) {
+        this(backfill, index, collector, activity, symbols, BootstrapService.defaultStateFile());
+    }
+
+    BackgroundBackfillService(DataBackfillService backfill, StockInfoIndex index,
+                              DataCollector collector, UserActivitySignal activity,
+                              SymbolSource symbols, Path stateFile) {
+        this.backfill = backfill;
+        this.index = index;
+        this.collector = collector;
+        this.activity = activity;
+        this.symbols = symbols;
+        this.stateFile = stateFile;
+    }
+
+    public boolean enabled() {
+        String v = symbols != null ? symbols.resolve(ENABLED_KEY, "true") : "true";
+        return !"false".equalsIgnoreCase(v);
+    }
+
+    public int delaySeconds() {
+        return setting(DELAY_KEY, DEFAULT_DELAY_SECONDS, 0, 3600);
+    }
+
+    public int depthYears() {
+        return setting(DEPTH_KEY, DEFAULT_DEPTH_YEARS, 1, 20);
+    }
+
+    public int cooldownSeconds() {
+        return setting(COOLDOWN_KEY, DEFAULT_COOLDOWN_SECONDS, 1, 600);
+    }
+
+    /** 幂等调度：已 scheduled/running/done 或关闭时不重复启动。 */
+    public synchronized void schedule() {
+        if (!enabled()) {
+            LOG.info("[boot-bg] disabled by {}", ENABLED_KEY);
+            return;
+        }
+        if (!scheduled.compareAndSet(false, true)) return;
+        BootState state = BootState.load(stateFile);
+        if ("done".equals(state.backgroundStage) || "running".equals(state.backgroundStage)
+            || "scheduled".equals(state.backgroundStage)) {
+            scheduled.set(false);
+            return;
+        }
+        state.backgroundStage = "scheduled";
+        if (state.backgroundSinceDate == null) {
+            state.backgroundSinceDate = TimeUtils.nowCn().minusYears(depthYears()).toString();
+        }
+        save(state);
+        LOG.info("[boot-bg] scheduled — delay {}s, depth {}y, since {}",
+            delaySeconds(), depthYears(), state.backgroundSinceDate);
+        Thread.ofVirtual().name("boot-background").start(this::run);
+    }
+
+    private void run() {
+        try {
+            sleepSeconds(delaySeconds());
+            BootState state = BootState.load(stateFile);
+            if (!"ready".equals(state.stage)) {
+                LOG.info("[boot-bg] skipped — fast bootstrap not ready (stage={})", state.stage);
+                state.backgroundStage = "pending";
+                save(state);
+                scheduled.set(false);
+                return;
+            }
+            if (!waitBackfillIdle(5 * 60_000L)) {
+                BootState busy = BootState.load(stateFile);
+                busy.backgroundStage = "pending";
+                busy.backgroundError = "回填服务忙，后台补数本次跳过";
+                save(busy);
+                scheduled.set(false);
+                return;
+            }
+            state = BootState.load(stateFile);
+            state.backgroundStage = "running";
+            save(state);
+
+            LocalDate since = LocalDate.parse(state.backgroundSinceDate);
+            var codes = new ArrayList<>(index != null ? index.allCnCodes() : java.util.Set.<String>of());
+            LOG.info("[boot-bg] running — {} codes since {}", codes.size(), since);
+            backfill.setGate(this::awaitQuiet);
+            try {
+                backfill.backfill(BootstrapService.FAST_PHASES, codes, since);
+            } finally {
+                backfill.setGate(null);
+            }
+            BootState done = BootState.load(stateFile);
+            done.backgroundStage = "done";
+            done.backgroundCompletedAt = Instant.now().toString();
+            save(done);
+            LOG.info("[boot-bg] done");
+        } catch (Exception e) {
+            LOG.warn("[boot-bg] failed: {}", e.getMessage());
+            BootState failed = BootState.load(stateFile);
+            failed.backgroundStage = "failed";
+            failed.backgroundError = e.getMessage();
+            save(failed);
+        }
+    }
+
+    /** 让路：用户活动窗口内或用户采集在跑时等待（500ms 复查）。 */
+    private void awaitQuiet() {
+        while (true) {
+            boolean userRecent = activity != null
+                && activity.activeWithin(cooldownSeconds() * 1000L);
+            boolean collecting = collector != null && collector.isCollecting();
+            if (!userRecent && !collecting) return;
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private boolean waitBackfillIdle(long maxWaitMs) {
+        long deadline = System.currentTimeMillis() + maxWaitMs;
+        while (backfill.isRunning() && System.currentTimeMillis() < deadline) {
+            sleepSeconds(2);
+        }
+        return !backfill.isRunning();
+    }
+
+    private int setting(String key, int def, int min, int max) {
+        String raw = symbols != null ? symbols.resolve(key, null) : null;
+        return clampInt(raw, def, min, max);
+    }
+
+    /** 纯函数（可测）：空/非法 → 默认；越界钳制。 */
+    static int clampInt(String raw, int def, int min, int max) {
+        if (raw == null || raw.isBlank()) return def;
+        try {
+            return Math.max(min, Math.min(max, Integer.parseInt(raw.trim())));
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private void save(BootState state) {
+        try {
+            state.save(stateFile);
+        } catch (Exception e) {
+            LOG.warn("[boot-bg] state save failed: {}", e.getMessage());
+        }
+    }
+
+    private static void sleepSeconds(int seconds) {
+        if (seconds <= 0) return;
+        try {
+            Thread.sleep(seconds * 1000L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
