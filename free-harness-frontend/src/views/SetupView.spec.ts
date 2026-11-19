@@ -43,6 +43,7 @@ describe('SetupView', () => {
       routes: [
         { path: '/', component: { template: '<div />' } },
         { path: '/setup', component: SetupView },
+        { path: '/chat', component: { template: '<div />' } },
       ],
     })
     await router.push('/setup')
@@ -130,6 +131,30 @@ describe('SetupView', () => {
     const back = wrapper.find('.back')
     expect(back.exists()).toBe(true)
     expect(back.attributes('href')).toBe('/')
+  })
+
+  it('返回目标跟随来源页（?from=）', async () => {
+    await router.push('/setup?from=%2Fchat')
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const back = wrapper.find('.back')
+    expect(back.attributes('href')).toBe('/chat')
+
+    const push = vi.spyOn(router, 'push')
+    await back.trigger('click')
+    await flushPromises()
+    expect(push).toHaveBeenCalledWith('/chat')
+  })
+
+  it('非法 from 回退主界面（防开放重定向）', async () => {
+    await router.push('/setup?from=%2Fsetup%3Ffrom%3D%252Fchat')
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.back').attributes('href')).toBe('/')
   })
 
   it('检查并补数据：已就绪时不动（幂等）', async () => {

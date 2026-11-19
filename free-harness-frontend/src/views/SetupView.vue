@@ -6,14 +6,24 @@
  * 长任务全部由服务端状态驱动（/api/boot/status），刷新可续。
  */
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NInput, NTag } from 'naive-ui'
 import { useBootStore } from '../stores/boot'
 
 const boot = useBootStore()
 const router = useRouter()
+const route = useRoute()
 const newCode = ref('')
 const actionError = ref('')
+
+/** 来源页（?from=...）：只接受站内路径，防开放重定向；缺省回主界面。 */
+const backTarget = computed(() => {
+  const from = route.query.from
+  const path = typeof from === 'string' ? from : ''
+  return path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/setup')
+    ? path
+    : '/'
+})
 
 const status = computed(() => boot.status)
 const codes = computed(() => (status.value?.watchlist || []).map((w) => w.code))
@@ -69,7 +79,7 @@ async function skip(code: string) {
 }
 
 function enterMain() {
-  router.replace('/')
+  router.replace(backTarget.value)
 }
 
 const checking = ref(false)
@@ -111,7 +121,7 @@ onBeforeUnmount(() => boot.stopPolling())
 <template>
   <div class="setup">
     <div class="setup-card">
-      <router-link to="/" class="back">← 返回主界面</router-link>
+      <router-link :to="backTarget" class="back">← 返回主界面</router-link>
       <h1>首次启动准备</h1>
       <p class="lead">
         先确认 LLM 与自选股，系统只采这 {{ activeCount || 10 }} 只的最近一年数据（分钟级）。
