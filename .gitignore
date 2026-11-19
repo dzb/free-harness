@@ -27,5 +27,6 @@ pid
 # jar 由 scripts/build-frontend.sh 直接产出到这里，不提交
 dist/bin/free-harness.jar
 dist/logs/
+dist/data/        # 安装目录自带的 app 级数据池（首次运行生成）
 dist/*.tar.gz
 dist/*.zip
