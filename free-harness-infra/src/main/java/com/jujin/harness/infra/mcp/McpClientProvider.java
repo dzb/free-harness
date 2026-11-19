@@ -99,16 +99,16 @@ public final class McpClientProvider {
                     .env(addEnv(config.env()))
                     .build(), io.modelcontextprotocol.json.McpJsonMapper.getDefault()))
                 .requestTimeout(java.time.Duration.ofSeconds(30))
-                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.5"))
+                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.6"))
                 .build();
             case SSE -> McpClient.sync(HttpClientSseClientTransport.builder(config.url()).build())
                 .requestTimeout(java.time.Duration.ofSeconds(30))
-                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.5"))
+                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.6"))
                 .build();
             case STREAMABLE -> McpClient.sync(HttpClientStreamableHttpTransport
                     .builder(config.url()).build())
                 .requestTimeout(java.time.Duration.ofSeconds(30))
-                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.5"))
+                .clientInfo(new McpSchema.Implementation("free-harness", "0.1.6"))
                 .build();
         };
         c.initialize();

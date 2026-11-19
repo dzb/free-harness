@@ -3,7 +3,7 @@
 > 本文件只记录版本变更。工程现状见 [AGENTS.md](AGENTS.md)，数据布局见 [STORAGE.md](STORAGE.md)，专题设计见 `docs/`。
 > 约定：现状文档不写变更史；历史只留在本文件与 git 记录里。
 
-## 未发布
+## 0.1.6 — 2026-11-19
 
 ### CI 门禁落地（.github/workflows/ci.yml）
 
