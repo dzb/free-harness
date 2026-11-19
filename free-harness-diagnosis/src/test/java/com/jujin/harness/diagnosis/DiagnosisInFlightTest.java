@@ -1,4 +1,4 @@
-package com.jujin.harness.app.diagnosis;
+package com.jujin.harness.diagnosis;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;

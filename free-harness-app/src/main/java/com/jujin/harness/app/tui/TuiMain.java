@@ -78,6 +78,8 @@ public final class TuiMain {
     private int toolCount;
     /** 多会话：当前活动会话（/api/chat/session 生命周期；空 = 未建，首条消息服务端自建）。 */
     private String activeSessionId = "";
+    /** 诊断完成事件游标（/api/diagnosis/events?after=）。 */
+    private long diagnosisEventCursor = 0;
     /** 待发附件（/attach 上传后的 id+名），随下一条消息发出后清空。 */
     private final List<Map<String, String>> pendingAttachments = new java.util.ArrayList<>();
 
@@ -134,6 +136,7 @@ public final class TuiMain {
         tui.restoreSession(terminal);
 
         while (true) {
+            tui.pollDiagnosisEvents(terminal);   // 异步诊断完成通知（有则打印一行）
             try {
                 String line = reader.readLine(
                     new AttributedStringBuilder()
@@ -1465,6 +1468,46 @@ public final class TuiMain {
         } catch (Exception e) {
             println(terminal, "  数据   : 状态不可读（" + e.getMessage() + "）");
         }
+    }
+
+    /**
+     * 拉取诊断完成事件（游标增量），有则打印一行提示——异步 {@code run_diagnosis} 的
+     * 完成通知在 TUI 侧就靠这个，不阻塞输入。
+     */
+    private void pollDiagnosisEvents(Terminal terminal) {
+        try {
+            var d = Json.parse(getRaw("/api/diagnosis/events?after=" + diagnosisEventCursor, 3));
+            if (d.get("events") instanceof List<?> evs) {
+                for (Object o : evs) {
+                    if (!(o instanceof Map<?, ?> e)) continue;
+                    String code = String.valueOf(e.get("code"));
+                    boolean failed = "diagnosis.failed".equals(String.valueOf(e.get("type")));
+                    if (failed) {
+                        err(terminal, "✗ " + code + " 诊断失败"
+                            + (e.get("error") != null ? "：" + e.get("error") : ""));
+                        continue;
+                    }
+                    String decision = e.get("decision") != null ? String.valueOf(e.get("decision")) : "—";
+                    String conf = percent(e.get("confidence"));
+                    terminal.writer().println(new AttributedStringBuilder()
+                        .append("  ✓ " + code + " 诊断完成（" + decision
+                            + (conf != null ? " · " + conf : "") + "）— 输入 \"" + code + "诊断结果\" 查看",
+                            AttributedStyle.DEFAULT.foreground(114)).toAnsi());
+                    terminal.flush();
+                }
+            }
+            if (d.get("cursor") instanceof Number n) diagnosisEventCursor = n.longValue();
+        } catch (Exception ignored) {
+            // 事件拉取失败不影响输入（下次再试）
+        }
+    }
+
+    /** 0.82 → "82%"；无法解析 → null。 */
+    static String percent(Object v) {
+        if (!(v instanceof Number n)) return null;
+        double d = n.doubleValue();
+        double pct = d <= 1.0 ? d * 100 : d;
+        return Math.round(pct) + "%";
     }
 
     /** 离开准备页：通知后端「N 秒后仍未就绪就自动准备」（P2-A，与 WebUI 同一接口）。 */
