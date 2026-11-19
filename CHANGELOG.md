@@ -14,6 +14,10 @@
   `POST /api/boot/start`（可传 codes / sinceYears）、`POST /api/boot/skip-stock/{code}`
 - 预置自选 10 只，首次启动幂等 seed；`bootstrap.defaultWatchlist` 可覆盖
 - 就绪判定：LLM 已配置 + 股票索引 + 自选（日线 1 年 ≥120 根、基本面 ≥2 个年度）+ 基准指数
+- 后台全量补数 `BackgroundBackfillService`：延迟 90s 启动、用户活动让路
+  （`DataBackfillService.Gate`）、sinceDate 持久化续跑；`bootstrap.background.*` 可配
+- `UserActivitySignal`：`ensure_data` / `request_collection` 打点，后台批量自动让路
+- 全量 736 用例（新增 4 条配置 / 关闭语义测试）
 - 后端 732 用例全绿（新增 14 条：预置解析 / 状态持久化 / 跳过语义）
 
 ## 0.1.7 — 2026-11-19

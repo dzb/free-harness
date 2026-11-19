@@ -34,6 +34,11 @@ public final class BootState {
     public List<String> watchlist = new ArrayList<>();
     public List<String> skipped = new ArrayList<>();
     public String error;
+    /** 后台全量补数：pending / scheduled / running / done / failed。 */
+    public String backgroundStage = "pending";
+    public String backgroundSinceDate;
+    public String backgroundCompletedAt;
+    public String backgroundError;
 
     public Map<String, Object> toJson() {
         var m = new LinkedHashMap<String, Object>();
@@ -46,6 +51,10 @@ public final class BootState {
         m.put("watchlist", List.copyOf(watchlist));
         m.put("skipped", List.copyOf(skipped));
         if (error != null) m.put("error", error);
+        m.put("backgroundStage", backgroundStage);
+        if (backgroundSinceDate != null) m.put("backgroundSinceDate", backgroundSinceDate);
+        if (backgroundCompletedAt != null) m.put("backgroundCompletedAt", backgroundCompletedAt);
+        if (backgroundError != null) m.put("backgroundError", backgroundError);
         return m;
     }
 
@@ -62,6 +71,11 @@ public final class BootState {
         s.error = o.getString("error");
         readList(o.getArray("watchlist"), s.watchlist);
         readList(o.getArray("skipped"), s.skipped);
+        String bgStage = o.getString("backgroundStage");
+        if (bgStage != null) s.backgroundStage = bgStage;
+        s.backgroundSinceDate = o.getString("backgroundSinceDate");
+        s.backgroundCompletedAt = o.getString("backgroundCompletedAt");
+        s.backgroundError = o.getString("backgroundError");
         return s;
     }
 

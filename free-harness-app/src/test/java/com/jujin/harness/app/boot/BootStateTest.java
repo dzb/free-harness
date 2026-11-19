@@ -23,6 +23,8 @@ class BootStateTest {
         state.watchlist.add("000333");
         state.skipped.add("000333");
         state.error = null;
+        state.backgroundStage = "scheduled";
+        state.backgroundSinceDate = "2021-11-19";
         state.save(file);
 
         var loaded = BootState.load(file);
@@ -32,6 +34,8 @@ class BootStateTest {
         assertEquals(java.util.List.of("600519", "000333"), loaded.watchlist);
         assertEquals(java.util.List.of("000333"), loaded.skipped);
         assertNull(loaded.error);
+        assertEquals("scheduled", loaded.backgroundStage);
+        assertEquals("2021-11-19", loaded.backgroundSinceDate);
     }
 
     @Test
