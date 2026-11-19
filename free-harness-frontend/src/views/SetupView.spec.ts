@@ -197,6 +197,34 @@ describe('SetupView', () => {
     expect(push).toHaveBeenCalledWith('/chat')
   })
 
+  it('聚焦显示键盘提示；Enter 有按下反馈', async () => {
+    await router.push('/setup?from=%2Fchat')
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.kbd-hint').exists()).toBe(false)
+    const back = wrapper.find('.back')
+    await back.trigger('focus')
+    expect(wrapper.find('.kbd-hint').text()).toBe('按 Enter 返回')
+
+    const push = vi.spyOn(router, 'push')
+    vi.useFakeTimers()
+    try {
+      await back.trigger('keydown', { key: 'Enter' })
+      expect(back.classes()).toContain('pressed')
+      expect(push).toHaveBeenCalledWith('/chat')
+      vi.advanceTimersByTime(200)
+      await wrapper.vm.$nextTick()
+      expect(back.classes()).not.toContain('pressed')
+    } finally {
+      vi.useRealTimers()
+    }
+
+    await back.trigger('blur')
+    expect(wrapper.find('.kbd-hint').exists()).toBe(false)
+  })
+
   it('检查并补数据：已就绪时不动（幂等）', async () => {
     vi.mocked(fetch).mockResolvedValue(ok(baseStatus({ ready: true, stage: 'ready' })))
     const wrapper = mountView()
