@@ -17,7 +17,7 @@ echo "[2/4] 后端打包（jar + assembly）..."
 mvn -o -pl free-harness-app package -DskipTests -q
 
 echo "[3/4] 版本化 setup 脚本..."
-sed "s/__VERSION__/$VERSION/" free-harness-app/release/setup.sh \
+sed "s/__VERSION__/$VERSION/" dist/setup.sh \
   > free-harness-app/target/setup.sh
 chmod +x free-harness-app/target/setup.sh
 
