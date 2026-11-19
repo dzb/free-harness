@@ -116,6 +116,11 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 |---|---|---|
 | `freeway.http.server.port` | 监听端口 | `0`（随机；实际端口写入 `runtime/http.port`） |
 | `freeway.http.server.host` | 监听地址 | `127.0.0.1` |
+| `HARNESS_ADMIN_TOKEN` | 管理端点 token：配置后**非 loopback** 来源访问 `/api/admin/**` 与 MCP server 管理端点必须带 `Authorization: Bearer <token>`；loopback 来源免 token（保证本机 Web UI 可用） | 空（不校验） |
+
+> **绑定安全（A16）**：默认只绑 loopback。改 `freeway.http.server.host` 到非 loopback
+> 时启动会打 WARN；未配置 `HARNESS_ADMIN_TOKEN` 时该告警会明确提示管理端点已对局域网开放。
+> 反代在 loopback 上转发远程流量时会被当作本机（trust-loopback-proxy）——这种部署需在反代层鉴权。
 
 ### 4.1 数据层 HTTP 传输(统一门面,可选)
 
