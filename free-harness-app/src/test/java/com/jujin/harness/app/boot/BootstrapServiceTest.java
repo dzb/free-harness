@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -17,7 +18,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class BootstrapServiceTest {
 
     private static BootstrapService bare(Path stateFile) {
-        return new BootstrapService(null, null, null, null, null, null, null, null, null, stateFile);
+        return new BootstrapService(null, null, null, null, null, null, null, null, null, null,
+            stateFile);
     }
 
     @Test
@@ -63,6 +65,42 @@ class BootstrapServiceTest {
         var service = bare(dir.resolve("boot.json"));
         assertThrows(IllegalStateException.class,
             () -> service.start(List.of("600519"), 1));
+    }
+
+    @Test
+    void compactPhasesDropsDetailsAndNormalizesTotal() {
+        var raw = new LinkedHashMap<String, Object>();
+        raw.put("status", "running");
+        raw.put("phases", Map.of(
+            "kline_daily", Map.of("status", "done", "completed", 5268, "total", 1,
+                "errors", List.of("a", "b"), "doneCodes", List.of("600519")),
+            "news", Map.of("status", "pending", "completed", 0, "total", 5579,
+                "errors", List.of())));
+
+        Map<String, Object> out = BootstrapService.compactPhases(raw);
+
+        @SuppressWarnings("unchecked")
+        var phases = (Map<String, Object>) out.get("phases");
+        @SuppressWarnings("unchecked")
+        var kd = (Map<String, Object>) phases.get("kline_daily");
+        assertEquals("done", kd.get("status"));
+        assertEquals(5268, kd.get("completed"));
+        assertEquals(5268, kd.get("total"), "total 归一到 ≥ completed");
+        assertEquals(2, kd.get("errorCount"));
+        assertFalse(kd.containsKey("errors"), "轮询接口不得带 errors 明细");
+        assertFalse(kd.containsKey("doneCodes"), "轮询接口不得带 doneCodes");
+        @SuppressWarnings("unchecked")
+        var news = (Map<String, Object>) phases.get("news");
+        assertEquals(5579, news.get("total"));
+        assertEquals(0, news.get("errorCount"));
+    }
+
+    @Test
+    void compactPhasesToleratesEmptyProgress() {
+        assertTrue(BootstrapService.compactPhases(null).isEmpty());
+        Map<String, Object> empty = BootstrapService.compactPhases(Map.of());
+        assertTrue(empty.containsKey("phases"));
+        assertTrue(((Map<?, ?>) empty.get("phases")).isEmpty());
     }
 
     @Test

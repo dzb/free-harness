@@ -5,6 +5,22 @@
 
 ## 未发布
 
+### 首启修复：快速模式不再被全量任务锁死（2026-11-19）
+
+- 根因：全新库启动时 `FirstBootInitializer` 与 `SchedulerModule` 启动自愈会占住**单飞**的
+  `DataBackfillService`（全市场 5579 只 × 全阶段），`POST /api/boot/start` 恒返回 409，
+  准备页「开始准备 / 检查并补数据」永远开始不了（release jar + 全新数据目录实测复现）
+- `FirstRunGate`：`boot.json` 非 `ready` 时，首次自举 / 启动自愈 / warmup 全市场 K 线补齐全部让路；
+  基准指数（5 只）照常采，就绪判定要用
+- `BootstrapService.start`：未 ready 时抢占正在跑的自动回填（`cancel()` + 等 idle ≤60s）；
+  已 ready 后的手动全量回填仍按原语义 409，不打断用户任务
+- 快速模式自带基准指数采集（3 次退避重试）：失败提示「基准指数采集失败（数据源限流）」，
+  缺 LLM Key 时优先提示补 Key
+- 观察即落盘：数据本齐但从未点过快采的老库，首次 `status()` 写 `boot.json stage=ready`，
+  避免每次启动重跑 seed，并让后台全量补数真正启动
+- `/api/boot/status` 进度精简：**200KB → 2KB**（去 `doneCodes`/`errors` 明细，`total` 归一到 ≥ completed）
+- 新增单测：`FirstRunGate` ×2、首启让路 ×1、进度精简 ×2
+
 ### 发行目录（dist/，2026-11-19）
 
 - `dist/` 兼作发行目录与构建输出：脚本/配置/README 入库，只忽略 `bin/free-harness.jar`、
