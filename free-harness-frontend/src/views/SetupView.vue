@@ -147,6 +147,7 @@ onBeforeUnmount(() => boot.stopPolling())
   <div class="setup">
     <div class="setup-card">
       <router-link :to="backTarget" class="back"
+        role="link" tabindex="0"
         :aria-label="'返回' + backLabel + '页面'"
         @keydown.enter.prevent="goBack">← 返回
         <span class="back-icon" :title="backLabel" aria-hidden="true">{{ backIcon }}</span><span class="back-page">{{ backLabel }}</span>
