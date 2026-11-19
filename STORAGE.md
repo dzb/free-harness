@@ -8,13 +8,14 @@
 ## 目录结构
 
 ```
-<install>/data/                        # ★ app 级（机器共享）
-                                       #   启动自检一次定死，优先级：
-                                       #   1. HARNESS_APP_DIR / harness.app.dir 强制覆盖
-                                       #   2. 安装目录自带 market.db → 用它（自包含）
-                                       #   3. $HARNESS_DATA_DIR/data 已有 market.db → 用它（共享/用户池）
-                                       #   4. 兜底：全新安装 <install>/data（自包含）/
-                                       #      开发态（无 JAR / target|build 下）→ $HARNESS_DATA_DIR/data
+<install>/data/                        # ★ app 级（部署态固定在此，自包含）
+                                       #   启动自检一次定死，按启动方式定死（不探查目录状态）：
+                                       #   1. HARNESS_APP_DIR / harness.app.dir 强制覆盖（压过以下全部）
+                                       #   2. 部署态（JAR 且不在 target|build、不在 .m2/repository）
+                                       #      → 恒 <install>/data（<install> = jar 所在 bin/ 的父目录）；
+                                       #      自身无库也不并入用户池 — 拷贝安装目录 = 程序 + 数据一起走
+                                       #   3. 开发态（无 JAR / target|build 下 / .m2 依赖 jar）
+                                       #      → $HARNESS_DATA_DIR/data（缺省 ~/.free-harness/data）
 ├── market.db                          # 行情主库（~1.9GB，详见下文 Schema）
 ├── experiments.db                     # agent 实验库（回测 runs + 验证账本）
 ├── backups/                           # 派生备份（每日 VACUUM INTO 快照，留 7 份）
@@ -32,8 +33,8 @@
 
 $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重定向）
 ├── config.json                        # 统一配置（AgentConfigLoader 摊平 + 别名）
-├── data/                              # app 级池的用户级落点（开发态恒在此；
-                                       #   部署态自身无数据时也加入——与 <install>/data 同构）
+├── data/                              # app 级池的用户级落点（仅开发态；
+                                       #   部署态恒落 <install>/data，不并入此处）
 ├── accounts/{id}.db                   # 每账号全态（文件即账号，目录扫描即注册表）
 ├── sessions/                          # 对话会话（sess_*.json + {userId}.session + sess_*.meta.json 归属 + sess_*.digested 水位线 + hitl-pending.json 审批单）
 │   └── attachments/{userId}/          #   chat 附件（chat 附件支持；内容不进会话历史）

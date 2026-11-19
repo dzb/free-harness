@@ -45,7 +45,8 @@ systemctl --user daemon-reload && systemctl --user enable --now free-harness
 └── logs/app.log                 # 日志
 ```
 
-启动自检决定 app 级数据池：安装目录自带 `market.db` → 用安装目录（自包含）；
-否则加入 `$HARNESS_DATA_DIR/data` 池（缺省 `~/.free-harness/data`）
-用户池；全新安装默认 `<install>/data`。`HARNESS_APP_DIR` 可强制覆盖。
+启动自检定死 app 级落点（按启动方式，不探查目录状态）：部署运行（jar 在 `<install>/bin/`）
+恒落安装目录的 `data/`（与 `bin/` 同级，自包含——拷贝安装目录即可连数据一起搬走）；
+开发运行落 `$HARNESS_DATA_DIR/data`（缺省 `~/.free-harness/data`）。
+`HARNESS_APP_DIR` 显式覆盖最高优先。
 启动 banner 会打印实际落点（`data: app=… | user=…`）。

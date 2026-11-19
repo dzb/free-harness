@@ -10,13 +10,15 @@ import java.nio.file.Path;
  * 同一个 A 股市场。用户数据（持仓/自选/偏好）则是 per-OS-user 私有的。
  *
  * <pre>
- *   &lt;install&gt;/data/                    # ★ app 级（机器共享；HARNESS_APP_DIR 强制重定向）
+ *   &lt;install&gt;/data/                    # ★ app 级（部署态固定在此；HARNESS_APP_DIR 强制重定向）
  *   │   ├── market.db                  # 行情/因子/财务/事件/universe/覆盖账本 (1.9GB)
  *   │   ├── documents.db               # web 沉淀知识层
  *   │   ├── experiments.db             # 回测 runs + 验证账本（agent 级实验闭环）
  *   │   ├── backups/                   # fundamentals 等派生备份（可再生）
  *   │   ├── memory/                    # agent 记忆（五类型分片 md）— 跨 OS 用户共享
  *   │   └── cache/                     # 新闻/资金流/板块 JSONL 滚动窗口
+ *
+ *   $HARNESS_DATA_DIR/data/            # ★ app 级 — 开发态固定（同构一套文件名；缺省 ~/.free-harness/data）
  *
  *   $HOME/.free-harness/               # 用户级（HARNESS_DATA_DIR 可重定向）
  *   ├── config.json / mcp.json         # 配置（LLM key 等 per-user）
@@ -35,8 +37,10 @@ import java.nio.file.Path;
  *   <li>用户级 = per-OS-user 私有（持仓真金白银；config 含 LLM key）</li>
  * </ul>
  *
- * <p>单机单用户部署时两个目录都在 $HOME 下（缺省行为不变）；多 OS 用户时
- * 设 {@code HARNESS_APP_DIR=/opt/free-harness/data} 一次，所有用户共享行情库。
+ * <p>app 级落在哪一处**按启动方式定死**，不探查目录状态（见 {@link #appDataDir()}）：
+ * 部署态自包含在 {@code <install>/data}（拷贝安装目录 = 程序 + 数据一起走）；开发态落
+ * {@code $HARNESS_DATA_DIR/data}。多 OS 用户想共享行情库时显式设
+ * {@code HARNESS_APP_DIR=/opt/free-harness/data}，所有用户读同一份。
  */
 public final class DataLayout {
 
@@ -45,20 +49,19 @@ public final class DataLayout {
     // ── app 级（机器共享）────────────────────────────────────
 
     /**
-     * app 数据目录 — 启动自检设置路径变量（一次定死，后续读写全部走它）：
-     * dev/release 同机共用一份数据，自包含默认保持。
+     * app 数据目录 — 启动自检设置路径变量（一次定死，后续读写全部走它）。
      *
-     * <p>解析顺序（谁有数据谁赢，天然收敛——有数据的一方持续被选中，不存在摇摆）：
+     * <p>按启动方式定死，不探查目录状态（三方各走各的，不互相借用）：
      * <ol>
      *   <li>{@code HARNESS_APP_DIR} / {@code harness.app.dir} 显式覆盖（最高优先级，
-     *       运维重定向用——不再探查目录状态）</li>
-     *   <li>部署态且 {@code <install>/data/market.db} 存在 → 用它（自包含：
-     *       拷贝安装目录 = 程序 + 数据一起走）</li>
-     *   <li>{@code $HARNESS_DATA_DIR/data/market.db} 存在 → 用它（共享/用户池——
-     *       开发固定池与"同机 dev 已建池"兼容场景合并为同一条探测规则；
-     *       构建产物会被 mvn clean 清空，1.9GB 行情库永不落 target/）</li>
-     *   <li>兜底 → 部署态 {@code <install>/data}（全新安装自包含初始化）；
-     *       开发态 {@code $HARNESS_DATA_DIR/data}</li>
+     *       运维重定向用——压过以下全部）</li>
+     *   <li>部署态（{@link #isDeployCodeSource}）→ {@code <install>/data}，
+     *       {@code <install>} = jar 所在 {@code bin/} 的父目录。**恒自包含**：首启公共数据
+     *       （market.db / experiments.db / memory / cache / backups）落在安装目录内，
+     *       拷贝安装目录 = 程序 + 数据一起走；自身无库也不会并进用户池</li>
+     *   <li>开发态（无 JAR、JAR 在 {@code target|build} 下、或在 {@code .m2/repository} 里）
+     *       → {@code $HARNESS_DATA_DIR/data}（缺省 {@code ~/.free-harness/data}；构建产物
+     *       会被 mvn clean 清空，1.9GB 行情库永不落 target/）</li>
      * </ol>
      */
     /** 启动快照缓存（审计 2026-11-18 P2-1）：旧实现每次调用重探 codeSource+文件系统，
@@ -66,7 +69,7 @@ public final class DataLayout {
      *  会让不同调用点指向不同目录。
      *
      *  <p>缓存键必须含全部影响解析的输入：{@code HARNESS_APP_DIR}（env+sysprop 覆盖）与
-     *  {@code HARNESS_DATA_DIR}/{@code harness.data.dir}（兜底池经 {@link #dataRoot()} 参与）。
+     *  {@code HARNESS_DATA_DIR}/{@code harness.data.dir}（开发态固定池经 {@link #dataRoot()} 参与）。
      *  早期版本只含前者——测试用 {@code -Dharness.data.dir} 换沙箱后仍命中旧缓存目录，
      *  写入落到上一个测试的临时目录（MemoryStoreM1Test 实测）。 */
     private static volatile Path cachedAppDataDir;
@@ -86,7 +89,7 @@ public final class DataLayout {
         } else if (prop != null && !prop.isBlank()) {
             resolved = Path.of(prop);
         } else {
-            // 2-4. 启动自检（首次调用后快照定死——探查语义与启动自检一致）
+            // 2-3. 启动自检（首次调用后快照定死——按启动方式定死，不探查目录状态）
             try {
                 resolved = resolveAppDataDir(Path.of(DataLayout.class.getProtectionDomain()
                     .getCodeSource().getLocation().toURI()));
@@ -99,20 +102,17 @@ public final class DataLayout {
         return resolved;
     }
 
-    /** 自检解析（包可见：可测）。 */
+    /** 自检解析（包可见：可测）。按启动方式定死，不探查用户池。 */
     static Path resolveAppDataDir(Path codeSource) {
-        Path userPool = dataRoot().resolve("data");
-        boolean deploy = isDeployCodeSource(codeSource);
-        Path installData = deploy ? installDataDir(codeSource) : null;
+        // 2. 部署态恒自包含 <install>/data —— 用户池有没有库都不参与
+        if (isDeployCodeSource(codeSource)) {
+            Path installData = installDataDir(codeSource);
+            if (installData != null) return installData;
+            // 防御：安装目录不可判定（jar 直接挂在根下）时退回开发池，不抛错
+        }
 
-        // 2. 自包含部署优先 — 安装目录里有数据就是这里
-        if (hasMarketDb(installData)) return installData;
-
-        // 3. 共享/用户池 — 开发固定池与已建池兼容场景同一条规则
-        if (hasMarketDb(userPool)) return userPool;
-
-        // 4. 兜底：全新安装自包含；开发态固定池
-        return installData != null ? installData : userPool;
+        // 3. 开发态固定池
+        return dataRoot().resolve("data");
     }
 
     /** 部署安装目录下的 data/（无法判定安装目录时返回 null）。 */
@@ -120,10 +120,6 @@ public final class DataLayout {
         var binDir = codeSource.getParent();                            // .../bin/
         var installDir = binDir != null ? binDir.getParent() : null;    // .../free-harness/
         return installDir != null ? installDir.resolve("data") : null;
-    }
-
-    private static boolean hasMarketDb(Path dir) {
-        return dir != null && Files.isRegularFile(dir.resolve("market.db"));
     }
 
     /**

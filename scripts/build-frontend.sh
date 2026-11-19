@@ -41,7 +41,9 @@ mvn -o -pl free-harness-app package -DskipTests -q
 
 echo "[5/5] 拷贝 jar → $RELEASE_DIR/bin/free-harness.jar ..."
 mkdir -p "$RELEASE_DIR/bin"
-cp free-harness-app/target/free-harness.jar "$RELEASE_DIR/bin/free-harness.jar"
+# 原子替换：直接 cp 会截断同一 inode，正在运行的 JVM 随后按需读 jar 会踩到半个文件
+cp free-harness-app/target/free-harness.jar "$RELEASE_DIR/bin/.free-harness.jar.tmp"
+mv -f "$RELEASE_DIR/bin/.free-harness.jar.tmp" "$RELEASE_DIR/bin/free-harness.jar"
 
 echo "✅ 完成: $RELEASE_DIR/bin/free-harness.jar（前后端一体，约 $(du -h "$RELEASE_DIR/bin/free-harness.jar" | cut -f1)）"
 echo "   运行: ./$RELEASE_DIR/bin/free.sh        → TUI"

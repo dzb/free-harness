@@ -54,15 +54,16 @@ export LLM_API_KEY=sk-xxxx        # 或 DEEPSEEK_API_KEY
 
 ## 数据目录
 
-两层所有权，路径由 `DataLayout` 在启动时探查一次：
+两层所有权，路径由 `DataLayout` 在启动时定死一次（按启动方式，不探查目录状态）：
 
-- **app 级**（机器共享，~1.9GB 行情/财务/因子）：安装目录 `data/`；开发态或安装目录无数据时
-  回落到 `~/.free-harness/data`
+- **app 级**（公共，~1.9GB 行情/财务/因子）：部署运行（jar 在 `<install>/bin/`）恒落
+  安装目录的 `data/`——首启公共数据自包含，拷贝安装目录即可连数据一起搬走；
+  开发运行落 `~/.free-harness/data`
 - **用户级**（per-OS-user）：`~/.free-harness/` 下的 `accounts/`、`sessions/`、`diagnosis/`、
   `outputs/`、`runtime/`、`logs/`
 
-可用环境变量重定向：`HARNESS_DATA_DIR`（用户级）、`HARNESS_APP_DIR`（app 级强制覆盖）、
-`HARNESS_DATA_DIR`（数据根重定向）。细则见 [STORAGE.md](STORAGE.md)。
+可用环境变量重定向：`HARNESS_DATA_DIR`（用户级数据根，开发态的公共池也跟着它走）、
+`HARNESS_APP_DIR`（app 级强制覆盖，压过一切探查）。细则见 [STORAGE.md](STORAGE.md)。
 
 ## 文档
 
