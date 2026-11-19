@@ -132,6 +132,12 @@ public final class SchedulerModule implements ModuleEx {
                         LOG.info("[scheduler] 启动自愈跳过（freeway.data.catchup.skip=true）");
                         return;
                     }
+                    // 首启未完成时让路：resume 会占住单飞的 DataBackfillService，
+                    // 与 /setup 的快速模式抢锁（2026-11-19 首启实测 409）。
+                    if (com.jujin.harness.market.collector.FirstRunGate.pending()) {
+                        LOG.info("[scheduler] 启动自愈让路 — 首启未完成（ready 后由后台补数接管）");
+                        return;
+                    }
                     try {
                         var warm = c.get(com.jujin.harness.market.collector.DataBackfillService.class);
                         if (warm.isRunning()) return;   // 已在跑（如上次启动的手动任务）

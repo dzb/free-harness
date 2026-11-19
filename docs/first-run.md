@@ -71,6 +71,22 @@
 
 失败容忍：单股失败不阻塞整体（既有连续错误阈值不变）；准备页允许「跳过该股」并标记降级。
 
+### 5.1 与自动全量任务的关系（2026-11-19 修复）
+
+全新库启动时，`FirstBootInitializer`（首次自举）与 `SchedulerModule` 启动自愈会自动跑全市场
+（5579 只 × 全阶段）。它们与快速模式共用**单飞**的 `DataBackfillService`，实测导致
+`POST /api/boot/start` 恒返回 409「回填已在运行中」——首启永远开始不了。现在的规则：
+
+- **首启让路**：`boot.json` 非 `ready` 时，首次自举 / 启动自愈 / warmup 全市场 K 线补齐全部跳过
+  （`FirstRunGate`，`AgentApp` 在容器启动前按 boot.json 设置）；基准指数（5 只）照常采，就绪判定要用。
+- **首启抢占**：`BootstrapService.start` 在未 ready 时若仍有自动回填在跑 →
+  `cancel()` + 等 idle（≤60s）再跑快速模式；已 ready 后的手动全量回填仍按原语义 409，不打断用户任务。
+- **接力**：快速模式就绪后由 `BackgroundBackfillService` 接管全量（延迟 + 让路 + 续跑）。
+- **观察即落盘**：数据本来就齐的老库（数据齐但从未点过快采）在首次 `status()` 时写入
+  `boot.json` `stage=ready`，避免每次启动重跑 seed、并让后台补数能启动。
+- **基准指数**：快速模式先采 3 次（退避 2s/4s），仍失败则 `stage=failed`，错误信息明确提示
+  「基准指数采集失败（数据源限流），请稍后重试」；缺 LLM Key 时优先提示补 Key。
+
 ## 6. 后台全量补数
 
 - **启动时机**：进入主界面后延迟 1–2 分钟启动，先把首屏让给用户
@@ -109,7 +125,7 @@
 
 | 端点 | 作用 |
 |---|---|
-| `GET /api/boot/status` | 聚合：stage / ready / llm / watchlist 逐股 / phases / background |
+| `GET /api/boot/status` | 聚合：stage / ready / llm / watchlist 逐股 / phases / background（phases 为精简进度：status/completed/total/errorCount，不含 doneCodes 与 errors 明细） |
 | `POST /api/boot/start` | 启动快速初始化（默认 10 只 / 1 年；可传 codes、sinceYears） |
 | `POST /api/boot/skip-stock/{code}` | 跳过失败自选（标记降级，不阻塞进入） |
 

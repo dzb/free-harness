@@ -58,6 +58,10 @@ public final class FirstBootInitializer {
             LOG.info("首次自举跳过（freeway.data.firstboot.skip=true）");
             return Set.of();
         }
+        if (com.jujin.harness.market.collector.FirstRunGate.pending()) {
+            LOG.info("首次自举让路 — 首启未完成（ready 后由后台补数接管）");
+            return Set.of();
+        }
         if (backfill.isRunning()) {
             LOG.info("首次自举跳过 — 回填已在运行中");
             return Set.of();

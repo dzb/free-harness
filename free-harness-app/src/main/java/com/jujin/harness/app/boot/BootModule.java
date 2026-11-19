@@ -41,6 +41,10 @@ public final class BootModule implements ModuleEx {
         b.contribute(RuntimeHook.class)
             .addDeferred(SeedWatchlistHook.class)
             .afterIfPresent("data.warmup");
+        // 先探就绪（老库：数据已齐但从未点过快采 → 落盘 ready），再调度后台补数
+        b.contribute(RuntimeHook.class)
+            .addDeferred(ReadyProbeHook.class)
+            .afterIfPresent("data.warmup");
         b.contribute(RuntimeHook.class)
             .addDeferred(BackgroundHook.class)
             .afterIfPresent("data.warmup");
@@ -82,6 +86,32 @@ public final class BootModule implements ModuleEx {
                 LOG.info("[boot] seeded {} default watchlist codes for first run", codes.size());
             } catch (Exception e) {
                 LOG.warn("[boot] seed watchlist failed: {}", e.getMessage());
+            }
+        }
+
+        @Override public void stop(Container c) { }
+    }
+
+    /**
+     * 启动探针：调一次 {@link BootstrapService#status()}。
+     *
+     * <p>老库升级（数据本来就齐、但从未点过「开始准备」）没有 boot.json，若不落盘 ready：
+     * 每次启动都会重跑 seed 自选，{@link BackgroundHook} 也永远等不到 ready → 后台全量补数
+     * 从不启动。status() 里的「观察即落盘」负责写 ready 并调度后台（幂等）。
+     */
+    public static final class ReadyProbeHook implements RuntimeHook {
+        private final BootstrapService bootstrap;
+
+        @Inject
+        public ReadyProbeHook(BootstrapService bootstrap) {
+            this.bootstrap = bootstrap;
+        }
+
+        @Override public void start(Container c) {
+            try {
+                bootstrap.status();
+            } catch (Exception e) {
+                LOG.warn("[boot] ready probe failed: {}", e.getMessage());
             }
         }
 

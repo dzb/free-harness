@@ -325,7 +325,20 @@ public final class DataModule implements ModuleEx {
                 }
                 Thread.ofVirtual().name("data-warmup").start(() -> {
                     // Benchmark index K-lines first — 只有几只，先行拉取，
-                    // 避免被全市场采集的限流队列饿死
+                    // 避免被全市场采集的限流队列饿死；首启就绪判定也需要它。
+                    try {
+                        c.get(com.jujin.harness.market.collector.IndexKLineCollector.class).collectAll();
+                    } catch (Exception e) {
+                        LOG.debug("Index warm-up skipped: {}", e.getMessage());
+                    }
+                    // 首启让路（docs/first-run.md §6 / 2026-11-19 首启实测）：
+                    // 首启未完成时，下面的首次自举与全市场 K 线补齐会占住单飞的
+                    // DataBackfillService 数小时，/setup 的「开始准备」永远 409。
+                    // 让路后由 BackgroundBackfillService 在 ready 之后接管全量。
+                    if (com.jujin.harness.market.collector.FirstRunGate.pending()) {
+                        LOG.info("首启未完成 — 跳过首次自举/全市场 K 线补齐（ready 后由后台补数接管）");
+                        return;
+                    }
                     // 首次自举 — 发布包落地时库是空的，没有这一步批量评分恒为 0 只、
                     // 评分榜与诊断面都是空的。与 K 线采集<b>并行</b>：基本面走东财、
                     // K 线走腾讯/百度，不同源不同限流器；串行会让首启等待数小时
@@ -340,11 +353,6 @@ public final class DataModule implements ModuleEx {
                             LOG.warn("First-boot init failed: {}", e.getMessage());
                         }
                     });
-                    try {
-                        c.get(com.jujin.harness.market.collector.IndexKLineCollector.class).collectAll();
-                    } catch (Exception e) {
-                        LOG.debug("Index warm-up skipped: {}", e.getMessage());
-                    }
                     try {
                         c.get(com.jujin.harness.market.collector.DataCollector.class).collectIfStale(1);
                     } catch (Exception e) {
