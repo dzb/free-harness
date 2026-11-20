@@ -3,6 +3,7 @@ package com.jujin.harness.diagnosis.ability;
 import com.jujin.freeway.commons.json.JsonUtils;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.StockQuote;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -19,6 +20,17 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class PulseAbilityTest {
 
+    /**
+     * 隔离全局源状态：degraded 判定会读 TencentRateLimiter 的冷却与 SourceHealth 的失败计数，
+     * 同 JVM 内其它用例（RateWaitTest/StickySourceTest 等）制造的封控会泄漏进来，
+     * 导致「degraded 应为 false」的断言随执行顺序偶发失败。
+     */
+    @BeforeEach
+    void resetGlobalSourceState() {
+        com.jujin.harness.market.client.TencentRateLimiter.INSTANCE.resetForTests();
+        com.jujin.harness.market.health.SourceHealth.resetForTests();
+    }
+
     private static StockQuote quote(String code, long volume, String source) {
         var q = StockQuote.builder(com.jujin.harness.market.StockIdentity.of(code, Market.CN))
             .name("贵州茅台")
@@ -26,7 +38,9 @@ class PulseAbilityTest {
             .lastClose(new BigDecimal("1440"))
             .volume(volume)
             .amount(volume > 0 ? new BigDecimal("1000000") : BigDecimal.ZERO)
-            .timestamp(Instant.parse("2026-11-20T01:30:00Z"))
+            // 用"现在"而不是写死日期：degraded 的判定含"数据是否落后于今天"，
+            // 写死 2026-11-20 会让用例在第二天起永久失败（CI 上真实发生）。
+            .timestamp(Instant.now())
             .source(source)
             .build();
         return q;
@@ -55,7 +69,8 @@ class PulseAbilityTest {
             ? new BigDecimal(n.toString()) : BigDecimal.ZERO));
         assertNotNull(m.get("changePct"));
         assertEquals("tencent", m.getString("source"));
-        assertEquals("2026-11-20", m.getString("asOf"), "asOf 取行情时间戳（CN 日期）");
+        assertEquals(com.jujin.harness.market.TimeUtils.nowCn().toString(), m.getString("asOf"),
+            "asOf 取行情时间戳（CN 日期）");
         assertEquals(false, m.getBoolean("degraded"));
         assertNull(m.getString("degradedReason"));
 
