@@ -8,7 +8,6 @@ import com.jujin.harness.diagnosis.DiagnosisGraph;
 import com.jujin.harness.diagnosis.DiagnosisResult;
 import com.jujin.harness.diagnosis.InvestStyleProfile;
 import com.jujin.harness.diagnosis.LlmReadiness;
-import com.jujin.harness.diagnosis.dag.PipelineContract;
 import com.jujin.harness.diagnosis.store.JsonlDiagnosisStore;
 import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
@@ -44,6 +43,14 @@ public final class BatchAnalyzeAbility implements Ability {
     /** wouldRun 列表最多列多少只（超出只截断列表，计数仍完整）。 */
     static final int MAX_WOULD_RUN = 20;
 
+    /**
+     * 批量允许的模式——**不走** {@code PipelineContract.normalizeMode}：
+     * 那个函数只认 light，其余一律归 full，传 quick 会静默变成最贵的 DAG 路径。
+     * 这里的 quick 原样透传给 {@link DiagnosisRunService}（它在 DAG 分派前路由到 PM loop）。
+     */
+    static final java.util.List<String> MODES = java.util.List.of("quick", "light", "full");
+    static final String DEFAULT_MODE = "light";
+
     /** 单只诊断的执行口（{@link DiagnosisRunService} 是 final，抽接口便于单测）。 */
     interface Runner {
         Result run(String code, String style, String mode) throws Exception;
@@ -53,8 +60,8 @@ public final class BatchAnalyzeAbility implements Ability {
     record Result(String decision, Object confidence) {}
 
     private final Function<String, List<String>> watchlistOf;
-    /** 今日是否已有正式诊断（**任意风格**）——见 {@link #todayDoneOf} 的说明。 */
-    private final java.util.function.Predicate<String> todayDone;
+    /** (code, mode) → 今日是否已有同口径诊断（formal 看正式诊断，quick 看 pm-loop）——见 {@link #todayDoneOf}。 */
+    private final java.util.function.BiPredicate<String, String> todayDone;
     private final Runner runner;
     private final java.util.function.BooleanSupplier llmReady;
     /** 账户风格（与 /api/analysis/batch 一致：账户优先，缺省图默认）。 */
@@ -91,7 +98,7 @@ public final class BatchAnalyzeAbility implements Ability {
 
     /** 单测用：注入假依赖（store/run service 均为 final）。 */
     static BatchAnalyzeAbility withDeps(Function<String, List<String>> watchlistOf,
-                                        java.util.function.Predicate<String> todayDone,
+                                        java.util.function.BiPredicate<String, String> todayDone,
                                         Runner runner,
                                         java.util.function.BooleanSupplier llmReady,
                                         Function<String, String> styleOf,
@@ -101,7 +108,7 @@ public final class BatchAnalyzeAbility implements Ability {
     }
 
     private BatchAnalyzeAbility(Function<String, List<String>> watchlistOf,
-                                java.util.function.Predicate<String> todayDone, Runner runner,
+                                java.util.function.BiPredicate<String, String> todayDone, Runner runner,
                                 java.util.function.BooleanSupplier llmReady,
                                 Function<String, String> styleOf,
                                 String account, BatchAnalyzeTracker tracker) {
@@ -123,19 +130,31 @@ public final class BatchAnalyzeAbility implements Ability {
      * 白花钱。批量分析的目的是"补齐今天没诊的"，与风格无关，故按任意风格判。
      * pm-loop 条目仍排除（{@code loadRecent} 默认 FORMAL），quick 不冒充正式诊断。
      */
-    static java.util.function.Predicate<String> todayDoneOf(JsonlDiagnosisStore store) {
-        return code -> {
+    static java.util.function.BiPredicate<String, String> todayDoneOf(JsonlDiagnosisStore store) {
+        return (code, mode) -> {
             if (store == null) return false;
             try {
+                boolean quick = "quick".equals(mode);
                 String today = com.jujin.harness.market.TimeUtils.nowCn().toString();
-                for (var row : store.loadRecent(code, Market.CN, 10)) {
-                    if (today.equals(String.valueOf(row.get("date")))) return true;
+                // quick 批次只认 pm-loop 条目（quick 结果落账带 orchestration=pm-loop）；
+                // light/full 只认正式 DAG（FORMAL 已排除 pm-loop）——两套口径不能混。
+                var scope = quick ? JsonlDiagnosisStore.DiagnosisScope.ALL
+                    : JsonlDiagnosisStore.DiagnosisScope.FORMAL;
+                for (var row : store.loadRecent(code, Market.CN, null, 10, scope)) {
+                    if (!today.equals(String.valueOf(row.get("date")))) continue;
+                    if (quick && !"pm-loop".equals(row.get("orchestration"))) continue;
+                    return true;
                 }
             } catch (Exception ignored) {
                 // 判定失败按"没诊过"——宁可多跑一只，也不吞用户的数据
             }
             return false;
         };
+    }
+
+    /** 跳过口径（返回里如实标注）：quick 批次看 pm-loop 条目，其余看正式诊断。 */
+    static String skipScopeOf(String mode) {
+        return "quick".equals(mode) ? "quick" : "formal";
     }
 
     /** 账户风格（与 /api/analysis/batch/{market} 同口径：账户优先，缺省图默认）。 */
@@ -176,21 +195,23 @@ public final class BatchAnalyzeAbility implements Ability {
         return List.of(
         ToolDef.builder("batch_analyze")
             .description("**用户说「把自选都分析一遍/批量诊断」时用这个**（**异步**，立即返回 running）。"
-                + "默认跳过今天已诊断过的自选（force=false）；force=true 才全量重跑。"
+                + "模式：`quick`（PM loop，约 light 的 1/5 token）| `light`（默认）| `full`（正式 DAG，最贵）——"
+                + "批量默认 light；只有用户明确要「快速过一遍」才用 quick、要正式完整结论才用 full。"
+                + "跳过口径：light/full 跳过今日已有**正式**诊断；quick 跳过今日已有 **quick/pm-loop** 结果"
+                + "（返回里的 skipScope 会写明口径）。force=true 不跳过。"
                 + "同一市场已有批次在跑时直接返回进行中，不要重复发起。"
                 + "进度与最近结果用 get_batch_status 查；单只诊断用 run_diagnosis。")
             .param("market", "string", false, "市场（默认 CN）")
-            .param("mode", "string", false, "light|full（默认 light）")
+            .param("mode", "string", false, "quick|light|full（默认 light；quick≈1/5 token，light 轻量 DAG，full 完整 DAG）")
             .param("force", "boolean", false, "true=今日已有结果也重跑（默认 false）")
             .timeoutMs(30_000)
             .executor(args -> {
                 String market = args != null && args.getString("market") != null
                     ? args.getString("market").strip().toUpperCase() : "CN";
                 if (!"CN".equals(market)) return "目前只支持 CN 市场";
-                // 缺省 light：normalizeMode(null) 会归到 full，工具面默认必须是 light
                 String rawMode = args != null ? args.getString("mode") : null;
-                String mode = PipelineContract.normalizeMode(
-                    rawMode != null && !rawMode.isBlank() ? rawMode : PipelineContract.MODE_LIGHT);
+                String mode = rawMode == null || rawMode.isBlank()
+                    ? DEFAULT_MODE : rawMode.strip().toLowerCase();
                 boolean force = args != null && Boolean.TRUE.equals(args.getBoolean("force"));
                 return start(market, mode, force);
             })
@@ -211,6 +232,14 @@ public final class BatchAnalyzeAbility implements Ability {
 
     /** 发起批次：先同步算出要跑/要跳过的名单（skippedToday 立即准确），再异步跑。 */
     String start(String market, String mode, boolean force) {
+        if (!MODES.contains(mode)) {
+            // 不静默归一：非法模式明确报错，避免 quick 被吃掉后悄悄跑最贵的 full
+            var err = new LinkedHashMap<String, Object>();
+            err.put("state", "error");
+            err.put("market", market);
+            err.put("reason", "mode 只能是 " + String.join("|", MODES) + "（收到: " + mode + "）");
+            return JsonUtils.toJson(err);
+        }
         if (!llmReady.getAsBoolean()) {
             var m = new LinkedHashMap<String, Object>();
             m.put("state", "blocked");
@@ -227,6 +256,7 @@ public final class BatchAnalyzeAbility implements Ability {
             int skipped = snap.get("skippedToday") instanceof Number s2 ? s2.intValue() : 0;
             m.put("wouldRunCount", wouldRun);
             m.put("total", skipped + wouldRun);
+            m.put("skipScope", skipScopeOf(String.valueOf(snap.get("mode"))));
             m.put("hint", "该市场已有批量分析在跑；用 get_batch_status 查进度，不要重复发起");
             return JsonUtils.toJson(m);
         }
@@ -236,7 +266,7 @@ public final class BatchAnalyzeAbility implements Ability {
         var toRun = new ArrayList<String>();
         int skippedToday = 0;
         for (String code : stocks) {
-            if (!force && todayDone.test(code)) {
+            if (!force && todayDone.test(code, mode)) {
                 skippedToday++;
             } else {
                 toRun.add(code);
@@ -253,6 +283,7 @@ public final class BatchAnalyzeAbility implements Ability {
             dry.put("total", skippedToday + toRun.size());
             dry.put("skippedToday", skippedToday);
             dry.put("wouldRunCount", toRun.size());
+            dry.put("skipScope", skipScopeOf(mode));
             dry.put("accountStyle", style);
             dry.put("wouldRun", new ArrayList<>(
                 toRun.subList(0, Math.min(MAX_WOULD_RUN, toRun.size()))));
@@ -274,6 +305,7 @@ public final class BatchAnalyzeAbility implements Ability {
         out.put("total", skippedToday + toRun.size());   // = skippedToday + wouldRunCount
         out.put("wouldRunCount", toRun.size());
         out.put("skippedToday", skippedToday);
+        out.put("skipScope", skipScopeOf(mode));
         out.put("startedAt", System.currentTimeMillis());
         if (toRun.isEmpty()) {
             tracker.finish(batch);

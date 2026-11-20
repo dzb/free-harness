@@ -34,7 +34,7 @@ class BatchAnalyzeAbilityTest {
                                                String accountStyle) {
         return BatchAnalyzeAbility.withDeps(
             id -> watchlist,
-            todayDone::contains,
+            (code, mode) -> todayDone.contains(code),
             runner, () -> llmReady, id -> accountStyle, tracker);
     }
 
@@ -186,7 +186,7 @@ class BatchAnalyzeAbilityTest {
         var tracker = new BatchAnalyzeTracker();
         var a = BatchAnalyzeAbility.withDeps(
             id -> many,
-            code -> "600000".equals(code),   // 1 只今日已诊
+            (code, mode) -> "600000".equals(code),   // 1 只今日已诊
             (code, style, mode) -> new BatchAnalyzeAbility.Result("BUY", 70),
             () -> true, id -> "value", tracker);
         System.setProperty(BatchAnalyzeAbility.DRY_RUN_PROP, "true");
@@ -232,6 +232,83 @@ class BatchAnalyzeAbilityTest {
     }
 
     @Test
+    void quickModeIsPassedThroughVerbatimNotNormalizedToFull() throws Exception {
+        // 回归：PipelineContract.normalizeMode 只认 light，其余一律归 full——quick 会被
+        // 静默升级到最贵的 DAG。批量必须把 quick 原样传给 DiagnosisRunService（PM loop）。
+        var tracker = new BatchAnalyzeTracker();
+        var seenModes = new java.util.ArrayList<String>();
+        var a = ability(WATCHLIST, Set.of(), (code, style, mode) -> {
+            seenModes.add(mode);
+            return new BatchAnalyzeAbility.Result("BUY", 70);
+        }, true, tracker);
+
+        var m = JsonUtils.parseObject(tool(a, "batch_analyze")
+            .execute(JsonUtils.parseObject("{\"mode\":\"quick\"}")));
+        assertEquals("quick", m.getString("mode"), "返回里必须是 quick，而不是 full");
+        assertEquals("quick", m.getString("skipScope"), "quick 批次的跳过口径是 pm-loop 条目");
+        waitDone(tracker, "CN");
+        assertEquals(List.of("quick", "quick", "quick"), seenModes,
+            "传给 run service 的 mode 必须是 quick");
+    }
+
+    @Test
+    void invalidModeIsRejectedExplicitly() throws Exception {
+        var tracker = new BatchAnalyzeTracker();
+        var calls = new AtomicInteger();
+        var a = ability(WATCHLIST, Set.of(),
+            (code, style, mode) -> { calls.incrementAndGet(); return new BatchAnalyzeAbility.Result("BUY", 70); },
+            true, tracker);
+
+        var m = JsonUtils.parseObject(tool(a, "batch_analyze")
+            .execute(JsonUtils.parseObject("{\"mode\":\"turbo\"}")));
+        assertEquals("error", m.getString("state"));
+        String reason = m.getString("reason");
+        assertTrue(reason.contains("quick|light|full"), "必须列出可选值: " + reason);
+        assertTrue(reason.contains("turbo"), reason);
+        assertTrue(tracker.markets().isEmpty(), "非法模式不得登记批次");
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void lightAndFullReportFormalSkipScope() {
+        for (String mode : List.of("light", "full")) {
+            var tracker = new BatchAnalyzeTracker();
+            var a = ability(WATCHLIST, Set.of(), constant("BUY"), true, tracker);
+            var m = JsonUtils.parseObject(a.start("CN", mode, false));
+            assertEquals(mode, m.getString("mode"));
+            assertEquals("formal", m.getString("skipScope"));
+            waitDone(tracker, "CN");
+        }
+    }
+
+    @Test
+    void quickSkipLooksAtQuickEntriesOnly() {
+        // quick 批次的跳过判定看"今日已有 pm-loop 条目"，formal 口径下同一只不算已诊
+        var tracker = new BatchAnalyzeTracker();
+        BatchAnalyzeAbility quickScoped = BatchAnalyzeAbility.withDeps(
+            id -> WATCHLIST,
+            (code, mode) -> "quick".equals(mode) && "600519".equals(code),
+            (code, style, mode) -> new BatchAnalyzeAbility.Result("BUY", 70),
+            () -> true, id -> "value", tracker);
+
+        var quick = JsonUtils.parseObject(quickScoped.start("CN", "quick", false));
+        assertEquals(1, quick.getInt("skippedToday").intValue(), "quick 口径命中 pm-loop 条目");
+        assertEquals("quick", quick.getString("skipScope"));
+        waitDone(tracker, "CN");
+
+        var other = new BatchAnalyzeTracker();
+        BatchAnalyzeAbility lightScoped = BatchAnalyzeAbility.withDeps(
+            id -> WATCHLIST,
+            (code, mode) -> "quick".equals(mode) && "600519".equals(code),
+            (code, style, mode) -> new BatchAnalyzeAbility.Result("BUY", 70),
+            () -> true, id -> "value", other);
+        var light = JsonUtils.parseObject(lightScoped.start("CN", "light", false));
+        assertEquals(0, light.getInt("skippedToday").intValue(), "formal 口径下不跳过");
+        assertEquals("formal", light.getString("skipScope"));
+        waitDone(other, "CN");
+    }
+
+    @Test
     void toolDefaultsToLightMode() throws Exception {
         var tracker = new BatchAnalyzeTracker();
         var a = ability(WATCHLIST, Set.copyOf(WATCHLIST), constant("BUY"), true, tracker);
@@ -239,6 +316,7 @@ class BatchAnalyzeAbilityTest {
         var m = JsonUtils.parseObject(tool(a, "batch_analyze")
             .execute(JsonUtils.parseObject("{}")));
         assertEquals("light", m.getString("mode"));
+        assertEquals("formal", m.getString("skipScope"));
     }
 
     @Test
