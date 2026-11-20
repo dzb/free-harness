@@ -399,6 +399,31 @@ public final class DataModule implements ModuleEx {
         // 实际全天候每小时跑一遍全市场采集+板块+指数（与 SchedulerModule 15:30 任务重复），
         // 且 fixed-rate 相位随长任务永久漂移、Error 会静默杀死后续全部周期。
         // 现拆两种节律：采集 = 每日 15:30 自排程（fixed-delay 重对齐墙钟）；告警 = 每小时。
+        // 深补暂停的启动恢复（2026-11-21）：进程被杀/重启后，磁盘进度 paused 且 pausedUntil
+        // 已过 → 自动续跑一次（旧实现只在内存里安排定时器，重启后永远不跑）
+        b.contribute(RuntimeHook.class).add("backfill.autoresume", new RuntimeHook() {
+            @Override public void start(Container c) {
+                try {
+                    var svc = c.get(com.jujin.harness.market.collector.DataBackfillService.class);
+                    var p = svc.loadProgress();
+                    if (com.jujin.harness.market.collector.DataBackfillService
+                            .shouldResumeOnStartup(p, System.currentTimeMillis())) {
+                        LOG.info("[backfill] 磁盘进度为 paused 且已到期 → 启动自动续跑（{}）",
+                            p.pausedUntil);
+                        Thread.ofVirtual().name("backfill-startup-resume").start(() -> {
+                            try {
+                                svc.resumeDeep();
+                            } catch (Throwable t) {
+                                LOG.error("[backfill] 启动续跑失败", t);
+                            }
+                        });
+                    }
+                } catch (Throwable t) {
+                    LOG.warn("[backfill] 启动续跑检查失败: {}", t.getMessage());
+                }
+            }
+        });
+
         b.contribute(RuntimeHook.class).add("data.scheduler", new RuntimeHook() {
             private java.util.concurrent.ScheduledExecutorService exec;
 

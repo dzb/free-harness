@@ -24,6 +24,17 @@ public final class SourceHealth {
     public static final int WINDOW = 50;
     /** 连续失败达到该值即判不可用。 */
     public static final int UNAVAILABLE_AFTER_FAILS = 3;
+    /** 恢复窗口：连续失败后只"冷却"这么久，超窗自动视为可重探（否则源一旦挂了永久不可用）。 */
+    public static final long RECOVERY_WINDOW_MS = 5 * 60_000L;
+    /** 每个 (source,op) 保留的最近错误文本条数。 */
+    public static final int LAST_ERRORS = 3;
+
+    /** 时钟（测试注入）。 */
+    private static volatile java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    public static void setClockForTests(java.util.function.LongSupplier c) {
+        clock = c != null ? c : System::currentTimeMillis;
+    }
 
     /** 已知数据源（记录时做白名单校验，避免拼写漂移成新行）。 */
     public static final List<String> SOURCES = List.of(
@@ -36,9 +47,11 @@ public final class SourceHealth {
         int filled;
         int next;
         int consecutiveFails;
+        long lastFailMs;
         String lastOkAt;
         String lastErrorAt;
         String lastError;
+        final java.util.ArrayDeque<String> lastErrors = new java.util.ArrayDeque<>();
 
         synchronized void add(boolean success, long latencyMs, String note) {
             ok[next] = success;
@@ -49,10 +62,14 @@ public final class SourceHealth {
             if (success) {
                 consecutiveFails = 0;
                 lastOkAt = now;
+                lastErrors.clear();   // 恢复即清零错误历史
             } else {
                 consecutiveFails++;
                 lastErrorAt = now;
                 lastError = note;
+                lastFailMs = clock.getAsLong();
+                lastErrors.addFirst(note != null ? note : "unknown");
+                while (lastErrors.size() > LAST_ERRORS) lastErrors.removeLast();
             }
         }
 
@@ -76,6 +93,7 @@ public final class SourceHealth {
             m.put("lastOkAt", lastOkAt);
             m.put("lastErrorAt", lastErrorAt);
             if (lastError != null) m.put("lastError", lastError);
+            m.put("lastErrors", List.copyOf(lastErrors));
             long cooldown = cooldownMsOf(source);
             m.put("cooldownMs", cooldown);
             m.put("available", available(source, op));
@@ -123,7 +141,11 @@ public final class SourceHealth {
         Slot s = SLOTS.get(source + "|" + op);
         if (s != null) {
             synchronized (s) {
-                if (s.consecutiveFails >= UNAVAILABLE_AFTER_FAILS) return false;
+                if (s.consecutiveFails >= UNAVAILABLE_AFTER_FAILS
+                        && clock.getAsLong() - s.lastFailMs < RECOVERY_WINDOW_MS) {
+                    return false;   // 连续失败且仍在恢复窗口内
+                }
+                // 超窗 → 视为可重探（下一次调用成功会清零 consecutiveFails）
             }
         }
         return cooldownMsOf(source) <= 0;
