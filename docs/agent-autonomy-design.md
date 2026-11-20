@@ -146,7 +146,7 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `get_latest_diagnosis` | diagnosis-history | 读**已缓存**的诊断（不发起新诊断）；该代码有诊断在跑时返回 `{state:"running", startedAt, elapsedMs}` | chat / 诊断内部 |
 | `run_diagnosis` | diagnosis-run | **发起新诊断**（`{code?, name?, depth?: quick\|light\|full, waitSeconds?: 0–60}`）。**异步优先：发起后立即返回 `{state:"running", …}`**（light 实测 2–5 分钟）；`waitSeconds>0` 时最多等这么多秒，拿到就返回精简结果 + `report_url`；同码在跑直接返回「进行中」不重复发起；完成后经 `diagnosis.done` 事件通知（TUI 下一轮输入前打印一行，WebUI 走 SSE） | **仅 chat** |
 | `ask_analyst` | orchestration | 诊断内部向 7 位分析师追问 | 诊断内部 |
-| `screen_stocks` | screen | 全市场筛选（`{criteria?=maGoldenCross, market?=CN, limit?=10(≤20)}`）。**全市场快照，单次 2–5 秒**；结果进程内缓存 60s；只返回命中前 limit 只 | chat |
+| `screen_stocks` | screen | 全市场筛选（`{criteria?=maGoldenCross, market?=CN, limit?=10(≤20)}`）。**全市场快照，单次 2–5 秒**；结果进程内缓存 60s；只返回命中前 limit 只。**`source`**：`live`（实时快照）/ `local`（实时为空时回退本地 `kline_daily` 最近 30 个交易日自算 MA 金叉，缓存 30s，文本注明「基于本地最近收盘（YYYY-MM-DD）」） | chat |
 | `get_sentiment` | portfolio-sentiment | 自选股情绪（`{market?=CN, account?=default}`）：偏多/偏空/中性 + `missingDiag`（未诊断只数）。**基于已有诊断，不触发新诊断** | chat |
 | `compare_stocks` | compare-stocks | 多股只读对比（`{codes:[2–5], fresh?}`）：诊断结论取最近一次 + 现取行情/估值；缺诊断进 `missing`。**只读**——需要补诊断时返回指引，由模型逐只调 `run_diagnosis`（异步不等待） | chat |
 | `get_backfill_progress` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/各阶段 completed/total/errorCount + `pausedReason`；**不含 doneCodes/errors 明细** | chat |

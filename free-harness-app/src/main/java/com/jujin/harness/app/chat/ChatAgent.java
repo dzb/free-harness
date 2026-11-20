@@ -888,6 +888,14 @@ public final class ChatAgent {
             + "调用立即生效。\n");
         sb.append("- 本会话最多 3 轮工具调用：需要的只读查询一次并行发起，拿到结果直接回答。\n");
         sb.append('\n').append(com.jujin.harness.diagnosis.prompt.StyleDirectives.dataImmunity()).append('\n');
+        sb.append("\n## 工具选择（优先用专用工具）\n");
+        sb.append("- 多只股票横向对比（\"A 和 B 哪个更值得买\"）→ 先用 `compare_stocks`；"
+            + "不要自己拼 get_quote/get_valuation/get_indicator 逐只查。\n");
+        sb.append("- 大盘/自选股情绪（\"情绪如何/偏多还是偏空\"）→ 用 `get_sentiment`；"
+            + "不要用板块热点或新闻搜索代替。\n");
+        sb.append("- 全市场筛选/突破/金叉（\"今天有哪些票突破\"）→ 用 `screen_stocks`。\n");
+        sb.append("- 补数/采集进度（\"补到哪了\"）→ 用 `get_backfill_progress`；"
+            + "发起补数用 `backfill_data`。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"
             + "若网关强制 JSON，只输出 {\"reply\":\"<完整中文回答>\"}。\n");
         return sb.toString();

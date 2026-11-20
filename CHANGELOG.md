@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### screen_stocks 本地兜底 + 工具选择引导（2026-11-20）
+
+- 真机实测：腾讯限流时 `screen_stocks` 返回 `scanned=0`；模型还会跳过专用工具
+  （"茅台 vs 美的" 被拆成 8 次 get_quote/get_valuation/get_indicator）
+- **本地兜底**：实时快照为空 → 用 `kline_daily` 最近 30 个交易日（两条 SQL，走主键索引，
+  不逐股扫全历史）自算 MA5/MA10/MA20 金叉，返回 `source:"local"` + `asOf`，
+  文本注明「实时行情不可用，基于本地最近收盘（YYYY-MM-DD）」；local 结果缓存 30s
+- **工具选择引导**：chat 系统提示新增「## 工具选择（优先用专用工具）」段——多股对比→
+  `compare_stocks`、情绪→`get_sentiment`、全市场筛选→`screen_stocks`、补数进度→
+  `get_backfill_progress`，并明确"不要自己拼 get_quote/get_valuation/get_indicator"；
+  四个工具的描述开头也加了同样的触发语
+- 新增 `KLineStore.recentDailyCloses/latestTwoCloses/latestTradeDate`
+
 ### 第一梯队四个 agent 工具（2026-11-20）
 
 - **`screen_stocks`**（新 `ScreenAbility`）：全市场筛选，全市场快照**进程内缓存 60s**、
