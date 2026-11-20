@@ -34,6 +34,18 @@ class ToolGuidanceTest {
     }
 
     @Test
+    void promptRequiresExplainingSourceAndDegradation() throws Exception {
+        String p = prompt();
+        assertTrue(p.contains("## 数据口径"), "必须常驻数据口径段");
+        assertTrue(p.contains("必须说明"), "必须要求回答里说明来源/日期/降级");
+        assertTrue(p.contains("source"), p);
+        assertTrue(p.contains("asOf"), p);
+        assertTrue(p.contains("degraded"), p);
+        assertTrue(p.indexOf("## 数据口径") > p.indexOf("## 工具选择"),
+            "数据口径段应追加在末尾（前缀稳定）");
+    }
+
+    @Test
     void promptForbidsHandRollingAtomicTools() throws Exception {
         String p = prompt();
         assertTrue(p.contains("不要自己拼 get_quote"), "必须明确劝阻逐只拼原子工具");

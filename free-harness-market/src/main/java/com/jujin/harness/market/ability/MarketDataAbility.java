@@ -18,23 +18,50 @@ import java.util.stream.Collectors;
  *
  * <p>运行绑定（{@link Bindings}）：
  * <ul>
- *   <li>{@code code} — 股票代码（get_fund_flow/deepen_data 必需）</li>
+ *   <li>{@code code} — 股票代码（get_fund_flow 的缺省参数/上下文）</li>
  *   <li>{@code market} — {@link Market}</li>
  *   <li>{@code session} — {@link DataFetchSnapshot}（deepen_data 的按需补数）</li>
  * </ul>
- * 缺绑定的工具从面里剔除（如无 code 时不露 get_fund_flow——LLM 看不见就不会调）。
+ * 缺绑定的工具从面里剔除（如无 session 时不露 deepen_data）。{@code get_fund_flow} 例外：
+ * 始终注册，{@code code} 可显式给，缺省才回落到绑定值（与 {@code get_quote} 一致）。
  */
 public final class MarketDataAbility implements Ability {
 
     private final NewsClient newsClient;
-    private final FundFlowClient fundFlowClient;
+    /** 资金流取数口——{@link FundFlowClient} 是 final，抽接口便于单测注入假数据。 */
+    final FundFlowSource fundFlow;
     private final CachedDataReader store;
+
+    /** 资金流取数口（生产实现直接委托 {@link FundFlowClient}）。 */
+    interface FundFlowSource {
+        FundFlowClient.FundFlowData fetch(String code) throws Exception;
+        java.math.BigDecimal fetchNorthboundNet() throws Exception;
+    }
 
     @com.jujin.freeway.ioc.annotation.Inject
     public MarketDataAbility(NewsClient newsClient, FundFlowClient fundFlowClient,
                              CachedDataReader store) {
         this.newsClient = newsClient;
-        this.fundFlowClient = fundFlowClient;
+        this.fundFlow = new FundFlowSource() {
+            @Override public FundFlowClient.FundFlowData fetch(String code) {
+                return fundFlowClient.fetch(code);
+            }
+            @Override public java.math.BigDecimal fetchNorthboundNet() throws Exception {
+                return fundFlowClient.fetchNorthboundNet();
+            }
+        };
+        this.store = store;
+    }
+
+    /** 单测用：注入假取数口（news/store 缺席即可，本类只在对应工具被调时才用到它们）。 */
+    static MarketDataAbility withFundFlowSource(FundFlowSource source) {
+        return new MarketDataAbility(null, source, null);
+    }
+
+    private MarketDataAbility(NewsClient newsClient, FundFlowSource source,
+                              CachedDataReader store) {
+        this.newsClient = newsClient;
+        this.fundFlow = source;
         this.store = store;
     }
 
@@ -65,21 +92,58 @@ public final class MarketDataAbility implements Ability {
                 com.jujin.harness.market.health.SourceHealth.record("eastmoney", "news",
                     articles != null, (System.nanoTime() - newsStart) / 1_000_000L,
                     articles == null ? "null" : null);
-                return NewsClient.formatArticles(articles);
+                String body = NewsClient.formatArticles(articles);
+                // 三件套：新闻源 / 最新条目日期 / 是否落后（>7 天）或空结果
+                java.time.LocalDate newest = null;
+                if (articles != null) {
+                    for (var a : articles) {
+                        if (a.date() != null && (newest == null || a.date().isAfter(newest))) {
+                            newest = a.date();
+                        }
+                    }
+                }
+                var today = com.jujin.harness.market.TimeUtils.nowCn();
+                var meta = (articles == null || articles.isEmpty())
+                    ? new com.jujin.harness.market.health.SourceMeta.Meta("eastmoney", newest != null ? newest.toString() : null, true,
+                        java.util.List.of("无新闻结果（源端为空或查询无命中）"))
+                    : com.jujin.harness.market.health.SourceMeta.ofNews("eastmoney", newest, today,
+                        com.jujin.harness.market.health.SourceHealth.cooldownMsOf("eastmoney"));
+                return body + "\n" + meta.line();
             })
             .build());
-        if (code != null && !code.isBlank()) {
-            out.add(ToolDef.builder("get_fund_flow")
-                .description("Get structured capital flow data (A-shares only).")
-                .readOnly()
-                .executor(args -> {
-                    if (market != Market.CN) return "Fund flow data only available for A-shares";
-                    var ff = fundFlowClient.fetch(code);
-                    var nb = fundFlowClient.fetchNorthboundNet();
-                    return FundFlowClient.format(ff, nb);
-                })
-                .build());
-        }
+        // 始终注册：普通对话问「茅台最近资金流怎么样」时也要能用（code 可显式给，
+        // 缺省取本轮绑定的代码——与 get_quote 的行为一致）。
+        out.add(ToolDef.builder("get_fund_flow")
+            .description("Get structured capital flow data (A-shares only). "
+                + "返回带 source/asOf/degraded/degradedReason。")
+            .param("code", "string", false, "6 位股票代码（缺省用本轮对话绑定的股票）")
+            .readOnly()
+            .executor(args -> {
+                if (market != null && market != Market.CN) {
+                    return "Fund flow data only available for A-shares";
+                }
+                // 显式参数优先（与 get_quote 一致），缺省回落到本轮绑定代码。
+                String raw = args != null ? args.getString("code") : null;
+                String target = raw != null ? com.jujin.harness.market.DataUtils.codeArg(args) : null;
+                if (raw != null && target == null) return "非法股票代码: " + raw;
+                if (target == null && code != null && !code.isBlank()) {
+                    target = com.jujin.harness.market.TickerNormalizer.normalize(
+                        code.strip(), Market.CN);
+                }
+                if (target == null || target.isBlank()) {
+                    return "请给出 6 位股票代码（例如 600519）";
+                }
+                var ff = fundFlow.fetch(target);
+                var nb = fundFlow.fetchNorthboundNet();
+                // 措辞避开「不可用」：AgentRunner.classifyOutcome 会把含这三字的成功结果记成失败
+                if (ff == null) {
+                    return "资金流向：源端暂无该码数据（" + target + "，可能停牌或未被源收录）\n"
+                        + fundFlowMetaLine(null);
+                }
+                String body = FundFlowClient.format(ff, nb);
+                return body + "\n" + fundFlowMetaLine(ff);
+            })
+            .build());
         if (session != null) {
             out.add(ToolDef.builder("deepen_data")
                 .description("Re-fetch data for a topic with stricter freshness. Use when an "
@@ -91,6 +155,21 @@ public final class MarketDataAbility implements Ability {
                 .build());
         }
         return List.copyOf(out);
+    }
+
+    /**
+     * 资金流三件套（纯函数，可测）：source / asOf（数据日）/ 是否滞后（>2 天）或空结果。
+     */
+    static String fundFlowMetaLine(FundFlowClient.FundFlowData ff) {
+        var today = com.jujin.harness.market.TimeUtils.nowCn();
+        if (ff == null) {
+            return new com.jujin.harness.market.health.SourceMeta.Meta("eastmoney", null, true,
+                java.util.List.of("无资金流数据")).line();
+        }
+        var asOf = com.jujin.harness.market.health.SourceMeta.dateOf(ff.date());
+        String served = ff.source() != null && !ff.source().isBlank() ? ff.source() : "eastmoney";
+        return com.jujin.harness.market.health.SourceMeta.ofFundFlow(served, asOf, today,
+            com.jujin.harness.market.health.SourceHealth.cooldownMsOf("eastmoney")).line();
     }
 
     /** 原 ResearchManager.runDeepenData — 按需以 DAILY 新鲜度补拉某类数据。 */
