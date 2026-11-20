@@ -31,12 +31,14 @@ class SchedulerStateLoadTest {
         Files.writeString(file, "{\"status\":{"
             + "\"lastRunAt\":\"{\\\"data_collect\\\":1794456636230}\","
             + "\"data_collect\":\"ok @15:30\","
+            + "\"nonexistent\":\"manual-error: Unknown task: nonexistent\","
             + "\"_status\":\"running\"},"
             + "\"lastRunAt\":{\"data_collect\":1794456636230}}");
 
         var snap = load(file).statusSnapshot();
 
         assertFalse(snap.containsKey("lastRunAt"), "结构键不是任务: " + snap);
+        assertFalse(snap.containsKey("nonexistent"), "未知任务名必须丢弃: " + snap);
         assertEquals("ok @15:30", snap.get("data_collect"));
         assertEquals("running", snap.get("_status"));
         assertEquals(1794456636230L, load(file).lastRunAt("data_collect"),
@@ -48,12 +50,14 @@ class SchedulerStateLoadTest {
         Path file = dir.resolve("scheduler.json");
         // 更旧的平铺格式：根上直接是任务名 + lastRunAt
         Files.writeString(file, "{\"data_collect\":\"ok @15:30\","
+            + "\"typo_task\":\"manual-error: Unknown task: typo_task\","
             + "\"lastRunAt\":\"{\\\"data_collect\\\":1794456636230}\"}");
 
         var snap = load(file).statusSnapshot();
 
         assertEquals("ok @15:30", snap.get("data_collect"));
         assertFalse(snap.containsKey("lastRunAt"), "平铺格式也不得把 lastRunAt 当任务: " + snap);
+        assertFalse(snap.containsKey("typo_task"), "未知任务名必须丢弃: " + snap);
     }
 
     @Test

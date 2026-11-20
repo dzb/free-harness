@@ -60,7 +60,10 @@ class BatchAnalyzeAbilityTest {
 
         assertEquals("running", m.getString("state"));
         assertEquals(1, m.getInt("skippedToday").intValue(), "今日已诊断过的必须跳过");
-        assertEquals(2, m.getInt("total").intValue(), "total 只算真正要跑的");
+        assertEquals(3, m.getInt("total").intValue(), "total = 自选总数 = 跳过 + 待跑");
+        assertEquals(2, m.getInt("wouldRunCount").intValue(), "待跑只数单独给");
+        assertEquals(3, m.getInt("skippedToday").intValue()
+            + m.getInt("wouldRunCount").intValue(), "total 必须等于 跳过 + 待跑");
         assertEquals("light", m.getString("mode"));
         assertTrue(elapsed < 3_000, "必须立即返回（实际 " + elapsed + "ms）");
         assertTrue(started.await(3, TimeUnit.SECONDS), "后台线程应已开始跑");
@@ -69,7 +72,7 @@ class BatchAnalyzeAbilityTest {
         var again = JsonUtils.parseObject(a.start("CN", "light", false));
         assertEquals("running", again.getString("state"));
         assertTrue(again.getString("hint").contains("已有批量分析在跑"), again.getString("hint"));
-        assertEquals(2, again.getInt("total").intValue(), "不得覆盖原批次");
+        assertEquals(3, again.getInt("total").intValue(), "不得覆盖原批次");
 
         gate.countDown();
         waitDone(tracker, "CN");
@@ -86,6 +89,7 @@ class BatchAnalyzeAbilityTest {
         var m = JsonUtils.parseObject(a.start("CN", "full", true));
         assertEquals(0, m.getInt("skippedToday").intValue(), "force=true 不跳过");
         assertEquals(3, m.getInt("total").intValue());
+        assertEquals(3, m.getInt("wouldRunCount").intValue());
         waitDone(tracker, "CN");
         assertEquals(3, asked.get());
     }
@@ -97,7 +101,8 @@ class BatchAnalyzeAbilityTest {
 
         var m = JsonUtils.parseObject(a.start("CN", "light", false));
         assertEquals("done", m.getString("state"));
-        assertEquals(0, m.getInt("total").intValue());
+        assertEquals(3, m.getInt("total").intValue(), "全跳过时 total 仍是自选总数");
+        assertEquals(0, m.getInt("wouldRunCount").intValue());
         assertEquals(3, m.getInt("skippedToday").intValue());
         assertTrue(m.getString("hint").contains("force"));
         assertFalse(tracker.running("CN"));
@@ -152,7 +157,8 @@ class BatchAnalyzeAbilityTest {
 
         var m = JsonUtils.parseObject(a.start("CN", "light", false));
         assertEquals(1, m.getInt("skippedToday").intValue());
-        assertEquals(2, m.getInt("total").intValue());
+        assertEquals(3, m.getInt("total").intValue());
+        assertEquals(2, m.getInt("wouldRunCount").intValue());
         waitDone(tracker, "CN");
         assertFalse(seenStyles.contains(null));
         assertEquals(List.of(ACCOUNT_STYLE, ACCOUNT_STYLE), seenStyles,
@@ -174,6 +180,32 @@ class BatchAnalyzeAbilityTest {
     }
 
     @Test
+    void wouldRunIsTruncatedExplicitlyAndCountsAddUp() {
+        var many = new java.util.ArrayList<String>();
+        for (int i = 0; i < 25; i++) many.add(String.format("%06d", 600000 + i));
+        var tracker = new BatchAnalyzeTracker();
+        var a = BatchAnalyzeAbility.withDeps(
+            id -> many,
+            code -> "600000".equals(code),   // 1 只今日已诊
+            (code, style, mode) -> new BatchAnalyzeAbility.Result("BUY", 70),
+            () -> true, id -> "value", tracker);
+        System.setProperty(BatchAnalyzeAbility.DRY_RUN_PROP, "true");
+        try {
+            var m = JsonUtils.parseObject(a.start("CN", "light", false));
+            assertEquals(25, m.getInt("total").intValue());
+            assertEquals(1, m.getInt("skippedToday").intValue());
+            assertEquals(24, m.getInt("wouldRunCount").intValue());
+            assertEquals(25, m.getInt("skippedToday").intValue()
+                + m.getInt("wouldRunCount").intValue(), "total = 跳过 + 待跑");
+            assertEquals(BatchAnalyzeAbility.MAX_WOULD_RUN, m.getArray("wouldRun").size(),
+                "列表截断到上限");
+            assertEquals(true, m.getBoolean("truncated"), "截断必须显式标记");
+        } finally {
+            System.clearProperty(BatchAnalyzeAbility.DRY_RUN_PROP);
+        }
+    }
+
+    @Test
     void dryRunCountsWithoutStartingAnyDiagnosis() {
         var tracker = new BatchAnalyzeTracker();
         var calls = new AtomicInteger();
@@ -185,8 +217,13 @@ class BatchAnalyzeAbilityTest {
             var m = JsonUtils.parseObject(a.start("CN", "light", false));
             assertEquals("dryRun", m.getString("state"));
             assertEquals(1, m.getInt("skippedToday").intValue());
-            assertEquals(2, m.getInt("total").intValue());
+            assertEquals(3, m.getInt("total").intValue());
+            assertEquals(2, m.getInt("wouldRunCount").intValue());
+            assertEquals(3, m.getInt("skippedToday").intValue()
+                + m.getInt("wouldRunCount").intValue(), "total = 跳过 + 待跑");
             assertEquals("value", m.getString("accountStyle"));
+            assertEquals(2, m.getArray("wouldRun").size());
+            assertEquals(false, m.getBoolean("truncated"));
             assertTrue(tracker.markets().isEmpty(), "dryRun 不得登记/发起批次");
             assertEquals(0, calls.get(), "dryRun 不得调用任何诊断");
         } finally {

@@ -15,6 +15,11 @@
   正式诊断"（`loadRecent` FORMAL，pm-loop 仍排除）；执行风格改为账户风格（与 `/api/analysis/batch` 一致）
 - 新增 `-Ddiagnosis.batch.dryRun=true`：批量分析只统计（total/skippedToday/wouldRun）不发起，
   验收与排障不得靠"真跑一批"验证跳过口径
+- `batch_analyze` 的 `wouldRun` 与合计对齐：`total` 改为**自选总数**（= `skippedToday` +
+  `wouldRunCount`），`wouldRun` 超过 20 只时显式截断（`truncated:true` + 完整 `wouldRunCount`）
+- 未知任务名不再污染调度状态：`SchedulerState.KNOWN_TASKS` 为白名单（与 `runTask` switch 对应），
+  载入时丢弃计划表外的名字，工具输出只列白名单；`/api/scheduler/trigger/{name}` 对未知名返回 400
+  （此前会 202 并把 `manual-error: Unknown task` 写成任务状态）
 
 ### 任务 T2：第二梯队四个 agent 工具（2026-11-20）
 

@@ -41,6 +41,9 @@ public final class BatchAnalyzeAbility implements Ability {
      */
     static final String DRY_RUN_PROP = "diagnosis.batch.dryRun";
 
+    /** wouldRun 列表最多列多少只（超出只截断列表，计数仍完整）。 */
+    static final int MAX_WOULD_RUN = 20;
+
     /** 单只诊断的执行口（{@link DiagnosisRunService} 是 final，抽接口便于单测）。 */
     interface Runner {
         Result run(String code, String style, String mode) throws Exception;
@@ -219,6 +222,11 @@ public final class BatchAnalyzeAbility implements Ability {
             var snap = tracker.snapshot(market);
             var m = new LinkedHashMap<String, Object>(snap);
             m.put("state", "running");
+            // 与首次发起的响应同口径：total = 自选总数 = 跳过 + 待跑
+            int wouldRun = snap.get("total") instanceof Number n ? n.intValue() : 0;
+            int skipped = snap.get("skippedToday") instanceof Number s2 ? s2.intValue() : 0;
+            m.put("wouldRunCount", wouldRun);
+            m.put("total", skipped + wouldRun);
             m.put("hint", "该市场已有批量分析在跑；用 get_batch_status 查进度，不要重复发起");
             return JsonUtils.toJson(m);
         }
@@ -241,10 +249,14 @@ public final class BatchAnalyzeAbility implements Ability {
             dry.put("market", market);
             dry.put("mode", mode);
             dry.put("force", force);
-            dry.put("total", toRun.size());
+            // total = 自选总数 = 跳过 + 待跑（对不上就是 bug）
+            dry.put("total", skippedToday + toRun.size());
             dry.put("skippedToday", skippedToday);
+            dry.put("wouldRunCount", toRun.size());
             dry.put("accountStyle", style);
-            dry.put("wouldRun", new ArrayList<>(toRun.subList(0, Math.min(5, toRun.size()))));
+            dry.put("wouldRun", new ArrayList<>(
+                toRun.subList(0, Math.min(MAX_WOULD_RUN, toRun.size()))));
+            dry.put("truncated", toRun.size() > MAX_WOULD_RUN);
             dry.put("hint", "dryRun（-D" + DRY_RUN_PROP + "）：只统计不发起；去掉该参数即为真实批次");
             return JsonUtils.toJson(dry);
         }
@@ -259,7 +271,8 @@ public final class BatchAnalyzeAbility implements Ability {
         out.put("market", market);
         out.put("mode", mode);
         out.put("force", force);
-        out.put("total", toRun.size());
+        out.put("total", skippedToday + toRun.size());   // = skippedToday + wouldRunCount
+        out.put("wouldRunCount", toRun.size());
         out.put("skippedToday", skippedToday);
         out.put("startedAt", System.currentTimeMillis());
         if (toRun.isEmpty()) {
