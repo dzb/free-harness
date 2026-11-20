@@ -157,6 +157,11 @@ public final class DataBackfillService {
     /** 深度备源（腾讯限流/禁用时接管；raw 口径，见类注释）。 */
     private final com.jujin.harness.market.client.EastmoneyKLineClient eastmoneyKLineClient =
         new com.jujin.harness.market.client.EastmoneyKLineClient();
+    /** 探针进度落盘节流：上次落盘时间（0 = 本任务还没落过）。 */
+    private volatile long lastProbeProgressSaveMs;
+    /** 进度落盘口（测试注入以计数写盘次数）。 */
+    private volatile java.util.function.Consumer<BackfillProgress> progressSaver = this::saveProgress;
+
     /** normalizer 拒绝计数（口径/结构不合法，未入市）——进度接口暴露。 */
     private volatile long normalizerRejected;
 
@@ -392,6 +397,30 @@ public final class DataBackfillService {
     /** 观察：粘性降级到期时间点（0 = 未降级）。 */
     long preferEastmoneyUntilMs() { return preferEastmoneyUntilMs; }
 
+    /** 测试接缝：注入进度落盘口。 */
+    void setProgressSaverForTests(java.util.function.Consumer<BackfillProgress> saver) {
+        if (saver != null) this.progressSaver = saver;
+    }
+
+    /**
+     * 探针进度是否该落盘：每 20 只或每 10 秒一次——5533 只逐只写盘太贵，
+     * 崩溃最多丢 20 只的**展示**进度（水位线仍逐只持久化，续跑不受影响）。
+     */
+    static boolean shouldSaveProbeProgress(int done, long nowMs, long lastSaveMs) {
+        return done > 0 && (done % 20 == 0 || (lastSaveMs > 0 && nowMs - lastSaveMs >= 10_000L));
+    }
+
+    /** 探针处理完一只：+1 并按节流落盘。 */
+    private void noteProbeProcessed(BackfillProgress progress) {
+        if (progress == null) return;
+        progress.probesDone++;
+        long now = System.currentTimeMillis();
+        if (shouldSaveProbeProgress(progress.probesDone, now, lastProbeProgressSaveMs)) {
+            progressSaver.accept(progress);
+            lastProbeProgressSaveMs = now;
+        }
+    }
+
     /** 测试接缝：注入时钟。 */
     void setClockForTests(java.util.function.LongSupplier clock) {
         if (clock != null) this.clock = clock;
@@ -451,7 +480,7 @@ public final class DataBackfillService {
             long cd = rateCooldownMs != null ? Math.max(0, rateCooldownMs.getAsLong()) : 0L;
             LOG.info("[deep] {} 限流退避 Lv.{}：等待 {}s（剩余冷却 {}s，限流不算失败，水位线不推进）",
                 what, level + 1, wait / 1000, cd / 1000);
-            if (!awaitCancellable(wait)) {
+            if (!awaitRateCooldown(wait)) {
                 throw new BackfillCancelledException("已取消（限流冷却等待中）");
             }
             level++;
@@ -466,6 +495,22 @@ public final class DataBackfillService {
      * @return false = 等待期间被取消
      */
     boolean awaitCancellable(long totalMs) {
+        return awaitInterruptible(totalMs, false);
+    }
+
+    /**
+     * 冷却等待专用：分段睡眠 + 取消检查，**并且**若封控被别处加长（新一次风控检测）
+     * 则延长本次等待。
+     *
+     * <p>注意：只有冷却等待能"延长"——普通的每请求 pacing（{@code apiDelayMs}）与片间休息
+     * 绝不能看腾讯冷却，否则腾讯在被封时会把 500ms 的 pacing 放大成几分钟（实测：
+     * 探针 pacing 被 Tencent 冷却 319s 拖死，probesDone 卡在 1）。
+     */
+    private boolean awaitRateCooldown(long totalMs) {
+        return awaitInterruptible(totalMs, true);
+    }
+
+    private boolean awaitInterruptible(long totalMs, boolean extendToCooldown) {
         long remaining = Math.max(0, totalMs);
         long base = remaining;
         while (remaining > 0) {
@@ -474,6 +519,7 @@ public final class DataBackfillService {
             rateSleeper.accept(slice);
             remaining -= slice;
             if (cancelled) return false;
+            if (!extendToCooldown) continue;
             long cd = rateCooldownMs != null ? rateCooldownMs.getAsLong() : 0L;
             // 封控被别处加长（新一次风控检测）→ 跟上；普通倒计时（cd 变小）不触发
             if (cd > remaining && cd > base) remaining = Math.min(cd, MAX_RATE_WAIT_MS);
@@ -640,6 +686,7 @@ public final class DataBackfillService {
         deepPaused = false;   // 每次任务重新给一次机会（上次的暂停不跨任务）
         pausedUntilMs = 0;
         pausedReasonText = null;
+        lastProbeProgressSaveMs = System.currentTimeMillis();   // 探针进度 10s 节流的起点
         lastPhases = phases;
         lastCodes = codes;
 
@@ -769,12 +816,18 @@ public final class DataBackfillService {
         LOG.info("[deep] kline: {} 窗口（{} → {}），{} 只代码，水位线 {}",
             windows.size(), windows.get(0).to(), sinceDate, allCodes.size(), watermarkFile);
 
+        progress.stage = "seeding";
+        saveProgress(progress);
         // 水位线播种：库中已有数据就是"已覆盖"，别再向源端重拉一遍
         var probes = new ArrayList<Probe>();
         var seed = seedWatermarks(wm, BackfillWatermark.TOPIC_KLINE, allCodes,
             code -> klineStore.earliestDate(code, Market.CN, KLineStore.Period.DAILY), probes);
         LOG.info("[deep] 播种：已覆盖 {} 只 / 待探针 {} 只（上市前未知）/ 待补 {} 只",
             seed.covered(), seed.probe(), seed.pending());
+        progress.probesTotal = probes.size();
+        progress.probesDone = 0;
+        progress.stage = probes.isEmpty() ? "windows" : "probing";
+        saveProgress(progress);
 
         // 上市前探针：每只只在 [since, earliest) 上打 1–2 次请求，问源端有没有更老的数据
         if (!probes.isEmpty() && !deepPaused) {
@@ -784,9 +837,11 @@ public final class DataBackfillService {
                 (code, from, to) -> {
                     var bars = fetchDeepBars(code, from, to);
                     return bars != null ? bars : java.util.List.<KLineBar>of();
-                }, phase);
+                }, phase, this::ingestProbeBars, progress);
             LOG.info("[deep] 上市前探针完成：{} 只确认「上市前无数据」，其余 {} 只按真缺口补",
                 listedLate, probes.size() - listedLate);
+            progress.stage = "windows";
+            saveProgress(progress);
             phase.completed = countFullyCovered(wm, allCodes, phase);
             wm.save(watermarkFile);
             saveProgress(progress);
@@ -801,6 +856,7 @@ public final class DataBackfillService {
             phase.completed = allCodes.size();
             phase.doneCodes.addAll(allCodes);
             phase.status = "done";
+            progress.stage = "done";
             wm.save(watermarkFile);
             saveProgress(progress);
             LOG.info("[deep] === kline deep done: {}/{} 只已覆盖到 {}（无需请求）===",
@@ -813,6 +869,10 @@ public final class DataBackfillService {
         for (var w : windows) {
             if (cancelled) { phase.status = "cancelled"; saveProgress(progress); return; }
             windowIndex++;
+            progress.stage = "windows";
+            progress.windowIndex = windowIndex;
+            progress.windowTotal = windows.size();
+            saveProgress(progress);
             LOG.info("[deep] kline window {}/{} {} — {} codes", windowIndex, windows.size(), w,
                 allCodes.size());
             int doneHere = 0;
@@ -899,6 +959,7 @@ public final class DataBackfillService {
                 windowIndex, windows.size(), w, doneHere, phase.completed, allCodes.size());
         }
         phase.status = cancelled ? "cancelled" : "done";
+        if (!cancelled) progress.stage = "done";
         saveProgress(progress);
         LOG.info("[deep] === kline deep done: {}/{} 只覆盖到 {}（源端无此段 {} 只）===",
             phase.completed, allCodes.size(), sinceDate, wm.exceptions().size());
@@ -1091,9 +1152,19 @@ public final class DataBackfillService {
                         java.util.function.Predicate<LocalDate> trading, WindowFetcher fetcher,
                         PhaseProgress phase,
                         java.util.function.BiConsumer<String, java.util.List<KLineBar>> writer) {
+        return probeListedLate(wm, probes, trading, fetcher, phase, writer, null);
+    }
+
+    /** 带进度上报的探针实现（每处理完一只 +1，节流落盘）。 */
+    int probeListedLate(BackfillWatermark wm, java.util.List<Probe> probes,
+                        java.util.function.Predicate<LocalDate> trading, WindowFetcher fetcher,
+                        PhaseProgress phase,
+                        java.util.function.BiConsumer<String, java.util.List<KLineBar>> writer,
+                        BackfillProgress progress) {
         int allEmpty = 0;
         int consecutiveErrors = 0;
         for (var p : probes) {
+            noteProbeProcessed(progress);
             if (cancelled) return allEmpty;
             if (deepPaused) {
                 LOG.info("[deep] 上一阶段已暂停，本轮不再继续（可续跑）");
@@ -1861,6 +1932,15 @@ public final class DataBackfillService {
         public String completedAt;
         /** 触发本轮的 sinceDate — 重启时与请求比较，区分"换口径重跑"与"同任务断点续跑"。 */
         public String sinceDate;
+        /** 深补阶段：seeding | probing | windows | done（completed 只在窗口收尾更新，
+         *  探针阶段要看 probesDone，否则 5533 只的探针期显示 completed=1/5533 像卡死）。 */
+        public String stage;
+        /** 探针实时进度（每处理完一只 +1；节流落盘）。 */
+        public int probesDone;
+        public int probesTotal;
+        /** 当前窗口序号/总数（窗口阶段）。 */
+        public int windowIndex;
+        public int windowTotal;
         public Map<String, PhaseProgress> phases = new LinkedHashMap<>();
 
         public Map<String, Object> toJson() {
@@ -1869,6 +1949,15 @@ public final class DataBackfillService {
             m.put("startedAt", startedAt);
             m.put("completedAt", completedAt);
             if (sinceDate != null) m.put("sinceDate", sinceDate);
+            if (stage != null) m.put("stage", stage);
+            if (probesTotal > 0) {
+                m.put("probesDone", probesDone);
+                m.put("probesTotal", probesTotal);
+            }
+            if (windowTotal > 0) {
+                m.put("windowIndex", windowIndex);
+                m.put("windowTotal", windowTotal);
+            }
             var pm = new LinkedHashMap<String, Object>();
             for (var e : phases.entrySet()) pm.put(e.getKey(), e.getValue().toJson());
             m.put("phases", pm);
@@ -1882,6 +1971,15 @@ public final class DataBackfillService {
             p.startedAt = obj.getString("startedAt");
             p.completedAt = obj.getString("completedAt");
             p.sinceDate = obj.getString("sinceDate");
+            p.stage = obj.getString("stage");
+            Integer pd = obj.getInt("probesDone");
+            p.probesDone = pd != null ? pd : 0;
+            Integer pt = obj.getInt("probesTotal");
+            p.probesTotal = pt != null ? pt : 0;
+            Integer wi = obj.getInt("windowIndex");
+            p.windowIndex = wi != null ? wi : 0;
+            Integer wt = obj.getInt("windowTotal");
+            p.windowTotal = wt != null ? wt : 0;
             var phasesObj = obj.getObject("phases");
             if (phasesObj != null) {
                 for (var key : phasesObj.keySet()) {
