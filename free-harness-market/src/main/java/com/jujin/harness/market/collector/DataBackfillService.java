@@ -101,6 +101,14 @@ public final class DataBackfillService {
         public SourceRejectedException(String message) { super(message); }
     }
 
+    /**
+     * 无可用深源（腾讯封控/禁用 + 东财不可用）——**不是限流**：不该走退避等待循环，
+     * 应立即转 paused 并给出原因（实测：冷却 0s 却报「限流退避 Lv.1 等待 5s」）。
+     */
+    public static final class NoSourceAvailableException extends RuntimeException {
+        public NoSourceAvailableException(String message) { super(message); }
+    }
+
     /** 冷却等待期间被取消——立即退出并把 phase 置 cancelled（不能装死等完）。 */
     public static final class BackfillCancelledException extends RuntimeException {
         public BackfillCancelledException(String message) { super(message); }
@@ -205,6 +213,8 @@ public final class DataBackfillService {
     private volatile java.util.function.LongConsumer rateSleeper = DataBackfillService::sleep;
     private volatile java.util.function.BooleanSupplier tencentBlocked = TencentKLineClient::isBlocked;
     private volatile long pauseRecoveryDelayMs = PAUSE_RECOVERY_DELAY_MS;
+    /** 自动续跑失败后的重试间隔（测试注入）。 */
+    private volatile long pauseRetryDelayMs = 60_000L;
     private volatile long cancelSliceMs = CANCEL_CHECK_SLICE_MS;
     private volatile WindowAttempt windowAttempt;
     private volatile AutoResume autoResume = this::resumeDeep;
@@ -391,6 +401,19 @@ public final class DataBackfillService {
         if (resume != null) this.autoResume = resume;
     }
 
+    /** 测试接缝：只置暂停时间点，不启动监督线程。 */
+    void pauseForRecoveryForTestsNoScheduler(long delayMs) {
+        pausedUntilMs = System.currentTimeMillis() + Math.max(0, delayMs);
+    }
+
+    /** 测试接缝：直接触发进度落盘（验证 pausedUntil 盖章）。 */
+    void saveProgressForTests(BackfillProgress p) { saveProgress(p); }
+
+    /** 测试接缝：续跑失败后的重试间隔。 */
+    void setPauseRetryDelayForTests(long ms) {
+        this.pauseRetryDelayMs = Math.max(1L, ms);
+    }
+
     /** 是否处于粘性降级（本任务内以内存值；进度接口暴露）。 */
     public boolean eastmoneySticky() { return eastmoneySticky; }
 
@@ -562,29 +585,65 @@ public final class DataBackfillService {
         scheduleAutoResume();
     }
 
+    /**
+     * 安排自动续跑（**幂等且可重入**）：全局最多一个监督线程，反复暂停只更新
+     * {@code pausedUntilMs}；线程循环到"到期且没有任务在跑"才真正 resume。
+     *
+     * <p>2026-11-21 实测教训：旧实现一个线程只处理一次就退出，且用 CAS 防重入——
+     * resume 期间又发生暂停时新定时器被丢掉，日志承诺"46s 后续跑"却 3 小时零动作。
+     */
     private void scheduleAutoResume() {
-        if (!autoResumeScheduled.compareAndSet(false, true)) return;
-        var resumeFn = autoResume;
-        Thread.ofVirtual().name("backfill-auto-resume").start(() -> {
-            try {
-                long left;
-                while ((left = pausedUntilMs - System.currentTimeMillis()) > 0) {
+        if (autoResumeScheduled.compareAndSet(false, true)) {
+            Thread.ofVirtual().name("backfill-auto-resume").start(this::autoResumeLoop);
+        }
+    }
+
+    /** 监督循环：等冷却 → 等任务收尾 → resume；失败按 {@link #pauseRetryDelayMs} 重试。 */
+    private void autoResumeLoop() {
+        try {
+            while (!cancelled) {
+                if (!deepPaused) return;                       // 已恢复或新一轮任务接管
+                long left = pausedUntilMs - clock.getAsLong();
+                if (left > 0) {
                     Thread.sleep(Math.min(left, 5_000L));
+                    continue;
                 }
-                // 到点时若同一个 runBackfill 还在跑后置阶段（news 等）→ 等它结束再续，
-                // 否则这次自动续跑会被 running 挡住而永久丢失
-                while (running.get() && !cancelled) Thread.sleep(5_000L);
+                if (running.get()) {                           // 等当前 runBackfill 收尾
+                    Thread.sleep(5_000L);
+                    continue;
+                }
                 if (cancelled || !deepPaused) return;
                 LOG.info("[deep] 暂停到期，自动续跑（{}）", pausedReasonText);
-                resumeFn.run();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (Exception e) {
-                LOG.warn("[deep] 自动续跑失败: {}", e.getMessage());
-            } finally {
-                autoResumeScheduled.set(false);
+                try {
+                    autoResume.run();
+                } catch (Throwable t) {
+                    // 异常必须留痕（旧实现中断只打 WARN 且不再重试 → 永久空转）
+                    LOG.error("[deep] 自动续跑失败，{}s 后重试: {}",
+                        pauseRetryDelayMs / 1000, t.getMessage(), t);
+                    pausedUntilMs = clock.getAsLong() + Math.max(1_000L, pauseRetryDelayMs);
+                }
+                // resume 返回后：若期间又设置了暂停（deepPaused 仍 true 且 until 在未来），循环继续
             }
-        });
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Throwable t) {
+            LOG.error("[deep] 自动续跑线程异常退出", t);
+        } finally {
+            autoResumeScheduled.set(false);
+            // 退出瞬间若仍有未处理的暂停（例如刚置位），重新武装，绝不丢定时器
+            if (deepPaused && !cancelled) scheduleAutoResume();
+        }
+    }
+
+    /** 进程重启后的续跑判定：磁盘进度是 paused 且 pausedUntil 已过 → 启动时自动续跑一次。 */
+    public static boolean shouldResumeOnStartup(BackfillProgress p, long nowMs) {
+        if (p == null || !"paused".equals(p.status)) return false;
+        if (p.pausedUntil == null || p.pausedUntil.isBlank()) return false;
+        try {
+            return java.time.Instant.parse(p.pausedUntil).toEpochMilli() <= nowMs;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** 深补续跑（保留 sinceDate 语义——普通 {@link #resume} 会把 sinceDate 清成 null）。 */
@@ -916,6 +975,15 @@ public final class DataBackfillService {
                     wm.save(watermarkFile);
                     saveProgress(progress);
                     return;
+                } catch (NoSourceAvailableException e) {
+                    // 双源都不可用 ≠ 限流：不走退避循环，立即暂停并说明原因
+                    LOG.warn("[deep] {} 无可用深源 → 暂停，{}s 后自动续跑（{}）",
+                        code, pauseRecoveryDelayMs / 1000, e.getMessage());
+                    pauseForRecovery("无可用深源（腾讯封控/东财不可用）");
+                    wm.save(watermarkFile);
+                    phase.status = "paused";
+                    saveProgress(progress);
+                    return;
                 } catch (RateLimitPauseException e) {
                     // 退避 3 次仍被限流：不占线程，置 pausedUntil 交后台定时器续跑
                     LOG.warn("[deep] {} 限流退避 {} 次仍被限流 → 暂停 {}s 后自动续跑",
@@ -1019,13 +1087,13 @@ public final class DataBackfillService {
 
     /**
      * 深源取数（窗口/探针共用）：腾讯可用走腾讯；腾讯冷却/禁用走东财；
-     * 都不可用抛 {@link RateLimitedException}（交给退避等待）；北交所抛
+     * 都不可用抛 {@link NoSourceAvailableException}（立即暂停，不走退避）；北交所抛
      * {@link SourceRejectedException}（东财不支持，不推进水位线）。
      */
     List<KLineBar> fetchDeepBars(String code, LocalDate from, LocalDate to) throws Exception {
         var route = KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable());
         if (!route.usable()) {
-            throw new RateLimitedException("暂无可用深源（腾讯限流/东财不可用），等待冷却");
+            throw new NoSourceAvailableException("暂无可用深源（腾讯限流/东财不可用）");
         }
         if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
             noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
@@ -1198,6 +1266,11 @@ public final class DataBackfillService {
                 LOG.info("[deep] 取消：{}", e.getMessage());
                 phase.status = "cancelled";
                 return allEmpty;
+            } catch (NoSourceAvailableException e) {
+                LOG.warn("[deep] 探针 {} 无可用深源 → 暂停（{}）", p.code(), e.getMessage());
+                pauseForRecovery("无可用深源（腾讯封控/东财不可用）");
+                phase.status = "paused";
+                return allEmpty;
             } catch (RateLimitPauseException e) {
                 LOG.warn("[deep] 探针 {} 限流退避 {} 次仍被限流 → 暂停 {}s 后自动续跑",
                     p.code(), MAX_RATE_BACKOFFS, e.waitMs() / 1000);
@@ -1255,7 +1328,7 @@ public final class DataBackfillService {
         // 选源：腾讯可用 → 腾讯；腾讯冷却/禁用 → 东财；都不可用 → 交给上层退避等待
         var route = KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable());
         if (!route.usable()) {
-            throw new RateLimitedException("暂无可用深源（腾讯限流/东财不可用），等待冷却");
+            throw new NoSourceAvailableException("暂无可用深源（腾讯限流/东财不可用）");
         }
         if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
             noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
@@ -1309,7 +1382,7 @@ public final class DataBackfillService {
         var bars = eastmoneyFetch.fetch(code, w.from(), w.to());
         if (bars == null || bars.isEmpty()) {
             if (!eastmoneyUsable()) {
-                throw new RateLimitedException("东财不可用（空响应，等待重试）");
+                throw new NoSourceAvailableException("东财不可用（空响应）");
             }
             return 0;   // 源端确无此段
         }
@@ -1331,7 +1404,7 @@ public final class DataBackfillService {
         var bars = eastmoneyFetch.fetch(code, from, com.jujin.harness.market.TimeUtils.nowCn());
         if (bars == null || bars.isEmpty()) {
             if (!eastmoneyUsable()) {
-                throw new RateLimitedException("东财不可用（QFQ 全史空响应，等待重试）");
+                throw new NoSourceAvailableException("东财不可用（QFQ 全史空响应）");
             }
             return 0;
         }
@@ -1907,6 +1980,8 @@ public final class DataBackfillService {
     // ═══════════════════════════════════════════════════════════════
 
     private synchronized void saveProgress(BackfillProgress progress) {
+        // 暂停时间点落到 progress.json：进程重启后据此判断是否该自动续跑
+        progress.pausedUntil = pausedUntilMs > 0 ? pausedUntilIso() : null;
         try {
             Files.createDirectories(progressFile.getParent());
             com.jujin.harness.kernel.AtomicWrite.write(progressFile, JsonUtils.toJson(progress.toJson()));
@@ -1935,6 +2010,8 @@ public final class DataBackfillService {
         /** 深补阶段：seeding | probing | windows | done（completed 只在窗口收尾更新，
          *  探针阶段要看 probesDone，否则 5533 只的探针期显示 completed=1/5533 像卡死）。 */
         public String stage;
+        /** 暂停的自动续跑时间点（ISO；null = 无暂停）。重启后据此恢复。 */
+        public String pausedUntil;
         /** 探针实时进度（每处理完一只 +1；节流落盘）。 */
         public int probesDone;
         public int probesTotal;
@@ -1950,6 +2027,7 @@ public final class DataBackfillService {
             m.put("completedAt", completedAt);
             if (sinceDate != null) m.put("sinceDate", sinceDate);
             if (stage != null) m.put("stage", stage);
+            if (pausedUntil != null) m.put("pausedUntil", pausedUntil);
             if (probesTotal > 0) {
                 m.put("probesDone", probesDone);
                 m.put("probesTotal", probesTotal);
@@ -1972,6 +2050,7 @@ public final class DataBackfillService {
             p.completedAt = obj.getString("completedAt");
             p.sinceDate = obj.getString("sinceDate");
             p.stage = obj.getString("stage");
+            p.pausedUntil = obj.getString("pausedUntil");
             Integer pd = obj.getInt("probesDone");
             p.probesDone = pd != null ? pd : 0;
             Integer pt = obj.getInt("probesTotal");

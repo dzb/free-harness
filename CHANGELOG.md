@@ -5,6 +5,16 @@
 
 ## 未发布
 
+### 两个卡死 bug：自动续跑不执行 + 源健康不恢复（2026-11-21）
+
+- 自动续跑改为单监督线程循环（幂等/可重入）：重复暂停只更新 `pausedUntil`，resume 期间再暂停
+  不会被丢；异常 ERROR 留痕并 60s 重试；`pausedUntil` 随 progress.json 落盘，进程重启后
+  处于 paused 且已到期 → 启动自动续跑一次（修复"承诺 46s 后续跑、3 小时零动作"）
+- `SourceHealth.available()` 增加 5 分钟恢复窗口（连续失败 ≥3 且未超窗才不可用），
+  超窗自动可重探；每源保留最近 3 条错误文本并在 `/api/data/sources` 暴露 `lastErrors`
+- 双源不可用改抛 `NoSourceAvailableException`：立即暂停并说明原因，不再冒充限流进退避循环
+  （消除"冷却 0s 却报限流退避"）
+
 ### 补数进度可见性：探针阶段实时进度（2026-11-20）
 
 - `BackfillProgress` 新增 `stage`（seeding/probing/windows/done）、`probesDone/probesTotal`、
