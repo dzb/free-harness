@@ -186,9 +186,15 @@
   腾讯一被封就永远走不到东财（实测全量 12:39 探针连续退避、同任务窗口路径却能切源）。
   现在探针与窗口共用 `fetchDeepBars` 选源；"空页=限流"只对**实际走腾讯**成立，
   东财的空页是真实的「源端无此段」
-- **暂停后自动续跑**：真失败（非限流）连续 10 次才暂停，并记录 `pausedUntil`（默认 now+10min），
-  到点由后台虚拟线程自动 `resumeDeep()` 一次（保留 `sinceDate` 深补语义）；
+- **暂停后自动续跑**（2026-11-21 重做）：单个监督线程循环等待 `pausedUntil`，**幂等且可重入**
+  （resume 期间再次暂停不会被丢）；续跑异常打 ERROR 并 60s 重试；进程重启后若磁盘进度
+  `paused` 且 `pausedUntil` 已过，启动时自动续跑一次（`pausedUntil` 随 progress.json 落盘）。
   `get_backfill_progress` 暴露 `pausedReason` / `pausedUntil`
+- **源健康恢复窗口**（2026-11-21）：`SourceHealth.available()` = 连续失败 ≥3 **且** 距最后一次失败
+  < 5 分钟才不可用——超窗自动可重探（旧实现一旦置 false 永久不可用，深补只剩腾讯 → 停在 52%）；
+  每源保留最近 3 条错误文本，`/api/data/sources` 暴露 `lastErrors`
+- **双源不可用 ≠ 限流**（2026-11-21）：`NoSourceAvailableException` 立即暂停并说明原因，
+  不再进"限流退避 Lv.N 等待 5s（剩余冷却 0s）"的空转循环
 - **进度可见性（2026-11-20）**：`BackfillProgress` 增加 `stage`（`seeding|probing|windows|done`）、
   `probesDone/probesTotal`（探针实时进度，每处理完一只 +1）、`windowIndex/windowTotal`；
   `completed` 语义不变（完全覆盖到 since 的只数），只在窗口收尾更新——搭配 `stage` 读就不会误判卡死。
