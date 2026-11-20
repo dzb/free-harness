@@ -71,11 +71,12 @@ class SchedulerStatusAbilityTest {
         polluted.put("_status", "running");
         polluted.put("data_collect", "ok @15:30");
         polluted.put("auto_diag", "scheduled in 432 min");
+        polluted.put("nonexistent", "manual-error: Unknown task: nonexistent");
         var m = SchedulerStatusAbility.withSources(() -> polluted, n -> 0L, n -> false).snapshot();
 
         @SuppressWarnings("unchecked")
         var tasks = (List<Map<String, Object>>) m.get("tasks");
-        assertEquals(2, tasks.size(), "只应剩两个真任务: " + tasks);
+        assertEquals(2, tasks.size(), "只应剩两个计划表任务（nonexistent 也要丢）: " + tasks);
         assertEquals(true, tasks.stream().allMatch(t ->
             List.of("data_collect", "auto_diag").contains(String.valueOf(t.get("name")))));
         for (var t : tasks) {

@@ -107,13 +107,13 @@ public final class SchedulerState {
                 var statusObj = obj.getObject("status");
                 if (statusObj != null) {
                     for (String k : statusObj.keySet()) {
-                        if (STRUCT_KEYS.contains(k)) continue;
+                        if (!isKeepableStatusKey(k)) continue;
                         String v = statusObj.getString(k);
                         if (v != null && !looksLikeJsonObject(v)) taskStatus.put(k, v);
                     }
                 } else {
                     for (String k : obj.keySet()) {
-                        if (STRUCT_KEYS.contains(k)) continue;
+                        if (!isKeepableStatusKey(k)) continue;
                         String v = obj.getString(k);
                         if (v != null && !looksLikeJsonObject(v)) taskStatus.put(k, v);
                     }
@@ -132,9 +132,36 @@ public final class SchedulerState {
         }
     }
 
+    /**
+     * 已知任务名（计划表 + 心跳 + 手动专用）。
+     *
+     * <p>与 {@code SchedulerModule.runTask} 的 switch 分支一一对应——手动 trigger 任意
+     * 名字都会 putStatus（实测 {@code /api/scheduler/trigger/nonexistent} 把
+     * {@code manual-error: Unknown task} 写成了任务状态，重启后被当成真任务返回）。
+     * 载入与对外展示都以此白名单为准。
+     */
+    public static final java.util.Set<String> KNOWN_TASKS = java.util.Set.of(
+        "data_collect", "auto_diag", "batch_score", "auto_reflect",
+        "invalidation_check", "agent_heartbeat", "pre_market", "cleanup", "run_backtest");
+
     /** 状态文件里的结构键——不是任务名（历史污染自愈用）。 */
     private static final java.util.Set<String> STRUCT_KEYS =
         java.util.Set.of("status", "lastRunAt", "running", "startedAt");
+
+    /** 该名字是否是已知任务（{@link #KNOWN_TASKS}）。 */
+    public static boolean isKnownTask(String name) {
+        return name != null && KNOWN_TASKS.contains(name);
+    }
+
+    /**
+     * 载入时保留哪些状态键：内部键（{@code _status}/{@code _since}）与已知任务名。
+     * 其余（结构键、trigger 拼错的任务名）一律丢弃——状态文件是脏数据的唯一入口。
+     */
+    private static boolean isKeepableStatusKey(String k) {
+        if (k == null || k.isBlank()) return false;
+        if (k.startsWith("_")) return true;
+        return KNOWN_TASKS.contains(k);
+    }
 
     /** 任务展示态永远是短文本；整段 JSON 只可能来自结构键被误当任务（见 loadState 注释）。 */
     private static boolean looksLikeJsonObject(String v) {
