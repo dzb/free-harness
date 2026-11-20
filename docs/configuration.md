@@ -48,6 +48,11 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `chat.session.persist` | 对话会话是否落盘 `sessions/` | `true` |
 | `HEARTBEAT_INTERVAL_MINUTES` | 心跳盘中节拍间隔（分钟），`@Symbol` 注入 | `30` |
 | `backtest.job.keep` | 回测 job 内存保留条数 | 代码默认 |
+| `collect.backfill.intervalMs` | 深补每请求间隔（窗口循环 + 探针共用），钳 500–10000 | `2000` |
+| `collect.backfill.chunkSize` | 深补每片代码数（片间休息） | `1000` |
+| `collect.backfill.chunkRestMs` | 片间休息（分段可取消） | `300000` |
+| `collect.backfill.nightOnly` | 仅 22:00–07:00（CN）推进，白天 `pausedUntil` 到下一个 22:00 | `false` |
+| `collect.tencent.disabled` | 跳过腾讯（深补改走东财备源；也用于验证非首选源） | `false` |
 
 ### 2. 诊断行为(全可选,有默认)
 
