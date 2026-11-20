@@ -114,6 +114,13 @@ public final class DiagnosisModule implements ModuleEx {
         // 多股对比（compare_stocks）——默认只读，fresh:true 才发起诊断（异步不等待）
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(CompareStocksAbility.class);
+        // 个股快照（get_pulse）——行情 + 最近一次诊断，只读、不触发诊断
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(com.jujin.harness.diagnosis.ability.PulseAbility.class);
+        // 自选批量分析（batch_analyze 异步 + get_batch_status）——批次台账为容器单例
+        b.bind(BatchAnalyzeTracker.class).to(BatchAnalyzeTracker.class);
+        b.contribute(com.jujin.harness.agent.ability.Ability.class)
+            .addDeferred(BatchAnalyzeAbility.class);
         // 诊断完成事件流（run_diagnosis 异步 → 完成通知；TUI 轮询 / SSE 广播）
         // SseHub 属 EventStreamModule；只装诊断模块的组合（单测）没有它 → 容忍缺失
         b.bind(DiagnosisEventFeed.class).to(c -> {
