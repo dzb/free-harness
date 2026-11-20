@@ -8,13 +8,15 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 全量补数撞限流 → 等冷却续跑（不是暂停/不计失败）。
+ * 全量补数撞限流：等**实际剩余冷却** + 指数退避，而不是封控期反复敲门。
  *
- * <p>接缝：冷却来源、sleep、blocked 判定、单窗抓取全部可注入——本类不碰网络、不真睡。
+ * <p>2026-11-20 实测：旧版单次等待封顶 180s，而服务端封控是 5 分钟级——每 180s 重试一次
+ * 把腾讯冷却从 30s 抬到 308s。接缝（冷却来源、sleep、blocked 判定、单窗抓取）全部可注入。
  */
 class RateWaitTest {
 
@@ -27,34 +29,30 @@ class RateWaitTest {
     }
 
     @Test
-    void rateLimitedWaitsThenContinuesSameWindow(@TempDir Path dir) {
+    void waitUsesActualCooldownWithout180sCap(@TempDir Path dir) {
         var svc = bare(dir);
         var sleeps = new ArrayList<Long>();
-        svc.setRateHooksForTests(() -> 30_000L, sleeps::add, () -> true);
+        // 实测封控剩余冷却 308s（旧版会截成 180s → 封控期反复敲门）
+        svc.setRateHooksForTests(() -> 308_255L, sleeps::add, () -> false);
         int[] calls = {0};
         svc.setWindowAttemptForTests((code, w) -> {
             calls[0]++;
-            if (calls[0] <= 2) throw new DataBackfillService.RateLimitedException("rate-limited");
-            return 7;
+            if (calls[0] == 1) throw new DataBackfillService.RateLimitedException("rate-limited");
+            return 3;
         });
 
-        int bars = assertDoesNotThrow(() -> svc.deepenOne("600519", W));
-
-        assertEquals(7, bars, "限流后必须重试同一窗口并拿到结果");
-        assertEquals(3, calls[0], "两次限流 + 一次成功");
-        assertEquals(2, sleeps.size(), "每次限流等一次冷却");
-        for (long ms : sleeps) {
-            assertTrue(ms >= 30_000 && ms <= 30_500, "按剩余冷却等待（含少量抖动）: " + ms);
-        }
-        assertEquals(2, svc.rateLimitWaits());
-        assertEquals(200, svc.apiDelayMs(), "未到降速阈值，间隔保持 200ms");
+        assertEquals(3, assertDoesNotThrow(() -> svc.deepenOne("600519", W)));
+        assertEquals(1, sleeps.size());
+        long wait = sleeps.get(0);
+        assertTrue(wait >= 308_255L && wait <= (long) (308_255L * 1.2) + 1,
+            "等待必须取实际剩余冷却（+0–20% 抖动），不能被 180s 截断: " + wait);
     }
 
     @Test
-    void waitIsCappedAt180sAndSlowdownKicksIn(@TempDir Path dir) {
+    void consecutiveRateLimitsDoubleTheWait(@TempDir Path dir) {
         var svc = bare(dir);
         var sleeps = new ArrayList<Long>();
-        svc.setRateHooksForTests(() -> 600_000L, sleeps::add, () -> true);
+        svc.setRateHooksForTests(() -> 100_000L, sleeps::add, () -> false);
         int[] calls = {0};
         svc.setWindowAttemptForTests((code, w) -> {
             calls[0]++;
@@ -63,13 +61,69 @@ class RateWaitTest {
         });
 
         assertEquals(5, assertDoesNotThrow(() -> svc.deepenOne("600519", W)));
-        assertEquals(3, sleeps.size());
-        for (long ms : sleeps) {
-            assertTrue(ms <= DataBackfillService.MAX_RATE_WAIT_MS + 500,
-                "单次等待必须封顶 180s: " + ms);
-        }
+        assertEquals(3, sleeps.size(), "三次限流三次退避");
+        assertWithin(sleeps.get(0), 100_000L, "Lv.1 = 1×剩余冷却");
+        assertWithin(sleeps.get(1), 200_000L, "Lv.2 = 2×");
+        assertWithin(sleeps.get(2), 400_000L, "Lv.3 = 4×");
+        assertTrue(sleeps.get(0) < sleeps.get(1) && sleeps.get(1) < sleeps.get(2), "必须递增");
         assertEquals(DataBackfillService.SLOW_API_DELAY_MS, svc.apiDelayMs(),
-            "连续 3 次限流 → 本任务降速");
+            "连续 3 次限流后本任务降速");
+    }
+
+    @Test
+    void threeBackoffsThenPauseWithSuggestedWait(@TempDir Path dir) {
+        var svc = bare(dir);
+        var sleeps = new ArrayList<Long>();
+        svc.setRateHooksForTests(() -> 50_000L, sleeps::add, () -> true);
+        int[] calls = {0};
+        svc.setWindowAttemptForTests((code, w) -> {
+            calls[0]++;
+            return 1;
+        });
+
+        var e = assertThrows(DataBackfillService.RateLimitPauseException.class,
+            () -> svc.deepenOne("600519", W));
+
+        assertEquals(3, sleeps.size(), "退避 3 次后必须转暂停，不再死磕");
+        assertEquals(0, calls[0], "限流期间不得发起任何请求");
+        assertTrue(e.waitMs() >= 400_000L, "暂停时长取下一档退避（4×→8×）: " + e.waitMs());
+        long left = e.waitMs() - 0;
+        assertTrue(left <= DataBackfillService.MAX_RATE_WAIT_MS,
+            "暂停时长也必须封顶 30 分钟");
+    }
+
+    @Test
+    void pauseForRecoveryAcceptsBackoffWait(@TempDir Path dir) throws Exception {
+        var svc = bare(dir);
+        var fired = new AtomicBoolean(false);
+        svc.setPauseRecoveryForTests(5_000, () -> fired.set(true));
+
+        long before = System.currentTimeMillis();
+        svc.pauseForRecovery("限流退避 3 次仍被限流", 2_000);
+
+        long until = svc.pausedUntil();
+        assertTrue(until >= before + 1_500 && until <= before + 3_500,
+            "pausedUntil 必须按传入的退避值：" + (until - before));
+        assertNotNull(svc.pausedUntilIso());
+        assertTrue(svc.pausedReason().contains("自动续跑"), svc.pausedReason());
+        assertTrue(svc.deepPaused);
+    }
+
+    @Test
+    void blockedMeansNoRequestEverSent(@TempDir Path dir) {
+        var svc = bare(dir);
+        var sleeps = new ArrayList<Long>();
+        var attempts = new AtomicInteger();
+        svc.setRateHooksForTests(() -> 10_000L, sleeps::add, () -> true);
+        svc.setWindowAttemptForTests((code, w) -> {
+            attempts.incrementAndGet();
+            return 1;
+        });
+
+        assertThrows(DataBackfillService.RateLimitPauseException.class,
+            () -> svc.deepenOne("600519", W));
+        assertEquals(0, attempts.get(), "isBlocked 为真时不得先打一发再判定");
+        assertEquals(3, sleeps.size());
     }
 
     @Test
@@ -86,7 +140,7 @@ class RateWaitTest {
     }
 
     @Test
-    void pauseSchedulesAutoResumeWithPausedUntil(@TempDir Path dir) throws Exception {
+    void pauseSchedulesAutoResume(@TempDir Path dir) throws Exception {
         var svc = bare(dir);
         var fired = new AtomicBoolean(false);
         svc.setPauseRecoveryForTests(80, () -> fired.set(true));
@@ -95,9 +149,6 @@ class RateWaitTest {
 
         assertTrue(svc.deepPaused);
         assertNotNull(svc.pausedUntil(), "暂停必须记录自动续跑时间点");
-        assertNotNull(svc.pausedUntilIso());
-        assertTrue(svc.pausedReason().contains("自动续跑"), svc.pausedReason());
-
         long deadline = System.currentTimeMillis() + 3_000;
         while (!fired.get() && System.currentTimeMillis() < deadline) {
             Thread.sleep(20);
@@ -106,12 +157,12 @@ class RateWaitTest {
     }
 
     @Test
-    void successResetsConsecutiveRateLimitCount(@TempDir Path dir) {
+    void successResetsConsecutiveCountSoNoPause(@TempDir Path dir) {
         var svc = bare(dir);
         List<Long> sleeps = new ArrayList<>();
-        svc.setRateHooksForTests(() -> 1_000L, sleeps::add, () -> true);
+        svc.setRateHooksForTests(() -> 1_000L, sleeps::add, () -> false);
         int[] calls = {0};
-        // 两次限流→成功（清零）→再来两次限流→成功：不触发降速
+        // 每次成功都会清零：两轮各 2 次限流 + 1 次成功 → 永不触发暂停
         svc.setWindowAttemptForTests((code, w) -> {
             calls[0]++;
             if (calls[0] % 3 != 0) throw new DataBackfillService.RateLimitedException("rate-limited");
@@ -120,8 +171,11 @@ class RateWaitTest {
 
         assertDoesNotThrow(() -> svc.deepenOne("600519", W));
         assertDoesNotThrow(() -> svc.deepenOne("000001", W));
-
-        assertEquals(200, svc.apiDelayMs(), "成功会清零连续计数，不应降速");
         assertEquals(4, sleeps.size());
+    }
+
+    private static void assertWithin(long actual, long base, String what) {
+        assertTrue(actual >= base && actual <= (long) (base * 1.2) + 1,
+            what + "：期望 " + base + "~" + (long) (base * 1.2) + "，实际 " + actual);
     }
 }

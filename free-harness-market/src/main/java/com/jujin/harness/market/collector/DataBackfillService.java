@@ -69,8 +69,17 @@ public final class DataBackfillService {
     private static final int MIN_DAILY_BARS_FOR_FACTORS = 120;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
 
-    /** 单次限流等待上限（更长的封禁也只等这么久，然后重试；不推进、不丢进度）。 */
-    static final long MAX_RATE_WAIT_MS = 180_000L;
+    /**
+     * 退避等待封顶（30 分钟）。
+     *
+     * <p>2026-11-20 实测教训：旧版把单次等待封顶 180s，而服务端封控是 5 分钟级——
+     * 每 180s 重试一次等于"封控期反复敲门"，腾讯把冷却从 30s 一路抬到 308s。
+     * 现在等待取**实际剩余冷却原值**并按档倍增，封顶只用于防止退避爆炸。
+     */
+    static final long MAX_RATE_WAIT_MS = 30 * 60_000L;
+
+    /** 连续退避达到该次数仍被限流 → 暂停（pausedUntil 到点自动续跑），不再占着工作线程。 */
+    static final int MAX_RATE_BACKOFFS = 3;
     /** 连续限流达到该次数 → 本任务内降速。 */
     static final int RATE_LIMIT_SLOWDOWN_AFTER = 3;
     /** 降速后的每请求间隔（{@link #API_DELAY_MS} 200ms → 1000ms）。 */
@@ -81,6 +90,17 @@ public final class DataBackfillService {
     /** 源端限流——**不是失败**：由 {@link #withRateWait} 消化成"等冷却 + 重试同一段"。 */
     public static final class RateLimitedException extends RuntimeException {
         public RateLimitedException(String message) { super(message); }
+    }
+
+    /** 退避 {@value #MAX_RATE_BACKOFFS} 次仍被限流 → 交给上层暂停（pausedUntil 自动续跑）。 */
+    public static final class RateLimitPauseException extends RuntimeException {
+        private final long waitMs;
+        public RateLimitPauseException(long waitMs, String message) {
+            super(message);
+            this.waitMs = waitMs;
+        }
+        /** 建议的暂停时长（下一次退避档）。 */
+        public long waitMs() { return waitMs; }
     }
 
     /** 单窗抓取口（测试注入；默认走 {@link #deepenKLineWindow}）。 */
@@ -264,34 +284,62 @@ public final class DataBackfillService {
     /**
      * 限流等待 + 重试同一段（限流不是失败）。
      *
-     * <p>命中 {@link RateLimitedException} 时：读剩余冷却（上限 {@value #MAX_RATE_WAIT_MS}ms）
-     * + 少量抖动，睡完**重试同一代码/同一窗口**——不跳过，水位线因此不会错误推进。
-     * 连续 {@value #RATE_LIMIT_SLOWDOWN_AFTER} 次限流后本任务降速到
-     * {@value #SLOW_API_DELAY_MS}ms/请求。非限流异常原样抛给调用方（那才是失败，计数/暂停）。
+     * <p>三条纪律（2026-11-20 实测教训：封控期每 180s 重试一次 = 反复敲门，腾讯把冷却
+     * 从 30s 抬到 308s）：
+     * <ol>
+     *   <li><b>限流中不发请求</b>：{@link #tencentBlocked} 为真时直接等，不"先打一发再说"；</li>
+     *   <li><b>等待取实际剩余冷却</b>（{@code remainingCooldownMs()}），加 0–20% 抖动，
+     *       不再封顶 180s；跨轮次指数退避 1×→2×→4×…（封顶 {@value #MAX_RATE_WAIT_MS}ms），
+     *       日志 {@code [deep] 限流退避 Lv.N：等待 Ns}；</li>
+     *   <li><b>退避 {@value #MAX_RATE_BACKOFFS} 次仍被限流</b> → 抛
+     *       {@link RateLimitPauseException}，由调用方置 pausedUntil 并交后台定时器续跑，
+     *       不再永久占着工作线程死磕。</li>
+     * </ol>
+     * 非限流异常原样抛给调用方（那才是失败，计数/暂停）。
      */
     <T> T withRateWait(String what, java.util.concurrent.Callable<T> attempt) throws Exception {
+        int level = 0;   // 本段已完成的退避次数（1× → 2× → 4× …）
         while (true) {
-            try {
-                T out = attempt.call();
-                consecutiveRateLimits = 0;
-                return out;
-            } catch (RateLimitedException e) {
-                rateLimitWaits++;
-                consecutiveRateLimits++;
-                if (!slowedDown && consecutiveRateLimits >= RATE_LIMIT_SLOWDOWN_AFTER) {
-                    slowedDown = true;
-                    apiDelayMs = SLOW_API_DELAY_MS;
-                    LOG.info("[deep] 降速至 {}ms/请求（限流）", SLOW_API_DELAY_MS);
+            if (!tencentBlocked.getAsBoolean()) {
+                try {
+                    T out = attempt.call();
+                    consecutiveRateLimits = 0;
+                    return out;
+                } catch (RateLimitedException e) {
+                    // 落到下面按限流处理（请求期间被风控）
                 }
-                long cd = rateCooldownMs != null ? rateCooldownMs.getAsLong() : 0L;
-                long base = cd > 0 ? Math.min(cd, MAX_RATE_WAIT_MS) : 5_000L;
-                long jitter = java.util.concurrent.ThreadLocalRandom.current().nextLong(500);
-                long wait = base + jitter;
-                LOG.info("[deep] {} 源限流：等待冷却 {}s 后续跑同一段（限流不算失败，水位线不推进）",
-                    what, wait / 1000);
-                rateSleeper.accept(wait);
             }
+            rateLimitWaits++;
+            consecutiveRateLimits++;
+            if (!slowedDown && consecutiveRateLimits >= RATE_LIMIT_SLOWDOWN_AFTER) {
+                slowedDown = true;
+                apiDelayMs = SLOW_API_DELAY_MS;
+                LOG.info("[deep] 降速至 {}ms/请求（限流）", SLOW_API_DELAY_MS);
+            }
+            long wait = nextBackoffWaitMs(level);
+            if (level >= MAX_RATE_BACKOFFS) {
+                throw new RateLimitPauseException(wait,
+                    "限流退避 " + MAX_RATE_BACKOFFS + " 次仍被限流");
+            }
+            long cd = rateCooldownMs != null ? Math.max(0, rateCooldownMs.getAsLong()) : 0L;
+            LOG.info("[deep] {} 限流退避 Lv.{}：等待 {}s（剩余冷却 {}s，限流不算失败，水位线不推进）",
+                what, level + 1, wait / 1000, cd / 1000);
+            rateSleeper.accept(wait);
+            level++;
         }
+    }
+
+    /**
+     * 下一次退避等待：base = 实际剩余冷却（无冷却时 5s），按 {@code 2^level} 倍增，
+     * 加 0–20% 抖动，封顶 {@value #MAX_RATE_WAIT_MS}ms。
+     */
+    long nextBackoffWaitMs(int level) {
+        long cd = rateCooldownMs != null ? Math.max(0, rateCooldownMs.getAsLong()) : 0L;
+        long base = cd > 0 ? cd : 5_000L;
+        long factor = 1L << Math.min(Math.max(level, 0), 8);
+        long raw = Math.min(base * factor, MAX_RATE_WAIT_MS);
+        long jitter = (long) (raw * (java.util.concurrent.ThreadLocalRandom.current().nextDouble() * 0.2));
+        return Math.min(raw + jitter, MAX_RATE_WAIT_MS);
     }
 
     /** 单码单窗（含限流等待重试）。限流在内部消化，调用方的连续失败计数永远看不到它。 */
@@ -303,9 +351,14 @@ public final class DataBackfillService {
 
     /** 暂停（真失败）→ 记录 pausedUntil 并挂一个到点自动续跑的虚拟线程。 */
     void pauseForRecovery(String reason) {
+        pauseForRecovery(reason, pauseRecoveryDelayMs);
+    }
+
+    /** 暂停并指定续跑延迟（限流退避用：延迟 = 下一次退避档）。 */
+    void pauseForRecovery(String reason, long delayMs) {
         deepPaused = true;
         pausedReasonText = reason;
-        long delay = Math.max(0, pauseRecoveryDelayMs);
+        long delay = Math.max(0, delayMs);
         pausedUntilMs = System.currentTimeMillis() + delay;
         LOG.warn("[deep] 暂停：{}；{}s 后自动续跑（水位线已保存）", reason, delay / 1000);
         scheduleAutoResume();
@@ -486,7 +539,7 @@ public final class DataBackfillService {
             runPhaseIfRequested(phases, progress, "announcements", allCodes, this::backfillAnnouncements, "公告");
         }
 
-        progress.status = cancelled ? "cancelled" : "completed";
+        progress.status = cancelled ? "cancelled" : (deepPaused ? "paused" : "completed");
         progress.completedAt = Instant.now().toString();
         saveProgress(progress);
         LOG.info("Backfill completed. {} phases done.", progress.phases.size());
@@ -618,6 +671,15 @@ public final class DataBackfillService {
                     }
                     doneHere++;
                     consecutiveErrors = 0;
+                } catch (RateLimitPauseException e) {
+                    // 退避 3 次仍被限流：不占线程，置 pausedUntil 交后台定时器续跑
+                    LOG.warn("[deep] {} 限流退避 {} 次仍被限流 → 暂停 {}s 后自动续跑",
+                        code, MAX_RATE_BACKOFFS, e.waitMs() / 1000);
+                    pauseForRecovery(e.getMessage(), e.waitMs());
+                    wm.save(watermarkFile);
+                    phase.status = "paused";
+                    saveProgress(progress);
+                    return;
                 } catch (Exception e) {
                     phase.errors.add(code + "@" + w + ": " + e.getMessage());
                     consecutiveErrors++;
@@ -772,6 +834,12 @@ public final class DataBackfillService {
                     }
                     return null;
                 });
+            } catch (RateLimitPauseException e) {
+                LOG.warn("[deep] 探针 {} 限流退避 {} 次仍被限流 → 暂停 {}s 后自动续跑",
+                    p.code(), MAX_RATE_BACKOFFS, e.waitMs() / 1000);
+                pauseForRecovery(e.getMessage(), e.waitMs());
+                phase.status = "paused";
+                return allEmpty;
             } catch (Exception e) {
                 phase.errors.add(p.code() + "@probe: " + e.getMessage());
                 LOG.warn("[deep] {} 上市前探针失败: {}（下次续跑重试）", p.code(), e.getMessage());
