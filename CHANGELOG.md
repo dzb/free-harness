@@ -5,6 +5,14 @@
 
 ## 未发布
 
+### 补数进度可见性：探针阶段实时进度（2026-11-20）
+
+- `BackfillProgress` 新增 `stage`（seeding/probing/windows/done）、`probesDone/probesTotal`、
+  `windowIndex/windowTotal`；`get_backfill_progress` 与 HTTP 进度直接返回
+- 探针每处理完一只 `probesDone++`，落盘按每 20 只或每 10 秒节流（不逐只写 progress.json；
+  水位线仍逐只持久化，崩溃最多丢 20 只展示进度）
+- `completed` 语义不变（只在窗口收尾更新），配合 `stage` 消除"停在 1/5533 像卡死"的误读
+
 ### 数据源规范化层：SourceSpec + BarNormalizer + golden sample（2026-11-20）
 
 - canonical 实测口径（真库只读反推）：NONE / 元 / 价格 2 位 / **非688=手、688=股**（历史既定，
