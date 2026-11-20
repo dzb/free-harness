@@ -63,6 +63,31 @@ class SchedulerStatusAbilityTest {
     }
 
     @Test
+    void pollutedStatusMapNeverLeaksStructuralKeys() {
+        // 实测回归：status 里混进 lastRunAt（值是一整段 JSON）时，
+        // 第一个"任务"变成 {"name":"lastRunAt","lastStatus":"{\"data_collect\":...}"}
+        var polluted = new LinkedHashMap<String, String>();
+        polluted.put("lastRunAt", "{\"data_collect\":1794456636230}");
+        polluted.put("_status", "running");
+        polluted.put("data_collect", "ok @15:30");
+        polluted.put("auto_diag", "scheduled in 432 min");
+        var m = SchedulerStatusAbility.withSources(() -> polluted, n -> 0L, n -> false).snapshot();
+
+        @SuppressWarnings("unchecked")
+        var tasks = (List<Map<String, Object>>) m.get("tasks");
+        assertEquals(2, tasks.size(), "只应剩两个真任务: " + tasks);
+        assertEquals(true, tasks.stream().allMatch(t ->
+            List.of("data_collect", "auto_diag").contains(String.valueOf(t.get("name")))));
+        for (var t : tasks) {
+            String st = String.valueOf(t.get("lastStatus"));
+            assertFalse(st.startsWith("{"), "任务 lastStatus 不得是 JSON 段: " + st);
+            assertFalse(st.contains("lastRunAt"), "结构键漏进任务: " + it(t));
+        }
+    }
+
+    private static String it(Map<String, Object> t) { return String.valueOf(t); }
+
+    @Test
     void emptyStateStillReturnsShape() {
         var m = SchedulerStatusAbility.withSources(Map::of, n -> 0L, n -> false).snapshot();
         assertEquals(false, m.get("running"));

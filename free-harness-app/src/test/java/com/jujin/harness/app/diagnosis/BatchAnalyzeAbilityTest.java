@@ -19,17 +19,27 @@ class BatchAnalyzeAbilityTest {
 
     private static final List<String> WATCHLIST = List.of("600519", "000001", "000858");
 
+    /** 账户风格（真实库里账户 invest_style=value，但诊断可能落 momentum）。 */
+    private static final String ACCOUNT_STYLE = "value";
+
     private static BatchAnalyzeAbility ability(List<String> watchlist, Set<String> todayDone,
                                                BatchAnalyzeAbility.Runner runner,
                                                boolean llmReady, BatchAnalyzeTracker tracker) {
+        return ability(watchlist, todayDone, runner, llmReady, tracker, ACCOUNT_STYLE);
+    }
+
+    private static BatchAnalyzeAbility ability(List<String> watchlist, Set<String> todayDone,
+                                               BatchAnalyzeAbility.Runner runner,
+                                               boolean llmReady, BatchAnalyzeTracker tracker,
+                                               String accountStyle) {
         return BatchAnalyzeAbility.withDeps(
             id -> watchlist,
-            (code, style) -> todayDone.contains(code),
-            runner, () -> llmReady, tracker);
+            todayDone::contains,
+            runner, () -> llmReady, id -> accountStyle, tracker);
     }
 
     private static BatchAnalyzeAbility.Runner constant(String decision) {
-        return (code, mode) -> new BatchAnalyzeAbility.Result(decision, 70);
+        return (code, style, mode) -> new BatchAnalyzeAbility.Result(decision, 70);
     }
 
     @Test
@@ -37,7 +47,7 @@ class BatchAnalyzeAbilityTest {
         var tracker = new BatchAnalyzeTracker();
         var gate = new CountDownLatch(1);
         var started = new CountDownLatch(1);
-        BatchAnalyzeAbility.Runner blocking = (code, mode) -> {
+        BatchAnalyzeAbility.Runner blocking = (code, style, mode) -> {
             started.countDown();
             gate.await(5, TimeUnit.SECONDS);
             return new BatchAnalyzeAbility.Result("BUY", 70);
@@ -70,7 +80,7 @@ class BatchAnalyzeAbilityTest {
         var tracker = new BatchAnalyzeTracker();
         var asked = new AtomicInteger();
         var a = ability(WATCHLIST, Set.of("600519", "000001"),
-            (code, mode) -> { asked.incrementAndGet(); return new BatchAnalyzeAbility.Result("HOLD", 50); },
+            (code, style, mode) -> { asked.incrementAndGet(); return new BatchAnalyzeAbility.Result("HOLD", 50); },
             true, tracker);
 
         var m = JsonUtils.parseObject(a.start("CN", "full", true));
@@ -126,6 +136,62 @@ class BatchAnalyzeAbilityTest {
         assertEquals(3, results.size(), "最近结果最多 10 条，这里 3 只都应命中");
         assertNotNull(results.getObject(0).getString("code"));
         assertNotNull(results.getObject(0).getString("decision"));
+    }
+
+    @Test
+    void skipsTodayDiagnosedRegardlessOfStyle() {
+        // 实测回归：600519 今日的正式诊断落的是 momentum 风格，账户风格是 value。
+        // 跳过判定必须按"今日已诊"（任意风格），否则整批重跑 = 白花钱。
+        var tracker = new BatchAnalyzeTracker();
+        var seenStyles = new java.util.ArrayList<String>();
+        BatchAnalyzeAbility.Runner capture = (code, style, mode) -> {
+            seenStyles.add(style);
+            return new BatchAnalyzeAbility.Result("BUY", 70);
+        };
+        var a = ability(WATCHLIST, Set.of("600519"), capture, true, tracker);
+
+        var m = JsonUtils.parseObject(a.start("CN", "light", false));
+        assertEquals(1, m.getInt("skippedToday").intValue());
+        assertEquals(2, m.getInt("total").intValue());
+        waitDone(tracker, "CN");
+        assertFalse(seenStyles.contains(null));
+        assertEquals(List.of(ACCOUNT_STYLE, ACCOUNT_STYLE), seenStyles,
+            "执行风格取账户风格（与 /api/analysis/batch 一致）");
+    }
+
+    @Test
+    void accountStyleOverridesGraphDefault() {
+        var tracker = new BatchAnalyzeTracker();
+        var seen = new java.util.ArrayList<String>();
+        var a = ability(WATCHLIST, Set.of(), (code, style, mode) -> {
+            seen.add(style);
+            return new BatchAnalyzeAbility.Result("BUY", 70);
+        }, true, tracker, "momentum");
+
+        a.start("CN", "light", false);
+        waitDone(tracker, "CN");
+        assertEquals(List.of("momentum", "momentum", "momentum"), seen);
+    }
+
+    @Test
+    void dryRunCountsWithoutStartingAnyDiagnosis() {
+        var tracker = new BatchAnalyzeTracker();
+        var calls = new AtomicInteger();
+        var a = ability(WATCHLIST, Set.of("600519"),
+            (code, style, mode) -> { calls.incrementAndGet(); return new BatchAnalyzeAbility.Result("BUY", 70); },
+            true, tracker);
+        System.setProperty(BatchAnalyzeAbility.DRY_RUN_PROP, "true");
+        try {
+            var m = JsonUtils.parseObject(a.start("CN", "light", false));
+            assertEquals("dryRun", m.getString("state"));
+            assertEquals(1, m.getInt("skippedToday").intValue());
+            assertEquals(2, m.getInt("total").intValue());
+            assertEquals("value", m.getString("accountStyle"));
+            assertTrue(tracker.markets().isEmpty(), "dryRun 不得登记/发起批次");
+            assertEquals(0, calls.get(), "dryRun 不得调用任何诊断");
+        } finally {
+            System.clearProperty(BatchAnalyzeAbility.DRY_RUN_PROP);
+        }
     }
 
     @Test
