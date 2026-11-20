@@ -48,12 +48,19 @@ public final class CollectSettings {
     /** 仅夜间（22:00–07:00 CN）推进；白天置 pausedUntil 到下一个 22:00。默认 false。 */
     public static final String BACKFILL_NIGHT_ONLY_KEY = "collect.backfill.nightOnly";
 
+    /** 腾讯连续限流后"粘性降级"到东财的时长（默认 30 分钟，钳 60s–2h；失败顺延加倍）。 */
+    public static final String BACKFILL_TENCENT_RETRY_AFTER_KEY = "collect.backfill.tencentRetryAfterMs";
+    public static final long DEFAULT_TENCENT_RETRY_AFTER_MS = 1_800_000L;
+    public static final long MIN_TENCENT_RETRY_AFTER_MS = 60_000L;
+    public static final long MAX_TENCENT_RETRY_AFTER_MS = 7_200_000L;
+
     private static volatile LocalDate klineEarliest = DEFAULT_KLINE_EARLIEST;
     private static volatile boolean tencentDisabled;
     private static volatile long backfillIntervalMs = DEFAULT_BACKFILL_INTERVAL_MS;
     private static volatile int backfillChunkSize = DEFAULT_BACKFILL_CHUNK_SIZE;
     private static volatile long backfillChunkRestMs = DEFAULT_BACKFILL_CHUNK_REST_MS;
     private static volatile boolean backfillNightOnly;
+    private static volatile long backfillTencentRetryAfterMs = DEFAULT_TENCENT_RETRY_AFTER_MS;
 
     private CollectSettings() {}
 
@@ -122,6 +129,12 @@ public final class CollectSettings {
 
     public static void setBackfillNightOnly(boolean v) { backfillNightOnly = v; }
 
+    public static long backfillTencentRetryAfterMs() { return backfillTencentRetryAfterMs; }
+
+    public static void setBackfillTencentRetryAfterMs(long v) {
+        backfillTencentRetryAfterMs = clamp(v, MIN_TENCENT_RETRY_AFTER_MS, MAX_TENCENT_RETRY_AFTER_MS);
+    }
+
     /** 解析长整型配置（空/非法 → 默认；越界钳制）。纯函数（可测）。 */
     public static long parseLong(String raw, long def, long min, long max) {
         if (raw == null || raw.isBlank()) return clamp(def, min, max);
@@ -151,6 +164,7 @@ public final class CollectSettings {
         backfillChunkSize = DEFAULT_BACKFILL_CHUNK_SIZE;
         backfillChunkRestMs = DEFAULT_BACKFILL_CHUNK_REST_MS;
         backfillNightOnly = false;
+        backfillTencentRetryAfterMs = DEFAULT_TENCENT_RETRY_AFTER_MS;
     }
 
     /** 请求起点早于地板 → 调用方必须明确拒绝（不静默钳制）。 */
