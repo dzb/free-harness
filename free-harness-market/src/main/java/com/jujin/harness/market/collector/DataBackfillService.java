@@ -156,6 +156,19 @@ public final class DataBackfillService {
     // ═══════════════════════════════════════════════════════════════
 
     public boolean isRunning() { return running.get(); }
+
+    /**
+     * 当前暂停原因（{@code get_backfill_progress} 用）：深补连续失败 / 源限流冷却；
+     * 没暂停返回 null。
+     */
+    public String pausedReason() {
+        if (deepPaused) return "深补连续失败，已暂停（水位线已保存，可续跑）";
+        if (TencentKLineClient.isBlocked()) {
+            long sec = TencentRateLimiter.INSTANCE.remainingCooldownMs() / 1000;
+            return "数据源限流冷却中（剩余 " + sec + "s）";
+        }
+        return null;
+    }
     public void cancel() { cancelled = true; }
 
     /**
