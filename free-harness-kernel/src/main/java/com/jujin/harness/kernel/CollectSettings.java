@@ -27,7 +27,11 @@ public final class CollectSettings {
     public static final String KLINE_EARLIEST_KEY = "collect.kline.earliest";
     public static final LocalDate DEFAULT_KLINE_EARLIEST = LocalDate.of(2015, 1, 1);
 
+    /** 运维开关：跳过腾讯（长期不可用时强制降级；也用于验证"非首选源"降级）。 */
+    public static final String TENCENT_DISABLED_KEY = "collect.tencent.disabled";
+
     private static volatile LocalDate klineEarliest = DEFAULT_KLINE_EARLIEST;
+    private static volatile boolean tencentDisabled;
 
     private CollectSettings() {}
 
@@ -52,6 +56,15 @@ public final class CollectSettings {
         } catch (NumberFormatException e) {
             return DEFAULT_HISTORY_YEARS;
         }
+    }
+
+    /** 腾讯是否被运维禁用（默认 false）。 */
+    public static boolean tencentDisabled() {
+        return tencentDisabled;
+    }
+
+    public static void setTencentDisabled(boolean value) {
+        tencentDisabled = value;
     }
 
     public static LocalDate klineEarliest() {
