@@ -601,8 +601,10 @@ public final class DataCollector {
                     if (factorSyncService == null || forcePassSuppressesFactorSync) return;
                     // force 全市场补齐时抑制 spawn：缺失因子读取侧 raw 兜底（factor=1），
                     // 先让 K 线写库独占限流/写锁，缺口由后续日常采集自愈。
+                    // rawBars 透传：调用方刚写库的 raw 序列直接复用，因子线程免读共享库
+                    // （私有池隔离后这里读共享库也能过守卫，但省一次查询）。
                     Thread.ofVirtual().name("factor-sync-" + code).start(
-                        () -> factorSyncService.syncFromRatioIfMissing(code));
+                        () -> factorSyncService.syncFromRatioIfMissing(code, rawBars));
                 }
             });
             }

@@ -456,6 +456,9 @@ public final class DataModule implements ModuleEx {
                 catch (Exception ignored) { }
                 try { c.get(com.jujin.harness.market.store.PermissionRuleStore.class).close(); }
                 catch (Exception ignored) { }
+                // 因子同步私有池（2026-11-20 隔离修复：不再共享主 Database）
+                try { c.get(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).close(); }
+                catch (Exception ignored) { }
                 closeCache(c, NewsCache.class);
                 closeCache(c, FundFlowCache.class);
                 closeCache(c, SectorCache.class);
