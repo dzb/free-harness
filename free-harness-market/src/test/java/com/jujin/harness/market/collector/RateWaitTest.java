@@ -24,8 +24,10 @@ class RateWaitTest {
         new BackfillWindow.Window(LocalDate.of(2024, 4, 1), LocalDate.of(2024, 9, 30));
 
     private static DataBackfillService bare(Path dir) {
-        return new DataBackfillService(dir, null, null, null, null, null, null, null,
+        var svc = new DataBackfillService(dir, null, null, null, null, null, null, null,
             null, null, null, null, null, null, null, null, null);
+        svc.setCancelSliceForTests(1_000_000L);   // 默认一整段一次睡；取消用例单独调小
+        return svc;
     }
 
     @Test
@@ -172,6 +174,34 @@ class RateWaitTest {
         assertDoesNotThrow(() -> svc.deepenOne("600519", W));
         assertDoesNotThrow(() -> svc.deepenOne("000001", W));
         assertEquals(4, sleeps.size());
+    }
+
+    @Test
+    void cancelInterruptsCooldownWaitPromptly(@TempDir Path dir) throws Exception {
+        var svc = new DataBackfillService(dir, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null);
+        // 每 50ms 醒一次（生产 1s），长冷却 10 分钟；sleep 用真实时间
+        svc.setCancelSliceForTests(50);
+        svc.setRateHooksForTests(() -> 600_000L, ms -> {
+            try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }, () -> true);
+        svc.setWindowAttemptForTests((code, w) -> 1);
+
+        var error = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var t0 = System.currentTimeMillis();
+        Thread worker = Thread.ofVirtual().start(() -> {
+            try { svc.deepenOne("600519", W); }
+            catch (Throwable e) { error.set(e); }
+        });
+        Thread.sleep(120);          // 让它进入冷却等待
+        svc.cancel();
+        worker.join(1_500);
+        long elapsed = System.currentTimeMillis() - t0;
+
+        assertFalse(worker.isAlive(), "取消后冷却等待必须尽快返回（实际 " + elapsed + "ms）");
+        assertTrue(error.get() instanceof DataBackfillService.BackfillCancelledException,
+            "取消应抛 BackfillCancelledException，实际: " + error.get());
+        assertTrue(elapsed < 1_500, "≤1.5s 内返回（实际 " + elapsed + "ms）");
     }
 
     private static void assertWithin(long actual, long base, String what) {

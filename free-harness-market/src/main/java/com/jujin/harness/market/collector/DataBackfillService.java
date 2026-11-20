@@ -80,6 +80,9 @@ public final class DataBackfillService {
 
     /** 连续退避达到该次数仍被限流 → 暂停（pausedUntil 到点自动续跑），不再占着工作线程。 */
     static final int MAX_RATE_BACKOFFS = 3;
+
+    /** 冷却等待的分段检查粒度（每段检查取消 / 封控是否加长）。 */
+    static final long CANCEL_CHECK_SLICE_MS = 1_000L;
     /** 连续限流达到该次数 → 本任务内降速。 */
     static final int RATE_LIMIT_SLOWDOWN_AFTER = 3;
     /** 降速后的每请求间隔（{@link #API_DELAY_MS} 200ms → 1000ms）。 */
@@ -90,6 +93,11 @@ public final class DataBackfillService {
     /** 源端限流——**不是失败**：由 {@link #withRateWait} 消化成"等冷却 + 重试同一段"。 */
     public static final class RateLimitedException extends RuntimeException {
         public RateLimitedException(String message) { super(message); }
+    }
+
+    /** 冷却等待期间被取消——立即退出并把 phase 置 cancelled（不能装死等完）。 */
+    public static final class BackfillCancelledException extends RuntimeException {
+        public BackfillCancelledException(String message) { super(message); }
     }
 
     /** 退避 {@value #MAX_RATE_BACKOFFS} 次仍被限流 → 交给上层暂停（pausedUntil 自动续跑）。 */
@@ -166,6 +174,7 @@ public final class DataBackfillService {
     private volatile java.util.function.LongConsumer rateSleeper = DataBackfillService::sleep;
     private volatile java.util.function.BooleanSupplier tencentBlocked = TencentKLineClient::isBlocked;
     private volatile long pauseRecoveryDelayMs = PAUSE_RECOVERY_DELAY_MS;
+    private volatile long cancelSliceMs = CANCEL_CHECK_SLICE_MS;
     private volatile WindowAttempt windowAttempt;
     private volatile AutoResume autoResume = this::resumeDeep;
 
@@ -279,6 +288,11 @@ public final class DataBackfillService {
     void setWindowAttemptForTests(WindowAttempt attempt) {
         this.windowAttempt = attempt;
     }
+
+    /** 测试接缝：冷却等待的分段检查粒度。 */
+    void setCancelSliceForTests(long ms) {
+        this.cancelSliceMs = Math.max(1, ms);
+    }
     public void cancel() { cancelled = true; }
 
     /**
@@ -324,9 +338,34 @@ public final class DataBackfillService {
             long cd = rateCooldownMs != null ? Math.max(0, rateCooldownMs.getAsLong()) : 0L;
             LOG.info("[deep] {} 限流退避 Lv.{}：等待 {}s（剩余冷却 {}s，限流不算失败，水位线不推进）",
                 what, level + 1, wait / 1000, cd / 1000);
-            rateSleeper.accept(wait);
+            if (!awaitCancellable(wait)) {
+                throw new BackfillCancelledException("已取消（限流冷却等待中）");
+            }
             level++;
         }
+    }
+
+    /**
+     * 分段冷却等待：每 {@value #CANCEL_CHECK_SLICE_MS}ms 醒一次检查 {@code cancelled}
+     * （DELETE /api/data/backfill 要能立刻生效，不能装死等完一整段冷却），
+     * 顺带检查封控是否被别处加长（{@code remainingCooldownMs()} 变大时延长本次等待）。
+     *
+     * @return false = 等待期间被取消
+     */
+    boolean awaitCancellable(long totalMs) {
+        long remaining = Math.max(0, totalMs);
+        long base = remaining;
+        while (remaining > 0) {
+            if (cancelled) return false;
+            long slice = Math.min(remaining, Math.max(50, cancelSliceMs));
+            rateSleeper.accept(slice);
+            remaining -= slice;
+            if (cancelled) return false;
+            long cd = rateCooldownMs != null ? rateCooldownMs.getAsLong() : 0L;
+            // 封控被别处加长（新一次风控检测）→ 跟上；普通倒计时（cd 变小）不触发
+            if (cd > remaining && cd > base) remaining = Math.min(cd, MAX_RATE_WAIT_MS);
+        }
+        return !cancelled;
     }
 
     /**
@@ -671,6 +710,13 @@ public final class DataBackfillService {
                     }
                     doneHere++;
                     consecutiveErrors = 0;
+                } catch (BackfillCancelledException e) {
+                    // 冷却等待中被取消（DELETE /api/data/backfill）→ 立即停，不留 running
+                    LOG.info("[deep] 取消：{}", e.getMessage());
+                    phase.status = "cancelled";
+                    wm.save(watermarkFile);
+                    saveProgress(progress);
+                    return;
                 } catch (RateLimitPauseException e) {
                     // 退避 3 次仍被限流：不占线程，置 pausedUntil 交后台定时器续跑
                     LOG.warn("[deep] {} 限流退避 {} 次仍被限流 → 暂停 {}s 后自动续跑",
@@ -834,6 +880,10 @@ public final class DataBackfillService {
                     }
                     return null;
                 });
+            } catch (BackfillCancelledException e) {
+                LOG.info("[deep] 取消：{}", e.getMessage());
+                phase.status = "cancelled";
+                return allEmpty;
             } catch (RateLimitPauseException e) {
                 LOG.warn("[deep] 探针 {} 限流退避 {} 次仍被限流 → 暂停 {}s 后自动续跑",
                     p.code(), MAX_RATE_BACKOFFS, e.waitMs() / 1000);

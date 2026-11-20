@@ -13,6 +13,8 @@
 - 退避 3 次仍被限流 → 任务转 `paused`，`pausedUntil` = now + 下一档退避，后台定时器到点自动续跑
   （不再永久占用工作线程死磕）
 - 限流期间**不发任何腾讯请求**（含探针）：`isBlocked()` 为真时直接睡，不"先打一发再说"
+- 冷却等待改**分段睡眠**（每 1s 检查 `cancelled`）：`DELETE /api/data/backfill` 立即生效，
+  phase 置 `cancelled`、`running=false`（旧版取消后仍会等完整段冷却）
 
 ### 全量补数撞限流：等待续跑而不是暂停退出（2026-11-20）
 
