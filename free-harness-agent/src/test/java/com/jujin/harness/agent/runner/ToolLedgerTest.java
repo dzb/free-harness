@@ -48,6 +48,23 @@ class ToolLedgerTest {
             AgentRunner.classifyOutcome("000538 云南白药\n现价: 56.29", 5, budget));
     }
 
+    /**
+     * 成功的 JSON 载荷里带解释性文案，不能被误判成失败。
+     * 实测事故：screen_stocks 本地兜底写「实时行情不可用，基于本地最近收盘…」，
+     * 命中下面的 contains("不可用") 规则 → 结果被记成失败，模型据此说「0 次成功」。
+     */
+    @Test
+    void classifyOutcomeKeepsSuccessPayloadWithNoteAsOk() {
+        var budget = AgentRunner.RunBudget.of(10);
+        assertEquals(AgentRunner.ToolUse.Status.OK,
+            AgentRunner.classifyOutcome(
+                "{\"criteria\":\"maGoldenCross\",\"source\":\"local\","
+                    + "\"note\":\"实时行情暂缺，基于本地最近收盘（2026-11-19）\"}", 5, budget));
+        // 失败家族仍要识别（分析师 failMessage 依赖 contains）
+        assertEquals(AgentRunner.ToolUse.Status.FAILED,
+            AgentRunner.classifyOutcome("政策分析暂不可用", 5, budget));
+    }
+
     @Test
     void ledgerTextIsAuthoritativeAndCountsBothWays() {
         String text = AgentRunner.ledgerText(List.of(ok("get_quote"), ok("ask_analyst"),
