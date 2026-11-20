@@ -169,6 +169,14 @@ class ScreenAbilityTest {
     }
 
     @Test
+    void degradedReasonTextForLocalFallback() {
+        assertEquals("实时快照为空，使用本地最近收盘（2026-11-19）",
+            ScreenAbility.degradedReasonFor("local", "2026-11-19"));
+        assertNull(ScreenAbility.degradedReasonFor("live", "2026-11-19"),
+            "实时源正常时没有降级原因");
+    }
+
+    @Test
     void cacheTtlIsSixtySeconds() {
         assertEquals(60_000L, ScreenAbility.CACHE_TTL_MS);
     }

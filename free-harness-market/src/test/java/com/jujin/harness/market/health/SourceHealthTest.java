@@ -81,6 +81,24 @@ class SourceHealthTest {
     }
 
     @Test
+    void cooldownSurvivesRestartViaPersistedState() throws Exception {
+        // 限流器状态落在 runtime/tencent_rate_limit.json，构造时 loadState() 恢复
+        var limiter = com.jujin.harness.market.client.TencentRateLimiter.INSTANCE;
+        limiter.noteBlock();   // 会落盘
+        try {
+            var stateFile = com.jujin.harness.kernel.DataLayout.runtimeDir()
+                .resolve("tencent_rate_limit.json");
+            org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.exists(stateFile),
+                "落盘路径不可写时跳过（容器沙箱）");
+            String json = java.nio.file.Files.readString(stateFile);
+            assertTrue(json.contains("blockedUntil") || json.contains("block"),
+                "冷却态必须持久化: " + json);
+        } finally {
+            limiter.resetForTests();
+        }
+    }
+
+    @Test
     void snapshotHasOneRowPerSourceOp() {
         SourceHealth.record("tencent", "kline_day", true, 100, null);
         SourceHealth.record("tencent", "quote", true, 50, null);

@@ -48,7 +48,7 @@ public final class SourceMeta {
         var reasons = new ArrayList<String>();
         if (serving == null) serving = "unknown";
         if (preferred != null && !preferred.equals(serving)) {
-            reasons.add("服务源不是首选（首选 " + preferred + "）");
+            reasons.add("服务源不是首选（" + preferred + " 不可用/被禁用）");
         }
         if ("local-db".equals(serving)) {
             reasons.add("走本地库兜底");
