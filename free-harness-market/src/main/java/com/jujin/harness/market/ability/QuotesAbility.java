@@ -121,8 +121,10 @@ public final class QuotesAbility implements Ability {
                     .append("  52周低: ").append(q.low52w());
                 if (q.amount() != null) sb.append("\n成交额: ").append(q.amount());
                 if (q.source() != null) sb.append("\n源: ").append(q.source());
-                // 三件套：实际服务源 / 数据新鲜度 / 是否降级（供 agent 如实转述）
-                var asOf = com.jujin.harness.market.health.SourceMeta.dateOf(q.timestamp());
+                // 三件套：实际服务源 / 数据新鲜度 / 是否降级（供 agent 如实转述）。
+                // 停牌股腾讯也回当前时间 → 用成交量/成交额判断是否真有成交，无成交时
+                // asOf 取本地 kline_daily 该码最后一根交易日（单码索引查询）。
+                var asOf = asOfOf(q);
                 var meta = com.jujin.harness.market.health.SourceMeta.of(q.source(), "tencent", asOf,
                     com.jujin.harness.market.TimeUtils.nowCn(),
                     com.jujin.harness.market.health.SourceHealth.cooldownMsOf(
@@ -227,6 +229,33 @@ public final class QuotesAbility implements Ability {
 
 
     /** compute 返回 Map<String,Object>{name, data:List<row>} — 取尾部 n 行渲染。 */
+    /**
+     * 行情数据新鲜度：有成交 → 行情时间戳；无成交（停牌）→ 本地 K 线最后交易日。
+     * 本地也查不到时退回行情时间戳（并在调用方由 SourceMeta 判定是否落后）。
+     */
+    java.time.LocalDate asOfOf(StockQuote q) {
+        return asOfOf(q, code -> {
+            if (klineStore == null) return java.util.Optional.<java.time.LocalDate>empty();
+            return klineStore.latestDate(code, com.jujin.harness.market.Market.CN,
+                com.jujin.harness.market.store.KLineStore.Period.DAILY);
+        });
+    }
+
+    /** 纯逻辑（lastKlineDate 可注入，单测友好）。 */
+    static java.time.LocalDate asOfOf(StockQuote q,
+            java.util.function.Function<String, java.util.Optional<java.time.LocalDate>> lastKlineDate) {
+        boolean noVolume = q.volume() <= 0 && (q.amount() == null || q.amount().signum() == 0);
+        if (noVolume && lastKlineDate != null) {
+            try {
+                var last = lastKlineDate.apply(q.code());
+                if (last != null && last.isPresent()) return last.get();
+            } catch (Exception ignored) {
+                // 查不到 → 退回时间戳
+            }
+        }
+        return com.jujin.harness.market.health.SourceMeta.dateOf(q.timestamp());
+    }
+
     private static String tailRows(Object result, int n) {
         if (!(result instanceof Map<?, ?> m)) return String.valueOf(result);
         Object data = m.get("data");

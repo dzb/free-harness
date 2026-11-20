@@ -181,10 +181,17 @@ agent 工具共用同一份实现）。
 - **对外的两个面**：`GET /api/data/sources`（admin 读，每 (source,op) 一行）与
   只读工具 `get_source_health`（data-router 能力），后者描述要求 agent
   **回答里说明数据来自哪个源、是否降级**。
+- **asOf 规则（2026-11-20 修）**：行情类 `asOf` 默认取行情时间戳；**成交量为 0 且成交额为 0
+  （停牌/无成交）时改用本地 `kline_daily` 该码最后一根交易日**（单码索引查询）——腾讯对停牌股
+  也回当前时间，不改的话永远"新鲜"。本地也查不到时退回时间戳，由 `SourceMeta` 判落后。
+- **运维开关** `collect.tencent.disabled`（默认 false）：打开后报价与 K 线**跳过腾讯**
+  （单码→新浪，批量→本地兜底），且不记腾讯健康样本（未服务 ≠ 成功）。
+  用途：腾讯长期异常时强制降级、以及验证「非首选源」这条降级路径。
 - **工具返回三件套**：`SourceMeta.of(serving, preferred, asOf, now, cooldown)` 纯函数判定
   `source/asOf/degraded(+reason)`；降级原因四类——换源（非首选）、数据落后、
   本地库/缓存兜底、源限流冷却。已接入 `get_quote` / `get_indicator` / `screen_stocks` /
-  `compare_stocks`（其余工具随后续任务补齐）。
+  `compare_stocks`（其余工具随后续任务补齐）；`screen_stocks` 的 local 兜底会带
+  `degradedReason:"实时快照为空，使用本地最近收盘（日期）"`。
 
 ## 6. 验收标准（不应再出现的症状）
 
