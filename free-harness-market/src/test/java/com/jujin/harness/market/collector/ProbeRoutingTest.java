@@ -120,6 +120,35 @@ class ProbeRoutingTest {
         assertTrue(e.getMessage().contains("空页"), e.getMessage());
     }
 
+    @Test
+    void probePacingIsNotExtendedByTencentCooldown(@TempDir Path dir) {
+        // 回归（2026-11-20 实测）：探针的每请求 pacing（apiDelayMs）误用冷却"延长"逻辑，
+        // 腾讯被封时 500ms 被放大成 Tencent 剩余冷却（319s），probesDone 卡住不动。
+        var blocked = new AtomicBoolean(true);
+        var sleeps = new ArrayList<Long>();
+        var svc = bare(dir, blocked, sleeps);
+        svc.setRateHooksForTests(() -> 319_000L, sleeps::add, blocked::get);
+        svc.setFetchersForTests(
+            (code, from, to) -> List.of(),
+            (code, from, to) -> List.of());
+
+        var wm = watermark();
+        var phase = new DataBackfillService.BackfillProgress().phases
+            .computeIfAbsent("kline_daily", k -> new DataBackfillService.PhaseProgress());
+        var progress = new DataBackfillService.BackfillProgress();
+        progress.stage = "probing";
+        progress.probesTotal = 1;
+
+        svc.probeListedLate(wm,
+            List.of(new DataBackfillService.Probe("600000", LocalDate.of(2024, 6, 1))),
+            d -> true, svc::fetchDeepBars, phase, (code, bars) -> { }, progress);
+
+        long total = sleeps.stream().mapToLong(Long::longValue).sum();
+        assertTrue(total < 5_000,
+            "pacing 不得被腾讯冷却放大（实际睡了 " + total + "ms）: " + sleeps);
+        assertEquals(1, progress.probesDone);
+    }
+
     /** 限流器全局状态在各用例间重置。 */
     static final class TencentReset {
         static void reset() {
