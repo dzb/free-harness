@@ -159,6 +159,18 @@ public final class DataBackfillService {
         new com.jujin.harness.market.client.EastmoneyKLineClient();
     /** 当前取数源（tencent/eastmoney）——切换时打日志并在进度里暴露。 */
     private volatile String currentSource = "tencent";
+
+    // ── 粘性降级（2026-11-20 实测：冷却一过又回头撞腾讯 → 封控升级循环） ──
+    /** 腾讯连续限流 → 本任务内改用东财到此时间点（0 = 未降级）。 */
+    private volatile long preferEastmoneyUntilMs;
+    /** 当前降级时长（试探失败时加倍，封顶 2h）。 */
+    private volatile long eastmoneyStickMs;
+    /** 是否处于粘性降级（到期后允许一次腾讯试探）。 */
+    private volatile boolean eastmoneySticky;
+    /** 本任务连续腾讯限流次数。 */
+    private volatile int consecutiveTencentRateLimits;
+    /** 时钟（测试注入）。 */
+    private volatile java.util.function.LongSupplier clock = System::currentTimeMillis;
     private volatile boolean cancelled;
     /** If non-null, re-check all stocks for coverage back to this date. */
     volatile LocalDate sinceDate;   // 包可见：深补暂停联动的单测直接摆放状态
@@ -283,8 +295,50 @@ public final class DataBackfillService {
     /** 腾讯可用：未禁用、未封控、健康度达标。 */
     boolean tencentUsable() {
         if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) return false;
+        // 粘性降级：冷却结束也不回腾讯（否则"冷却→重试→再封"循环，东财永远用不上）
+        if (eastmoneySticky && clock.getAsLong() < preferEastmoneyUntilMs) return false;
         if (tencentBlocked.getAsBoolean()) return false;
         return com.jujin.harness.market.health.SourceHealth.available("tencent", "kline_day");
+    }
+
+    /** 腾讯限流事件：连续 2 次或封控等级 ≥2 → 本任务粘性降级到东财。 */
+    void noteTencentRateLimit() {
+        consecutiveTencentRateLimits++;
+        int level = com.jujin.harness.market.client.TencentRateLimiter.INSTANCE.blockLevel();
+        if (consecutiveTencentRateLimits >= 2 || level >= 2) {
+            stickToEastmoney(false);
+        }
+    }
+
+    /** 腾讯取数成功：若正处于"到期试探"，恢复腾讯为主源。 */
+    void noteTencentSuccess() {
+        consecutiveTencentRateLimits = 0;
+        if (!eastmoneySticky || clock.getAsLong() < preferEastmoneyUntilMs) return;
+        eastmoneySticky = false;
+        preferEastmoneyUntilMs = 0;
+        eastmoneyStickMs = 0;
+        LOG.info("[deep] 腾讯试探成功，恢复为主源");
+    }
+
+    /** 置/顺延粘性降级（doubling=true 表示试探失败后的顺延加倍）。 */
+    void stickToEastmoney(boolean doubled) {
+        long base = com.jujin.harness.kernel.CollectSettings.backfillTencentRetryAfterMs();
+        long dur = doubled && eastmoneyStickMs > 0
+            ? Math.min(eastmoneyStickMs * 2, 7_200_000L)
+            : base;
+        eastmoneyStickMs = dur;
+        preferEastmoneyUntilMs = clock.getAsLong() + dur;
+        eastmoneySticky = true;
+        consecutiveTencentRateLimits = 0;
+        LOG.info("[deep] 腾讯连续限流，本任务 {} 分钟内改用东财{}", dur / 60_000,
+            doubled ? "（试探失败，顺延 " + dur / 60_000 + " 分钟）" : "");
+    }
+
+    /** 腾讯试探期间的非限流失败：同样继续用东财（原时长顺延），避免回头再撞。 */
+    void noteTencentProbeFailure(String why) {
+        if (!eastmoneySticky) return;
+        stickToEastmoney(false);
+        LOG.warn("[deep] 腾讯试探失败（{}），继续用东财 {} 分钟", why, eastmoneyStickMs / 60_000);
     }
 
     /** 东财可用（健康度；无封控概念，限流是固定间隔）。 */
@@ -317,6 +371,17 @@ public final class DataBackfillService {
     void setPauseRecoveryForTests(long delayMs, AutoResume resume) {
         this.pauseRecoveryDelayMs = delayMs;
         if (resume != null) this.autoResume = resume;
+    }
+
+    /** 是否处于粘性降级（本任务内以内存值；进度接口暴露）。 */
+    public boolean eastmoneySticky() { return eastmoneySticky; }
+
+    /** 观察：粘性降级到期时间点（0 = 未降级）。 */
+    long preferEastmoneyUntilMs() { return preferEastmoneyUntilMs; }
+
+    /** 测试接缝：注入时钟。 */
+    void setClockForTests(java.util.function.LongSupplier clock) {
+        if (clock != null) this.clock = clock;
     }
 
     /** 测试接缝：单窗抓取实现。 */
@@ -898,13 +963,26 @@ public final class DataBackfillService {
         }
         noteSource("tencent", null);
         if (tencentBlocked.getAsBoolean()) {
+            noteTencentRateLimit();
             throw new RateLimitedException("Tencent rate-limited（等待冷却）");
         }
-        var bars = tencentFetch.fetch(code, from, to);
+        java.util.List<KLineBar> bars;
+        try {
+            bars = tencentFetch.fetch(code, from, to);
+        } catch (RateLimitedException e) {
+            noteTencentRateLimit();
+            throw e;
+        } catch (Exception e) {
+            noteTencentProbeFailure(e.getMessage() != null ? e.getMessage()
+                : e.getClass().getSimpleName());
+            throw e;
+        }
         if ((bars == null || bars.isEmpty()) && tencentBlocked.getAsBoolean()) {
             // 只有"实际走的是腾讯且被限流"的空页才算限流；东财的空页是真实的源端无此段
+            noteTencentRateLimit();
             throw new RateLimitedException("Tencent rate-limited（空页，等待重试）");
         }
+        noteTencentSuccess();
         return bars;
     }
 
@@ -1105,15 +1183,29 @@ public final class DataBackfillService {
             backfillKLineDaily(code);   // 全史切换（内部从地板拉），一次到位
             int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
             if (count == 0 && tencentBlocked.getAsBoolean()) {
+                noteTencentRateLimit();
                 throw new RateLimitedException("Tencent rate-limited（QFQ 全史未取到数据）");
             }
+            if (count > 0) noteTencentSuccess();
             return count > 0 ? 1 : 0;
         }
-        var bars = tencentFetch.fetch(code, w.from(), w.to());
+        java.util.List<KLineBar> bars;
+        try {
+            bars = tencentFetch.fetch(code, w.from(), w.to());
+        } catch (RateLimitedException e) {
+            noteTencentRateLimit();
+            throw e;
+        } catch (Exception e) {
+            noteTencentProbeFailure(e.getMessage() != null ? e.getMessage()
+                : e.getClass().getSimpleName());
+            throw e;
+        }
         if ((bars == null || bars.isEmpty()) && tencentBlocked.getAsBoolean()) {
             // 请求期间被限流 → 空页不代表源端没有该段；重试，别推进水位线
+            noteTencentRateLimit();
             throw new RateLimitedException("Tencent rate-limited（空页，等待重试）");
         }
+        noteTencentSuccess();
         if (bars == null || bars.isEmpty()) return 0;
         return ingestDeepBars(code, bars);
     }
