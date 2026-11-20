@@ -34,6 +34,14 @@ class ToolGuidanceTest {
     }
 
     @Test
+    void promptNamesBatchAndTrendTools() throws Exception {
+        String p = prompt();
+        assertTrue(p.contains("batch_analyze"), "批量分析必须点名 batch_analyze");
+        assertTrue(p.contains("get_batch_status"), "批量进度必须点名 get_batch_status");
+        assertTrue(p.contains("get_diagnosis_trend"), "历史走势必须点名 get_diagnosis_trend");
+    }
+
+    @Test
     void promptRequiresExplainingSourceAndDegradation() throws Exception {
         String p = prompt();
         assertTrue(p.contains("## 数据口径"), "必须常驻数据口径段");

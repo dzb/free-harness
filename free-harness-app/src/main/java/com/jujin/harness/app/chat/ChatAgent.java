@@ -74,7 +74,8 @@ public final class ChatAgent {
     /** Chat = 第二个显式 Agent：一般对话可动用行情搜索/联网核验/MCP 外部工具/长期记忆。 */
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
         List.of("quotes", "portfolio", "portfolio-sentiment", "screen", "diagnosis-history",
-            "diagnosis-run", "compare-stocks", "invalidation", "backtest",
+            "diagnosis-run", "compare-stocks", "batch-analyze", "pulse", "scheduler-status",
+            "invalidation", "backtest",
             "data-router", "market-data", "web-research", "mcp-external", "memory"));
 
     @com.jujin.freeway.ioc.annotation.Inject
@@ -896,6 +897,8 @@ public final class ChatAgent {
         sb.append("- 全市场筛选/突破/金叉（\"今天有哪些票突破\"）→ 用 `screen_stocks`。\n");
         sb.append("- 补数/采集进度（\"补到哪了\"）→ 用 `get_backfill_progress`；"
             + "发起补数用 `backfill_data`。\n");
+        sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ 用 `batch_analyze`（异步，立即返回），"
+            + "进度用 `get_batch_status` 查；单只历史走势用 `get_diagnosis_trend`（只读，不触发诊断）。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"
             + "若网关强制 JSON，只输出 {\"reply\":\"<完整中文回答>\"}。\n");
         // 数据口径段固定放在**最后**：前缀仍逐字节稳定（prompt 缓存不失效）

@@ -5,6 +5,12 @@
 
 ## 未发布
 
+### 任务 T2：第二梯队四个 agent 工具（2026-11-20）
+
+- 第二梯队 agent 工具：`get_pulse`（行情+最近诊断，只读）、`get_scheduler_status`（调度状态精简视图）、`get_diagnosis_trend`（历史走势：首次/维持/转向 + 变化点 + 置信度差，只读不触发诊断）、`batch_analyze` + `get_batch_status`（自选批量诊断，异步立即返回、默认跳过今日、同市场防重入）。
+- `get_scheduler_status` 的 `nextRunAt` 按 SchedulerModule 的每日计划表推算（四个任务时间不再散落）；
+  `SchedulerState` 增 `isRunning(name)` 只读观察，供工具报告「正在执行」
+
 ### 任务 B：剩余数据工具补齐三件套 + 回答必须说明来源（2026-11-20）
 
 - `search_news` / `get_fund_flow` / `search_stock` 补齐 `source / asOf / degraded(+degradedReason)`：
