@@ -247,6 +247,11 @@ public final class HiThinkClient {
      * 单只 A 股历史日 K（官方前复权/后复权/不复权，窗口 ≤10 年）。
      * V2 CN KLINE 读取替补源 — 腾讯封禁/本地库缺数据时兜底。
      */
+    /** 源口径声明：historical 的 volume/turnover 单位未核实 → UNKNOWN（拒绝入市）。 */
+    public static com.jujin.harness.market.normalize.SourceSpec spec() {
+        return com.jujin.harness.market.normalize.Sources.HITHINK;
+    }
+
     public List<HistoricalBar> historical(String code, LocalDate from, LocalDate to,
                                           String adjust) throws IOException, InterruptedException {
         long startMs = from.atStartOfDay(java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli();
