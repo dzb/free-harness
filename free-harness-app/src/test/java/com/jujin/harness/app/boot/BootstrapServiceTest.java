@@ -217,7 +217,9 @@ class BootstrapServiceTest {
         Path file = dir.resolve("boot.json");
         var symbols = new com.jujin.freeway.ioc.symbol.SymbolSource() {
             @Override public String resolve(String name) {
-                return BackgroundBackfillService.DELAY_KEY.equals(name) ? "0" : null;
+                // 延迟设成 1 小时：defer() 起的虚拟线程不会醒来抢跑，
+                // 到点动作由本用例直接驱动（延迟 0 会让后台线程与断言竞争 token）
+                return BackgroundBackfillService.DELAY_KEY.equals(name) ? "3600" : null;
             }
             @Override public <T> T resolve(com.jujin.freeway.ioc.symbol.SymbolSpec<T> spec) {
                 return null;
