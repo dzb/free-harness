@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 /**
@@ -34,19 +33,29 @@ import java.util.function.Function;
  */
 public final class BatchAnalyzeAbility implements Ability {
 
+    /**
+     * 只统计不发起（运维/验收开关）：{@code -Ddiagnosis.batch.dryRun=true}。
+     *
+     * <p>用于核对"今日已诊几只、还会跑几只"而不触发任何真实诊断——批量诊断一旦跑起来
+     * 就是逐只 LLM 计费，验收/排障时不能靠"真的跑一批"来验证跳过口径。
+     */
+    static final String DRY_RUN_PROP = "diagnosis.batch.dryRun";
+
     /** 单只诊断的执行口（{@link DiagnosisRunService} 是 final，抽接口便于单测）。 */
     interface Runner {
-        Result run(String code, String mode) throws Exception;
+        Result run(String code, String style, String mode) throws Exception;
     }
 
     /** 单只结果（工具只需要决策与置信度；置信度可能是 BigDecimal 或 Integer，原样透传）。 */
     record Result(String decision, Object confidence) {}
 
     private final Function<String, List<String>> watchlistOf;
-    private final BiPredicate<String, String> existsToday;   // (code, style) → 今日已有结果
+    /** 今日是否已有正式诊断（**任意风格**）——见 {@link #todayDoneOf} 的说明。 */
+    private final java.util.function.Predicate<String> todayDone;
     private final Runner runner;
     private final java.util.function.BooleanSupplier llmReady;
-    private final String style;
+    /** 账户风格（与 /api/analysis/batch 一致：账户优先，缺省图默认）。 */
+    private final Function<String, String> styleOf;
     private final String account;
     private final BatchAnalyzeTracker tracker;
 
@@ -57,10 +66,9 @@ public final class BatchAnalyzeAbility implements Ability {
         this(accounts != null
                 ? id -> new ArrayList<>(accounts.watchlist(id))
                 : id -> List.<String>of(),
-            (code, styleId) -> store != null && store.existsToday(code, Market.CN, styleId),
-            (code, mode) -> {
+            todayDoneOf(store),
+            (code, styleId, mode) -> {
                 if (runs == null) return new Result(null, null);
-                String styleId = graph != null ? graph.defaultStyleId() : "trend";
                 var outcome = runs.run(new DiagnosisRunService.Request(
                     Market.CN, code, InvestStyleProfile.of(styleId), mode,
                     AccountStore.DEFAULT_ID, null, null, false));
@@ -73,31 +81,71 @@ public final class BatchAnalyzeAbility implements Ability {
                     r != null ? r.confidence() : null);
             },
             llm != null ? llm::ready : () -> true,
-            graph != null ? graph.defaultStyleId() : "trend",
+            acctId -> accountStyleOf(accounts, graph, acctId),
             AccountStore.DEFAULT_ID,
             tracker != null ? tracker : new BatchAnalyzeTracker());
     }
 
     /** 单测用：注入假依赖（store/run service 均为 final）。 */
     static BatchAnalyzeAbility withDeps(Function<String, List<String>> watchlistOf,
-                                        BiPredicate<String, String> existsToday, Runner runner,
+                                        java.util.function.Predicate<String> todayDone,
+                                        Runner runner,
                                         java.util.function.BooleanSupplier llmReady,
+                                        Function<String, String> styleOf,
                                         BatchAnalyzeTracker tracker) {
-        return new BatchAnalyzeAbility(watchlistOf, existsToday, runner, llmReady,
-            "trend", AccountStore.DEFAULT_ID, tracker);
+        return new BatchAnalyzeAbility(watchlistOf, todayDone, runner, llmReady,
+            styleOf, AccountStore.DEFAULT_ID, tracker);
     }
 
     private BatchAnalyzeAbility(Function<String, List<String>> watchlistOf,
-                                BiPredicate<String, String> existsToday, Runner runner,
+                                java.util.function.Predicate<String> todayDone, Runner runner,
                                 java.util.function.BooleanSupplier llmReady,
-                                String style, String account, BatchAnalyzeTracker tracker) {
+                                Function<String, String> styleOf,
+                                String account, BatchAnalyzeTracker tracker) {
         this.watchlistOf = watchlistOf;
-        this.existsToday = existsToday;
+        this.todayDone = todayDone;
         this.runner = runner;
         this.llmReady = llmReady;
-        this.style = style;
+        this.styleOf = styleOf;
         this.account = account;
         this.tracker = tracker;
+    }
+
+    /**
+     * 「今日已诊」判定：**任意风格**的正式诊断都算。
+     *
+     * <p>为什么不用 {@code store.existsToday(code, market, style)}：它是**风格严格匹配**的
+     *（只认 investStyle 相同或别名等价的条目）。实测 600519 今日的正式诊断落的是
+     * momentum 风格，而账户风格是 value —— 风格作用域下判为"今天没诊过"，整批重跑 =
+     * 白花钱。批量分析的目的是"补齐今天没诊的"，与风格无关，故按任意风格判。
+     * pm-loop 条目仍排除（{@code loadRecent} 默认 FORMAL），quick 不冒充正式诊断。
+     */
+    static java.util.function.Predicate<String> todayDoneOf(JsonlDiagnosisStore store) {
+        return code -> {
+            if (store == null) return false;
+            try {
+                String today = com.jujin.harness.market.TimeUtils.nowCn().toString();
+                for (var row : store.loadRecent(code, Market.CN, 10)) {
+                    if (today.equals(String.valueOf(row.get("date")))) return true;
+                }
+            } catch (Exception ignored) {
+                // 判定失败按"没诊过"——宁可多跑一只，也不吞用户的数据
+            }
+            return false;
+        };
+    }
+
+    /** 账户风格（与 /api/analysis/batch/{market} 同口径：账户优先，缺省图默认）。 */
+    static String accountStyleOf(AccountStore accounts, DiagnosisGraph graph, String acctId) {
+        try {
+            var a = accounts != null ? accounts.account(acctId) : null;
+            if (a != null && a.investStyle() != null && !a.investStyle().isBlank()) {
+                return a.investStyle();
+            }
+        } catch (Exception ignored) {
+            // 账户读不到 → 回落图默认
+        }
+        return graph != null ? graph.defaultStyleId() : "value";
     }
 
     @Override public String id() { return "batch-analyze"; }
@@ -176,14 +224,29 @@ public final class BatchAnalyzeAbility implements Ability {
         }
 
         List<String> stocks = watchlistOf.apply(account);
+        String style = styleOf != null ? styleOf.apply(account) : "value";
         var toRun = new ArrayList<String>();
         int skippedToday = 0;
         for (String code : stocks) {
-            if (!force && existsToday.test(code, style)) {
+            if (!force && todayDone.test(code)) {
                 skippedToday++;
             } else {
                 toRun.add(code);
             }
+        }
+
+        if (Boolean.getBoolean(DRY_RUN_PROP)) {
+            var dry = new LinkedHashMap<String, Object>();
+            dry.put("state", "dryRun");
+            dry.put("market", market);
+            dry.put("mode", mode);
+            dry.put("force", force);
+            dry.put("total", toRun.size());
+            dry.put("skippedToday", skippedToday);
+            dry.put("accountStyle", style);
+            dry.put("wouldRun", new ArrayList<>(toRun.subList(0, Math.min(5, toRun.size()))));
+            dry.put("hint", "dryRun（-D" + DRY_RUN_PROP + "）：只统计不发起；去掉该参数即为真实批次");
+            return JsonUtils.toJson(dry);
         }
 
         var batch = tracker.start(market, mode, force, toRun.size(), skippedToday);
@@ -211,7 +274,7 @@ public final class BatchAnalyzeAbility implements Ability {
             try {
                 for (String code : toRun) {
                     try {
-                        Result r = runner.run(code, mode);
+                        Result r = runner.run(code, style, mode);
                         tracker.record(batch, code,
                             r != null ? r.decision() : null, r != null ? r.confidence() : null);
                     } catch (DiagnosisRunService.InFlightException e) {
