@@ -34,19 +34,37 @@ public final class SearchChain {
         this.timeoutMs = timeoutMs;
     }
 
+    /** 后端名 → 健康台账的 source 名（deepseek → deepseek-search）。 */
+    static String healthSourceOf(String backendName) {
+        if (backendName == null) return "unknown";
+        return switch (backendName.toLowerCase()) {
+            case "deepseek" -> "deepseek-search";
+            case "ddg", "duckduckgo" -> "ddg";
+            default -> backendName.toLowerCase();
+        };
+    }
+
     public ChainResult run(String query, int count) {
         var errors = new ArrayList<BackendError>();
         OffTopicFallback offTopic = null;
         for (SearchBackend backend : backends) {
             if (!backend.isAvailable()) continue;
             List<SearchBackend.SearchResult> results;
+            long start = System.nanoTime();
+            String healthSource = healthSourceOf(backend.name());
             try {
                 results = backend.search(query, count, timeoutMs);
+                com.jujin.harness.market.health.SourceHealth.record(healthSource, "search", true,
+                    (System.nanoTime() - start) / 1_000_000L, null);
             } catch (Exception e) {
+                com.jujin.harness.market.health.SourceHealth.record(healthSource, "search", false,
+                    (System.nanoTime() - start) / 1_000_000L, e.getMessage());
                 errors.add(new BackendError(backend.name(), e.getMessage()));
                 continue;
             }
             if (results.isEmpty()) {
+                com.jujin.harness.market.health.SourceHealth.record(healthSource, "search", false,
+                    (System.nanoTime() - start) / 1_000_000L, "empty");
                 errors.add(new BackendError(backend.name(), "empty"));
                 continue;
             }

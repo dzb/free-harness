@@ -189,6 +189,10 @@ public final class ScreenAbility implements Ability {
           .append(",\"cached\":").append(cached)
           .append(",\"source\":\"").append(source).append('"');
         if (asOf != null) sb.append(",\"asOf\":\"").append(asOf).append('"');
+        // 降级：走本地兜底 / 实时源限流冷却
+        boolean degraded = "local".equals(source)
+            || com.jujin.harness.market.health.SourceHealth.cooldownMsOf("tencent") > 0;
+        sb.append(",\"degraded\":").append(degraded);
         sb.append(",\"stocks\":[");
         int n = Math.min(limit, signals.size());
         for (int i = 0; i < n; i++) {

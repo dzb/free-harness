@@ -191,6 +191,17 @@ public final class CompareStocksAbility implements Ability {
             sb.append('"').append(missing.get(i)).append('"');
         }
         sb.append(']');
+        // 三件套：行情来源与新鲜度（诊断结论来自本地账本，行情来自实时快照）
+        var meta = com.jujin.harness.market.health.SourceMeta.of(
+            "tencent", "tencent", com.jujin.harness.market.TimeUtils.nowCn(),
+            com.jujin.harness.market.TimeUtils.nowCn(),
+            com.jujin.harness.market.health.SourceHealth.cooldownMsOf("tencent"));
+        sb.append(",\"source\":\"").append(meta.source())
+          .append("\",\"asOf\":\"").append(meta.asOf() != null ? meta.asOf() : "")
+          .append("\",\"degraded\":").append(meta.degraded());
+        if (!meta.reasons().isEmpty()) {
+            sb.append(",\"degradedReason\":\"").append(String.join("；", meta.reasons())).append('"');
+        }
         if (!running.isEmpty()) {
             sb.append(",\"running\":[");
             for (int i = 0; i < running.size(); i++) {

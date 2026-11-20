@@ -61,6 +61,10 @@ public final class MarketDataAbility implements Ability {
             .executor(args -> {
                 var articles = newsClient.search(args.getString("query"),
                     market != null ? market : Market.CN);
+                long newsStart = System.nanoTime();
+                com.jujin.harness.market.health.SourceHealth.record("eastmoney", "news",
+                    articles != null, (System.nanoTime() - newsStart) / 1_000_000L,
+                    articles == null ? "null" : null);
                 return NewsClient.formatArticles(articles);
             })
             .build());
