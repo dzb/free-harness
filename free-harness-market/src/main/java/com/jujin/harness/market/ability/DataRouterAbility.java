@@ -325,6 +325,7 @@ public final class DataRouterAbility implements Ability {
                 if (backfill.eastmoneySticky()) {
                     sb.append(",\"sourceSticky\":true");
                 }
+                sb.append(",\"normalizerRejected\":").append(backfill.normalizerRejected());
                 if (p.startedAt != null) sb.append(",\"startedAt\":\"").append(p.startedAt).append("\"");
                 if (p.completedAt != null) sb.append(",\"updatedAt\":\"").append(p.completedAt).append("\"");
                 var paused = backfill.pausedReason();

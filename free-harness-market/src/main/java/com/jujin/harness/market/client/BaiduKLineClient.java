@@ -73,7 +73,13 @@ public final class BaiduKLineClient {
         return List.copyOf(all.subList(from, all.size()));
     }
 
-    private List<BaiduKLine> parse(String body) {
+    /** 源口径声明：volume/amount 列含义未核实 → UNKNOWN（拒绝入市）。 */
+    public static com.jujin.harness.market.normalize.SourceSpec spec() {
+        return com.jujin.harness.market.normalize.Sources.BAIDU;
+    }
+
+    /** 解析（包可见：golden sample 测试）。 */
+    List<BaiduKLine> parse(String body) {
         JsonObject root = JsonUtils.parseObject(body);
         JsonObject result = root.getObject("Result");
         if (result == null) return List.of();
