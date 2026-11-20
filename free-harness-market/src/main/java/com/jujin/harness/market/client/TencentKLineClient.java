@@ -172,7 +172,13 @@ public final class TencentKLineClient {
     }
 
     /** 解析响应；响应非正常 JSON（风控页等）返回 null 表示应重试。 */
-    private static List<TencentBar> parsePage(String body, String code, String key) {
+    /** 源口径声明（出口即 canonical：非 688 手 / 688 股）。 */
+    public static com.jujin.harness.market.normalize.SourceSpec spec() {
+        return com.jujin.harness.market.normalize.Sources.TENCENT;
+    }
+
+    /** 解析（包可见：golden sample 测试）。响应键 day/qfqday，行 [date, open, close, high, low, volume]。 */
+    static List<TencentBar> parsePage(String body, String code, String key) {
         JsonObject root = JsonUtils.parseObject(body);
         if (root == null) return null;
         JsonObject data = root.getObject("data");

@@ -238,6 +238,7 @@ public final class DataOpsHandlers {
                 // 当前取数源（tencent/eastmoney）与暂停信息——与 get_backfill_progress 同口径
                 m.put("source", backfill.currentSource());
                 m.put("sourceSticky", backfill.eastmoneySticky());
+                m.put("normalizerRejected", backfill.normalizerRejected());
                 var paused = backfill.pausedReason();
                 if (paused != null) m.put("pausedReason", paused);
                 if (backfill.pausedUntilIso() != null) m.put("pausedUntil", backfill.pausedUntilIso());

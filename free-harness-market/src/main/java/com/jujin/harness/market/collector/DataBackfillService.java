@@ -157,6 +157,9 @@ public final class DataBackfillService {
     /** 深度备源（腾讯限流/禁用时接管；raw 口径，见类注释）。 */
     private final com.jujin.harness.market.client.EastmoneyKLineClient eastmoneyKLineClient =
         new com.jujin.harness.market.client.EastmoneyKLineClient();
+    /** normalizer 拒绝计数（口径/结构不合法，未入市）——进度接口暴露。 */
+    private volatile long normalizerRejected;
+
     /** 当前取数源（tencent/eastmoney）——切换时打日志并在进度里暴露。 */
     private volatile String currentSource = "tencent";
 
@@ -291,6 +294,16 @@ public final class DataBackfillService {
 
     /** 当前取数源（tencent/eastmoney）——进度接口暴露，便于解释"这批是哪个源补的"。 */
     public String currentSource() { return currentSource; }
+
+    /** normalizer 拒绝计数（源口径未知/结构不合法，未写库）。 */
+    public long normalizerRejected() { return normalizerRejected; }
+
+    /** 写库时按当前源选 spec（东财=手→canonical 由 normalizer 换算；腾讯/新浪出口即 canonical）。 */
+    private com.jujin.harness.market.normalize.SourceSpec sourceSpecForWrite() {
+        return "eastmoney".equals(currentSource)
+            ? com.jujin.harness.market.normalize.Sources.EASTMONEY
+            : com.jujin.harness.market.normalize.Sources.TENCENT;
+    }
 
     /** 腾讯可用：未禁用、未封控、健康度达标。 */
     boolean tencentUsable() {
@@ -1069,8 +1082,9 @@ public final class DataBackfillService {
     void ingestProbeBars(String code, java.util.List<KLineBar> bars) {
         var merged = KLineIngestService.mergeAmounts(bars,
             klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));
-        ingestService().ingestRaw(code, merged,
-            new KLineIngestService.Options(false, false, false, false));
+        var res = ingestService().ingestNormalized(code, merged,
+            new KLineIngestService.Options(false, false, false, false), sourceSpecForWrite());
+        normalizerRejected += res.rejected();
     }
 
     int probeListedLate(BackfillWatermark wm, java.util.List<Probe> probes,
@@ -1207,7 +1221,7 @@ public final class DataBackfillService {
         }
         noteTencentSuccess();
         if (bars == null || bars.isEmpty()) return 0;
-        return ingestDeepBars(code, bars);
+        return ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.TENCENT);
     }
 
     /**
@@ -1234,7 +1248,7 @@ public final class DataBackfillService {
         if (!verdict.ok()) {
             throw new SourceRejectedException("eastmoney-anchor:" + verdict.reason());
         }
-        return ingestDeepBars(code, bars);
+        return ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.EASTMONEY);
     }
 
     /** QFQ 存量代码在腾讯不可用时改走东财**全史** raw（ingestRaw 会删三周期并完成 qfq→raw 切换）。 */
@@ -1250,17 +1264,21 @@ public final class DataBackfillService {
             }
             return 0;
         }
-        int written = ingestDeepBars(code, bars);
+        int written = ingestDeepBars(code, bars,
+            com.jujin.harness.market.normalize.Sources.EASTMONEY);
         int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
         return count > 0 ? Math.max(written, 1) : 0;
     }
 
-    /** 深补写入（upsert 语义：本窗只写本窗，绝不动其它窗口的数据）。 */
-    private int ingestDeepBars(String code, java.util.List<KLineBar> bars) {
+    /** 深补写入（upsert 语义：本窗只写本窗，绝不动其它窗口的数据；入市统一过 normalizer）。 */
+    private int ingestDeepBars(String code, java.util.List<KLineBar> bars,
+                               com.jujin.harness.market.normalize.SourceSpec spec) {
         var merged = KLineIngestService.mergeAmounts(bars,
             klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));
-        return ingestService().ingestRaw(code, merged,
-            new KLineIngestService.Options(false, false, false, false));
+        var res = ingestService().ingestNormalized(code, merged,
+            new KLineIngestService.Options(false, false, false, false), spec);
+        normalizerRejected += res.rejected();
+        return res.written();
     }
 
     /** 基本面深补：季报不对应 640 根窗口，整段一次做完，水位线记到 since。 */
@@ -1581,6 +1599,17 @@ public final class DataBackfillService {
                     amount, KLineStore.ADJUST_NONE));
             }
             if (merged.isEmpty()) return false;
+            // 同花顺 volume/turnover 单位未核实（spec=UNKNOWN）→ 宁缺勿错，拒绝入市，
+            // 继续走其它兜底（Sina/TickFlow/适配器链）
+            var normalized = com.jujin.harness.market.normalize.BarNormalizer.normalize(
+                code, com.jujin.harness.market.normalize.Sources.HITHINK, merged);
+            normalizerRejected += normalized.rejected();
+            if (normalized.bars().isEmpty()) {
+                LOG.warn("hithink {} 口径未知（volume 单位未核实）→ 拒绝入市 {} 根，继续其它兜底",
+                    code, normalized.rejected());
+                return false;
+            }
+            merged = new ArrayList<>(normalized.bars());
             if (klineStore.replace(merged, code, Market.CN, KLineStore.Period.DAILY,
                     KLineStore.ADJUST_NONE) == 0) {
                 throw new IllegalStateException("hithink wrote 0 rows for " + code);

@@ -101,7 +101,13 @@ public final class SinaKLineClient {
         return parse(code, resp.body(), from, to);
     }
 
-    private List<KLineBar> parse(String code, String body, LocalDate from, LocalDate to) {
+    /** 源口径声明（出口即 canonical：client 内已做 股→手，688 不换算）。 */
+    public static com.jujin.harness.market.normalize.SourceSpec spec() {
+        return com.jujin.harness.market.normalize.Sources.SINA;
+    }
+
+    /** 解析（包可见：golden sample 测试）。 */
+    List<KLineBar> parse(String code, String body, LocalDate from, LocalDate to) {
         var out = new ArrayList<KLineBar>();
         JsonArray arr = JsonUtils.parseArray(body);
         if (arr == null) return out;   // 惩罚窗口返回空/非 JSON → 空列表

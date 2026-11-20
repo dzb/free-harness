@@ -5,6 +5,18 @@
 
 ## 未发布
 
+### 数据源规范化层：SourceSpec + BarNormalizer + golden sample（2026-11-20）
+
+- canonical 实测口径（真库只读反推）：NONE / 元 / 价格 2 位 / **非688=手、688=股**（历史既定，
+  已知欠账不迁移）；判定单点 `Canonical.volumeUnitFor(code)`
+- `SourceSpec` 契约 + 各 client `spec()`：tencent/sina=CANONICAL、eastmoney=LOTS（688 由
+  normalizer ×100 换股）、baidu/hithink=UNKNOWN（拒绝入市，宁缺勿错）
+- `BarNormalizer` 入市闸门：价>0、high/low 关系、volume≥0、amount/(股×价) ±15%（amount=0
+  只校价量）、同批日期去重；不通过丢弃并计 `normalizerRejected`（进度工具/HTTP 暴露）
+- 写库统一走 `KLineIngestService.ingestNormalized`（深补窗口/探针/东财/QFQ/采集）；hithink
+  深补因口径未知改为拒绝入市并继续其它兜底
+- golden sample 测试：腾讯/新浪/东财/百度解析 + 688 换算 + 量错 100 倍必拒
+
 ### 切源粘性：连续限流后本任务改用东财（2026-11-20）
 
 - 本任务内记录腾讯限流：连续 2 次（或封控等级 ≥2）→ `preferEastmoneyUntil = now + 30min`
