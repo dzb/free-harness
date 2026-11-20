@@ -163,6 +163,9 @@
   1×→2×→4×… 倍增（封顶 30 分钟，日志 `[deep] 限流退避 Lv.N：等待 Ns`）；
   **退避 3 次仍被限流 → 任务转 `paused`**（`pausedUntil` = now + 下一档退避），
   由后台定时器到点自动续跑，不再永久占用工作线程
+- **冷却等待可被取消打断**：等待按 1s 分段，每段检查 `cancelled`（顺带跟上被别处加长的封控），
+  `DELETE /api/data/backfill` 在 ≤1 段内生效——phase 置 `cancelled`、`running=false`，
+  不再"装死等完冷却"（实测旧版取消后仍在 11:32/11:35 各等了一轮）
 - **暂停后自动续跑**：真失败（非限流）连续 10 次才暂停，并记录 `pausedUntil`（默认 now+10min），
   到点由后台虚拟线程自动 `resumeDeep()` 一次（保留 `sinceDate` 深补语义）；
   `get_backfill_progress` 暴露 `pausedReason` / `pausedUntil`
