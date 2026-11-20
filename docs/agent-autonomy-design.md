@@ -153,6 +153,10 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `get_fund_flow` | market-data | 资金流：`source/asOf/degraded`（源 eastmoney；源端通常滞后 1 天，**>2 天**判落后） | chat / 诊断内部 |
 | `search_stock` | quotes | 名称/代码检索：`source=local-index asOf=—`；无命中如实标 `degraded=true（本地股票索引无匹配）` | chat / 诊断内部 |
 | `get_backfill_progress` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/各阶段 completed/total/errorCount + `pausedReason`；**不含 doneCodes/errors 明细** | chat |
+| `get_pulse` | pulse | 个股快照（`{code}`）：一次返回行情（price/changePct/quoteAsOf + `source/asOf/degraded`）与**最近一次**诊断（decision/confidence/position/at）；无诊断时 `lastDiagnosis:null` + hint。**只读，不触发新诊断**；停牌（无成交）时 asOf 回退本地最后交易日 | chat |
+| `get_scheduler_status` | scheduler-status | 调度状态精简视图（不整包回传）：`{running, tasks:[{name,lastStatus,lastRunAt,nextRunAt,running,lastError?}], heartbeat}`；`nextRunAt` 按每日计划表推算（调度器不持久化下次触发） | chat |
+| `get_diagnosis_trend` | diagnosis-history | 历史诊断走势（`{code, limit?=10(≤50)}`）：按时间列出决策/置信度 + `trend`（首次/维持/转向，bullish/bearish/neutral 口径同 `get_sentiment`）+ `changes`（真正换向的点）+ `confidenceDelta`。**只读历史，不触发新诊断**；无历史返回 `{state:"none", hint}` | chat |
+| `batch_analyze`（+`get_batch_status`） | batch-analyze | 自选批量诊断（`{market?=CN, mode?=light, force?=false}`）：**异步**，发起即返回 `{state:"running", total, skippedToday, …}`；默认跳过今日已有结果（`force=true` 才全量重跑）；同市场防重入；进度用 `get_batch_status` 查（running/done/total/errors/最近 10 条结果）。免审批理由同 `run_diagnosis`：目标限定用户自选、默认跳过已诊、防重入 | chat |
 
 > 异步语义（2026-11-20 改）：早期版本同步等 180/300s，真机 light 诊断 >180s 会把整轮对话卡死；
 > 现在默认立即返回，`waitSeconds` 仅供需要短等的场景。

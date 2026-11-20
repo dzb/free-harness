@@ -67,6 +67,25 @@ public final class DiagnosisHistoryAbility implements Ability {
                 return format(diag.get());
             })
             .build(),
+        ToolDef.builder("get_diagnosis_trend")
+            .description("查看一只股票的历史诊断走势（**只读历史，不触发新诊断**）："
+                + "按时间列出决策/置信度，给出趋势（首次/维持/转向）、真正发生变化的点与置信度变化。"
+                + "用户问「之前诊断怎么变的 / 一直是什么看法」时用；要最新结论用 get_latest_diagnosis 或 run_diagnosis。")
+            .param("code", "6 位股票代码")
+            .param("limit", "integer", false, "回看条数（默认 10，上限 50）")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                String code = args != null ? args.getString("code") : null;
+                if (code == null) return "code 参数缺失";
+                String norm = com.jujin.harness.market.TickerNormalizer.normalize(
+                    code.trim(), Market.CN);
+                if (norm.isEmpty()) return "非法代码: " + code;
+                int limit = 10;
+                Integer raw = args != null ? args.getInt("limit") : null;
+                if (raw != null) limit = Math.max(1, Math.min(50, raw));
+                return trend(norm, limit);
+            })
+            .build(),
         ToolDef.builder("reflect_diagnosis")
             .description("对一只股票的既往诊断做复盘：决策 vs 后续行情对照，生成反思与经验沉淀。"
                 + "仅当该股有诊断记忆时有效；没有则提示先诊断。")
@@ -81,6 +100,90 @@ public final class DiagnosisHistoryAbility implements Ability {
                 return experience.reflectNow(norm);
             })
             .build());
+    }
+
+    /** 历史诊断走势（文本 JSON）。 */
+    String trend(String code, int limit) {
+        var rows = store != null ? store.query(code, limit) : List.<Map<String, Object>>of();
+        return com.jujin.freeway.commons.json.JsonUtils.toJson(summarize(code, rows));
+    }
+
+    /**
+     * 走势汇总（纯逻辑，单测友好）。{@code rows} 为 store.query 口径：**最新在前**。
+     *
+     * <ul>
+     *   <li>{@code trend}：首次（只有一条）/ 维持（最近一次与上一条同向）/ 转向（最近一次换向）；</li>
+     *   <li>{@code changes}：真正发生变化的点（相邻两次 stance 不同）；</li>
+     *   <li>{@code confidenceDelta}：最新 - 最早（任一端缺失为 null）。</li>
+     * </ul>
+     * 口径与自选情绪一致：BUY/OVERWEIGHT=偏多，SELL/UNDERWEIGHT=偏空，其余中性。
+     */
+    static java.util.Map<String, Object> summarize(String code, List<Map<String, Object>> rows) {
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("code", code);
+        out.put("note", "基于历史诊断，不触发新诊断");
+        if (rows == null || rows.isEmpty()) {
+            out.put("state", "none");
+            out.put("hint", "未诊断过；可 run_diagnosis 发起");
+            return out;
+        }
+        var chrono = new java.util.ArrayList<Map<String, Object>>(rows);
+        java.util.Collections.reverse(chrono);   // 转成时间正序（旧 → 新）
+
+        var points = new java.util.ArrayList<Map<String, Object>>();
+        var stances = new java.util.ArrayList<String>();
+        for (var r : chrono) {
+            String at = r.get("timestamp") != null ? String.valueOf(r.get("timestamp"))
+                : r.get("date") != null ? String.valueOf(r.get("date")) : null;
+            var p = new java.util.LinkedHashMap<String, Object>();
+            p.put("at", at);
+            p.put("decision", r.get("decision"));
+            p.put("confidence", r.get("confidence"));
+            p.put("position", r.get("position"));
+            points.add(p);
+            stances.add(stanceOf(r.get("decision")));
+        }
+
+        var changes = new java.util.ArrayList<Map<String, Object>>();
+        for (int i = 1; i < stances.size(); i++) {
+            if (!stances.get(i).equals(stances.get(i - 1))) {
+                var ch = new java.util.LinkedHashMap<String, Object>();
+                ch.put("at", points.get(i).get("at"));
+                ch.put("from", stances.get(i - 1));
+                ch.put("to", stances.get(i));
+                changes.add(ch);
+            }
+        }
+
+        String trend;
+        if (stances.size() == 1) trend = "首次";
+        else if (!stances.get(stances.size() - 1).equals(stances.get(stances.size() - 2))) trend = "转向";
+        else trend = "维持";
+
+        Integer firstConf = asInt(chrono.get(0).get("confidence"));
+        Integer lastConf = asInt(chrono.get(chrono.size() - 1).get("confidence"));
+
+        out.put("state", "ok");
+        out.put("count", points.size());
+        out.put("trend", trend);
+        out.put("stance", stances.get(stances.size() - 1));
+        out.put("changes", changes);
+        out.put("confidenceDelta", firstConf != null && lastConf != null
+            ? lastConf - firstConf : null);
+        out.put("points", points);
+        return out;
+    }
+
+    /** 决策 → 多空口径（与 get_sentiment/自选情绪同一映射）。 */
+    static String stanceOf(Object decision) {
+        String d = decision != null ? String.valueOf(decision) : "";
+        if ("BUY".equals(d) || "OVERWEIGHT".equals(d)) return "bullish";
+        if ("SELL".equals(d) || "UNDERWEIGHT".equals(d)) return "bearish";
+        return "neutral";
+    }
+
+    private static Integer asInt(Object v) {
+        return v instanceof Number n ? n.intValue() : null;
     }
 
     /** 诊断记录 → 可读摘要（单一口径 = DiagnosisSummaryFormatter）。 */

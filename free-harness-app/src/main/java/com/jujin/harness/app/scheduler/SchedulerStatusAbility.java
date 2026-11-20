@@ -1,0 +1,153 @@
+package com.jujin.harness.app.scheduler;
+
+import com.jujin.freeway.commons.json.JsonUtils;
+import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.agent.ability.Ability;
+import com.jujin.harness.agent.tool.ToolDef;
+import com.jujin.harness.market.TimeUtils;
+
+import java.time.Instant;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
+/**
+ * 调度状态（{@code get_scheduler_status}）— 只读，复用 {@link SchedulerState}。
+ *
+ * <p>{@code SchedulerState.statusSnapshot()} 是「任务名 → 展示态字符串」的扁平表；
+ * 这里**精简成结构化形状**（不把整包塞回给模型）：每个任务的最近状态/上次执行/下次计划，
+ * 心跳单列。下次执行时间按 {@link #SCHEDULE}（SchedulerModule 的每日计划）推算——
+ * 调度器本身不持久化"下次几点"，避免工具编造精度。
+ */
+public final class SchedulerStatusAbility implements Ability {
+
+    /** 每日计划表（与 SchedulerModule 的 schedule(...) 调用一致）。 */
+    static final Map<String, LocalTime> SCHEDULE = Map.of(
+        "cleanup", LocalTime.of(4, 0),
+        "auto_reflect", LocalTime.of(6, 0),
+        "invalidation_check", LocalTime.of(6, 30),
+        "pre_market", LocalTime.of(9, 0),
+        "data_collect", LocalTime.of(15, 30),
+        "auto_diag", LocalTime.of(17, 0),
+        "batch_score", LocalTime.of(20, 30));
+
+    /** 心跳周期（分钟）。 */
+    static final int HEARTBEAT_MINUTES = 5;
+
+    private final Supplier<Map<String, String>> statusOf;
+    private final Function<String, Long> lastRunAtOf;
+    private final Predicate<String> runningOf;
+
+    @Inject
+    public SchedulerStatusAbility(SchedulerState state) {
+        this(state::statusSnapshot, state::lastRunAt, state::isRunning);
+    }
+
+    /** 单测用：注入假快照。 */
+    static SchedulerStatusAbility withSources(Supplier<Map<String, String>> statusOf,
+                                              Function<String, Long> lastRunAtOf,
+                                              Predicate<String> runningOf) {
+        return new SchedulerStatusAbility(statusOf, lastRunAtOf, runningOf);
+    }
+
+    private SchedulerStatusAbility(Supplier<Map<String, String>> statusOf,
+                                   Function<String, Long> lastRunAtOf,
+                                   Predicate<String> runningOf) {
+        this.statusOf = statusOf;
+        this.lastRunAtOf = lastRunAtOf;
+        this.runningOf = runningOf;
+    }
+
+    @Override public String id() { return "scheduler-status"; }
+
+    @Override public String title() { return "调度状态"; }
+
+    @Override public String whenToUse() {
+        return "用户问「定时任务跑到哪了 / 数据采集什么时候跑 / 调度正常吗」时读调度状态；只读。";
+    }
+
+    @Override
+    public List<ToolDef> tools(Bindings run) {
+        return List.of(ToolDef.builder("get_scheduler_status")
+            .description("查看定时任务状态（**只读**）：每个任务最近一次状态/上次执行时间/下次计划时间"
+                + "（下次时间按每日计划表推算），以及心跳。不要用日志或猜。")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> JsonUtils.toJson(snapshot()))
+            .build());
+    }
+
+    /** 结构化快照（纯逻辑，单测可直接调）。 */
+    Map<String, Object> snapshot() {
+        Map<String, String> status = statusOf != null ? statusOf.get() : Map.of();
+        if (status == null) status = Map.of();
+        LocalTime now = LocalTime.now(TimeUtils.CN_ZONE);
+
+        var out = new LinkedHashMap<String, Object>();
+        out.put("running", "running".equals(status.get("_status")));
+        out.put("startedAt", status.get("_since"));
+
+        var tasks = new ArrayList<Map<String, Object>>();
+        Object heartbeat = null;
+        for (var e : status.entrySet()) {
+            String name = e.getKey();
+            if (name.startsWith("_")) continue;
+            String st = e.getValue();
+            if ("agent_heartbeat".equals(name)) {
+                var hb = task(name, st, now);
+                hb.put("intervalMinutes", HEARTBEAT_MINUTES);
+                heartbeat = hb;
+                continue;
+            }
+            tasks.add(task(name, st, now));
+        }
+        out.put("tasks", tasks);
+        if (heartbeat == null) {
+            // 心跳还没跑过第一拍：仍给出周期与下次时间，lastStatus 为 null
+            var hb = task("agent_heartbeat", null, now);
+            hb.put("intervalMinutes", HEARTBEAT_MINUTES);
+            heartbeat = hb;
+        }
+        out.put("heartbeat", heartbeat);
+        return out;
+    }
+
+    private Map<String, Object> task(String name, String status, LocalTime now) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("name", name);
+        m.put("lastStatus", status);
+        long last = lastRunAtOf != null ? lastRunAtOf.apply(name) : 0L;
+        m.put("lastRunAt", last > 0 ? Instant.ofEpochMilli(last).toString() : null);
+        m.put("nextRunAt", nextRunAt(name, now));
+        m.put("running", runningOf != null && runningOf.test(name));
+        String err = errorOf(status);
+        if (err != null) m.put("lastError", err);
+        return m;
+    }
+
+    /** 下次计划执行时间（每日计划表；心跳按固定周期；未知任务 null）。 */
+    static String nextRunAt(String name, LocalTime now) {
+        var today = java.time.LocalDate.now(TimeUtils.CN_ZONE);
+        if ("agent_heartbeat".equals(name)) {
+            return today.atTime(now).plusMinutes(HEARTBEAT_MINUTES).toString();
+        }
+        LocalTime at = SCHEDULE.get(name);
+        if (at == null) return null;
+        // 今天没到点 → 今天；已过点 → 明天
+        var date = at.isAfter(now) ? today : today.plusDays(1);
+        return date.atTime(at).toString();
+    }
+
+    /** 从展示态里取错误信息（"error: X" / "manual-error: X"）。 */
+    static String errorOf(String status) {
+        if (status == null) return null;
+        String s = status.strip();
+        if (s.startsWith("error:")) return s.substring("error:".length()).strip();
+        if (s.startsWith("manual-error:")) return s.substring("manual-error:".length()).strip();
+        return null;
+    }
+}
