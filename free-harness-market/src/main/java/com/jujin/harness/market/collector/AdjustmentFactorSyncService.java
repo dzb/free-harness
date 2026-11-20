@@ -10,6 +10,8 @@ import com.jujin.harness.market.Market;
 import com.jujin.harness.market.client.HiThinkClient;
 import com.jujin.harness.market.client.TencentKLineClient;
 import com.jujin.harness.market.store.KLineStore;
+import com.jujin.freeway.db.Database;
+import com.jujin.freeway.db.PoolConfig;
 import com.jujin.freeway.ioc.annotation.Inject;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -39,9 +41,49 @@ public final class AdjustmentFactorSyncService {
 
     private final TencentKLineClient tencent;
     private final HiThinkClient hiThink;
-    private final AdjustmentFactorStore factorStore;
-    private final CorporateEventStore eventStore;
-    private final KLineStore klineStore;
+
+    /**
+     * 因子同步的<b>私有池</b> DB 面（2026-11-20 缺陷修复）：此前直接注入共享
+     * `Database`（market.db 主池）的三个 store——主采集线程逐股持写事务，
+     * factor-sync 虚拟线程在事务活跃期间读/写共享池会被 freeway 跨线程守卫
+     * 直接拒绝（"Another thread holds an active transaction"），单实例启动
+     * 每次采集刷 ERROR 且双向互相拒（主线程 KLineStore 查询也被 factor-sync
+     * 事务拒）。现改为本服务私有一份连接池（同文件，WAL + busy_timeout 隔离
+     * 并发），freeway 报错信息即推荐此路（"use a separate Database instance"）。
+     * 写闸门仍经 {@code DbWriteGate.LOCK} 共享静态锁跨池串行。
+     */
+    private volatile Stores stores;
+
+    record Stores(Database db, AdjustmentFactorStore factorStore,
+                          CorporateEventStore eventStore, KLineStore klineStore) {}
+
+    private Stores stores() {
+        Stores s = stores;
+        if (s != null) return s;
+        synchronized (this) {
+            if (stores == null) {
+                var file = com.jujin.harness.kernel.DataLayout.marketDb();
+                try { java.nio.file.Files.createDirectories(file.getParent()); } catch (Exception ignored) { }
+                Database db = Database.create(PoolConfig.defaults(
+                    com.jujin.harness.kernel.DataLayout.sqliteUrl(file), "sa", ""));
+                var fs = new AdjustmentFactorStore(db);       // ensureTable（幂等 DDL）
+                stores = new Stores(db, fs, new CorporateEventStore(db), new KLineStore(db, fs));
+            }
+            return stores;
+        }
+    }
+
+    /** 测试专用：私有池 holder（AdjustmentFactorSyncIsolationTest 预置因子行用）。 */
+    Stores storesForTest() { return stores(); }
+
+    /** 容器停机释放私有池（DataModule data.cache.shutdown 调用）。 */
+    public void close() {
+        Stores s = stores;
+        if (s != null) {
+            try { s.db().close(); } catch (Exception ignored) { }
+            stores = null;
+        }
+    }
 
     private final ConcurrentHashMap<String, Long> lastSyncedAt = new ConcurrentHashMap<>();
     private static final long SYNC_MIN_INTERVAL_MS = 24 * 3600_000L;
@@ -55,14 +97,9 @@ public final class AdjustmentFactorSyncService {
         new java.util.concurrent.Semaphore(3);
 
     @Inject
-    public AdjustmentFactorSyncService(TencentKLineClient tencent, HiThinkClient hiThink,
-                                      AdjustmentFactorStore factorStore,
-                                      CorporateEventStore eventStore, KLineStore klineStore) {
+    public AdjustmentFactorSyncService(TencentKLineClient tencent, HiThinkClient hiThink) {
         this.tencent = tencent;
         this.hiThink = hiThink;
-        this.factorStore = factorStore;
-        this.eventStore = eventStore;
-        this.klineStore = klineStore;
     }
 
     /**
@@ -74,10 +111,11 @@ public final class AdjustmentFactorSyncService {
      * @return 生成的因子行数（0 = 无事件/数据不足）
      */
     public int syncFromEvents(String code) {
-        var events = eventStore.events(code, Market.CN);
+        var st = stores();
+        var events = st.eventStore().events(code, Market.CN);
         if (events.isEmpty()) return 0;
         try {
-            var raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+            var raw = st.klineStore().query(code, Market.CN, KLineStore.Period.DAILY,
                 DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
             if (raw.isEmpty() && !TencentKLineClient.isBlocked()) {
                 raw = tencent.fetchDay(code, DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn());
@@ -86,7 +124,7 @@ public final class AdjustmentFactorSyncService {
             List<AdjustmentFactorStore.Factor> factors =
                 AdjustmentFactorStore.generateFactorsFromEvents(raw, events);
             if (factors.isEmpty()) return 0;
-            int n = factorStore.upsertFactors(code, Market.CN, factors);
+            int n = stores().factorStore().upsertFactors(code, Market.CN, factors);
             LOG.info("Factor sync {}: {} daily factors from {} events (source={})", code, n,
                 events.size(), events.get(0).source());
             return n;
@@ -104,11 +142,11 @@ public final class AdjustmentFactorSyncService {
      * @return 生成的因子行数
      */
     public int forceSyncFromRatio(String code) {
-        factorStore.deleteFactors(code, Market.CN);
+        stores().factorStore().deleteFactors(code, Market.CN);
         lastSyncedAt.remove(code);
         if (TencentKLineClient.isBlocked()) {
             // 腾讯冷却：改用同花顺官方 forward 比值重建（同标准算法，不依赖腾讯）
-            List<KLineBar> raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+            List<KLineBar> raw = stores().klineStore().query(code, Market.CN, KLineStore.Period.DAILY,
                 DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
             if (!raw.isEmpty()) {
                 int n = syncFromHithinkRatio(code, raw);
@@ -120,7 +158,7 @@ public final class AdjustmentFactorSyncService {
 
     /** 直接写入因子（口径切换时用存量 qfq 生成，零额外请求）。 */
     public int upsertFactors(String code, Market market, List<AdjustmentFactorStore.Factor> factors) {
-        return factorStore.upsertFactors(code, market, factors);
+        return stores().factorStore().upsertFactors(code, market, factors);
     }
 
     /**
@@ -134,7 +172,7 @@ public final class AdjustmentFactorSyncService {
     }
 
     public int syncFromRatioIfMissing(String code, List<KLineBar> raw) {
-        if (factorStore.hasFactors(code, Market.CN)) return 0;
+        if (stores().factorStore().hasFactors(code, Market.CN)) return 0;
         Long last = lastSyncedAt.get(code);
         if (last != null && System.currentTimeMillis() - last < SYNC_MIN_INTERVAL_MS) return 0;
         lastSyncedAt.put(code, System.currentTimeMillis());
@@ -147,7 +185,7 @@ public final class AdjustmentFactorSyncService {
                 // 序列，省掉腾讯 raw 全史重拉（3 页请求）。仅在本地确为 NONE 口径且覆盖
                 // 因子窗口起点时才可用：queryRaw 不按 adjust 过滤，存量 QFQ（双轨未切换）
                 // 或混口径代码会直读/返回空，那不是 raw，必须回退腾讯全史兜底。
-                raw = klineStore.query(code, Market.CN, KLineStore.Period.DAILY,
+                raw = stores().klineStore().query(code, Market.CN, KLineStore.Period.DAILY,
                     DataCollector.klineHistorySince(), com.jujin.harness.market.TimeUtils.nowCn(), KLineStore.ADJUST_NONE);
                 rawOrigin = "local";
                 if (!isLocalRawUsable(raw)) {
@@ -161,7 +199,7 @@ public final class AdjustmentFactorSyncService {
             List<AdjustmentFactorStore.Factor> factors =
                 AdjustmentFactorStore.factorsFromRatio(qfq, raw);
             if (factors.isEmpty()) return 0;
-            int n = factorStore.upsertFactors(code, Market.CN, factors);
+            int n = stores().factorStore().upsertFactors(code, Market.CN, factors);
             LOG.info("Factor sync {}: {} daily factors (qfq/raw ratio, raw={})", code, n, rawOrigin);
             return n;
         } catch (Exception e) {
@@ -194,7 +232,7 @@ public final class AdjustmentFactorSyncService {
      * @return 本次写入的因子行数（0 = 跳过/失败）
      */
     public int syncFromHithinkRatio(String code, List<KLineBar> rawBars) {
-        if (factorStore.hasFactors(code, Market.CN)) return 0;
+        if (stores().factorStore().hasFactors(code, Market.CN)) return 0;
         Long last = lastSyncedAt.get(code);
         if (last != null && System.currentTimeMillis() - last < SYNC_MIN_INTERVAL_MS) return 0;
         lastSyncedAt.put(code, System.currentTimeMillis());
@@ -214,7 +252,7 @@ public final class AdjustmentFactorSyncService {
             List<AdjustmentFactorStore.Factor> factors =
                 AdjustmentFactorStore.factorsFromRatio(qfq, rawBars);
             if (factors.isEmpty()) return 0;
-            int n = factorStore.upsertFactors(code, Market.CN, factors);
+            int n = stores().factorStore().upsertFactors(code, Market.CN, factors);
             LOG.info("Factor sync {}: {} daily factors (hithink forward/raw ratio)", code, n);
             return n;
         } catch (Exception e) {
