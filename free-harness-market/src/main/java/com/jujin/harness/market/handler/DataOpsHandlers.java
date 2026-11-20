@@ -235,6 +235,11 @@ public final class DataOpsHandlers {
                 var progress = backfill.loadProgress();
                 var m = progress.toJson();
                 m.put("running", backfill.isRunning());
+                // 当前取数源（tencent/eastmoney）与暂停信息——与 get_backfill_progress 同口径
+                m.put("source", backfill.currentSource());
+                var paused = backfill.pausedReason();
+                if (paused != null) m.put("pausedReason", paused);
+                if (backfill.pausedUntilIso() != null) m.put("pausedUntil", backfill.pausedUntilIso());
                 ctx.sendJson(200, m);
             } catch (Exception e) {
                 ctx.sendJson(500, Map.of("error", errorMessage(e)));

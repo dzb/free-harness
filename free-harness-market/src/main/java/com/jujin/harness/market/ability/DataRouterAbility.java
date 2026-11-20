@@ -306,7 +306,7 @@ public final class DataRouterAbility implements Ability {
     private ToolDef backfillProgressTool() {
         return ToolDef.builder("get_backfill_progress")
             .description("**用户问「补数跑到哪了 / 补完了吗」时用这个**（发起补数用 backfill_data）。"
-                + "返回运行状态、sinceDate、各阶段 completed/total/errorCount；暂停时带 "
+                + "返回运行状态、sinceDate、当前取数源 source（tencent/eastmoney）、各阶段 completed/total/errorCount/sourceRejected；暂停时带 "
                 + "pausedReason/pausedUntil（到期自动续跑）。不含 doneCodes 与 errors 明细。可传 phase 只看一个阶段。")
             .param("phase", "string", false, "只看某个阶段（如 kline_daily / fundamentals）")
             .readOnly().timeoutMs(5_000)
@@ -318,6 +318,10 @@ public final class DataRouterAbility implements Ability {
                 sb.append("{\"running\":").append(backfill.isRunning())
                   .append(",\"status\":\"").append(p.status).append("\"");
                 if (p.sinceDate != null) sb.append(",\"sinceDate\":\"").append(p.sinceDate).append("\"");
+                // 当前取数源（tencent/eastmoney）——切源后如实告诉用户这批是谁补的
+                if (backfill.currentSource() != null) {
+                    sb.append(",\"source\":\"").append(backfill.currentSource()).append("\"");
+                }
                 if (p.startedAt != null) sb.append(",\"startedAt\":\"").append(p.startedAt).append("\"");
                 if (p.completedAt != null) sb.append(",\"updatedAt\":\"").append(p.completedAt).append("\"");
                 var paused = backfill.pausedReason();
@@ -337,7 +341,8 @@ public final class DataRouterAbility implements Ability {
                       .append("\"status\":\"").append(ph.status).append("\",")
                       .append("\"completed\":").append(ph.completed).append(',')
                       .append("\"total\":").append(ph.total).append(',')
-                      .append("\"errorCount\":").append(ph.errors.size()).append('}');
+                      .append("\"errorCount\":").append(ph.errors.size()).append(',')
+                      .append("\"sourceRejected\":").append(ph.sourceRejected).append('}');
                 }
                 sb.append("}}");
                 return sb.toString();

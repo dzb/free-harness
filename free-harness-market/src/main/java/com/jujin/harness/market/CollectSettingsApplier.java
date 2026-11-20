@@ -23,13 +23,25 @@ public final class CollectSettingsApplier implements RuntimeHook {
 
     private final String earliest;
     private final String tencentDisabled;
+    private final String backfillIntervalMs;
+    private final String backfillChunkSize;
+    private final String backfillChunkRestMs;
+    private final String backfillNightOnly;
 
     @Inject
     public CollectSettingsApplier(
             @Symbol("${collect.kline.earliest:2015-01-01}") String earliest,
-            @Symbol("${collect.tencent.disabled:false}") String tencentDisabled) {
+            @Symbol("${collect.tencent.disabled:false}") String tencentDisabled,
+            @Symbol("${collect.backfill.intervalMs:2000}") String backfillIntervalMs,
+            @Symbol("${collect.backfill.chunkSize:1000}") String backfillChunkSize,
+            @Symbol("${collect.backfill.chunkRestMs:300000}") String backfillChunkRestMs,
+            @Symbol("${collect.backfill.nightOnly:false}") String backfillNightOnly) {
         this.earliest = earliest;
         this.tencentDisabled = tencentDisabled;
+        this.backfillIntervalMs = backfillIntervalMs;
+        this.backfillChunkSize = backfillChunkSize;
+        this.backfillChunkRestMs = backfillChunkRestMs;
+        this.backfillNightOnly = backfillNightOnly;
     }
 
     @Override
@@ -45,7 +57,19 @@ public final class CollectSettingsApplier implements RuntimeHook {
         boolean disabled = "true".equalsIgnoreCase(
             tencentDisabled != null ? tencentDisabled.strip() : "false");
         CollectSettings.setTencentDisabled(disabled);
-        LOG.info("日线历史地板 applied: {}；腾讯源{}", CollectSettings.klineEarliest(),
-            disabled ? "已禁用（collect.tencent.disabled=true）" : "启用");
+        CollectSettings.setBackfillIntervalMs(CollectSettings.parseLong(backfillIntervalMs,
+            CollectSettings.DEFAULT_BACKFILL_INTERVAL_MS,
+            CollectSettings.MIN_BACKFILL_INTERVAL_MS,
+            CollectSettings.MAX_BACKFILL_INTERVAL_MS));
+        CollectSettings.setBackfillChunkSize((int) CollectSettings.parseLong(backfillChunkSize,
+            CollectSettings.DEFAULT_BACKFILL_CHUNK_SIZE, 1, 10_000));
+        CollectSettings.setBackfillChunkRestMs(CollectSettings.parseLong(backfillChunkRestMs,
+            CollectSettings.DEFAULT_BACKFILL_CHUNK_REST_MS, 0, 3_600_000L));
+        CollectSettings.setBackfillNightOnly(CollectSettings.parseBool(backfillNightOnly, false));
+        LOG.info("日线历史地板 applied: {}；腾讯源{}；深补节奏 interval={}ms chunk={} rest={}ms nightOnly={}",
+            CollectSettings.klineEarliest(),
+            disabled ? "已禁用（collect.tencent.disabled=true）" : "启用",
+            CollectSettings.backfillIntervalMs(), CollectSettings.backfillChunkSize(),
+            CollectSettings.backfillChunkRestMs(), CollectSettings.backfillNightOnly());
     }
 }

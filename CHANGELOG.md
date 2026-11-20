@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### 深补降速/分片 + 东财深度备源（2026-11-20）
+
+- 新增 `collect.backfill.*`：`intervalMs`（默认 2000，钳 500–10000，窗口+探针共用）、
+  `chunkSize`（默认 1000，片间休息）、`chunkRestMs`（默认 300000，分段可取消）、
+  `nightOnly`（默认 false；仅 22:00–07:00 推进，白天 pausedUntil 到下一个 22:00）
+- 新增 `EastmoneyKLineClient`（push2his，深源）：**fqt=0 raw**（fqt=1 是前复权，与库内 NONE 差分红缩放）、
+  量纲实测=手/元；走 `EmRateLimiter` + `SourceHealth(eastmoney/kline_day)`
+- 新增 `KLineSourceRouter`：腾讯可用→腾讯；冷却/禁用→东财；两者都不可用→按既有退避等待；
+  能力声明 tencent/eastmoney 全史、sina ~500、hithink ~420（浅源不兜底深补）
+- 切源日志 + 进度 `source` 字段；切到东财后 `AnchorValidator` 重叠区校验，不过 → `source_rejected`
+  （跳过该码、不推进水位线）；北交所暂不支持东财
+- 降速阈值从固定 1000ms 改为按配置 ×2（上限 10000ms）
+
 ### 限流等待改指数退避（2026-11-20）
 
 - 等待取**实际剩余冷却原值**（不再封顶 180s）+ 0–20% 抖动；实测旧版每 180s 在封控期重试一次，
