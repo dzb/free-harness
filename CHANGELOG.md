@@ -5,6 +5,15 @@
 
 ## 未发布
 
+### 切源粘性：连续限流后本任务改用东财（2026-11-20）
+
+- 本任务内记录腾讯限流：连续 2 次（或封控等级 ≥2）→ `preferEastmoneyUntil = now + 30min`
+  （`collect.backfill.tencentRetryAfterMs`，默认 1800000，钳 60s–2h）
+- `tencentUsable()` 在粘性期内即使冷却结束也为 false（修"冷却→重试→再封"循环）；
+  到期允许一次腾讯试探：成功恢复主源并清标志，失败按 2× 顺延（封顶 2h）
+- 日志 `[deep] 腾讯连续限流，本任务 30 分钟内改用东财` / `腾讯试探成功，恢复为主源`；
+  进度新增 `sourceSticky`
+
 ### 探针路径修复：不再被腾讯封控闸门挡住（2026-11-20）
 
 - `probeListedLate` 删掉 `tencentBlocked` 前置判断（腾讯被封时探针永远走不到东财，

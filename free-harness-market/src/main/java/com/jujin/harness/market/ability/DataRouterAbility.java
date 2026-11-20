@@ -322,6 +322,9 @@ public final class DataRouterAbility implements Ability {
                 if (backfill.currentSource() != null) {
                     sb.append(",\"source\":\"").append(backfill.currentSource()).append("\"");
                 }
+                if (backfill.eastmoneySticky()) {
+                    sb.append(",\"sourceSticky\":true");
+                }
                 if (p.startedAt != null) sb.append(",\"startedAt\":\"").append(p.startedAt).append("\"");
                 if (p.completedAt != null) sb.append(",\"updatedAt\":\"").append(p.completedAt).append("\"");
                 var paused = backfill.pausedReason();
