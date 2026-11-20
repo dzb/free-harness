@@ -55,8 +55,10 @@ class DeepSeedTest {
     /** 依赖全 null 的实例：只测编排分支，任何真实 store 调用都会 NPE 暴露问题。 */
     private static DataBackfillService bare(Path dataRoot) {
         // 17 个形参：dataRoot + 16 个依赖（全 null —— 只测编排分支）
-        return new DataBackfillService(dataRoot, null, null, null, null, null, null, null,
+        var svc = new DataBackfillService(dataRoot, null, null, null, null, null, null, null,
             null, null, null, null, null, null, null, null, null);
+        svc.setRateHooksForTests(null, ms -> { }, null);   // 探针节奏不真睡
+        return svc;
     }
 
     @Test

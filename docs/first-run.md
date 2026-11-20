@@ -166,6 +166,16 @@
 - **冷却等待可被取消打断**：等待按 1s 分段，每段检查 `cancelled`（顺带跟上被别处加长的封控），
   `DELETE /api/data/backfill` 在 ≤1 段内生效——phase 置 `cancelled`、`running=false`，
   不再"装死等完冷却"（实测旧版取消后仍在 11:32/11:35 各等了一轮）
+- **降速 / 分片 / 错峰（`collect.backfill.*`）**：深补每请求间隔默认 2000ms（钳 500–10000，窗口与探针共用）；
+  代码按 `chunkSize`（默认 1000）分片，片间休息 `chunkRestMs`（默认 5 分钟，分段可取消），
+  日志 `[deep] 分片 1/6：000001..001000 → 片间休息 300s`；`nightOnly=true` 时只在 22:00–07:00 推进，
+  白天置 `pausedUntil` 到下一个 22:00
+- **东财深度备源（`EastmoneyKLineClient`）**：腾讯冷却/禁用时深补自动切东财 push2his
+  （日志 `[deep] 源切换 tencent → eastmoney（腾讯冷却中）`，进度里 `source` 如实暴露）。
+  口径：**fqt=0 不复权**（实测 fqt=1 是前复权，与库内 `NONE` 差一个分红缩放，锚点校验必拒）；
+  成交量单位=手、成交额=元（600519 2024-11-18 实测与库内一致）。切源后先过 `AnchorValidator`
+  重叠区校验，不过 → 跳过该码并记 `source_rejected`（不推进水位线）。北交所暂不支持东财（`source_rejected`）。
+  能力声明：tencent/eastmoney = 全史；sina ≈500 根、hithink ≈420 天（只当浅源，绝不用于深补兜底）
 - **暂停后自动续跑**：真失败（非限流）连续 10 次才暂停，并记录 `pausedUntil`（默认 now+10min），
   到点由后台虚拟线程自动 `resumeDeep()` 一次（保留 `sinceDate` 深补语义）；
   `get_backfill_progress` 暴露 `pausedReason` / `pausedUntil`

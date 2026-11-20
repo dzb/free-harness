@@ -85,14 +85,20 @@ public final class DataBackfillService {
     static final long CANCEL_CHECK_SLICE_MS = 1_000L;
     /** 连续限流达到该次数 → 本任务内降速。 */
     static final int RATE_LIMIT_SLOWDOWN_AFTER = 3;
-    /** 降速后的每请求间隔（{@link #API_DELAY_MS} 200ms → 1000ms）。 */
-    static final long SLOW_API_DELAY_MS = 1_000L;
     /** 暂停后自动续跑的延迟（到期自动 resume 一次）。 */
     static final long PAUSE_RECOVERY_DELAY_MS = 10 * 60_000L;
 
     /** 源端限流——**不是失败**：由 {@link #withRateWait} 消化成"等冷却 + 重试同一段"。 */
     public static final class RateLimitedException extends RuntimeException {
         public RateLimitedException(String message) { super(message); }
+    }
+
+    /**
+     * 备源拒绝了该代码（锚点校验失败 / 市场不支持）——不是失败，也不能推进水位线：
+     * 跳过该码、记 {@code source_rejected}，等主源恢复再补。
+     */
+    public static final class SourceRejectedException extends RuntimeException {
+        public SourceRejectedException(String message) { super(message); }
     }
 
     /** 冷却等待期间被取消——立即退出并把 phase 置 cancelled（不能装死等完）。 */
@@ -148,6 +154,11 @@ public final class DataBackfillService {
      *  统一 1.5s 限速（burst 惩罚窗口）+ 688 量纲修正 + 逐行坏值跳过）。 */
     private final com.jujin.harness.market.client.SinaKLineClient sinaKLineClient =
         new com.jujin.harness.market.client.SinaKLineClient();
+    /** 深度备源（腾讯限流/禁用时接管；raw 口径，见类注释）。 */
+    private final com.jujin.harness.market.client.EastmoneyKLineClient eastmoneyKLineClient =
+        new com.jujin.harness.market.client.EastmoneyKLineClient();
+    /** 当前取数源（tencent/eastmoney）——切换时打日志并在进度里暴露。 */
+    private volatile String currentSource = "tencent";
     private volatile boolean cancelled;
     /** If non-null, re-check all stocks for coverage back to this date. */
     volatile LocalDate sinceDate;   // 包可见：深补暂停联动的单测直接摆放状态
@@ -156,7 +167,7 @@ public final class DataBackfillService {
     volatile boolean deepPaused;
 
     /** 本任务内的每请求间隔（限流后自适应放大）。 */
-    private volatile long apiDelayMs = API_DELAY_MS;
+    private volatile long apiDelayMs = com.jujin.harness.kernel.CollectSettings.backfillIntervalMs();
     /** 观察值：本任务累计/连续限流次数。 */
     private volatile int rateLimitWaits;
     private volatile int consecutiveRateLimits;
@@ -266,6 +277,30 @@ public final class DataBackfillService {
     /** 观察：本任务当前每请求间隔。 */
     long apiDelayMs() { return apiDelayMs; }
 
+    /** 当前取数源（tencent/eastmoney）——进度接口暴露，便于解释"这批是哪个源补的"。 */
+    public String currentSource() { return currentSource; }
+
+    /** 腾讯可用：未禁用、未封控、健康度达标。 */
+    boolean tencentUsable() {
+        if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) return false;
+        if (tencentBlocked.getAsBoolean()) return false;
+        return com.jujin.harness.market.health.SourceHealth.available("tencent", "kline_day");
+    }
+
+    /** 东财可用（健康度；无封控概念，限流是固定间隔）。 */
+    boolean eastmoneyUsable() {
+        return com.jujin.harness.market.health.SourceHealth.available("eastmoney", "kline_day");
+    }
+
+    /** 记录当前源并在切换时打一行日志（同一任务内只在首次切换打）。 */
+    void noteSource(String source, String reason) {
+        String prev = currentSource;
+        if (source.equals(prev)) return;
+        currentSource = source;
+        LOG.info("[deep] 源切换 {} → {}（{}）", prev, source,
+            reason != null ? reason : "主源恢复");
+    }
+
     /** 观察：本任务累计限流等待次数。 */
     int rateLimitWaits() { return rateLimitWaits; }
 
@@ -314,21 +349,21 @@ public final class DataBackfillService {
     <T> T withRateWait(String what, java.util.concurrent.Callable<T> attempt) throws Exception {
         int level = 0;   // 本段已完成的退避次数（1× → 2× → 4× …）
         while (true) {
-            if (!tencentBlocked.getAsBoolean()) {
-                try {
-                    T out = attempt.call();
-                    consecutiveRateLimits = 0;
-                    return out;
-                } catch (RateLimitedException e) {
-                    // 落到下面按限流处理（请求期间被风控）
-                }
+            try {
+                T out = attempt.call();
+                consecutiveRateLimits = 0;
+                return out;
+            } catch (RateLimitedException e) {
+                // 落到下面按限流处理（源路由判定当前不可用/请求期间被风控）
             }
             rateLimitWaits++;
             consecutiveRateLimits++;
             if (!slowedDown && consecutiveRateLimits >= RATE_LIMIT_SLOWDOWN_AFTER) {
                 slowedDown = true;
-                apiDelayMs = SLOW_API_DELAY_MS;
-                LOG.info("[deep] 降速至 {}ms/请求（限流）", SLOW_API_DELAY_MS);
+                long baseInterval = com.jujin.harness.kernel.CollectSettings.backfillIntervalMs();
+                apiDelayMs = Math.min(baseInterval * 2,
+                    com.jujin.harness.kernel.CollectSettings.MAX_BACKFILL_INTERVAL_MS);
+                LOG.info("[deep] 降速至 {}ms/请求（限流）", apiDelayMs);
             }
             long wait = nextBackoffWaitMs(level);
             if (level >= MAX_RATE_BACKOFFS) {
@@ -639,6 +674,18 @@ public final class DataBackfillService {
             LOG.info("[deep] kline: since={} 不早于今天，无需深补", sinceDate);
             return;
         }
+        // nightOnly：白天不推进（22:00–07:00 CN 才跑），置 pausedUntil 到下一个 22:00
+        if (com.jujin.harness.kernel.CollectSettings.backfillNightOnly()) {
+            long delay = nightPauseDelayMs(
+                java.time.LocalDateTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE));
+            if (delay > 0) {
+                LOG.info("[deep] nightOnly：当前不在 22:00–07:00，暂停 {}min 后自动续跑", delay / 60_000);
+                pauseForRecovery("nightOnly：仅 22:00–07:00 推进", delay);
+                phase.status = "paused";
+                saveProgress(progress);
+                return;
+            }
+        }
         var watermarkFile = BackfillWatermark.fileFor(backfillDir, sinceDate);
         var wm = BackfillWatermark.load(watermarkFile, sinceDate);
         LOG.info("[deep] kline: {} 窗口（{} → {}），{} 只代码，水位线 {}",
@@ -657,7 +704,7 @@ public final class DataBackfillService {
                 d -> com.jujin.harness.market.TradingCalendar.isTradingDay(d, Market.CN);
             int listedLate = probeListedLate(wm, probes, trading,
                 (code, from, to) -> {
-                    var bars = tencentKLineClient.fetchDay(code, from, to);
+                    var bars = fetchDeepBars(code, from, to);
                     return bars != null ? bars : java.util.List.<KLineBar>of();
                 }, phase);
             LOG.info("[deep] 上市前探针完成：{} 只确认「上市前无数据」，其余 {} 只按真缺口补",
@@ -691,7 +738,16 @@ public final class DataBackfillService {
             LOG.info("[deep] kline window {}/{} {} — {} codes", windowIndex, windows.size(), w,
                 allCodes.size());
             int doneHere = 0;
-            for (String code : allCodes) {
+            var chunks = chunkCodes(allCodes,
+                com.jujin.harness.kernel.CollectSettings.backfillChunkSize());
+            long chunkRest = com.jujin.harness.kernel.CollectSettings.backfillChunkRestMs();
+            for (var chunk : chunks) {
+                if (chunks.size() > 1) {
+                    LOG.info("[deep] 分片 {}/{}：{}..{} → 片间休息 {}s", chunk.index(), chunks.size(),
+                        chunk.codes().get(0), chunk.codes().get(chunk.codes().size() - 1),
+                        chunkRest / 1000);
+                }
+            for (String code : chunk.codes()) {
                 if (cancelled) { phase.status = "cancelled"; wm.save(watermarkFile); saveProgress(progress); return; }
                 if (phase.doneCodes.contains(code)) continue;          // 已连续覆盖到 since
                 if (wm.coversTo(BackfillWatermark.TOPIC_KLINE, code, w.from())) continue; // 本窗做过
@@ -710,6 +766,11 @@ public final class DataBackfillService {
                     }
                     doneHere++;
                     consecutiveErrors = 0;
+                } catch (SourceRejectedException e) {
+                    // 备源拒绝（锚点不一致/市场不支持）：跳过该码、不推进水位线、不算失败
+                    phase.sourceRejected++;
+                    consecutiveErrors = 0;
+                    LOG.warn("[deep] {} 备源拒绝（source_rejected）：{}", code, e.getMessage());
                 } catch (BackfillCancelledException e) {
                     // 冷却等待中被取消（DELETE /api/data/backfill）→ 立即停，不留 running
                     LOG.info("[deep] 取消：{}", e.getMessage());
@@ -743,6 +804,15 @@ public final class DataBackfillService {
                 }
                 sleep(apiDelayMs);
             }
+            if (chunk.index() < chunks.size() && chunkRest > 0) {
+                if (!awaitCancellable(chunkRest)) {
+                    phase.status = "cancelled";
+                    wm.save(watermarkFile);
+                    saveProgress(progress);
+                    return;
+                }
+            }
+            }
             // 窗口收尾：水位线落盘；推进「已完全覆盖到 since」的代码计数
             wm.save(watermarkFile);
             phase.completed = countFullyCovered(wm, allCodes, phase);
@@ -754,6 +824,83 @@ public final class DataBackfillService {
         saveProgress(progress);
         LOG.info("[deep] === kline deep done: {}/{} 只覆盖到 {}（源端无此段 {} 只）===",
             phase.completed, allCodes.size(), sinceDate, wm.exceptions().size());
+    }
+
+    /** 分片（纯函数，可测）：按 chunkSize 切成连续片，保留片序号。 */
+    record CodeChunk(int index, int total, List<String> codes) {}
+
+    static List<CodeChunk> chunkCodes(List<String> codes, int size) {
+        if (codes == null || codes.isEmpty()) return List.of();
+        int s = Math.max(1, size);
+        var out = new ArrayList<CodeChunk>();
+        int total = (codes.size() + s - 1) / s;
+        for (int i = 0; i < codes.size(); i += s) {
+            out.add(new CodeChunk(out.size() + 1, total,
+                List.copyOf(codes.subList(i, Math.min(i + s, codes.size())))));
+        }
+        return out;
+    }
+
+    /**
+     * nightOnly：允许窗口（22:00–07:00 CN）返回 0；白天返回距下一个 22:00 的毫秒数。
+     * 纯函数（可测）。
+     */
+    static long nightPauseDelayMs(java.time.LocalDateTime now) {
+        int hour = now.getHour();
+        if (hour >= 22 || hour < 7) return 0;
+        var next = now.toLocalDate().atTime(22, 0);
+        return java.time.Duration.between(now, next).toMillis();
+    }
+
+    /** 取数口（测试注入；默认直连真客户端）。 */
+    interface BarFetch {
+        List<KLineBar> fetch(String code, LocalDate from, LocalDate to) throws Exception;
+    }
+
+    private volatile BarFetch tencentFetch = this::fetchTencentDefault;
+    private volatile BarFetch eastmoneyFetch = this::fetchEastmoneyDefault;
+
+    private List<KLineBar> fetchTencentDefault(String code, LocalDate from, LocalDate to)
+            throws Exception {
+        return tencentKLineClient == null ? List.of()
+            : tencentKLineClient.fetchDay(code, from, to);
+    }
+
+    private List<KLineBar> fetchEastmoneyDefault(String code, LocalDate from, LocalDate to)
+            throws Exception {
+        return eastmoneyKLineClient == null ? List.of()
+            : eastmoneyKLineClient.fetchDay(code, from, to);
+    }
+
+    /** 测试接缝：替换腾讯/东财取数口（不碰网络）。 */
+    void setFetchersForTests(BarFetch tencent, BarFetch eastmoney) {
+        if (tencent != null) this.tencentFetch = tencent;
+        if (eastmoney != null) this.eastmoneyFetch = eastmoney;
+    }
+
+    /**
+     * 深源取数（窗口/探针共用）：腾讯可用走腾讯；腾讯冷却/禁用走东财；
+     * 都不可用抛 {@link RateLimitedException}（交给退避等待）；北交所抛
+     * {@link SourceRejectedException}（东财不支持，不推进水位线）。
+     */
+    List<KLineBar> fetchDeepBars(String code, LocalDate from, LocalDate to) throws Exception {
+        var route = KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable());
+        if (!route.usable()) {
+            throw new RateLimitedException("暂无可用深源（腾讯限流/东财不可用），等待冷却");
+        }
+        if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
+            noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
+                ? "已禁用" : "冷却中"));
+            if (!com.jujin.harness.market.client.EastmoneyKLineClient.supports(code)) {
+                throw new SourceRejectedException("eastmoney-unsupported-market");
+            }
+            return eastmoneyFetch.fetch(code, from, to);
+        }
+        noteSource("tencent", null);
+        if (tencentBlocked.getAsBoolean()) {
+            throw new RateLimitedException("Tencent rate-limited（等待冷却）");
+        }
+        return tencentFetch.fetch(code, from, to);
     }
 
     /** 播种结果：已完全覆盖到 since 的代码数 + 仍需补的代码数。 */
@@ -880,6 +1027,10 @@ public final class DataBackfillService {
                     }
                     return null;
                 });
+            } catch (SourceRejectedException e) {
+                phase.sourceRejected++;
+                LOG.warn("[deep] 探针 {} 备源拒绝（source_rejected）：{}", p.code(), e.getMessage());
+                continue;
             } catch (BackfillCancelledException e) {
                 LOG.info("[deep] 取消：{}", e.getMessage());
                 phase.status = "cancelled";
@@ -910,6 +1061,10 @@ public final class DataBackfillService {
                 LOG.info("[deep] {} 上市前无数据 [{},{}) — 播种为已覆盖", p.code(), sinceDate, p.earliest());
                 allEmpty++;
             }
+            if (!awaitCancellable(apiDelayMs)) {
+                phase.status = "cancelled";
+                return allEmpty;
+            }
         }
         return allEmpty;
     }
@@ -934,11 +1089,18 @@ public final class DataBackfillService {
      * 成功后水位线直接推到 since。
      */
     private int deepenKLineWindow(String code, BackfillWindow.Window w) throws Exception {
-        // 限流检查在最前：QFQ 全史回填同样走腾讯，撞限流时返回 0 根会被误判成
-        // "源端无此段"并把水位线错误推进——必须当限流处理（等待重试），不能当空段。
-        if (tencentBlocked.getAsBoolean()) {
-            throw new RateLimitedException("Tencent rate-limited（等待冷却，稍后重试同一段）");
+        // 选源：腾讯可用 → 腾讯；腾讯冷却/禁用 → 东财；都不可用 → 交给上层退避等待
+        var route = KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable());
+        if (!route.usable()) {
+            throw new RateLimitedException("暂无可用深源（腾讯限流/东财不可用），等待冷却");
         }
+        if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
+            noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
+                ? "已禁用" : "冷却中"));
+            if (hasQfqBasis(code)) return deepenQfqViaEastmoney(code);
+            return deepenWindowViaEastmoney(code, w);
+        }
+        noteSource("tencent", null);
         if (hasQfqBasis(code)) {
             backfillKLineDaily(code);   // 全史切换（内部从地板拉），一次到位
             int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
@@ -947,15 +1109,64 @@ public final class DataBackfillService {
             }
             return count > 0 ? 1 : 0;
         }
-        var bars = tencentKLineClient.fetchDay(code, w.from(), w.to());
+        var bars = tencentFetch.fetch(code, w.from(), w.to());
         if ((bars == null || bars.isEmpty()) && tencentBlocked.getAsBoolean()) {
             // 请求期间被限流 → 空页不代表源端没有该段；重试，别推进水位线
             throw new RateLimitedException("Tencent rate-limited（空页，等待重试）");
         }
         if (bars == null || bars.isEmpty()) return 0;
+        return ingestDeepBars(code, bars);
+    }
+
+    /**
+     * 东财补一个窗口（raw 口径）。
+     *
+     * <p><b>口径安全</b>：切源后先用 {@link AnchorValidator} 在库内重叠区（默认最近 ~60 自然日）
+     * 校验价格与量纲——东财 fqt=0 实测与库内 NONE 一致（价 1562/1559…、量 27092 手），
+     * 校验不过说明该码基线不同（送转/旧口径），**跳过并记 source_rejected**，绝不污染锚点链。
+     */
+    private int deepenWindowViaEastmoney(String code, BackfillWindow.Window w) throws Exception {
+        if (!com.jujin.harness.market.client.EastmoneyKLineClient.supports(code)) {
+            throw new SourceRejectedException("eastmoney-unsupported-market");
+        }
+        var bars = eastmoneyFetch.fetch(code, w.from(), w.to());
+        if (bars == null || bars.isEmpty()) {
+            if (!eastmoneyUsable()) {
+                throw new RateLimitedException("东财不可用（空响应，等待重试）");
+            }
+            return 0;   // 源端确无此段
+        }
+        var verdict = AnchorValidator.validate(
+            klineStore.query(code, Market.CN, w.from().minusDays(60), w.to(),
+                KLineStore.ADJUST_NONE), bars);
+        if (!verdict.ok()) {
+            throw new SourceRejectedException("eastmoney-anchor:" + verdict.reason());
+        }
+        return ingestDeepBars(code, bars);
+    }
+
+    /** QFQ 存量代码在腾讯不可用时改走东财**全史** raw（ingestRaw 会删三周期并完成 qfq→raw 切换）。 */
+    private int deepenQfqViaEastmoney(String code) throws Exception {
+        if (!com.jujin.harness.market.client.EastmoneyKLineClient.supports(code)) {
+            throw new SourceRejectedException("eastmoney-unsupported-market");
+        }
+        var from = com.jujin.harness.kernel.CollectSettings.klineEarliest();
+        var bars = eastmoneyFetch.fetch(code, from, com.jujin.harness.market.TimeUtils.nowCn());
+        if (bars == null || bars.isEmpty()) {
+            if (!eastmoneyUsable()) {
+                throw new RateLimitedException("东财不可用（QFQ 全史空响应，等待重试）");
+            }
+            return 0;
+        }
+        int written = ingestDeepBars(code, bars);
+        int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
+        return count > 0 ? Math.max(written, 1) : 0;
+    }
+
+    /** 深补写入（upsert 语义：本窗只写本窗，绝不动其它窗口的数据）。 */
+    private int ingestDeepBars(String code, java.util.List<KLineBar> bars) {
         var merged = KLineIngestService.mergeAmounts(bars,
             klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));
-        // upsert 语义：本窗只写本窗，绝不动其它窗口的数据
         return ingestService().ingestRaw(code, merged,
             new KLineIngestService.Options(false, false, false, false));
     }
@@ -1571,6 +1782,8 @@ public final class DataBackfillService {
         public List<String> errors = new ArrayList<>();
         /** 已完成代码集合 — 断点续跑时跳过，避免阶段内崩溃后整阶段重跑。 */
         public Set<String> doneCodes = new LinkedHashSet<>();
+        /** 备源拒绝数（锚点不一致/市场不支持）——不算失败，等主源恢复再补。 */
+        public int sourceRejected;
 
         public Map<String, Object> toJson() {
             var m = new LinkedHashMap<String, Object>();
@@ -1579,6 +1792,7 @@ public final class DataBackfillService {
             m.put("total", total);
             m.put("errors", List.copyOf(errors));
             m.put("doneCodes", List.copyOf(doneCodes));
+            m.put("sourceRejected", sourceRejected);
             return m;
         }
 
@@ -1590,6 +1804,8 @@ public final class DataBackfillService {
             p.completed = pc != null ? pc : 0;
             var pt = obj.getInt("total");
             p.total = pt != null ? pt : 0;
+            var sr = obj.getInt("sourceRejected");
+            p.sourceRejected = sr != null ? sr : 0;
             var errArr = obj.getArray("errors");
             if (errArr != null) {
                 for (int i = 0; i < errArr.size(); i++)
