@@ -290,6 +290,13 @@ public final class SchedulerModule implements ModuleEx {
                 ctx.sendJson(400, Map.of("error", "missing task name"));
                 return;
             }
+            // 未知任务名直接拒绝：以前会 202 再把 "manual-error: Unknown task" 写成任务状态，
+            // 重启后被状态接口/agent 工具当成真任务返回（实测 nonexistent 污染）。
+            if (!SchedulerState.isKnownTask(name)) {
+                ctx.sendJson(400, Map.of("error", "未知任务: " + name,
+                    "known", new java.util.ArrayList<>(SchedulerState.KNOWN_TASKS)));
+                return;
+            }
             LOG.info("Manual trigger requested: {} (container={})", name, admin.ready());
             if (!admin.ready()) {
                 state.putStatus(name, "error: container not ready");
