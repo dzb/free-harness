@@ -57,6 +57,22 @@ class SourceMetaTest {
     }
 
     @Test
+    void fundFlowToleratesOneDayLag() {
+        // 资金流源端通常滞后 1 天：1 天不算降级、3 天算
+        assertFalse(SourceMeta.ofFundFlow("eastmoney", NOW.minusDays(1), NOW, 0).degraded());
+        assertTrue(SourceMeta.ofFundFlow("eastmoney", NOW.minusDays(3), NOW, 0).degraded());
+        assertEquals(2, SourceMeta.FUND_FLOW_FRESH_DAYS);
+    }
+
+    @Test
+    void newsAndFundFlowThresholdsAreDistinct() {
+        var asOf = NOW.minusDays(5);
+        assertFalse(SourceMeta.ofNews("eastmoney", asOf, NOW, 0).degraded(), "新闻 5 天还在阈值内");
+        assertTrue(SourceMeta.ofFundFlow("eastmoney", asOf, NOW, 0).degraded(), "资金流 5 天已落后");
+        assertEquals(7, SourceMeta.NEWS_FRESH_DAYS);
+    }
+
+    @Test
     void lineFormattingCarriesReason() {
         var m = SourceMeta.of("local-db", "tencent", NOW, NOW, 0);
         assertTrue(m.line().contains("degraded=true"));

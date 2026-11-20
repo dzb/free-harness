@@ -46,7 +46,9 @@ public final class FundFlowClient {
         BigDecimal northbound,       // 北向资金净买入(亿)
         BigDecimal totalShares,       // 总股本(亿股)
         BigDecimal turnover,          // 换手率(%)
-        BigDecimal changePct          // 涨跌幅(%)
+        BigDecimal changePct,          // 涨跌幅(%)
+        String date,                  // 数据日期（东财 klines 首列 / 新浪 opendate，通常滞后 1 天）
+        String source                 // 实际服务源：eastmoney / sina（三件套要如实报，不冒充首选）
     ) {}
 
     /**
@@ -106,7 +108,9 @@ public final class FundFlowClient {
             BigDecimal mainFlow = r0 != null ? new BigDecimal(r0).divide(new BigDecimal("100000000"), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
             String direction = mainFlow.compareTo(BigDecimal.ZERO) > 0 ? "主力流入"
                 : mainFlow.compareTo(BigDecimal.ZERO) < 0 ? "主力流出" : "无明显信号";
-            return new FundFlowData(code, null, null, mainFlow, direction, null, null, null, null);
+            // 只取主力净流入与数据日；量纲不一致的字段（changeratio 是小数比率）不冒充 eastmoney 口径
+            return new FundFlowData(code, null, null, mainFlow, direction,
+                null, null, null, null, obj.getString("opendate"), "sina");
         } catch (Exception e) { return null; }
     }
 
@@ -134,7 +138,7 @@ public final class FundFlowClient {
         else direction = "无明显信号";
 
         return new FundFlowData(stockCode, stockName, null, mainFlow, direction,
-            null, null, null, null);
+            null, null, null, null, f[0], "eastmoney");
     }
 
     /**
@@ -180,7 +184,8 @@ public final class FundFlowClient {
     public static String format(FundFlowData d, BigDecimal northboundMarket) {
         if (d == null) return "资金流向数据暂不可用。";
         StringBuilder sb = new StringBuilder();
-        sb.append("个股资金流向（来源：东方财富）:\n");
+        sb.append("个股资金流向（来源：")
+          .append("sina".equals(d.source()) ? "新浪" : "东方财富").append("）:\n");
         if (d.name() != null) sb.append("  股票: ").append(d.name()).append(" (").append(d.code()).append(")\n");
         if (d.curPrice() != null) sb.append("  现价: ").append(d.curPrice()).append("元\n");
         if (d.mainDirection() != null) sb.append("  主力方向: ").append(d.mainDirection()).append("\n");

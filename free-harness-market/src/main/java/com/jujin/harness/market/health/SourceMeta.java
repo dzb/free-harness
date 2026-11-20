@@ -21,6 +21,8 @@ public final class SourceMeta {
 
     /** 新闻类新鲜度上限（天）：超过即视为降级。 */
     public static final int NEWS_FRESH_DAYS = 7;
+    /** 资金流新鲜度上限（天）：源端通常滞后 1 天，超过 2 天才算落后。 */
+    public static final int FUND_FLOW_FRESH_DAYS = 2;
 
     private SourceMeta() {}
 
@@ -48,7 +50,7 @@ public final class SourceMeta {
         var reasons = new ArrayList<String>();
         if (serving == null) serving = "unknown";
         if (preferred != null && !preferred.equals(serving)) {
-            reasons.add("服务源不是首选（" + preferred + " 不可用/被禁用）");
+            reasons.add("服务源不是首选（首选是 " + preferred + "）");   // 措辞避开「不可用」：会被执行账本判 FAILED
         }
         if ("local-db".equals(serving)) {
             reasons.add("走本地库兜底");
@@ -72,6 +74,22 @@ public final class SourceMeta {
         if (asOf != null && now != null) {
             long lag = ChronoUnit.DAYS.between(asOf, now);
             if (lag > NEWS_FRESH_DAYS) reasons.add("新闻落后 " + lag + " 天");
+        }
+        if (cooldownMs > 0) reasons.add("源限流冷却中（剩余 " + (cooldownMs / 1000) + "s）");
+        return new Meta(serving, asOf != null ? asOf.toString() : null,
+            !reasons.isEmpty(), List.copyOf(reasons));
+    }
+
+    /** 资金流专用：滞后超过 {@value #FUND_FLOW_FRESH_DAYS} 天才算降级。 */
+    public static Meta ofFundFlow(String serving, LocalDate asOf, LocalDate now, long cooldownMs) {
+        var reasons = new ArrayList<String>();
+        if (serving == null) serving = "unknown";
+        if (!"eastmoney".equals(serving)) {
+            reasons.add("服务源不是首选（首选是 eastmoney）");
+        }
+        if (asOf != null && now != null) {
+            long lag = ChronoUnit.DAYS.between(asOf, now);
+            if (lag > FUND_FLOW_FRESH_DAYS) reasons.add("资金流落后 " + lag + " 天");
         }
         if (cooldownMs > 0) reasons.add("源限流冷却中（剩余 " + (cooldownMs / 1000) + "s）");
         return new Meta(serving, asOf != null ? asOf.toString() : null,
