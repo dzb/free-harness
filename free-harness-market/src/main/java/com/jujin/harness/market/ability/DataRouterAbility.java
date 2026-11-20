@@ -306,8 +306,8 @@ public final class DataRouterAbility implements Ability {
     private ToolDef backfillProgressTool() {
         return ToolDef.builder("get_backfill_progress")
             .description("**用户问「补数跑到哪了 / 补完了吗」时用这个**（发起补数用 backfill_data）。"
-                + "返回运行状态、sinceDate、各阶段 completed/total/errorCount；"
-                + "不含 doneCodes 与 errors 明细。可传 phase 只看一个阶段。")
+                + "返回运行状态、sinceDate、各阶段 completed/total/errorCount；暂停时带 "
+                + "pausedReason/pausedUntil（到期自动续跑）。不含 doneCodes 与 errors 明细。可传 phase 只看一个阶段。")
             .param("phase", "string", false, "只看某个阶段（如 kline_daily / fundamentals）")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
@@ -322,6 +322,10 @@ public final class DataRouterAbility implements Ability {
                 if (p.completedAt != null) sb.append(",\"updatedAt\":\"").append(p.completedAt).append("\"");
                 var paused = backfill.pausedReason();
                 if (paused != null) sb.append(",\"pausedReason\":\"").append(paused).append("\"");
+                // 暂停→自动续跑时间点（限流等待不算暂停，不会出现在这里）
+                if (backfill.pausedUntilIso() != null) {
+                    sb.append(",\"pausedUntil\":\"").append(backfill.pausedUntilIso()).append("\"");
+                }
                 sb.append(",\"phases\":{");
                 boolean first = true;
                 for (var e : p.phases.entrySet()) {
