@@ -67,8 +67,10 @@ public final class QuoteService {
 
     public Map<String, StockQuote> snapshotBatch(List<String> codes) throws IOException, InterruptedException {
         var quotes = tencent.fetch(codes, Market.CN);
-        quotes.replaceAll((k, v) -> enrichTtm(v));
-        return quotes;
+        // 不原地 replaceAll：fetch 在某些路径返回不可变 Map（空结果/只读包装）→ UOE
+        var out = new java.util.LinkedHashMap<String, StockQuote>();
+        for (var e : quotes.entrySet()) out.put(e.getKey(), enrichTtm(e.getValue()));
+        return out;
     }
 
     /**
