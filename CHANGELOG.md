@@ -5,6 +5,17 @@
 
 ## 未发布
 
+### 数据源三件套补修：停牌 asOf / screen 原因 / 腾讯禁用开关（2026-11-20）
+
+- **停牌股 asOf**：成交量为 0 且成交额为 0 时改用本地 `kline_daily` 最后交易日
+  （002717 实测：`asOf=2026-10-12 degraded=true（数据落后 39 天）`；此前恒为当天）
+- **`screen_stocks`** 补 `degradedReason`：「实时快照为空，使用本地最近收盘（日期）」
+- **新开关 `collect.tencent.disabled`**（默认 false）：打开后报价/ K 线跳过腾讯
+  （单码→新浪、批量→本地兜底），且不记腾讯健康样本；实测 `get_quote` →
+  `source=sina degraded=true（服务源不是首选（tencent 不可用/被禁用））`
+- 冷却可验证：限流器本就启动时从 `runtime/tencent_rate_limit.json` 恢复；写一个冷却态后重启
+  实测 `/api/data/sources` → `tencent/quote available=false cooldownMs=597011`
+
 ### 数据源健康台账 + 工具返回 source/asOf/degraded（2026-11-20）
 
 - 新增 `market.health.SourceHealth`：每 (source, op) 滚动窗口 50 次的成功率 / p50 / p95 /

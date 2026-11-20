@@ -208,6 +208,9 @@ public final class ScreenAbility implements Ability {
             // （那是给分析师 failMessage 用的），成功结果会被执行账本误记成失败。
             sb.append(",\"note\":\"实时行情暂缺，基于本地最近收盘（")
               .append(asOf).append("）\"");
+            // 与 get_quote/compare_stocks 同风格的降级原因（同样避开"不可用"三字）
+            sb.append(",\"degradedReason\":\"").append(degradedReasonFor("local", asOf))
+              .append('"');
         }
         sb.append('}');
         return sb.toString();
@@ -300,6 +303,16 @@ public final class ScreenAbility implements Ability {
             out[i] = i >= period - 1 ? sum / period : Double.NaN;
         }
         return out;
+    }
+
+    /** 降级原因文案（纯函数，便于单测与风格统一）。 */
+    static String degradedReasonFor(String source, String asOf) {
+        if ("local".equals(source)) {
+            return "实时快照为空，使用本地最近收盘（" + asOf + "）";
+        }
+        long cd = com.jujin.harness.market.health.SourceHealth.cooldownMsOf("tencent");
+        if (cd > 0) return "实时源限流冷却中（剩余 " + cd / 1000 + "s）";
+        return null;
     }
 
     /** 本地判出的单个金叉。 */

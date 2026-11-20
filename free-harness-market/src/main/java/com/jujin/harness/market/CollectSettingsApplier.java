@@ -22,11 +22,14 @@ public final class CollectSettingsApplier implements RuntimeHook {
     private static final Logger LOG = LoggerFactory.getLogger(CollectSettingsApplier.class);
 
     private final String earliest;
+    private final String tencentDisabled;
 
     @Inject
     public CollectSettingsApplier(
-            @Symbol("${collect.kline.earliest:2015-01-01}") String earliest) {
+            @Symbol("${collect.kline.earliest:2015-01-01}") String earliest,
+            @Symbol("${collect.tencent.disabled:false}") String tencentDisabled) {
         this.earliest = earliest;
+        this.tencentDisabled = tencentDisabled;
     }
 
     @Override
@@ -39,6 +42,10 @@ public final class CollectSettingsApplier implements RuntimeHook {
                 CollectSettings.KLINE_EARLIEST_KEY, earliest, CollectSettings.DEFAULT_KLINE_EARLIEST);
         }
         CollectSettings.setKlineEarliest(parsed);
-        LOG.info("日线历史地板 applied: {}", CollectSettings.klineEarliest());
+        boolean disabled = "true".equalsIgnoreCase(
+            tencentDisabled != null ? tencentDisabled.strip() : "false");
+        CollectSettings.setTencentDisabled(disabled);
+        LOG.info("日线历史地板 applied: {}；腾讯源{}", CollectSettings.klineEarliest(),
+            disabled ? "已禁用（collect.tencent.disabled=true）" : "启用");
     }
 }
