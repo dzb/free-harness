@@ -210,6 +210,13 @@ public final class ChatAgent {
                 return response;
             }
 
+            // 2.1 批量分析意图（批量分析/批量诊断/全部自选…）→ 普通 agent 循环，
+            //     **绝不进 handleRecommendation**：分类器已把它归为 CHAT（在推荐词之前判定），
+            //     这里只留日志便于真机核对"确实走的是工具循环"。
+            if (BatchIntent.isBatchAnalysis(userMessage)) {
+                LOG.info("Batch-analysis intent detected — routing to agent loop (batch_analyze)");
+            }
+
             // 2.4 数据维护意图（补数据/回填/补到某年）→ 普通 agent 循环 + 维护提示，
             //     **不进诊断**：实测「把 002717 补到 2015 年」被分类成 DIAGNOSIS，
             //     跑完整 PM 诊断也从没调用 backfill_data。
@@ -561,8 +568,12 @@ public final class ChatAgent {
             // 段序声明化：记忆段 order 90 恒在末尾（动态内容后置）
             String memCtx = memorySnapshotCtx(sessionId, account);
             String dataHint = DataIntent.systemHint(message);
+            String batchHint = BatchIntent.systemHint(message);
+            String watchlistHint = WatchlistIntent.systemHint(message);
             var preamble = com.jujin.harness.agent.prompt.PromptSections.assemble(chatPrompt(),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("data-intent", 80, dataHint),
+                new com.jujin.harness.agent.prompt.PromptSections.Section("batch-intent", 81, batchHint),
+                new com.jujin.harness.agent.prompt.PromptSections.Section("watchlist-intent", 82, watchlistHint),
                 new com.jujin.harness.agent.prompt.PromptSections.Section("memory", 90,
                     memCtx.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx));

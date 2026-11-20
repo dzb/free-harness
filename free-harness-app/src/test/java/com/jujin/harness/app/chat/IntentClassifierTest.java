@@ -50,6 +50,52 @@ class IntentClassifierTest {
     }
 
     @Test
+    void batchAnalysisGoesToAgentLoopNotRecommendation() {
+        // 真机回归（2026-11-20）：含"建议"的批量请求被推荐意图截胡 → 无画像时直接拒绝，
+        // batch_analyze 从未被调用。
+        for (String msg : new String[]{
+            "把自选股批量分析一下",
+            "把自选股批量分析一下，给点建议",
+            "批量诊断一下我的自选",
+            "全部自选都跑一遍",
+            "自选股都分析一下"}) {
+            var c = classifier.classify(msg);
+            assertEquals(IntentClassifier.Intent.CHAT, c.intent(), msg);
+            assertNotEquals(IntentClassifier.Intent.STOCK_RECOMMENDATION, c.intent(), msg);
+        }
+    }
+
+    @Test
+    void watchlistRequestsGoToAgentLoop() {
+        // 真机回归（2026-11-20）：「自选股」含"选股"，被推荐意图截胡 → 画像引导，
+        // list_watchlist/watchlist_add/watchlist_remove 全部用不上。
+        for (String msg : new String[]{
+            "帮我把自选股列出来",
+            "我的自选有哪些",
+            "把 601318 加进自选",
+            "从自选里删掉 600519"}) {
+            assertEquals(IntentClassifier.Intent.CHAT, classifier.classify(msg).intent(), msg);
+        }
+    }
+
+    @Test
+    void recommendationRequestsStayOnRecommendationPath() {
+        // 旧推荐路径保留：单只推荐/选股仍走画像流程
+        assertEquals(IntentClassifier.Intent.STOCK_RECOMMENDATION,
+            classifier.classify("推荐几只股票").intent());
+        assertEquals(IntentClassifier.Intent.STOCK_RECOMMENDATION,
+            classifier.classify("有什么推荐").intent());
+        assertEquals(IntentClassifier.Intent.STOCK_RECOMMENDATION,
+            classifier.classify("帮我选股").intent());
+    }
+
+    @Test
+    void ordinaryQuestionsAreUnaffected() {
+        assertEquals(IntentClassifier.Intent.CHAT, classifier.classify("你好，介绍一下你自己").intent());
+        assertEquals(IntentClassifier.Intent.CHAT, classifier.classify("600036 现在什么价格").intent());
+    }
+
+    @Test
     void toolRequestMustNotBeHijackedByStockName() {
         // 回归：TickerResolver 命中 "TUI"（真实股票简称）曾把工具请求劫持进诊断流
         var c = classifier.classify("用 mcp_fx_echo 工具 echo 一句TUI测试");
