@@ -5,6 +5,17 @@
 
 ## 未发布
 
+### T2 补修：调度状态字段错位 + 批量跳过口径（2026-11-20）
+
+- `get_scheduler_status` 首个"任务"是 `lastRunAt`（lastStatus 塞了整段 JSON）：旧状态文件把根上的
+  `lastRunAt` 当任务名写进了 `status` 段。`SchedulerState.loadState` 载入时跳过结构键与 JSON 段（自愈，
+  下次落盘即干净），工具侧再做一次结构键/JSON 值过滤（双保险）
+- `batch_analyze` 的 `skippedToday` 恒为 0：原因是 `existsToday` 的**风格严格匹配**——600519 今日的
+  正式诊断落的是 momentum，而账户风格是 value，判为"今天没诊过"。跳过判定改为"今日已有任意风格的
+  正式诊断"（`loadRecent` FORMAL，pm-loop 仍排除）；执行风格改为账户风格（与 `/api/analysis/batch` 一致）
+- 新增 `-Ddiagnosis.batch.dryRun=true`：批量分析只统计（total/skippedToday/wouldRun）不发起，
+  验收与排障不得靠"真跑一批"验证跳过口径
+
 ### 任务 T2：第二梯队四个 agent 工具（2026-11-20）
 
 - 第二梯队 agent 工具：`get_pulse`（行情+最近诊断，只读）、`get_scheduler_status`（调度状态精简视图）、`get_diagnosis_trend`（历史走势：首次/维持/转向 + 变化点 + 置信度差，只读不触发诊断）、`batch_analyze` + `get_batch_status`（自选批量诊断，异步立即返回、默认跳过今日、同市场防重入）。

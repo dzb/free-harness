@@ -101,11 +101,22 @@ public final class SchedulerState {
                 var obj = JsonUtils.parseObject(Files.readString(stateFile));
                 if (obj == null) return;
                 // 新格式：{status:{...}, lastRunAt:{...}}；兼容旧格式（平铺 status 串）
+                // 结构键兜底跳过：旧版本曾把根上的 lastRunAt 整段当任务名塞进 status
+                //（实测：taskStatus["lastRunAt"] = "{\"data_collect\":1794456636230}"），
+                // 会以"任务"形态漏进 /api/scheduler/status 与 agent 工具——载入即自愈。
                 var statusObj = obj.getObject("status");
                 if (statusObj != null) {
-                    for (String k : statusObj.keySet()) taskStatus.put(k, statusObj.getString(k));
+                    for (String k : statusObj.keySet()) {
+                        if (STRUCT_KEYS.contains(k)) continue;
+                        String v = statusObj.getString(k);
+                        if (v != null && !looksLikeJsonObject(v)) taskStatus.put(k, v);
+                    }
                 } else {
-                    for (String k : obj.keySet()) taskStatus.put(k, obj.getString(k));
+                    for (String k : obj.keySet()) {
+                        if (STRUCT_KEYS.contains(k)) continue;
+                        String v = obj.getString(k);
+                        if (v != null && !looksLikeJsonObject(v)) taskStatus.put(k, v);
+                    }
                 }
                 var lra = obj.getObject("lastRunAt");
                 if (lra != null) {
@@ -119,6 +130,16 @@ public final class SchedulerState {
             // 轮次 3 修复 M3：状态文件损坏 = 静默 fresh start，需留痕
             LOG.warn("[scheduler] loadState failed — starting fresh: {}", e.getMessage());
         }
+    }
+
+    /** 状态文件里的结构键——不是任务名（历史污染自愈用）。 */
+    private static final java.util.Set<String> STRUCT_KEYS =
+        java.util.Set.of("status", "lastRunAt", "running", "startedAt");
+
+    /** 任务展示态永远是短文本；整段 JSON 只可能来自结构键被误当任务（见 loadState 注释）。 */
+    private static boolean looksLikeJsonObject(String v) {
+        String t = v.strip();
+        return t.startsWith("{") && t.endsWith("}");
     }
 
     /** 容器关闭：清空互斥表与展示态（多容器/重启不再继承在途标记）。 */

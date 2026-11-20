@@ -39,6 +39,10 @@ public final class SchedulerStatusAbility implements Ability {
     /** 心跳周期（分钟）。 */
     static final int HEARTBEAT_MINUTES = 5;
 
+    /** 状态文件的结构键（不是任务名）。 */
+    static final java.util.Set<String> NON_TASK_KEYS =
+        java.util.Set.of("status", "lastRunAt", "running", "startedAt");
+
     private final Supplier<Map<String, String>> statusOf;
     private final Function<String, Long> lastRunAtOf;
     private final Predicate<String> runningOf;
@@ -96,7 +100,11 @@ public final class SchedulerStatusAbility implements Ability {
         for (var e : status.entrySet()) {
             String name = e.getKey();
             if (name.startsWith("_")) continue;
+            // 防御：旧状态文件曾把根上的 lastRunAt 当任务名（值是一整段 JSON）。
+            // 任务名必须是短标识、展示态必须是短文本——结构键一律不当任务暴露。
+            if (NON_TASK_KEYS.contains(name)) continue;
             String st = e.getValue();
+            if (st != null && st.strip().startsWith("{") && st.strip().endsWith("}")) continue;
             if ("agent_heartbeat".equals(name)) {
                 var hb = task(name, st, now);
                 hb.put("intervalMinutes", HEARTBEAT_MINUTES);
