@@ -82,6 +82,35 @@ public final class KLineIngestService {
      * @throws IllegalStateException {@code failOnZeroRows} 且写 0 行
      */
     public int ingestRaw(String code, List<KLineBar> rawBars, Options opts) {
+        return ingestNormalized(code, rawBars, opts,
+            com.jujin.harness.market.normalize.Sources.TENCENT).written();
+    }
+
+    /** 写入结果：真正写入行数 + 被 normalizer 拒绝（口径/结构不合法）的根数。 */
+    public record IngestResult(int written, int rejected) {}
+
+    /**
+     * 带源口径的写入口（**所有写库路径的统一闸门**）：先用 {@link BarNormalizer}
+     * 把源口径换到 canonical 并做入市校验，再写入。整批被拒 → 不抛错、返回 written=0，
+     * 由调用方决定（回填路径会当"该段没写成"，绝不推进水位线）。
+     */
+    public IngestResult ingestNormalized(String code, List<KLineBar> rawBars, Options opts,
+                                         com.jujin.harness.market.normalize.SourceSpec spec) {
+        var normalized = com.jujin.harness.market.normalize.BarNormalizer.normalize(
+            code, spec, rawBars);
+        if (normalized.bars().isEmpty()) {
+            if (normalized.rejected() > 0) {
+                LOG.warn("[ingest] {} 全部 {} 根被 normalizer 拒绝（spec={}）",
+                    code, normalized.rejected(), spec != null ? spec.name() : "null");
+            }
+            return new IngestResult(0, normalized.rejected());
+        }
+        return new IngestResult(ingestRawChecked(code, normalized.bars(), opts),
+            normalized.rejected());
+    }
+
+    /** 原写入实现（已过 normalize）。 */
+    private int ingestRawChecked(String code, List<KLineBar> rawBars, Options opts) {
         boolean hasQfq = repo.hasAdjust(code, Market.CN, KLineStore.Period.DAILY,
             KLineStore.ADJUST_QFQ);
 

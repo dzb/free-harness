@@ -193,6 +193,32 @@ agent 工具共用同一份实现）。
   `compare_stocks`（其余工具随后续任务补齐）；`screen_stocks` 的 local 兜底会带
   `degradedReason:"实时快照为空，使用本地最近收盘（日期）"`。
 
+## 5.7 数据源规范化（SourceSpec + BarNormalizer）
+
+每接一个源就重新踩单位坑（688 股/手特例是活证据）。现在"源口径"是一份声明，
+换算与入市校验集中在一处，写库路径只有一个闸门。
+
+- **canonical（库内唯一口径，2026-11-20 实测）**：`adjust=NONE`；成交额=**元**；
+  价格 2 位小数；成交量 = **非 688 手 / 688 股**（历史既定语义，见下方已知欠账）。
+  判定单点 `Canonical.volumeUnitFor(code)`，别在别处重复 if。
+  实测依据：600519 2024-11-18 `amount/(volume×100×close)=0.9997`；
+  688981 同日 `amount/(volume×close)=1.0000`。
+- **`SourceSpec`**：`(name, adjust, volumeUnit, amountUnit, priceScale, supportsZeroVolume, depth)`。
+  每个 client 暴露 `spec()`：`tencent`/`sina` = `CANONICAL`（出口已规范化）、
+  `eastmoney` = `LOTS`（全板块手，688 需 ×100）、`baidu`/`hithink` = `UNKNOWN`
+  （字段含义未核实 → **拒绝入市**，宁缺勿错）。能力声明：tencent/eastmoney=FULL、
+  sina≈500、hithink≈420。
+- **`BarNormalizer`（入市闸门）**：`KLineIngestService.ingestNormalized` 内部调用，深补窗口/
+  探针/东财/QFQ 全史/采集写入全部经过：
+  1) 价 > 0；2) `high ≥ max(open, close)`、`low ≤ min(open, close)`；3) `volume ≥ 0`；
+  4) `amount > 0` 时 `amount/(canonical股数×close)` 落在 ±15%（实测分布 0.994–1.005，
+     用来抓万元/元、万股/手错位）；**amount==0 视为源未提供，只校验价与量**；
+  5) 同批 `(code, trade_date)` 不得重复。
+  不通过 → 该根丢弃、`normalizerRejected++`、日志采样前 5 条，**不写库**、不推进水位线；
+  进度接口（工具 + HTTP）暴露 `normalizerRejected`。
+- **已知欠账**：688 量为股，与其余板块不一致（新浪脚本时代的既定语义，腾讯/新浪两端都按此写入）。
+  如需统一（全部改手），必须一次性迁移历史并重建因子，另行评估——**本轮不做历史迁移**。
+
 ## 6. 验收标准（不应再出现的症状）
 
 - "补本周数据" = 账本定位落后名单 → 精确增量 → **≤ 30 分钟完成**，无需全市场轮扫；

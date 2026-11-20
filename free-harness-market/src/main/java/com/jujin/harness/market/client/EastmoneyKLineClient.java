@@ -64,6 +64,11 @@ public final class EastmoneyKLineClient {
         @Override public String adjust() { return "NONE"; }
     }
 
+    /** 源口径声明：成交量全板块=手（688 需 ×100 换成股，由 BarNormalizer 做）；成交额=元。 */
+    public static com.jujin.harness.market.normalize.SourceSpec spec() {
+        return com.jujin.harness.market.normalize.Sources.EASTMONEY;
+    }
+
     /** 深源支持的市场：沪深可用；北交所先不支持（secid 约定未验证）。 */
     public static boolean supports(String code) {
         return code != null && !"bj".equals(TickerNormalizer.marketPrefix(code));
