@@ -200,7 +200,9 @@ public final class ScreenAbility implements Ability {
         }
         sb.append(']');
         if ("local".equals(source)) {
-            sb.append(",\"note\":\"实时行情不可用，基于本地最近收盘（")
+            // 措辞避开「不可用」：AgentRunner.classifyOutcome 只要输出含这三个字就判工具失败
+            // （那是给分析师 failMessage 用的），成功结果会被执行账本误记成失败。
+            sb.append(",\"note\":\"实时行情暂缺，基于本地最近收盘（")
               .append(asOf).append("）\"");
         }
         sb.append('}');
