@@ -364,6 +364,97 @@ public final class KLineStore {
         }
     }
 
+    /**
+     * 本地最新两根收盘（全市场一条 SQL）——{@code screen_stocks} 的本地兜底用。
+     *
+     * <p>只取**最近两个交易日**的收盘价，不逐股扫全历史：先查最近的交易日，
+     * 再按日期 IN (...) 走 (market, code, trade_date) 主键索引，5500 只毫秒级。
+     *
+     * @return code → [最新收盘, 前收]（某只只有一根时第二项为 null）
+     */
+    public Map<String, java.math.BigDecimal[]> latestTwoCloses(Market market, Period period) {
+        var out = new java.util.LinkedHashMap<String, java.math.BigDecimal[]>();
+        try {
+            var days = new java.util.ArrayList<LocalDate>();
+            for (var r : db.query("SELECT DISTINCT trade_date AS d FROM " + period.table
+                    + " WHERE market = :m AND adjust = 'NONE'"
+                    + " ORDER BY trade_date DESC LIMIT 2")
+                .bind("m", market.name()).list(Row.class)) {
+                var d = r.asLocalDate("d");
+                if (d != null) days.add(d);
+            }
+            if (days.isEmpty()) return out;
+            var latest = days.get(0);
+            var prev = days.size() > 1 ? days.get(1) : null;
+            for (var r : db.query("SELECT code, trade_date, close FROM " + period.table
+                    + " WHERE market = :m AND adjust = 'NONE' AND trade_date IN (:d1, :d2)")
+                .bind("m", market.name()).bind("d1", latest)
+                .bind("d2", prev != null ? prev : latest)
+                .list(Row.class)) {
+                String code = r.asString("code");
+                var date = r.asLocalDate("trade_date");
+                var close = r.asBigDecimal("close");
+                if (code == null || date == null || close == null) continue;
+                var slot = out.computeIfAbsent(code, k -> new java.math.BigDecimal[2]);
+                if (date.equals(latest)) slot[0] = close; else slot[1] = close;
+            }
+        } catch (Exception e) {
+            LOG.warn("KLineStore latestTwoCloses failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** 单码单日收盘（本地兜底筛选用）。 */
+    public record CodeClose(String code, LocalDate date, java.math.BigDecimal close) {}
+
+    /**
+     * 最近 {@code tradingDays} 个交易日的全市场收盘（一条 SQL，走主键索引）——
+     * 本地金叉筛选用。5500 只 × 30 天 ≈ 16 万行，毫秒级。
+     */
+    public List<CodeClose> recentDailyCloses(Market market, Period period, int tradingDays) {
+        var out = new java.util.ArrayList<CodeClose>();
+        try {
+            var days = new java.util.ArrayList<LocalDate>();
+            for (var r : db.query("SELECT DISTINCT trade_date AS d FROM " + period.table
+                    + " WHERE market = :m AND adjust = 'NONE'"
+                    + " ORDER BY trade_date DESC LIMIT :n")
+                .bind("m", market.name()).bind("n", Math.max(1, tradingDays))
+                .list(Row.class)) {
+                var d = r.asLocalDate("d");
+                if (d != null) days.add(d);
+            }
+            if (days.isEmpty()) return out;
+            var from = days.get(days.size() - 1);
+            var to = days.get(0);
+            for (var r : db.query("SELECT code, trade_date, close FROM " + period.table
+                    + " WHERE market = :m AND adjust = 'NONE'"
+                    + " AND trade_date >= :from AND trade_date <= :to"
+                    + " ORDER BY code, trade_date")
+                .bind("m", market.name()).bind("from", from).bind("to", to)
+                .list(Row.class)) {
+                String code = r.asString("code");
+                var date = r.asLocalDate("trade_date");
+                var close = r.asBigDecimal("close");
+                if (code != null && date != null && close != null) out.add(new CodeClose(code, date, close));
+            }
+        } catch (Exception e) {
+            LOG.warn("KLineStore recentDailyCloses failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    /** 最近一个交易日（本地库）；空库 → empty。 */
+    public java.util.Optional<LocalDate> latestTradeDate(Market market, Period period) {
+        try {
+            return db.query("SELECT MAX(trade_date) AS d FROM " + period.table
+                    + " WHERE market = :m AND adjust = 'NONE'")
+                .bind("m", market.name()).one(Row.class)
+                .map(r -> r.asLocalDate("d"));
+        } catch (Exception e) {
+            return java.util.Optional.empty();
+        }
+    }
+
     /** V3 覆盖账本行（单码状态视图）。 */
     public record CoverageRow(String code, LocalDate firstDate, LocalDate lastDate, int bars,
                               LocalDate factorFirstDate, LocalDate factorLastDate, long factorVersion) {}

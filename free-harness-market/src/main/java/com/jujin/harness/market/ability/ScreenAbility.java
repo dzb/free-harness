@@ -36,24 +36,85 @@ public final class ScreenAbility implements Ability {
     static final int MAX_LIMIT = 20;
     static final int DEFAULT_LIMIT = 10;
 
+    /** 本地兜底缓存 TTL（比实时短：本地数据是收盘快照，不会变；短一点以便新采集后尽快反映）。 */
+    static final long LOCAL_CACHE_TTL_MS = 30_000L;
+
     private final QuoteService quotes;
     private final StockScreener screener;
     private final AccountStore accounts;
+    private final com.jujin.harness.market.service.StockInfoIndex stockIndex;
+    /** 本地兜底数据源（KLineStore 是 final，抽成接口便于单测注入）。 */
+    final LocalCloses localCloses;
 
-    /** 缓存：上次全市场筛选信号 + 抓取时间 + 扫描只数。 */
+    /** 本地最新两根收盘 + 最新交易日（兜底用）。 */
+    interface LocalCloses {
+        java.util.Map<String, java.math.BigDecimal[]> latestTwoCloses();
+        String latestTradeDate();
+        java.util.List<com.jujin.harness.market.store.KLineStore.CodeClose> recentCloses(int days);
+    }
+
+    /** 缓存：上次全市场筛选信号 + 抓取时间 + 扫描只数 + 数据来源。 */
     private volatile List<ScoringSignal> cachedSignals;
     private volatile int cachedScanned;
     private volatile long cachedAt;
+    private volatile String cachedSource = "live";
+    private volatile String cachedAsOf;
     /** 抓取计数（单测证明"两次调用只拉一次快照"）。 */
     private volatile int snapshotFetches;
 
     @Inject
     public ScreenAbility(QuoteService quotes,
                          @Inject("maGoldenCross") StockScreener screener,
-                         AccountStore accounts) {
+                         AccountStore accounts,
+                         com.jujin.harness.market.store.KLineStore klineStore,
+                         com.jujin.harness.market.service.StockInfoIndex stockIndex) {
         this.quotes = quotes;
         this.screener = screener;
         this.accounts = accounts;
+        this.stockIndex = stockIndex;
+        this.localCloses = klineStore == null ? null : new LocalCloses() {
+            @Override public java.util.Map<String, java.math.BigDecimal[]> latestTwoCloses() {
+                return klineStore.latestTwoCloses(com.jujin.harness.market.Market.CN,
+                    com.jujin.harness.market.store.KLineStore.Period.DAILY);
+            }
+            @Override public String latestTradeDate() {
+                return klineStore.latestTradeDate(com.jujin.harness.market.Market.CN,
+                    com.jujin.harness.market.store.KLineStore.Period.DAILY)
+                    .map(java.time.LocalDate::toString).orElse(null);
+            }
+            @Override public java.util.List<com.jujin.harness.market.store.KLineStore.CodeClose>
+                    recentCloses(int days) {
+                return klineStore.recentDailyCloses(com.jujin.harness.market.Market.CN,
+                    com.jujin.harness.market.store.KLineStore.Period.DAILY, days);
+            }
+        };
+    }
+
+    /** 测试用工厂（注入假本地源；用工厂而非重载构造，避免 null 二义）。 */
+    static ScreenAbility withLocalSource(QuoteService quotes, StockScreener screener,
+                                         AccountStore accounts, LocalCloses localCloses,
+                                         com.jujin.harness.market.service.StockInfoIndex stockIndex) {
+        var a = new ScreenAbility(quotes, screener, accounts);
+        return a.withLocal(localCloses, stockIndex);
+    }
+
+    private ScreenAbility withLocal(LocalCloses closes,
+                                    com.jujin.harness.market.service.StockInfoIndex index) {
+        return new ScreenAbility(this, closes, index);
+    }
+
+    private ScreenAbility(ScreenAbility base, LocalCloses closes,
+                          com.jujin.harness.market.service.StockInfoIndex index) {
+        this.quotes = base.quotes;
+        this.screener = base.screener;
+        this.accounts = base.accounts;
+        this.localCloses = closes;
+        this.stockIndex = index;
+    }
+
+    /** 兼容构造（无本地库——单测）。 */
+    public ScreenAbility(QuoteService quotes, StockScreener screener, AccountStore accounts) {
+        this(quotes, screener, accounts, null, null);
     }
 
     @Override public String id() { return "screen"; }
@@ -68,7 +129,9 @@ public final class ScreenAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         return List.of(ToolDef.builder("screen_stocks")
-            .description("全市场筛选（**全市场快照，单次约 2–5 秒**；结果自动截断为 limit 只）。"
+            .description("**用户问「今天有哪些票突破/金叉/值得看」时用这个**；不要用 get_quote 或新闻搜索拼凑。"
+                + "全市场筛选（**全市场快照，单次约 2–5 秒**；结果自动截断为 limit 只）。"
+                + "实时行情不可用时自动回退本地最近收盘（返回 source=local）。"
                 + "用于「今天有哪些票突破/金叉」这类问题。同一轮对话内结果缓存 60 秒。"
                 + "只做筛选，不构成买入建议。")
             .param("criteria", "string", false, "筛选条件（目前支持 maGoldenCross，默认它）")
@@ -95,12 +158,26 @@ public final class ScreenAbility implements Ability {
     /** 执行筛选（缓存命中不重新拉快照）；返回给模型读的文本。 */
     String screen(String criteria, int limit) {
         List<ScoringSignal> signals;
-        boolean cached;
         int scanned;
+        String source;
+        String asOf;
+        boolean cached = false;
         try {
             signals = signalsOrRefresh();
-            cached = System.currentTimeMillis() - cachedAt <= CACHE_TTL_MS && snapshotFetches > 1;
+            source = cachedSource;
+            asOf = cachedAsOf;
             scanned = cachedScanned;
+            cached = snapshotFetches > 1;
+            // 实时快照为空（源限流/休市无推送）→ 用本地最近收盘兜底
+            if ("live".equals(source) && scanned == 0) {
+                var local = localFallback();
+                if (local != null && local.scanned() > 0) {
+                    signals = local.signals();
+                    scanned = local.scanned();
+                    source = "local";
+                    asOf = local.asOf();
+                }
+            }
         } catch (Exception e) {
             String why = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             LOG.warn("[screen] 全市场快照失败: {}", why);
@@ -110,7 +187,9 @@ public final class ScreenAbility implements Ability {
         sb.append("{\"criteria\":\"").append(criteria).append("\",\"scanned\":").append(scanned)
           .append(",\"matched\":").append(signals.size())
           .append(",\"cached\":").append(cached)
-          .append(",\"stocks\":[");
+          .append(",\"source\":\"").append(source).append('"');
+        if (asOf != null) sb.append(",\"asOf\":\"").append(asOf).append('"');
+        sb.append(",\"stocks\":[");
         int n = Math.min(limit, signals.size());
         for (int i = 0; i < n; i++) {
             var s = signals.get(i);
@@ -119,9 +198,106 @@ public final class ScreenAbility implements Ability {
               .append(s.screenerName()).append("\",\"reason\":\"")
               .append(escape(s.reason())).append("\",\"score\":").append(s.score()).append('}');
         }
-        sb.append("]}");
+        sb.append(']');
+        if ("local".equals(source)) {
+            sb.append(",\"note\":\"实时行情不可用，基于本地最近收盘（")
+              .append(asOf).append("）\"");
+        }
+        sb.append('}');
         return sb.toString();
     }
+
+    /** 本地兜底结果。 */
+    record LocalScreen(List<ScoringSignal> signals, int scanned, String asOf) {}
+
+    /**
+     * 本地库兜底：用 {@code kline_daily} 最近 30 个交易日算 MA5/MA10/MA20 金叉。
+     *
+     * <p><b>为什么不喂给线上的 {@link StockScreener}</b>：{@code MaGoldenCrossScreener} 的
+     * MA 来自百度实时接口（逐只 HTTP）——本地兜底若仍走它，等于把 5500 次网络请求原样搬过来，
+     * 完全违背兜底初衷。这里用本地收盘自算同一套交叉判据。两条 SQL，不逐股扫全历史。
+     */
+    synchronized LocalScreen localFallback() {
+        if (localCloses == null) return null;
+        long now = System.currentTimeMillis();
+        List<ScoringSignal> cur = cachedSignals;
+        if (cur != null && "local".equals(cachedSource) && now - cachedAt <= LOCAL_CACHE_TTL_MS) {
+            return new LocalScreen(cur, cachedScanned, cachedAsOf);
+        }
+        try {
+            var rows = localCloses.recentCloses(30);
+            if (rows.isEmpty()) return null;
+            var byCode = new LinkedHashMap<String, java.util.TreeMap<java.time.LocalDate, java.math.BigDecimal>>();
+            for (var r : rows) {
+                byCode.computeIfAbsent(r.code(), k -> new java.util.TreeMap<>()).put(r.date(), r.close());
+            }
+            var signals = new ArrayList<ScoringSignal>();
+            for (var e : byCode.entrySet()) {
+                var cross = detectCross(e.getValue());
+                if (cross != null) {
+                    signals.add(new ScoringSignal(e.getKey(), "maGoldenCross(本地)",
+                        java.math.BigDecimal.valueOf(cross.score()),
+                        cross.reason(), cross.date()));
+                }
+            }
+            signals.sort((a, b) -> b.score().compareTo(a.score()));
+            String asOf = localCloses.latestTradeDate();
+            cachedSignals = signals;
+            cachedScanned = byCode.size();
+            cachedAt = System.currentTimeMillis();
+            cachedSource = "local";
+            cachedAsOf = asOf;
+            LOG.info("[screen] 实时快照为空 → 本地兜底 {} 只（{}）→ 命中 {}",
+                cachedScanned, asOf, signals.size());
+            return new LocalScreen(signals, byCode.size(), asOf);
+        } catch (Exception e) {
+            LOG.warn("[screen] 本地兜底失败: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /** 本地金叉判据（与 MaGoldenCrossScreener 同口径：前一日 fast≤slow 且当日 fast>slow）。 */
+    static Cross detectCross(java.util.NavigableMap<java.time.LocalDate, java.math.BigDecimal> series) {
+        if (series.size() < 21) return null;
+        var dates = new ArrayList<>(series.keySet());
+        var closes = new ArrayList<>(series.values());
+        int n = closes.size();
+        double[] ma5 = ma(closes, 5);
+        double[] ma10 = ma(closes, 10);
+        double[] ma20 = ma(closes, 20);
+        int i = n - 1;
+        if (crossed(ma5, ma10, i)) {
+            return new Cross("MA5↑MA10", 70, "MA5 上穿 MA10", dates.get(i));
+        }
+        if (crossed(ma5, ma20, i)) {
+            return new Cross("MA5↑MA20", 90, "MA5 上穿 MA20", dates.get(i));
+        }
+        if (crossed(ma10, ma20, i)) {
+            return new Cross("MA10↑MA20", 80, "MA10 上穿 MA20", dates.get(i));
+        }
+        return null;
+    }
+
+    private static boolean crossed(double[] fast, double[] slow, int i) {
+        return i >= 1 && !Double.isNaN(fast[i]) && !Double.isNaN(slow[i])
+            && !Double.isNaN(fast[i - 1]) && !Double.isNaN(slow[i - 1])
+            && fast[i - 1] <= slow[i - 1] && fast[i] > slow[i];
+    }
+
+    private static double[] ma(java.util.List<java.math.BigDecimal> closes, int period) {
+        int n = closes.size();
+        double[] out = new double[n];
+        double sum = 0;
+        for (int i = 0; i < n; i++) {
+            sum += closes.get(i).doubleValue();
+            if (i >= period) sum -= closes.get(i - period).doubleValue();
+            out[i] = i >= period - 1 ? sum / period : Double.NaN;
+        }
+        return out;
+    }
+
+    /** 本地判出的单个金叉。 */
+    record Cross(String signal, int score, String reason, java.time.LocalDate date) {}
 
     /** 缓存命中直接返回；否则拉全市场快照并筛选。 */
     private synchronized List<ScoringSignal> signalsOrRefresh() throws Exception {
@@ -140,6 +316,8 @@ public final class ScreenAbility implements Ability {
         cachedSignals = signals;
         cachedScanned = quotesList.size();
         cachedAt = System.currentTimeMillis();
+        cachedSource = "live";
+        cachedAsOf = null;
         LOG.info("[screen] 全市场快照 {} 只 → 命中 {}（下次 60s 内复用）", cachedScanned, signals.size());
         return signals;
     }
