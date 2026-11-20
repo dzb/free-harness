@@ -52,6 +52,25 @@ class AnchorValidatorTest {
     }
 
     @Test
+    void eastmoneyRawBarsAgreeWithDbButQfqBarsDoNot() {
+        var dbBars = List.of(db(D1, 100, 102, 99, 101, 50000));
+        // 东财 fqt=0（raw）：与库内 NONE 同口径 → 放行
+        List<KLineBar> raw = List.of(new com.jujin.harness.market.client.EastmoneyKLineClient.EmBar(
+            D1, new BigDecimal("100"), new BigDecimal("102"), new BigDecimal("99"),
+            new BigDecimal("101"), 50000, new BigDecimal("5000000")));
+        assertTrue(AnchorValidator.validate(dbBars, raw).ok(), "raw 口径必须放行");
+
+        // 东财 fqt=1（前复权）：与 raw 库差一个分红缩放 → 必须拒绝
+        // （这就是客户端固定 fqt=0 的原因；600519 2024-11-18 实测 raw 1559 vs qfq 1455.54）
+        List<KLineBar> qfq = List.of(new com.jujin.harness.market.client.EastmoneyKLineClient.EmBar(
+            D1, new BigDecimal("93.4"), new BigDecimal("95.3"), new BigDecimal("92.5"),
+            new BigDecimal("94.3"), 50000, new BigDecimal("4700000")));
+        var v = AnchorValidator.validate(dbBars, qfq);
+        assertFalse(v.ok(), "QFQ 条目的价格与 raw 库不一致 → source_rejected");
+        assertTrue(v.reason().startsWith("price-mismatch"), v.reason());
+    }
+
+    @Test
     void noOverlapAllowsWrite() {
         // 新股/区间外：无可校验重叠 → 放行（与脚本 checked==0 语义一致）
         var dbBars = List.of(db(D1, 100, 102, 99, 101, 50000));

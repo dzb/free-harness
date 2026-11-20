@@ -20,6 +20,12 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class RateWaitTest {
 
+    @org.junit.jupiter.api.BeforeEach
+    void resetSettings() {
+        com.jujin.harness.kernel.CollectSettings.resetBackfillTuningForTests();
+        com.jujin.harness.market.health.SourceHealth.resetForTests();
+    }
+
     private static final BackfillWindow.Window W =
         new BackfillWindow.Window(LocalDate.of(2024, 4, 1), LocalDate.of(2024, 9, 30));
 
@@ -68,26 +74,26 @@ class RateWaitTest {
         assertWithin(sleeps.get(1), 200_000L, "Lv.2 = 2×");
         assertWithin(sleeps.get(2), 400_000L, "Lv.3 = 4×");
         assertTrue(sleeps.get(0) < sleeps.get(1) && sleeps.get(1) < sleeps.get(2), "必须递增");
-        assertEquals(DataBackfillService.SLOW_API_DELAY_MS, svc.apiDelayMs(),
-            "连续 3 次限流后本任务降速");
+        assertEquals(com.jujin.harness.kernel.CollectSettings.DEFAULT_BACKFILL_INTERVAL_MS * 2,
+            svc.apiDelayMs(), "连续 3 次限流后本任务降速（×2）");
     }
 
     @Test
     void threeBackoffsThenPauseWithSuggestedWait(@TempDir Path dir) {
         var svc = bare(dir);
         var sleeps = new ArrayList<Long>();
-        svc.setRateHooksForTests(() -> 50_000L, sleeps::add, () -> true);
+        svc.setRateHooksForTests(() -> 50_000L, sleeps::add, () -> false);
         int[] calls = {0};
         svc.setWindowAttemptForTests((code, w) -> {
             calls[0]++;
-            return 1;
+            throw new DataBackfillService.RateLimitedException("rate-limited");
         });
 
         var e = assertThrows(DataBackfillService.RateLimitPauseException.class,
             () -> svc.deepenOne("600519", W));
 
         assertEquals(3, sleeps.size(), "退避 3 次后必须转暂停，不再死磕");
-        assertEquals(0, calls[0], "限流期间不得发起任何请求");
+        assertEquals(4, calls[0], "3 次退避 + 第 4 次检测到仍限流 → 暂停");
         assertTrue(e.waitMs() >= 400_000L, "暂停时长取下一档退避（4×→8×）: " + e.waitMs());
         long left = e.waitMs() - 0;
         assertTrue(left <= DataBackfillService.MAX_RATE_WAIT_MS,
@@ -112,20 +118,39 @@ class RateWaitTest {
     }
 
     @Test
-    void blockedMeansNoRequestEverSent(@TempDir Path dir) {
+    void blockedTencentRoutesToEastmoneyWithoutTencentRequest(@TempDir Path dir) {
         var svc = bare(dir);
-        var sleeps = new ArrayList<Long>();
-        var attempts = new AtomicInteger();
-        svc.setRateHooksForTests(() -> 10_000L, sleeps::add, () -> true);
-        svc.setWindowAttemptForTests((code, w) -> {
-            attempts.incrementAndGet();
-            return 1;
-        });
+        svc.setRateHooksForTests(() -> 10_000L, ms -> { }, () -> true);   // 腾讯封控中
+        var tencentCalls = new AtomicInteger();
+        var eastmoneyCalls = new AtomicInteger();
+        svc.setFetchersForTests(
+            (code, from, to) -> { tencentCalls.incrementAndGet(); return List.of(); },
+            (code, from, to) -> { eastmoneyCalls.incrementAndGet(); return List.of(); });
 
-        assertThrows(DataBackfillService.RateLimitPauseException.class,
-            () -> svc.deepenOne("600519", W));
-        assertEquals(0, attempts.get(), "isBlocked 为真时不得先打一发再判定");
-        assertEquals(3, sleeps.size());
+        assertDoesNotThrow(() -> svc.fetchDeepBars("600519",
+            LocalDate.of(2019, 1, 1), LocalDate.of(2019, 12, 31)));
+        assertEquals(0, tencentCalls.get(), "腾讯封控期间不得发任何腾讯请求");
+        assertEquals(1, eastmoneyCalls.get(), "直接走东财备源");
+        assertEquals("eastmoney", svc.currentSource());
+    }
+
+    @Test
+    void bothSourcesUnavailableWaitsWithoutAnyRequest(@TempDir Path dir) {
+        var svc = bare(dir);
+        svc.setRateHooksForTests(() -> 10_000L, ms -> { }, () -> true);   // 腾讯封控
+        for (int i = 0; i < 3; i++) {   // 东财连续失败 → 健康度判不可用
+            com.jujin.harness.market.health.SourceHealth.record(
+                "eastmoney", "kline_day", false, 1, "boom");
+        }
+        var calls = new AtomicInteger();
+        svc.setFetchersForTests(
+            (code, from, to) -> { calls.incrementAndGet(); return List.of(); },
+            (code, from, to) -> { calls.incrementAndGet(); return List.of(); });
+
+        var e = assertThrows(DataBackfillService.RateLimitedException.class,
+            () -> svc.fetchDeepBars("600519", LocalDate.of(2019, 1, 1), LocalDate.of(2019, 12, 31)));
+        assertTrue(e.getMessage().contains("暂无可用深源"), e.getMessage());
+        assertEquals(0, calls.get(), "两个源都不可用时一个请求都不发，交给退避等待");
     }
 
     @Test
@@ -184,8 +209,10 @@ class RateWaitTest {
         svc.setCancelSliceForTests(50);
         svc.setRateHooksForTests(() -> 600_000L, ms -> {
             try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        }, () -> true);
-        svc.setWindowAttemptForTests((code, w) -> 1);
+        }, () -> false);
+        svc.setWindowAttemptForTests((code, w) -> {
+            throw new DataBackfillService.RateLimitedException("rate-limited");
+        });
 
         var error = new java.util.concurrent.atomic.AtomicReference<Throwable>();
         var t0 = System.currentTimeMillis();

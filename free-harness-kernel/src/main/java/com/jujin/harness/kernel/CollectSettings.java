@@ -30,8 +30,30 @@ public final class CollectSettings {
     /** 运维开关：跳过腾讯（长期不可用时强制降级；也用于验证"非首选源"降级）。 */
     public static final String TENCENT_DISABLED_KEY = "collect.tencent.disabled";
 
+    // ── 深补节奏（2026-11-20：腾讯对持续 ~2 req/s 触发滥用保护，全市场深补必须降速/分片） ──
+    /** 深补每请求间隔（窗口循环 + 探针共用），默认 2000ms，钳 500–10000。 */
+    public static final String BACKFILL_INTERVAL_KEY = "collect.backfill.intervalMs";
+    public static final long DEFAULT_BACKFILL_INTERVAL_MS = 2_000L;
+    public static final long MIN_BACKFILL_INTERVAL_MS = 500L;
+    public static final long MAX_BACKFILL_INTERVAL_MS = 10_000L;
+
+    /** 每片代码数（片间休息），默认 1000。 */
+    public static final String BACKFILL_CHUNK_SIZE_KEY = "collect.backfill.chunkSize";
+    public static final int DEFAULT_BACKFILL_CHUNK_SIZE = 1_000;
+
+    /** 片间休息，默认 300000ms（5 分钟）。 */
+    public static final String BACKFILL_CHUNK_REST_KEY = "collect.backfill.chunkRestMs";
+    public static final long DEFAULT_BACKFILL_CHUNK_REST_MS = 300_000L;
+
+    /** 仅夜间（22:00–07:00 CN）推进；白天置 pausedUntil 到下一个 22:00。默认 false。 */
+    public static final String BACKFILL_NIGHT_ONLY_KEY = "collect.backfill.nightOnly";
+
     private static volatile LocalDate klineEarliest = DEFAULT_KLINE_EARLIEST;
     private static volatile boolean tencentDisabled;
+    private static volatile long backfillIntervalMs = DEFAULT_BACKFILL_INTERVAL_MS;
+    private static volatile int backfillChunkSize = DEFAULT_BACKFILL_CHUNK_SIZE;
+    private static volatile long backfillChunkRestMs = DEFAULT_BACKFILL_CHUNK_REST_MS;
+    private static volatile boolean backfillNightOnly;
 
     private CollectSettings() {}
 
@@ -74,6 +96,61 @@ public final class CollectSettings {
     /** 启动钩子灌入配置；null 回落默认地板。 */
     public static void setKlineEarliest(LocalDate date) {
         klineEarliest = date != null ? date : DEFAULT_KLINE_EARLIEST;
+    }
+
+    // ── 深补节奏读写 ─────────────────────────────────────────
+
+    public static long backfillIntervalMs() { return backfillIntervalMs; }
+
+    public static void setBackfillIntervalMs(long v) {
+        backfillIntervalMs = clamp(v, MIN_BACKFILL_INTERVAL_MS, MAX_BACKFILL_INTERVAL_MS);
+    }
+
+    public static int backfillChunkSize() { return backfillChunkSize; }
+
+    public static void setBackfillChunkSize(int v) {
+        backfillChunkSize = (int) clamp(v, 1, 10_000);
+    }
+
+    public static long backfillChunkRestMs() { return backfillChunkRestMs; }
+
+    public static void setBackfillChunkRestMs(long v) {
+        backfillChunkRestMs = clamp(v, 0, 3_600_000L);
+    }
+
+    public static boolean backfillNightOnly() { return backfillNightOnly; }
+
+    public static void setBackfillNightOnly(boolean v) { backfillNightOnly = v; }
+
+    /** 解析长整型配置（空/非法 → 默认；越界钳制）。纯函数（可测）。 */
+    public static long parseLong(String raw, long def, long min, long max) {
+        if (raw == null || raw.isBlank()) return clamp(def, min, max);
+        try {
+            return clamp(Long.parseLong(raw.trim()), min, max);
+        } catch (NumberFormatException e) {
+            return clamp(def, min, max);
+        }
+    }
+
+    /** 解析布尔配置（"true"/"1"/"yes"/"on" 为真；空/其它 → 默认）。纯函数。 */
+    public static boolean parseBool(String raw, boolean def) {
+        if (raw == null || raw.isBlank()) return def;
+        String v = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (java.util.Set.of("true", "1", "yes", "on").contains(v)) return true;
+        if (java.util.Set.of("false", "0", "no", "off").contains(v)) return false;
+        return def;
+    }
+
+    private static long clamp(long v, long min, long max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    /** 清回默认（测试/运维）。 */
+    public static void resetBackfillTuningForTests() {
+        backfillIntervalMs = DEFAULT_BACKFILL_INTERVAL_MS;
+        backfillChunkSize = DEFAULT_BACKFILL_CHUNK_SIZE;
+        backfillChunkRestMs = DEFAULT_BACKFILL_CHUNK_REST_MS;
+        backfillNightOnly = false;
     }
 
     /** 请求起点早于地板 → 调用方必须明确拒绝（不静默钳制）。 */
