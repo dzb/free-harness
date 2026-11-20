@@ -347,7 +347,8 @@ public final class DataRouterAbility implements Ability {
     private ToolDef sourceHealthTool() {
         return ToolDef.builder("get_source_health")
             .description("查各数据源当前健康度与延迟（成功率/p50/p95/连续失败/限流冷却）。"
-                + "**回答里要说明数据来自哪个源、是否降级**；某个源不可用时优先换源而不是放弃。")
+                + "**回答里要说明数据来自哪个源、是否降级**；某个源不可用时优先换源而不是放弃。"
+                + "回答里若引用了降级数据，先用这个工具确认当前各源状态再解释。")
             .readOnly().timeoutMs(5_000)
             .executor(args -> {
                 var rows = com.jujin.harness.market.health.SourceHealth.snapshot();

@@ -93,9 +93,15 @@ public final class QuotesAbility implements Ability {
                 String q = args != null ? args.getString("query") : null;
                 if (q == null || q.isBlank()) return "query 参数缺失";
                 var results = stockIndex.search(q.strip(), 8);
-                if (results.isEmpty()) return "无匹配股票: " + q;
+                if (results.isEmpty()) {
+                    // 空结果也如实标（source/asOf/degraded），不含"不可用"三字
+                    return "无匹配股票: " + q + "\nsource=local-index asOf=— degraded=true"
+                        + "（本地股票索引无匹配）";
+                }
                 var sb = new StringBuilder();
                 for (var id : results) sb.append(id.code()).append("  ").append(id.name()).append('\n');
+                // 本地索引不是实时源：始终标注来源；无日期概念，asOf 记 —
+                sb.append("source=local-index asOf=— degraded=false（本地股票索引，非实时行情）");
                 return sb.toString();
             })
             .build());
