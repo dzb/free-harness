@@ -898,6 +898,11 @@ public final class ChatAgent {
             + "发起补数用 `backfill_data`。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"
             + "若网关强制 JSON，只输出 {\"reply\":\"<完整中文回答>\"}。\n");
+        // 数据口径段固定放在**最后**：前缀仍逐字节稳定（prompt 缓存不失效）
+        sb.append("\n## 数据口径（回答必须说明）\n");
+        sb.append("工具返回里带 source/asOf/degraded 时，回答里**必须说明**："
+            + "数据来自哪个源、截至哪天、是否降级及原因；"
+            + "降级时不要让用户以为拿到的是实时主源数据。\n");
         return sb.toString();
     }
 

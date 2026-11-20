@@ -149,6 +149,9 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `screen_stocks` | screen | 全市场筛选（`{criteria?=maGoldenCross, market?=CN, limit?=10(≤20)}`）。**全市场快照，单次 2–5 秒**；结果进程内缓存 60s；只返回命中前 limit 只。**`source`**：`live`（实时快照）/ `local`（实时为空时回退本地 `kline_daily` 最近 30 个交易日自算 MA 金叉，缓存 30s，文本注明「基于本地最近收盘（YYYY-MM-DD）」） | chat |
 | `get_sentiment` | portfolio-sentiment | 自选股情绪（`{market?=CN, account?=default}`）：偏多/偏空/中性 + `missingDiag`（未诊断只数）。**基于已有诊断，不触发新诊断** | chat |
 | `compare_stocks` | compare-stocks | 多股只读对比（`{codes:[2–5], fresh?}`）：诊断结论取最近一次 + 现取行情/估值；缺诊断进 `missing`。**只读**——需要补诊断时返回指引，由模型逐只调 `run_diagnosis`（异步不等待） | chat |
+| `search_news` | market-data | 新闻搜索：返回带 `source/asOf/degraded`（源 eastmoney；**>7 天**判落后；空结果同样标降级） | chat / 诊断内部 |
+| `get_fund_flow` | market-data | 资金流：`source/asOf/degraded`（源 eastmoney；源端通常滞后 1 天，**>2 天**判落后） | chat / 诊断内部 |
+| `search_stock` | quotes | 名称/代码检索：`source=local-index asOf=—`；无命中如实标 `degraded=true（本地股票索引无匹配）` | chat / 诊断内部 |
 | `get_backfill_progress` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/各阶段 completed/total/errorCount + `pausedReason`；**不含 doneCodes/errors 明细** | chat |
 
 > 异步语义（2026-11-20 改）：早期版本同步等 180/300s，真机 light 诊断 >180s 会把整轮对话卡死；

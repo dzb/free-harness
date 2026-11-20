@@ -5,6 +5,16 @@
 
 ## 未发布
 
+### 任务 B：剩余数据工具补齐三件套 + 回答必须说明来源（2026-11-20）
+
+- `search_news` / `get_fund_flow` / `search_stock` 补齐 `source / asOf / degraded(+degradedReason)`：
+  新闻 7 天阈值、资金流 2 天阈值（源端通常滞后 1 天）、本地索引无日期概念但如实标注；
+  空结果同样标降级（新闻「无新闻结果」、资金流「无资金流数据」、检索「本地股票索引无匹配」）
+- `FundFlowData` 增加 `date`（东财 klines 首列），供 asOf 使用
+- chat 系统提示末尾追加常驻段 **「## 数据口径（回答必须说明）」**：带 source/asOf/degraded 的工具
+  结果必须在回答里说明来源、截至日期、是否降级及原因；追加在末尾以保持前缀逐字节稳定
+- `get_source_health` 描述补「回答里若引用了降级数据，先用这个工具确认当前各源状态再解释」
+
 ### 数据源三件套补修：停牌 asOf / screen 原因 / 腾讯禁用开关（2026-11-20）
 
 - **停牌股 asOf**：成交量为 0 且成交额为 0 时改用本地 `kline_daily` 最后交易日
@@ -12,7 +22,7 @@
 - **`screen_stocks`** 补 `degradedReason`：「实时快照为空，使用本地最近收盘（日期）」
 - **新开关 `collect.tencent.disabled`**（默认 false）：打开后报价/ K 线跳过腾讯
   （单码→新浪、批量→本地兜底），且不记腾讯健康样本；实测 `get_quote` →
-  `source=sina degraded=true（服务源不是首选（tencent 不可用/被禁用））`
+  `source=sina degraded=true（服务源不是首选（首选是 tencent））`
 - 冷却可验证：限流器本就启动时从 `runtime/tencent_rate_limit.json` 恢复；写一个冷却态后重启
   实测 `/api/data/sources` → `tencent/quote available=false cooldownMs=597011`
 
