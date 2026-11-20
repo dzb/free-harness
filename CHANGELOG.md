@@ -5,6 +5,21 @@
 
 ## 未发布
 
+### 第一梯队四个 agent 工具（2026-11-20）
+
+- **`screen_stocks`**（新 `ScreenAbility`）：全市场筛选，全市场快照**进程内缓存 60s**、
+  返回截断到 `limit`（默认 10、上限 20），原始 5500 条快照不进工具返回
+- **`get_sentiment`**（新 `PortfolioSentimentAbility`，diagnosis 侧）：自选情绪统计
+  （偏多/偏空/中性 + `missingDiag`），基于已有诊断、不触发新诊断
+- **`compare_stocks`**（新 `CompareStocksAbility`，app/diagnosis）：只读多股对比
+  （最近一次诊断 + 现取行情/估值），缺诊断进 `missing`；`fresh:true` 因 ToolDef.readOnly
+  是静态的改为返回「逐只调 run_diagnosis」指引（同样异步不等待）
+- **`get_backfill_progress`**（`DataRouterAbility`）：补数进度，去掉 doneCodes/errors 明细，
+  新增 `DataBackfillService.pausedReason()`（深补暂停 / 限流冷却）
+- 顺带修 `QuoteService.snapshotBatch` 原地 `replaceAll` 在不可变 Map 上抛 UOE；
+  `DeepSeedTest` 在 @BeforeEach 重置限流器（本机 persist 冷却态会让探针用例假失败）
+- `docs/agent-autonomy-design.md` §2.6 工具表补四行
+
 ### run_diagnosis 改异步优先（2026-11-20）
 
 - 真机实测：light 诊断 >180s（质量门之后还有 LLM 调用），同步等待把整轮对话卡死
