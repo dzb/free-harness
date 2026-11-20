@@ -52,6 +52,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `collect.backfill.chunkSize` | 深补每片代码数（片间休息） | `1000` |
 | `collect.backfill.chunkRestMs` | 片间休息（分段可取消） | `300000` |
 | `collect.backfill.nightOnly` | 仅 22:00–07:00（CN）推进，白天 `pausedUntil` 到下一个 22:00 | `false` |
+| `collect.backfill.tencentRetryAfterMs` | 腾讯连续限流后粘性改用东财的时长（钳 60s–2h；试探失败顺延加倍） | `1800000` |
 | `collect.tencent.disabled` | 跳过腾讯（深补改走东财备源；也用于验证非首选源） | `false` |
 
 ### 2. 诊断行为(全可选,有默认)

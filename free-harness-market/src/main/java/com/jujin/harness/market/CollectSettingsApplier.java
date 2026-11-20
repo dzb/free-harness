@@ -27,6 +27,7 @@ public final class CollectSettingsApplier implements RuntimeHook {
     private final String backfillChunkSize;
     private final String backfillChunkRestMs;
     private final String backfillNightOnly;
+    private final String backfillTencentRetryAfterMs;
 
     @Inject
     public CollectSettingsApplier(
@@ -35,13 +36,15 @@ public final class CollectSettingsApplier implements RuntimeHook {
             @Symbol("${collect.backfill.intervalMs:2000}") String backfillIntervalMs,
             @Symbol("${collect.backfill.chunkSize:1000}") String backfillChunkSize,
             @Symbol("${collect.backfill.chunkRestMs:300000}") String backfillChunkRestMs,
-            @Symbol("${collect.backfill.nightOnly:false}") String backfillNightOnly) {
+            @Symbol("${collect.backfill.nightOnly:false}") String backfillNightOnly,
+            @Symbol("${collect.backfill.tencentRetryAfterMs:1800000}") String backfillTencentRetryAfterMs) {
         this.earliest = earliest;
         this.tencentDisabled = tencentDisabled;
         this.backfillIntervalMs = backfillIntervalMs;
         this.backfillChunkSize = backfillChunkSize;
         this.backfillChunkRestMs = backfillChunkRestMs;
         this.backfillNightOnly = backfillNightOnly;
+        this.backfillTencentRetryAfterMs = backfillTencentRetryAfterMs;
     }
 
     @Override
@@ -66,10 +69,15 @@ public final class CollectSettingsApplier implements RuntimeHook {
         CollectSettings.setBackfillChunkRestMs(CollectSettings.parseLong(backfillChunkRestMs,
             CollectSettings.DEFAULT_BACKFILL_CHUNK_REST_MS, 0, 3_600_000L));
         CollectSettings.setBackfillNightOnly(CollectSettings.parseBool(backfillNightOnly, false));
-        LOG.info("日线历史地板 applied: {}；腾讯源{}；深补节奏 interval={}ms chunk={} rest={}ms nightOnly={}",
+        CollectSettings.setBackfillTencentRetryAfterMs(CollectSettings.parseLong(backfillTencentRetryAfterMs,
+            CollectSettings.DEFAULT_TENCENT_RETRY_AFTER_MS,
+            CollectSettings.MIN_TENCENT_RETRY_AFTER_MS,
+            CollectSettings.MAX_TENCENT_RETRY_AFTER_MS));
+        LOG.info("日线历史地板 applied: {}；腾讯源{}；深补节奏 interval={}ms chunk={} rest={}ms nightOnly={} tencentRetryAfter={}ms",
             CollectSettings.klineEarliest(),
             disabled ? "已禁用（collect.tencent.disabled=true）" : "启用",
             CollectSettings.backfillIntervalMs(), CollectSettings.backfillChunkSize(),
-            CollectSettings.backfillChunkRestMs(), CollectSettings.backfillNightOnly());
+            CollectSettings.backfillChunkRestMs(), CollectSettings.backfillNightOnly(),
+            CollectSettings.backfillTencentRetryAfterMs());
     }
 }
