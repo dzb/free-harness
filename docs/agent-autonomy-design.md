@@ -152,7 +152,7 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `search_news` | market-data | 新闻搜索：返回带 `source/asOf/degraded`（源 eastmoney；**>7 天**判落后；空结果同样标降级） | chat / 诊断内部 |
 | `get_fund_flow` | market-data | 资金流：`source/asOf/degraded`（源 eastmoney；源端通常滞后 1 天，**>2 天**判落后） | chat / 诊断内部 |
 | `search_stock` | quotes | 名称/代码检索：`source=local-index asOf=—`；无命中如实标 `degraded=true（本地股票索引无匹配）` | chat / 诊断内部 |
-| `get_backfill_progress` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/各阶段 completed/total/errorCount + `pausedReason`；**不含 doneCodes/errors 明细** | chat |
+| `get_backfill_progress` | data-router | 补数进度（`{phase?}`）：running/status/sinceDate/各阶段 completed/total/errorCount + `pausedReason`/`pausedUntil`（暂停到期自动续跑）；**不含 doneCodes/errors 明细** | chat |
 | `get_pulse` | pulse | 个股快照（`{code}`）：一次返回行情（price/changePct/quoteAsOf + `source/asOf/degraded`）与**最近一次**诊断（decision/confidence/position/at）；无诊断时 `lastDiagnosis:null` + hint。**只读，不触发新诊断**；停牌（无成交）时 asOf 回退本地最后交易日 | chat |
 | `get_scheduler_status` | scheduler-status | 调度状态精简视图（不整包回传）：`{running, tasks:[{name,lastStatus,lastRunAt,nextRunAt,running,lastError?}], heartbeat}`；`nextRunAt` 按每日计划表推算（调度器不持久化下次触发） | chat |
 | `get_diagnosis_trend` | diagnosis-history | 历史诊断走势（`{code, limit?=10(≤50)}`）：按时间列出决策/置信度 + `trend`（首次/维持/转向，bullish/bearish/neutral 口径同 `get_sentiment`）+ `changes`（真正换向的点）+ `confidenceDelta`。**只读历史，不触发新诊断**；无历史返回 `{state:"none", hint}` | chat |

@@ -69,6 +69,30 @@ public final class DataBackfillService {
     private static final int MIN_DAILY_BARS_FOR_FACTORS = 120;
     private static final int MAX_CONSECUTIVE_ERRORS = 10;
 
+    /** 单次限流等待上限（更长的封禁也只等这么久，然后重试；不推进、不丢进度）。 */
+    static final long MAX_RATE_WAIT_MS = 180_000L;
+    /** 连续限流达到该次数 → 本任务内降速。 */
+    static final int RATE_LIMIT_SLOWDOWN_AFTER = 3;
+    /** 降速后的每请求间隔（{@link #API_DELAY_MS} 200ms → 1000ms）。 */
+    static final long SLOW_API_DELAY_MS = 1_000L;
+    /** 暂停后自动续跑的延迟（到期自动 resume 一次）。 */
+    static final long PAUSE_RECOVERY_DELAY_MS = 10 * 60_000L;
+
+    /** 源端限流——**不是失败**：由 {@link #withRateWait} 消化成"等冷却 + 重试同一段"。 */
+    public static final class RateLimitedException extends RuntimeException {
+        public RateLimitedException(String message) { super(message); }
+    }
+
+    /** 单窗抓取口（测试注入；默认走 {@link #deepenKLineWindow}）。 */
+    interface WindowAttempt {
+        int run(String code, BackfillWindow.Window w) throws Exception;
+    }
+
+    /** 自动续跑口（测试注入；默认 {@link #resumeDeep}）。 */
+    interface AutoResume {
+        void run();
+    }
+
     private final StockInfoIndex stockInfoIndex;
     private final StockInfoEnricher stockInfoEnricher;
     private final KLineStore klineStore;
@@ -102,6 +126,28 @@ public final class DataBackfillService {
 
     /** 深补阶段暂停标志：某阶段连续失败（多半是源限流）后，本轮不再进入后续阶段。 */
     volatile boolean deepPaused;
+
+    /** 本任务内的每请求间隔（限流后自适应放大）。 */
+    private volatile long apiDelayMs = API_DELAY_MS;
+    /** 观察值：本任务累计/连续限流次数。 */
+    private volatile int rateLimitWaits;
+    private volatile int consecutiveRateLimits;
+    private volatile boolean slowedDown;
+    /** 暂停的自动续跑时间点（0 = 无）；{@code get_backfill_progress} 暴露。 */
+    private volatile long pausedUntilMs;
+    private volatile String pausedReasonText;
+    private volatile Set<String> lastPhases;
+    private volatile List<String> lastCodes;
+    private final AtomicBoolean autoResumeScheduled = new AtomicBoolean();
+
+    // ── 测试接缝（生产默认走真限流器/真 sleep/真 resume） ──
+    private volatile java.util.function.LongSupplier rateCooldownMs =
+        () -> TencentRateLimiter.INSTANCE.remainingCooldownMs();
+    private volatile java.util.function.LongConsumer rateSleeper = DataBackfillService::sleep;
+    private volatile java.util.function.BooleanSupplier tencentBlocked = TencentKLineClient::isBlocked;
+    private volatile long pauseRecoveryDelayMs = PAUSE_RECOVERY_DELAY_MS;
+    private volatile WindowAttempt windowAttempt;
+    private volatile AutoResume autoResume = this::resumeDeep;
 
     /** 让路闸门（首启后台补数用）：每个代码执行前调用，由调用方决定是否等待。 */
     public interface Gate { void awaitGo(); }
@@ -162,14 +208,150 @@ public final class DataBackfillService {
      * 没暂停返回 null。
      */
     public String pausedReason() {
-        if (deepPaused) return "深补连续失败，已暂停（水位线已保存，可续跑）";
+        if (deepPaused) {
+            String base = pausedReasonText != null ? pausedReasonText : "深补连续失败";
+            return base + "（水位线已保存，可续跑"
+                + (pausedUntilMs > 0 ? "；" + pausedUntilIso() + " 自动续跑" : "") + "）";
+        }
         if (TencentKLineClient.isBlocked()) {
             long sec = TencentRateLimiter.INSTANCE.remainingCooldownMs() / 1000;
             return "数据源限流冷却中（剩余 " + sec + "s）";
         }
         return null;
     }
+
+    /** 暂停的自动续跑时间点（epoch ms；无暂停 → null）。 */
+    public Long pausedUntil() {
+        long v = pausedUntilMs;
+        return v > 0 ? v : null;
+    }
+
+    /** 同上，CN 时区 ISO（工具返回里给人/模型看的）。 */
+    public String pausedUntilIso() {
+        long v = pausedUntilMs;
+        if (v <= 0) return null;
+        return java.time.Instant.ofEpochMilli(v)
+            .atZone(com.jujin.harness.market.TimeUtils.CN_ZONE).toString();
+    }
+
+    /** 观察：本任务当前每请求间隔。 */
+    long apiDelayMs() { return apiDelayMs; }
+
+    /** 观察：本任务累计限流等待次数。 */
+    int rateLimitWaits() { return rateLimitWaits; }
+
+    /** 测试接缝：限流冷却来源 / 等待实现 / 是否被限流。 */
+    void setRateHooksForTests(java.util.function.LongSupplier cooldownMs,
+                              java.util.function.LongConsumer sleeper,
+                              java.util.function.BooleanSupplier blocked) {
+        if (cooldownMs != null) this.rateCooldownMs = cooldownMs;
+        if (sleeper != null) this.rateSleeper = sleeper;
+        if (blocked != null) this.tencentBlocked = blocked;
+    }
+
+    /** 测试接缝：暂停自动续跑延迟与动作。 */
+    void setPauseRecoveryForTests(long delayMs, AutoResume resume) {
+        this.pauseRecoveryDelayMs = delayMs;
+        if (resume != null) this.autoResume = resume;
+    }
+
+    /** 测试接缝：单窗抓取实现。 */
+    void setWindowAttemptForTests(WindowAttempt attempt) {
+        this.windowAttempt = attempt;
+    }
     public void cancel() { cancelled = true; }
+
+    /**
+     * 限流等待 + 重试同一段（限流不是失败）。
+     *
+     * <p>命中 {@link RateLimitedException} 时：读剩余冷却（上限 {@value #MAX_RATE_WAIT_MS}ms）
+     * + 少量抖动，睡完**重试同一代码/同一窗口**——不跳过，水位线因此不会错误推进。
+     * 连续 {@value #RATE_LIMIT_SLOWDOWN_AFTER} 次限流后本任务降速到
+     * {@value #SLOW_API_DELAY_MS}ms/请求。非限流异常原样抛给调用方（那才是失败，计数/暂停）。
+     */
+    <T> T withRateWait(String what, java.util.concurrent.Callable<T> attempt) throws Exception {
+        while (true) {
+            try {
+                T out = attempt.call();
+                consecutiveRateLimits = 0;
+                return out;
+            } catch (RateLimitedException e) {
+                rateLimitWaits++;
+                consecutiveRateLimits++;
+                if (!slowedDown && consecutiveRateLimits >= RATE_LIMIT_SLOWDOWN_AFTER) {
+                    slowedDown = true;
+                    apiDelayMs = SLOW_API_DELAY_MS;
+                    LOG.info("[deep] 降速至 {}ms/请求（限流）", SLOW_API_DELAY_MS);
+                }
+                long cd = rateCooldownMs != null ? rateCooldownMs.getAsLong() : 0L;
+                long base = cd > 0 ? Math.min(cd, MAX_RATE_WAIT_MS) : 5_000L;
+                long jitter = java.util.concurrent.ThreadLocalRandom.current().nextLong(500);
+                long wait = base + jitter;
+                LOG.info("[deep] {} 源限流：等待冷却 {}s 后续跑同一段（限流不算失败，水位线不推进）",
+                    what, wait / 1000);
+                rateSleeper.accept(wait);
+            }
+        }
+    }
+
+    /** 单码单窗（含限流等待重试）。限流在内部消化，调用方的连续失败计数永远看不到它。 */
+    int deepenOne(String code, BackfillWindow.Window w) throws Exception {
+        var attempt = windowAttempt;
+        return withRateWait(code + "@" + w, () -> attempt != null
+            ? attempt.run(code, w) : deepenKLineWindow(code, w));
+    }
+
+    /** 暂停（真失败）→ 记录 pausedUntil 并挂一个到点自动续跑的虚拟线程。 */
+    void pauseForRecovery(String reason) {
+        deepPaused = true;
+        pausedReasonText = reason;
+        long delay = Math.max(0, pauseRecoveryDelayMs);
+        pausedUntilMs = System.currentTimeMillis() + delay;
+        LOG.warn("[deep] 暂停：{}；{}s 后自动续跑（水位线已保存）", reason, delay / 1000);
+        scheduleAutoResume();
+    }
+
+    private void scheduleAutoResume() {
+        if (!autoResumeScheduled.compareAndSet(false, true)) return;
+        var resumeFn = autoResume;
+        Thread.ofVirtual().name("backfill-auto-resume").start(() -> {
+            try {
+                long left;
+                while ((left = pausedUntilMs - System.currentTimeMillis()) > 0) {
+                    Thread.sleep(Math.min(left, 5_000L));
+                }
+                // 到点时若同一个 runBackfill 还在跑后置阶段（news 等）→ 等它结束再续，
+                // 否则这次自动续跑会被 running 挡住而永久丢失
+                while (running.get() && !cancelled) Thread.sleep(5_000L);
+                if (cancelled || !deepPaused) return;
+                LOG.info("[deep] 暂停到期，自动续跑（{}）", pausedReasonText);
+                resumeFn.run();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                LOG.warn("[deep] 自动续跑失败: {}", e.getMessage());
+            } finally {
+                autoResumeScheduled.set(false);
+            }
+        });
+    }
+
+    /** 深补续跑（保留 sinceDate 语义——普通 {@link #resume} 会把 sinceDate 清成 null）。 */
+    public BackfillProgress resumeDeep() {
+        if (!running.compareAndSet(false, true)) {
+            LOG.warn("Backfill already running — auto resume skipped");
+            return loadProgress();
+        }
+        String saved = loadProgress().sinceDate;
+        cancelled = false;
+        this.sinceDate = saved != null ? LocalDate.parse(saved) : null;
+        try {
+            return runBackfill(lastPhases, lastCodes, false);
+        } finally {
+            this.sinceDate = null;
+            running.set(false);
+        }
+    }
 
     /**
      * 启动回填。
@@ -251,6 +433,10 @@ public final class DataBackfillService {
         LOG.info("Backfill started for {} stocks, phases: {}",
             allCodes.size(), phases != null ? phases : "all");
         deepPaused = false;   // 每次任务重新给一次机会（上次的暂停不跨任务）
+        pausedUntilMs = 0;
+        pausedReasonText = null;
+        lastPhases = phases;
+        lastCodes = codes;
 
         var progress = loadProgress();
         String prevSince = progress.sinceDate;
@@ -421,7 +607,7 @@ public final class DataBackfillService {
                 if (gateNow != null) gateNow.awaitGo();
                 if (cancelled) { phase.status = "cancelled"; wm.save(watermarkFile); saveProgress(progress); return; }
                 try {
-                    int bars = deepenKLineWindow(code, w);
+                    int bars = deepenOne(code, w);   // 限流在内部等冷却重试，不算失败
                     if (bars == 0) {
                         // 源端无此段（停牌/退市/该段无数据）：不算成功也不算失败，
                         // 水位线照常推进（否则永远卡住），但留档给覆盖报告
@@ -438,16 +624,16 @@ public final class DataBackfillService {
                     LOG.warn("[deep] {} window {} failed: {} (consecutive {})",
                         code, w, e.getMessage(), consecutiveErrors);
                     if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-                        LOG.error("[deep] 连续失败 {} 次，暂停深补（水位线已保存，可续跑）",
-                            consecutiveErrors);
-                        deepPaused = true;   // 后续阶段（fundamentals）本轮不再开始
+                        LOG.error("[deep] 连续失败 {} 次，暂停深补（水位线已保存，{}s 后自动续跑）",
+                            consecutiveErrors, pauseRecoveryDelayMs / 1000);
+                        pauseForRecovery("深补连续失败 " + consecutiveErrors + " 次");
                         wm.save(watermarkFile);
                         phase.status = "running";
                         saveProgress(progress);
                         return;
                     }
                 }
-                sleep(API_DELAY_MS);
+                sleep(apiDelayMs);
             }
             // 窗口收尾：水位线落盘；推进「已完全覆盖到 since」的代码计数
             wm.save(watermarkFile);
@@ -566,30 +752,40 @@ public final class DataBackfillService {
             if (windows.isEmpty()) continue;
             var gateNow = gate;
             if (gateNow != null) gateNow.awaitGo();
-            boolean anyBars = false;
+            boolean[] anyBarsHolder = {false};
             try {
-                for (var w : windows) {
-                    if (TencentKLineClient.isBlocked()) {
-                        throw new IllegalStateException("Tencent rate-limited（冷却中，稍后续跑）");
+                // 限流：等冷却后重试整只探针（不算失败；重试写入是 upsert，重复无害）
+                withRateWait("probe:" + p.code(), () -> {
+                    for (var w : windows) {
+                        if (tencentBlocked.getAsBoolean()) {
+                            throw new RateLimitedException("Tencent rate-limited（等待冷却）");
+                        }
+                        var bars = fetcher.fetch(p.code(), w.from(), w.to());
+                        if ((bars == null || bars.isEmpty()) && tencentBlocked.getAsBoolean()) {
+                            // 被限流时的空页不能当成"上市前无数据"（否则水位线错误推进）
+                            throw new RateLimitedException("Tencent rate-limited（探针空页，等待重试）");
+                        }
+                        if (bars != null && !bars.isEmpty()) {
+                            anyBarsHolder[0] = true;
+                            writer.accept(p.code(), bars);
+                        }
                     }
-                    var bars = fetcher.fetch(p.code(), w.from(), w.to());
-                    if (bars != null && !bars.isEmpty()) {
-                        anyBars = true;
-                        writer.accept(p.code(), bars);
-                    }
-                }
+                    return null;
+                });
             } catch (Exception e) {
                 phase.errors.add(p.code() + "@probe: " + e.getMessage());
                 LOG.warn("[deep] {} 上市前探针失败: {}（下次续跑重试）", p.code(), e.getMessage());
                 if (++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-                    // 连续失败多半是源限流：按现有暂停逻辑停下，别把 800+ 只全撞一遍
-                    LOG.error("[deep] 连续失败 {} 次，暂停深补（水位线已保存，可续跑）", consecutiveErrors);
-                    deepPaused = true;
+                    // 真失败（非限流）连续太多次：暂停，到点自动续跑
+                    LOG.error("[deep] 连续失败 {} 次，暂停深补（水位线已保存，{}s 后自动续跑）",
+                        consecutiveErrors, pauseRecoveryDelayMs / 1000);
+                    pauseForRecovery("上市前探针连续失败 " + consecutiveErrors + " 次");
                     return allEmpty;
                 }
                 continue;   // 不推进水位线：下次再探
             }
             consecutiveErrors = 0;
+            boolean anyBars = anyBarsHolder[0];
             if (!anyBars) {
                 wm.markSegmentMissing(BackfillWatermark.TOPIC_KLINE, p.code(),
                     new BackfillWindow.Window(sinceDate, p.earliest()));
@@ -620,14 +816,24 @@ public final class DataBackfillService {
      * 成功后水位线直接推到 since。
      */
     private int deepenKLineWindow(String code, BackfillWindow.Window w) throws Exception {
+        // 限流检查在最前：QFQ 全史回填同样走腾讯，撞限流时返回 0 根会被误判成
+        // "源端无此段"并把水位线错误推进——必须当限流处理（等待重试），不能当空段。
+        if (tencentBlocked.getAsBoolean()) {
+            throw new RateLimitedException("Tencent rate-limited（等待冷却，稍后重试同一段）");
+        }
         if (hasQfqBasis(code)) {
             backfillKLineDaily(code);   // 全史切换（内部从地板拉），一次到位
-            return klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY) > 0 ? 1 : 0;
-        }
-        if (TencentKLineClient.isBlocked()) {
-            throw new IllegalStateException("Tencent rate-limited（冷却中，稍后续跑）");
+            int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
+            if (count == 0 && tencentBlocked.getAsBoolean()) {
+                throw new RateLimitedException("Tencent rate-limited（QFQ 全史未取到数据）");
+            }
+            return count > 0 ? 1 : 0;
         }
         var bars = tencentKLineClient.fetchDay(code, w.from(), w.to());
+        if ((bars == null || bars.isEmpty()) && tencentBlocked.getAsBoolean()) {
+            // 请求期间被限流 → 空页不代表源端没有该段；重试，别推进水位线
+            throw new RateLimitedException("Tencent rate-limited（空页，等待重试）");
+        }
         if (bars == null || bars.isEmpty()) return 0;
         var merged = KLineIngestService.mergeAmounts(bars,
             klineStore.amountMap(code, Market.CN, KLineStore.Period.DAILY));
@@ -677,6 +883,7 @@ public final class DataBackfillService {
                 consecutiveErrors++;
                 if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
                     LOG.error("[deep] fundamentals 连续失败 {} 次，暂停（可续跑）", consecutiveErrors);
+                    pauseForRecovery("fundamentals 连续失败 " + consecutiveErrors + " 次");
                     break;
                 }
             }

@@ -5,6 +5,16 @@
 
 ## 未发布
 
+### 全量补数撞限流：等待续跑而不是暂停退出（2026-11-20）
+
+- 限流单独归类（`RateLimitedException`）**不计失败**：不累加连续失败、不进 `phase.errors`；
+  按 `TencentRateLimiter.remainingCooldownMs()` 等待（单次封顶 180s + 抖动）后重试同一窗口，
+  不跳过代码、不推进水位线
+- 自适应降速：连续 3 次限流后本任务内 200ms → 1000ms/请求（`[deep] 降速至 1000ms/请求（限流）`）
+- 限流期间的空页不再被误判成「源端无此段」（QFQ 全史回填与上市前探针同规则）
+- 暂停（真失败连续 10 次）记录 `pausedUntil`（now+10min）并由后台虚拟线程到点自动
+  `resumeDeep()` 续跑；`get_backfill_progress` 暴露 `pausedUntil`
+
 ### 批量诊断模式归一修复（2026-11-20）
 
 - `batch_analyze` 不再走 `PipelineContract.normalizeMode`（它只认 light，其余一律归 full——
