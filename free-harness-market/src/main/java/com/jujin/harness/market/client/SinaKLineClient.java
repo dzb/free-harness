@@ -67,6 +67,23 @@ public final class SinaKLineClient {
      */
     public List<KLineBar> fetchDay(String code, LocalDate from, LocalDate to)
             throws IOException, InterruptedException {
+        long start = System.nanoTime();
+        try {
+            var out = fetchDay0(code, from, to);
+            com.jujin.harness.market.health.SourceHealth.record("sina", "kline_day", true,
+                (System.nanoTime() - start) / 1_000_000L, null);
+            return out;
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            com.jujin.harness.market.health.SourceHealth.record("sina", "kline_day", false,
+                (System.nanoTime() - start) / 1_000_000L,
+                e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            throw e;
+        }
+    }
+
+    /** 原实现（计时见 {@link #fetchDay}）。 */
+    private List<KLineBar> fetchDay0(String code, LocalDate from, LocalDate to)
+            throws IOException, InterruptedException {
         RATE_LIMITER.acquire();
         long days = Math.max(10, ChronoUnit.DAYS.between(from, to) + 5);
         int datalen = (int) Math.min(days, 300);

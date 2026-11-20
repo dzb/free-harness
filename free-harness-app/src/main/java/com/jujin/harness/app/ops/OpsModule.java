@@ -63,6 +63,8 @@ public final class OpsModule implements ModuleEx {
         var routes = b.contribute(Route.class);
 
         // ── agent 工具面观测 / MCP 管理 ─────────────────────────
+        // 数据源健康台账（admin 读端点；数据在 market.health.SourceHealth 静态注册表）
+        routes.add(Route.get("/api/data/sources", OpsHandlers.SourceHealthStatus.class));
         routes.add(Route.get("/api/tools", ToolHandlers.ListTools.class));
         routes.add(Route.post("/api/tools/invoke", ToolHandlers.Invoke.class));
         routes.add(Route.get("/api/tools/mcp/status", ToolHandlers.McpStatus.class));

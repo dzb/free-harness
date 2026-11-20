@@ -116,4 +116,22 @@ public final class OpsHandlers {
             ctx.sendJson(200, info);
         }
     }
+
+    /**
+     * GET /api/data/sources — 数据源健康台账：每 (source, op) 一行
+     * （successRate / p50 / p95 / 连续失败 / 冷却 / available）。
+     */
+    public static final class SourceHealthStatus implements RouteHandler {
+        private final com.jujin.harness.app.ops.AdminAuth admin;
+
+        public SourceHealthStatus(@Inject com.jujin.harness.app.ops.AdminAuth admin) {
+            this.admin = admin;
+        }
+
+        @Override public void handle(HttpExchange ctx) throws Exception {
+            if (!admin.require(ctx)) return;
+            ctx.sendJson(200, java.util.Map.of("sources",
+                com.jujin.harness.market.health.SourceHealth.snapshot()));
+        }
+    }
 }
