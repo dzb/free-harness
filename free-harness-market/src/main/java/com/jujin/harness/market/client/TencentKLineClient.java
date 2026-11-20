@@ -70,7 +70,7 @@ public final class TencentKLineClient {
      * @return 升序 K 线；接口异常/无数据返回空列表（不抛）
      */
     public List<KLineBar> fetchQfq(String code, LocalDate from, LocalDate to) {
-        return fetchPaged(code, from, to, true);
+        return timed("kline_qfq", () -> fetchPaged(code, from, to, true));
     }
 
     /**
@@ -79,7 +79,26 @@ public final class TencentKLineClient {
      * param 不带 {@code qfq} 后缀，响应键为 {@code day}。
      */
     public List<KLineBar> fetchDay(String code, LocalDate from, LocalDate to) {
-        return fetchPaged(code, from, to, false);
+        return timed("kline_day", () -> fetchPaged(code, from, to, false));
+    }
+
+    /** 统一计时 + 健康台账记录（失败与被限流都要记）。 */
+    private static <T> T timed(String op, java.util.concurrent.Callable<T> call) {
+        long start = System.nanoTime();
+        try {
+            T out = call.call();
+            com.jujin.harness.market.health.SourceHealth.record("tencent", op, true,
+                (System.nanoTime() - start) / 1_000_000L, null);
+            return out;
+        } catch (Exception e) {
+            long cd = com.jujin.harness.market.health.SourceHealth.cooldownMsOf("tencent");
+            String note = (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName())
+                + (cd > 0 ? "（冷却剩余 " + cd / 1000 + "s）" : "");
+            com.jujin.harness.market.health.SourceHealth.record("tencent", op, false,
+                (System.nanoTime() - start) / 1_000_000L, note);
+            if (e instanceof RuntimeException re) throw re;
+            throw new IllegalStateException(e.getMessage(), e);
+        }
     }
 
     private List<KLineBar> fetchPaged(String code, LocalDate from, LocalDate to, boolean qfq) {
@@ -199,6 +218,11 @@ public final class TencentKLineClient {
      * @return 升序日线；接口异常/无数据返回空列表（不抛）
      */
     public List<KLineBar> fetchIndex(String prefixedCode, LocalDate from, LocalDate to) {
+        return timed("kline_index", () -> fetchIndex0(prefixedCode, from, to));
+    }
+
+    /** 原实现（计时包装见上）。 */
+    private List<KLineBar> fetchIndex0(String prefixedCode, LocalDate from, LocalDate to) {
         String code = prefixedCode.toLowerCase();
         var result = new ArrayList<KLineBar>();
         LocalDate cursorEnd = to;

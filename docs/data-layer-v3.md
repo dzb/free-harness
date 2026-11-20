@@ -165,6 +165,27 @@ agent 工具共用同一份实现）。
   （`collect.kline.earliest`，默认 2015-01-01）→ **明确报错**，不静默钳制；
   放宽到默认窗口（`collect.historyYears`）以外时写审计日志（谁/范围/时间）。
 
+## 5.6 数据源健康台账（`market.health.SourceHealth`）
+
+"哪个源最好最快"必须是**代码可测量的事实**——agent 看不到延迟和限流，只能凭运气选源。
+
+- **登记**：`record(source, op, ok, latencyMs, note)`；source ∈
+  `tencent|sina|eastmoney|hithink|baidu|local-db|ddg|deepseek-search`。
+  每 (source, op) 维护**滚动窗口 50 次**：`successRate` / `p50Ms` / `p95Ms` /
+  `consecutiveFails` / `lastOkAt` / `lastErrorAt`。
+- **可用性** `available(source, op)`：连续失败 ≥ 3 或限流冷却中 → false。
+  冷却**复用既有** `TencentRateLimiter.remainingCooldownMs()`，不另造计时。
+- **埋点位置**（记录真实结果，不猜）：`TencentKLineClient`（day/qfq/index）、
+  `SinaKLineClient.fetchDay`、`QuoteService`（实时单码/批量 + 新浪兜底）、
+  `FundamentalsClient.fetch`（eastmoney）、`SearchChain` 每个后端（deepseek/ddg，空结果也记失败）。
+- **对外的两个面**：`GET /api/data/sources`（admin 读，每 (source,op) 一行）与
+  只读工具 `get_source_health`（data-router 能力），后者描述要求 agent
+  **回答里说明数据来自哪个源、是否降级**。
+- **工具返回三件套**：`SourceMeta.of(serving, preferred, asOf, now, cooldown)` 纯函数判定
+  `source/asOf/degraded(+reason)`；降级原因四类——换源（非首选）、数据落后、
+  本地库/缓存兜底、源限流冷却。已接入 `get_quote` / `get_indicator` / `screen_stocks` /
+  `compare_stocks`（其余工具随后续任务补齐）。
+
 ## 6. 验收标准（不应再出现的症状）
 
 - "补本周数据" = 账本定位落后名单 → 精确增量 → **≤ 30 分钟完成**，无需全市场轮扫；

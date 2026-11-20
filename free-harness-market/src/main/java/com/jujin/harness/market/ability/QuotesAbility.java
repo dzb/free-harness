@@ -121,6 +121,13 @@ public final class QuotesAbility implements Ability {
                     .append("  52周低: ").append(q.low52w());
                 if (q.amount() != null) sb.append("\n成交额: ").append(q.amount());
                 if (q.source() != null) sb.append("\n源: ").append(q.source());
+                // 三件套：实际服务源 / 数据新鲜度 / 是否降级（供 agent 如实转述）
+                var asOf = com.jujin.harness.market.health.SourceMeta.dateOf(q.timestamp());
+                var meta = com.jujin.harness.market.health.SourceMeta.of(q.source(), "tencent", asOf,
+                    com.jujin.harness.market.TimeUtils.nowCn(),
+                    com.jujin.harness.market.health.SourceHealth.cooldownMsOf(
+                        q.source() != null ? q.source() : "tencent"));
+                sb.append('\n').append(meta.line());
                 return sb.toString();
             })
             .build());
@@ -187,8 +194,11 @@ public final class QuotesAbility implements Ability {
                 if (bars == null || bars.isEmpty())
                     return "无 K 线数据: " + code + "（可能尚未采集）";
                 Object r = IndicatorService.compute(name.strip().toLowerCase(), bars);
+                var lastBar = bars.get(bars.size() - 1).date();
+                var meta = com.jujin.harness.market.health.SourceMeta.ofNews("local-db", lastBar,
+                    com.jujin.harness.market.TimeUtils.nowCn(), 0);
                 return "指标 " + name.toUpperCase() + " (" + code + " 最近 5 日):\n"
-                    + tailRows(r, 5);
+                    + tailRows(r, 5) + "\n" + meta.line();
             })
             .build());
         out.add(ToolDef.builder("get_sector_hot")
