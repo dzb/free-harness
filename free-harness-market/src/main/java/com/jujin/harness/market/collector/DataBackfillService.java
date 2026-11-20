@@ -900,7 +900,12 @@ public final class DataBackfillService {
         if (tencentBlocked.getAsBoolean()) {
             throw new RateLimitedException("Tencent rate-limited（等待冷却）");
         }
-        return tencentFetch.fetch(code, from, to);
+        var bars = tencentFetch.fetch(code, from, to);
+        if ((bars == null || bars.isEmpty()) && tencentBlocked.getAsBoolean()) {
+            // 只有"实际走的是腾讯且被限流"的空页才算限流；东财的空页是真实的源端无此段
+            throw new RateLimitedException("Tencent rate-limited（空页，等待重试）");
+        }
+        return bars;
     }
 
     /** 播种结果：已完全覆盖到 since 的代码数 + 仍需补的代码数。 */
@@ -1009,17 +1014,12 @@ public final class DataBackfillService {
             if (gateNow != null) gateNow.awaitGo();
             boolean[] anyBarsHolder = {false};
             try {
-                // 限流：等冷却后重试整只探针（不算失败；重试写入是 upsert，重复无害）
+                // 限流：等冷却后重试整只探针（不算失败；重试写入是 upsert，重复无害）。
+                // 源由 fetcher（fetchDeepBars）决定：腾讯封控 → 东财；**这里不再前置判断
+                // tencentBlocked**——否则腾讯一被封，探针永远走不到东财（实测 12:39 全量现场）。
                 withRateWait("probe:" + p.code(), () -> {
                     for (var w : windows) {
-                        if (tencentBlocked.getAsBoolean()) {
-                            throw new RateLimitedException("Tencent rate-limited（等待冷却）");
-                        }
                         var bars = fetcher.fetch(p.code(), w.from(), w.to());
-                        if ((bars == null || bars.isEmpty()) && tencentBlocked.getAsBoolean()) {
-                            // 被限流时的空页不能当成"上市前无数据"（否则水位线错误推进）
-                            throw new RateLimitedException("Tencent rate-limited（探针空页，等待重试）");
-                        }
                         if (bars != null && !bars.isEmpty()) {
                             anyBarsHolder[0] = true;
                             writer.accept(p.code(), bars);
