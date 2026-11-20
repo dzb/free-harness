@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### 意图路由修复：批量分析不再被推荐流程吞掉（2026-11-20）
+
+- 新增 `BatchIntent`（纯函数，与 `DataIntent` 同风格）：`批量分析|批量诊断|全部自选|自选股都|
+  逐个分析|批量跑|全部分析一遍` 命中即走 agent 工具循环；判定在 `STOCK_RECOMMENDATION` **之前**，
+  避免「把自选股批量分析一下，给点建议」被推荐词截胡后回「您还没有设置投资画像」而从不调用
+  `batch_analyze`
+- 命中时系统提示追加「批量分析（本轮用户意图）」段：直接调 `batch_analyze`（异步）、说明
+  `skippedToday`/`wouldRunCount`、进度用 `get_batch_status`；旧推荐路径（"推荐几只股票"）不变
+- 同类修复：新增 `WatchlistIntent`——含「自选」且无明确推荐词（推荐/买什么/选股建议/值得买）
+  的说法（"帮我把自选股列出来"/"从自选里删掉 600519"）不再被「选股」截胡进推荐流程，
+  改走 agent 循环（`list_watchlist`/`watchlist_add`/`watchlist_remove`）；"推荐几只自选股"
+  仍归推荐。批量分析说法不触发自选提示（两条指引不打架）
+
 ### T2 补修：调度状态字段错位 + 批量跳过口径（2026-11-20）
 
 - `get_scheduler_status` 首个"任务"是 `lastRunAt`（lastStatus 塞了整段 JSON）：旧状态文件把根上的

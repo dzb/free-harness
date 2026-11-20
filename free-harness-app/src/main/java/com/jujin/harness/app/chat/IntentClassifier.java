@@ -62,6 +62,21 @@ public final class IntentClassifier {
             return new Classification(Intent.PROFILE_GUIDANCE, 0.9, entities);
         }
 
+        // 1.5 批量分析意图 → CHAT（agent 工具循环调用 batch_analyze）
+        //     必须早于推荐意图：实测「把自选股批量分析一下，给点建议」含"建议"，
+        //     先被 STOCK_RECOMMENDATION 截胡 → 无画像时直接回"未设置投资画像"，
+        //     batch_analyze 从未被调用。
+        if (BatchIntent.isBatchAnalysis(normalized)) {
+            return new Classification(Intent.CHAT, 0.9, entities);
+        }
+
+        // 1.6 自选股问法 → CHAT（list_watchlist / watchlist_add / watchlist_remove）
+        //     必须早于推荐意图：「帮我把自选股列出来」含"选股"，会被 STOCK_RECOMMENDATION
+        //     截胡进画像流程。明确要推荐的说法（"推荐几只自选股"）不在此列。
+        if (WatchlistIntent.isWatchlistRequest(normalized)) {
+            return new Classification(Intent.CHAT, 0.85, entities);
+        }
+
         // 2. 股票推荐意图
         if (isRecommendationIntent(normalized)) {
             return new Classification(Intent.STOCK_RECOMMENDATION, 0.85, entities);
