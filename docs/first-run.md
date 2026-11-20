@@ -189,6 +189,10 @@
 - **暂停后自动续跑**：真失败（非限流）连续 10 次才暂停，并记录 `pausedUntil`（默认 now+10min），
   到点由后台虚拟线程自动 `resumeDeep()` 一次（保留 `sinceDate` 深补语义）；
   `get_backfill_progress` 暴露 `pausedReason` / `pausedUntil`
+- **进度可见性（2026-11-20）**：`BackfillProgress` 增加 `stage`（`seeding|probing|windows|done`）、
+  `probesDone/probesTotal`（探针实时进度，每处理完一只 +1）、`windowIndex/windowTotal`；
+  `completed` 语义不变（完全覆盖到 since 的只数），只在窗口收尾更新——搭配 `stage` 读就不会误判卡死。
+  探针进度**节流落盘**（每 20 只或每 10 秒一次）：崩溃最多丢 20 只的展示进度，水位线仍逐只持久化
 - **优先级**：显式深补独占回填服务（单飞），后台全量让路，深补完成后自动继续
 
 ## 7. 准备页 UX
