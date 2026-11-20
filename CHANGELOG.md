@@ -5,6 +5,20 @@
 
 ## 未发布
 
+### 数据源健康台账 + 工具返回 source/asOf/degraded（2026-11-20）
+
+- 新增 `market.health.SourceHealth`：每 (source, op) 滚动窗口 50 次的成功率 / p50 / p95 /
+  连续失败 / 最近成功失败时间；`available()` = 连续失败 < 3 且不在限流冷却（复用
+  `TencentRateLimiter.remainingCooldownMs()`，不另造）
+- 埋点：腾讯 K 线（day/qfq/index）、新浪 K 线、`QuoteService`（单码/批量/新浪兜底）、
+  东财基本面、搜索链每个后端（空结果也记失败）
+- `GET /api/data/sources`（admin 读）+ agent 只读工具 `get_source_health`（data-router），
+  工具描述要求回答里说明数据来源与是否降级
+- 新增纯函数 `SourceMeta.of(serving, preferred, asOf, now, cooldown)`：四类降级原因；
+  已接入 `get_quote` / `get_indicator` / `screen_stocks` / `compare_stocks`
+  （返回 `source / asOf / degraded(+degradedReason)`）
+- 文档：`docs/data-layer-v3.md` 新增 §5.6
+
 ### screen_stocks 本地兜底 + 工具选择引导（2026-11-20）
 
 - 真机实测：腾讯限流时 `screen_stocks` 返回 `scanned=0`；模型还会跳过专用工具

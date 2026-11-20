@@ -79,6 +79,7 @@ public final class DataRouterAbility implements Ability {
         out.add(marketCoverageTool());
         out.add(backfillDataTool());
         out.add(backfillProgressTool());
+        out.add(sourceHealthTool());
         return List.copyOf(out);
     }
 
@@ -335,6 +336,34 @@ public final class DataRouterAbility implements Ability {
                       .append("\"errorCount\":").append(ph.errors.size()).append('}');
                 }
                 sb.append("}}");
+                return sb.toString();
+            })
+            .build();
+    }
+
+    /**
+     * 数据源健康度（只读）：让 agent 自己看到延迟/成功率/限流——它看不到真实网络。
+     */
+    private ToolDef sourceHealthTool() {
+        return ToolDef.builder("get_source_health")
+            .description("查各数据源当前健康度与延迟（成功率/p50/p95/连续失败/限流冷却）。"
+                + "**回答里要说明数据来自哪个源、是否降级**；某个源不可用时优先换源而不是放弃。")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                var rows = com.jujin.harness.market.health.SourceHealth.snapshot();
+                if (rows.isEmpty()) return "暂无数据源调用记录（还没有请求过任何源）";
+                var sb = new StringBuilder();
+                for (var r : rows) {
+                    sb.append("- ").append(r.get("source")).append('/').append(r.get("op"))
+                      .append(": 成功率=").append(r.get("successRate"))
+                      .append(" p50=").append(r.get("p50Ms")).append("ms")
+                      .append(" p95=").append(r.get("p95Ms")).append("ms")
+                      .append(" 连续失败=").append(r.get("consecutiveFails"))
+                      .append(" 可用=").append(r.get("available"));
+                    long cd = r.get("cooldownMs") instanceof Number n ? n.longValue() : 0;
+                    if (cd > 0) sb.append(" 冷却剩余=").append(cd / 1000).append('s');
+                    sb.append('\n');
+                }
                 return sb.toString();
             })
             .build();

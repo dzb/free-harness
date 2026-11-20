@@ -190,6 +190,22 @@ public final class FundamentalsClient {
 
     /** 获取基本面财务指标。 */
     public List<FinIndicator> fetch(StockIdentity stock) throws IOException, InterruptedException {
+        long start = System.nanoTime();
+        try {
+            var out = fetch0(stock);
+            com.jujin.harness.market.health.SourceHealth.record("eastmoney", "fundamentals", true,
+                (System.nanoTime() - start) / 1_000_000L, null);
+            return out;
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            com.jujin.harness.market.health.SourceHealth.record("eastmoney", "fundamentals", false,
+                (System.nanoTime() - start) / 1_000_000L,
+                e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            throw e;
+        }
+    }
+
+    /** 原实现（计时见 {@link #fetch}）。 */
+    private List<FinIndicator> fetch0(StockIdentity stock) throws IOException, InterruptedException {
         String code = stock.code(); Market market = stock.market();
         String apiCode, reportName, filterField;
 

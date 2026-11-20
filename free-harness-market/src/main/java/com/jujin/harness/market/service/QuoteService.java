@@ -49,16 +49,26 @@ public final class QuoteService {
 
     public StockQuote snapshot(String code) throws IOException, InterruptedException {
         StockQuote q = null;
+        long start = System.nanoTime();
         try {
             q = tencent.fetchOne(StockIdentity.of(code, Market.CN));
+            com.jujin.harness.market.health.SourceHealth.record("tencent", "quote", true,
+                (System.nanoTime() - start) / 1_000_000L, null);
         } catch (IOException e) {
+            com.jujin.harness.market.health.SourceHealth.record("tencent", "quote", false,
+                (System.nanoTime() - start) / 1_000_000L, e.getMessage());
             LOG.debug("tencent quote failed for {}: {}", code, e.getMessage());
         }
         if (q == null || q.curPrice() == null) {
             // 第二锚点：新浪实时行情（与 K 线第二锚点同源策略）
+            long sinaStart = System.nanoTime();
             try {
                 q = sina.fetchOne(code);
+                com.jujin.harness.market.health.SourceHealth.record("sina", "quote", true,
+                    (System.nanoTime() - sinaStart) / 1_000_000L, null);
             } catch (IOException e) {
+                com.jujin.harness.market.health.SourceHealth.record("sina", "quote", false,
+                    (System.nanoTime() - sinaStart) / 1_000_000L, e.getMessage());
                 LOG.debug("sina quote fallback failed for {}: {}", code, e.getMessage());
             }
         }
@@ -66,7 +76,18 @@ public final class QuoteService {
     }
 
     public Map<String, StockQuote> snapshotBatch(List<String> codes) throws IOException, InterruptedException {
-        var quotes = tencent.fetch(codes, Market.CN);
+        long start = System.nanoTime();
+        Map<String, StockQuote> quotes;
+        try {
+            quotes = tencent.fetch(codes, Market.CN);
+            com.jujin.harness.market.health.SourceHealth.record("tencent", "quote_batch", true,
+                (System.nanoTime() - start) / 1_000_000L, null);
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            com.jujin.harness.market.health.SourceHealth.record("tencent", "quote_batch", false,
+                (System.nanoTime() - start) / 1_000_000L,
+                e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            throw e;
+        }
         // 不原地 replaceAll：fetch 在某些路径返回不可变 Map（空结果/只读包装）→ UOE
         var out = new java.util.LinkedHashMap<String, StockQuote>();
         for (var e : quotes.entrySet()) out.put(e.getKey(), enrichTtm(e.getValue()));
