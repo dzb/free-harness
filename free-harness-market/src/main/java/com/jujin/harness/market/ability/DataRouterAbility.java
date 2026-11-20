@@ -78,6 +78,7 @@ public final class DataRouterAbility implements Ability {
         out.add(requestCollectionTool());
         out.add(marketCoverageTool());
         out.add(backfillDataTool());
+        out.add(backfillProgressTool());
         return List.copyOf(out);
     }
 
@@ -293,6 +294,48 @@ public final class DataRouterAbility implements Ability {
                 });
                 return "已启动深补：since=" + since + "，范围=" + (runAll ? "全市场" : runCode)
                     + "，阶段=" + runPhases + "（异步；进度见 /api/data/backfill/progress）";
+            })
+            .build();
+    }
+
+    /**
+     * 补数进度（只读）：读 {@code DataBackfillService.loadProgress()} 并**去掉明细**
+     * （doneCodes/errors 会让返回跑到几十 KB）。
+     */
+    private ToolDef backfillProgressTool() {
+        return ToolDef.builder("get_backfill_progress")
+            .description("**发起 backfill_data / 补数任务后用这个看进度**（只读）。"
+                + "返回运行状态、sinceDate、各阶段 completed/total/errorCount；"
+                + "不含 doneCodes 与 errors 明细。可传 phase 只看一个阶段。")
+            .param("phase", "string", false, "只看某个阶段（如 kline_daily / fundamentals）")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                if (backfill == null) return "回填服务不可用";
+                String only = args != null ? args.getString("phase") : null;
+                var p = backfill.loadProgress();
+                var sb = new StringBuilder();
+                sb.append("{\"running\":").append(backfill.isRunning())
+                  .append(",\"status\":\"").append(p.status).append("\"");
+                if (p.sinceDate != null) sb.append(",\"sinceDate\":\"").append(p.sinceDate).append("\"");
+                if (p.startedAt != null) sb.append(",\"startedAt\":\"").append(p.startedAt).append("\"");
+                if (p.completedAt != null) sb.append(",\"updatedAt\":\"").append(p.completedAt).append("\"");
+                var paused = backfill.pausedReason();
+                if (paused != null) sb.append(",\"pausedReason\":\"").append(paused).append("\"");
+                sb.append(",\"phases\":{");
+                boolean first = true;
+                for (var e : p.phases.entrySet()) {
+                    if (only != null && !only.isBlank() && !e.getKey().equals(only.strip())) continue;
+                    var ph = e.getValue();
+                    if (!first) sb.append(',');
+                    first = false;
+                    sb.append("\"").append(e.getKey()).append("\":{")
+                      .append("\"status\":\"").append(ph.status).append("\",")
+                      .append("\"completed\":").append(ph.completed).append(',')
+                      .append("\"total\":").append(ph.total).append(',')
+                      .append("\"errorCount\":").append(ph.errors.size()).append('}');
+                }
+                sb.append("}}");
+                return sb.toString();
             })
             .build();
     }

@@ -16,6 +16,12 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class DeepSeedTest {
 
+    /** 全局限流器会从 runtime 文件恢复冷却态——不重置会让探针用例在"本机被限流过"时失败。 */
+    @org.junit.jupiter.api.BeforeEach
+    void resetLimiter() {
+        com.jujin.harness.market.client.TencentRateLimiter.INSTANCE.resetForTests();
+    }
+
     private static final LocalDate SINCE = LocalDate.of(2023, 1, 1);
 
     // ── 纯函数：三态 ────────────────────────────────────────
