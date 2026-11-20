@@ -5,6 +5,15 @@
 
 ## 未发布
 
+### 批量诊断模式归一修复（2026-11-20）
+
+- `batch_analyze` 不再走 `PipelineContract.normalizeMode`（它只认 light，其余一律归 full——
+  传 `quick` 会静默变成最贵的 DAG）。改为自身白名单 `quick|light|full`（缺省 light），
+  非法值明确报错并列出可选值；`quick` 原样透传给 `DiagnosisRunService`（其在 DAG 分派前路由到 PM loop，约 light 的 1/5 token）
+- 跳过口径对齐：light/full 看今日**正式诊断**、quick 看今日 **pm-loop** 条目（否则 quick 批次次次重跑），
+  返回里加 `skipScope: formal|quick` 说明口径；`total == skippedToday + wouldRunCount` 保持
+- 工具描述写明三种模式的成本差异与默认 light
+
 ### 意图路由修复：批量分析不再被推荐流程吞掉（2026-11-20）
 
 - 新增 `BatchIntent`（纯函数，与 `DataIntent` 同风格）：`批量分析|批量诊断|全部自选|自选股都|
