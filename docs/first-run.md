@@ -176,6 +176,10 @@
   成交量单位=手、成交额=元（600519 2024-11-18 实测与库内一致）。切源后先过 `AnchorValidator`
   重叠区校验，不过 → 跳过该码并记 `source_rejected`（不推进水位线）。北交所暂不支持东财（`source_rejected`）。
   能力声明：tencent/eastmoney = 全史；sina ≈500 根、hithink ≈420 天（只当浅源，绝不用于深补兜底）
+- **探针也走选源**（2026-11-20 修）：探针循环里原有一条"腾讯封控即等待"的前置闸门，
+  腾讯一被封就永远走不到东财（实测全量 12:39 探针连续退避、同任务窗口路径却能切源）。
+  现在探针与窗口共用 `fetchDeepBars` 选源；"空页=限流"只对**实际走腾讯**成立，
+  东财的空页是真实的「源端无此段」
 - **暂停后自动续跑**：真失败（非限流）连续 10 次才暂停，并记录 `pausedUntil`（默认 now+10min），
   到点由后台虚拟线程自动 `resumeDeep()` 一次（保留 `sinceDate` 深补语义）；
   `get_backfill_progress` 暴露 `pausedReason` / `pausedUntil`
