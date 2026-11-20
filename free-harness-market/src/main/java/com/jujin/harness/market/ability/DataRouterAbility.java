@@ -304,7 +304,7 @@ public final class DataRouterAbility implements Ability {
      */
     private ToolDef backfillProgressTool() {
         return ToolDef.builder("get_backfill_progress")
-            .description("**发起 backfill_data / 补数任务后用这个看进度**（只读）。"
+            .description("**用户问「补数跑到哪了 / 补完了吗」时用这个**（发起补数用 backfill_data）。"
                 + "返回运行状态、sinceDate、各阶段 completed/total/errorCount；"
                 + "不含 doneCodes 与 errors 明细。可传 phase 只看一个阶段。")
             .param("phase", "string", false, "只看某个阶段（如 kline_daily / fundamentals）")

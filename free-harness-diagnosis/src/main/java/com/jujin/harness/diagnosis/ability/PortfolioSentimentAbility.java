@@ -49,7 +49,9 @@ public final class PortfolioSentimentAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         return List.of(ToolDef.builder("get_sentiment")
-            .description("自选股情绪统计（**基于已有诊断**，不触发新诊断）。"
+            .description("**用户问「大盘/自选股情绪如何、偏多还是偏空」时用这个**；"
+                + "不要用板块热点（get_sector_hot）或新闻搜索代替。"
+                + "自选股情绪统计（**基于已有诊断**，不触发新诊断）。"
                 + "返回偏多/偏空/中性只数与比例，以及尚未诊断过的只数（可用 run_diagnosis 补齐）。")
             .param("market", "string", false, "市场（默认 CN）")
             .param("account", "string", false, "账户（默认 default）")

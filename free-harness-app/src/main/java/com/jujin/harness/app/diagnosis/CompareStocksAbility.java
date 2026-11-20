@@ -64,7 +64,9 @@ public final class CompareStocksAbility implements Ability {
     @Override
     public List<ToolDef> tools(Bindings run) {
         return List.of(ToolDef.builder("compare_stocks")
-            .description("多股对比（2–5 只）。默认**只读**：诊断结论取最近一次已有诊断，"
+            .description("**用户问「A 和 B 哪个更值得买 / 对比一下」时用这个**；"
+                + "不要自己拼 get_quote/get_valuation/get_indicator 逐只查。"
+                + "多股对比（2–5 只）。默认**只读**：诊断结论取最近一次已有诊断，"
                 + "行情/估值现取，秒级返回。没有历史诊断的股票会进 missing（可用 run_diagnosis 补）。"
                 + "fresh=true 会逐只**发起**诊断（只发起不等待，很慢），需要审批。")
             .param("codes", "array", true, "2–5 个 6 位股票代码，如 [\"600519\",\"000333\"]")
