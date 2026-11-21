@@ -27,29 +27,17 @@ public final class CollectSettings {
     public static final String KLINE_EARLIEST_KEY = "collect.kline.earliest";
     public static final LocalDate DEFAULT_KLINE_EARLIEST = LocalDate.of(2015, 1, 1);
 
-    /** 运维开关：跳过腾讯（长期不可用时强制降级；也用于验证"非首选源"降级）。 */
-    public static final String TENCENT_DISABLED_KEY = "collect.tencent.disabled";
-
     // ── 深补节奏（2026-11-20：腾讯对持续 ~2 req/s 触发滥用保护，全市场深补必须降速/分片） ──
     /** 深补每请求间隔（窗口循环 + 探针共用），默认 2000ms，钳 500–10000。 */
-    public static final String BACKFILL_INTERVAL_KEY = "collect.backfill.intervalMs";
     public static final long DEFAULT_BACKFILL_INTERVAL_MS = 2_000L;
     public static final long MIN_BACKFILL_INTERVAL_MS = 500L;
     public static final long MAX_BACKFILL_INTERVAL_MS = 10_000L;
 
     /** 每片代码数（片间休息），默认 1000。 */
-    public static final String BACKFILL_CHUNK_SIZE_KEY = "collect.backfill.chunkSize";
     public static final int DEFAULT_BACKFILL_CHUNK_SIZE = 1_000;
 
     /** 片间休息，默认 300000ms（5 分钟）。 */
-    public static final String BACKFILL_CHUNK_REST_KEY = "collect.backfill.chunkRestMs";
     public static final long DEFAULT_BACKFILL_CHUNK_REST_MS = 300_000L;
-
-    /** 仅夜间（22:00–07:00 CN）推进；白天置 pausedUntil 到下一个 22:00。默认 false。 */
-    public static final String BACKFILL_NIGHT_ONLY_KEY = "collect.backfill.nightOnly";
-
-    /** 运维强制深补源（tencent|eastmoney|tickflow；空 = 按优先级自动选）。 */
-    public static final String BACKFILL_SOURCE_KEY = "collect.backfill.source";
 
     // ── 腾讯全局限速（恢复期降速补齐）──────────────────────────
     /**
@@ -92,13 +80,11 @@ public final class CollectSettings {
      * 其它源（腾讯/新浪/TickFlow）仍 5 分钟。窗口到期后如仍失败再指数顺延（6h → 12h → 24h，
      * 见 {@code SourceHealth}）。
      */
-    public static final String EASTMONEY_BAN_WINDOW_KEY = "collect.eastmoney.banWindowMs";
     public static final long DEFAULT_EASTMONEY_BAN_WINDOW_MS = 6 * 3_600_000L;
     public static final long MIN_EASTMONEY_BAN_WINDOW_MS = 60_000L;
     public static final long MAX_EASTMONEY_BAN_WINDOW_MS = 24 * 3_600_000L;
 
     /** 腾讯连续限流后"粘性降级"到东财的时长（默认 30 分钟，钳 60s–2h；失败顺延加倍）。 */
-    public static final String BACKFILL_TENCENT_RETRY_AFTER_KEY = "collect.backfill.tencentRetryAfterMs";
     public static final long DEFAULT_TENCENT_RETRY_AFTER_MS = 1_800_000L;
     public static final long MIN_TENCENT_RETRY_AFTER_MS = 60_000L;
     public static final long MAX_TENCENT_RETRY_AFTER_MS = 7_200_000L;
