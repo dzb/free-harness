@@ -3,7 +3,6 @@ import com.jujin.harness.app.web.HandlerSupport;
 import static com.jujin.harness.market.DataUtils.pathVar;
 
 import com.jujin.harness.diagnosis.LlmReadiness;
-import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.AccountStore;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
@@ -100,57 +99,6 @@ public final class AccountHandlers {
             } catch (IllegalStateException e) {
                 ctx.sendJson(409, Map.of("error", e.getMessage()));
             }
-        }
-    }
-
-    // ── 账户自选 ────────────────────────────────────────────
-
-    public static final class AccountWatchlist implements RouteHandler {
-        private final AccountStore accounts;
-        public AccountWatchlist(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = pathVar(ctx, "id");
-            ctx.sendJson(200, Map.of("account", id, "stocks", accounts.watchlist(id)));
-        }
-    }
-
-    public static final class AccountWatchlistAdd implements RouteHandler {
-        private final AccountStore accounts;
-        public AccountWatchlistAdd(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = pathVar(ctx, "id");
-            String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "stocks");
-            if (raw == null) { ctx.sendJson(400, Map.of("error", "stocks required")); return; }
-            var codes = new java.util.LinkedHashSet<String>();
-            var rejected = new java.util.ArrayList<String>();
-            for (String item : raw.split(",")) {
-                String t = item.trim();
-                if (t.isEmpty()) continue;
-                String norm = com.jujin.harness.market.TickerNormalizer.normalize(t, Market.CN);
-                if (norm.isEmpty()) rejected.add(t); else codes.add(norm);
-            }
-            if (!rejected.isEmpty()) {
-                ctx.sendJson(400, Map.of("error", "非法代码", "rejected", rejected)); return;
-            }
-            accounts.watchlistAdd(id, codes);
-            ctx.sendJson(200, Map.of("account", id, "added", codes.size()));
-        }
-    }
-
-    public static final class AccountWatchlistRemove implements RouteHandler {
-        private final AccountStore accounts;
-        public AccountWatchlistRemove(@Inject AccountStore accounts) { this.accounts = accounts; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            String id = pathVar(ctx, "id");
-            String raw = com.jujin.harness.market.DataUtils.queryParam(ctx, "stocks");
-            if (raw == null) { ctx.sendJson(400, Map.of("error", "stocks required")); return; }
-            var codes = new java.util.LinkedHashSet<String>();
-            for (String item : raw.split(",")) {
-                String t = item.trim();
-                if (!t.isEmpty()) codes.add(t);
-            }
-            accounts.watchlistRemove(id, codes);
-            ctx.sendJson(200, Map.of("account", id, "removed", codes.size()));
         }
     }
 }
