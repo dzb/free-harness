@@ -346,5 +346,6 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
 - `docs/strategy-plugin.md` — StrategyPlugin 插件宿主契约（第三方策略接入）
 - `docs/configuration.md` — 全量配置参考（LLM/诊断/HTTP/数据目录）、默认值与 provider 解析
 - `docs/first-run.md` — 首次启动流程：准备页门禁、预置自选、快速采集、后台补数编排
+- `docs/ops-api.md` — 运维接口（无界面入口，给 curl/脚本）：采集/深补/覆盖账本/周期重建/源健康/数据包，含典型操作与限流节奏
 - `free-harness-app/src/main/resources/db/migration/` — SQL schema 迁移（V1 账本清理 / V2 存储所有权收尾；框架 MigrationRunner 只在主库 market.db 上跑，其余三库由各 Store 自带 ensureTable）
 - `docs/aigu-theory-standard.md` / `aigu-pattern-standard.md` — aigu 策略判定标准（AiguStrategy 实现基线）

@@ -1,0 +1,103 @@
+# 运维接口（无界面入口，给 curl / 脚本用）
+
+这个系统里有一批接口**故意没有前端入口**：它们是运维动作，用命令行比点按钮更自然，
+或者需要人工判断时机。2026-11-21 的死代码审计把它们单独列了出来——它们不是"写完忘了接线"，
+而是"只给运维用、但一直没写进文档"。这份文档补上。
+
+> 判断标准：**前端/TUI/agent 工具都不调它，但运维确实需要它。**
+> 与之相对的另一类——"功能完备但没接线"，比如 `/api/analysis/{code}/report`（诊断报告 HTML）
+> 和 `/api/backtest/batch/{market}/csv`——是有界面价值的，正在接进 WebUI，不在这里。
+
+## 鉴权
+
+默认只绑 loopback（`127.0.0.1`），本机直接调不用 token。
+
+一旦把 `freeway.http.server.host` 设成非 loopback，`/api/admin/**` 与 MCP 管理面就暴露到
+局域网。此时若配置了 `HARNESS_ADMIN_TOKEN`（env / `-D` / `config.json`），**非 loopback**
+客户端必须带：
+
+```bash
+curl -H "Authorization: Bearer $HARNESS_ADMIN_TOKEN" ...
+```
+
+loopback 客户端始终免 token（否则本机 WebUI 的管理按钮全废）。
+
+## 数据采集
+
+| 接口 | 用途 | 注意 |
+|---|---|---|
+| `POST /api/data/collect?scope=all&force=1` | 全市场补齐到最近交易日 | **单飞**：已在跑会返回 `in_progress` 并忽略本次。`force=1` 无视 3 天陈旧窗口，只跳过已到最近交易日的票 |
+| `POST /api/data/collect?code=600519` | 单只增量采集 | 批量在跑时快速失败返回"采集已在运行中" |
+| `POST /api/data/backfill?phases=kline_daily&codes=600519,000001&since=2020-01-01` | 深补指定阶段/代码 | 异步，进度查 `GET /api/data/backfill/progress`；`DELETE /api/data/backfill` 中断（几秒内生效，冷却等待也可打断） |
+| `GET /api/data/backfill/progress` | 深补进度 | |
+| `GET /api/data/coverage` | 覆盖账本：最早/最新交易日、缺口分段 | 判断"还差多少"用这个 |
+| `POST /api/data/coverage/rebuild` | 重建覆盖账本 | 库被外部改过、或迁移后账本对不上时用 |
+| `GET /api/data/freshness` | 各数据集新鲜度 | |
+| `GET /api/data/sources` | 源健康台账（每 source×op 一行） | 看 `successRate`/`cooldownMs`/`available`/`recoveryWindowMs`；排查"为什么某个源不工作"先看这里 |
+
+## 周期线（周/月）
+
+| 接口 | 用途 |
+|---|---|
+| `POST /api/data/periods/rebuild?market=CN&period=WEEKLY` | 从日线重建周线（`period` 省略则三周期全建） |
+| `GET /api/data/periods/rebuild` | 重建进度 |
+
+周/月线 100% 由日线派生，日线补齐后如果周月线日期落后，跑一次这个即可。
+
+## 事件与因子
+
+| 接口 | 用途 |
+|---|---|
+| `POST /api/data/events/sync?code=600519` | 从数据源同步公司事件（需 hithink key） |
+| `GET /api/data/events/audit?code=600519` | 审计事件表与因子是否一致 |
+| `POST /api/data/events/import` | 手工导入事件 |
+| `GET/POST /api/data/factors/{code}` | 查/改某只股票的复权因子 |
+
+## 数据包（跨机搬运）
+
+| 接口 | 用途 |
+|---|---|
+| `POST /api/admin/export-datapack` | 导出数据包（换机器、备份） |
+| `POST /api/admin/import-datapack` | 导入数据包 |
+
+这两个能替换整个市场库，所以纳入 `AdminAuth` 保护。
+
+## 典型操作
+
+**新机器第一次把数据补齐**
+
+```bash
+BASE=http://127.0.0.1:PORT
+curl -s "$BASE/api/data/coverage"                       # 看最早/最新与缺口
+curl -s -X POST "$BASE/api/data/collect?scope=all&force=1"
+curl -s "$BASE/api/data/collect/progress" 2>/dev/null || true
+curl -s "$BASE/api/data/coverage"                       # 复查
+curl -s -X POST "$BASE/api/data/periods/rebuild"        # 周月线跟日线对齐
+```
+
+**某个源突然不工作**
+
+```bash
+curl -s "$BASE/api/data/sources"
+```
+
+看 `available=false` 的那行：`recoveryWindowMs` 是当前冷却窗口（东财 6h 起、翻倍到 24h），
+`lastErrors` 是最新三条失败原因。不要为了"快点恢复"反复重探——实测重探会延长封禁。
+
+**深补某段历史**
+
+```bash
+curl -s -X POST "$BASE/api/data/backfill?phases=kline_daily&codes=600519&since=2019-01-01"
+curl -s "$BASE/api/data/backfill/progress"
+```
+
+`since` 早于历史地板会被 400 拒绝并给出地板日期，不会静默改道。
+
+## 已知的"需要人判断"的节奏
+
+- **腾讯 K 线**：全局 2 req/s 是常态上限；补数量大时用 `-Dcollect.tencent.minIntervalMs=1000`
+  起进程，跑完再回默认。三个入口同时 501 时系统会进入冷却等待，不要手动重试。
+- **东财 push2his 日线**：实测会被单独封（同 host 的 trends2/fflow 正常），封禁窗口内
+  一个请求都不发。
+- **全市场 force 补齐**：19 分钟量级（5533 只），中途可能因限流提前中止本轮留待下一轮，
+  这是设计行为，不是失败。
