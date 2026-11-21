@@ -51,6 +51,58 @@ class AnchorValidatorTest {
         assertTrue(v.reason().startsWith("volume-mismatch"));
     }
 
+    // ── 尾日盘中快照放宽（2026-11-21 实测 000915）─────────────────
+
+    @Test
+    void mismatchedTailOnlyIsIntradaySnapshotAndAllowed() {
+        // 库内尾日 D2 是盘中快照：open/high 一致，low/close 是当时一刻的值
+        var dbBars = List.of(db(D1, 100, 102, 99, 101, 50000),
+            db(D2, 101, 103, 100, 102, 60000));
+        var sina = List.of(db(D1, 100, 102, 99, 101, 50000),
+            db(D2, 101, 103, 100, 96.9, 60000));   // close 差 ~5%
+        var v = AnchorValidator.validateAllowIntradayTail(dbBars, sina);
+        assertTrue(v.ok(), "仅尾日不一致 → 盘中快照尾，放行（新浪收盘值修正）");
+        assertEquals("ok-intraday-tail:" + D2, v.reason());
+        assertEquals(2, v.overlapDays());
+    }
+
+    @Test
+    void mismatchedSecondToLastStillRejects() {
+        var d0 = D1.minusDays(1);
+        var dbBars = List.of(db(d0, 99, 101, 98, 100, 40000),
+            db(D1, 100, 102, 99, 101, 50000), db(D2, 101, 103, 100, 102, 60000));
+        // 不一致在倒数第二天 D1，尾日一致 → 仍拒绝，错误串指向 D1
+        var sina = List.of(db(d0, 99, 101, 98, 100, 40000),
+            db(D1, 100.5, 102.5, 99.5, 101.5, 50000), db(D2, 101, 103, 100, 102, 60000));
+        var v = AnchorValidator.validateAllowIntradayTail(dbBars, sina);
+        assertFalse(v.ok(), "早于尾日的不一致 = 真锚点不一致");
+        assertEquals("price-mismatch:" + D1, v.reason());
+    }
+
+    @Test
+    void tailVolumeOnlyMismatchIsAllowed() {
+        // 尾日价一致、量差 50%（盘中快照的量是当时累计）→ 放宽同样对量生效
+        var dbBars = List.of(db(D1, 100, 102, 99, 101, 50000),
+            db(D2, 101, 103, 100, 102, 60000));
+        var sina = List.of(db(D1, 100, 102, 99, 101, 50000),
+            db(D2, 101, 103, 100, 102, 90000));
+        var v = AnchorValidator.validateAllowIntradayTail(dbBars, sina);
+        assertTrue(v.ok());
+        assertEquals("ok-intraday-tail:" + D2, v.reason());
+    }
+
+    @Test
+    void tailRelaxationIsOptInOnly() {
+        // 回填窗口的尾日是历史中间某天：严格校验不得放宽（否则窗口边界不一致会被吞掉）
+        var dbBars = List.of(db(D1, 100, 102, 99, 101, 50000),
+            db(D2, 101, 103, 100, 102, 60000));
+        var sina = List.of(db(D1, 100, 102, 99, 101, 50000),
+            db(D2, 101, 103, 100, 96.9, 60000));
+        var strict = AnchorValidator.validate(dbBars, sina);
+        assertFalse(strict.ok(), "严格口径（回填）仍拒绝尾日不一致");
+        assertEquals("price-mismatch:" + D2, strict.reason());
+    }
+
     @Test
     void eastmoneyRawBarsAgreeWithDbButQfqBarsDoNot() {
         var dbBars = List.of(db(D1, 100, 102, 99, 101, 50000));
