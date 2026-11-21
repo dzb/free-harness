@@ -75,7 +75,7 @@ public final class ChatAgent {
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
         List.of("quotes", "portfolio", "portfolio-sentiment", "screen", "diagnosis-history",
             "diagnosis-run", "compare-stocks", "batch-analyze", "pulse", "scheduler-status",
-            "invalidation", "backtest",
+            "invalidation", "backtest", "ops-status",
             "data-router", "market-data", "web-research", "mcp-external", "memory"));
 
     @com.jujin.freeway.ioc.annotation.Inject
@@ -562,6 +562,7 @@ public final class ChatAgent {
             String userId = chatMemory.userIdOf(sessionId);
             String account = SessionConsolidator.accountOf(userId);
             run.put("account", account);
+            run.put("userId", userId);   // 画像工具（get_profile）按用户读；与 /api/profile 同源
             // 记忆上下文（前缀稳定纪律，cindy 三层装配 context 层）：会话首注入时
             // 快照（只含账户级策展索引），此后整个会话复用——system 前缀不再随轮漂移；
             // query 相关召回走 memory_search 工具按需取（工具面内）。
@@ -908,6 +909,8 @@ public final class ChatAgent {
         sb.append("- 全市场筛选/突破/金叉（\"今天有哪些票突破\"）→ 用 `screen_stocks`。\n");
         sb.append("- 补数/采集进度（\"补到哪了\"）→ 用 `get_backfill_progress`；"
             + "发起补数用 `backfill_data`。\n");
+        sb.append("- 系统状态/为什么慢 → `get_health` / `get_metrics`；"
+            + "多只票一次报价 → `batch_quotes`（不要循环 get_quote）。\n");
         sb.append("- 重建周/月线 → 用 `rebuild_periods`（纯本地、不耗源配额，进度 `get_rebuild_progress`）；"
             + "事件数据异常/分红送转缺失 → 先 `audit_events` 检查，再 `sync_events` 同步。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ 用 `batch_analyze`（异步，立即返回），"
