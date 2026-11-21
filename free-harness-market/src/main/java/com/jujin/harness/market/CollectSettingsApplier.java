@@ -28,6 +28,7 @@ public final class CollectSettingsApplier implements RuntimeHook {
     private final String backfillChunkRestMs;
     private final String backfillNightOnly;
     private final String backfillTencentRetryAfterMs;
+    private final String backfillSource;
 
     @Inject
     public CollectSettingsApplier(
@@ -37,7 +38,8 @@ public final class CollectSettingsApplier implements RuntimeHook {
             @Symbol("${collect.backfill.chunkSize:1000}") String backfillChunkSize,
             @Symbol("${collect.backfill.chunkRestMs:300000}") String backfillChunkRestMs,
             @Symbol("${collect.backfill.nightOnly:false}") String backfillNightOnly,
-            @Symbol("${collect.backfill.tencentRetryAfterMs:1800000}") String backfillTencentRetryAfterMs) {
+            @Symbol("${collect.backfill.tencentRetryAfterMs:1800000}") String backfillTencentRetryAfterMs,
+            @Symbol("${collect.backfill.source:}") String backfillSource) {
         this.earliest = earliest;
         this.tencentDisabled = tencentDisabled;
         this.backfillIntervalMs = backfillIntervalMs;
@@ -45,6 +47,7 @@ public final class CollectSettingsApplier implements RuntimeHook {
         this.backfillChunkRestMs = backfillChunkRestMs;
         this.backfillNightOnly = backfillNightOnly;
         this.backfillTencentRetryAfterMs = backfillTencentRetryAfterMs;
+        this.backfillSource = backfillSource;
     }
 
     @Override
@@ -69,6 +72,7 @@ public final class CollectSettingsApplier implements RuntimeHook {
         CollectSettings.setBackfillChunkRestMs(CollectSettings.parseLong(backfillChunkRestMs,
             CollectSettings.DEFAULT_BACKFILL_CHUNK_REST_MS, 0, 3_600_000L));
         CollectSettings.setBackfillNightOnly(CollectSettings.parseBool(backfillNightOnly, false));
+        CollectSettings.setBackfillSource(backfillSource);
         CollectSettings.setBackfillTencentRetryAfterMs(CollectSettings.parseLong(backfillTencentRetryAfterMs,
             CollectSettings.DEFAULT_TENCENT_RETRY_AFTER_MS,
             CollectSettings.MIN_TENCENT_RETRY_AFTER_MS,
