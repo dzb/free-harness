@@ -65,43 +65,7 @@ public final class BatchDiagnosisHandlers {
             ctx.sendJson(200, Map.of("market", m.name(), "count", results.size(),
                 "skippedCached", skipped, "results", results));
         }
-    }
-
-    public static final class ReRun implements RouteHandler {
-        private final DiagnosisGraph graph;
-        private final JsonlDiagnosisStore store;
-        private final LlmReadiness llm;
-        public ReRun(@Inject DiagnosisGraph graph, @Inject JsonlDiagnosisStore store, @Inject LlmReadiness llm) {
-            this.llm = llm;
-            this.graph = graph; this.store = store;
-        }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            String code = pathVar(ctx, "code");
-            Market market = Market.detect(code);
-            code = com.jujin.harness.market.TickerNormalizer.normalize(code, market);
-            if (code.isEmpty()) {
-                ctx.sendJson(400, Map.of("error", "无法识别的股票代码")); return;
-            }
-            String mode = PipelineContract.normalizeMode(queryParam(ctx, "mode"));
-            String flight = DiagnosisInFlight.key(market.name(), code,
-                graph.defaultStyleId(), mode);
-            if (!DiagnosisInFlight.begin(flight)) {
-                ctx.sendJson(409, Map.of("error", "该股票的重跑已在执行中")); return;
-            }
-            try {
-                var result = PipelineContract.MODE_LIGHT.equals(mode)
-                    ? graph.diagnoseLight(code, market) : graph.diagnose(code, market);
-                store.save(result, market, graph.defaultStyleId());
-                ctx.sendJson(200, Map.of("rerun", code, "decision", result.decision().name(),
-                    "confidence", result.confidence(), "position", result.position()));
-            } finally {
-                DiagnosisInFlight.end(flight);
-            }
-        }
-    }
-
-    public static final class Dag implements RouteHandler {
+    }    public static final class Dag implements RouteHandler {
         private final DiagnosisGraph graph;
         private final LlmReadiness llm;
         public Dag(@Inject DiagnosisGraph graph, @Inject LlmReadiness llm) { this.llm = llm; this.graph = graph; }

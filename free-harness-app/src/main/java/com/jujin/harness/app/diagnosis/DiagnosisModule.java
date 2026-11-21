@@ -5,7 +5,6 @@ import com.jujin.harness.app.diagnosis.DiagnosisRunService;
 import com.jujin.harness.app.diagnosis.handler.BatchDiagnosisHandlers;
 import com.jujin.harness.app.diagnosis.handler.CompareHandlers;
 import com.jujin.harness.app.diagnosis.handler.DiagnosisHandlers;
-import com.jujin.harness.app.diagnosis.handler.DiagnosisTrendHandlers;
 import com.jujin.harness.app.diagnosis.handler.ReportHandlers;
 import com.jujin.harness.app.ops.OpsModule;
 import com.jujin.harness.app.ops.handler.SystemHandlers;
@@ -243,14 +242,10 @@ public final class DiagnosisModule implements ModuleEx {
         // Diagnosis — CN
         r.add(Route.get("/api/analysis/{code}", DiagnosisHandlers.Diagnose.class));
         r.add(Route.get("/api/analysis/{code}/stream", DiagnosisHandlers.DiagnoseStream.class));
-        r.add(Route.get("/api/analysis/{code}/latest", DiagnosisHandlers.GetLatestDiagnosis.class));
         // 前端「诊断历史」调的就是这条（stores/diagnosis.ts）；handler 一直在，
         // 模块拆分时漏了注册 → 请求落到 SPA fallback 拿到 index.html，历史页静默空。
         r.add(Route.get("/api/analysis/{code}/history", DiagnosisHandlers.GetDiagnosisHistory.class));
-        r.add(Route.post("/api/analysis/batch/status", DiagnosisHandlers.BatchDiagnosisStatus.class));
-        r.add(Route.get("/api/analysis/{code}/trend", DiagnosisTrendHandlers.Trend.class));
         r.add(Route.get("/api/analysis/{code}/report", ReportHandlers.Report.class));
-        r.add(Route.post("/api/analysis/{code}/rerun", BatchDiagnosisHandlers.ReRun.class));
 
         // Batch diagnosis / Compare
         r.add(Route.get("/api/analysis/batch/{market}", BatchDiagnosisHandlers.BatchDiagnose.class));
