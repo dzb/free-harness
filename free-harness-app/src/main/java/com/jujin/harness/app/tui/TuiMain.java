@@ -523,7 +523,113 @@ public final class TuiMain {
         streamChat(url.toString(), terminal);
     }
 
-    /** 对话 SSE 流读取（delta/tool/usage/result/error——与诊断流同一读取模式）。 */
+    // ── 对话流事件语义（块协议 + 旧协议）──────────────────────
+    // 后端 /api/chat/stream 发的是块协议：start / block_start(tool_use|tool_result|text) /
+    // block_delta / usage / result / error。旧版逐字协议（delta/tool）继续兼容。
+    // 语义映射抽成纯函数：TUI 曾因只认 delta/tool 而把 block_* 全部 default 丢弃，
+    // 表现为"发完消息界面静止，最后整段答案突然出现"——这里单测直接钉住它。
+
+    enum StreamEventKind { START, TOOL_USE, TOOL_RESULT, TEXT_BLOCK, TEXT_DELTA, USAGE, RESULT, ERROR, IGNORED }
+
+    /** status(/blockType) → 语义。未知一律 IGNORED（调用方不得因此清掉等待态）。 */
+    static StreamEventKind classifyStreamEvent(String status, String blockType) {
+        String s = status == null ? "" : status.strip();
+        String t = blockType == null ? "" : blockType.strip();
+        return switch (s) {
+            case "start" -> StreamEventKind.START;
+            case "delta", "block_delta" -> StreamEventKind.TEXT_DELTA;
+            case "tool" -> StreamEventKind.TOOL_USE;        // 旧协议：tool + argsSummary + elapsedMs
+            case "block_start" -> switch (t) {
+                case "tool_use" -> StreamEventKind.TOOL_USE;
+                case "tool_result" -> StreamEventKind.TOOL_RESULT;
+                case "text" -> StreamEventKind.TEXT_BLOCK;
+                default -> StreamEventKind.IGNORED;
+            };
+            case "usage" -> StreamEventKind.USAGE;
+            case "result" -> StreamEventKind.RESULT;
+            case "error" -> StreamEventKind.ERROR;
+            default -> StreamEventKind.IGNORED;
+        };
+    }
+
+    /** 已等待时长：{@code 3.2s} / {@code 59.9s} / {@code 1m12s} / {@code 2m05s}（分钟不补零，秒补两位）。 */
+    static String formatElapsed(long ms) {
+        long tenths = Math.max(0, Math.round(ms / 100.0));
+        if (tenths < 600) return String.format("%.1fs", tenths / 10.0);
+        long sec = tenths / 10;
+        return (sec / 60) + "m" + String.format("%02d", sec % 60) + "s";
+    }
+
+    /**
+     * 等待指示器：原地刷新 {@code \r\033[2K  ⠋ 等待模型响应… 3.2s}，10fps，跑在虚拟线程里。
+     *
+     * <p>安全停止：{@link #stop()} 置位后 interrupt + {@code join} 一小会儿，再在同一把
+     * {@link #OUT_LOCK} 下清行 —— 否则 ticker 会在后续输出里插字、或留下空行残影。
+     */
+    static final class SpinWaiter {
+        private static final String[] FRAMES = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
+        private static final long FRAME_INTERVAL_MS = 100L;   // 10fps
+
+        private final Terminal t;
+        private Thread thread;
+        private volatile boolean running;
+        private volatile String phase = "";
+        private volatile long startedAtNanos;
+
+        SpinWaiter(Terminal t) { this.t = t; }
+
+        /** 开始（已在跑则只换阶段，计时继续）。 */
+        synchronized void start(String newPhase) {
+            phase = newPhase;
+            if (running) return;
+            running = true;
+            startedAtNanos = System.nanoTime();
+            thread = Thread.ofVirtual().name("tui-spinner").start(this::tick);
+        }
+
+        boolean isRunning() { return running; }
+
+        /** 停止并清掉原地行；返回前确保 ticker 不再写终端。 */
+        synchronized void stop() {
+            if (!running) return;
+            running = false;
+            Thread th = thread;
+            thread = null;
+            if (th != null) {
+                th.interrupt();
+                try {
+                    th.join(200);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            synchronized (OUT_LOCK) {
+                t.writer().print("\r\u001b[2K");
+                t.writer().flush();
+            }
+        }
+
+        private void tick() {
+            int frame = 0;
+            while (running) {
+                long ms = (System.nanoTime() - startedAtNanos) / 1_000_000L;
+                String line = "\r\u001b[2K  " + FRAMES[frame % FRAMES.length] + " "
+                    + phase + "… " + formatElapsed(ms);
+                synchronized (OUT_LOCK) {
+                    t.writer().print(line);
+                    t.writer().flush();
+                }
+                frame++;
+                try {
+                    Thread.sleep(FRAME_INTERVAL_MS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /** 对话 SSE 流读取（块协议 + 旧 delta/tool 协议）。 */
     private void streamChat(String url, Terminal terminal) throws Exception {
         var req = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofMinutes(30)).GET().build();
@@ -532,60 +638,114 @@ public final class TuiMain {
             println(terminal, RED + "  HTTP " + resp.statusCode() + R);
             return;
         }
-        boolean deltaPrinted = false;
+        var waiter = new SpinWaiter(terminal);
+        try {
+            waiter.start("等待模型响应");   // 连 start 事件都还没到时就先给用户反馈
+            readChatStream(resp, terminal, waiter);
+        } finally {
+            waiter.stop();   // 流结束/异常/取消：都别把 spinner 留在线程里
+        }
+    }
+
+    /** 读取并渲染对话 SSE 事件（块协议 + 旧 delta/tool 协议）。 */
+    private void readChatStream(HttpResponse<java.io.InputStream> resp, Terminal terminal,
+                                SpinWaiter waiter) throws Exception {
         try (var rdr = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = rdr.readLine()) != null) {
-                if (!line.startsWith("data:")) continue;
-                String payload = line.substring(5).strip();
-                if (payload.isEmpty()) continue;
-                var ev = Json.parse(payload);
-                switch (str(ev, "status")) {
-                    case "delta" -> {
-                        deltaBuf.append(str(ev, "text"));
-                        flushDeltaLines(terminal);
-                    }
-                    case "tool" -> {
-                        if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                        var b = new AttributedStringBuilder();
-                        b.append("  🔧 ").append(str(ev, "tool"), AttributedStyle.DEFAULT.foreground(81));
-                        String args = str(ev, "argsSummary");
-                        if (!args.isBlank()) b.append(DIM + " " + args + R);
-                        b.append(DIM + "  " + str(ev, "elapsedMs") + "ms" + R);
-                        terminal.writer().println(b.toAnsi());
-                    }
-                    case "usage" -> {
-                        long prompt = Long.parseLong(str(ev, "prompt").isEmpty() ? "-1" : str(ev, "prompt"));
-                        long hit = Long.parseLong(str(ev, "cacheHit").isEmpty() ? "-1" : str(ev, "cacheHit"));
-                        long comp = Long.parseLong(str(ev, "completion").isEmpty() ? "-1" : str(ev, "completion"));
-                        var b = new AttributedStringBuilder();
-                        b.append("  ⚡ ", AttributedStyle.DEFAULT.foreground(238));
-                        if (hit >= 0 && prompt > 0)
-                            b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
-                                AttributedStyle.DEFAULT.foreground(114));
-                        b.append(fmtTokens(prompt + comp) + " tok", AttributedStyle.DEFAULT.foreground(238));
-                        terminal.writer().println(b.toAnsi());
-                    }
-                    case "result" -> {
-                        boolean streamed = deltaPrinted;
-                        flushDeltaTail(terminal);
-                        if (streamed) { println(terminal, R); deltaPrinted = false; }
-                        @SuppressWarnings("unchecked")
-                        var data = (Map<String, Object>) ev.get("data");
-                        if (data != null) renderChat(data, terminal, streamed);
-                    }
-                    case "error" -> {
-                        flushDeltaTail(terminal);
-                        if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                        String hint = ERROR_CONDITION_TEXT.getOrDefault(str(ev, "condition"), "请求失败");
-                        println(terminal, RED + "  ❌ " + hint
-                            + (str(ev, "message").isEmpty() ? "" : "\n  " + str(ev, "message")) + R);
-                    }
-                    default -> { }
+            readChatStream(rdr, terminal, waiter);
+        }
+    }
+
+    /** 同上，按 data: 行逐条分发（包可见：测试用假 SSE 流钉住协议映射）。 */
+    void readChatStream(BufferedReader rdr, Terminal terminal, SpinWaiter waiter) throws Exception {
+        boolean deltaPrinted = false;
+        // 本回答是否流式输出过正文（粘性）+ 已流出的全文：result 时只有当它和
+        // result.data.text 完全一致才跳过重渲——不一致时宁可重复也不能把答案吞掉。
+        // 与 deltaPrinted 分开——工具调用会结束当前段落，但"已流式过"仍然为真。
+        boolean textStreamed = false;
+        var streamedAll = new StringBuilder();
+        String line;
+        while ((line = rdr.readLine()) != null) {
+            if (!line.startsWith("data:")) continue;
+            String payload = line.substring(5).strip();
+            if (payload.isEmpty()) continue;
+            var ev = Json.parse(payload);
+            switch (classifyStreamEvent(str(ev, "status"), str(ev, "blockType"))) {
+                case START -> waiter.start("等待模型响应");
+                case TOOL_USE -> {
+                    // block_start/tool_use（新）或 tool（旧）：让用户看见"正在干什么"
+                    waiter.stop();
+                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                    var b = new AttributedStringBuilder();
+                    b.append("  🔧 ").append(str(ev, "tool"), AttributedStyle.DEFAULT.foreground(81));
+                    String args = str(ev, "argsSummary");
+                    if (!args.isBlank()) b.append(DIM + " " + args + R);
+                    String ms = str(ev, "elapsedMs");   // 旧协议才有耗时
+                    if (!ms.isBlank()) b.append(DIM + "  " + ms + "ms" + R);
+                    println(terminal, b.toAnsi());
+                    waiter.start("工具执行中：" + str(ev, "tool"));
                 }
+                case TOOL_RESULT -> {
+                    waiter.stop();
+                    var b = new AttributedStringBuilder();
+                    b.append("  ↳ ", AttributedStyle.DEFAULT.foreground(238));
+                    String summary = str(ev, "summary");
+                    if (!summary.isBlank()) b.append(summary, AttributedStyle.DEFAULT.foreground(238));
+                    String ms = str(ev, "elapsedMs");
+                    if (!ms.isBlank()) b.append("（" + ms + "ms）");
+                    println(terminal, b.toAnsi());
+                    waiter.start("等待模型响应");
+                }
+                case TEXT_BLOCK -> waiter.stop();   // 正文要开始了，等待行让位
+                case TEXT_DELTA -> {
+                    waiter.stop();
+                    String delta = str(ev, "text");
+                    deltaBuf.append(delta);
+                    streamedAll.append(delta);   // 记住已流出的全文，result 时比对
+                    flushDeltaLines(terminal);
+                    deltaPrinted = true;
+                    textStreamed = true;
+                }
+                case USAGE -> {
+                    waiter.stop();   // 打印前必须先清掉原地行，否则会拼在同行
+                    long prompt = Long.parseLong(str(ev, "prompt").isEmpty() ? "-1" : str(ev, "prompt"));
+                    long hit = Long.parseLong(str(ev, "cacheHit").isEmpty() ? "-1" : str(ev, "cacheHit"));
+                    long comp = Long.parseLong(str(ev, "completion").isEmpty() ? "-1" : str(ev, "completion"));
+                    var b = new AttributedStringBuilder();
+                    b.append("  ⚡ ", AttributedStyle.DEFAULT.foreground(238));
+                    if (hit >= 0 && prompt > 0)
+                        b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
+                            AttributedStyle.DEFAULT.foreground(114));
+                    b.append(fmtTokens(prompt + comp) + " tok", AttributedStyle.DEFAULT.foreground(238));
+                    println(terminal, b.toAnsi());
+                }
+                case RESULT -> {
+                    waiter.stop();
+                    flushDeltaTail(terminal);
+                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                    @SuppressWarnings("unchecked")
+                    var data = (Map<String, Object>) ev.get("data");
+                    if (data != null) {
+                        // 只有 result 正文与已流式输出完全一致才跳过重渲：
+                        // 不一致（例如正文只在 result 里给）宁可重复一次，也不能把答案吞掉
+                        String finalText = str(data, "text").strip();
+                        boolean alreadyShown = textStreamed && !finalText.isEmpty()
+                            && finalText.equals(streamedAll.toString().strip());
+                        renderChat(data, terminal, alreadyShown);
+                    }
+                }
+                case ERROR -> {
+                    waiter.stop();
+                    flushDeltaTail(terminal);
+                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                    String hint = ERROR_CONDITION_TEXT.getOrDefault(str(ev, "condition"), "请求失败");
+                    println(terminal, RED + "  ❌ " + hint
+                        + (str(ev, "message").isEmpty() ? "" : "\n  " + str(ev, "message")) + R);
+                }
+                // 未知事件（含未知 blockType）忽略，但不清等待态——否则界面又静止了
+                case IGNORED -> { }
             }
         }
-        if (deltaPrinted) println(terminal, R);
+        if (deltaPrinted) println(terminal, R);   // 流未以 result 结束也要收口
     }
 
 
@@ -1285,10 +1445,22 @@ public final class TuiMain {
         t.writer().println(b.toAnsi());
     }
 
-    private static void println(Terminal t, String s) { t.writer().println(s); t.flush(); }
-    private static void print(Terminal t, String s) { t.writer().print(s); t.flush(); }
-    private static void dim(Terminal t, String s) { t.writer().println(DIM + s + R); }
-    private static void hint(Terminal t, String s) { t.writer().println(YELLOW + "  " + s + R); }
+    /**
+     * 终端写入互斥锁：等待指示器的 ticker 线程与主线程（流式正文/工具行）都会写终端，
+     * 不加锁会出现"一行被竖着劈开两半"。所有输出都走这把锁。
+     */
+    private static final Object OUT_LOCK = new Object();
+
+    private static void println(Terminal t, String s) {
+        synchronized (OUT_LOCK) { t.writer().println(s); t.flush(); }
+    }
+
+    private static void print(Terminal t, String s) {
+        synchronized (OUT_LOCK) { t.writer().print(s); t.flush(); }
+    }
+
+    private static void dim(Terminal t, String s) { println(t, DIM + s + R); }
+    private static void hint(Terminal t, String s) { println(t, YELLOW + "  " + s + R); }
 
     private void section(Terminal t, String title, String rawJson) {
         header(t, title);
