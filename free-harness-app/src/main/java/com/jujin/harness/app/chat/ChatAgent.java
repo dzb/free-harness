@@ -906,7 +906,9 @@ public final class ChatAgent {
             + "不要自己拼 get_quote/get_valuation/get_indicator 逐只查。\n");
         sb.append("- 大盘/自选股情绪（\"情绪如何/偏多还是偏空\"）→ 用 `get_sentiment`；"
             + "不要用板块热点或新闻搜索代替。\n");
-        sb.append("- 全市场筛选/突破/金叉（\"今天有哪些票突破\"）→ 用 `screen_stocks`。\n");
+        sb.append("- 全市场筛选（金叉/连涨/新高/涨幅区间/放量，如\"今天有哪些票突破\""
+            + "\"最近 3 周一直上涨的股票\"）→ 用 `screen_stocks`；它基于本地日线计算、毫秒级，"
+            + "不走实时行情。\n");
         sb.append("- 补数/采集进度（\"补到哪了\"）→ 用 `get_backfill_progress`；"
             + "发起补数用 `backfill_data`。\n");
         sb.append("- 系统状态/为什么慢 → `get_health` / `get_metrics`；"
