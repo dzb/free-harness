@@ -678,15 +678,6 @@ public final class ChatSessionStore {
         return "";
     }
 
-    private static java.time.LocalDateTime ioLastModified(Path f) {
-        try {
-            return java.time.LocalDateTime.ofInstant(
-                Files.getLastModifiedTime(f).toInstant(), java.time.ZoneId.systemDefault());
-        } catch (Exception e) {
-            return com.jujin.harness.market.TimeUtils.nowCnDateTime();
-        }
-    }
-
     /**
      * 清理过期会话（超过24小时未活跃）
      */

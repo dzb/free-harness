@@ -96,9 +96,6 @@ public final class Position {
     /** 记录回撤减半卖出的股数(用于逆击回补)。 */
     public void recordReduced(double shares) { this.trailingReducedShares += shares; }
 
-    /** 逆击回补完成后清零。 */
-    void clearReduced() { this.trailingReducedShares = 0; }
-
     /** 越跌越买次数。 */
     public int addCount() { return addCount; }
 

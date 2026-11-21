@@ -69,9 +69,6 @@ public final class TencentKLineClient {
     /** 测试接缝：替换入口 HTTP 调用（不触网）。 */
     void setHostCallForTests(HostCall c) { this.hostCall = c != null ? c : this::sendRequest; }
 
-    /** 测试接缝：入口冷却时长/时钟（可测"冷却期不重复打"）。 */
-    static void setHostCooldownForTests(long ms) { hostCooldownMs = Math.max(1, ms); }
-
     static void setClockForTests(java.util.function.LongSupplier c) {
         clock = c != null ? c : System::currentTimeMillis;
     }
