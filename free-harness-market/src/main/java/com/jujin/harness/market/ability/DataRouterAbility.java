@@ -5,8 +5,10 @@ import com.jujin.harness.market.service.DataAvailabilityRouter;
 import com.jujin.harness.agent.ability.Ability;
 import com.jujin.harness.agent.tool.ToolDef;
 import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.Market;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 数据路由工具面 — 决策逻辑单一真源在 {@link DataAvailabilityRouter}（data-router-design §1），
@@ -29,25 +31,60 @@ public final class DataRouterAbility implements Ability {
     private final com.jujin.harness.market.collector.DataBackfillService backfill;
     private final com.jujin.freeway.ioc.symbol.SymbolSource symbols;
 
+    /** 周/月线重建（PeriodsRebuildService 的取数口）。 */
+    interface PeriodsOps {
+        boolean start(Market market);
+        Map<String, Object> status();
+    }
+
+    /** 事件同步/审计（CorporateEventSyncService 的取数口）。 */
+    interface EventsOps {
+        boolean enabled();
+        int sync(String code);
+        Map<String, Object> audit(String code);
+    }
+
+    private PeriodsOps periodsRebuild;
+    private EventsOps eventSync;
+
     @com.jujin.freeway.ioc.annotation.Inject
     public DataRouterAbility(DataAvailabilityRouter router,
                              com.jujin.harness.market.collector.DataCollector collector,
                              com.jujin.harness.market.collector.UserActivitySignal activity,
                              com.jujin.harness.market.service.CoverageService coverage,
                              com.jujin.harness.market.collector.DataBackfillService backfill,
-                             com.jujin.freeway.ioc.symbol.SymbolSource symbols) {
+                             com.jujin.freeway.ioc.symbol.SymbolSource symbols,
+                             com.jujin.harness.market.collector.PeriodsRebuildService periodsRebuild,
+                             com.jujin.harness.market.collector.CorporateEventSyncService eventSyncService) {
         this.router = router;
         this.collector = collector;
         this.activity = activity;
         this.coverage = coverage;
         this.backfill = backfill;
         this.symbols = symbols;
+        this.periodsRebuild = periodsRebuild == null ? null : new PeriodsOps() {
+            @Override public boolean start(Market market) { return periodsRebuild.start(market); }
+            @Override public Map<String, Object> status() { return periodsRebuild.status(); }
+        };
+        this.eventSync = eventSyncService == null ? null : new EventsOps() {
+            @Override public boolean enabled() { return eventSyncService.enabled(); }
+            @Override public int sync(String code) { return eventSyncService.syncFromHithink(code); }
+            @Override public Map<String, Object> audit(String code) { return eventSyncService.evaluate(code); }
+        };
     }
 
     /** 无容器构造（工具清单只读场景）。 */
     public DataRouterAbility(DataAvailabilityRouter router,
                              com.jujin.harness.market.collector.DataCollector collector) {
-        this(router, collector, null, null, null, null);
+        this(router, collector, null, null, null, null, null, null);
+    }
+
+    /** 单测工厂：直接注入两个接缝（用工厂避免与 (router, collector) 的 null 二义）。 */
+    static DataRouterAbility withOps(PeriodsOps periodsRebuild, EventsOps eventSync) {
+        var a = new DataRouterAbility(null, null);
+        a.periodsRebuild = periodsRebuild;
+        a.eventSync = eventSync;
+        return a;
     }
 
     @Override public String id() { return "data-router"; }
@@ -59,7 +96,10 @@ public final class DataRouterAbility implements Ability {
     @Override public boolean autoAllow(String toolName, boolean readOnly) {
         // 缺省语义（只读放行）必须保留——覆写时仅显式加宽写路径（采集触发幂等安全）；
         // 漏掉 readOnly 会把 resolve_data 也拦进审批（冒烟 2026-11-13 实测抓出）
-        return readOnly || "request_collection".equals(toolName) || "ensure_data".equals(toolName);
+        // 周/月线重建与事件同步：本地/低频、幂等（single-flight + 幂等 upsert），免审批；
+        // 两者都写审计日志（谁在什么时候触发了什么），可追溯。
+        return readOnly || "request_collection".equals(toolName) || "ensure_data".equals(toolName)
+            || "rebuild_periods".equals(toolName) || "sync_events".equals(toolName);
     }
 
     @Override public String title() { return "数据路由"; }
@@ -80,6 +120,10 @@ public final class DataRouterAbility implements Ability {
         out.add(backfillDataTool());
         out.add(backfillProgressTool());
         out.add(sourceHealthTool());
+        out.add(rebuildPeriodsTool());
+        out.add(rebuildProgressTool());
+        out.add(syncEventsTool());
+        out.add(auditEventsTool());
         return List.copyOf(out);
     }
 
@@ -357,6 +401,110 @@ public final class DataRouterAbility implements Ability {
     /**
      * 数据源健康度（只读）：让 agent 自己看到延迟/成功率/限流——它看不到真实网络。
      */
+    /** 周/月线重建（异步，纯本地派生）。 */
+    private ToolDef rebuildPeriodsTool() {
+        return ToolDef.builder("rebuild_periods")
+            .description("**深补或修复日线后用这个重建周/月线**（异步、纯本地派生，不消耗数据源配额）。"
+                + "已在跑时返回进行中（single-flight）；进度用 get_rebuild_progress 查。")
+            .param("market", "string", false, "市场（默认 CN）")
+            .timeoutMs(10_000)
+            .executor(args -> {
+                if (periodsRebuild == null) return "周/月线重建服务不可用";
+                String raw = args != null ? args.getString("market") : null;
+                if (raw != null && !raw.isBlank() && !"CN".equalsIgnoreCase(raw.strip())) {
+                    return "目前只支持 CN 市场（收到: " + raw + "）";
+                }
+                boolean started = periodsRebuild.start(Market.CN);
+                // 审计日志：谁/何时/触发了什么（免审批工具的追溯面）
+                LOG.info("[audit] tool=rebuild_periods market=CN started={}", started);
+                return started
+                    ? "{\"state\":\"started\",\"market\":\"CN\",\"hint\":\"异步重建中，"
+                        + "用 get_rebuild_progress 查进度；纯本地计算、不消耗数据源配额\"}"
+                    : "{\"state\":\"running\",\"market\":\"CN\",\"hint\":\"已有一轮重建在跑，"
+                        + "用 get_rebuild_progress 查进度，不要重复触发\"}";
+            })
+            .build();
+    }
+
+    /** 周/月线重建进度（只读）。 */
+    private ToolDef rebuildProgressTool() {
+        return ToolDef.builder("get_rebuild_progress")
+            .description("周/月线重建（rebuild_periods）的进度：running/done/total/failed。只读。")
+            .param("market", "string", false, "市场（默认 CN）")
+            .readOnly().timeoutMs(5_000)
+            .executor(args -> {
+                if (periodsRebuild == null) return "周/月线重建服务不可用";
+                return com.jujin.freeway.commons.json.JsonUtils.toJson(
+                    new java.util.LinkedHashMap<>(periodsRebuild.status()));
+            })
+            .build();
+    }
+
+    /** 事件同步（按代码；hithink 事件 → 事件表 → 一致性通过才重建因子）。 */
+    private ToolDef syncEventsTool() {
+        return ToolDef.builder("sync_events")
+            .description("**补分红送转/停牌等公司事件，供复权因子自愈**（按代码；幂等）。"
+                + "事件写入后再做因子一致性校验，通过才重建因子；同步后建议 rebuild_periods。"
+                + "注意：底层接口按 code 逐个同步（无市场级批量）。")
+            .param("code", "6 位股票代码")
+            .timeoutMs(60_000)
+            .executor(args -> {
+                if (eventSync == null) return "事件同步服务不可用";
+                String code = DataUtils.codeArg(args);
+                if (code == null) return "code 参数缺失或非法";
+                if (!eventSync.enabled()) {
+                    return "事件源未配置（hithink API Key 缺失）——无法同步公司事件；"
+                        + "行情数据不受影响";
+                }
+                int n = eventSync.sync(code);
+                LOG.info("[audit] tool=sync_events code={} rebuiltFactors={}", code, n);
+                if (n > 0) {
+                    return "{\"state\":\"done\",\"code\":\"" + code + "\",\"synced\":" + n
+                        + ",\"hint\":\"因子已按事件重建；建议再 rebuild_periods 派生周/月线\"}";
+                }
+                return "{\"state\":\"done\",\"code\":\"" + code + "\",\"synced\":0"
+                    + ",\"hint\":\"未写入因子：无新事件 / 源端无数据 / 与官方口径发散被门控"
+                    + "（详见日志）；可先用 audit_events 检查事件质量\"}";
+            })
+            .build();
+    }
+
+    /** 事件质量审计（只读，精简返回：列表截断到最近 20 条 + 总数）。 */
+    private ToolDef auditEventsTool() {
+        return ToolDef.builder("audit_events")
+            .description("**检查事件数据是否齐全、有无异常**（只读）：事件法生成因子 vs 当前因子表"
+                + "（比值法）的抽样对照（comparedDates/maxDiffAbs/bigDiffDates/verdict）。"
+                + "长列表只回最近 20 条 + 总数。")
+            .param("code", "6 位股票代码")
+            .readOnly().timeoutMs(60_000)
+            .executor(args -> {
+                if (eventSync == null) return "事件同步服务不可用";
+                String code = DataUtils.codeArg(args);
+                if (code == null) return "code 参数缺失或非法";
+                var report = eventSync.audit(code);
+                if (report == null) return "事件审计无结果（服务未返回）";
+                return com.jujin.freeway.commons.json.JsonUtils.toJson(compact(report, 20));
+            })
+            .build();
+    }
+
+    /** 精简：列表截断到前 {@code limit} 条并补 {@code <key>Total}；保留标量字段。 */
+    static Map<String, Object> compact(Map<String, Object> report, int limit) {
+        var out = new java.util.LinkedHashMap<String, Object>();
+        for (var e : report.entrySet()) {
+            Object v = e.getValue();
+            if (v instanceof java.util.List<?> list) {
+                var head = new java.util.ArrayList<>(list.subList(0, Math.min(limit, list.size())));
+                out.put(e.getKey(), head);
+                out.put(e.getKey() + "Total", list.size());
+                if (list.size() > limit) out.put("truncated", true);
+            } else {
+                out.put(e.getKey(), v);
+            }
+        }
+        return out;
+    }
+
     private ToolDef sourceHealthTool() {
         return ToolDef.builder("get_source_health")
             .description("查各数据源当前健康度与延迟（成功率/p50/p95/连续失败/限流冷却）。"

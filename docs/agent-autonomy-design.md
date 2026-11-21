@@ -156,6 +156,9 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `get_pulse` | pulse | 个股快照（`{code}`）：一次返回行情（price/changePct/quoteAsOf + `source/asOf/degraded`）与**最近一次**诊断（decision/confidence/position/at）；无诊断时 `lastDiagnosis:null` + hint。**只读，不触发新诊断**；停牌（无成交）时 asOf 回退本地最后交易日 | chat |
 | `get_scheduler_status` | scheduler-status | 调度状态精简视图（不整包回传）：`{running, tasks:[{name,lastStatus,lastRunAt,nextRunAt,running,lastError?}], heartbeat}`；`nextRunAt` 按每日计划表推算（调度器不持久化下次触发） | chat |
 | `get_diagnosis_trend` | diagnosis-history | 历史诊断走势（`{code, limit?=10(≤50)}`）：按时间列出决策/置信度 + `trend`（首次/维持/转向，bullish/bearish/neutral 口径同 `get_sentiment`）+ `changes`（真正换向的点）+ `confidenceDelta`。**只读历史，不触发新诊断**；无历史返回 `{state:"none", hint}` | chat |
+| `rebuild_periods`（+`get_rebuild_progress`） | data-router | 深补/修复日线后重建周/月线（`{market?=CN}`）：**异步、纯本地派生，不消耗数据源配额**；single-flight 防重入（已跑返回 `state=running`）；进度 `get_rebuild_progress` 返回 `{running,done,total,failed}`。免审批（本地幂等），触发写审计日志 | chat |
+| `sync_events` | data-router | 公司事件同步（`{code}`，**底层按代码同步，无市场级批量**）：hithink 事件 → 事件表 → 一致性校验通过才按事件重建因子；未配置事件源时**明确报"未配置"**（不把 0 当成功），`synced=0` 时说明可能是无新事件/源端无数据/发散被门控。免审批（幂等），触发写审计日志 | chat |
+| `audit_events` | data-router | 事件质量审计（`{code}`，只读）：事件法生成因子 vs 当前因子表（比值法）的 `comparedDates/maxDiffAbs/bigDiffDates/verdict`；长列表截断为最近 20 条 + `*Total`/`truncated`。用于解释"为什么复权口径不一致" | chat |
 | `batch_analyze`（+`get_batch_status`） | batch-analyze | 自选批量诊断（`{market?=CN, mode?=quick|light|full(默认 light), force?=false}`；quick 走 PM loop≈light 的 1/5 token，full 最贵——**不静默归一，非法值明确报错**）：**异步**，发起即返回 `{state:"running", total, skippedToday, …}`；默认跳过**今日已有正式诊断（任意风格，quick/pm-loop 不算）**（`force=true` 才全量重跑）；`skipScope` 如实标注口径——light/full=`formal`，quick=`quick`（只认今日 pm-loop 条目）；同市场防重入；进度用 `get_batch_status` 查（running/done/total/errors/最近 10 条结果）。免审批理由同 `run_diagnosis`：目标限定用户自选、默认跳过已诊、防重入 | chat |
 
 > 异步语义（2026-11-20 改）：早期版本同步等 180/300s，真机 light 诊断 >180s 会把整轮对话卡死；
