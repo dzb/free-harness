@@ -179,38 +179,6 @@ public final class DiagnosisHandlers {
     }
 
     /**
-     * 获取最新诊断报告（当日）
-     * GET /api/analysis/{code}/latest?style=value
-     */
-    public static final class GetLatestDiagnosis implements RouteHandler {
-        private final JsonlDiagnosisStore diagnosisStore;
-
-        public GetLatestDiagnosis(@Inject JsonlDiagnosisStore diagnosisStore) {
-            this.diagnosisStore = diagnosisStore;
-        }
-
-        @Override
-        public void handle(HttpExchange ctx) throws Exception {
-            String code = pathVar(ctx, "code");
-            String style = queryParam(ctx, "style", "value");
-
-            Optional<Map<String, Object>> diagnosis =
-                diagnosisStore.loadLatest(code, Market.CN, style);
-
-            if (diagnosis.isEmpty()) {
-                ctx.sendJson(404, Map.of(
-                    "error", "未找到诊断报告",
-                    "code", code,
-                    "style", style
-                ));
-                return;
-            }
-
-            ctx.sendJson(200, diagnosis.get());
-        }
-    }
-
-    /**
      * 查询历史诊断记录
      * GET /api/analysis/{code}/history?style=value&limit=10
      */
@@ -243,44 +211,6 @@ public final class DiagnosisHandlers {
                 "scope", all ? "all" : "formal",
                 "total", history.size(),
                 "history", history
-            ));
-        }
-    }
-
-    /**
-     * 批量查询诊断状态
-     * POST /api/analysis/batch/status
-     * Body: {"codes": ["600519", "000858"], "style": "value"}
-     */
-    public static final class BatchDiagnosisStatus implements RouteHandler {
-        private final JsonlDiagnosisStore diagnosisStore;
-
-        private final LlmReadiness llm;
-        public BatchDiagnosisStatus(@Inject JsonlDiagnosisStore diagnosisStore, @Inject LlmReadiness llm) {
-            this.llm = llm;
-            this.diagnosisStore = diagnosisStore;
-        }
-
-        @Override
-        public void handle(HttpExchange ctx) throws Exception {
-            if (!HandlerSupport.requireLlm(ctx, llm)) return;
-            Map<String, Object> body = ctx.bodyAsJson(Map.class);
-            @SuppressWarnings("unchecked")
-            List<String> codes = (List<String>) body.get("codes");
-            if (codes == null || codes.isEmpty()) {
-                ctx.sendJson(400, Map.of("error", "body.codes 必填且非空")); return;
-            }
-            String style = (String) body.getOrDefault("style", "value");
-
-            Map<String, Boolean> status = new LinkedHashMap<>();
-            for (String code : codes) {
-                boolean exists = diagnosisStore.existsToday(code, Market.CN, style);
-                status.put(code, exists);
-            }
-
-            ctx.sendJson(200, Map.of(
-                "style", style,
-                "status", status
             ));
         }
     }
