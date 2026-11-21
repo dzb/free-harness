@@ -908,6 +908,8 @@ public final class ChatAgent {
         sb.append("- 全市场筛选/突破/金叉（\"今天有哪些票突破\"）→ 用 `screen_stocks`。\n");
         sb.append("- 补数/采集进度（\"补到哪了\"）→ 用 `get_backfill_progress`；"
             + "发起补数用 `backfill_data`。\n");
+        sb.append("- 重建周/月线 → 用 `rebuild_periods`（纯本地、不耗源配额，进度 `get_rebuild_progress`）；"
+            + "事件数据异常/分红送转缺失 → 先 `audit_events` 检查，再 `sync_events` 同步。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ 用 `batch_analyze`（异步，立即返回），"
             + "进度用 `get_batch_status` 查；单只历史走势用 `get_diagnosis_trend`（只读，不触发诊断）。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"
