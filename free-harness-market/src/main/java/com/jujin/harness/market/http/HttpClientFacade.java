@@ -90,6 +90,31 @@ public final class HttpClientFacade {
     }
 
     /**
+     * 发送请求并给**整个交换**（含响应体读完）设置墙钟超时。
+     *
+     * <p>JDK 的 {@code HttpRequest.timeout} 只约束到响应头；服务端发完头后**卡住响应体**
+     * 时调用方会永久挂起（2026-11-21 实测 TickFlow 大响应偶发：头 0.8s 到、body 卡 40s+，
+     * 深补线程整条卡死）。这里用 sendAsync + get(timeout) 给 body 也上闸。
+     */
+    public <T> HttpResponse<T> sendWithTimeout(HttpRequest request,
+                                               HttpResponse.BodyHandler<T> handler,
+                                               java.time.Duration timeout)
+            throws IOException, InterruptedException {
+        var future = http.sendAsync(request, handler);
+        try {
+            return future.get(Math.max(1, timeout.toMillis()), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            future.cancel(true);
+            throw new IOException("response body timeout after " + timeout.toSeconds() + "s");
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException io) throw io;
+            if (cause instanceof RuntimeException re) throw re;
+            throw new IOException(cause != null ? cause.getMessage() : "request failed", cause);
+        }
+    }
+
+    /**
      * 不可变的 per-request 选项。
      *
      * @param maxAttempts   最大尝试次数（≥1）

@@ -5,6 +5,19 @@
 
 ## 未发布
 
+### TickFlow 作为第三个深度源（2026-11-21）
+
+- `TickFlowClient`：key 优先读配置（config.json `TICKFLOW_API_KEY`，SymbolSource）→ env → sysprop，
+  任何日志不输出 key；深源取数 count=2000 → 截断/坏包重试 3 次（500ms）→ 降级 1500 → 仍失败抛错；
+  UNAUTHORIZED 明确报错（不当作无数据）；解析响应自带的 `amount`（元）与 `volume`（手）；
+  **请求必须显式 `adjust=none`**（默认 forward 是前复权，会把 qfq 价写进 NONE 库）
+- `KLineSourceRouter` 增加 `tickflow`（能力：最近 2000 根≈2019-01-18 起），优先级
+  tencent→eastmoney→tickflow；`collect.backfill.source` 可强制某一路（验收/运维）
+- 口径：`SourceSpec.TICKFLOW` = LOTS/YUAN/raw，688 由 BarNormalizer ×100；切源过 AnchorValidator，
+  失败记 source_rejected；窗口早于 TickFlow 起点时**只写可用段、不推进水位线**（不冒充已覆盖）
+- 健康台账 source=tickflow/op=kline_day；已知坑：项目默认 UA 的 Java 客户端被 Cloudflare
+  卡 body（curl 正常）→ 专用简洁 UA + 整个交换 30s 墙钟超时
+
 ### 两个结构性问题：水位线差一日 + 网络错误被当无数据（2026-11-21）
 
 - 水位线判定加"一个交易日"容差：target 非交易日（元旦/周末/长假起点）且覆盖点为其后首个交易日

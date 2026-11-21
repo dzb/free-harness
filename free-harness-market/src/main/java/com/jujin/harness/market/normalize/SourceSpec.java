@@ -31,5 +31,5 @@ public record SourceSpec(
     public enum AmountUnit { YUAN, WAN_YUAN, NONE, UNKNOWN }
 
     /** 深度能力声明。 */
-    public enum Depth { FULL, LIMITED_500, LIMITED_420, UNKNOWN }
+    public enum Depth { FULL, LIMITED_TICKFLOW_2000, LIMITED_500, LIMITED_420, UNKNOWN }
 }

@@ -15,7 +15,7 @@ import java.util.Map;
  */
 public final class KLineSourceRouter {
 
-    public enum Source { TENCENT, EASTMONEY }
+    public enum Source { TENCENT, EASTMONEY, TICKFLOW }
 
     /** 路由结果；{@code source=null} = 暂无可用深源（调用方等待）。 */
     public record Route(Source source, String reason) {
@@ -29,6 +29,7 @@ public final class KLineSourceRouter {
     static final Map<String, Capability> CAPABILITIES = Map.of(
         "tencent", new Capability(true, 100_000),
         "eastmoney", new Capability(true, 100_000),
+        "tickflow", new Capability(true, 2_000),
         "sina", new Capability(false, 500),
         "hithink", new Capability(false, 420));
 
@@ -47,14 +48,35 @@ public final class KLineSourceRouter {
     }
 
     /**
-     * 选源。
+     * 选源（优先级：腾讯 → 东财 → TickFlow；TickFlow 限额更严，只在前两者不可用时兜底）。
      *
-     * @param tencentUsable  腾讯可用（未禁用、未封控、健康度达标）
+     * @param tencentUsable   腾讯可用（未禁用、未封控、健康度达标）
      * @param eastmoneyUsable 东财可用（未连续失败/无非支持市场）
+     * @param tickflowUsable  TickFlow 可用（有 key、健康度达标、所需深度 ≤2000 根）
      */
-    public static Route choose(boolean tencentUsable, boolean eastmoneyUsable) {
+    public static Route choose(boolean tencentUsable, boolean eastmoneyUsable,
+                               boolean tickflowUsable) {
         if (tencentUsable) return new Route(Source.TENCENT, null);
         if (eastmoneyUsable) return new Route(Source.EASTMONEY, "腾讯冷却/禁用");
-        return new Route(null, "腾讯与东财都不可用");
+        if (tickflowUsable) return new Route(Source.TICKFLOW, "腾讯与东财都不可用");
+        return new Route(null, "腾讯/东财/TickFlow 都不可用");
+    }
+
+    /** 兼容旧签名（无 TickFlow）。 */
+    public static Route choose(boolean tencentUsable, boolean eastmoneyUsable) {
+        return choose(tencentUsable, eastmoneyUsable, false);
+    }
+
+    /** 运维强制源（{@code collect.backfill.source}：tencent|eastmoney|tickflow）：
+     *  指定且该源自身可用时直接用它（用于验收"只走某一路"）；非法值忽略。 */
+    public static Route force(String source, boolean tencentUsable, boolean eastmoneyUsable,
+                              boolean tickflowUsable) {
+        if (source == null || source.isBlank()) return null;
+        return switch (source.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "tencent" -> tencentUsable ? new Route(Source.TENCENT, "运维强制（collect.backfill.source）") : null;
+            case "eastmoney" -> eastmoneyUsable ? new Route(Source.EASTMONEY, "运维强制（collect.backfill.source）") : null;
+            case "tickflow" -> tickflowUsable ? new Route(Source.TICKFLOW, "运维强制（collect.backfill.source）") : null;
+            default -> null;
+        };
     }
 }

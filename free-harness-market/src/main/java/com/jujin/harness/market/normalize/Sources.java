@@ -25,6 +25,13 @@ public final class Sources {
     public static final SourceSpec EASTMONEY = new SourceSpec("eastmoney", Adjust.NONE,
         VolumeUnit.LOTS, AmountUnit.YUAN, 2, true, Depth.FULL);
 
+    /**
+     * TickFlow：raw；成交量**全板块都是手**（688981 实测 718,480 手、amount≈vol×100×close）、
+     * 成交额=元（响应自带 amount 数组）；单次最多 2000 根 → 深度 FULL 但按 2000 根声明。
+     */
+    public static final SourceSpec TICKFLOW = new SourceSpec("tickflow", Adjust.NONE,
+        VolumeUnit.LOTS, AmountUnit.YUAN, 2, true, Depth.LIMITED_TICKFLOW_2000);
+
     /** 百度：字段含义未核实（volume/amount 列序有历史混淆）→ 拒绝入市。 */
     public static final SourceSpec BAIDU = new SourceSpec("baidu", Adjust.UNKNOWN,
         VolumeUnit.UNKNOWN, AmountUnit.UNKNOWN, 2, true, Depth.UNKNOWN);

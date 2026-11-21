@@ -48,6 +48,9 @@ public final class CollectSettings {
     /** 仅夜间（22:00–07:00 CN）推进；白天置 pausedUntil 到下一个 22:00。默认 false。 */
     public static final String BACKFILL_NIGHT_ONLY_KEY = "collect.backfill.nightOnly";
 
+    /** 运维强制深补源（tencent|eastmoney|tickflow；空 = 按优先级自动选）。 */
+    public static final String BACKFILL_SOURCE_KEY = "collect.backfill.source";
+
     /** 腾讯连续限流后"粘性降级"到东财的时长（默认 30 分钟，钳 60s–2h；失败顺延加倍）。 */
     public static final String BACKFILL_TENCENT_RETRY_AFTER_KEY = "collect.backfill.tencentRetryAfterMs";
     public static final long DEFAULT_TENCENT_RETRY_AFTER_MS = 1_800_000L;
@@ -61,6 +64,7 @@ public final class CollectSettings {
     private static volatile long backfillChunkRestMs = DEFAULT_BACKFILL_CHUNK_REST_MS;
     private static volatile boolean backfillNightOnly;
     private static volatile long backfillTencentRetryAfterMs = DEFAULT_TENCENT_RETRY_AFTER_MS;
+    private static volatile String backfillSource;
 
     private CollectSettings() {}
 
@@ -131,6 +135,13 @@ public final class CollectSettings {
 
     public static long backfillTencentRetryAfterMs() { return backfillTencentRetryAfterMs; }
 
+    /** 强制深补源（空 = 自动）。 */
+    public static String backfillSource() { return backfillSource; }
+
+    public static void setBackfillSource(String source) {
+        backfillSource = source == null || source.isBlank() ? null : source.trim().toLowerCase();
+    }
+
     public static void setBackfillTencentRetryAfterMs(long v) {
         backfillTencentRetryAfterMs = clamp(v, MIN_TENCENT_RETRY_AFTER_MS, MAX_TENCENT_RETRY_AFTER_MS);
     }
@@ -165,6 +176,7 @@ public final class CollectSettings {
         backfillChunkRestMs = DEFAULT_BACKFILL_CHUNK_REST_MS;
         backfillNightOnly = false;
         backfillTencentRetryAfterMs = DEFAULT_TENCENT_RETRY_AFTER_MS;
+        backfillSource = null;
     }
 
     /** 请求起点早于地板 → 调用方必须明确拒绝（不静默钳制）。 */

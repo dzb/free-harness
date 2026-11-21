@@ -173,7 +173,11 @@ public final class DataBackfillService {
     /** normalizer 拒绝计数（口径/结构不合法，未入市）——进度接口暴露。 */
     private volatile long normalizerRejected;
 
-    /** 当前取数源（tencent/eastmoney）——切换时打日志并在进度里暴露。 */
+    /** TickFlow 单码缓存（它一次给最近 2000 根，窗口外层循环不必每窗重拉；task 开始清空）。 */
+    private final java.util.concurrent.ConcurrentHashMap<String, List<KLineBar>> tickflowCache =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 当前取数源（tencent/eastmoney/tickflow）——切换时打日志并在进度里暴露。 */
     private volatile String currentSource = "tencent";
 
     // ── 粘性降级（2026-11-20 实测：冷却一过又回头撞腾讯 → 封控升级循环） ──
@@ -372,6 +376,34 @@ public final class DataBackfillService {
     /** 东财可用（健康度；无封控概念，限流是固定间隔）。 */
     boolean eastmoneyUsable() {
         return com.jujin.harness.market.health.SourceHealth.available("eastmoney", "kline_day");
+    }
+
+    /** TickFlow 可用：有 key、健康度达标；深度是否够由 {@link #tickflowCanServe} 再判。 */
+    boolean tickflowUsable() {
+        return tickFlow != null && tickFlow.enabled()
+            && com.jujin.harness.market.health.SourceHealth.available("tickflow", "kline_day");
+    }
+
+    /** 深补到 {@code from} 大约需要多少根（交易日 ≈ 自然日×0.72，另加余量）。 */
+    static int needBarsFor(LocalDate from) {
+        if (from == null) return Integer.MAX_VALUE;
+        long days = java.time.temporal.ChronoUnit.DAYS.between(
+            from, com.jujin.harness.market.TimeUtils.nowCn());
+        return (int) Math.min(Integer.MAX_VALUE / 2, Math.max(60, (long) (days * 0.72) + 40));
+    }
+
+    /** TickFlow 单次最多 2000 根（≈2019-01-18 起）→ 更老的部分由取数处按"深度不足"拒绝，不做假覆盖。 */
+    boolean tickflowCanServe(LocalDate from) {
+        return tickflowUsable();
+    }
+
+    /** 本窗选源：运维强制源优先（`collect.backfill.source`），否则按优先级自动。 */
+    KLineSourceRouter.Route route(LocalDate from) {
+        boolean tf = tickflowCanServe(from);
+        var forced = KLineSourceRouter.force(com.jujin.harness.kernel.CollectSettings.backfillSource(),
+            tencentUsable(), eastmoneyUsable(), tf);
+        if (forced != null) return forced;
+        return KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable(), tf);
     }
 
     /** 记录当前源并在切换时打一行日志（同一任务内只在首次切换打）。 */
@@ -745,6 +777,7 @@ public final class DataBackfillService {
         deepPaused = false;   // 每次任务重新给一次机会（上次的暂停不跨任务）
         pausedUntilMs = 0;
         pausedReasonText = null;
+        tickflowCache.clear();                                  // 新任务：TickFlow 缓存作废
         lastProbeProgressSaveMs = System.currentTimeMillis();   // 探针进度 10s 节流的起点
         lastPhases = phases;
         lastCodes = codes;
@@ -1091,9 +1124,13 @@ public final class DataBackfillService {
      * {@link SourceRejectedException}（东财不支持，不推进水位线）。
      */
     List<KLineBar> fetchDeepBars(String code, LocalDate from, LocalDate to) throws Exception {
-        var route = KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable());
+        var route = route(from);
         if (!route.usable()) {
-            throw new NoSourceAvailableException("暂无可用深源（腾讯限流/东财不可用）");
+            throw new NoSourceAvailableException("暂无可用深源（腾讯/东财/TickFlow 都不可用）");
+        }
+        if (route.source() == KLineSourceRouter.Source.TICKFLOW) {
+            noteSource("tickflow", route.reason() != null ? route.reason() : "腾讯与东财都不可用");
+            return tickflowBars(code, from, to);
         }
         if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
             noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
@@ -1334,13 +1371,19 @@ public final class DataBackfillService {
      */
     private int deepenKLineWindow(String code, BackfillWindow.Window w) throws Exception {
         // 选源：腾讯可用 → 腾讯；腾讯冷却/禁用 → 东财；都不可用 → 交给上层退避等待
-        var route = KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable());
+        var route = route(w.from());
         if (!route.usable()) {
-            throw new NoSourceAvailableException("暂无可用深源（腾讯限流/东财不可用）");
+            throw new NoSourceAvailableException("暂无可用深源（腾讯/东财/TickFlow 都不可用）");
+        }
+        if (route.source() == KLineSourceRouter.Source.TICKFLOW) {
+            noteSource("tickflow", route.reason() != null ? route.reason() : "腾讯与东财都不可用");
+            if (hasQfqBasis(code)) return deepenQfqViaTickflow(code);
+            return deepenWindowViaTickflow(code, w);
         }
         if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
-            noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
-                ? "已禁用" : "冷却中"));
+            noteSource("eastmoney", route.reason() != null ? route.reason()
+                : "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
+                    ? "已禁用" : "冷却中"));
             if (hasQfqBasis(code)) return deepenQfqViaEastmoney(code);
             return deepenWindowViaEastmoney(code, w);
         }
@@ -1377,6 +1420,50 @@ public final class DataBackfillService {
     }
 
     /**
+     * TickFlow 补一个窗口（raw 口径）：拉最近 2000 根后按窗口过滤；切源同样先过锚点校验。
+     */
+    private int deepenWindowViaTickflow(String code, BackfillWindow.Window w) throws Exception {
+        // 先确保缓存已拉取（顺便拿到历史起点）
+        var bars = tickflowBars(code, w.from(), w.to());
+        LocalDate first = tickflowFirstDate(code);
+        if (first == null || w.to().isBefore(first)) {
+            // 窗口整段早于 TickFlow 能回溯的起点（2000 根 ≈2019-01-18）→ 深度不足，
+            // 不是"源端无此段"：不推进水位线
+            throw new SourceRejectedException("tickflow-depth-insufficient(first=" + first + ")");
+        }
+        if (bars.isEmpty()) return 0;   // 200 + 有效 data 且窗口内为空 = 源端确无此段
+        var verdict = AnchorValidator.validate(
+            klineStore.query(code, Market.CN, w.from().minusDays(60), w.to(),
+                KLineStore.ADJUST_NONE), bars);
+        if (!verdict.ok()) {
+            throw new SourceRejectedException("tickflow-anchor:" + verdict.reason());
+        }
+        int written = ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.TICKFLOW);
+        if (w.from().isBefore(first)) {
+            // 窗口起点早于 TickFlow 起点：只有 [first, to] 是真数据，写入但**不推进水位线**
+            // （否则会把 2019-01-18 之前当成"已覆盖"）；下一轮换源再补前半段
+            throw new SourceRejectedException("tickflow-depth-insufficient(first=" + first
+                + ", partial-ingested)");
+        }
+        return written;
+    }
+
+    /** QFQ 存量代码在腾讯不可用时改走 TickFlow 全史 raw。 */
+    private int deepenQfqViaTickflow(String code) throws Exception {
+        var from = com.jujin.harness.kernel.CollectSettings.klineEarliest();
+        var bars = tickflowBars(code, from, com.jujin.harness.market.TimeUtils.nowCn());
+        if (bars.isEmpty()) return 0;
+        LocalDate first = tickflowFirstDate(code);
+        int written = ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.TICKFLOW);
+        int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
+        if (first != null && from.isBefore(first)) {
+            throw new SourceRejectedException("tickflow-depth-insufficient(first=" + first
+                + ", partial-ingested)");
+        }
+        return count > 0 ? Math.max(written, 1) : 0;
+    }
+
+    /**
      * 东财补一个窗口（raw 口径）。
      *
      * <p><b>口径安全</b>：切源后先用 {@link AnchorValidator} 在库内重叠区（默认最近 ~60 自然日）
@@ -1401,6 +1488,38 @@ public final class DataBackfillService {
             throw new SourceRejectedException("eastmoney-anchor:" + verdict.reason());
         }
         return ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.EASTMONEY);
+    }
+
+    /** TickFlow 符号（600519.SH）；北交所先不支持。 */
+    private String tickflowSymbol(String code) {
+        if ("bj".equals(com.jujin.harness.market.TickerNormalizer.marketPrefix(code))) {
+            throw new SourceRejectedException("tickflow-unsupported-market");
+        }
+        return com.jujin.harness.market.TickerNormalizer.toTickFlow(
+            code, Market.CN);
+    }
+
+    /**
+     * TickFlow 取 [from,to]（它只支持"最近 N 根"，单码一次/任务；拉回来按区间过滤）。
+     * 返回的 bar 可能从 {@code all.get(0).date()} 才开始（2000 根上限 ≈2019-01-18）。
+     */
+    private List<KLineBar> tickflowBars(String code, LocalDate from, LocalDate to) throws Exception {
+        List<KLineBar> all = tickflowCache.get(code);
+        if (all == null) {
+            all = tickFlow.fetchDeep(tickflowSymbol(code));
+            tickflowCache.put(code, all);
+        }
+        var out = new java.util.ArrayList<KLineBar>();
+        for (var b : all) {
+            if (b.date() != null && !b.date().isAfter(to) && !b.date().isBefore(from)) out.add(b);
+        }
+        return out;
+    }
+
+    /** TickFlow 历史起点（缓存里第一根）；null = 还没拉过。 */
+    private LocalDate tickflowFirstDate(String code) {
+        var all = tickflowCache.get(code);
+        return all == null || all.isEmpty() ? null : all.get(0).date();
     }
 
     /** QFQ 存量代码在腾讯不可用时改走东财**全史** raw（ingestRaw 会删三周期并完成 qfq→raw 切换）。 */

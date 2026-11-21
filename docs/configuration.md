@@ -54,6 +54,8 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `collect.backfill.nightOnly` | 仅 22:00–07:00（CN）推进，白天 `pausedUntil` 到下一个 22:00 | `false` |
 | `collect.backfill.tencentRetryAfterMs` | 腾讯连续限流后粘性改用东财的时长（钳 60s–2h；试探失败顺延加倍） | `1800000` |
 | `collect.tencent.disabled` | 跳过腾讯（深补改走东财备源；也用于验证非首选源） | `false` |
+| `collect.backfill.source` | 强制深补源：`tencent`/`eastmoney`/`tickflow`（空=按优先级自动） | 空 |
+| `TICKFLOW_API_KEY` | TickFlow 深源密钥。优先读 `~/.free-harness/config.json`（600 权限），env/sysprop 兜底；**任何日志不输出** | 空（无 key 时 TickFlow 不可用） |
 
 ### 2. 诊断行为(全可选,有默认)
 
