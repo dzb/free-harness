@@ -67,11 +67,47 @@ public final class BackfillWatermark {
         return Optional.ofNullable(byCode.get(code));
     }
 
-    /** 该代码是否已经覆盖到 {@code target}（含）。 */
+    /**
+     * 该代码是否已经覆盖到 {@code target}（含）。
+     *
+     * <p><b>一个交易日的容差</b>（2026-11-21 修，现场：重启把已补 2897 只当未补）：
+     * {@code since=2019-01-01}（元旦，非交易日）时，实际能到手的最早数据是
+     * <b>since 之后的第一个交易日</b> 2019-01-02；旧判定只认 {@code coveredTo <= target}，
+     * 于是 2019-01-02 被判成"没覆盖到 2019-01-01"，每次重启整批重做。
+     * 现在：覆盖点恰是 target 之后的第一个交易日 → 也算覆盖（幂等）。
+     *
+     * <p>历史水位线文件里的大量 2019-01-02 不需要改写——新判定直接识别为已覆盖。
+     */
     public boolean coversTo(String topic, String code, LocalDate target) {
         return coveredTo(topic, code)
-            .map(d -> !d.isAfter(target))
+            .map(d -> covers(d, target))
             .orElse(false);
+    }
+
+    /** 覆盖判定（纯函数，可测）：直接覆盖或"覆盖点是 target 之后的首个交易日"。 */
+    static boolean covers(LocalDate coveredTo, LocalDate target) {
+        if (coveredTo == null || target == null) return false;
+        if (!coveredTo.isAfter(target)) return true;
+        // 容差只在 target 本身不是交易日时成立（元旦/周末/长假起点）；
+        // target 是交易日却从次日才开始 → 缺的就是那天，必须算未覆盖
+        if (com.jujin.harness.market.TradingCalendar.isTradingDay(
+                target, com.jujin.harness.market.Market.CN)) {
+            return false;
+        }
+        return coveredTo.equals(firstTradingDayAfter(target).orElse(null));
+    }
+
+    /** target 之后的第一个交易日（最多向后找 30 天，防节假日长跑）。 */
+    static java.util.Optional<LocalDate> firstTradingDayAfter(LocalDate target) {
+        if (target == null) return java.util.Optional.empty();
+        for (int i = 1; i <= 30; i++) {
+            LocalDate d = target.plusDays(i);
+            if (com.jujin.harness.market.TradingCalendar.isTradingDay(
+                    d, com.jujin.harness.market.Market.CN)) {
+                return java.util.Optional.of(d);
+            }
+        }
+        return java.util.Optional.empty();
     }
 
     /** 某一窗口完成（成功或确认源端无此段）→ 水位线推进到窗口起点（只往前推，不后退）。 */

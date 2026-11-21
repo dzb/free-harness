@@ -113,9 +113,10 @@ public final class TencentKLineClient {
                     ? fetchPage(code, null, cursorEnd, qfq)
                     : fetchPage(code, from, cursorEnd, qfq);
             } catch (Exception e) {
+                // 分页中途失败：整段视为失败（不返回半截数据——半截会被当"已覆盖"推进水位线）
                 LOG.warn("Tencent {} fetch failed for {} (page {}): {}",
                     qfq ? "qfq" : "day", code, page, e.getMessage());
-                break;
+                throw new IllegalStateException("tencent kline page failed: " + e.getMessage(), e);
             }
             if (bars.isEmpty()) break;
             LocalDate first = bars.get(0).date();
@@ -135,6 +136,7 @@ public final class TencentKLineClient {
      */
     private List<TencentBar> fetchPage(String code, LocalDate start, LocalDate end, boolean qfq)
             throws IOException, InterruptedException {
+        String lastError = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             // 熔断打开即弃本轮 — 旧实现继续 acquire() 会睡满冷却(最长10min)×尝试数,
             // 中途被封时把整批采集拖死在腾讯路径上(2026-09 实机: warmup 卡 600s)。
@@ -156,14 +158,22 @@ public final class TencentKLineClient {
 
             if (resp.statusCode() != 200) {
                 TencentRateLimiter.INSTANCE.noteStatus(resp.statusCode()); // 风控码才升级熔断，其余非 200 仅重试不惩罚全局
+                lastError = "HTTP " + resp.statusCode();
                 continue;
             }
             var bars = parsePage(resp.body(), code, qfq ? "qfqday" : "day");
-            if (bars == null) continue; // 解析失败（疑似验证页）→ 重试
+            if (bars == null) {           // 解析失败（疑似验证页/网关页）→ 重试
+                lastError = "bad payload";
+                continue;
+            }
             TencentRateLimiter.INSTANCE.noteSuccess(); // 正常响应（含"真无数据"的空列表）
             return bars;
         }
-        return List.of();
+        // 重试耗尽：只有"真的被封控"才返回空（调用方按限流处理）；
+        // 其它失败（网络/超时/坏页）必须抛错——**不能伪装成"源端无此段"**（会永久跳过数据）
+        if (TencentRateLimiter.INSTANCE.isBlocked()) return List.of();
+        throw new IllegalStateException("tencent kline failed after retries"
+            + (lastError != null ? ": " + lastError : ""));
     }
 
     /** 熔断是否开启 — 调用方可据此跳过腾讯直接走备用源。 */

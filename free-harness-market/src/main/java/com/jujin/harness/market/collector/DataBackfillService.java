@@ -1143,7 +1143,14 @@ public final class DataBackfillService {
      */
     static LocalDate seedValue(LocalDate earliest, LocalDate since) {
         if (earliest == null || since == null) return null;
-        return earliest.isAfter(since) ? earliest : since;
+        if (!earliest.isAfter(since)) return since;
+        // 一个交易日的容差：since 本身非交易日、且 earliest 是其后的首个交易日 → 视为覆盖到 since
+        if (com.jujin.harness.market.TradingCalendar.isTradingDay(
+                since, com.jujin.harness.market.Market.CN)) {
+            return earliest;   // since 是交易日 → 从次日才有数据就是真缺口
+        }
+        return earliest.equals(BackfillWatermark.firstTradingDayAfter(since).orElse(null))
+            ? since : earliest;
     }
 
     /**
@@ -1164,8 +1171,9 @@ public final class DataBackfillService {
                 LocalDate earliest = earliestOf.apply(code).orElse(null);
                 LocalDate seed = seedValue(earliest, sinceDate);
                 if (seed != null) wm.markCovered(topic, code, seed);
-                // 有数据但起点晚于 since：先播到它自己，再挂一个探针去问「更老那段到底有没有」
-                if (earliest != null && earliest.isAfter(sinceDate)) {
+                // 有**真缺口**（起点晚于 since 且不是首个交易日容差）才挂探针；
+                // 否则 seed 已播到 since，探针纯属浪费
+                if (seed != null && seed.isAfter(sinceDate)) {
                     probes.add(new Probe(code, earliest));
                 }
             }
