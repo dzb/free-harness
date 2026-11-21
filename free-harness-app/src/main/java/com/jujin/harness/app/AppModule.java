@@ -95,6 +95,15 @@ public final class AppModule implements ModuleEx {
             return new com.jujin.freeway.http.HealthResult(true, detail);
         });
 
+        // ── /api/** 未命中 → JSON 404（不落 SPA fallback）──
+        // 静态挂载的 SPA fallback 会把 index.html 当 200 返回：前端深链（/chat）需要它，
+        // 但 API 路径拿到 HTML 会表现成"空数据"而不是报错（诊断历史页就这样静默坏了很久）。
+        // 用过滤器而不是通配路由：框架的路由 trie 禁止在已有字面量子节点的节点下注册
+        // 通配参数（`/api/{path:.*}` 会直接启动失败），而过滤器包在静态挂载与路由分发之外，
+        // 可以在任何分发发生前按 RouteIndex 判定"这条路径是否有任何方法注册过"。
+        binder.contribute(com.jujin.freeway.http.filter.HttpFilter.class)
+            .addDeferred("api-not-found", c -> new ApiNotFoundFilter(c));
+
         // ── Static frontend ─────────────────────────────────
         // withSpaFallback（freeway 2.0.0）：history-mode 深链（/chat 等）在静态与
         // 路由链都未命中时回退本 mount 的 index.html；带扩展名的缺失仍 404，
