@@ -5,6 +5,16 @@
 
 ## 未发布
 
+### 第三梯队·第二、三档：自检三件 + 画像/批量报价（2026-11-21）
+
+- `get_health`（整体 up/degraded/down + 检查项，截断 20 条；本地检查，不做实时新闻请求）、
+  `get_metrics`（uptime/诊断错误率/缓存命中/最慢接口 top3；无样本时 errorRate=null，标注无 p50/p95）、
+  `get_factors`（因子版本/覆盖区间/缺口/事件数，解释价格口径）、
+  `get_profile`（只读；无画像提示去 /profile，不触发 guidance）、
+  `batch_quotes`（2–20 只紧凑报价 + 三件套）
+- 新能力组 `ops-status` 注册进 chat SPEC；`ChatAgent` 绑定 `userId` 供画像读取；
+  「## 工具选择」补系统状态/批量报价两行
+
 ### 第三梯队·第一档：数据维护三件套（2026-11-21）
 
 - `rebuild_periods`（异步、纯本地派生、single-flight）+ `get_rebuild_progress`
