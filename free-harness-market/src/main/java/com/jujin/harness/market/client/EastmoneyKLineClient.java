@@ -98,6 +98,10 @@ public final class EastmoneyKLineClient {
             if (resp.statusCode() != 200) {
                 throw new java.io.IOException("eastmoney kline HTTP " + resp.statusCode());
             }
+            if (isFailurePayload(resp.body())) {
+                // rc≠0 / 无 data / 非 JSON（风控页）：这是**失败**，不是"源端无此段"
+                throw new java.io.IOException("eastmoney kline bad payload（rc≠0 或无 data）");
+            }
             var bars = parse(resp.body());
             SourceHealth.record("eastmoney", "kline_day", true,
                 (System.nanoTime() - start) / 1_000_000L, null);
@@ -109,6 +113,23 @@ public final class EastmoneyKLineClient {
             LOG.debug("eastmoney kline fetch failed for {}: {}", code, e.getMessage());
             throw e;
         }
+    }
+
+    /**
+     * 是否为"失败响应"（纯函数，可测）：非 JSON / rc≠0 / 缺 data。
+     * 只有 {@code rc=0 且 data.klines 存在但为空} 才是"源端确无此段"。
+     */
+    public static boolean isFailurePayload(String body) {
+        com.jujin.freeway.commons.json.JsonObject root;
+        try {
+            root = JsonUtils.parseObject(body);
+        } catch (Exception e) {
+            return true;
+        }
+        if (root == null) return true;
+        Integer rc = root.getInt("rc");
+        if (rc != null && rc != 0) return true;
+        return root.getObject("data") == null;
     }
 
     /**
