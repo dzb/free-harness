@@ -5,6 +5,29 @@
 
 ## 未发布
 
+### 数据源探查与矫正：腾讯三入口 + 东财长封禁窗口 + 子域分离（2026-11-21）
+
+- **腾讯 K 线三入口轮换**（参考 a-stock-data §1.2）：`web.ifzq.gtimg.cn` /
+  `proxy.finance.qq.com/ifzqgtimg` / `ifzq.gtimg.cn`，每入口失败（501/坏 JSON/空对象）
+  只冷却该入口 120s 再换下一个，三者都不可用才抛错；入口 501 视为 WAF 限流而**非 IP 封禁**，
+  不再升级全局熔断（旧实现会把可用入口一起判死）。日志打印「入口切换 + 实际命中 host」，
+  健康台账仍记 `tencent`。2026-11-21 本机实测：入口 1 返回 501 风控页，入口 2/3 正常。
+- **`qfq` 响应键回落**：从未除权的标的只返回 `day`（实测 688981）——`fetchQfq` 现在回落到
+  `day` 取数（复权价=原始价）；但 `qfqday` **存在且为空**时不拿 `day` 顶，避免把原始价标成复权价。
+- **东财封禁窗口**：`collect.eastmoney.banWindowMs`（默认 6h，钳 1min–24h）。参考项目实测
+  push2/push2his 被封是 IP 级、持续 20+ 小时；旧版所有源共用 5 分钟窗口，每 5 分钟重探可能延长封禁。
+  窗口到期后首探仍失败 → 6h→12h→24h 指数顺延；探测成功回到 6h。其它源仍 5 分钟。
+- **东财子域分离登记**：`eastmoney`（push2/push2his）、`eastmoney-datacenter`（datacenter-web，
+  财报/事件）、`eastmoney-news`（searchapi/so）三套 WAF 分别记健康，一个子域被封不判死其它；
+  `FundamentalsClient` 已改记 `eastmoney-datacenter`。
+  实测：2026-11-21 push2his 连接被重置期间，datacenter-web 与 push2 报价均 200。
+- **文档**：`docs/data-layer-v3.md` 新增 §5.8「数据源事实表」（端点/限流/单位/深度/封禁/降级），
+  §5.6 补分源恢复窗口与子域拆分；`docs/configuration.md` 补 `collect.eastmoney.banWindowMs`。
+- **核对（未改代码）**：腾讯科创板 688/689 量=股、其余=手，与 `Sources.TENCENT` 的 `CANONICAL`
+  一致；腾讯 K 线无成交额 → `AmountUnit.NONE` + `mergeAmounts` 只保留库内旧额，不会覆盖成 0；
+  北交所腾讯（仅最新 1 根）/TickFlow 均不支持，东财 secid `0.920xxx` 理论支持但因
+  2026-11-21 push2his 封禁无法实测，客户端暂继续拒绝。
+
 ### 第三梯队·第二、三档：自检三件 + 画像/批量报价（2026-11-21）
 
 - `get_health`（整体 up/degraded/down + 检查项，截断 20 条；本地检查，不做实时新闻请求）、

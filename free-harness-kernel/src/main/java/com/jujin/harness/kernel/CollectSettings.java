@@ -51,6 +51,19 @@ public final class CollectSettings {
     /** 运维强制深补源（tencent|eastmoney|tickflow；空 = 按优先级自动选）。 */
     public static final String BACKFILL_SOURCE_KEY = "collect.backfill.source";
 
+    /**
+     * 东财 push2/push2his 封禁恢复窗口（默认 6 小时，钳 1 分钟–24 小时）。
+     *
+     * <p>2026-11-21 参考项目实测（a-stock-data SKILL §东财防封）：push2/push2his 被封是
+     * **IP 级、持续 20+ 小时**，不是几分钟的临时限速；我们此前所有源共用 5 分钟恢复窗口，
+     * 每 5 分钟重探一次可能延长封禁。东财单独给长窗口，窗口到期后如仍失败再指数顺延
+     * （6h → 12h → 24h，见 {@code SourceHealth}）。其它源（腾讯/新浪/TickFlow）仍 5 分钟。
+     */
+    public static final String EASTMONEY_BAN_WINDOW_KEY = "collect.eastmoney.banWindowMs";
+    public static final long DEFAULT_EASTMONEY_BAN_WINDOW_MS = 6 * 3_600_000L;
+    public static final long MIN_EASTMONEY_BAN_WINDOW_MS = 60_000L;
+    public static final long MAX_EASTMONEY_BAN_WINDOW_MS = 24 * 3_600_000L;
+
     /** 腾讯连续限流后"粘性降级"到东财的时长（默认 30 分钟，钳 60s–2h；失败顺延加倍）。 */
     public static final String BACKFILL_TENCENT_RETRY_AFTER_KEY = "collect.backfill.tencentRetryAfterMs";
     public static final long DEFAULT_TENCENT_RETRY_AFTER_MS = 1_800_000L;
@@ -65,6 +78,7 @@ public final class CollectSettings {
     private static volatile boolean backfillNightOnly;
     private static volatile long backfillTencentRetryAfterMs = DEFAULT_TENCENT_RETRY_AFTER_MS;
     private static volatile String backfillSource;
+    private static volatile long eastmoneyBanWindowMs = DEFAULT_EASTMONEY_BAN_WINDOW_MS;
 
     private CollectSettings() {}
 
@@ -146,6 +160,13 @@ public final class CollectSettings {
         backfillTencentRetryAfterMs = clamp(v, MIN_TENCENT_RETRY_AFTER_MS, MAX_TENCENT_RETRY_AFTER_MS);
     }
 
+    /** 东财 push2 系列封禁恢复窗口（ms）。 */
+    public static long eastmoneyBanWindowMs() { return eastmoneyBanWindowMs; }
+
+    public static void setEastmoneyBanWindowMs(long v) {
+        eastmoneyBanWindowMs = clamp(v, MIN_EASTMONEY_BAN_WINDOW_MS, MAX_EASTMONEY_BAN_WINDOW_MS);
+    }
+
     /** 解析长整型配置（空/非法 → 默认；越界钳制）。纯函数（可测）。 */
     public static long parseLong(String raw, long def, long min, long max) {
         if (raw == null || raw.isBlank()) return clamp(def, min, max);
@@ -177,6 +198,7 @@ public final class CollectSettings {
         backfillNightOnly = false;
         backfillTencentRetryAfterMs = DEFAULT_TENCENT_RETRY_AFTER_MS;
         backfillSource = null;
+        eastmoneyBanWindowMs = DEFAULT_EASTMONEY_BAN_WINDOW_MS;
     }
 
     /** 请求起点早于地板 → 调用方必须明确拒绝（不静默钳制）。 */

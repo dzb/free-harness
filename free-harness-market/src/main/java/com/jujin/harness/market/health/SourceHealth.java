@@ -24,8 +24,10 @@ public final class SourceHealth {
     public static final int WINDOW = 50;
     /** 连续失败达到该值即判不可用。 */
     public static final int UNAVAILABLE_AFTER_FAILS = 3;
-    /** 恢复窗口：连续失败后只"冷却"这么久，超窗自动视为可重探（否则源一旦挂了永久不可用）。 */
+    /** 恢复窗口（默认）：连续失败后只"冷却"这么久，超窗自动视为可重探（否则源一旦挂了永久不可用）。 */
     public static final long RECOVERY_WINDOW_MS = 5 * 60_000L;
+    /** 长封禁源（东财 push2 系列）的恢复窗口上限：指数顺延封顶 24h。 */
+    public static final long MAX_LONG_BAN_WINDOW_MS = 24 * 3_600_000L;
     /** 每个 (source,op) 保留的最近错误文本条数。 */
     public static final int LAST_ERRORS = 3;
 
@@ -36,9 +38,16 @@ public final class SourceHealth {
         clock = c != null ? c : System::currentTimeMillis;
     }
 
-    /** 已知数据源（记录时做白名单校验，避免拼写漂移成新行）。 */
+    /**
+     * 已知数据源（记录时做白名单校验，避免拼写漂移成新行）。
+     *
+     * <p>东财按**子域**拆分登记：{@code eastmoney}=push2/push2his（同一套 WAF，会 IP 级封禁）、
+     * {@code eastmoney-datacenter}=datacenter-web（不同 WAF，push2 被封时仍可用）、
+     * {@code eastmoney-news}=searchapi/so 搜索（又是另一套）。一个子域被封不应把其它子域判死。
+     */
     public static final List<String> SOURCES = List.of(
-        "tencent", "sina", "eastmoney", "hithink", "baidu", "local-db", "ddg", "deepseek-search");
+        "tencent", "sina", "eastmoney", "eastmoney-datacenter", "eastmoney-news",
+        "hithink", "baidu", "local-db", "ddg", "deepseek-search");
 
     /** 单个 (source, op) 的滚动窗口。 */
     private static final class Slot {
@@ -52,6 +61,26 @@ public final class SourceHealth {
         String lastErrorAt;
         String lastError;
         final java.util.ArrayDeque<String> lastErrors = new java.util.ArrayDeque<>();
+        /** 基础恢复窗口（东财 6h，其它 5min）。 */
+        final long baseWindowMs;
+        /** 封顶（东财 24h；短窗口源 = 基础值，不做顺延）。 */
+        final long maxWindowMs;
+        /** 当前生效窗口（连续"窗口到期后首探仍失败"→ 指数顺延）。 */
+        long windowMs;
+
+        Slot(String source) {
+            this.baseWindowMs = baseWindowMs(source);
+            this.maxWindowMs = "eastmoney".equals(source) ? MAX_LONG_BAN_WINDOW_MS : baseWindowMs;
+            this.windowMs = baseWindowMs;
+        }
+
+        /** 该源的基础恢复窗口：东财 push2 系列走独立配置（默认 6h），其它 5 分钟。 */
+        static long baseWindowMs(String source) {
+            if ("eastmoney".equals(source)) {
+                return com.jujin.harness.kernel.CollectSettings.eastmoneyBanWindowMs();
+            }
+            return RECOVERY_WINDOW_MS;
+        }
 
         synchronized void add(boolean success, long latencyMs, String note) {
             ok[next] = success;
@@ -59,15 +88,24 @@ public final class SourceHealth {
             next = (next + 1) % WINDOW;
             if (filled < WINDOW) filled++;
             String now = java.time.Instant.now().toString();
+            long nowMs = clock.getAsLong();
             if (success) {
                 consecutiveFails = 0;
                 lastOkAt = now;
                 lastErrors.clear();   // 恢复即清零错误历史
+                windowMs = baseWindowMs;   // 恢复后窗口回到基础值
             } else {
+                // 已经是"不可用"状态，且这次失败发生在上一轮窗口**到期之后**（=重探仍失败）
+                // → 指数顺延（东财 6h→12h→24h），避免每 5 分钟撞一次延长 IP 封禁。
+                if (consecutiveFails >= UNAVAILABLE_AFTER_FAILS
+                        && lastFailMs > 0 && nowMs - lastFailMs >= windowMs
+                        && windowMs < maxWindowMs) {
+                    windowMs = Math.min(windowMs * 2, maxWindowMs);
+                }
                 consecutiveFails++;
                 lastErrorAt = now;
                 lastError = note;
-                lastFailMs = clock.getAsLong();
+                lastFailMs = nowMs;
                 lastErrors.addFirst(note != null ? note : "unknown");
                 while (lastErrors.size() > LAST_ERRORS) lastErrors.removeLast();
             }
@@ -96,6 +134,7 @@ public final class SourceHealth {
             m.put("lastErrors", List.copyOf(lastErrors));
             long cooldown = cooldownMsOf(source);
             m.put("cooldownMs", cooldown);
+            m.put("recoveryWindowMs", windowMs);
             m.put("available", available(source, op));
             return m;
         }
@@ -114,7 +153,7 @@ public final class SourceHealth {
     /** 记一次真实调用结果（失败也要记；被限流时 note 带冷却剩余）。 */
     public static void record(String source, String op, boolean ok, long latencyMs, String note) {
         if (source == null || op == null) return;
-        SLOTS.computeIfAbsent(source + "|" + op, k -> new Slot()).add(ok, latencyMs, note);
+        SLOTS.computeIfAbsent(source + "|" + op, k -> new Slot(source)).add(ok, latencyMs, note);
     }
 
     /** 便捷：包一段调用并计时记录。 */
@@ -142,8 +181,8 @@ public final class SourceHealth {
         if (s != null) {
             synchronized (s) {
                 if (s.consecutiveFails >= UNAVAILABLE_AFTER_FAILS
-                        && clock.getAsLong() - s.lastFailMs < RECOVERY_WINDOW_MS) {
-                    return false;   // 连续失败且仍在恢复窗口内
+                        && clock.getAsLong() - s.lastFailMs < s.windowMs) {
+                    return false;   // 连续失败且仍在恢复窗口内（东财=长窗口）
                 }
                 // 超窗 → 视为可重探（下一次调用成功会清零 consecutiveFails）
             }
