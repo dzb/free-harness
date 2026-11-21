@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>把守卫证据（最近调用旧→新）+ successCriteria 喂 fast model，
  * 要求输出 {@code {judgment, action, give_up}}。任何解析/通信失败
- * <b>fail-open 判误报</b>（降级为 LenientReviewPolicy 行为——复核层永不
+ * <b>fail-open 判误报</b>（等同于"一律放行"的宽松策略行为——复核层永不
  * 比无复核层更激进）。
  */
 public final class LlmReviewPolicy implements ReviewPolicy {

@@ -24,13 +24,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class FundamentalsStore {
 
-    /** 批量写入失败计数（A10 观测面）。 */
-    private static final java.util.concurrent.atomic.AtomicLong WRITE_FAILURES =
-        new java.util.concurrent.atomic.AtomicLong();
-
-    /** 累计批量写入失败次数。 */
-    public static long writeFailureCount() { return WRITE_FAILURES.get(); }
-
     private static final Logger LOG = LoggerFactory.getLogger(FundamentalsStore.class);
 
     private static final String DDL = """
@@ -144,9 +137,8 @@ public final class FundamentalsStore {
                     }
                 });
             } catch (Exception e) {
-                // A10：整批事务失败 = 全部未写入（不是"部分成功"）——计数并 error 记录，
+                // A10：整批事务失败 = 全部未写入（不是"部分成功"）——error 记录，
                 // 调用方可据此决定重试；不要静默当成已写入。
-                WRITE_FAILURES.incrementAndGet();
                 LOG.error("FundamentalsStore upsert failed for {} (整批回滚，0 行写入): {}",
                     code, e.getMessage());
             }
