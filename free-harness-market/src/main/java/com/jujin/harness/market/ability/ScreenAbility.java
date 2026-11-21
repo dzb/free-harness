@@ -207,14 +207,20 @@ public final class ScreenAbility implements Ability {
             .build());
     }
 
-    /** 条件解析（未知 criteria → null，调用方给友好提示，不抛异常）。 */
+    /** 条件解析（工具入参版本；未知 criteria → null，调用方给友好提示，不抛异常）。 */
     static Criteria parseCriteria(String name, JsonObject args) {
+        return parseCriteria(name,
+            args != null ? args.getInt("days") : null,
+            args != null ? args.getDouble("minPct") : null,
+            args != null ? args.getDouble("maxPct") : null,
+            args != null ? args.getDouble("ratio") : null);
+    }
+
+    /** 条件解析（原语版本——HTTP 接口与工具共用同一语义）。 */
+    static Criteria parseCriteria(String name, Integer rawDays, Double rawMin, Double rawMax,
+                                  Double rawRatio) {
         String n = name == null || name.isBlank() ? "maGoldenCross" : name.strip();
         if (!SUPPORTED.contains(n)) return null;
-        Integer rawDays = args != null ? args.getInt("days") : null;
-        Double rawMin = args != null ? args.getDouble("minPct") : null;
-        Double rawMax = args != null ? args.getDouble("maxPct") : null;
-        Double rawRatio = args != null ? args.getDouble("ratio") : null;
         int days;
         BigDecimal minPct = rawMin != null ? BigDecimal.valueOf(rawMin) : null;
         BigDecimal maxPct = rawMax != null ? BigDecimal.valueOf(rawMax) : null;
@@ -234,7 +240,7 @@ public final class ScreenAbility implements Ability {
         return Math.max(1, Math.min(max, d));
     }
 
-    static String unsupportedMessage(String criteria) {
+    public static String unsupportedMessage(String criteria) {
         return "不支持的 criteria: " + criteria + "（支持：" + String.join(" / ", SUPPORTED)
             + "）。例：连续上涨用 continuousUp + days；创新高用 newHigh；涨幅区间用 gain + minPct/maxPct；"
             + "放量用 volumeSurge + ratio。";
@@ -276,6 +282,81 @@ public final class ScreenAbility implements Ability {
                 + " 秒内未返回，已放弃。请先跑一次数据采集（如 /backfill），之后筛选为本地计算、毫秒级。";
         }
         return render(c.name(), live, limit);
+    }
+
+    /** HTTP {@code /api/screen} 的 limit 语义：默认 20，钳 1–200（接口专用，工具仍钳 20）。 */
+    static final int DEFAULT_HTTP_LIMIT = 20;
+    static final int MAX_HTTP_LIMIT = 200;
+
+    /**
+     * HTTP {@code /api/screen} 入口（结构化 Map）：与 {@code screen_stocks} 工具**同一套**
+     * {@link #parseCriteria} + {@link #localScreen} 本地计算，不另写一份。
+     *
+     * <p>与工具的唯一差别：**不回落实时快照**——本地没有日线就回 {@code matched:0} + note，
+     * 让这条老路彻底不再拉 5533 只全市场快照（实机 90 秒不返回的根因）。
+     *
+     * @return null = criteria 非法（调用方回 400 + {@link #unsupportedMessage}）
+     */
+    public Map<String, Object> screenJson(String criteria, Integer days, Double minPct, Double maxPct,
+                                          Double ratio, Integer limit) {
+        var c = parseCriteria(criteria, days, minPct, maxPct, ratio);
+        if (c == null) return null;
+        int lim = limit == null ? DEFAULT_HTTP_LIMIT
+            : Math.max(1, Math.min(MAX_HTTP_LIMIT, limit));
+        LocalScreen r;
+        try {
+            r = localScreen(c);
+        } catch (IllegalStateException e) {
+            return emptyResult(c.name(), "本地日线读取/计算失败: " + e.getMessage());
+        }
+        if (r == null) {
+            return emptyResult(c.name(), "本地暂无日线，请先采集（POST /api/data/collect?scope=all"
+                + "&force=1，或等 15:30 自动采集）");
+        }
+        var m = new LinkedHashMap<String, Object>();
+        m.put("criteria", c.name());
+        m.put("scanned", r.scanned());
+        m.put("matched", r.signals().size());
+        m.put("cached", r.cached());
+        m.put("source", r.source());
+        String asOf = r.asOf() == null ? "" : r.asOf();
+        m.put("asOf", asOf);
+        // HTTP 只走本地（不回落实时快照）→ 有结果就是正常态；无数据那条路在 emptyResult 里
+        m.put("degraded", false);
+        int n = Math.min(lim, r.signals().size());
+        var stocks = new ArrayList<Map<String, Object>>(n);
+        for (var sig : r.signals().subList(0, n)) {
+            var item = new LinkedHashMap<String, Object>();
+            item.put("code", sig.code());
+            item.put("signal", sig.screenerName());
+            item.put("reason", sig.reason() == null ? "" : sig.reason());
+            item.put("score", sig.score());
+            stocks.add(item);
+        }
+        m.put("stocks", stocks);
+        m.put("note", "数据源：本地日线（截至 " + asOf + "），不使用实时行情");
+        return m;
+    }
+
+    /**
+     * 本地无数据/计算失败时的空结果（200 + note，不回落实时快照）。
+     *
+     * <p>{@code degraded=true} 在这里的含义是"没有拿到本地日线"（配合 note 说明），
+     * 与有数据时的 {@code degraded=false} 成对——HTTP 路径不存在实时源，故不会再出现
+     * "live + 冷却" 那种降级。
+     */
+    private static Map<String, Object> emptyResult(String criteria, String note) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("criteria", criteria);
+        m.put("scanned", 0);
+        m.put("matched", 0);
+        m.put("cached", false);
+        m.put("source", "local");
+        m.put("asOf", "");
+        m.put("degraded", true);
+        m.put("stocks", List.of());
+        m.put("note", note);
+        return m;
     }
 
     /** 筛选结果（source = local / live）。 */
