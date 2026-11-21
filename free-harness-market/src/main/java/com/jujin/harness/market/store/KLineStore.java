@@ -512,6 +512,28 @@ public final class KLineStore {
         return out;
     }
 
+    /** V3 覆盖账本：单码一行（工具解释"为什么价格口径不一致"用；缺失返回 empty）。 */
+    public java.util.Optional<CoverageRow> coverageRow(String code, Market market, Period period,
+                                                       String adjust) {
+        try {
+            var rows = db.query("SELECT code, first_date, last_date, bars,"
+                    + " factor_first_date, factor_last_date, factor_version FROM " + TABLE_COVERAGE
+                    + " WHERE market = :m AND period = :p AND adjust = :a AND code = :c LIMIT 1",
+                    market.name(), period.name(), adjust != null ? adjust : ADJUST_NONE, code)
+                .list(Row.class);
+            for (var r : rows) {
+                return java.util.Optional.of(new CoverageRow(r.asString("code"),
+                    r.asLocalDate("first_date"), r.asLocalDate("last_date"),
+                    r.asInt("bars") != null ? r.asInt("bars") : 0,
+                    r.asLocalDate("factor_first_date"), r.asLocalDate("factor_last_date"),
+                    r.asLong("factor_version")));
+            }
+        } catch (Exception e) {
+            LOG.warn("KLineStore coverageRow failed for {}: {}", code, e.getMessage());
+        }
+        return java.util.Optional.empty();
+    }
+
     /** V3 覆盖账本：落后清单 — 最新事实层交易日早于 {@code before}（或未初始化）。 */
     public List<CoverageRow> coverageMissingBefore(Market market, Period period, LocalDate before) {
         var out = new ArrayList<CoverageRow>();

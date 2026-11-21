@@ -156,6 +156,11 @@ SSE 进度事件照旧（`ResearchOrchestrationAbility` 合成事件模式）。
 | `get_pulse` | pulse | 个股快照（`{code}`）：一次返回行情（price/changePct/quoteAsOf + `source/asOf/degraded`）与**最近一次**诊断（decision/confidence/position/at）；无诊断时 `lastDiagnosis:null` + hint。**只读，不触发新诊断**；停牌（无成交）时 asOf 回退本地最后交易日 | chat |
 | `get_scheduler_status` | scheduler-status | 调度状态精简视图（不整包回传）：`{running, tasks:[{name,lastStatus,lastRunAt,nextRunAt,running,lastError?}], heartbeat}`；`nextRunAt` 按每日计划表推算（调度器不持久化下次触发） | chat |
 | `get_diagnosis_trend` | diagnosis-history | 历史诊断走势（`{code, limit?=10(≤50)}`）：按时间列出决策/置信度 + `trend`（首次/维持/转向，bullish/bearish/neutral 口径同 `get_sentiment`）+ `changes`（真正换向的点）+ `confidenceDelta`。**只读历史，不触发新诊断**；无历史返回 `{state:"none", hint}` | chat |
+| `get_health` | ops-status | 系统状态（只读）：`{overall: up\|degraded\|down, checks:[{name,status}]}`，检查项截断 20 条 + `checksTotal`。本地检查（服务/本地K线/新闻缓存/数据源可用数）——**不做 /api/health/all 里的实时新闻请求**（会阻塞 10s+） | chat |
+| `get_metrics` | ops-status | 精简指标（只读，KB 级）：uptime、诊断成功率/错误率（无样本时 errorRate=null）、缓存命中率、最慢接口 top3（按 avgMs；当前指标无 p50/p95，如实标注）、LLM token；不含请求明细 | chat |
+| `get_factors` | ops-status | 复权因子口径（只读）：`{factorVersion, factorFrom/To, priceFrom/To, factorGap, factorCount, events}`——解释"为什么价格口径不一致"；无覆盖记录时明确说明 | chat |
+| `get_profile` | ops-status | 投资画像（只读）：风格/风险偏好（中文标签）/期限/资金；**无画像时提示去 `/profile` 设置，不发起 guidance 写流程** | chat |
+| `batch_quotes` | ops-status | 多只报价（2–20 只，只读）：紧凑 `code/name/price/changePct` + 逐只 `source/asOf/degraded`；多于 get_quote 循环调用 | chat |
 | `rebuild_periods`（+`get_rebuild_progress`） | data-router | 深补/修复日线后重建周/月线（`{market?=CN}`）：**异步、纯本地派生，不消耗数据源配额**；single-flight 防重入（已跑返回 `state=running`）；进度 `get_rebuild_progress` 返回 `{running,done,total,failed}`。免审批（本地幂等），触发写审计日志 | chat |
 | `sync_events` | data-router | 公司事件同步（`{code}`，**底层按代码同步，无市场级批量**）：hithink 事件 → 事件表 → 一致性校验通过才按事件重建因子；未配置事件源时**明确报"未配置"**（不把 0 当成功），`synced=0` 时说明可能是无新事件/源端无数据/发散被门控。免审批（幂等），触发写审计日志 | chat |
 | `audit_events` | data-router | 事件质量审计（`{code}`，只读）：事件法生成因子 vs 当前因子表（比值法）的 `comparedDates/maxDiffAbs/bigDiffDates/verdict`；长列表截断为最近 20 条 + `*Total`/`truncated`。用于解释"为什么复权口径不一致" | chat |
