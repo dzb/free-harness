@@ -384,14 +384,6 @@ public final class DataBackfillService {
             && com.jujin.harness.market.health.SourceHealth.available("tickflow", "kline_day");
     }
 
-    /** 深补到 {@code from} 大约需要多少根（交易日 ≈ 自然日×0.72，另加余量）。 */
-    static int needBarsFor(LocalDate from) {
-        if (from == null) return Integer.MAX_VALUE;
-        long days = java.time.temporal.ChronoUnit.DAYS.between(
-            from, com.jujin.harness.market.TimeUtils.nowCn());
-        return (int) Math.min(Integer.MAX_VALUE / 2, Math.max(60, (long) (days * 0.72) + 40));
-    }
-
     /** TickFlow 单次最多 2000 根（≈2019-01-18 起）→ 更老的部分由取数处按"深度不足"拒绝，不做假覆盖。 */
     boolean tickflowCanServe(LocalDate from) {
         return tickflowUsable();
