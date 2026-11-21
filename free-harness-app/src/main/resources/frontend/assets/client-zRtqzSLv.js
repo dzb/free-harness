@@ -1,0 +1,1 @@
+async function e(e,t){let n=await fetch(e,t);if(!n.ok){let e=`HTTP ${n.status}`;try{let t=await n.json();t?.error&&(e=String(t.error))}catch{}throw Error(e)}return n.json()}function t(t){return e(t)}function n(t,n){return e(t,{method:`POST`,headers:{"Content-Type":`application/json`},body:n===void 0?void 0:JSON.stringify(n)})}export{n,t};
