@@ -315,6 +315,70 @@ class ScreenAbilityTest {
         assertTrue(json.contains("asOf\":\"" + D0.plusDays(4)), "asOf 用已采齐的最后一天: " + json);
     }
 
+    // ── HTTP /api/screen（本地优先，零网络）───────────────────
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void screenJsonHasToolShapeAndStaysLocal() {
+        var rows = bars("600519", 6, new double[]{10, 10.5, 11, 11.5, 12, 12.5}, null);
+        var ability = abilityWith(rows);
+        var m = ability.screenJson("continuousUp", 5, null, null, null, 10);
+
+        assertNotNull(m);
+        assertEquals("continuousUp", m.get("criteria"));
+        assertEquals("local", m.get("source"));
+        assertEquals(1, m.get("matched"));
+        assertEquals(0, ability.snapshotFetches(), "HTTP 筛选也不得拉全市场快照");
+        var stocks = (java.util.List<java.util.Map<String, Object>>) m.get("stocks");
+        assertEquals(1, stocks.size());
+        assertEquals("600519", stocks.get(0).get("code"));
+        assertTrue(String.valueOf(stocks.get(0).get("reason")).contains("连涨 5 天"),
+            String.valueOf(stocks.get(0).get("reason")));
+        assertFalse(String.valueOf(m.get("note")).contains("不可用"), "成功结果不含「不可用」");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void screenJsonLimitDefaultsTo20AndCapsAt200() {
+        var rows = new java.util.ArrayList<com.jujin.harness.market.store.KLineStore.CodeBar>();
+        for (int i = 0; i < 220; i++)
+            rows.addAll(bars(String.format("600%03d", i), 6,
+                new double[]{10, 10.5, 11, 11.5, 12, 12.5}, null));
+        var ability = abilityWith(rows);
+
+        var dflt = ability.screenJson("continuousUp", 5, null, null, null, null);
+        assertEquals(220, dflt.get("matched"));
+        assertEquals(20, ((java.util.List<?>) dflt.get("stocks")).size(), "缺省 limit=20");
+
+        var capped = ability.screenJson("continuousUp", 5, null, null, null, 999);
+        assertEquals(200, ((java.util.List<?>) capped.get("stocks")).size(), "上限 200");
+
+        var zero = ability.screenJson("continuousUp", 5, null, null, null, 0);
+        assertEquals(1, ((java.util.List<?>) zero.get("stocks")).size(), "下限 1");
+    }
+
+    @Test
+    void screenJsonUnknownCriteriaReturnsNullFor400() {
+        var ability = abilityWith(bars("600519", 6, new double[]{10, 11, 12, 13, 14, 15}, null));
+        assertNull(ability.screenJson("whatever", null, null, null, null, 10));
+        assertTrue(ScreenAbility.unsupportedMessage("whatever").contains("continuousUp"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void screenJsonEmptyLocalReturnsNoteAndNoLiveFallback() {
+        var ability = abilityWith(java.util.List.of());
+        var m = ability.screenJson("maGoldenCross", null, null, null, null, 10);
+
+        assertNotNull(m);
+        assertEquals(0, m.get("matched"));
+        assertEquals("local", m.get("source"));
+        assertTrue(String.valueOf(m.get("note")).contains("本地暂无日线"),
+            String.valueOf(m.get("note")));
+        assertEquals(0, ability.snapshotFetches(), "本地无数据也不回落实时快照");
+        assertTrue(((java.util.List<?>) m.get("stocks")).isEmpty());
+    }
+
     @Test
     void unknownCriteriaGivesFriendlyMessage() {
         var ability = new ScreenAbility(null, recorder(new java.util.ArrayList<>(), List.of()), null);
