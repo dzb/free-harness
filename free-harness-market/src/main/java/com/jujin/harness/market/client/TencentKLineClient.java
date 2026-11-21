@@ -164,6 +164,10 @@ public final class TencentKLineClient {
                 bars = page == 0
                     ? fetchPage(code, null, cursorEnd, qfq)
                     : fetchPage(code, from, cursorEnd, qfq);
+            } catch (TencentHostsCoolingDownException e) {
+                // 三入口同时不可用 = 限流语义：原样上抛专门类型，勿包成普通分页失败
+                // （调用方据此等待重试，而不是当成"该股没数据"）
+                throw e;
             } catch (Exception e) {
                 // 分页中途失败：整段视为失败（不返回半截数据——半截会被当"已覆盖"推进水位线）
                 LOG.warn("Tencent {} fetch failed for {} (page {}): {}",
@@ -204,6 +208,10 @@ public final class TencentKLineClient {
      */
     private List<TencentBar> callHosts(String code, String param, String key, boolean index)
             throws IOException, InterruptedException {
+        if (allHostsCoolingDown()) {
+            // 进入时三入口都在冷却：一个请求都不发 —— 抛专门类型，调用方按限流等待重试
+            throw coolingDown(code, true, coolingDetails());
+        }
         var errors = new ArrayList<String>();
         boolean cooled = false;
         for (String host : HOSTS) {
@@ -245,9 +253,27 @@ public final class TencentKLineClient {
                     ? e.getMessage() : e.getClass().getSimpleName()));
             }
         }
-        String detail = String.join("; ", errors);
+        // 三入口都试过且都不可用（全 501 / 全风控页 / 全网络失败）——同样是限流语义
+        throw coolingDown(code, cooled, String.join("; ", errors));
+    }
+
+    /** 三入口不可用的统一日志 + 专门异常（文案保持既有口径，现有日志/告警不受影响）。 */
+    private static TencentHostsCoolingDownException coolingDown(String code, boolean cooled,
+                                                               String detail) {
         LOG.warn("tencent kline {} 三个入口均不可用{}: {}", code, cooled ? "（含冷却）" : "", detail);
-        throw new IllegalStateException("tencent kline 三入口均不可用: " + detail);
+        return new TencentHostsCoolingDownException("tencent kline 三入口均不可用: " + detail);
+    }
+
+    /** 各入口冷却剩余（与 callHosts 循环内的错误文案同格式）。 */
+    private static String coolingDetails() {
+        long now = clock.getAsLong();
+        var parts = new ArrayList<String>(HOSTS.size());
+        for (String host : HOSTS) {
+            Long downUntil = HOST_DOWN_UNTIL.get(host);
+            parts.add(host + ": 冷却中（剩余 "
+                + (downUntil != null ? Math.max(0, downUntil - now) : 0) / 1000 + "s）");
+        }
+        return String.join("; ", parts);
     }
 
     /** 标记入口冷却（日志即"切换入口"的可观测证据）。 */
@@ -268,9 +294,35 @@ public final class TencentKLineClient {
         return new HostResponse(resp.statusCode(), resp.body());
     }
 
-    /** 熔断是否开启 — 调用方可据此跳过腾讯直接走备用源。 */
+    /** 熔断是否开启 — 调用方可据此跳过腾讯直接走备用源。
+     *
+     * <p><b>只反映全局熔断</b>，不含入口级冷却：{@code fetchPage}/{@code fetchIndexPage}
+     * 里 {@code if (isBlocked()) return List.of()} 返回的空列表会被当成"源端无此段"
+     * （推水位线 / 永久跳过），所以不能把入口冷却折进来。要判"此刻能不能打腾讯"
+     * 请用 {@link #unavailableNow()}。 */
     public static boolean isBlocked() {
         return TencentRateLimiter.INSTANCE.isBlocked();
+    }
+
+    /** {@link #HOSTS} 里每个入口都还在冷却（各自 {@code HOST_DOWN_UNTIL} 晚于当前 clock）。 */
+    public static boolean allHostsCoolingDown() {
+        long now = clock.getAsLong();
+        for (String host : HOSTS) {
+            Long downUntil = HOST_DOWN_UNTIL.get(host);
+            if (downUntil == null || now >= downUntil) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 此刻不要打腾讯（语义 = 按限流处理）：全局熔断，或三入口同时冷却。
+     *
+     * <p>调用方（采集/补采）据此等待重试或走备用源。<b>不要</b>把它塞进
+     * {@link #isBlocked()}：那会让 {@code fetchPage} 把"暂时不可用"当成"源端无此段"
+     * 返回空列表，把数据永久跳过（历史修过的坑）。
+     */
+    public static boolean unavailableNow() {
+        return TencentRateLimiter.INSTANCE.isBlocked() || allHostsCoolingDown();
     }
 
     /** 解析响应；响应非正常 JSON（风控页等）返回 null 表示应重试。 */
