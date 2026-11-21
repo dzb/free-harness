@@ -21,9 +21,5 @@ public final class ProfileModule implements ModuleEx {
         routes.add(Route.get("/api/profile", ProfileHandlers.GetProfile.class));
         routes.add(Route.put("/api/profile", ProfileHandlers.PutProfile.class));
 
-        // ── Profile guidance endpoints ───────────────────────────
-        routes.add(Route.post("/api/profile/guidance/start", ProfileHandlers.StartGuidance.class));
-        routes.add(Route.post("/api/profile/guidance/answer", ProfileHandlers.AnswerGuidance.class));
-        routes.add(Route.post("/api/profile/guidance/confirm", ProfileHandlers.ConfirmProfile.class));
     }
 }

@@ -37,28 +37,7 @@ public final class SystemHandlers {
                 "llm", ready ? "configured" : "missing",
                 "markets", "CN"));
         }
-    }
-
-    public static final class Latest implements RouteHandler {
-        private final JsonlDiagnosisStore store;
-        public Latest(@Inject JsonlDiagnosisStore store) { this.store = store; }
-        @Override public void handle(HttpExchange ctx) throws Exception {
-            String date = queryParam(ctx, "date");
-            LocalDate d = date != null ? LocalDate.parse(date) : com.jujin.harness.market.TimeUtils.nowCn();
-            var results = store.queryRange(d.minusDays(1), d, 50);
-            var summary = new LinkedHashMap<String, Object>();
-            long buys = results.stream().filter(r ->
-                "BUY".equals(r.get("decision")) || "OVERWEIGHT".equals(r.get("decision"))).count();
-            long sells = results.stream().filter(r ->
-                "SELL".equals(r.get("decision")) || "UNDERWEIGHT".equals(r.get("decision"))).count();
-            summary.put("total", results.size()); summary.put("buys", buys);
-            summary.put("holds", results.size() - buys - sells); summary.put("sells", sells);
-            summary.put("results", results);
-            ctx.sendJson(200, summary);
-        }
-    }
-
-    public static final class Stats implements RouteHandler {
+    }    public static final class Stats implements RouteHandler {
         private final DiagnosisMemory memory;
         public Stats(@Inject DiagnosisMemory memory) { this.memory = memory; }
         @Override public void handle(HttpExchange ctx) throws Exception {
