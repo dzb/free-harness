@@ -205,9 +205,11 @@ agent 工具共用同一份实现）。
   688981 同日 `amount/(volume×close)=1.0000`。
 - **`SourceSpec`**：`(name, adjust, volumeUnit, amountUnit, priceScale, supportsZeroVolume, depth)`。
   每个 client 暴露 `spec()`：`tencent`/`sina` = `CANONICAL`（出口已规范化）、
-  `eastmoney` = `LOTS`（全板块手，688 需 ×100）、`baidu`/`hithink` = `UNKNOWN`
-  （字段含义未核实 → **拒绝入市**，宁缺勿错）。能力声明：tencent/eastmoney=FULL、
-  sina≈500、hithink≈420。
+  `eastmoney`/`tickflow` = `LOTS`（全板块手，688 需 ×100）、`baidu`/`hithink` = `UNKNOWN`
+  （字段含义未核实 → **拒绝入市**，宁缺勿错）。
+  能力声明：tencent/eastmoney=FULL、**tickflow=最近 2000 根（≈2019-01-18 起，`LIMITED_TICKFLOW_2000`）**、
+  sina≈500、hithink≈420。深补路由优先级 **tencent → eastmoney → tickflow**（TickFlow 限额更严，
+  只在前两者不可用时兜底）；`collect.backfill.source` 可强制指定某一路做验收。
 - **`BarNormalizer`（入市闸门）**：`KLineIngestService.ingestNormalized` 内部调用，深补窗口/
   探针/东财/QFQ 全史/采集写入全部经过：
   1) 价 > 0；2) `high ≥ max(open, close)`、`low ≤ min(open, close)`；3) `volume ≥ 0`；
@@ -216,6 +218,15 @@ agent 工具共用同一份实现）。
   5) 同批 `(code, trade_date)` 不得重复。
   不通过 → 该根丢弃、`normalizerRejected++`、日志采样前 5 条，**不写库**、不推进水位线；
   进度接口（工具 + HTTP）暴露 `normalizerRejected`。
+- **TickFlow 深源（2026-11-21）**：`api.tickflow.org/v1/klines`，只支持"最近 N 根"（无 start/end
+  分页）；count=2000 偶尔返回截断 JSON → 重试 3 次（500ms）→ 降级 count=1500 → 仍失败**抛错**
+  （不返回空冒充无数据）；UNAUTHORIZED 明确报错。key 优先读配置（`config.json` 的
+  `TICKFLOW_API_KEY`，经 SymbolSource），env/sysprop 兜底，**任何日志不输出 key**。
+  实测口径：**必须显式 `adjust=none`**（默认 `forward` 是前复权，会把 qfq 价写进 NONE 库——
+  实测 2020 年 raw 与库内逐值一致、qfq 差分红缩放）；成交量=手（688 亦然，由 normalizer ×100）、
+  成交额=元（响应自带 amount 数组）、raw。
+  已知坑：带项目默认 UA 的 Java 客户端会被 Cloudflare 发完响应头后卡住 body（curl 同 UA 正常）——
+  TickFlow 专用简洁 UA，且整个交换（含 body）30s 墙钟超时。
 - **已知欠账**：688 量为股，与其余板块不一致（新浪脚本时代的既定语义，腾讯/新浪两端都按此写入）。
   如需统一（全部改手），必须一次性迁移历史并重建因子，另行评估——**本轮不做历史迁移**。
 
