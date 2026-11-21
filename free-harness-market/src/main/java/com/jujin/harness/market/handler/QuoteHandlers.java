@@ -6,14 +6,12 @@ import static com.jujin.harness.market.DataUtils.queryParam;
 import com.jujin.freeway.http.HttpExchange;
 import com.jujin.freeway.http.route.RouteHandler;
 import com.jujin.freeway.ioc.annotation.Inject;
+import com.jujin.harness.market.ability.ScreenAbility;
 import com.jujin.harness.market.indicator.IndicatorService;
 import com.jujin.harness.market.TimeUtils;
-import com.jujin.harness.market.screener.StockScreener;
 import com.jujin.harness.market.service.QuoteService;
-import com.jujin.harness.market.store.AccountStore;
 import com.jujin.harness.market.store.KLineStore;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
 
@@ -76,17 +74,43 @@ public final class QuoteHandlers {
         }
     }
 
+    /**
+     * {@code GET /api/screen} — 全市场筛选（**本地日线计算，不拉实时快照**）。
+     *
+     * <p>2026-11-21 实机：旧实现先 {@code snapshotBatch(5533)} 再筛选，恢复期限速下
+     * 90 秒不返回。现与 agent 的 {@code screen_stocks} 工具同一套本地计算
+     * （{@link ScreenAbility#screenJson}），毫秒~秒级；本地无日线只回 {@code matched:0} + note，
+     * 不再回落实时快照。
+     *
+     * <p>查询参数：{@code criteria}（默认 maGoldenCross）、{@code days}、
+     * {@code minPct}/{@code maxPct}（gain）、{@code ratio}（volumeSurge）、
+     * {@code limit}（默认 20，钳 1–200）。
+     */
     public static final class Screen implements RouteHandler {
-        private final QuoteService svc;
-        private final AccountStore accounts;
-        private final StockScreener screener;
-        public Screen(@Inject QuoteService svc, @Inject AccountStore accounts,
-                      @Inject("maGoldenCross") StockScreener screener) {
-            this.svc = svc; this.accounts = accounts; this.screener = screener;
-        }
+        private final ScreenAbility screenAbility;
+        public Screen(@Inject ScreenAbility screenAbility) { this.screenAbility = screenAbility; }
         @Override public void handle(HttpExchange ctx) throws Exception {
-            var quotes = svc.snapshotBatch(new ArrayList<>(accounts.universe()));
-            ctx.sendJson(200, screener.screen(new ArrayList<>(quotes.values())));
+            String criteria = queryParam(ctx, "criteria", "maGoldenCross");
+            var result = screenAbility.screenJson(criteria,
+                intOrNull(ctx, "days"), doubleOrNull(ctx, "minPct"), doubleOrNull(ctx, "maxPct"),
+                doubleOrNull(ctx, "ratio"), intOrNull(ctx, "limit"));
+            if (result == null) {
+                ctx.sendJson(400, Map.of("error", ScreenAbility.unsupportedMessage(criteria)));
+                return;
+            }
+            ctx.sendJson(200, result);
+        }
+
+        private static Integer intOrNull(HttpExchange ctx, String name) {
+            String v = queryParam(ctx, name);
+            if (v == null || v.isBlank()) return null;
+            try { return Integer.parseInt(v.strip()); } catch (NumberFormatException e) { return null; }
+        }
+
+        private static Double doubleOrNull(HttpExchange ctx, String name) {
+            String v = queryParam(ctx, name);
+            if (v == null || v.isBlank()) return null;
+            try { return Double.parseDouble(v.strip()); } catch (NumberFormatException e) { return null; }
         }
     }
 }
