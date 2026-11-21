@@ -51,8 +51,12 @@ class TuiStreamEventTest {
     @Test
     void spinWaiterDrawsInPlaceAndClearsOnStop() throws Exception {
         var out = new java.io.ByteArrayOutputStream();
-        var term = org.jline.terminal.TerminalBuilder.builder().dumb(true).system(false)
-            .streams(new java.io.ByteArrayInputStream(new byte[0]), out).build();
+        // 直接构造 DumbTerminal：走 TerminalBuilder 时 JLine 可能挑到 PosixPtyTerminal
+        // （输出写进 pty 而不是我们给的 ByteArrayOutputStream，用例随机拿到空字符串；
+        //   实测捕获到 system-err 的 "Stream Closed at PosixPtyTerminal.pumpOut"）
+        var term = new org.jline.terminal.impl.DumbTerminal("test", "dumb",
+            new java.io.ByteArrayInputStream(new byte[0]), out,
+            java.nio.charset.StandardCharsets.UTF_8);
         var waiter = new TuiMain.SpinWaiter(term);
         try {
             waiter.start("等待模型响应");
@@ -72,8 +76,12 @@ class TuiStreamEventTest {
 
     private static String runFakeStream(String... events) throws Exception {
         var out = new java.io.ByteArrayOutputStream();
-        var term = org.jline.terminal.TerminalBuilder.builder().dumb(true).system(false)
-            .streams(new java.io.ByteArrayInputStream(new byte[0]), out).build();
+        // 直接构造 DumbTerminal：走 TerminalBuilder 时 JLine 可能挑到 PosixPtyTerminal
+        // （输出写进 pty 而不是我们给的 ByteArrayOutputStream，用例随机拿到空字符串；
+        //   实测捕获到 system-err 的 "Stream Closed at PosixPtyTerminal.pumpOut"）
+        var term = new org.jline.terminal.impl.DumbTerminal("test", "dumb",
+            new java.io.ByteArrayInputStream(new byte[0]), out,
+            java.nio.charset.StandardCharsets.UTF_8);
         try {
             var tui = new TuiMain("http://localhost");
             var body = new StringBuilder();
