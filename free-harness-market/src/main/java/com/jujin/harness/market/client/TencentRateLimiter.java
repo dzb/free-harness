@@ -89,6 +89,12 @@ public final class TencentRateLimiter {
         LOG.info("TencentRateLimiter configured: {}ms + jitter {}ms", this.baseIntervalMs, this.jitterMs);
     }
 
+    /** 当前基础间隔（ms）— 只在恢复期降速时读取（应用新间隔时保留既有抖动）。 */
+    public long baseIntervalMs() { return baseIntervalMs; }
+
+    /** 当前抖动上限（ms）— 用途同上。 */
+    public long jitterMs() { return jitterMs; }
+
     /** 获取发送许可 — 阻塞直到满足基础间隔 + 冷却 + 抖动。等待全程不持状态锁。 */
     public void acquire() throws InterruptedException {
         awaitCooldown();

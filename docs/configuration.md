@@ -54,6 +54,7 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `collect.backfill.nightOnly` | 仅 22:00–07:00（CN）推进，白天 `pausedUntil` 到下一个 22:00 | `false` |
 | `collect.backfill.tencentRetryAfterMs` | 腾讯连续限流后粘性改用东财的时长（钳 60s–2h；试探失败顺延加倍） | `1800000` |
 | `collect.tencent.disabled` | 跳过腾讯（深补改走东财备源；也用于验证非首选源） | `false` |
+| `collect.tencent.minIntervalMs` | 腾讯全局限速的**基础间隔**（钳 200–5000）；显式配置才覆盖限流器（未配置沿用 `ratelimit.tencentMinIntervalMs`）。恢复期用 `-Dcollect.tencent.minIntervalMs=1000` 以 1 req/s 慢速补齐，避免把唯一可用入口打到 501 | `500` |
 | `collect.backfill.source` | 强制深补源：`tencent`/`eastmoney`/`tickflow`（空=按优先级自动） | 空 |
 | `collect.eastmoney.banWindowMs` | 东财（`source=eastmoney`）封禁恢复窗口，按 `(source, op)` 分槽、只作用于被记录失败的 op；钳 1 分钟–24 小时，到期重探仍失败 → 6h→12h→24h 顺延。2026-11-21 实测阻断为**单接口签名级**（`kline/get`、行业 `clist?fs=m:90+t:2` 被封；同 host 其它接口正常） | `21600000`（6h） |
 | `TICKFLOW_API_KEY` | TickFlow 深源密钥。优先读 `~/.free-harness/config.json`（600 权限），env/sysprop 兜底；**任何日志不输出** | 空（无 key 时 TickFlow 不可用） |
