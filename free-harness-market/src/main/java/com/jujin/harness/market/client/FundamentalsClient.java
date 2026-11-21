@@ -193,11 +193,11 @@ public final class FundamentalsClient {
         long start = System.nanoTime();
         try {
             var out = fetch0(stock);
-            com.jujin.harness.market.health.SourceHealth.record("eastmoney", "fundamentals", true,
+            com.jujin.harness.market.health.SourceHealth.record("eastmoney-datacenter", "fundamentals", true,
                 (System.nanoTime() - start) / 1_000_000L, null);
             return out;
         } catch (IOException | InterruptedException | RuntimeException e) {
-            com.jujin.harness.market.health.SourceHealth.record("eastmoney", "fundamentals", false,
+            com.jujin.harness.market.health.SourceHealth.record("eastmoney-datacenter", "fundamentals", false,
                 (System.nanoTime() - start) / 1_000_000L,
                 e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
             throw e;

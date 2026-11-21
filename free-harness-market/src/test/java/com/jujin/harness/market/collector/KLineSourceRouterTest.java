@@ -64,4 +64,17 @@ class KLineSourceRouterTest {
         assertTrue(KLineSourceRouter.supportsBars("eastmoney", 1_700));
         assertFalse(KLineSourceRouter.supportsDeep("unknown"));
     }
+
+    @Test
+    void beijingExchangeCapability() {
+        // 腾讯北交所实测只回最新 1 根（2026-11-21 bj920021 请求 2019 起仍 1 根）→ 不是深源
+        assertFalse(KLineSourceRouter.supportsMarket("tencent", "920021"));
+        assertFalse(KLineSourceRouter.supportsMarket("tickflow", "920021"));
+        assertFalse(KLineSourceRouter.supportsMarket("eastmoney", "920021"),
+            "东财 secid m=0 理论支持但 2026-11-21 封禁期未实测 → 暂拒绝");
+        assertTrue(KLineSourceRouter.supportsMarket("sina", "920021"), "新浪 bj 前缀可浅取");
+        assertTrue(KLineSourceRouter.supportsMarket("tencent", "600519"));
+        assertTrue(KLineSourceRouter.supportsMarket("eastmoney", "000001"));
+        assertFalse(KLineSourceRouter.supportsMarket("unknown", "600519"));
+    }
 }

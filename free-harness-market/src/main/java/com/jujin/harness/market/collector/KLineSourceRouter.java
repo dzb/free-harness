@@ -22,16 +22,23 @@ public final class KLineSourceRouter {
         public boolean usable() { return source != null; }
     }
 
-    /** 源能力：是否满足"深补到底"、单次可回溯的最大根数。 */
-    public record Capability(boolean deepFull, int maxBars) {}
+    /** 源能力：是否满足"深补到底"、单次可回溯的最大根数、是否覆盖北交所。 */
+    public record Capability(boolean deepFull, int maxBars, boolean bj) {}
 
-    /** 能力声明（2019 起 ≈ 1700 根；500/420 的浅源不满足深补）。 */
+    /**
+     * 能力声明（2019 起 ≈ 1700 根；500/420 的浅源不满足深补）。
+     *
+     * <p><b>北交所</b>（2026-11-21 实测）：腾讯对 `bj920021` 即使请求 2019 起也只返回**最新 1 根**
+     * （区间/分钟线为空）→ 不能当深源；TickFlow 不支持；东财 push2 的 secid `m=0` 理论上覆盖
+     * 北交所（参考项目记录 920982→m=0），但本机 2026-11-21 正值 push2his 封禁期无法实测 →
+     * 暂按不支持（`EastmoneyKLineClient.supports` 同样拒绝）。新浪 bj 前缀可浅取（≈500 根）。
+     */
     static final Map<String, Capability> CAPABILITIES = Map.of(
-        "tencent", new Capability(true, 100_000),
-        "eastmoney", new Capability(true, 100_000),
-        "tickflow", new Capability(true, 2_000),
-        "sina", new Capability(false, 500),
-        "hithink", new Capability(false, 420));
+        "tencent", new Capability(true, 100_000, false),
+        "eastmoney", new Capability(true, 100_000, false),
+        "tickflow", new Capability(true, 2_000, false),
+        "sina", new Capability(false, 500, true),
+        "hithink", new Capability(false, 420, false));
 
     private KLineSourceRouter() {}
 
@@ -39,6 +46,14 @@ public final class KLineSourceRouter {
     public static boolean supportsDeep(String source) {
         var cap = CAPABILITIES.get(source);
         return cap != null && cap.deepFull();
+    }
+
+    /** 该源是否覆盖该市场（当前唯一例外：北交所）。 */
+    public static boolean supportsMarket(String source, String code) {
+        var cap = CAPABILITIES.get(source);
+        if (cap == null) return false;
+        boolean bj = "bj".equals(com.jujin.harness.market.TickerNormalizer.marketPrefix(code));
+        return !bj || cap.bj();
     }
 
     /** 该源能否一次提供 {@code needBars} 根（能力不足 → 不允许兜底）。 */

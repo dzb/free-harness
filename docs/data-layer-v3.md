@@ -170,11 +170,23 @@ agent 工具共用同一份实现）。
 "哪个源最好最快"必须是**代码可测量的事实**——agent 看不到延迟和限流，只能凭运气选源。
 
 - **登记**：`record(source, op, ok, latencyMs, note)`；source ∈
-  `tencent|sina|eastmoney|hithink|baidu|local-db|ddg|deepseek-search`。
+  `tencent|sina|eastmoney|eastmoney-datacenter|eastmoney-news|hithink|baidu|local-db|ddg|deepseek-search`。
   每 (source, op) 维护**滚动窗口 50 次**：`successRate` / `p50Ms` / `p95Ms` /
-  `consecutiveFails` / `lastOkAt` / `lastErrorAt`。
+  `consecutiveFails` / `lastOkAt` / `lastErrorAt` / `recoveryWindowMs`。
+- **东财按子域拆分**（2026-11-21）：`eastmoney`=push2/push2his（K线/资金流/行情，同一套 WAF，
+  会 IP 级封禁）、`eastmoney-datacenter`=datacenter-web（财报/事件，不同 WAF）、
+  `eastmoney-news`=searchapi/so（新闻搜索，第三套）。参考项目实测 push2 被封 20+ 小时期间
+  `datacenter-web` 一直可用——一个子域被封不能把其它子域判死。
 - **可用性** `available(source, op)`：连续失败 ≥ 3 或限流冷却中 → false。
   冷却**复用既有** `TencentRateLimiter.remainingCooldownMs()`，不另造计时。
+- **恢复窗口分源**（2026-11-21）：其它源 5 分钟；**东财 push2 系列默认 6 小时**
+  （`collect.eastmoney.banWindowMs`，钳 1 分钟–24 小时）。参考项目实测东财被封是
+  **IP 级、持续 20+ 小时**，每 5 分钟重探可能延长封禁。窗口到期后的首探仍失败 →
+  窗口指数顺延 6h→12h→24h（封顶）；探成功即回到 6h。
+- **腾讯 K 线三入口**（2026-11-21）：`web.ifzq.gtimg.cn` / `proxy.finance.qq.com/ifzqgtimg` /
+  `ifzq.gtimg.cn` 同后端、限流独立；单入口约 600 次后返回空/501，**只冷却该入口 120s**
+  再换下一个，三者都不可用才抛错。入口 501 是 WAF 限流**不是 IP 封禁**，不升全局熔断
+  （否则另两个可用入口一起判死）。健康台账仍记 source=tencent，日志标注实际命中 host。
 - **埋点位置**（记录真实结果，不猜）：`TencentKLineClient`（day/qfq/index）、
   `SinaKLineClient.fetchDay`、`QuoteService`（实时单码/批量 + 新浪兜底）、
   `FundamentalsClient.fetch`（eastmoney）、`SearchChain` 每个后端（deepseek/ddg，空结果也记失败）。
@@ -229,6 +241,31 @@ agent 工具共用同一份实现）。
   TickFlow 专用简洁 UA，且整个交换（含 body）30s 墙钟超时。
 - **已知欠账**：688 量为股，与其余板块不一致（新浪脚本时代的既定语义，腾讯/新浪两端都按此写入）。
   如需统一（全部改手），必须一次性迁移历史并重建因子，另行评估——**本轮不做历史迁移**。
+
+## 5.8 数据源事实表（2026-11-21）
+
+依据：参考项目 `~/Projects/a-stock-data/SKILL.md`（§1.2 腾讯 K 线、防封铁律、实测封禁案例）
++ 本项目 2026-11-20/21 实测。**只列已接入或已评估的源**；"未验证"绝不写成结论。
+
+| 源（health source） | 端点 / 子域 | 限流特征 | 单位口径 | 深度 | 封禁 / 恢复 | 降级顺序 |
+|---|---|---|---|---|---|---|
+| 腾讯 K 线（`tencent`） | `web.ifzq.gtimg.cn` / `proxy.finance.qq.com/ifzqgtimg` / `ifzq.gtimg.cn` 的 `/appstock/app/fqkline/get` | 三入口限流独立；单入口约 600 次后空 JSON / WAF 501；本项目 500ms+抖动配速 | 量：688/689=股，其余=手；**无成交额**（`AmountUnit.NONE`，写库前 `mergeAmounts` 保留库内旧额） | 640 根/段、可分页全史；无北交所 | **入口级**：失败入口冷却 120s，换下一个；三者都不可用才抛错 | → 东财 → TickFlow |
+| 腾讯报价（`tencent`） | `qt.gtimg.cn/q=` | 500ms 闸 + 30/120/600s 熔断 | 股/手按板块（client 出口 canonical）、元 | 实时 | 限流 → 熔断（冷却期不发请求） | → 新浪 → 本地 |
+| 新浪 K 线（`sina`） | `quotes.sina.cn`/`money.finance.sina.com.cn` | 1500ms 全局闸（惩罚敏感） | 量=股（688 同为股）；出口 `lotsFromShares` 转 canonical；无成交额 | ≈500 根（`LIMITED_500`） | 短时限流 | 深补不用它（深度不足） |
+| 新浪报价（`sina`） | `hq.sinajs.cn/list=`（必须 `Referer: finance.sina.com.cn`） | 与 K 线共用 1500ms 闸；批量 ≤50 只/请求 | 量=股 → 手 | 实时 | 短时限流 | 报价第二源 → 逐码 |
+| 东财 push2/push2his（`eastmoney`） | `push2his.eastmoney.com/api/qt/stock/kline/get`（`fqt=0`）、`push2.eastmoney.com`（资金流/列表/报价） | `EmRateLimiter` 1s+抖动，串行 | 量=手（688 也手，normalizer ×100）；额=元 | 全史；北交所 secid 约定未验证（客户端暂拒绝） | **IP 级封禁 20+ 小时**（参考项目一手案例）；恢复窗口 6h→12h→24h，期间**不发请求** | 深补第二源；被封 → 腾讯/TickFlow |
+| 东财 datacenter（`eastmoney-datacenter`） | `datacenter-web.eastmoney.com/api/data/v1/get` | 1s+抖动（与 push2 共用配速器） | 财务/事件字段原样 | 全史季报/事件 | **不同 WAF**：push2 被封时仍可用；5 分钟普通恢复窗口 | push2 被封时财报照常 |
+| 东财搜索（`eastmoney-news`） | `searchapi.eastmoney.com` / `search-api-web.eastmoney.com` | 搜索接口，低频 | 新闻条目 | 滚动窗口 | 另一套 WAF；5 分钟普通恢复窗口 | 新闻走缓存 |
+| TickFlow（`tickflow`） | `api.tickflow.org/v1/klines`（`adjust=none`） | key 鉴权；count-only；偶发截断 JSON | 量=手（688 手，normalizer ×100）；额=元 | 最近 2000 根（≈2019-01-18 起）；无北交所 | UNAUTHORIZED 明确失败；5 分钟普通恢复窗口 | 深补第三源 |
+| 百度 / 同花顺（`baidu`/`hithink`） | — | — | **字段口径未核实 → 拒绝入市** | ≈420–500 根 | — | 不入库 |
+
+**北交所**：腾讯只返回最新 1 根日线（区间/分钟线为空，参考项目 2026-09-20 实测）、TickFlow 不支持；
+东财 push2 的 secid `m=0` 理论上覆盖北交所（参考项目提及 920982→m=0），但 **2026-11-21 本机
+push2his 正处于封禁期（连接被重置）无法实测** → `EastmoneyKLineClient.supports` 暂保持拒绝，
+待解封后按 `0.920xxx` 实测再放开。新浪 K 线 `bj` 前缀实测可用（≈500 根浅源）。
+
+**成交额**：腾讯 fqkline 响应无 amount（`AmountUnit.NONE`）；`KLineIngestService.mergeAmounts`
+只在库内已有正额时用旧值覆盖，**不会把 0 写成新额**——深补/采集切到腾讯不会抹掉既有成交额。
 
 ## 6. 验收标准（不应再出现的症状）
 

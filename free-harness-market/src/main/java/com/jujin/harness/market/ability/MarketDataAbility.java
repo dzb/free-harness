@@ -89,7 +89,8 @@ public final class MarketDataAbility implements Ability {
                 var articles = newsClient.search(args.getString("query"),
                     market != null ? market : Market.CN);
                 long newsStart = System.nanoTime();
-                com.jujin.harness.market.health.SourceHealth.record("eastmoney", "news",
+                // 新闻走 searchapi/so（第三套 WAF），与 push2 分开登记：push2 被封不等于新闻不可用
+                com.jujin.harness.market.health.SourceHealth.record("eastmoney-news", "news",
                     articles != null, (System.nanoTime() - newsStart) / 1_000_000L,
                     articles == null ? "null" : null);
                 String body = NewsClient.formatArticles(articles);
