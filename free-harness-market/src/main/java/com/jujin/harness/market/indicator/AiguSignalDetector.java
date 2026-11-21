@@ -49,7 +49,6 @@ public final class AiguSignalDetector {
         boolean bearishCongestion,  // R1 震荡放量盘整(否决)
         boolean bearishStrike,      // 空头逆击(否决)
         boolean trapDay,            // 出货日(否决)
-        boolean exhaustionTop,      // 加速赶顶(否决+离场)
         double r2Confidence,        // R2 置信度 0-100
         double r4Confidence,        // R4 置信度 0-100
         double r8Confidence,        // R8 置信度 0-100
@@ -133,8 +132,7 @@ public final class AiguSignalDetector {
         boolean gp  = goldenPit(bars);
         boolean bp  = bullProtrusion(bars);
         boolean ab  = accelBottomBounce(bars);
-        boolean top = acceleration(bars) == Exhaustion.TOP;
-        return new Signals(r2, false, r4, r8, hs, gp, bp, ab, r1, strike, trap, top,
+        return new Signals(r2, false, r4, r8, hs, gp, bp, ab, r1, strike, trap,
             r2Conf, r4Conf, r8Conf, vetoPenalty);
     }
 
@@ -180,35 +178,6 @@ public final class AiguSignalDetector {
         conf += Math.min(30, (bodyRatio - 0.6) * 100);     // 实体占比贡献
         conf += Math.min(30, engulfPct * 100);              // 反包程度贡献
         return Math.max(0, Math.min(100, conf));
-    }
-
-    // ═══════════════════════════════════════════════════
-    // R3 超买区空头回吐完成
-    // ═══════════════════════════════════════════════════
-
-    /**
-     * 近10日内: 先有超买(RSI>65)伴随缩量横盘, 再出现单日大幅低开高走收复(空头被迫回吐)。
-     * 超买前提 = 已确立上升趋势(收盘 > MA60) — 弱势股的低开高走是反弹而非回吐。
-     */
-    static boolean shakeoutDone(List<? extends KLineBar> bars) {
-        int n = bars.size();
-        if (AiguPrimitives.bias(bars, n - 1, 60) <= 0) return false; // 上升趋势前提
-        for (int j = Math.max(n - 3, 15); j < n; j++) {
-            KLineBar d = bars.get(j), prev = bars.get(j - 1);
-            // 大幅低开(≥2%) 且 收高(收盘≥昨收)
-            boolean gapDown = d.open().doubleValue() <= prev.close().doubleValue() * 0.98;
-            boolean recovered = d.close().compareTo(prev.close()) >= 0;
-            if (!gapDown || !recovered) continue;
-            double volJ = AiguPrimitives.volRatio(bars, j, 20);
-            if (volJ < 1.2) continue;
-            // 前5日曾处超买区且量能递减(横盘消化)
-            double maxRsi = 0;
-            for (int k = j - 6; k < j - 1; k++) {
-                maxRsi = Math.max(maxRsi, AiguPrimitives.rsi(bars, k, 14));
-            }
-            if (maxRsi > 65) return true;
-        }
-        return false;
     }
 
     // ═══════════════════════════════════════════════════

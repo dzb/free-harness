@@ -19,16 +19,10 @@ public record FactorParams(
     /** 择时客观层: 指数趋势/回撤/波动率的评估阈值(三风格共用同一客观评估)。 */
     public record TimingParams(
         int maShort, int maMid, int maLong,    // MA 周期 默认 10/20/60
-        double[] ddUpBands,   // 回撤分档(深度→加分): {0.05,+15, 0.10,+5}
-        double[] ddDownBands, // 回撤分档(深度→扣分): {0.15,-10, 0.20,-20}
-        double[] volBands,    // 波动率分档: {0.15,+15, 0.25,+5, 0.30,-5, 0.40,-15}
         double[] volRatioBands // 量比分档: {1.5,+8, 1.0,+3, 0.5,-3}
     ) {
         public static final TimingParams DEFAULT = new TimingParams(
             10, 20, 60,
-            new double[]{0.05, 15, 0.10, 5},
-            new double[]{0.15, -10, 0.20, -20},
-            new double[]{0.15, 15, 0.25, 5, 0.30, -5, 0.40, -15},
             new double[]{1.5, 8, 1.0, 3, 0.5, -3}
         );
     }
