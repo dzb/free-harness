@@ -75,7 +75,8 @@
             <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
             <NButton text size="tiny" type="primary" @click="downloadMd" class="no-print">下载报告</NButton>
             <NButton text size="tiny" type="primary" :loading="exporting" class="no-print"
-              :title="'导出完整 HTML 报告（可浏览器打印/存 PDF）'" @click="exportReport">导出报告</NButton>
+              :title="'导出完整 HTML 报告（用最近一次诊断结果，不重跑；可浏览器打印/存 PDF）'"
+              @click="exportReport">导出报告</NButton>
             <NButton text size="tiny" type="warning" @click="clearDiag">关闭</NButton>
           </div>
         </template>
