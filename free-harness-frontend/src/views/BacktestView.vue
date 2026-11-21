@@ -6,6 +6,8 @@
         <NSpace :size="6">
           <NSelect v-model:value="btStrategy" :options="btStrategyOptions" size="tiny" style="width:90px" />
           <NButton @click="runBacktest" size="tiny" type="primary" :loading="btLoading">运行</NButton>
+          <NButton @click="exportBatchCsv" size="tiny" secondary :loading="csvLoading"
+            :disabled="csvDisabled" :title="csvTip">导出 CSV</NButton>
           <NButton size="tiny" text @click="$router.push('/')">✕</NButton>
         </NSpace>
       </div>
@@ -29,18 +31,67 @@
   </NCard>
 </template>
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useBacktestRun, fmtPct } from '../composables/useBacktestRun'
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'
-import { NCard, NDataTable, NButton, NSpace, NSelect } from 'naive-ui'
+import { useMarketStore } from '../stores/market'
+import { NCard, NDataTable, NButton, NSpace, NSelect, useMessage } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import BacktestNavChart from '../components/BacktestNavChart.vue'
+import { apiGet } from '../api/client'
 
 // 回测触发状态机单源（轮次 2 去重：与 HomeView 共用 useBacktestRun）
 const { btStrategy, btStrategyOptions, btLoading, btResult, runBacktest } = useBacktestRun()
 const uiStore = useUiStore()
 const router = useRouter()
+const marketStore = useMarketStore()
+const message = useMessage()
+
+// ── 批量回测 CSV 导出（GET /api/backtest/batch/{market}/csv → {csv, count}）──
+// 后端返回的是 JSON 包裹的 CSV 文本，不是文件流，所以走 Blob + a[download]。
+const csvLoading = ref(false)
+/** 自选股是否非空：为空时没有可导出的批量回测数据（未知时不禁用，避免误挡）。 */
+const hasWatchlist = ref(true)
+
+onMounted(async () => {
+  try {
+    const codes = await marketStore.loadWatchlist('CN')
+    hasWatchlist.value = codes.length > 0
+  } catch { hasWatchlist.value = true }
+})
+
+const csvDisabled = computed(() => btLoading.value || !hasWatchlist.value)
+const csvTip = computed(() => {
+  if (btLoading.value) return '回测计算中，完成后再导出'
+  if (!hasWatchlist.value) return '自选股为空，暂无可导出的批量回测数据'
+  return '导出批量回测结果 CSV（最近一月 · 自选股）'
+})
+
+async function exportBatchCsv() {
+  if (csvDisabled.value || csvLoading.value) return
+  csvLoading.value = true
+  try {
+    const r = await apiGet<{ csv?: string; count?: number }>('/api/backtest/batch/CN/csv')
+    const csv = r?.csv
+    if (!csv || !(r?.count ?? 0)) {
+      message.warning('暂无批量回测数据（自选股为空或最近一月无回测结果）')
+      return
+    }
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `batch-backtest-CN-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    message.success(`已导出批量回测 CSV（自选股 ${r.count} 只）`)
+  } catch (e: any) {
+    message.error(`导出 CSV 失败：${e?.message ? String(e.message) : String(e)}`)
+  } finally {
+    csvLoading.value = false
+  }
+}
 
 /** F3：把当前回测状态作为上下文带进对话（frontend-agent-design §3） */
 function askAgent() {

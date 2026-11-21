@@ -74,9 +74,13 @@
             <span class="diag-title">{{ diagStore.diagnosis.tickerName }}({{ diagStore.diagnosis.ticker }}) 诊股报告</span>
             <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
             <NButton text size="tiny" type="primary" @click="downloadMd" class="no-print">下载报告</NButton>
+            <NButton text size="tiny" type="primary" :loading="exporting" class="no-print"
+              :title="'导出完整 HTML 报告（用最近一次诊断结果，不重跑；可浏览器打印/存 PDF）'"
+              @click="exportReport">导出报告</NButton>
             <NButton text size="tiny" type="warning" @click="clearDiag">关闭</NButton>
           </div>
         </template>
+        <p v-if="reportError" class="report-error no-print">导出报告失败：{{ reportError }}</p>
         <div class="diag-decision">
           <div class="dbox" :class="diagStore.diagnosis.decision">
             <div class="dl">{{ decisionLabel(diagStore.diagnosis.decision) }}</div>
@@ -127,14 +131,19 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NCard, NButton, NTag, NCollapse, NCollapseItem } from 'naive-ui'
+import { NCard, NButton, NTag, NCollapse, NCollapseItem, useMessage } from 'naive-ui'
 import { useDiagnosisStore } from '../stores/diagnosis'
 import { stageOrder } from '../constants/diagnosisStages'
+import { apiGet } from '../api/client'
 
 const diagStore = useDiagnosisStore()
+const message = useMessage()
 
 const showDiag = ref(true)
 const expandedNodes = ref(new Set<string>())
+/** 导出报告状态：按钮 loading + 失败时卡片内可见的错误行（NMessage 之外的兜底）。 */
+const exporting = ref(false)
+const reportError = ref('')
 
 const mktLabel = computed(() => 'A股')
 const mktTagType = computed<"warning">(() => 'warning')
@@ -254,6 +263,43 @@ function downloadMd() {
   URL.revokeObjectURL(a.href)
 }
 
+/**
+ * 导出完整 HTML 报告：`GET /api/analysis/{code}/report` → {html} → Blob → 新标签打开。
+ *
+ * <p>后端用 ReportGenerator 渲染完整报告（含图表/样式），用户可直接在浏览器打印或存 PDF。
+ * 失败（LLM 未配置的 503、节点失败等）必须在界面上可见——apiGet 会把后端 error 字段
+ * 带进 Error.message，这里同时走 NMessage 与卡片内的错误行。
+ */
+async function exportReport() {
+  const d = diagStore.diagnosis
+  if (!d || exporting.value) return
+  exporting.value = true
+  reportError.value = ''
+  try {
+    const r = await apiGet<{ html?: string }>(`/api/analysis/${encodeURIComponent(d.ticker)}/report`)
+    const html = r?.html
+    if (!html) throw new Error('后端未返回报告内容')
+    const blob = new Blob([html], { type: 'text/html' })
+    const url = URL.createObjectURL(blob)
+    const win = window.open(url, '_blank')
+    if (!win) {
+      // 弹窗被拦截 → 退回下载，保证用户仍能拿到报告
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${d.tickerName || d.ticker}_诊股报告_${d.date}.html`
+      a.click()
+    }
+    // 新标签需要时间读取 blob，延迟回收
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (e: any) {
+    const msg = e?.message ? String(e.message) : String(e)
+    reportError.value = msg
+    message.error(`导出报告失败：${msg}`)
+  } finally {
+    exporting.value = false
+  }
+}
+
 function clearDiag() {
   diagStore.diagnosis = null
   diagStore.diagStages = []
@@ -266,6 +312,7 @@ function clearDiag() {
 .diag-header { display: flex; align-items: center; gap: 8px; }
 .diag-title { font-size: 15px; font-weight: 600; flex: 1; }
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
+.report-error { margin: 4px 0 8px; font-size: 13px; color: #d03050; }
 .dbox { padding: 10px 16px; border-radius: 10px; text-align: center; min-width: 80px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
 .dbox.OVERWEIGHT { background: #f0a02018; border: 1px solid #f0a02040; }
