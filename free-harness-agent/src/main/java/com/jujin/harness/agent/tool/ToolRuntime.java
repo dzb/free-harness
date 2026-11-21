@@ -192,23 +192,8 @@ public final class ToolRuntime {
         return new DispatchResult(output, ToolLoopGuard.Verdict.OK);
     }
 
-    /** 工具输出降级阈值 — 超过则截断进上下文，全文存 detail 缓存（对标 cindy bounded retrieval）。 */
+    /** 工具输出降级阈值 — 超过则截断进上下文（不再提供 _detail 分段取回：无读取方）。 */
     static final int RESULT_TRUNCATE_CHARS = 20_000;
-    /** detail 缓存条数上限（LRU 淘汰最旧）。 */
-    private static final int DETAIL_CACHE_MAX = 20;
-    /** detail 缓存序号（跨 run 递增，永不复用）。 */
-    private final java.util.concurrent.atomic.AtomicLong detailSeq = new java.util.concurrent.atomic.AtomicLong();
-    /** 超长结果全文缓存：seq → 全文。 */
-    private final Map<Integer, String> detailCache =
-        java.util.Collections.synchronizedMap(new LinkedHashMap<>());
-
-    /** LRU 淘汰 — detailCache 写入后调用。 */
-    private void evictDetailCache() {
-        while (detailCache.size() > DETAIL_CACHE_MAX) {
-            Integer oldest = detailCache.keySet().iterator().next();
-            detailCache.remove(oldest);
-        }
-    }
 
     /** 预算内执行 — 超时放弃等待并返回错误文本（虚拟线程继续跑完但结果被弃）。 */
     private String executeWithBudget(ToolDef def, JsonObject args) throws Exception {
@@ -239,46 +224,18 @@ public final class ToolRuntime {
     }
 
     /**
-     * 大结果降级（第三道防线，cindy bounded retrieval 对标）：
-     * 超过阈值时截断进上下文 + 全文存 detail 缓存。调用方可通过
-     * {@code {"tool":"X","_detail":seq,"offset":M}} 二次取回后续段落，
-     * 避免大 JSON/长报告撑爆上下文。
+     * 大结果降级（第三道防线）：超过阈值时截断进上下文，避免大 JSON/长报告撑爆上下文。
+     *
+     * <p>此前文案还承诺可用 {@code {"tool":"X","_detail":seq,"offset":M}} 分段取回，但读取端
+     * 从未接线、无任何调用方——已随之删除，也不再向模型承诺不存在的取回通道。
      */
     private String degradeLargeResult(String toolName, String result) {
         if (result.length() <= RESULT_TRUNCATE_CHARS) return result;
-        long seq = detailSeq.incrementAndGet();
-        synchronized (detailCache) { detailCache.put((int) seq, result); evictDetailCache(); }
         String preview = result.substring(0, RESULT_TRUNCATE_CHARS);
-        LOG.info("Tool {} result {} chars → truncated (detail seq {})", toolName, result.length(), seq);
-        return preview + "\n\n⚠️ [结果降级] 全文共 " + result.length() + " 字符，已截断。"
-            + "如需后续段落，请发起工具调用 {\"tool\": \"" + toolName
-            + "\", \"_detail\": " + seq + ", \"offset\": " + RESULT_TRUNCATE_CHARS + "}"
-            + "（每次返回后续 " + RESULT_TRUNCATE_CHARS + " 字符）。";
-    }
-
-    /** detail 取回 — dispatchCore 前置拦截（不走真实工具、不占守卫窗口）。 */
-    private String fetchDetail(JsonObject args) {
-        if (args == null) return null;
-        Object seqObj = args.get("_detail");
-        if (!(seqObj instanceof Number n)) return null;
-        int seq = n.intValue();
-        synchronized (detailCache) {
-            String full = detailCache.get(seq);
-            if (full == null) return "detail #" + seq + " 已过期或不存在（缓存容量 "
-                + DETAIL_CACHE_MAX + " 条）— 请重新发起工具调用";
-            int offset = args.getInt("offset") != null ? args.getInt("offset") : 0;
-            if (offset < 0 || offset >= full.length())
-                return "offset 越界（全文 " + full.length() + " 字符）— offset 应在 [0, "
-                    + (full.length() - 1) + "] 范围内";
-            int end = Math.min(offset + RESULT_TRUNCATE_CHARS, full.length());
-            String segment = full.substring(offset, end);
-            String note = end < full.length()
-                ? "\n\n⚠️ [段落 " + (offset / RESULT_TRUNCATE_CHARS + 1)
-                  + "/" + ((full.length() + RESULT_TRUNCATE_CHARS - 1) / RESULT_TRUNCATE_CHARS)
-                  + "] 继续取回：{\"_detail\": " + seq + ", \"offset\": " + end + "}"
-                : "\n\n✅ [已读完全文 " + full.length() + " 字符]";
-            return segment + note;
-        }
+        LOG.info("Tool {} result {} chars → truncated at {}", toolName, result.length(),
+            RESULT_TRUNCATE_CHARS);
+        return preview + "\n\n⚠️ [结果降级] 全文共 " + result.length()
+            + " 字符，已截断为前 " + RESULT_TRUNCATE_CHARS + " 字符。";
     }
 
     /** 待审批出口：可挂起调用方抛异常走恢复流；其余返回待审批文本（原语义）。 */

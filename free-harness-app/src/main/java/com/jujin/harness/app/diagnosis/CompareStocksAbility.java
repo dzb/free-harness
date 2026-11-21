@@ -148,25 +148,6 @@ public final class CompareStocksAbility implements Ability {
         return render(stocks, missing, running, fresh);
     }
 
-    /** 只发起不等待（与 run_diagnosis 的异步语义一致）。 */
-    private void startAsync(String code) {
-        try {
-            if (!DiagnosisInFlight.begin(Market.CN.name(), code, "trend", "light")) return;
-            java.util.concurrent.CompletableFuture.runAsync(() -> {
-                try {
-                    runs.run(new DiagnosisRunService.Request(Market.CN, code,
-                        InvestStyleProfile.of("trend"), "light", null, null, null, true));
-                } catch (Exception ignored) {
-                    // 失败由诊断自身的账本/事件记录
-                } finally {
-                    DiagnosisInFlight.end(Market.CN.name(), code, "trend", "light");
-                }
-            }, java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
-        } catch (Exception ignored) {
-            // 发起失败不阻断对比结果
-        }
-    }
-
     static String render(List<Map<String, Object>> stocks, List<String> missing,
                          List<String> running, boolean fresh) {
         var sb = new StringBuilder("{\"stocks\":[");

@@ -5,6 +5,24 @@
 
 ## 未发布
 
+### 清理：死代码与「写了没接线」的功能残留（2026-11-21）
+
+两路审计一致的死代码直接删除：`ToolRuntime.fetchDetail`（连同 detail 缓存——大结果截断后
+原本向模型承诺 `_detail` 分段取回，该通道从未接线，文案已同步去掉）、
+`CompareStocksAbility.startAsync`、`ChatSessionStore.ioLastModified`、`AiguSignalDetector.shakeoutDone`、
+`HiThinkClient.items/dumpUrl`、`TencentKLineClient.setHostCooldownForTests`、
+`DataBackfillService.needBarsFor`、`SourceHealth.normalizeSource/anyAvailable`、
+`KLineCacheManager.keysInAccessOrder`、`Position.clearReduced`、`SchedulerState.STRUCT_KEYS`、
+`TuiMain.BLUE/GRAY`。
+
+「写了没接线」的功能残留：`AiguSignalDetector.Signals.exhaustionTop`、`FactorParams.TimingParams` 的
+`ddUpBands/ddDownBands/volBands`、`FillModel.sameDayClose`、`FundamentalsStore.writeFailureCount`
+（连同计数字段）、`CollectSettings` 中八处 `*_KEY` 常量（读取方走 `@Symbol` 字面量，常量是第二份真相）、
+`LenientReviewPolicy` 移至测试源（仅 `PmLoopDiagnosisTest` 使用）。
+
+`DiagnosisResult` 的 19 参兼容构造**保留**：`DiagnosisGraph:375` 仍在用（审计记录的
+「DiagnosisGraph 用 20 参」与实际不符），删除需同步改该调用点。
+
 ### 更正：东财封禁粒度是单接口签名级（2026-11-21）
 
 上一轮「数据源探查矫正」把东财封禁写成「push2/push2his 同一套 WAF、IP 级封禁 20+ 小时」，

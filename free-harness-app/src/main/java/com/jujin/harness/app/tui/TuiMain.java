@@ -48,8 +48,6 @@ public final class TuiMain {
     private static final String CYAN = "\u001b[38;5;81m";
     private static final String YELLOW = "\u001b[38;5;179m";
     private static final String RED = "\u001b[38;5;174m";
-    private static final String BLUE = "\u001b[38;5;75m";
-    private static final String GRAY = "\u001b[38;5;250m";   // chat 正文（灰白，2026-11-18：绿字正文可读性差）
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",

@@ -194,15 +194,6 @@ public final class SourceHealth {
         return cooldownMsOf(source) <= 0;
     }
 
-    /** 该源是否整体可用（任一 op 可用即算）；用于"首选源是否挂了"的判断。 */
-    public static boolean anyAvailable(String source) {
-        for (String key : SLOTS.keySet()) {
-            if (!key.startsWith(source + "|")) continue;
-            if (available(source, key.substring(source.length() + 1))) return true;
-        }
-        return cooldownMsOf(source) <= 0;
-    }
-
     /** 该源的限流冷却剩余（ms）：腾讯走既有 limiter，其余为 0（暂未接入）。 */
     public static long cooldownMsOf(String source) {
         if ("tencent".equals(source)) {
@@ -231,12 +222,5 @@ public final class SourceHealth {
     /** 测试/运维：清空台账。 */
     public static void resetForTests() {
         SLOTS.clear();
-    }
-
-    /** 已知源白名单校验（未知源照记，但名字归一化，便于排查拼写）。 */
-    static String normalizeSource(String source) {
-        if (source == null) return null;
-        String s = source.strip().toLowerCase();
-        return SOURCES.contains(s) ? s : s;
     }
 }
