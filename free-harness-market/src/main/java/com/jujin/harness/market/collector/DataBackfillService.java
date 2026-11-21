@@ -1141,6 +1141,11 @@ public final class DataBackfillService {
             return eastmoneyFetch.fetch(code, from, to);
         }
         noteSource("tencent", null);
+        // 北交所：腾讯只回最新 1 根（2026-11-21 实测 bj920021 请求 2019 起仍只 1 根），不是深源。
+        // 东财/TickFlow 的北交所路径同样未验证/不支持 → 明确拒绝，不推进水位线。
+        if (!KLineSourceRouter.supportsMarket("tencent", code)) {
+            throw new SourceRejectedException("tencent-unsupported-market");
+        }
         if (tencentBlocked.getAsBoolean()) {
             noteTencentRateLimit();
             throw new RateLimitedException("Tencent rate-limited（等待冷却）");

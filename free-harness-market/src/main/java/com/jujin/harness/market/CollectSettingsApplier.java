@@ -29,6 +29,7 @@ public final class CollectSettingsApplier implements RuntimeHook {
     private final String backfillNightOnly;
     private final String backfillTencentRetryAfterMs;
     private final String backfillSource;
+    private final String eastmoneyBanWindowMs;
 
     @Inject
     public CollectSettingsApplier(
@@ -39,7 +40,8 @@ public final class CollectSettingsApplier implements RuntimeHook {
             @Symbol("${collect.backfill.chunkRestMs:300000}") String backfillChunkRestMs,
             @Symbol("${collect.backfill.nightOnly:false}") String backfillNightOnly,
             @Symbol("${collect.backfill.tencentRetryAfterMs:1800000}") String backfillTencentRetryAfterMs,
-            @Symbol("${collect.backfill.source:}") String backfillSource) {
+            @Symbol("${collect.backfill.source:}") String backfillSource,
+            @Symbol("${collect.eastmoney.banWindowMs:21600000}") String eastmoneyBanWindowMs) {
         this.earliest = earliest;
         this.tencentDisabled = tencentDisabled;
         this.backfillIntervalMs = backfillIntervalMs;
@@ -48,6 +50,7 @@ public final class CollectSettingsApplier implements RuntimeHook {
         this.backfillNightOnly = backfillNightOnly;
         this.backfillTencentRetryAfterMs = backfillTencentRetryAfterMs;
         this.backfillSource = backfillSource;
+        this.eastmoneyBanWindowMs = eastmoneyBanWindowMs;
     }
 
     @Override
@@ -77,11 +80,15 @@ public final class CollectSettingsApplier implements RuntimeHook {
             CollectSettings.DEFAULT_TENCENT_RETRY_AFTER_MS,
             CollectSettings.MIN_TENCENT_RETRY_AFTER_MS,
             CollectSettings.MAX_TENCENT_RETRY_AFTER_MS));
-        LOG.info("日线历史地板 applied: {}；腾讯源{}；深补节奏 interval={}ms chunk={} rest={}ms nightOnly={} tencentRetryAfter={}ms",
+        CollectSettings.setEastmoneyBanWindowMs(CollectSettings.parseLong(eastmoneyBanWindowMs,
+            CollectSettings.DEFAULT_EASTMONEY_BAN_WINDOW_MS,
+            CollectSettings.MIN_EASTMONEY_BAN_WINDOW_MS,
+            CollectSettings.MAX_EASTMONEY_BAN_WINDOW_MS));
+        LOG.info("日线历史地板 applied: {}；腾讯源{}；深补节奏 interval={}ms chunk={} rest={}ms nightOnly={} tencentRetryAfter={}ms eastmoneyBan={}ms",
             CollectSettings.klineEarliest(),
             disabled ? "已禁用（collect.tencent.disabled=true）" : "启用",
             CollectSettings.backfillIntervalMs(), CollectSettings.backfillChunkSize(),
             CollectSettings.backfillChunkRestMs(), CollectSettings.backfillNightOnly(),
-            CollectSettings.backfillTencentRetryAfterMs());
+            CollectSettings.backfillTencentRetryAfterMs(), CollectSettings.eastmoneyBanWindowMs());
     }
 }
