@@ -589,21 +589,34 @@ public final class DataCollector {
                 LOG.warn("Sina raw fallback {}: 无数据（网关空响应/解析失败）", code);
                 return 0;
             }
-            var verdict = AnchorValidator.validate(dbOverlap, bars);
+            // 第二锚点专用：库内最后一天可能是盘中快照，允许「尾日放宽」（回填窗口不走这里）
+            var verdict = AnchorValidator.validateAllowIntradayTail(dbOverlap, bars);
             if (!verdict.ok()) {
                 sinaFallbackRejected.incrementAndGet();
                 LOG.warn("Sina raw fallback {}: 锚点校验不过（{}）— 留待主源恢复", code, verdict.reason());
                 return 0;
             }
-            var fresh = bars.stream().filter(b -> b.date().isAfter(latest.get())).toList();
+            var fresh = new java.util.ArrayList<>(bars.stream()
+                .filter(b -> b.date().isAfter(latest.get())).toList());
+            boolean intradayTail =
+                verdict.reason().equals(AnchorValidator.OK_INTRADAY_TAIL_PREFIX + latest.get());
+            if (intradayTail) {
+                // 尾日是盘中快照（校验已确认仅尾日不一致）→ 用新浪收盘值覆盖修正它，
+                // 否则该股尾日那根永远是盘中价（后续增量从尾日+1 起，不会自己修好）
+                bars.stream().filter(b -> b.date().equals(latest.get())).findFirst()
+                    .ifPresent(fresh::add);
+            }
             if (fresh.isEmpty()) return 0;
             var amounts = repo.amountMap(code, Market.CN, KLineStore.Period.DAILY);
+            // 快照成交额同样是半截值：宁可缺（0），也不要让它挂到修正后的收盘行上
+            if (intradayTail) amounts.remove(latest.get());
             var merged = mergeAmounts(fresh, amounts);
             int n = repo.upsert(merged, code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
             PeriodKLineDeriver.derive(repo, code,
                 TimeUtils.nowCn().minusDays(PeriodKLineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
             sinaFallbackOk.incrementAndGet();
-            LOG.info("Sina raw fallback: {} {} 根 (NONE, 重叠 {} 天校验通过)", code, n, verdict.overlapDays());
+            LOG.info("Sina raw fallback: {} {} 根 (NONE, 重叠 {} 天校验通过 {})",
+                code, n, verdict.overlapDays(), verdict.reason());
             return n;
         } catch (Exception e) {
             LOG.warn("Sina raw fallback failed for {}: {}", code, e.toString());
