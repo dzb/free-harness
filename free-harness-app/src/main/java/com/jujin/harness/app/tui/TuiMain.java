@@ -655,8 +655,23 @@ public final class TuiMain {
         }
     }
 
-    /** 同上，按 data: 行逐条分发（包可见：测试用假 SSE 流钉住协议映射）。 */
+    /**
+     * 同上，按 data: 行逐条分发（包可见：测试用假 SSE 流钉住协议映射）。
+     *
+     * <p><b>退出前必定停掉等待指示器</b>：工具事件会 {@code waiter.start(...)}，若不在这里
+     * 收尾，spinner 线程会一直往终端写（测试里就是一个永不退出的虚拟线程，跨用例乱写、
+     * 让整个 TUI 测试套件变成薛定谔的失败）。
+     */
     void readChatStream(BufferedReader rdr, Terminal terminal, SpinWaiter waiter) throws Exception {
+        try {
+            readChatStreamEvents(rdr, terminal, waiter);
+        } finally {
+            waiter.stop();
+        }
+    }
+
+    private void readChatStreamEvents(BufferedReader rdr, Terminal terminal, SpinWaiter waiter)
+            throws Exception {
         boolean deltaPrinted = false;
         // 本回答是否流式输出过正文（粘性）+ 已流出的全文：result 时只有当它和
         // result.data.text 完全一致才跳过重渲——不一致时宁可重复也不能把答案吞掉。
