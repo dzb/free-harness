@@ -252,6 +252,87 @@ class TencentHostRotationTest {
         assertEquals(0, callsTo(0) + callsTo(1) + callsTo(2), "全局熔断期间一个请求都不发");
     }
 
+    // ── 三入口同时冷却（2026-11-21 事故回归）──────────────────────
+
+    /** 让三个入口都返回 501 → 全部进入冷却。 */
+    private void coolDownAllHosts() {
+        client.setHostCallForTests(url -> {
+            count(url);
+            return new TencentKLineClient.HostResponse(501, "<html>waf</html>");
+        });
+        assertThrows(IllegalStateException.class, () -> client.fetchDay("600519", from(), to()));
+    }
+
+    @Test
+    void allHostsCoolingDownTrueOnlyWhenEveryHostIsCooling() {
+        assertFalse(TencentKLineClient.allHostsCoolingDown(), "未请求过：没有入口在冷却");
+
+        // 只有一个入口失败 → 另外两个仍可用
+        client.setHostCallForTests(url -> {
+            count(url);
+            if (url.startsWith(TencentKLineClient.HOSTS.get(0))) {
+                return new TencentKLineClient.HostResponse(501, "<html>waf</html>");
+            }
+            return new TencentKLineClient.HostResponse(200, body("day", "2024-11-18", "1559.00"));
+        });
+        assertEquals(1, client.fetchDay("600519", from(), to()).size());
+        assertEquals(1, TencentKLineClient.hostsDownSnapshot().size());
+        assertFalse(TencentKLineClient.allHostsCoolingDown(), "部分冷却 ≠ 全冷却");
+
+        // 再让剩下两个也 501 → 三入口全冷却
+        client.setHostCallForTests(url -> {
+            count(url);
+            return new TencentKLineClient.HostResponse(501, "<html>waf</html>");
+        });
+        assertThrows(IllegalStateException.class, () -> client.fetchDay("600519", from(), to()));
+        assertTrue(TencentKLineClient.allHostsCoolingDown(), "三入口都在冷却");
+
+        // 冷却到期（clock 前进 > 120s）→ 不再全冷却
+        now.addAndGet(TencentKLineClient.DEFAULT_HOST_COOLDOWN_MS + 1);
+        assertFalse(TencentKLineClient.allHostsCoolingDown(), "冷却到期后不再是全冷却");
+    }
+
+    @Test
+    void allHostsCoolingThrowsDedicatedTypeWithoutAnyRequest() {
+        // 耗尽路径：三入口都 501 → 抛专门类型（不是普通 IllegalStateException 语义）
+        client.setHostCallForTests(url -> {
+            count(url);
+            return new TencentKLineClient.HostResponse(501, "<html>waf</html>");
+        });
+        var exhausted = assertThrows(TencentHostsCoolingDownException.class,
+            () -> client.fetchDay("600519", from(), to()));
+        assertTrue(exhausted.rateLimited(), "三入口不可用按限流处理");
+        assertTrue(exhausted.getMessage().contains("三入口均不可用"), exhausted.getMessage());
+        assertEquals(3, callsTo(0) + callsTo(1) + callsTo(2), "三个入口各试一次");
+
+        // 入口路径：进入时三入口全冷却 → 直接抛同一类型，一个请求都不发
+        var entry = assertThrows(TencentHostsCoolingDownException.class,
+            () -> client.fetchDay("600519", from(), to()));
+        assertTrue(entry.rateLimited());
+        assertEquals(3, callsTo(0) + callsTo(1) + callsTo(2), "全冷却期不得再打任何入口");
+    }
+
+    @Test
+    void unavailableNowTrueOnGlobalBlockOrAllHostsCooling() {
+        assertFalse(TencentKLineClient.unavailableNow(), "正常状态：可以打腾讯");
+
+        // 全局熔断
+        TencentRateLimiter.INSTANCE.noteBlock();
+        assertTrue(TencentKLineClient.unavailableNow(), "全局熔断 → 此刻不打腾讯");
+        assertFalse(TencentKLineClient.allHostsCoolingDown(), "全局熔断不是入口冷却");
+        TencentRateLimiter.INSTANCE.resetForTests();
+        assertFalse(TencentKLineClient.unavailableNow());
+
+        // 入口级：三入口同时冷却（全局未熔断）
+        coolDownAllHosts();
+        assertFalse(TencentRateLimiter.INSTANCE.isBlocked(), "入口 501 不升级全局熔断");
+        assertTrue(TencentKLineClient.unavailableNow(), "三入口全冷却 → 同样按限流处理");
+
+        // 冷却到期 → 恢复可打
+        now.addAndGet(TencentKLineClient.DEFAULT_HOST_COOLDOWN_MS + 1);
+        assertFalse(TencentKLineClient.unavailableNow());
+    }
+
     @Test
     void twoHostsListedAsDocumented() {
         assertEquals(List.of("https://web.ifzq.gtimg.cn",

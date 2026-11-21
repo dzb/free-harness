@@ -5,6 +5,7 @@ import com.jujin.harness.market.cache.SectorCache.SectorEntry;
 import com.jujin.harness.market.client.SignalDataClient;
 import com.jujin.harness.market.DataFeed;
 import com.jujin.harness.market.DataUtils;
+import com.jujin.harness.market.health.SourceHealth;
 import com.jujin.freeway.commons.json.JsonArray;
 import com.jujin.freeway.commons.json.JsonObject;
 import com.jujin.freeway.commons.json.JsonUtils;
@@ -31,6 +32,20 @@ public final class SectorCollector {
     /** 东财 host 轮换表 — 单一真源在 {@link com.jujin.harness.market.client.EmHttp#HOSTS}。 */
     private static final String[] CONCEPT_HOSTS = com.jujin.harness.market.client.EmHttp.HOSTS;
 
+    /**
+     * 健康台账 op —— 行业（{@code fs=m:90+t:2}）与概念（{@code t:3}）**分别**记。
+     *
+     * <p>2026-11-21 本机实测：{@code push2[delay]/api/qt/clist/get?fs=m:90+t:2} 稳定被
+     * 重置（curl exit 56，3/3 复现），而 {@code t:3} 正常 —— 一个接口被封不该把另一个判死。
+     * source 仍为 {@code eastmoney}（同 push2 子域封禁窗口 6h→12h→24h 由台账自动顺延）。
+     */
+    private static final String OP_SECTOR_INDUSTRY = "sector_industry";
+    private static final String OP_SECTOR_CONCEPT = "sector_concept";
+
+    /** 东财拉取重试次数 / 失败退避（保持既有 3 次 + 1s）。 */
+    private static final int FETCH_ATTEMPTS = 3;
+    private static final long FETCH_BACKOFF_MS = 1000L;
+
     private final SectorCache cache;
     private final DataFeed dataFeed;
     private final SignalDataClient signalClient;
@@ -55,30 +70,75 @@ public final class SectorCollector {
         return total;
     }
 
-    /** Collect industry ranking via DataFeed + fallback. */
+    /**
+     * Collect industry ranking via DataFeed + fallback.
+     *
+     * <p>先查健康台账：{@code sector_industry} 处于封禁/恢复窗口内就整段跳过（本机该接口
+     * 稳定被重置，每天硬撞 3 次只是白刷 WARN）。失败次数按尝试逐次记账 —— 连 3 次失败
+     * 即判不可用，按东财长窗口（6h→12h→24h）冷却，到期自动重探。
+     */
     private int collectIndustry(LocalDate today) {
-        try {
-            var ranks = fetchWithRetry(() -> signalClient.fetchIndustryRanking(), "eastmoney industry");
-            if (!ranks.isEmpty()) {
-                var entries = ranks.stream()
-                    .map(r -> new SectorEntry(
-                        r.name(), r.changePct() != null ? r.changePct().doubleValue() : 0.0,
-                        r.stockCount(), r.leadingStock()))
-                    .toList();
-                cache.append("eastmoney", "industry", today, entries);
-                LOG.info("SectorCollector: {} eastmoney industry sectors", entries.size());
-                return entries.size();
-            }
-        } catch (Exception e) {
-            LOG.warn("SectorCollector: eastmoney industry failed after retries: {}", e.getMessage());
+        if (!SourceHealth.available("eastmoney", OP_SECTOR_INDUSTRY)) {
+            LOG.info("SectorCollector: eastmoney {} 不可用（健康台账冷却中）— 本轮跳过行业板块，只收概念板块",
+                OP_SECTOR_INDUSTRY);
+            LOG.info("SectorCollector: 0 eastmoney industry sectors (行业源不可用，本轮跳过)");
+            return 0;
         }
-        return 0;
+        // 重试/记账只包住网络调用：本地落缓存失败不得算在源头上，也不该重拉网络
+        java.util.List<SignalDataClient.IndustryRank> ranks = null;
+        Exception last = null;
+        for (int i = 0; i < FETCH_ATTEMPTS && ranks == null; i++) {
+            long start = System.nanoTime();
+            try {
+                var got = signalClient.fetchIndustryRanking();
+                long ms = (System.nanoTime() - start) / 1_000_000L;
+                if (!got.isEmpty()) {
+                    SourceHealth.record("eastmoney", OP_SECTOR_INDUSTRY, true, ms, null);
+                    ranks = got;
+                    break;
+                }
+                // 非 200 / 空 diff 都表现为空列表 —— 记为失败，否则台账永远看不到这个源在坏
+                SourceHealth.record("eastmoney", OP_SECTOR_INDUSTRY, false, ms, "empty ranking");
+                last = new IOException("empty industry ranking");
+                LOG.debug("SectorCollector: {} attempt {}/{} — 空结果",
+                    OP_SECTOR_INDUSTRY, i + 1, FETCH_ATTEMPTS);
+            } catch (Exception e) {
+                SourceHealth.record("eastmoney", OP_SECTOR_INDUSTRY, false,
+                    (System.nanoTime() - start) / 1_000_000L, e.getMessage());
+                last = e;
+                // 每次失败只记 DEBUG（台账已记）；最终失败时统一 WARN 一次，不再刷 3×WARN
+                LOG.debug("SectorCollector: {} attempt {}/{} failed: {}",
+                    OP_SECTOR_INDUSTRY, i + 1, FETCH_ATTEMPTS, e.getMessage());
+            }
+            if (i < FETCH_ATTEMPTS - 1 && !sleepBackoff()) break;
+        }
+        if (ranks == null) {
+            LOG.warn("SectorCollector: eastmoney industry failed after {} attempts: {}",
+                FETCH_ATTEMPTS, last != null ? last.getMessage() : "unknown");
+            LOG.info("SectorCollector: 0 eastmoney industry sectors (拉取失败)");
+            return 0;
+        }
+        var entries = ranks.stream()
+            .map(r -> new SectorEntry(
+                r.name(), r.changePct() != null ? r.changePct().doubleValue() : 0.0,
+                r.stockCount(), r.leadingStock()))
+            .toList();
+        cache.append("eastmoney", "industry", today, entries);
+        LOG.info("SectorCollector: {} eastmoney industry sectors", entries.size());
+        return entries.size();
     }
 
-    /** Collect concept block ranking. */
+    /**
+     * Collect concept block ranking.
+     *
+     * <p>{@code sector_concept} 台账只做观测（供 /api/data/freshness 与运维看板），
+     * 不做"不可用就跳过"的门控：概念接口本机实测正常，且空结果可能只是行情时段的
+     * 正常表现 —— 拿它当封禁信号会把本可用的源判死。
+     */
     private int collectConcepts(LocalDate today) {
         try {
-            var concepts = fetchWithRetry(() -> fetchHotConcepts(), "eastmoney concepts");
+            var concepts = fetchWithRetry(() -> fetchHotConcepts(), "eastmoney concepts",
+                OP_SECTOR_CONCEPT);
             if (!concepts.isEmpty()) {
                 cache.append("eastmoney", "concept", today, concepts);
                 LOG.info("SectorCollector: {} eastmoney concept sectors", concepts.size());
@@ -141,22 +201,43 @@ public final class SectorCollector {
         return list;
     }
 
-    private static <T> T fetchWithRetry(java.util.concurrent.Callable<T> callable, String label) throws Exception {
+    /** 重试包装（概念用）：每次尝试都记健康台账，失败保留逐次 WARN。 */
+    private static <T> T fetchWithRetry(java.util.concurrent.Callable<T> callable, String label,
+                                        String op) throws Exception {
         Exception last = null;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < FETCH_ATTEMPTS; i++) {
+            long start = System.nanoTime();
             try {
                 T result = callable.call();
-                if (result instanceof List<?> l && l.isEmpty()) {
-                    if (i < 2) { Thread.sleep(1000); continue; }
+                long ms = (System.nanoTime() - start) / 1_000_000L;
+                boolean empty = result instanceof List<?> l && l.isEmpty();
+                SourceHealth.record("eastmoney", op, !empty, ms, empty ? "empty result" : null);
+                if (empty && i < FETCH_ATTEMPTS - 1) {
+                    if (!sleepBackoff()) break;
+                    continue;
                 }
                 return result;
             } catch (Exception e) {
                 last = e;
-                LOG.warn("SectorCollector: {} attempt {}/3 failed: {}", label, i + 1, e.getMessage());
-                if (i < 2) Thread.sleep(1000);
+                SourceHealth.record("eastmoney", op, false,
+                    (System.nanoTime() - start) / 1_000_000L, e.getMessage());
+                LOG.warn("SectorCollector: {} attempt {}/{} failed: {}",
+                    label, i + 1, FETCH_ATTEMPTS, e.getMessage());
+                if (i < FETCH_ATTEMPTS - 1 && !sleepBackoff()) break;
             }
         }
-        throw last;
+        throw last != null ? last : new IOException(label + ": empty result after retries");
+    }
+
+    /** 失败退避；被中断则恢复中断标记并返回 false（调用方停止重试）。 */
+    private static boolean sleepBackoff() {
+        try {
+            Thread.sleep(FETCH_BACKOFF_MS);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
 }
