@@ -165,7 +165,11 @@ public final class DataModule implements ModuleEx {
             .addDeferred(com.jujin.harness.market.ability.PortfolioAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.InvalidationAbility.class);
-        // 全市场筛选（screen_stocks）——60s 快照缓存，结果截断
+        // 全市场筛选（screen_stocks 工具 + GET /api/screen）——本地优先，不再拉全市场实时快照。
+        // 显式 bind：HTTP handler 要 @Inject ScreenAbility（未绑定类型会 MissingBindingException）；
+        // 它只依赖服务类，早构造无副作用（与 AbilityRegistry 的"过早固化"问题不同）。
+        b.bind(com.jujin.harness.market.ability.ScreenAbility.class)
+            .to(com.jujin.harness.market.ability.ScreenAbility.class);
         b.contribute(com.jujin.harness.agent.ability.Ability.class)
             .addDeferred(com.jujin.harness.market.ability.ScreenAbility.class);
         // 惰性 provider（审计 2026-11-13 E2E 实测）：AbilityRegistry 若在 bind 阶段直接
