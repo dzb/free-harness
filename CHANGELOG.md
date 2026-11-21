@@ -5,6 +5,14 @@
 
 ## 未发布
 
+### 第三梯队·第一档：数据维护三件套（2026-11-21）
+
+- `rebuild_periods`（异步、纯本地派生、single-flight）+ `get_rebuild_progress`
+  （running/done/total/failed）；免审批但写审计日志
+- `sync_events`（按 code；hithink 未配置时明确报错，`synced=0` 说明门控原因）+ `audit_events`
+  （只读；事件法 vs 比值法对照，长列表截断 20 条 + 总数）；对外接口本就按 code，无市场级批量
+- 三件套进 data-router 能力组（chat SPEC 已含）；系统提示「## 工具选择」补一行（重建周月线/事件异常）
+
 ### TickFlow 作为第三个深度源（2026-11-21）
 
 - `TickFlowClient`：key 优先读配置（config.json `TICKFLOW_API_KEY`，SymbolSource）→ env → sysprop，
