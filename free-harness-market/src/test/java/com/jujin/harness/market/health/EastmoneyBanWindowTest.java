@@ -10,13 +10,14 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 东财封禁窗口（2026-11-21）：push2/push2his 被封是 **IP 级、20+ 小时**（参考项目实测），
- * 不能沿用其它源的 5 分钟恢复窗口——每 5 分钟重探可能延长封禁。
+ * 东财封禁窗口（2026-11-21）：东财按**单接口签名级**封（本机实测 `kline/get` 与
+ * 行业 `clist?fs=m:90+t:2` 被封，同 host 其它接口正常）；参考项目记录过更重的 IP 级
+ * 20+ 小时封禁态。两者都不能沿用其它源的 5 分钟恢复窗口——反复重探可能延长封禁。
  *
  * <ul>
  *   <li>东财默认 6 小时（{@code collect.eastmoney.banWindowMs} 可配）</li>
  *   <li>窗口到期后重探仍失败 → 指数顺延 12h → 24h（封顶）</li>
- *   <li>其它源仍 5 分钟；datacenter 子域独立登记，不受 push2 封禁影响</li>
+ *   <li>其它源仍 5 分钟；台账按 (source, op) 分槽，封一个接口不连坐同 host 其它接口</li>
  * </ul>
  */
 class EastmoneyBanWindowTest {
@@ -125,17 +126,34 @@ class EastmoneyBanWindowTest {
         assertTrue(SourceHealth.available("sina", "kline_day"));
     }
 
-    /** push2 封禁 ≠ datacenter-web 不可用：两个子域分开登记、互不影响。 */
+    /**
+     * 接口签名封禁 ≠ datacenter-web 不可用：两处域名独立可达，分开登记、互不影响。
+     * （2026-11-21 实测：kline/get 与行业 clist 被阻断时，datacenter-web 返回 200。）
+     */
     @Test
-    void datacenterHealthIsIndependentFromPush2Ban() {
-        failEm(); failEm(); failEm();   // push2his 被封
+    void datacenterHealthIsIndependentFromInterfaceBan() {
+        failEm(); failEm(); failEm();   // push2his /api/qt/stock/kline/get 被封
         SourceHealth.record("eastmoney-datacenter", "fundamentals", true, 30, null);
 
-        assertFalse(SourceHealth.available("eastmoney", "kline_day"), "push2his 长窗口封禁");
+        assertFalse(SourceHealth.available("eastmoney", "kline_day"), "kline 接口签名长窗口封禁");
         assertTrue(SourceHealth.available("eastmoney-datacenter", "fundamentals"),
-            "datacenter-web 不同 WAF，必须仍可用");
+            "datacenter-web 独立可达，必须仍可用");
         assertNotEquals(SourceHealth.RECOVERY_WINDOW_MS, windowOf("eastmoney", "kline_day"));
         assertEquals(SourceHealth.RECOVERY_WINDOW_MS,
             windowOf("eastmoney-datacenter", "fundamentals"), "datacenter 用普通窗口");
+    }
+
+    /**
+     * 接口签名封禁 ≠ 同 source 其它 op 不可用（实测同 host 的 trends2/fflow 接口 200）：
+     * 台账按 (source, op) 分槽，封禁只影响被记录失败的那个 op。
+     */
+    @Test
+    void klineBanDoesNotAffectOtherEastmoneyOps() {
+        failEm(); failEm(); failEm();
+        SourceHealth.record("eastmoney", "fundflow", true, 20, null);
+
+        assertFalse(SourceHealth.available("eastmoney", "kline_day"), "仅 kline op 不可用");
+        assertTrue(SourceHealth.available("eastmoney", "fundflow"),
+            "同一 source 的其它 op（资金流）不得被 kline 封禁连坐");
     }
 }

@@ -5,6 +5,29 @@
 
 ## 未发布
 
+### 更正：东财封禁粒度是单接口签名级（2026-11-21）
+
+上一轮「数据源探查矫正」把东财封禁写成「push2/push2his 同一套 WAF、IP 级封禁 20+ 小时」，
+与 2026-11-21 本机 curl 实测不符。同日 11:00 CST 又测到第二处被封接口，最终口径：
+
+- 阻断粒度是**单接口签名级**（host + path + 查询参数）——同一 host、同一路径，换参数即可一封一通：
+  - 已实测被封：`push2his .../api/qt/stock/kline/get`（日线；换 secid、换 lmt/beg-end 均复现，
+    curl exit 56）；`push2[delay] .../api/qt/clist/get?fs=m:90+t:2`（行业板块；间隔 4 秒连试
+    3 次全复现）。
+  - 已实测正常：`trends2/get`、`fflow/daykline/get`（push2his/push2 上）、同路径概念板块
+    `clist/get?fs=m:90+t:3`、`datacenter-web`、`searchapi`。
+- 所以**不是 IP 级、不是 host 级、不是子域级、不是「push2 家族」级**；任何整域熔断都会误伤。
+  正确形态是「按 op 记台账 + 只封具体 op」，即现状。
+- **不改控制流**：`collect.eastmoney.banWindowMs`（6h→12h→24h）保留且仍正确——它按
+  `(source, op)` 分槽，只作用在被记录为失败的那个 op；生产门禁仍只挂 `eastmoney|kline_day`。
+  **不要**给其它 push2 接口或子域加共享熔断。
+- 子域拆分（`eastmoney` / `eastmoney-datacenter` / `eastmoney-news`）保留，理由改为
+  「三处域名/接口独立可达」的实测事实（原「不同 WAF」的表述不再使用）。
+- 参考项目记录的「IP 级 20+ 小时」是另一种更重的封禁态（历史记录），不是本机当前状态；
+  长窗口顺延同时覆盖两者，窗口数值不变。
+- 文档 §5.6 / §5.8、`SourceHealth` / `EastmoneyKLineClient` / `CollectSettings` 注释同步改写；
+  `EastmoneyBanWindowTest` 补「kline 封禁不影响同 source 其它 op」断言（纯单测）。
+
 ### 数据源探查与矫正：腾讯三入口 + 东财长封禁窗口 + 子域分离（2026-11-21）
 
 - **腾讯 K 线三入口轮换**（参考 a-stock-data §1.2）：`web.ifzq.gtimg.cn` /

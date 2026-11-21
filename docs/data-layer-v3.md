@@ -173,23 +173,35 @@ agent 工具共用同一份实现）。
   `tencent|sina|eastmoney|eastmoney-datacenter|eastmoney-news|hithink|baidu|local-db|ddg|deepseek-search`。
   每 (source, op) 维护**滚动窗口 50 次**：`successRate` / `p50Ms` / `p95Ms` /
   `consecutiveFails` / `lastOkAt` / `lastErrorAt` / `recoveryWindowMs`。
-- **东财按子域拆分**（2026-11-21）：`eastmoney`=push2/push2his（K线/资金流/行情，同一套 WAF，
-  会 IP 级封禁）、`eastmoney-datacenter`=datacenter-web（财报/事件，不同 WAF）、
-  `eastmoney-news`=searchapi/so（新闻搜索，第三套）。参考项目实测 push2 被封 20+ 小时期间
-  `datacenter-web` 一直可用——一个子域被封不能把其它子域判死。
+- **东财按独立可达性拆分**（2026-11-21 本机 curl 实测）：`eastmoney`=push2/push2his、
+  `eastmoney-datacenter`=datacenter-web（财报/事件）、`eastmoney-news`=searchapi/so（新闻搜索）。
+  实测依据：东财阻断是**单接口签名级**（host + path + 查询参数），同 host 同路径换参数即可一封一通：
+  `push2his .../kline/get` 被封、同 host `trends2/get`/`fflow/daykline/get` 正常；
+  `push2[delay] .../clist/get?fs=m:90+t:2`（行业板块）被封、同路径 `fs=m:90+t:3`（概念板块）正常；
+  datacenter-web/searchapi 全程 200。登记分开 + (source, op) 分槽，按实际可达性判断——
+  一个接口签名不通，不能把同 host 的其它接口判死。
 - **可用性** `available(source, op)`：连续失败 ≥ 3 或限流冷却中 → false。
   冷却**复用既有** `TencentRateLimiter.remainingCooldownMs()`，不另造计时。
-- **恢复窗口分源**（2026-11-21）：其它源 5 分钟；**东财 push2 系列默认 6 小时**
-  （`collect.eastmoney.banWindowMs`，钳 1 分钟–24 小时）。参考项目实测东财被封是
-  **IP 级、持续 20+ 小时**，每 5 分钟重探可能延长封禁。窗口到期后的首探仍失败 →
-  窗口指数顺延 6h→12h→24h（封顶）；探成功即回到 6h。
+- **恢复窗口分源**（2026-11-21）：其它源 5 分钟；**东财（`source=eastmoney`）默认 6 小时**
+  （`collect.eastmoney.banWindowMs`，钳 1 分钟–24 小时）。**封禁粒度按实测写死：单接口签名级**
+  （host + path + 查询参数）——同一 host 同一路径换参数即可能一封一通：
+  已实测被封 `push2his .../kline/get`（日线；换 secid/参数形态复现）与
+  `push2[delay] .../clist/get?fs=m:90+t:2`（行业板块）；
+  已实测正常 `trends2/get`、`fflow/daykline/get`、`clist/get?fs=m:90+t:3`（概念板块）、
+  datacenter-web、searchapi。不是 IP 级、不是 host 级、不是子域级、不是「push2 家族」级。
+  窗口按 `(source, op)` 分槽，只作用在被记录为失败的那个 op；参考项目曾记录更重的
+  IP 级封禁（20+ 小时），是另一种封禁态（历史记录），6h→12h→24h 顺延同时覆盖两者；
+  窗口到期后的首探仍失败 → 顺延（封顶 24h），探成功即回到 6h。
+  **生产门禁当前只挂 `eastmoney|kline_day`**：不要给 push2/push2delay/datacenter/searchapi
+  加共享熔断，实测同 host 其它接口是健康的，共享熔断会把它们一起判死。
 - **腾讯 K 线三入口**（2026-11-21）：`web.ifzq.gtimg.cn` / `proxy.finance.qq.com/ifzqgtimg` /
   `ifzq.gtimg.cn` 同后端、限流独立；单入口约 600 次后返回空/501，**只冷却该入口 120s**
   再换下一个，三者都不可用才抛错。入口 501 是 WAF 限流**不是 IP 封禁**，不升全局熔断
   （否则另两个可用入口一起判死）。健康台账仍记 source=tencent，日志标注实际命中 host。
 - **埋点位置**（记录真实结果，不猜）：`TencentKLineClient`（day/qfq/index）、
   `SinaKLineClient.fetchDay`、`QuoteService`（实时单码/批量 + 新浪兜底）、
-  `FundamentalsClient.fetch`（eastmoney）、`SearchChain` 每个后端（deepseek/ddg，空结果也记失败）。
+  `FundamentalsClient.fetch`（eastmoney-datacenter）、`MarketDataAbility` 新闻（eastmoney-news）、
+  `SearchChain` 每个后端（deepseek/ddg，空结果也记失败）。
 - **对外的两个面**：`GET /api/data/sources`（admin 读，每 (source,op) 一行）与
   只读工具 `get_source_health`（data-router 能力），后者描述要求 agent
   **回答里说明数据来自哪个源、是否降级**。
@@ -253,9 +265,9 @@ agent 工具共用同一份实现）。
 | 腾讯报价（`tencent`） | `qt.gtimg.cn/q=` | 500ms 闸 + 30/120/600s 熔断 | 股/手按板块（client 出口 canonical）、元 | 实时 | 限流 → 熔断（冷却期不发请求） | → 新浪 → 本地 |
 | 新浪 K 线（`sina`） | `quotes.sina.cn`/`money.finance.sina.com.cn` | 1500ms 全局闸（惩罚敏感） | 量=股（688 同为股）；出口 `lotsFromShares` 转 canonical；无成交额 | ≈500 根（`LIMITED_500`） | 短时限流 | 深补不用它（深度不足） |
 | 新浪报价（`sina`） | `hq.sinajs.cn/list=`（必须 `Referer: finance.sina.com.cn`） | 与 K 线共用 1500ms 闸；批量 ≤50 只/请求 | 量=股 → 手 | 实时 | 短时限流 | 报价第二源 → 逐码 |
-| 东财 push2/push2his（`eastmoney`） | `push2his.eastmoney.com/api/qt/stock/kline/get`（`fqt=0`）、`push2.eastmoney.com`（资金流/列表/报价） | `EmRateLimiter` 1s+抖动，串行 | 量=手（688 也手，normalizer ×100）；额=元 | 全史；北交所 secid 约定未验证（客户端暂拒绝） | **IP 级封禁 20+ 小时**（参考项目一手案例）；恢复窗口 6h→12h→24h，期间**不发请求** | 深补第二源；被封 → 腾讯/TickFlow |
-| 东财 datacenter（`eastmoney-datacenter`） | `datacenter-web.eastmoney.com/api/data/v1/get` | 1s+抖动（与 push2 共用配速器） | 财务/事件字段原样 | 全史季报/事件 | **不同 WAF**：push2 被封时仍可用；5 分钟普通恢复窗口 | push2 被封时财报照常 |
-| 东财搜索（`eastmoney-news`） | `searchapi.eastmoney.com` / `search-api-web.eastmoney.com` | 搜索接口，低频 | 新闻条目 | 滚动窗口 | 另一套 WAF；5 分钟普通恢复窗口 | 新闻走缓存 |
+| 东财 push2/push2his（`eastmoney`） | `push2his.eastmoney.com/api/qt/stock/kline/get`（`fqt=0`）、`push2.eastmoney.com`（资金流/列表/报价） | `EmRateLimiter` 1s+抖动，串行 | 量=手（688 也手，normalizer ×100）；额=元 | 全史；北交所 secid 约定未验证（客户端暂拒绝） | 2026-11-21 实测按**接口签名**封：`push2his .../kline/get` 与 `push2[delay] .../clist/get?fs=m:90+t:2`（行业）被封；同 host 的 trends2/fflow、同路径概念 `fs=m:90+t:3` 正常。更重的 IP 级封禁（参考项目 20+ 小时）是另一种封禁态。恢复窗口 6h→12h→24h，按 op 分槽，仅失败 op 在窗口内不发请求 | 深补第二源；被封 → 腾讯/TickFlow |
+| 东财 datacenter（`eastmoney-datacenter`） | `datacenter-web.eastmoney.com/api/data/v1/get` | 1s+抖动（与 push2 共用配速器） | 财务/事件字段原样 | 全史季报/事件 | 独立可达：2026-11-21 上述接口被封时实测 200；5 分钟普通恢复窗口 | 东财接口被封时财报照常 |
+| 东财搜索（`eastmoney-news`） | `searchapi.eastmoney.com` / `search-api-web.eastmoney.com` | 搜索接口，低频 | 新闻条目 | 滚动窗口 | 独立可达：2026-11-21 实测 200；5 分钟普通恢复窗口 | 新闻走缓存 |
 | TickFlow（`tickflow`） | `api.tickflow.org/v1/klines`（`adjust=none`） | key 鉴权；count-only；偶发截断 JSON | 量=手（688 手，normalizer ×100）；额=元 | 最近 2000 根（≈2019-01-18 起）；无北交所 | UNAUTHORIZED 明确失败；5 分钟普通恢复窗口 | 深补第三源 |
 | 百度 / 同花顺（`baidu`/`hithink`） | — | — | **字段口径未核实 → 拒绝入市** | ≈420–500 根 | — | 不入库 |
 
@@ -263,6 +275,14 @@ agent 工具共用同一份实现）。
 东财 push2 的 secid `m=0` 理论上覆盖北交所（参考项目提及 920982→m=0），但 **2026-11-21 本机
 push2his 正处于封禁期（连接被重置）无法实测** → `EastmoneyKLineClient.supports` 暂保持拒绝，
 待解封后按 `0.920xxx` 实测再放开。新浪 K 线 `bj` 前缀实测可用（≈500 根浅源）。
+
+**东财封禁粒度**：2026-11-21 本机实测是**单接口签名级**（host + path + 查询参数），
+不是 IP 级/host 级/子域级，也不是「push2 家族」级——同一 host 同一路径换参数即可一封一通：
+已实测被封 `push2his .../kline/get`（日线）与 `push2[delay] .../clist/get?fs=m:90+t:2`（行业板块）；
+已实测正常 `trends2/get`、`fflow/daykline/get`、`clist/get?fs=m:90+t:3`（概念板块）、
+datacenter-web、searchapi。推论：**任何整域熔断都会误伤**；现有「(source, op) 分账 +
+只封具体 op」是正确形态，`collect.eastmoney.banWindowMs` 只作用在被记录为失败的 op。
+参考项目记录的「IP 级 20+ 小时」是另一种更重的封禁态（历史记录），不是本机当前状态。
 
 **成交额**：腾讯 fqkline 响应无 amount（`AmountUnit.NONE`）；`KLineIngestService.mergeAmounts`
 只在库内已有正额时用旧值覆盖，**不会把 0 写成新额**——深补/采集切到腾讯不会抹掉既有成交额。

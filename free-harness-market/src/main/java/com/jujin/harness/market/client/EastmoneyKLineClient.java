@@ -73,7 +73,7 @@ public final class EastmoneyKLineClient {
      * 深源支持的市场：沪深可用；北交所暂不支持。
      *
      * <p>2026-11-21：参考项目记录 push2 的 secid `m=0` 理论覆盖北交所（920982→0.920982），
-     * 但本机当日正处于 push2his 封禁期（连接被重置），**无法实测** → 维持拒绝；
+     * 但本机当日 push2his 的 {@code kline/get} 接口签名正处于封禁期（连接被重置），**无法实测** → 维持拒绝；
      * 解封后按 `0.920xxx` 实测确认再放开（见 docs/data-layer-v3.md §5.8）。
      */
     public static boolean supports(String code) {
@@ -87,7 +87,9 @@ public final class EastmoneyKLineClient {
      */
     public List<KLineBar> fetchDay(String code, LocalDate from, LocalDate to) throws Exception {
         if (!supports(code)) return List.of();
-        // 封禁恢复窗口内**一个请求都不发**（IP 级封禁实测 20+ 小时，重探可能延长封禁）。
+        // 封禁恢复窗口内**一个请求都不发**：2026-11-21 实测东财按**接口签名**封
+        // （本方法用的 push2his /api/qt/stock/kline/get 被封；同 host 的 trends2/fflow 正常，
+        //  clist 也是行业 fs=m:90+t:2 封、概念 fs=m:90+t:3 正常），反复重探可能延长封禁。
         // 窗口到期后 available 自动变 true，这一句即"探针"入口。
         if (!SourceHealth.available("eastmoney", "kline_day")) {
             throw new java.io.IOException("eastmoney kline 封禁恢复窗口内（不发请求）");
