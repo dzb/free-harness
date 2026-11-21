@@ -52,12 +52,28 @@ public final class CollectSettings {
     public static final String BACKFILL_SOURCE_KEY = "collect.backfill.source";
 
     /**
-     * 东财 push2/push2his 封禁恢复窗口（默认 6 小时，钳 1 分钟–24 小时）。
+     * 东财 K 线封禁恢复窗口（默认 6 小时，钳 1 分钟–24 小时）。
      *
-     * <p>2026-11-21 参考项目实测（a-stock-data SKILL §东财防封）：push2/push2his 被封是
-     * **IP 级、持续 20+ 小时**，不是几分钟的临时限速；我们此前所有源共用 5 分钟恢复窗口，
-     * 每 5 分钟重探一次可能延长封禁。东财单独给长窗口，窗口到期后如仍失败再指数顺延
-     * （6h → 12h → 24h，见 {@code SourceHealth}）。其它源（腾讯/新浪/TickFlow）仍 5 分钟。
+     * <p><b>封禁粒度（2026-11-21 本机 curl 实测，勿再扩大描述）</b>：东财的阻断是
+     * **单接口签名级**（host + path + 查询参数）——同一 host、同一路径，换参数就可能一封一通：
+     * <ul>
+     *   <li><b>已实测被封</b>：{@code push2his .../api/qt/stock/kline/get}（日线；换 secid、
+     *       换 lmt/beg-end 参数形态均复现）；{@code push2[delay] .../api/qt/clist/get?fs=m:90+t:2}
+     *       （行业板块列表；同路径换成 {@code fs=m:90+t:3} 概念板块则 200）</li>
+     *   <li><b>已实测正常</b>：{@code push2his .../trends2/get}、{@code push2his .../fflow/daykline/get}、
+     *       {@code push2 .../fflow/daykline/get}、{@code push2delay .../fflow/daykline/get}、
+     *       {@code clist/get?fs=m:90+t:3}、datacenter-web、searchapi</li>
+     * </ul>
+     * 所以它**不是 IP 级、不是 host 级、不是子域级、不是「push2 家族」级**封禁；
+     * 任何"整域熔断"都会误伤。参考项目曾记录更重的 IP 级封禁（20+ 小时），那是另一种封禁态
+     * （历史记录，非本机当前状态）；本长窗口同时覆盖两者。
+     *
+     * <p>窗口按 {@code (source, op)} 分槽，只作用在被记录为失败的那个 op。生产门禁目前只挂在
+     * {@code eastmoney|kline_day}（{@code EastmoneyKLineClient.fetchDay} +
+     * {@code DataBackfillService.eastmoneyUsable}）。**不要**据此给 push2/push2delay/
+     * datacenter/searchapi 加共享熔断——实测同 host 其它接口是健康的，共享熔断会把它们一起判死。
+     * 其它源（腾讯/新浪/TickFlow）仍 5 分钟。窗口到期后如仍失败再指数顺延（6h → 12h → 24h，
+     * 见 {@code SourceHealth}）。
      */
     public static final String EASTMONEY_BAN_WINDOW_KEY = "collect.eastmoney.banWindowMs";
     public static final long DEFAULT_EASTMONEY_BAN_WINDOW_MS = 6 * 3_600_000L;

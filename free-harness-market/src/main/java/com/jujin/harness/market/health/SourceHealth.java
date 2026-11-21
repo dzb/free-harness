@@ -26,7 +26,7 @@ public final class SourceHealth {
     public static final int UNAVAILABLE_AFTER_FAILS = 3;
     /** 恢复窗口（默认）：连续失败后只"冷却"这么久，超窗自动视为可重探（否则源一旦挂了永久不可用）。 */
     public static final long RECOVERY_WINDOW_MS = 5 * 60_000L;
-    /** 长封禁源（东财 push2 系列）的恢复窗口上限：指数顺延封顶 24h。 */
+    /** 长封禁（东财接口签名）的恢复窗口上限：指数顺延封顶 24h。 */
     public static final long MAX_LONG_BAN_WINDOW_MS = 24 * 3_600_000L;
     /** 每个 (source,op) 保留的最近错误文本条数。 */
     public static final int LAST_ERRORS = 3;
@@ -41,9 +41,13 @@ public final class SourceHealth {
     /**
      * 已知数据源（记录时做白名单校验，避免拼写漂移成新行）。
      *
-     * <p>东财按**子域**拆分登记：{@code eastmoney}=push2/push2his（同一套 WAF，会 IP 级封禁）、
-     * {@code eastmoney-datacenter}=datacenter-web（不同 WAF，push2 被封时仍可用）、
-     * {@code eastmoney-news}=searchapi/so 搜索（又是另一套）。一个子域被封不应把其它子域判死。
+     * <p>东财按**独立可达性**拆分登记（2026-11-21 本机实测：东财阻断是**单接口签名级**，
+     * 同 host 同路径换参数即可一封一通——{@code kline/get} 与 {@code clist/get?fs=m:90+t:2}
+     * 被封，而 {@code trends2/get}、{@code fflow/daykline/get}、{@code clist/get?fs=m:90+t:3}、
+     * datacenter-web、searchapi 均 200）：
+     * {@code eastmoney}=push2/push2his、{@code eastmoney-datacenter}=datacenter-web、
+     * {@code eastmoney-news}=searchapi/so 搜索。登记分开 + (source, op) 分槽，是为了让健康/门禁
+     * 按实际可达性判断——一个接口签名不通不应把同 host 的其它接口判死。
      */
     public static final List<String> SOURCES = List.of(
         "tencent", "sina", "eastmoney", "eastmoney-datacenter", "eastmoney-news",
@@ -74,7 +78,7 @@ public final class SourceHealth {
             this.windowMs = baseWindowMs;
         }
 
-        /** 该源的基础恢复窗口：东财 push2 系列走独立配置（默认 6h），其它 5 分钟。 */
+        /** 该源的基础恢复窗口：东财（source=eastmoney，按 op 分槽）单独配置（默认 6h），其它源 5 分钟。 */
         static long baseWindowMs(String source) {
             if ("eastmoney".equals(source)) {
                 return com.jujin.harness.kernel.CollectSettings.eastmoneyBanWindowMs();
@@ -96,7 +100,7 @@ public final class SourceHealth {
                 windowMs = baseWindowMs;   // 恢复后窗口回到基础值
             } else {
                 // 已经是"不可用"状态，且这次失败发生在上一轮窗口**到期之后**（=重探仍失败）
-                // → 指数顺延（东财 6h→12h→24h），避免每 5 分钟撞一次延长 IP 封禁。
+                // → 指数顺延（东财 6h→12h→24h），避免反复重探延长封禁。
                 if (consecutiveFails >= UNAVAILABLE_AFTER_FAILS
                         && lastFailMs > 0 && nowMs - lastFailMs >= windowMs
                         && windowMs < maxWindowMs) {
