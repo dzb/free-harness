@@ -58,6 +58,11 @@ public final class DataCollector {
     static final long SOURCE_ALERT_DEDUP_MS = 3_600_000L;
     /** 补采等待探活步长（catchUpLoop 每 30s 探一次腾讯是否恢复）。 */
     static final long CATCHUP_COOLDOWN_PROBE_MS = 30_000L;
+    /**
+     * CN 收盘切点（15:00）：交易日在此之前的"今天"日线尚未完成——
+     * 第二锚点新鲜度阈值要回退到前一交易日（盘中半截 bar 收盘就会被覆盖，没有补的价值）。
+     */
+    static final java.time.LocalTime CN_MARKET_CLOSE = java.time.LocalTime.of(15, 0);
     /** 上次源恶化告警时间（1h 去重）。 */
     private volatile long lastSourceAlertAt;
 
@@ -527,15 +532,50 @@ public final class DataCollector {
      * 属性 -Dcollect.sinaFallback=false 关闭。
      */
     /**
-     * 新浪第二锚点尝试（开关集中在此——isBlocked 与腾讯空返回两条路径共用）。
-     * 已 fresh（3 天内有数据）的股票直接跳过——账本滞后会把 fresh 股误送进
-     * 降级链，不加此守卫整轮会被 1.5s 限速拖长 50 倍。
+     * 新浪第二锚点尝试（开关集中在此——unavailableNow 与腾讯空返回两条路径共用）。
+     * 已到最近收盘交易日的股票直接跳过——账本滞后会把 fresh 股误送进降级链，
+     * 不加此守卫整轮会被 1.5s 限速拖长 50 倍。
      */
     private int sinaAttempt(String code) {
         if (!SINA_FALLBACK_ENABLED) return 0;
         var latest = repo.latestDate(code, Market.CN, KLineStore.Period.DAILY);
-        if (latest.isPresent() && latest.get().isAfter(TimeUtils.nowCn().minusDays(3))) return 0;
+        // 判据 = "是否已到最近**已收盘**交易日"，不再是"3 天窗口"：
+        // 2026-11-21 事故里缺 11-20 的 1618 只最新日期就是 11-19（3 天内），
+        // 旧判据把它们一律判 fresh → 腾讯一挂就永远不走新浪兜底。
+        // 盘中（<15:00）阈值回退到前一交易日：今天这根日线还没走完，不算"该补"。
+        LocalDate lastClosedTd = lastClosedTradingDay(TimeUtils.nowCnDateTime(), Market.CN);
+        if (sinaFallbackFresh(latest, lastClosedTd)) return 0;
         return fallbackToSinaRaw(code);
+    }
+
+    /**
+     * 纯函数（可测）：最近**已收盘**交易日。
+     *
+     * <p>交易日且 CN 时间早于收盘切点（{@link #CN_MARKET_CLOSE}，15:00）→ 回退到前一交易日
+     * （今天的日线尚未完成）；收盘后、或非交易日 → 即
+     * {@link TradingCalendar#adjustToLastTradingDay} 的结果。
+     *
+     * <p>时间由调用方以 CN 时区传入（{@code TimeUtils.nowCnDateTime()}），本函数不读系统时钟，
+     * 边界（14:59 / 15:01）可直接单测。
+     */
+    static LocalDate lastClosedTradingDay(java.time.LocalDateTime nowCn, Market market) {
+        if (nowCn == null) return null;
+        LocalDate day = nowCn.toLocalDate();
+        LocalDate lastTd = TradingCalendar.adjustToLastTradingDay(day, market);
+        if (lastTd != null && lastTd.equals(day) && nowCn.toLocalTime().isBefore(CN_MARKET_CLOSE)) {
+            return TradingCalendar.adjustToLastTradingDay(day.minusDays(1), market);
+        }
+        return lastTd;
+    }
+
+    /**
+     * 纯谓词（可测）：库内最新日线不早于最近已收盘交易日 → 视为 fresh，跳过第二锚点。
+     *
+     * <p>守卫保留（否则整轮被新浪 1.5s 限速拖长）；早于最近已收盘交易日一天即允许降级补齐。
+     */
+    static boolean sinaFallbackFresh(Optional<LocalDate> latest, LocalDate lastClosedTradingDay) {
+        return latest != null && latest.isPresent() && lastClosedTradingDay != null
+            && !latest.get().isBefore(lastClosedTradingDay);
     }
 
     private int fallbackToSinaRaw(String code) {
