@@ -248,4 +248,32 @@ class OpsAbilityTest {
         assertEquals(true, second.getBoolean("degraded"), "无报价的代码如实标降级");
         assertTrue(second.getString("degradedReason").contains("无报价"));
     }
+
+    /** 新浪兜底服务时：价格照给，但按「非首选源」标 degraded（不是失败）。 */
+    @Test
+    void batchQuotesSinaFallbackIsDegradedNotPreferred() throws Exception {
+        com.jujin.harness.market.health.SourceHealth.resetForTests();
+        var q = StockQuote.builder(StockIdentity.of("600519", Market.CN))
+            .name("贵州茅台").curPrice(new BigDecimal("1460"))
+            .lastClose(new BigDecimal("1440"))
+            .volume(1000).amount(new BigDecimal("1000"))
+            .timestamp(Instant.now()).source("sina").build();
+        var a = with(new OpsAbility.Deps() {
+            @Override public Map<String, String> healthChecks() { return Map.of(); }
+            @Override public Map<String, Object> metricsReport() { return Map.of(); }
+            @Override public Optional<Map<String, Object>> factorSummary(String c) { return Optional.empty(); }
+            @Override public Optional<Map<String, Object>> profile(String u) { return Optional.empty(); }
+            @Override public Map<String, StockQuote> quotes(List<String> c) { return Map.of("600519", q); }
+        });
+        var m = JsonUtils.parseObject(tool(a, "batch_quotes", Ability.Bindings.NONE)
+            .execute(JsonUtils.parseObject("{\"codes\":[\"600519\",\"000333\"]}")));
+        var first = m.getArray("stocks").getObject(0);
+        assertEquals("sina", first.getString("source"));
+        assertEquals(true, first.getBoolean("degraded"), "新浪不是首选源");
+        assertTrue(first.getString("degradedReason").contains("首选是 tencent"),
+            first.getString("degradedReason"));
+        var second = m.getArray("stocks").getObject(1);
+        assertEquals(true, second.getBoolean("degraded"), "缺失的代码仍如实标降级");
+        com.jujin.harness.market.health.SourceHealth.resetForTests();
+    }
 }

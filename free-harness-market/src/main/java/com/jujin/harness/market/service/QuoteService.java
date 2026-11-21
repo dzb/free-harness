@@ -28,23 +28,62 @@ import java.util.Objects;
  *   <li>新浪报价无 PE/PB/股息率 → 本地补齐：PE-TTM = 价 ÷ TTM EPS（东财财报），
  *       PB = 价 ÷ 最新 BPS（fin_data）——任何源回来都是完整报价</li>
  * </ol>
+ *
+ * <p><b>批量链（2026-11-21）</b>：腾讯批量抛错/空返时不再整批失败，而是
+ * ① 腾讯批量 → ② 新浪**真批量**（{@code hq.sinajs.cn/list=}，50 只/批）覆盖未命中 code →
+ * ③ 仅对仍未命中的少量 code 走单码链路逐只兜底（有只数与时间预算）。
+ * 每个报价带 {@code source}，上层据此标 degraded。
  */
 public final class QuoteService {
 
     private static final Logger LOG = LoggerFactory.getLogger(QuoteService.class);
 
+    /** 批量取数口（腾讯/新浪各自批量接口）。 */
+    @FunctionalInterface
+    interface BatchFn {
+        Map<String, StockQuote> fetch(List<String> codes) throws Exception;
+    }
+
+    /** 单码取数口（生产 = 本类 {@link #snapshot}，含腾讯→新浪→本地补齐）。 */
+    @FunctionalInterface
+    interface SingleFn {
+        StockQuote fetch(String code) throws Exception;
+    }
+
+    /** 逐码兜底最多再试多少只（批量两路都失败时）。 */
+    static final int MAX_PER_CODE_FALLBACK = 10;
+    /** 逐码兜底时间预算：每只有 1.5s 新浪闸 + 8s 超时，不设预算会拖穿工具 20s 上限。 */
+    static final long PER_CODE_FALLBACK_BUDGET_MS = 8_000L;
+
     private final TencentQuoteClient tencent;
     private final SinaQuoteClient sina;
+    private final BatchFn tencentBatch;
+    private final BatchFn sinaBatch;
+    private final SingleFn single;
     private final FundamentalsClient fundamentals;
     private final FundamentalsStore finData;
 
     @com.jujin.freeway.ioc.annotation.Inject
     public QuoteService(TencentQuoteClient tencent, SinaQuoteClient sina,
                         FundamentalsClient fundamentals, FundamentalsStore finData) {
-        this.tencent = Objects.requireNonNull(tencent, "tencent");
-        this.sina = Objects.requireNonNull(sina, "sina");
-        this.fundamentals = Objects.requireNonNull(fundamentals, "fundamentals");
-        this.finData = Objects.requireNonNull(finData, "finData");
+        this(tencent, sina, tencent::fetch, sina::fetchBatch, null, fundamentals, finData);
+    }
+
+    private QuoteService(TencentQuoteClient tencent, SinaQuoteClient sina,
+                         BatchFn tencentBatch, BatchFn sinaBatch, SingleFn single,
+                         FundamentalsClient fundamentals, FundamentalsStore finData) {
+        this.tencent = tencent;
+        this.sina = sina;
+        this.tencentBatch = Objects.requireNonNull(tencentBatch, "tencentBatch");
+        this.sinaBatch = Objects.requireNonNull(sinaBatch, "sinaBatch");
+        this.single = single != null ? single : this::snapshot;
+        this.fundamentals = fundamentals;
+        this.finData = finData;
+    }
+
+    /** 单测接缝：三路取数口注入，不触网、不需要财报库。 */
+    static QuoteService forTests(BatchFn tencentBatch, BatchFn sinaBatch, SingleFn single) {
+        return new QuoteService(null, null, tencentBatch, sinaBatch, single, null, null);
     }
 
     public StockQuote snapshot(String code) throws IOException, InterruptedException {
@@ -77,26 +116,112 @@ public final class QuoteService {
         return enrichTtm(q);
     }
 
+    /**
+     * 批量报价（best-effort）：腾讯批量 → 新浪批量 → 逐码兜底（有限只数/预算）。
+     *
+     * <p>两路批量都失败时**不再整批抛错**——能拿到几只返回几只；调用方按每条的
+     * {@code source} 判断降级（新浪服务 → 非首选源）。
+     */
     public Map<String, StockQuote> snapshotBatch(List<String> codes) throws IOException, InterruptedException {
-        Map<String, StockQuote> quotes;
-        if (com.jujin.harness.kernel.CollectSettings.tencentDisabled()) {
-            quotes = Map.of();   // 运维禁用：不尝试、不记样本（未服务 ≠ 成功）
-        } else {
+        if (codes == null || codes.isEmpty()) return Map.of();
+        var got = new java.util.LinkedHashMap<String, StockQuote>();
+
+        // ① 腾讯批量（首选；运维禁用时不尝试、不记样本）
+        if (!com.jujin.harness.kernel.CollectSettings.tencentDisabled()) {
             long start = System.nanoTime();
             try {
-                quotes = tencent.fetch(codes, Market.CN);
-                com.jujin.harness.market.health.SourceHealth.record("tencent", "quote_batch", true,
-                    (System.nanoTime() - start) / 1_000_000L, null);
-            } catch (IOException | InterruptedException | RuntimeException e) {
-                com.jujin.harness.market.health.SourceHealth.record("tencent", "quote_batch", false,
-                    (System.nanoTime() - start) / 1_000_000L,
-                    e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                var batch = tencentBatch.fetch(codes);
+                recordBatch("tencent", batch, start);
+                putPriced(got, batch);
+            } catch (InterruptedException e) {
                 throw e;
+            } catch (Exception e) {
+                recordBatchFail("tencent", start, e);
+                LOG.debug("tencent quote_batch failed, falling back to sina: {}", e.getMessage());
             }
         }
-        // 不原地 replaceAll：fetch 在某些路径返回不可变 Map（空结果/只读包装）→ UOE
+
+        // ② 新浪真批量（未命中 code；一次数十只，走 1500ms 统一闸）
+        var missing = codesWithout(codes, got);
+        if (!missing.isEmpty()) {
+            long start = System.nanoTime();
+            try {
+                var batch = sinaBatch.fetch(missing);
+                recordBatch("sina", batch, start);
+                putPriced(got, batch);
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                recordBatchFail("sina", start, e);
+                LOG.debug("sina quote_batch failed, falling back to per-code: {}", e.getMessage());
+            }
+        }
+
+        // ③ 逐码兜底（单码链路自带腾讯→新浪→本地补齐）；只数 + 时间双上限
+        var still = codesWithout(codes, got);
+        if (!still.isEmpty()) {
+            long deadline = System.nanoTime() + PER_CODE_FALLBACK_BUDGET_MS * 1_000_000L;
+            int attempted = 0;
+            for (String code : still) {
+                if (attempted >= MAX_PER_CODE_FALLBACK || System.nanoTime() > deadline) {
+                    LOG.info("逐码报价兜底停止：已试 {} 只/上限 {}，超时={}；剩余 {} 只本轮未取到",
+                        attempted, MAX_PER_CODE_FALLBACK, System.nanoTime() > deadline,
+                        still.size() - attempted);
+                    break;
+                }
+                attempted++;
+                try {
+                    var q = single.fetch(code);
+                    if (hasPrice(q)) got.put(code, q);
+                } catch (InterruptedException e) {
+                    throw e;
+                } catch (Exception e) {
+                    LOG.debug("per-code quote fallback failed for {}: {}", code, e.getMessage());
+                }
+            }
+        }
+
+        // 按输入顺序输出，并本地补齐估值字段
         var out = new java.util.LinkedHashMap<String, StockQuote>();
-        for (var e : quotes.entrySet()) out.put(e.getKey(), enrichTtm(e.getValue()));
+        for (String code : codes) {
+            var q = got.get(code);
+            if (q != null) out.put(code, enrichTtm(q));
+        }
+        return out;
+    }
+
+    /** 批量结果记健康：空响应 ≠ 成功（被熔断/风控时腾讯正是空返）。 */
+    private static void recordBatch(String source, Map<String, StockQuote> batch, long startNanos) {
+        boolean served = batch != null && !batch.isEmpty();
+        com.jujin.harness.market.health.SourceHealth.record(source, "quote_batch", served,
+            (System.nanoTime() - startNanos) / 1_000_000L, served ? null : "empty response");
+    }
+
+    private static void recordBatchFail(String source, long startNanos, Exception e) {
+        com.jujin.harness.market.health.SourceHealth.record(source, "quote_batch", false,
+            (System.nanoTime() - startNanos) / 1_000_000L,
+            e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+    }
+
+    /** 只收有价格的；null/无价视为未命中，交给下一路。 */
+    private static void putPriced(Map<String, StockQuote> into, Map<String, StockQuote> batch) {
+        if (batch == null) return;
+        for (var e : batch.entrySet()) {
+            if (hasPrice(e.getValue())) into.put(e.getKey(), e.getValue());
+        }
+    }
+
+    private static boolean hasPrice(StockQuote q) {
+        return q != null && q.curPrice() != null;
+    }
+
+    /** 输入顺序去重后仍未命中的 code。 */
+    private static List<String> codesWithout(List<String> codes, Map<String, StockQuote> got) {
+        var out = new java.util.ArrayList<String>(codes.size());
+        var seen = new java.util.HashSet<String>();
+        for (String c : codes) {
+            if (seen.add(c) && !got.containsKey(c)) out.add(c);
+        }
         return out;
     }
 
@@ -106,6 +231,7 @@ public final class QuoteService {
      */
     private StockQuote enrichTtm(StockQuote q) {
         if (q == null || q.curPrice() == null || q.market() != Market.CN) return q;
+        if (fundamentals == null || finData == null) return q;   // 测试接缝：无财报库不补
         BigDecimal ttmEps = fundamentals.computeTtmEps(q.code());
         BigDecimal peTtm = (ttmEps != null && ttmEps.signum() != 0)
             ? q.curPrice().divide(ttmEps, 2, RoundingMode.HALF_UP) : q.peTtm();
