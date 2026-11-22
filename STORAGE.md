@@ -57,8 +57,8 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   ├── backtest/calibration/{id}/matrix.json  # 标定矩阵（WeightCalibrationService）
 │   ├── batch/{date}/scores.jsonl      #   批量评分（>30 天清理）
 │   └── recommendations/*.json         #   每日荐股（>30 天清理）
-├── runtime/                           # 易失运行态（重启可重建）
-│   ├── http.port / harness.pid
+├── runtime/                           # 持久运行态（**跨重启必须保留**）
+│   ├── boot.json                      #   首启/就绪状态
 │   ├── scheduler.json                 #   调度任务状态（AtomicWrite）
 │   ├── heartbeat.json                 #   心跳水位线 + 最近报告（AgentHeartbeat，AtomicWrite）
 │   ├── tencent_rate_limit.json        #   腾讯熔断状态（重启保持）
@@ -67,6 +67,26 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 ├── logs/                              # 应用日志（freeway.log.file 控制，日轮转 gz）
 └── store/h2/                          # （遗留只读）H2 时代库，不再写入
 ```
+
+> **易失文件不在这里**：`http.port` / `app.pid` 是会话级文件（重启即失效），由
+> `DataLayout.ephemeralDir()` 决定落点，见下节。`runtime/` 里的其余文件（水位线、熔断态、
+> 心跳、调度）**必须跨重启保留**，不会被搬走。
+
+## XDG 覆盖（可选；全不设 = 与旧路径逐字节一致）
+
+| 用途 | 优先级 1 | 优先级 2 | 默认 |
+|---|---|---|---|
+| 用户数据根（accounts/sessions/diagnosis/outputs/profiles/users） | `HARNESS_DATA_DIR`（或 `-Dharness.data.dir`） | `$XDG_DATA_HOME/free-harness` | `~/.free-harness` |
+| config（`config.json` / `mcp.json`） | `$XDG_CONFIG_HOME/free-harness` | 用户数据根 | 用户数据根 |
+| logs | `$XDG_STATE_HOME/free-harness/logs` | 用户数据根 `/logs` | 用户数据根 `/logs` |
+| **易失**：`http.port` / `app.pid` / `last-launch` | `HARNESS_RUNTIME_DIR`（或 `-Dharness.runtime.dir`） | `$XDG_RUNTIME_DIR/free-harness`（0700，tmpfs） | `<用户数据根>/runtime` |
+
+- `HARNESS_RUNTIME_DIR` 显式设置却不可写 → **启动失败**（不静默回落，与 `HARNESS_APP_DIR` 同款）。
+- `XDG_RUNTIME_DIR` 只认"已存在且可写"的目录（cron/ssh 下通常没有它 → 自然回落到
+  `<用户数据根>/runtime`）。
+- app 级落点（`market.db` 等）**不受 XDG 影响**，仍走 `appDataDir()` 的检测链。
+- `bin/free.sh` 使用同一套解析（含 `last-launch` 指针与日志路径），因此设了
+  `XDG_RUNTIME_DIR` 后前端仍能找到后端，`free.sh --stop` 也能找到 pid/port。
 
 ---
 

@@ -19,13 +19,25 @@ if [ -z "${JAR:-}" ]; then echo "free-harness.jar not found under bin/" >&2; exi
 
 # 显式设置（非空）→ 以它为唯一目标：last-launch 指向别处只提醒、不拦（见 --stop）
 if [ -n "${HARNESS_DATA_DIR:-}" ]; then DATA_DIR_EXPLICIT=1; else DATA_DIR_EXPLICIT=""; fi
-DATA_DIR="${HARNESS_DATA_DIR:-$HOME/.free-harness}"
-PORT_FILE="$DATA_DIR/runtime/http.port"
-PID_FILE="$DATA_DIR/runtime/app.pid"
-LOG_FILE="$DATA_DIR/logs/backend.log"
-# 全局「最近一次启动」指针：位置固定（不随 HARNESS_DATA_DIR 变）——
-# 否则换个 env 跑 --stop 会去找另一个路径的 pid 文件，误停默认位置那个实例（P3-B）
-LAST_LAUNCH="$HOME/.free-harness/runtime/last-launch"
+# 用户数据根：与 DataLayout.dataRoot() 同序（HARNESS_DATA_DIR → $XDG_DATA_HOME/free-harness → ~/.free-harness）
+DATA_DIR="${HARNESS_DATA_DIR:-${XDG_DATA_HOME:+$XDG_DATA_HOME/free-harness}}"
+DATA_DIR="${DATA_DIR:-$HOME/.free-harness}"
+# 易失目录（port/pid/last-launch）：与 DataLayout.ephemeralDir() 完全同一套解析
+#   HARNESS_RUNTIME_DIR → $XDG_RUNTIME_DIR/free-harness（0700，登录会话级 tmpfs）→ <DATA_DIR>/runtime
+RUNTIME_DIR="${HARNESS_RUNTIME_DIR:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/free-harness}}"
+RUNTIME_DIR="${RUNTIME_DIR:-$DATA_DIR/runtime}"
+PORT_FILE="$RUNTIME_DIR/http.port"
+PID_FILE="$RUNTIME_DIR/app.pid"
+# 日志：与 DataLayout.logsDir() 同序（$XDG_STATE_HOME/free-harness/logs → <DATA_DIR>/logs）
+LOG_DIR="${XDG_STATE_HOME:+$XDG_STATE_HOME/free-harness/logs}"
+LOG_DIR="${LOG_DIR:-$DATA_DIR/logs}"
+LOG_FILE="$LOG_DIR/backend.log"
+# 「最近一次启动」指针：会话级，跟易失目录走。
+#   - 设了 XDG_RUNTIME_DIR → 同一登录会话内跨 DATA_DIR 共享（--stop 的防误停判断仍有效）
+#   - 否则落 <DATA_DIR>/runtime，与 pid 文件同目录（不会误停别的实例：停之前照旧比对 data_dir）
+LAST_LAUNCH="$RUNTIME_DIR/last-launch"
+mkdir -p "$RUNTIME_DIR"
+chmod 700 "$RUNTIME_DIR" 2>/dev/null || true
 
 healthy() { curl -sf -m 2 "$1/healthz" >/dev/null 2>&1; }
 
@@ -129,7 +141,7 @@ if [ -n "$BASE" ] && healthy "$BASE"; then
   echo "✓ 后端已在运行: $BASE"
 else
   echo "● 启动后端（首次启动含数据热身，约 30–60s）…"
-  mkdir -p "$DATA_DIR/logs" "$DATA_DIR/runtime"
+  mkdir -p "$LOG_DIR" "$RUNTIME_DIR"
   # 端口文件属于上一个实例：先清掉。否则 BASE 被死端口钉住，
   # 循环里 `-z "$BASE"` 永不成立 → 新实例已经起来了也发现不了（2026-11-19 实测 120s 假超时）
   if [ -z "$EXPLICIT_URL" ]; then

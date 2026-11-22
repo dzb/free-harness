@@ -180,8 +180,22 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 
 | 变量 | 作用 | 默认 |
 |---|---|---|
-| `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/运行态) | `~/.free-harness` |
+| `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/持久运行态) | `~/.free-harness` |
 | `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查 | 不设 |
+| `HARNESS_RUNTIME_DIR` | **易失目录**(`http.port`/`app.pid`)强制覆盖;不可写 → 启动失败 | 见下 |
+
+XDG 覆盖(全部可选;都不设时路径与旧版逐字节一致,**app 级落点不受影响**):
+
+| 用途 | 覆盖 → 回落 |
+|---|---|
+| 用户数据根 | `HARNESS_DATA_DIR` → `$XDG_DATA_HOME/free-harness` → `~/.free-harness` |
+| config(`config.json`/`mcp.json`) | `$XDG_CONFIG_HOME/free-harness` → 用户数据根 |
+| logs | `$XDG_STATE_HOME/free-harness/logs` → `<用户数据根>/logs` |
+| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR` → `$XDG_RUNTIME_DIR/free-harness`(0700) → `<用户数据根>/runtime` |
+
+`XDG_RUNTIME_DIR` 只认**已存在且可写**的目录(cron/ssh 下通常没有 → 回落到
+`<用户数据根>/runtime`,与旧行为一致)。`bin/free.sh` 镜像同一套解析(含 `last-launch`
+指针与日志路径),设了 `XDG_RUNTIME_DIR` 后 `free.sh --stop` 仍能正确找到实例。
 
 公共数据的落点由 `DataLayout.resolveAppDataDir` 在启动时定死,**按顺序命中即停**:
 
@@ -208,7 +222,8 @@ export HARNESS_DATA_DIR=/Volumes/data/free-harness
 
 启动 banner 会打印最终落点与来源(`data: app=… | user=… | source=…`,source ∈
 `override|install|home-pool|first-run-install|first-run-home`),`GET /api/boot/status`
-的 `layout` 字段同口径,可用于确认命中了哪一级。
+的 `layout` 字段同口径,可用于确认命中了哪一级;该字段另带 `ephemeralDir` /
+`ephemeralSource`(∈ `override|xdg-runtime|runtime-fallback`),用于确认 port/pid 落在哪。
 
 ### 5. 日志
 
