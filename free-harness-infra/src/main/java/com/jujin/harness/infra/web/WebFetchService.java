@@ -89,11 +89,16 @@ public final class WebFetchService {
         byte[] raw = resp.body();
         if (raw.length > MAX_RESPONSE_BYTES) throw new IllegalStateException("响应超 5MB 上限");
 
-        String text = new String(raw, detectCharset(resp));
         String contentType = resp.headers().firstValue("content-type").orElse("");
+        String text;
         if (contentType.contains("json")) {
+            // JSON 规范就是 UTF-8：走 original channel，不做 charset 猜测/启发式
+            text = new String(raw, StandardCharsets.UTF_8);
             return new FetchResult(orTitle(null, url), truncate(text), raw.length, "direct-json", false);
         }
+        var decoded = decodeText(raw, contentType);
+        LOG.info("web_fetch {} charset={} (来源={})", url, decoded.charset(), decoded.source());
+        text = decoded.text();
         String extracted = contentType.contains("html") ? htmlToText(text) : text.strip();
         if (extracted.isBlank()) throw new IllegalStateException("无可提取正文");
         String title = htmlToTitle(text);
@@ -128,14 +133,116 @@ public final class WebFetchService {
         return null;
     }
 
-    private static java.nio.charset.Charset detectCharset(java.net.http.HttpResponse<byte[]> resp) {
-        String ct = resp.headers().firstValue("content-type").orElse("");
-        var m = Pattern.compile("charset=([\\w-]+)", Pattern.CASE_INSENSITIVE).matcher(ct);
-        if (m.find()) {
-            try { return java.nio.charset.Charset.forName(m.group(1)); }
-            catch (Exception ignored) {}
+    // ── 编码判定（2026-11-21 实机：新浪页无 charset 声明、实际 GBK → 全页乱码）──
+
+    /** 判定阈值：替换字符超过此数（或占正文 >0.1%）才尝试用 GB18030 重解。 */
+    static final int REPLACEMENT_MIN_COUNT = 5;
+    /** 每字符的占比分母（0.1%）：count * 1000 > length 即触发。 */
+    static final int REPLACEMENT_RATIO_DENOM = 1000;
+    /** HTML meta 只在前 2KB 里找（规范允许声明位置有限，且避免把正文里的字样当声明）。 */
+    static final int META_SCAN_BYTES = 2048;
+
+    private static final java.nio.charset.Charset GB18030 = java.nio.charset.Charset.forName("GB18030");
+    private static final Pattern CHARSET_RE =
+        Pattern.compile("charset\\s*=\\s*[\"']?\\s*([A-Za-z0-9_\\-]+)", Pattern.CASE_INSENSITIVE);
+
+    /** 解码结果（charset/source 供日志与测试观测）。 */
+    record DecodedText(String text, String charset, String source) {}
+
+    /**
+     * 编码判定链（命中即停）：
+     * <ol>
+     *   <li>响应头 {@code charset=xxx}</li>
+     *   <li>BOM（UTF-8 / UTF-16LE / UTF-16BE）——权威，跳过启发式</li>
+     *   <li>HTML meta 前 2KB 的 {@code charset=xxx}（按 ISO-8859-1 解前缀再正则，
+     *       {@code <meta charset>} 与 {@code <meta http-equiv>} 两种写法都覆盖）</li>
+     *   <li>默认 UTF-8</li>
+     * </ol>
+     * 然后兜底启发式：解出的正文里替换字符（U+FFFD）超过阈值（>5 个或占比 >0.1%）时，
+     * 用 <b>GB18030</b>（GB2312/GBK 超集）重解，取替换字符更少的一侧。纯 ASCII / 正常
+     * UTF-8 页面替换字符为 0，不会触发重解。
+     */
+    static DecodedText decodeText(byte[] raw, String contentType) {
+        java.nio.charset.Charset cs = charsetFromHeader(contentType);
+        String source = "header";
+        int skip = 0;
+        if (cs == null) {
+            var bom = bomCharset(raw);
+            if (bom != null) {
+                cs = bom.charset();
+                skip = bom.length();
+                source = "bom";
+            }
         }
-        return StandardCharsets.UTF_8;
+        if (cs == null) {
+            cs = charsetFromMeta(raw);
+            if (cs != null) source = "meta";
+        }
+        if (cs == null) {
+            cs = StandardCharsets.UTF_8;
+            source = "fallback-utf8";
+        }
+        String text = new String(raw, skip, raw.length - skip, cs);
+        if (!"bom".equals(source) && !cs.name().startsWith("UTF-16")) {
+            int bad = replacementCount(text);
+            if (bad > REPLACEMENT_MIN_COUNT
+                    || bad * (long) REPLACEMENT_RATIO_DENOM > Math.max(1, text.length())) {
+                String alt = new String(raw, skip, raw.length - skip, GB18030);
+                if (replacementCount(alt) < bad) {
+                    text = alt;
+                    cs = GB18030;
+                    source = "heuristic-redecode";
+                }
+            }
+        }
+        return new DecodedText(text, cs.name(), source);
+    }
+
+    private static java.nio.charset.Charset charsetFromHeader(String contentType) {
+        if (contentType == null || contentType.isBlank()) return null;
+        var m = CHARSET_RE.matcher(contentType);
+        return m.find() ? charsetOrNull(m.group(1)) : null;
+    }
+
+    /** 前 2KB 按 ISO-8859-1 解码后找 meta 声明（不能先按 UTF-8 解：GBK 页面会解出替换字符）。 */
+    private static java.nio.charset.Charset charsetFromMeta(byte[] raw) {
+        int n = Math.min(raw.length, META_SCAN_BYTES);
+        String head = new String(raw, 0, n, StandardCharsets.ISO_8859_1);
+        var m = CHARSET_RE.matcher(head);
+        return m.find() ? charsetOrNull(m.group(1)) : null;
+    }
+
+    private record Bom(java.nio.charset.Charset charset, int length) {}
+
+    private static Bom bomCharset(byte[] raw) {
+        if (raw.length >= 3 && (raw[0] & 0xFF) == 0xEF && (raw[1] & 0xFF) == 0xBB
+                && (raw[2] & 0xFF) == 0xBF) {
+            return new Bom(StandardCharsets.UTF_8, 3);
+        }
+        if (raw.length >= 2 && (raw[0] & 0xFF) == 0xFF && (raw[1] & 0xFF) == 0xFE) {
+            return new Bom(StandardCharsets.UTF_16LE, 2);
+        }
+        if (raw.length >= 2 && (raw[0] & 0xFF) == 0xFE && (raw[1] & 0xFF) == 0xFF) {
+            return new Bom(StandardCharsets.UTF_16BE, 2);
+        }
+        return null;
+    }
+
+    private static java.nio.charset.Charset charsetOrNull(String name) {
+        try {
+            return java.nio.charset.Charset.forName(name);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 解码后的替换字符（U+FFFD）个数——乱码的直接度量。 */
+    static int replacementCount(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == '\uFFFD') n++;
+        }
+        return n;
     }
 
     private static String truncate(String s) {
