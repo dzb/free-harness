@@ -90,21 +90,35 @@ public final class WebFetchService {
         if (raw.length > MAX_RESPONSE_BYTES) throw new IllegalStateException("响应超 5MB 上限");
 
         String contentType = resp.headers().firstValue("content-type").orElse("");
+        // 2026-11-22 实机：部分站点（mem.gov.cn）无视 Accept-Encoding 一律回 gzip，且不给
+        // Content-Encoding —— 压缩字节被当文本解码成垃圾，启发式还会把它"救"成 GB18030。
+        // 解压只在本服务内做，不改 HttpClientFacade（market 的大量客户端共用它）。
+        var body = maybeDecompress(raw,
+            resp.headers().firstValue("content-encoding").orElse(""));
+        if (body.data().length > MAX_RESPONSE_BYTES) {
+            throw new IllegalStateException("解压后超 5MB 上限");
+        }
+        byte[] rawBytes = body.data();
         String text;
         if (contentType.contains("json")) {
             // JSON 规范就是 UTF-8：走 original channel，不做 charset 猜测/启发式
-            text = new String(raw, StandardCharsets.UTF_8);
+            text = new String(rawBytes, StandardCharsets.UTF_8);
             return new FetchResult(orTitle(null, url),
-                truncate(stripTrailingReplacement(text)), raw.length, "direct-json", false);
+                truncate(stripTrailingReplacement(text)), rawBytes.length, "direct-json", false);
         }
-        var decoded = decodeText(raw, contentType);
-        LOG.info("web_fetch {} charset={} (来源={})", url, decoded.charset(), decoded.source());
+        var decoded = decodeText(rawBytes, contentType);
+        LOG.info("web_fetch {} charset={} (来源={}, gzip={})", url, decoded.charset(),
+            decoded.source(), body.decompressed() ? "yes" : "no");
+        if (decoded.binarySkipped()) {
+            LOG.warn("web_fetch {} 疑似压缩/二进制内容（Content-Encoding='{}'），"
+                + "跳过 GB18030 启发式——请检查响应是否未解压", url, body.encoding());
+        }
         text = decoded.text();
         String extracted = contentType.contains("html") ? htmlToText(text) : text.strip();
         if (extracted.isBlank()) throw new IllegalStateException("无可提取正文");
         String title = htmlToTitle(text);
         return new FetchResult(stripTrailingReplacement(orTitle(title, url)),
-            truncate(stripTrailingReplacement(extracted)), raw.length, "direct", false);
+            truncate(stripTrailingReplacement(extracted)), rawBytes.length, "direct", false);
     }
 
     // ── HTML → 文本（最小转换，吸收 solon-ai WebfetchTalent 的 text 语义）──
@@ -148,8 +162,15 @@ public final class WebFetchService {
     private static final Pattern CHARSET_RE =
         Pattern.compile("charset\\s*=\\s*[\"']?\\s*([A-Za-z0-9_\\-]+)", Pattern.CASE_INSENSITIVE);
 
-    /** 解码结果（charset/source 供日志与测试观测）。 */
-    record DecodedText(String text, String charset, String source) {}
+    /** 二进制/压缩内容的护栏阈值：控制字节占比超过 2% 即判为"不是文本"。 */
+    static final int BINARY_CONTROL_PERCENT = 2;
+
+    /**
+     * 解码结果（charset/source 供日志与测试观测）。
+     *
+     * @param binarySkipped 因"疑似压缩/二进制"而跳过 GB18030 启发式（调用方据此打 WARN）
+     */
+    record DecodedText(String text, String charset, String source, boolean binarySkipped) {}
 
     /**
      * 编码判定链（命中即停）：
@@ -162,7 +183,8 @@ public final class WebFetchService {
      * </ol>
      * 然后兜底启发式：解出的正文里替换字符（U+FFFD）超过阈值（>5 个或占比 >0.1%）时，
      * 用 <b>GB18030</b>（GB2312/GBK 超集）重解，取替换字符更少的一侧。纯 ASCII / 正常
-     * UTF-8 页面替换字符为 0，不会触发重解。
+     * UTF-8 页面替换字符为 0，不会触发重解；疑似压缩/二进制内容（见 {@link #looksBinary}）
+     * 直接跳过启发式，避免把垃圾"救"成正文。
      */
     static DecodedText decodeText(byte[] raw, String contentType) {
         java.nio.charset.Charset cs = charsetFromHeader(contentType);
@@ -185,19 +207,107 @@ public final class WebFetchService {
             source = "fallback-utf8";
         }
         String text = new String(raw, skip, raw.length - skip, cs);
+        boolean binarySkipped = false;
         if (!"bom".equals(source) && !cs.name().startsWith("UTF-16")) {
             int bad = replacementCount(text);
             if (bad > REPLACEMENT_MIN_COUNT
                     || bad * (long) REPLACEMENT_RATIO_DENOM > Math.max(1, text.length())) {
-                String alt = new String(raw, skip, raw.length - skip, GB18030);
-                if (replacementCount(alt) < bad) {
-                    text = alt;
-                    cs = GB18030;
-                    source = "heuristic-redecode";
+                // 护栏：heuristic 的前提是"这是文本、只是编码猜错"。对压缩/二进制内容它只会
+                // 随机赢一次，然后把问题藏起来（mem.gov.cn 那次误导性日志的成因）→ 直接跳过。
+                if (looksBinary(raw, skip)) {
+                    binarySkipped = true;
+                } else {
+                    String alt = new String(raw, skip, raw.length - skip, GB18030);
+                    if (replacementCount(alt) < bad) {
+                        text = alt;
+                        cs = GB18030;
+                        source = "heuristic-redecode";
+                    }
                 }
             }
         }
-        return new DecodedText(text, cs.name(), source);
+        return new DecodedText(text, cs.name(), source, binarySkipped);
+    }
+
+    /**
+     * "这不是文本"的判据：gzip 魔数直接命中；或控制字节（{@code <0x09}、{@code 0x0E–0x1F}，
+     * 即排除 TAB/LF/VT/FF/CR）占比超过 {@value #BINARY_CONTROL_PERCENT}%。
+     */
+    static boolean looksBinary(byte[] raw, int skip) {
+        int n = raw.length - skip;
+        if (n <= 0) return false;
+        if (n >= 2 && (raw[skip] & 0xFF) == 0x1F && (raw[skip + 1] & 0xFF) == 0x8B) return true;
+        int suspicious = 0;
+        int sample = Math.min(n, 64 * 1024);   // 大页面只看前 64KB，够且有界
+        for (int i = skip; i < skip + sample; i++) {
+            int b = raw[i] & 0xFF;
+            if (b < 0x09 || (b >= 0x0E && b <= 0x1F)) suspicious++;
+        }
+        return suspicious * 100L > (long) sample * BINARY_CONTROL_PERCENT;
+    }
+
+    /** 解压结果（encoding 是响应头原值，供日志/测试观测）。 */
+    record Decompressed(byte[] data, boolean decompressed, String encoding) {}
+
+    /**
+     * 按 {@code Content-Encoding}（gzip/deflate）解压；**头缺失时按 gzip 魔数兜底**
+     * （实测 mem.gov.cn 就是头也不给）。解压失败（半截/损坏）→ 保留原始字节并 WARN，
+     * 不把整次 fetch 变成异常。
+     */
+    static Decompressed maybeDecompress(byte[] raw, String contentEncoding) {
+        String enc = contentEncoding == null ? "" : contentEncoding.strip().toLowerCase();
+        boolean byHeaderGzip = enc.contains("gzip") || enc.contains("x-gzip");
+        boolean byHeaderDeflate = enc.contains("deflate");
+        boolean byMagic = raw.length >= 2 && (raw[0] & 0xFF) == 0x1F && (raw[1] & 0xFF) == 0x8B;
+        if (!byHeaderGzip && !byHeaderDeflate && !byMagic) {
+            return new Decompressed(raw, false, enc);
+        }
+        if (byHeaderGzip || (enc.isEmpty() && byMagic)) {
+            try {
+                return new Decompressed(gunzip(raw), true, enc.isEmpty() ? "gzip(by-magic)" : enc);
+            } catch (Exception e) {
+                LOG.warn("web_fetch 解压失败（{}），保留原始字节继续: {}", enc, e.getMessage());
+                return new Decompressed(raw, false, enc);
+            }
+        }
+        // deflate：先 zlib 包装，失败再按 raw deflate 试一次
+        try {
+            return new Decompressed(inflate(raw, false), true, enc);
+        } catch (Exception first) {
+            try {
+                return new Decompressed(inflate(raw, true), true, enc + "(raw)");
+            } catch (Exception e) {
+                LOG.warn("web_fetch 解压失败（{}），保留原始字节继续: {}", enc, e.getMessage());
+                return new Decompressed(raw, false, enc);
+            }
+        }
+    }
+
+    private static byte[] gunzip(byte[] raw) throws java.io.IOException {
+        try (var in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(raw))) {
+            return readCapped(in);
+        }
+    }
+
+    private static byte[] inflate(byte[] raw, boolean rawDeflate) throws java.io.IOException {
+        try (var in = new java.util.zip.InflaterInputStream(new java.io.ByteArrayInputStream(raw),
+                new java.util.zip.Inflater(rawDeflate))) {
+            return readCapped(in);
+        }
+    }
+
+    /** 解压上限与响应上限一致（防 zip bomb）。 */
+    private static byte[] readCapped(java.io.InputStream in) throws java.io.IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+            if (out.size() > MAX_RESPONSE_BYTES) {
+                throw new java.io.IOException("解压后超 " + MAX_RESPONSE_BYTES + " 字节");
+            }
+        }
+        return out.toByteArray();
     }
 
     private static java.nio.charset.Charset charsetFromHeader(String contentType) {
