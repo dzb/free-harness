@@ -370,10 +370,10 @@ class DataLayoutTest {
         assertEquals(legacy, DataLayout.resolveDataRoot(null, null, null, home.toString()),
             "老用户：数据根不变");
         assertEquals(legacy,
-            DataLayout.resolveConfigDir(null, home.toString(), legacy, mode),
+            DataLayout.resolveConfigDir(null, null, null, home.toString(), legacy, mode),
             "老用户：config 仍在 ~/.free-harness（不搬到 ~/.config）");
         assertEquals(legacy.resolve("logs"),
-            DataLayout.resolveLogsDir(null, home.toString(), legacy, mode),
+            DataLayout.resolveLogsDir(null, null, null, home.toString(), legacy, mode),
             "老用户：logs 仍在 ~/.free-harness/logs");
     }
 
@@ -392,8 +392,8 @@ class DataLayoutTest {
         Path legacy = home.resolve(".free-harness");
         var mode = DataLayout.resolveLayoutMode(null, null, legacy);
         Path data = DataLayout.resolveDataRoot(null, null, null, home.toString());
-        Path cfg = DataLayout.resolveConfigDir(null, home.toString(), data, mode);
-        Path logs = DataLayout.resolveLogsDir(null, home.toString(), data, mode);
+        Path cfg = DataLayout.resolveConfigDir(null, null, null, home.toString(), data, mode);
+        Path logs = DataLayout.resolveLogsDir(null, null, null, home.toString(), data, mode);
 
         assertFalse(data.startsWith(home.resolve(".local")), "legacy 下不得落 ~/.local/share");
         assertFalse(cfg.startsWith(home.resolve(".config")), "legacy 下不得落 ~/.config");
@@ -412,9 +412,9 @@ class DataLayoutTest {
         assertEquals(DataLayout.LayoutMode.XDG, mode);
         assertEquals(home.resolve(".local/share/free-harness"), data);
         assertEquals(home.resolve(".config/free-harness"),
-            DataLayout.resolveConfigDir(null, home.toString(), data, mode));
+            DataLayout.resolveConfigDir(null, null, null, home.toString(), data, mode));
         assertEquals(home.resolve(".local/state/free-harness/logs"),
-            DataLayout.resolveLogsDir(null, home.toString(), data, mode));
+            DataLayout.resolveLogsDir(null, null, null, home.toString(), data, mode));
     }
 
     @Test
@@ -424,22 +424,87 @@ class DataLayoutTest {
         assertEquals(Path.of("/xdg-data/free-harness"),
             DataLayout.resolveDataRoot(null, null, "/xdg-data", home.toString()));
         assertEquals(Path.of("/xdg-config/free-harness"),
-            DataLayout.resolveConfigDir("/xdg-config", home.toString(),
+            DataLayout.resolveConfigDir(null, null, "/xdg-config", home.toString(),
                 Path.of("/xdg-data/free-harness"), mode));
         assertEquals(Path.of("/xdg-state/free-harness/logs"),
-            DataLayout.resolveLogsDir("/xdg-state", home.toString(),
+            DataLayout.resolveLogsDir(null, null, "/xdg-state", home.toString(),
                 Path.of("/xdg-data/free-harness"), mode));
     }
 
     @Test
-    void legacyModeStillHonoursExplicitXdgConfigAndState() {
-        // 第 1 步的 XDG 覆盖不能因为本单而回退：显式 XDG_* 仍优先
-        assertEquals(Path.of("/xdg-config/free-harness"),
-            DataLayout.resolveConfigDir("/xdg-config", "/home/u", Path.of("/home/u/.free-harness"),
+    void legacyModeIgnoresPassiveXdgConfigAndState() {
+        // 老用户环境里被动导出 XDG_CONFIG_HOME/XDG_STATE_HOME（桌面发行版常见）→ 一律忽略，
+        // 否则 config 被引导到 ~/.config/free-harness 而 key 在 ~/.free-harness → "API key 丢了"
+        Path legacy = Path.of("/home/u/.free-harness");
+        assertEquals(legacy,
+            DataLayout.resolveConfigDir(null, null, "/xdg-config", "/home/u", legacy,
                 DataLayout.LayoutMode.LEGACY));
-        assertEquals(Path.of("/xdg-state/free-harness/logs"),
-            DataLayout.resolveLogsDir("/xdg-state", "/home/u", Path.of("/home/u/.free-harness"),
+        assertEquals(legacy.resolve("logs"),
+            DataLayout.resolveLogsDir(null, null, "/xdg-state", "/home/u", legacy,
                 DataLayout.LayoutMode.LEGACY));
+    }
+
+    @Test
+    void explicitHarnessConfigDirWinsInBothModes() {
+        Path legacy = Path.of("/home/u/.free-harness");
+        // env 级（HARNESS_CONFIG_DIR）
+        assertEquals(Path.of("/explicit/conf"),
+            DataLayout.resolveConfigDir(null, "/explicit/conf", "/xdg-config", "/home/u", legacy,
+                DataLayout.LayoutMode.LEGACY), "legacy 下显式配置目录仍然生效");
+        assertEquals(Path.of("/explicit/conf"),
+            DataLayout.resolveConfigDir(null, "/explicit/conf", "/xdg-config", "/home/u", legacy,
+                DataLayout.LayoutMode.XDG), "xdg 下同样最高优先");
+        // sysprop 级（harness.config.dir）压过 env
+        assertEquals(Path.of("/prop/conf"),
+            DataLayout.resolveConfigDir("/prop/conf", "/explicit/conf", null, "/home/u", legacy,
+                DataLayout.LayoutMode.LEGACY));
+    }
+
+    @Test
+    void explicitHarnessLogDirWinsInBothModes() {
+        Path legacy = Path.of("/home/u/.free-harness");
+        assertEquals(Path.of("/explicit/logs"),
+            DataLayout.resolveLogsDir(null, "/explicit/logs", "/xdg-state", "/home/u", legacy,
+                DataLayout.LayoutMode.LEGACY), "legacy 下显式日志目录仍然生效");
+        assertEquals(Path.of("/explicit/logs"),
+            DataLayout.resolveLogsDir(null, "/explicit/logs", "/xdg-state", "/home/u", legacy,
+                DataLayout.LayoutMode.XDG));
+        assertEquals(Path.of("/prop/logs"),
+            DataLayout.resolveLogsDir("/prop/logs", "/explicit/logs", null, "/home/u", legacy,
+                DataLayout.LayoutMode.LEGACY));
+    }
+
+    @Test
+    void shadowWarningWhenLegacyConfigMissingButXdgConfigExists() throws Exception {
+        Path home = dataRoot.resolve("shadow-home");
+        Path xdgCfg = home.resolve(".config/free-harness/config.json");
+        Files.createDirectories(xdgCfg.getParent());
+        Files.writeString(xdgCfg, "{}");
+        Path legacyRoot = home.resolve(".free-harness");
+        Files.createDirectories(legacyRoot);
+
+        String msg = DataLayout.shadowWarning(legacyRoot, legacyRoot.resolve("config.json"), xdgCfg);
+        assertNotNull(msg, "数据根无 config、XDG 有 → 必须给出提示");
+        assertTrue(msg.contains(xdgCfg.toString()), msg);
+        assertTrue(msg.contains(legacyRoot.toString()), msg);
+        assertTrue(msg.contains("不会自动搬迁"), msg);
+
+        // 数据根本身有 config → 不提示（同一份就在用，不是"丢失"场景）
+        Files.writeString(legacyRoot.resolve("config.json"), "{}");
+        assertNull(DataLayout.shadowWarning(legacyRoot, legacyRoot.resolve("config.json"), xdgCfg));
+
+        // XDG 那份不存在 → 不提示
+        Files.delete(legacyRoot.resolve("config.json"));
+        Files.delete(xdgCfg);
+        assertNull(DataLayout.shadowWarning(legacyRoot, legacyRoot.resolve("config.json"), xdgCfg));
+    }
+
+    @Test
+    void xdgConfigFileFollowsSpecDefault() {
+        assertEquals(Path.of("/home/u/.config/free-harness/config.json"),
+            DataLayout.xdgConfigFile(null, "/home/u"));
+        assertEquals(Path.of("/xdg-config/free-harness/config.json"),
+            DataLayout.xdgConfigFile("/xdg-config", "/home/u"));
     }
 
     // ── 显式 HARNESS_DATA_DIR 盖过 legacy ───────────────────
