@@ -184,46 +184,34 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查 | 不设 |
 | `HARNESS_RUNTIME_DIR` | **易失目录**(`http.port`/`app.pid`)强制覆盖;不可写 → 启动失败 | 见下 |
 
-XDG 覆盖(全部可选;都不设时路径与旧版逐字节一致,**app 级落点不受影响**):
+XDG 布局(新装默认走 XDG;检测到 `~/.free-harness` 的老用户沿用旧布局):
 
-| 用途 | 覆盖 → 回落 |
-|---|---|
-| 用户数据根 | `HARNESS_DATA_DIR` → `$XDG_DATA_HOME/free-harness` → `~/.free-harness` |
-| config(`config.json`/`mcp.json`) | `$XDG_CONFIG_HOME/free-harness` → 用户数据根 |
-| logs | `$XDG_STATE_HOME/free-harness/logs` → `<用户数据根>/logs` |
-| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR` → `$XDG_RUNTIME_DIR/free-harness`(0700) → `<用户数据根>/runtime` |
+**用户数据根**,按顺序命中即停:
+
+1. `HARNESS_DATA_DIR` / `harness.data.dir`(显式意图,永远最高)
+2. `~/.free-harness` 存在且是目录(老用户,布局保持不变)
+3. `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness`(新装)
+
+**legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"**:桌面发行版常导出这类变量,若按 XDG
+优先,老用户一升级就被指向空目录(看起来像数据全丢),而 2GB 行情库不会自己搬过去。
+只有显式 `HARNESS_DATA_DIR` 能盖过 legacy 检测;显式设置时 config/logs 也跟随该数据根。
+
+| 用途 | 显式变量(优先) | 未设变量: legacy | 未设变量: 新装 |
+|---|---|---|---|
+| config(`config.json`/`mcp.json`) | `$XDG_CONFIG_HOME/free-harness` | 用户数据根 | `$HOME/.config/free-harness` |
+| logs | `$XDG_STATE_HOME/free-harness/logs` | `<用户数据根>/logs` | `$HOME/.local/state/free-harness/logs` |
+| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR` → `$XDG_RUNTIME_DIR/free-harness`(0700) | `<用户数据根>/runtime` | 同左 |
 
 `XDG_RUNTIME_DIR` 只认**已存在且可写**的目录(cron/ssh 下通常没有 → 回落到
 `<用户数据根>/runtime`,与旧行为一致)。`bin/free.sh` 镜像同一套解析(含 `last-launch`
 指针与日志路径),设了 `XDG_RUNTIME_DIR` 后 `free.sh --stop` 仍能正确找到实例。
 
-公共数据的落点由 `DataLayout.resolveAppDataDir` 在启动时定死,**按顺序命中即停**:
-
-1. `HARNESS_APP_DIR` / `harness.app.dir` 显式设置 → 用它
-2. 部署态(JAR 且不在 `target/`、`build/` 或 `.m2/repository` 下)且
-   `<install>/data/market.db` 是普通文件 → 用它
-3. 部署态且 `$HARNESS_DATA_DIR/data/market.db` 是普通文件 → 用它(开发态已建好的池,
-   release 直接加入,不重采 1.9GB)
-4. 部署态且两处都没库(首启)→ `<install>/data` 可写就用它(自包含:首启公共数据落在
-   安装目录内,拷走安装目录 = 程序 + 数据);不可写 → `$HARNESS_DATA_DIR/data`
-5. 开发态(无 JAR,或 JAR 在 `target/`、`build/` 下,或来自 `.m2` 依赖)→
-   `$HARNESS_DATA_DIR/data`
-
-`<install>` = jar 所在 `bin/` 的父目录(jar 直接在安装根时 = jar 所在目录)。「有库」只认
-`market.db` 是普通文件,目录存在不算。**选中的目录必须可写**(建目录 + 写探针文件实测,
-不信 `Files.isWritable` 在 root 下的乐观答案);不可写 → 启动失败,错误信息含路径、POSIX
-属主与两条出路(`sudo chown -R <user> <dir>` / `HARNESS_APP_DIR=<可写目录>`)。
-
-开发调试典型用法:构建目录(`target/`)会被 `mvn clean` 清空,把行情库放别处并指过去:
-
-```bash
-export HARNESS_DATA_DIR=/Volumes/data/free-harness
-```
-
 启动 banner 会打印最终落点与来源(`data: app=… | user=… | source=…`,source ∈
-`override|install|home-pool|first-run-install|first-run-home`),`GET /api/boot/status`
-的 `layout` 字段同口径,可用于确认命中了哪一级;该字段另带 `ephemeralDir` /
-`ephemeralSource`(∈ `override|xdg-runtime|runtime-fallback`),用于确认 port/pid 落在哪。
+`override|install|home-pool|first-run-install|first-run-home`),并另起一行打印布局模式:
+`数据布局: legacy(检测到 …，沿用旧布局)` / `数据布局: xdg(新装，data=… config=… state=…)`。
+`GET /api/boot/status` 的 `layout` 字段同口径,另带 `mode`(`legacy|xdg`)、
+`ephemeralDir`/`ephemeralSource`(∈ `override|xdg-runtime|runtime-fallback`)、
+`configDir`/`logsDir`,可用于确认命中了哪一级、port/pid 落在哪。
 
 ### 5. 日志
 
