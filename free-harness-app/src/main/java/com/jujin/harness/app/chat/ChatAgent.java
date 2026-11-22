@@ -652,16 +652,29 @@ public final class ChatAgent {
         }
     }
 
-    /** chat 的自由循环执行器 — 小预算（maxTurns=3）、复核关（快进快出）、可挂起。
+    /**
+     * chat 自由循环的轮数预算。
+     *
+     * <p>2026-11-21 实机：maxTurns=3 对多步研究型提问太紧——模型连做 scan/quote/indicator/
+     * flow/news 后发起 run_diagnosis（异步返回 running），预算已耗尽，连"查一下结果"的
+     * get_latest_diagnosis 都发不出去，只能回答"预算已尽"。6 轮覆盖"查行情→查事件→诊断→
+     * 查结果"这条常见链路；深度工作仍应交给 run_diagnosis（它有 10 轮 / 10 分钟自己的预算）。
+     * maxChars 与 10 分钟墙钟 deadline 不变（仍是最终兜底）。
+     */
+    static final int CHAT_MAX_TURNS = 6;
+
+    /** chat 的自由循环执行器 — 小预算（{@link #CHAT_MAX_TURNS} 轮）、复核关（快进快出）、可挂起。
      *  墙钟 deadline 10 分钟（审计 2026-11-18 P1-4）：此前 deadlineMs=0 且 chat 无
-     *  外层整跑预算——流式 LLM 挂死时请求无限悬置并占住并发闸门。 */
+     *  外层整跑预算——流式 LLM 挂死时请求无限悬置并占住并发闸门。
+     *  最后一轮由 runner 注入收尾指令并给空工具面，强制提前收敛。 */
     private com.jujin.harness.agent.runner.AgentRunner chatRunner() {
         return new com.jujin.harness.agent.runner.AgentRunner(
             new com.jujin.harness.diagnosis.runner.LlmTurnChat(chatLlm),
             toolRuntime, abilities,
             new com.jujin.harness.agent.runner.ReviewGate(
                 (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
-            new com.jujin.harness.agent.runner.AgentRunner.RunBudget(3, 300_000, 10 * 60_000L));
+            new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
+                CHAT_MAX_TURNS, 300_000, 10 * 60_000L));
     }
 
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */

@@ -233,6 +233,66 @@ class AgentRunnerTest {
         assertTrue(last.tools().isEmpty(), "强制收尾轮不应给工具面");
     }
 
+    // ── 最后一轮强制收尾（提前一轮收敛）─────────────────────
+
+    @Test
+    void finalTurnGetsWrapUpInstructionAndEmptyToolFace() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(3, 300_000, 0));
+        // 每轮都返回 toolCall：第 3 轮（= maxTurns）应拿到空工具面 + 收尾指令
+        for (int i = 0; i < 4; i++) c.chat.turns.add(toolTurn("c" + i, "t1", "q" + i));
+
+        var r = assertDoesNotThrow(() -> c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null));
+
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason(), "最后一轮仍要工具 → 外层空工具面收尾");
+        assertNull(r.answer(), "外层收尾轮也没正文 → 空答案（不抛错、不死循环）");
+
+        var finalLoopCall = c.chat.turnCalls.get(2);   // 第 3 次 LLM 调用 = 最后一轮
+        assertTrue(finalLoopCall.tools().isEmpty(), "最后一轮必须给空工具面");
+        assertTrue(finalLoopCall.messages().stream().anyMatch(m ->
+                String.valueOf(m.get("content")).contains("这是最后一轮")),
+            () -> "最后一轮必须先注入收尾指令: " + finalLoopCall.messages());
+        assertFalse(c.chat.turnCalls.get(0).tools().isEmpty(), "前面几轮工具面不变");
+        assertFalse(c.chat.turnCalls.get(1).tools().isEmpty());
+        assertEquals(4, c.chat.turnCalls.size(), "3 轮预算 + 1 次外层强制收尾 = 4 次 LLM 调用");
+    }
+
+    @Test
+    void earlyAnswerBeforeFinalTurnIsUnaffected() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(6, 300_000, 0));
+        c.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c.chat.turns.add(reply("结论"));
+
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertEquals(2, r.turns(), "第 2 轮直答，远早于最后一轮");
+        assertFalse(c.chat.turnCalls.get(1).tools().isEmpty(), "提前回答的轮次工具面不受影响");
+        assertTrue(c.chat.turnCalls.get(1).messages().stream().noneMatch(m ->
+                String.valueOf(m.get("content")).contains("这是最后一轮")),
+            "未到最后一轮不应注入收尾指令");
+    }
+
+    @Test
+    void finalTurnToolCallsAreNotDispatched() throws Exception {
+        // 最后一轮模型无视"不要再调工具"→ 不派发（工具面本来就是空）、不写进对话、走外层收尾
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c.chat.turns.add(toolTurn("c2", "t1", "b"));   // 第 2 轮 = 最后一轮，仍然要工具
+        c.chat.turns.add(reply("收尾结论"));
+
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+        assertEquals("收尾结论", r.answer());
+        assertTrue(c.chat.turnCalls.get(1).tools().isEmpty(), "最后一轮空工具面");
+        // 外层收尾轮的消息里不得出现"最后一轮那次 tool_call"（c2）——没派发就没有 tool 结果，
+        // 写进对话会形成悬空 tool_call（下一轮请求会被上游 400）
+        var outerMessages = c.chat.turnCalls.get(2).messages();
+        assertTrue(outerMessages.stream().noneMatch(m ->
+                String.valueOf(m.get("tool_calls")).contains("c2")),
+            () -> "最后一轮未派发的 tool_call 不得留在对话里: " + outerMessages);
+    }
+
     @Test
     void criteriaCheckTriggersEarlyFinish() throws Exception {
         var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(12));
