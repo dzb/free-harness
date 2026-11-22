@@ -349,4 +349,43 @@ class AgentRunnerTest {
         assertEquals("恢复后结论", r.answer());
         assertTrue(r.toolsUsed().contains("t1"), "挂起前用过的工具应透传累计");
     }
+
+    // ── 收尾指令快照：防"改预算时漏改提示语" ──────────────
+    // 这段文案是模型行为的契约（决定它停不停手、交不交代缺口）。松散断言
+    // contains("这是最后一轮") 挡不住"改了一半"的编辑事故——比如只改了前半句、
+    // 或把"不要再调用工具"删了。下面三条分别钉：逐字快照、承重短语、注入原文。
+
+    @Test
+    void finalTurnInstructionIsPinnedVerbatim() {
+        assertEquals(
+            "这是最后一轮：请立即基于已获得的信息给出最终结论，不要再调用任何工具；"
+                + "未完成的部分请明确写出\"缺什么、可以怎么补（例如换个问题、或直接看哪个接口）\"。",
+            AgentRunner.FINAL_TURN_INSTRUCTION,
+            "收尾指令改了就必须同步改这条快照——它是模型的停手契约，不能悄悄漂移");
+    }
+
+    @Test
+    void finalTurnInstructionKeepsLoadBearingPhrases() {
+        String s = AgentRunner.FINAL_TURN_INSTRUCTION;
+        assertTrue(s.contains("最后一轮"), "必须点明轮次身份，否则模型不知道要收尾");
+        assertTrue(s.contains("不要再调用任何工具"), "这条被删掉，模型会继续调工具浪费最后一轮");
+        assertTrue(s.contains("缺什么"), "必须要求交代缺口，否则会伪装成完整结论");
+        assertTrue(s.contains("怎么补"), "必须要求给补救路径，否则用户不知道下一步");
+        assertTrue(s.length() < 300, "最后一轮上下文紧张，指令不该挤占正文预算：" + s.length());
+    }
+
+    @Test
+    void finalTurnInjectsTheConstantVerbatim() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c.chat.turns.add(toolTurn("c2", "t1", "b"));   // 第 2 轮 = 最后一轮
+        c.chat.turns.add(reply("收尾"));
+
+        c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+
+        var finalCall = c.chat.turnCalls.get(1);
+        assertTrue(finalCall.messages().stream().anyMatch(m ->
+                AgentRunner.FINAL_TURN_INSTRUCTION.equals(String.valueOf(m.get("content")))),
+            () -> "注入的必须是常量原文（不能另写一段相近的话）: " + finalCall.messages());
+    }
 }
