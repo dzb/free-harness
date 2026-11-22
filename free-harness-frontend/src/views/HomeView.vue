@@ -177,8 +177,8 @@ import type { DataTableColumns } from 'naive-ui'
 import KLineChart from '../components/KLineChart.vue'
 import SectorPanel from '../components/SectorPanel.vue'
 import DiagnosisPanel from '../components/DiagnosisPanel.vue'
-import { useMarketStore } from '../stores/market'
-import { useDiagnosisStore } from '../stores/diagnosis'
+import { useMarketStore, type QuoteRow, type SignalRow } from '../stores/market'
+import { useDiagnosisStore, type DiagHistoryEntry } from '../stores/diagnosis'
 import { useUiStore } from '../stores/ui'
 
 const route = useRoute()
@@ -190,11 +190,32 @@ const selectedCode = computed({
   get: () => marketStore.selectedCode,
   set: (v: string) => { marketStore.selectedCode = v },
 })
-const indicatorData = ref<any[]>([])
+/**
+ * 指标行：后端 /indicator 返回"日期 + 若干指标列"的动态形状，列名不固定 →
+ * 用 unknown 索引，渲染时再窄化。
+ */
+type IndicatorRow = { date?: string } & Record<string, unknown>
+/** 图表叠加线：轻量图表按 {time,value} 吃；time 为交易日字符串。 */
+interface OverlayPoint { time?: string; value?: unknown }
+interface BollPoint { time?: string; upper?: unknown; middle?: unknown; lower?: unknown }
+interface ChartIndicators { ma5: OverlayPoint[]; ma10: OverlayPoint[]; ma20: OverlayPoint[]; boll: BollPoint[] }
+/** 反思历史条目（/api/memory/{code}）。 */
+interface MemoryEntry {
+  ticker: string
+  decision?: string
+  date?: string
+  rawReturn?: string
+  alphaReturn?: string
+  pending?: boolean
+  reflection?: string
+  _expand?: boolean
+}
+
+const indicatorData = ref<IndicatorRow[]>([])
 const indColumns = ref<DataTableColumns>([])
 const indName = ref('')
-const chartIndicators = ref<any>(null)
-const memoryEntry = ref<any>(null)
+const chartIndicators = ref<ChartIndicators | null>(null)
+const memoryEntry = ref<MemoryEntry | null>(null)
 const reflectLoading = ref(false)
 
 // ── Batch ──
@@ -211,7 +232,7 @@ const showBacktest = ref(false)
 // ── Search ──
 const searchQuery = ref('')
 const searchLoading = ref(false)
-let searchTimer: any = null
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 const searchOptions = computed(() =>
   marketStore.searchResults.map(r => ({
@@ -239,54 +260,54 @@ function onSearchSelect(code: string) {
 const mktLabel = computed(() => 'A股')
 
 // ── Quote columns ──
-const delCol = { title: '', key: '_del', width: 22, render: (r: any) =>
+const delCol: DataTableColumns<QuoteRow>[number] = { title: '', key: '_del', width: 22, render: (r) =>
   h('span', { style: 'cursor:pointer;color:#d03050;font-size:12px;line-height:1',
     innerHTML: '&#x2716;',
-    onClick: (e: Event) => { e.stopPropagation(); marketStore.removeFromWatchlist(marketStore.activeMarket, r.code||r.ticker) } }) }
+    onClick: (e: Event) => { e.stopPropagation(); marketStore.removeFromWatchlist(marketStore.activeMarket, r.code || r.ticker || '') } }) }
 
-const quoteColumns = computed<DataTableColumns>(() => {
+const quoteColumns = computed<DataTableColumns<QuoteRow>>(() => {
   return [
     delCol,
     { title: '代码', key: 'code', minWidth: 0 },
     { title: '名称', key: 'name', width: 72, ellipsis: { tooltip: true } },
-    { title: '现价', key: 'curPrice', width: 76, render: (r: any) => r.curPrice?.toFixed(2) },
-    { title: '涨跌%', key: 'changePct', width: 76, render: (r: any) => {
+    { title: '现价', key: 'curPrice', width: 76, render: (r: QuoteRow) => r.curPrice?.toFixed(2) },
+    { title: '涨跌%', key: 'changePct', width: 76, render: (r: QuoteRow) => {
       const v = r.curPrice != null && r.lastClose != null
         ? ((r.curPrice - r.lastClose) / r.lastClose * 100) : null
       if (v == null) return '-'
       const color = v > 0 ? '#d03050' : v < 0 ? '#18a058' : '#999'
       return h('span', { style: { color, fontWeight: '500' } }, (v > 0 ? '+' : '') + v.toFixed(2) + '%')
     }},
-    { title: 'PE', key: 'pe', width: 60, render: (r: any) => {
+    { title: 'PE', key: 'pe', width: 60, render: (r: QuoteRow) => {
       const v = r.pe; if (v == null) return '-'
-      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
+      return v < 0 ? Math.round(v) : v.toFixed(1)
     }},
-    { title: 'PE(TTM)', key: 'peTtm', width: 68, render: (r: any) => {
+    { title: 'PE(TTM)', key: 'peTtm', width: 68, render: (r: QuoteRow) => {
       const v = r.peTtm; if (v == null) return '-'
-      return +v < 0 ? Math.round(v) : (+v).toFixed(1)
+      return v < 0 ? Math.round(v) : v.toFixed(1)
     }},
-    { title: 'PB', key: 'pb', width: 60, render: (r: any) => r.pb?.toFixed(2) ?? '-' },
-    { title: '市值(亿)', key: 'totalValue', width: 72, align: 'right', render: (r: any) => {
+    { title: 'PB', key: 'pb', width: 60, render: (r: QuoteRow) => r.pb?.toFixed(2) ?? '-' },
+    { title: '市值(亿)', key: 'totalValue', width: 72, align: 'right', render: (r: QuoteRow) => {
       const v = r.totalValue; if (v == null) return '-'
-      return (+v).toFixed(0)
+      return v.toFixed(0)
     }},
   ]
 })
 
-const sc: DataTableColumns = [
+const sc: DataTableColumns<SignalRow> = [
   { title: '代码', key: 'code', width: 80 },
   { title: '信号', key: 'screenerName', width: 90 },
-  { title: '得分', key: 'score', width: 55, render: (r: any) => r.score?.toFixed?.(0) },
+  { title: '得分', key: 'score', width: 55, render: (r: SignalRow) => r.score?.toFixed?.(0) },
   { title: '理由', key: 'reason', ellipsis: { tooltip: true } },
 ]
 
-const rp = (row: any) => ({
+const rp = (row: QuoteRow) => ({
   style: 'cursor:pointer',
-  onClick: () => selectStock(row.code || row.ticker),
+  onClick: () => selectStock(row.code || row.ticker || ''),
 })
 
-function rowCls(row: any) {
-  const code = row.code || row.ticker
+function rowCls(row: QuoteRow) {
+  const code = row.code || row.ticker || ''
   return code === selectedCode.value ? 'row-selected' : ''
 }
 
@@ -302,8 +323,8 @@ function selectStock(code: string) {
   fetchChartOverlays(code, marketStore.activeMarket)
 }
 
-function extractOverlay(key: string, data: any[]) {
-  return data.map((r: any) => ({ time: r.date, value: r[key] }))
+function extractOverlay(key: string, data: IndicatorRow[]): OverlayPoint[] {
+  return data.map((r) => ({ time: r.date, value: r[key] }))
 }
 
 async function fetchChartOverlays(code: string, _mkt: string) {
@@ -319,7 +340,7 @@ async function fetchChartOverlays(code: string, _mkt: string) {
         ma5: maR.data?.length ? extractOverlay('ma5', maR.data) : [],
         ma10: maR.data?.length ? extractOverlay('ma10', maR.data) : [],
         ma20: maR.data?.length ? extractOverlay('ma20', maR.data) : [],
-        boll: bollR.data?.length ? bollR.data.map((r: any) => ({
+        boll: bollR.data?.length ? bollR.data.map((r: IndicatorRow): BollPoint => ({
           time: r.date, upper: r.upper, middle: r.middle, lower: r.lower
         })) : [],
       }
@@ -340,8 +361,9 @@ async function fetchCnIndicator(name: string) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
       indColumns.value = [
         { title: '日期', key: 'date', width: 100 },
-        ...keys.map(k => ({ title: k, key: k, width: 80, render: (r: any) => {
-          const v = r[k]; return v != null ? (+v).toFixed?.(4) ?? v : '-'
+        ...keys.map(k => ({ title: k, key: k, width: 80, render: (r: IndicatorRow) => {
+          const v = r[k]
+          return v != null ? Number(v).toFixed(4) : '-'
         }})),
       ]
     }
@@ -360,8 +382,9 @@ async function fetchIndicator(name: string) {
       const keys = Object.keys(json.data[0]).filter(k => k !== 'date')
       indColumns.value = [
         { title: '日期', key: 'date', width: 100 },
-        ...keys.map(k => ({ title: k, key: k, width: 80, render: (r: any) => {
-          const v = r[k]; return v != null ? (+v).toFixed?.(4) ?? v : '-'
+        ...keys.map(k => ({ title: k, key: k, width: 80, render: (r: IndicatorRow) => {
+          const v = r[k]
+          return v != null ? Number(v).toFixed(4) : '-'
         }})),
       ]
     }
@@ -375,8 +398,9 @@ async function fetchMemory(code: string) {
     const body = r.ok ? await r.json() : null
     if (code !== selectedCode.value) return   // 已切走，丢弃慢响应（审计 A4）
     if (body) {
-      memoryEntry.value = body
-      memoryEntry.value._expand = false
+      const entry: MemoryEntry = body
+      entry._expand = false
+      memoryEntry.value = entry
     } else {
       memoryEntry.value = null
     }
@@ -389,36 +413,42 @@ async function triggerReflect(code: string) {
     const styleParam = uiStore.defaultInvestStyle ? `?investStyle=${uiStore.defaultInvestStyle}` : ''
     const r = await fetch(`/api/memory/${code}/reflect${styleParam}`, { method: 'POST' })
     if (r.ok) {
-      memoryEntry.value = await r.json()
-      memoryEntry.value._expand = true
+      const entry: MemoryEntry = await r.json()
+      entry._expand = true
+      memoryEntry.value = entry
     }
   } catch (e) { console.error(e) }
   reflectLoading.value = false
 }
 
-function decisionLabel(d: string) {
-  return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d
+/** 决策档位 → 中文（未知档位原样返回）。 */
+const DECISION_LABELS: Readonly<Record<string, string>> = {
+  BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出',
+}
+function decisionLabel(d?: string) {
+  return (d && DECISION_LABELS[d]) || d || ''
 }
 
-const histColumns: DataTableColumns = [
+const histColumns: DataTableColumns<DiagHistoryEntry> = [
   { title: '日期', key: 'date', width: 100 },
   // 审计 2026-11-18-R2 A2：quick（pm-loop）落账但不冒充正式诊断——历史表显式标记类型
-  { title: '类型', key: 'orchestration', width: 70, render: (r: any) =>
+  { title: '类型', key: 'orchestration', width: 70, render: (r: DiagHistoryEntry) =>
     r.orchestration === 'pm-loop'
       ? h('span', { style: 'color:#f0a020;font-size:11px' }, '快速')
       : h('span', { style: 'color:#888;font-size:11px' }, 'DAG')
   },
-  { title: '决策', key: 'decision', width: 90, render: (r: any) => {
+  { title: '决策', key: 'decision', width: 90, render: (r: DiagHistoryEntry) => {
     const d = r.decision
     const color = d === 'BUY' || d === 'OVERWEIGHT' ? '#ef5350' : d === 'SELL' || d === 'UNDERWEIGHT' ? '#26a69a' : '#888'
     return h('span', { style: `color:${color};font-weight:600` }, decisionLabel(d))
   }},
-  { title: '置信度', key: 'confidence', width: 70, render: (r: any) => r.confidence + '%' },
-  { title: '仓位', key: 'position', width: 60, render: (r: any) => r.position + '%' },
+  // 模板字面量：undefined 时与原 `undefined + '%'` 输出一致（"undefined%"）
+  { title: '置信度', key: 'confidence', width: 70, render: (r: DiagHistoryEntry) => `${r.confidence}%` },
+  { title: '仓位', key: 'position', width: 60, render: (r: DiagHistoryEntry) => `${r.position}%` },
 ]
 
 /** Clicking a history row restores that day's full report instead of re-running. */
-function historyRowProps(row: any) {
+function historyRowProps(row: DiagHistoryEntry) {
   return {
     style: 'cursor:pointer',
     onClick: () => {

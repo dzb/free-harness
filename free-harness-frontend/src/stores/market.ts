@@ -20,10 +20,31 @@ export interface StockInfo {
   conceptTags: string[]
 }
 
+/** 行情行（自选股行情表；数值字段可能是 null/缺失）。 */
+export interface QuoteRow {
+  code: string
+  ticker?: string
+  name?: string
+  curPrice?: number | null
+  lastClose?: number | null
+  pe?: number | null
+  peTtm?: number | null
+  pb?: number | null
+  totalValue?: number | null
+}
+
+/** 选股信号行（/api/screen 的 stocks[] 与 MA 金叉信号的同一形状）。 */
+export interface SignalRow {
+  code: string
+  screenerName?: string
+  score?: number | null
+  reason?: string | null
+}
+
 export const useMarketStore = defineStore('market', () => {
-  const quotes = ref<any[]>([])
+  const quotes = ref<QuoteRow[]>([])
   const kline = ref<any[]>([])
-  const signals = ref<any[]>([])
+  const signals = ref<SignalRow[]>([])
   const loading = ref(false)
   const activeMarket = ref<Market>('CN')
   const selectedCode = ref('')     // 当前选中的股票代码,HomeView/AppHeader 共享
