@@ -84,12 +84,18 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 
 config / logs 跟随同一判定：
 
-| 用途 | 1. 显式覆盖（永远最高） | 2. legacy（老用户） | 3. 新装（xdg） |
+| 路径 | 1. 显式覆盖（永远最高） | 2. legacy（老用户） | 3. 新装（xdg） |
 |---|---|---|---|
-| 用户数据根 | `HARNESS_DATA_DIR` / `-Dharness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
-| config（`config.json`/`mcp.json`） | `HARNESS_CONFIG_DIR` / `-Dharness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
-| logs | `HARNESS_LOG_DIR` / `-Dharness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
-| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR` / `-Dharness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`（0700）→ 回落 `<用户数据根>/runtime` |
+| **用户数据根**<br>accounts/ sessions/ diagnosis/ outputs/ profiles/ users/ runtime/ | `HARNESS_DATA_DIR` / `-Dharness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
+| **config**<br>config.json（LLM key）/ mcp.json | `HARNESS_CONFIG_DIR` / `-Dharness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
+| **logs** | `HARNESS_LOG_DIR` / `-Dharness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
+| **易失 port/pid**<br>http.port / app.pid | `HARNESS_RUNTIME_DIR` / `-Dharness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`（0700）→ 回落 `<用户数据根>/runtime` |
+| **app 级数据**<br>market.db / documents.db / experiments.db / memory/ / cache/ / backups/ | `HARNESS_APP_DIR` / `-Dharness.app.dir` | 走 `appDataDir()` 检测链，与布局模式**无关**（见下） | 同左 |
+
+**app 级（`market.db` 那套）为什么不在 XDG 三选一里**：它是**机器共享**的重资产（CN 全市场约 2GB），
+不是"某个用户的数据"。多个 OS 用户应当共用同一份，而不是各自复制一份。所以它保留自己的检测链：
+`HARNESS_APP_DIR` → `<install>/data/market.db` 存在 → `<数据根>/data/market.db` 存在 → 首启取安装目录
+（不可写则落 `<数据根>/data`）→ 开发态恒 `<数据根>/data`。布局模式只影响链路末端那个"数据根"。
 
 **"显式 > legacy > XDG"** 是五类路径的共同原则：**环境里被动导出的 XDG 变量在 legacy
 模式下一律不生效**。config/logs 上这条同样重要——桌面发行版常导出 `XDG_CONFIG_HOME`，若
@@ -108,6 +114,58 @@ legacy 下也认，老用户的 config 会被引导到 `~/.config/free-harness/`
 不搬家。显式 `HARNESS_DATA_DIR` 也按 legacy 处理（config/logs 跟随该数据根）。
 
 - 判定口径是"目录存在"即可（空目录也按 legacy，最坏只是保持现状）。
+
+### 两种布局长什么样
+
+老用户（legacy，检测到 `~/.free-harness`）：
+
+```
+~/.free-harness/
+├── config.json                LLM key / search key（0600）
+├── accounts/  sessions/  diagnosis/  profiles/  outputs/  users/
+├── data/                      app 级：market.db 等
+├── logs/
+└── runtime/                   持久运行态：boot.json、backfill/（水位线）、
+    │                         tencent_rate_limit.json、heartbeat.json、scheduler 状态
+    └── （http.port / app.pid 已不在这里 → 见下）
+
+$XDG_RUNTIME_DIR/free-harness/      易失，tmpfs，登出即清
+└── http.port  app.pid
+```
+
+新装（xdg，没有 `~/.free-harness`）：
+
+```
+~/.local/share/free-harness/     数据根
+├── accounts/  sessions/  diagnosis/  profiles/  outputs/  users/
+├── data/                        app 级：market.db 等
+└── runtime/                     持久运行态（同上）
+~/.config/free-harness/          config.json / mcp.json
+~/.local/state/free-harness/logs/
+$XDG_RUNTIME_DIR/free-harness/   http.port / app.pid
+```
+
+**持久运行态与易失运行态的界线**（这条曾差点做错）：`runtime/` 里放的是**跨重启必须保留**的东西
+（首启状态、深补水位线、熔断状态、调度记账），**不能**整体搬进 tmpfs——那会让重启后重新走首启、
+深补从零开始。只有 `http.port` / `app.pid` 走 `ephemeralDir()`。
+
+### 怎么确认当前用的是哪种
+
+```bash
+curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot/status \
+  | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["layout"], ensure_ascii=False, indent=2))'
+```
+
+返回示例（legacy）：
+
+```json
+{"appDataDir": "/home/u/.free-harness/data", "source": "home-pool",
+ "ephemeralDir": "/run/user/1000/free-harness", "ephemeralSource": "xdg-runtime",
+ "mode": "legacy", "configDir": "/home/u/.free-harness", "logsDir": "/home/u/.free-harness/logs"}
+```
+
+启动日志也有一行：`数据布局: legacy（检测到 …，沿用旧布局）` 或 `数据布局: xdg（新装，data=… config=… state=…）`。
+
 - 布局模式可观测：启动日志一行 `数据布局: legacy（检测到 …，沿用旧布局）` /
   `数据布局: xdg（新装，data=… config=… state=…）`；`GET /api/boot/status` 的 `layout`
   增加 `mode: "legacy"|"xdg"`（与既有 `source` 并列）以及 `configDir`/`logsDir`。
