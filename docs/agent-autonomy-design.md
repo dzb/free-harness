@@ -18,7 +18,7 @@
 
 - `ToolLoopGuard`（agent 模块）四层判定已接进 `ToolRuntime`，但 **SUSPECTED 无消费者**
   （静默放过），`evidence()` 是死代码等主儿
-- 两个工具循环**手写**在 `ChatAgent.handleGeneralChat`（当时 maxTurns=3，现 `CHAT_MAX_TURNS=6`）与
+- 两个工具循环**手写**在 `ChatAgent.handleGeneralChat`（当时 maxTurns=3，现 `CHAT_MAX_TURNS=8`）与
   `ResearchManager.synthesizeAgent`（maxTurns=8），互不复用；DIAGNOSIS_MODE=agent 半接线
 - 经验原料全有但**靠人驱动**：MemoryStore（5 类型 TTL）、DiagnosisMemory、
   InvalidationLedger、BacktestRunRepository + ParameterCalibrationService；reflect 是手动端点，
@@ -131,7 +131,7 @@ public record RunBudget(int maxTurns, int maxTokens, long deadlineMs) {}
 
 | 消费者 | 预算 | 复核 | 说明 |
 |---|---|---|---|
-| `ChatAgent.handleGeneralChat` | 小（`CHAT_MAX_TURNS=6`，2026-11-21 由 3 上调） | 关（对话快进快出） | HITL 挂起/恢复语义上收到 runner（`SuspensionHandler`，泛化 ChatHitlStore 模式） |
+| `ChatAgent.handleGeneralChat` | `CHAT_MAX_TURNS=8` / 15 分钟墙钟（2026-11-22 由 3→6→8 上调：3 轮对多步研究太紧，实机撞到） | 关（对话快进快出） | HITL 挂起/恢复语义上收到 runner（`SuspensionHandler`，泛化 ChatHitlStore 模式） |
 
 > 落地注（批次 B1）：ResearchManager 已迁移；ChatAgent 迁移含 HITL 挂起语义上收
 > （SuspensionHandler 泛化），单列为 **批次 B2**——恢复流敏感，独立交付。
