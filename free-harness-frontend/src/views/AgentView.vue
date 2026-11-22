@@ -84,8 +84,10 @@ async function loadScheduler() {
 async function trigger(name: string) {
   triggering.value = name
   try {
-    const r = await apiPost(`/api/scheduler/trigger/${name}`)
-    if (r.ok) { message.success(`已触发 ${name}`); await loadScheduler() } else message.error(`触发失败 ${r.status}`)
+    // apiPost 返回的是已解析 JSON（非 2xx 会抛），没有 .ok/.status——旧写法恒走失败分支
+    await apiPost(`/api/scheduler/trigger/${name}`)
+    message.success(`已触发 ${name}`)
+    await loadScheduler()
   } catch (e) { message.error('触发失败: ' + errText(e)) } finally { triggering.value = '' }
 }
 
@@ -115,11 +117,12 @@ async function loadProposals() {
 }
 async function decideProposal(id: string, decision: 'approved' | 'rejected') {
   try {
-    const r = await apiPost(`/api/calibration/proposals/${id}/decide`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision, note: `web 审批 ${new Date().toLocaleString()}` }),
+    // apiPost 第二参是请求体，不是 fetch init——旧写法把 {method,headers,body} 整个发出去，
+    // 后端读不到 decision（返回 400）。批准/拒绝按钮此前从未成功过。
+    await apiPost(`/api/calibration/proposals/${id}/decide`, {
+      decision,
+      note: `web 审批 ${new Date().toLocaleString()}`,
     })
-    if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? `HTTP ${r.status}`) }
     message.success(`提案 ${decision === 'approved' ? '已批准' : '已拒绝'}`)
     await loadProposals()
   } catch (e) { message.error(errText(e)) }
@@ -137,8 +140,8 @@ async function loadDataHealth() {
   dataHealthLoading.value = true
   try {
     const stats = await apiGet('/api/data/stats')
-    const readiness = await apiGet('/api/data/readiness')
-      .then(r => (r.ok ? r.json() : null)).catch(() => null)
+    // 同上：apiGet 已解析，r.ok/r.json 都不存在 → 旧写法恒为 null，就绪卡片永不渲染
+    const readiness = await apiGet('/api/data/readiness').catch(() => null)
     dataHealth.value = { stats, readiness }
   } catch (e) { dataHealth.value = null; message.error('数据健康加载失败: ' + errText(e)) }
   finally { dataHealthLoading.value = false }
