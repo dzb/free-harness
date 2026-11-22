@@ -377,6 +377,89 @@ class AgentRunnerTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void turnsHistogramBucketsEveryTerminalReason() throws Exception {
+        // 1 轮答完
+        var c1 = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c1.chat.turns.add(reply("ok"));
+        c1.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        // 3 轮答完（2 次工具 + 直答）
+        var c2 = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c2.chat.turns.add(toolTurn("a", "t1", "a"));
+        c2.chat.turns.add(toolTurn("b", "t1", "b"));
+        c2.chat.turns.add(reply("ok"));
+        c2.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        // 末轮（maxTurns=2）答完 → answeredOnFinalTurn +1
+        var c3 = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c3.chat.turns.add(toolTurn("c", "t1", "c"));
+        c3.chat.turns.add(reply("靠收尾答完"));
+        c3.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        var chat = bySource("chat");
+        var hist = (Map<String, Object>) chat.get("turnsHistogram");
+        var answered = (Map<String, Object>) hist.get("ANSWERED");
+        assertEquals(1L, answered.get("1"), "1 轮结束");
+        assertEquals(1L, answered.get("2"), "末轮结束");
+        assertEquals(1L, answered.get("3"), "3 轮结束");
+        assertEquals(3, answered.size(), "只统计真实结束轮次");
+        assertEquals(1L, chat.get("answeredOnFinalTurn"), "末轮 ANSWERED 只有一个");
+        assertEquals(1L, totals().get("answeredOnFinalTurn"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void finalTurnStillWantingToolsIsCounted() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c.chat.turns.add(toolTurn("a", "t1", "a"));
+        c.chat.turns.add(toolTurn("b", "t1", "b"));   // 末轮仍要工具 → 被丢弃
+        c.chat.turns.add(reply("收尾"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+        assertEquals(1L, bySource("chat").get("finalTurnStillWantedTools"),
+            "末轮无视收尾指令仍要工具 = 还差轮子的直接证据");
+        assertEquals(1L, totals().get("finalTurnStillWantedTools"));
+        var hist = (Map<String, Object>) bySource("chat").get("turnsHistogram");
+        var exhausted = (Map<String, Object>) hist.get("BUDGET_EXHAUSTED");
+        assertEquals(1L, exhausted.get("2"), "耗尽记在 maxTurns 轮");
+        assertEquals(0L, bySource("chat").get("answeredOnFinalTurn"),
+            "该轮不是 ANSWERED，不计 answeredOnFinalTurn");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void histogramSnapshotIsDetachedFromInternalCounters() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c.chat.turns.add(reply("ok"));
+        c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        var snapshot = (Map<String, Object>) bySource("chat").get("turnsHistogram");
+        ((Map<String, Object>) snapshot.get("ANSWERED")).clear();
+        snapshot.clear();
+
+        var fresh = (Map<String, Object>) bySource("chat").get("turnsHistogram");
+        assertEquals(1L, ((Map<String, Object>) fresh.get("ANSWERED")).get("1"),
+            "改快照不影响内部计数");
+    }
+
+    @Test
+    void resetStatsClearsHistogramAndFinalTurnCounters() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(1, 300_000, 0));
+        c.chat.turns.add(toolTurn("a", "t1", "a"));
+        c.chat.turns.add(reply("收尾"));
+        c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+        assertEquals(1L, bySource("chat").get("finalTurnStillWantedTools"));
+
+        AgentRunner.resetStatsForTests();
+
+        @SuppressWarnings("unchecked")
+        var after = (Map<String, Object>) AgentRunner.stats().get("bySource");
+        assertTrue(after.isEmpty(), "reset 后新结构也必须清空: " + after);
+    }
+
+    @Test
     void sourceTagDefaultsToUnknownAndLegacyCtorsStayCompatible() {
         assertEquals("unknown", AgentRunner.sourceOf(null));
         assertEquals("unknown", AgentRunner.sourceOf(new AgentRunner.Options("p", null)),
