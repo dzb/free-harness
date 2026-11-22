@@ -531,5 +531,77 @@ class DataLayoutTest {
         assertEquals(dataRoot.resolve("logs"), DataLayout.logsDir());
         assertEquals(dataRoot.resolve("runtime"), DataLayout.runtimeDir(), "持久 runtime 不动");
     }
-}
 
+    // ── 布局契约：一种布局，一次断言全部路径 ────────────────
+    // 上面各条按 resolver 逐个覆盖；这里按「布局」组合断言——单个 resolver 各自通过、
+    // 组合却错位（config 跟了 XDG、data 跟了 legacy）是完全可能的，这三条钉的是组合。
+    // 对应 STORAGE.md「XDG 布局与老用户兼容」的解析表。
+
+    @Test
+    void contractLegacyLayoutResolvesAllPathsTogether() throws Exception {
+        Path home = Files.createDirectories(dataRoot.resolve("home-legacy"));
+        Path legacy = Files.createDirectories(home.resolve(".free-harness"));
+        Path xdgRuntime = Files.createDirectories(home.resolve("xdg-runtime"));
+        // 故意把三个 XDG 变量都"导出"：legacy 下必须一律忽略（除易失目录）
+        Path xdgData = home.resolve("xdg-data");
+        Path xdgConfig = home.resolve("xdg-config");
+        Path xdgState = home.resolve("xdg-state");
+
+        var mode = DataLayout.resolveLayoutMode(null, null, legacy);
+        Path data = DataLayout.resolveDataRoot(null, null, xdgData.toString(), home.toString());
+        Path cfg = DataLayout.resolveConfigDir(null, null, xdgConfig.toString(), home.toString(), data, mode);
+        Path logs = DataLayout.resolveLogsDir(null, null, xdgState.toString(), home.toString(), data, mode);
+        var eph = DataLayout.resolveEphemeralDir(null, null, xdgRuntime.toString());
+
+        assertEquals(DataLayout.LayoutMode.LEGACY, mode);
+        assertEquals(legacy, data, "被动 XDG_DATA_HOME 不得搬走老用户数据根");
+        assertEquals(data, cfg, "legacy：config 跟数据根（否则 = API key 看起来丢了）");
+        assertEquals(data.resolve("logs"), logs, "legacy：logs 跟数据根");
+        // 易失目录与布局模式无关：有可写 XDG_RUNTIME_DIR 就用 tmpfs
+        assertEquals(xdgRuntime.resolve("free-harness"), eph.dir(), "port/pid 走 tmpfs");
+        assertEquals(DataLayout.SOURCE_EPHEMERAL_XDG, eph.source());
+    }
+
+    @Test
+    void contractXdgLayoutResolvesAllPathsTogether() throws Exception {
+        Path home = Files.createDirectories(dataRoot.resolve("home-new"));   // 没有 .free-harness
+        var mode = DataLayout.resolveLayoutMode(null, null, home.resolve(".free-harness"));
+        Path data = DataLayout.resolveDataRoot(null, null, null, home.toString());
+        Path cfg = DataLayout.resolveConfigDir(null, null, null, home.toString(), data, mode);
+        Path logs = DataLayout.resolveLogsDir(null, null, null, home.toString(), data, mode);
+        var eph = DataLayout.resolveEphemeralDir(null, null, null);           // 无 XDG_RUNTIME_DIR
+
+        assertEquals(DataLayout.LayoutMode.XDG, mode);
+        assertEquals(home.resolve(".local/share/free-harness"), data, "新装数据根按 XDG 规范默认");
+        assertEquals(home.resolve(".config/free-harness"), cfg);
+        assertEquals(home.resolve(".local/state/free-harness/logs"), logs);
+        assertEquals(DataLayout.runtimeDir(), eph.dir(), "无 XDG_RUNTIME_DIR → 回落数据根/runtime");
+        assertEquals(DataLayout.SOURCE_EPHEMERAL_FALLBACK, eph.source());
+        assertFalse(Files.exists(home.resolve(".free-harness")), "新装不得凭空造出旧布局目录");
+    }
+
+    @Test
+    void contractExplicitOverridesWinInBothLayouts() throws Exception {
+        for (boolean legacyExists : new boolean[]{true, false}) {
+            Path home = Files.createDirectories(dataRoot.resolve("home-explicit-" + legacyExists));
+            Path legacy = home.resolve(".free-harness");
+            if (legacyExists) Files.createDirectories(legacy);
+            Path customData = home.resolve("custom-data");
+            Path customConf = home.resolve("custom-conf");
+            Path customLogs = home.resolve("custom-logs");
+
+            var mode = DataLayout.resolveLayoutMode(customData.toString(), null, legacy);
+            Path data = DataLayout.resolveDataRoot(customData.toString(), null,
+                home.resolve("xdg-data").toString(), home.toString());
+            Path cfg = DataLayout.resolveConfigDir(null, customConf.toString(),
+                home.resolve("xdg-conf").toString(), home.toString(), data, mode);
+            Path logs = DataLayout.resolveLogsDir(null, customLogs.toString(),
+                home.resolve("xdg-state").toString(), home.toString(), data, mode);
+
+            assertEquals(customData, data, "HARNESS_DATA_DIR 压过 legacy 检测与 XDG（legacyExists="
+                + legacyExists + "）");
+            assertEquals(customConf, cfg, "HARNESS_CONFIG_DIR 在两种布局下都最高优先");
+            assertEquals(customLogs, logs, "HARNESS_LOG_DIR 在两种布局下都最高优先");
+        }
+    }
+}
