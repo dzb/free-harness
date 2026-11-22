@@ -11,7 +11,7 @@ class ChatSpecTest {
     void chatBudgetCoversMultiStepResearch() {
         // 2026-11-21 实机：3 轮在多步研究型提问上会"正查到一半被截断"（诊断已发起、预算已尽，
         // 连 get_latest_diagnosis 都发不出去）。6 轮覆盖"查行情→查事件→诊断→查结果"。
-        assertEquals(6, ChatAgent.CHAT_MAX_TURNS);
+        assertEquals(8, ChatAgent.CHAT_MAX_TURNS);
     }
 
     @Test

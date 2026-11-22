@@ -658,15 +658,23 @@ public final class ChatAgent {
      *
      * <p>2026-11-21 实机：maxTurns=3 对多步研究型提问太紧——模型连做 scan/quote/indicator/
      * flow/news 后发起 run_diagnosis（异步返回 running），预算已耗尽，连"查一下结果"的
-     * get_latest_diagnosis 都发不出去，只能回答"预算已尽"。6 轮覆盖"查行情→查事件→诊断→
-     * 查结果"这条常见链路；深度工作仍应交给 run_diagnosis（它有 10 轮 / 10 分钟自己的预算）。
-     * maxChars 与 10 分钟墙钟 deadline 不变（仍是最终兜底）。
+     * get_latest_diagnosis 都发不出去，只能回答"预算已尽"。
+     *
+     * <p>2026-11-22 上调到 8（用户决定给足可能性）：6 只覆盖"查行情→查事件→诊断→查结果"
+     * 这条理想链路，一旦诊断需要重跑、或多查一次板块/新闻，第 7、8 轮就没了。深度工作仍应
+     * 交给 run_diagnosis（它有 10 轮 / 10 分钟自己的预算）——这里放宽的是**对话内的容错**，
+     * 不是让它替代诊断。
+     *
+     * <p>代价：每轮都要重发完整 prompt（有 cache 但输入 token 仍按量计），8 轮比 6 轮多两次
+     * 传输；被 15 分钟墙钟与 {@link AgentRunner.RunBudget#maxChars()} 两道兜底夹住。
+     * maxChars 维持 30 万（超 60% 触发压缩），未改。
      */
-    static final int CHAT_MAX_TURNS = 6;
+    static final int CHAT_MAX_TURNS = 8;
 
-    /** chat 的自由循环执行器 — 小预算（{@link #CHAT_MAX_TURNS} 轮）、复核关（快进快出）、可挂起。
-     *  墙钟 deadline 10 分钟（审计 2026-11-18 P1-4）：此前 deadlineMs=0 且 chat 无
-     *  外层整跑预算——流式 LLM 挂死时请求无限悬置并占住并发闸门。
+    /** chat 的自由循环执行器 — 预算 {@link #CHAT_MAX_TURNS} 轮、复核关（快进快出）、可挂起。
+     *  墙钟 deadline 15 分钟（2026-11-22 随轮数一起放宽）：审计 2026-11-18 P1-4 引入 wall-clock
+     *  兜底的初衷不变——防流式 LLM 挂死时请求无限悬置并占住并发闸门；15 分钟要装得下
+     *  "诊断异步跑 2–5 分钟 + 两次查结果"这种真实链路。
      *  最后一轮由 runner 注入收尾指令并给空工具面，强制提前收敛。 */
     private com.jujin.harness.agent.runner.AgentRunner chatRunner() {
         return new com.jujin.harness.agent.runner.AgentRunner(
@@ -675,7 +683,7 @@ public final class ChatAgent {
             new com.jujin.harness.agent.runner.ReviewGate(
                 (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
             new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
-                CHAT_MAX_TURNS, 300_000, 10 * 60_000L));
+                CHAT_MAX_TURNS, 300_000, 15 * 60_000L));
     }
 
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */
