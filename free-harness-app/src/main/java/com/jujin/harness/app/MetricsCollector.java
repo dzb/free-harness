@@ -165,6 +165,9 @@ public final class MetricsCollector {
         m.put("llm", llm);
         m.put("llmCacheHitRate", hitPct < 0 ? null : hitPct / 100.0);
 
+        // Agent 循环预算（进程内累计、重启清零）：source → runs / budgetExhausted
+        m.put("agentBudget", com.jujin.harness.agent.runner.AgentRunner.stats());
+
         // Data collection
         if (lastCollectionTime != null) {
             var coll = new LinkedHashMap<String, Object>();

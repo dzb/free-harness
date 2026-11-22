@@ -115,4 +115,21 @@ class MetricsCollectorTest {
         assertTrue(report.containsKey("diagnosis"));
         assertTrue(report.containsKey("llm"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reportIncludesAgentBudgetSection() {
+        var collector = new MetricsCollector(createEventBus());
+
+        var report = collector.report();
+        assertTrue(report.containsKey("agentBudget"), "预算截断率要从 /api/metrics 能读到");
+
+        var budget = (Map<String, Object>) report.get("agentBudget");
+        assertNotNull(budget.get("bySource"), "按 source 分桶");
+        assertNotNull(budget.get("totals"), "总计");
+        var totals = (Map<String, Object>) budget.get("totals");
+        assertTrue(totals.containsKey("runs"));
+        assertTrue(totals.containsKey("budgetExhausted"));
+        assertTrue(totals.containsKey("budgetExhaustedRate"));
+    }
 }

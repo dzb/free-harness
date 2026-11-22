@@ -98,18 +98,38 @@ public final class AgentRunner {
      * @param suspendOnAsk 待审批是否可挂起（chat 会话=可恢复→true；诊断=不可恢复→false）
      * @param toolObserver 每次工具调用完成即回调（SSE 流式面的渐进可见）；null = 静默
      */
+    /**
+     * 运行选项。
+     *
+     * @param source 来源标签（{@code chat|diagnosis|research|heartbeat|}…）：只用于日志与
+     *               {@link #stats()} 计数，缺省/空白记 {@code "unknown"}。第 6 组件是追加的，
+     *               既有 2/3/4/5 参构造全部保留（source 自动 {@code "unknown"}），旧调用点零改动可用。
+     */
     public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                           java.util.function.Consumer<ToolUse> toolObserver,
-                          java.util.function.Consumer<String> deltaObserver) {
+                          java.util.function.Consumer<String> deltaObserver, String source) {
+        public Options {
+            if (source == null || source.isBlank()) source = "unknown";
+        }
+
         public Options(String systemPreamble, String outputInstruction) {
-            this(systemPreamble, outputInstruction, false, null, null);
+            this(systemPreamble, outputInstruction, false, null, null, "unknown");
         }
+
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, null, null);
+            this(systemPreamble, outputInstruction, suspendOnAsk, null, null, "unknown");
         }
+
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                        java.util.function.Consumer<ToolUse> toolObserver) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null);
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null, "unknown");
+        }
+
+        /** 兼容旧 5 参调用（source 缺省 unknown）。 */
+        public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
+                       java.util.function.Consumer<ToolUse> toolObserver,
+                       java.util.function.Consumer<String> deltaObserver) {
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver, "unknown");
         }
     }
 
@@ -222,10 +242,103 @@ public final class AgentRunner {
 
     // ── 循环本体 ────────────────────────────────────────────
 
+    // ── 预算观测（进程内累计，重启清零）────────────────────
+
+    /** source → 完成的 run 次数。 */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_RUNS =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** source → 以 {@link StopReason#BUDGET_EXHAUSTED} 结束的次数。 */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_EXHAUSTED =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Options 的来源标签（null → {@code unknown}；空白在 record 构造里已归一）。 */
+    static String sourceOf(Options opts) {
+        return opts == null ? "unknown" : opts.source();
+    }
+
+    private static void recordRun(String source, boolean budgetExhausted) {
+        STAT_RUNS.computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder()).increment();
+        if (budgetExhausted) {
+            STAT_EXHAUSTED.computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder())
+                .increment();
+        }
+    }
+
+    /**
+     * 预算统计只读快照 — 供 {@code /api/metrics} 的 {@code agentBudget} 一节消费。
+     *
+     * <p>形状：{@code {"bySource":{"chat":{"runs":12,"budgetExhausted":2},…},
+     * "totals":{"runs":30,"budgetExhausted":3,"budgetExhaustedRate":0.1}}}。
+     * 返回的是新建的普通 Map（不暴露内部计数器引用），任意线程可安全调用。
+     *
+     * <p><b>进程内累计，重启清零</b>：这是调参/排查用的调试指标（"截断率多少、还差几轮"），
+     * 不是持久化业务指标。
+     */
+    public static java.util.Map<String, Object> stats() {
+        var sources = new java.util.TreeSet<String>();
+        sources.addAll(STAT_RUNS.keySet());
+        sources.addAll(STAT_EXHAUSTED.keySet());
+        var bySource = new java.util.LinkedHashMap<String, Object>();
+        long totalRuns = 0;
+        long totalExhausted = 0;
+        for (String src : sources) {
+            long runs = STAT_RUNS.getOrDefault(src, new java.util.concurrent.atomic.LongAdder()).sum();
+            long exhausted = STAT_EXHAUSTED
+                .getOrDefault(src, new java.util.concurrent.atomic.LongAdder()).sum();
+            totalRuns += runs;
+            totalExhausted += exhausted;
+            var one = new java.util.LinkedHashMap<String, Object>();
+            one.put("runs", runs);
+            one.put("budgetExhausted", exhausted);
+            bySource.put(src, one);
+        }
+        var totals = new java.util.LinkedHashMap<String, Object>();
+        totals.put("runs", totalRuns);
+        totals.put("budgetExhausted", totalExhausted);
+        totals.put("budgetExhaustedRate", totalRuns == 0 ? 0.0
+            : Math.round(totalExhausted * 1000.0 / totalRuns) / 1000.0);
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("bySource", bySource);
+        out.put("totals", totals);
+        return out;
+    }
+
+    /** 清空统计（单测隔离用；静态计数跨用例会互相污染）。 */
+    static void resetStatsForTests() {
+        STAT_RUNS.clear();
+        STAT_EXHAUSTED.clear();
+    }
+
+    /**
+     * 计数包装（{@link #run} / {@link #resume} 的公共出口）。
+     *
+     * <p>挂起（{@link Suspended}）**不计**：它只是暂停等待审批，{@link #resume} 会继续
+     * 同一次逻辑 run——计入会重复计数。IO/中断异常与 {@code ERROR} 结果都计入（含失败）。
+     */
     private RunReport drive(AgentSpec spec, AbilityRegistry.ToolFace face, List<ToolDef> tools,
                             List<Map<String, Object>> messages, String scratchpad0,
                             List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
                             Options opts)
+        throws IOException, InterruptedException {
+        boolean suspended = false;
+        RunReport report = null;
+        try {
+            report = driveOnce(spec, face, tools, messages, scratchpad0, toolsUsed,
+                toolTrace0, gaveUp0, opts);
+            return report;
+        } catch (Suspended e) {
+            suspended = true;
+            throw e;
+        } finally {
+            if (!suspended) recordRun(sourceOf(opts),
+                report != null && report.reason() == StopReason.BUDGET_EXHAUSTED);
+        }
+    }
+
+    private RunReport driveOnce(AgentSpec spec, AbilityRegistry.ToolFace face, List<ToolDef> tools,
+                                List<Map<String, Object>> messages, String scratchpad0,
+                                List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
+                                Options opts)
         throws IOException, InterruptedException {
         long t0 = System.currentTimeMillis();
         var toolTrace = new ArrayList<>(toolTrace0);
@@ -264,8 +377,8 @@ public final class AgentRunner {
                     if (content == null || content.isBlank()) break;   // 空回复按耗尽处理走强制收尾
                     StopReason reason = gaveUp ? StopReason.GAVE_UP_SUBGOAL
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
-                    LOG.info("AgentRunner done: turn={} reason={} chars={} tools={}",
-                        turn, reason, content.length(), toolsUsed);
+                    LOG.info("AgentRunner done: source={} turn={} reason={} chars={} tools={}",
+                        sourceOf(opts), turn, reason, content.length(), toolsUsed);
                     return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
                 }
 
