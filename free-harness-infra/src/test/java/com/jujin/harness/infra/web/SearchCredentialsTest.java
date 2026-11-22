@@ -28,6 +28,25 @@ class SearchCredentialsTest {
     }
 
     @Test
+    void dirtyKeyFromConfigIsSanitizedOnRead() {
+        // 2026-11-21 实机：config.json 里的 key 混入终端括起粘贴残留（尾部 ESC 丢失形态）
+        String dirty = "\u001b[200~sk-abc123[201~";
+        var c = new SearchCredentials(dirty, null, null, "false");
+
+        assertEquals("sk-abc123", c.apiKey(), "读取侧必须兜底（老用户升级上来就能用）");
+        assertTrue(c.configured());
+        assertEquals("…c123", c.masked());
+        assertFalse(c.apiKey().contains("201~"), "残留标记必须剥掉");
+    }
+
+    @Test
+    void hotUpdateAlsoSanitizes() {
+        var c = creds();
+        c.update("  \u001b[200~sk-xyz789\u001b[201~  ", null, null, true, false);
+        assertEquals("sk-xyz789", c.apiKey(), "热更新路径同一套清洗");
+    }
+
+    @Test
     void maskedNeverLeaksFullKey() {
         var c = creds();
         c.update("sk-secret-1234", null, null, null, false);
