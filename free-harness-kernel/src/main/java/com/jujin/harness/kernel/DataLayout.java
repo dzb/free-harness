@@ -398,25 +398,34 @@ public final class DataLayout {
     }
 
     /**
-     * 配置目录（config.json / mcp.json）：
+     * 配置目录（config.json / mcp.json）—— 与 {@link #dataRoot()} 同一条原则：
+     * **显式覆盖优先，环境被动导出不生效**。
      * <ol>
-     *   <li>{@code $XDG_CONFIG_HOME/free-harness}（显式设置则优先——第 1 步行为不变）</li>
-     *   <li>未设置时：legacy → 用户数据根（现状，{@code ~/.free-harness/config.json}）；
-     *       新装 → {@code $HOME/.config/free-harness}</li>
+     *   <li>{@code harness.config.dir} / {@code HARNESS_CONFIG_DIR} 显式设置 → 用它（永远最高）</li>
+     *   <li>legacy（老用户）→ 用户数据根：{@code ~/.free-harness/config.json} 就在那儿</li>
+     *   <li>新装（xdg）→ {@code ${XDG_CONFIG_HOME:-$HOME/.config}/free-harness}</li>
      * </ol>
+     *
+     * <p><b>为什么 legacy 下忽略被动存在的 {@code XDG_CONFIG_HOME}</b>：桌面发行版常导出它，
+     * 若在 legacy 下也认，老用户的 config 会被引导到 {@code ~/.config/free-harness/}，而 key
+     * 实际在 {@code ~/.free-harness/} —— 表现就是"我的 API key 丢了"。这与数据根上避免的是
+     * 同一类事故。要单独挪 config 请用显式 {@code HARNESS_CONFIG_DIR}。
      */
     public static Path configDir() {
-        return resolveConfigDir(System.getenv("XDG_CONFIG_HOME"),
+        return resolveConfigDir(System.getProperty("harness.config.dir"),
+            System.getenv("HARNESS_CONFIG_DIR"), System.getenv("XDG_CONFIG_HOME"),
             System.getProperty("user.home"), dataRoot(), layoutMode());
     }
 
     /** 纯函数（可测）：配置目录解析。 */
-    static Path resolveConfigDir(String xdgConfigHome, String userHome, Path dataRoot,
-                                 LayoutMode mode) {
-        if (xdgConfigHome != null && !xdgConfigHome.isBlank())
-            return Path.of(xdgConfigHome).resolve("free-harness");
-        return mode == LayoutMode.LEGACY ? dataRoot
-            : Path.of(userHome).resolve(".config").resolve("free-harness");
+    static Path resolveConfigDir(String prop, String env, String xdgConfigHome, String userHome,
+                                 Path dataRoot, LayoutMode mode) {
+        if (prop != null && !prop.isBlank()) return Path.of(prop);
+        if (env != null && !env.isBlank()) return Path.of(env);
+        if (mode == LayoutMode.LEGACY) return dataRoot;
+        String base = xdgConfigHome != null && !xdgConfigHome.isBlank()
+            ? xdgConfigHome : userHome + "/.config";
+        return Path.of(base).resolve("free-harness");
     }
 
     public static Path configJson() { return configDir().resolve("config.json"); }
@@ -542,25 +551,58 @@ public final class DataLayout {
     }
 
     /**
-     * 日志目录：
+     * 日志目录 —— 与 {@link #configDir()} 同一条原则（显式 > legacy > XDG）：
      * <ol>
-     *   <li>{@code $XDG_STATE_HOME/free-harness/logs}（显式设置则优先——第 1 步行为不变）</li>
-     *   <li>未设置时：legacy → {@code <用户数据根>/logs}；新装 →
-     *       {@code $HOME/.local/state/free-harness/logs}</li>
+     *   <li>{@code harness.log.dir} / {@code HARNESS_LOG_DIR} 显式设置 → 用它</li>
+     *   <li>legacy → {@code <用户数据根>/logs}</li>
+     *   <li>新装（xdg）→ {@code ${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs}</li>
      * </ol>
      */
     public static Path logsDir() {
-        return resolveLogsDir(System.getenv("XDG_STATE_HOME"),
+        return resolveLogsDir(System.getProperty("harness.log.dir"),
+            System.getenv("HARNESS_LOG_DIR"), System.getenv("XDG_STATE_HOME"),
             System.getProperty("user.home"), dataRoot(), layoutMode());
     }
 
     /** 纯函数（可测）：日志目录解析。 */
-    static Path resolveLogsDir(String xdgStateHome, String userHome, Path dataRoot,
-                               LayoutMode mode) {
-        if (xdgStateHome != null && !xdgStateHome.isBlank())
-            return Path.of(xdgStateHome).resolve("free-harness").resolve("logs");
-        return mode == LayoutMode.LEGACY ? dataRoot.resolve("logs")
-            : Path.of(userHome).resolve(".local/state/free-harness/logs");
+    static Path resolveLogsDir(String prop, String env, String xdgStateHome, String userHome,
+                               Path dataRoot, LayoutMode mode) {
+        if (prop != null && !prop.isBlank()) return Path.of(prop);
+        if (env != null && !env.isBlank()) return Path.of(env);
+        if (mode == LayoutMode.LEGACY) return dataRoot.resolve("logs");
+        String base = xdgStateHome != null && !xdgStateHome.isBlank()
+            ? xdgStateHome : userHome + "/.local/state";
+        return Path.of(base).resolve("free-harness").resolve("logs");
+    }
+
+    /**
+     * legacy 模式下的一致性告警：<b>只提示，不搬迁</b>。
+     *
+     * <p>防的是极少数用户此刻已被 #82 引导到 {@code ~/.config/free-harness/config.json}：
+     * 数据根没有 config、XDG 目录里却有 → 启动时打一条 WARN 让人自己确认用哪一份。
+     *
+     * @return 告警文案；无需告警返回 null
+     */
+    public static String configShadowWarning() {
+        if (layoutMode() != LayoutMode.LEGACY) return null;
+        String xdgConfigHome = System.getenv("XDG_CONFIG_HOME");
+        String userHome = System.getProperty("user.home");
+        return shadowWarning(dataRoot(), configJson(), xdgConfigFile(xdgConfigHome, userHome));
+    }
+
+    /** 纯函数（可测）：legacy 数据根缺 config、XDG 目录里却有 → 返回提示文案。 */
+    static String shadowWarning(Path dataRoot, Path currentConfigJson, Path xdgConfigJson) {
+        if (Files.exists(currentConfigJson)) return null;
+        if (!Files.exists(xdgConfigJson)) return null;
+        return "检测到 " + xdgConfigJson + "，但当前使用旧布局（" + dataRoot
+            + "）。为避免密钥\"消失\"，请手动确认用哪一份；本程序不会自动搬迁。";
+    }
+
+    /** XDG 规范下的 config.json 位置（仅供 {@link #shadowWarning} 比对）。 */
+    static Path xdgConfigFile(String xdgConfigHome, String userHome) {
+        String base = xdgConfigHome != null && !xdgConfigHome.isBlank()
+            ? xdgConfigHome : userHome + "/.config";
+        return Path.of(base).resolve("free-harness").resolve("config.json");
     }
 
     /**
