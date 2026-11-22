@@ -37,12 +37,18 @@ RUNTIME_DIR="${HARNESS_RUNTIME_DIR:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/free-har
 RUNTIME_DIR="${RUNTIME_DIR:-$DATA_DIR/runtime}"
 PORT_FILE="$RUNTIME_DIR/http.port"
 PID_FILE="$RUNTIME_DIR/app.pid"
-# 日志：与 DataLayout.logsDir() 同序——
-#   $XDG_STATE_HOME 显式设置 → 用它；否则 legacy → <DATA_DIR>/logs；新装 → ${HOME}/.local/state/free-harness/logs
-if [ -n "${XDG_STATE_HOME:-}" ]; then LOG_DIR="$XDG_STATE_HOME/free-harness/logs"
+# 日志：与 DataLayout.logsDir() 同序——显式 HARNESS_LOG_DIR > legacy: <DATA_DIR>/logs
+#   > 新装: ${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs
+# 注意 legacy 下**忽略**被动存在的 XDG_STATE_HOME（否则老用户日志会"搬家"）
+if [ -n "${HARNESS_LOG_DIR:-}" ]; then LOG_DIR="$HARNESS_LOG_DIR"
 elif [ -n "$LEGACY" ]; then LOG_DIR="$DATA_DIR/logs"
-else LOG_DIR="$HOME/.local/state/free-harness/logs"; fi
+else LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs"; fi
 LOG_FILE="$LOG_DIR/backend.log"
+# 配置目录：与 DataLayout.configDir() 同序——显式 HARNESS_CONFIG_DIR > legacy: <DATA_DIR>
+#   > 新装: ${XDG_CONFIG_HOME:-$HOME/.config}/free-harness（free.sh 本身不读写 config，仅同口径可观测）
+if [ -n "${HARNESS_CONFIG_DIR:-}" ]; then CONFIG_DIR="$HARNESS_CONFIG_DIR"
+elif [ -n "$LEGACY" ]; then CONFIG_DIR="$DATA_DIR"
+else CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/free-harness"; fi
 # 「最近一次启动」指针：会话级，跟易失目录走。
 #   - 设了 XDG_RUNTIME_DIR → 同一登录会话内跨 DATA_DIR 共享（--stop 的防误停判断仍有效）
 #   - 否则落 <DATA_DIR>/runtime，与 pid 文件同目录（不会误停别的实例：停之前照旧比对 data_dir）

@@ -84,11 +84,23 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 
 config / logs 跟随同一判定：
 
-| 用途 | 显式变量（第 1 步行为，保持不变） | 未设变量时：legacy | 未设变量时：新装（xdg） |
+| 用途 | 1. 显式覆盖（永远最高） | 2. legacy（老用户） | 3. 新装（xdg） |
 |---|---|---|---|
-| config（`config.json`/`mcp.json`） | `$XDG_CONFIG_HOME/free-harness` | 用户数据根 | `$HOME/.config/free-harness` |
-| logs | `$XDG_STATE_HOME/free-harness/logs` | `<用户数据根>/logs` | `$HOME/.local/state/free-harness/logs` |
-| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR` → `$XDG_RUNTIME_DIR/free-harness`（0700） | `<用户数据根>/runtime` | `<用户数据根>/runtime` |
+| 用户数据根 | `HARNESS_DATA_DIR` / `-Dharness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
+| config（`config.json`/`mcp.json`） | `HARNESS_CONFIG_DIR` / `-Dharness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
+| logs | `HARNESS_LOG_DIR` / `-Dharness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
+| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR` / `-Dharness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`（0700）→ 回落 `<用户数据根>/runtime` |
+
+**"显式 > legacy > XDG"** 是五类路径的共同原则：**环境里被动导出的 XDG 变量在 legacy
+模式下一律不生效**。config/logs 上这条同样重要——桌面发行版常导出 `XDG_CONFIG_HOME`，若
+legacy 下也认，老用户的 config 会被引导到 `~/.config/free-harness/`，而 key 实际在
+`~/.free-harness/`，表现就是"我的 API key 丢了"。要单独挪 config/logs 请用
+`HARNESS_CONFIG_DIR` / `HARNESS_LOG_DIR`（新变量，避免"删掉 XDG 口子却无替代"的功能收窄）。
+新装（xdg）没有既有数据会被孤立，所以那里继续按规范认 `XDG_CONFIG_HOME`/`XDG_STATE_HOME`。
+
+**一致性告警**：legacy 模式下若 `<数据根>/config.json` 不存在、而
+`${XDG_CONFIG_HOME:-$HOME/.config}/free-harness/config.json` 存在（极少数用户曾被旧版本
+引导过去），启动时打一条 WARN 提示手动确认用哪一份——**只提示，不自动复制、不自动迁移**。
 
 **为什么 legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"**：桌面发行版常导出这类变量。
 若按"XDG 优先"，老用户一升级就被指向一个空目录，看起来像"数据全丢了"——而 2GB 行情库

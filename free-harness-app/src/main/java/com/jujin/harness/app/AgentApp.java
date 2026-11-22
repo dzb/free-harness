@@ -95,6 +95,11 @@ public final class AgentApp {
         // 用户级三目录（data/config/logs）确保存在；布局模式一次定死（legacy 老用户 / xdg 新装）
         DataLayout.ensureLayoutDirs();
         System.out.println("  数据布局: " + layoutBanner());
+        // legacy 下若 XDG 目录里有另一份 config.json（#82 期间可能被引导过去）→ 只告警，不搬迁
+        String configShadow = DataLayout.configShadowWarning();
+        if (configShadow != null) {
+            org.slf4j.LoggerFactory.getLogger(AgentApp.class).warn(configShadow);
+        }
         // 数据路径一次定死 — 打印来源便于确认落点（override / install / home-pool / 首启两支）
         System.out.println("  data: app=" + DataLayout.appDataDir()
             + " | user=" + DataLayout.dataRoot()

@@ -196,11 +196,17 @@ XDG 布局(新装默认走 XDG;检测到 `~/.free-harness` 的老用户沿用旧
 优先,老用户一升级就被指向空目录(看起来像数据全丢),而 2GB 行情库不会自己搬过去。
 只有显式 `HARNESS_DATA_DIR` 能盖过 legacy 检测;显式设置时 config/logs 也跟随该数据根。
 
-| 用途 | 显式变量(优先) | 未设变量: legacy | 未设变量: 新装 |
+| 用途 | 1. 显式覆盖(永远最高) | 2. legacy(老用户) | 3. 新装(xdg) |
 |---|---|---|---|
-| config(`config.json`/`mcp.json`) | `$XDG_CONFIG_HOME/free-harness` | 用户数据根 | `$HOME/.config/free-harness` |
-| logs | `$XDG_STATE_HOME/free-harness/logs` | `<用户数据根>/logs` | `$HOME/.local/state/free-harness/logs` |
-| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR` → `$XDG_RUNTIME_DIR/free-harness`(0700) | `<用户数据根>/runtime` | 同左 |
+| 用户数据根 | `HARNESS_DATA_DIR`/`harness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
+| config(`config.json`/`mcp.json`) | `HARNESS_CONFIG_DIR`/`harness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
+| logs | `HARNESS_LOG_DIR`/`harness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
+| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR`/`harness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`(0700) → 回落 `<用户数据根>/runtime` |
+
+**"显式 > legacy > XDG"**:legacy 模式下环境里被动导出的 `XDG_CONFIG_HOME`/`XDG_STATE_HOME`
+**一律忽略**(否则老用户的 config 被引到 `~/.config/free-harness` 而 key 在 `~/.free-harness`,
+看起来像"API key 丢了");单独挪 config/logs 用新变量 `HARNESS_CONFIG_DIR`/`HARNESS_LOG_DIR`。
+新装(xdg)无既有数据会被孤立,仍按规范认 XDG 变量。
 
 `XDG_RUNTIME_DIR` 只认**已存在且可写**的目录(cron/ssh 下通常没有 → 回落到
 `<用户数据根>/runtime`,与旧行为一致)。`bin/free.sh` 镜像同一套解析(含 `last-launch`
