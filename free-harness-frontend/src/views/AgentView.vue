@@ -14,46 +14,90 @@ import { fetchAbilities, type AbilityMeta } from '../api/tools'
 const message = useMessage()
 const tab = ref('abilities')
 
+// ── 观测面返回形状（都是 JSON，字段全可选——缺字段时模板有 ?. / ?? 兜底）──
+/** 心跳状态：下一窗口 / 执行中 / 最近报告 / 未竟笔记。 */
+interface HeartbeatStatus { nextWindows?: string; inFlight?: boolean; lastReport?: string; scratchpad?: string }
+/** 任务表：任务名 → 状态文案。 */
+type SchedulerStatus = Record<string, string>
+/** 记忆召回条目。 */
+interface MemHit { key: string; type?: string; hits?: number }
+/** 记忆统计。 */
+interface MemStats {
+  total?: number
+  expiredPendingPurge?: number
+  byType?: Record<string, number>
+  byPrincipal?: Record<string, number>
+  topHits?: MemHit[]
+}
+/** 采集新鲜度 / 覆盖 / 源降级观测。 */
+interface DataStats {
+  latestDate?: string
+  collected?: number
+  totalStocks?: number
+  fallback?: { sinaFallbackEnabled?: boolean; sinaFallbackOk?: number; sinaFallbackRejected?: number }
+}
+interface DataHealth { stats?: DataStats; readiness?: unknown }
+interface RuntimeModule { name?: string; type?: string }
+interface ExtensionContribution { valueType?: string; id?: string }
+interface ExtensionEntry { entryType?: string; contributions?: ExtensionContribution[] }
+/** 容器装配描述（freeway describe()：元数据快照，无实例无配置值）。 */
+interface RuntimeDescription {
+  application?: string
+  state?: string
+  profiles?: string[]
+  configKeys?: Record<string, unknown>
+  container?: {
+    bindings?: unknown[]
+    modules?: RuntimeModule[]
+    extensions?: ExtensionEntry[]
+  }
+}
+
+/** 未知异常 → 可读文案（apiGet/apiPost 抛的都是 Error，其余用 String 兜底）。 */
+function errText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
 // ── 能力池 ──
 const abilities = ref<AbilityMeta[]>([])
 const abilitiesLoading = ref(false)
 async function loadAbilities() {
   abilitiesLoading.value = true
-  try { abilities.value = await fetchAbilities() } catch (e: any) { message.error(e.message) }
+  try { abilities.value = await fetchAbilities() } catch (e) { message.error(errText(e)) }
   finally { abilitiesLoading.value = false }
 }
 
 // ── 心跳 ──
-const heartbeat = ref<Record<string, any> | null>(null)
+const heartbeat = ref<HeartbeatStatus | null>(null)
 async function loadHeartbeat() {
-  try { heartbeat.value = await apiGet('/api/heartbeat/status') }
-  catch (e: any) { heartbeat.value = null; message.error('心跳状态加载失败: ' + e.message) }
+  try { heartbeat.value = await apiGet<HeartbeatStatus>('/api/heartbeat/status') }
+  catch (e) { heartbeat.value = null; message.error('心跳状态加载失败: ' + errText(e)) }
 }
 
 // ── 任务表 ──
-const scheduler = ref<Record<string, any> | null>(null)
+const scheduler = ref<SchedulerStatus | null>(null)
 const triggering = ref('')
 async function loadScheduler() {
-  try { scheduler.value = await apiGet('/api/scheduler/status') }
-  catch (e: any) { scheduler.value = null; message.error('任务表加载失败: ' + e.message) }
+  try { scheduler.value = await apiGet<SchedulerStatus>('/api/scheduler/status') }
+  catch (e) { scheduler.value = null; message.error('任务表加载失败: ' + errText(e)) }
 }
 async function trigger(name: string) {
   triggering.value = name
   try {
     const r = await apiPost(`/api/scheduler/trigger/${name}`)
     if (r.ok) { message.success(`已触发 ${name}`); await loadScheduler() } else message.error(`触发失败 ${r.status}`)
-  } catch (e: any) { message.error('触发失败: ' + e.message) } finally { triggering.value = '' }
+  } catch (e) { message.error('触发失败: ' + errText(e)) } finally { triggering.value = '' }
 }
 
 // ── 长期记忆 ──
-const memStats = ref<Record<string, any> | null>(null)
-const memTopHits = ref<any[]>([])
+const memStats = ref<MemStats | null>(null)
+const memTopHits = ref<MemHit[]>([])
 async function loadMemory() {
   try {
-    const d = await apiGet('/api/memory/stats')
+    const d = await apiGet<MemStats>('/api/memory/stats')
     memStats.value = d
     memTopHits.value = d.topHits ?? []
-  } catch (e: any) { memStats.value = null; message.error('记忆统计加载失败: ' + e.message) }
+  } catch (e) { memStats.value = null; message.error('记忆统计加载失败: ' + errText(e)) }
 }
 
 // ── 标定提案 ──
@@ -67,7 +111,7 @@ async function loadProposals() {
   try {
     const d = await apiGet('/api/calibration/proposals')
     proposals.value = d.proposals ?? []
-  } catch (e: any) { proposals.value = []; message.error('提案加载失败: ' + e.message) } finally { proposalsLoading.value = false }
+  } catch (e) { proposals.value = []; message.error('提案加载失败: ' + errText(e)) } finally { proposalsLoading.value = false }
 }
 async function decideProposal(id: string, decision: 'approved' | 'rejected') {
   try {
@@ -78,7 +122,7 @@ async function decideProposal(id: string, decision: 'approved' | 'rejected') {
     if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? `HTTP ${r.status}`) }
     message.success(`提案 ${decision === 'approved' ? '已批准' : '已拒绝'}`)
     await loadProposals()
-  } catch (e: any) { message.error(e.message) }
+  } catch (e) { message.error(errText(e)) }
 }
 
 function parseMetrics(s?: string): Record<string, unknown> | null {
@@ -87,7 +131,7 @@ function parseMetrics(s?: string): Record<string, unknown> | null {
 }
 
 // ── 数据健康（采集新鲜度 / 覆盖 / 源降级观测）──
-const dataHealth = ref<Record<string, any> | null>(null)
+const dataHealth = ref<DataHealth | null>(null)
 const dataHealthLoading = ref(false)
 async function loadDataHealth() {
   dataHealthLoading.value = true
@@ -96,17 +140,17 @@ async function loadDataHealth() {
     const readiness = await apiGet('/api/data/readiness')
       .then(r => (r.ok ? r.json() : null)).catch(() => null)
     dataHealth.value = { stats, readiness }
-  } catch (e: any) { dataHealth.value = null; message.error('数据健康加载失败: ' + e.message) }
+  } catch (e) { dataHealth.value = null; message.error('数据健康加载失败: ' + errText(e)) }
   finally { dataHealthLoading.value = false }
 }
 
 // ── 容器装配（freeway 2.0.0 describe() API）──
-const runtimeDesc = ref<Record<string, any> | null>(null)
+const runtimeDesc = ref<RuntimeDescription | null>(null)
 const runtimeLoading = ref(false)
 async function loadRuntime() {
   runtimeLoading.value = true
-  try { runtimeDesc.value = await apiGet('/api/runtime/description') }
-  catch (e: any) { runtimeDesc.value = null; message.error('运行时描述加载失败: ' + e.message) }
+  try { runtimeDesc.value = await apiGet<RuntimeDescription>('/api/runtime/description') }
+  catch (e) { runtimeDesc.value = null; message.error('运行时描述加载失败: ' + errText(e)) }
   finally { runtimeLoading.value = false }
 }
 const roles = ref<{ id: string; identity: string; displayName: string; duty: string; right: string }[]>([])
@@ -114,13 +158,13 @@ const rolesLoading = ref(false)
 async function loadRoles() {
   rolesLoading.value = true
   try { roles.value = (await apiGet('/api/roles')).roles }
-  catch (e: any) { roles.value = [] }
+  catch { roles.value = [] }
   finally { rolesLoading.value = false }
 }
 const routes = ref<{ method: string; path: string }[]>([])
 async function loadRoutes() {
-  try { routes.value = await apiGet('/api/routes') }
-  catch (e: any) { routes.value = [] }
+  try { routes.value = await apiGet<{ method: string; path: string }[]>('/api/routes') }
+  catch { routes.value = [] }
 }
 
 onMounted(() => {

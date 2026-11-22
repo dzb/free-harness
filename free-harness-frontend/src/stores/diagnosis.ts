@@ -10,6 +10,18 @@ let activeDiagES: EventSource | null = null
 // 轮次 3：abort 关闭 ES 时等待帧此前永不 resolve（悬挂泄漏）——resolver 单点收口
 let diagResolve: (() => void) | null = null
 
+/** 诊股历史条目（/api/analysis/{code}/history 的 history[] 原始记录）。 */
+export interface DiagHistoryEntry {
+  date?: string
+  code?: string
+  name?: string
+  decision?: string
+  confidence?: number
+  position?: number
+  /** 'dag'（正式）| 'pm-loop'（快速分析）——历史表按它标记类型。 */
+  orchestration?: string
+}
+
 export const useDiagnosisStore = defineStore('diagnosis', () => {
   const diagnosis = ref<any>(null)
   const diagLoading = ref(false)
@@ -18,7 +30,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   const diagStages = ref<
     { label: string; status: string; progress: number; sentiment?: string; summary?: string }[]
   >([])
-  const diagHistory = ref<any[]>([])
+  const diagHistory = ref<DiagHistoryEntry[]>([])
 
   function mapResult(evt: any) {
     return normalizeDiagView(evt, 'live')
