@@ -33,6 +33,16 @@ export interface QuoteRow {
   totalValue?: number | null
 }
 
+/** 日线一根（/api/quote/{code}/kline；图与派生指标共用）。 */
+export interface KLineBar {
+  date: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume?: number
+}
+
 /** 选股信号行（/api/screen 的 stocks[] 与 MA 金叉信号的同一形状）。 */
 export interface SignalRow {
   code: string
@@ -43,7 +53,7 @@ export interface SignalRow {
 
 export const useMarketStore = defineStore('market', () => {
   const quotes = ref<QuoteRow[]>([])
-  const kline = ref<any[]>([])
+  const kline = ref<KLineBar[]>([])
   const signals = ref<SignalRow[]>([])
   const loading = ref(false)
   const activeMarket = ref<Market>('CN')
@@ -92,7 +102,7 @@ export const useMarketStore = defineStore('market', () => {
       if (!r.ok) throw new Error(`quotes ${r.status}`)
       const data = Object.values(await r.json() as Record<string, unknown>)
       if (!quotesRace.fresh(seq)) return
-      quotes.value = data as any[]
+      quotes.value = data as QuoteRow[]
     } catch {
       if (quotesRace.fresh(seq)) quotes.value = []
     } finally {
@@ -108,7 +118,7 @@ export const useMarketStore = defineStore('market', () => {
       const r = await fetch(`${apiBase}/quote/${encodeURIComponent(code)}/kline?bars=250`)
       if (!r.ok) throw new Error(`kline ${r.status}`)
       const data = await r.json()
-      if (klineRace.fresh(seq)) kline.value = data as any[]
+      if (klineRace.fresh(seq)) kline.value = data as KLineBar[]
     } catch { if (klineRace.fresh(seq)) kline.value = [] }
   }
 
@@ -155,7 +165,7 @@ export const useMarketStore = defineStore('market', () => {
       const r = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=8`)
       if (!r.ok) throw new Error(`search ${r.status}`)
       const data = await r.json()
-      if (searchRace.fresh(seq)) searchResults.value = (data.results || []) as any[]
+      if (searchRace.fresh(seq)) searchResults.value = (data.results || []) as StockIdentity[]
     } catch { if (searchRace.fresh(seq)) searchResults.value = [] }
   }
 
