@@ -250,6 +250,22 @@ public final class AgentRunner {
     /** source → 以 {@link StopReason#BUDGET_EXHAUSTED} 结束的次数。 */
     private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_EXHAUSTED =
         new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * source → reason → 结束轮次 → 次数。
+     *
+     * <p>为什么需要它：只统计"耗尽停在 turn=N"的直方图恒等于配置值（末轮/死线才会耗尽），
+     * 不提供信息。全量分布才能看出"ANSWERED 大量集中在 3–5 轮 = 预算宽裕 / 有一批卡在末轮
+     * = 刚好卡住"。
+     */
+    private static final java.util.Map<String,
+            java.util.Map<String, java.util.Map<Integer, java.util.concurrent.atomic.LongAdder>>>
+        STAT_TURNS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** source → 末轮模型**仍返回 toolCalls**（被丢弃、走外层收尾）的次数——"还想干活但没预算"的直接证据。 */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_FINAL_WANTED_TOOLS =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** source → 在末轮（{@code turn == maxTurns}）以 ANSWERED 结束的次数——"靠收尾指令勉强答完"。 */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_ANSWERED_ON_FINAL =
+        new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Options 的来源标签（null → {@code unknown}；空白在 record 构造里已归一）。 */
     static String sourceOf(Options opts) {
@@ -262,6 +278,32 @@ public final class AgentRunner {
             STAT_EXHAUSTED.computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder())
                 .increment();
         }
+    }
+
+    /** 每个终止出口记一次（按 reason × 结束轮次）。 */
+    private static void recordTurnHistogram(String source, StopReason reason, int turn) {
+        STAT_TURNS
+            .computeIfAbsent(source, k -> new java.util.concurrent.ConcurrentHashMap<>())
+            .computeIfAbsent(reason.name(), k -> new java.util.concurrent.ConcurrentHashMap<>())
+            .computeIfAbsent(turn, k -> new java.util.concurrent.atomic.LongAdder())
+            .increment();
+    }
+
+    /** 末轮仍返回 toolCalls（收尾指令被无视、工具被丢弃）→ 说明"还想干活但没预算"。 */
+    private static void recordFinalTurnStillWantedTools(String source) {
+        STAT_FINAL_WANTED_TOOLS
+            .computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder()).increment();
+    }
+
+    /** 末轮以 ANSWERED 结束（靠收尾指令勉强答完）→ "预算刚好够"的温度计。 */
+    private static void recordAnsweredOnFinalTurn(String source) {
+        STAT_ANSWERED_ON_FINAL
+            .computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder()).increment();
+    }
+
+    private static long sum(
+        java.util.Map<String, java.util.concurrent.atomic.LongAdder> map, String key) {
+        return map.getOrDefault(key, new java.util.concurrent.atomic.LongAdder()).sum();
     }
 
     /**
@@ -278,18 +320,29 @@ public final class AgentRunner {
         var sources = new java.util.TreeSet<String>();
         sources.addAll(STAT_RUNS.keySet());
         sources.addAll(STAT_EXHAUSTED.keySet());
+        sources.addAll(STAT_TURNS.keySet());
+        sources.addAll(STAT_FINAL_WANTED_TOOLS.keySet());
+        sources.addAll(STAT_ANSWERED_ON_FINAL.keySet());
         var bySource = new java.util.LinkedHashMap<String, Object>();
         long totalRuns = 0;
         long totalExhausted = 0;
+        long totalWantedTools = 0;
+        long totalAnsweredOnFinal = 0;
         for (String src : sources) {
-            long runs = STAT_RUNS.getOrDefault(src, new java.util.concurrent.atomic.LongAdder()).sum();
-            long exhausted = STAT_EXHAUSTED
-                .getOrDefault(src, new java.util.concurrent.atomic.LongAdder()).sum();
+            long runs = sum(STAT_RUNS, src);
+            long exhausted = sum(STAT_EXHAUSTED, src);
+            long wantedTools = sum(STAT_FINAL_WANTED_TOOLS, src);
+            long answeredOnFinal = sum(STAT_ANSWERED_ON_FINAL, src);
             totalRuns += runs;
             totalExhausted += exhausted;
+            totalWantedTools += wantedTools;
+            totalAnsweredOnFinal += answeredOnFinal;
             var one = new java.util.LinkedHashMap<String, Object>();
             one.put("runs", runs);
             one.put("budgetExhausted", exhausted);
+            one.put("finalTurnStillWantedTools", wantedTools);
+            one.put("answeredOnFinalTurn", answeredOnFinal);
+            one.put("turnsHistogram", histogramSnapshot(src));
             bySource.put(src, one);
         }
         var totals = new java.util.LinkedHashMap<String, Object>();
@@ -297,9 +350,26 @@ public final class AgentRunner {
         totals.put("budgetExhausted", totalExhausted);
         totals.put("budgetExhaustedRate", totalRuns == 0 ? 0.0
             : Math.round(totalExhausted * 1000.0 / totalRuns) / 1000.0);
+        totals.put("finalTurnStillWantedTools", totalWantedTools);
+        totals.put("answeredOnFinalTurn", totalAnsweredOnFinal);
         var out = new java.util.LinkedHashMap<String, Object>();
         out.put("bySource", bySource);
         out.put("totals", totals);
+        return out;
+    }
+
+    /** 直方图快照：reason 名排序、轮次数字升序、轮次 key 转字符串（JSON 友好）。 */
+    private static java.util.Map<String, Object> histogramSnapshot(String source) {
+        var out = new java.util.LinkedHashMap<String, Object>();
+        var byReason = STAT_TURNS.get(source);
+        if (byReason == null) return out;
+        for (String reason : new java.util.TreeSet<>(byReason.keySet())) {
+            var turns = new java.util.LinkedHashMap<String, Object>();
+            for (var e : new java.util.TreeMap<>(byReason.get(reason)).entrySet()) {
+                turns.put(String.valueOf(e.getKey()), e.getValue().sum());
+            }
+            out.put(reason, turns);
+        }
         return out;
     }
 
@@ -307,6 +377,9 @@ public final class AgentRunner {
     static void resetStatsForTests() {
         STAT_RUNS.clear();
         STAT_EXHAUSTED.clear();
+        STAT_TURNS.clear();
+        STAT_FINAL_WANTED_TOOLS.clear();
+        STAT_ANSWERED_ON_FINAL.clear();
     }
 
     /**
@@ -330,8 +403,14 @@ public final class AgentRunner {
             suspended = true;
             throw e;
         } finally {
-            if (!suspended) recordRun(sourceOf(opts),
-                report != null && report.reason() == StopReason.BUDGET_EXHAUSTED);
+            if (!suspended) {
+                recordRun(sourceOf(opts),
+                    report != null && report.reason() == StopReason.BUDGET_EXHAUSTED);
+                if (report != null) {
+                    // 每个终止出口各记一次（ANSWERED/BUDGET_EXHAUSTED/GAVE_UP_SUBGOAL/CRITERIA_MET/ERROR…）
+                    recordTurnHistogram(sourceOf(opts), report.reason(), report.turns());
+                }
+            }
         }
     }
 
@@ -377,6 +456,9 @@ public final class AgentRunner {
                     if (content == null || content.isBlank()) break;   // 空回复按耗尽处理走强制收尾
                     StopReason reason = gaveUp ? StopReason.GAVE_UP_SUBGOAL
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
+                    if (reason == StopReason.ANSWERED && turn == budget.maxTurns()) {
+                        recordAnsweredOnFinalTurn(sourceOf(opts));   // 靠收尾指令勉强答完
+                    }
                     LOG.info("AgentRunner done: source={} turn={} reason={} chars={} tools={}",
                         sourceOf(opts), turn, reason, content.length(), toolsUsed);
                     return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
@@ -388,6 +470,7 @@ public final class AgentRunner {
                     // 会形成悬空 tool_call）——直接交给循环外的空工具面强制收尾。不抛错、不死循环。
                     LOG.info("AgentRunner final turn {} returned {} tool calls with empty tool face → forced wrap-up",
                         turn, reply.toolCalls().size());
+                    recordFinalTurnStillWantedTools(sourceOf(opts));
                     break;
                 }
                 messages.add(assistantMsg(reply));
