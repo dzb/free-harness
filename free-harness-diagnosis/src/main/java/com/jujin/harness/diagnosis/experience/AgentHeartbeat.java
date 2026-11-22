@@ -249,7 +249,8 @@ public final class AgentHeartbeat {
             var runner = com.jujin.harness.diagnosis.runner.AgentRunnerFactory.runnerNoReview(fast, toolRuntime, abilities,
                 AgentRunner.RunBudget.of(6));
             var r = runner.run(HEARTBEAT_SPEC, Ability.Bindings.of(Map.of("market", Market.CN.name())),
-                digest, new AgentRunner.Options(heartbeatPreamble(phase), null));
+                digest, new AgentRunner.Options(heartbeatPreamble(phase), null, false,
+                    null, null, "heartbeat"));
             report = new HeartbeatReport(phase,
                 r.reason() == AgentRunner.StopReason.ANSWERED ? "acted" : r.reason().name().toLowerCase(),
                 r.answer() != null ? Texts.truncate(r.answer(), 600) : "runner 异常终止（" + r.reason() + "）",
