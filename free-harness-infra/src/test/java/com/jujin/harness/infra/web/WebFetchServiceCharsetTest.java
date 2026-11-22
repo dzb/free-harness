@@ -102,6 +102,84 @@ class WebFetchServiceCharsetTest {
         assertTrue(d.text().contains(TITLE));
     }
 
+    // ── gzip：部分站点无视 Accept-Encoding 一律回压缩（2026-11-22 mem.gov.cn 实测）──
+
+    private static byte[] gzip(byte[] data) throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var gz = new java.util.zip.GZIPOutputStream(out)) {
+            gz.write(data);
+        }
+        return out.toByteArray();
+    }
+
+    @Test
+    void gzipBodyWithHeaderIsDecompressedBeforeDecoding() throws Exception {
+        byte[] gz = gzip(gbkPage("<meta charset=\"gb2312\">"));
+
+        var body = WebFetchService.maybeDecompress(gz, "gzip");
+        assertTrue(body.decompressed(), "Content-Encoding: gzip → 必须解压");
+
+        var d = WebFetchService.decodeText(body.data(), "text/html");
+        assertEquals("meta", d.source());
+        assertTrue(d.text().contains(TITLE), "解压后再按 meta 解码: " + d.text());
+        assertEquals(0, WebFetchService.replacementCount(d.text()));
+    }
+
+    @Test
+    void gzipBodyWithoutHeaderIsDetectedByMagic() throws Exception {
+        byte[] gz = gzip(gbkPage("<meta charset=\"gb2312\">"));
+
+        var body = WebFetchService.maybeDecompress(gz, "");   // 站点连 Content-Encoding 都不给
+        assertTrue(body.decompressed(), "无头 → 按 1f 8b 魔数兜底解压");
+        assertTrue(body.encoding().contains("by-magic"), body.encoding());
+        assertTrue(new String(body.data(), GBK).contains(TITLE));
+    }
+
+    @Test
+    void corruptedGzipKeepsRawBytesAndDoesNotThrow() throws Exception {
+        byte[] gz = gzip(gbkPage(null));
+        byte[] truncated = new byte[gz.length / 2];
+        System.arraycopy(gz, 0, truncated, 0, truncated.length);
+
+        var body = WebFetchService.maybeDecompress(truncated, "gzip");   // 不抛异常
+        assertFalse(body.decompressed(), "坏包 → 保留原始字节继续");
+        assertEquals(truncated.length, body.data().length);
+    }
+
+    @Test
+    void gzipBytesAreNotRescuedByHeuristic() throws Exception {
+        // 模拟"解压失败后仍拿着 gzip 字节走判定"——启发式必须跳过（mem.gov.cn 误导日志的成因）
+        byte[] gz = gzip(gbkPage(null));
+        var d = WebFetchService.decodeText(gz, "text/html");
+
+        assertTrue(d.binarySkipped(), "gzip 魔数 → 跳过 GB18030 启发式");
+        assertNotEquals("heuristic-redecode", d.source(), "不得把压缩垃圾'救'成正文");
+    }
+
+    @Test
+    void highControlByteBodySkipsHeuristic() {
+        byte[] raw = new byte[2000];
+        for (int i = 0; i < raw.length; i += 2) {
+            raw[i] = 0x00;              // 控制字节
+            raw[i + 1] = (byte) 0xFF;   // 非法 UTF-8 → U+FFFD（足够多，本来会触发启发式）
+        }
+        var d = WebFetchService.decodeText(raw, "text/html");
+
+        assertTrue(d.binarySkipped(), "控制字节占比 >2% → 判为二进制");
+        assertEquals("fallback-utf8", d.source());
+    }
+
+    @Test
+    void plainTextIsNotMistakenForBinary() throws Exception {
+        byte[] gbk = gbkPage("<meta charset=\"gb2312\">");
+        var body = WebFetchService.maybeDecompress(gbk, "");   // 非压缩体不应被动
+        assertFalse(body.decompressed());
+
+        var d = WebFetchService.decodeText(body.data(), "text/html");
+        assertFalse(d.binarySkipped(), "正常文本不触发二进制护栏");
+        assertTrue(d.text().contains(TITLE));
+    }
+
     @Test
     void badHeaderCharsetFallsThroughToMeta() {
         byte[] raw = gbkPage("<meta charset=\"gb2312\">");
