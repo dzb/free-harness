@@ -41,6 +41,16 @@ public final class AgentRunner {
 
     private static final Logger LOG = LoggerFactory.getLogger(AgentRunner.class);
 
+    /**
+     * 最后一轮强制收尾的注入文案（进入最后一轮、调用 LLM 之前追加，且本轮不提供工具面）。
+     *
+     * <p>此前只在预算耗尽**之后**补一句"请直接给结论"——模型是"被掐断后补答"。改为提前一轮
+     * 收敛：最后一轮直接给空工具面，逼出最终结论，并要求它写清"缺什么、怎么补"。
+     */
+    static final String FINAL_TURN_INSTRUCTION =
+        "这是最后一轮：请立即基于已获得的信息给出最终结论，不要再调用任何工具；"
+            + "未完成的部分请明确写出\"缺什么、可以怎么补（例如换个问题、或直接看哪个接口）\"。";
+
     /** 运行预算 — maxTurns 是保险丝；主约束是 maxChars（历史体量估算）与 deadlineMs。 */
     public record RunBudget(int maxTurns, int maxChars, long deadlineMs) {
         /** 缺省：24 轮保险丝 + 30 万字符历史体量 + 不限时（外层超时兜底）。 */
@@ -229,18 +239,24 @@ public final class AgentRunner {
         LlmUsage lastUsage = null;
         try {
             for (turn = 1; turn <= budget.maxTurns(); turn++) {
-                // 执行账本注入（2026-11-17 根治自述失真）：工具轨迹有新增时，在本次
-                // LLM 调用前把**代码生成的权威执行记录**追加进对话——模型随后写出的
-                // confidenceBasis/reasoning 只能依据它，不得凭印象声称成败。
-                // 账本永远反映"截至此刻"的完整轨迹（每次有新调用即刷新，旧账本保留在
-                // 历史中——最后一条即最新，语义上是"执行记录在滚动更新"）。
-                if (toolTrace.size() > ledgerAtTraceSize) {
+                // 最后一轮：提前一轮收敛——注入收尾指令并给空工具面（见 FINAL_TURN_INSTRUCTION）。
+                // 账本注入/笔记提醒/criteria 自检在这轮没有意义（已无再调工具的机会）。
+                boolean finalTurn = turn == budget.maxTurns();
+                if (finalTurn) {
+                    messages.add(Map.of("role", "user", "content", FINAL_TURN_INSTRUCTION));
+                } else if (toolTrace.size() > ledgerAtTraceSize) {
+                    // 执行账本注入（2026-11-17 根治自述失真）：工具轨迹有新增时，在本次
+                    // LLM 调用前把**代码生成的权威执行记录**追加进对话——模型随后写出的
+                    // confidenceBasis/reasoning 只能依据它，不得凭印象声称成败。
+                    // 账本永远反映"截至此刻"的完整轨迹（每次有新调用即刷新，旧账本保留在
+                    // 历史中——最后一条即最新，语义上是"执行记录在滚动更新"）。
                     messages.add(Map.of("role", "user", "content", ledgerText(toolTrace)));
                     ledgerAtTraceSize = toolTrace.size();
                 }
+                var turnTools = finalTurn ? List.<ToolDef>of() : tools;
                 var reply = (opts != null && opts.deltaObserver() != null)
-                    ? llm.turn(messages, tools, opts.deltaObserver())
-                    : llm.turn(messages, tools);
+                    ? llm.turn(messages, turnTools, opts.deltaObserver())
+                    : llm.turn(messages, turnTools);
                 if (reply.usage() != null) lastUsage = reply.usage();
 
                 if (reply.toolCalls().isEmpty()) {
@@ -253,6 +269,14 @@ public final class AgentRunner {
                     return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
                 }
 
+                if (finalTurn) {
+                    // 已声明"不要再调工具"且未提供工具面：模型仍返回 toolCalls 时不派发
+                    // （否则就是"最后一轮又跑一轮工具然后被掐"），也不写进对话（没有 tool 结果
+                    // 会形成悬空 tool_call）——直接交给循环外的空工具面强制收尾。不抛错、不死循环。
+                    LOG.info("AgentRunner final turn {} returned {} tool calls with empty tool face → forced wrap-up",
+                        turn, reply.toolCalls().size());
+                    break;
+                }
                 messages.add(assistantMsg(reply));
                 String giveUpInstruction = null;
                 for (var tc : reply.toolCalls()) {
