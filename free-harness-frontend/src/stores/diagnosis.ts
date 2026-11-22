@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { normalizeDiagView, parseDiagEvent } from '../utils/diagnosisFormat'
+import { normalizeDiagView, parseDiagEvent, type DiagView } from '../utils/diagnosisFormat'
 import { ref } from 'vue'
 
 type Market = 'CN'
@@ -9,6 +9,19 @@ const apiBase = '/api'
 let activeDiagES: EventSource | null = null
 // 轮次 3：abort 关闭 ES 时等待帧此前永不 resolve（悬挂泄漏）——resolver 单点收口
 let diagResolve: (() => void) | null = null
+
+/**
+ * 当前诊断状态。
+ *
+ * 正常完成时就是完整的 {@link DiagView}；失败态（SSE error / 结果解析失败 / 连接中断）
+ * 只带 `error`/`help`，其余字段缺省——所以这里用 Partial 包一层，而不是可辨识联合：
+ * 模板里大量 `diagStore.diagnosis.x` 的访问靠 v-if 守卫，联合类型在模板里无法收窄。
+ */
+export interface DiagState extends Partial<DiagView> {
+  /** 非空表示失败态（此时其余字段可缺）。 */
+  error?: string
+  help?: string
+}
 
 /** 诊股历史条目（/api/analysis/{code}/history 的 history[] 原始记录）。 */
 export interface DiagHistoryEntry {
@@ -20,10 +33,12 @@ export interface DiagHistoryEntry {
   position?: number
   /** 'dag'（正式）| 'pm-loop'（快速分析）——历史表按它标记类型。 */
   orchestration?: string
+  /** 后端记录还有其它字段（analystReports 等），原样透传。 */
+  [key: string]: unknown
 }
 
 export const useDiagnosisStore = defineStore('diagnosis', () => {
-  const diagnosis = ref<any>(null)
+  const diagnosis = ref<DiagState | null>(null)
   const diagLoading = ref(false)
   const diagProgress = ref(0)
   const diagLabel = ref('')
@@ -32,7 +47,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
   >([])
   const diagHistory = ref<DiagHistoryEntry[]>([])
 
-  function mapResult(evt: any) {
+  function mapResult(evt: unknown) {
     return normalizeDiagView(evt, 'live')
   }
 
@@ -77,8 +92,9 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
                 label: evt.label,
                 status: evt.status,
                 progress: evt.progress,
-                sentiment: extra.sentiment || '',
-                summary: extra.summary || '',
+                // extra 是动态 JSON（unknown）：只认字符串，其余按缺省处理
+                sentiment: typeof extra.sentiment === 'string' ? extra.sentiment : '',
+                summary: typeof extra.summary === 'string' ? extra.summary : '',
               }
               if (idx >= 0) {
                 diagStages.value[idx] = stage
@@ -147,7 +163,7 @@ export const useDiagnosisStore = defineStore('diagnosis', () => {
    * Hydrate the current diagnosis from a stored history entry, restoring the
    * full report (plan / trading plan / debates) rather than re-running the pipeline.
    */
-  function loadHistoryEntry(entry: any) {
+  function loadHistoryEntry(entry: DiagHistoryEntry | null | undefined) {
     if (!entry) return
     diagnosis.value = normalizeDiagView(entry, 'history')
   }

@@ -85,7 +85,7 @@ async function trigger(name: string) {
   triggering.value = name
   try {
     // apiPost 返回的是已解析 JSON（非 2xx 会抛），没有 .ok/.status——旧写法恒走失败分支
-    await apiPost(`/api/scheduler/trigger/${name}`)
+    await apiPost<void>(`/api/scheduler/trigger/${name}`)
     message.success(`已触发 ${name}`)
     await loadScheduler()
   } catch (e) { message.error('触发失败: ' + errText(e)) } finally { triggering.value = '' }
@@ -111,7 +111,7 @@ const proposalsLoading = ref(false)
 async function loadProposals() {
   proposalsLoading.value = true
   try {
-    const d = await apiGet('/api/calibration/proposals')
+    const d = await apiGet<{ proposals: Proposal[] }>('/api/calibration/proposals')
     proposals.value = d.proposals ?? []
   } catch (e) { proposals.value = []; message.error('提案加载失败: ' + errText(e)) } finally { proposalsLoading.value = false }
 }
@@ -139,8 +139,8 @@ const dataHealthLoading = ref(false)
 async function loadDataHealth() {
   dataHealthLoading.value = true
   try {
-    const stats = await apiGet('/api/data/stats')
-    // 同上：apiGet 已解析，r.ok/r.json 都不存在 → 旧写法恒为 null，就绪卡片永不渲染
+    const stats = await apiGet<DataStats>('/api/data/stats')
+    // 就绪检查是自由 JSON（原样 JSON.stringify 展示）→ 保持 unknown，不做形状假设
     const readiness = await apiGet('/api/data/readiness').catch(() => null)
     dataHealth.value = { stats, readiness }
   } catch (e) { dataHealth.value = null; message.error('数据健康加载失败: ' + errText(e)) }
@@ -156,11 +156,13 @@ async function loadRuntime() {
   catch (e) { runtimeDesc.value = null; message.error('运行时描述加载失败: ' + errText(e)) }
   finally { runtimeLoading.value = false }
 }
-const roles = ref<{ id: string; identity: string; displayName: string; duty: string; right: string }[]>([])
+/** 诊断角色目录条目。 */
+interface RoleInfo { id: string; identity: string; displayName: string; duty: string; right: string }
+const roles = ref<RoleInfo[]>([])
 const rolesLoading = ref(false)
 async function loadRoles() {
   rolesLoading.value = true
-  try { roles.value = (await apiGet('/api/roles')).roles }
+  try { roles.value = (await apiGet<{ roles: RoleInfo[] }>('/api/roles')).roles }
   catch { roles.value = [] }
   finally { rolesLoading.value = false }
 }

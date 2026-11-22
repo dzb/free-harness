@@ -38,10 +38,10 @@ describe('diagnosis store', () => {
       orchestration: 'pm-loop',
       analystReports: '[]',
     })
-    expect(store.diagnosis.ticker).toBe('000001')
-    expect(store.diagnosis.tickerName).toBe('平安银行')
-    expect(store.diagnosis.orchestration).toBe('pm-loop')
-    expect(store.diagnosis.fromHistory).toBe(true)
+    expect(store.diagnosis?.ticker).toBe('000001')
+    expect(store.diagnosis?.tickerName).toBe('平安银行')
+    expect(store.diagnosis?.orchestration).toBe('pm-loop')
+    expect(store.diagnosis?.fromHistory).toBe(true)
   })
 
   it('loadHistoryEntry 对空条目 no-op', () => {
