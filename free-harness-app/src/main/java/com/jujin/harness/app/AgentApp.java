@@ -92,6 +92,9 @@ public final class AgentApp {
         Files.writeString(portFile, String.valueOf(port));
 
         System.out.println("Freeway Harness started on http://localhost:" + port);
+        // 用户级三目录（data/config/logs）确保存在；布局模式一次定死（legacy 老用户 / xdg 新装）
+        DataLayout.ensureLayoutDirs();
+        System.out.println("  数据布局: " + layoutBanner());
         // 数据路径一次定死 — 打印来源便于确认落点（override / install / home-pool / 首启两支）
         System.out.println("  data: app=" + DataLayout.appDataDir()
             + " | user=" + DataLayout.dataRoot()
@@ -221,6 +224,19 @@ public final class AgentApp {
         moved |= DataLayout.migrateDir(
             root.resolve("shared/memory"), DataLayout.memoryDir());
         if (moved) System.out.println("数据目录已迁移到新 layout");
+    }
+
+    /**
+     * 启动 banner 的布局口径：老用户一行说明"检测到 ~/.free-harness，沿用旧布局"，
+     * 新装列出三个 XDG 落点。运维据此确认没有被"被动存在的 XDG 变量"搬走。
+     */
+    private static String layoutBanner() {
+        if (DataLayout.layoutMode() == DataLayout.LayoutMode.LEGACY) {
+            return "legacy（检测到 " + DataLayout.dataRoot() + "，沿用旧布局）";
+        }
+        return "xdg（新装，data=" + DataLayout.dataRoot()
+            + " config=" + DataLayout.configDir()
+            + " state=" + DataLayout.logsDir() + "）";
     }
 
 }

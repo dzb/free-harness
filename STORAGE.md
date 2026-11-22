@@ -72,23 +72,38 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 > `DataLayout.ephemeralDir()` 决定落点，见下节。`runtime/` 里的其余文件（水位线、熔断态、
 > 心跳、调度）**必须跨重启保留**，不会被搬走。
 
-## XDG 覆盖（可选；全不设 = 与旧路径逐字节一致）
+## XDG 布局与老用户兼容
 
-| 用途 | 优先级 1 | 优先级 2 | 默认 |
+**新装默认走 XDG 规范目录；检测到 `~/.free-harness` 的老用户继续沿用旧布局。**
+
+用户数据根（accounts/sessions/diagnosis/outputs/profiles/users）按顺序命中即停：
+
+1. `HARNESS_DATA_DIR`（或 `-Dharness.data.dir`）—— 显式意图，永远最高
+2. `~/.free-harness` **存在且是目录** —— 老用户，布局保持不变
+3. `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` —— 新装
+
+config / logs 跟随同一判定：
+
+| 用途 | 显式变量（第 1 步行为，保持不变） | 未设变量时：legacy | 未设变量时：新装（xdg） |
 |---|---|---|---|
-| 用户数据根（accounts/sessions/diagnosis/outputs/profiles/users） | `HARNESS_DATA_DIR`（或 `-Dharness.data.dir`） | `$XDG_DATA_HOME/free-harness` | `~/.free-harness` |
-| config（`config.json` / `mcp.json`） | `$XDG_CONFIG_HOME/free-harness` | 用户数据根 | 用户数据根 |
-| logs | `$XDG_STATE_HOME/free-harness/logs` | 用户数据根 `/logs` | 用户数据根 `/logs` |
-| **易失**：`http.port` / `app.pid` / `last-launch` | `HARNESS_RUNTIME_DIR`（或 `-Dharness.runtime.dir`） | `$XDG_RUNTIME_DIR/free-harness`（0700，tmpfs） | `<用户数据根>/runtime` |
+| config（`config.json`/`mcp.json`） | `$XDG_CONFIG_HOME/free-harness` | 用户数据根 | `$HOME/.config/free-harness` |
+| logs | `$XDG_STATE_HOME/free-harness/logs` | `<用户数据根>/logs` | `$HOME/.local/state/free-harness/logs` |
+| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR` → `$XDG_RUNTIME_DIR/free-harness`（0700） | `<用户数据根>/runtime` | `<用户数据根>/runtime` |
 
-- `HARNESS_RUNTIME_DIR` 显式设置却不可写 → **启动失败**（不静默回落，与 `HARNESS_APP_DIR` 同款）。
-- `XDG_RUNTIME_DIR` 只认"已存在且可写"的目录（cron/ssh 下通常没有它 → 自然回落到
-  `<用户数据根>/runtime`）。
-- app 级落点（`market.db` 等）**不受 XDG 影响**，仍走 `appDataDir()` 的检测链。
-- `bin/free.sh` 使用同一套解析（含 `last-launch` 指针与日志路径），因此设了
+**为什么 legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"**：桌面发行版常导出这类变量。
+若按"XDG 优先"，老用户一升级就被指向一个空目录，看起来像"数据全丢了"——而 2GB 行情库
+不会自己搬过去。所以只有显式 `HARNESS_DATA_DIR` 能盖过 legacy 检测；被动存在的 XDG 变量
+不搬家。显式 `HARNESS_DATA_DIR` 也按 legacy 处理（config/logs 跟随该数据根）。
+
+- 判定口径是"目录存在"即可（空目录也按 legacy，最坏只是保持现状）。
+- 布局模式可观测：启动日志一行 `数据布局: legacy（检测到 …，沿用旧布局）` /
+  `数据布局: xdg（新装，data=… config=… state=…）`；`GET /api/boot/status` 的 `layout`
+  增加 `mode: "legacy"|"xdg"`（与既有 `source` 并列）以及 `configDir`/`logsDir`。
+- `HARNESS_RUNTIME_DIR` 显式设置却不可写 → **启动失败**（不静默回落，与 `HARNESS_APP_DIR`
+  同款）；`XDG_RUNTIME_DIR` 只认"已存在且可写"的目录。
+- app 级落点（`market.db` 等）**不受影响**，仍走 `appDataDir()` 的检测链。
+- `bin/free.sh` 使用同一套解析（含 `last-launch` 指针与日志路径），设了
   `XDG_RUNTIME_DIR` 后前端仍能找到后端，`free.sh --stop` 也能找到 pid/port。
-
----
 
 ## market.db Schema（SQLite WAL）
 

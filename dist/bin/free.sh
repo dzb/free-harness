@@ -19,18 +19,29 @@ if [ -z "${JAR:-}" ]; then echo "free-harness.jar not found under bin/" >&2; exi
 
 # 显式设置（非空）→ 以它为唯一目标：last-launch 指向别处只提醒、不拦（见 --stop）
 if [ -n "${HARNESS_DATA_DIR:-}" ]; then DATA_DIR_EXPLICIT=1; else DATA_DIR_EXPLICIT=""; fi
-# 用户数据根：与 DataLayout.dataRoot() 同序（HARNESS_DATA_DIR → $XDG_DATA_HOME/free-harness → ~/.free-harness）
-DATA_DIR="${HARNESS_DATA_DIR:-${XDG_DATA_HOME:+$XDG_DATA_HOME/free-harness}}"
-DATA_DIR="${DATA_DIR:-$HOME/.free-harness}"
+# 用户数据根：与 DataLayout.dataRoot() 同序——
+#   1) HARNESS_DATA_DIR（显式意图，永远最高）
+#   2) ~/.free-harness 存在且是目录（老用户，布局保持不变）
+#   3) ${XDG_DATA_HOME:-$HOME/.local/share}/free-harness（新装）
+# 注意：legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"——否则老用户一升级就被指向空目录。
+DATA_DIR="${HARNESS_DATA_DIR:-}"
+if [ -z "$DATA_DIR" ]; then
+  if [ -d "$HOME/.free-harness" ]; then DATA_DIR="$HOME/.free-harness"
+  else DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/free-harness"; fi
+fi
+# 布局模式（与 DataLayout.LayoutMode 同口径）：显式覆盖或检测到老目录 → legacy
+if [ -n "${HARNESS_DATA_DIR:-}" ] || [ -d "$HOME/.free-harness" ]; then LEGACY=1; else LEGACY=""; fi
 # 易失目录（port/pid/last-launch）：与 DataLayout.ephemeralDir() 完全同一套解析
 #   HARNESS_RUNTIME_DIR → $XDG_RUNTIME_DIR/free-harness（0700，登录会话级 tmpfs）→ <DATA_DIR>/runtime
 RUNTIME_DIR="${HARNESS_RUNTIME_DIR:-${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/free-harness}}"
 RUNTIME_DIR="${RUNTIME_DIR:-$DATA_DIR/runtime}"
 PORT_FILE="$RUNTIME_DIR/http.port"
 PID_FILE="$RUNTIME_DIR/app.pid"
-# 日志：与 DataLayout.logsDir() 同序（$XDG_STATE_HOME/free-harness/logs → <DATA_DIR>/logs）
-LOG_DIR="${XDG_STATE_HOME:+$XDG_STATE_HOME/free-harness/logs}"
-LOG_DIR="${LOG_DIR:-$DATA_DIR/logs}"
+# 日志：与 DataLayout.logsDir() 同序——
+#   $XDG_STATE_HOME 显式设置 → 用它；否则 legacy → <DATA_DIR>/logs；新装 → ${HOME}/.local/state/free-harness/logs
+if [ -n "${XDG_STATE_HOME:-}" ]; then LOG_DIR="$XDG_STATE_HOME/free-harness/logs"
+elif [ -n "$LEGACY" ]; then LOG_DIR="$DATA_DIR/logs"
+else LOG_DIR="$HOME/.local/state/free-harness/logs"; fi
 LOG_FILE="$LOG_DIR/backend.log"
 # 「最近一次启动」指针：会话级，跟易失目录走。
 #   - 设了 XDG_RUNTIME_DIR → 同一登录会话内跨 DATA_DIR 共享（--stop 的防误停判断仍有效）
