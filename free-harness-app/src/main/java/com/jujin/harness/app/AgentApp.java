@@ -86,7 +86,10 @@ public final class AgentApp {
         }
         // freeway 2.0.0 agentic API：运行时描述交付（F2 AgentView / 编码 agent 观测面）
         app.get(RuntimeInfoService.class).attachRuntime(app);
-        Files.writeString(DataLayout.runtimeDir().resolve("http.port"), String.valueOf(port));
+        // 易失（重启即失效）：有 XDG_RUNTIME_DIR 时落 tmpfs，见 DataLayout.ephemeralDir()
+        java.nio.file.Path portFile = DataLayout.ephemeralDir().resolve("http.port");
+        Files.createDirectories(portFile.getParent());
+        Files.writeString(portFile, String.valueOf(port));
 
         System.out.println("Freeway Harness started on http://localhost:" + port);
         // 数据路径一次定死 — 打印来源便于确认落点（override / install / home-pool / 首启两支）

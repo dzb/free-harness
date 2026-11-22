@@ -319,19 +319,45 @@ public final class DataLayout {
 
     // ── 用户级 ──────────────────────────────────────────────
 
-    /** 用户数据根（per-OS-user 私有）。 */
+    /**
+     * 用户数据根（per-OS-user 私有；accounts/sessions/diagnosis/outputs/profiles/users）。
+     *
+     * <p>优先级：{@code harness.data.dir}（sysprop）> {@code HARNESS_DATA_DIR}（env）
+     * > {@code $XDG_DATA_HOME/free-harness} > {@code ~/.free-harness}。
+     * 不设任何变量时的路径与旧实现逐字节一致。
+     */
     public static Path dataRoot() {
-        String env = System.getenv("HARNESS_DATA_DIR");
-        String prop = System.getProperty("harness.data.dir");
-        String root = prop != null && !prop.isBlank() ? prop
-            : env != null && !env.isBlank() ? env
-            : System.getProperty("user.home") + "/.free-harness";
-        return Path.of(root);
+        return resolveDataRoot(System.getProperty("harness.data.dir"),
+            System.getenv("HARNESS_DATA_DIR"), System.getenv("XDG_DATA_HOME"),
+            System.getProperty("user.home"));
     }
 
-    public static Path configJson() { return dataRoot().resolve("config.json"); }
+    /** 纯函数（可测）：数据根解析。 */
+    static Path resolveDataRoot(String prop, String env, String xdgDataHome, String userHome) {
+        if (prop != null && !prop.isBlank()) return Path.of(prop);
+        if (env != null && !env.isBlank()) return Path.of(env);
+        if (xdgDataHome != null && !xdgDataHome.isBlank())
+            return Path.of(xdgDataHome).resolve("free-harness");
+        return Path.of(userHome + "/.free-harness");
+    }
 
-    public static Path mcpJson() { return dataRoot().resolve("mcp.json"); }
+    /**
+     * 配置目录（config.json / mcp.json）：{@code $XDG_CONFIG_HOME/free-harness}，
+     * 未设则回落用户数据根（旧行为）。
+     */
+    public static Path configDir() {
+        return resolveConfigDir(System.getenv("XDG_CONFIG_HOME"), dataRoot());
+    }
+
+    /** 纯函数（可测）：配置目录解析。 */
+    static Path resolveConfigDir(String xdgConfigHome, Path userRoot) {
+        return xdgConfigHome != null && !xdgConfigHome.isBlank()
+            ? Path.of(xdgConfigHome).resolve("free-harness") : userRoot;
+    }
+
+    public static Path configJson() { return configDir().resolve("config.json"); }
+
+    public static Path mcpJson() { return configDir().resolve("mcp.json"); }
 
     /**
      * 旧用户注册库路径（仅迁移引用 — 2026-11-07 registry.db 已取消：
@@ -359,10 +385,112 @@ public final class DataLayout {
     /** 实验产物（可再生）。 */
     public static Path outputsDir() { return dataRoot().resolve("outputs"); }
 
-    /** 运行时（port/pid/progress，易失）。 */
+    /**
+     * 持久运行时状态目录（**跨重启必须保留**）：boot.json、backfill/（水位线+进度）、
+     * tencent_rate_limit.json、heartbeat.json、data_full_pass.date、scheduler 状态。
+     *
+     * <p>易失的 {@code http.port} / {@code app.pid} 走 {@link #ephemeralDir()}，不要写这里。
+     */
     public static Path runtimeDir() { return dataRoot().resolve("runtime"); }
 
-    public static Path logsDir() { return dataRoot().resolve("logs"); }
+    // ── 易失目录（port/pid）：跨重启无需保留 ──────────────────
+
+    /** 易失目录来源（对外口径）：显式覆盖。 */
+    public static final String SOURCE_EPHEMERAL_OVERRIDE = "override";
+    /** 易失目录来源：XDG_RUNTIME_DIR（tmpfs，登录会话级）。 */
+    public static final String SOURCE_EPHEMERAL_XDG = "xdg-runtime";
+    /** 易失目录来源：回落到 {@link #runtimeDir()}（cron/ssh 无 XDG 会话的常见情形）。 */
+    public static final String SOURCE_EPHEMERAL_FALLBACK = "runtime-fallback";
+
+    private static volatile Layout cachedEphemeral;
+    private static volatile String cachedEphemeralKey;
+
+    /**
+     * 易失目录 — 只放 {@code http.port} / {@code app.pid} 这类"重启即失效"的文件。
+     *
+     * <p>优先级（命中即停）：
+     * <ol>
+     *   <li>{@code HARNESS_RUNTIME_DIR} / {@code harness.runtime.dir} 显式设置 → 用它；
+     *       不可写 → <b>启动失败</b>（与 {@code HARNESS_APP_DIR} 同款语义，不静默回落）</li>
+     *   <li>{@code XDG_RUNTIME_DIR} 存在且可写 → {@code $XDG_RUNTIME_DIR/free-harness}（0700）</li>
+     *   <li>都没有 → {@link #runtimeDir()}（保持旧行为）</li>
+     * </ol>
+     */
+    public static Path ephemeralDir() { return ephemeralLayout().dir(); }
+
+    /** 易失目录来源：{@code override|xdg-runtime|runtime-fallback}。 */
+    public static String ephemeralDirSource() { return ephemeralLayout().source(); }
+
+    private static Layout ephemeralLayout() {
+        String prop = System.getProperty("harness.runtime.dir");
+        String env = System.getenv("HARNESS_RUNTIME_DIR");
+        String xdg = System.getenv("XDG_RUNTIME_DIR");
+        // 缓存键含全部输入（回落分支还依赖 dataRoot，见下两段）
+        String key = prop + "\u0000" + env + "\u0000" + xdg + "\u0000"
+            + System.getProperty("harness.data.dir") + "\u0000"
+            + System.getenv("HARNESS_DATA_DIR") + "\u0000"
+            + System.getenv("XDG_DATA_HOME") + "\u0000"
+            + System.getProperty("user.home");
+        Layout cached = cachedEphemeral;
+        if (cached != null && key.equals(cachedEphemeralKey)) return cached;
+        Layout resolved = resolveEphemeralDir(prop, env, xdg);
+        cachedEphemeral = resolved;
+        cachedEphemeralKey = key;
+        return resolved;
+    }
+
+    /** 纯函数（除建目录/探可写外无副作用；包可见：可测）。 */
+    static Layout resolveEphemeralDir(String prop, String envOverride, String xdgRuntime) {
+        String override = envOverride != null && !envOverride.isBlank() ? envOverride
+            : (prop != null && !prop.isBlank() ? prop : null);
+        if (override != null) {
+            Path dir = Path.of(override);
+            requireWritable(dir, "HARNESS_RUNTIME_DIR");   // 不可写 → 抛，不回落
+            makePrivate(dir);
+            return new Layout(dir, SOURCE_EPHEMERAL_OVERRIDE);
+        }
+        if (xdgRuntime != null && !xdgRuntime.isBlank()) {
+            Path base = Path.of(xdgRuntime);
+            // 只认"已存在且可写"的 XDG 会话目录（不替它创建）
+            if (Files.isDirectory(base) && probeWritable(base) == WriteResult.OK) {
+                Path dir = base.resolve("free-harness");
+                try {
+                    Files.createDirectories(dir);
+                } catch (IOException e) {
+                    throw new IllegalStateException(
+                        "无法创建易失运行时目录 " + dir + ": " + e.getMessage() + "（来源 XDG_RUNTIME_DIR）", e);
+                }
+                makePrivate(dir);
+                return new Layout(dir, SOURCE_EPHEMERAL_XDG);
+            }
+        }
+        return new Layout(runtimeDir(), SOURCE_EPHEMERAL_FALLBACK);
+    }
+
+    /** 目录权限收紧到 0700（非 POSIX 文件系统忽略）。 */
+    private static void makePrivate(Path dir) {
+        try {
+            Files.setPosixFilePermissions(dir,
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        } catch (UnsupportedOperationException | IOException ignored) {
+            // 非 POSIX（Windows）或权限设置不支持：保留默认权限
+        }
+    }
+
+    /**
+     * 日志目录：{@code $XDG_STATE_HOME/free-harness/logs}，未设则回落
+     * {@code <用户数据根>/logs}（旧行为）。
+     */
+    public static Path logsDir() {
+        return resolveLogsDir(System.getenv("XDG_STATE_HOME"), dataRoot());
+    }
+
+    /** 纯函数（可测）：日志目录解析。 */
+    static Path resolveLogsDir(String xdgStateHome, Path userRoot) {
+        return xdgStateHome != null && !xdgStateHome.isBlank()
+            ? Path.of(xdgStateHome).resolve("free-harness").resolve("logs")
+            : userRoot.resolve("logs");
+    }
 
     /** SQLite 连接参数单一口径（WAL/NORMAL/busy_timeout）— 各库连接串由此拼出。 */
     public static String sqliteUrl(Path dbFile) {

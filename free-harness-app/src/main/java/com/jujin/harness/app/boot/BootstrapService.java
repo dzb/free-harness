@@ -153,6 +153,9 @@ public final class BootstrapService {
         var layout = new LinkedHashMap<String, Object>();
         layout.put("appDataDir", DataLayout.appDataDir().toString());
         layout.put("source", DataLayout.appDataDirSource());
+        // 易失目录（http.port/app.pid）：XDG_RUNTIME_DIR 存在时落 tmpfs，运维据此确认落点
+        layout.put("ephemeralDir", DataLayout.ephemeralDir().toString());
+        layout.put("ephemeralSource", DataLayout.ephemeralDirSource());
         json.put("layout", layout);
         json.put("ready", ready);
         json.put("mode", state.mode);

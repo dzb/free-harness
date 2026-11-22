@@ -22,7 +22,8 @@ public final class UpstreamCourtesy {
         boolean live = false;
         String port = null;
         try {
-            Path f = Path.of(System.getProperty("user.home"), ".free-harness", "runtime", "http.port");
+            // 与后端同一套易失目录解析（XDG_RUNTIME_DIR 存在时 port 在 tmpfs）
+            Path f = com.jujin.harness.kernel.DataLayout.ephemeralDir().resolve("http.port");
             if (!Files.exists(f)) return;
             port = Files.readString(f).trim();
             if (port.isEmpty() || !port.chars().allMatch(Character::isDigit)) return;
