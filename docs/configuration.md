@@ -176,6 +176,8 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 
 ### 4.2 数据目录(环境变量)
 
+> 完整解析顺序、两种布局的实际目录树、以及「当前用的是哪种」的确认方法，见 `STORAGE.md` §「XDG 布局与老用户兼容」。本节只列环境变量与优先级速查。
+
 数据目录不走 `config.json`,由 `DataLayout` 在启动时探查一次并定死(`System.getenv` 与同名系统属性均可)。两层所有权:
 
 | 变量 | 作用 | 默认 |
