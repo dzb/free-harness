@@ -65,7 +65,7 @@
             <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
             <NTag v-if="diagStore.diagnosis.degraded" size="small" type="warning" :bordered="false"
               :title="`降级节点: ${(diagStore.diagnosis.failedNodes || []).join(', ')}`">
-              部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + diagStore.diagnosis.failedNodes.length : '' }}
+              部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + (diagStore.diagnosis.failedNodes || []).length : '' }}
             </NTag>
             <span class="diag-title">{{ diagStore.diagnosis.tickerName }}({{ diagStore.diagnosis.ticker }}) 诊股报告</span>
             <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
@@ -81,7 +81,7 @@
           <div class="dbox" :class="diagStore.diagnosis.decision">
             <div class="dl">{{ decisionLabel(diagStore.diagnosis.decision) }}</div>
             <div class="dc">置信度 {{ diagStore.diagnosis.confidence }}%</div>
-            <div v-if="diagStore.diagnosis.position>0" class="dc" style="color:#a0e0a0">仓位 {{ diagStore.diagnosis.position }}%</div>
+            <div v-if="(diagStore.diagnosis.position || 0) > 0" class="dc" style="color:#a0e0a0">仓位 {{ diagStore.diagnosis.position }}%</div>
           </div>
           <div>
             <p class="reason">{{ diagStore.diagnosis.reasoning }}</p>
@@ -110,7 +110,7 @@
             <div class="debate" v-html="formatDebateHtml(diagStore.diagnosis.riskDebateSummary)"></div>
           </NCollapseItem>
           <NCollapseItem title="多轮辩论" name="d">
-            <div class="debate" v-html="formatDebateHtml(diagStore.diagnosis.debateSummary)"></div>
+            <div class="debate" v-html="formatDebateHtml(diagStore.diagnosis.debateSummary || '')"></div>
           </NCollapseItem>
           <NCollapseItem title="分析师报告 (7份)" name="r">
             <div v-for="r in diagStore.diagnosis.analystReports" :key="r.role" class="analyst-row">
@@ -237,8 +237,9 @@ const ROLE_LABELS: Readonly<Record<string, string>> = {
   role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪',
   role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资',
 }
-function decisionLabel(d: string) {
-  return DECISION_LABELS[d] || d
+/** 决策档位 → 中文（未知/缺失档位原样返回，空则空串）。 */
+function decisionLabel(d?: string) {
+  return (d && DECISION_LABELS[d]) || d || ''
 }
 function roleLabel(role: string) {
   return ROLE_LABELS[role] || role
@@ -270,7 +271,7 @@ function downloadMd() {
   }
   if (d.riskDebateSummary) { lines.push('## 风险辩论'); lines.push(d.riskDebateSummary); lines.push('') }
   lines.push('## 多轮辩论')
-  lines.push(d.debateSummary)
+  lines.push(d.debateSummary ?? '')
   for (const r of d.analystReports || []) {
     const s = r.sentiment === 'bullish' ? '🟢' : r.sentiment === 'bearish' ? '🔴' : '🟡'
     lines.push(`- ${s} **${roleLabel(r.role)}**: ${r.summary}`)
@@ -292,7 +293,7 @@ function downloadMd() {
  */
 async function exportReport() {
   const d = diagStore.diagnosis
-  if (!d || exporting.value) return
+  if (!d?.ticker || exporting.value) return
   exporting.value = true
   reportError.value = ''
   try {

@@ -19,11 +19,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>
 }
 
-export function apiGet<T = any>(url: string): Promise<T> {
+export function apiGet<T = unknown>(url: string): Promise<T> {
   return request<T>(url)
 }
 
-export function apiPost<T = any>(url: string, body?: unknown): Promise<T> {
+export function apiPost<T = unknown>(url: string, body?: unknown): Promise<T> {
   return request<T>(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -31,6 +31,6 @@ export function apiPost<T = any>(url: string, body?: unknown): Promise<T> {
   })
 }
 
-export function apiDelete<T = any>(url: string): Promise<T> {
+export function apiDelete<T = unknown>(url: string): Promise<T> {
   return request<T>(url, { method: 'DELETE' })
 }
