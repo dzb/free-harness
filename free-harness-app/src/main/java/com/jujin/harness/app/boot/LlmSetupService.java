@@ -94,7 +94,13 @@ public final class LlmSetupService {
             }
         }
         if (root == null) root = JsonUtils.object();
-        root.put("LLM_API_KEY", key);
+        // 终端括起粘贴残留（ESC[200~ …）落盘前清洗；值被改动时只报长度，绝不打印 key
+        String cleanKey = com.jujin.harness.kernel.ApiKeySanitizer.sanitize(key);
+        if (com.jujin.harness.kernel.ApiKeySanitizer.changed(key, cleanKey)) {
+            LOG.warn("检测到 LLM_API_KEY 含控制字符已清理（原长 {} → 清理后 {}）",
+                key == null ? 0 : key.length(), cleanKey.length());
+        }
+        root.put("LLM_API_KEY", cleanKey);
         if (url != null && !url.isBlank()) root.put("LLM_BASE_URL", url);
 
         var parent = configFile.getParent();

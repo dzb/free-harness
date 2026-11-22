@@ -2,6 +2,9 @@ package com.jujin.harness.infra.web;
 
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
+import com.jujin.harness.kernel.ApiKeySanitizer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +20,8 @@ import java.util.List;
  * 同一个服务，拿 LLM 的 key 去打必然 401。没配就是没配：deepseek 后端跳过，只剩 DDG 兜底。
  */
 public final class SearchCredentials {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SearchCredentials.class);
 
     public static final String DEFAULT_BASE = "https://api.deepseek.com";
     public static final String DEFAULT_BACKENDS = "deepseek,ddg";
@@ -38,6 +43,11 @@ public final class SearchCredentials {
         @Symbol("${WEB_TOOLS_ENABLED:}") String enabled
     ) {
         this.apiKey = normalize(apiKey);
+        // 老用户升级上来 config.json 里可能已经是脏值（终端括起粘贴残留）→ 内存清洗 + 告警，
+        // 不回写文件（避免悄悄改用户配置）。告警只报长度，绝不打印 key 内容。
+        if (ApiKeySanitizer.changed(apiKey, this.apiKey)) {
+            LOG.warn(ApiKeySanitizer.warning("SEARCH_API_KEY", apiKey, this.apiKey));
+        }
         this.baseUrl = normalizeBase(baseUrl);
         this.backends = normalizeBackends(backends);
         this.explicitEnabled = parseTriState(enabled);
@@ -150,7 +160,8 @@ public final class SearchCredentials {
         return List.of(backends.split(","));
     }
 
+    /** 凭据清洗单源：剥控制字符与终端括起粘贴残留（见 {@link ApiKeySanitizer}）。 */
     private static String normalize(String value) {
-        return value == null ? "" : value.strip();
+        return ApiKeySanitizer.sanitize(value);
     }
 }
