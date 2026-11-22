@@ -620,7 +620,8 @@ public final class ChatAgent {
                 },
                 listener == null ? null : delta -> {
                     try { listener.onDelta(delta); } catch (Exception ignored) { }
-                });
+                },
+                "chat");
             var history = chatHistory(sessionId);
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {
@@ -852,7 +853,8 @@ public final class ChatAgent {
                     memCtx2.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
-                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true),
+                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true,
+                    null, null, "chat"),
                 messages, e.scratchpad, carried, e.toolTrace, e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
             return chatReply(report, prefix, pend.sessionId());

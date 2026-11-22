@@ -27,6 +27,12 @@ class AgentRunnerTest {
     private static final AgentSpec SPEC =
         AgentSpec.of("ag", "测试 Agent", List.of("test"), "完成任务", "工具回执齐备后给出结论");
 
+    /** 静态计数器跨用例累计 → 每个用例前后清空，避免互相污染。 */
+    @org.junit.jupiter.api.BeforeEach
+    void resetStats() {
+        AgentRunner.resetStatsForTests();
+    }
+
     /** 提供 1 个只读工具的能力（能力池消费路径真实走一遍）。 */
     // ── P0 回归：同 reply 多工具调用挂起，快照必须闭合（无悬空 tool_call）──
 
@@ -291,6 +297,95 @@ class AgentRunnerTest {
         assertTrue(outerMessages.stream().noneMatch(m ->
                 String.valueOf(m.get("tool_calls")).contains("c2")),
             () -> "最后一轮未派发的 tool_call 不得留在对话里: " + outerMessages);
+    }
+
+    // ── 预算观测：source 标签 + BUDGET_EXHAUSTED 计数 ───────────
+
+    private static AgentRunner.Options opts(String source) {
+        return new AgentRunner.Options("preamble", null, false, null, null, source);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> totals() {
+        return (Map<String, Object>) AgentRunner.stats().get("totals");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> bySource(String source) {
+        return (Map<String, Object>) ((Map<String, Object>) AgentRunner.stats().get("bySource"))
+            .get(source);
+    }
+
+    @Test
+    void statsCountsBySourceAndBudgetExhausted() throws Exception {
+        // chat：正常结束一次
+        var c1 = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c1.chat.turns.add(reply("ok"));
+        c1.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        // diagnosis：正常结束一次
+        var c2 = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c2.chat.turns.add(reply("ok"));
+        c2.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("diagnosis"));
+
+        // chat：预算耗尽一次（maxTurns=1 → 首轮即最后一轮，脚本仍要工具 → 外层收尾）
+        var c3 = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(1, 300_000, 0));
+        c3.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c3.chat.turns.add(reply("收尾结论"));
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED,
+            c3.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat")).reason());
+
+        assertEquals(2L, bySource("chat").get("runs"));
+        assertEquals(1L, bySource("chat").get("budgetExhausted"));
+        assertEquals(1L, bySource("diagnosis").get("runs"));
+        assertEquals(0L, bySource("diagnosis").get("budgetExhausted"));
+
+        var t = totals();
+        assertEquals(3L, t.get("runs"));
+        assertEquals(1L, t.get("budgetExhausted"));
+        assertEquals(0.333, (double) t.get("budgetExhaustedRate"), 1e-9, "1/3 → 0.333");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void statsSnapshotIsDetachedFromInternalCounters() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c.chat.turns.add(reply("ok"));
+        c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        var snapshot = (Map<String, Object>) AgentRunner.stats().get("bySource");
+        snapshot.clear();
+        // 清空快照不影响内部计数（证明返回的是拷贝）
+        assertEquals(1L, bySource("chat").get("runs"));
+    }
+
+    @Test
+    void suspendedRunIsNotCounted() {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c1", "w1", "data"));
+
+        assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true, null, null, "chat")));
+
+        // 挂起只是暂停等待审批，resume 会继续同一次逻辑 run → 不计入 runs
+        assertEquals(0L, totals().get("runs"));
+    }
+
+    @Test
+    void sourceTagDefaultsToUnknownAndLegacyCtorsStayCompatible() {
+        assertEquals("unknown", AgentRunner.sourceOf(null));
+        assertEquals("unknown", AgentRunner.sourceOf(new AgentRunner.Options("p", null)),
+            "旧 2 参构造 → unknown");
+        assertEquals("unknown", AgentRunner.sourceOf(
+            new AgentRunner.Options("p", null, true, null, null)), "旧 5 参构造 → unknown");
+        assertEquals("unknown", AgentRunner.sourceOf(
+            new AgentRunner.Options("p", null, false, null, null, "  ")), "空白 → unknown");
+        assertEquals("chat", AgentRunner.sourceOf(opts("chat")));
     }
 
     @Test
