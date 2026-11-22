@@ -6,6 +6,7 @@
  */
 import { onMounted, ref } from 'vue'
 import { apiGet, apiPost } from '../api/client'
+import { errText } from '../utils/errors'
 import {
   NButton, NCard, NSpace, NTabPane, NTabs, NTag, useMessage,
 } from 'naive-ui'
@@ -53,10 +54,6 @@ interface RuntimeDescription {
   }
 }
 
-/** 未知异常 → 可读文案（apiGet/apiPost 抛的都是 Error，其余用 String 兜底）。 */
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
-}
 
 // ── 能力池 ──
 const abilities = ref<AbilityMeta[]>([])
