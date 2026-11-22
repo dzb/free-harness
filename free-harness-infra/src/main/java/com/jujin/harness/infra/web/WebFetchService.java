@@ -72,8 +72,8 @@ public final class WebFetchService {
         String content = obj.getString("content");
         if (content == null || content.isBlank()) throw new IllegalStateException("no content");
         return new FetchResult(
-            orTitle(obj.getString("title"), url),
-            truncate(content), content.length(), "deepseek-fetch", false);
+            stripTrailingReplacement(orTitle(obj.getString("title"), url)),
+            truncate(stripTrailingReplacement(content)), content.length(), "deepseek-fetch", false);
     }
 
     /** 本地直连兜底：SSRF 校验 + 体积上限 + HTML→文本。 */
@@ -94,7 +94,8 @@ public final class WebFetchService {
         if (contentType.contains("json")) {
             // JSON 规范就是 UTF-8：走 original channel，不做 charset 猜测/启发式
             text = new String(raw, StandardCharsets.UTF_8);
-            return new FetchResult(orTitle(null, url), truncate(text), raw.length, "direct-json", false);
+            return new FetchResult(orTitle(null, url),
+                truncate(stripTrailingReplacement(text)), raw.length, "direct-json", false);
         }
         var decoded = decodeText(raw, contentType);
         LOG.info("web_fetch {} charset={} (来源={})", url, decoded.charset(), decoded.source());
@@ -102,7 +103,8 @@ public final class WebFetchService {
         String extracted = contentType.contains("html") ? htmlToText(text) : text.strip();
         if (extracted.isBlank()) throw new IllegalStateException("无可提取正文");
         String title = htmlToTitle(text);
-        return new FetchResult(orTitle(title, url), truncate(extracted), raw.length, "direct", false);
+        return new FetchResult(stripTrailingReplacement(orTitle(title, url)),
+            truncate(stripTrailingReplacement(extracted)), raw.length, "direct", false);
     }
 
     // ── HTML → 文本（最小转换，吸收 solon-ai WebfetchTalent 的 text 语义）──
@@ -245,8 +247,39 @@ public final class WebFetchService {
         return n;
     }
 
-    private static String truncate(String s) {
-        return s.length() <= MAX_CHARS ? s : s.substring(0, MAX_CHARS) + "\n\n[... 已截断至 " + MAX_CHARS + " 字符]";
+    /**
+     * 截断到 {@link #MAX_CHARS} 个**码点**。
+     *
+     * <p>不能用 {@code substring(0, MAX_CHARS)}：那是按 UTF-16 char 切，切点落在代理对中间
+     * 会留下一个孤立代理，渲染成 U+FFFD（正文末尾莫名多一个 {@code �}）。中文公告里夹 emoji /
+     * 生僻字很常见，这是能真实触发的。
+     */
+    static String truncate(String s) {
+        int codePoints = s.codePointCount(0, s.length());
+        if (codePoints <= MAX_CHARS) return s;
+        int end = s.offsetByCodePoints(0, MAX_CHARS);
+        return s.substring(0, end) + "\n\n[... 已截断至 " + MAX_CHARS + " 字符]";
+    }
+
+    /**
+     * 剥掉正文/标题**末尾**的替换字符（U+FFFD）及其两侧空白。
+     *
+     * <p>服务端抓取（deepseek-fetch）返回的 markdown 末尾偶尔带一个坏字节解出的 {@code �}
+     * （实测 pbc.gov.cn）。只在末尾剥——**中间的 U+FFFD 必须保留**，那是真实的解码损坏，
+     * 悄悄抹掉会让用户以为正文完整。
+     */
+    static String stripTrailingReplacement(String s) {
+        if (s == null || s.isEmpty()) return s;
+        int end = s.length();
+        while (end > 0) {
+            int cp = s.codePointBefore(end);
+            if (cp == 0xFFFD || Character.isWhitespace(cp)) {
+                end -= Character.charCount(cp);
+            } else {
+                break;
+            }
+        }
+        return end == s.length() ? s : s.substring(0, end);
     }
 
     private static String orTitle(String t, String url) {
