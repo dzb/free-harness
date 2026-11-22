@@ -67,10 +67,6 @@
               :title="`降级节点: ${(diagStore.diagnosis.failedNodes || []).join(', ')}`">
               部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + diagStore.diagnosis.failedNodes.length : '' }}
             </NTag>
-            <NTag v-if="diagStore.diagnosis.degraded" size="small" type="warning" :bordered="false"
-              :title="`降级节点: ${(diagStore.diagnosis.failedNodes || []).join(', ')}`">
-              部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + diagStore.diagnosis.failedNodes.length : '' }}
-            </NTag>
             <span class="diag-title">{{ diagStore.diagnosis.tickerName }}({{ diagStore.diagnosis.ticker }}) 诊股报告</span>
             <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
             <NButton text size="tiny" type="primary" @click="downloadMd" class="no-print">下载报告</NButton>
@@ -169,19 +165,34 @@ const classifyLine = computed(() => {
     .filter(Boolean).join(' | ')
 })
 
-const stageGroups = computed(() => {
+/**
+ * 诊断阶段：直接取自 store 的 `diagStages` 元素类型（形状单源，不在这里重复定义）。
+ * status/sentiment 在 store 里声明为 string（SSE payload 动态），这里不另造一层联合
+ * 类型去硬转——那只会引入与真实数据无关的断言。
+ */
+type DiagStage = (typeof diagStore.diagStages)[number]
+
+/** 时间线分组：parallel=并排徽章，single=单节点一行，sequence=逐节点列表。 */
+interface StageGroup {
+  label: string
+  type: 'single' | 'parallel' | 'sequence'
+  stages: DiagStage[]
+  doneCount: number
+}
+
+const stageGroups = computed<StageGroup[]>(() => {
   const all = diagStore.diagStages
   if (!all.length) return []
-  function makeGroup(label: string, type: string, items: any[]) {
+  function makeGroup(label: string, type: StageGroup['type'], items: DiagStage[]): StageGroup {
     items.sort((a, b) => stageOrder(a.label) - stageOrder(b.label))
-    const doneCount = items.filter((s: any) => s.status === 'done').length
+    const doneCount = items.filter((s) => s.status === 'done').length
     return { label, type, stages: items, doneCount }
   }
-  const collect: any[] = []; const analysts: any[] = []; const quality: any[] = []
-  const assumptions: any[] = []; const manager: any[] = []; const catalyst: any[] = []
-  const debate: any[] = []; const plan: any[] = []; const trader: any[] = []
-  const risk: any[] = []; const neutral: any[] = []; const observer: any[] = []
-  const completeness: any[] = []; const pm: any[] = []; const rest: any[] = []
+  const collect: DiagStage[] = []; const analysts: DiagStage[] = []; const quality: DiagStage[] = []
+  const assumptions: DiagStage[] = []; const manager: DiagStage[] = []; const catalyst: DiagStage[] = []
+  const debate: DiagStage[] = []; const plan: DiagStage[] = []; const trader: DiagStage[] = []
+  const risk: DiagStage[] = []; const neutral: DiagStage[] = []; const observer: DiagStage[] = []
+  const completeness: DiagStage[] = []; const pm: DiagStage[] = []; const rest: DiagStage[] = []
   for (const s of all) {
     const L = s.label || ''
     if (L.includes('采集')) collect.push(s)
@@ -200,7 +211,7 @@ const stageGroups = computed(() => {
     else if (L.includes('决策')) pm.push(s)
     else rest.push(s)
   }
-  const groups: any[] = []
+  const groups: StageGroup[] = []
   if (collect.length) groups.push(makeGroup('数据采集', 'single', collect))
   if (analysts.length) groups.push(makeGroup('分析师 (' + analysts.length + ')', 'parallel', analysts))
   if (quality.length) groups.push(makeGroup('数据质量', 'single', quality))
@@ -217,11 +228,20 @@ const stageGroups = computed(() => {
   return groups
 })
 
+/** 决策档位 → 中文（未知档位原样返回）。 */
+const DECISION_LABELS: Readonly<Record<string, string>> = {
+  BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出',
+}
+/** 分析师角色 → 中文（未知角色原样返回）。 */
+const ROLE_LABELS: Readonly<Record<string, string>> = {
+  role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪',
+  role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资',
+}
 function decisionLabel(d: string) {
-  return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d
+  return DECISION_LABELS[d] || d
 }
 function roleLabel(role: string) {
-  return ({ role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪', role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资' } as any)[role] || role
+  return ROLE_LABELS[role] || role
 }
 function formatDebateHtml(text: string) {
   if (!text) return ''
@@ -291,8 +311,11 @@ async function exportReport() {
     }
     // 新标签需要时间读取 blob，延迟回收
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
-  } catch (e: any) {
-    const msg = e?.message ? String(e.message) : String(e)
+  } catch (e) {
+    // 非 Error 抛出也保持原行为：有 message 用它，否则 String(e)
+    const msg = typeof e === 'object' && e !== null && 'message' in e && e.message
+      ? String(e.message)
+      : String(e)
     reportError.value = msg
     message.error(`导出报告失败：${msg}`)
   } finally {
