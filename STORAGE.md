@@ -175,6 +175,48 @@ curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot
 - `bin/free.sh` 使用同一套解析（含 `last-launch` 指针与日志路径），设了
   `XDG_RUNTIME_DIR` 后前端仍能找到后端，`free.sh --stop` 也能找到 pid/port。
 
+### 验证记录：2026-11-22（legacy 场景实测）
+
+环境：Linux 桌面会话（`XDG_RUNTIME_DIR=/run/user/1000`），存在 `~/.free-harness` → 判定 legacy；
+后端为 `dist/bin/free-harness.jar`，手工 `nohup java -jar` 启动（非 `free.sh`）。
+
+`GET /api/boot/status` 的 `layout`：
+
+```json
+{
+  "appDataDir": "/home/dzb/.free-harness/data",
+  "source": "home-pool",
+  "ephemeralDir": "/run/user/1000/free-harness",
+  "ephemeralSource": "xdg-runtime",
+  "mode": "legacy",
+  "configDir": "/home/dzb/.free-harness",
+  "logsDir": "/home/dzb/.free-harness/logs"
+}
+```
+
+磁盘核对（**上报值与实际落点逐项对照**）：
+
+| # | 类别 | 上报 | 实测 | 判定 |
+|---|---|---|---|---|
+| ① | 用户数据根 | `mode=legacy` → `~/.free-harness` | accounts 3 项 / sessions 54 项 / diagnosis 6 项 / outputs 5 项 | ✅ |
+| ② | config | `configDir=/home/dzb/.free-harness` | `config.json` 权限 `-rw-------`（0600） | ✅ |
+| — | 反向验证 | 不应出现 `~/.config/free-harness` | **不存在**（未被被动 XDG 引导走） | ✅ |
+| ③ | logs | `logsDir=/home/dzb/.free-harness/logs` | 目录有日志文件 | ✅ |
+| ④ | 易失 port/pid | `ephemeralSource=xdg-runtime` | `/run/user/1000/free-harness/` 目录 `drwx------`，`mount` 确认为 tmpfs，`http.port` 内容与 `ss` 监听端口一致 | ✅ |
+| ⑤ | app 级 | `appDataDir=…/data`、`source=home-pool` | `market.db` 2.0G、`experiments.db` 64K | ✅ |
+
+持久运行态另查：`boot.json`、`backfill/`、`tencent_rate_limit.json`、`heartbeat.json`、
+`data_full_pass.date`、`scheduler.json` 全部仍在 `~/.free-harness/runtime/`，**没有**进 tmpfs。
+
+两点说明（不是缺陷）：
+
+- `/run/user/1000/free-harness/` 下只有 `http.port`、没有 `app.pid`——pid 文件由 `free.sh` 写，
+  本次是手工启动；用 `free.sh` 启动时两者都会出现。
+- `data/` 下没有 `documents.db`——库按需创建，说明 WebUI 知识层尚未被使用过。
+
+这次核对同时验证了「上报路径 = 实际落点」：把 `layout` 暴露到 `/api/boot/status` 的价值正在于此，
+否则这类偏差只能靠读代码推断。
+
 ## market.db Schema（SQLite WAL）
 
 连接：`DataLayout.sqliteUrl()`（WAL + synchronous=NORMAL + busy_timeout=60s，AgentApp 另加 foreign_keys=ON）。建表全部 `IF NOT EXISTS` 幂等；结构演进走启动迁移（逐表 DDL+复制→行数校验→旧库留档），无需手工干预。
