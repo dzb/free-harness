@@ -2,6 +2,9 @@ package com.jujin.harness.diagnosis;
 
 import com.jujin.freeway.ioc.annotation.Inject;
 import com.jujin.freeway.ioc.annotation.Symbol;
+import com.jujin.harness.kernel.ApiKeySanitizer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * LLM 凭据单一持有者（审计 2026-11-19 · /setup 密钥入口）。
@@ -11,6 +14,8 @@ import com.jujin.freeway.ioc.annotation.Symbol;
  * 模型名/预算等其余配置仍走启动期 {@code @Symbol}（改动需重启）。
  */
 public final class LlmCredentials {
+
+    private static final Logger LOG = LoggerFactory.getLogger(LlmCredentials.class);
 
     private volatile String apiKey;
     private volatile String baseUrl;
@@ -22,6 +27,10 @@ public final class LlmCredentials {
         @Symbol("${LLM_BASE_URL:https://api.deepseek.com/v1}") String baseUrl
     ) {
         this.apiKey = normalize(apiKey);
+        // 老用户 config.json 里的脏值（终端括起粘贴残留）→ 内存清洗 + 告警，不回写文件
+        if (ApiKeySanitizer.changed(apiKey, this.apiKey)) {
+            LOG.warn(ApiKeySanitizer.warning("LLM_API_KEY", apiKey, this.apiKey));
+        }
         this.baseUrl = HttpLlmClient.resolveBaseUrl(baseUrl);
     }
 
@@ -52,6 +61,6 @@ public final class LlmCredentials {
     }
 
     private static String normalize(String value) {
-        return value == null ? "" : value.trim();
+        return ApiKeySanitizer.sanitize(value);
     }
 }
