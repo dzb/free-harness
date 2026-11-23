@@ -5,6 +5,7 @@
 
 ## 未发布
 
+
 ### 清理：死代码与「写了没接线」的功能残留（2026-11-21）
 
 两路审计一致的死代码直接删除：`ToolRuntime.fetchDetail`（连同 detail 缓存——大结果截断后
@@ -119,6 +120,25 @@
 - 双源不可用改抛 `NoSourceAvailableException`：立即暂停并说明原因，不再冒充限流进退避循环
   （消除"冷却 0s 却报限流退避"）
 
+### 因子同步私有池隔离：修跨线程事务拒绝（2026-11-20）
+
+- 缺陷（TUI 部署实测）：K 线入库事务活跃期间，`factor-sync-*` 虚拟线程对共享
+  `Database` 的读/写被 freeway 跨线程守卫拒绝（双向互拒：主线程 KLineStore 查询
+  也被 factor-sync 事务拒），单实例每次启动采集刷 ERROR，数据靠 raw 兜底自愈
+- 修复：`AdjustmentFactorSyncService` 的全部 DB 面（factorStore 读写 / klineStore
+  raw 读 / eventStore 读）改走<b>私有连接池</b>——同文件独立 `Database`（freeway
+  报错信息即推荐此路），懒建、`close()` 由 `data.cache.shutdown` hook 释放；
+  写闸门仍经共享静态 `DbWriteGate.LOCK` 跨池串行
+- spawn 点透传 rawBars：调用方刚写库的 raw 序列直接复用，因子线程免读共享库
+- `AdjustmentFactorSyncIsolationTest` 钉住：共享池持事务时私有池读写不拒 +
+  反例控制（同形态走共享池仍被守卫拒——证明测试真能抓住旧缺陷）
+
+### 夜间 live 集（R4 残留 #5 收口）
+
+- 新增 `.github/workflows/nightly-live.yml`：工作日 21:30 CST 跑 `@Tag("live")`
+  全集（真实行情源/子进程），**报数不门禁**（continue-on-error），surefire
+  产物留 14 天。定位：数据源行为漂移（CDN 拦截/限流窗口）早发现；runner 出口
+  IP 与本机不同，单次失败先看报告再判断（连续多日失败才是信号）
 ### 补数进度可见性：探针阶段实时进度（2026-11-20）
 
 - `BackfillProgress` 新增 `stage`（seeding/probing/windows/done）、`probesDone/probesTotal`、

@@ -159,7 +159,8 @@ free-harness-agent/src/main/java/com/jujin/harness/agent/
 
 free-harness-market/src/main/java/com/jujin/harness/market/
 ├── *.java        POJO/值类型门面 (Market, StockIdentity, TickerNormalizer/Resolver, KLineBar,
-│                 StockQuote, DataLayout, AtomicWrite, TradingCalendar…) + 编排 (DataModule, DataFeed)
+│                 StockQuote, TradingCalendar…) + 编排 (DataModule, DataFeed)
+│                 （DataLayout/AtomicWrite 已迁 free-harness-kernel——S3-3）
 ├── model/        Market/StockIdentity 等 + DataTopic/DataItem/DataCategory + DataRequest（数据请求规格）
 ├── spi/          SourceAdapter/RateLimitedException
 ├── client/       数据源客户端 + 限流器 (Tencent/Sina/Baidu/EastMoney/HiThink/TickFlow/Cninfo…)
@@ -220,6 +221,7 @@ free-harness-app/src/main/java/com/jujin/harness/
 │                   BacktestAbility + handler/（Backtest/BatchScoring）
 ├── app/portfolio/  PortfolioModule（账户/组合）+ AccountTradingService + handler/（Portfolio/Account）
 ├── app/ops/        OpsModule（工具面/检索/运维）+ DataPackService + handler/（Ops/Memory/Search/System/Tool）
+├── app/boot/       BootModule（首启引导：/api/boot/* 三端点 + 预置自选 seed）+ BootstrapService——docs/first-run.md
 ├── app/web/        HandlerSupport/ResponseMapper——跨域 HTTP 支撑（requireLlm/心跳/事件映射）
 ├── app/chat/     ChatAgent, IntentClassifier, ChatMessage/MessageBlock, ChatSessionStore,
 │                 ChatBlockStore（工具结果 sidecar）, ChatHitlStore,
