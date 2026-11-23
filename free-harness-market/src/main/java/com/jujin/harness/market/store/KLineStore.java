@@ -1,4 +1,5 @@
 package com.jujin.harness.market.store;
+import com.jujin.harness.market.store.db.DbContention;
 import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.KLineBar;
@@ -43,6 +44,9 @@ public final class KLineStore {
 
     /** 累计查询失败次数（运维观测面）。 */
     public static long queryFailureCount() { return QUERY_FAILURES.get(); }
+
+    /** 累计"被 DB 事务竞争拒绝"的查询数（{@link DbContention#count()} 的便捷入口）。 */
+    public static long dbRejectionCount() { return DbContention.count(); }
 
     private static final String TABLE_DAILY = "kline_daily";
 
@@ -205,6 +209,8 @@ public final class KLineStore {
             var factors = factorStore.factors(code, market);
             return AdjustmentFactorStore.applyFactors(bars, factors, adjust);
         } catch (Exception e) {
+            // 因子查询被拒也计入竞争（此处降级 raw，但"复权口径缺失"同样是残缺）
+            if (DbContention.matches(e)) DbContention.record();
             LOG.warn("KLineStore adjusted query failed for {}:{}: {}", market, code, e.getMessage());
             return bars; // 降级返回 raw
         }
@@ -250,6 +256,12 @@ public final class KLineStore {
             // 而触发重新采集或降级结论。计数暴露给健康检查，异常向上抛。
             QUERY_FAILURES.incrementAndGet();
             LOG.error("KLineStore query failed for {}: {}", code, e.getMessage());
+            // 2026-11-23 P0：事务竞争单独记账 + 专用异常类型，批处理才能把
+            // "被拒而跳过"（结果残缺）与"该股没数据"（正常过滤）分开
+            if (DbContention.matches(e)) {
+                DbContention.record();
+                throw new DbContention.DbRejectedException(code, e);
+            }
             throw new IllegalStateException("K线查询失败（后端错误，非空数据）: " + code, e);
         }
     }

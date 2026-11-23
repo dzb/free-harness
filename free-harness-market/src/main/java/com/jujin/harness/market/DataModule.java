@@ -119,6 +119,9 @@ public final class DataModule implements ModuleEx {
         b.bind(com.jujin.harness.market.service.CoverageService.class)
             .to(com.jujin.harness.market.service.CoverageService.class);
         b.bind(com.jujin.harness.market.store.AdjustmentFactorStore.class).to(com.jujin.harness.market.store.AdjustmentFactorStore.class);
+        // 批量评分私有只读池（2026-11-23 P0）：评分线程不与采集抢共享 Database
+        b.bind(com.jujin.harness.market.store.db.BatchReadPool.class)
+            .to(com.jujin.harness.market.store.db.BatchReadPool.class);
         b.bind(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).to(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class);
         // 首启后台补数的「让路」信号（用户 ensure_data / request_collection 时打点）
         b.bind(com.jujin.harness.market.collector.UserActivitySignal.class)
@@ -487,6 +490,9 @@ public final class DataModule implements ModuleEx {
                 catch (Exception ignored) { }
                 // 因子同步私有池（2026-11-20 隔离修复：不再共享主 Database）
                 try { c.get(com.jujin.harness.market.collector.AdjustmentFactorSyncService.class).close(); }
+                catch (Exception ignored) { }
+                // 批量评分私有只读池（2026-11-23 P0：同源隔离）
+                try { c.get(com.jujin.harness.market.store.db.BatchReadPool.class).close(); }
                 catch (Exception ignored) { }
                 closeCache(c, NewsCache.class);
                 closeCache(c, FundFlowCache.class);
