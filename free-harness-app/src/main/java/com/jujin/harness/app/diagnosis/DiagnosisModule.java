@@ -34,7 +34,6 @@ import com.jujin.harness.diagnosis.debate.DebateNeutral;
 import com.jujin.harness.diagnosis.debate.DebateRisk;
 import com.jujin.harness.diagnosis.debate.BiasHunter;
 import com.jujin.harness.diagnosis.DiagnosisFingerprint;
-import com.jujin.harness.diagnosis.DiagnosisReplayService;
 import com.jujin.harness.diagnosis.LlmClient;
 import com.jujin.harness.diagnosis.HttpLlmClient;
 import com.jujin.harness.diagnosis.manager.ResearchManager;
@@ -214,7 +213,6 @@ public final class DiagnosisModule implements ModuleEx {
                 c -> (ctx, node) -> c.get(DebateRisk.class).runAllStances(round, ctx));
         }
         b.bind(SearchRouter.class).to(SearchRouter.class);
-        b.bind(DiagnosisReplayService.class).to(DiagnosisReplayService.class);
         // LLM 凭据单一持有者（启动快照 + /api/setup/llm 热更新）
         b.bind(LlmCredentials.class).to(LlmCredentials.class);
         // LLM availability gate (runtime credentials — always bound, handlers answer 503)
