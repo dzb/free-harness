@@ -5,6 +5,14 @@
 
 ## 未发布
 
+### 删除两个零调用接口 + 修一条负载敏感测试（2026-11-23）
+
+- 删 `GET /api/batch/scores`：与 `/api/batch/recommendations` 职责重叠（后者给最新荐股，
+  前者只是按日期查同一批分数），前端从未调用；`BatchDiagnosisService.queryScores` 仍有内部使用，保留
+- 删 `GET /api/backtest/calibrate/{id}`：标定提案详情报告，前端只有列表 + 批准/拒绝，详情从未被打开过
+- `TencentRateLimiterTest` 的 50ms 阈值在机器跑全市场采集时会假红（实测 164ms）；
+  该用例防的是"被冷却睡眠持锁"（真出问题耗时为秒级），阈值放宽到 500ms 并注明判据是量级而非精确计时
+
 
 ### 删除：诊断复盘回放的整套 HTTP 面（2026-11-23）
 
