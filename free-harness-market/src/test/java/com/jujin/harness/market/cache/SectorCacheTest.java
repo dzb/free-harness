@@ -61,6 +61,48 @@ class SectorCacheTest {
         }
     }
 
+    // ── 口径：changePct 一律是百分比（7.74 = 7.74%），heat 0-100 ──
+
+    private static SectorCache.SectorDay day(LocalDate date, String name, double pct) {
+        return new SectorCache.SectorDay(date, List.of(entry(name, pct)));
+    }
+
+    @Test
+    void heatUsesPercentScale() {
+        // 日均 +7.74%、每日上榜 → 7.74 * 10 * 1 = 77.4 → 77（旧小数口径只有 0/1）
+        var days = List.of(day(D1, "AI", 7.74), day(D2, "AI", 7.74));
+
+        var h = SectorCache.computeHeat(days, "AI");
+
+        assertEquals(77, h.heat(), "百分比口径下 7.74% 应落在 77 分量级");
+        assertEquals(2, h.appearanceDays());
+        assertEquals(7.74, h.avgChangePct(), 0.0001);
+    }
+
+    @Test
+    void heatScalesWithFrequency() {
+        // 两天只上榜一天：77.4 * 0.5 = 38.7 → 39
+        var days = List.of(day(D1, "AI", 7.74), new SectorCache.SectorDay(D2, List.of()));
+
+        assertEquals(39, SectorCache.computeHeat(days, "AI").heat());
+    }
+
+    @Test
+    void negativeChangeYieldsZeroHeat() {
+        var days = List.of(day(D1, "AI", -3.2), day(D2, "AI", -3.2));
+
+        var h = SectorCache.computeHeat(days, "AI");
+
+        assertEquals(0, h.heat(), "负涨幅 heat 必须为 0");
+        assertEquals(-3.2, h.avgChangePct(), 0.0001);
+    }
+
+    @Test
+    void heatIsCappedAt100() {
+        // 极端单日 +25%（涨停潮）→ 250 → 封顶 100
+        assertEquals(100, SectorCache.computeHeat(List.of(day(D1, "AI", 25.0)), "AI").heat());
+    }
+
     @Test
     void multiSourceIsolation(@TempDir Path dir) {
         var cache = new SectorCache(dir);

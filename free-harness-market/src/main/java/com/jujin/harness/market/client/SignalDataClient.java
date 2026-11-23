@@ -260,13 +260,17 @@ public final class SignalDataClient {
     public List<IndustryRank> fetchIndustryRanking() throws IOException, InterruptedException {
         var resp = emGet("/api/qt/clist/get"
             + "?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fid=f3&fs=m:90+t:2"
-            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128",
+            + "&fields=f2,f3,f4,f12,f14,f15,f16,f17,f104,f105,f128",
             "https://quote.eastmoney.com/");
         if (resp.status() != 200) return List.of();
         return parseIndustryRanking(JsonUtils.parseObject(resp.body()));
     }
 
-    private List<IndustryRank> parseIndustryRanking(JsonObject root) {
+    /**
+     * 解析东财行业榜。口径与概念板块一致（2026-11-23 核对）：{@code f3} 已是百分比
+     * （7.74 = 7.74%），不 /100；家数取 {@code f104+f105}（{@code f124} 是更新时间）。
+     */
+    static List<IndustryRank> parseIndustryRanking(JsonObject root) {
         if (root == null) return List.of();
         JsonObject data = root.getObject("data");
         if (data == null) return List.of();
@@ -279,9 +283,11 @@ public final class SignalDataClient {
             JsonObject item = arr.getObject(i);
             if (item == null) continue;
             Double f3 = item.getDouble("f3");
+            int up = item.getInt("f104") != null ? item.getInt("f104") : 0;
+            int down = item.getInt("f105") != null ? item.getInt("f105") : 0;
             ranks.add(new IndustryRank(item.getString("f14"),
-                f3 != null ? BigDecimal.valueOf(f3 / 100) : BigDecimal.ZERO,
-                item.getInt("f124") != null ? item.getInt("f124") : 0,
+                f3 != null ? BigDecimal.valueOf(f3) : BigDecimal.ZERO,
+                up + down,
                 item.getString("f128")));
         }
         return ranks;
