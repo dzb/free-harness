@@ -27,29 +27,64 @@ public final class CollectSettings {
     public static final String KLINE_EARLIEST_KEY = "collect.kline.earliest";
     public static final LocalDate DEFAULT_KLINE_EARLIEST = LocalDate.of(2015, 1, 1);
 
-    /** 运维开关：跳过腾讯（长期不可用时强制降级；也用于验证"非首选源"降级）。 */
-    public static final String TENCENT_DISABLED_KEY = "collect.tencent.disabled";
-
     // ── 深补节奏（2026-11-20：腾讯对持续 ~2 req/s 触发滥用保护，全市场深补必须降速/分片） ──
     /** 深补每请求间隔（窗口循环 + 探针共用），默认 2000ms，钳 500–10000。 */
-    public static final String BACKFILL_INTERVAL_KEY = "collect.backfill.intervalMs";
     public static final long DEFAULT_BACKFILL_INTERVAL_MS = 2_000L;
     public static final long MIN_BACKFILL_INTERVAL_MS = 500L;
     public static final long MAX_BACKFILL_INTERVAL_MS = 10_000L;
 
     /** 每片代码数（片间休息），默认 1000。 */
-    public static final String BACKFILL_CHUNK_SIZE_KEY = "collect.backfill.chunkSize";
     public static final int DEFAULT_BACKFILL_CHUNK_SIZE = 1_000;
 
     /** 片间休息，默认 300000ms（5 分钟）。 */
-    public static final String BACKFILL_CHUNK_REST_KEY = "collect.backfill.chunkRestMs";
     public static final long DEFAULT_BACKFILL_CHUNK_REST_MS = 300_000L;
 
-    /** 仅夜间（22:00–07:00 CN）推进；白天置 pausedUntil 到下一个 22:00。默认 false。 */
-    public static final String BACKFILL_NIGHT_ONLY_KEY = "collect.backfill.nightOnly";
+    // ── 腾讯全局限速（恢复期降速补齐）──────────────────────────
+    /**
+     * 腾讯请求**基础间隔**（ms），默认 {@value #DEFAULT_TENCENT_MIN_INTERVAL_MS}，
+     * 钳 {@value #MIN_TENCENT_MIN_INTERVAL_MS}–{@value #MAX_TENCENT_MIN_INTERVAL_MS}。
+     *
+     * <p>2026-11-21 本机实测：三入口轮换下约 2280 次请求仍把仅存的可用入口打到 501——
+     * 本 IP 的可持续速率低于 2 req/s。恢复期可用 {@code -Dcollect.tencent.minIntervalMs=1000}
+     * 以 1 req/s 慢速补齐，不再把唯一可用入口打死。
+     *
+     * <p><b>显式配置时才覆盖</b>：未配置则沿用 {@code ratelimit.tencentMinIntervalMs}
+     * （由 {@code RateLimitApplier} 应用）——不静默改写既有键。
+     */
+    public static final String TENCENT_MIN_INTERVAL_KEY = "collect.tencent.minIntervalMs";
+    public static final long DEFAULT_TENCENT_MIN_INTERVAL_MS = 500L;
+    public static final long MIN_TENCENT_MIN_INTERVAL_MS = 200L;
+    public static final long MAX_TENCENT_MIN_INTERVAL_MS = 5_000L;
+
+    /**
+     * 东财 K 线封禁恢复窗口（默认 6 小时，钳 1 分钟–24 小时）。
+     *
+     * <p><b>封禁粒度（2026-11-21 本机 curl 实测，勿再扩大描述）</b>：东财的阻断是
+     * **单接口签名级**（host + path + 查询参数）——同一 host、同一路径，换参数就可能一封一通：
+     * <ul>
+     *   <li><b>已实测被封</b>：{@code push2his .../api/qt/stock/kline/get}（日线；换 secid、
+     *       换 lmt/beg-end 参数形态均复现）；{@code push2[delay] .../api/qt/clist/get?fs=m:90+t:2}
+     *       （行业板块列表；同路径换成 {@code fs=m:90+t:3} 概念板块则 200）</li>
+     *   <li><b>已实测正常</b>：{@code push2his .../trends2/get}、{@code push2his .../fflow/daykline/get}、
+     *       {@code push2 .../fflow/daykline/get}、{@code push2delay .../fflow/daykline/get}、
+     *       {@code clist/get?fs=m:90+t:3}、datacenter-web、searchapi</li>
+     * </ul>
+     * 所以它**不是 IP 级、不是 host 级、不是子域级、不是「push2 家族」级**封禁；
+     * 任何"整域熔断"都会误伤。参考项目曾记录更重的 IP 级封禁（20+ 小时），那是另一种封禁态
+     * （历史记录，非本机当前状态）；本长窗口同时覆盖两者。
+     *
+     * <p>窗口按 {@code (source, op)} 分槽，只作用在被记录为失败的那个 op。生产门禁目前只挂在
+     * {@code eastmoney|kline_day}（{@code EastmoneyKLineClient.fetchDay} +
+     * {@code DataBackfillService.eastmoneyUsable}）。**不要**据此给 push2/push2delay/
+     * datacenter/searchapi 加共享熔断——实测同 host 其它接口是健康的，共享熔断会把它们一起判死。
+     * 其它源（腾讯/新浪/TickFlow）仍 5 分钟。窗口到期后如仍失败再指数顺延（6h → 12h → 24h，
+     * 见 {@code SourceHealth}）。
+     */
+    public static final long DEFAULT_EASTMONEY_BAN_WINDOW_MS = 6 * 3_600_000L;
+    public static final long MIN_EASTMONEY_BAN_WINDOW_MS = 60_000L;
+    public static final long MAX_EASTMONEY_BAN_WINDOW_MS = 24 * 3_600_000L;
 
     /** 腾讯连续限流后"粘性降级"到东财的时长（默认 30 分钟，钳 60s–2h；失败顺延加倍）。 */
-    public static final String BACKFILL_TENCENT_RETRY_AFTER_KEY = "collect.backfill.tencentRetryAfterMs";
     public static final long DEFAULT_TENCENT_RETRY_AFTER_MS = 1_800_000L;
     public static final long MIN_TENCENT_RETRY_AFTER_MS = 60_000L;
     public static final long MAX_TENCENT_RETRY_AFTER_MS = 7_200_000L;
@@ -61,6 +96,9 @@ public final class CollectSettings {
     private static volatile long backfillChunkRestMs = DEFAULT_BACKFILL_CHUNK_REST_MS;
     private static volatile boolean backfillNightOnly;
     private static volatile long backfillTencentRetryAfterMs = DEFAULT_TENCENT_RETRY_AFTER_MS;
+    private static volatile String backfillSource;
+    private static volatile long tencentMinIntervalMs = DEFAULT_TENCENT_MIN_INTERVAL_MS;
+    private static volatile long eastmoneyBanWindowMs = DEFAULT_EASTMONEY_BAN_WINDOW_MS;
 
     private CollectSettings() {}
 
@@ -131,8 +169,29 @@ public final class CollectSettings {
 
     public static long backfillTencentRetryAfterMs() { return backfillTencentRetryAfterMs; }
 
+    /** 强制深补源（空 = 自动）。 */
+    public static String backfillSource() { return backfillSource; }
+
+    public static void setBackfillSource(String source) {
+        backfillSource = source == null || source.isBlank() ? null : source.trim().toLowerCase();
+    }
+
     public static void setBackfillTencentRetryAfterMs(long v) {
         backfillTencentRetryAfterMs = clamp(v, MIN_TENCENT_RETRY_AFTER_MS, MAX_TENCENT_RETRY_AFTER_MS);
+    }
+
+    /** 腾讯请求基础间隔（ms）— 只在 {@code collect.tencent.minIntervalMs} 显式配置时覆盖限流器。 */
+    public static long tencentMinIntervalMs() { return tencentMinIntervalMs; }
+
+    public static void setTencentMinIntervalMs(long v) {
+        tencentMinIntervalMs = clamp(v, MIN_TENCENT_MIN_INTERVAL_MS, MAX_TENCENT_MIN_INTERVAL_MS);
+    }
+
+    /** 东财 push2 系列封禁恢复窗口（ms）。 */
+    public static long eastmoneyBanWindowMs() { return eastmoneyBanWindowMs; }
+
+    public static void setEastmoneyBanWindowMs(long v) {
+        eastmoneyBanWindowMs = clamp(v, MIN_EASTMONEY_BAN_WINDOW_MS, MAX_EASTMONEY_BAN_WINDOW_MS);
     }
 
     /** 解析长整型配置（空/非法 → 默认；越界钳制）。纯函数（可测）。 */
@@ -165,6 +224,13 @@ public final class CollectSettings {
         backfillChunkRestMs = DEFAULT_BACKFILL_CHUNK_REST_MS;
         backfillNightOnly = false;
         backfillTencentRetryAfterMs = DEFAULT_TENCENT_RETRY_AFTER_MS;
+        backfillSource = null;
+        eastmoneyBanWindowMs = DEFAULT_EASTMONEY_BAN_WINDOW_MS;
+    }
+
+    /** 清回默认腾讯请求间隔（测试/运维）。 */
+    public static void resetTencentRateForTests() {
+        tencentMinIntervalMs = DEFAULT_TENCENT_MIN_INTERVAL_MS;
     }
 
     /** 请求起点早于地板 → 调用方必须明确拒绝（不静默钳制）。 */

@@ -68,9 +68,4 @@ public final class KLineCacheManager {
     public static void clear() {
         synchronized (klineCache) { klineCache.clear(); }
     }
-
-    /** 测试钩子：按插入序返回当前键快照。 */
-    static List<String> keysInAccessOrder() {
-        synchronized (klineCache) { return new ArrayList<>(klineCache.keySet()); }
-    }
 }

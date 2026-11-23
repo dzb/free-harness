@@ -101,6 +101,14 @@ public final class DataBackfillService {
         public SourceRejectedException(String message) { super(message); }
     }
 
+    /**
+     * 无可用深源（腾讯封控/禁用 + 东财不可用）——**不是限流**：不该走退避等待循环，
+     * 应立即转 paused 并给出原因（实测：冷却 0s 却报「限流退避 Lv.1 等待 5s」）。
+     */
+    public static final class NoSourceAvailableException extends RuntimeException {
+        public NoSourceAvailableException(String message) { super(message); }
+    }
+
     /** 冷却等待期间被取消——立即退出并把 phase 置 cancelled（不能装死等完）。 */
     public static final class BackfillCancelledException extends RuntimeException {
         public BackfillCancelledException(String message) { super(message); }
@@ -165,7 +173,11 @@ public final class DataBackfillService {
     /** normalizer 拒绝计数（口径/结构不合法，未入市）——进度接口暴露。 */
     private volatile long normalizerRejected;
 
-    /** 当前取数源（tencent/eastmoney）——切换时打日志并在进度里暴露。 */
+    /** TickFlow 单码缓存（它一次给最近 2000 根，窗口外层循环不必每窗重拉；task 开始清空）。 */
+    private final java.util.concurrent.ConcurrentHashMap<String, List<KLineBar>> tickflowCache =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 当前取数源（tencent/eastmoney/tickflow）——切换时打日志并在进度里暴露。 */
     private volatile String currentSource = "tencent";
 
     // ── 粘性降级（2026-11-20 实测：冷却一过又回头撞腾讯 → 封控升级循环） ──
@@ -205,6 +217,8 @@ public final class DataBackfillService {
     private volatile java.util.function.LongConsumer rateSleeper = DataBackfillService::sleep;
     private volatile java.util.function.BooleanSupplier tencentBlocked = TencentKLineClient::isBlocked;
     private volatile long pauseRecoveryDelayMs = PAUSE_RECOVERY_DELAY_MS;
+    /** 自动续跑失败后的重试间隔（测试注入）。 */
+    private volatile long pauseRetryDelayMs = 60_000L;
     private volatile long cancelSliceMs = CANCEL_CHECK_SLICE_MS;
     private volatile WindowAttempt windowAttempt;
     private volatile AutoResume autoResume = this::resumeDeep;
@@ -364,6 +378,26 @@ public final class DataBackfillService {
         return com.jujin.harness.market.health.SourceHealth.available("eastmoney", "kline_day");
     }
 
+    /** TickFlow 可用：有 key、健康度达标；深度是否够由 {@link #tickflowCanServe} 再判。 */
+    boolean tickflowUsable() {
+        return tickFlow != null && tickFlow.enabled()
+            && com.jujin.harness.market.health.SourceHealth.available("tickflow", "kline_day");
+    }
+
+    /** TickFlow 单次最多 2000 根（≈2019-01-18 起）→ 更老的部分由取数处按"深度不足"拒绝，不做假覆盖。 */
+    boolean tickflowCanServe(LocalDate from) {
+        return tickflowUsable();
+    }
+
+    /** 本窗选源：运维强制源优先（`collect.backfill.source`），否则按优先级自动。 */
+    KLineSourceRouter.Route route(LocalDate from) {
+        boolean tf = tickflowCanServe(from);
+        var forced = KLineSourceRouter.force(com.jujin.harness.kernel.CollectSettings.backfillSource(),
+            tencentUsable(), eastmoneyUsable(), tf);
+        if (forced != null) return forced;
+        return KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable(), tf);
+    }
+
     /** 记录当前源并在切换时打一行日志（同一任务内只在首次切换打）。 */
     void noteSource(String source, String reason) {
         String prev = currentSource;
@@ -389,6 +423,19 @@ public final class DataBackfillService {
     void setPauseRecoveryForTests(long delayMs, AutoResume resume) {
         this.pauseRecoveryDelayMs = delayMs;
         if (resume != null) this.autoResume = resume;
+    }
+
+    /** 测试接缝：只置暂停时间点，不启动监督线程。 */
+    void pauseForRecoveryForTestsNoScheduler(long delayMs) {
+        pausedUntilMs = System.currentTimeMillis() + Math.max(0, delayMs);
+    }
+
+    /** 测试接缝：直接触发进度落盘（验证 pausedUntil 盖章）。 */
+    void saveProgressForTests(BackfillProgress p) { saveProgress(p); }
+
+    /** 测试接缝：续跑失败后的重试间隔。 */
+    void setPauseRetryDelayForTests(long ms) {
+        this.pauseRetryDelayMs = Math.max(1L, ms);
     }
 
     /** 是否处于粘性降级（本任务内以内存值；进度接口暴露）。 */
@@ -562,29 +609,65 @@ public final class DataBackfillService {
         scheduleAutoResume();
     }
 
+    /**
+     * 安排自动续跑（**幂等且可重入**）：全局最多一个监督线程，反复暂停只更新
+     * {@code pausedUntilMs}；线程循环到"到期且没有任务在跑"才真正 resume。
+     *
+     * <p>2026-11-21 实测教训：旧实现一个线程只处理一次就退出，且用 CAS 防重入——
+     * resume 期间又发生暂停时新定时器被丢掉，日志承诺"46s 后续跑"却 3 小时零动作。
+     */
     private void scheduleAutoResume() {
-        if (!autoResumeScheduled.compareAndSet(false, true)) return;
-        var resumeFn = autoResume;
-        Thread.ofVirtual().name("backfill-auto-resume").start(() -> {
-            try {
-                long left;
-                while ((left = pausedUntilMs - System.currentTimeMillis()) > 0) {
+        if (autoResumeScheduled.compareAndSet(false, true)) {
+            Thread.ofVirtual().name("backfill-auto-resume").start(this::autoResumeLoop);
+        }
+    }
+
+    /** 监督循环：等冷却 → 等任务收尾 → resume；失败按 {@link #pauseRetryDelayMs} 重试。 */
+    private void autoResumeLoop() {
+        try {
+            while (!cancelled) {
+                if (!deepPaused) return;                       // 已恢复或新一轮任务接管
+                long left = pausedUntilMs - clock.getAsLong();
+                if (left > 0) {
                     Thread.sleep(Math.min(left, 5_000L));
+                    continue;
                 }
-                // 到点时若同一个 runBackfill 还在跑后置阶段（news 等）→ 等它结束再续，
-                // 否则这次自动续跑会被 running 挡住而永久丢失
-                while (running.get() && !cancelled) Thread.sleep(5_000L);
+                if (running.get()) {                           // 等当前 runBackfill 收尾
+                    Thread.sleep(5_000L);
+                    continue;
+                }
                 if (cancelled || !deepPaused) return;
                 LOG.info("[deep] 暂停到期，自动续跑（{}）", pausedReasonText);
-                resumeFn.run();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (Exception e) {
-                LOG.warn("[deep] 自动续跑失败: {}", e.getMessage());
-            } finally {
-                autoResumeScheduled.set(false);
+                try {
+                    autoResume.run();
+                } catch (Throwable t) {
+                    // 异常必须留痕（旧实现中断只打 WARN 且不再重试 → 永久空转）
+                    LOG.error("[deep] 自动续跑失败，{}s 后重试: {}",
+                        pauseRetryDelayMs / 1000, t.getMessage(), t);
+                    pausedUntilMs = clock.getAsLong() + Math.max(1_000L, pauseRetryDelayMs);
+                }
+                // resume 返回后：若期间又设置了暂停（deepPaused 仍 true 且 until 在未来），循环继续
             }
-        });
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Throwable t) {
+            LOG.error("[deep] 自动续跑线程异常退出", t);
+        } finally {
+            autoResumeScheduled.set(false);
+            // 退出瞬间若仍有未处理的暂停（例如刚置位），重新武装，绝不丢定时器
+            if (deepPaused && !cancelled) scheduleAutoResume();
+        }
+    }
+
+    /** 进程重启后的续跑判定：磁盘进度是 paused 且 pausedUntil 已过 → 启动时自动续跑一次。 */
+    public static boolean shouldResumeOnStartup(BackfillProgress p, long nowMs) {
+        if (p == null || !"paused".equals(p.status)) return false;
+        if (p.pausedUntil == null || p.pausedUntil.isBlank()) return false;
+        try {
+            return java.time.Instant.parse(p.pausedUntil).toEpochMilli() <= nowMs;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** 深补续跑（保留 sinceDate 语义——普通 {@link #resume} 会把 sinceDate 清成 null）。 */
@@ -686,6 +769,7 @@ public final class DataBackfillService {
         deepPaused = false;   // 每次任务重新给一次机会（上次的暂停不跨任务）
         pausedUntilMs = 0;
         pausedReasonText = null;
+        tickflowCache.clear();                                  // 新任务：TickFlow 缓存作废
         lastProbeProgressSaveMs = System.currentTimeMillis();   // 探针进度 10s 节流的起点
         lastPhases = phases;
         lastCodes = codes;
@@ -916,6 +1000,15 @@ public final class DataBackfillService {
                     wm.save(watermarkFile);
                     saveProgress(progress);
                     return;
+                } catch (NoSourceAvailableException e) {
+                    // 双源都不可用 ≠ 限流：不走退避循环，立即暂停并说明原因
+                    LOG.warn("[deep] {} 无可用深源 → 暂停，{}s 后自动续跑（{}）",
+                        code, pauseRecoveryDelayMs / 1000, e.getMessage());
+                    pauseForRecovery("无可用深源（腾讯封控/东财不可用）");
+                    wm.save(watermarkFile);
+                    phase.status = "paused";
+                    saveProgress(progress);
+                    return;
                 } catch (RateLimitPauseException e) {
                     // 退避 3 次仍被限流：不占线程，置 pausedUntil 交后台定时器续跑
                     LOG.warn("[deep] {} 限流退避 {} 次仍被限流 → 暂停 {}s 后自动续跑",
@@ -1019,13 +1112,17 @@ public final class DataBackfillService {
 
     /**
      * 深源取数（窗口/探针共用）：腾讯可用走腾讯；腾讯冷却/禁用走东财；
-     * 都不可用抛 {@link RateLimitedException}（交给退避等待）；北交所抛
+     * 都不可用抛 {@link NoSourceAvailableException}（立即暂停，不走退避）；北交所抛
      * {@link SourceRejectedException}（东财不支持，不推进水位线）。
      */
     List<KLineBar> fetchDeepBars(String code, LocalDate from, LocalDate to) throws Exception {
-        var route = KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable());
+        var route = route(from);
         if (!route.usable()) {
-            throw new RateLimitedException("暂无可用深源（腾讯限流/东财不可用），等待冷却");
+            throw new NoSourceAvailableException("暂无可用深源（腾讯/东财/TickFlow 都不可用）");
+        }
+        if (route.source() == KLineSourceRouter.Source.TICKFLOW) {
+            noteSource("tickflow", route.reason() != null ? route.reason() : "腾讯与东财都不可用");
+            return tickflowBars(code, from, to);
         }
         if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
             noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
@@ -1036,6 +1133,11 @@ public final class DataBackfillService {
             return eastmoneyFetch.fetch(code, from, to);
         }
         noteSource("tencent", null);
+        // 北交所：腾讯只回最新 1 根（2026-11-21 实测 bj920021 请求 2019 起仍只 1 根），不是深源。
+        // 东财/TickFlow 的北交所路径同样未验证/不支持 → 明确拒绝，不推进水位线。
+        if (!KLineSourceRouter.supportsMarket("tencent", code)) {
+            throw new SourceRejectedException("tencent-unsupported-market");
+        }
         if (tencentBlocked.getAsBoolean()) {
             noteTencentRateLimit();
             throw new RateLimitedException("Tencent rate-limited（等待冷却）");
@@ -1075,7 +1177,14 @@ public final class DataBackfillService {
      */
     static LocalDate seedValue(LocalDate earliest, LocalDate since) {
         if (earliest == null || since == null) return null;
-        return earliest.isAfter(since) ? earliest : since;
+        if (!earliest.isAfter(since)) return since;
+        // 一个交易日的容差：since 本身非交易日、且 earliest 是其后的首个交易日 → 视为覆盖到 since
+        if (com.jujin.harness.market.TradingCalendar.isTradingDay(
+                since, com.jujin.harness.market.Market.CN)) {
+            return earliest;   // since 是交易日 → 从次日才有数据就是真缺口
+        }
+        return earliest.equals(BackfillWatermark.firstTradingDayAfter(since).orElse(null))
+            ? since : earliest;
     }
 
     /**
@@ -1096,8 +1205,9 @@ public final class DataBackfillService {
                 LocalDate earliest = earliestOf.apply(code).orElse(null);
                 LocalDate seed = seedValue(earliest, sinceDate);
                 if (seed != null) wm.markCovered(topic, code, seed);
-                // 有数据但起点晚于 since：先播到它自己，再挂一个探针去问「更老那段到底有没有」
-                if (earliest != null && earliest.isAfter(sinceDate)) {
+                // 有**真缺口**（起点晚于 since 且不是首个交易日容差）才挂探针；
+                // 否则 seed 已播到 since，探针纯属浪费
+                if (seed != null && seed.isAfter(sinceDate)) {
                     probes.add(new Probe(code, earliest));
                 }
             }
@@ -1198,6 +1308,11 @@ public final class DataBackfillService {
                 LOG.info("[deep] 取消：{}", e.getMessage());
                 phase.status = "cancelled";
                 return allEmpty;
+            } catch (NoSourceAvailableException e) {
+                LOG.warn("[deep] 探针 {} 无可用深源 → 暂停（{}）", p.code(), e.getMessage());
+                pauseForRecovery("无可用深源（腾讯封控/东财不可用）");
+                phase.status = "paused";
+                return allEmpty;
             } catch (RateLimitPauseException e) {
                 LOG.warn("[deep] 探针 {} 限流退避 {} 次仍被限流 → 暂停 {}s 后自动续跑",
                     p.code(), MAX_RATE_BACKOFFS, e.waitMs() / 1000);
@@ -1253,13 +1368,19 @@ public final class DataBackfillService {
      */
     private int deepenKLineWindow(String code, BackfillWindow.Window w) throws Exception {
         // 选源：腾讯可用 → 腾讯；腾讯冷却/禁用 → 东财；都不可用 → 交给上层退避等待
-        var route = KLineSourceRouter.choose(tencentUsable(), eastmoneyUsable());
+        var route = route(w.from());
         if (!route.usable()) {
-            throw new RateLimitedException("暂无可用深源（腾讯限流/东财不可用），等待冷却");
+            throw new NoSourceAvailableException("暂无可用深源（腾讯/东财/TickFlow 都不可用）");
+        }
+        if (route.source() == KLineSourceRouter.Source.TICKFLOW) {
+            noteSource("tickflow", route.reason() != null ? route.reason() : "腾讯与东财都不可用");
+            if (hasQfqBasis(code)) return deepenQfqViaTickflow(code);
+            return deepenWindowViaTickflow(code, w);
         }
         if (route.source() == KLineSourceRouter.Source.EASTMONEY) {
-            noteSource("eastmoney", "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
-                ? "已禁用" : "冷却中"));
+            noteSource("eastmoney", route.reason() != null ? route.reason()
+                : "腾讯" + (com.jujin.harness.kernel.CollectSettings.tencentDisabled()
+                    ? "已禁用" : "冷却中"));
             if (hasQfqBasis(code)) return deepenQfqViaEastmoney(code);
             return deepenWindowViaEastmoney(code, w);
         }
@@ -1296,6 +1417,50 @@ public final class DataBackfillService {
     }
 
     /**
+     * TickFlow 补一个窗口（raw 口径）：拉最近 2000 根后按窗口过滤；切源同样先过锚点校验。
+     */
+    private int deepenWindowViaTickflow(String code, BackfillWindow.Window w) throws Exception {
+        // 先确保缓存已拉取（顺便拿到历史起点）
+        var bars = tickflowBars(code, w.from(), w.to());
+        LocalDate first = tickflowFirstDate(code);
+        if (first == null || w.to().isBefore(first)) {
+            // 窗口整段早于 TickFlow 能回溯的起点（2000 根 ≈2019-01-18）→ 深度不足，
+            // 不是"源端无此段"：不推进水位线
+            throw new SourceRejectedException("tickflow-depth-insufficient(first=" + first + ")");
+        }
+        if (bars.isEmpty()) return 0;   // 200 + 有效 data 且窗口内为空 = 源端确无此段
+        var verdict = AnchorValidator.validate(
+            klineStore.query(code, Market.CN, w.from().minusDays(60), w.to(),
+                KLineStore.ADJUST_NONE), bars);
+        if (!verdict.ok()) {
+            throw new SourceRejectedException("tickflow-anchor:" + verdict.reason());
+        }
+        int written = ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.TICKFLOW);
+        if (w.from().isBefore(first)) {
+            // 窗口起点早于 TickFlow 起点：只有 [first, to] 是真数据，写入但**不推进水位线**
+            // （否则会把 2019-01-18 之前当成"已覆盖"）；下一轮换源再补前半段
+            throw new SourceRejectedException("tickflow-depth-insufficient(first=" + first
+                + ", partial-ingested)");
+        }
+        return written;
+    }
+
+    /** QFQ 存量代码在腾讯不可用时改走 TickFlow 全史 raw。 */
+    private int deepenQfqViaTickflow(String code) throws Exception {
+        var from = com.jujin.harness.kernel.CollectSettings.klineEarliest();
+        var bars = tickflowBars(code, from, com.jujin.harness.market.TimeUtils.nowCn());
+        if (bars.isEmpty()) return 0;
+        LocalDate first = tickflowFirstDate(code);
+        int written = ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.TICKFLOW);
+        int count = klineStore.recordCount(code, Market.CN, KLineStore.Period.DAILY);
+        if (first != null && from.isBefore(first)) {
+            throw new SourceRejectedException("tickflow-depth-insufficient(first=" + first
+                + ", partial-ingested)");
+        }
+        return count > 0 ? Math.max(written, 1) : 0;
+    }
+
+    /**
      * 东财补一个窗口（raw 口径）。
      *
      * <p><b>口径安全</b>：切源后先用 {@link AnchorValidator} 在库内重叠区（默认最近 ~60 自然日）
@@ -1309,7 +1474,7 @@ public final class DataBackfillService {
         var bars = eastmoneyFetch.fetch(code, w.from(), w.to());
         if (bars == null || bars.isEmpty()) {
             if (!eastmoneyUsable()) {
-                throw new RateLimitedException("东财不可用（空响应，等待重试）");
+                throw new NoSourceAvailableException("东财不可用（空响应）");
             }
             return 0;   // 源端确无此段
         }
@@ -1322,6 +1487,38 @@ public final class DataBackfillService {
         return ingestDeepBars(code, bars, com.jujin.harness.market.normalize.Sources.EASTMONEY);
     }
 
+    /** TickFlow 符号（600519.SH）；北交所先不支持。 */
+    private String tickflowSymbol(String code) {
+        if ("bj".equals(com.jujin.harness.market.TickerNormalizer.marketPrefix(code))) {
+            throw new SourceRejectedException("tickflow-unsupported-market");
+        }
+        return com.jujin.harness.market.TickerNormalizer.toTickFlow(
+            code, Market.CN);
+    }
+
+    /**
+     * TickFlow 取 [from,to]（它只支持"最近 N 根"，单码一次/任务；拉回来按区间过滤）。
+     * 返回的 bar 可能从 {@code all.get(0).date()} 才开始（2000 根上限 ≈2019-01-18）。
+     */
+    private List<KLineBar> tickflowBars(String code, LocalDate from, LocalDate to) throws Exception {
+        List<KLineBar> all = tickflowCache.get(code);
+        if (all == null) {
+            all = tickFlow.fetchDeep(tickflowSymbol(code));
+            tickflowCache.put(code, all);
+        }
+        var out = new java.util.ArrayList<KLineBar>();
+        for (var b : all) {
+            if (b.date() != null && !b.date().isAfter(to) && !b.date().isBefore(from)) out.add(b);
+        }
+        return out;
+    }
+
+    /** TickFlow 历史起点（缓存里第一根）；null = 还没拉过。 */
+    private LocalDate tickflowFirstDate(String code) {
+        var all = tickflowCache.get(code);
+        return all == null || all.isEmpty() ? null : all.get(0).date();
+    }
+
     /** QFQ 存量代码在腾讯不可用时改走东财**全史** raw（ingestRaw 会删三周期并完成 qfq→raw 切换）。 */
     private int deepenQfqViaEastmoney(String code) throws Exception {
         if (!com.jujin.harness.market.client.EastmoneyKLineClient.supports(code)) {
@@ -1331,7 +1528,7 @@ public final class DataBackfillService {
         var bars = eastmoneyFetch.fetch(code, from, com.jujin.harness.market.TimeUtils.nowCn());
         if (bars == null || bars.isEmpty()) {
             if (!eastmoneyUsable()) {
-                throw new RateLimitedException("东财不可用（QFQ 全史空响应，等待重试）");
+                throw new NoSourceAvailableException("东财不可用（QFQ 全史空响应）");
             }
             return 0;
         }
@@ -1907,6 +2104,8 @@ public final class DataBackfillService {
     // ═══════════════════════════════════════════════════════════════
 
     private synchronized void saveProgress(BackfillProgress progress) {
+        // 暂停时间点落到 progress.json：进程重启后据此判断是否该自动续跑
+        progress.pausedUntil = pausedUntilMs > 0 ? pausedUntilIso() : null;
         try {
             Files.createDirectories(progressFile.getParent());
             com.jujin.harness.kernel.AtomicWrite.write(progressFile, JsonUtils.toJson(progress.toJson()));
@@ -1935,6 +2134,8 @@ public final class DataBackfillService {
         /** 深补阶段：seeding | probing | windows | done（completed 只在窗口收尾更新，
          *  探针阶段要看 probesDone，否则 5533 只的探针期显示 completed=1/5533 像卡死）。 */
         public String stage;
+        /** 暂停的自动续跑时间点（ISO；null = 无暂停）。重启后据此恢复。 */
+        public String pausedUntil;
         /** 探针实时进度（每处理完一只 +1；节流落盘）。 */
         public int probesDone;
         public int probesTotal;
@@ -1950,6 +2151,7 @@ public final class DataBackfillService {
             m.put("completedAt", completedAt);
             if (sinceDate != null) m.put("sinceDate", sinceDate);
             if (stage != null) m.put("stage", stage);
+            if (pausedUntil != null) m.put("pausedUntil", pausedUntil);
             if (probesTotal > 0) {
                 m.put("probesDone", probesDone);
                 m.put("probesTotal", probesTotal);
@@ -1972,6 +2174,7 @@ public final class DataBackfillService {
             p.completedAt = obj.getString("completedAt");
             p.sinceDate = obj.getString("sinceDate");
             p.stage = obj.getString("stage");
+            p.pausedUntil = obj.getString("pausedUntil");
             Integer pd = obj.getInt("probesDone");
             p.probesDone = pd != null ? pd : 0;
             Integer pt = obj.getInt("probesTotal");

@@ -6,6 +6,120 @@
 ## 未发布
 
 
+### 清理：死代码与「写了没接线」的功能残留（2026-11-21）
+
+两路审计一致的死代码直接删除：`ToolRuntime.fetchDetail`（连同 detail 缓存——大结果截断后
+原本向模型承诺 `_detail` 分段取回，该通道从未接线，文案已同步去掉）、
+`CompareStocksAbility.startAsync`、`ChatSessionStore.ioLastModified`、`AiguSignalDetector.shakeoutDone`、
+`HiThinkClient.items/dumpUrl`、`TencentKLineClient.setHostCooldownForTests`、
+`DataBackfillService.needBarsFor`、`SourceHealth.normalizeSource/anyAvailable`、
+`KLineCacheManager.keysInAccessOrder`、`Position.clearReduced`、`SchedulerState.STRUCT_KEYS`、
+`TuiMain.BLUE/GRAY`。
+
+「写了没接线」的功能残留：`AiguSignalDetector.Signals.exhaustionTop`、`FactorParams.TimingParams` 的
+`ddUpBands/ddDownBands/volBands`、`FillModel.sameDayClose`、`FundamentalsStore.writeFailureCount`
+（连同计数字段）、`CollectSettings` 中八处 `*_KEY` 常量（读取方走 `@Symbol` 字面量，常量是第二份真相）、
+`LenientReviewPolicy` 移至测试源（仅 `PmLoopDiagnosisTest` 使用）。
+
+`DiagnosisResult` 的 19 参兼容构造**保留**：`DiagnosisGraph:375` 仍在用（审计记录的
+「DiagnosisGraph 用 20 参」与实际不符），删除需同步改该调用点。
+
+### 更正：东财封禁粒度是单接口签名级（2026-11-21）
+
+上一轮「数据源探查矫正」把东财封禁写成「push2/push2his 同一套 WAF、IP 级封禁 20+ 小时」，
+与 2026-11-21 本机 curl 实测不符。同日 11:00 CST 又测到第二处被封接口，最终口径：
+
+- 阻断粒度是**单接口签名级**（host + path + 查询参数）——同一 host、同一路径，换参数即可一封一通：
+  - 已实测被封：`push2his .../api/qt/stock/kline/get`（日线；换 secid、换 lmt/beg-end 均复现，
+    curl exit 56）；`push2[delay] .../api/qt/clist/get?fs=m:90+t:2`（行业板块；间隔 4 秒连试
+    3 次全复现）。
+  - 已实测正常：`trends2/get`、`fflow/daykline/get`（push2his/push2 上）、同路径概念板块
+    `clist/get?fs=m:90+t:3`、`datacenter-web`、`searchapi`。
+- 所以**不是 IP 级、不是 host 级、不是子域级、不是「push2 家族」级**；任何整域熔断都会误伤。
+  正确形态是「按 op 记台账 + 只封具体 op」，即现状。
+- **不改控制流**：`collect.eastmoney.banWindowMs`（6h→12h→24h）保留且仍正确——它按
+  `(source, op)` 分槽，只作用在被记录为失败的那个 op；生产门禁仍只挂 `eastmoney|kline_day`。
+  **不要**给其它 push2 接口或子域加共享熔断。
+- 子域拆分（`eastmoney` / `eastmoney-datacenter` / `eastmoney-news`）保留，理由改为
+  「三处域名/接口独立可达」的实测事实（原「不同 WAF」的表述不再使用）。
+- 参考项目记录的「IP 级 20+ 小时」是另一种更重的封禁态（历史记录），不是本机当前状态；
+  长窗口顺延同时覆盖两者，窗口数值不变。
+- 文档 §5.6 / §5.8、`SourceHealth` / `EastmoneyKLineClient` / `CollectSettings` 注释同步改写；
+  `EastmoneyBanWindowTest` 补「kline 封禁不影响同 source 其它 op」断言（纯单测）。
+
+### 数据源探查与矫正：腾讯三入口 + 东财长封禁窗口 + 子域分离（2026-11-21）
+
+- **腾讯 K 线三入口轮换**（参考 a-stock-data §1.2）：`web.ifzq.gtimg.cn` /
+  `proxy.finance.qq.com/ifzqgtimg` / `ifzq.gtimg.cn`，每入口失败（501/坏 JSON/空对象）
+  只冷却该入口 120s 再换下一个，三者都不可用才抛错；入口 501 视为 WAF 限流而**非 IP 封禁**，
+  不再升级全局熔断（旧实现会把可用入口一起判死）。日志打印「入口切换 + 实际命中 host」，
+  健康台账仍记 `tencent`。2026-11-21 本机实测：入口 1 返回 501 风控页，入口 2/3 正常。
+- **`qfq` 响应键回落**：从未除权的标的只返回 `day`（实测 688981）——`fetchQfq` 现在回落到
+  `day` 取数（复权价=原始价）；但 `qfqday` **存在且为空**时不拿 `day` 顶，避免把原始价标成复权价。
+- **东财封禁窗口**：`collect.eastmoney.banWindowMs`（默认 6h，钳 1min–24h）。参考项目实测
+  push2/push2his 被封是 IP 级、持续 20+ 小时；旧版所有源共用 5 分钟窗口，每 5 分钟重探可能延长封禁。
+  窗口到期后首探仍失败 → 6h→12h→24h 指数顺延；探测成功回到 6h。其它源仍 5 分钟。
+- **东财子域分离登记**：`eastmoney`（push2/push2his）、`eastmoney-datacenter`（datacenter-web，
+  财报/事件）、`eastmoney-news`（searchapi/so）三套 WAF 分别记健康，一个子域被封不判死其它；
+  `FundamentalsClient` 已改记 `eastmoney-datacenter`。
+  实测：2026-11-21 push2his 连接被重置期间，datacenter-web 与 push2 报价均 200。
+- **文档**：`docs/data-layer-v3.md` 新增 §5.8「数据源事实表」（端点/限流/单位/深度/封禁/降级），
+  §5.6 补分源恢复窗口与子域拆分；`docs/configuration.md` 补 `collect.eastmoney.banWindowMs`。
+- **核对（未改代码）**：腾讯科创板 688/689 量=股、其余=手，与 `Sources.TENCENT` 的 `CANONICAL`
+  一致；腾讯 K 线无成交额 → `AmountUnit.NONE` + `mergeAmounts` 只保留库内旧额，不会覆盖成 0；
+  北交所腾讯（仅最新 1 根）/TickFlow 均不支持，东财 secid `0.920xxx` 理论支持但因
+  2026-11-21 push2his 封禁无法实测，客户端暂继续拒绝。
+
+### 第三梯队·第二、三档：自检三件 + 画像/批量报价（2026-11-21）
+
+- `get_health`（整体 up/degraded/down + 检查项，截断 20 条；本地检查，不做实时新闻请求）、
+  `get_metrics`（uptime/诊断错误率/缓存命中/最慢接口 top3；无样本时 errorRate=null，标注无 p50/p95）、
+  `get_factors`（因子版本/覆盖区间/缺口/事件数，解释价格口径）、
+  `get_profile`（只读；无画像提示去 /profile，不触发 guidance）、
+  `batch_quotes`（2–20 只紧凑报价 + 三件套）
+- 新能力组 `ops-status` 注册进 chat SPEC；`ChatAgent` 绑定 `userId` 供画像读取；
+  「## 工具选择」补系统状态/批量报价两行
+
+### 第三梯队·第一档：数据维护三件套（2026-11-21）
+
+- `rebuild_periods`（异步、纯本地派生、single-flight）+ `get_rebuild_progress`
+  （running/done/total/failed）；免审批但写审计日志
+- `sync_events`（按 code；hithink 未配置时明确报错，`synced=0` 说明门控原因）+ `audit_events`
+  （只读；事件法 vs 比值法对照，长列表截断 20 条 + 总数）；对外接口本就按 code，无市场级批量
+- 三件套进 data-router 能力组（chat SPEC 已含）；系统提示「## 工具选择」补一行（重建周月线/事件异常）
+
+### TickFlow 作为第三个深度源（2026-11-21）
+
+- `TickFlowClient`：key 优先读配置（config.json `TICKFLOW_API_KEY`，SymbolSource）→ env → sysprop，
+  任何日志不输出 key；深源取数 count=2000 → 截断/坏包重试 3 次（500ms）→ 降级 1500 → 仍失败抛错；
+  UNAUTHORIZED 明确报错（不当作无数据）；解析响应自带的 `amount`（元）与 `volume`（手）；
+  **请求必须显式 `adjust=none`**（默认 forward 是前复权，会把 qfq 价写进 NONE 库）
+- `KLineSourceRouter` 增加 `tickflow`（能力：最近 2000 根≈2019-01-18 起），优先级
+  tencent→eastmoney→tickflow；`collect.backfill.source` 可强制某一路（验收/运维）
+- 口径：`SourceSpec.TICKFLOW` = LOTS/YUAN/raw，688 由 BarNormalizer ×100；切源过 AnchorValidator，
+  失败记 source_rejected；窗口早于 TickFlow 起点时**只写可用段、不推进水位线**（不冒充已覆盖）
+- 健康台账 source=tickflow/op=kline_day；已知坑：项目默认 UA 的 Java 客户端被 Cloudflare
+  卡 body（curl 正常）→ 专用简洁 UA + 整个交换 30s 墙钟超时
+
+### 两个结构性问题：水位线差一日 + 网络错误被当无数据（2026-11-21）
+
+- 水位线判定加"一个交易日"容差：target 非交易日（元旦/周末/长假起点）且覆盖点为其后首个交易日
+  → 视为已覆盖；`seedValue` 同规则。历史水位线里的 2019-01-02 不改写即可识别
+  （实测：旧规则 已覆盖 109 只 → 新规则 2997 只 / 待探针 2531）
+- `TradingCalendar` 补入 2019–2021 休市日（按 kline_daily 全市场交易日实测反推）
+- 网络/解析错误不再伪装"源端无此段"：腾讯分页任一页失败、东财 rc≠0/缺 data/非 JSON 均抛错；
+  只有"请求成功且 0 根"才 markSegmentMissing；异常不推进水位线
+
+### 两个卡死 bug：自动续跑不执行 + 源健康不恢复（2026-11-21）
+
+- 自动续跑改为单监督线程循环（幂等/可重入）：重复暂停只更新 `pausedUntil`，resume 期间再暂停
+  不会被丢；异常 ERROR 留痕并 60s 重试；`pausedUntil` 随 progress.json 落盘，进程重启后
+  处于 paused 且已到期 → 启动自动续跑一次（修复"承诺 46s 后续跑、3 小时零动作"）
+- `SourceHealth.available()` 增加 5 分钟恢复窗口（连续失败 ≥3 且未超窗才不可用），
+  超窗自动可重探；每源保留最近 3 条错误文本并在 `/api/data/sources` 暴露 `lastErrors`
+- 双源不可用改抛 `NoSourceAvailableException`：立即暂停并说明原因，不再冒充限流进退避循环
+  （消除"冷却 0s 却报限流退避"）
+
 ### 因子同步私有池隔离：修跨线程事务拒绝（2026-11-20）
 
 - 缺陷（TUI 部署实测）：K 线入库事务活跃期间，`factor-sync-*` 虚拟线程对共享

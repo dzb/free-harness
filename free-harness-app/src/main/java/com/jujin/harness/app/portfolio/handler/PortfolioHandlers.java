@@ -199,7 +199,7 @@ public final class PortfolioHandlers {
                 if (out.isCached()) {
                     ctx.sendJson(409, Map.of(
                         "error", "今日已有同配置正式诊断（缓存命中）——真实成交只执行新鲜诊断，不重复消费缓存结论",
-                        "hint", "如需按最新数据成交，请先 POST /api/analysis/{code}/rerun 刷新后重试",
+                        "hint", "如需按最新数据成交，请在对话中重新运行诊断（run_diagnosis）刷新后重试",
                         "cachedDecision", out.cached().get().getOrDefault("decision", "HOLD")));
                     return;
                 }

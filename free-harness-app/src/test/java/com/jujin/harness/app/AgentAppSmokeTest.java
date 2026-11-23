@@ -105,6 +105,18 @@ class AgentAppSmokeTest {
             assertEquals(200, routes.statusCode());
             assertTrue(routes.body().contains("/api/chat"), "chat 路由应注册");
             assertTrue(routes.body().contains("/api/backtest/run"), "回测路由应注册");
+
+            // 未命中的 /api/** 必须回 JSON 404，不能落到 SPA fallback 的 200 + index.html
+            // （2026-11-21 实机：诊断历史接口少注册，前端拿到 HTML 后静默显示空数据）
+            HttpResponse<String> unknown = client.send(
+                HttpRequest.newBuilder(URI.create(
+                    "http://127.0.0.1:" + port + "/api/definitely-not-a-route")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+            assertEquals(404, unknown.statusCode(), "未注册的 /api 路径必须 404: " + unknown.body());
+            assertTrue(unknown.body().contains("未知接口"),
+                "必须是 JSON 错误体而不是 index.html: " + unknown.body());
+            assertFalse(unknown.body().contains("<!doctype html"),
+                "绝不能回 SPA 的 HTML: " + unknown.body());
         } finally {
             app.close();   // 完整停机路径：scheduler exec / FlowDriver executor / 缓存 hook
         }

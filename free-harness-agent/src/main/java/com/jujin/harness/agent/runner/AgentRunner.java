@@ -41,6 +41,16 @@ public final class AgentRunner {
 
     private static final Logger LOG = LoggerFactory.getLogger(AgentRunner.class);
 
+    /**
+     * 最后一轮强制收尾的注入文案（进入最后一轮、调用 LLM 之前追加，且本轮不提供工具面）。
+     *
+     * <p>此前只在预算耗尽**之后**补一句"请直接给结论"——模型是"被掐断后补答"。改为提前一轮
+     * 收敛：最后一轮直接给空工具面，逼出最终结论，并要求它写清"缺什么、怎么补"。
+     */
+    static final String FINAL_TURN_INSTRUCTION =
+        "这是最后一轮：请立即基于已获得的信息给出最终结论，不要再调用任何工具；"
+            + "未完成的部分请明确写出\"缺什么、可以怎么补（例如换个问题、或直接看哪个接口）\"。";
+
     /** 运行预算 — maxTurns 是保险丝；主约束是 maxChars（历史体量估算）与 deadlineMs。 */
     public record RunBudget(int maxTurns, int maxChars, long deadlineMs) {
         /** 缺省：24 轮保险丝 + 30 万字符历史体量 + 不限时（外层超时兜底）。 */
@@ -88,18 +98,38 @@ public final class AgentRunner {
      * @param suspendOnAsk 待审批是否可挂起（chat 会话=可恢复→true；诊断=不可恢复→false）
      * @param toolObserver 每次工具调用完成即回调（SSE 流式面的渐进可见）；null = 静默
      */
+    /**
+     * 运行选项。
+     *
+     * @param source 来源标签（{@code chat|diagnosis|research|heartbeat|}…）：只用于日志与
+     *               {@link #stats()} 计数，缺省/空白记 {@code "unknown"}。第 6 组件是追加的，
+     *               既有 2/3/4/5 参构造全部保留（source 自动 {@code "unknown"}），旧调用点零改动可用。
+     */
     public record Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                           java.util.function.Consumer<ToolUse> toolObserver,
-                          java.util.function.Consumer<String> deltaObserver) {
+                          java.util.function.Consumer<String> deltaObserver, String source) {
+        public Options {
+            if (source == null || source.isBlank()) source = "unknown";
+        }
+
         public Options(String systemPreamble, String outputInstruction) {
-            this(systemPreamble, outputInstruction, false, null, null);
+            this(systemPreamble, outputInstruction, false, null, null, "unknown");
         }
+
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, null, null);
+            this(systemPreamble, outputInstruction, suspendOnAsk, null, null, "unknown");
         }
+
         public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
                        java.util.function.Consumer<ToolUse> toolObserver) {
-            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null);
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, null, "unknown");
+        }
+
+        /** 兼容旧 5 参调用（source 缺省 unknown）。 */
+        public Options(String systemPreamble, String outputInstruction, boolean suspendOnAsk,
+                       java.util.function.Consumer<ToolUse> toolObserver,
+                       java.util.function.Consumer<String> deltaObserver) {
+            this(systemPreamble, outputInstruction, suspendOnAsk, toolObserver, deltaObserver, "unknown");
         }
     }
 
@@ -212,10 +242,182 @@ public final class AgentRunner {
 
     // ── 循环本体 ────────────────────────────────────────────
 
+    // ── 预算观测（进程内累计，重启清零）────────────────────
+
+    /** source → 完成的 run 次数。 */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_RUNS =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** source → 以 {@link StopReason#BUDGET_EXHAUSTED} 结束的次数。 */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_EXHAUSTED =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * source → reason → 结束轮次 → 次数。
+     *
+     * <p>为什么需要它：只统计"耗尽停在 turn=N"的直方图恒等于配置值（末轮/死线才会耗尽），
+     * 不提供信息。全量分布才能看出"ANSWERED 大量集中在 3–5 轮 = 预算宽裕 / 有一批卡在末轮
+     * = 刚好卡住"。
+     */
+    private static final java.util.Map<String,
+            java.util.Map<String, java.util.Map<Integer, java.util.concurrent.atomic.LongAdder>>>
+        STAT_TURNS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** source → 末轮模型**仍返回 toolCalls**（被丢弃、走外层收尾）的次数——"还想干活但没预算"的直接证据。 */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_FINAL_WANTED_TOOLS =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    /** source → 在末轮（{@code turn == maxTurns}）以 ANSWERED 结束的次数——"靠收尾指令勉强答完"。 */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> STAT_ANSWERED_ON_FINAL =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Options 的来源标签（null → {@code unknown}；空白在 record 构造里已归一）。 */
+    static String sourceOf(Options opts) {
+        return opts == null ? "unknown" : opts.source();
+    }
+
+    private static void recordRun(String source, boolean budgetExhausted) {
+        STAT_RUNS.computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder()).increment();
+        if (budgetExhausted) {
+            STAT_EXHAUSTED.computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder())
+                .increment();
+        }
+    }
+
+    /** 每个终止出口记一次（按 reason × 结束轮次）。 */
+    private static void recordTurnHistogram(String source, StopReason reason, int turn) {
+        STAT_TURNS
+            .computeIfAbsent(source, k -> new java.util.concurrent.ConcurrentHashMap<>())
+            .computeIfAbsent(reason.name(), k -> new java.util.concurrent.ConcurrentHashMap<>())
+            .computeIfAbsent(turn, k -> new java.util.concurrent.atomic.LongAdder())
+            .increment();
+    }
+
+    /** 末轮仍返回 toolCalls（收尾指令被无视、工具被丢弃）→ 说明"还想干活但没预算"。 */
+    private static void recordFinalTurnStillWantedTools(String source) {
+        STAT_FINAL_WANTED_TOOLS
+            .computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder()).increment();
+    }
+
+    /** 末轮以 ANSWERED 结束（靠收尾指令勉强答完）→ "预算刚好够"的温度计。 */
+    private static void recordAnsweredOnFinalTurn(String source) {
+        STAT_ANSWERED_ON_FINAL
+            .computeIfAbsent(source, k -> new java.util.concurrent.atomic.LongAdder()).increment();
+    }
+
+    private static long sum(
+        java.util.Map<String, java.util.concurrent.atomic.LongAdder> map, String key) {
+        return map.getOrDefault(key, new java.util.concurrent.atomic.LongAdder()).sum();
+    }
+
+    /**
+     * 预算统计只读快照 — 供 {@code /api/metrics} 的 {@code agentBudget} 一节消费。
+     *
+     * <p>形状：{@code {"bySource":{"chat":{"runs":12,"budgetExhausted":2},…},
+     * "totals":{"runs":30,"budgetExhausted":3,"budgetExhaustedRate":0.1}}}。
+     * 返回的是新建的普通 Map（不暴露内部计数器引用），任意线程可安全调用。
+     *
+     * <p><b>进程内累计，重启清零</b>：这是调参/排查用的调试指标（"截断率多少、还差几轮"），
+     * 不是持久化业务指标。
+     */
+    public static java.util.Map<String, Object> stats() {
+        var sources = new java.util.TreeSet<String>();
+        sources.addAll(STAT_RUNS.keySet());
+        sources.addAll(STAT_EXHAUSTED.keySet());
+        sources.addAll(STAT_TURNS.keySet());
+        sources.addAll(STAT_FINAL_WANTED_TOOLS.keySet());
+        sources.addAll(STAT_ANSWERED_ON_FINAL.keySet());
+        var bySource = new java.util.LinkedHashMap<String, Object>();
+        long totalRuns = 0;
+        long totalExhausted = 0;
+        long totalWantedTools = 0;
+        long totalAnsweredOnFinal = 0;
+        for (String src : sources) {
+            long runs = sum(STAT_RUNS, src);
+            long exhausted = sum(STAT_EXHAUSTED, src);
+            long wantedTools = sum(STAT_FINAL_WANTED_TOOLS, src);
+            long answeredOnFinal = sum(STAT_ANSWERED_ON_FINAL, src);
+            totalRuns += runs;
+            totalExhausted += exhausted;
+            totalWantedTools += wantedTools;
+            totalAnsweredOnFinal += answeredOnFinal;
+            var one = new java.util.LinkedHashMap<String, Object>();
+            one.put("runs", runs);
+            one.put("budgetExhausted", exhausted);
+            one.put("finalTurnStillWantedTools", wantedTools);
+            one.put("answeredOnFinalTurn", answeredOnFinal);
+            one.put("turnsHistogram", histogramSnapshot(src));
+            bySource.put(src, one);
+        }
+        var totals = new java.util.LinkedHashMap<String, Object>();
+        totals.put("runs", totalRuns);
+        totals.put("budgetExhausted", totalExhausted);
+        totals.put("budgetExhaustedRate", totalRuns == 0 ? 0.0
+            : Math.round(totalExhausted * 1000.0 / totalRuns) / 1000.0);
+        totals.put("finalTurnStillWantedTools", totalWantedTools);
+        totals.put("answeredOnFinalTurn", totalAnsweredOnFinal);
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("bySource", bySource);
+        out.put("totals", totals);
+        return out;
+    }
+
+    /** 直方图快照：reason 名排序、轮次数字升序、轮次 key 转字符串（JSON 友好）。 */
+    private static java.util.Map<String, Object> histogramSnapshot(String source) {
+        var out = new java.util.LinkedHashMap<String, Object>();
+        var byReason = STAT_TURNS.get(source);
+        if (byReason == null) return out;
+        for (String reason : new java.util.TreeSet<>(byReason.keySet())) {
+            var turns = new java.util.LinkedHashMap<String, Object>();
+            for (var e : new java.util.TreeMap<>(byReason.get(reason)).entrySet()) {
+                turns.put(String.valueOf(e.getKey()), e.getValue().sum());
+            }
+            out.put(reason, turns);
+        }
+        return out;
+    }
+
+    /** 清空统计（单测隔离用；静态计数跨用例会互相污染）。 */
+    static void resetStatsForTests() {
+        STAT_RUNS.clear();
+        STAT_EXHAUSTED.clear();
+        STAT_TURNS.clear();
+        STAT_FINAL_WANTED_TOOLS.clear();
+        STAT_ANSWERED_ON_FINAL.clear();
+    }
+
+    /**
+     * 计数包装（{@link #run} / {@link #resume} 的公共出口）。
+     *
+     * <p>挂起（{@link Suspended}）**不计**：它只是暂停等待审批，{@link #resume} 会继续
+     * 同一次逻辑 run——计入会重复计数。IO/中断异常与 {@code ERROR} 结果都计入（含失败）。
+     */
     private RunReport drive(AgentSpec spec, AbilityRegistry.ToolFace face, List<ToolDef> tools,
                             List<Map<String, Object>> messages, String scratchpad0,
                             List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
                             Options opts)
+        throws IOException, InterruptedException {
+        boolean suspended = false;
+        RunReport report = null;
+        try {
+            report = driveOnce(spec, face, tools, messages, scratchpad0, toolsUsed,
+                toolTrace0, gaveUp0, opts);
+            return report;
+        } catch (Suspended e) {
+            suspended = true;
+            throw e;
+        } finally {
+            if (!suspended) {
+                recordRun(sourceOf(opts),
+                    report != null && report.reason() == StopReason.BUDGET_EXHAUSTED);
+                if (report != null) {
+                    // 每个终止出口各记一次（ANSWERED/BUDGET_EXHAUSTED/GAVE_UP_SUBGOAL/CRITERIA_MET/ERROR…）
+                    recordTurnHistogram(sourceOf(opts), report.reason(), report.turns());
+                }
+            }
+        }
+    }
+
+    private RunReport driveOnce(AgentSpec spec, AbilityRegistry.ToolFace face, List<ToolDef> tools,
+                                List<Map<String, Object>> messages, String scratchpad0,
+                                List<String> toolsUsed, List<ToolUse> toolTrace0, boolean gaveUp0,
+                                Options opts)
         throws IOException, InterruptedException {
         long t0 = System.currentTimeMillis();
         var toolTrace = new ArrayList<>(toolTrace0);
@@ -229,18 +431,24 @@ public final class AgentRunner {
         LlmUsage lastUsage = null;
         try {
             for (turn = 1; turn <= budget.maxTurns(); turn++) {
-                // 执行账本注入（2026-11-17 根治自述失真）：工具轨迹有新增时，在本次
-                // LLM 调用前把**代码生成的权威执行记录**追加进对话——模型随后写出的
-                // confidenceBasis/reasoning 只能依据它，不得凭印象声称成败。
-                // 账本永远反映"截至此刻"的完整轨迹（每次有新调用即刷新，旧账本保留在
-                // 历史中——最后一条即最新，语义上是"执行记录在滚动更新"）。
-                if (toolTrace.size() > ledgerAtTraceSize) {
+                // 最后一轮：提前一轮收敛——注入收尾指令并给空工具面（见 FINAL_TURN_INSTRUCTION）。
+                // 账本注入/笔记提醒/criteria 自检在这轮没有意义（已无再调工具的机会）。
+                boolean finalTurn = turn == budget.maxTurns();
+                if (finalTurn) {
+                    messages.add(Map.of("role", "user", "content", FINAL_TURN_INSTRUCTION));
+                } else if (toolTrace.size() > ledgerAtTraceSize) {
+                    // 执行账本注入（2026-11-17 根治自述失真）：工具轨迹有新增时，在本次
+                    // LLM 调用前把**代码生成的权威执行记录**追加进对话——模型随后写出的
+                    // confidenceBasis/reasoning 只能依据它，不得凭印象声称成败。
+                    // 账本永远反映"截至此刻"的完整轨迹（每次有新调用即刷新，旧账本保留在
+                    // 历史中——最后一条即最新，语义上是"执行记录在滚动更新"）。
                     messages.add(Map.of("role", "user", "content", ledgerText(toolTrace)));
                     ledgerAtTraceSize = toolTrace.size();
                 }
+                var turnTools = finalTurn ? List.<ToolDef>of() : tools;
                 var reply = (opts != null && opts.deltaObserver() != null)
-                    ? llm.turn(messages, tools, opts.deltaObserver())
-                    : llm.turn(messages, tools);
+                    ? llm.turn(messages, turnTools, opts.deltaObserver())
+                    : llm.turn(messages, turnTools);
                 if (reply.usage() != null) lastUsage = reply.usage();
 
                 if (reply.toolCalls().isEmpty()) {
@@ -248,11 +456,23 @@ public final class AgentRunner {
                     if (content == null || content.isBlank()) break;   // 空回复按耗尽处理走强制收尾
                     StopReason reason = gaveUp ? StopReason.GAVE_UP_SUBGOAL
                         : criteriaNudged ? StopReason.CRITERIA_MET : StopReason.ANSWERED;
-                    LOG.info("AgentRunner done: turn={} reason={} chars={} tools={}",
-                        turn, reason, content.length(), toolsUsed);
+                    if (reason == StopReason.ANSWERED && turn == budget.maxTurns()) {
+                        recordAnsweredOnFinalTurn(sourceOf(opts));   // 靠收尾指令勉强答完
+                    }
+                    LOG.info("AgentRunner done: source={} turn={} reason={} chars={} tools={}",
+                        sourceOf(opts), turn, reason, content.length(), toolsUsed);
                     return new RunReport(content, scratchpad, reason, turn, List.copyOf(toolsUsed), List.copyOf(toolTrace), lastUsage);
                 }
 
+                if (finalTurn) {
+                    // 已声明"不要再调工具"且未提供工具面：模型仍返回 toolCalls 时不派发
+                    // （否则就是"最后一轮又跑一轮工具然后被掐"），也不写进对话（没有 tool 结果
+                    // 会形成悬空 tool_call）——直接交给循环外的空工具面强制收尾。不抛错、不死循环。
+                    LOG.info("AgentRunner final turn {} returned {} tool calls with empty tool face → forced wrap-up",
+                        turn, reply.toolCalls().size());
+                    recordFinalTurnStillWantedTools(sourceOf(opts));
+                    break;
+                }
                 messages.add(assistantMsg(reply));
                 String giveUpInstruction = null;
                 for (var tc : reply.toolCalls()) {

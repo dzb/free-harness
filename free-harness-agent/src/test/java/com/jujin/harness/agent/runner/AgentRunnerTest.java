@@ -27,6 +27,12 @@ class AgentRunnerTest {
     private static final AgentSpec SPEC =
         AgentSpec.of("ag", "测试 Agent", List.of("test"), "完成任务", "工具回执齐备后给出结论");
 
+    /** 静态计数器跨用例累计 → 每个用例前后清空，避免互相污染。 */
+    @org.junit.jupiter.api.BeforeEach
+    void resetStats() {
+        AgentRunner.resetStatsForTests();
+    }
+
     /** 提供 1 个只读工具的能力（能力池消费路径真实走一遍）。 */
     // ── P0 回归：同 reply 多工具调用挂起，快照必须闭合（无悬空 tool_call）──
 
@@ -233,6 +239,238 @@ class AgentRunnerTest {
         assertTrue(last.tools().isEmpty(), "强制收尾轮不应给工具面");
     }
 
+    // ── 最后一轮强制收尾（提前一轮收敛）─────────────────────
+
+    @Test
+    void finalTurnGetsWrapUpInstructionAndEmptyToolFace() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(3, 300_000, 0));
+        // 每轮都返回 toolCall：第 3 轮（= maxTurns）应拿到空工具面 + 收尾指令
+        for (int i = 0; i < 4; i++) c.chat.turns.add(toolTurn("c" + i, "t1", "q" + i));
+
+        var r = assertDoesNotThrow(() -> c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null));
+
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason(), "最后一轮仍要工具 → 外层空工具面收尾");
+        assertNull(r.answer(), "外层收尾轮也没正文 → 空答案（不抛错、不死循环）");
+
+        var finalLoopCall = c.chat.turnCalls.get(2);   // 第 3 次 LLM 调用 = 最后一轮
+        assertTrue(finalLoopCall.tools().isEmpty(), "最后一轮必须给空工具面");
+        assertTrue(finalLoopCall.messages().stream().anyMatch(m ->
+                String.valueOf(m.get("content")).contains("这是最后一轮")),
+            () -> "最后一轮必须先注入收尾指令: " + finalLoopCall.messages());
+        assertFalse(c.chat.turnCalls.get(0).tools().isEmpty(), "前面几轮工具面不变");
+        assertFalse(c.chat.turnCalls.get(1).tools().isEmpty());
+        assertEquals(4, c.chat.turnCalls.size(), "3 轮预算 + 1 次外层强制收尾 = 4 次 LLM 调用");
+    }
+
+    @Test
+    void earlyAnswerBeforeFinalTurnIsUnaffected() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(6, 300_000, 0));
+        c.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c.chat.turns.add(reply("结论"));
+
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+
+        assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
+        assertEquals(2, r.turns(), "第 2 轮直答，远早于最后一轮");
+        assertFalse(c.chat.turnCalls.get(1).tools().isEmpty(), "提前回答的轮次工具面不受影响");
+        assertTrue(c.chat.turnCalls.get(1).messages().stream().noneMatch(m ->
+                String.valueOf(m.get("content")).contains("这是最后一轮")),
+            "未到最后一轮不应注入收尾指令");
+    }
+
+    @Test
+    void finalTurnToolCallsAreNotDispatched() throws Exception {
+        // 最后一轮模型无视"不要再调工具"→ 不派发（工具面本来就是空）、不写进对话、走外层收尾
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c.chat.turns.add(toolTurn("c2", "t1", "b"));   // 第 2 轮 = 最后一轮，仍然要工具
+        c.chat.turns.add(reply("收尾结论"));
+
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+        assertEquals("收尾结论", r.answer());
+        assertTrue(c.chat.turnCalls.get(1).tools().isEmpty(), "最后一轮空工具面");
+        // 外层收尾轮的消息里不得出现"最后一轮那次 tool_call"（c2）——没派发就没有 tool 结果，
+        // 写进对话会形成悬空 tool_call（下一轮请求会被上游 400）
+        var outerMessages = c.chat.turnCalls.get(2).messages();
+        assertTrue(outerMessages.stream().noneMatch(m ->
+                String.valueOf(m.get("tool_calls")).contains("c2")),
+            () -> "最后一轮未派发的 tool_call 不得留在对话里: " + outerMessages);
+    }
+
+    // ── 预算观测：source 标签 + BUDGET_EXHAUSTED 计数 ───────────
+
+    private static AgentRunner.Options opts(String source) {
+        return new AgentRunner.Options("preamble", null, false, null, null, source);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> totals() {
+        return (Map<String, Object>) AgentRunner.stats().get("totals");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> bySource(String source) {
+        return (Map<String, Object>) ((Map<String, Object>) AgentRunner.stats().get("bySource"))
+            .get(source);
+    }
+
+    @Test
+    void statsCountsBySourceAndBudgetExhausted() throws Exception {
+        // chat：正常结束一次
+        var c1 = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c1.chat.turns.add(reply("ok"));
+        c1.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        // diagnosis：正常结束一次
+        var c2 = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c2.chat.turns.add(reply("ok"));
+        c2.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("diagnosis"));
+
+        // chat：预算耗尽一次（maxTurns=1 → 首轮即最后一轮，脚本仍要工具 → 外层收尾）
+        var c3 = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(1, 300_000, 0));
+        c3.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c3.chat.turns.add(reply("收尾结论"));
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED,
+            c3.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat")).reason());
+
+        assertEquals(2L, bySource("chat").get("runs"));
+        assertEquals(1L, bySource("chat").get("budgetExhausted"));
+        assertEquals(1L, bySource("diagnosis").get("runs"));
+        assertEquals(0L, bySource("diagnosis").get("budgetExhausted"));
+
+        var t = totals();
+        assertEquals(3L, t.get("runs"));
+        assertEquals(1L, t.get("budgetExhausted"));
+        assertEquals(0.333, (double) t.get("budgetExhaustedRate"), 1e-9, "1/3 → 0.333");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void statsSnapshotIsDetachedFromInternalCounters() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c.chat.turns.add(reply("ok"));
+        c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        var snapshot = (Map<String, Object>) AgentRunner.stats().get("bySource");
+        snapshot.clear();
+        // 清空快照不影响内部计数（证明返回的是拷贝）
+        assertEquals(1L, bySource("chat").get("runs"));
+    }
+
+    @Test
+    void suspendedRunIsNotCounted() {
+        var chat = new ScriptedChat();
+        var registry = new AbilityRegistry(List.of(ability(tool("t1"), writeTool("w1"))));
+        var runtime = new ToolRuntime(new PermissionEngine(List.of(), PermissionEngine.Decision.ALLOW));
+        var runner = new AgentRunner(chat, runtime, registry,
+            new ReviewGate((v, e, s) -> ReviewPolicy.Review.fp()), AgentRunner.RunBudget.of(3));
+        chat.turns.add(toolTurn("c1", "w1", "data"));
+
+        assertThrows(AgentRunner.Suspended.class, () -> runner.run(SPEC,
+            Ability.Bindings.of(Map.of()), "任务",
+            new AgentRunner.Options("preamble", null, true, null, null, "chat")));
+
+        // 挂起只是暂停等待审批，resume 会继续同一次逻辑 run → 不计入 runs
+        assertEquals(0L, totals().get("runs"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void turnsHistogramBucketsEveryTerminalReason() throws Exception {
+        // 1 轮答完
+        var c1 = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c1.chat.turns.add(reply("ok"));
+        c1.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        // 3 轮答完（2 次工具 + 直答）
+        var c2 = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c2.chat.turns.add(toolTurn("a", "t1", "a"));
+        c2.chat.turns.add(toolTurn("b", "t1", "b"));
+        c2.chat.turns.add(reply("ok"));
+        c2.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        // 末轮（maxTurns=2）答完 → answeredOnFinalTurn +1
+        var c3 = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c3.chat.turns.add(toolTurn("c", "t1", "c"));
+        c3.chat.turns.add(reply("靠收尾答完"));
+        c3.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        var chat = bySource("chat");
+        var hist = (Map<String, Object>) chat.get("turnsHistogram");
+        var answered = (Map<String, Object>) hist.get("ANSWERED");
+        assertEquals(1L, answered.get("1"), "1 轮结束");
+        assertEquals(1L, answered.get("2"), "末轮结束");
+        assertEquals(1L, answered.get("3"), "3 轮结束");
+        assertEquals(3, answered.size(), "只统计真实结束轮次");
+        assertEquals(1L, chat.get("answeredOnFinalTurn"), "末轮 ANSWERED 只有一个");
+        assertEquals(1L, totals().get("answeredOnFinalTurn"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void finalTurnStillWantingToolsIsCounted() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c.chat.turns.add(toolTurn("a", "t1", "a"));
+        c.chat.turns.add(toolTurn("b", "t1", "b"));   // 末轮仍要工具 → 被丢弃
+        c.chat.turns.add(reply("收尾"));
+        var r = c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        assertEquals(AgentRunner.StopReason.BUDGET_EXHAUSTED, r.reason());
+        assertEquals(1L, bySource("chat").get("finalTurnStillWantedTools"),
+            "末轮无视收尾指令仍要工具 = 还差轮子的直接证据");
+        assertEquals(1L, totals().get("finalTurnStillWantedTools"));
+        var hist = (Map<String, Object>) bySource("chat").get("turnsHistogram");
+        var exhausted = (Map<String, Object>) hist.get("BUDGET_EXHAUSTED");
+        assertEquals(1L, exhausted.get("2"), "耗尽记在 maxTurns 轮");
+        assertEquals(0L, bySource("chat").get("answeredOnFinalTurn"),
+            "该轮不是 ANSWERED，不计 answeredOnFinalTurn");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void histogramSnapshotIsDetachedFromInternalCounters() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(4));
+        c.chat.turns.add(reply("ok"));
+        c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+
+        var snapshot = (Map<String, Object>) bySource("chat").get("turnsHistogram");
+        ((Map<String, Object>) snapshot.get("ANSWERED")).clear();
+        snapshot.clear();
+
+        var fresh = (Map<String, Object>) bySource("chat").get("turnsHistogram");
+        assertEquals(1L, ((Map<String, Object>) fresh.get("ANSWERED")).get("1"),
+            "改快照不影响内部计数");
+    }
+
+    @Test
+    void resetStatsClearsHistogramAndFinalTurnCounters() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(1, 300_000, 0));
+        c.chat.turns.add(toolTurn("a", "t1", "a"));
+        c.chat.turns.add(reply("收尾"));
+        c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null, opts("chat"));
+        assertEquals(1L, bySource("chat").get("finalTurnStillWantedTools"));
+
+        AgentRunner.resetStatsForTests();
+
+        @SuppressWarnings("unchecked")
+        var after = (Map<String, Object>) AgentRunner.stats().get("bySource");
+        assertTrue(after.isEmpty(), "reset 后新结构也必须清空: " + after);
+    }
+
+    @Test
+    void sourceTagDefaultsToUnknownAndLegacyCtorsStayCompatible() {
+        assertEquals("unknown", AgentRunner.sourceOf(null));
+        assertEquals("unknown", AgentRunner.sourceOf(new AgentRunner.Options("p", null)),
+            "旧 2 参构造 → unknown");
+        assertEquals("unknown", AgentRunner.sourceOf(
+            new AgentRunner.Options("p", null, true, null, null)), "旧 5 参构造 → unknown");
+        assertEquals("unknown", AgentRunner.sourceOf(
+            new AgentRunner.Options("p", null, false, null, null, "  ")), "空白 → unknown");
+        assertEquals("chat", AgentRunner.sourceOf(opts("chat")));
+    }
+
     @Test
     void criteriaCheckTriggersEarlyFinish() throws Exception {
         var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), AgentRunner.RunBudget.of(12));
@@ -288,5 +526,44 @@ class AgentRunnerTest {
         assertEquals(AgentRunner.StopReason.ANSWERED, r.reason());
         assertEquals("恢复后结论", r.answer());
         assertTrue(r.toolsUsed().contains("t1"), "挂起前用过的工具应透传累计");
+    }
+
+    // ── 收尾指令快照：防"改预算时漏改提示语" ──────────────
+    // 这段文案是模型行为的契约（决定它停不停手、交不交代缺口）。松散断言
+    // contains("这是最后一轮") 挡不住"改了一半"的编辑事故——比如只改了前半句、
+    // 或把"不要再调用工具"删了。下面三条分别钉：逐字快照、承重短语、注入原文。
+
+    @Test
+    void finalTurnInstructionIsPinnedVerbatim() {
+        assertEquals(
+            "这是最后一轮：请立即基于已获得的信息给出最终结论，不要再调用任何工具；"
+                + "未完成的部分请明确写出\"缺什么、可以怎么补（例如换个问题、或直接看哪个接口）\"。",
+            AgentRunner.FINAL_TURN_INSTRUCTION,
+            "收尾指令改了就必须同步改这条快照——它是模型的停手契约，不能悄悄漂移");
+    }
+
+    @Test
+    void finalTurnInstructionKeepsLoadBearingPhrases() {
+        String s = AgentRunner.FINAL_TURN_INSTRUCTION;
+        assertTrue(s.contains("最后一轮"), "必须点明轮次身份，否则模型不知道要收尾");
+        assertTrue(s.contains("不要再调用任何工具"), "这条被删掉，模型会继续调工具浪费最后一轮");
+        assertTrue(s.contains("缺什么"), "必须要求交代缺口，否则会伪装成完整结论");
+        assertTrue(s.contains("怎么补"), "必须要求给补救路径，否则用户不知道下一步");
+        assertTrue(s.length() < 300, "最后一轮上下文紧张，指令不该挤占正文预算：" + s.length());
+    }
+
+    @Test
+    void finalTurnInjectsTheConstantVerbatim() throws Exception {
+        var c = runner((v, e, s) -> ReviewPolicy.Review.fp(), new AgentRunner.RunBudget(2, 300_000, 0));
+        c.chat.turns.add(toolTurn("c1", "t1", "a"));
+        c.chat.turns.add(toolTurn("c2", "t1", "b"));   // 第 2 轮 = 最后一轮
+        c.chat.turns.add(reply("收尾"));
+
+        c.runner.run(SPEC, Ability.Bindings.of(Map.of()), "任务", null);
+
+        var finalCall = c.chat.turnCalls.get(1);
+        assertTrue(finalCall.messages().stream().anyMatch(m ->
+                AgentRunner.FINAL_TURN_INSTRUCTION.equals(String.valueOf(m.get("content")))),
+            () -> "注入的必须是常量原文（不能另写一段相近的话）: " + finalCall.messages());
     }
 }

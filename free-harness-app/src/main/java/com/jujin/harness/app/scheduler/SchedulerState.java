@@ -144,10 +144,6 @@ public final class SchedulerState {
         "data_collect", "auto_diag", "batch_score", "auto_reflect",
         "invalidation_check", "agent_heartbeat", "pre_market", "cleanup", "run_backtest");
 
-    /** 状态文件里的结构键——不是任务名（历史污染自愈用）。 */
-    private static final java.util.Set<String> STRUCT_KEYS =
-        java.util.Set.of("status", "lastRunAt", "running", "startedAt");
-
     /** 该名字是否是已知任务（{@link #KNOWN_TASKS}）。 */
     public static boolean isKnownTask(String name) {
         return name != null && KNOWN_TASKS.contains(name);

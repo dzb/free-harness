@@ -60,6 +60,11 @@ public final class CorporateEventSyncService {
      *
      * @return 重建写入的因子行数；0 = 无事件/数据不足/发散被门控/源不可用
      */
+    /** 事件源是否可用（hithink 已配置）。工具据此明确报"未配置"，不把 0 当成功。 */
+    public boolean enabled() {
+        return hiThink != null && hiThink.enabled();
+    }
+
     public int syncFromHithink(String code) {
         try {
             if (hiThink == null || !hiThink.enabled()) return 0;

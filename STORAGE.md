@@ -57,8 +57,8 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 │   ├── backtest/calibration/{id}/matrix.json  # 标定矩阵（WeightCalibrationService）
 │   ├── batch/{date}/scores.jsonl      #   批量评分（>30 天清理）
 │   └── recommendations/*.json         #   每日荐股（>30 天清理）
-├── runtime/                           # 易失运行态（重启可重建）
-│   ├── http.port / harness.pid
+├── runtime/                           # 持久运行态（**跨重启必须保留**）
+│   ├── boot.json                      #   首启/就绪状态
 │   ├── scheduler.json                 #   调度任务状态（AtomicWrite）
 │   ├── heartbeat.json                 #   心跳水位线 + 最近报告（AgentHeartbeat，AtomicWrite）
 │   ├── tencent_rate_limit.json        #   腾讯熔断状态（重启保持）
@@ -68,7 +68,154 @@ $HOME/.free-harness/                   # ★ 用户级（HARNESS_DATA_DIR 可重
 └── store/h2/                          # （遗留只读）H2 时代库，不再写入
 ```
 
----
+> **易失文件不在这里**：`http.port` / `app.pid` 是会话级文件（重启即失效），由
+> `DataLayout.ephemeralDir()` 决定落点，见下节。`runtime/` 里的其余文件（水位线、熔断态、
+> 心跳、调度）**必须跨重启保留**，不会被搬走。
+
+## XDG 布局与老用户兼容
+
+**新装默认走 XDG 规范目录；检测到 `~/.free-harness` 的老用户继续沿用旧布局。**
+
+用户数据根（accounts/sessions/diagnosis/outputs/profiles/users）按顺序命中即停：
+
+1. `HARNESS_DATA_DIR`（或 `-Dharness.data.dir`）—— 显式意图，永远最高
+2. `~/.free-harness` **存在且是目录** —— 老用户，布局保持不变
+3. `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` —— 新装
+
+config / logs 跟随同一判定：
+
+| 路径 | 1. 显式覆盖（永远最高） | 2. legacy（老用户） | 3. 新装（xdg） |
+|---|---|---|---|
+| **用户数据根**<br>accounts/ sessions/ diagnosis/ outputs/ profiles/ users/ runtime/ | `HARNESS_DATA_DIR` / `-Dharness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
+| **config**<br>config.json（LLM key）/ mcp.json | `HARNESS_CONFIG_DIR` / `-Dharness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
+| **logs** | `HARNESS_LOG_DIR` / `-Dharness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
+| **易失 port/pid**<br>http.port / app.pid | `HARNESS_RUNTIME_DIR` / `-Dharness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`（0700）→ 回落 `<用户数据根>/runtime` |
+| **app 级数据**<br>market.db / documents.db / experiments.db / memory/ / cache/ / backups/ | `HARNESS_APP_DIR` / `-Dharness.app.dir` | 走 `appDataDir()` 检测链，与布局模式**无关**（见下） | 同左 |
+
+**app 级（`market.db` 那套）为什么不在 XDG 三选一里**：它是**机器共享**的重资产（CN 全市场约 2GB），
+不是"某个用户的数据"。多个 OS 用户应当共用同一份，而不是各自复制一份。所以它保留自己的检测链：
+`HARNESS_APP_DIR` → `<install>/data/market.db` 存在 → `<数据根>/data/market.db` 存在 → 首启取安装目录
+（不可写则落 `<数据根>/data`）→ 开发态恒 `<数据根>/data`。布局模式只影响链路末端那个"数据根"。
+
+**"显式 > legacy > XDG"** 是五类路径的共同原则：**环境里被动导出的 XDG 变量在 legacy
+模式下一律不生效**。config/logs 上这条同样重要——桌面发行版常导出 `XDG_CONFIG_HOME`，若
+legacy 下也认，老用户的 config 会被引导到 `~/.config/free-harness/`，而 key 实际在
+`~/.free-harness/`，表现就是"我的 API key 丢了"。要单独挪 config/logs 请用
+`HARNESS_CONFIG_DIR` / `HARNESS_LOG_DIR`（新变量，避免"删掉 XDG 口子却无替代"的功能收窄）。
+新装（xdg）没有既有数据会被孤立，所以那里继续按规范认 `XDG_CONFIG_HOME`/`XDG_STATE_HOME`。
+
+**一致性告警**：legacy 模式下若 `<数据根>/config.json` 不存在、而
+`${XDG_CONFIG_HOME:-$HOME/.config}/free-harness/config.json` 存在（极少数用户曾被旧版本
+引导过去），启动时打一条 WARN 提示手动确认用哪一份——**只提示，不自动复制、不自动迁移**。
+
+**为什么 legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"**：桌面发行版常导出这类变量。
+若按"XDG 优先"，老用户一升级就被指向一个空目录，看起来像"数据全丢了"——而 2GB 行情库
+不会自己搬过去。所以只有显式 `HARNESS_DATA_DIR` 能盖过 legacy 检测；被动存在的 XDG 变量
+不搬家。显式 `HARNESS_DATA_DIR` 也按 legacy 处理（config/logs 跟随该数据根）。
+
+- 判定口径是"目录存在"即可（空目录也按 legacy，最坏只是保持现状）。
+
+### 两种布局长什么样
+
+老用户（legacy，检测到 `~/.free-harness`）：
+
+```
+~/.free-harness/
+├── config.json                LLM key / search key（0600）
+├── accounts/  sessions/  diagnosis/  profiles/  outputs/  users/
+├── data/                      app 级：market.db 等
+├── logs/
+└── runtime/                   持久运行态：boot.json、backfill/（水位线）、
+    │                         tencent_rate_limit.json、heartbeat.json、scheduler 状态
+    └── （http.port / app.pid 已不在这里 → 见下）
+
+$XDG_RUNTIME_DIR/free-harness/      易失，tmpfs，登出即清
+└── http.port  app.pid
+```
+
+新装（xdg，没有 `~/.free-harness`）：
+
+```
+~/.local/share/free-harness/     数据根
+├── accounts/  sessions/  diagnosis/  profiles/  outputs/  users/
+├── data/                        app 级：market.db 等
+└── runtime/                     持久运行态（同上）
+~/.config/free-harness/          config.json / mcp.json
+~/.local/state/free-harness/logs/
+$XDG_RUNTIME_DIR/free-harness/   http.port / app.pid
+```
+
+**持久运行态与易失运行态的界线**（这条曾差点做错）：`runtime/` 里放的是**跨重启必须保留**的东西
+（首启状态、深补水位线、熔断状态、调度记账），**不能**整体搬进 tmpfs——那会让重启后重新走首启、
+深补从零开始。只有 `http.port` / `app.pid` 走 `ephemeralDir()`。
+
+### 怎么确认当前用的是哪种
+
+```bash
+curl -s http://127.0.0.1:$(cat $XDG_RUNTIME_DIR/free-harness/http.port)/api/boot/status \
+  | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["layout"], ensure_ascii=False, indent=2))'
+```
+
+返回示例（legacy）：
+
+```json
+{"appDataDir": "/home/u/.free-harness/data", "source": "home-pool",
+ "ephemeralDir": "/run/user/1000/free-harness", "ephemeralSource": "xdg-runtime",
+ "mode": "legacy", "configDir": "/home/u/.free-harness", "logsDir": "/home/u/.free-harness/logs"}
+```
+
+启动日志也有一行：`数据布局: legacy（检测到 …，沿用旧布局）` 或 `数据布局: xdg（新装，data=… config=… state=…）`。
+
+- 布局模式可观测：启动日志一行 `数据布局: legacy（检测到 …，沿用旧布局）` /
+  `数据布局: xdg（新装，data=… config=… state=…）`；`GET /api/boot/status` 的 `layout`
+  增加 `mode: "legacy"|"xdg"`（与既有 `source` 并列）以及 `configDir`/`logsDir`。
+- `HARNESS_RUNTIME_DIR` 显式设置却不可写 → **启动失败**（不静默回落，与 `HARNESS_APP_DIR`
+  同款）；`XDG_RUNTIME_DIR` 只认"已存在且可写"的目录。
+- app 级落点（`market.db` 等）**不受影响**，仍走 `appDataDir()` 的检测链。
+- `bin/free.sh` 使用同一套解析（含 `last-launch` 指针与日志路径），设了
+  `XDG_RUNTIME_DIR` 后前端仍能找到后端，`free.sh --stop` 也能找到 pid/port。
+
+### 验证记录：2026-11-22（legacy 场景实测）
+
+环境：Linux 桌面会话（`XDG_RUNTIME_DIR=/run/user/1000`），存在 `~/.free-harness` → 判定 legacy；
+后端为 `dist/bin/free-harness.jar`，手工 `nohup java -jar` 启动（非 `free.sh`）。
+
+`GET /api/boot/status` 的 `layout`：
+
+```json
+{
+  "appDataDir": "/home/dzb/.free-harness/data",
+  "source": "home-pool",
+  "ephemeralDir": "/run/user/1000/free-harness",
+  "ephemeralSource": "xdg-runtime",
+  "mode": "legacy",
+  "configDir": "/home/dzb/.free-harness",
+  "logsDir": "/home/dzb/.free-harness/logs"
+}
+```
+
+磁盘核对（**上报值与实际落点逐项对照**）：
+
+| # | 类别 | 上报 | 实测 | 判定 |
+|---|---|---|---|---|
+| ① | 用户数据根 | `mode=legacy` → `~/.free-harness` | accounts 3 项 / sessions 54 项 / diagnosis 6 项 / outputs 5 项 | ✅ |
+| ② | config | `configDir=/home/dzb/.free-harness` | `config.json` 权限 `-rw-------`（0600） | ✅ |
+| — | 反向验证 | 不应出现 `~/.config/free-harness` | **不存在**（未被被动 XDG 引导走） | ✅ |
+| ③ | logs | `logsDir=/home/dzb/.free-harness/logs` | 目录有日志文件 | ✅ |
+| ④ | 易失 port/pid | `ephemeralSource=xdg-runtime` | `/run/user/1000/free-harness/` 目录 `drwx------`，`mount` 确认为 tmpfs，`http.port` 内容与 `ss` 监听端口一致 | ✅ |
+| ⑤ | app 级 | `appDataDir=…/data`、`source=home-pool` | `market.db` 2.0G、`experiments.db` 64K | ✅ |
+
+持久运行态另查：`boot.json`、`backfill/`、`tencent_rate_limit.json`、`heartbeat.json`、
+`data_full_pass.date`、`scheduler.json` 全部仍在 `~/.free-harness/runtime/`，**没有**进 tmpfs。
+
+两点说明（不是缺陷）：
+
+- `/run/user/1000/free-harness/` 下只有 `http.port`、没有 `app.pid`——pid 文件由 `free.sh` 写，
+  本次是手工启动；用 `free.sh` 启动时两者都会出现。
+- `data/` 下没有 `documents.db`——库按需创建，说明 WebUI 知识层尚未被使用过。
+
+这次核对同时验证了「上报路径 = 实际落点」：把 `layout` 暴露到 `/api/boot/status` 的价值正在于此，
+否则这类偏差只能靠读代码推断。
 
 ## market.db Schema（SQLite WAL）
 

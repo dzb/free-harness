@@ -65,23 +65,23 @@
             <NTag :bordered="false" size="small" :type="mktTagType">{{ mktLabel }}</NTag>
             <NTag v-if="diagStore.diagnosis.degraded" size="small" type="warning" :bordered="false"
               :title="`降级节点: ${(diagStore.diagnosis.failedNodes || []).join(', ')}`">
-              部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + diagStore.diagnosis.failedNodes.length : '' }}
-            </NTag>
-            <NTag v-if="diagStore.diagnosis.degraded" size="small" type="warning" :bordered="false"
-              :title="`降级节点: ${(diagStore.diagnosis.failedNodes || []).join(', ')}`">
-              部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + diagStore.diagnosis.failedNodes.length : '' }}
+              部分降级{{ (diagStore.diagnosis.failedNodes || []).length ? '·' + (diagStore.diagnosis.failedNodes || []).length : '' }}
             </NTag>
             <span class="diag-title">{{ diagStore.diagnosis.tickerName }}({{ diagStore.diagnosis.ticker }}) 诊股报告</span>
             <NButton v-if="!showDiag" text size="tiny" type="primary" @click="showDiag = true">← 展开进度</NButton>
             <NButton text size="tiny" type="primary" @click="downloadMd" class="no-print">下载报告</NButton>
+            <NButton text size="tiny" type="primary" :loading="exporting" class="no-print"
+              :title="'导出完整 HTML 报告（用最近一次诊断结果，不重跑；可浏览器打印/存 PDF）'"
+              @click="exportReport">导出报告</NButton>
             <NButton text size="tiny" type="warning" @click="clearDiag">关闭</NButton>
           </div>
         </template>
+        <p v-if="reportError" class="report-error no-print">导出报告失败：{{ reportError }}</p>
         <div class="diag-decision">
           <div class="dbox" :class="diagStore.diagnosis.decision">
             <div class="dl">{{ decisionLabel(diagStore.diagnosis.decision) }}</div>
             <div class="dc">置信度 {{ diagStore.diagnosis.confidence }}%</div>
-            <div v-if="diagStore.diagnosis.position>0" class="dc" style="color:#a0e0a0">仓位 {{ diagStore.diagnosis.position }}%</div>
+            <div v-if="(diagStore.diagnosis.position || 0) > 0" class="dc" style="color:#a0e0a0">仓位 {{ diagStore.diagnosis.position }}%</div>
           </div>
           <div>
             <p class="reason">{{ diagStore.diagnosis.reasoning }}</p>
@@ -110,7 +110,7 @@
             <div class="debate" v-html="formatDebateHtml(diagStore.diagnosis.riskDebateSummary)"></div>
           </NCollapseItem>
           <NCollapseItem title="多轮辩论" name="d">
-            <div class="debate" v-html="formatDebateHtml(diagStore.diagnosis.debateSummary)"></div>
+            <div class="debate" v-html="formatDebateHtml(diagStore.diagnosis.debateSummary || '')"></div>
           </NCollapseItem>
           <NCollapseItem title="分析师报告 (7份)" name="r">
             <div v-for="r in diagStore.diagnosis.analystReports" :key="r.role" class="analyst-row">
@@ -127,14 +127,19 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NCard, NButton, NTag, NCollapse, NCollapseItem } from 'naive-ui'
+import { NCard, NButton, NTag, NCollapse, NCollapseItem, useMessage } from 'naive-ui'
 import { useDiagnosisStore } from '../stores/diagnosis'
 import { stageOrder } from '../constants/diagnosisStages'
+import { apiGet } from '../api/client'
 
 const diagStore = useDiagnosisStore()
+const message = useMessage()
 
 const showDiag = ref(true)
 const expandedNodes = ref(new Set<string>())
+/** 导出报告状态：按钮 loading + 失败时卡片内可见的错误行（NMessage 之外的兜底）。 */
+const exporting = ref(false)
+const reportError = ref('')
 
 const mktLabel = computed(() => 'A股')
 const mktTagType = computed<"warning">(() => 'warning')
@@ -160,19 +165,34 @@ const classifyLine = computed(() => {
     .filter(Boolean).join(' | ')
 })
 
-const stageGroups = computed(() => {
+/**
+ * 诊断阶段：直接取自 store 的 `diagStages` 元素类型（形状单源，不在这里重复定义）。
+ * status/sentiment 在 store 里声明为 string（SSE payload 动态），这里不另造一层联合
+ * 类型去硬转——那只会引入与真实数据无关的断言。
+ */
+type DiagStage = (typeof diagStore.diagStages)[number]
+
+/** 时间线分组：parallel=并排徽章，single=单节点一行，sequence=逐节点列表。 */
+interface StageGroup {
+  label: string
+  type: 'single' | 'parallel' | 'sequence'
+  stages: DiagStage[]
+  doneCount: number
+}
+
+const stageGroups = computed<StageGroup[]>(() => {
   const all = diagStore.diagStages
   if (!all.length) return []
-  function makeGroup(label: string, type: string, items: any[]) {
+  function makeGroup(label: string, type: StageGroup['type'], items: DiagStage[]): StageGroup {
     items.sort((a, b) => stageOrder(a.label) - stageOrder(b.label))
-    const doneCount = items.filter((s: any) => s.status === 'done').length
+    const doneCount = items.filter((s) => s.status === 'done').length
     return { label, type, stages: items, doneCount }
   }
-  const collect: any[] = []; const analysts: any[] = []; const quality: any[] = []
-  const assumptions: any[] = []; const manager: any[] = []; const catalyst: any[] = []
-  const debate: any[] = []; const plan: any[] = []; const trader: any[] = []
-  const risk: any[] = []; const neutral: any[] = []; const observer: any[] = []
-  const completeness: any[] = []; const pm: any[] = []; const rest: any[] = []
+  const collect: DiagStage[] = []; const analysts: DiagStage[] = []; const quality: DiagStage[] = []
+  const assumptions: DiagStage[] = []; const manager: DiagStage[] = []; const catalyst: DiagStage[] = []
+  const debate: DiagStage[] = []; const plan: DiagStage[] = []; const trader: DiagStage[] = []
+  const risk: DiagStage[] = []; const neutral: DiagStage[] = []; const observer: DiagStage[] = []
+  const completeness: DiagStage[] = []; const pm: DiagStage[] = []; const rest: DiagStage[] = []
   for (const s of all) {
     const L = s.label || ''
     if (L.includes('采集')) collect.push(s)
@@ -191,7 +211,7 @@ const stageGroups = computed(() => {
     else if (L.includes('决策')) pm.push(s)
     else rest.push(s)
   }
-  const groups: any[] = []
+  const groups: StageGroup[] = []
   if (collect.length) groups.push(makeGroup('数据采集', 'single', collect))
   if (analysts.length) groups.push(makeGroup('分析师 (' + analysts.length + ')', 'parallel', analysts))
   if (quality.length) groups.push(makeGroup('数据质量', 'single', quality))
@@ -208,11 +228,21 @@ const stageGroups = computed(() => {
   return groups
 })
 
-function decisionLabel(d: string) {
-  return ({ BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出' } as any)[d] || d
+/** 决策档位 → 中文（未知档位原样返回）。 */
+const DECISION_LABELS: Readonly<Record<string, string>> = {
+  BUY: '买入', OVERWEIGHT: '增持', HOLD: '持有', UNDERWEIGHT: '减持', SELL: '卖出',
+}
+/** 分析师角色 → 中文（未知角色原样返回）。 */
+const ROLE_LABELS: Readonly<Record<string, string>> = {
+  role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪',
+  role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资',
+}
+/** 决策档位 → 中文（未知/缺失档位原样返回，空则空串）。 */
+function decisionLabel(d?: string) {
+  return (d && DECISION_LABELS[d]) || d || ''
 }
 function roleLabel(role: string) {
-  return ({ role_market: '技术', role_fundamentals: '基本', role_sentiment: '情绪', role_news: '新闻', role_policy: '政策', role_lockup: '解禁', role_hot_money: '游资' } as any)[role] || role
+  return ROLE_LABELS[role] || role
 }
 function formatDebateHtml(text: string) {
   if (!text) return ''
@@ -241,7 +271,7 @@ function downloadMd() {
   }
   if (d.riskDebateSummary) { lines.push('## 风险辩论'); lines.push(d.riskDebateSummary); lines.push('') }
   lines.push('## 多轮辩论')
-  lines.push(d.debateSummary)
+  lines.push(d.debateSummary ?? '')
   for (const r of d.analystReports || []) {
     const s = r.sentiment === 'bullish' ? '🟢' : r.sentiment === 'bearish' ? '🔴' : '🟡'
     lines.push(`- ${s} **${roleLabel(r.role)}**: ${r.summary}`)
@@ -252,6 +282,46 @@ function downloadMd() {
   a.download = `${d.tickerName || d.ticker}_诊股报告_${d.date}.md`
   a.click()
   URL.revokeObjectURL(a.href)
+}
+
+/**
+ * 导出完整 HTML 报告：`GET /api/analysis/{code}/report` → {html} → Blob → 新标签打开。
+ *
+ * <p>后端用 ReportGenerator 渲染完整报告（含图表/样式），用户可直接在浏览器打印或存 PDF。
+ * 失败（LLM 未配置的 503、节点失败等）必须在界面上可见——apiGet 会把后端 error 字段
+ * 带进 Error.message，这里同时走 NMessage 与卡片内的错误行。
+ */
+async function exportReport() {
+  const d = diagStore.diagnosis
+  if (!d?.ticker || exporting.value) return
+  exporting.value = true
+  reportError.value = ''
+  try {
+    const r = await apiGet<{ html?: string }>(`/api/analysis/${encodeURIComponent(d.ticker)}/report`)
+    const html = r?.html
+    if (!html) throw new Error('后端未返回报告内容')
+    const blob = new Blob([html], { type: 'text/html' })
+    const url = URL.createObjectURL(blob)
+    const win = window.open(url, '_blank')
+    if (!win) {
+      // 弹窗被拦截 → 退回下载，保证用户仍能拿到报告
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${d.tickerName || d.ticker}_诊股报告_${d.date}.html`
+      a.click()
+    }
+    // 新标签需要时间读取 blob，延迟回收
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (e) {
+    // 非 Error 抛出也保持原行为：有 message 用它，否则 String(e)
+    const msg = typeof e === 'object' && e !== null && 'message' in e && e.message
+      ? String(e.message)
+      : String(e)
+    reportError.value = msg
+    message.error(`导出报告失败：${msg}`)
+  } finally {
+    exporting.value = false
+  }
 }
 
 function clearDiag() {
@@ -266,6 +336,7 @@ function clearDiag() {
 .diag-header { display: flex; align-items: center; gap: 8px; }
 .diag-title { font-size: 15px; font-weight: 600; flex: 1; }
 .diag-decision { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
+.report-error { margin: 4px 0 8px; font-size: 13px; color: #d03050; }
 .dbox { padding: 10px 16px; border-radius: 10px; text-align: center; min-width: 80px; flex-shrink: 0; }
 .dbox.BUY { background: #ef535018; border: 1px solid #ef535040; }
 .dbox.OVERWEIGHT { background: #f0a02018; border: 1px solid #f0a02040; }

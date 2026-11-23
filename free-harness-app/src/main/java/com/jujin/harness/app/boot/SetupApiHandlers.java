@@ -233,7 +233,13 @@ public final class SetupApiHandlers {
             if (clear) {
                 root.put("SEARCH_API_KEY", "");
             } else if (apiKey != null) {
-                root.put("SEARCH_API_KEY", apiKey.strip());
+                // 终端括起粘贴会带上 ESC 控制序列；落盘前清洗，值被改动时只报长度
+                String cleanKey = com.jujin.harness.kernel.ApiKeySanitizer.sanitize(apiKey);
+                if (com.jujin.harness.kernel.ApiKeySanitizer.changed(apiKey, cleanKey)) {
+                    LOG.warn("检测到 SEARCH_API_KEY 含控制字符已清理（原长 {} → 清理后 {}）",
+                        apiKey.length(), cleanKey.length());
+                }
+                root.put("SEARCH_API_KEY", cleanKey);
             }
             if (baseUrl != null && !baseUrl.isBlank()) {
                 root.put("SEARCH_API_BASE", SearchCredentials.normalizeBase(baseUrl));

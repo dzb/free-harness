@@ -27,9 +27,4 @@ public interface FillModel {
     static FillModel nextOpen() {
         return (code, date, mkt, m) -> m.openPrice(code, mkt, date).orElse(-1);
     }
-
-    /** 当日收盘成交(有前视偏差, 仅用于改动前后对比)。无价格返回-1(不可成交)。 */
-    static FillModel sameDayClose() {
-        return (code, date, mkt, m) -> m.closingPrice(code, mkt, date).orElse(-1);
-    }
 }
