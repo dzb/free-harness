@@ -1,4 +1,5 @@
 package com.jujin.harness.market.store;
+import com.jujin.harness.market.store.db.DbContention;
 import com.jujin.harness.market.store.db.DbWriteGate;
 
 import com.jujin.harness.market.client.FundamentalsClient;
@@ -152,18 +153,45 @@ public final class FundamentalsStore {
 
     public List<String> queryHistory(String code, LocalDate asOf, int publishLagDays, int maxQuarters) {
         try {
-            return db.query(HISTORY_SQL)
-                .bind("code", code)
-                .bind("cutoff", asOf.minusDays(publishLagDays).toString())
-                .bind("as_of", asOf.toString())
-                .bind("limit", maxQuarters)
-                .list(FinDataEntity.class).stream()
-                .map(FundamentalsStore::formatAsJsonl)
-                .toList();
+            return queryHistoryOrThrow(code, asOf, publishLagDays, maxQuarters);
         } catch (Exception e) {
+            // 事务竞争单独记账：调用方把空结果当"没有财报"时，这里至少要留下被拒痕迹
+            if (DbContention.matches(e)) DbContention.record();
             LOG.warn("FundamentalsStore queryHistory failed for {}: {}", code, e.getMessage());
             return List.of();
         }
+    }
+
+    /**
+     * 严格版 queryHistory：被 DB 事务竞争拒绝时抛 {@link DbContention.DbRejectedException}。
+     *
+     * <p>批处理（{@code BatchScoreEngine}）用它区分"该股没有财报（正常跳过）"与
+     * "查询被并发写事务拒掉（结果残缺，必须计数）"——旧实现两者都是空列表。
+     */
+    public List<String> queryHistoryStrict(String code, LocalDate asOf, int publishLagDays,
+                                           int maxQuarters) {
+        try {
+            return queryHistoryOrThrow(code, asOf, publishLagDays, maxQuarters);
+        } catch (Exception e) {
+            if (DbContention.matches(e)) {
+                DbContention.record();
+                throw new DbContention.DbRejectedException(code, e);
+            }
+            throw e instanceof RuntimeException re ? re
+                : new IllegalStateException("基本面查询失败: " + code, e);
+        }
+    }
+
+    private List<String> queryHistoryOrThrow(String code, LocalDate asOf, int publishLagDays,
+                                             int maxQuarters) {
+        return db.query(HISTORY_SQL)
+            .bind("code", code)
+            .bind("cutoff", asOf.minusDays(publishLagDays).toString())
+            .bind("as_of", asOf.toString())
+            .bind("limit", maxQuarters)
+            .list(FinDataEntity.class).stream()
+            .map(FundamentalsStore::formatAsJsonl)
+            .toList();
     }
 
     public String query(String code, LocalDate asOf) {

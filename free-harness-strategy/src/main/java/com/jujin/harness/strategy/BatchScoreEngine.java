@@ -1,7 +1,10 @@
 package com.jujin.harness.strategy;
 
-import com.jujin.harness.market.store.FundamentalsStore;
+import com.jujin.harness.market.KLineBar;
+import com.jujin.harness.market.Market;
 import com.jujin.harness.market.store.KLineStore;
+import com.jujin.harness.market.store.db.BatchReadPool;
+import com.jujin.harness.market.store.db.DbContention;
 import com.jujin.harness.market.service.StockInfoIndex;
 import com.jujin.harness.market.service.UniverseFilter;
 import com.jujin.harness.market.StockIdentity;
@@ -32,8 +35,12 @@ public final class BatchScoreEngine {
 
     private final StockInfoIndex stockInfoIndex;
     private final FactorEngine factorEngine;
-    private final KLineStore klineStore;
-    private final FundamentalsStore finDataStore;
+    /**
+     * 评分只读库面：<b>私有连接池</b>（2026-11-23 P0）。此前用共享 {@code KLineStore}/
+     * {@code FundamentalsStore}，采集持写事务时评分线程每次查询都被 freeway 跨线程守卫
+     * 拒绝（实测 12209 次），而下游把拒绝当"无数据"静默跳过 → 结果残缺却报 0 failed。
+     */
+    private final BatchReadPool readPool;
     private final com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher;
     // EMA smoothing: 40% weight on previous score → dampen daily noise
     private final java.util.concurrent.ConcurrentHashMap<String, Double> prevScoreCache = new java.util.concurrent.ConcurrentHashMap<>();
@@ -41,12 +48,11 @@ public final class BatchScoreEngine {
 
     @Inject
     public BatchScoreEngine(StockInfoIndex stockInfoIndex, FactorEngine factorEngine,
-                            KLineStore klineStore, FundamentalsStore finDataStore,
+                            BatchReadPool readPool,
                             com.jujin.harness.market.service.StockInfoEnricher stockInfoEnricher) {
         this.stockInfoIndex = stockInfoIndex;
         this.factorEngine = factorEngine;
-        this.klineStore = klineStore;
-        this.finDataStore = finDataStore;
+        this.readPool = readPool;
         this.stockInfoEnricher = stockInfoEnricher;
     }
 
@@ -64,9 +70,16 @@ public final class BatchScoreEngine {
         var def = ScoringProfile.fromId(strategy);
         LOG.info("Scoring {} CN stocks, strategy={}...", all.size(), strategy);
 
+        // 私有池懒建在首次评分时（采集持事务也只会让建池 DDL 等 busy_timeout，不会串）
+        var kline = readPool.klineStore();
+        var fin = readPool.fundamentalsStore();
+
         long start = System.currentTimeMillis();
+        long rejectedBefore = DbContention.count();
         var results = new ArrayList<StockScore>(all.size());
         int failed = 0;
+        // 因 DB 事务竞争被跳过（≠ 数据不足/正常过滤）——这是"结果残缺"的真实影响面
+        int dbRejectedStocks = 0;
 
         for (String code : all) {
             if (cancelled.getAsBoolean()) {
@@ -80,11 +93,18 @@ public final class BatchScoreEngine {
                         && UniverseFilter.isBseCode(code)) continue;
                 if (isStStock(identity.name())) continue;
                 var asOf = com.jujin.harness.market.TimeUtils.nowCn();
-                if (!UniverseFilter.isLiquid(code, asOf, klineStore)) continue;
-                var fundLines = finDataStore.queryHistory(code, asOf, 90, 16);
+                // 一次取够因子窗口的 K 线，流动性过滤复用同一批（旧实现要查两次）
+                var bars = kline.query(code, Market.CN, KLineStore.Period.DAILY,
+                    asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ);
+                if (!UniverseFilter.isLiquid(code, asOf, bars)) continue;
+                // 严格版：被拒时抛 DbRejectedException，而不是静默返回空列表被当成"没财报"
+                var fundLines = fin.queryHistoryStrict(code, asOf, 90, 16);
                 if (!qualityGateOk(def, fundLines)) continue;
-                var score = scoreStock(identity, fundLines);
+                var score = scoreStock(identity, asOf, bars, fundLines);
                 if (score != null) results.add(score);
+            } catch (DbContention.DbRejectedException e) {
+                // 查询被并发写事务拒 → 单独计数；不再伪装成"未通过流动性/质量门"
+                dbRejectedStocks++;
             } catch (Exception e) {
                 failed++;
                 if (failed <= 5) LOG.debug("Score failed for {}: {}", code, e.getMessage());
@@ -97,8 +117,25 @@ public final class BatchScoreEngine {
             results = new ArrayList<>(results.subList(0, maxStocks));
 
         long elapsed = System.currentTimeMillis() - start;
-        LOG.info("Scored {} stocks ({} failed) in {}ms", results.size(), failed, elapsed);
+        long dbRejectedQueries = DbContention.count() - rejectedBefore;
+        LOG.info(summaryLine(results.size(), failed, dbRejectedQueries, dbRejectedStocks, elapsed));
+        if (shouldWarn(dbRejectedQueries)) {
+            LOG.warn("评分期间有 {} 次查询被数据库事务拒绝（{} 只股票因此跳过），结果可能残缺"
+                + "（建议排查并发写入）", dbRejectedQueries, dbRejectedStocks);
+        }
         return results;
+    }
+
+    /** 收尾日志格式（单独抽出便于单测断言）。 */
+    static String summaryLine(int scored, int exceptions, long dbRejectedQueries,
+                              int dbRejectedStocks, long elapsedMs) {
+        return "Scored %d stocks (%d exceptions, %d db-rejected queries, %d db-rejected stocks) in %dms"
+            .formatted(scored, exceptions, dbRejectedQueries, dbRejectedStocks, elapsedMs);
+    }
+
+    /** 有被拒查询就必须 WARN —— 0 failed 不代表结果完整。 */
+    static boolean shouldWarn(long dbRejectedQueries) {
+        return dbRejectedQueries > 0;
     }
 
     public List<StockScore> scoreAll(int maxStocks) {
@@ -113,12 +150,18 @@ public final class BatchScoreEngine {
             || upper.startsWith("NST") || upper.contains("退");
     }
 
-    /** 单只股票评分。返回 null 表示数据不足以评分。 */
+    /** 单只股票评分（自取数据，走评分私有池）。返回 null 表示数据不足以评分。 */
     public StockScore scoreStock(StockIdentity stock) {
-        return scoreStock(stock, null);
+        var asOf = com.jujin.harness.market.TimeUtils.nowCn();
+        var bars = readPool.klineStore().query(stock.code(), Market.CN,
+            KLineStore.Period.DAILY, asOf.minusDays(400), asOf, KLineStore.ADJUST_QFQ);
+        var fundLines = readPool.fundamentalsStore().queryHistory(stock.code(), asOf, 90, 16);
+        return scoreStock(stock, asOf, bars, fundLines);
     }
 
-    private StockScore scoreStock(StockIdentity stock, List<String> fundLines) {
+    /** 用已取好的 K 线 + 基本面计算（批处理主路径：一次查询，流动性过滤与因子共用）。 */
+    private StockScore scoreStock(StockIdentity stock, LocalDate asOf,
+                                  List<? extends KLineBar> bars, List<String> fundLines) {
         // 行业 = 本地口径（peekCache → 地区降级），**零 API**：缓存未命中时不再触发
         // 东财 f127 在线富化 —— 全市场打分对每个缺缓存代码都会走一次 push2（CDN 偶发
         // 慢/超时），实测把整轮 run 拖成数小时并长期占住 HTTP worker；行业在此仅作展示/
@@ -132,9 +175,8 @@ public final class BatchScoreEngine {
             industry = info != null && info.area() != null ? info.area() : "";
         }
 
-        StockFactors factors = fundLines != null
-            ? factorEngine.compute(stock, com.jujin.harness.market.TimeUtils.nowCn(), fundLines)
-            : factorEngine.compute(stock, com.jujin.harness.market.TimeUtils.nowCn());
+        // 预取的 K 线 + 基本面直接喂给因子引擎：FactorEngine 不再回查共享库
+        StockFactors factors = factorEngine.compute(stock, asOf, bars, fundLines);
 
         if (factors.available() < 3) return null;
 
