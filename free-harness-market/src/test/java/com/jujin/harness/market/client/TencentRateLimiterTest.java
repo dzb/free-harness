@@ -47,7 +47,15 @@ class TencentRateLimiterTest {
         }
     }
 
-    /** 审计回归：冷却睡眠不得占住锁 — isBlocked()/configure() 必须即时应答（备用源回退依赖它）。 */
+    /**
+     * 审计回归：冷却睡眠不得占住锁 — isBlocked()/configure() 必须即时应答（备用源回退依赖它）。
+     *
+     * <p><b>为什么用 latch 而不是墙钟阈值</b>：这个用例防的是"被冷却睡眠持锁"——真出问题时
+     * 调用会卡住整段冷却（秒到分钟级）。用 `耗时 < Nms` 判定是**结构性脆弱**的：机器一忙，
+     * 调度抖动就能假红（2026-11-23 实测 164ms，阈值当时是 50ms；改成 500ms 只是把这一天推后）。
+     * 换成"另一个线程能否在 2 秒内完成"，只要没被锁死就必然通过，与机器快慢无关；
+     * 而真死锁时 2 秒必定超时——**判据从"够不够快"变成"通不通"**。
+     */
     @Test
     void statusQueriesStayResponsiveDuringCooldownSleep() throws Exception {
         var r = TencentRateLimiter.INSTANCE;
@@ -58,20 +66,25 @@ class TencentRateLimiterTest {
             var sleeping = Thread.ofVirtual().start(() -> {
                 try { r.acquire(); } catch (InterruptedException ignored) { }
             });
-            Thread.sleep(200); // 让 acquire 进入冷却等待
-            // 阈值 500ms 而非 50ms：这里防的是"被冷却睡眠持锁"——真出问题时耗时会等于整段
-            // 冷却（秒到分钟级），而不是几十毫秒。50ms 在机器跑全市场采集时会被调度抖动
-            // 误伤（2026-11-23 实测 164ms 假红）。判据仍是量级区分，不是精确计时。
-            long t0 = System.nanoTime();
-            assertTrue(r.isBlocked());
-            long isBlockedMs = (System.nanoTime() - t0) / 1_000_000;
-            assertTrue(isBlockedMs < 500, "isBlocked() 不得被 acquire 的冷却睡眠锁死: " + isBlockedMs + "ms");
+            // 只等 acquire 进冷却（不是判据）：即便它起步慢，下面的 latch 断言照样成立
+            Thread.sleep(200);
+            assertTrue(r.isBlocked(), "前提：此时应处于熔断态");
 
-            t0 = System.nanoTime();
-            r.configure(500, 100);
-            long configureMs = (System.nanoTime() - t0) / 1_000_000;
-            assertTrue(configureMs < 500, "configure() 不得被冷却睡眠锁死: " + configureMs + "ms");
+            // isBlocked()：另起线程调用，能在一个很宽的时限内完成 = 没被锁死
+            var blockedDone = new java.util.concurrent.CountDownLatch(1);
+            Thread.ofVirtual().start(() -> { r.isBlocked(); blockedDone.countDown(); });
+            assertTrue(blockedDone.await(2, java.util.concurrent.TimeUnit.SECONDS),
+                "isBlocked() 被 acquire 的冷却睡眠锁死（2s 未返回）");
+
+            // configure()：同上
+            var configureDone = new java.util.concurrent.CountDownLatch(1);
+            Thread.ofVirtual().start(() -> { r.configure(500, 100); configureDone.countDown(); });
+            assertTrue(configureDone.await(2, java.util.concurrent.TimeUnit.SECONDS),
+                "configure() 被 acquire 的冷却睡眠锁死（2s 未返回）");
+
             sleeping.interrupt();
+            sleeping.join(java.time.Duration.ofSeconds(2));
+            assertFalse(sleeping.isAlive(), "acquire 线程被中断后应及时退出");
         } finally {
             while (r.blockLevel() > level0) {
                 for (int i = 0; i < TencentRateLimiter.RECOVERY_SUCCESSES; i++) r.noteSuccess();
