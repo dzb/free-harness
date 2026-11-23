@@ -213,17 +213,6 @@ public final class SectorHeatService {
         int total = snapshot.size();
         var map = new LinkedHashMap<String, SectorEntry>();
 
-        // 检测格式: 如果多数条目的绝对值 > 1，则是百分比格式
-        double sampleSum = 0;
-        for (int i = 0; i < Math.min(total, 10); i++) {
-            var s = snapshot.getObject(i);
-            if (s != null) {
-                var v = s.getDouble("changePct");
-                if (v != null) sampleSum += Math.abs(v);
-            }
-        }
-        boolean isPercent = (sampleSum / Math.min(total, 10)) > 1.0;
-
         for (int i = 0; i < total; i++) {
             var obj = snapshot.getObject(i);
             if (obj == null) continue;
@@ -231,9 +220,11 @@ public final class SectorHeatService {
             if (name == null || name.isBlank()) continue;
             var change = obj.getDouble("changePct");
             var leader = obj.getString("leader");
-            double changePct = change != null ? change : 0;
-            if (isPercent) changePct = changePct / 100.0;
-            // 兜底: 如果归一化后绝对值仍 > 0.5，截断（数据异常）
+            // 口径统一（2026-11-23）：快照里 changePct 一律是百分比（7.74 = 7.74%），
+            // 这里转成小数供打分。不要再做"多数 >1 才当百分比"的猜测——安静的行情日
+            // （全部 <1%）会被误判成小数，再被下面 >0.5 的兜底清零。
+            double changePct = (change != null ? change : 0) / 100.0;
+            // 兜底: 归一化后 |涨跌幅| > 50% 视为坏数据
             if (Math.abs(changePct) > 0.5) changePct = 0;
             map.put(name, new SectorEntry(name, changePct,
                 total > 0 ? (double) (total - i) / total : 0.5,

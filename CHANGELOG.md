@@ -5,6 +5,21 @@
 
 ## 未发布
 
+### 修复：板块涨幅口径少 100 倍、heat 恒 0、家数取成时间戳（2026-11-23）
+
+板块快照统一存**百分比**（东财 f3 原值，`7.74` = `+7.74%`），不再 /100：
+
+- `SectorCollector.parseConceptList`：`f3` 原样存；`stockCount` 改取 `f104 + f105`
+  （上涨+下跌家数）—— 此前取的是 `f124`（行情更新时间戳），缓存里出现过 1795406052 这种"家数"
+- `SignalDataClient.parseIndustryRanking`（行业榜，同口径）、`SectorDerivedService`
+  （K 线推导板块，由小数收益率 ×100）
+- `SectorCache.computeHeat` 按百分比校准为 `min(100, max(0, avgChange * 10 * frequency))`：
+  日均 +7.74% 且每日上榜 → 77 分（此前输入是 0.0686，乘 10 后只有 0.7 分，面板热度恒 0）
+- 消费方对齐：`SectorRSService` 进 RS 加速度计算前 `/100`（基准指数与 K 线路径是小数，
+  不同单位相减会把 RS 信号淹没）；`SectorHeatService` 去掉"多数 >1 才当百分比"的猜测，
+  安静行情日（全部 <1%）不再被误判成小数后清零
+- 旧缓存（`cache/sectors/*.jsonl`）是小数口径，需清空重采（本次人工重建）
+
 ### 删除两个零调用接口 + 修一条负载敏感测试（2026-11-23）
 
 - 删 `GET /api/batch/scores`：与 `/api/batch/recommendations` 职责重叠（后者给最新荐股，
