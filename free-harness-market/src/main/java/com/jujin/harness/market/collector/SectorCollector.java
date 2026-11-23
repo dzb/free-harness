@@ -158,7 +158,7 @@ public final class SectorCollector {
             try {
                 String url = host + "/api/qt/clist/get"
                     + "?pn=1&pz=30&po=1&np=1&fltt=2&invt=2&fid=f3"
-                    + "&fs=m:90+t:3&fields=f2,f3,f4,f12,f14,f15,f16,f17,f124,f128";
+                    + "&fs=m:90+t:3&fields=f2,f3,f4,f12,f14,f15,f16,f17,f104,f105,f128";
                 var req = java.net.http.HttpRequest.newBuilder()
                     .uri(java.net.URI.create(url))
                     .timeout(Duration.ofSeconds(10))
@@ -180,7 +180,14 @@ public final class SectorCollector {
         throw last != null ? last : new IOException("no concept host responded");
     }
 
-    private List<SectorEntry> parseConceptList(JsonObject root) {
+    /**
+     * 解析东财 {@code clist} 概念板块响应。
+     *
+     * <p>口径（2026-11-23 实机核对）：{@code f3} 本身<b>已经是百分比</b>（7.74 = 7.74%），
+     * 再 /100 会让全链路少 100 倍（面板显示 +0.07%）；{@code stockCount} 取上涨+下跌家数
+     * {@code f104+f105} —— {@code f124} 是行情更新时间（epoch 秒），不是家数。
+     */
+    static List<SectorEntry> parseConceptList(JsonObject root) {
         if (root == null) return List.of();
         var data = root.getObject("data");
         if (data == null) return List.of();
@@ -193,9 +200,11 @@ public final class SectorCollector {
             var item = arr.getObject(i);
             if (item == null) continue;
             Double f3 = item.getDouble("f3");
+            int up = item.getInt("f104") != null ? item.getInt("f104") : 0;
+            int down = item.getInt("f105") != null ? item.getInt("f105") : 0;
             list.add(new SectorEntry(
-                item.getString("f14"), f3 != null ? f3 / 100.0 : 0.0,
-                item.getInt("f124") != null ? item.getInt("f124") : 0,
+                item.getString("f14"), f3 != null ? f3 : 0.0,
+                up + down,
                 item.getString("f128")));
         }
         return list;

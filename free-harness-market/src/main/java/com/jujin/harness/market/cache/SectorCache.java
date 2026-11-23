@@ -187,7 +187,9 @@ public final class SectorCache extends JsonlCacheBase {
 
     /**
      * Compute simple heat score for a sector over a window.
-     * Returns a value between 0-100 based on avg change% and frequency in top ranks.
+     *
+     * <p>{@code changePct} 是<b>百分比</b>（7.74 = 7.74%）：{@code heat = min(100, max(0,
+     * avgChange * 10 * frequency))}，即日均涨 7.74% 且每日上榜 → 77 分量级。负涨幅 heat=0。
      */
     public static HeatScore computeHeat(List<SectorDay> days, String sectorName) {
         if (days.isEmpty()) return new HeatScore(sectorName, 0, 0, 0);
@@ -204,9 +206,8 @@ public final class SectorCache extends JsonlCacheBase {
         }
         double avgChange = appearances > 0 ? totalChange / appearances : 0;
         double frequency = (double) appearances / days.size();
-        // Heat = avg positive change * frequency, normalized to 0-100
-        double heat = Math.min(100, Math.max(0,
-            (avgChange > 0 ? avgChange * 10 : 0) * frequency));
+        // 百分比口径：×10 把"日均涨幅"线性映射到 0-100，再乘出现频率；负涨幅钉 0
+        double heat = Math.min(100, Math.max(0, avgChange * 10 * frequency));
         return new HeatScore(sectorName, (int) Math.round(heat), appearances,
             Math.round(avgChange * 100.0) / 100.0);
     }

@@ -181,7 +181,15 @@ public final class SectorRSService {
     // 从 SectorCache 构建逐日板块变动
     // ═══════════════════════════════════════════════════════════════════
 
-    private DailyChangeData buildDailyChangesFromSectorDays(List<SectorDay> days) {
+    /**
+     * 板块快照 → 逐日变动（单位：<b>小数</b>，0.0123 = 1.23%）。
+     *
+     * <p>{@code SectorCache} 里存的是百分比（东财 f3 口径，7.74 = 7.74%），而基准指数
+     * {@link #buildBenchmarkChanges} 与 K 线推导路径都是小数收益率 —— 两条路径必须同单位，
+     * 否则 {@code sectorChg - benchChg} 会被 100 倍偏置淹没（RS 加速度失真）。
+     * 因此在进 RS 计算前统一 /100。
+     */
+    static DailyChangeData buildDailyChangesFromSectorDays(List<SectorDay> days) {
         days.sort(Comparator.comparing(SectorDay::date));
         // 同日期去重
         var deduped = new ArrayList<SectorDay>();
@@ -195,7 +203,7 @@ public final class SectorRSService {
         for (var day : deduped) {
             Map<String, Double> changes = new HashMap<>();
             for (var s : day.sectors()) {
-                changes.put(s.name(), s.changePct());
+                changes.put(s.name(), s.changePct() / 100.0);
                 allSectors.add(s.name());
             }
             tradingDays.add(day.date());
@@ -492,8 +500,8 @@ public final class SectorRSService {
         return changes;
     }
 
-    /** 中间数据结构：逐日行业变动一览。 */
-    private record DailyChangeData(
+    /** 中间数据结构：逐日行业变动一览（单位小数，与基准/K 线路径一致）。 */
+    record DailyChangeData(
         Set<String> allSectors,
         List<LocalDate> tradingDays,
         List<Map<String, Double>> dailyChanges
