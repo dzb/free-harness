@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,6 +61,33 @@ public final class SchedulerState {
     /** 状态路由的快照（插入序保持）。 */
     public LinkedHashMap<String, String> statusSnapshot() {
         return new LinkedHashMap<>(taskStatus);
+    }
+
+    /**
+     * {@code /api/scheduler/status} 的可读视图：每个每日任务显示
+     * {@code <上次状态> · next HH:mm (今天|明天 · 今天已跑|今天待补跑)}，用**当前墙钟**
+     * 现算 —— 旧实现把启动时的 "scheduled in 139 min" 一直挂在状态里，之后永不更新，
+     * 显示的时间与实际触发完全脱节（2026-11-23 事故的可见性问题之一）。
+     *
+     * <p>顺序：内部键 → 七个每日任务（时刻顺序）→ 心跳 → 其它已知任务（如手动专用）。
+     */
+    public LinkedHashMap<String, String> readableSnapshot(LocalDateTime nowCn) {
+        var out = new LinkedHashMap<String, String>();
+        out.put("_status", taskStatus.getOrDefault("_status", "unknown"));
+        if (taskStatus.get("_since") != null) out.put("_since", taskStatus.get("_since"));
+        for (var t : SchedulerPlan.DAILY) {
+            out.put(t.name(), SchedulerPlan.statusLine(taskStatus.get(t.name()), nowCn,
+                t.at(), lastRunAt(t.name()), isRunning(t.name())));
+        }
+        out.put("agent_heartbeat", taskStatus.getOrDefault("agent_heartbeat", "未运行"));
+        // 手动专用/历史任务（run_backtest 等）：出现过才列，避免编造未声明的时间表；
+        // 非白名单键（trigger 拼错残留）一律不暴露
+        for (var e : taskStatus.entrySet()) {
+            if (e.getKey().startsWith("_") || out.containsKey(e.getKey())) continue;
+            if (!isKnownTask(e.getKey())) continue;
+            out.put(e.getKey(), e.getValue());
+        }
+        return out;
     }
 
     /** 标记任务开始（启动自愈判据）。 */
