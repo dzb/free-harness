@@ -61,13 +61,18 @@ import org.slf4j.LoggerFactory;
  * 5min   agent_heartbeat 心跳 tick（独立线程；节拍判定在 HeartbeatClock）
  * </pre>
  *
- * <p><b>调度纪律</b>（审计 2026-09）：
+ * <p><b>调度纪律</b>：
  * <ul>
  *   <li><b>per-task 互斥</b> — 定时执行与手动 trigger 共用 {@code SchedulerState.beginTask}，
  *       同一任务绝不双跑（旧缺陷：trigger 与 15:30 采集并跑、诊断双份计费、回测污染共享缓存）；
  *       手动撞车返回 409，定时撞车记录 skipped 后跳过。</li>
- *   <li><b>fixed-delay 自排程</b> — 每天任务结束后按墙钟重算次日延迟；旧 fixed-rate 下
- *       一次 5 小时长任务会把后续每天的触发相位永久前移。</li>
+ *   <li><b>30s 墙钟 tick</b>（2026-11-23）— 旧的 {@code schedule(delay)} 依赖
+ *       {@code nanoTime}（CLOCK_MONOTONIC），系统休眠期间不走，醒来后当天任务整体迟到数小时。
+ *       现在由 tick 每 30 秒用 CN 墙钟判断「今天已过点且今天没跑过」并补跑，判定见
+ *       {@link SchedulerPlan#shouldRunNow}。</li>
+ *   <li><b>tick 与执行分离</b> — tick 只判断/提交；任务跑在独立单线程执行器上，
+ *       20 分钟的全市场采集不会堵住 tick，也不会导致后续任务判断失效；单线程保证
+ *       补跑按时刻顺序串行（15:30 采集跑完后，20:30 的评分紧接着执行而不是被丢弃）。</li>
  *   <li><b>catch Throwable</b> — Error 不再静默杀死周期任务。</li>
  *   <li>状态文件 temp+rename 原子写，调度线程与 trigger 线程并发不再撕裂。</li>
  * </ul>
@@ -75,14 +80,6 @@ import org.slf4j.LoggerFactory;
 public final class SchedulerModule implements ModuleEx {
 
     private static final Logger LOG = LoggerFactory.getLogger(SchedulerModule.class);
-
-    private static long minutesUntil(int h, int m) {
-        var now = LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE);   // 审计 2026-11-18 P2-1：调度时间锚定 CN 时区（主机时区非 Asia/Shanghai 时任务会在错误时间触发）
-        long target = h * 60L + m;
-        long current = now.getHour() * 60L + now.getMinute();
-        long delay = target - current;
-        return delay <= 0 ? delay + 24 * 60 : delay;
-    }
 
     @Override
     public void bind(Binder b) {
@@ -96,8 +93,13 @@ public final class SchedulerModule implements ModuleEx {
         b.bind(SchedulerAdmin.class).to(SchedulerAdmin.class);
 
         b.contribute(RuntimeHook.class).add("scheduler", new RuntimeHook() {
+            /** 30s tick：只做墙钟判断 + 提交，绝不执行任务本体。 */
             private ScheduledExecutorService exec;
+            /** 任务执行器：单线程顺序跑（补跑按时刻顺序串行，长任务不堵 tick）。 */
+            private java.util.concurrent.ExecutorService workExec;
             private java.util.concurrent.ScheduledExecutorService heartbeatExec;
+            /** 首启让路日志只打一次（每 30s tick 不刷屏）。 */
+            private volatile boolean firstRunPendingLogged;
 
             @Override public void start(Container c) {
                 c.get(SchedulerAdmin.class).attach(c);
@@ -110,18 +112,21 @@ public final class SchedulerModule implements ModuleEx {
                     t.setDaemon(true);
                     return t;
                 });
+                workExec = Executors.newSingleThreadExecutor(r -> {
+                    var t = new Thread(r, "jujin-scheduler-worker");
+                    t.setDaemon(true);
+                    return t;
+                });
 
-                schedule(state, c, "data_collect",  minutesUntil(15, 30), 15, 30, () -> collect(c));
-                schedule(state, c, "auto_diag",     minutesUntil(17, 0), 17, 0, () -> diagnose(c));
-                schedule(state, c, "batch_score",   minutesUntil(20, 30), 20, 30, () -> batchScore(c));
-                schedule(state, c, "auto_reflect",   minutesUntil(6, 0), 6, 0, () -> reflect(c));
-                schedule(state, c, "invalidation_check", minutesUntil(6, 30), 6, 30, () -> invalidationCheck(c));
-                schedule(state, c, "pre_market",    minutesUntil(9, 0), 9, 0, () -> preMarket(c));
-                schedule(state, c, "cleanup",       minutesUntil(4, 0), 4, 0, () -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); });
+                // 墙钟 tick（2026-11-23）：initialDelay=0 → 启动后立刻判断一次，
+                // 「应用在目标时刻之后启动 / 机器休眠醒得晚」都会在 ≤30s 内补跑当天任务。
+                // 判定基于 CN 墙钟日期与 lastRunAt，不再依赖 nanoTime 的相对延迟。
+                exec.scheduleWithFixedDelay(() -> tick(state, c), 0, 30, TimeUnit.SECONDS);
 
                 // ── 启动自愈（2026-11-15）──────────────────────────────────
-                // 应用内调度器错过窗口时 minutesUntil 会顺延到明天（不补跑）——长期停运后
-                // 数据缺口只能人工发现。分工：
+                // 每日任务本身已由 30s 墙钟 tick 补跑（2026-11-23）；本块只负责
+                // **维度预热**（stock_info/news/fundflow）的断点续跑 — 它不走每日计划表。
+                // 分工：
                 //   · 日线/板块/财务：已有 DataCollector.catchUpAllMarketsIfStale 负责
                 //     （按真实数据滞后判定 + force 标记防重 + 重试环，比调度历史更精确）
                 //   · 维度预热（stock_info/news/fundflow）：此前无任何补跑——本自愈补上，
@@ -191,7 +196,7 @@ public final class SchedulerModule implements ModuleEx {
                     }
                 }, 5, 5, TimeUnit.MINUTES);
 
-                LOG.info("Scheduler started: 7 daily tasks + heartbeat clock");
+                LOG.info("Scheduler started: 7 daily wall-clock tasks (30s tick) + heartbeat clock");
                 state.putStatus("_status", "running");
                 state.putStatus("_since", Instant.now().toString());
                 state.saveState();
@@ -199,6 +204,9 @@ public final class SchedulerModule implements ModuleEx {
 
             @Override public void stop(Container c) {
                 if (exec != null) exec.shutdownNow();
+                // 任务执行器随容器关闭：中断在跑的每日任务（与旧单线程语义一致），
+                // 且不再接受新排队
+                if (workExec != null) workExec.shutdownNow();
                 // 轮次 3 修复 M2：心跳时钟此前不随 stop 关闭——stop-再启动场景
                 // 双心跳实例互抢 agent_heartbeat 互斥与状态文件
                 if (heartbeatExec != null) heartbeatExec.shutdownNow();
@@ -206,45 +214,78 @@ public final class SchedulerModule implements ModuleEx {
                 c.get(SchedulerState.class).putStatus("_status", "stopped");
             }
 
-            /** 每日 fixed-delay 自排程：完成（含失败）后按墙钟重算下一次延迟。 */
-            private void schedule(SchedulerState state, Container c, String name, long delayMinutes,
-                                  int hour, int minute, Runnable task) {
-                state.putStatus(name, "scheduled in " + delayMinutes + " min");
-                state.saveState();
-                Runnable cycle = new Runnable() {
-                    @Override public void run() {
-                        if (!state.beginTask(name)) {
-                            state.putStatus(name, "skipped-overlap @"
-                                + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
-                            state.saveState();
-                        } else {
-                            try {
-                                state.markRun(name, System.currentTimeMillis());
-                                // 维护窗口（DataPack 导入）内任务跳过而非报错（2026-11-18-R2 A1）——
-                                // 定时任务撞上换库窗口是正常事件，状态可见即可，次日自排程照常
-                                try {
-                                    com.jujin.harness.app.ops.MaintenanceGuard.withLease(name, () -> {
-                                        task.run();
-                                        return null;
-                                    });
-                                    state.putStatus(name, "ok @"
-                                        + LocalTime.now(com.jujin.harness.market.TimeUtils.CN_ZONE).truncatedTo(java.time.temporal.ChronoUnit.MINUTES));
-                                } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
-                                    LOG.info("[scheduler] {} skipped — maintenance window", name);
-                                    state.putStatus(name, "skipped-maintenance");
-                                }
-                            } catch (Throwable t) {
-                                LOG.error("[scheduler] {} failed: {}", name, DataUtils.errorMessage(t), t);
-                                state.putStatus(name, "error: " + DataUtils.errorMessage(t));
-                            } finally {
-                                state.endTask(name);
-                                state.saveState();
-                            }
+            /**
+             * 30 秒一次的墙钟 tick：判断哪些每日任务"今天已过点且今天还没跑"，
+             * 领取互斥后提交给执行器。**不在本线程跑任务本体** —— 否则 20 分钟的
+             * 全市场采集会堵住 tick，后续任务既不能按时提交，补跑判断也停摆。
+             */
+            private void tick(SchedulerState state, Container c) {
+                try {
+                    // 测试/应急开关（生产不设）：整容器 smoke 测试不该在 CI 里真跑
+                    // 全市场采集/自动调股。沿用仓库既有 freeway.data.*.skip 家族命名。
+                    if (Boolean.getBoolean("freeway.scheduler.daily.skip")) return;
+
+                    // 首启未完成时让路：启动即补跑会与 /setup 快速模式抢
+                    // DataBackfillService 单飞锁（2026-11-19 实测 409）。ready 后
+                    // 下一个 tick（≤30s）自然接手，任务不会丢。
+                    if (com.jujin.harness.market.collector.FirstRunGate.pending()) {
+                        if (!firstRunPendingLogged) {
+                            LOG.info("[scheduler] 首个 tick 让路 — 首启未完成，ready 后自动补跑当日任务");
+                            firstRunPendingLogged = true;
                         }
-                        exec.schedule(this, minutesUntil(hour, minute), TimeUnit.MINUTES);
+                        return;
                     }
-                };
-                exec.schedule(cycle, delayMinutes, TimeUnit.MINUTES);
+                    firstRunPendingLogged = false;
+
+                    var now = SchedulerPlan.nowCn();
+                    // 按时刻顺序提交：启动/唤醒时错过多条也串行执行，不并发轰炸
+                    for (String name : SchedulerPlan.dueTasks(now, state::lastRunAt)) {
+                        if (!state.beginTask(name)) {
+                            // 理论上只在"手动 trigger 正在跑"时出现（其时已 markRun），
+                            // 留痕即可，下一个 tick 会按 lastRunAt 自行收敛
+                            state.putStatus(name, "skipped-overlap @" + SchedulerPlan.hhmm(now.toLocalTime()));
+                            continue;
+                        }
+                        // 标记"今天跑过"在**提交时**：排队/执行期间 lastRunAt 已生效，
+                        // 重启判重、手动 trigger 后当天不补跑都以此为准
+                        state.markRun(name, System.currentTimeMillis());
+                        state.putStatus(name, "queued @" + SchedulerPlan.hhmm(now.toLocalTime()));
+                        state.saveState();
+                        try {
+                            workExec.execute(() -> runScheduled(state, c, name));
+                        } catch (java.util.concurrent.RejectedExecutionException e) {
+                            // 容器正在关闭：释放互斥，避免状态文件留下虚假"在途"
+                            state.endTask(name);
+                            state.putStatus(name, "error: scheduler shutting down");
+                            state.saveState();
+                        }
+                    }
+                } catch (Throwable t) {
+                    LOG.error("[scheduler] tick failed: {}", DataUtils.errorMessage(t), t);
+                }
+            }
+
+            /** 执行器上的任务包装：互斥/租约/状态文案与旧调度周期一致。 */
+            private void runScheduled(SchedulerState state, Container c, String name) {
+                try {
+                    // 维护窗口（DataPack 导入）内任务跳过而非报错（2026-11-18-R2 A1）
+                    try {
+                        com.jujin.harness.app.ops.MaintenanceGuard.withLease(name, () -> {
+                            runTask(name, c);
+                            return null;
+                        });
+                        state.putStatus(name, "ok @" + SchedulerPlan.hhmm(SchedulerPlan.nowCn().toLocalTime()));
+                    } catch (com.jujin.harness.app.ops.MaintenanceGuard.MaintenanceRejectedException e) {
+                        LOG.info("[scheduler] {} skipped — maintenance window", name);
+                        state.putStatus(name, "skipped-maintenance");
+                    }
+                } catch (Throwable t) {
+                    LOG.error("[scheduler] {} failed: {}", name, DataUtils.errorMessage(t), t);
+                    state.putStatus(name, "error: " + DataUtils.errorMessage(t));
+                } finally {
+                    state.endTask(name);
+                    state.saveState();
+                }
             }
         });
 
@@ -262,14 +303,19 @@ public final class SchedulerModule implements ModuleEx {
         );
     }
 
-    /** GET /api/scheduler/status — 调度状态快照（SchedulerState 单源）。 */
+    /**
+     * GET /api/scheduler/status — 调度状态快照（SchedulerState 单源）。
+     *
+     * <p>文案由 {@link SchedulerState#readableSnapshot} 现场生成（"ok @15:31 · next 15:30
+     * (明天 · 今天已跑)"），不再是启动时算一次就永不更新的 "scheduled in 139 min"。
+     */
     public static final class StatusHandler implements com.jujin.freeway.http.route.RouteHandler {
         private final SchedulerState state;
         public StatusHandler(@com.jujin.freeway.ioc.annotation.Inject SchedulerState state) {
             this.state = state;
         }
         @Override public void handle(com.jujin.freeway.http.HttpExchange ctx) throws Exception {
-            ctx.sendJson(200, state.statusSnapshot());
+            ctx.sendJson(200, state.readableSnapshot(SchedulerPlan.nowCn()));
         }
     }
 
@@ -315,6 +361,10 @@ public final class SchedulerModule implements ModuleEx {
                 ctx.sendJson(409, Map.of("error", "task is running: " + name));
                 return;
             }
+            // 手动触发同样计入 lastRunAt（2026-11-23 wall-clock tick 的判重依据）——
+            // 否则 10:00 手动跑完 15:30 的采集，tick 到点还会再跑一遍。
+            state.markRun(name, System.currentTimeMillis());
+            state.saveState();
             ctx.sendJson(202, Map.of("triggered", name));
             Thread.ofVirtual().name("trigger-" + name).start(() -> {
                 try {
@@ -653,7 +703,7 @@ public final class SchedulerModule implements ModuleEx {
             case "invalidation_check" -> invalidationCheck(c);
             case "agent_heartbeat" -> c.get(com.jujin.harness.diagnosis.experience.AgentHeartbeat.class).tick(true);
             case "pre_market"   -> preMarket(c);
-            case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); }
+            case "cleanup"      -> { cleanupOldOutputs(); backupDatabase(); purgeExpiredMemories(c); }
             case "run_backtest" -> runBacktest(c);
             default -> throw new IllegalArgumentException("Unknown task: " + name);
         }
