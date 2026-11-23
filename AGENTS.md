@@ -315,7 +315,7 @@ SQLite 多库 + **两层所有权**（app 级 `HARNESS_APP_DIR` 机器共享 / �
   （排除 `orchestration=pm-loop`）；只有 `/history?scope=all` 显式请求才返回 quick，
   且响应保留 orchestration 供 UI 标记（落账不冒充正式记录）
 - CN 日线唯一写入方=DataCollector（read-through 亦委托之），口径切换单事务；两条评分/回测入口的价格口径一致性由 `KlineAdjustConsistencyTest` 钉死（QFQ ≤ raw）
-- 调度任务 per-task 互斥（定时与手动 trigger 共用）+ fixed-delay 每日墙钟重排；状态文件原子写
+- 调度任务 per-task 互斥（定时与手动 trigger 共用）+ **30s 墙钟 tick 判定**（`过点 && 今天没跑过`；休眠/挂起后醒来首拍即补跑，不再依赖 `ScheduledThreadPoolExecutor` 的 nanoTime 延迟——那是 `CLOCK_MONOTONIC`，休眠期间不前进）；状态文件原子写
 - 复权不变量：HFQ=raw×factor(t)/factor(t₀)；周/月线仅由日线派生（回补周一/月首+范围删旧自愈）
 - 长任务运维：`setsid` + 写 `~/.free-harness/logs/`——app 进程退出会带走同组子进程，`/tmp` 可能被系统重启清空
 
