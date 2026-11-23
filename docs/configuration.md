@@ -54,6 +54,10 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 | `collect.backfill.nightOnly` | 仅 22:00–07:00（CN）推进，白天 `pausedUntil` 到下一个 22:00 | `false` |
 | `collect.backfill.tencentRetryAfterMs` | 腾讯连续限流后粘性改用东财的时长（钳 60s–2h；试探失败顺延加倍） | `1800000` |
 | `collect.tencent.disabled` | 跳过腾讯（深补改走东财备源；也用于验证非首选源） | `false` |
+| `collect.tencent.minIntervalMs` | 腾讯全局限速的**基础间隔**（钳 200–5000）；显式配置才覆盖限流器（未配置沿用 `ratelimit.tencentMinIntervalMs`）。恢复期用 `-Dcollect.tencent.minIntervalMs=1000` 以 1 req/s 慢速补齐，避免把唯一可用入口打到 501 | `500` |
+| `collect.backfill.source` | 强制深补源：`tencent`/`eastmoney`/`tickflow`（空=按优先级自动） | 空 |
+| `collect.eastmoney.banWindowMs` | 东财（`source=eastmoney`）封禁恢复窗口，按 `(source, op)` 分槽、只作用于被记录失败的 op；钳 1 分钟–24 小时，到期重探仍失败 → 6h→12h→24h 顺延。2026-11-21 实测阻断为**单接口签名级**（`kline/get`、行业 `clist?fs=m:90+t:2` 被封；同 host 其它接口正常） | `21600000`（6h） |
+| `TICKFLOW_API_KEY` | TickFlow 深源密钥。优先读 `~/.free-harness/config.json`（600 权限），env/sysprop 兜底；**任何日志不输出** | 空（无 key 时 TickFlow 不可用） |
 
 ### 2. 诊断行为(全可选,有默认)
 
@@ -172,39 +176,50 @@ mvn -pl free-harness-app exec:java -Dexec.mainClass=com.jujin.harness.app.AgentA
 
 ### 4.2 数据目录(环境变量)
 
+> 完整解析顺序、两种布局的实际目录树、以及「当前用的是哪种」的确认方法，见 `STORAGE.md` §「XDG 布局与老用户兼容」。本节只列环境变量与优先级速查。
+
 数据目录不走 `config.json`,由 `DataLayout` 在启动时探查一次并定死(`System.getenv` 与同名系统属性均可)。两层所有权:
 
 | 变量 | 作用 | 默认 |
 |---|---|---|
-| `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/运行态) | `~/.free-harness` |
+| `HARNESS_DATA_DIR` | 用户级数据根(账户/会话/诊断/输出/持久运行态) | `~/.free-harness` |
 | `HARNESS_APP_DIR` | app 级(公共)数据目录**强制覆盖**,压过下面的一切探查 | 不设 |
+| `HARNESS_RUNTIME_DIR` | **易失目录**(`http.port`/`app.pid`)强制覆盖;不可写 → 启动失败 | 见下 |
 
-公共数据的落点由 `DataLayout.resolveAppDataDir` 在启动时定死,**按顺序命中即停**:
+XDG 布局(新装默认走 XDG;检测到 `~/.free-harness` 的老用户沿用旧布局):
 
-1. `HARNESS_APP_DIR` / `harness.app.dir` 显式设置 → 用它
-2. 部署态(JAR 且不在 `target/`、`build/` 或 `.m2/repository` 下)且
-   `<install>/data/market.db` 是普通文件 → 用它
-3. 部署态且 `$HARNESS_DATA_DIR/data/market.db` 是普通文件 → 用它(开发态已建好的池,
-   release 直接加入,不重采 1.9GB)
-4. 部署态且两处都没库(首启)→ `<install>/data` 可写就用它(自包含:首启公共数据落在
-   安装目录内,拷走安装目录 = 程序 + 数据);不可写 → `$HARNESS_DATA_DIR/data`
-5. 开发态(无 JAR,或 JAR 在 `target/`、`build/` 下,或来自 `.m2` 依赖)→
-   `$HARNESS_DATA_DIR/data`
+**用户数据根**,按顺序命中即停:
 
-`<install>` = jar 所在 `bin/` 的父目录(jar 直接在安装根时 = jar 所在目录)。「有库」只认
-`market.db` 是普通文件,目录存在不算。**选中的目录必须可写**(建目录 + 写探针文件实测,
-不信 `Files.isWritable` 在 root 下的乐观答案);不可写 → 启动失败,错误信息含路径、POSIX
-属主与两条出路(`sudo chown -R <user> <dir>` / `HARNESS_APP_DIR=<可写目录>`)。
+1. `HARNESS_DATA_DIR` / `harness.data.dir`(显式意图,永远最高)
+2. `~/.free-harness` 存在且是目录(老用户,布局保持不变)
+3. `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness`(新装)
 
-开发调试典型用法:构建目录(`target/`)会被 `mvn clean` 清空,把行情库放别处并指过去:
+**legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"**:桌面发行版常导出这类变量,若按 XDG
+优先,老用户一升级就被指向空目录(看起来像数据全丢),而 2GB 行情库不会自己搬过去。
+只有显式 `HARNESS_DATA_DIR` 能盖过 legacy 检测;显式设置时 config/logs 也跟随该数据根。
 
-```bash
-export HARNESS_DATA_DIR=/Volumes/data/free-harness
-```
+| 用途 | 1. 显式覆盖(永远最高) | 2. legacy(老用户) | 3. 新装(xdg) |
+|---|---|---|---|
+| 用户数据根 | `HARNESS_DATA_DIR`/`harness.data.dir` | `~/.free-harness` | `${XDG_DATA_HOME:-$HOME/.local/share}/free-harness` |
+| config(`config.json`/`mcp.json`) | `HARNESS_CONFIG_DIR`/`harness.config.dir` | 用户数据根 | `${XDG_CONFIG_HOME:-$HOME/.config}/free-harness` |
+| logs | `HARNESS_LOG_DIR`/`harness.log.dir` | `<用户数据根>/logs` | `${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs` |
+| 易失 `http.port`/`app.pid` | `HARNESS_RUNTIME_DIR`/`harness.runtime.dir` | `<用户数据根>/runtime` | `$XDG_RUNTIME_DIR/free-harness`(0700) → 回落 `<用户数据根>/runtime` |
+
+**"显式 > legacy > XDG"**:legacy 模式下环境里被动导出的 `XDG_CONFIG_HOME`/`XDG_STATE_HOME`
+**一律忽略**(否则老用户的 config 被引到 `~/.config/free-harness` 而 key 在 `~/.free-harness`,
+看起来像"API key 丢了");单独挪 config/logs 用新变量 `HARNESS_CONFIG_DIR`/`HARNESS_LOG_DIR`。
+新装(xdg)无既有数据会被孤立,仍按规范认 XDG 变量。
+
+`XDG_RUNTIME_DIR` 只认**已存在且可写**的目录(cron/ssh 下通常没有 → 回落到
+`<用户数据根>/runtime`,与旧行为一致)。`bin/free.sh` 镜像同一套解析(含 `last-launch`
+指针与日志路径),设了 `XDG_RUNTIME_DIR` 后 `free.sh --stop` 仍能正确找到实例。
 
 启动 banner 会打印最终落点与来源(`data: app=… | user=… | source=…`,source ∈
-`override|install|home-pool|first-run-install|first-run-home`),`GET /api/boot/status`
-的 `layout` 字段同口径,可用于确认命中了哪一级。
+`override|install|home-pool|first-run-install|first-run-home`),并另起一行打印布局模式:
+`数据布局: legacy(检测到 …，沿用旧布局)` / `数据布局: xdg(新装，data=… config=… state=…)`。
+`GET /api/boot/status` 的 `layout` 字段同口径,另带 `mode`(`legacy|xdg`)、
+`ephemeralDir`/`ephemeralSource`(∈ `override|xdg-runtime|runtime-fallback`)、
+`configDir`/`logsDir`,可用于确认命中了哪一级、port/pid 落在哪。
 
 ### 5. 日志
 

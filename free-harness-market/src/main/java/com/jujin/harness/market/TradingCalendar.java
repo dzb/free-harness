@@ -24,6 +24,35 @@ public final class TradingCalendar {
     // （与 kline_daily 实际交易日一致），2027 为预估待核验。
     // 只列工作日；周末恒休由下方 weekend 检查兜底。
     private static final Set<LocalDate> CN_HOLIDAYS = Set.of(
+        // 2019–2021（2026-11-21 按 kline_daily 全市场交易日实测反推：这三年共 730 个交易日，
+        // 以下 54 个工作日无任何成交 → 休市。补进来后水位线"首个交易日"容差才能覆盖历史 since）
+        LocalDate.of(2019, 1, 1),
+        LocalDate.of(2019, 2, 4), LocalDate.of(2019, 2, 5), LocalDate.of(2019, 2, 6),
+        LocalDate.of(2019, 2, 7), LocalDate.of(2019, 2, 8),
+        LocalDate.of(2019, 4, 5),
+        LocalDate.of(2019, 5, 1), LocalDate.of(2019, 5, 2), LocalDate.of(2019, 5, 3),
+        LocalDate.of(2019, 6, 7),
+        LocalDate.of(2019, 9, 13),
+        LocalDate.of(2019, 10, 1), LocalDate.of(2019, 10, 2), LocalDate.of(2019, 10, 3),
+        LocalDate.of(2019, 10, 4), LocalDate.of(2019, 10, 7),
+        LocalDate.of(2020, 1, 1),
+        LocalDate.of(2020, 1, 24), LocalDate.of(2020, 1, 27), LocalDate.of(2020, 1, 28),
+        LocalDate.of(2020, 1, 29), LocalDate.of(2020, 1, 30), LocalDate.of(2020, 1, 31),
+        LocalDate.of(2020, 4, 6),
+        LocalDate.of(2020, 5, 1), LocalDate.of(2020, 5, 4), LocalDate.of(2020, 5, 5),
+        LocalDate.of(2020, 6, 25), LocalDate.of(2020, 6, 26),
+        LocalDate.of(2020, 10, 1), LocalDate.of(2020, 10, 2), LocalDate.of(2020, 10, 5),
+        LocalDate.of(2020, 10, 6), LocalDate.of(2020, 10, 7), LocalDate.of(2020, 10, 8),
+        LocalDate.of(2021, 1, 1),
+        LocalDate.of(2021, 2, 11), LocalDate.of(2021, 2, 12), LocalDate.of(2021, 2, 15),
+        LocalDate.of(2021, 2, 16), LocalDate.of(2021, 2, 17),
+        LocalDate.of(2021, 4, 5),
+        LocalDate.of(2021, 5, 3), LocalDate.of(2021, 5, 4), LocalDate.of(2021, 5, 5),
+        LocalDate.of(2021, 6, 14),
+        LocalDate.of(2021, 9, 20), LocalDate.of(2021, 9, 21),
+        LocalDate.of(2021, 10, 1), LocalDate.of(2021, 10, 4), LocalDate.of(2021, 10, 5),
+        LocalDate.of(2021, 10, 6), LocalDate.of(2021, 10, 7),
+
         // 2022
         LocalDate.of(2022, 1, 3),   // 元旦
         LocalDate.of(2022, 1, 31), LocalDate.of(2022, 2, 1), LocalDate.of(2022, 2, 2), // 春节

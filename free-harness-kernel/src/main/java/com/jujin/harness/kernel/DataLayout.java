@@ -319,19 +319,118 @@ public final class DataLayout {
 
     // ── 用户级 ──────────────────────────────────────────────
 
-    /** 用户数据根（per-OS-user 私有）。 */
-    public static Path dataRoot() {
-        String env = System.getenv("HARNESS_DATA_DIR");
-        String prop = System.getProperty("harness.data.dir");
-        String root = prop != null && !prop.isBlank() ? prop
-            : env != null && !env.isBlank() ? env
-            : System.getProperty("user.home") + "/.free-harness";
-        return Path.of(root);
+    /** 布局模式：老用户沿用 {@code ~/.free-harness}，新装走 XDG 规范默认。 */
+    public enum LayoutMode {
+        /** 老用户（检测到 {@code ~/.free-harness}）或显式 {@code HARNESS_DATA_DIR}：沿用旧布局。 */
+        LEGACY,
+        /** 新装：data/config/logs 全部走 XDG 规范目录。 */
+        XDG
     }
 
-    public static Path configJson() { return dataRoot().resolve("config.json"); }
+    /** 旧布局目录名（存在且是目录即判定为老用户）。 */
+    static Path legacyDir(String userHome) { return Path.of(userHome + "/.free-harness"); }
 
-    public static Path mcpJson() { return dataRoot().resolve("mcp.json"); }
+    private static volatile LayoutMode cachedMode;
+    private static volatile String cachedModeKey;
+
+    /**
+     * 布局模式（启动快照一次）。
+     *
+     * <p><b>为什么 legacy 检测优先于"环境里恰好有 XDG_DATA_HOME"</b>：桌面发行版常导出这类
+     * 变量。若按"XDG 优先"，老用户一升级就被指向空目录，看起来像"数据全丢了"——而 2GB 行情库
+     * 不会自己搬过去。所以只有显式 {@code HARNESS_DATA_DIR} 能盖过 legacy 检测；被动存在的
+     * XDG 变量不搬家。
+     *
+     * <p>显式 {@code HARNESS_DATA_DIR} 也归入 LEGACY：用户自己选了路径，config/logs 就跟随
+     * 该数据根（与第 1 步行为一致），不因"新机器"改投 XDG 默认目录。
+     */
+    public static LayoutMode layoutMode() {
+        String prop = System.getProperty("harness.data.dir");
+        String env = System.getenv("HARNESS_DATA_DIR");
+        String home = System.getProperty("user.home");
+        String key = prop + "\u0000" + env + "\u0000" + home;
+        LayoutMode cached = cachedMode;
+        if (cached != null && key.equals(cachedModeKey)) return cached;
+        LayoutMode resolved = resolveLayoutMode(prop, env, legacyDir(home));
+        cachedMode = resolved;
+        cachedModeKey = key;
+        return resolved;
+    }
+
+    /** 对外口径：{@code legacy | xdg}（/api/boot/status 与启动 banner 共用）。 */
+    public static String layoutModeName() {
+        return layoutMode() == LayoutMode.LEGACY ? "legacy" : "xdg";
+    }
+
+    /** 纯函数（可测）：显式覆盖 → LEGACY；{@code ~/.free-harness} 存在且是目录 → LEGACY；否则 XDG。 */
+    static LayoutMode resolveLayoutMode(String prop, String env, Path legacyDir) {
+        if (prop != null && !prop.isBlank()) return LayoutMode.LEGACY;
+        if (env != null && !env.isBlank()) return LayoutMode.LEGACY;
+        return Files.isDirectory(legacyDir) ? LayoutMode.LEGACY : LayoutMode.XDG;
+    }
+
+    /**
+     * 用户数据根（per-OS-user 私有；accounts/sessions/diagnosis/outputs/profiles/users）。
+     *
+     * <p>优先级（命中即停）：
+     * <ol>
+     *   <li>{@code harness.data.dir}（sysprop）/ {@code HARNESS_DATA_DIR}（env）——显式意图</li>
+     *   <li>{@code ~/.free-harness} 存在且是目录 —— <b>老用户沿用旧布局</b>（先于 XDG 检测：
+     *       被动存在的 {@code XDG_DATA_HOME} 不得把老用户指向空目录）</li>
+     *   <li>{@code ${XDG_DATA_HOME:-$HOME/.local/share}/free-harness} —— 新装</li>
+     * </ol>
+     */
+    public static Path dataRoot() {
+        return resolveDataRoot(System.getProperty("harness.data.dir"),
+            System.getenv("HARNESS_DATA_DIR"), System.getenv("XDG_DATA_HOME"),
+            System.getProperty("user.home"));
+    }
+
+    /** 纯函数（可测）：数据根解析（userHome 同时决定 legacy 检测与 XDG 默认值）。 */
+    static Path resolveDataRoot(String prop, String env, String xdgDataHome, String userHome) {
+        if (prop != null && !prop.isBlank()) return Path.of(prop);
+        if (env != null && !env.isBlank()) return Path.of(env);
+        Path legacy = legacyDir(userHome);
+        if (Files.isDirectory(legacy)) return legacy;
+        String base = xdgDataHome != null && !xdgDataHome.isBlank()
+            ? xdgDataHome : userHome + "/.local/share";
+        return Path.of(base).resolve("free-harness");
+    }
+
+    /**
+     * 配置目录（config.json / mcp.json）—— 与 {@link #dataRoot()} 同一条原则：
+     * **显式覆盖优先，环境被动导出不生效**。
+     * <ol>
+     *   <li>{@code harness.config.dir} / {@code HARNESS_CONFIG_DIR} 显式设置 → 用它（永远最高）</li>
+     *   <li>legacy（老用户）→ 用户数据根：{@code ~/.free-harness/config.json} 就在那儿</li>
+     *   <li>新装（xdg）→ {@code ${XDG_CONFIG_HOME:-$HOME/.config}/free-harness}</li>
+     * </ol>
+     *
+     * <p><b>为什么 legacy 下忽略被动存在的 {@code XDG_CONFIG_HOME}</b>：桌面发行版常导出它，
+     * 若在 legacy 下也认，老用户的 config 会被引导到 {@code ~/.config/free-harness/}，而 key
+     * 实际在 {@code ~/.free-harness/} —— 表现就是"我的 API key 丢了"。这与数据根上避免的是
+     * 同一类事故。要单独挪 config 请用显式 {@code HARNESS_CONFIG_DIR}。
+     */
+    public static Path configDir() {
+        return resolveConfigDir(System.getProperty("harness.config.dir"),
+            System.getenv("HARNESS_CONFIG_DIR"), System.getenv("XDG_CONFIG_HOME"),
+            System.getProperty("user.home"), dataRoot(), layoutMode());
+    }
+
+    /** 纯函数（可测）：配置目录解析。 */
+    static Path resolveConfigDir(String prop, String env, String xdgConfigHome, String userHome,
+                                 Path dataRoot, LayoutMode mode) {
+        if (prop != null && !prop.isBlank()) return Path.of(prop);
+        if (env != null && !env.isBlank()) return Path.of(env);
+        if (mode == LayoutMode.LEGACY) return dataRoot;
+        String base = xdgConfigHome != null && !xdgConfigHome.isBlank()
+            ? xdgConfigHome : userHome + "/.config";
+        return Path.of(base).resolve("free-harness");
+    }
+
+    public static Path configJson() { return configDir().resolve("config.json"); }
+
+    public static Path mcpJson() { return configDir().resolve("mcp.json"); }
 
     /**
      * 旧用户注册库路径（仅迁移引用 — 2026-11-07 registry.db 已取消：
@@ -359,10 +458,172 @@ public final class DataLayout {
     /** 实验产物（可再生）。 */
     public static Path outputsDir() { return dataRoot().resolve("outputs"); }
 
-    /** 运行时（port/pid/progress，易失）。 */
+    /**
+     * 持久运行时状态目录（**跨重启必须保留**）：boot.json、backfill/（水位线+进度）、
+     * tencent_rate_limit.json、heartbeat.json、data_full_pass.date、scheduler 状态。
+     *
+     * <p>易失的 {@code http.port} / {@code app.pid} 走 {@link #ephemeralDir()}，不要写这里。
+     */
     public static Path runtimeDir() { return dataRoot().resolve("runtime"); }
 
-    public static Path logsDir() { return dataRoot().resolve("logs"); }
+    // ── 易失目录（port/pid）：跨重启无需保留 ──────────────────
+
+    /** 易失目录来源（对外口径）：显式覆盖。 */
+    public static final String SOURCE_EPHEMERAL_OVERRIDE = "override";
+    /** 易失目录来源：XDG_RUNTIME_DIR（tmpfs，登录会话级）。 */
+    public static final String SOURCE_EPHEMERAL_XDG = "xdg-runtime";
+    /** 易失目录来源：回落到 {@link #runtimeDir()}（cron/ssh 无 XDG 会话的常见情形）。 */
+    public static final String SOURCE_EPHEMERAL_FALLBACK = "runtime-fallback";
+
+    private static volatile Layout cachedEphemeral;
+    private static volatile String cachedEphemeralKey;
+
+    /**
+     * 易失目录 — 只放 {@code http.port} / {@code app.pid} 这类"重启即失效"的文件。
+     *
+     * <p>优先级（命中即停）：
+     * <ol>
+     *   <li>{@code HARNESS_RUNTIME_DIR} / {@code harness.runtime.dir} 显式设置 → 用它；
+     *       不可写 → <b>启动失败</b>（与 {@code HARNESS_APP_DIR} 同款语义，不静默回落）</li>
+     *   <li>{@code XDG_RUNTIME_DIR} 存在且可写 → {@code $XDG_RUNTIME_DIR/free-harness}（0700）</li>
+     *   <li>都没有 → {@link #runtimeDir()}（保持旧行为）</li>
+     * </ol>
+     */
+    public static Path ephemeralDir() { return ephemeralLayout().dir(); }
+
+    /** 易失目录来源：{@code override|xdg-runtime|runtime-fallback}。 */
+    public static String ephemeralDirSource() { return ephemeralLayout().source(); }
+
+    private static Layout ephemeralLayout() {
+        String prop = System.getProperty("harness.runtime.dir");
+        String env = System.getenv("HARNESS_RUNTIME_DIR");
+        String xdg = System.getenv("XDG_RUNTIME_DIR");
+        // 缓存键含全部输入（回落分支还依赖 dataRoot，见下两段）
+        String key = prop + "\u0000" + env + "\u0000" + xdg + "\u0000"
+            + System.getProperty("harness.data.dir") + "\u0000"
+            + System.getenv("HARNESS_DATA_DIR") + "\u0000"
+            + System.getenv("XDG_DATA_HOME") + "\u0000"
+            + System.getProperty("user.home");
+        Layout cached = cachedEphemeral;
+        if (cached != null && key.equals(cachedEphemeralKey)) return cached;
+        Layout resolved = resolveEphemeralDir(prop, env, xdg);
+        cachedEphemeral = resolved;
+        cachedEphemeralKey = key;
+        return resolved;
+    }
+
+    /** 纯函数（除建目录/探可写外无副作用；包可见：可测）。 */
+    static Layout resolveEphemeralDir(String prop, String envOverride, String xdgRuntime) {
+        String override = envOverride != null && !envOverride.isBlank() ? envOverride
+            : (prop != null && !prop.isBlank() ? prop : null);
+        if (override != null) {
+            Path dir = Path.of(override);
+            requireWritable(dir, "HARNESS_RUNTIME_DIR");   // 不可写 → 抛，不回落
+            makePrivate(dir);
+            return new Layout(dir, SOURCE_EPHEMERAL_OVERRIDE);
+        }
+        if (xdgRuntime != null && !xdgRuntime.isBlank()) {
+            Path base = Path.of(xdgRuntime);
+            // 只认"已存在且可写"的 XDG 会话目录（不替它创建）
+            if (Files.isDirectory(base) && probeWritable(base) == WriteResult.OK) {
+                Path dir = base.resolve("free-harness");
+                try {
+                    Files.createDirectories(dir);
+                } catch (IOException e) {
+                    throw new IllegalStateException(
+                        "无法创建易失运行时目录 " + dir + ": " + e.getMessage() + "（来源 XDG_RUNTIME_DIR）", e);
+                }
+                makePrivate(dir);
+                return new Layout(dir, SOURCE_EPHEMERAL_XDG);
+            }
+        }
+        return new Layout(runtimeDir(), SOURCE_EPHEMERAL_FALLBACK);
+    }
+
+    /** 目录权限收紧到 0700（非 POSIX 文件系统忽略）。 */
+    private static void makePrivate(Path dir) {
+        try {
+            Files.setPosixFilePermissions(dir,
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        } catch (UnsupportedOperationException | IOException ignored) {
+            // 非 POSIX（Windows）或权限设置不支持：保留默认权限
+        }
+    }
+
+    /**
+     * 日志目录 —— 与 {@link #configDir()} 同一条原则（显式 > legacy > XDG）：
+     * <ol>
+     *   <li>{@code harness.log.dir} / {@code HARNESS_LOG_DIR} 显式设置 → 用它</li>
+     *   <li>legacy → {@code <用户数据根>/logs}</li>
+     *   <li>新装（xdg）→ {@code ${XDG_STATE_HOME:-$HOME/.local/state}/free-harness/logs}</li>
+     * </ol>
+     */
+    public static Path logsDir() {
+        return resolveLogsDir(System.getProperty("harness.log.dir"),
+            System.getenv("HARNESS_LOG_DIR"), System.getenv("XDG_STATE_HOME"),
+            System.getProperty("user.home"), dataRoot(), layoutMode());
+    }
+
+    /** 纯函数（可测）：日志目录解析。 */
+    static Path resolveLogsDir(String prop, String env, String xdgStateHome, String userHome,
+                               Path dataRoot, LayoutMode mode) {
+        if (prop != null && !prop.isBlank()) return Path.of(prop);
+        if (env != null && !env.isBlank()) return Path.of(env);
+        if (mode == LayoutMode.LEGACY) return dataRoot.resolve("logs");
+        String base = xdgStateHome != null && !xdgStateHome.isBlank()
+            ? xdgStateHome : userHome + "/.local/state";
+        return Path.of(base).resolve("free-harness").resolve("logs");
+    }
+
+    /**
+     * legacy 模式下的一致性告警：<b>只提示，不搬迁</b>。
+     *
+     * <p>防的是极少数用户此刻已被 #82 引导到 {@code ~/.config/free-harness/config.json}：
+     * 数据根没有 config、XDG 目录里却有 → 启动时打一条 WARN 让人自己确认用哪一份。
+     *
+     * @return 告警文案；无需告警返回 null
+     */
+    public static String configShadowWarning() {
+        if (layoutMode() != LayoutMode.LEGACY) return null;
+        String xdgConfigHome = System.getenv("XDG_CONFIG_HOME");
+        String userHome = System.getProperty("user.home");
+        return shadowWarning(dataRoot(), configJson(), xdgConfigFile(xdgConfigHome, userHome));
+    }
+
+    /** 纯函数（可测）：legacy 数据根缺 config、XDG 目录里却有 → 返回提示文案。 */
+    static String shadowWarning(Path dataRoot, Path currentConfigJson, Path xdgConfigJson) {
+        if (Files.exists(currentConfigJson)) return null;
+        if (!Files.exists(xdgConfigJson)) return null;
+        return "检测到 " + xdgConfigJson + "，但当前使用旧布局（" + dataRoot
+            + "）。为避免密钥\"消失\"，请手动确认用哪一份；本程序不会自动搬迁。";
+    }
+
+    /** XDG 规范下的 config.json 位置（仅供 {@link #shadowWarning} 比对）。 */
+    static Path xdgConfigFile(String xdgConfigHome, String userHome) {
+        String base = xdgConfigHome != null && !xdgConfigHome.isBlank()
+            ? xdgConfigHome : userHome + "/.config";
+        return Path.of(base).resolve("free-harness").resolve("config.json");
+    }
+
+    /**
+     * 启动时确保用户级三目录存在：数据根、config（0700，含 LLM key）、logs。
+     * 失败抛 {@link IllegalStateException}（启动失败，不静默降级）。
+     */
+    public static void ensureLayoutDirs() {
+        try {
+            Files.createDirectories(dataRoot());
+            Path cfg = configDir();
+            // 0700 只作用于**新建**的 config 目录：老用户那里 config == 数据根（~/.free-harness），
+            // 不能因为升级就把既有目录的权限改掉。
+            boolean existed = Files.isDirectory(cfg);
+            Files.createDirectories(cfg);
+            if (!existed) makePrivate(cfg);
+            Files.createDirectories(logsDir());
+        } catch (IOException e) {
+            throw new IllegalStateException("无法创建用户级目录（data/config/logs）: "
+                + e.getMessage(), e);
+        }
+    }
 
     /** SQLite 连接参数单一口径（WAL/NORMAL/busy_timeout）— 各库连接串由此拼出。 */
     public static String sqliteUrl(Path dbFile) {

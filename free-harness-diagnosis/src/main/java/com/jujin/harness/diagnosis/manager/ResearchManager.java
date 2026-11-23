@@ -210,7 +210,8 @@ public final class ResearchManager {
                 + (memBlock.isBlank() ? "" : "## 相关长期记忆\n" + memBlock + "\n\n")
                 + buildSynthesisInput(ctx);
             String answer = runner.run(AGENT_SPEC, run, userInput,
-                new AgentRunner.Options(agentPreamble(), outputInstruction())).answer();
+                new AgentRunner.Options(agentPreamble(), outputInstruction(), false,
+                    null, null, "research")).answer();
             if (answer == null)
                 throw new IllegalStateException("agent 循环被守卫 HARD 中止或异常终止");
             JsonObject t = parseAnswer(answer);
@@ -320,7 +321,8 @@ public final class ResearchManager {
             var runner = com.jujin.harness.diagnosis.runner.AgentRunnerFactory.runner(deepLlm, toolRuntime, abilities,
                 reviewPolicy, new AgentRunner.RunBudget(3, 300_000, MANAGER_DAG_DEADLINE_MS));
             var report = runner.run(SPEC, run, ctx2,
-                new AgentRunner.Options(prompt(market), null));
+                new AgentRunner.Options(prompt(market), null, false,
+                    null, null, "research"));
             if (report.answer() == null)
                 throw new IllegalStateException("manager 循环被守卫中止: " + report.reason());
             JsonObject t = parseAnswer(report.answer());

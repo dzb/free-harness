@@ -7,25 +7,40 @@
  * - 诊断视图归一：store.mapResult（实时字段名）与 store.loadHistoryEntry（历史字段名）
  * - 报告文本：ChatView.formatDiagnosisReport 与 formatDiagnosisReportFromEvent
  */
+/** 动态 JSON 对象（后端 payload 的未知字段容器）。 */
+export type JsonRecord = Record<string, unknown>
+
+/** unknown → 普通对象；非对象（含数组/null）返回 null。 */
+function asRecord(v: unknown): JsonRecord | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as JsonRecord) : null
+}
+
+/** 原样字符串化；null/undefined → undefined（保留 `x ?? default` 语义）。 */
+function strOrUndef(v: unknown): string | undefined {
+  return v == null ? undefined : String(v)
+}
+
 export interface DiagEvent {
   node: string
   status: string
   label: string
   progress: number
   message: string
-  extra: Record<string, any>
+  /** 节点附加字段（sentiment/summary 等，形状随节点不同）。 */
+  extra: JsonRecord
 }
 
 /** SSE data: 行 → 归一事件（两消费端共用）。非诊断事件返回 null。 */
-export function parseDiagEvent(raw: any): DiagEvent | null {
-  if (!raw || typeof raw !== 'object') return null
+export function parseDiagEvent(raw: unknown): DiagEvent | null {
+  const r = asRecord(raw)
+  if (!r) return null
   return {
-    node: raw.node ?? '',
-    status: raw.status ?? '',
-    label: raw.label ?? raw.message ?? '',
-    progress: typeof raw.progress === 'number' ? raw.progress : 0,
-    message: raw.message ?? '',
-    extra: raw.extra ?? {},
+    node: strOrUndef(r.node) ?? '',
+    status: strOrUndef(r.status) ?? '',
+    label: strOrUndef(r.label) ?? strOrUndef(r.message) ?? '',
+    progress: typeof r.progress === 'number' ? r.progress : 0,
+    message: strOrUndef(r.message) ?? '',
+    extra: asRecord(r.extra) ?? {},
   }
 }
 
@@ -47,21 +62,37 @@ export interface ChatStreamEvent {
   prompt?: number
   cacheHit?: number
   completion?: number
-  data?: any
+  /** result 事件的载荷（形状随 type 变化，消费端自行窄化）。 */
+  data?: unknown
   condition?: string
   message?: string
+  /** 未知字段透传：后端会加事件字段，消费端按需读取。 */
+  [extra: string]: unknown
 }
 
 /** chat SSE data → 归一事件（未知字段透传）。非对象返回 null。 */
-export function parseChatEvent(raw: any): ChatStreamEvent | null {
-  if (!raw || typeof raw !== 'object') return null
-  return { status: raw.status ?? '', ...raw }
+export function parseChatEvent(raw: unknown): ChatStreamEvent | null {
+  const r = asRecord(raw)
+  if (!r) return null
+  // 透传全部字段（含未知），只把 status 归一成字符串
+  const ev = { ...r } as ChatStreamEvent
+  ev.status = strOrUndef(r.status) ?? ''
+  return ev
+}
+
+/** 分析师报告条目（result 的 analystReports JSON）。 */
+export interface AnalystReportView {
+  role: string
+  summary: string
+  /** 'bullish' | 'bearish' | 其它 → 中性 */
+  sentiment: string
+  confidence?: number
 }
 
 export interface DiagView {
   ticker: string; tickerName: string; date: string
   decision: string; confidence: number; position: number
-  reasoning: string; analystReports: any[]
+  reasoning: string; analystReports: AnalystReportView[]
   debateSummary: string; investmentPlan: string; tradingPlan: string
   riskDebateSummary: string
   industry: string; board: string; area: string; conceptTags: string
@@ -77,36 +108,40 @@ export interface DiagView {
  * @param src      实时 result 事件 或 历史条目
  * @param variant  字段名约定：'live'（evt.ticker）| 'history'（entry.code）
  */
-export function normalizeDiagView(src: any, variant: 'live' | 'history'): DiagView {
-  const e = src ?? {}
+export function normalizeDiagView(src: unknown, variant: 'live' | 'history'): DiagView {
+  const e: JsonRecord = asRecord(src) ?? {}
   const reportsField = variant === 'live' ? 'analystReportsJson' : 'analystReports'
-  let analystReports: any[] = []
-  try { analystReports = JSON.parse(e[reportsField] || '[]') } catch (_) { /* 损坏 JSON → 空 */ }
+  let analystReports: AnalystReportView[] = []
+  try {
+    const parsed: unknown = JSON.parse(strOrUndef(e[reportsField]) || '[]')
+    // JSON.parse 的结果形状不可知；数组即视为报告列表（字段缺失由渲染侧兜底）
+    if (Array.isArray(parsed)) analystReports = parsed as AnalystReportView[]
+  } catch (_) { /* 损坏 JSON → 空 */ }
   return {
-    ticker: variant === 'live' ? e.ticker : e.code,
-    tickerName: variant === 'live' ? e.tickerName : e.name,
-    date: e.date ?? '',
-    decision: e.decision ?? 'HOLD',
-    confidence: parseFloat(e.confidence) || 0,
-    position: parseFloat(e.position) || 0,
-    reasoning: e.reasoning ?? '',
+    ticker: (variant === 'live' ? strOrUndef(e.ticker) : strOrUndef(e.code)) ?? '',
+    tickerName: (variant === 'live' ? strOrUndef(e.tickerName) : strOrUndef(e.name)) ?? '',
+    date: strOrUndef(e.date) ?? '',
+    decision: strOrUndef(e.decision) ?? 'HOLD',
+    confidence: parseFloat(strOrUndef(e.confidence) ?? '') || 0,
+    position: parseFloat(strOrUndef(e.position) ?? '') || 0,
+    reasoning: strOrUndef(e.reasoning) ?? '',
     analystReports,
-    debateSummary: e.debateSummary || '',
-    investmentPlan: e.investmentPlan || '',
-    tradingPlan: e.tradingPlan || '',
-    riskDebateSummary: e.riskDebateSummary || '',
-    industry: e.industry || '',
-    board: e.board || '',
-    area: e.area || '',
-    conceptTags: e.conceptTags || '',
-    keyFactor: e.keyFactor || '',
-    dissentRuling: e.dissentRuling || '',
-    invalidation: e.invalidation || '',
-    confidenceBasis: e.confidenceBasis || '',
-    failedNodes: (e.failedNodes || '').split(',').filter(Boolean),
+    debateSummary: strOrUndef(e.debateSummary) || '',
+    investmentPlan: strOrUndef(e.investmentPlan) || '',
+    tradingPlan: strOrUndef(e.tradingPlan) || '',
+    riskDebateSummary: strOrUndef(e.riskDebateSummary) || '',
+    industry: strOrUndef(e.industry) || '',
+    board: strOrUndef(e.board) || '',
+    area: strOrUndef(e.area) || '',
+    conceptTags: strOrUndef(e.conceptTags) || '',
+    keyFactor: strOrUndef(e.keyFactor) || '',
+    dissentRuling: strOrUndef(e.dissentRuling) || '',
+    invalidation: strOrUndef(e.invalidation) || '',
+    confidenceBasis: strOrUndef(e.confidenceBasis) || '',
+    failedNodes: (strOrUndef(e.failedNodes) || '').split(',').filter(Boolean),
     degraded: e.degraded === true || e.degraded === 'true',
     fromHistory: variant === 'history',
-    orchestration: e.orchestration || 'dag',
+    orchestration: strOrUndef(e.orchestration) || 'dag',
   }
 }
 

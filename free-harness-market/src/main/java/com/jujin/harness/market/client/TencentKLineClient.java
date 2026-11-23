@@ -33,8 +33,57 @@ public final class TencentKLineClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(TencentKLineClient.class);
 
-    private static final String FQKLINE_URL =
-        "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get";
+    /**
+     * 三个同后端入口（参考 a-stock-data §1.2 实测）：限流各自独立，单入口约 600 次后
+     * 返回空 JSON / 被 WAF 拦（本例 2026-11-21 实测 {@code web.ifzq.gtimg.cn} 返回
+     * HTTP 501 风控页、另两个入口正常），冷却 120s 后换下一个；三者都不可用才抛错。
+     *
+     * <p>健康台账仍记 source={@code tencent}（不按 host 拆分），日志标注实际命中 host。
+     * **入口级失败不升全局熔断**：501 是入口 WAF，不是 IP 封禁；用 {@link TencentRateLimiter}
+     * 全局冷却会把另外两个可用入口一起判死。
+     */
+    public static final List<String> HOSTS = List.of(
+        "https://web.ifzq.gtimg.cn",
+        "https://proxy.finance.qq.com/ifzqgtimg",
+        "https://ifzq.gtimg.cn");
+    private static final String FQKLINE_PATH = "/appstock/app/fqkline/get";
+
+    /** 单入口失败后的冷却时长（参考项目实测：120s 后换回）。 */
+    static final long DEFAULT_HOST_COOLDOWN_MS = 120_000L;
+    private static volatile long hostCooldownMs = DEFAULT_HOST_COOLDOWN_MS;
+    private static final java.util.Map<String, Long> HOST_DOWN_UNTIL =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    /** 单入口响应（测试接缝）。 */
+    record HostResponse(int status, String body) {}
+
+    /** 单入口 HTTP 调用口（测试接缝：默认走 HttpClientFacade）。 */
+    @FunctionalInterface
+    interface HostCall {
+        HostResponse call(String url) throws IOException, InterruptedException;
+    }
+
+    private volatile HostCall hostCall = this::sendRequest;
+
+    /** 测试接缝：替换入口 HTTP 调用（不触网）。 */
+    void setHostCallForTests(HostCall c) { this.hostCall = c != null ? c : this::sendRequest; }
+
+    static void setClockForTests(java.util.function.LongSupplier c) {
+        clock = c != null ? c : System::currentTimeMillis;
+    }
+
+    /** 测试/运维：清空入口冷却并恢复默认。 */
+    static void resetHostsForTests() {
+        HOST_DOWN_UNTIL.clear();
+        hostCooldownMs = DEFAULT_HOST_COOLDOWN_MS;
+        clock = System::currentTimeMillis;
+    }
+
+    /** 观察：当前处于冷却的入口 → 解冻时间点（epoch ms）。 */
+    public static java.util.Map<String, Long> hostsDownSnapshot() {
+        return java.util.Map.copyOf(HOST_DOWN_UNTIL);
+    }
 
     /**
      * 单段最多 K 线根数（腾讯服务端上限，实测 640）。
@@ -112,10 +161,15 @@ public final class TencentKLineClient {
                 bars = page == 0
                     ? fetchPage(code, null, cursorEnd, qfq)
                     : fetchPage(code, from, cursorEnd, qfq);
+            } catch (TencentHostsCoolingDownException e) {
+                // 三入口同时不可用 = 限流语义：原样上抛专门类型，勿包成普通分页失败
+                // （调用方据此等待重试，而不是当成"该股没数据"）
+                throw e;
             } catch (Exception e) {
+                // 分页中途失败：整段视为失败（不返回半截数据——半截会被当"已覆盖"推进水位线）
                 LOG.warn("Tencent {} fetch failed for {} (page {}): {}",
                     qfq ? "qfq" : "day", code, page, e.getMessage());
-                break;
+                throw new IllegalStateException("tencent kline page failed: " + e.getMessage(), e);
             }
             if (bars.isEmpty()) break;
             LocalDate first = bars.get(0).date();
@@ -131,44 +185,141 @@ public final class TencentKLineClient {
     /**
      * 拉取一段日线（qfq 或 raw）。{@code end} 为 null 时取最近 {@value #PAGE_SIZE} 根；
      * 否则取 ({@code start}, {@code end}] 区间内最新 {@value #PAGE_SIZE} 根。
-     * 失败（网络/风控 501/解析失败）重试 3 次，退避 2s/4s。
+     * 三入口轮换（每入口失败冷却 120s），三者都不可用才抛错。
      */
     private List<TencentBar> fetchPage(String code, LocalDate start, LocalDate end, boolean qfq)
             throws IOException, InterruptedException {
-        for (int attempt = 0; attempt < 3; attempt++) {
-            // 熔断打开即弃本轮 — 旧实现继续 acquire() 会睡满冷却(最长10min)×尝试数,
-            // 中途被封时把整批采集拖死在腾讯路径上(2026-09 实机: warmup 卡 600s)。
-            // 直接返回空, 调用方凭 isBlocked 门已走备用源。
-            if (TencentRateLimiter.INSTANCE.isBlocked()) return List.of();
-            if (attempt > 0) Thread.sleep(2000L * attempt); // 退避 2s/4s
-            TencentRateLimiter.INSTANCE.acquire();
-            String suffix = qfq ? ",qfq" : ","; // raw 模式需尾逗号（腾讯 bad params 校验）
-            String param = start == null
-                ? marketPrefix(code) + code + ",day,,," + PAGE_SIZE + suffix
-                : marketPrefix(code) + code + ",day," + start + "," + end + "," + PAGE_SIZE + suffix;
-            var req = HttpRequest.newBuilder()
-                .uri(URI.create(FQKLINE_URL + "?param=" + param))
-                .timeout(Duration.ofSeconds(10))
-                .header("User-Agent", DataUtils.UA)
-                .header("Referer", "https://gu.qq.com/")
-                .GET().build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-
-            if (resp.statusCode() != 200) {
-                TencentRateLimiter.INSTANCE.noteStatus(resp.statusCode()); // 风控码才升级熔断，其余非 200 仅重试不惩罚全局
-                continue;
-            }
-            var bars = parsePage(resp.body(), code, qfq ? "qfqday" : "day");
-            if (bars == null) continue; // 解析失败（疑似验证页）→ 重试
-            TencentRateLimiter.INSTANCE.noteSuccess(); // 正常响应（含"真无数据"的空列表）
-            return bars;
-        }
-        return List.of();
+        if (TencentRateLimiter.INSTANCE.isBlocked()) return List.of();   // 全局熔断：走备用源
+        String suffix = qfq ? ",qfq" : ","; // raw 模式需尾逗号（腾讯 bad params 校验）
+        String param = start == null
+            ? marketPrefix(code) + code + ",day,,," + PAGE_SIZE + suffix
+            : marketPrefix(code) + code + ",day," + start + "," + end + "," + PAGE_SIZE + suffix;
+        return callHosts(code, param, qfq ? "qfqday" : "day", false);
     }
 
-    /** 熔断是否开启 — 调用方可据此跳过腾讯直接走备用源。 */
+    /**
+     * 按 {@link #HOSTS} 顺序请求一个入口，失败/空响应 → 该入口冷却 120s 并换下一个。
+     *
+     * <p>返回空列表 = 入口**正常响应**但源端无此段（未上市/停牌区间/代码有误），
+     * 原样返回交给调用方，不当作限流（否则会把"真无数据"当失败，永久跳过数据）。
+     */
+    private List<TencentBar> callHosts(String code, String param, String key, boolean index)
+            throws IOException, InterruptedException {
+        if (allHostsCoolingDown()) {
+            // 进入时三入口都在冷却：一个请求都不发 —— 抛专门类型，调用方按限流等待重试
+            throw coolingDown(code, true, coolingDetails());
+        }
+        var errors = new ArrayList<String>();
+        boolean cooled = false;
+        for (String host : HOSTS) {
+            if (TencentRateLimiter.INSTANCE.isBlocked()) return List.of();   // 其它路径触发全局熔断
+            long now = clock.getAsLong();
+            Long downUntil = HOST_DOWN_UNTIL.get(host);
+            if (downUntil != null && now < downUntil) {
+                cooled = true;
+                errors.add(host + ": 冷却中（剩余 " + (downUntil - now) / 1000 + "s）");
+                continue;
+            }
+            TencentRateLimiter.INSTANCE.acquire();
+            long startNanos = System.nanoTime();
+            try {
+                var resp = hostCall.call(host + FQKLINE_PATH + "?param=" + param);
+                if (resp.status() != 200) {
+                    // 501/403 等是**该入口**的 WAF/限流，不是 IP 封禁：只冷却该入口
+                    markHostDown(host, "HTTP " + resp.status());
+                    errors.add(host + ": HTTP " + resp.status());
+                    continue;
+                }
+                var bars = index ? parseIndexPage(resp.body(), code)
+                                 : parsePage(resp.body(), code, key);
+                if (bars == null) {          // 风控页/坏 JSON：该入口不可用，换下一个
+                    markHostDown(host, "bad payload");
+                    errors.add(host + ": 响应不是正常 JSON（风控页？）");
+                    continue;
+                }
+                HOST_DOWN_UNTIL.remove(host);          // 恢复正常即解除冷却
+                TencentRateLimiter.INSTANCE.noteSuccess();
+                LOG.debug("tencent kline {} hit host={} in {}ms", code, host,
+                    (System.nanoTime() - startNanos) / 1_000_000L);
+                return bars;
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                markHostDown(host, e.getMessage());
+                errors.add(host + ": " + (e.getMessage() != null
+                    ? e.getMessage() : e.getClass().getSimpleName()));
+            }
+        }
+        // 三入口都试过且都不可用（全 501 / 全风控页 / 全网络失败）——同样是限流语义
+        throw coolingDown(code, cooled, String.join("; ", errors));
+    }
+
+    /** 三入口不可用的统一日志 + 专门异常（文案保持既有口径，现有日志/告警不受影响）。 */
+    private static TencentHostsCoolingDownException coolingDown(String code, boolean cooled,
+                                                               String detail) {
+        LOG.warn("tencent kline {} 三个入口均不可用{}: {}", code, cooled ? "（含冷却）" : "", detail);
+        return new TencentHostsCoolingDownException("tencent kline 三入口均不可用: " + detail);
+    }
+
+    /** 各入口冷却剩余（与 callHosts 循环内的错误文案同格式）。 */
+    private static String coolingDetails() {
+        long now = clock.getAsLong();
+        var parts = new ArrayList<String>(HOSTS.size());
+        for (String host : HOSTS) {
+            Long downUntil = HOST_DOWN_UNTIL.get(host);
+            parts.add(host + ": 冷却中（剩余 "
+                + (downUntil != null ? Math.max(0, downUntil - now) : 0) / 1000 + "s）");
+        }
+        return String.join("; ", parts);
+    }
+
+    /** 标记入口冷却（日志即"切换入口"的可观测证据）。 */
+    private static void markHostDown(String host, String why) {
+        HOST_DOWN_UNTIL.put(host, clock.getAsLong() + hostCooldownMs);
+        LOG.info("tencent kline 入口切换：{} 冷却 {}s（{}）", host, hostCooldownMs / 1000,
+            why != null ? why : "unknown");
+    }
+
+    private HostResponse sendRequest(String url) throws IOException, InterruptedException {
+        var req = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(10))
+            .header("User-Agent", DataUtils.UA)
+            .header("Referer", "https://gu.qq.com/")
+            .GET().build();
+        var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        return new HostResponse(resp.statusCode(), resp.body());
+    }
+
+    /** 熔断是否开启 — 调用方可据此跳过腾讯直接走备用源。
+     *
+     * <p><b>只反映全局熔断</b>，不含入口级冷却：{@code fetchPage}/{@code fetchIndexPage}
+     * 里 {@code if (isBlocked()) return List.of()} 返回的空列表会被当成"源端无此段"
+     * （推水位线 / 永久跳过），所以不能把入口冷却折进来。要判"此刻能不能打腾讯"
+     * 请用 {@link #unavailableNow()}。 */
     public static boolean isBlocked() {
         return TencentRateLimiter.INSTANCE.isBlocked();
+    }
+
+    /** {@link #HOSTS} 里每个入口都还在冷却（各自 {@code HOST_DOWN_UNTIL} 晚于当前 clock）。 */
+    public static boolean allHostsCoolingDown() {
+        long now = clock.getAsLong();
+        for (String host : HOSTS) {
+            Long downUntil = HOST_DOWN_UNTIL.get(host);
+            if (downUntil == null || now >= downUntil) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 此刻不要打腾讯（语义 = 按限流处理）：全局熔断，或三入口同时冷却。
+     *
+     * <p>调用方（采集/补采）据此等待重试或走备用源。<b>不要</b>把它塞进
+     * {@link #isBlocked()}：那会让 {@code fetchPage} 把"暂时不可用"当成"源端无此段"
+     * 返回空列表，把数据永久跳过（历史修过的坑）。
+     */
+    public static boolean unavailableNow() {
+        return TencentRateLimiter.INSTANCE.isBlocked() || allHostsCoolingDown();
     }
 
     /** 解析响应；响应非正常 JSON（风控页等）返回 null 表示应重试。 */
@@ -184,8 +335,12 @@ public final class TencentKLineClient {
         JsonObject data = root.getObject("data");
         if (data == null) return null;
         JsonObject stock = data.getObject(marketPrefix(code) + code);
-        if (stock == null) return List.of();
+        // data={} 或缺少该标的：该入口响应异常（被限流时常返回空对象）→ 换入口
+        if (stock == null) return null;
         var arr = stock.getArray(key);
+        // 从未除权的标的（以及指数）只返回 day/week/month，此时复权价=原始价；
+        // 但复权 key **存在且为空**时不能拿 day 顶（那是把原始价标成复权价）。
+        if (arr == null && !"day".equals(key)) arr = stock.getArray("day");
         if (arr == null || arr.size() == 0) return List.of();
 
         var bars = new ArrayList<TencentBar>(arr.size());
@@ -253,38 +408,16 @@ public final class TencentKLineClient {
         return result;
     }
 
-    /** 拉取一段指数日线（{@code end} 为 null 取最近 {@value #PAGE_SIZE} 根）。 */
+    /** 拉取一段指数日线（{@code end} 为 null 取最近 {@value #PAGE_SIZE} 根）——同样三入口轮换。 */
     private List<TencentBar> fetchIndexPage(String coded, LocalDate start, LocalDate end)
             throws IOException, InterruptedException {
-        for (int attempt = 0; attempt < 3; attempt++) {
-            // 熔断打开即弃本轮 — 旧实现继续 acquire() 会睡满冷却(最长10min)×尝试数,
-            // 中途被封时把整批采集拖死在腾讯路径上(2026-09 实机: warmup 卡 600s)。
-            // 直接返回空, 调用方凭 isBlocked 门已走备用源。
-            if (TencentRateLimiter.INSTANCE.isBlocked()) return List.of();
-            if (attempt > 0) Thread.sleep(2000L * attempt); // 退避 2s/4s
-            TencentRateLimiter.INSTANCE.acquire();
-            // 指数无复权，但腾讯接口必须带复权后缀（否则 bad params）；
-            // 指数响应键仍为 day（比 qfqday 多出 prec/version 字段）
-            String param = start == null
-                ? coded + ",day,,," + PAGE_SIZE + ",qfq"
-                : coded + ",day," + start + "," + end + "," + PAGE_SIZE + ",qfq";
-            var req = HttpRequest.newBuilder()
-                .uri(URI.create(FQKLINE_URL + "?param=" + param))
-                .timeout(Duration.ofSeconds(10))
-                .header("User-Agent", DataUtils.UA)
-                .header("Referer", "https://gu.qq.com/")
-                .GET().build();
-            var resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() != 200) {
-                TencentRateLimiter.INSTANCE.noteStatus(resp.statusCode()); // 风控码才升级熔断，其余非 200 仅重试不惩罚全局
-                continue;
-            }
-            var bars = parseIndexPage(resp.body(), coded);
-            if (bars == null) continue; // 解析失败 → 重试
-            TencentRateLimiter.INSTANCE.noteSuccess();
-            return bars;
-        }
-        return List.of();
+        if (TencentRateLimiter.INSTANCE.isBlocked()) return List.of();
+        // 指数无复权，但腾讯接口必须带复权后缀（否则 bad params）；
+        // 指数响应键仍为 day（比 qfqday 多出 prec/version 字段）
+        String param = start == null
+            ? coded + ",day,,," + PAGE_SIZE + ",qfq"
+            : coded + ",day," + start + "," + end + "," + PAGE_SIZE + ",qfq";
+        return callHosts(coded, param, "day", true);
     }
 
     /** 解析指数响应 — 键名 {@code day}，行格式同 qfqday（volume 可能带小数）。 */
@@ -294,7 +427,7 @@ public final class TencentKLineClient {
         JsonObject data = root.getObject("data");
         if (data == null) return null;
         JsonObject stock = data.getObject(coded);
-        if (stock == null) return List.of();
+        if (stock == null) return null;   // 空 data 对象=该入口异常 → 换入口
         var arr = stock.getArray("day");
         if (arr == null || arr.size() == 0) return List.of();
 

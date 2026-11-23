@@ -75,7 +75,7 @@ public final class ChatAgent {
     static final AgentSpec SPEC = AgentSpec.of("chat", "对话助手",
         List.of("quotes", "portfolio", "portfolio-sentiment", "screen", "diagnosis-history",
             "diagnosis-run", "compare-stocks", "batch-analyze", "pulse", "scheduler-status",
-            "invalidation", "backtest",
+            "invalidation", "backtest", "ops-status",
             "data-router", "market-data", "web-research", "mcp-external", "memory"));
 
     @com.jujin.freeway.ioc.annotation.Inject
@@ -562,6 +562,7 @@ public final class ChatAgent {
             String userId = chatMemory.userIdOf(sessionId);
             String account = SessionConsolidator.accountOf(userId);
             run.put("account", account);
+            run.put("userId", userId);   // 画像工具（get_profile）按用户读；与 /api/profile 同源
             // 记忆上下文（前缀稳定纪律，cindy 三层装配 context 层）：会话首注入时
             // 快照（只含账户级策展索引），此后整个会话复用——system 前缀不再随轮漂移；
             // query 相关召回走 memory_search 工具按需取（工具面内）。
@@ -619,7 +620,8 @@ public final class ChatAgent {
                 },
                 listener == null ? null : delta -> {
                     try { listener.onDelta(delta); } catch (Exception ignored) { }
-                });
+                },
+                "chat");
             var history = chatHistory(sessionId);
             com.jujin.harness.agent.runner.AgentRunner.RunReport report;
             try {
@@ -651,16 +653,37 @@ public final class ChatAgent {
         }
     }
 
-    /** chat 的自由循环执行器 — 小预算（maxTurns=3）、复核关（快进快出）、可挂起。
-     *  墙钟 deadline 10 分钟（审计 2026-11-18 P1-4）：此前 deadlineMs=0 且 chat 无
-     *  外层整跑预算——流式 LLM 挂死时请求无限悬置并占住并发闸门。 */
+    /**
+     * chat 自由循环的轮数预算。
+     *
+     * <p>2026-11-21 实机：maxTurns=3 对多步研究型提问太紧——模型连做 scan/quote/indicator/
+     * flow/news 后发起 run_diagnosis（异步返回 running），预算已耗尽，连"查一下结果"的
+     * get_latest_diagnosis 都发不出去，只能回答"预算已尽"。
+     *
+     * <p>2026-11-22 上调到 8（用户决定给足可能性）：6 只覆盖"查行情→查事件→诊断→查结果"
+     * 这条理想链路，一旦诊断需要重跑、或多查一次板块/新闻，第 7、8 轮就没了。深度工作仍应
+     * 交给 run_diagnosis（它有 10 轮 / 10 分钟自己的预算）——这里放宽的是**对话内的容错**，
+     * 不是让它替代诊断。
+     *
+     * <p>代价：每轮都要重发完整 prompt（有 cache 但输入 token 仍按量计），8 轮比 6 轮多两次
+     * 传输；被 15 分钟墙钟与 {@link AgentRunner.RunBudget#maxChars()} 两道兜底夹住。
+     * maxChars 维持 30 万（超 60% 触发压缩），未改。
+     */
+    static final int CHAT_MAX_TURNS = 8;
+
+    /** chat 的自由循环执行器 — 预算 {@link #CHAT_MAX_TURNS} 轮、复核关（快进快出）、可挂起。
+     *  墙钟 deadline 15 分钟（2026-11-22 随轮数一起放宽）：审计 2026-11-18 P1-4 引入 wall-clock
+     *  兜底的初衷不变——防流式 LLM 挂死时请求无限悬置并占住并发闸门；15 分钟要装得下
+     *  "诊断异步跑 2–5 分钟 + 两次查结果"这种真实链路。
+     *  最后一轮由 runner 注入收尾指令并给空工具面，强制提前收敛。 */
     private com.jujin.harness.agent.runner.AgentRunner chatRunner() {
         return new com.jujin.harness.agent.runner.AgentRunner(
             new com.jujin.harness.diagnosis.runner.LlmTurnChat(chatLlm),
             toolRuntime, abilities,
             new com.jujin.harness.agent.runner.ReviewGate(
                 (v, ev, sp) -> com.jujin.harness.agent.runner.ReviewPolicy.Review.fp()),
-            new com.jujin.harness.agent.runner.AgentRunner.RunBudget(3, 300_000, 10 * 60_000L));
+            new com.jujin.harness.agent.runner.AgentRunner.RunBudget(
+                CHAT_MAX_TURNS, 300_000, 15 * 60_000L));
     }
 
     /** 循环结果 → 用户回复（按 StopReason 分支 + 联网核验标注 + 回答提取保持旧行为）。 */
@@ -838,7 +861,8 @@ public final class ChatAgent {
                     memCtx2.isBlank() ? null
                         : "## 长期记忆（自动注入，可直接引用）\n" + memCtx2));
             var report = chatRunner().resume(SPEC, Ability.Bindings.of(pend.run()),
-                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true),
+                new com.jujin.harness.agent.runner.AgentRunner.Options(preamble2, null, true,
+                    null, null, "chat"),
                 messages, e.scratchpad, carried, e.toolTrace, e.gaveUp);
             String prefix = allow ? "\ud83d\udcdd 已按你的批准执行 " + pend.toolName() + "。\n\n" : "";
             return chatReply(report, prefix, pend.sessionId());
@@ -905,9 +929,15 @@ public final class ChatAgent {
             + "不要自己拼 get_quote/get_valuation/get_indicator 逐只查。\n");
         sb.append("- 大盘/自选股情绪（\"情绪如何/偏多还是偏空\"）→ 用 `get_sentiment`；"
             + "不要用板块热点或新闻搜索代替。\n");
-        sb.append("- 全市场筛选/突破/金叉（\"今天有哪些票突破\"）→ 用 `screen_stocks`。\n");
+        sb.append("- 全市场筛选（金叉/连涨/新高/涨幅区间/放量，如\"今天有哪些票突破\""
+            + "\"最近 3 周一直上涨的股票\"）→ 用 `screen_stocks`；它基于本地日线计算、毫秒级，"
+            + "不走实时行情。\n");
         sb.append("- 补数/采集进度（\"补到哪了\"）→ 用 `get_backfill_progress`；"
             + "发起补数用 `backfill_data`。\n");
+        sb.append("- 系统状态/为什么慢 → `get_health` / `get_metrics`；"
+            + "多只票一次报价 → `batch_quotes`（不要循环 get_quote）。\n");
+        sb.append("- 重建周/月线 → 用 `rebuild_periods`（纯本地、不耗源配额，进度 `get_rebuild_progress`）；"
+            + "事件数据异常/分红送转缺失 → 先 `audit_events` 检查，再 `sync_events` 同步。\n");
         sb.append("- 批量分析自选（\"把自选都分析一遍\"）→ 用 `batch_analyze`（异步，立即返回），"
             + "进度用 `get_batch_status` 查；单只历史走势用 `get_diagnosis_trend`（只读，不触发诊断）。\n");
         sb.append("\n## 输出\n直接用中文纯文本回答；不要输出 JSON、字段名或过程说明。"

@@ -56,6 +56,13 @@ public final class DataCollector {
     static final int SOURCE_ALERT_MIN_ATTEMPTED = 50;
     /** 源恶化告警去重窗口（限流冷却 600s 的 6 倍）。 */
     static final long SOURCE_ALERT_DEDUP_MS = 3_600_000L;
+    /** 补采等待探活步长（catchUpLoop 每 30s 探一次腾讯是否恢复）。 */
+    static final long CATCHUP_COOLDOWN_PROBE_MS = 30_000L;
+    /**
+     * CN 收盘切点（15:00）：交易日在此之前的"今天"日线尚未完成——
+     * 第二锚点新鲜度阈值要回退到前一交易日（盘中半截 bar 收盘就会被覆盖，没有补的价值）。
+     */
+    static final java.time.LocalTime CN_MARKET_CLOSE = java.time.LocalTime.of(15, 0);
     /** 上次源恶化告警时间（1h 去重）。 */
     private volatile long lastSourceAlertAt;
 
@@ -177,7 +184,7 @@ public final class DataCollector {
         for (int attempt = 1; attempt <= 3; attempt++) {
             int n = 0;
             try {
-                n = collectAllMarketsForce();
+                n = collectAllMarketsForce(true);   // 本环带等待重试：冷却即提前中止本轮
             } catch (Exception e) {
                 LOG.warn("Startup catch-up attempt {} failed: {}", attempt, e.getMessage());
             }
@@ -187,21 +194,23 @@ public final class DataCollector {
                     attempt, n);
                 return;
             }
-            if (!com.jujin.harness.market.client.TencentRateLimiter.INSTANCE.isBlocked()) {
+            // 判定口径 = unavailableNow()：全局熔断 **或** 三入口同时冷却都算限流
+            // （2026-11-21 事故：只查 isBlocked() 会因"入口级冷却"被误判为非限流而放弃补采）
+            if (!TencentKLineClient.unavailableNow()) {
                 LOG.warn("Startup catch-up attempt {} left {} lagging (not rate-limit related) — stop",
                     attempt, still);
                 return;
             }
             long waited = 0;
-            while (com.jujin.harness.market.client.TencentRateLimiter.INSTANCE.isBlocked()
+            while (TencentKLineClient.unavailableNow()
                     && waited < java.util.concurrent.TimeUnit.MINUTES.toMillis(15)) {
                 try {
-                    Thread.sleep(30_000);
+                    Thread.sleep(CATCHUP_COOLDOWN_PROBE_MS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                waited += 30_000;
+                waited += CATCHUP_COOLDOWN_PROBE_MS;
             }
             LOG.info("Startup catch-up: cooldown cleared after {}ms, retrying (attempt {}/3)",
                 waited, attempt + 1);
@@ -232,16 +241,27 @@ public final class DataCollector {
      * 其余一律按库内最新日期增量拉取至今日。
      */
     public int collectAllMarketsForce() {
+        return collectAllMarketsForce(false);
+    }
+
+    /**
+     * @param abortIfHostsCooling 启动补采环专用：三入口同时冷却时提前中止本轮（由调用方等待重试）。
+     *     手动 {@code scope=all&force=1} 走 {@code false} —— 手动轮没有重试环，中止只会让
+     *     用户白点一次，且它随后会 markForcePassDay() 把当天的自动补采一起挡掉。
+     */
+    int collectAllMarketsForce(boolean abortIfHostsCooling) {
         LocalDate lastTd = TradingCalendar.adjustToLastTradingDay(TimeUtils.nowCn(), Market.CN);
         LOG.info("Force collect-all: refresh CN codes whose latest bar < {} (last trading day)", lastTd);
-        return forceRefreshIfNotAt(Market.CN, new java.util.HashSet<>(stockInfoIndex.allCnCodes()), lastTd);
+        return forceRefreshIfNotAt(Market.CN, new java.util.HashSet<>(stockInfoIndex.allCnCodes()),
+            lastTd, abortIfHostsCooling);
     }
 
     /**
      * force 采集主循环：latestDatesByCode(from=cutoff) 返回最新交易日 ≥ cutoff 的代码，
      * 出现在 map 中即视为已到最近交易日（跳过）；未出现者全部增量拉取。
      */
-    private int forceRefreshIfNotAt(Market market, Set<String> stocks, LocalDate cutoff) {
+    private int forceRefreshIfNotAt(Market market, Set<String> stocks, LocalDate cutoff,
+                                    boolean abortIfHostsCooling) {
         // force 全市场补齐时抑制因子 spawn（缺失因子读取侧 raw 兜底，让 K 线写库独占限流）
         forcePassSuppressesFactorSync = true;
         try {
@@ -249,7 +269,8 @@ public final class DataCollector {
                 latest -> !latest.isBefore(cutoff),
                 (bars, skipped, ms) -> LOG.info(
                     "Force collect: {} already-at-{}, {} bars from {} stocks, {}ms",
-                    skipped, cutoff, bars, stocks.size(), ms));
+                    skipped, cutoff, bars, stocks.size(), ms),
+                abortIfHostsCooling);
         } finally {
             forcePassSuppressesFactorSync = false;
         }
@@ -320,6 +341,16 @@ public final class DataCollector {
     private int runCollection(Market market, Set<String> stocks, String task,
                               java.util.function.Predicate<LocalDate> skipIfFresh,
                               FinishLog logFinish) {
+        return runCollection(market, stocks, task, skipIfFresh, logFinish, false);
+    }
+
+    /**
+     * 同上；{@code abortIfHostsCooling} = 全市场补采时，一旦三入口同时冷却就提前中止本轮
+     * （再跑剩下的几千只只会全白撞：entry 判定会把每只都送去降级链/留待恢复）。
+     */
+    private int runCollection(Market market, Set<String> stocks, String task,
+                              java.util.function.Predicate<LocalDate> skipIfFresh,
+                              FinishLog logFinish, boolean abortIfHostsCooling) {
         if (!collecting.compareAndSet(false, true)) {
             LOG.warn("DataCollector: collection already in progress — skip concurrent trigger");
             return -1;
@@ -337,9 +368,20 @@ public final class DataCollector {
                 var total = new AtomicInteger();
                 var i = new AtomicInteger();
                 var skipped = new AtomicInteger();
+                var aborted = new java.util.concurrent.atomic.AtomicBoolean(false);
                 parallelCollect(stocks, code -> {
                     DiagnosticContext.put("task", task);
                     try {
+                        if (abortIfHostsCooling && TencentKLineClient.allHostsCoolingDown()) {
+                            // 本轮剩下的请求都会撞冷却：提前中止，交给 catchUpLoop 等待重试
+                            int done = i.incrementAndGet();
+                            if (aborted.compareAndSet(false, true)) {
+                                LOG.info("{}: 三入口同时冷却，本轮中止，{}s 后重试（剩余 {} 只留待下一轮）",
+                                    task, CATCHUP_COOLDOWN_PROBE_MS / 1000,
+                                    Math.max(0, stocks.size() - done));
+                            }
+                            return;
+                        }
                         var latest = latestByCode.get(code);
                         if (skipIfFresh != null && latest != null && skipIfFresh.test(latest)) {
                             skipped.incrementAndGet();
@@ -409,7 +451,7 @@ public final class DataCollector {
                     // 源恶化告警：主源熔断 + 本轮大量留待恢复 → 发布事件（1h 去重），
                     // webhook 发送由 app 层 EventStreamModule 统一映射（S3-1：market 只发布）
                     int attempted = stocks.size() - skipped;
-                    if (eventBus != null && TencentKLineClient.isBlocked()
+                    if (eventBus != null && TencentKLineClient.unavailableNow()
                             && attempted >= SOURCE_ALERT_MIN_ATTEMPTED
                             && System.currentTimeMillis() - lastSourceAlertAt > SOURCE_ALERT_DEDUP_MS) {
                         lastSourceAlertAt = System.currentTimeMillis();
@@ -436,9 +478,9 @@ public final class DataCollector {
     int collectIncremental(String code) throws IOException {
         // 只清理该代码的坏历史行；不需要为少数脏代码重采全市场。
         repo.deleteInvalidBars(code, Market.CN, KLineStore.Period.DAILY);
-        // 腾讯熔断开启（风控/封禁）→ 第二锚点（新浪 raw + 重叠校验）优先，
+        // 此刻不该打腾讯（全局熔断 或 三入口同时冷却）→ 第二锚点（新浪 raw + 重叠校验）优先，
         // 未写成功再走 Baidu（无基准代码），两者皆弃 → 留待主源恢复
-        if (TencentKLineClient.isBlocked()) {
+        if (TencentKLineClient.unavailableNow()) {
             int n = sinaAttempt(code);
             if (n > 0) return n;
             return fallbackToBaidu(code);
@@ -456,7 +498,17 @@ public final class DataCollector {
                 .map(d -> d.minusDays(10))   // 冗余窗口，覆盖可能的停牌/补录
                 .orElse(floor);
         if (fetchFrom.isBefore(floor)) fetchFrom = floor;
-        var bars = tencentKLineClient.fetchDay(code, fetchFrom, TimeUtils.nowCn());
+        List<KLineBar> bars;
+        try {
+            bars = tencentKLineClient.fetchDay(code, fetchFrom, TimeUtils.nowCn());
+        } catch (com.jujin.harness.market.client.TencentHostsCoolingDownException e) {
+            // 上面的判定之后三入口才同时冷却（竞态）：与全局熔断同语义 → 接第二锚点，
+            // 不当成采集失败（失败会把整只股票记 WARN 并继续白撞）
+            LOG.debug("Tencent hosts cooling down for {} — 转第二锚点: {}", code, e.getMessage());
+            int n = sinaAttempt(code);
+            if (n > 0) return n;
+            return fallbackToBaidu(code);
+        }
         if (bars == null || bars.isEmpty()) {
             // 本地未判熔断但腾讯返回空（服务器侧拒绝/风控放行后仍不可用）——同样接第二锚点
             int n = sinaAttempt(code);
@@ -480,15 +532,50 @@ public final class DataCollector {
      * 属性 -Dcollect.sinaFallback=false 关闭。
      */
     /**
-     * 新浪第二锚点尝试（开关集中在此——isBlocked 与腾讯空返回两条路径共用）。
-     * 已 fresh（3 天内有数据）的股票直接跳过——账本滞后会把 fresh 股误送进
-     * 降级链，不加此守卫整轮会被 1.5s 限速拖长 50 倍。
+     * 新浪第二锚点尝试（开关集中在此——unavailableNow 与腾讯空返回两条路径共用）。
+     * 已到最近收盘交易日的股票直接跳过——账本滞后会把 fresh 股误送进降级链，
+     * 不加此守卫整轮会被 1.5s 限速拖长 50 倍。
      */
     private int sinaAttempt(String code) {
         if (!SINA_FALLBACK_ENABLED) return 0;
         var latest = repo.latestDate(code, Market.CN, KLineStore.Period.DAILY);
-        if (latest.isPresent() && latest.get().isAfter(TimeUtils.nowCn().minusDays(3))) return 0;
+        // 判据 = "是否已到最近**已收盘**交易日"，不再是"3 天窗口"：
+        // 2026-11-21 事故里缺 11-20 的 1618 只最新日期就是 11-19（3 天内），
+        // 旧判据把它们一律判 fresh → 腾讯一挂就永远不走新浪兜底。
+        // 盘中（<15:00）阈值回退到前一交易日：今天这根日线还没走完，不算"该补"。
+        LocalDate lastClosedTd = lastClosedTradingDay(TimeUtils.nowCnDateTime(), Market.CN);
+        if (sinaFallbackFresh(latest, lastClosedTd)) return 0;
         return fallbackToSinaRaw(code);
+    }
+
+    /**
+     * 纯函数（可测）：最近**已收盘**交易日。
+     *
+     * <p>交易日且 CN 时间早于收盘切点（{@link #CN_MARKET_CLOSE}，15:00）→ 回退到前一交易日
+     * （今天的日线尚未完成）；收盘后、或非交易日 → 即
+     * {@link TradingCalendar#adjustToLastTradingDay} 的结果。
+     *
+     * <p>时间由调用方以 CN 时区传入（{@code TimeUtils.nowCnDateTime()}），本函数不读系统时钟，
+     * 边界（14:59 / 15:01）可直接单测。
+     */
+    static LocalDate lastClosedTradingDay(java.time.LocalDateTime nowCn, Market market) {
+        if (nowCn == null) return null;
+        LocalDate day = nowCn.toLocalDate();
+        LocalDate lastTd = TradingCalendar.adjustToLastTradingDay(day, market);
+        if (lastTd != null && lastTd.equals(day) && nowCn.toLocalTime().isBefore(CN_MARKET_CLOSE)) {
+            return TradingCalendar.adjustToLastTradingDay(day.minusDays(1), market);
+        }
+        return lastTd;
+    }
+
+    /**
+     * 纯谓词（可测）：库内最新日线不早于最近已收盘交易日 → 视为 fresh，跳过第二锚点。
+     *
+     * <p>守卫保留（否则整轮被新浪 1.5s 限速拖长）；早于最近已收盘交易日一天即允许降级补齐。
+     */
+    static boolean sinaFallbackFresh(Optional<LocalDate> latest, LocalDate lastClosedTradingDay) {
+        return latest != null && latest.isPresent() && lastClosedTradingDay != null
+            && !latest.get().isBefore(lastClosedTradingDay);
     }
 
     private int fallbackToSinaRaw(String code) {
@@ -502,21 +589,34 @@ public final class DataCollector {
                 LOG.warn("Sina raw fallback {}: 无数据（网关空响应/解析失败）", code);
                 return 0;
             }
-            var verdict = AnchorValidator.validate(dbOverlap, bars);
+            // 第二锚点专用：库内最后一天可能是盘中快照，允许「尾日放宽」（回填窗口不走这里）
+            var verdict = AnchorValidator.validateAllowIntradayTail(dbOverlap, bars);
             if (!verdict.ok()) {
                 sinaFallbackRejected.incrementAndGet();
                 LOG.warn("Sina raw fallback {}: 锚点校验不过（{}）— 留待主源恢复", code, verdict.reason());
                 return 0;
             }
-            var fresh = bars.stream().filter(b -> b.date().isAfter(latest.get())).toList();
+            var fresh = new java.util.ArrayList<>(bars.stream()
+                .filter(b -> b.date().isAfter(latest.get())).toList());
+            boolean intradayTail =
+                verdict.reason().equals(AnchorValidator.OK_INTRADAY_TAIL_PREFIX + latest.get());
+            if (intradayTail) {
+                // 尾日是盘中快照（校验已确认仅尾日不一致）→ 用新浪收盘值覆盖修正它，
+                // 否则该股尾日那根永远是盘中价（后续增量从尾日+1 起，不会自己修好）
+                bars.stream().filter(b -> b.date().equals(latest.get())).findFirst()
+                    .ifPresent(fresh::add);
+            }
             if (fresh.isEmpty()) return 0;
             var amounts = repo.amountMap(code, Market.CN, KLineStore.Period.DAILY);
+            // 快照成交额同样是半截值：宁可缺（0），也不要让它挂到修正后的收盘行上
+            if (intradayTail) amounts.remove(latest.get());
             var merged = mergeAmounts(fresh, amounts);
             int n = repo.upsert(merged, code, Market.CN, KLineStore.Period.DAILY, KLineStore.ADJUST_NONE);
             PeriodKLineDeriver.derive(repo, code,
                 TimeUtils.nowCn().minusDays(PeriodKLineDeriver.INCREMENTAL_WINDOW_DAYS), TimeUtils.nowCn());
             sinaFallbackOk.incrementAndGet();
-            LOG.info("Sina raw fallback: {} {} 根 (NONE, 重叠 {} 天校验通过)", code, n, verdict.overlapDays());
+            LOG.info("Sina raw fallback: {} {} 根 (NONE, 重叠 {} 天校验通过 {})",
+                code, n, verdict.overlapDays(), verdict.reason());
             return n;
         } catch (Exception e) {
             LOG.warn("Sina raw fallback failed for {}: {}", code, e.toString());

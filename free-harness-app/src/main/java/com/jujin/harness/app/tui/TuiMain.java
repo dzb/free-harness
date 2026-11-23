@@ -48,8 +48,6 @@ public final class TuiMain {
     private static final String CYAN = "\u001b[38;5;81m";
     private static final String YELLOW = "\u001b[38;5;179m";
     private static final String RED = "\u001b[38;5;174m";
-    private static final String BLUE = "\u001b[38;5;75m";
-    private static final String GRAY = "\u001b[38;5;250m";   // chat 正文（灰白，2026-11-18：绿字正文可读性差）
 
     private static final String[] COMMANDS = {
         "/diag", "/val", "/inv", "/bt", "/search", "/alerts", "/pf", "/memory",
@@ -228,7 +226,7 @@ public final class TuiMain {
 
     static String discoverBaseUrl() {
         try {
-            Path f = DataLayout.runtimeDir().resolve("http.port");
+            Path f = DataLayout.ephemeralDir().resolve("http.port");
             if (Files.exists(f)) return "http://127.0.0.1:" + Files.readString(f).strip();
         } catch (Exception ignored) { }
         return "http://127.0.0.1:8080";
@@ -523,7 +521,113 @@ public final class TuiMain {
         streamChat(url.toString(), terminal);
     }
 
-    /** 对话 SSE 流读取（delta/tool/usage/result/error——与诊断流同一读取模式）。 */
+    // ── 对话流事件语义（块协议 + 旧协议）──────────────────────
+    // 后端 /api/chat/stream 发的是块协议：start / block_start(tool_use|tool_result|text) /
+    // block_delta / usage / result / error。旧版逐字协议（delta/tool）继续兼容。
+    // 语义映射抽成纯函数：TUI 曾因只认 delta/tool 而把 block_* 全部 default 丢弃，
+    // 表现为"发完消息界面静止，最后整段答案突然出现"——这里单测直接钉住它。
+
+    enum StreamEventKind { START, TOOL_USE, TOOL_RESULT, TEXT_BLOCK, TEXT_DELTA, USAGE, RESULT, ERROR, IGNORED }
+
+    /** status(/blockType) → 语义。未知一律 IGNORED（调用方不得因此清掉等待态）。 */
+    static StreamEventKind classifyStreamEvent(String status, String blockType) {
+        String s = status == null ? "" : status.strip();
+        String t = blockType == null ? "" : blockType.strip();
+        return switch (s) {
+            case "start" -> StreamEventKind.START;
+            case "delta", "block_delta" -> StreamEventKind.TEXT_DELTA;
+            case "tool" -> StreamEventKind.TOOL_USE;        // 旧协议：tool + argsSummary + elapsedMs
+            case "block_start" -> switch (t) {
+                case "tool_use" -> StreamEventKind.TOOL_USE;
+                case "tool_result" -> StreamEventKind.TOOL_RESULT;
+                case "text" -> StreamEventKind.TEXT_BLOCK;
+                default -> StreamEventKind.IGNORED;
+            };
+            case "usage" -> StreamEventKind.USAGE;
+            case "result" -> StreamEventKind.RESULT;
+            case "error" -> StreamEventKind.ERROR;
+            default -> StreamEventKind.IGNORED;
+        };
+    }
+
+    /** 已等待时长：{@code 3.2s} / {@code 59.9s} / {@code 1m12s} / {@code 2m05s}（分钟不补零，秒补两位）。 */
+    static String formatElapsed(long ms) {
+        long tenths = Math.max(0, Math.round(ms / 100.0));
+        if (tenths < 600) return String.format("%.1fs", tenths / 10.0);
+        long sec = tenths / 10;
+        return (sec / 60) + "m" + String.format("%02d", sec % 60) + "s";
+    }
+
+    /**
+     * 等待指示器：原地刷新 {@code \r\033[2K  ⠋ 等待模型响应… 3.2s}，10fps，跑在虚拟线程里。
+     *
+     * <p>安全停止：{@link #stop()} 置位后 interrupt + {@code join} 一小会儿，再在同一把
+     * {@link #OUT_LOCK} 下清行 —— 否则 ticker 会在后续输出里插字、或留下空行残影。
+     */
+    static final class SpinWaiter {
+        private static final String[] FRAMES = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
+        private static final long FRAME_INTERVAL_MS = 100L;   // 10fps
+
+        private final Terminal t;
+        private Thread thread;
+        private volatile boolean running;
+        private volatile String phase = "";
+        private volatile long startedAtNanos;
+
+        SpinWaiter(Terminal t) { this.t = t; }
+
+        /** 开始（已在跑则只换阶段，计时继续）。 */
+        synchronized void start(String newPhase) {
+            phase = newPhase;
+            if (running) return;
+            running = true;
+            startedAtNanos = System.nanoTime();
+            thread = Thread.ofVirtual().name("tui-spinner").start(this::tick);
+        }
+
+        boolean isRunning() { return running; }
+
+        /** 停止并清掉原地行；返回前确保 ticker 不再写终端。 */
+        synchronized void stop() {
+            if (!running) return;
+            running = false;
+            Thread th = thread;
+            thread = null;
+            if (th != null) {
+                th.interrupt();
+                try {
+                    th.join(200);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            synchronized (OUT_LOCK) {
+                t.writer().print("\r\u001b[2K");
+                t.writer().flush();
+            }
+        }
+
+        private void tick() {
+            int frame = 0;
+            while (running) {
+                long ms = (System.nanoTime() - startedAtNanos) / 1_000_000L;
+                String line = "\r\u001b[2K  " + FRAMES[frame % FRAMES.length] + " "
+                    + phase + "… " + formatElapsed(ms);
+                synchronized (OUT_LOCK) {
+                    t.writer().print(line);
+                    t.writer().flush();
+                }
+                frame++;
+                try {
+                    Thread.sleep(FRAME_INTERVAL_MS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /** 对话 SSE 流读取（块协议 + 旧 delta/tool 协议）。 */
     private void streamChat(String url, Terminal terminal) throws Exception {
         var req = HttpRequest.newBuilder(URI.create(url))
             .timeout(Duration.ofMinutes(30)).GET().build();
@@ -532,60 +636,129 @@ public final class TuiMain {
             println(terminal, RED + "  HTTP " + resp.statusCode() + R);
             return;
         }
-        boolean deltaPrinted = false;
+        var waiter = new SpinWaiter(terminal);
+        try {
+            waiter.start("等待模型响应");   // 连 start 事件都还没到时就先给用户反馈
+            readChatStream(resp, terminal, waiter);
+        } finally {
+            waiter.stop();   // 流结束/异常/取消：都别把 spinner 留在线程里
+        }
+    }
+
+    /** 读取并渲染对话 SSE 事件（块协议 + 旧 delta/tool 协议）。 */
+    private void readChatStream(HttpResponse<java.io.InputStream> resp, Terminal terminal,
+                                SpinWaiter waiter) throws Exception {
         try (var rdr = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = rdr.readLine()) != null) {
-                if (!line.startsWith("data:")) continue;
-                String payload = line.substring(5).strip();
-                if (payload.isEmpty()) continue;
-                var ev = Json.parse(payload);
-                switch (str(ev, "status")) {
-                    case "delta" -> {
-                        deltaBuf.append(str(ev, "text"));
-                        flushDeltaLines(terminal);
-                    }
-                    case "tool" -> {
-                        if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                        var b = new AttributedStringBuilder();
-                        b.append("  🔧 ").append(str(ev, "tool"), AttributedStyle.DEFAULT.foreground(81));
-                        String args = str(ev, "argsSummary");
-                        if (!args.isBlank()) b.append(DIM + " " + args + R);
-                        b.append(DIM + "  " + str(ev, "elapsedMs") + "ms" + R);
-                        terminal.writer().println(b.toAnsi());
-                    }
-                    case "usage" -> {
-                        long prompt = Long.parseLong(str(ev, "prompt").isEmpty() ? "-1" : str(ev, "prompt"));
-                        long hit = Long.parseLong(str(ev, "cacheHit").isEmpty() ? "-1" : str(ev, "cacheHit"));
-                        long comp = Long.parseLong(str(ev, "completion").isEmpty() ? "-1" : str(ev, "completion"));
-                        var b = new AttributedStringBuilder();
-                        b.append("  ⚡ ", AttributedStyle.DEFAULT.foreground(238));
-                        if (hit >= 0 && prompt > 0)
-                            b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
-                                AttributedStyle.DEFAULT.foreground(114));
-                        b.append(fmtTokens(prompt + comp) + " tok", AttributedStyle.DEFAULT.foreground(238));
-                        terminal.writer().println(b.toAnsi());
-                    }
-                    case "result" -> {
-                        boolean streamed = deltaPrinted;
-                        flushDeltaTail(terminal);
-                        if (streamed) { println(terminal, R); deltaPrinted = false; }
-                        @SuppressWarnings("unchecked")
-                        var data = (Map<String, Object>) ev.get("data");
-                        if (data != null) renderChat(data, terminal, streamed);
-                    }
-                    case "error" -> {
-                        flushDeltaTail(terminal);
-                        if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
-                        String hint = ERROR_CONDITION_TEXT.getOrDefault(str(ev, "condition"), "请求失败");
-                        println(terminal, RED + "  ❌ " + hint
-                            + (str(ev, "message").isEmpty() ? "" : "\n  " + str(ev, "message")) + R);
-                    }
-                    default -> { }
+            readChatStream(rdr, terminal, waiter);
+        }
+    }
+
+    /**
+     * 同上，按 data: 行逐条分发（包可见：测试用假 SSE 流钉住协议映射）。
+     *
+     * <p><b>退出前必定停掉等待指示器</b>：工具事件会 {@code waiter.start(...)}，若不在这里
+     * 收尾，spinner 线程会一直往终端写（测试里就是一个永不退出的虚拟线程，跨用例乱写、
+     * 让整个 TUI 测试套件变成薛定谔的失败）。
+     */
+    void readChatStream(BufferedReader rdr, Terminal terminal, SpinWaiter waiter) throws Exception {
+        try {
+            readChatStreamEvents(rdr, terminal, waiter);
+        } finally {
+            waiter.stop();
+        }
+    }
+
+    private void readChatStreamEvents(BufferedReader rdr, Terminal terminal, SpinWaiter waiter)
+            throws Exception {
+        boolean deltaPrinted = false;
+        // 本回答是否流式输出过正文（粘性）+ 已流出的全文：result 时只有当它和
+        // result.data.text 完全一致才跳过重渲——不一致时宁可重复也不能把答案吞掉。
+        // 与 deltaPrinted 分开——工具调用会结束当前段落，但"已流式过"仍然为真。
+        boolean textStreamed = false;
+        var streamedAll = new StringBuilder();
+        String line;
+        while ((line = rdr.readLine()) != null) {
+            if (!line.startsWith("data:")) continue;
+            String payload = line.substring(5).strip();
+            if (payload.isEmpty()) continue;
+            var ev = Json.parse(payload);
+            switch (classifyStreamEvent(str(ev, "status"), str(ev, "blockType"))) {
+                case START -> waiter.start("等待模型响应");
+                case TOOL_USE -> {
+                    // block_start/tool_use（新）或 tool（旧）：让用户看见"正在干什么"
+                    waiter.stop();
+                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                    var b = new AttributedStringBuilder();
+                    b.append("  🔧 ").append(str(ev, "tool"), AttributedStyle.DEFAULT.foreground(81));
+                    String args = str(ev, "argsSummary");
+                    if (!args.isBlank()) b.append(DIM + " " + args + R);
+                    String ms = str(ev, "elapsedMs");   // 旧协议才有耗时
+                    if (!ms.isBlank()) b.append(DIM + "  " + ms + "ms" + R);
+                    println(terminal, b.toAnsi());
+                    waiter.start("工具执行中：" + str(ev, "tool"));
                 }
+                case TOOL_RESULT -> {
+                    waiter.stop();
+                    var b = new AttributedStringBuilder();
+                    b.append("  ↳ ", AttributedStyle.DEFAULT.foreground(238));
+                    String summary = str(ev, "summary");
+                    if (!summary.isBlank()) b.append(summary, AttributedStyle.DEFAULT.foreground(238));
+                    String ms = str(ev, "elapsedMs");
+                    if (!ms.isBlank()) b.append("（" + ms + "ms）");
+                    println(terminal, b.toAnsi());
+                    waiter.start("等待模型响应");
+                }
+                case TEXT_BLOCK -> waiter.stop();   // 正文要开始了，等待行让位
+                case TEXT_DELTA -> {
+                    waiter.stop();
+                    String delta = str(ev, "text");
+                    deltaBuf.append(delta);
+                    streamedAll.append(delta);   // 记住已流出的全文，result 时比对
+                    flushDeltaLines(terminal);
+                    deltaPrinted = true;
+                    textStreamed = true;
+                }
+                case USAGE -> {
+                    waiter.stop();   // 打印前必须先清掉原地行，否则会拼在同行
+                    long prompt = Long.parseLong(str(ev, "prompt").isEmpty() ? "-1" : str(ev, "prompt"));
+                    long hit = Long.parseLong(str(ev, "cacheHit").isEmpty() ? "-1" : str(ev, "cacheHit"));
+                    long comp = Long.parseLong(str(ev, "completion").isEmpty() ? "-1" : str(ev, "completion"));
+                    var b = new AttributedStringBuilder();
+                    b.append("  ⚡ ", AttributedStyle.DEFAULT.foreground(238));
+                    if (hit >= 0 && prompt > 0)
+                        b.append("cache " + Math.round(hit * 100f / prompt) + "%  ",
+                            AttributedStyle.DEFAULT.foreground(114));
+                    b.append(fmtTokens(prompt + comp) + " tok", AttributedStyle.DEFAULT.foreground(238));
+                    println(terminal, b.toAnsi());
+                }
+                case RESULT -> {
+                    waiter.stop();
+                    flushDeltaTail(terminal);
+                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                    @SuppressWarnings("unchecked")
+                    var data = (Map<String, Object>) ev.get("data");
+                    if (data != null) {
+                        // 只有 result 正文与已流式输出完全一致才跳过重渲：
+                        // 不一致（例如正文只在 result 里给）宁可重复一次，也不能把答案吞掉
+                        String finalText = str(data, "text").strip();
+                        boolean alreadyShown = textStreamed && !finalText.isEmpty()
+                            && finalText.equals(streamedAll.toString().strip());
+                        renderChat(data, terminal, alreadyShown);
+                    }
+                }
+                case ERROR -> {
+                    waiter.stop();
+                    flushDeltaTail(terminal);
+                    if (deltaPrinted) { println(terminal, R); deltaPrinted = false; }
+                    String hint = ERROR_CONDITION_TEXT.getOrDefault(str(ev, "condition"), "请求失败");
+                    println(terminal, RED + "  ❌ " + hint
+                        + (str(ev, "message").isEmpty() ? "" : "\n  " + str(ev, "message")) + R);
+                }
+                // 未知事件（含未知 blockType）忽略，但不清等待态——否则界面又静止了
+                case IGNORED -> { }
             }
         }
-        if (deltaPrinted) println(terminal, R);
+        if (deltaPrinted) println(terminal, R);   // 流未以 result 结束也要收口
     }
 
 
@@ -634,16 +807,227 @@ public final class TuiMain {
         while ((nl = deltaBuf.indexOf("\n")) >= 0) {
             String line = deltaBuf.substring(0, nl);
             deltaBuf.delete(0, nl + 1);
-            println(t, "  " + md(line));
+            emitMarkdownLine(t, line);
         }
     }
 
     /** 冲刷剩余缓冲（result/流结束时调用）。 */
     private void flushDeltaTail(Terminal t) {
         if (deltaBuf.length() > 0) {
-            println(t, "  " + md(deltaBuf.toString()));
+            emitMarkdownLine(t, deltaBuf.toString());
             deltaBuf.setLength(0);
         }
+        flushTableBlock(t);   // 表格收尾：流结束时最后一整块也要出来
+    }
+
+    /** 单行输出：表格行先入块缓冲；非表格行到来前先把表格整块 flush，再打印本行。
+     *  包可见：流式分组的跨行状态由测试直接驱动（见 TuiTableTest）。 */
+    void emitMarkdownLine(Terminal t, String line) {
+        if (isTableRow(line)) {
+            tableBuf.add(line);
+            return;
+        }
+        flushTableBlock(t);
+        println(t, "  " + md(line));
+    }
+
+    /** 表格块整块渲染（列宽按显示宽度对齐；分隔行只用于定对齐，不输出）。 */
+    void flushTableBlock(Terminal t) {
+        if (tableBuf.isEmpty()) return;
+        var rendered = renderTable(tableBuf);
+        if (rendered.isEmpty()) {
+            // 退化块（只有分隔行/没有表头）：原样输出，别把用户看得见的内容静默吞掉
+            for (String raw : tableBuf) println(t, "  " + md(raw));
+        } else {
+            for (String line : rendered) println(t, line);
+        }
+        tableBuf.clear();
+    }
+
+    // ── markdown 表格（块级）─────────────────────────────────
+    // 纯逐行渲染必然把表格打散（表头/分隔行/数据行各自成行），所以连续表格行攒成一块
+    // 再整块对齐输出。边框只用 ASCII "|" "-"：East Asian Ambiguous 的制表符（│─┌）
+    // 在不同终端占 1 或 2 列，会把对齐打歪。列宽按显示宽度算（CJK/全角 2 列，ANSI 0 列）。
+
+    /** 流式表格块缓冲（跨 flushDeltaLines / flushDeltaTail 调用，必须是实例字段）。 */
+    private final java.util.List<String> tableBuf = new java.util.ArrayList<>();
+
+    /**
+     * 是否为表格行：{@code strip()} 后以 {@code |} 开头，且至少 2 个单元格——
+     * {@code | 引用} 这类只有一对竖线的普通行不算（竖线数 ≥ 3 或非空单元格 ≥ 2）。
+     */
+    static boolean isTableRow(String line) {
+        if (line == null) return false;
+        String s = line.strip();
+        if (!s.startsWith("|")) return false;
+        long pipes = s.chars().filter(ch -> ch == '|').count();
+        if (pipes >= 3) return true;
+        return splitTableCells(line).stream().filter(c -> !c.isEmpty()).count() >= 2;
+    }
+
+    /** 按 {@code |} 切单元格（去掉首尾边框竖线），每格 strip。 */
+    static java.util.List<String> splitTableCells(String line) {
+        String s = line.strip();
+        if (s.startsWith("|")) s = s.substring(1);
+        if (s.endsWith("|")) s = s.substring(0, s.length() - 1);
+        var cells = new java.util.ArrayList<String>();
+        int start = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == '|') {
+                cells.add(s.substring(start, i).strip());
+                start = i + 1;
+            }
+        }
+        cells.add(s.substring(start).strip());
+        return cells;
+    }
+
+    /** 分隔行：每个非空单元格都形如 {@code :?-{1,}:?}，且至少一个非空。 */
+    static boolean isTableSeparator(java.util.List<String> cells) {
+        boolean any = false;
+        for (String c : cells) {
+            if (c.isEmpty()) continue;
+            if (!c.matches("^:?-{1,}:?$")) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    /**
+     * 表格块 → 渲染后的行（含两空格缩进；分隔行只用于确定对齐方式，不输出）。
+     * 无数据行（例如全是分隔行）→ 返回空列表。
+     */
+    static java.util.List<String> renderTable(java.util.List<String> lines) {
+        var rows = new java.util.ArrayList<java.util.List<String>>();
+        char[] aligns = null;
+        int ncols = 0;
+        for (String line : lines) {
+            var cells = splitTableCells(line);
+            if (isTableSeparator(cells)) {
+                if (aligns == null) {
+                    aligns = new char[cells.size()];
+                    for (int c = 0; c < cells.size(); c++) aligns[c] = alignOf(cells.get(c));
+                }
+                ncols = Math.max(ncols, cells.size());
+                continue;
+            }
+            rows.add(cells);
+            ncols = Math.max(ncols, cells.size());
+        }
+        if (rows.isEmpty() || ncols == 0) return java.util.List.of();
+
+        char[] al = new char[ncols];
+        for (int c = 0; c < ncols; c++)
+            al[c] = aligns != null && c < aligns.length ? aligns[c] : 'l';
+
+        // 每格先过 inline()（粗体/code 照样生效），列宽按**可见宽度**算（ANSI 不计宽）
+        var styled = new java.util.ArrayList<java.util.List<String>>(rows.size());
+        int[] widths = new int[ncols];
+        for (var cells : rows) {
+            var out = new java.util.ArrayList<String>(ncols);
+            for (int c = 0; c < ncols; c++) {
+                String raw = c < cells.size() ? cells.get(c) : "";
+                String st = raw.isEmpty() ? "" : inline(raw);
+                out.add(st);
+                widths[c] = Math.max(widths[c], displayWidth(st));
+            }
+            styled.add(out);
+        }
+        for (int c = 0; c < ncols; c++) widths[c] = Math.max(1, widths[c]);
+
+        var rendered = new java.util.ArrayList<String>(styled.size() + 1);
+        for (int r = 0; r < styled.size(); r++) {
+            rendered.add(tableRowLine(styled.get(r), widths, al));
+            if (r == 0 && aligns != null) rendered.add(tableSeparatorLine(widths));
+        }
+        return rendered;
+    }
+
+    /** 一行表格（ASCII 边框 + 按对齐方式补空格）。 */
+    private static String tableRowLine(java.util.List<String> cells, int[] widths, char[] aligns) {
+        var sb = new StringBuilder("\u001b[38;5;250m  |");
+        for (int c = 0; c < widths.length; c++) {
+            String cell = c < cells.size() ? cells.get(c) : "";
+            int pad = Math.max(0, widths[c] - displayWidth(cell));
+            sb.append(' ');
+            if (aligns[c] == 'r') {
+                sb.append(" ".repeat(pad)).append(cell);
+            } else if (aligns[c] == 'c') {
+                int left = pad / 2;
+                sb.append(" ".repeat(left)).append(cell).append(" ".repeat(pad - left));
+            } else {
+                sb.append(cell).append(" ".repeat(pad));
+            }
+            sb.append(" |");
+        }
+        return sb.append("\u001b[0m").toString();
+    }
+
+    /** 分隔线（ASCII 短横；与数据行同列宽，保证每根 | 位置一致）。 */
+    private static String tableSeparatorLine(int[] widths) {
+        var sb = new StringBuilder("  |");
+        for (int w : widths) sb.append("-".repeat(w + 2)).append('|');
+        return sb.toString();
+    }
+
+    /** 分隔格里 `---` 左 / `---:` 右 / `:---:` 居中；空或非法 → 左。 */
+    private static char alignOf(String cell) {
+        String c = cell.strip();
+        if (c.isEmpty()) return 'l';
+        boolean left = c.startsWith(":");
+        boolean right = c.endsWith(":");
+        if (left && right) return 'c';
+        return right ? 'r' : 'l';
+    }
+
+    /** 可见显示宽度：ANSI 转义不计列，CJK/全角算 2 列，零宽修饰符 0 列，其余 1 列。 */
+    static int displayWidth(String s) {
+        int w = 0;
+        for (int i = 0; i < s.length(); ) {
+            if (s.charAt(i) == '\u001b') {
+                i = skipAnsi(s, i);
+                continue;
+            }
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (isZeroWidth(cp)) continue;
+            w += isWide(cp) ? 2 : 1;
+        }
+        return w;
+    }
+
+    /** 零宽修饰/连接字符：ZWJ、变体选择符、肤色修饰、组合附加符——终端不额外占列。 */
+    private static boolean isZeroWidth(int cp) {
+        return cp == 0x200B || cp == 0x200C || cp == 0x200D
+            || (cp >= 0x0300 && cp <= 0x036F)
+            || (cp >= 0xFE00 && cp <= 0xFE0F)
+            || (cp >= 0x1F3FB && cp <= 0x1F3FF);
+    }
+
+    /** 跳过一个 CSI 序列（ESC [ … 终止字节 0x40–0x7E）；返回其后下标。 */
+    private static int skipAnsi(String s, int escAt) {
+        int i = escAt + 1;
+        if (i < s.length() && s.charAt(i) == '[') {
+            i++;
+            while (i < s.length() && (s.charAt(i) < 0x40 || s.charAt(i) > 0x7E)) i++;
+            return i < s.length() ? i + 1 : i;
+        }
+        return i;
+    }
+
+    /** East Asian Wide/Fullwidth 区段（CJK 汉字、假名、谚文、全角标点/字母、emoji）。 */
+    private static boolean isWide(int cp) {
+        return (cp >= 0x1100 && cp <= 0x115F)
+            || (cp >= 0x2E80 && cp <= 0xA4CF && cp != 0x303F)
+            || (cp >= 0xA960 && cp <= 0xA97F)
+            || (cp >= 0xAC00 && cp <= 0xD7A3)
+            || (cp >= 0xF900 && cp <= 0xFAFF)
+            || (cp >= 0xFE10 && cp <= 0xFE19)
+            || (cp >= 0xFE30 && cp <= 0xFE6F)
+            || (cp >= 0xFF00 && cp <= 0xFF60)
+            || (cp >= 0xFFE0 && cp <= 0xFFE6)
+            || (cp >= 0x1F300 && cp <= 0x1FAFF && !(cp >= 0x1F3FB && cp <= 0x1F3FF))
+            || (cp >= 0x20000 && cp <= 0x3FFFD);
     }
 
     private static String fmtTokens(long n) {
@@ -770,7 +1154,8 @@ public final class TuiMain {
             }
             case "TEXT", "TOOL_TRACE" -> {
                 if (streamed) break;   // delta 已按行渲染过
-                for (var l : text.split("\n", -1)) println(terminal, "  " + md(l));
+                for (var l : text.split("\n", -1)) emitMarkdownLine(terminal, l);
+                flushTableBlock(terminal);
             }
         }
     }
@@ -1073,10 +1458,22 @@ public final class TuiMain {
         t.writer().println(b.toAnsi());
     }
 
-    private static void println(Terminal t, String s) { t.writer().println(s); t.flush(); }
-    private static void print(Terminal t, String s) { t.writer().print(s); t.flush(); }
-    private static void dim(Terminal t, String s) { t.writer().println(DIM + s + R); }
-    private static void hint(Terminal t, String s) { t.writer().println(YELLOW + "  " + s + R); }
+    /**
+     * 终端写入互斥锁：等待指示器的 ticker 线程与主线程（流式正文/工具行）都会写终端，
+     * 不加锁会出现"一行被竖着劈开两半"。所有输出都走这把锁。
+     */
+    private static final Object OUT_LOCK = new Object();
+
+    private static void println(Terminal t, String s) {
+        synchronized (OUT_LOCK) { t.writer().println(s); t.flush(); }
+    }
+
+    private static void print(Terminal t, String s) {
+        synchronized (OUT_LOCK) { t.writer().print(s); t.flush(); }
+    }
+
+    private static void dim(Terminal t, String s) { println(t, DIM + s + R); }
+    private static void hint(Terminal t, String s) { println(t, YELLOW + "  " + s + R); }
 
     private void section(Terminal t, String title, String rawJson) {
         header(t, title);

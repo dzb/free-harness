@@ -10,7 +10,7 @@ import java.util.List;
  * <p>判定与消费分离：{@link com.jujin.harness.agent.tool.ToolRuntime} 只产出
  * {@link ToolLoopGuard.Verdict}（纯判定器），本 SPI 决定"疑似循环"是误报还是实锤、
  * 该给模型什么纠正指令。实现在消费侧：LLM 裁定实现驻 diagnosis 模块（LlmClient 所在地），
- * 测试与降级场景用 {@link LenientReviewPolicy}。
+ * 测试与降级场景另有一律放行的宽松实现（仅测试代码使用，不在主源）。
  */
 public interface ReviewPolicy {
 

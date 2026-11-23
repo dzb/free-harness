@@ -207,7 +207,8 @@ public final class PmLoopDiagnosis {
             var runner = com.jujin.harness.diagnosis.runner.AgentRunnerFactory.runner(thinkingLlm, toolRuntime, abilities,
                 reviewPolicy, new AgentRunner.RunBudget(MAX_TURNS, 300_000, PM_DEADLINE_MS));
             var opts = new AgentRunner.Options(preamble(info, name, code, market, styleCtx), outputSpec(),
-                false, com.jujin.harness.diagnosis.runner.AgentRunnerFactory.safeObserver(toolObserver));
+                false, com.jujin.harness.diagnosis.runner.AgentRunnerFactory.safeObserver(toolObserver),
+                null, "diagnosis");
             String textTurn = "请开始分析 " + code + "（" + name + "）。"
                 + (docText != null && !docText.isBlank()
                     ? "\n\n【附件内容】\n" + docText.strip() : "");

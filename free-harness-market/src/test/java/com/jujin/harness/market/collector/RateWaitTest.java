@@ -135,7 +135,7 @@ class RateWaitTest {
     }
 
     @Test
-    void bothSourcesUnavailableWaitsWithoutAnyRequest(@TempDir Path dir) {
+    void bothSourcesUnavailableThrowsNoSourceWithoutRequests(@TempDir Path dir) {
         var svc = bare(dir);
         svc.setRateHooksForTests(() -> 10_000L, ms -> { }, () -> true);   // 腾讯封控
         for (int i = 0; i < 3; i++) {   // 东财连续失败 → 健康度判不可用
@@ -147,10 +147,11 @@ class RateWaitTest {
             (code, from, to) -> { calls.incrementAndGet(); return List.of(); },
             (code, from, to) -> { calls.incrementAndGet(); return List.of(); });
 
-        var e = assertThrows(DataBackfillService.RateLimitedException.class,
+        // 双源不可用 ≠ 限流：抛 NoSource（调用方立即暂停，不走退避循环）
+        var e = assertThrows(DataBackfillService.NoSourceAvailableException.class,
             () -> svc.fetchDeepBars("600519", LocalDate.of(2019, 1, 1), LocalDate.of(2019, 12, 31)));
         assertTrue(e.getMessage().contains("暂无可用深源"), e.getMessage());
-        assertEquals(0, calls.get(), "两个源都不可用时一个请求都不发，交给退避等待");
+        assertEquals(0, calls.get(), "两个源都不可用时一个请求都不发");
     }
 
     @Test

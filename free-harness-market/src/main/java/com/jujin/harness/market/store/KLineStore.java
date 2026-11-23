@@ -407,6 +407,50 @@ public final class KLineStore {
     /** 单码单日收盘（本地兜底筛选用）。 */
     public record CodeClose(String code, LocalDate date, java.math.BigDecimal close) {}
 
+    /** 单码单日收盘 + 成交量（本地选股：连涨/新高/涨幅/量比）。 */
+    public record CodeBar(String code, LocalDate date, java.math.BigDecimal close, long volume) {}
+
+    /**
+     * 最近 {@code tradingDays} 个交易日的全市场收盘 + 成交量（两条 SQL，语义同
+     * {@link #recentDailyCloses}，只是多带 volume）——本地选股信号计算用。
+     *
+     * <p>5500 只 × 60 天 ≈ 33 万行，毫秒到秒级；250 天窗口约 140 万行，仍不触网。
+     * volume 与库内一致（手）。
+     */
+    public List<CodeBar> recentDailyBars(Market market, Period period, int tradingDays) {
+        var out = new java.util.ArrayList<CodeBar>();
+        try {
+            var days = new java.util.ArrayList<LocalDate>();
+            for (var r : db.query("SELECT DISTINCT trade_date AS d FROM " + period.table
+                    + " WHERE market = :m AND adjust = 'NONE'"
+                    + " ORDER BY trade_date DESC LIMIT :n")
+                .bind("m", market.name()).bind("n", Math.max(1, tradingDays))
+                .list(Row.class)) {
+                var d = r.asLocalDate("d");
+                if (d != null) days.add(d);
+            }
+            if (days.isEmpty()) return out;
+            var from = days.get(days.size() - 1);
+            var to = days.get(0);
+            for (var r : db.query("SELECT code, trade_date, close, volume FROM " + period.table
+                    + " WHERE market = :m AND adjust = 'NONE'"
+                    + " AND trade_date >= :from AND trade_date <= :to"
+                    + " ORDER BY code, trade_date")
+                .bind("m", market.name()).bind("from", from).bind("to", to)
+                .list(Row.class)) {
+                String code = r.asString("code");
+                var date = r.asLocalDate("trade_date");
+                var close = r.asBigDecimal("close");
+                Long volume = r.asLong("volume");
+                if (code != null && date != null && close != null)
+                    out.add(new CodeBar(code, date, close, volume != null ? volume : 0L));
+            }
+        } catch (Exception e) {
+            LOG.warn("KLineStore recentDailyBars failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
     /**
      * 最近 {@code tradingDays} 个交易日的全市场收盘（一条 SQL，走主键索引）——
      * 本地金叉筛选用。5500 只 × 30 天 ≈ 16 万行，毫秒级。
@@ -510,6 +554,28 @@ public final class KLineStore {
             LOG.warn("KLineStore coverageRows failed: {}", e.getMessage());
         }
         return out;
+    }
+
+    /** V3 覆盖账本：单码一行（工具解释"为什么价格口径不一致"用；缺失返回 empty）。 */
+    public java.util.Optional<CoverageRow> coverageRow(String code, Market market, Period period,
+                                                       String adjust) {
+        try {
+            var rows = db.query("SELECT code, first_date, last_date, bars,"
+                    + " factor_first_date, factor_last_date, factor_version FROM " + TABLE_COVERAGE
+                    + " WHERE market = :m AND period = :p AND adjust = :a AND code = :c LIMIT 1",
+                    market.name(), period.name(), adjust != null ? adjust : ADJUST_NONE, code)
+                .list(Row.class);
+            for (var r : rows) {
+                return java.util.Optional.of(new CoverageRow(r.asString("code"),
+                    r.asLocalDate("first_date"), r.asLocalDate("last_date"),
+                    r.asInt("bars") != null ? r.asInt("bars") : 0,
+                    r.asLocalDate("factor_first_date"), r.asLocalDate("factor_last_date"),
+                    r.asLong("factor_version")));
+            }
+        } catch (Exception e) {
+            LOG.warn("KLineStore coverageRow failed for {}: {}", code, e.getMessage());
+        }
+        return java.util.Optional.empty();
     }
 
     /** V3 覆盖账本：落后清单 — 最新事实层交易日早于 {@code before}（或未初始化）。 */

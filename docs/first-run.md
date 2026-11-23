@@ -138,6 +138,15 @@
   但记进水位线文件的 `exceptions`，供覆盖报告如实列出
 - **QFQ 存量代码不走分窗**：`ingestRaw` 在 hasQfq 时会先删三周期再写，逐窗写会把历史截断；
   这类代码一次性全史回填并完成 qfq→raw 切换后再推进水位线
+- **水位线"一个交易日"容差**（2026-11-21 修）：`since` 落在非交易日（元旦/周末/长假起点）时，
+  能到手的最早数据是该日之后的**首个交易日**；旧判定只认 `coveredTo <= since`，把 2019-01-02
+  当成"没覆盖到 2019-01-01"，每次重启把已补 2897 只整批重做。现在 `coversTo` / `seedValue`
+  都按"target 非交易日且 covered 是其首个交易日"判覆盖（target 本身是交易日则仍算真缺口），
+  历史水位线文件不改写即可被正确识别；`TradingCalendar` 补入 2019–2021 休市日（按库内
+  交易日实测反推，730 个交易日）
+- **网络错误 ≠ 源端无此段**（2026-11-21）：腾讯分页任何一页失败、东财 `rc≠0`/缺 `data`/非 JSON
+  都抛错（不返回半截/空），只有"请求成功且 0 根"才算源端无此段；异常不写 exception、
+  不推进水位线（旧行为会把 `header parser received no bytes` 记成无数据永久跳过）
 - **按库播种**（2026-11-19 修，用户机实测）：进窗口循环前先用库中已有覆盖填水位线——
   `earliest ≤ since` → 播到 `since`（整段都在库里，一个请求都不发）；`earliest > since` →
   只播到 `earliest`；库中无数据 → 不播。播种只为尚未覆盖的代码做（幂等，不破坏续跑），
@@ -186,9 +195,15 @@
   腾讯一被封就永远走不到东财（实测全量 12:39 探针连续退避、同任务窗口路径却能切源）。
   现在探针与窗口共用 `fetchDeepBars` 选源；"空页=限流"只对**实际走腾讯**成立，
   东财的空页是真实的「源端无此段」
-- **暂停后自动续跑**：真失败（非限流）连续 10 次才暂停，并记录 `pausedUntil`（默认 now+10min），
-  到点由后台虚拟线程自动 `resumeDeep()` 一次（保留 `sinceDate` 深补语义）；
+- **暂停后自动续跑**（2026-11-21 重做）：单个监督线程循环等待 `pausedUntil`，**幂等且可重入**
+  （resume 期间再次暂停不会被丢）；续跑异常打 ERROR 并 60s 重试；进程重启后若磁盘进度
+  `paused` 且 `pausedUntil` 已过，启动时自动续跑一次（`pausedUntil` 随 progress.json 落盘）。
   `get_backfill_progress` 暴露 `pausedReason` / `pausedUntil`
+- **源健康恢复窗口**（2026-11-21）：`SourceHealth.available()` = 连续失败 ≥3 **且** 距最后一次失败
+  < 5 分钟才不可用——超窗自动可重探（旧实现一旦置 false 永久不可用，深补只剩腾讯 → 停在 52%）；
+  每源保留最近 3 条错误文本，`/api/data/sources` 暴露 `lastErrors`
+- **双源不可用 ≠ 限流**（2026-11-21）：`NoSourceAvailableException` 立即暂停并说明原因，
+  不再进"限流退避 Lv.N 等待 5s（剩余冷却 0s）"的空转循环
 - **进度可见性（2026-11-20）**：`BackfillProgress` 增加 `stage`（`seeding|probing|windows|done`）、
   `probesDone/probesTotal`（探针实时进度，每处理完一只 +1）、`windowIndex/windowTotal`；
   `completed` 语义不变（完全覆盖到 since 的只数），只在窗口收尾更新——搭配 `stage` 读就不会误判卡死。
