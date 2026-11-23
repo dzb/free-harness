@@ -76,7 +76,6 @@ public final class BacktestModule implements ModuleEx {
         var routes = b.contribute(Route.class);
         routes.add(Route.post("/api/batch/run", BatchScoringHandlers.BatchRun.class));
         routes.add(Route.get("/api/batch/status", BatchScoringHandlers.BatchStatus.class));
-        routes.add(Route.get("/api/batch/scores", BatchScoringHandlers.BatchScores.class));
         routes.add(Route.delete("/api/batch", BatchScoringHandlers.BatchStop.class));
         routes.add(Route.get("/api/batch/recommendations", BatchScoringHandlers.BatchRecommendations.class));
 
@@ -89,7 +88,6 @@ public final class BacktestModule implements ModuleEx {
         routes.add(Route.delete("/api/backtest/jobs/{id}", BacktestHandlers.BacktestJobCancel.class));
         routes.add(Route.post("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrate.class));
         routes.add(Route.get("/api/backtest/calibrate", BacktestHandlers.BacktestCalibrateList.class));
-        routes.add(Route.get("/api/backtest/calibrate/{id}", BacktestHandlers.BacktestCalibrateReport.class));
         routes.add(Route.get("/api/calibration/proposals", BacktestHandlers.CalibrationProposalsList.class));
         routes.add(Route.post("/api/calibration/proposals/{id}/decide",
             BacktestHandlers.CalibrationProposalDecide.class));
