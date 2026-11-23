@@ -5,6 +5,30 @@
 
 ## 未发布
 
+### 修复：批量评分与采集撞库被拒上万次，评分结果静默残缺（2026-11-23）
+
+事故：新调度器首拍补跑 `batch_score` 时，`data-warmup` 的 stale 采集正持有 K 线写事务，
+评分线程对共享 `Database` 的查询被 freeway 跨线程守卫拒绝 **12209 次**；
+`UniverseFilter.isLiquid` 与 `FundamentalsStore.queryHistory` 把拒绝吞成"无数据"，
+于是整批股票被当成"流动性不足/没财报"静默跳过——四套策略只评出 43/188/64/81 只，
+日志却报 "0 failed"。与 #98（factor-sync）同一根因。
+
+- **根因修复（私有池）**：新增 `BatchReadPool`——market.db 的同文件独立连接池
+  （WAL + `busy_timeout`，懒建，`data.cache.shutdown` 释放）。`BatchScoreEngine` 的
+  K 线/基本面读取全部改走私有池；写路径仍走共享 `DbWriteGate.LOCK`
+- **一次查询两用**：评分先取因子窗口 K 线，流动性过滤复用同一批（旧实现每只查两次），
+  且把 K 线与基本面预取后直接喂 `FactorEngine.compute(..., bars, fundLines)`，
+  因子引擎不再回查共享库
+- **被拒可识别 + 可计数**：新增 `DbContention`（识别 freeway 跨线程事务守卫 /
+  SQLite busy，进程级计数）；`KLineStore.query` 被拒抛 `DbRejectedException`（不再是
+  通用 IllegalStateException）；`FundamentalsStore` 新增严格版 `queryHistoryStrict`
+  （宽松版语义不变，但也会计数）
+- **收尾日志报真实影响面**：`Scored 81 stocks (0 exceptions, 12209 db-rejected queries,
+  42 db-rejected stocks) in 1024ms`；被拒 > 0 时 WARN「评分期间有 N 次查询被数据库事务
+  拒绝……结果可能残缺（建议排查并发写入）」
+- 测试：私有池在他人事务期间照常读（对照 #98）、跨线程被拒的类型/计数、
+  严格/宽松基本面查询、收尾日志格式与 WARN 判据
+
 ### 修复：调度器改 30s 墙钟 tick，修「休眠后每日任务整体推迟」（2026-11-23）
 
 事故：14:39 合盖休眠、晚上唤醒后，15:30 的 `data_collect` 实际要到墙钟 20:35 才触发（迟到 5 小时），
